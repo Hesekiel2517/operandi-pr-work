@@ -7,7 +7,7 @@ With a tool on, a drag in the 3D view away from the tool's handles can change on
 
 Every number in a tool's Tool Properties (and in the Mini Properties) has a small mouse icon to its left:
 
-- **Empty** until you point at it, when a faint mouse appears: no drag changes that value.
+- **Empty** until you point at the value's row, when a faint mouse appears: no drag changes that value yet. Click it to give it one.
 - **A lit mouse with an arrow**: the lit button, dragged in the arrow's direction (sideways or up and down), changes that value. Point at the icon to see every button and direction that does.
 
 ## Choosing your own
@@ -16,7 +16,7 @@ Every number in a tool's Tool Properties (and in the Mini Properties) has a smal
 2. Hold **Control** while you drag on the icon to make that button and direction change *only* this value, instead of adding it to what they changed before.
 3. One button and direction can change several values at once: drag on each value's icon in turn. A drag in the 3D view then changes them all together, as one undo step.
 
-Your choices last until you quit Operandi. Saving them as your defaults comes later.
+Your choices last until you quit Operandi, unless you save them as the tool's default (see below).
 
 ## What a drag in the 3D view does then
 
@@ -37,7 +37,19 @@ Click a haul icon, with the left or the right button, for its menu. Its top part
 | **Clear This Hauling Assignment** | No drag changes this value any more. |
 | **Clear All Hauling Assignments** | No drag changes any of this tool's values, the ones it came with included. A button with nothing left goes back to the tool's own drag. |
 
-Changes made from the menu last until you quit Operandi, like the ones you drag, and **Undo** doesn't take them back: open the menu again to change them. Quitting Operandi brings back each tool's own hauls.
+Changes made from the menu last until you quit Operandi, like the ones you drag, and **Undo** doesn't take them back: open the menu again to change them.
+
+## Saving a tool's hauling
+
+The bottom of the same menu keeps each tool's hauling between sessions:
+
+| Entry | What it does |
+|---|---|
+| **Save Hauling as Default** | Saves what every button and direction changes for this tool now. Operandi starts with these next time. |
+| **Load Default Hauling** | Puts back the tool's saved hauling, dropping changes made since. With nothing saved, puts back the tool's own. |
+| **Restore Factory Hauling** | Forgets the saved hauling and puts back the tool's own. |
+
+Changes you make after saving last until you quit, unless you save again.
 
 ## Related
 

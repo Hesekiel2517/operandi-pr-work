@@ -380,3 +380,85 @@ fn the_haul_icons_menu_changes_and_removes_an_assignment() {
         vec![LEFT_SIDEWAYS]
     );
 }
+
+/// FreeHaul stage 4 (Jason 2026-12-14): Save Hauling as Default writes
+/// the tool's hauls to the data folder and a new session starts with
+/// them; Restore Factory Hauling forgets them.
+#[test]
+fn saved_haul_defaults_come_back_in_the_next_session() {
+    let ctx = Context::default();
+    let mut a = bevel_app(&ctx);
+    let row = operandi_core::haul::row(Tool::Bevel);
+    let middle_up = Slot {
+        button: Button::Middle,
+        axis: Axis::Up,
+    };
+    a.haul_overrides
+        .reassign(BEVEL, row, middle_up, "bevel_segments");
+    pick_from_inset_menu(&mut a, &ctx, "Save Hauling as Default");
+    assert!(a.environment.paths().hauling().exists(), "{}", a.status);
+    // Changed again this session, then Load Default brings back the save.
+    a.haul_overrides.clear_all(BEVEL);
+    pick_from_inset_menu(&mut a, &ctx, "Load Default Hauling");
+    assert_eq!(
+        a.haul_overrides.slots_of(BEVEL, row, "bevel_segments"),
+        vec![middle_up]
+    );
+    // A fresh session reading the same data folder starts with it.
+    a.haul_overrides = Default::default();
+    a.load_saved_hauls();
+    assert_eq!(
+        a.haul_overrides.slots_of(BEVEL, row, "bevel_segments"),
+        vec![middle_up]
+    );
+    pick_from_inset_menu(&mut a, &ctx, "Restore Factory Hauling");
+    assert_eq!(
+        a.haul_overrides.slots_of(BEVEL, row, "bevel_segments"),
+        vec![RIGHT_SIDEWAYS]
+    );
+    a.haul_overrides = Default::default();
+    a.load_saved_hauls();
+    assert!(!a.haul_overrides.touched(BEVEL), "nothing saved any more");
+}
+
+/// Jason 2026-12-14: pointing at a value with no haul shows its empty
+/// icon, so any number can be given one.
+#[test]
+fn pointing_at_a_row_shows_its_empty_haul_icon() {
+    let ctx = Context::default();
+    let mut a = bevel_app(&ctx);
+    a.haul_overrides.clear_all(BEVEL);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    // A number with a haul icon whose own drag doesn't haul it either.
+    let own = |k: &str| {
+        crate::window_layout::tool_form_haul::own_drag_slots(
+            crate::haul_view::Owner::Tool(Tool::Bevel),
+            k,
+        )
+    };
+    let key = a
+        .field_rects
+        .keys()
+        .find(|k| {
+            own(k).is_empty()
+                && ctx
+                    .data(|d| {
+                        d.get_temp::<Rect>(crate::window_layout::tool_form_haul::cell_rect_id(k))
+                    })
+                    .is_some()
+        })
+        .cloned()
+        .expect("Bevel has a number with no haul");
+    let field = a.field_rects[&key];
+    let painted = |out: &egui::FullOutput| out.shapes.len();
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(pos2(5., 5.))]);
+    let away = painted(&draw(&mut a, &ctx, SIZE, vec![]));
+    draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![Event::PointerMoved(field.center())],
+    );
+    let over = painted(&draw(&mut a, &ctx, SIZE, vec![]));
+    assert!(over > away, "the faint mouse is drawn: {away} -> {over}");
+}

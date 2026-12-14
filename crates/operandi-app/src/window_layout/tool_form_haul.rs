@@ -45,6 +45,25 @@ pub(crate) enum CellAsk {
     Unassign(Slot),
     ClearThis,
     ClearAll,
+    /// Save Hauling as Default (FreeHaul stage 4, OH-20).
+    SaveDefault,
+    /// Load Default Hauling: back to the saved default, else the factory.
+    LoadDefault,
+    /// Restore Factory Hauling: forget the saved default.
+    RestoreFactory,
+}
+
+/// What one haul icon shows and offers.
+struct CellState<'a> {
+    /// The slots that drive its value.
+    slots: &'a [Slot],
+    /// Those the tool's own drag drives it with (the menu can't change them).
+    own: &'a [Slot],
+    /// The tool has some haul (Clear All).
+    any: bool,
+    /// The pointer is over the icon's row: an empty icon shows faintly
+    /// (Jason 2026-12-14: a value with no haul shows the icon on hover).
+    row_hot: bool,
 }
 
 /// Where a test finds field `key`'s haul icon.
@@ -184,32 +203,51 @@ impl Operandi {
                 .targets(&owner_id, factory, s)
                 .is_empty()
         });
-        let ask = cell(ui, id, rect, &slots, &own, any);
-        let mut changed = None;
-        match ask {
+        let row_hot = ui.rect_contains_pointer(rect.union(row));
+        let state = CellState {
+            slots: &slots,
+            own: &own,
+            any,
+            row_hot,
+        };
+        let ask = cell(ui, id, rect, &state);
+        self.do_cell_ask(owner, key, label, ask);
+    }
+
+    /// Does what a haul icon asked (`ask`) for field `key` of `owner`.
+    fn do_cell_ask(&mut self, owner: Owner, key: &str, label: &str, ask: CellAsk) {
+        let (owner_id, factory) = (owner.id(), owner.row());
+        let changed = match ask {
             CellAsk::None => return,
             CellAsk::Assign { slot, replace } => {
                 self.haul_overrides
                     .assign(&owner_id, factory, slot, key, replace);
-                changed = Some(slot);
+                Some(slot)
             }
             CellAsk::Reassign(slot) => {
                 self.haul_overrides.reassign(&owner_id, factory, slot, key);
-                changed = Some(slot);
+                Some(slot)
             }
             CellAsk::Unassign(slot) => {
                 self.haul_overrides.unassign(&owner_id, factory, slot, key);
-                self.status = format!("{}: {} no longer hauls it", label, slot_words(slot));
+                self.status = format!("{label}: {} no longer hauls it", slot_words(slot));
+                None
             }
             CellAsk::ClearThis => {
                 self.haul_overrides.clear_value(&owner_id, factory, key);
                 self.status = format!("{label}: no drag hauls it now");
+                None
             }
             CellAsk::ClearAll => {
                 self.haul_overrides.clear_all(&owner_id);
                 self.status = "No drag hauls this tool's values now".into();
+                None
             }
-        }
+            CellAsk::SaveDefault | CellAsk::LoadDefault | CellAsk::RestoreFactory => {
+                self.haul_defaults(owner, ask);
+                None
+            }
+        };
         if let Some(slot) = changed {
             let labels: Vec<String> = self
                 .haul_targets(owner, slot)
@@ -219,15 +257,62 @@ impl Operandi {
             self.status = format!("{} hauls {}", slot_words(slot), labels.join(", "));
         }
     }
+
+    /// FreeHaul stage 4 (OH-20): Save Hauling as Default, Load Default
+    /// Hauling and Restore Factory Hauling for `owner`. Saving and
+    /// restoring write `hauling.json` in the data folder.
+    fn haul_defaults(&mut self, owner: Owner, ask: CellAsk) {
+        let (owner_id, factory) = (owner.id(), owner.row());
+        let write = match ask {
+            CellAsk::SaveDefault => {
+                self.haul_saved
+                    .store(&owner_id, &self.haul_overrides, factory);
+                self.status = "Saved this tool's hauling as its default".into();
+                true
+            }
+            CellAsk::LoadDefault => {
+                self.haul_saved
+                    .load_into(&owner_id, &mut self.haul_overrides);
+                self.status = if self.haul_saved.has(&owner_id) {
+                    "This tool's saved hauling is back".into()
+                } else {
+                    "This tool's factory hauling is back (nothing saved)".into()
+                };
+                false
+            }
+            CellAsk::RestoreFactory => {
+                self.haul_saved.forget(&owner_id);
+                self.haul_overrides.restore(&owner_id);
+                self.status = "This tool's factory hauling is back".into();
+                true
+            }
+            _ => false,
+        };
+        if write {
+            let path = self.environment.paths().hauling();
+            let saved = path
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::write(&path, self.haul_saved.to_json()));
+            if let Err(e) = saved {
+                self.status = format!("Couldn't save hauling defaults: {e}");
+            }
+        }
+    }
+
+    /// At start: each tool's saved hauling replaces its factory hauling.
+    pub(crate) fn load_saved_hauls(&mut self) {
+        let path = self.environment.paths().hauling();
+        let bytes = std::fs::read(path).unwrap_or_default();
+        self.haul_saved = operandi_core::haul::saved::Saved::from_json(&bytes);
+        self.haul_saved.load_all(&mut self.haul_overrides);
+    }
 }
 
-/// Draws one haul icon showing `slots` (the slots that drive its value;
-/// `own`: those the tool's own drag drives it with, which the menu can't
-/// change; `any`: the tool has some haul, for Clear All) and answers what
-/// it asked.
-fn cell(ui: &mut Ui, id: Id, rect: Rect, slots: &[Slot], own: &[Slot], any: bool) -> CellAsk {
+/// Draws one haul icon for `state` and answers what it asked.
+fn cell(ui: &mut Ui, id: Id, rect: Rect, state: &CellState) -> CellAsk {
     let hit = ui.interact(rect, id, Sense::click_and_drag());
-    match slots.first() {
+    match state.slots.first() {
         Some(slot) => paint_haul(
             ui,
             rect,
@@ -235,13 +320,13 @@ fn cell(ui: &mut Ui, id: Id, rect: Rect, slots: &[Slot], own: &[Slot], any: bool
             Some(slot.axis == Axis::Up),
             false,
         ),
-        None if hit.hovered() => paint_haul(ui, rect, None, None, true),
+        None if hit.hovered() || state.row_hot => paint_haul(ui, rect, None, None, true),
         None => {}
     }
-    let hauled = if slots.is_empty() {
+    let hauled = if state.slots.is_empty() {
         String::new()
     } else {
-        let words: Vec<String> = slots.iter().map(|s| slot_words(*s)).collect();
+        let words: Vec<String> = state.slots.iter().map(|s| slot_words(*s)).collect();
         format!("Hauled by: {}\n", words.join(", "))
     };
     let hit = hit.on_hover_text(format!(
@@ -253,35 +338,56 @@ fn cell(ui: &mut Ui, id: Id, rect: Rect, slots: &[Slot], own: &[Slot], any: bool
         None => CellAsk::None,
     };
     haul_menu(&hit).show(|ui| {
-        let tick = |slot| tick_of(slots, own, slot);
-        if let Some(slot) = slot_entries(ui, tick) {
-            ask = match tick(slot) {
-                SlotTick::Off => CellAsk::Reassign(slot),
-                _ => CellAsk::Unassign(slot),
-            };
-        }
-        if ui
-            .gated(
-                crate::unavailable::unless(!slots.is_empty(), "No drag hauls this value"),
-                egui::Button::new("Clear This Hauling Assignment"),
-            )
-            .clicked()
-        {
-            ask = CellAsk::ClearThis;
-            ui.close();
-        }
-        if ui
-            .gated(
-                crate::unavailable::unless(any, "No drag hauls this tool's values"),
-                egui::Button::new("Clear All Hauling Assignments"),
-            )
-            .clicked()
-        {
-            ask = CellAsk::ClearAll;
-            ui.close();
+        if let Some(menu) = menu_entries(ui, state) {
+            ask = menu;
         }
     });
     ask
+}
+
+/// The haul icon's menu (UIC-326): the six slots, the clear entries and
+/// the tool's saved default (FreeHaul stage 4).
+fn menu_entries(ui: &mut Ui, state: &CellState) -> Option<CellAsk> {
+    let tick = |slot| tick_of(state.slots, state.own, slot);
+    if let Some(slot) = slot_entries(ui, tick) {
+        return Some(match tick(slot) {
+            SlotTick::Off => CellAsk::Reassign(slot),
+            _ => CellAsk::Unassign(slot),
+        });
+    }
+    let entries = [
+        (
+            "Clear This Hauling Assignment",
+            crate::unavailable::unless(!state.slots.is_empty(), "No drag hauls this value"),
+            CellAsk::ClearThis,
+        ),
+        (
+            "Clear All Hauling Assignments",
+            crate::unavailable::unless(state.any, "No drag hauls this tool's values"),
+            CellAsk::ClearAll,
+        ),
+    ];
+    let defaults = [
+        ("Save Hauling as Default", CellAsk::SaveDefault),
+        ("Load Default Hauling", CellAsk::LoadDefault),
+        ("Restore Factory Hauling", CellAsk::RestoreFactory),
+    ];
+    let mut picked = None;
+    for (text, why, ask) in entries {
+        if ui.gated(why, egui::Button::new(text)).clicked() {
+            picked = Some(ask);
+        }
+    }
+    ui.separator();
+    for (text, ask) in defaults {
+        if ui.button(text).clicked() {
+            picked = Some(ask);
+        }
+    }
+    if picked.is_some() {
+        ui.close();
+    }
+    picked
 }
 
 /// How the haul menu shows `slot` for a value driven by `slots`, `own`
