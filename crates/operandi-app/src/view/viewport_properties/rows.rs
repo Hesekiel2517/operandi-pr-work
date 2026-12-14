@@ -418,29 +418,31 @@ fn advanced_tab() -> panel::Tab {
     let check = view_check;
     PanelTab::new(
         Tab::Advanced.label(),
-        vec![Section::new(
-            "Effects",
-            vec![
-                Row::number(
-                    key::AMBIENT_INTENSITY,
-                    "Ambient Intensity",
-                    Unit::Percent,
-                    44.,
-                )
-                .range(0., 200.)
-                .tip("Advanced style: how much light the sides facing away from the light get")
-                .not_channel(),
-                Row::colour(key::AMBIENT_COLOR, "Ambient Color", [1.; 3])
-                    .tip("Advanced style: the colour of that light")
+        vec![
+            Section::new(
+                "Effects",
+                vec![
+                    Row::number(
+                        key::AMBIENT_INTENSITY,
+                        "Ambient Intensity",
+                        Unit::Percent,
+                        44.,
+                    )
+                    .range(0., 200.)
+                    .tip("Advanced style: how much light the sides facing away from the light get")
                     .not_channel(),
-                check(
-                    key::SHADOWS,
-                    "Show Shadows",
-                    "Advanced style: shadows from the scene's lights (the view light when there are none)",
-                ),
-            ],
-        ),
-        Section::new("Matcap", matcap_rows())],
+                    Row::colour(key::AMBIENT_COLOR, "Ambient Color", [1.; 3])
+                        .tip("Advanced style: the colour of that light")
+                        .not_channel(),
+                    check(
+                        key::SHADOWS,
+                        "Show Shadows",
+                        "Advanced style: shadows from the scene's lights (the view light when there are none)",
+                    ),
+                ],
+            ),
+            Section::new("Matcap", matcap_rows()),
+        ],
     )
 }
 
