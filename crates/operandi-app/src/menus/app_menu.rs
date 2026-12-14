@@ -913,10 +913,9 @@ mod tests {
             assert!(item.enabled);
             assert_eq!(item.checked, mode == Mode::Polygon);
         }
-        assert_eq!(
-            find(&a, &ctx, mode_line(Mode::Edge)).title,
-            format!("Edges\t{}", crate::menu_chord_text::chord_text("Ctrl+2"))
-        );
+        // The mode entries show no shortcut (Jason, 2026-12-14), even
+        // remapped.
+        assert_eq!(find(&a, &ctx, mode_line(Mode::Edge)).title, "Edges");
         a.show_bindings = true;
         assert!(!find(&a, &ctx, mode_line(Mode::Edge)).enabled);
         a.show_bindings = false;
