@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.pie.open, operandi.pie.assignKey, operandi.pie.export, operandi.pie.import, operandi.form.slot, operandi.form.swap, operandi.form.pick, operandi.form.setIcon, operandi.form.chooseIcon ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.pie.open, operandi.pie.assignKey, operandi.pie.export, operandi.pie.import, operandi.pie.notBuilt, operandi.form.slot, operandi.form.swap, operandi.form.pick, operandi.form.setIcon, operandi.form.chooseIcon ; template: concept ; since: 0.1.0 -->
 # Pie menus
 
 A pie menu is a ring of up to eight commands that opens around the

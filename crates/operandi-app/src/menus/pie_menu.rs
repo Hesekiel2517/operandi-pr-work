@@ -50,9 +50,13 @@ pub const INACTIVE: &str = "pie.inactive";
 /// Shipped with no key, like Falloffs (spec PIE-19..21, PIE-23): a second
 /// shading pie, a second view pie with Maximize, panel popovers and a
 /// quick launcher.
+#[cfg(test)]
 pub const SHADING_STYLES: &str = "pie.shadingStyles";
+#[cfg(test)]
 pub const VIEWPORT: &str = "pie.viewport";
+#[cfg(test)]
 pub const VIEWPORTS: &str = "pie.viewports";
+#[cfg(test)]
 pub const QUICK_LAUNCH: &str = "pie.quickLaunch";
 /// The Layouts pie (layouts stage 2, UIC-18): its slots are the layouts,
 /// so it has no file (`Operandi::layouts_pie`).
@@ -342,6 +346,7 @@ pub fn button_width(text_width: f32, marked: bool) -> f32 {
 
 /// A slot's button width: its label (when shown), its icon, a state mark
 /// and a sub-pie marker each take room (UIC-309, UIC-310).
+#[cfg(test)]
 pub fn slot_width(text_width: Option<f32>, icon: bool, marked: bool, sub: bool) -> f32 {
     slot_width_sized(text_width, icon.then_some(ICON), marked, sub)
 }

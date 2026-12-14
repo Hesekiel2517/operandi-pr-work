@@ -266,7 +266,6 @@ impl Operandi {
                 self.pie_request = Some(id.clone());
                 Ok(format!("Pie {id}"))
             }
-            "operandi.pie.notbuilt" => Err(not_built_reason(rest)),
             "operandi.pie.assignkey" => {
                 let a = bound(name, rest, &["id", "key"])?;
                 let id = a[0].clone().ok_or("Give id: (the pie to bind)")?;
@@ -695,11 +694,16 @@ pub(crate) fn register(r: &mut crate::command_handlers::Commands) {
             "operandi.pie.open",
             "operandi.pie.assignKey",
             "operandi.pie.export",
-            "operandi.pie.notBuilt",
             "operandi.pie.import",
             "operandi.form.slot",
             "operandi.form.swap",
         ],
         |a, c| a.pie_command(c.entry.name, c.rest),
     );
+    // A not-yet-built slot only says so (PIE-T6).
+    crate::command_handlers::on_words(r, &[NOT_BUILT], |a, c| {
+        let why = not_built_reason(c.rest);
+        a.last_failure = Some(why.clone());
+        a.status = why;
+    });
 }
