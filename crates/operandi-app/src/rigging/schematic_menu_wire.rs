@@ -66,9 +66,13 @@ impl Operandi {
         // nodegraph port (NG-188).
         if let (Some(w), None, false, Some(at), Some(t)) =
             (&wire, &target, over_menu, pointer, self.schematic.transform)
-            && w.from.side == Side::Output
         {
-            self.schematic_port_draft(&w.from, at, t);
+            // An input's wire lists the ports it can use instead (NG-189).
+            if w.from.side == Side::Output {
+                self.schematic_port_draft(&w.from, at, t);
+            } else {
+                self.schematic_port_choice_open(&w.from, at, t);
+            }
             return true;
         }
         let (Some(wire), Some(to), false) = (wire, target, over_menu) else {

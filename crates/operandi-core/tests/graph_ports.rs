@@ -117,7 +117,7 @@ fn ng65_move_rename_rescope_and_delete_are_one_undo_step_each_and_save() {
     let id = e.scene.animation.rig.graph_ports[0].id;
     ok(
         &mut e,
-        &format!("operandi.graph.ngPortMove port:{id} workspace:{ws} at:30/50"),
+        &format!("operandi.graph.ngPortMove port:{id} at:30/50"),
     );
     ok(
         &mut e,
@@ -141,4 +141,51 @@ fn ng65_move_rename_rescope_and_delete_are_one_undo_step_each_and_save() {
         &format!("operandi.graph.ngPortSet port:{id} name:{{}}"),
     );
     assert!(err.contains("empty"), "{err}");
+}
+
+#[test]
+fn ng189_a_giving_instance_feeds_inputs_and_can_be_removed() {
+    let mut e = Editor::default();
+    let (a, ws) = scene(&mut e);
+    e.scene.new_mesh().unwrap();
+    let b = e.scene.items.last().unwrap().id;
+    ok(
+        &mut e,
+        &format!("operandi.graph.map node:item:{b} channel:pos.Y as:input"),
+    );
+    ok(
+        &mut e,
+        &format!(
+            "operandi.graph.ngPortAdd workspace:{ws} node:item:{a} channel:pos.X name:H at:0/0"
+        ),
+    );
+    let id = e.scene.animation.rig.graph_ports[0].id;
+    ok(
+        &mut e,
+        &format!(
+            "operandi.graph.ngPortPlace port:{id} workspace:{ws} at:300/0 feeds:item:{b}|pos.Y"
+        ),
+    );
+    let i = &e.scene.animation.rig.graph_ports[0].instances[1];
+    assert!(!i.receiving);
+    assert_eq!(i.feeds, [format!("item:{b}|pos.Y")]);
+    // Never back into its own source's node.
+    let err = refused(
+        &mut e,
+        &format!("operandi.graph.ngPortFeed port:{id} instance:1 feeds:item:{a}|pos.X"),
+    );
+    assert!(err.contains("node it comes from"), "{err}");
+    // The receiving instance can't be unplaced, nor feed.
+    let err = refused(
+        &mut e,
+        &format!("operandi.graph.ngPortUnplace port:{id} instance:0"),
+    );
+    assert!(err.contains("receiving"), "{err}");
+    ok(
+        &mut e,
+        &format!("operandi.graph.ngPortUnplace port:{id} instance:1"),
+    );
+    assert_eq!(e.scene.animation.rig.graph_ports[0].instances.len(), 1);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene.animation.rig.graph_ports[0].instances.len(), 2);
 }

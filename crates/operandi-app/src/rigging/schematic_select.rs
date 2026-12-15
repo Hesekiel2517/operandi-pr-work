@@ -202,11 +202,13 @@ impl Operandi {
     ) {
         let wires = std::mem::take(&mut self.schematic.selected_wires);
         let picked = std::mem::take(&mut self.schematic.selected_nodes);
-        // Selected nodegraph port instances delete their port (NG-69).
-        let ports: Vec<u64> = picked
+        // Selected nodegraph port instances (NG-69, NG-189).
+        let port_keys: Vec<String> = picked
             .iter()
-            .filter_map(|k| operandi_core::rigging::graph_ports::parse_key(k))
+            .filter(|k| operandi_core::rigging::graph_ports::parse_key(k).is_some())
+            .cloned()
             .collect();
+        let ports = self.schematic_port_delete_lines(view, &port_keys);
         let nodes: Vec<String> = picked
             .into_iter()
             .filter(|k| view.positions.contains_key(k))
@@ -214,12 +216,11 @@ impl Operandi {
         let mut out: Vec<String> = wires.iter().map(unwire_line).collect();
         let mut status = vec![];
         if !ports.is_empty() {
-            out.extend(
-                ports
-                    .iter()
-                    .map(|id| format!("operandi.graph.ngPortRemove port:{id}")),
-            );
-            status.push(format!("deleted {} nodegraph port(s)", ports.len()));
+            out.extend(ports);
+            status.push(format!(
+                "deleted {} nodegraph port instance(s)",
+                port_keys.len()
+            ));
         }
         if !wires.is_empty() {
             status.push(format!("deleted {} wire(s)", wires.len()));

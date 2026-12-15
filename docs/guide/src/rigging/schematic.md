@@ -83,8 +83,10 @@ A nodegraph port carries the value of one output across the page, so other nodes
 
 - Drag a wire from an output (or from a channel's dot in a node's **OUT** menu) and let go on empty background. A small window asks for the port's **name** (it starts as the node and channel, such as "Camera 1 pos.X") and whether it is **Local** (used on this level only) or **Global** (also inside the groups on this level). **Create** (or Enter) makes it where you let go, in one undo step; **Cancel** or Esc changes nothing.
 - The port is drawn as a small box with its name, its dot wired from the output it carries and ringed with a dashed circle; a global port's ring is wider.
-- Drag it to move it. Select it and press Delete to delete the port.
-- Using a port from other nodes comes next.
+- To use a port, open a node's **IN** menu, drag a channel's dot and let go on empty background: a list of the level's ports opens (type to search). Pick one and a second instance of the port appears there, wired to that input, in one undo step. Ports that come from the same node are greyed (it would read itself back).
+- Drag from that instance's dot to other inputs to feed them too.
+- The rig keeps an ordinary wire from the port's source to each input; the page draws it through the instance instead.
+- Drag an instance to move it; its dashed ring moves with it. Select an instance and press Delete: a second instance goes with the wires it stands for; the first one (the one wired from the source) deletes the whole port and all its wires.
 
 ## Select, move and cut
 

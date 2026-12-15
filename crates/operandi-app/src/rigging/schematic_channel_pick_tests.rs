@@ -285,7 +285,12 @@ fn ng188_a_menu_wire_let_go_on_empty_background_asks_for_a_nodegraph_port() {
         vec![button(dot, PointerButton::Primary, true, Modifiers::NONE)],
         vec![eframe::egui::Event::PointerMoved(empty)],
         vec![],
-        vec![button(empty, PointerButton::Primary, false, Modifiers::NONE)],
+        vec![button(
+            empty,
+            PointerButton::Primary,
+            false,
+            Modifiers::NONE,
+        )],
         vec![],
     ] {
         rig.frame(events);
@@ -311,7 +316,10 @@ fn ng188_a_menu_wire_let_go_on_empty_background_asks_for_a_nodegraph_port() {
         .find(|l| l.starts_with("operandi.graph.ngPortAdd"))
         .unwrap_or_else(|| panic!("a port is made: {lines:?}"));
     assert!(add.contains(&format!("node:{item}")), "{add}");
-    assert!(add.contains("pos.Y") && add.contains("scope:global"), "{add}");
+    assert!(
+        add.contains("pos.Y") && add.contains("scope:global"),
+        "{add}"
+    );
     assert!(!add.contains("refused"), "{add} ({})", rig.s.a.status);
     let ports = &rig.s.a.editor.scene.animation.rig.graph_ports;
     assert_eq!(ports.len(), 1, "{lines:?}");
@@ -345,4 +353,66 @@ fn ng188_esc_closes_the_port_dialog_and_changes_nothing() {
     let lines = rig.frame(vec![key(Key::Escape)]).1;
     assert!(lines.is_empty(), "{lines:?}");
     assert!(rig.s.a.schematic.port_draft.is_none());
+}
+
+#[test]
+fn ng189_an_input_picks_a_port_from_the_list_and_gets_a_giving_instance() {
+    let mut rig = Rig::compact();
+    let (item, piece) = (rig.item(0), rig.piece_key());
+    let ws = rig.s.a.editor.scene.animation.rig.workspaces[0].id;
+    for line in [
+        format!("operandi.graph.map node:{item} channel:pos.Y as:output"),
+        format!("operandi.graph.ngPortAdd workspace:{ws} node:{item} channel:pos.Y name:Lift at:400/40"),
+    ] {
+        rig.s.a.execute(&line);
+    }
+    let id = rig.s.a.editor.scene.animation.rig.graph_ports[0].id;
+    rig.s.a.schematic.port_choice = Some(super::schematic_ng_ports::PortChoice {
+        to: crate::node_canvas::model::PortRef::new(
+            &piece,
+            "B",
+            crate::node_canvas::model::Side::Input,
+        ),
+        at: [420., 200.],
+        screen: Pos2::new(300., 300.),
+        search: String::new(),
+    });
+    rig.frame(vec![]);
+    let row = rig
+        .texts()
+        .into_iter()
+        .filter(|(t, _)| t == "Lift")
+        .map(|(_, r)| r.center())
+        .last()
+        .expect("Lift in the list");
+    let mut lines = vec![];
+    for events in [
+        vec![eframe::egui::Event::PointerMoved(row)],
+        vec![button(row, PointerButton::Primary, true, Modifiers::NONE)],
+        vec![button(row, PointerButton::Primary, false, Modifiers::NONE)],
+        vec![],
+    ] {
+        lines.extend(rig.frame(events).1);
+    }
+    assert!(
+        lines.iter().any(|l| l.contains("B=") && l.contains("pos.Y")),
+        "the rig wire from the source: {lines:?} ({})",
+        rig.s.a.status
+    );
+    let p = &rig.s.a.editor.scene.animation.rig.graph_ports[0];
+    assert_eq!(p.instances.len(), 2, "{lines:?} ({})", rig.s.a.status);
+    assert_eq!(p.instances[1].feeds, [format!("{piece}|B")]);
+    assert!(rig.s.a.schematic.port_choice.is_none(), "the list closes");
+    // Two instances on the page, under the same name.
+    rig.frame(vec![]);
+    assert_eq!(rig.texts().iter().filter(|(t, _)| t == "Lift").count(), 2);
+    // Delete on the giving instance takes it and its wire away.
+    rig.s.a.schematic.selected_nodes = [format!("ngport:{id}.1")].into_iter().collect();
+    let lines = rig.frame(vec![key(Key::Delete)]).1;
+    assert!(lines.iter().any(|l| l.contains("ngPortUnplace")), "{lines:?}");
+    assert!(lines.iter().any(|l| l.contains("operandi.rig.unwire")), "{lines:?}");
+    assert_eq!(
+        rig.s.a.editor.scene.animation.rig.graph_ports[0].instances.len(),
+        1
+    );
 }

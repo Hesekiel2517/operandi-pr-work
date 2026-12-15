@@ -497,12 +497,17 @@ impl Operandi {
             .filter_map(|n| Some((n.key.as_str(), n.detail.as_deref()?)))
             .collect();
         let weak = ui.visuals().weak_text_color();
-        let mut extras = |_: &mut Ui, f: BoxFrame| paint_detail(&f, &details, &metrics, weak);
+        let rings = super::schematic_ng_ports::rings(&self.editor.scene);
+        let mut extras = |_: &mut Ui, f: BoxFrame| {
+            paint_detail(&f, &details, &metrics, weak);
+            if let Some((global, receiving)) = rings.get(f.canvas_box.id.0.as_str()) {
+                super::schematic_ng_ports::paint_ring(&f, *global, *receiving);
+            }
+        };
         let state = &mut self.schematic.canvas;
         let shown = show_with_box_extras(ui, state, &mut canvas_view, &input, fit, &mut extras);
         self.schematic
             .set_view(page, canvas_view.pan, canvas_view.zoom);
-        super::schematic_ng_ports::paint_rings(ui, &self.editor.scene, page, shown.transform);
         self.schematic.transform = Some(shown.transform);
         self.schematic_dropped_channels(ui, &shown, &built, page, view, lines);
         self.schematic_dropped_items(ui, &shown, page, view, lines);
@@ -667,6 +672,11 @@ impl Operandi {
                     drop: WireDrop::Compatible { to },
                     ..
                 } if to.side == Side::Input => {
+                    // From a nodegraph port's giving instance: one more
+                    // input fed from it (NG-189).
+                    if self.schematic_port_dropped(page, view, from, to, lines) {
+                        continue;
+                    }
                     let pointer = shown.response.hover_pos();
                     let model = &view.schematic;
                     let (from_key, to_key) = (&from.node.0, &to.node.0);
@@ -680,7 +690,7 @@ impl Operandi {
                     from,
                     lifted: None,
                     drop: WireDrop::Empty,
-                } => {
+                } if operandi_core::rigging::graph_ports::parse_key(&from.node.0).is_none() => {
                     if let Some(at) = shown.response.ctx.input(|i| i.pointer.latest_pos()) {
                         self.schematic_port_draft(from, at, shown.transform);
                     }

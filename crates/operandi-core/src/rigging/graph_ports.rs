@@ -11,8 +11,13 @@
 //! instance, `operandi.graph.ngPortRemove` deletes the port. The port is
 //! graph data: it never changes a result (NG-67).
 //!
-//! Provisional: giving instances (NG-189), binding again (NG-69), port
-//! links (NG-127d) and groups' scope (NG-66, NG-68) come next.
+//! Giving instances (NG-189): `operandi.graph.ngPortPlace` puts one on a
+//! page feeding inputs, `ngPortFeed` adds inputs to it, `ngPortUnplace`
+//! removes it. The wires themselves are ordinary rig wires from the
+//! source (NG-67), made by the same command line in one undo step.
+//!
+//! Provisional: binding again (NG-69), port links (NG-127d) and groups'
+//! scope (NG-66, NG-68) come next.
 
 use crate::Editor;
 use crate::Scene;
@@ -50,16 +55,27 @@ pub struct PortInstance {
     /// The one instance wired from the source (NG-65).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub receiving: bool,
+    /// A giving instance's inputs, as `node|channel` (NG-65). Each also
+    /// has an ordinary wire from the source in the rig (NG-67); the
+    /// instance only stands for it on the page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub feeds: Vec<String>,
 }
 
-/// The canvas key of a port's instance: `ngport:<id>`.
-pub fn instance_key(port: u64) -> String {
-    format!("ngport:{port}")
+/// The canvas key of a port's instance: `ngport:<id>.<index>`.
+pub fn instance_key(port: u64, instance: usize) -> String {
+    format!("ngport:{port}.{instance}")
 }
 
-/// The port id in an instance key.
-pub fn parse_key(key: &str) -> Option<u64> {
-    key.strip_prefix("ngport:")?.parse().ok()
+/// The port id and instance index in an instance key.
+pub fn parse_key(key: &str) -> Option<(u64, usize)> {
+    let (port, i) = key.strip_prefix("ngport:")?.split_once('.')?;
+    Some((port.parse().ok()?, i.parse().ok()?))
+}
+
+/// A feed's `node|channel` text.
+pub fn feed(node: &str, channel: &str) -> String {
+    format!("{node}|{channel}")
 }
 
 /// The longest port name, in bytes, as other names in the scene.
@@ -158,6 +174,50 @@ fn port_arg(e: &Editor, a: &Args) -> Result<u64, String> {
     }
 }
 
+fn port_ref(scene: &Scene, id: u64) -> &GraphPort {
+    ports(scene).iter().find(|p| p.id == id).expect("checked")
+}
+
+/// `port:` and `instance:` (an index, 0 when not given).
+fn instance_arg(e: &Editor, a: &Args) -> Result<(u64, usize), String> {
+    let id = port_arg(e, a)?;
+    let n = id_arg(a, "instance")?.unwrap_or(0) as usize;
+    if n < port_ref(&e.scene, id).instances.len() {
+        Ok((id, n))
+    } else {
+        Err(format!("Nodegraph port {id} has no instance {n}"))
+    }
+}
+
+/// `feeds:node|channel,...`: inputs on the rig level, never the port's
+/// own source node (it would read itself back).
+fn feeds_arg(e: &Editor, a: &Args, id: u64) -> Result<Vec<String>, String> {
+    let Some(list) = text(a, "feeds")? else {
+        return Ok(Vec::new());
+    };
+    let source = port_ref(&e.scene, id).node.clone();
+    let model = rig_schematic::build_with_drivers(&e.scene, &e.eval.driver_catalog());
+    let mut out = Vec::new();
+    for part in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let (node, channel) = part
+            .split_once('|')
+            .ok_or_else(|| format!("Feeds are node|channel, such as piece:7|A, not {part}"))?;
+        if node == source {
+            return Err("A port can't feed the node it comes from".into());
+        }
+        let n = model
+            .nodes
+            .iter()
+            .find(|n| n.key == node)
+            .ok_or_else(|| format!("No node {node} on the rig level"))?;
+        if !n.inputs.iter().any(|i| i == channel) {
+            return Err(format!("{} has no input {channel}", n.label));
+        }
+        out.push(feed(node, channel));
+    }
+    Ok(out)
+}
+
 fn port_mut(scene: &mut Scene, id: u64) -> &mut GraphPort {
     scene
         .animation
@@ -220,7 +280,8 @@ fn workspace_arg(e: &Editor, a: &Args) -> Result<u64, String> {
     }
 }
 
-/// `operandi.graph.ngPortAdd`, `ngPortMove`, `ngPortRemove`, `ngPortSet`.
+/// `operandi.graph.ngPortAdd`, `ngPortPlace`, `ngPortFeed`, `ngPortMove`,
+/// `ngPortUnplace`, `ngPortRemove`, `ngPortSet`.
 pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<crate::Command>, String> {
     match name {
         "operandi.graph.ngPortAdd" => {
@@ -246,23 +307,66 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<crate::Command
                         x,
                         y,
                         receiving: true,
+                        feeds: Vec::new(),
                     }],
                 });
                 Ok(true)
             })?;
         }
         "operandi.graph.ngPortMove" => {
-            let id = port_arg(e, a)?;
-            let ws = workspace_arg(e, a)?;
+            let (id, n) = instance_arg(e, a)?;
             let [x, y] = at_arg(a)?;
             e.anim_step("Move Nodegraph Port", |e| {
-                let p = port_mut(&mut e.scene, id);
-                let Some(i) = p.instances.iter_mut().find(|i| i.workspace == ws) else {
-                    return Err("That port has no instance on this workspace".into());
-                };
+                let i = &mut port_mut(&mut e.scene, id).instances[n];
                 let changed = i.x != x || i.y != y;
                 (i.x, i.y) = (x, y);
                 Ok(changed)
+            })?;
+        }
+        "operandi.graph.ngPortPlace" => {
+            let id = port_arg(e, a)?;
+            let ws = workspace_arg(e, a)?;
+            let [x, y] = at_arg(a)?;
+            let feeds = feeds_arg(e, a, id)?;
+            e.anim_step("Place Nodegraph Port", |e| {
+                port_mut(&mut e.scene, id).instances.push(PortInstance {
+                    workspace: ws,
+                    x,
+                    y,
+                    receiving: false,
+                    feeds,
+                });
+                Ok(true)
+            })?;
+        }
+        "operandi.graph.ngPortFeed" => {
+            let (id, n) = instance_arg(e, a)?;
+            let feeds = feeds_arg(e, a, id)?;
+            if port_ref(&e.scene, id).instances[n].receiving {
+                return Err(
+                    "The receiving instance takes the source; feed inputs from another instance"
+                        .into(),
+                );
+            }
+            e.anim_step("Feed from Nodegraph Port", |e| {
+                let i = &mut port_mut(&mut e.scene, id).instances[n];
+                let before = i.feeds.len();
+                for f in feeds {
+                    if !i.feeds.contains(&f) {
+                        i.feeds.push(f);
+                    }
+                }
+                Ok(i.feeds.len() != before)
+            })?;
+        }
+        "operandi.graph.ngPortUnplace" => {
+            let (id, n) = instance_arg(e, a)?;
+            if port_ref(&e.scene, id).instances[n].receiving {
+                return Err("That is the receiving instance: delete the port instead".into());
+            }
+            e.anim_step("Remove Nodegraph Port Instance", |e| {
+                port_mut(&mut e.scene, id).instances.remove(n);
+                Ok(true)
             })?;
         }
         "operandi.graph.ngPortSet" => {

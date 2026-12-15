@@ -632,14 +632,53 @@ pub(super) const COMMANDS: &[Entry] = &[
             "Move the port's instance on the workspace to at, one undo step. Never changes a result.",
             &[
             jreq("port", "integer", "The port id."),
-            jreq("workspace", "integer", "The workspace id."),
+            jopt("instance", "integer", "Which instance (0, the receiving one, by default)."),
             jreq("at", "string", "The new place: x/y."),
         ],
             crate::rigging::graph_ports::run,
         )
         .undo()
         .operandi()
-        .example("operandi.graph.ngPortMove port:52 workspace:40 at:240/80"),
+        .example("operandi.graph.ngPortMove port:52 instance:1 at:240/80"),
+    script("operandi.graph.ngPortPlace", Items, "Places a giving instance of a nodegraph port on a Schematic workspace, feeding inputs (node graph, NG-189).")
+        .on_editor(
+            "Place a giving instance of the port at at on the workspace, one undo step; feeds lists the inputs it stands for (each also needs its ordinary wire from the port's source, NG-67). Refused for the source's own node or a missing input.",
+            &[
+            jreq("port", "integer", "The port id."),
+            jreq("workspace", "integer", "The workspace id."),
+            jreq("at", "string", "Where the instance goes on the page: x/y."),
+            jopt("feeds", "string", "Inputs it feeds, node|channel, comma-separated: piece:7|A."),
+        ],
+            crate::rigging::graph_ports::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.ngPortPlace port:52 workspace:40 at:300/120 feeds:piece:7|A"),
+    script("operandi.graph.ngPortFeed", Items, "Adds inputs to a nodegraph port's giving instance (node graph, NG-189).")
+        .on_editor(
+            "Add inputs the giving instance feeds, one undo step (each also needs its ordinary wire from the port's source). Refused on the receiving instance.",
+            &[
+            jreq("port", "integer", "The port id."),
+            jreq("instance", "integer", "The giving instance."),
+            jreq("feeds", "string", "Inputs, node|channel, comma-separated."),
+        ],
+            crate::rigging::graph_ports::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.ngPortFeed port:52 instance:1 feeds:piece:9|B"),
+    script("operandi.graph.ngPortUnplace", Items, "Removes a nodegraph port's giving instance (node graph, NG-189).")
+        .on_editor(
+            "Remove the giving instance, one undo step; its wires are removed separately. Refused on the receiving instance (delete the port instead).",
+            &[
+            jreq("port", "integer", "The port id."),
+            jreq("instance", "integer", "The giving instance."),
+        ],
+            crate::rigging::graph_ports::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.ngPortUnplace port:52 instance:1"),
     script("operandi.graph.ngPortRemove", Items, "Deletes a nodegraph port and all its instances (node graph, NG-69).")
         .on_editor(
             "Delete the port and its instances, one undo step.",
