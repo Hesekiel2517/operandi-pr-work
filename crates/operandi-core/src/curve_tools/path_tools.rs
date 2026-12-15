@@ -68,7 +68,8 @@ impl PathKind {
 }
 
 /// Path Steps (CX-02 starting values).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct PathSteps {
     /// Sweep: sections after the first. Clone: copies along the path, the
     /// source included (SPEC-CURVE-CLONE CC-01, Q3 provisional).
@@ -98,7 +99,8 @@ impl Default for PathSteps {
 }
 
 /// The path itself and its own options (CX-02).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct PathCurve {
     pub kind: PathKind,
     /// World positions. Bezier stores anchors and handles in `curves`'
@@ -148,7 +150,8 @@ impl PathCurve {
 }
 
 /// The Sweep effector (CX-02).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct SweepEffector {
     /// On: the result faces out of the swept solid (provisional, CX-Q5).
     pub invert: bool,
@@ -175,7 +178,7 @@ impl Default for SweepEffector {
 }
 
 /// Where a Clone copy is held when it is placed and turned (CX-21).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ScalePivot {
     /// The bottom centre of the source's bounding box (lowest Y).
     #[default]
@@ -184,7 +187,8 @@ pub enum ScalePivot {
 }
 
 /// The Clone effector (CX-02).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct CloneEffector {
     pub copies: Copies,
     /// Scale of the last copy, 1 = 100%.
@@ -208,7 +212,8 @@ impl Default for CloneEffector {
 
 /// One path tool's settings: generator plus both effectors (each tool
 /// uses one).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct PathTool {
     pub curve: PathCurve,
     pub steps: PathSteps,

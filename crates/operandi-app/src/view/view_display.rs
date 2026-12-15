@@ -320,6 +320,12 @@ pub struct Drawing {
     /// BD-13 Show Backdrop: off hides every Backdrop in this view.
     #[serde(default = "shown")]
     pub backdrops: bool,
+    /// BD-70..76 Backdrop Overlay: Backdrop pictures draw on top of the
+    /// meshes, their wireframes and the grid in this view, mixed by each
+    /// Backdrop's own Transparency (BD-73). Off by default; Show Backdrop
+    /// off still hides them (BD-76).
+    #[serde(default)]
+    pub backdrop_overlay: bool,
     /// Show Symmetry Plane: with Symmetry on, the plane's outline across
     /// the active mesh (symmetry section 8's seam guide). Off hides only
     /// the outline; Symmetry stays on (Jason, 2026-11-14).
@@ -521,6 +527,7 @@ impl Default for Drawing {
             inactive_same_as_active: false,
             inactive_invisible: false,
             backdrops: true,
+            backdrop_overlay: false,
             symmetry_plane: true,
             cameras: show_cameras(),
             lights: show_lights(),

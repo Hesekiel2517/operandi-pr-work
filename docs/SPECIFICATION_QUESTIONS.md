@@ -887,7 +887,8 @@ Provisional, for Jason to take back:
   Auto Weld merges new points that land on another point; Parallel off
   moves the Offset along the side edges; Use Material names the new
   polygons. Options and Segments/Round Level/Depth are kept between uses of
-  each tool; the width starts at zero. Square/Sharp and Width at junctions
+  each tool; the width starts at zero (superseded 2026-12-14 by TLM-01/02,
+  #1424: the width is kept too). Square/Sharp and Width at junctions
   follow the single-edge rules.
 - EBC-Q11 (new, Jason 2026-11-03): on a 2×2-segment cube, Edge Bevel of
   an edge from a face centre to an edge midpoint is refused by the
@@ -1180,6 +1181,22 @@ New questions:
   don't count. Flip mirrors U (u → 1 − u). Perspective, the free
   Orthographic view and camera views keep world X/Y even when they show a
   Backdrop. The view is the one of the most recent captured point.
+
+### Backdrop Overlay BD-70..78 — 2026-12-14 (provisional readings)
+
+Spec: backdrop-overlay-2026-12-14 (#1415). Its open questions reuse the
+numbers BD-Q12..15; they are listed here as BD-Q12o..15o.
+
+- **BD-Q12o** The view's own background-imagery settings: not built; only
+  the Backdrop item's Transparency mixes an overlaid picture (as proposed).
+- **BD-Q13o** Clicking through an overlaid picture still picks the mesh
+  under it: the picture is display only.
+- **BD-Q14o** Perspective with Overlay on: pictures on top, as in the
+  axis views.
+- **BD-Q15o** Selection highlights (this frame's components, rollover,
+  dots) draw over an overlaid picture; cached wireframes go under it.
+- **BD-Q16o** The reference's command for the switch isn't in the name
+  map, so it is `operandi.view3d.backdropOverlay` for now.
 
 ## New primitives: Torus, Capsule, Arc, Tube — 2026-11-04 (provisional readings)
 
@@ -11979,3 +11996,24 @@ The original Base property detects the `rootMotion` piece. Import currently dete
 - **DH-Q1 (CL-41).** Clone's arrows follow the action axis in the reference (Element tilted them). Built world-aligned for now, the spec's LIKELY reading for a world action axis; following the Action Axis is a follow-up.
 - **DH-Q2 (RA-41, MR-61, CL-46, SC-05).** Kept as before or as the spec's provisional reading: Radial Array's End Angle grip stays; Mirror's Up cross still hinges Angle; Clone right-drag count stays (CL-22); Scatter's centre grip moves Center in the view plane.
 - **Not built yet:** CL-45 / AR-45 rows (Independent Rotation, Angle Snap, Array Rotate; behaviour not probed), SC-06 per-copy tripods (optional), Curve Clone's right-drag Closed and middle-drag delete (CVC-03).
+
+## Drag feel: vertical boost and slip tolerance (DF-xx, Jason 2026-12-14, approved departure)
+
+One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for any tools that use hauling", no per-tool fixes). Every viewport drag that turns pointer travel into numbers goes through it: hauls (FreeHaul, right/middle drags, `Tracker::update` takes a `Feel`), Channel Haul, a tool's drag off its handles, and the numeric drags (Spike, Bridge segments, Polygon Reduction). A test fails if one of those paths stops calling it.
+
+- **DF-01** Up/down travel counts 1.75×. Preference: Tool Handles > Vertical Drag Boost.
+- **DF-02** Two-value drags off the handles (Bevel, Edge Bevel, Edge/Vertex Extrude; both values move at once, DT-Q19) take their first clear direction (past `AXIS_LOCK_PX`) as the main one. The other direction is ignored while the pointer stays within 20° of it (at least 40 px near the press) and counts from the cone's edge after that, no jump. A fixed allowance alone (even 60 px) still let long sideways drags miter at the end. Preferences: Drag Slip Tolerance, Drag Slip Angle. Hauls already drive one direction only.
+- **DF-03** Nothing moves until the direction is picked (the first 4 px); before, those pixels nudged Mitering for a moment.
+- **DF-04** Left out on purpose: handle drags (the handle stays under the pointer), drags that move geometry with the pointer (Edge Extend, Vertex Tear, free Move), drawing shapes and tube points, the free Rotate drag (two rotation axes; ask Jason), and panel field scrubs (sideways only, their own Shift/Ctrl speeds).
+- **DF-05** Defaults 1.75×, 40 px, 20° are Jason's picks after tuning with a temporary slider window (removed). Distances are egui points (logical), so screen scale doesn't change the feel.
+
+### Tools remember their settings (tool-memory-2026-12-14, #1424, provisional)
+
+- **TLM-04 action centre per tool.** AC-3 says Rotate's action centre doesn't change Move's. Operandi keeps one action centre for all tools (AC rules; its Last Selected default is already remembered across restarts), so only each tool's own options are per tool. Starting state: Rotate with Origin, then pick Move. Unclear: is the action centre really kept per toolbar entry, or is AC-3 a reading of the stored tool records?
+- **TLM-04 toolbar preset rows.** A preset row (Soft Move, Scale Absolute, the Duplicate rows ...) starts from the row's values every time and its drop isn't kept as the tool's memory. Unclear: does each row keep its own last values?
+- **TLM-06 / TLM-Q1 amounts.** Move, Rotate, Scale, Transform, Tweak, Push, Edge and Vertex Slide, Edge Weight and Edge Relax start each use with no amount; every other tool (Bevel, Inset, Extrude, Bend ...) keeps its amounts as AC-1 shows. Confirm the list.
+- **Not built yet:** Lock (TLM-12, TLM-Q2), the shared Lock UVs / Update Morphs switches (TLM-05: Operandi has no such shared switches yet), falloff settings per falloff type beyond Linear and Radial, and sculpt brush values (TLM-Q3; the sculpt panel keeps its own settings file).
+
+### Edge Bevel Square corners (EBQ-01..09, 2026-12-14, provisional)
+
+- **EBQ-Q2.** Only Inset mode, Square, Round Level 0, Mitering Offset 0 was measured (Jason's cylinder with boxes, matched exactly). Sharp, Width mode, Mitering Offset above 0 and falloff weights use the same rule: where two or more strips meet, the old point stays and each strip's middle row ends the Inset (times the point's weight) along its edge. *Provisional.*

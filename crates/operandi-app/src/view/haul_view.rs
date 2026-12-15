@@ -654,7 +654,9 @@ impl Operandi {
 
     /// The pointer moved to `pos` during a haul.
     pub(crate) fn haul_move(&mut self, drag: &mut HaulDrag, pos: Pos2) {
-        let Some((axis, distance)) = drag.tracker.update([pos.x, pos.y]) else {
+        // DF-01: up/down hauls get the user's boost.
+        let feel = self.drag_feel();
+        let Some((axis, distance)) = drag.tracker.update([pos.x, pos.y], &feel) else {
             return;
         };
         drag.started = true;

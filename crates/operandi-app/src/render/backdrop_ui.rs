@@ -287,14 +287,18 @@ impl Operandi {
         r: Rect,
     ) -> (crate::backdrop_gpu::Frame, Vec<Placeholder>) {
         let kind = view_kind(self.camera.view);
+        let overlay = self.display.settings.drawing.backdrop_overlay;
         let mut frame = crate::backdrop_gpu::Frame {
             camera: crate::gpu_scene::camera_uniform(&self.camera, r, false),
             items: Vec::new(),
-            over_meshes: pictures_over_meshes(
-                kind,
-                self.camera.through,
-                crate::original_compatible::is_original(PERSPECTIVE_OVER),
-            ),
+            // Backdrop Overlay (BD-72) already draws them over everything.
+            over_meshes: !overlay
+                && pictures_over_meshes(
+                    kind,
+                    self.camera.through,
+                    crate::original_compatible::is_original(PERSPECTIVE_OVER),
+                ),
+            overlay,
         };
         let mut placeholders = Vec::new();
         // CP-V26: a camera's Background Image goes under every Backdrop.
@@ -1317,6 +1321,29 @@ mod tests {
         a.run(Command::Visibility(id));
         assert!(a.backdrop_frame(r).0.items.is_empty());
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn backdrop_overlay_is_per_view_and_off_by_default() {
+        // BD-70..75, AC-1/AC-3: the view's switch reaches the card's frame
+        // for that view only, and replaces the A5 depth trick.
+        let mut a = Operandi::empty();
+        let r = Rect::from_min_size(Pos2::ZERO, vec2(800., 600.));
+        assert!(!a.display.settings.drawing.backdrop_overlay);
+        assert!(!a.backdrop_frame(r).0.overlay);
+        a.display.settings.drawing.backdrop_overlay = true;
+        a.camera.view = View::Perspective;
+        let frame = a.backdrop_frame(r).0;
+        assert!(frame.overlay);
+        assert!(!frame.over_meshes);
+        // Saved views from before the switch read it as off.
+        let mut saved = serde_json::to_value(crate::view_display::Settings::default()).unwrap();
+        saved["drawing"]
+            .as_object_mut()
+            .unwrap()
+            .remove("backdrop_overlay");
+        let old: crate::view_display::Settings = serde_json::from_value(saved).unwrap();
+        assert!(!old.drawing.backdrop_overlay);
     }
 
     #[test]

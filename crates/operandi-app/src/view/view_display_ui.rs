@@ -130,6 +130,12 @@ impl Operandi {
             ui.checkbox(&mut d.grid, "Show Grid");
             ui.checkbox(&mut d.backdrops, "Show Backdrop")
                 .on_hover_text("Off hides every Backdrop in this view only");
+            let why = crate::unavailable::unless(d.backdrops, "Turn on Show Backdrop first");
+            ui.gated(
+                why,
+                egui::Checkbox::new(&mut d.backdrop_overlay, "Backdrop Overlay"),
+            )
+            .on_hover_text("Backdrops draw on top of the meshes and grid in this view (BD-72)");
             ui.checkbox(&mut d.cameras, "Show Cameras")
                 .on_hover_text("Draw cameras in this view (off by default)");
             ui.checkbox(&mut d.lights, "Show Lights")

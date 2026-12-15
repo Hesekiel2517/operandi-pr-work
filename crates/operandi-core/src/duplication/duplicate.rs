@@ -28,7 +28,8 @@ pub const WELD_EXACT: f64 = 1e-6;
 pub const NOTHING_TO_COPY: &str = "Nothing to copy: select polygons or an item.";
 
 /// The Copies copier's options (DS-20..23).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Copies {
     pub replace_source: bool,
     pub flip: bool,
@@ -51,7 +52,7 @@ impl Default for Copies {
 }
 
 /// Mirror's plane modes (MR-23). Three Points is later (MR-24).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MirrorMode {
     #[default]
     Axis,
@@ -59,7 +60,8 @@ pub enum MirrorMode {
 }
 
 /// Mirror: the plane placer and its copier (BEHAVIOR-MIRROR.md).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Mirror {
     /// 0 X, 1 Y, 2 Z: the plane's facing direction (MR-20).
     pub axis: usize,
@@ -155,7 +157,8 @@ impl Mirror {
 }
 
 /// Clone: copies in a line (BEHAVIOR-CLONE.md).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct CloneLine {
     /// Copies made, not counting the original (CL-10).
     pub count: u32,
@@ -184,7 +187,8 @@ impl Default for CloneLine {
 }
 
 /// Array: copies in a 3D grid (BEHAVIOR-ARRAY.md).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Array {
     /// Cells along X, Y, Z, the original's included (AR-10).
     pub count: [u32; 3],
@@ -210,7 +214,7 @@ impl Default for Array {
 }
 
 /// The Circle placer Lathe and Radial Array share (LT section 3).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Circle {
     /// Lathe: segments; Radial Array: pieces, the original included.
     pub count: u32,
@@ -279,7 +283,8 @@ impl Circle {
 }
 
 /// Radial Array (BEHAVIOR-RADIAL-ARRAY.md).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct RadialArray {
     pub circle: Circle,
     pub copies: Copies,
@@ -294,7 +299,7 @@ impl Default for RadialArray {
 }
 
 /// Which UV direction runs round the axis (LT-27).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum UvsAround {
     #[default]
     U,
@@ -302,7 +307,8 @@ pub enum UvsAround {
 }
 
 /// Lathe's Sweep copier (LT section 3).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Sweep {
     pub flip: bool,
     pub cap_start: bool,
@@ -322,7 +328,8 @@ impl Default for Sweep {
 }
 
 /// Lathe (BEHAVIOR-LATHE.md).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Lathe {
     pub circle: Circle,
     pub sweep: Sweep,
@@ -338,7 +345,8 @@ impl Default for Lathe {
 
 /// Every Duplicate tool's settings. Each tool keeps its own; `placed` is
 /// the session's: false until the first click or Apply (DS-30/31).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct DuplicateParameters {
     pub placed: bool,
     pub mirror: Mirror,
@@ -1230,6 +1238,7 @@ pub(crate) fn item_placement(
 /// The Duplicate tools' settings from their last session.
 pub enum DuplicatePreset {}
 impl crate::PresetKey for DuplicatePreset {
+    const NAME: &str = "DuplicatePreset";
     type Value = Box<DuplicateParameters>;
 }
 

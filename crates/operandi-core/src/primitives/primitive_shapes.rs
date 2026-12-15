@@ -53,7 +53,8 @@ impl Default for CubeShape {
 
 /// The Cube's rounding options (spec rounded-cube-quad-ball-2026-12-02,
 /// RC-01): Radius, Radius Segments, Sharp and Bulge.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct CubeRounding {
     /// Edge and corner radius in metres; 0 is a sharp box.
     pub radius: f64,

@@ -29,6 +29,7 @@ mod preview_transform;
 mod preview_vertices;
 mod script_items;
 mod tool;
+pub mod tool_memory;
 mod transform_stack_edit;
 
 /// The Transform tool's batch 4 options (switches, hands-on rows).
@@ -347,7 +348,7 @@ pub(crate) fn extrude_caps_on_drop(l: &Live, faces: &[u32]) -> Option<Vec<u32>> 
 
 /// Index of a primitive tool in per-primitive settings (Cube, Sphere, Cylinder).
 /// The size and position a primitive finished with (`Editor::primitive_place`).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PrimitivePlace {
     pub position: DVec3,
     pub size: DVec3,

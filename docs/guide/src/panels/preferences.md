@@ -266,6 +266,36 @@ Operandi evaluates the latest drag position. To wait until you release
 the pointer, enable **Preferences > Defaults > Mesh Items > Defer Mesh
 Stacks During Interaction**.
 
+## Tool drag feel
+
+**Display > Tool Handles > Tool Drags** sets how every drag that changes
+a number in the 3D view feels: a tool's drag away from its handles
+(Bevel, Edge Bevel, Extrude, Shift, Push ...), right and middle drags
+that haul a value, Channel Haul, and Spike, Bridge and Polygon
+Reduction drags. Nothing changes until the drag has moved a few pixels
+and picked its direction.
+
+- **Vertical Drag Boost** (1.75×): moving the mouse forward and back is
+  harder than left and right, so up/down travel counts this many times.
+  Set 1 for an even feel.
+- **Drag Slip Tolerance** (40 px) and **Drag Slip Angle** (20°): on
+  tools where left/right and up/down change two different values
+  (Bevel's Inset and Shift, Edge Bevel's Width and Mitering Offset), the
+  direction you start in is the main one. The other direction is
+  ignored while the pointer stays within 20° of the main direction, or
+  within 40 px near the start, so the drift of a long sweep no longer
+  adds Inset or a miter by accident; a real diagonal still changes both.
+  Set both to 0 to turn it off.
+
+## Forget the tools' settings
+
+Tools remember the settings you last used, across restarts (see [Tools
+remember their settings](tool-properties.md#tools-remember-their-settings)).
+**Preferences > Defaults > Tool Settings > Reset All Tool Settings** makes
+every tool forget them and start from its starting values again. The
+button is grey while no tool remembers anything. To reset only the tool
+you have picked, press **Ctrl+D**.
+
 ## Common tasks
 
 - **Change a setting**: pick a page on the left and change the row. It

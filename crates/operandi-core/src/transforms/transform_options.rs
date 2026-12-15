@@ -21,7 +21,8 @@ use crate::{Parameters, Result, Tool};
 use glam::{DVec2, DVec3};
 
 /// The Transform tool's Translate, Rotate and Scale switches (TX-03).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct TransformParts {
     pub translate: bool,
     pub rotate: bool,
@@ -74,7 +75,7 @@ impl TransformParts {
 }
 
 /// Morph (TX-02): what a transform does to the selected morph map.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MorphMode {
     /// The base mesh moves (the default).
     #[default]
@@ -86,7 +87,7 @@ pub enum MorphMode {
 }
 
 /// Haul (TX-03): what a plain drag off the handles does.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Haul {
     #[default]
     Translate,
@@ -96,7 +97,7 @@ pub enum Haul {
 }
 
 /// Transform Normal Maps (TX-05).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum NormalMaps {
     #[default]
     None,
@@ -106,7 +107,8 @@ pub enum NormalMaps {
 
 /// Options stored with the reference's defaults until the hands-on pass
 /// measures them (TX-02, TX-05, TX-06). None of them changes a result yet.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct HandsOnOptions {
     pub morph: MorphMode,
     /// Item mode: rotate and scale about the item's pivot.

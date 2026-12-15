@@ -281,6 +281,7 @@ impl Editor {
             // RPT-08: dropping the tool forgets the amount a middle-click
             // repeats.
             self.session.last_transform_step = None;
+            self.remember_live(&l);
             if l.tool.is_smooth_shift() {
                 self.retain_surface(l.tool, l.params.smooth_shift);
             }

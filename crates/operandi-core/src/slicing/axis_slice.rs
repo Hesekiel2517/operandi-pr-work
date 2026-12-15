@@ -12,14 +12,15 @@ use glam::{DMat4, DVec3};
 use std::collections::BTreeSet;
 
 /// Slice Mode: a count of cuts per axis, or a spacing.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AxisSliceMode {
     #[default]
     Number,
     Size,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct AxisSlice {
     pub mode: AxisSliceMode,
     /// Cuts per axis inside the box (Number mode); 0 = none on that axis.

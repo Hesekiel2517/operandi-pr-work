@@ -334,7 +334,7 @@ impl Replicator {
 // ---------------------------------------------------------- tool options
 
 /// RP-6: what a Replica tool replicates.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ReplicaSource {
     /// The selected (active) items, each its own Replicator.
     #[default]
@@ -369,7 +369,7 @@ impl ReplicaSource {
 }
 
 /// RP-6: where a Replica tool's new group goes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ReplicaParent {
     /// At the root.
     #[default]
@@ -388,7 +388,8 @@ impl ReplicaParent {
 }
 
 /// A Replica tool's Replica section (RP-6).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ReplicaOptions {
     pub source: ReplicaSource,
     pub parent: ReplicaParent,

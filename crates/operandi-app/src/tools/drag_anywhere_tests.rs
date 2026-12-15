@@ -724,3 +724,59 @@ fn spike_fresh_sideways_drag_spikes_without_a_click() {
     rig.a.run(Command::Undo);
     assert_eq!(rig.a.editor.scene.active().unwrap().mesh, source);
 }
+
+/// DF-01: with Vertical Drag Boost 1.5, the same up drag shifts the bevel
+/// 1.5 times as far as with an even feel.
+#[test]
+fn df01_vertical_boost_scales_the_up_drag() {
+    let shift_after_up = |gain: f32| {
+        let mut rig = Rig::new(Mode::Polygon);
+        rig.a.handle_preferences.vertical_drag_gain = gain;
+        rig.activate(Tool::Bevel);
+        let corner = rig.corner();
+        let base = rig.params().shift;
+        rig.drag(corner, vec2(0., -60.));
+        rig.params().shift - base
+    };
+    let (even, boosted) = (shift_after_up(1.), shift_after_up(1.5));
+    assert!(even > 0.);
+    assert!((boosted / even - 1.5).abs() < 1e-6, "{boosted} vs {even}");
+}
+
+/// DF-02: a sideways Bevel drag that wobbles 10 px up stays a pure Inset
+/// drag under a 12 px Slip Tolerance; with none, the wobble shifts it.
+#[test]
+fn df02_slip_tolerance_ignores_a_small_wobble() {
+    let shift_after_wobble = |slip: f32| {
+        let mut rig = Rig::new(Mode::Polygon);
+        rig.a.handle_preferences.drag_slip_px = slip;
+        rig.activate(Tool::Bevel);
+        let corner = rig.corner();
+        let base = rig.params();
+        drag_path(
+            &mut rig,
+            corner,
+            &[vec2(20., 0.), vec2(50., -6.), vec2(80., -10.)],
+        );
+        let after = rig.params();
+        assert!(after.inset > base.inset, "the sideways drag insets");
+        after.shift - base.shift
+    };
+    assert_eq!(shift_after_wobble(12.), 0.);
+    assert!(shift_after_wobble(0.) > 0.);
+}
+
+/// DF-02: past the tolerance the other direction counts from there, so a
+/// real diagonal still changes both values.
+#[test]
+fn df02_a_real_diagonal_still_drives_both_values() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.a.handle_preferences.drag_slip_px = 12.;
+    rig.activate(Tool::Bevel);
+    let corner = rig.corner();
+    let base = rig.params();
+    drag_path(&mut rig, corner, &[vec2(20., -2.), vec2(80., -50.)]);
+    let after = rig.params();
+    assert!(after.inset > base.inset);
+    assert!(after.shift > base.shift);
+}

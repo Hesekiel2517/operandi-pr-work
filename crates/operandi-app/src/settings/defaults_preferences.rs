@@ -716,6 +716,26 @@ impl crate::Operandi {
              mode used last. Not built yet: Auto Activate and Select Through (tools have \
              no per-tool switch for them).",
         );
+        // TLM-15 (Jason OK 2026-12-14): tools remember their last values
+        // across restarts, so one button forgets them all. UIC-116: a panel
+        // button on its own row; greyed, never hidden (UIC-117).
+        let remembered = self.tools_remember_anything();
+        let mut reset = false;
+        ui.gated_ui(
+            crate::unavailable::unless(remembered, "No tool remembers anything yet"),
+            |ui| {
+                reset = rows::button(ui, "Reset All Tool Settings")
+                    .on_hover_text(
+                        "Every tool forgets the values it last used and starts from its \
+                         factory settings. To reset one tool, pick it and press Ctrl+D",
+                    )
+                    .clicked();
+            },
+        );
+        if reset {
+            self.reset_all_tool_settings();
+        }
+        let d = &mut self.defaults_preferences;
         rows::section(ui, "Polygon Tags", false, |ui| {
             rows::text_d(
                 ui,
