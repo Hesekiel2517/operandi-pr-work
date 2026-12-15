@@ -40,7 +40,9 @@ const FIT: FitStyle = FitStyle {
 /// The page's origin sits this far in from the panel's top-left corner.
 const ORIGIN_INSET: [f32; 2] = [20., 20.];
 /// The port hover radius stays in screen points as the canvas zooms.
-const PORT_HIT: f32 = 7.;
+/// 10 rather than the dot's few points, so a port is easy to grab and to
+/// drop a wire on (Sylvain's QA, step 5B).
+const PORT_HIT: f32 = 10.;
 /// How close (screen points) the pointer must be to a wire to pick it.
 const WIRE_HIT: f32 = 6.;
 /// A wire leaves its port horizontally by half the distance between its
@@ -107,8 +109,9 @@ pub(super) fn rig_style(ui: &Ui) -> CanvasStyle {
         output_hit: HitRadius::Screen(PORT_HIT),
         // The last port in reach wins, as the Schematic's own loop did.
         port_pick: PortPick::LastInReach,
-        // A drag is hit-tested where it starts moving.
-        drag_hit: DragHit::Started,
+        // A drag is hit-tested where the button went down, so a press on a
+        // small port still draws a wire after the pointer leaves it.
+        drag_hit: DragHit::Press,
         edit_any_button: false,
         wire_spread: WIRE_SPREAD,
         wire_hit: WIRE_HIT,

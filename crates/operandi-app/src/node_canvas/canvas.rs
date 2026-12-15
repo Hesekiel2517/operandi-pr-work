@@ -1,7 +1,7 @@
 //! The egui side: `show` takes the rest of the panel, turns this frame's
 //! input into a `PointerFrame`, steps the gesture and draws.
 use super::dots::fan_ports;
-use super::events::CanvasEvent;
+use super::events::{CanvasEvent, MoveEnd};
 use super::geometry::{Hits, ScreenGeometry};
 use super::gesture::{CanvasState, PointerFrame, Preview, StepInput};
 use super::marking::CanvasTool;
@@ -124,6 +124,9 @@ pub(crate) fn show_with_box_extras(
             geo = geo.with_moved(&other, at);
         }
     }
+    if input.style.preview_move {
+        geo = with_dropped(geo, &events);
+    }
     let hover = frame
         .pos
         .filter(|_| frame.hovered)
@@ -223,4 +226,34 @@ fn overlay(geo: &ScreenGeometry, input: &CanvasInput, preview: &Preview, hover: 
         },
         Preview::Move { .. } | Preview::None => Overlay::None,
     }
+}
+
+/// On the frame a move is let go, its boxes are drawn where they were
+/// dropped: the page saves the new places only after this frame is
+/// painted, so drawing the model as it is would show them back at their
+/// old places for one frame before they jump (Sylvain's QA of #1441).
+pub(super) fn with_dropped<'a>(
+    mut geo: ScreenGeometry<'a>,
+    events: &[CanvasEvent],
+) -> ScreenGeometry<'a> {
+    for event in events {
+        match event {
+            CanvasEvent::MoveEnded {
+                id,
+                to,
+                end: MoveEnd::Finished,
+                ..
+            } => geo = geo.with_moved(id, *to),
+            CanvasEvent::MovedWith {
+                boxes,
+                end: MoveEnd::Finished,
+            } => {
+                for (id, _, to) in boxes {
+                    geo = geo.with_moved(id, *to);
+                }
+            }
+            _ => {}
+        }
+    }
+    geo
 }
