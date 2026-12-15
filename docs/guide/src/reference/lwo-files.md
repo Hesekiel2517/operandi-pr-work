@@ -1,14 +1,15 @@
 <!-- help-ids: scene.importReference format:lwo, scene.saveAs format:lwo ; template: concept ; since: 0.1.0 -->
 # LWO files
 
-**File > Import…** and **File > Open…** read LWO object files (`.lwo`): every layer as an item, with its pivot, parent, maps and surfaces. **File > Export ▸ LWO (.lwo)** writes them back the same way, so a file can go out and come back with its names intact.
+**File > Import…** and **File > Open…** read LWO object files (`.lwo`): every layer as an item, with its pivot, parent, maps and surfaces. **File > Export ▸ LWO (.lwo)** writes LWO2. Save an **.opscene** copy to keep imported LWO3 surface records.
 
 ## What comes in
 
 - **Layers.** Each layer becomes a mesh item with the layer's name. The layer's pivot becomes the item's position, so the points stay where they were and the item turns around its pivot. A layer with a parent layer comes in under that item. Hidden layers come in hidden.
 - **Polygons.** Ordinary polygons stay polygons. Subpatch polygons come in as **Subdivs**, and Catmull-Clark ones as **Catmull-Clark**.
-- **Maps, by their own names.** Every UV map, weight map, morph (relative or absolute), vertex colour map and point selection set comes in under the name it had in the file.
-- **Surfaces.** Each surface becomes a material group in the **Shader Tree**, named after the surface. Colour, diffuse, specular, glossiness, reflection, transparency, refraction index and luminosity set the **Material**. Image layers mapped by a UV map come in as **Image Map** layers on the same input, reading that UV map. A surface with a smoothing angle makes its polygons smooth.
+- **Maps, by their own names.** Every UV map, weight map, morph (relative or absolute), vertex colour map, vertex normal map and point selection set comes in under the name it had in the file.
+- **LWO2 surfaces.** Each surface becomes a material group in the **Shader Tree**, named after the surface. Colour, diffuse, specular, glossiness, reflection, transparency, refraction index and luminosity set the **Material**. Image layers mapped by a UV map come in as **Image Map** layers on the same input, reading that UV map. A surface with a smoothing angle makes its polygons smooth.
+- **LWO3 surfaces.** Open the material group in the **Shader Tree** to edit the values from the connected Standard or Principled BSDF material. These include colour, roughness, metalness, transparency and emission. A connected constant Scalar can supply a value such as roughness. With node evaluation off, the material’s own setting applies.
 - **Parts.** Part names come in as each polygon's part.
 
 Older object files (the format before layers had pivots) come in too: points, polygons and surface colours.
@@ -21,15 +22,17 @@ The import report lists what didn't come in. The common ones:
 
 - Curves, bones, metaballs, and one- and two-point polygons.
 - Image layers placed by planar, cylindrical, spherical, cubic or front projection, procedural textures and gradients.
-- Bump layers, envelopes (animated surface values) and vertex normal maps.
-- In files from newer versions of the format (LWO3), surface settings: the surfaces come in by name with default settings.
+- Bump layers and envelopes (animated surface values).
+- LWO3 node networks do not become editable graphs. Textures, procedural nodes and plug-in effects can change the look. Check the import report for settings that used a stored value or a default material.
+
+The material group’s tags keep the original LWO3 surface record, including disconnected nodes. They do not include external pictures. Editing the material changes the shading in Operandi and leaves that record alone. Keep the original files if you need to use the network again. LWO2 export leaves out the record and vertex normals.
 
 ## What goes out
 
 - **Items as layers.** Every mesh item becomes a layer under its own name, with its position as the pivot and the nearest mesh item above it as its parent. A layer has a pivot but no rotation or scale, so an item that is turned or scaled has that baked into its points; the export report says how many were. Hidden items are written as hidden layers.
 - **Polygons.** Polygons, **Subdivs** and **Catmull-Clark** polygons. Curves and polygons with more than 1,023 corners are left out.
 - **Maps.** Every UV map, weight map, morph, colour map and vertex selection set, under its own name.
-- **Surfaces.** Each material tag becomes a surface with what the renderer shades with: colour, specular, glossiness, reflection, transparency and refraction index, and luminosity. Pictures on those inputs go out as UV-mapped image layers.
+- **LWO2 surfaces.** Each material tag becomes a surface with what the renderer shades with: colour, specular, glossiness, reflection, transparency and refraction index, and luminosity. Pictures on those inputs go out as UV-mapped image layers.
 
 ## Tips
 
