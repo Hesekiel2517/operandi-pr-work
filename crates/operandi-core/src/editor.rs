@@ -3,6 +3,8 @@ use glam::DVec3;
 
 mod activate;
 mod command;
+#[cfg(test)]
+mod command_cost_probe;
 mod context;
 mod dispatch;
 mod dispatch_commands;
@@ -25,7 +27,9 @@ mod preview_polygons;
 mod preview_primitives;
 mod preview_transform;
 mod preview_vertices;
+mod script_items;
 mod tool;
+pub mod tool_memory;
 mod transform_stack_edit;
 
 /// The Transform tool's batch 4 options (switches, hands-on rows).
@@ -257,6 +261,9 @@ pub struct Editor {
     pub remesh_prepared: Option<Box<crate::remesh::RemeshPrepared>>,
     /// What the last successful Boolean wants on the status line.
     pub boolean_note: Option<String>,
+    /// Mesh Cleanup counts collected for an interactive run. The app opens
+    /// the collection before dispatch and takes it when dispatch returns.
+    pub mesh_cleanup_counts: Option<[usize; 12]>,
     /// Mesh Stack results (mesh_stack.rs): a cache shared by clones, never part
     /// of the scene (SAFE-03).
     pub mesh_stack: crate::mesh_stack::Runtime,
@@ -341,7 +348,7 @@ pub(crate) fn extrude_caps_on_drop(l: &Live, faces: &[u32]) -> Option<Vec<u32>> 
 
 /// Index of a primitive tool in per-primitive settings (Cube, Sphere, Cylinder).
 /// The size and position a primitive finished with (`Editor::primitive_place`).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PrimitivePlace {
     pub position: DVec3,
     pub size: DVec3,

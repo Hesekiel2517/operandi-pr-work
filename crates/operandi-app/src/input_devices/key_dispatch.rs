@@ -10,6 +10,7 @@
 //! Two equally specific keys can both match once the user keeps a clash
 //! (Jason 2026-12-04, "warn and keep both"): then the user's own key wins
 //! over the factory's, as the Input Map's warning says.
+use crate::input_devices::frame_panel::FramePanel;
 use crate::input_devices::input;
 use crate::input_devices::keymap::{Binding, Here, KeyMap, Panel};
 use crate::{Operandi, mini_properties, pie_menu, viewport_buttons};
@@ -21,8 +22,13 @@ const ITEMS_LIST_RECTS: &str = "items-list-key-rects";
 const MESH_STACK_RECTS: &str = "mesh-stack-key-rects";
 /// Where the Channels panel was drawn (its S, I and O keys, CHL-62/65).
 const CHANNELS_LIST_RECTS: &str = "channels-list-key-rects";
+/// Where the Shader Tree was drawn (Shift+A over it shows the selection
+/// there, #1285).
+const SHADER_TREE_RECTS: &str = "shader-tree-key-rects";
 /// Schematic framing follows the pointer, including in a floating window.
 const SCHEMATIC_RECTS: &str = "schematic-key-rects";
+/// A Schematic panel at any level (One Schematic 5A): the go-out key.
+const SCHEMATIC_PANEL_RECTS: &str = "schematic-panel-key-rects";
 /// UV clipboard shortcuts follow the pointer, including in a torn-off view.
 const UV_VIEW_RECTS: &str = "uv-view-key-rects";
 
@@ -43,6 +49,11 @@ pub(crate) fn note_channels_list_rect(ctx: &Context, rect: Rect) {
     note_rect(ctx, CHANNELS_LIST_RECTS, rect);
 }
 
+/// Notes that the Shader Tree covers `rect` this pass.
+pub(crate) fn note_shader_tree_rect(ctx: &Context, rect: Rect) {
+    note_rect(ctx, SHADER_TREE_RECTS, rect);
+}
+
 pub(crate) fn note_uv_view_rect(ctx: &Context, rect: Rect) {
     note_rect(ctx, UV_VIEW_RECTS, rect);
 }
@@ -51,9 +62,20 @@ pub(crate) fn note_schematic_rect(ctx: &Context, rect: Rect) {
     note_rect(ctx, SCHEMATIC_RECTS, rect);
 }
 
+impl Operandi {
+    /// Notes that a Schematic panel (any level) covers `rect` this pass:
+    /// its keys (the go-out key) work only with the pointer over it.
+    pub(crate) fn note_schematic_panel_rect(&self, ctx: &Context, rect: Rect) {
+        note_rect(ctx, SCHEMATIC_PANEL_RECTS, rect);
+    }
+}
+
 /// Floating views and the main window each read their own canvas rects.
 fn rect_id(ctx: &Context, which: &str) -> Id {
-    if matches!(which, UV_VIEW_RECTS | SCHEMATIC_RECTS) {
+    if matches!(
+        which,
+        UV_VIEW_RECTS | SCHEMATIC_RECTS | SCHEMATIC_PANEL_RECTS
+    ) {
         Id::new(which).with(ctx.viewport_id())
     } else {
         Id::new(which)
@@ -98,6 +120,8 @@ pub(crate) struct KeyScope {
     pub(crate) pointer_over_view: bool,
     pub(crate) pointer_over_uv: bool,
     schematic: bool,
+    /// The pointer is over a Schematic panel at any level (5A).
+    schematic_panel: bool,
     /// The docked panel under the pointer, when it isn't over a view.
     pub(crate) over_panel: bool,
     pub(crate) hovered_view: u32,
@@ -189,6 +213,15 @@ impl Operandi {
         .flatten();
         let schematic = pointer_over(ctx, SCHEMATIC_RECTS, 0);
         self.schematic.frame_target = schematic;
+        self.frame_panel = if pointer_over_view {
+            FramePanel::Views
+        } else if pointer_over(ctx, ITEMS_LIST_RECTS, 1) {
+            FramePanel::ItemsList
+        } else if pointer_over(ctx, SHADER_TREE_RECTS, 1) {
+            FramePanel::ShaderTree
+        } else {
+            FramePanel::Views
+        };
         KeyScope {
             mode,
             scene_focused,
@@ -202,6 +235,7 @@ impl Operandi {
                 pointer_over(ctx, UV_VIEW_RECTS, 1)
             },
             schematic,
+            schematic_panel: pointer_over(ctx, SCHEMATIC_PANEL_RECTS, 1),
             over_panel: hovered_panel.is_some(),
             hovered_view,
             uv_clipboard,
@@ -245,6 +279,8 @@ impl Operandi {
                 Panel::MeshStack
             } else if scope.items_list {
                 Panel::ItemsList
+            } else if scope.schematic_panel {
+                Panel::Schematic
             } else {
                 Panel::Any
             },

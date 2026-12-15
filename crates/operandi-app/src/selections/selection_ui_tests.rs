@@ -749,6 +749,34 @@ fn sorted_edges(a: &Operandi) -> Vec<(u32, u32)> {
     edges.to_vec()
 }
 
+#[test]
+fn double_click_expands_selection_edge_loops() {
+    let mut a = grid_app();
+    let ctx = Context::default();
+    for _ in 0..2 {
+        draw(&mut a, &ctx, vec2(1440., 900.), vec![]);
+    }
+    a.editor.scene.selection.mode = Mode::Edge;
+    let row = edge_point(&a, (6, 7));
+    let column = edge_point(&a, (6, 11));
+    click(&mut a, &ctx, row, Modifiers::NONE);
+    click(&mut a, &ctx, column, Modifiers::SHIFT);
+    click(&mut a, &ctx, column, Modifiers::SHIFT);
+    assert_eq!(
+        sorted_edges(&a),
+        vec![
+            (1, 6),
+            (5, 6),
+            (6, 7),
+            (6, 11),
+            (7, 8),
+            (8, 9),
+            (11, 16),
+            (16, 21)
+        ]
+    );
+}
+
 // Edge mode: double-click selects the edge's loop, Shift+double-click adds
 // it; the first click is its own Selection step, the loop one more.
 #[test]

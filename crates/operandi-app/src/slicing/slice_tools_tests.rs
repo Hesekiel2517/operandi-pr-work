@@ -362,3 +362,71 @@ fn loop_slice_uniform_button_greys_while_a_profile_sets_the_loops() {
         operandi_core::ProfileShape::RoundGroove.into()
     )));
 }
+
+/// #1214: with Multi Slice on, a click on an edge of a polygon further
+/// along the surface cuts every polygon the straight line crosses.
+#[test]
+fn edge_slice_multi_slice_cuts_across_polygons() {
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = grid_app(&ctx);
+    draw(&mut a, &ctx, size, vec![]);
+    a.activate(Tool::EdgeSlice);
+    draw(&mut a, &ctx, size, vec![]);
+    let mut p = a.slice_params().unwrap();
+    p.slice.edge_slice.multi_slice = true;
+    a.slice_publish(p);
+    let first = screen(&a, DVec3::new(0.5, 0., 0.));
+    click(&mut a, &ctx, size, first, Modifiers::CTRL);
+    // The far edge is on a polygon that doesn't touch the first one.
+    let far = screen(&a, DVec3::new(1.8, 0., 2.));
+    click(&mut a, &ctx, size, far, Modifiers::NONE);
+    assert_eq!(faces(&a), 7, "{}", a.status);
+}
+
+/// Loop Slice's Profile dropdown shows each profile's picture (the key
+/// `add_picker_thumbs` looks for is the field's real key).
+#[test]
+fn loop_slice_profile_dropdown_gets_profile_pictures() {
+    let ctx = Context::default();
+    let a = grid_app(&ctx);
+    let p = operandi_core::Parameters::default();
+    let mut f = crate::tool_form::ToolForm::new();
+    a.slice_form(Tool::LoopSlice, &p, &mut f);
+    crate::profile_library::add_picker_thumbs(&mut f, &a.profile_library.user);
+    let field = f.field_mut("loop-slice-profile").expect("Profile field");
+    assert!(field.option_thumbs.is_some());
+}
+
+/// PF-06: a middle click on Loop Slice's bar makes the nearest slice
+/// current without moving it; Current and Position then show that slice.
+#[test]
+fn loop_slice_middle_click_on_the_bar_picks_the_current_slice() {
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = grid_app(&ctx);
+    a.run(Command::Mode(Mode::Edge));
+    a.editor.scene.selection.edges = vec![(0, 1)].into();
+    draw(&mut a, &ctx, size, vec![]);
+    a.activate(Tool::LoopSlice);
+    let mut p = a.slice_params().unwrap();
+    p.slice.loop_slice.set_count(3);
+    p.slice.loop_slice.current = 0;
+    assert!(a.slice_publish(p));
+    draw(&mut a, &ctx, size, vec![]);
+    let r = a.viewport_rect;
+    let o = |a: &Operandi| a.slice_params().unwrap().slice.loop_slice;
+    let before = o(&a).positions;
+    // The bar: 200 points long at (20, 50); the third slice sits at 75 %.
+    let third = r.left_top() + vec2(20. + 150., 50. + 4.);
+    let kind = a.slice_press(third, r, Modifiers::NONE, PointerButton::Middle);
+    assert!(kind.is_some(), "the bar takes the middle click");
+    assert_eq!(o(&a).current, 2);
+    assert_eq!(o(&a).positions, before, "picking doesn't move a slice");
+    // Off the bar the middle button is left to the haul.
+    let off = r.left_top() + vec2(600., 500.);
+    assert!(
+        a.slice_press(off, r, Modifiers::NONE, PointerButton::Middle)
+            .is_none()
+    );
+}

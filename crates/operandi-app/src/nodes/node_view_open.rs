@@ -55,8 +55,13 @@ impl Operandi {
     /// and in front, else open it (see the module notes).
     pub(crate) fn toggle_node_view(&mut self) {
         use crate::panel_registry::PanelKind;
+        // One Schematic 5A: the panel it opens may be a Schematic already
+        // at a material level; only the Node View tab closes by the key.
+        self.schematic_route_material();
+        let in_tab = self.schematic_in_node_view_tab();
         // A Show as Nodes this frame is opening it, not closing it.
-        if self.graph_window.reveal || !self.registry_panel_in_front(PanelKind::NodeView) {
+        if self.graph_window.reveal || !in_tab || !self.registry_panel_in_front(PanelKind::NodeView)
+        {
             // Closed (or hidden) with a material still kept and the
             // selection where it was: back as it was left, same material,
             // pan and zoom.

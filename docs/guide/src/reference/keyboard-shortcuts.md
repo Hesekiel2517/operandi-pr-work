@@ -88,8 +88,8 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Items: Duplicate Hierarchy | **Ctrl+D** |
 | Items: Duplicate | **Control+Alt+D** |
 | Flip | **F** |
-| Toggle Subdivision | **Tab** |
-| Toggle Catmull-Clark | **Shift+Tab** |
+| Toggle Subdivision | **Shift+Tab** |
+| Toggle Catmull-Clark | **Tab** |
 | SDS Subdivide | **D** |
 | Subdivide Options | **Shift+D** |
 | Toggle UV Tear Off | **Shift+D** |
@@ -182,6 +182,12 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Action Center Pivot Center Parent Axis | **Alt+G** |
 | Action Center Local | **Alt+X** |
 | Action Center Element | **Alt+Z** |
+| operandi.pie.open pie.topology | **Control+4** |
+| operandi.pie.open pie.topologyPen | **Control+5** |
+| operandi.pie.open pie.viewportRestore | **Control+Shift+` (backtick)** |
+| operandi.pie.open pie.palettes | **Alt+` (backtick)** |
+| operandi.pie.open pie.toolPalettes | **Shift+` (backtick)** |
+| operandi.pie.open pie.brushes | **B** |
 | Pie: Panels | **Control+3** |
 | Pie: Inactive Meshes | **Control+6** |
 | Pie: Layouts | **Control+` (backtick)** |
@@ -206,6 +212,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Key Selected Items | **Shift+S** |
 | Key Position | **Shift+W** |
 | Key Rotation | **Shift+E** |
+| Graph Editor | **F7** |
 
 ## Panel and extra keys
 
@@ -219,3 +226,5 @@ These keys work only where the second column says, and there they win over the s
 | Key Selected Channels | Over the Channels panel · any mode | **S** |
 | Select Input Items | Over the Channels panel · any mode | **I** |
 | Select Output Items | Over the Channels panel · any mode | **O** |
+| operandi.graph.levelUp | Over a Schematic · any mode | **Ctrl+Up Arrow** |
+| operandi.graph.tool value:cut | Over a Schematic · any mode | **X** |

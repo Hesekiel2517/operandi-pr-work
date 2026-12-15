@@ -100,6 +100,18 @@ impl RotationOrder {
     /// The angles (radians) giving rotation `q` in this order.
     pub fn angles(self, q: glam::DQuat) -> DVec3 {
         use glam::EulerRot as E;
+        // Allow for roundoff in rotations assembled from world matrices.
+        const GIMBAL_COS_TOLERANCE: f64 = 1e-12;
+        if self == Self::Xyz {
+            let x = q * DVec3::X;
+            if x.x * x.x + x.y * x.y <= GIMBAL_COS_TOLERANCE.powi(2) {
+                // At ±90° pitch, X and Z describe the same turn. Put it
+                // all in Z using the Y axis, which is still in the XY plane.
+                let y = q * DVec3::Y;
+                let pitch = std::f64::consts::FRAC_PI_2.copysign(-x.z);
+                return DVec3::new(0., pitch, (-y.x).atan2(y.y));
+            }
+        }
         // q = R(last)·R(middle)·R(first), which glam's intrinsic orders
         // name last axis first.
         let [first, middle, last] = self.axes();
@@ -1326,6 +1338,8 @@ impl Scene {
     pub fn owns_channels(&self, id: u64) -> bool {
         self.item(id).is_some()
             || self.animation.rig.piece(id).is_some()
+            // The Render item (RS-T10): its user channels.
+            || id == crate::layer_channels::RENDER_ITEM_KEY
             || crate::layer_channels::layer_of(id)
                 .is_some_and(|l| crate::layer_channels::exists(self, l))
     }

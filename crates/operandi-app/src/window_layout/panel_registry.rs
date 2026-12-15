@@ -222,13 +222,13 @@ pub static REGISTRY: &[PanelType] = &[
         kind: PanelKind::NodeView,
         name: "Node View",
         category: Category::Editors,
-        draw: |a, ui, rect| a.node_view_body(ui, rect),
+        draw: |a, ui, _| a.node_view_tab(ui),
     },
     PanelType {
         kind: PanelKind::Schematic,
         name: "Schematic",
         category: Category::Editors,
-        draw: |a, ui, _| a.schematic_panel(ui),
+        draw: |a, ui, _| a.schematic_docked_panel(ui),
     },
     PanelType {
         kind: PanelKind::Preview,

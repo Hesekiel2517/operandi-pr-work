@@ -9,7 +9,9 @@
 //!   Channel Haul tool on (CHL-183). The assignment is scene data
 //!   (`Animation::hauls`), set by `operandi.channel.haulAssign`, so it is
 //!   one undo step, is saved, and comes back when the item is reselected.
-//! - A click without a drag opens Clear This / Clear All (CHL-184), run as
+//! - A left or right click without a drag opens the haul menu (CHL-184,
+//!   UIC-326): the six buttons and directions, the row's ticked (picking
+//!   one assigns it, like a drag), then Clear This / Clear All, run as
 //!   `operandi.channel.haulClear`.
 //! - A merged row whose channels disagree shows the "mixed" mark: the
 //!   plain mouse with the any-direction arrow, drawn solid.
@@ -22,6 +24,7 @@ use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::Scene;
 use operandi_core::animation::ChannelKey;
+use operandi_core::haul::overrides::SLOTS;
 use operandi_core::haul::{Axis, Button, Slot};
 use std::collections::BTreeSet;
 
@@ -42,7 +45,7 @@ fn button_of(b: PointerButton) -> Option<Button> {
 }
 
 /// The word a command line uses for `button`.
-fn button_word(button: Button) -> &'static str {
+pub(crate) fn button_word(button: Button) -> &'static str {
     match button {
         Button::Left => "left",
         Button::Middle => "middle",
@@ -51,12 +54,82 @@ fn button_word(button: Button) -> &'static str {
 }
 
 /// The word a command line uses for `axis`.
-fn axis_word(axis: Axis) -> &'static str {
+pub(crate) fn axis_word(axis: Axis) -> &'static str {
     match axis {
         Axis::Sideways => "sideways",
         Axis::Up => "up",
     }
 }
+
+/// How the haul menu shows one button-and-direction entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SlotTick {
+    /// It doesn't drive this value.
+    Off,
+    /// It drives this value.
+    On,
+    /// The tool's own drag drives this value with it; the menu can't
+    /// change that (greyed, ticked).
+    Fixed,
+    /// The tool keeps this button for its own clicks and drags (greyed,
+    /// unticked).
+    Blocked,
+}
+
+/// The haul menu's name for `slot`, title case like the menu's other
+/// entries (UIC-326): "Right Drag Up and Down".
+pub(crate) fn slot_entry(slot: Slot) -> String {
+    let button = match slot.button {
+        Button::Left => "Left",
+        Button::Middle => "Middle",
+        Button::Right => "Right",
+    };
+    let axis = match slot.axis {
+        Axis::Sideways => "Sideways",
+        Axis::Up => "Up and Down",
+    };
+    format!("{button} Drag {axis}")
+}
+
+/// UIC-326: a haul icon's menu, opened by a left or a right click on it
+/// (Jason 2026-12-14: right-clicking the icon is where he looked for it).
+/// A press that turns into a drag assigns instead (`pick_slot`).
+pub(crate) fn haul_menu(hit: &Response) -> egui::Popup<'_> {
+    let click = hit.clicked() || hit.secondary_clicked();
+    egui::Popup::menu(hit).open_memory(click.then_some(egui::SetOpenCommand::Toggle))
+}
+
+/// The haul menu's top part (UIC-326, provisional OH-Q13): one entry per
+/// button and direction, in [`SLOTS`] order, ticked where `tick` says it
+/// drives the value, then a separator. Answers the entry clicked.
+pub(crate) fn slot_entries(ui: &mut Ui, tick: impl Fn(Slot) -> SlotTick) -> Option<Slot> {
+    let mut picked = None;
+    for slot in SLOTS {
+        let state = tick(slot);
+        let why = match state {
+            SlotTick::Fixed => {
+                Some("The tool's own drag hauls this value with this button and direction")
+            }
+            SlotTick::Blocked => Some(BLOCKED_LEFT),
+            SlotTick::Off | SlotTick::On => None,
+        };
+        let entry = egui::Button::selectable(
+            matches!(state, SlotTick::On | SlotTick::Fixed),
+            slot_entry(slot),
+        );
+        if ui.gated(why, entry).clicked() {
+            picked = Some(slot);
+            ui.close();
+        }
+    }
+    ui.separator();
+    picked
+}
+
+/// Why a tool's left button can't take a haul (UIC-04): its own left
+/// clicks and drags come first.
+pub(crate) const BLOCKED_LEFT: &str =
+    "This tool keeps the left button for its own clicks and drags; use the middle or right button";
 
 /// What a Haul cell shows for its channels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,8 +187,24 @@ pub(crate) fn cell(
     selected: bool,
 ) -> HaulAsk {
     let own = keys.iter().any(|k| scene.animation.hauls.contains_key(k));
+    let any = !scene.animation.hauls.is_empty();
+    cell_with(ui, id, rect, cell_mark(scene, keys, selected), own, any)
+}
+
+/// A Haul cell showing `mark`; `own`: the row's channels have an
+/// assignment of their own (Clear This); `any`: some channel does (Clear
+/// All). Shared by the Channels panel's Haul column and the Properties
+/// panel's channel rows (UIC-326).
+pub(crate) fn cell_with(
+    ui: &mut Ui,
+    id: Id,
+    rect: Rect,
+    mark: CellMark,
+    own: bool,
+    any: bool,
+) -> HaulAsk {
     let hit = ui.interact(rect, id, Sense::click_and_drag());
-    match cell_mark(scene, keys, selected) {
+    match mark {
         CellMark::One(slot) => paint_haul(
             ui,
             rect,
@@ -127,43 +216,30 @@ pub(crate) fn cell(
         CellMark::Empty if hit.hovered() => paint_haul(ui, rect, None, None, true),
         CellMark::Empty => {}
     }
-    let hit = hit.on_hover_text(
+    // UIC-04, UIC-326: explain why the mark can remain after Clear (OH-30).
+    let hint = if !own && mark == CellMark::One(Slot::IMPLICIT) {
+        "Selected channels use the left button sideways by default. Drag here to choose an \
+         assignment, or deselect the channel to stop hauling it. Click to change or clear it."
+    } else {
         "Drag here with a mouse button, sideways or up and down, to haul this channel with \
-         that button and direction; click for the clear menu",
-    );
+         that button and direction. Click to change or clear it."
+    };
+    let hit = hit.on_hover_text(hint);
     let mut ask = HaulAsk::None;
-    if hit.dragged() && !ui.data(|d| d.get_temp::<bool>(id.with("picked")).unwrap_or(false)) {
-        let total = hit
-            .interact_pointer_pos()
-            .zip(ui.input(|i| i.pointer.press_origin()))
-            .map(|(p, o)| p - o)
-            .unwrap_or_default();
-        let button = [
-            PointerButton::Primary,
-            PointerButton::Middle,
-            PointerButton::Secondary,
-        ]
-        .into_iter()
-        .find(|b| hit.dragged_by(*b))
-        .and_then(button_of);
-        if let Some(button) = button
-            && total.length() >= DRAG_PICK
-        {
-            ui.data_mut(|d| d.insert_temp(id.with("picked"), true));
-            ask = HaulAsk::Assign(Slot {
-                button,
-                axis: if total.y.abs() > total.x.abs() {
-                    Axis::Up
-                } else {
-                    Axis::Sideways
-                },
-            });
+    if let Some((slot, _)) = pick_slot(ui, id, &hit) {
+        ask = HaulAsk::Assign(slot);
+    }
+    haul_menu(&hit).show(|ui| {
+        let tick = |slot| {
+            if mark == CellMark::One(slot) {
+                SlotTick::On
+            } else {
+                SlotTick::Off
+            }
+        };
+        if let Some(slot) = slot_entries(ui, tick) {
+            ask = channel_menu_pick(mark, own, slot);
         }
-    }
-    if hit.drag_stopped() {
-        ui.data_mut(|d| d.remove::<bool>(id.with("picked")));
-    }
-    egui::Popup::menu(&hit).show(|ui| {
         if ui
             .gated(
                 crate::unavailable::unless(own, "This channel has no assignment of its own"),
@@ -176,10 +252,7 @@ pub(crate) fn cell(
         }
         if ui
             .gated(
-                crate::unavailable::unless(
-                    !scene.animation.hauls.is_empty(),
-                    "No channel has an assignment",
-                ),
+                crate::unavailable::unless(any, "No channel has an assignment"),
                 egui::Button::new("Clear All Hauling Assignments"),
             )
             .clicked()
@@ -189,6 +262,60 @@ pub(crate) fn cell(
         }
     });
     ask
+}
+
+/// A channel row's haul menu entry `slot` picked (UIC-326): a channel has
+/// one slot, so an unticked entry assigns it (as a drag would) and the
+/// ticked one, when the row's own, clears it.
+pub(crate) fn channel_menu_pick(mark: CellMark, own: bool, slot: Slot) -> HaulAsk {
+    if own && mark == CellMark::One(slot) {
+        HaulAsk::ClearThis
+    } else {
+        HaulAsk::Assign(slot)
+    }
+}
+
+/// A drag on a haul cell (CHL-183, UIC-326): once the press has moved
+/// [`DRAG_PICK`] points, the button and direction it picked, and whether
+/// Ctrl was held (replace rather than add). Once per drag. On a Mac,
+/// Cmd+left stands for the middle button and Cmd+Shift+left for the
+/// right (DL-Q04, as in the 3D view).
+pub(crate) fn pick_slot(ui: &Ui, id: Id, hit: &Response) -> Option<(Slot, bool)> {
+    let picked = id.with("picked");
+    if hit.drag_stopped() {
+        ui.data_mut(|d| d.remove::<bool>(picked));
+        return None;
+    }
+    if !hit.dragged() || ui.data(|d| d.get_temp::<bool>(picked).unwrap_or(false)) {
+        return None;
+    }
+    let total = hit
+        .interact_pointer_pos()
+        .zip(ui.input(|i| i.pointer.press_origin()))
+        .map(|(p, o)| p - o)
+        .unwrap_or_default();
+    if total.length() < DRAG_PICK {
+        return None;
+    }
+    let mods = ui.input(|i| i.modifiers);
+    let button = [
+        PointerButton::Primary,
+        PointerButton::Middle,
+        PointerButton::Secondary,
+    ]
+    .into_iter()
+    .find(|b| hit.dragged_by(*b))
+    .and_then(|b| match (b, crate::haul_view::trackpad_button(mods)) {
+        (PointerButton::Primary, Some(stand_in)) => Some(stand_in),
+        _ => button_of(b),
+    })?;
+    ui.data_mut(|d| d.insert_temp(picked, true));
+    let axis = if total.y.abs() > total.x.abs() {
+        Axis::Up
+    } else {
+        Axis::Sideways
+    };
+    Some((Slot { button, axis }, mods.ctrl))
 }
 
 /// `button` as the haul mark's index (0 left, 1 middle, 2 right).

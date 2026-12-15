@@ -250,6 +250,7 @@ impl Editor {
                 }
             }
             Command::CommitTransformStep => self.commit_transform_step()?,
+            Command::CommitViewportTransformStep => self.finish_transform_step(false, true)?,
             Command::ContinueTransformStep => self.continue_transform_step()?,
             Command::DuplicateSelectedPolygons => {
                 self.require_idle()?;
@@ -364,6 +365,7 @@ impl Editor {
         cmd: Command,
         report: &mut Option<crate::history_completion::HistoryReport>,
     ) -> Result<()> {
+        let adjusting = matches!(cmd, Command::AdjustTransformStep(_));
         match cmd {
             Command::ConfigureExtrude(p) => self.handle_configure_extrude(p)?,
             Command::ResetPolyHaul => {
@@ -457,7 +459,10 @@ impl Editor {
             }
             Command::ActivateDeform(preset) => self.activate_preset(preset.id())?,
             Command::ActivatePreset(name) => self.activate_preset(&name)?,
-            Command::Preview(p) => {
+            Command::Preview(p) | Command::AdjustTransformStep(p) => {
+                if adjusting {
+                    self.resume_editable_transform_step()?;
+                }
                 // #184: the transform tools' Duplicate Mode sticks for the
                 // session (transform_duplicate.rs).
                 if self
@@ -479,6 +484,9 @@ impl Editor {
                         live.preview_error = Some(error.clone());
                     }
                     return Err(error);
+                }
+                if adjusting {
+                    self.finish_transform_step(true, true)?;
                 }
             }
             Command::ToolItemChannel { item, edit } => self.tool_item_channel(item, &edit)?,
@@ -751,6 +759,9 @@ impl Editor {
                     self.record_selection("Select Connected".into(), before);
                 }
             }
+            Command::SelectPolygonIslands { seeds, uv_map } => {
+                self.select_polygon_islands(&seeds, uv_map)?;
+            }
             Command::ClearSelection => {
                 self.require_idle()?;
                 let before = self.scene.clone();
@@ -803,6 +814,38 @@ impl Editor {
             cmd => return self.run_item_command(cmd),
         }
         self.revision = self.revision.wrapping_add(1);
+        Ok(())
+    }
+
+    fn select_polygon_islands(
+        &mut self,
+        seeds: &crate::Selection,
+        uv_map: Option<String>,
+    ) -> Result<()> {
+        self.require_idle()?;
+        if self.scene.selection.mode != crate::Mode::Polygon {
+            return Err("Select Connected needs Polygons mode".into());
+        }
+        if let Some(map) = uv_map {
+            let id = self.scene.active().ok_or("Select a mesh")?.id;
+            return self.select_uv_islands_from(Some(map), seeds.faces_of(id));
+        }
+        let mut scene = self.scene.clone();
+        scene.on_active_meshes(|s| {
+            let id = s.active().ok_or("Select a visible mesh")?.id;
+            let mut faces: std::collections::BTreeSet<_> =
+                seeds.faces_of(id).iter().copied().collect();
+            faces.extend(s.selection.faces.iter().copied());
+            if faces.is_empty() {
+                return Ok(());
+            }
+            s.selection.faces = faces.into_iter().collect();
+            s.selection_operation(crate::SelectionOperation::Connected)
+        })?;
+        if scene != self.scene {
+            let before = std::mem::replace(&mut self.scene, scene);
+            self.record_selection("Select Connected".into(), before);
+        }
         Ok(())
     }
 }

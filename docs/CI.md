@@ -59,6 +59,10 @@ and by hand from the repo's Actions tab.
   main: it fails when a function passes 150 code lines, when an
   allowlisted long function grows, or when a branch adds or raises a line
   in `scripts/function-size-allowlist.txt` (CONTRIBUTING.md, "Code style").
+  A function with a reviewed `// function-size: allow - <reason>` comment
+  above it is exempt; the job lists every exemption and marks the ones the
+  branch adds ("NEW exemption") so the reviewer sees them. It fails on a
+  marker without a real reason or on a function under the limit.
 - `split-when-touched.yml` ("Split when touched") fails a pull request that
   edits an allowlisted function without splitting it first (its allowlist
   line didn't drop). The `urgent-fix` label turns it into a warning; adding
@@ -168,10 +172,13 @@ step, failing tests, and failures that are new since the night before),
 - The first night builds from cold; later nights reuse the worktree's
   build folder.
 - Last, it runs the wiring sweep (`scripts/nightly-wiring-sweep.sh`, about
-  10 minutes): the three `wiring_sweep_*` report tests, then
+  20 minutes): the three `wiring_sweep_*` report tests and the field sweep
+  (`field_sweep`: every number field in Tool Properties, tool panels,
+  dialogs, Mini Properties and each item's Properties tabs is scrubbed,
+  typed into and undone like a hand would), then
   `scripts/wiring-sweep-diff.py` compares with the night before.
-  `latest-wiring-sweep.md` lists controls and Tool Properties settings that
-  newly crash or do nothing, and what got fixed; the full output is in
+  `latest-wiring-sweep.md` lists controls, Tool Properties settings and
+  number fields that newly crash or do nothing, and what got fixed; the full output is in
   `wiring-sweep/<date>/` (pictures kept for 7 nights). A macOS
   notification appears only when something new broke. It never fails the
   night; `OPERANDI_NIGHTLY_WIRING=0` leaves it out.

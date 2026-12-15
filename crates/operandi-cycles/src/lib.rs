@@ -12,6 +12,7 @@ use operandi_core::Result;
 
 pub mod kit_outputs;
 pub mod kit_renderer;
+mod normal_depth_outputs;
 mod outputs;
 pub mod render_card;
 pub mod render_device;
@@ -3959,7 +3960,8 @@ mod abi {
     /// v36: OcSettings Cycles-only rows (volume depth, min samples, seed,
     /// direct clamp, light tree / threshold, filter glossy, path guiding).
     /// v37: OcSettings volume steps and tiling (RS-C44, C45, C54).
-    pub const OC_ABI_VERSION: u32 = 37;
+    /// v38: OcSettings.single_gpu (several graphics cards share a render).
+    pub const OC_ABI_VERSION: u32 = 38;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4363,6 +4365,7 @@ mod ffi {
         volume_max_steps: u32,
         use_tiling: u32,
         tile_size: u32,
+        single_gpu: u32,
     }
 
     /// Collects Cycles' Cryptomatte manifests (`manifest_user` is a
@@ -5284,6 +5287,7 @@ mod ffi {
             volume_max_steps: s.rays.volume_steps.1,
             use_tiling: s.rays.tiles.0 as u32,
             tile_size: s.rays.tiles.1,
+            single_gpu: !crate::render_device::combine_cards() as u32,
         }
     }
 

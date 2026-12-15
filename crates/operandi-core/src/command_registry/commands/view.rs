@@ -185,6 +185,8 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "show verts",
                 "grid",
                 "background gradient",
+                "texture locators",
+                "locators",
                 "inactive invisible",
                 "inactive same as active",
                 "show weightmaps",
@@ -281,6 +283,8 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Key Scale", Items, "Keys the selected items' scale (TK-22; Shift+R in the Animate layout).")
         .operandi().ui(),
     action("Key Transforms", Items, "Keys the selected items' position, rotation and scale (TK-22; Shift+Y in the Animate layout).")
+        .operandi().ui(),
+    action("Graph Editor", View, "Opens or closes the Graph Editor (F7; also the timeline's Graph Editor button).")
         .operandi().ui(),
     // KD-03: Z and Shift+Z in Items mode.
     action("Select Item Channels", Items, "Selects every keyable channel of the selected items (Z).")

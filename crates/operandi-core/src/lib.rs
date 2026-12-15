@@ -101,7 +101,7 @@ pub use slicing::add_loop_split::add_loop_with;
 #[allow(unused_imports)]
 pub(crate) use slicing::support_edges;
 #[allow(unused_imports)]
-pub use slicing::{axis_slice, boolean, dicer, drill, path_slice, slice};
+pub use slicing::{axis_slice, boolean, dicer, drill, multi_slice, path_slice, slice};
 mod meshops;
 #[allow(unused_imports)]
 pub use meshops::meshop_cable_geometry;
@@ -113,6 +113,8 @@ pub use meshops::meshop_cable_sim;
 pub use meshops::meshop_python;
 #[allow(unused_imports)]
 pub use meshops::meshop_python_data;
+// Its own line: the app and tests name WeightMapFalloff (#1376).
+pub use meshops::meshop_weight_map_falloff;
 #[allow(unused_imports)]
 pub use meshops::volume_stack;
 #[allow(unused_imports)]
@@ -252,7 +254,7 @@ pub use materials::{
 };
 pub mod subdivision;
 pub use polygon::*;
-mod nodes;
+pub mod nodes;
 #[allow(unused_imports)]
 pub use nodes::{
     graph_view, node_graph, node_graph_reader, node_material, node_view, node_view_board,

@@ -529,30 +529,41 @@ impl ItemCommon {
                     .get_mut(*slot)
                     .ok_or("No such Drop Action slot")? = *a
             }
-            ExtraEdit::SetTag(kind, value) => {
-                text_ok(value)?;
-                let kind = kind.trim();
-                if kind.is_empty() || kind.len() > 256 {
-                    return Err("Give the tag a type".into());
-                }
-                match x.tags.iter_mut().find(|t| t.kind == kind) {
-                    Some(t) => t.value = value.clone(),
-                    None => x.tags.push(ItemTag {
-                        kind: kind.to_string(),
-                        value: value.clone(),
-                    }),
-                }
-            }
-            ExtraEdit::RemoveTag(kind) => {
-                let before = x.tags.len();
-                x.tags.retain(|t| &t.kind != kind);
-                if x.tags.len() == before {
-                    return Err(format!("No {kind} tag"));
-                }
-            }
+            ExtraEdit::SetTag(kind, value) => set_tag(&mut x.tags, kind, value)?,
+            ExtraEdit::RemoveTag(kind) => remove_tag(&mut x.tags, kind)?,
         }
         Ok(())
     }
+}
+
+/// CP-T02: sets the `kind` tag of `tags` to `value`, adding it if new.
+/// Items and Shader Tree layers (RS-T10) share it.
+pub fn set_tag(tags: &mut Vec<ItemTag>, kind: &str, value: &str) -> Result<()> {
+    if value.len() > MAX_TEXT {
+        return Err("Text is too long".into());
+    }
+    let kind = kind.trim();
+    if kind.is_empty() || kind.len() > 256 {
+        return Err("Give the tag a type".into());
+    }
+    match tags.iter_mut().find(|t| t.kind == kind) {
+        Some(t) => t.value = value.to_string(),
+        None => tags.push(ItemTag {
+            kind: kind.to_string(),
+            value: value.to_string(),
+        }),
+    }
+    Ok(())
+}
+
+/// CP-T03: removes the `kind` tag of `tags`.
+pub fn remove_tag(tags: &mut Vec<ItemTag>, kind: &str) -> Result<()> {
+    let before = tags.len();
+    tags.retain(|t| t.kind != kind);
+    if tags.len() == before {
+        return Err(format!("No {kind} tag"));
+    }
+    Ok(())
 }
 
 impl crate::scene::Scene {

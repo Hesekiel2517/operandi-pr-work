@@ -257,11 +257,15 @@ pub enum Command {
     /// as its own undo step and keep the tool live from the result (Jason,
     /// 2026-11-03). Nothing to record is not an error.
     CommitTransformStep,
+    /// Commit a 3D handle drag and keep its values editable in Tool Properties.
+    CommitViewportTransformStep,
     /// HM-02: Shift-drag with a transform tool takes up the drag just
     /// committed again, so its values keep growing instead of starting from
     /// zero. Nothing to continue (no drag yet, or the scene changed since)
     /// is not an error: the drag then starts fresh.
     ContinueTransformStep,
+    /// Refine the most recent 3D transform drag from its original base.
+    AdjustTransformStep(Parameters),
     /// HM-06 in Vertex/Edge/Polygon mode: copy the whole polygons the
     /// selection covers into the same mesh and select the copy, so a
     /// transform tool then moves the copy and leaves the original.
@@ -390,6 +394,15 @@ pub enum Command {
     /// `item.create <kit>.<name>`: one new item of a turned-on kit's kind
     /// (kits::kit_items), placed like Add Item's, alone selected.
     AddKitItem(String),
+    /// `item.create` from a script: one new item of `kind` (an Add Item
+    /// key or a turned-on kit's item kind) as the last child of `parent`,
+    /// or at the end of the root list without one, alone selected. Unlike
+    /// Add Item it doesn't go by the selection (GitHub: scripts building a
+    /// scene don't want new items to land beside whatever is selected).
+    AddItemUnder {
+        kind: String,
+        parent: Option<u64>,
+    },
     /// `operandi.shader.create <kit>.<name>`: a turned-on kit's material in the
     /// Shader Tree, placed as Add Layer places a Material relative to
     /// `selected` (kits::kit_materials).
@@ -578,6 +591,12 @@ pub enum Command {
     /// them to the root in place (item_delete.rs). One undo step. Plain
     /// `DeleteItem` on an item with children moves them to the root.
     DeleteItems(crate::item_delete::ChildrenOnDelete),
+    /// `item.delete item:<id>`: delete the given items whatever is
+    /// selected; the rest of the selection stays. One undo step.
+    DeleteGivenItems {
+        items: Vec<u64>,
+        children: crate::item_delete::ChildrenOnDelete,
+    },
     /// POP-PHY-10 Duplicate: a coincident copy of the selected item, named
     /// "Name (2)" (the next free number), alone selected.
     DuplicateItem,
@@ -715,6 +734,12 @@ pub enum Command {
         item: u64,
         face: u32,
         add: bool,
+    },
+    /// Expand the polygon seeds picked before a double-click replaced them.
+    /// A UV map makes connectivity follow UV seams.
+    SelectPolygonIslands {
+        seeds: Box<crate::Selection>,
+        uv_map: Option<String>,
     },
     SelectPolygonSet(String),
     /// SEL-081 Assign Selection Set: save the current Vertex, Edge or
@@ -997,7 +1022,7 @@ pub enum Command {
     SolidDrill(crate::DrillOptions),
     /// DRILL-01..27 Axis Drill (`poly.drill`) of the active mesh.
     AxisDrill(crate::DrillOptions),
-    /// CEN-01..04 Center (`vert.center`) on the world axes that are on.
+    /// CEN-01..04 Center (`vert.center`) on the selected work plane or world axes.
     CenterSelection([bool; 3]),
     /// M3 Vertex command rows (MV-C04..C15) on the selected points.
     VertexCommand(crate::VertexCommand),

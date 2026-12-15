@@ -346,6 +346,10 @@ impl AppPaths {
     pub fn film_back_presets(&self) -> PathBuf {
         self.data_root.join("film-back-presets.json")
     }
+    /// Each tool's saved haul defaults (FreeHaul stage 4, tool_form_haul.rs).
+    pub fn hauling(&self) -> PathBuf {
+        self.data_root.join("hauling.json")
+    }
     /// Saved values behind numeric fields' preset arrows (value_presets.rs).
     pub fn value_presets(&self) -> PathBuf {
         self.data_root.join("value-presets.json")
@@ -495,6 +499,10 @@ impl AppPaths {
     /// Each dialog's last OK'd values (form/, UIC-95).
     pub fn dialog_values(&self) -> PathBuf {
         self.data_root.join(crate::form::MEMORY_FILE)
+    }
+    /// What every tool finished with (tool_memory_sync.rs, TLM-02).
+    pub fn tool_memory(&self) -> PathBuf {
+        self.data_root.join("tool-memory.json")
     }
     pub fn runtime_viewport(&self) -> PathBuf {
         self.data_root.join("runtime-viewport.json")

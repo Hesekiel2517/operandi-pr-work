@@ -28,7 +28,7 @@ The entries of the **Window** menu, in order. A **▸** opens a submenu. Keys in
   - **Schematic** · `operandi.panel.show kind:{Schematic}`
   - **Preview** (**F8**) · `operandi.panel.show kind:{Preview}`
   - **Render** (**F9**) · `operandi.panel.show kind:{Render}`
-- **Diagnostics…** · `operandi.window.diagnostics`
+- **Diagnostics** · `operandi.window.diagnostics`
 - **Frame Time** · `operandi.window.frameTime`
 - **MCP Bridge** · `operandi.mcp.bridge`
 - **Compact** · `operandi.window.size size:compact`

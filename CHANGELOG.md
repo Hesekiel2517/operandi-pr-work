@@ -5,6 +5,49 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- MCP `scene_info` now gives each item's world bounds (`bounds`: min,
+  max and size in metres, a Reference item's whole file included), so an
+  agent can check where a part is without reading every point. It also
+  tells the eye (`visible`, `shown`) apart from the Display tab's Visible
+  row (`display_visible`, 3D view only). A headless `reference.reload`
+  now moves `revision`, so an agent polling it sees the new file.
+- Layouts kept in the scene: blocking items tagged `layout.part`
+  (plus `layout.shape`, `layout.contacts`, `layout.allow`) are a part's
+  proxies. MCP `layout_get` returns or writes them as a layout file for
+  headless workers, and `layout_check` reads them when no layout is
+  given.
+- MCP `layout_check`: checks a part of a multi-agent build against its
+  layout (proxy hull, floor / wall / top / on contacts, other parts'
+  proxies except allowed pairs) and answers how far off each is in
+  millimetres, so an agent can fix a floating or sunk part without a
+  shadowed render.
+- Agents can start over in the running app: `scene_new` with
+  `discard: true` throws away unsaved changes instead of being refused,
+  and says so (`discarded_unsaved_changes`, status bar). Without it the
+  app still refuses, as before.
+- Reference items from scripts and agents: `reference.add`, `reference.reload`
+  and `reference.makeLocal` now run without a window (`operandi-mcp`,
+  `command_run`). A new Reference item goes to the top of the scene, or
+  under the item `parent:` names, instead of next to whatever was
+  selected (which nested each new part inside the last one). Reload takes
+  `item:` or `filename:`, the Properties Reload button reads only that
+  item's file, and Make Local takes `item:`. The bridge's `scene_info`
+  lists every Reference item with its file, what it shows and whether the
+  file changed on disk since it was read.
+- Several copies of Operandi running at once (for example copies agents
+  drive over the MCP bridge) no longer overwrite each other's renders in
+  the Render window's Recent Frames: each render claims its own slot, and
+  saving the list keeps the other copies' renders.
+- The headless MCP sidecar (`operandi-mcp`) can render: `render` writes a
+  PNG of the session's scene and returns the picture, so agents working
+  without the app can look at their result. `renderer: "hydra.storm"`
+  renders a quick Storm picture through the bundled Hydra kit; Cycles
+  works when the sidecar is built with `--features cycles`. Without a
+  render camera it frames every mesh.
+- Cached smoke plays back smoothly: the next frames of a simulated
+  domain are read ahead while one is shown, instead of each frame being
+  read only once it is due, which held the smoke on one frame now and
+  then (#1078).
 - Instancers on simulations: a 3D view now shows how many particles each
   shown simulation has at the current frame (a liquid's particles, a sand
   pile's grains), and warns in orange when it shows more than 100,000

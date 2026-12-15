@@ -194,9 +194,11 @@ impl Key {
             camera,
             items,
             over_meshes,
+            overlay,
         } = frame;
         self.floats(camera);
         self.flag(*over_meshes);
+        self.flag(*overlay);
         self.count(items.len());
         for item in items {
             let backdrop_gpu::Draw {

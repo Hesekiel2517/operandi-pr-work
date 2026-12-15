@@ -5,6 +5,7 @@
 pub(crate) mod button_variants;
 #[cfg(test)]
 pub(crate) mod button_variants_tests;
+pub(crate) mod diagnostics_window;
 pub(crate) mod dialog_place;
 pub(crate) mod falloff_curve_ui;
 pub(crate) mod floating;
@@ -19,6 +20,7 @@ pub(crate) mod form_editor_tests;
 pub(crate) mod form_icons;
 #[cfg(test)]
 pub(crate) mod form_icons_tests;
+pub(crate) mod haul_panels;
 pub(crate) mod layout;
 pub(crate) mod layout_keys;
 #[cfg(test)]
@@ -60,6 +62,7 @@ pub(crate) mod reset_layout_dock_tests;
 pub(crate) mod side_copies;
 pub(crate) mod side_tabs;
 pub(crate) mod tool_form;
+pub(crate) mod tool_form_haul;
 pub(crate) mod tool_set_cycle;
 #[cfg(test)]
 pub(crate) mod tool_set_cycle_tests;

@@ -116,6 +116,9 @@ pub(crate) struct CanvasBox {
     pub selected: bool,
     /// Whether a drag may move it.
     pub movable: bool,
+    /// It opens another level (NG-81): a go-in mark in its header's
+    /// corner; a double-click on the mark reports `OpenLevel`.
+    pub opens: bool,
 }
 
 impl CanvasBox {
@@ -140,6 +143,9 @@ pub(crate) struct Wire {
     pub colour: Color32,
     /// Drawn in the style's accent, a little wider.
     pub selected: bool,
+    /// Clicks and hovers pass through it: the Schematic's kit driver
+    /// wires can't be picked (step 4, G4).
+    pub ignores_pointer: bool,
 }
 
 /// A mark at a port for a wire whose other end isn't shown: off the page

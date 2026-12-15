@@ -474,34 +474,18 @@ impl crate::Operandi {
     /// the views draw (MO-01). The graphics memory watch counts the same way
     /// (PREF-Q21, Jason 2026-11-13: triangles).
     pub(crate) fn drawn_triangles(&self) -> u64 {
-        self.drawn_triangles_where(|_| true)
+        let shown = self.memory_display();
+        let scene = shown.as_ref().unwrap_or(&self.editor.scene);
+        self.resident_cache
+            .triangle_total(scene, self.editor.revision)
     }
     /// [`Self::drawn_triangles`] for the items `count` picks: the
     /// Statistics panel's Drawn (GPU) Active and Background rows read the
     /// same count (statistics_ui.rs).
     pub(crate) fn drawn_triangles_where(&self, count: impl Fn(u64) -> bool) -> u64 {
-        // Items with a Mesh Stack draw their result; that scene is only built
-        // when some item has a stack.
-        let shown = self
-            .editor
-            .scene
-            .items
-            .iter()
-            .any(|i| i.mesh_stack.is_some())
-            .then(|| self.editor.evaluated_display())
-            .flatten();
+        let shown = self.memory_display();
         let scene = shown.as_ref().unwrap_or(&self.editor.scene);
-        // The views' own test (viewport.rs): the eye, and Display Visible
-        // No or a hiding parent (CP-D01; empty in the common case).
-        let display_hidden = scene.display_hidden();
-        scene
-            .items
-            .iter()
-            .filter(|i| i.visible && !display_hidden.contains(&i.id) && count(i.id))
-            // Items not on the card are counted once per mesh change
-            // (gpu_scene.rs `triangles`), not every frame.
-            .map(|i| self.resident_cache.triangles(i).0)
-            .sum()
+        self.resident_cache.visible_triangles(scene, count)
     }
     /// The readout lines the 3D views show, top to bottom.
     pub(crate) fn overlay_lines(&self, r: Rect) -> Vec<String> {
@@ -732,6 +716,26 @@ impl crate::Operandi {
              mode used last. Not built yet: Auto Activate and Select Through (tools have \
              no per-tool switch for them).",
         );
+        // TLM-15 (Jason OK 2026-12-14): tools remember their last values
+        // across restarts, so one button forgets them all. UIC-116: a panel
+        // button on its own row; greyed, never hidden (UIC-117).
+        let remembered = self.tools_remember_anything();
+        let mut reset = false;
+        ui.gated_ui(
+            crate::unavailable::unless(remembered, "No tool remembers anything yet"),
+            |ui| {
+                reset = rows::button(ui, "Reset All Tool Settings")
+                    .on_hover_text(
+                        "Every tool forgets the values it last used and starts from its \
+                         factory settings. To reset one tool, pick it and press Ctrl+D",
+                    )
+                    .clicked();
+            },
+        );
+        if reset {
+            self.reset_all_tool_settings();
+        }
+        let d = &mut self.defaults_preferences;
         rows::section(ui, "Polygon Tags", false, |ui| {
             rows::text_d(
                 ui,

@@ -24,7 +24,7 @@ pub struct Node {
     /// Pieces: the kind (`position`, `link`, `mod.expression`...).
     pub kind: Option<String>,
     /// A second header line saying what this node does when its kind
-    /// alone doesn't: an expression's formula.
+    /// alone doesn't: an expression's formula, a Math node's operation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     /// Input ports (channels for items; inputs for pieces).
@@ -46,6 +46,12 @@ pub struct Wire {
     pub to_port: String,
     /// The piece the wire belongs to (deleting the wire edits it).
     pub piece: u64,
+    /// Made by the piece itself, not by the user: a constraint's or dynamic
+    /// parent's output to its own item's world (Q5; Sylvain 2026-12-14,
+    /// #1393). Drawn locked, and Delete refuses it with the reason. Target
+    /// wires stay deletable (RG-72).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -105,7 +111,8 @@ fn piece_output(p: &Piece) -> Option<(u64, String)> {
 }
 
 /// The rig as nodes and wires (RG-70): every piece, every item a piece
-/// reads or writes, and on items only the ports in use.
+/// reads or writes, and on items the ports in use plus the channels
+/// mapped on their nodes (rig_node_maps.rs, NG-17).
 pub fn build(scene: &Scene) -> Schematic {
     build_with_drivers(scene, &Catalog::new())
 }
@@ -119,7 +126,22 @@ pub fn build_with_drivers(scene: &Scene, catalog: &Catalog) -> Schematic {
     {
         driver_projection::extend(&mut out, scene, catalog);
     }
+    crate::rigging::rig_node_maps::extend(&mut out, scene);
     out
+}
+
+/// A piece node's second header line (`Node::detail`).
+fn piece_detail(p: &Piece) -> Option<String> {
+    match p.kind.as_str() {
+        "mod.expression" => p
+            .names
+            .get("expr")
+            .map(|x| x.trim().to_owned())
+            .filter(|x| !x.is_empty()),
+        // #1193: which operation, so a Math node doesn't read as "+" only.
+        "mod.math" => Some(rig::math_formula(rig::math_op(p)).to_owned()),
+        _ => None,
+    }
 }
 
 fn build_rig(scene: &Scene) -> Schematic {
@@ -139,25 +161,24 @@ fn build_rig(scene: &Scene) -> Schematic {
             id: p.id,
             piece: true,
             kind: Some(p.kind.clone()),
-            detail: (p.kind == "mod.expression")
-                .then(|| p.names.get("expr").map(|x| x.trim().to_owned()))
-                .flatten()
-                .filter(|x| !x.is_empty()),
+            detail: piece_detail(p),
             inputs: Vec::new(),
             outputs: vec!["out".into()],
             broken: broken.contains(&p.id) || p.is_missing(),
             column: 1,
         };
         if p.kind.starts_with("mod.") {
-            // Unwired inputs a modifier names (A, B...) as ports too.
-            let named: &[&str] = match p.kind.as_str() {
-                "mod.blend" => &["A", "B", "Blend"],
-                "mod.math" => &["A", "B"],
-                "mod.clamp" => &["A", "Min", "Max"],
-                "mod.switch" => &["Index", "A", "B"],
-                _ => &[],
+            // Unwired inputs a modifier names (A, B...) as ports too; an
+            // expression's are its formula's variables (#1194).
+            let named: Vec<String> = match p.kind.as_str() {
+                "mod.blend" => vec!["A".into(), "B".into(), "Blend".into()],
+                "mod.math" => vec!["A".into(), "B".into()],
+                "mod.clamp" => vec!["A".into(), "Min".into(), "Max".into()],
+                "mod.switch" => vec!["Index".into(), "A".into(), "B".into()],
+                "mod.expression" => rig::expression_inputs(p),
+                _ => Vec::new(),
             };
-            for n in named {
+            for n in &named {
                 add_port(&mut node.inputs, n);
             }
         }
@@ -172,6 +193,7 @@ fn build_rig(scene: &Scene) -> Schematic {
                 to: piece_key(p.id),
                 to_port: port.clone(),
                 piece: p.id,
+                locked: false,
             });
         }
         if let Some((item, port)) = piece_output(p) {
@@ -184,6 +206,7 @@ fn build_rig(scene: &Scene) -> Schematic {
                 to: item_key(item),
                 to_port: port,
                 piece: p.id,
+                locked: !crate::rig_eval::channel_piece(p),
             });
         } else {
             item_ports.entry(p.item).or_default();
@@ -220,8 +243,67 @@ pub fn answer(
     _: &serde_json::Map<String, serde_json::Value>,
 ) -> Option<Result<String, String>> {
     (name == "operandi.rig.schematic").then(|| {
-        let mut model = build_with_drivers(&e.scene, &e.eval.driver_catalog());
+        let catalog = e.eval.driver_catalog();
+        let mut model = build_with_drivers(&e.scene, &catalog);
         driver_projection::mark_problems(&mut model, &e.eval.driver_diagnostics().1);
-        serde_json::to_string(&model).map_err(|e| e.to_string())
+        let mut json = serde_json::to_value(&model).map_err(|e| e.to_string())?;
+        json["types"] = port_types_json(&e.scene, &catalog, &model);
+        serde_json::to_string(&json).map_err(|e| e.to_string())
     })
+}
+
+/// The type of a port on one of the model's nodes (NG-21; #1393). Item
+/// ports take their channel's type, piece ports their piece's, kit driver
+/// ports their declared kind (needs the driver catalog).
+pub fn port_type(
+    scene: &Scene,
+    catalog: &Catalog,
+    node: &Node,
+    port: &str,
+    direction: crate::nodes::graph_model::Direction,
+) -> crate::nodes::graph_model::PortType {
+    use crate::nodes::graph_model::PortType;
+    use crate::rigging::rig_port_types as types;
+    if let Some(id) = driver_projection::parse(&node.key) {
+        return driver_projection::port_kind(scene, catalog, id, port, direction)
+            .map_or(PortType::Number, types::value_kind_type);
+    }
+    if node.piece {
+        return scene
+            .animation
+            .rig
+            .piece(node.id)
+            .map_or(PortType::Number, |p| {
+                types::piece_port_type(p, port, direction)
+            });
+    }
+    types::item_channel_type(scene, node.id, port)
+}
+
+/// `{ node key: { "in": { port: type }, "out": { port: type } } }` for the
+/// JSON answer.
+fn port_types_json(scene: &Scene, catalog: &Catalog, model: &Schematic) -> serde_json::Value {
+    use crate::nodes::graph_model::Direction;
+    let side = |node: &Node, ports: &[String], direction: Direction| -> serde_json::Value {
+        ports
+            .iter()
+            .map(|p| {
+                let ty = port_type(scene, catalog, node, p, direction);
+                (p.clone(), serde_json::Value::from(ty.name()))
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    };
+    model
+        .nodes
+        .iter()
+        .map(|n| {
+            let sides = serde_json::json!({
+                "in": side(n, &n.inputs, Direction::Input),
+                "out": side(n, &n.outputs, Direction::Output),
+            });
+            (n.key.clone(), sides)
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
 }

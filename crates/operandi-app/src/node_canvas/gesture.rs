@@ -3,6 +3,7 @@
 //! fills the frame from egui; tests fill it by hand.
 use super::events::{CancelReason, CanvasEvent, MoveEnd, WireDrop};
 use super::geometry::ScreenGeometry;
+use super::marking::{self, CanvasTool, SelectOp};
 use super::model::{BoxId, CanvasModel, Interaction, PortDrag, PortRef};
 use super::nav::{CanvasNav, NavKind};
 use super::style::{CanvasStyle, DragHit, FitMargin, FitStyle};
@@ -80,6 +81,9 @@ pub(crate) struct StepInput<'a> {
     pub accepts: &'a dyn Fn(&PortRef, &PortRef) -> bool,
     /// The panel's rectangle on screen.
     pub panel: Rect,
+    /// What a primary drag on empty space does: `None` pans (the board
+    /// and the graph today); a tool selects or cuts (NG-162, NG-184a).
+    pub tool: Option<CanvasTool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -102,7 +106,18 @@ enum Gesture {
         from: [f32; 2],
         grab: Vec2,
         now: [f32; 2],
+        /// Boxes moving with it (style `group_moves`), at their start.
+        others: Vec<(BoxId, [f32; 2])>,
     },
+    /// A selection drag (NG-162): the rectangle's corners, or the lasso's
+    /// points, on screen.
+    Mark {
+        lasso: bool,
+        op: SelectOp,
+        points: Vec<Pos2>,
+    },
+    /// The cut line (NG-184a), on screen.
+    Cut { from: Pos2, at: Pos2 },
     /// `at` is the loose end on screen.
     DrawWire {
         from: PortRef,
@@ -115,9 +130,24 @@ enum Gesture {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Preview {
     None,
-    Move { id: BoxId, to: [f32; 2] },
-    Wire { from: PortRef, at: Pos2 },
+    Move {
+        id: BoxId,
+        to: [f32; 2],
+    },
+    Wire {
+        from: PortRef,
+        at: Pos2,
+    },
     BoxZoom(Rect),
+    /// A selection rectangle (two corners) or lasso, on screen.
+    Mark {
+        lasso: bool,
+        points: Vec<Pos2>,
+    },
+    Cut {
+        from: Pos2,
+        at: Pos2,
+    },
 }
 
 /// A canvas's gesture between frames; one per canvas, kept by the level
@@ -148,7 +178,29 @@ impl CanvasState {
                 at,
                 ..
             } => Preview::BoxZoom(Rect::from_two_pos(*anchor, *at)),
+            Gesture::Mark { lasso, points, .. } => Preview::Mark {
+                lasso: *lasso,
+                points: points.clone(),
+            },
+            Gesture::Cut { from, at } => Preview::Cut {
+                from: *from,
+                at: *at,
+            },
             _ => Preview::None,
+        }
+    }
+
+    /// Where the boxes moving along with a dragged one are now (style
+    /// `group_moves`), for the preview; empty otherwise.
+    pub(crate) fn followers(&self) -> Vec<(BoxId, [f32; 2])> {
+        match &self.gesture {
+            Gesture::MoveBox {
+                from, now, others, ..
+            } => others
+                .iter()
+                .map(|(id, start)| (id.clone(), shifted(*start, *from, *now)))
+                .collect(),
+            _ => vec![],
         }
     }
 
@@ -167,17 +219,22 @@ impl CanvasState {
                 }
                 vec![]
             }
-            Gesture::MoveBox { id, from, now, .. } => vec![CanvasEvent::MoveEnded {
+            Gesture::MoveBox {
                 id,
                 from,
-                to: now,
-                end: MoveEnd::Cancelled(reason),
-            }],
+                now,
+                others,
+                ..
+            } => move_ended(id, from, now, &others, MoveEnd::Cancelled(reason)),
             Gesture::DrawWire { from, lifted, .. } => vec![CanvasEvent::WireDropped {
                 from,
                 lifted,
                 drop: WireDrop::Cancelled(reason),
             }],
+            // A selection or cut drag let go of without finishing changes
+            // nothing (a cut still reports, so the level's tool resets).
+            Gesture::Mark { .. } => vec![],
+            Gesture::Cut { .. } => vec![CanvasEvent::Cut { wires: vec![] }],
         }
     }
 
@@ -263,8 +320,18 @@ impl CanvasState {
             };
             return vec![];
         }
+        let edit = cx.model.interaction == Interaction::Edit;
+        let cuts = (button == PointerButton::Middle && cx.style.middle_cuts)
+            || (button == PointerButton::Primary && cx.tool == Some(CanvasTool::Cut));
+        if cuts && edit {
+            self.gesture = Gesture::Cut {
+                from: origin,
+                at: origin,
+            };
+            return vec![];
+        }
         let editing_button = button == PointerButton::Primary || cx.style.edit_any_button;
-        if !editing_button || cx.model.interaction == Interaction::ReadOnly {
+        if !editing_button || !edit {
             self.gesture = pan;
             return vec![];
         }
@@ -307,7 +374,14 @@ impl CanvasState {
             .map(|i| &cx.model.boxes[i])
             .filter(|b| b.movable);
         let Some(b) = movable else {
-            self.gesture = pan;
+            self.gesture = match (cx.tool, hits.node.is_some(), button) {
+                (Some(tool), false, PointerButton::Primary) => Gesture::Mark {
+                    lasso: tool == CanvasTool::Lasso,
+                    op: SelectOp::from_mods(f.mods),
+                    points: vec![origin, origin],
+                },
+                _ => pan,
+            };
             return vec![];
         };
         let from = [b.rect[0], b.rect[1]];
@@ -316,6 +390,7 @@ impl CanvasState {
             from,
             grab: t.to_page(origin) - pos2(from[0], from[1]),
             now: from,
+            others: movers(cx, &b.id, f.mods),
         };
         vec![CanvasEvent::MoveStarted {
             id: b.id.clone(),
@@ -344,6 +419,7 @@ impl CanvasState {
                     view.zoom_about(cx.panel, cx.style.anchor, *anchor, factor, cx.style.zoom);
                 }
                 NavKind::BoxZoom => *at = f.pos.unwrap_or(*at),
+                NavKind::Claim => {}
             },
             Gesture::MoveBox { id, grab, now, .. } => {
                 let Some(p) = f.pos else {
@@ -357,6 +433,12 @@ impl CanvasState {
                 }
             }
             Gesture::DrawWire { at, .. } => *at = f.pos.unwrap_or(*at),
+            Gesture::Mark { lasso, points, .. } => {
+                if let Some(p) = f.pos {
+                    mark_to(points, *lasso, p);
+                }
+            }
+            Gesture::Cut { at, .. } => *at = f.pos.unwrap_or(*at),
         }
         vec![]
     }
@@ -373,12 +455,26 @@ impl CanvasState {
                 box_zoom(view, cx, Rect::from_two_pos(anchor, at));
                 vec![]
             }
-            Gesture::MoveBox { id, from, now, .. } => vec![CanvasEvent::MoveEnded {
+            Gesture::MoveBox {
                 id,
                 from,
-                to: now,
-                end: MoveEnd::Finished,
-            }],
+                now,
+                others,
+                ..
+            } => move_ended(id, from, now, &others, MoveEnd::Finished),
+            Gesture::Mark { lasso, op, points } => {
+                let t = view.transform(cx.panel, cx.style.anchor);
+                let geo = ScreenGeometry::new(cx.model, cx.style, &t);
+                let boxes = marking::marked_boxes(&geo, lasso, &points);
+                let wires = marking::wires_between(cx.model, &boxes);
+                vec![CanvasEvent::Marked { boxes, wires, op }]
+            }
+            Gesture::Cut { from, at } => {
+                let t = view.transform(cx.panel, cx.style.anchor);
+                let geo = ScreenGeometry::new(cx.model, cx.style, &t);
+                let wires = marking::crossed_wires(&geo, from, at);
+                vec![CanvasEvent::Cut { wires }]
+            }
             Gesture::DrawWire { from, lifted, at } => {
                 let t = view.transform(cx.panel, cx.style.anchor);
                 let target = ScreenGeometry::new(cx.model, cx.style, &t).drop_port_at(at);
@@ -413,7 +509,10 @@ fn clicks(view: &CanvasView, cx: &StepInput, f: &PointerFrame) -> Vec<CanvasEven
             events.push(CanvasEvent::Clicked(geo.hits(p)));
         }
         if f.double_clicked {
-            events.push(CanvasEvent::DoubleClicked(geo.hits(p)));
+            events.push(match geo.go_in_at(p) {
+                Some(id) => CanvasEvent::OpenLevel(id),
+                None => CanvasEvent::DoubleClicked(geo.hits(p)),
+            });
         }
         if f.secondary_clicked && edit {
             events.push(CanvasEvent::ContextMenu {
@@ -476,4 +575,81 @@ fn port_exists(model: &CanvasModel, r: &PortRef) -> bool {
     model
         .index_of(&r.node)
         .is_some_and(|i| !model.boxes[i].hidden && model.boxes[i].port(&r.port, r.side).is_some())
+}
+
+/// The lasso gains a point once the pointer has gone this many screen
+/// points from the last one; a box drag keeps only its two corners.
+const LASSO_STEP: f32 = 3.;
+
+/// Follows the pointer with a selection drag's shape.
+fn mark_to(points: &mut Vec<Pos2>, lasso: bool, p: Pos2) {
+    if !lasso {
+        points.truncate(1);
+        points.push(p);
+    } else if points.last().is_none_or(|q| q.distance(p) >= LASSO_STEP) {
+        points.push(p);
+    }
+}
+
+/// `start` moved by the dragged box's offset from `from` to `now`.
+fn shifted(start: [f32; 2], from: [f32; 2], now: [f32; 2]) -> [f32; 2] {
+    [start[0] + now[0] - from[0], start[1] + now[1] - from[1]]
+}
+
+/// The end of a box move: the boxes that moved along (if any), then the
+/// dragged box's own `MoveEnded`.
+fn move_ended(
+    id: BoxId,
+    from: [f32; 2],
+    now: [f32; 2],
+    others: &[(BoxId, [f32; 2])],
+    end: MoveEnd,
+) -> Vec<CanvasEvent> {
+    let mut events = vec![];
+    if !others.is_empty() {
+        let boxes = others
+            .iter()
+            .map(|(o, start)| (o.clone(), *start, shifted(*start, from, now)))
+            .collect();
+        events.push(CanvasEvent::MovedWith { boxes, end });
+    }
+    events.push(CanvasEvent::MoveEnded {
+        id,
+        from,
+        to: now,
+        end,
+    });
+    events
+}
+
+/// The other movable boxes a drag on `id` takes along (NG-210, NG-210a):
+/// Shift the boxes it feeds, Cmd+Shift those that feed it, otherwise the
+/// rest of the selection when `id` is selected. None without the style's
+/// `group_moves`.
+fn movers(cx: &StepInput, id: &BoxId, mods: Modifiers) -> Vec<(BoxId, [f32; 2])> {
+    if !cx.style.group_moves {
+        return vec![];
+    }
+    let ids: Vec<BoxId> = if mods.shift {
+        marking::chain(cx.model, id, !mods.command)
+    } else if cx
+        .model
+        .index_of(id)
+        .is_some_and(|i| cx.model.boxes[i].selected)
+    {
+        cx.model
+            .boxes
+            .iter()
+            .filter(|b| b.selected)
+            .map(|b| b.id.clone())
+            .collect()
+    } else {
+        vec![]
+    };
+    ids.iter()
+        .filter(|o| *o != id)
+        .filter_map(|o| cx.model.index_of(o).map(|i| &cx.model.boxes[i]))
+        .filter(|b| b.movable && !b.hidden)
+        .map(|b| (b.id.clone(), [b.rect[0], b.rect[1]]))
+        .collect()
 }

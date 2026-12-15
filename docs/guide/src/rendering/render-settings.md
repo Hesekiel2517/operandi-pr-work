@@ -51,6 +51,8 @@ Folded at first.
 
 The **Frame** tab's **Frame Options** has **Transparent Background**: the environment still lights the scene, but final renders show it as see-through, for putting the picture over another. Default off.
 
+The last tab, **User Channels**, holds channels of your own on the Render item (**Add User Channel...**), which you can key and link like any other channel.
+
 The **Performance** tab holds rows that change how fast a render runs and how much memory it takes, not how it looks:
 
 | Name | What it does | Default |
@@ -58,6 +60,18 @@ The **Performance** tab holds rows that change how fast a render runs and how mu
 | **Use Tiling** | Renders big pictures a piece at a time, which needs much less memory. | On |
 | **Tile Size** | Width and height of each piece, in pixels. Smaller saves memory, bigger is faster. Greyed while **Use Tiling** is off. | 2048 px |
 | **Texture Size Limit** | Final renders shrink images bigger than this many pixels a side, to save memory. 0 keeps full size. | 0 |
+
+## Render Output properties
+
+A Render Output in the Shader Tree keeps all its rows on one **Render Output** tab, in groups split by thin lines: the file and switches, then **Denoising** (Final Color only), exposure, input levels and clamping, tone mapping, colour adjustments, output levels, vignette, and last the numbers the file holds (**Gamma**, **Colorspace**).
+
+Rows only some outputs use appear only on those outputs: **Cryptomatte Type** and **Levels** on a Cryptomatte output, the **Light Path Expression** rows on a Light Path Expressions output, **Remap Pixel Values**, **Normalize** and **Maximum Depth** on a Depth output, **Occlusion Range** on an Ambient Occlusion output, and **Normalize** and **Normal Space** on the normal outputs. A row that needs another row turned on is greyed until it is, such as **Clamp Threshold** under **Clamp Colors**, or **Film Speed (ISO)** until **Exposure Control** is **Photographic**.
+
+Depth and normal pictures for image generators:
+
+- A Depth output with **Remap Pixel Values** and **Normalize** on stretches the depth over what the picture shows: the nearest surface is white, the farthest black, and the background black too. **Maximum Depth** is greyed while **Normalize** is on. Save it as a 16-bit PNG for smooth steps.
+- **Normal Space** sets how a Shading or Geometric Normal output writes the normal. **World** writes it as it is. **Camera** writes it as the render camera sees it (x right, y up, z toward the camera). **Image Generation** writes the camera-space normal as the colours normal-map image generators read: a surface facing the camera is blue, one facing left is red and one facing up is green. It fits an 8-bit PNG.
+- Both work the same with Cycles and with the Hydra kit's Storm renderer, which makes them in a fraction of the time.
 
 ## Common tasks
 

@@ -28,12 +28,16 @@ pub(crate) const GI_TAB: &str = "Global Illumination";
 /// 2026-12-12: a Render item tab, because they are per scene).
 pub(crate) const PERFORMANCE_TAB: &str = "Performance";
 pub(crate) const PREVIEW_TAB: &str = "Preview";
-pub(crate) const TABS: [&str; 5] = [
+/// RS-T10: the Render item ends with User Channels like every Shader Tree
+/// item (its channels live under `layer_channels::RENDER_ITEM_KEY`).
+pub(crate) const USER_CHANNELS_TAB: &str = "User Channels";
+pub(crate) const TABS: [&str; 6] = [
     FRAME_TAB,
     SETTINGS_TAB,
     GI_TAB,
     PERFORMANCE_TAB,
     PREVIEW_TAB,
+    USER_CHANNELS_TAB,
 ];
 
 impl Operandi {

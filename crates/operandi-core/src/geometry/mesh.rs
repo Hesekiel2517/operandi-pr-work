@@ -560,7 +560,7 @@ impl Mesh {
                 .any(|&i| i as usize >= self.vertices.len())
     }
     /// Why polygon `fi` makes the mesh invalid, if it does (`validate`).
-    fn face_error(&self, fi: usize, f: &Face) -> Option<String> {
+    pub(crate) fn face_error(&self, fi: usize, f: &Face) -> Option<String> {
         if self.face_shape_is_invalid(fi, f)
             || (repeats(&f.vertices) && !self.attributes.degenerate_faces.contains(&(fi as u32)))
         {

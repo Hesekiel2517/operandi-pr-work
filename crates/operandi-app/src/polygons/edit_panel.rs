@@ -450,7 +450,7 @@ fn edge_slice_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
             |p| p.slice.edge_slice.multi_slice,
             |p, on| p.slice.edge_slice.multi_slice = on,
         )
-        .tip("Draw a dashed line from the last cut to the pointer"),
+        .tip("Join the last cut to the next click with a straight line and cut every edge it crosses"),
     );
     edge_slice_unmeasured_rows(f);
     f.note(if o.points.is_empty() {

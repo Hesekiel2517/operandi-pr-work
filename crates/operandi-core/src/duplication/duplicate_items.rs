@@ -15,13 +15,13 @@
 //!   Cycles takes the item's matrix as the object transform).
 //! - Bounding Box (draw as box) is left out until items have a per-item
 //!   box display (UIC-117).
-use crate::duplicate::{faces_bounds, item_placement, transforms};
+use crate::duplicate::{faces_bounds, item_placement, scene_transforms};
 use crate::{Item, Result, Scene};
 use glam::{DMat3, DMat4, DVec3};
 use std::collections::BTreeSet;
 
 /// Where new items go in the item list (DX-31 Parent).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ParentMode {
     /// At the source's own level.
     #[default]
@@ -54,7 +54,8 @@ impl ParentMode {
 /// The Item section of a Duplicate tool (DX-31). Starting values: all off.
 /// The Instance switch is `DuplicateParameters::copier` (on for the
 /// Instance buttons, off for the plain ones; set when the tool starts).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ItemCopies {
     pub parent: ParentMode,
     /// The source's children (all levels) are copied too, under each copy.
@@ -223,7 +224,7 @@ pub(crate) fn item_copies(
             .map_or(world.transform_point3(DVec3::ZERO), |(lo, hi)| {
                 (lo + hi) / 2.
             });
-        let placed = transforms(tool, p, centre)?;
+        let placed = scene_transforms(tool, p, centre, scene)?;
         if replicating(p) {
             crate::replicator::add(scene, id, &placed, p.replica, &mut ids)?;
             continue;

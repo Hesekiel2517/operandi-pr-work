@@ -155,6 +155,7 @@ impl Operandi {
             scene: ready.candidate.scene,
             ..Default::default()
         };
+        self.keep_tool_memory();
         // This import becomes a new, unsaved document. Provenance can also
         // appear in a saved native template, so it does not imply edits.
         self.saved = Scene::default();

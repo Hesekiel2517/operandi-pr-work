@@ -38,6 +38,8 @@ struct ResidentView {
 struct ViewSceneSnapshots {
     preview: Option<Scene>,
     mesh_stack: Option<Scene>,
+    /// The pose Storm's picture shows while it is behind (#1229).
+    storm: Option<Scene>,
     lod: Option<(Scene, BTreeSet<u64>)>,
     boxed: Option<Scene>,
 }
@@ -49,6 +51,7 @@ impl ViewSceneSnapshots {
             .or_else(|| self.lod.as_ref().map(|(scene, _)| scene))
             .or(self.preview.as_ref())
             .or(self.mesh_stack.as_ref())
+            .or(self.storm.as_ref())
             .unwrap_or(source)
     }
 
@@ -282,17 +285,18 @@ impl Operandi {
         let live_item = self.primitive_live_item(display_scene);
         // CP-D01: items whose Display Visible is No (or under No (Hide
         // Children)) leave the view; empty in the common case.
-        let display_hidden = display_scene.display_hidden();
-        // Look up the active items once (panel_speed_tests.rs).
-        let active_now = self.editor.scene.active_item_set();
-        let resident = self.resident_ids(display_scene, &display_hidden, live_item, resident_on);
+        let mut orbit_items = std::mem::take(&mut self.resident_cache.orbit_items);
+        orbit_items.prepare(self, display_scene, live_item, resident_on);
+        let display_hidden = &orbit_items.hidden;
+        let resident = &orbit_items.resident;
         let items = view_projected::ProjectedItems {
             display_scene,
             r,
             surface_cell: &surface_cell,
-            resident: &resident,
-            display_hidden: &display_hidden,
-            active_now: &active_now,
+            resident,
+            display_hidden,
+            orbit_items: &orbit_items,
+            active_now: &orbit_items.active,
             live_item,
         };
         let projected = self.project_view_geometry(&items, response.hover_pos());
@@ -318,13 +322,14 @@ impl Operandi {
                 mesh_items_preferences: &self.mesh_items_preferences,
                 anim_ui: &self.anim_ui,
                 show_locked: self.show_locked,
+                orbit_items: &orbit_items,
                 display_scene,
                 r,
                 ctx,
                 view_started,
                 env_light: &background.env_light,
                 whole: &resident_view.whole,
-                resident: &resident,
+                resident,
                 held: &resident_view.held,
                 boxed: &resident_view.boxed,
                 box_wire: &resident_view.box_wire,
@@ -388,13 +393,14 @@ impl Operandi {
                 r,
                 display_scene,
                 surface: &surface,
-                resident: &resident,
+                resident,
                 mirror_vertices: &projected.mirror_vertices,
                 hover_pos: response.hover_pos(),
                 // TL-71: a playblast records the view without its overlays.
                 hud: !self.playblasting(),
             },
         );
+        self.resident_cache.orbit_items = orbit_items;
     }
 
     fn paint_view_overlays(
@@ -434,9 +440,15 @@ impl Operandi {
             // MU-71: muscles wobble live here, and only here.
             .then(|| self.muscle_live.display(&self.editor, ctx))
             .flatten();
+        // A Storm view draws from the scene its picture shows while that
+        // is behind (storm_pose.rs, #1229).
+        let storm_snapshot = (preview_snapshot.is_none() && mesh_stack_snapshot.is_none())
+            .then(|| self.storm_pose(self.drawing_view))
+            .flatten();
         let display_scene = preview_snapshot
             .as_ref()
             .or(mesh_stack_snapshot.as_ref())
+            .or(storm_snapshot.as_ref())
             .unwrap_or(&self.editor.scene);
         // G8 RP-3: Replicators' copies draw as wire boxes unless this
         // view's Replicators option shades them.
@@ -450,6 +462,7 @@ impl Operandi {
         ViewSceneSnapshots {
             preview: preview_snapshot,
             mesh_stack: mesh_stack_snapshot,
+            storm: storm_snapshot,
             lod: lod_snapshot,
             boxed,
         }
@@ -487,24 +500,6 @@ impl Operandi {
         }
     }
 
-    fn resident_ids(
-        &self,
-        display_scene: &Scene,
-        display_hidden: &BTreeSet<u64>,
-        live_item: Option<u64>,
-        resident_on: bool,
-    ) -> BTreeSet<u64> {
-        let shown = |i: &operandi_core::Item| {
-            i.visible && !display_hidden.contains(&i.id) && !self.show_meshes_hides(i)
-        };
-        display_scene
-            .items
-            .iter()
-            .filter(|i| resident_on && shown(i) && Some(i.id) != live_item)
-            .map(|i| i.id)
-            .collect()
-    }
-
     fn project_view_geometry(
         &self,
         items: &view_projected::ProjectedItems<'_>,
@@ -512,7 +507,12 @@ impl Operandi {
     ) -> ProjectedView {
         let r = items.r;
         let faces = self.projected_faces(items);
-        let hover = self.view_hover(hover_pos, items);
+        let clay = self.view_clay_marks(items.display_scene, hover_pos, r);
+        let hover = if clay.is_some() {
+            None
+        } else {
+            self.view_hover(hover_pos, items)
+        };
         let drop_flags = self.material_drop_flags(items.display_scene);
         // Polygons pre-highlight in Polygon and Item modes, and in every
         // component mode with Closest rollovers.
@@ -538,7 +538,8 @@ impl Operandi {
         let item_style = self.selection_preferences.item_highlight.style();
         let item_outline = self.selection_preferences.item_highlight.outline();
         let polygon_rollovers = polygon_rollovers && self.editor.scene.selection.mode != Mode::Item;
-        let strips = self.view_strip_marks(items.display_scene, hover_pos, r);
+        let strips =
+            clay.unwrap_or_else(|| self.view_strip_marks(items.display_scene, hover_pos, r));
         let (triangles, outlines) = self.projected_geometry(
             items,
             &faces,
@@ -740,6 +741,7 @@ impl Operandi {
             }),
             distortion: drawings().any(|d| d.distortion),
             checker: drawings().any(|d| d.checker),
+            falloff: self.falloff_tint(),
         }
     }
 }

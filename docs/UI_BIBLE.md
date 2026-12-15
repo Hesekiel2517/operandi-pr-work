@@ -358,6 +358,29 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   the tool's values with left/right (and maybe up/down) motion. An optional
   handle mode draws labelled guide lines for those values; they stay while
   the haul can be resumed, and clicking one hauls only that value. [ref]
+  Which values a button drives can be changed per tool (UIC-326); a
+  user's choice beats the tool's built-in drag for that button, never its
+  handles, and a click without a drag keeps its old job. [OP] (Jason
+  2026-12-12, FreeHaul.)
+- **UIC-326** Haul icon on number fields: every haulable number field in a
+  tool's properties (Tool Properties and Mini Properties) has a narrow haul
+  cell at its left edge, the same cell as the Channels panel's Haul column.
+  Empty until hovered (a faint mouse); lit mouse plus arrow for each button
+  and direction that drives it. Drag on it with a button and direction:
+  that button and direction also drive this value; with Ctrl it replaces
+  what that button and direction drove. A left or right click opens the
+  haul menu: the six buttons and directions, ticked where they drive the
+  value (an unticked one moves the value to it, a ticked one takes it
+  off, the tool's own drag shows ticked and greyed), a separator, then
+  Clear This / Clear All, a separator, then Save Hauling as Default /
+  Load Default Hauling / Restore Factory Hauling (per tool, kept in the
+  data folder). Pointing at an unhauled value's row shows its faint
+  icon. [OP] (Jason 2026-12-14.) The
+  cell's column is always reserved so rows don't shift. Fields with no haul
+  owner show no cell. [OP] (Jason 2026-12-12, FreeHaul stage 2.)
+  The Properties panel's keyable number rows have the same cell at the
+  row's left edge; there it gives the row's channels to Channel Haul, as
+  the Channels panel's Haul column does. [OP] (Jason 2026-12-13.)
 - **UIC-77** Tools start live or wait for a click. **A tool that only
   uses your selection starts live:** picking it shows its handles straight
   away (Move, the bevels, Extrude, Smooth Shift, Thicken, Inset). **A tool
@@ -428,6 +451,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   drags the tool). Alt+A, Alt+W and Alt+S pick Automatic, Origin and
   Selection. [OP] (Jason 2026-11-30, PR #181; AC rule sheet v7,
   ACR-Q37.)
+  Unless the user has given the left button to a value (UIC-326): then
+  a drag off the handle hauls and the Action Center stays put. [OP] (Jason
+  2026-12-12, FreeHaul.)
 - **UIC-320** With a transform tool active, a right press in the 3D
   viewport places the Action Center instead of opening the context menu,
   in Automatic, None and Screen (at the pointer, snapped on the press when
@@ -437,6 +463,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   right press does nothing. With a linear falloff the right drag sets its
   end (press) and start (release); with a radial falloff it sets the
   radii. Shift and Alt keep their own meanings. [OP] (Jason 2026-12-01.)
+  A right drag hauls when the user has given the right button to a value
+  (UIC-326); a right click still places the Action Center. [OP] (Jason
+  2026-12-12, FreeHaul.)
 - **UIC-321** Rotate rings, on every tool that draws them, show their
   depth: the part of a ring nearer the camera than the handle's centre is
   drawn thicker and brighter, the part behind it thinner and fainter, so
@@ -450,6 +479,17 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   plane, on the side of the plane's two positive axes, outside the ring,
   so a press on a circle never lands on a ring. Scale's circles and
   centre circle keep their place. [OP] (Same approval, GitHub #392.)
+- **UIC-328** Move cross: under the Action Centers whose centre the user
+  can move (Automatic and (none)), Move, Rotate, Scale and Transform draw
+  a small cyan 3D cross on the handle's centre square, one arm along each
+  handle axis, starting just outside the square and reaching a little
+  past it both ways. Dragging an arm moves the handle itself (the centre)
+  along that axis, never the model, snapping to the snap target's spot
+  along the axis when snapping is on. The centre square keeps its own
+  press; the arms win over the inner stretch of the axis lines they lie
+  on. Cyan sets it apart from the rest of the handle. [OP] (Jason
+  2026-12-14; an approved visual departure, made easier to see and grab
+  than the reference.)
 
 ## 8. Dialogs (command option boxes)
 
@@ -1461,3 +1501,5 @@ panels UIC-100..126 · 10 Tree lists UIC-130..157 · 11 Commands UIC-160..165 ·
 later rules in the same topic; never renumber an existing rule.
 
 UIC-325 · 7 Viewports · Items Over Card Memory.
+UIC-326 · 7 Viewports · Haul icon on number fields (FreeHaul).
+UIC-328 · 7 Viewports · Move cross on the transform handle's centre.

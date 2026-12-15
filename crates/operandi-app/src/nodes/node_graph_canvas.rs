@@ -73,6 +73,7 @@ pub(crate) fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
         style: &style,
         nav: &SimpleNav,
         accepts: &|_, _| false,
+        tool: None,
     };
     let out = show_fitting(ui, &mut w.canvas, &mut view, &input, fit);
     w.pan = view.pan;
@@ -150,6 +151,7 @@ fn graph_box(g: &StoredGraph, i: usize, n: &GraphNode, at: Pos2, selected: bool)
         },
         selected,
         movable: false,
+        opens: false,
     }
 }
 
@@ -211,6 +213,7 @@ fn graph_wires(g: &StoredGraph) -> Vec<Wire> {
                 to: PortRef::new(b.to_string(), l.to.key(), Side::Input),
                 colour,
                 selected: false,
+                ignores_pointer: false,
             })
         })
         .collect()

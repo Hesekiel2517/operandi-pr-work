@@ -119,6 +119,12 @@ fn value(name: &str, kind: &str, text: &str) -> Result<Value> {
                 .collect::<Result<_>>()?,
         ),
         "array of strings" => Value::Array(list(text).into_iter().map(Value::String).collect()),
+        // JSON lists and objects (operandi.mesh.setData points:[[0,0,0],...],
+        // as scripts' run() writes them); other text stays text.
+        "array" | "object" => match serde_json::from_str::<Value>(text.trim()) {
+            Ok(v @ (Value::Array(_) | Value::Object(_))) => v,
+            _ => Value::String(text.to_owned()),
+        },
         _ => Value::String(text.to_owned()),
     })
 }

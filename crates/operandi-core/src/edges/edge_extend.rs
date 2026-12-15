@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 type EdgeUses = BTreeMap<(u32, u32), Vec<(usize, u32, u32)>>;
 
 /// Make UVs: which UV direction runs out along the new polygons.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ExtendUvs {
     Off,
     /// The default (spec v1.1).
@@ -35,7 +35,7 @@ pub enum ExtendUvs {
 }
 
 /// Plane: what the two-axis circles do.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ExtendPlane {
     #[default]
     None,
@@ -44,7 +44,7 @@ pub enum ExtendPlane {
 }
 
 /// Haul: what a drag off the handles changes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ExtendHaul {
     /// Offset X/Y/Z, in the view plane.
     #[default]
@@ -54,7 +54,8 @@ pub enum ExtendHaul {
 }
 
 /// Which handle sets are drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ExtendHandles {
     pub moves: bool,
     pub rotate: bool,
@@ -75,7 +76,8 @@ impl Default for ExtendHandles {
 
 /// Edge Extend's options beyond Offset (`Parameters::delta`), Rotate
 /// (`rotation_delta`), Scale (`scale_delta`), Inset, Shift and Segments.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct EdgeExtendOptions {
     pub handles: ExtendHandles,
     pub plane: ExtendPlane,

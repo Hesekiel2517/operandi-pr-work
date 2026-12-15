@@ -15,6 +15,7 @@ mod diffuse_tests;
 
 mod diffuse;
 mod face_looks;
+pub(crate) mod triangle_counts;
 pub(crate) use face_looks::FaceLooks;
 
 use crate::camera::{Camera, View};
@@ -142,6 +143,34 @@ pub struct Tints {
     /// (`index_fill`): 88% of the corners of a 47-million-triangle model's
     /// plain fills differed only there (2026-12-04).
     pub checker: bool,
+    /// FS-01: the active falloff's weight on each point of one item,
+    /// shown with the weight tint's colours in place of the falloff dots.
+    pub falloff: Option<FalloffTint>,
+}
+impl Tints {
+    /// What item `id`'s geometry carries: the falloff tint only belongs
+    /// to its own item, so a falloff drag never rebuilds the others.
+    fn for_item(mut self, id: u64) -> Tints {
+        if self.falloff.as_ref().is_some_and(|f| f.item != id) {
+            self.falloff = None;
+        }
+        self
+    }
+}
+
+/// FS-01: a falloff's weight (0 to 1) on each point of item `item`, by
+/// point number. The views draw it as the weight tint: green where the
+/// falloff leaves a point alone, red where it moves it fully.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FalloffTint {
+    pub item: u64,
+    pub weights: std::sync::Arc<[f32]>,
+}
+
+/// Whether this frame's geometry carries a falloff tint (FS-01), so the
+/// views show the weight tint even with Show Weight Maps off.
+pub fn falloff_tinted() -> bool {
+    TINTS.with(|c| c.borrow().falloff.is_some())
 }
 
 /// One corner of an edge stroke: the edge's two ends, which end this corner
@@ -3085,6 +3114,8 @@ fn fresh_generation() -> u64 {
 /// it is rebuilt (the GPU side uploads on a new generation).
 #[derive(Default)]
 pub struct Resident {
+    triangle_counts: triangle_counts::TriangleCounts,
+    pub(crate) orbit_items: crate::viewport::orbit_items::OrbitItems,
     items: operandi_core::fxhash::FxHashMap<u64, Entry>,
     dots: operandi_core::fxhash::FxHashMap<u64, DotEntry>,
     seams: operandi_core::fxhash::FxHashMap<u64, SeamEntry>,
@@ -3923,7 +3954,7 @@ impl Resident {
             elements: item.elements.clone(),
             show_locked: show_locked(),
             patched,
-            tints: tints(),
+            tints: tints().for_item(item.id),
         }
     }
 
@@ -5562,7 +5593,7 @@ impl Resident {
                 } else if let Some(t) = topology {
                     t.color
                 } else {
-                    palette::wireframe()
+                    palette::vertex()
                 };
                 drawn.push(i as u32);
                 dot(
@@ -5791,6 +5822,9 @@ struct Source<'a> {
     /// HT-5: the selected weight map's values, when shown and the mesh has
     /// it.
     weights: Option<&'a std::collections::BTreeMap<u32, f64>>,
+    /// FS-01: the falloff's weight on each point, which wins over the
+    /// weight map while a falloff shows.
+    falloff: Option<std::sync::Arc<[f32]>>,
     /// HT-6: each polygon's distortion tint, worked out on first use when
     /// shown.
     distortion: Option<std::cell::OnceCell<Vec<[u8; 4]>>>,
@@ -5981,8 +6015,8 @@ impl<'a> Source<'a> {
     /// from the weight map count as 0 (HT-5).
     fn tint(&self, f: usize, point: Option<u32>) -> Tint {
         let mesh = &self.item.mesh;
-        let weight = self.weights.map_or([0; 4], |map| {
-            let at = |v: u32| map.get(&v).copied().unwrap_or(0.);
+        // The weight at polygon `f`'s point, or its points' average.
+        let tint = |at: &dyn Fn(u32) -> f64| {
             Tint::weight(match point {
                 Some(v) => at(v),
                 None => {
@@ -5990,7 +6024,14 @@ impl<'a> Source<'a> {
                     v.iter().map(|&p| at(p)).sum::<f64>() / v.len().max(1) as f64
                 }
             })
-        });
+        };
+        let weight = match (&self.falloff, self.weights) {
+            // FS-01: points the falloff doesn't list (a tool that adds
+            // points) count as 0.
+            (Some(weights), _) => tint(&|v| weights.get(v as usize).copied().unwrap_or(0.) as f64),
+            (None, Some(map)) => tint(&|v| map.get(&v).copied().unwrap_or(0.)),
+            (None, None) => [0; 4],
+        };
         let distortion = self.distortion.as_ref().map_or([0; 4], |cell| {
             let all = cell.get_or_init(|| {
                 self.checker_map.as_deref().map_or_else(Vec::new, |map| {
@@ -6108,9 +6149,15 @@ impl<'a> Source<'a> {
             checker_map: operandi_core::uv_maps::current_map(&item.mesh),
             checker: false,
             weights: None,
+            falloff: None,
             distortion: None,
         };
         source.checker = shown.checker;
+        source.falloff = shown
+            .falloff
+            .as_ref()
+            .filter(|f| f.item == item.id)
+            .map(|f| f.weights.clone());
         source.weights = shown
             .weights
             .as_ref()
@@ -8594,6 +8641,35 @@ mod tests {
         );
         assert_eq!(again, dots);
         assert_ne!(d, glam::Mat4::IDENTITY);
+    }
+
+    /// Unselected vertex dots take the Vertex colour, not the wire's.
+    #[test]
+    fn unselected_dots_use_the_vertex_colour() {
+        let mut scene = operandi_core::Scene::default();
+        scene.new_mesh().unwrap();
+        scene.items[0].mesh = operandi_core::Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1)
+            .unwrap()
+            .into();
+        let item = scene.items[0].clone();
+        let orange = Color32::from_rgb(184, 135, 110);
+        crate::theme::set_override(crate::theme::ColorId::Vertex, Some(orange));
+        let (dots, _, _) = Resident::default().dots(
+            &item,
+            DMat4::IDENTITY,
+            true,
+            true,
+            true,
+            &[],
+            &BTreeSet::new(),
+            [3., 4.],
+            true,
+            &|| None,
+            None,
+        );
+        crate::theme::set_override(crate::theme::ColorId::Vertex, None);
+        assert!(!dots.is_empty());
+        assert!(dots.iter().all(|d| d.color == orange));
     }
 
     #[test]

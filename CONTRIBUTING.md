@@ -351,6 +351,24 @@ CI.
    Why 150: about two screens of code. Long enough for a panel or a
    command's big `match`, short enough to hold in your head while you
    read it.
+
+   **Don't split what belongs together.** A split that hands most of the
+   caller's variables down as arguments is worse than the original. First
+   try grouping that shared context into one struct and splitting on it.
+   If the function really reads best whole (a `match` over every command
+   or kind, a dispatch table, one long run of steps over the same
+   locals), put a comment right above it (attributes may sit between):
+
+   ```rust
+   // function-size: allow - one arm per command, every arm is a one-line call
+   fn run_command(...) { ... }
+   ```
+
+   The reason is required and must say why it is clearer whole. This is
+   a request, not a right: a reviewer approves each new marker, CI lists
+   every exemption in the log and flags the ones your branch adds, and a
+   marker on a function that is under the limit is an error. Don't use it
+   to dodge a split of code that does several jobs.
 2. **Name your numbers.** A number whose meaning isn't obvious goes in a
    named constant (`const SNAP_RADIUS_PX: f32 = 8.0;`) with a comment
    saying where it comes from and what changing it does. Fine as bare

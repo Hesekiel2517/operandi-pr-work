@@ -204,6 +204,7 @@ fn answers(r: &mut Commands) {
     selection_answers(r);
     deform_answers(r);
     toggle_answers(r);
+    crate::rigging::acs3_rig_clay_ui::answers(r);
     r.answer("operandi.view3d.advancedDetail", |a, call| {
         use crate::view::advanced_view::Detail;
         let current = a.display.settings.drawing.advanced.detail;
@@ -856,11 +857,35 @@ fn build() -> Commands {
     form_editor(&mut r);
     menu_commands(&mut r);
     menu_answers(&mut r);
+    schematic_panels(&mut r);
     texture_tools(&mut r);
     answers(&mut r);
     kit_downloads_and_libraries(&mut r);
     crate::painting::register(&mut r);
     r
+}
+
+/// The unified Schematic's panels (`nodes/schematic_editor.rs`, One
+/// Schematic step 5A).
+fn schematic_panels(r: &mut Commands) {
+    on_words(r, &["operandi.graph.followSelection"], |a, c| {
+        a.schematic_follow_command(c.rest)
+    });
+    on(r, &["operandi.graph.levelUp"], |a, _| {
+        a.schematic_level_up()
+    });
+    on(r, &["operandi.graph.newWindow"], |a, _| {
+        a.schematic_new_window()
+    });
+    on_words(r, &["operandi.graph.openLevel"], |a, c| {
+        a.schematic_open_level_command(c.rest)
+    });
+    on(r, &["operandi.graph.panels"], |a, _| {
+        a.status = a.schematic_panels_text()
+    });
+    on_words(r, &["operandi.graph.tool"], |a, c| {
+        a.graph_tool_command(c.rest)
+    });
 }
 
 /// Keys from scripts (`operandi.key.*`, key_commands.rs, IM-38).
@@ -1618,9 +1643,7 @@ fn tool_phrases(r: &mut Commands) {
     });
     on(r, &["solid sketch"], |a, _| a.start_solid_sketch(true));
     on(r, &["bridge"], |a, _| a.run(Command::ArmBridge));
-    on(r, &["polygon reduction"], |a, _| {
-        a.run(Command::ArmReduction)
-    });
+    on(r, &["polygon reduction"], |a, _| a.start_reduction());
     on(r, &["bridge reset"], |a, _| a.run(Command::ResetBridge));
     on(r, &["tool properties"], |a, _| {
         a.tool_properties_open = true;
@@ -2082,7 +2105,11 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
     crate::rigging::bind_map_dialog_ui::register(r);
     crate::influence_dialog_ui::register(r);
     crate::python_ui::register(r);
+    crate::painting_ui::pie_brushes::register(r);
     crate::pie_forms::register(r);
+    on_words(r, &[crate::tools::pie_tool_option::COMMAND], |a, c| {
+        a.pie_tool_option_command(c.rest)
+    });
     crate::panel_popover::register(r);
     crate::window_pie::register(r);
     crate::form_icons::register(r);

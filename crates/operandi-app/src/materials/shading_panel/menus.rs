@@ -827,6 +827,15 @@ impl Operandi {
     pub(crate) fn shading_properties(&mut self, ui: &mut Ui) {
         match self.shading.environment {
             Some(crate::environment_ui::EnvironmentRow::Item(id)) => {
+                // RS-T10: the Environment ends with User Channels and Tags.
+                if self.properties_tab == crate::material_layout::USER_CHANNELS_TAB {
+                    return self.owner_user_channels_tab(ui, id);
+                }
+                if self.properties_tab == crate::material_layout::TAGS_TAB
+                    && self.editor.scene.selection.item == Some(id)
+                {
+                    return self.tags_tab(ui);
+                }
                 return self.environment_item_rows(ui, id);
             }
             Some(crate::environment_ui::EnvironmentRow::Material(id)) => {
@@ -843,6 +852,10 @@ impl Operandi {
                 .into_iter()
                 .find(|t| *t == self.properties_tab)
                 .unwrap_or(crate::render_item_ui::FRAME_TAB);
+            if tab == crate::render_item_ui::USER_CHANNELS_TAB {
+                let owner = operandi_core::layer_channels::RENDER_ITEM_KEY;
+                return self.owner_user_channels_tab(ui, owner);
+            }
             return self.render_item_rows(ui, tab);
         }
         let tree = &self.editor.scene.shader_tree;
@@ -859,6 +872,13 @@ impl Operandi {
             ui.weak("Select a layer in the shader tree");
             return;
         };
+        // Every layer has a User Channels tab (render settings follow-up).
+        if self.properties_tab == crate::material_layout::USER_CHANNELS_TAB {
+            return self.layer_user_channels_tab(ui, node.id);
+        }
+        if self.properties_tab == crate::material_layout::TAGS_TAB {
+            return self.layer_tags_tab(ui, node.id);
+        }
         if nodes.len() > 1 {
             // Gang-editing several layers of one type comes later.
             ui.weak(format!(

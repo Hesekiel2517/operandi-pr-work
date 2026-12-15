@@ -401,6 +401,7 @@ impl Operandi {
                 self.shading.selected = vec![layer];
                 self.shading.anchor = Some(layer);
                 self.shading.layer_tab = LayerTab::TextureLocator;
+                self.properties_tab = super::LOCATOR_TAB.into();
             }
             ShaderKey::Environment(id) => {
                 self.click_environment_row(id, how);
@@ -650,7 +651,7 @@ impl Operandi {
     /// Where a drop lands in the tree (UIC-143): onto a Group/Folder or
     /// Render as its first child; between layers at that layer's level;
     /// below the last row at the end of Render.
-    fn shading_drop(&self, at: DropAt<ShaderKey>) -> Option<TreeDrop> {
+    pub(super) fn shading_drop(&self, at: DropAt<ShaderKey>) -> Option<TreeDrop> {
         let tree = &self.editor.scene.shader_tree;
         let place = |id: NodeId, after: bool| {
             let node = tree.get(id)?;

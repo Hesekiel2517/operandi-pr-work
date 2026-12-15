@@ -612,6 +612,9 @@ impl Animation {
 /// of its `item.channel` tables whose setter posing can apply.
 pub fn keyable(scene: &Scene, id: u64, name: &str) -> bool {
     if let Some(layer) = crate::layer_channels::layer_of(id) {
+        if let Some(u) = scene.animation.rig.user_channel(id, name) {
+            return u.get(name).is_some();
+        }
         return crate::layer_channels::keyable(scene, layer, name);
     }
     // Rig piece and pivot channels (rig.rs).
@@ -774,9 +777,24 @@ pub fn channel_of_command(scene: &Scene, command: &crate::Command) -> Option<(u6
 }
 
 /// Every keyable channel of item `id`, transforms first.
+/// The channel names of `id`'s user channels (a layer key's, here).
+fn user_channel_names(scene: &Scene, id: u64) -> Vec<String> {
+    scene
+        .animation
+        .rig
+        .user
+        .iter()
+        .filter(|u| u.item == id)
+        .flat_map(|u| u.channel_names())
+        .collect()
+}
+
 pub fn keyable_channels(scene: &Scene, id: u64) -> Vec<String> {
     if let Some(layer) = crate::layer_channels::layer_of(id) {
-        return crate::layer_channels::names(scene, layer);
+        // A layer's own channels, then its user channels.
+        let mut out = crate::layer_channels::names(scene, layer);
+        out.extend(user_channel_names(scene, id));
+        return out;
     }
     if let Some(piece) = scene.animation.rig.piece(id) {
         return crate::rig::channel_names(piece);
@@ -811,6 +829,8 @@ pub fn keyable_channels(scene: &Scene, id: u64) -> Vec<String> {
         out.extend(u.channel_names());
     }
     out.extend(crate::rig::PIVOT_CHANNELS.iter().map(|s| s.to_string()));
+    // Mesh Stack op values (rig.rs reads and writes them).
+    out.extend(crate::rig::op_channel_names(scene, id));
     out.retain(|n| transform_part(n).is_some() || stack_part(n).is_some() || keyable(scene, id, n));
     out.dedup();
     out
@@ -819,6 +839,10 @@ pub fn keyable_channels(scene: &Scene, id: u64) -> Vec<String> {
 /// Choice and on/off channels are stepped (TK-14).
 pub fn is_stepped(scene: &Scene, key: &ChannelKey) -> bool {
     if let Some(layer) = key.layer_id() {
+        if let Some(u) = scene.animation.rig.user_channel(key.item, &key.channel) {
+            use crate::rig::UserType as T;
+            return matches!(u.ty, T::Integer | T::Boolean | T::Choice);
+        }
         return crate::layer_channels::is_stepped(scene, layer, &key.channel);
     }
     if transform_part(&key.channel).is_some() || stack_part(&key.channel).is_some() {
@@ -851,6 +875,9 @@ pub fn default_value(scene: &Scene, key: &ChannelKey) -> f64 {
 /// any pending edit).
 pub fn read(scene: &Scene, key: &ChannelKey) -> Option<f64> {
     if let Some(layer) = key.layer_id() {
+        if let Some(u) = scene.animation.rig.user_channel(key.item, &key.channel) {
+            return u.get(&key.channel);
+        }
         return crate::layer_channels::read(scene, layer, &key.channel);
     }
     if let Some(v) = crate::rig::read(scene, key.item, &key.channel) {
@@ -902,6 +929,9 @@ pub fn write(scene: &mut Scene, key: &ChannelKey, value: f64) -> Result<()> {
         return Err("Not a number".into());
     }
     if let Some(layer) = key.layer_id() {
+        if let Some(u) = scene.animation.rig.user_channel_mut(key.item, &key.channel) {
+            return u.set(&key.channel, value);
+        }
         return crate::layer_channels::write(scene, layer, &key.channel, value);
     }
     if let Some(r) = crate::rig::write(scene, key.item, &key.channel, value) {

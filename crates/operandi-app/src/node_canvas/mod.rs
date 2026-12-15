@@ -15,11 +15,16 @@ pub(crate) mod gesture;
 pub(crate) mod gesture_options_tests;
 #[cfg(test)]
 pub(crate) mod gesture_tests;
+pub(crate) mod marking;
+#[cfg(test)]
+pub(crate) mod marking_tests;
 pub(crate) mod model;
 pub(crate) mod nav;
 #[cfg(test)]
 pub(crate) mod nav_tests;
 pub(crate) mod paint;
+#[cfg(test)]
+pub(crate) mod rig_options_tests;
 pub(crate) mod style;
 #[cfg(test)]
 pub(crate) mod style_tests;

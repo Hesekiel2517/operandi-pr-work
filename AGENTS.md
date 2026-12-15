@@ -80,8 +80,10 @@ the file says how to do the work.
   it", or an instruction in the thread or chat where you work) authorise
   that. Discord bug reports reach GitHub through a plain script
   (`scripts/discord-bugs.py`), with no AI in the loop unless its optional
-  `ANTHROPIC_API_KEY` tidy step is turned on. If that step is ever enabled,
-  it only reformats text: no tools, no secrets, no write access.
+  `ANTHROPIC_API_KEY` step is turned on. That step only reformats text and
+  sorts it into fixed fields (bug, Modo gap or idea, and its area): no
+  tools, no secrets, no write access. The script, not the AI, applies the
+  matching labels.
 - **Contributor pull requests** are reviewed with
   [docs/CODE_REVIEW.md](docs/CODE_REVIEW.md), to the same bar as ours.
   Bug fixes and changes that make Operandi more like the reference
@@ -107,9 +109,12 @@ check: ...", "Last PR check: ...") so the next "new" means "since then".
    unreliable and can go hours without running, so start it by hand:
    `gh workflow run discord-bugs.yml -f mode=intake -f dry_run=false`,
    then wait for it: `gh run watch $(gh run list -w discord-bugs.yml -L 1 --json databaseId -q '.[0].databaseId')`.
-2. List new, unclaimed bugs (Discord ones carry `discord` + `bug`; ones
-   from Help > Report Bug carry only `bug`):
-   `gh issue list -l bug --search "no:assignee created:>=<last check, YYYY-MM-DDTHH:MM:SSZ>" --json number,title,labels,createdAt`.
+2. List new, unclaimed reports that are worked on now: bugs, and Modo
+   gaps in modeling tools, UV tools or the UI. During the feature freeze, anything
+   labelled `post-freeze` (ideas, and Modo gaps in other areas) waits and
+   is not picked up. Discord ones also carry `discord`; see
+   [docs/DISCORD_BUGS.md](docs/DISCORD_BUGS.md) for how reports are sorted.
+   `gh issue list --search 'is:open no:assignee label:bug,"modo gap" -label:post-freeze created:>=<last check, YYYY-MM-DDTHH:MM:SSZ>' --json number,title,labels,createdAt`.
    Also read new comments on bugs you already claimed.
 3. Skip any issue that is assigned to someone, or that a contributor
    claimed in a comment or already has an open pull request for
@@ -524,6 +529,12 @@ details and reasons are in "Code style" in
   fails otherwise. Only urgent fixes (crash, lost work, regression blocking
   testing) skip it, via the maintainer's `urgent-fix` label; the split then
   follows in the next PR.
+- **Don't split what belongs together.** If a helper would need most of
+  the caller's context passed in, group that context into a struct first;
+  a `match` or dispatch that reads best whole gets
+  `// function-size: allow - <reason>` above it. A reviewer must approve
+  each new marker; never add one to dodge a split (CONTRIBUTING.md, "Code
+  style").
 - **Named constants instead of magic numbers:** a tuning value, tolerance,
   pixel size or limit gets a `const` with a comment on where it comes from.
 - **One job per function:** working something out, changing the scene and

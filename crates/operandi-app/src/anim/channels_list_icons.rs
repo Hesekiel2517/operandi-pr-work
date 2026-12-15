@@ -61,11 +61,23 @@ pub(crate) const BUTTON: f32 = 18.;
 const ART_INSET: f32 = 1.;
 /// The CHL-133 corner square's side, points.
 const CORNER_SQUARE: f32 = 3.;
-/// The Haul mark's mouse picture, points across (the placeholder's mouse
-/// was 12 pt tall).
-const HAUL_MOUSE: f32 = 14.;
-/// The Haul mark's drag-arrow picture, points across.
-const HAUL_DRAG: f32 = 12.;
+/// The Haul mark's mouse, points tall as seen (its visible outline, not
+/// the picture's square): nearly a full row, so the lit button reads
+/// (Jason 2026-12-12/13: the earlier sizes were hard to make out). A
+/// shorter cell shrinks it to fit.
+const HAUL_MOUSE: f32 = 18.;
+/// The Haul mark's drag arrow, points across as seen.
+const HAUL_DRAG: f32 = 16.;
+/// Gap between the mouse and the arrow, points.
+const HAUL_GAP: f32 = 2.;
+/// How much of its square each studio render fills, measured on the
+/// 128 px renders' visible outlines: the mouse is 54 x 74 px, the arrow
+/// 72 x 30 px, both centred. The pictures are drawn larger than their
+/// cell by these shares so the visible part has the size asked for (the
+/// rest is transparent).
+const MOUSE_SEEN_HEIGHT: f32 = 74. / 128.;
+const MOUSE_SEEN_WIDTH: f32 = 54. / 128.;
+const DRAG_SEEN_WIDTH: f32 = 72. / 128.;
 /// Space before the Haul mark's mouse, points.
 const HAUL_MARGIN: f32 = 1.;
 /// The on frame's width, points (CHL-132).
@@ -261,6 +273,23 @@ fn paint_link_arrow(p: &Painter, c: Pos2, fill: Color32) {
     ));
 }
 
+/// Where the Haul mark's two pictures go in cell `r`: squares drawn larger
+/// than the visible art (see [`MOUSE_SEEN_HEIGHT`]) so the mouse is
+/// [`HAUL_MOUSE`] tall as seen and the arrow [`HAUL_DRAG`] wide.
+pub(crate) fn haul_rects(r: Rect) -> (Rect, Rect) {
+    let mouse_tall = HAUL_MOUSE.min(r.height());
+    let mouse_wide = mouse_tall * MOUSE_SEEN_WIDTH / MOUSE_SEEN_HEIGHT;
+    let mouse_centre = pos2(r.left() + HAUL_MARGIN + mouse_wide / 2., r.center().y);
+    let mouse = Rect::from_center_size(mouse_centre, Vec2::splat(mouse_tall / MOUSE_SEEN_HEIGHT));
+    let drag_wide = HAUL_DRAG * mouse_tall / HAUL_MOUSE;
+    let drag_centre = pos2(
+        mouse_centre.x + mouse_wide / 2. + HAUL_GAP + drag_wide / 2.,
+        r.center().y,
+    );
+    let drag = Rect::from_center_size(drag_centre, Vec2::splat(drag_wide / DRAG_SEEN_WIDTH));
+    (mouse, drag)
+}
+
 /// The Haul column's mark (CHL-181..184), studio renders: a mouse with
 /// `button` lit (0 left, 1 middle, 2 right; `None` = no button lit, the
 /// "unassigned" look) and the drag direction beside it (`None` = any way).
@@ -283,14 +312,7 @@ pub(crate) fn paint_haul(
         Some(true) => Icon::HaulDragUpDown,
         None => Icon::HaulDragAny,
     };
-    let mouse_rect = Rect::from_min_size(
-        r.left_center() + vec2(HAUL_MARGIN, -HAUL_MOUSE / 2.),
-        Vec2::splat(HAUL_MOUSE),
-    );
-    let drag_rect = Rect::from_min_size(
-        pos2(mouse_rect.right(), r.center().y - HAUL_DRAG / 2.),
-        Vec2::splat(HAUL_DRAG),
-    );
+    let (mouse_rect, drag_rect) = haul_rects(r);
     for (rect, icon) in [(mouse_rect, mouse), (drag_rect, drag)] {
         if faint {
             crate::icons::paint_faded(ui, rect, icon);

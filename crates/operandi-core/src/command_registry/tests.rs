@@ -255,7 +255,17 @@ fn headless_entries_carry_their_arguments() {
     // operandi.physics.surface.add / set / freeze (stage 11).
     // Six operandi.transform.*Entry commands (transform stacks, #1074).
     // operandi.channel.haulAssign / haulClear (Channel Haul assignments).
-    assert_eq!(crate::command_exec::specs().count(), 558);
+    // operandi.acs.skeletonBake (ACS3 Skeleton Bake).
+    // operandi.acs.retargetSkeletonAttach / Detach (Retarget Biped).
+    // Six operandi.acs.module* commands (ACS3 lane 2f).
+    // operandi.cloud.set, operandi.scene.import and layer.mergeMeshes
+    // (scene building from scripts).
+    // operandi.acs.guideFlip (Quadruped/Rex).
+    // operandi.acs.eyelids / muscleDeform (Biped variants).
+    // Four operandi.acs.car* commands (Car).
+    // Includes Auto Rig Root Motion, schemes and four operandi.acs.clay* commands (Rig Clay).
+    // operandi.graph.map (node graph 2.2a, item nodes' channel maps).
+    assert_eq!(crate::command_exec::specs().count(), 590);
 }
 
 #[test]

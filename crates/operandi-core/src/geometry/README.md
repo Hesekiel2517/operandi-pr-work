@@ -24,6 +24,12 @@ possible.
 - `packed_mesh.rs`, `mesh_pack.rs`, `mesh_slot.rs`: compact storage of big
   meshes, in memory and in scene files. `packed_mesh/builder.rs`
   (`PackedBuilder`) builds a packed mesh directly, for importers.
+  Reading a packed slot through `Deref` (`item.mesh.faces`) opens it;
+  code that only looks should use `MeshSlot::read()`. Finding those
+  readers: `mesh_slot::read_opens` counts hidden opens,
+  `OPERANDI_TRACE_OPENS=1` prints each one's backtrace, and
+  `record_open_sites` lists every reader by function (the app's
+  `hidden_opens_probe` runs it over every command).
 - `mesh_carry.rs`: `MeshCarry`, the one place that carries a mesh's extra
   data (UV maps, weights, normals, sets, labels) through polygon changes.
   Every field of `Mesh` and `MeshAttributes` is named there with no `..`,

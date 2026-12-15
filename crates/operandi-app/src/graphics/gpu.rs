@@ -13,6 +13,7 @@ mod render_device;
 mod render_stills;
 mod screen_reflections;
 mod ssao;
+mod storm_marks;
 pub(crate) mod view_colour;
 
 use self::advanced_shadows::ShadowMap;
@@ -88,6 +89,10 @@ pub struct Look {
     pub(crate) ssao_receiver: bool,
     pub(crate) curvature_receiver: bool,
     pub(crate) wire_pixel_size: f32,
+    /// Under Storm's picture (#1229): the group draws no fill of its own
+    /// except its highlighted polygons, see-through over the picture
+    /// (gpu/storm_marks.rs).
+    pub(crate) marks_only: bool,
 }
 /// Fade Wireframe on Small Polygons: an edge drawn shorter than
 /// `WIRE_FADE_GONE` points has no wire, one longer than `WIRE_FADE_FULL`
@@ -199,6 +204,7 @@ impl Look {
             ssao_receiver: false,
             curvature_receiver: false,
             wire_pixel_size: 0.,
+            marks_only: false,
         }
     }
     /// Whether see-through materials show through in this look (viewport
@@ -2584,15 +2590,22 @@ impl ViewportGpu {
             self.outline_mask_pass(world, view, outline, &views.dv, &mut encoder);
         }
         let draw_widgets = world.is_none_or(|w| w.display_override != DisplayOverride::NoWidgets);
-        if needs_wire_pass(draw_widgets, views.mv.is_some()) {
+        let overlay = under.backdrops.as_ref().filter(|b| b.overlay);
+        if needs_wire_pass(draw_widgets, views.mv.is_some()) || overlay.is_some() {
             let mut pass = Self::wire_pass(&mut encoder, &views, self.read_only_depth);
+            // Cached wireframes first, so this frame's component highlights
+            // and the rollover land on top.
+            if draw_widgets && let Some(world) = world {
+                let outlined = outlining.and(target.outline.as_ref());
+                self.draw_wires(&mut pass, world, view, outlined);
+            }
+            // BD-72/73: Backdrop Overlay pictures over the meshes, their
+            // wires and the grid, mixed by each one's Transparency; the
+            // selection highlights below still land on top (BD-Q15).
+            if let Some(backdrops) = overlay {
+                self.raster.backdrops.draw(&mut pass, backdrops);
+            }
             if draw_widgets {
-                // Cached wireframes first, so this frame's component highlights
-                // and the rollover land on top.
-                if let Some(world) = world {
-                    let outlined = outlining.and(target.outline.as_ref());
-                    self.draw_wires(&mut pass, world, view, outlined);
-                }
                 pass.set_pipeline(&self.raster.outlines);
                 eb.draw(&mut pass, 0..edges.len() as u32);
                 if let (Some(world), Some(buffer)) = (world, &overlay_edge_buffer)
@@ -3221,6 +3234,7 @@ impl ViewportGpu {
         }
         self.draw_colour_and_grid(&mut pass, under, grid_after);
         let Some(world) = world else { return };
+        self.draw_storm_marks(&mut pass, world, view);
         self.bind_world_fills(&mut pass, view);
         // UIC-170: Cycles supplies surface colour, including transparency.
         if cycles_colour {
@@ -3320,6 +3334,9 @@ impl ViewportGpu {
                 self.raster.grid.draw_with(pass, grids, true);
                 self.raster.backdrops.claim(pass, backdrops);
             }
+            // Backdrop Overlay (BD-72): they draw in the wire pass, over
+            // the meshes; the grid draws after the solids as with none.
+            Some(backdrops) if backdrops.overlay => {}
             // Backdrops cover the grid; every mesh covers them (BD-10).
             Some(backdrops) => {
                 self.raster.grid.draw(pass, grids);
@@ -3332,7 +3349,7 @@ impl ViewportGpu {
         }
         pass.set_pipeline(&self.raster.triangles);
         tb.draw(pass, 0..triangles.len() as u32);
-        backdrops.is_none()
+        backdrops.as_ref().is_none_or(|b| b.overlay)
     }
     /// Keep raster depth intact for the grid, selection and wire over Cycles.
     fn draw_colour_and_grid(
@@ -5082,6 +5099,7 @@ fn world_shader(materials: &str) -> String {
                 + &crate::gpu_scene::tint_wgsl()
                 + crate::graphics::fill_slim::SLIM_NORMAL_WGSL
                 + &screen_reflections::world_shader()
+                + &storm_marks::wgsl()
                 + &view_colour::world_shader()),
         )
         .replace(
@@ -6082,7 +6100,10 @@ fn world_pipelines(
         crate::item_outline_gpu::mask_pipelines(device, &layout, samples, &shader, entry, &[buffer])
     };
     let instanced = instanced_pipelines(&parts, &edge_attributes);
+    let storm_marks = [("vs_fill", FULL_FILL), ("vs_fill_slim", SLIM_FILL)]
+        .map(|corners| storm_marks::pipeline(&parts, corners));
     WorldPipelines {
+        storm_marks,
         instanced,
         fill,
         overlay,
@@ -6736,6 +6757,9 @@ struct WorldPipelines {
     glass: [wgpu::RenderPipeline; GLASS_PASSES],
     outline_mask: [wgpu::RenderPipeline; 2],
     slim: SlimPipelines,
+    /// Highlighted polygons over Storm's picture, full and slim fills
+    /// (gpu/storm_marks.rs).
+    storm_marks: [wgpu::RenderPipeline; 2],
     /// Instancer copies drawn by instancing (instance_draw.rs).
     instanced: InstancedPipelines,
     layout: wgpu::PipelineLayout,

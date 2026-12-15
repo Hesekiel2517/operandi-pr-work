@@ -7,6 +7,10 @@ use crate::*;
 use operandi_layout::{Pane, Side};
 
 const SIZE: Vec2 = vec2(1440., 900.);
+/// Distance from the mode bar's left edge to a spot (around Falloff and
+/// Symmetry in the default layout at `SIZE`) whose button has no right-click
+/// menu of its own, so only the bar's dock menu opens there.
+const MODE_BAR_PLAIN_X: f32 = 560.;
 
 /// One frame with these events and modifiers held.
 fn frame(
@@ -356,7 +360,11 @@ fn panel_header_menu_floats_and_docks_at_existing_work_area_edges() {
 fn mode_bar_menu_only_offers_top_and_bottom() {
     let (mut a, ctx) = one_view();
     let row = a.layouts.mode_bar_rect.unwrap();
-    let out = right_click_panel(&mut a, &ctx, row.center());
+    // Not the row's centre: since the mode buttons lost their key hints,
+    // Mesh Constraint sits there, and its own right-click pop-up covers the
+    // bar's dock menu.
+    let at = pos2(row.left() + MODE_BAR_PLAIN_X, row.center().y);
+    let out = right_click_panel(&mut a, &ctx, at);
     for label in ["Float Panel", "Float Tab", "Dock at Left", "Dock at Right"] {
         assert!(menu_label(&out, label).is_none(), "unexpected {label}");
     }
@@ -1945,6 +1953,83 @@ fn a_sidebar_tab_dropped_outside_reopens_with_its_own_window() {
     assert_eq!(reopened.upper_frame.front(), Some(K::ShaderTree));
 }
 
+fn shader_tree_with_detached_mesh_stack() -> (Operandi, Context) {
+    use crate::panel_dot::TabSource;
+    use crate::panel_registry::PanelKind as K;
+
+    let (mut a, ctx) = one_view();
+    a.run(Command::MeshOpCreate("prim.cylinder.item".into()));
+    let target = DockTarget::Compass(Dot::View(0), Zone::Edge(Side::Bottom));
+    a.apply_tab_drop(
+        TabSource::Panel(Panel::Items, K::MeshStack),
+        Over::Dock(target),
+        Pos2::ZERO,
+        Vec2::ZERO,
+    )
+    .unwrap();
+    idle(&mut a, &ctx);
+    assert!(!a.upper_frame.contains(K::MeshStack));
+    assert!(a.dock_tab_visible(K::MeshStack));
+
+    let op = a.mesh_stack_tree.rects[0].1.center();
+    click(&mut a, &ctx, op);
+    assert!(a.selected_mesh_op().is_some());
+    assert_eq!(a.property_tabs(), [crate::mesh_stack_ui::MESH_OP_TAB]);
+    assert_eq!(a.properties_tab_rects.len(), 1);
+
+    let shader_index = a
+        .upper_frame
+        .tabs
+        .iter()
+        .position(|&k| k == K::ShaderTree)
+        .unwrap();
+    let shader = a.upper_frame.rects[shader_index].center();
+    click(&mut a, &ctx, shader);
+    assert!(a.shading_tab());
+    assert!(a.dock_tab_visible(K::MeshStack));
+    assert!(a.selected_mesh_op().is_some());
+    assert!(a.shading.selected.is_empty());
+    (a, ctx)
+}
+
+#[test]
+fn detached_mesh_stack_does_not_leave_an_empty_tab_in_shader_properties() {
+    let (mut a, ctx) = shader_tree_with_detached_mesh_stack();
+    let out = frame(&mut a, &ctx, vec![], Modifiers::NONE);
+    assert_eq!(texts(&out, "Select a layer in the shader tree"), 1);
+    assert!(a.property_tabs().is_empty());
+    assert!(a.properties_tab_rects.is_empty());
+}
+
+#[test]
+fn detached_mesh_stack_does_not_label_shader_layer_properties_as_mesh_op() {
+    let (mut a, ctx) = shader_tree_with_detached_mesh_stack();
+    let layer = a.shading.row_rects[&3][1].center();
+    click(&mut a, &ctx, layer);
+    assert_eq!(a.shading.selected, [3]);
+    assert!(a.selected_mesh_op().is_some());
+
+    let out = frame(&mut a, &ctx, vec![], Modifiers::NONE);
+    assert_eq!(texts(&out, "Opacity"), 1);
+    assert_eq!(a.property_tabs(), ["Shader", "User Channels", "Tags"]);
+    let labels: Vec<&str> = out
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t)
+                if t.angle != 0.
+                    && a.properties_tab_rects
+                        .iter()
+                        .any(|rect| rect.contains(t.pos)) =>
+            {
+                Some(t.galley.job.text.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(labels, ["Shader", "User Channels", "Tags"]);
+}
+
 #[test]
 fn a_grip_floats_a_mixed_tab_group_and_returns_all_its_tabs() {
     let (mut a, ctx) = two_views();
@@ -2205,6 +2290,9 @@ fn docking_side_column_collapse_restores_its_width() {
         let root = data_root();
         let ctx = Context::default();
         let mut a = launch(&root, &ctx);
+        // The bottom bar's row holds the message line here; the bar ships
+        // at the top (Jason, 2026-12-14).
+        a.dock_mode_bar(true);
         idle(&mut a, &ctx);
         let before: Vec<Rect> = [Pane::Toolbox, Pane::ToolProperties, Pane::Items]
             .into_iter()
@@ -2340,6 +2428,9 @@ fn top_bar_collapses_to_a_thin_line() {
     let root = data_root();
     let ctx = Context::default();
     let mut a = launch(&root, &ctx);
+    // With the mode bar at the bottom (it ships at the top since Jason,
+    // 2026-12-14).
+    a.dock_mode_bar(true);
     idle(&mut a, &ctx);
     assert!(a.layouts.mode_bar_bottom);
     let logo = a.layouts.logo_rect.unwrap();

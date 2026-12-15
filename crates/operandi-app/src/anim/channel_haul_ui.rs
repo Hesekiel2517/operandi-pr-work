@@ -26,7 +26,7 @@ pub(crate) const ACTION: &str = "Channel Haul";
 pub(crate) const KEY: &str = "C";
 
 /// Width of a row's haul mark (the mouse and the direction arrow), points.
-const MARK_WIDTH: f32 = 34.;
+const MARK_WIDTH: f32 = 36.;
 
 /// One channel Channel Haul would change now.
 #[derive(Clone, Debug, PartialEq)]

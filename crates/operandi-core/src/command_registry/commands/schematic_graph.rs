@@ -1,0 +1,33 @@
+//! The one Schematic's own commands (One Schematic step 5A; node graph
+//! spec NG-153, `docs/design/node-graph/06-commands-scripting.md`): which
+//! level a Schematic panel shows, and its panels. View state only (UI
+//! class), never undo steps. `operandi.graph.*` per the maintainer
+//! (2026-12-13); `operandi.graph.open` and `operandi.graph.view` already
+//! belong to the Graph Editor, so the level command is `openLevel`.
+use super::*;
+
+pub(super) const COMMANDS: &[Entry] = &[
+    script("operandi.graph.openLevel", Items, "Shows a level in the Schematic panel last used (NG-153): level:rig (the Scene), level:material:<group id> (a Material Group's board) or level:mtlx:<graph id> (a node graph, read only); optional page:<name>.")
+        .operandi()
+        .args(&[arg("level", TEXT, N), opt("page", TEXT, N, None)])
+        .example("operandi.graph.openLevel level:rig")
+        .ui(),
+    script("operandi.graph.levelUp", Items, "Goes up one level in the Schematic panel last used (NG-153): the go-out key, Cmd+Up over a Schematic.")
+        .operandi()
+        .ui(),
+    script("operandi.graph.followSelection", Items, "Turns Follow selection on or off for the Schematic panel last used: on, it follows the Shader Tree selection and Node View or Show as Nodes may show their material in it; off, it keeps its level.")
+        .operandi()
+        .args(&[opt("on", ArgType::Choice(&["true", "false", "toggle"]), N, Some("toggle"))])
+        .ui(),
+    script("operandi.graph.tool", Items, "What a left-drag on empty Schematic space does (NG-162, NG-184a): box or lasso selects (a user preference), cut arms the cut line for the next drag, which cuts every wire it crosses; cut again, or Esc, cancels it. X over a Schematic is cut.")
+        .operandi()
+        .args(&[arg("value", ArgType::Choice(&["box", "lasso", "cut"]), N)])
+        .example("operandi.graph.tool value:lasso")
+        .ui(),
+    script("operandi.graph.newWindow", Items, "Opens another Schematic window at the level of the panel last used, with Follow selection off, so it keeps that level.")
+        .operandi()
+        .ui(),
+    script("operandi.graph.panels", Items, "Says in the status line which Schematic panels exist: where each is shown, its level and page, and whether it follows the selection.")
+        .operandi()
+        .ui(),
+];

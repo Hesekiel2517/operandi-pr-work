@@ -99,6 +99,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .query()
         .ui()
         .example("view3d.showBackdrop ?"),
+    script("operandi.view3d.backdropOverlay", ViewportOptions, "Backdrop Overlay of the active view: Backdrops draw on top of the meshes and grid, mixed by each one's Transparency; ? reads it.")
+        .operandi()
+        .args(&[arg("value", TEXT, N), opt("bgmesh", INT, N, Some("0"))])
+        .query()
+        .ui()
+        .example("operandi.view3d.backdropOverlay true"),
     script("view3d.useTrackball", ViewportOptions, "Viewport Properties setting of the active view; ? reads it.")
         .args(&[arg("value", TEXT, N), opt("bgmesh", INT, N, Some("0"))])
         .query()

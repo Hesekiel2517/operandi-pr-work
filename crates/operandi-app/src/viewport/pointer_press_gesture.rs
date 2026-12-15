@@ -35,6 +35,13 @@ impl Operandi {
             // The selected primitive MeshOp's handles.
             input::GestureKind::MeshOpHandle(Box::new(grab))
         } else if modifiers.is_none()
+            && !self.free_handle_hit(pos, r)
+            && let Some(axis) = self.center_grip_hit(pos, r)
+        {
+            // UIC-328: the move cross's arms move the handle itself; the
+            // centre square keeps its own press.
+            self.begin_center_grip(axis, pos, r)
+        } else if modifiers.is_none()
             && let Some(square) = self.axis_handle_hit(pos, r)
             && let Some(frame) = self
                 .editor
@@ -139,6 +146,7 @@ impl Operandi {
             if matches!(self.editor.scene.selection.mode, Mode::Edge | Mode::Polygon) {
                 self.last_component_press = Some((press_time, pos));
             }
+            self.remember_polygon_click_seeds();
             self.run(Command::BeginSelection);
             let hit = self.click_at(Some(ctx), pos, r, modifiers);
             self.select_press_hit = hit;
@@ -381,6 +389,9 @@ impl Operandi {
         let handle = ctrl_shift_drags::extend_handle_for(tool, axis);
         let captured =
             if self.editor.session.live.as_ref().map(|l| l.tool) == Some(Tool::EdgeExtend) {
+                // UIC-77: this press already starts the temporary tool.
+                // Keep its selection frame and let drag samples preview geometry.
+                self.editor.session.armed = None;
                 i2_route::capture(&mut self.editor, handle, false)
             } else {
                 Err(self.status.clone())
@@ -487,6 +498,14 @@ impl Operandi {
                     input::GestureKind::Blocked
                 }
             }
+        } else if (modifiers.is_none() || ctrl_only(modifiers))
+            && let Some(kind) =
+                self.begin_user_haul(operandi_core::haul::Button::Left, pos, r, modifiers)
+        {
+            // UIC-318/326: off the handles, a left button the user gave a
+            // value hauls it instead of the tool's own drag; Shift keeps
+            // continuing (HM-02) and a click keeps its old job.
+            kind
         } else if l.tool == Tool::VertexBevel && modifiers.is_none() {
             match i2_route::capture(&mut self.editor, VERTEX_BEVEL_FREE_HANDLE, false) {
                 Ok((params, _)) => {

@@ -3,14 +3,21 @@ use super::*;
 
 pub(super) const COMMANDS: &[Entry] = &[
     // ---------------------------------------------------------- items
-    script("item.create", Items, "Adds one item after the selected item.")
+    script("item.create", Items, "Adds one item after the selected item, or under parent.")
         .headless(
-            "Add an item from the Items list's Add menu (camera, a light, a mesh...), alone selected.",
-            &[jreq(
-            "type",
-            "string",
-            "Item type key; see the `types` list in command_help item.create.",
-        )],
+            "Add an item from the Items list's Add menu (camera, a light, a mesh...), alone selected. Without parent it goes after the selected item, as the Add menu places it; scripts that build a scene give parent.",
+            &[
+            jreq(
+                "type",
+                "string",
+                "Item type key; see the `types` list in command_help item.create.",
+            ),
+            jopt(
+                "parent",
+                "string",
+                "An item id: the new item becomes its last child (local transform at the parent's origin). \"root\": at the end of the scene root. Left out: after the selected item, as the Add menu does (the MCP bridge's command_run uses root then).",
+            ),
+        ],
         )
         .args(&[arg("type", ITEM_TYPES, N)])
         .undo()
@@ -49,7 +56,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Select the edges between the polygon groups kept in an item tag (polygon_groups.rs).",
             &[
-            jreq("tag", "string", "The item tag holding the groups (PLFG for Plasticity Link)."),
+            jreq("tag", "string", "The item tag holding the groups (for example PLFG)."),
             jopt("item", "integer", "The mesh item (default the active item)."),
             jopt("angle", "number", "Degrees: only borders where the groups meet at more than this, their edges' bends averaged by length (default 0: every border)."),
         ],
@@ -187,7 +194,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         ),
     // The map's Select Item (PD-Q12); item.select is its deprecated alias
     // (command_names::COMMAND_RENAMES).
-    script("select.item", Selection, "Makes an item the active item (none clears the item selection); mode and mask are accepted, not used yet.")
+    script("select.item", Selection, "Makes an item the active item (none clears the item selection); mode add, remove or toggle changes the item selection around it instead; mask is accepted, not used yet.")
         .during_transform_tool()
         .undo()
         .headless(
@@ -200,8 +207,8 @@ pub(super) const COMMANDS: &[Entry] = &[
             ),
             jopt(
                 "mode",
-                "integer",
-                "Accepted, not used yet (the map's mode).",
+                "string",
+                "set (default: the only selected item), add (to the item selection, as the primary item), remove (from it) or toggle; 0-3 name the same, in that order.",
             ),
             jopt("mask", "string", "Accepted, not used yet (the map's mask)."),
         ],
@@ -241,10 +248,10 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Add Locator", Items, "Adds a Locator after the selected item (L).")
         .undo()
         .operandi(),
-    script("item.delete", Items, "Deletes the active item; children:delete|root deletes every selected item.")
+    script("item.delete", Items, "Deletes the active item, or the item given; children:delete|root deletes every selected item.")
         .undo()
         .headless(
-            "Delete the active item; with `children`, every selected item.",
+            "Delete the active item; with `item`, that item whatever is selected (the rest of the selection stays); with only `children`, every selected item.",
             &[
             jopt(
                 "children",
@@ -253,8 +260,8 @@ pub(super) const COMMANDS: &[Entry] = &[
             ),
             jopt(
                 "item",
-                "string",
-                "A mesh operation to delete instead, written op:<item>:<op> (Mesh Stack).",
+                "item reference",
+                "The item to delete (an item id), or a mesh operation written op:<item>:<op> (Mesh Stack).",
             ),
         ],
         ),
@@ -273,12 +280,20 @@ pub(super) const COMMANDS: &[Entry] = &[
         ],
         )
         .example("item.name Base"),
-    script("item.visibility", Items, "Toggles an item's visibility.")
+    script("item.visibility", Items, "Shows or hides an item (visible:true|false; toggles without it).")
         .operandi()
         .undo()
         .headless(
-            "Toggle an item's visibility.",
-            &[JSON_ITEM],
+            "Show or hide an item, as its eye in the Items list does: visible true shows it, false hides it, left out toggles. A hidden item hides its children in the 3D view too unless children is false.",
+            &[
+            JSON_ITEM,
+            jopt("visible", "boolean", "true shows the item, false hides it; left out, the eye toggles."),
+            jopt(
+                "children",
+                "boolean",
+                "When hiding: true (default, as the eye with Auto Hide Child Items on) hides its children with it; false hides only the item.",
+            ),
+        ],
         ),
     script("item.parent", Items, "Parents an item to another, or to the scene root.")
         .undo()
@@ -294,7 +309,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt(
                 "keep_position",
                 "boolean",
-                "Keep the item where it is in the world; default true.",
+                "true (default, as dragging in the Items list): the item stays where it is in the world, so its local transform changes. false: its local transform is kept, so it moves with its new parent.",
             ),
             jopt(
                 "position",
@@ -329,7 +344,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless(
             "Add a new falloff item (Linear, Radial, Cylinder or Noise) placed where the mesh is and fitted to the operation's shape, and link it into the operation's Falloffs as a new row on top. The falloff shapes only the operations it is linked to.",
             &[
-            jreq("type", "string", "linear, radial, cylinder or noise; group adds a new, empty falloff group."),
+            jreq("type", "string", "linear, radial, cylinder or noise; weightmap adds a Weight Map Falloff (set its map with meshop.falloffSet map:); group adds a new, empty falloff group."),
             jopt("op", "string", "The op, op:<item>:<op>; default the selected one."),
             jopt("group", "integer", "A falloff group's item id: work on that group's rows instead of the op's own."),
         ],
@@ -387,16 +402,19 @@ pub(super) const COMMANDS: &[Entry] = &[
         ],
         )
         .example("meshop.falloffMove falloff:7 position:0"),
-    script("meshop.falloffSet", Modeling, "Sets a falloff item's layers.")
+    script("meshop.falloffSet", Modeling, "Sets a falloff item's layers, or a Weight Map Falloff's map and strength.")
         .operandi()
         .undo()
         .headless(
-            "Set a falloff item's layers: {\"first\": <falloff>, \"added\": [[<falloff>, <mix>], ...]}, as scene files save them. Only Linear, Radial, Cylinder and Noise layers (and Invert) are taken.",
+            "Set a falloff item's layers: {\"first\": <falloff>, \"added\": [[<falloff>, <mix>], ...]}, as scene files save them. Only Linear, Radial, Cylinder and Noise layers (and Invert) are taken. For a Weight Map Falloff, give map and/or strength instead.",
             &[
             jreq("falloff", "integer", "The falloff item's id."),
-            jreq("layers", "object", "The layers, as JSON."),
+            jopt("layers", "object", "The layers, as JSON."),
+            jopt("map", "string", "A Weight Map Falloff's weight map, by name; none reads no map (every point weighs 1)."),
+            jopt("strength", "number", "A Weight Map Falloff's Strength, percent (100 = full)."),
         ],
-        ),
+        )
+        .example("meshop.falloffSet falloff:7 map:Weight strength:50"),
     script("meshop.falloffUnlink", Modeling, "Takes a falloff item out of a mesh operation's Falloffs; the falloff item stays.")
         .operandi()
         .undo()

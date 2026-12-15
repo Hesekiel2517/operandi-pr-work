@@ -30,10 +30,14 @@ command line it ran.
 
 ## In this section
 
+- [For developers](developers.md): where to start if you want to write
+  code for Operandi, and where the full lists are.
 - [Python scripting](python.md): the Script Console, your first
   script, mesh data, animation, undo, and what scripts can't do yet.
 - [Python reference](python-reference.md): every function of the
   `operandi` module, every query, and the script commands. Made from
   Operandi's own code.
+- [Commands](../reference/commands.md): every command, grouped by
+  area, with its arguments. Made from Operandi's own code.
 - [Kits and extensions](kits.md): putting scripts on menus and buttons,
   scenes made with kits, and what isn't there yet.

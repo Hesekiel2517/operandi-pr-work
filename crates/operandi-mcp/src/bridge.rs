@@ -73,12 +73,11 @@ pub fn commands() -> Vec<&'static str> {
 /// renderer); the headless sidecar refuses them with [`APP_ONLY`].
 /// Kept in sorted order (case-insensitive), so parallel branches add
 /// lines in different places (AGENTS.md, "Code"); a test checks it.
-pub const APP_TOOLS: [&str; 9] = [
+pub const APP_TOOLS: [&str; 8] = [
     "app_command",
     "online_library",
     "panel_show",
     "pointer_stroke",
-    "render",
     "render_status",
     "scene_revert",
     "view_set",
@@ -135,8 +134,6 @@ impl Bridge {
 
     /// MCP `tools/list` entries.
     pub fn tool_definitions() -> Vec<Value> {
-        let vec3 =
-            json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3});
         let ids = |v: &[&str]| json!(v);
         let mut tool_ids: Vec<&str> = TOOLS.iter().map(|(id, _)| *id).collect();
         // Tools tool_run runs its own way, not through `TOOLS`.
@@ -144,7 +141,7 @@ impl Bridge {
         vec![
             def(
                 "scene_info",
-                "Items (id, name, kind: mesh, camera, light, backdrop or groupLocator; parent, visibility, transform, element counts), the selection, the active tool, symmetry, and undo/redo history labels. Transforms: translation metres, rotation radians (Euler X, Y, Z), scale factors, shear (the lean XY, XZ, YZ; 0 = none). item_get gives one item's camera, light or backdrop properties.",
+                "Items (id, name, kind: mesh, camera, light, backdrop or groupLocator; parent, visibility, transform, element counts, world bounds),  the selection, the active tool, symmetry, and undo/redo history labels. Transforms: translation metres, rotation radians (Euler X, Y, Z), scale factors, shear (the lean XY, XZ, YZ; 0 = none). item_get gives one item's camera, light or backdrop properties. Visibility: visible is the item's eye (hides it everywhere, renders too), shown is whether it is shown after its parents' eyes, display_visible is the Display tab's Visible row (Default, Yes, No, No (Hide Children); the 3D view only, renders ignore it). bounds: the item's geometry in world space {min, max, size} in metres, as the view shows it (Mesh Stacks, deformers, a Reference item's whole file); null without geometry; exact for moved and scaled items, a little larger for rotated ones.",
                 json!({"type": "object", "properties": {}}),
             ),
             def(
@@ -162,8 +159,11 @@ impl Bridge {
             ),
             def(
                 "scene_new",
-                "Replace the session with a new scene (one empty mesh unless empty_mesh is false). Clears history.",
-                json!({"type": "object", "properties": {"empty_mesh": {"type": "boolean"}}}),
+                "Replace the session with a new scene (one empty mesh unless empty_mesh is false). Clears history. In the running app it is refused while the document has unsaved changes, unless discard is true, which throws them away; the answer's discarded_unsaved_changes says whether any were.",
+                json!({"type": "object", "properties": {
+                    "empty_mesh": {"type": "boolean"},
+                    "discard": {"type": "boolean", "description": "true: throw away unsaved changes (never done without it)."}
+                }, "additionalProperties": false}),
             ),
             def(
                 "scene_load",
@@ -251,6 +251,26 @@ impl Bridge {
                 "One item's kind (mesh, camera, light, backdrop), transform and own properties: for a camera its lens, film, clipping, depth of field and render resolution; for a light its type, intensity, colour and shape; for a backdrop its image (file, pixel size), projection, sizes, flip/invert/blend, contrast, brightness, transparency and show in perspective. Every field's unit is listed next to it (camera_units / light_units / backdrop_units).",
                 json!({"type": "object", "properties": {"item": {"type": "integer", "description": "Item id; default the active item."}}, "additionalProperties": false}),
             ),
+        ]
+        .into_iter()
+        .chain(Self::property_and_app_tool_definitions())
+        .chain(Self::shading_and_history_tool_definitions())
+        .chain([
+            crate::layout_check::definition(),
+            crate::layout_tags::definition(),
+        ])
+        .chain(crate::render_outputs::definitions())
+        .chain(crate::pymeshop::definitions())
+        .collect()
+    }
+
+    /// `tool_definitions`, continued: item properties, render settings and
+    /// the app-only tools, in the order clients see them (split out of
+    /// `tool_definitions`, no change in behaviour).
+    fn property_and_app_tool_definitions() -> Vec<Value> {
+        let vec3 =
+            json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3});
+        vec![
             def(
                 "camera_set",
                 "Set camera properties (one undo step), as the camera's Properties panel does. Units: metres (focal_length 0.05 = 50 mm, film_width 0.036 = 36 mm), radians, pixels. resolution [w, h] turns on the camera's Resolution Override; render_camera true makes it the camera renders use.",
@@ -266,6 +286,7 @@ impl Bridge {
                 "Set Backdrop properties (one undo step), as the Backdrop panel does. Make a Backdrop with command_run item.create type backdrop (or backdrop.add); item_get reads every property back. image: a picture file path (loaded into the scene's images, reused when already there), an image id, or null. Fractions 0-1 for contrast, brightness and transparency; pixel_size metres per pixel (only with uniform_size off; set uniform_size in the same call and it is applied first).",
                 crate::properties::schema(crate::properties::BACKDROP_FIELDS),
             ),
+            crate::environment::definition(),
             def(
                 "meshop_set",
                 "Set options of one Mesh Operation (one undo step), as its Properties do: op is op:<item>:<op> (item_get lists a mesh's ops with these addresses and their current values), values maps option names to new values, with the names and units item_get shows. That includes item inputs: Merge Meshes' sources (item ids) and its hierarchy switch, and a Boolean or Drill op's driver item. Values an op doesn't have are refused. Add ops with command_run meshop.create (command_help meshop.create lists every type); turn one on or off with deformer.enable.",
@@ -354,9 +375,10 @@ impl Bridge {
             ),
             def(
                 "render",
-                "Running app only: a final Cycles render (Render > Render Viewport) to an image file, from the scene's render camera (or the given camera). Waits for the picture up to timeout seconds and returns it as an image (scaled to max_size; include_image false leaves it out), or returns while the render goes on; render_status reports it (include_image for its picture). Needs a build with Cycles.",
+                "A final Cycles render (Render > Render Viewport) to an image file, from the scene's render camera (or the given camera). In the running app it waits for the picture up to timeout seconds and returns it as an image (scaled to max_size; include_image false leaves it out), or returns while the render goes on; render_status reports it (include_image for its picture). Headless it always waits, renders with renderer (Storm from the bundled Hydra kit needs no Cycles; cycles needs operandi-mcp built with --features cycles), writes a .png (default a new file in the temporary folder) and, without a render camera, frames every mesh from the default perspective angle at 960 x 540. Needs a build with Cycles.",
                 json!({"type": "object", "properties": {
                     "path": {"type": "string", "description": "Output file (.png, .jpg); default the next 'Render NNN' in ~/Pictures/Operandi Renders."},
+                    "renderer": {"type": "string", "description": "Headless only: the renderer, e.g. hydra.storm (Storm, fast, no Cycles needed) or cycles; default the scene's. The app renders with the scene's renderer."},
                     "width": {"type": "integer", "description": "Picture width in pixels (default the camera's render size). Give both width and height, or neither."},
                     "height": {"type": "integer", "description": "Picture height in pixels."},
                     "samples": {"type": "integer", "description": "Samples per pixel (default the renderer's)."},
@@ -375,6 +397,14 @@ impl Bridge {
                     "max_size": {"type": "integer", "description": "Longest side of the returned image in pixels (default 1024, 16 to 8192)."}
                 }, "additionalProperties": false}),
             ),
+        ]
+    }
+
+    /// `tool_definitions`, continued: the shader tree, subdivision and
+    /// undo / redo (split out of `tool_definitions`, no change in
+    /// behaviour).
+    fn shading_and_history_tool_definitions() -> Vec<Value> {
+        vec![
             def(
                 "shader_tree_get",
                 "The shader tree (Shading panel), top row first: each layer's id, parent, depth, name, type, effect and eye; Material Groups show their polygon tag, Materials the material tag they shade. Pass layer for one layer in full: Layer block (enable, invert, blend, opacity), channels with their units, and type settings (Gradient input and keys, Vertex Map map, Image Map image).",
@@ -447,19 +477,24 @@ impl Bridge {
                 json!({"type": "object", "properties": {"count": {"type": "integer", "minimum": 1}}}),
             ),
         ]
-        .into_iter()
-        .chain(crate::pymeshop::definitions())
-        .collect()
     }
 
     /// `scene_new`: a fresh scene, with an empty mesh unless `empty_mesh: false`.
     fn scene_new(&mut self, args: &Map<String, Value>) -> Result<Value> {
+        crate::commands::check_keys("scene_new", args, &["empty_mesh", "discard"])?;
+        // Headless, nobody else's work is at stake, so scene_new runs as it
+        // always did; the answer says when it threw away unsaved changes.
+        // The running app refuses that without discard (mcp_refusal).
+        opt_bool(args, "discard")?;
+        let discarded = self.editor.scene != self.document.saved;
         *self = if opt_bool(args, "empty_mesh")?.unwrap_or(true) {
             Self::new()
         } else {
             Self::default()
         };
-        Ok(self.summary())
+        let mut answer = self.summary();
+        answer["discarded_unsaved_changes"] = json!(discarded);
+        Ok(answer)
     }
 
     /// `scene_load`: opens a scene file as the new document.
@@ -578,6 +613,31 @@ impl Bridge {
         Ok(out)
     }
 
+    /// `environment_set`: sets the environment and answers it as item_get
+    /// does.
+    fn environment_set(&mut self, args: &Map<String, Value>) -> Result<Value> {
+        let mut id = 0;
+        let mut out = self.staged(|e| {
+            id = crate::environment::environment_set(e, args)?;
+            Ok(())
+        })?;
+        out["environment"] =
+            json!({"id": id, "values": crate::environment::environment_json(&self.editor, id)?});
+        Ok(out)
+    }
+
+    /// `render_output_set`: adds or changes a Render Output and answers
+    /// it as render_outputs_get reports it.
+    fn render_output_set(&mut self, args: &Map<String, Value>) -> Result<Value> {
+        let mut id = 0;
+        let mut out = self.staged(|e| {
+            id = crate::render_outputs::output_set(e, args)?;
+            Ok(())
+        })?;
+        out["output"] = crate::render_outputs::answer(&self.editor, id)?;
+        Ok(out)
+    }
+
     /// `shader_layer_add`: adds a shader tree layer and returns its id.
     fn shader_layer_add(&mut self, args: &Map<String, Value>) -> Result<Value> {
         let mut id = 0;
@@ -606,6 +666,27 @@ impl Bridge {
             Command::Redo
         };
         self.staged(|e| (0..count).try_for_each(|_| e.dispatch(cmd.clone())))
+    }
+
+    fn command_run(&mut self, args: &Map<String, Value>) -> Result<Value> {
+        let given = req_str(args, "command")?;
+        let empty = Map::new();
+        let given_args = match args.get("args") {
+            None | Some(Value::Null) => &empty,
+            Some(Value::Object(m)) => m,
+            _ => return Err("args must be an object".into()),
+        };
+        if operandi_core::command_registry::find(given)
+            .is_some_and(|entry| entry.name == operandi_core::Scene::STANDARDIZE_AUTO_RIG)
+        {
+            let path = self
+                .editor
+                .scene
+                .standardize_auto_rig(self.document.path.as_deref(), given_args)?;
+            return Ok(json!({ "path": path.to_string_lossy() }));
+        }
+        let given_args = script_defaults(given, given_args);
+        self.staged(|e| operandi_core::command_exec::run(e, given, &given_args))
     }
 
     /// MCP `tools/call`. Returns structured JSON, or an error message that
@@ -638,16 +719,7 @@ impl Bridge {
             {
                 answer.map(|value| json!({ "value": value }))
             }
-            "command_run" => self.staged(|e| {
-                let given = req_str(args, "command")?;
-                let empty = Map::new();
-                let given_args = match args.get("args") {
-                    None | Some(Value::Null) => &empty,
-                    Some(Value::Object(m)) => m,
-                    _ => return Err("args must be an object".into()),
-                };
-                operandi_core::command_exec::run(e, given, given_args)
-            }),
+            "command_run" => self.command_run(args),
             "primitive_add" => self.staged(|e| crate::primitives::primitive_add(e, args)),
             "scene_import" => self.scene_import(args),
             "command_help" => {
@@ -658,7 +730,12 @@ impl Bridge {
             "camera_set" => self.staged(|e| crate::properties::camera_set(e, args)),
             "light_set" => self.staged(|e| crate::properties::light_set(e, args)),
             "backdrop_set" => self.staged(|e| crate::properties::backdrop_set(e, args)),
+            "environment_set" => self.environment_set(args),
             "meshop_set" => self.staged(|e| crate::properties::meshop_set(e, args)),
+            "layout_check" => crate::layout_check::layout_check(&self.editor, args),
+            "layout_get" => crate::layout_tags::layout_get(&self.editor, args),
+            "render_outputs_get" => crate::render_outputs::outputs_get(&self.editor, args),
+            "render_output_set" => self.render_output_set(args),
             "render_settings_get" => crate::properties::render_settings_get(&self.editor, args),
             "render_settings_set" => {
                 self.staged(|e| crate::properties::render_settings_set(e, args))
@@ -669,6 +746,7 @@ impl Bridge {
             "shader_layer_set" => self.staged(|e| crate::shading::layer_set(e, args)),
             "shader_layer_add" => self.shader_layer_add(args),
             "subdivision_set" => self.staged(|e| crate::shading::subdivision_set(e, args)),
+            "render" => crate::render::render(self, args).map(|(answer, _)| answer),
             py if py.starts_with("pymeshop_") => crate::pymeshop::call(self, py, args),
             app if APP_TOOLS.contains(&app) => Err(format!("{app} {APP_ONLY}")),
             "undo" | "redo" => self.undo_redo(name, args),
@@ -718,6 +796,7 @@ impl Bridge {
     /// its own document.
     pub fn scene_info_without_document(&self) -> Value {
         let e = &self.editor;
+        let bounds = crate::item_bounds::world_bounds(e);
         let items: Vec<Value> = e
             .scene
             .items
@@ -729,6 +808,9 @@ impl Bridge {
                     "kind": item_kind(i),
                     "parent": i.parent,
                     "visible": i.visible,
+                    "shown": e.scene.shows(i),
+                    "display_visible": i.common.display.visible.label(),
+                    "bounds": bounds.get(&i.id).map(|b| b.json()),
                     "transform": {
                         "translation": v3(i.transform.translation),
                         "rotation": v3(i.transform.rotation),
@@ -749,6 +831,7 @@ impl Bridge {
             "symmetry": {"axis": e.symmetry.axis, "offset": e.symmetry.offset},
             "undo": e.history.undo.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(),
             "redo": e.history.redo.iter().rev().map(|c| c.label.as_str()).collect::<Vec<_>>(),
+            "references": crate::references::references_json(&e.scene),
         })
     }
 
@@ -1022,8 +1105,8 @@ fn layer_settings_schema() -> Value {
         "map": {"type": ["object", "null"], "description": "Vertex Map: {name, kind: weight or color}."},
         "source": {"type": "string", "description": "Variation source: Mesh Part, Item, Particle, Texture Particle."},
         "image": {"type": ["string", "integer", "null"], "description": "Image Map: PNG/JPEG path, scene image id, or null."},
-        "channels": {"type": "object", "description": "Channel values by name (shader_tree_get layer lists them with units)."}
-    }, "additionalProperties": false})
+        "channels": {"type": "object", "description": "Channel values by name (shader_tree_get layer lists them with units). A channel can also be given at the top level, e.g. \"roughness\": 0.3."}
+    }, "additionalProperties": true})
 }
 
 /// `schema` with a description added.
@@ -1035,6 +1118,19 @@ fn described(schema: &Value, description: &str) -> Value {
 
 /// `tool_run`'s definition for `tools/list` (split out of
 /// `tool_definitions`, no change in behaviour).
+/// `command_run`'s own defaults: a client building a scene can't see what
+/// the user has selected, so `item.create` without `parent` makes the item
+/// at the scene root instead of beside the selection as the Items list's
+/// Add menu does (MCP report, 2026-12-13).
+fn script_defaults(given: &str, args: &Map<String, Value>) -> Map<String, Value> {
+    let mut args = args.clone();
+    let name = operandi_core::command_registry::find(given).map(|entry| entry.name);
+    if name == Some("item.create") && args.get("parent").is_none_or(Value::is_null) {
+        args.insert("parent".into(), Value::from("root"));
+    }
+    args
+}
+
 fn tool_run_definition(tool_ids: &[&str]) -> Value {
     let vec3 = json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3});
     let ids = |v: &[&str]| json!(v);

@@ -48,6 +48,7 @@ impl Editor {
         swap(&mut a.paint, &mut b.paint);
         // The open tool waits in its scene for the scene's return, with its
         // own history and sessions.
+        swap(&mut a.session.rig_clay, &mut b.session.rig_clay);
         swap(&mut a.session.live, &mut b.session.live);
         swap(&mut a.session.relax_preview, &mut b.session.relax_preview);
         swap(
@@ -188,6 +189,7 @@ fn every_field_is_sorted(e: Editor) {
         revision: _,
         symmetry_note: _,
         boolean_note: _,
+        mesh_cleanup_counts: _,
         drill_note: _,
         command_note: _,
         skipped_meshes_note: _,
@@ -227,6 +229,7 @@ fn every_history_field_is_sorted(h: crate::History) {
 fn every_session_field_is_sorted(t: crate::ToolSession) {
     let crate::ToolSession {
         // Document (swapped above).
+        rig_clay: _,
         live: _,
         relax_preview: _,
         relax_constraints: _,

@@ -60,7 +60,7 @@ enum Drag {
     },
     Zoom {
         last: Pos2,
-        time: bool,
+        axes: ZoomAxes,
     },
     /// Shift+right / Shift+middle: scale time or value around `at`.
     Scale {
@@ -91,6 +91,15 @@ enum Drag {
         index: usize,
         to: f64,
     },
+}
+
+/// Which axes a zoom drag scales (GE-20).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ZoomAxes {
+    Time,
+    Value,
+    /// The 3D view's own zoom chord (#1015): time and value together.
+    Both,
 }
 
 /// Which part of the Box Scale box a drag holds (GE-44).
@@ -1149,6 +1158,9 @@ impl Operandi {
             // GE-20: box zoom.
             return Drag::BoxZoom { from: p, to: p };
         }
+        if primary && let Some(drag) = self.graph_preset_view_drag(p, mods) {
+            return drag;
+        }
         if let Some(b) = boxed
             && let Some(part) = box_part(box_rect(&map, b), p)
         {
@@ -1174,7 +1186,11 @@ impl Operandi {
                 // Alt+Shift+middle zooms values, Alt+Shift+right times.
                 Drag::Zoom {
                     last: p,
-                    time: !middle,
+                    axes: if middle {
+                        ZoomAxes::Value
+                    } else {
+                        ZoomAxes::Time
+                    },
                 }
             } else {
                 Drag::Pan { last: p }
@@ -1219,6 +1235,26 @@ impl Operandi {
         Drag::Box { from: p, to: p }
     }
 
+    /// #1015: the left-button pan and zoom chords of the user's 3D
+    /// navigation preset (Preferences > Input) pan and zoom the graph too,
+    /// so "Operandi (native)" users get Alt+Shift+left pan and
+    /// Alt+Ctrl+left zoom. Only left-button chords are taken: the middle
+    /// and right buttons keep their GE-20/GE-40 graph meanings.
+    fn graph_preset_view_drag(&self, p: Pos2, mods: Modifiers) -> Option<Drag> {
+        match self
+            .input_preferences
+            .navigation
+            .navigation(PointerButton::Primary, mods)?
+        {
+            crate::input::NavigationKind::Pan => Some(Drag::Pan { last: p }),
+            crate::input::NavigationKind::Zoom => Some(Drag::Zoom {
+                last: p,
+                axes: ZoomAxes::Both,
+            }),
+            _ => None,
+        }
+    }
+
     /// A drag in progress: the pointer's place, or the view for pan and
     /// zoom drags.
     fn graph_drag_move(&mut self, p: Pos2, map: Map) {
@@ -1239,28 +1275,26 @@ impl Operandi {
                 self.graph.view = Some([map.f0 + df, map.f1 + df, map.v0 + dv, map.v1 + dv]);
                 *last = p;
             }
-            Some(Drag::Zoom { last, time }) => {
+            Some(Drag::Zoom { last, axes }) => {
                 let d = (p.x - last.x) as f64;
                 let k = (1.0 - d * 0.005).clamp(0.5, 2.0);
                 let (cf, cv) = (
                     map.f((map.rect.left() + map.rect.right()) / 2.),
                     map.v(map.rect.center().y),
                 );
-                self.graph.view = Some(if *time {
-                    [
-                        cf - (cf - map.f0) * k,
-                        cf + (map.f1 - cf) * k,
-                        map.v0,
-                        map.v1,
-                    ]
+                let time = matches!(axes, ZoomAxes::Time | ZoomAxes::Both);
+                let value = matches!(axes, ZoomAxes::Value | ZoomAxes::Both);
+                let (f0, f1) = if time {
+                    (cf - (cf - map.f0) * k, cf + (map.f1 - cf) * k)
                 } else {
-                    [
-                        map.f0,
-                        map.f1,
-                        cv - (cv - map.v0) * k,
-                        cv + (map.v1 - cv) * k,
-                    ]
-                });
+                    (map.f0, map.f1)
+                };
+                let (v0, v1) = if value {
+                    (cv - (cv - map.v0) * k, cv + (map.v1 - cv) * k)
+                } else {
+                    (map.v0, map.v1)
+                };
+                self.graph.view = Some([f0, f1, v0, v1]);
                 *last = p;
             }
             _ => {}
@@ -1636,6 +1670,43 @@ impl Operandi {
         }
     }
 
+    /// The Pre / Post Behaviour menus and the Cycle button of the graph
+    /// toolbar (GE-61, GE-62).
+    fn graph_curve_behaviour_buttons(&self, ui: &mut Ui, lines: &mut Vec<String>) {
+        for (side, icon) in [("pre", Icon::PreBehaviour), ("post", Icon::PostBehaviour)] {
+            let r = ui.add(crate::icons::button(ui, icon, "")).on_hover_text(format!(
+                "{} Behaviour: what the curve does {} the keys (GE-61)\noperandi.curve.behavior {side}:…",
+                if side == "pre" { "Pre" } else { "Post" },
+                if side == "pre" { "before" } else { "after" }
+            ));
+            egui::Popup::menu(&r).show(|ui| {
+                for (name, b) in Behavior::NAMES {
+                    if ui.button(b.label()).clicked() {
+                        lines.push(format!("operandi.curve.behavior {side}:{name}"));
+                        ui.close();
+                    }
+                }
+            });
+        }
+        // #1221: Cycle is a toggle like Box Scale and Retime: lit while it's
+        // on for every channel it acts on, and a click on the lit button
+        // turns it off again (UIC-134: icon toggles are lit when on).
+        let cycled = self.editor.curve_cycle_on();
+        let line = format!("operandi.curve.cycle on:{}", !cycled);
+        let tip = if cycled {
+            "Cycle is on: the last key matches the first. Click to turn it off (GE-62)"
+        } else {
+            "Cycle: the last key matches the first (GE-62)"
+        };
+        if ui
+            .add(crate::icons::button(ui, Icon::CycleCurve, "").selected(cycled))
+            .on_hover_text(format!("{tip}\n{line}"))
+            .clicked()
+        {
+            lines.push(line);
+        }
+    }
+
     fn graph_toolbar(&mut self, ui: &mut Ui) {
         let rate = self.editor.scene.time.rate;
         let sel = self.editor.live_selected_keys();
@@ -1810,28 +1881,7 @@ impl Operandi {
                 });
             }
             ui.separator();
-            for (side, icon) in [("pre", Icon::PreBehaviour), ("post", Icon::PostBehaviour)] {
-                let r = ui.add(crate::icons::button(ui, icon, "")).on_hover_text(format!(
-                    "{} Behaviour: what the curve does {} the keys (GE-61)\noperandi.curve.behavior {side}:…",
-                    if side == "pre" { "Pre" } else { "Post" },
-                    if side == "pre" { "before" } else { "after" }
-                ));
-                egui::Popup::menu(&r).show(|ui| {
-                    for (name, b) in Behavior::NAMES {
-                        if ui.button(b.label()).clicked() {
-                            lines.push(format!("operandi.curve.behavior {side}:{name}"));
-                            ui.close();
-                        }
-                    }
-                });
-            }
-            if ui
-                .add(crate::icons::button(ui, Icon::CycleCurve, ""))
-                .on_hover_text("Cycle: the last key matches the first (GE-62)\noperandi.curve.cycle")
-                .clicked()
-            {
-                lines.push("operandi.curve.cycle on:true".into());
-            }
+            self.graph_curve_behaviour_buttons(ui, &mut lines);
             ui.separator();
             for (icon, on, line, tip) in [
                 (Icon::BoxScale, self.graph.box_scale, "operandi.graph.view boxScale:toggle", "Box Scale: a box around the selected keys to move and scale them (GE-44)"),

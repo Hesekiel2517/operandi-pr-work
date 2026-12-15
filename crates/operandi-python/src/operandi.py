@@ -91,12 +91,30 @@ def mesh_get(item=None, flat=False):
     return {"item": found, "points": points, "polygons": polygons}
 
 
-def mesh_set(points, polygons=None, item=None):
+def mesh_set(points, polygons=None, item=None, materials=None, parts=None, kinds=None, uvs=None, weights=None, colors=None, morphs=None, creases=None):
     """Sets a mesh item's points, and its polygons when given, as one undo
     step. points: a list of (x, y, z), or any buffer of doubles (array("d"),
     a memoryview) holding x0, y0, z0, x1, ... polygons: lists of point
-    indices. Points alone must keep the point count."""
-    ok, text = _operandi.mesh_set(points, polygons, item)
+    indices. Points alone must keep the point count.
+
+    Per-polygon data, in the same step and the same shapes as a Python
+    Mesh Op's Mesh: materials and parts (one name or None per polygon;
+    None keeps the default material, or no part), kinds ("face", "subdiv",
+    "curve" ... per polygon), uvs ({map name: per polygon a list of (u, v)
+    per corner, or None}), weights / colors / morphs ({map name: {point
+    index: value}}) and creases ([(a, b, weight), ...]). Each one given
+    replaces what the mesh had of that kind."""
+    data = {k: v for k, v in (
+        ("materials", materials), ("parts", parts), ("kinds", kinds),
+        ("uvs", uvs), ("weights", weights), ("colors", colors),
+        ("morphs", morphs), ("creases", creases)) if v is not None}
+    for key in ("weights", "colors", "morphs"):
+        if key in data:
+            # JSON object keys are text; point indices go as strings.
+            data[key] = {m: {str(p): v for p, v in d.items()}
+                         for m, d in data[key].items()}
+    encoded = _json.dumps(data) if data else None
+    ok, text = _operandi.mesh_set(points, polygons, item, encoded)
     if not ok:
         raise CommandError(text)
 
@@ -126,6 +144,96 @@ def put_items(entries, label="Put Items", instances=False):
     if not ok:
         raise CommandError(text)
     return [int(i) for i in text.split()] if text else []
+
+
+def cloud_set(points, rotations=None, scales=None, item=None):
+    """Makes mesh item `item` (default the active item) a points-only
+    cloud for Replicators, as one undo step: points (x, y, z) place the
+    copies, rotations (x, y, z angles in radians, as item rotations) and
+    scales ((x, y, z), or one number for a uniform scale) give each copy
+    its own turn and size, one per point. Point a Replicator's Point
+    Source at the item to place copies there; rewriting a cloud with as
+    many points keeps each copy's random values."""
+    args = {"points": [list(p) for p in points]}
+    if item is not None:
+        args["item"] = item
+    if rotations is not None:
+        args["rotations"] = [list(r) for r in rotations]
+    if scales is not None:
+        args["scales"] = [s if isinstance(s, (int, float)) else list(s)
+                          for s in scales]
+    run("operandi.cloud.set", **args)
+
+
+def _item_ids():
+    return {i["id"] for i in items()}
+
+
+def import_file(path):
+    """Adds the meshes of an interchange file (OBJ, STL, glTF/GLB, PLY,
+    FBX, Alembic, 3MF, USD ...) to the open scene as one undo step, as
+    File > Import does but without a dialog, and returns the new items'
+    ids. The new items become the item selection."""
+    before = _item_ids()
+    run("operandi.scene.import", filename=str(path))
+    return sorted(_item_ids() - before)
+
+
+def export_file(path, format=None):
+    """Writes the scene to an interchange file as File > Export does (the
+    format from format, e.g. "obj", "glb", "fbx", "usd", or from the
+    file's extension). The document keeps its own file name and saved
+    state."""
+    args = {"filename": str(path)}
+    if format is not None:
+        args["format"] = format
+    run("scene.saveAs", **args)
+
+
+def select_items(ids, mode="set"):
+    """Selects items by id for Merge Meshes, Parent to Group Locator or
+    Delete: mode "set" makes them the item selection (the first one
+    primary), "add" adds them, "remove" takes them out, "toggle" flips
+    each. One step for the whole list."""
+    ids = list(ids)
+    with undo_group("Select Items"):
+        if mode == "set":
+            run("select.item")
+            mode = "add"
+        # Added last-to-first, so the first id ends up primary.
+        for item in (reversed(ids) if mode == "add" else ids):
+            run("select.item", item=item, mode=mode)
+
+
+def create_item(type, name=None, parent=None, position=None, rotation=None, scale=None):
+    """Adds an item of `type` (a key from command_help item.create, e.g.
+    "mesh", "locator", "camera", "light.area") and returns its id, as one
+    undo step: named `name`, under `parent` (an item id; None: the scene
+    root) and with its local position (m), rotation (radians, XYZ) and
+    scale given as (x, y, z). The new item is selected, as Add Item
+    leaves it."""
+    before = _item_ids()
+    with undo_group("Create Item"):
+        run("item.create", type=type)
+        new = [i for i in items() if i["id"] not in before]
+        if not new:
+            raise CommandError(f"item.create {type} made no item")
+        chosen = [i for i in new if i.get("selected")] or new
+        entry = max(chosen, key=lambda i: i["id"])
+        item = entry["id"]
+        if name is not None:
+            run("item.name", name=name)
+        if entry.get("parent") != parent:
+            args = {"item": item, "keep_position": False}
+            if parent is not None:
+                args["parent"] = parent
+            run("item.parent", **args)
+        transform = {k: list(v) for k, v in (
+            ("translation", position), ("rotation", rotation),
+            ("scale", scale)) if v is not None}
+        if transform:
+            run("item.transform", item=item, **transform)
+    return item
 
 
 def undo(steps=1):
@@ -177,6 +285,15 @@ def tag(item, kind):
     """The item's tag of type kind ("" when it has none)."""
     answer = query("item.channel", item=item, name="tag:" + kind, value="?")
     return "" if answer is None else str(answer)
+
+
+def tags(item):
+    """Every tag of the item as {type: value}: its key/value metadata (set
+    with set_tag, found with items(tag=..., value=...))."""
+    for entry in items():
+        if entry.get("id") == item:
+            return dict(entry.get("tags") or {})
+    raise ValueError("no item %r" % (item,))
 
 
 def set_tag(item, kind, value):

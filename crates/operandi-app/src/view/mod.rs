@@ -5,6 +5,8 @@
 #[cfg(test)]
 pub(crate) mod ac_axis_handle_tests;
 #[cfg(test)]
+pub(crate) mod ac_center_grip_tests;
+#[cfg(test)]
 pub(crate) mod ac_item_press_tests;
 #[cfg(test)]
 pub(crate) mod ac_local_walls_tests;
@@ -27,6 +29,8 @@ pub(crate) mod action_center_menu_tests;
 #[cfg(test)]
 pub(crate) mod active_mesh_pick_tests;
 pub(crate) mod advanced_view;
+#[cfg(test)]
+pub(crate) mod afs_single_element_handle_tests;
 pub(crate) mod camera;
 pub(crate) mod camera_view_menu;
 #[cfg(test)]

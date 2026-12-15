@@ -59,6 +59,12 @@ mod acs3_base;
 mod acs3_bind;
 #[path = "acs3_biped.rs"]
 mod acs3_biped;
+#[path = "acs3_biped_snapshot.rs"]
+mod acs3_biped_snapshot;
+#[path = "acs3_biped_variants.rs"]
+mod acs3_biped_variants;
+#[path = "acs3_car.rs"]
+mod acs3_car;
 #[path = "acs3_controllers.rs"]
 mod acs3_controllers;
 #[path = "acs3_ik.rs"]
@@ -67,12 +73,34 @@ mod acs3_ik;
 mod acs3_ikfk;
 #[path = "acs3_leftovers.rs"]
 mod acs3_leftovers;
+#[path = "acs3_lxp_presets.rs"]
+mod acs3_lxp_presets;
+#[path = "acs3_module_commands.rs"]
+mod acs3_module_commands;
+#[path = "acs3_modules.rs"]
+mod acs3_modules;
+#[path = "acs3_quadruped.rs"]
+mod acs3_quadruped;
 #[path = "acs3_retarget.rs"]
 mod acs3_retarget;
+#[path = "acs3_retarget_biped.rs"]
+mod acs3_retarget_biped;
+#[path = "acs3_retarget_skeleton.rs"]
+mod acs3_retarget_skeleton;
+#[path = "acs3_rig_clay.rs"]
+mod acs3_rig_clay;
+#[path = "acs3_root_motion.rs"]
+mod acs3_root_motion;
+#[path = "acs3_schemes.rs"]
+mod acs3_schemes;
+#[path = "acs3_skeleton_bake.rs"]
+mod acs3_skeleton_bake;
 #[path = "acs3_spaces.rs"]
 mod acs3_spaces;
 #[path = "acs3_spline_spine.rs"]
 mod acs3_spline_spine;
+#[path = "acs3_standardize.rs"]
+mod acs3_standardize;
 #[path = "acs3_stretch_panels.rs"]
 mod acs3_stretch_panels;
 #[path = "action_center_islands.rs"]
@@ -94,6 +122,14 @@ mod active_task;
 mod add_loop_slide_options;
 #[path = "add_loop_split_options.rs"]
 mod add_loop_split_options;
+#[path = "afs_ac_frame.rs"]
+mod afs_ac_frame;
+#[path = "afs_local_pieces.rs"]
+mod afs_local_pieces;
+#[path = "afs_single_elements.rs"]
+mod afs_single_elements;
+#[path = "afs_typed_rotate.rs"]
+mod afs_typed_rotate;
 #[path = "animation_graph.rs"]
 mod animation_graph;
 #[path = "animation_time_keys.rs"]
@@ -122,6 +158,8 @@ mod bevel_activation_clean_spec;
 mod bevel_amendment;
 #[path = "bevel_drag_clean_spec.rs"]
 mod bevel_drag_clean_spec;
+#[path = "bevel_zero_weight_corners.rs"]
+mod bevel_zero_weight_corners;
 #[path = "big_mesh_probe.rs"]
 mod big_mesh_probe;
 #[path = "big_scene_save.rs"]
@@ -279,6 +317,8 @@ mod edge_bevel_options;
 mod edge_bevel_pleat;
 #[path = "edge_bevel_roundness.rs"]
 mod edge_bevel_roundness;
+#[path = "edge_bevel_square_kept_corner.rs"]
+mod edge_bevel_square_kept_corner;
 #[path = "edge_bevel_stuck.rs"]
 mod edge_bevel_stuck;
 #[path = "edge_bevel_support.rs"]
@@ -328,6 +368,8 @@ mod env_texture_locator;
 mod environments;
 #[path = "eval_build.rs"]
 mod eval_build;
+#[path = "eval_driver_modifiers.rs"]
+mod eval_driver_modifiers;
 #[path = "eval_driver_records.rs"]
 mod eval_driver_records;
 #[path = "eval_drivers.rs"]
@@ -353,6 +395,8 @@ mod falloff_batch3;
 mod falloff_curve;
 #[path = "falloff_more_tools.rs"]
 mod falloff_more_tools;
+#[path = "falloff_noise_type.rs"]
+mod falloff_noise_type;
 #[path = "falloff_path.rs"]
 mod falloff_path;
 #[path = "falloff_pattern.rs"]
@@ -431,6 +475,8 @@ mod ik_switch;
 mod ik_ties;
 #[path = "ik_two_bone.rs"]
 mod ik_two_bone;
+#[path = "import_skip_unreadable.rs"]
+mod import_skip_unreadable;
 #[path = "incidence_effects.rs"]
 mod incidence_effects;
 #[cfg(operandi_specs)]
@@ -523,6 +569,10 @@ mod loop_slice_surface_probe;
 mod loop_symmetry;
 #[path = "lxo.rs"]
 mod lxo;
+#[path = "lxo_acs3_import.rs"]
+mod lxo_acs3_import;
+#[path = "lxo_acs3_rig_read.rs"]
+mod lxo_acs3_rig_read;
 #[cfg(operandi_specs)]
 #[path = "lxo_anim_rig_spec.rs"]
 mod lxo_anim_rig_spec;
@@ -534,6 +584,8 @@ mod lxo_budget_preflight;
 mod lxo_kept;
 #[path = "lxo_legacy.rs"]
 mod lxo_legacy;
+#[path = "lxo_legacy_acs3.rs"]
+mod lxo_legacy_acs3;
 #[path = "lxo_local_corpus.rs"]
 mod lxo_local_corpus;
 #[path = "lxo_mesh_preset.rs"]
@@ -667,6 +719,8 @@ mod meshop_falloff_local_space;
 mod meshop_falloff_old_scenes;
 #[path = "meshop_falloff_stack.rs"]
 mod meshop_falloff_stack;
+#[path = "meshop_falloff_weight_map.rs"]
+mod meshop_falloff_weight_map;
 #[path = "meshop_ghost_view.rs"]
 mod meshop_ghost_view;
 #[path = "meshop_group_rows.rs"]
@@ -977,6 +1031,8 @@ mod ready_to_edit;
 mod reference_item;
 #[path = "render_item.rs"]
 mod render_item;
+#[path = "render_normal_space.rs"]
+mod render_normal_space;
 #[path = "render_outputs.rs"]
 mod render_outputs;
 #[path = "render_outputs_d.rs"]
@@ -999,6 +1055,8 @@ mod rig_list;
 mod rig_milestones;
 #[path = "rig_modifiers.rs"]
 mod rig_modifiers;
+#[path = "rig_node_maps.rs"]
+mod rig_node_maps;
 #[path = "rig_phase4.rs"]
 mod rig_phase4;
 #[path = "rig_phase5_milestones.rs"]
@@ -1015,6 +1073,8 @@ mod rounded_cube_quad_ball;
 mod scale_to_zero;
 #[path = "scene_budget.rs"]
 mod scene_budget;
+#[path = "scene_building_scripts.rs"]
+mod scene_building_scripts;
 #[path = "scene_transfer.rs"]
 mod scene_transfer;
 #[path = "schematic_channels.rs"]
@@ -1023,6 +1083,10 @@ mod schematic_channels;
 mod schematic_layout;
 #[path = "schematic_pages.rs"]
 mod schematic_pages;
+#[path = "script_item_targets.rs"]
+mod script_item_targets;
+#[path = "script_visibility_and_text_channels.rs"]
+mod script_visibility_and_text_channels;
 #[path = "scripts_gate.rs"]
 mod scripts_gate;
 #[path = "sculpt_brush_engine.rs"]
@@ -1185,6 +1249,8 @@ mod topology_pen;
 mod topology_tools;
 #[path = "transform_duplicate.rs"]
 mod transform_duplicate;
+#[path = "transform_keeps_flat_faces.rs"]
+mod transform_keeps_flat_faces;
 #[path = "transform_parity_options.rs"]
 mod transform_parity_options;
 #[path = "transform_stack_bypass.rs"]

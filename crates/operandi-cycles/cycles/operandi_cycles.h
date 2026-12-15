@@ -59,12 +59,15 @@ extern "C" {
 /* v34 (viewport quality): OcSettings.texture_size_limit caps uploaded images. */
 /* v35 (Antialiasing Filter, RS-S05): OcSettings.pixel_filter and
  * filter_width at its end. Before, Cycles' own 1 px Box was used. */
-#define OC_ABI_VERSION 37
+#define OC_ABI_VERSION 38
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
 /* v37 (RS-C44/C45/C54): OcSettings volume_step_rate, volume_max_steps,
  * use_tiling and tile_size. */
+/* v38 (several graphics cards): OcSettings.single_gpu at its end. 0 (as
+ * zeroed settings leave it) renders on every allowed card of the best
+ * card's kind together. */
 /* OcSettings.use_gpu: which device renders. */
 enum {
   /* The processor. */
@@ -744,6 +747,9 @@ typedef struct OcSettings {
    * size), saving memory on big pictures; 0 = the whole picture at once. */
   uint32_t use_tiling;
   uint32_t tile_size;
+  /* 1 = only the best graphics card renders; 0 = every allowed card of its
+   * kind (OptiX, CUDA, HIP...) shares each picture. CPU renders ignore it. */
+  uint32_t single_gpu;
 } OcSettings;
 
 /* OcSettings.pixel_filter, in Cycles' FilterType order. */

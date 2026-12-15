@@ -505,7 +505,7 @@ pub fn discover(declared: &KitRenderer) -> Result<Vec<KitRenderer>> {
 
 /// Run `<helper> list` and return what it printed.
 fn run_list(declared: &KitRenderer, helper: &Path) -> Result<String> {
-    let mut child = Command::new(helper)
+    let mut child = super::no_console::no_console_window(&mut Command::new(helper))
         .arg("list")
         .current_dir(&declared.kit_dir)
         .env("OPERANDI_KIT_PROTOCOL", HELPER_PROTOCOL.to_string())
@@ -715,7 +715,7 @@ pub fn run_frame(
     let stderr = std::fs::File::create(&err_log).map_err(|e| format!("{who}: can't start: {e}"))?;
     let snapshot = std::path::absolute(snapshot).map_err(|e| e.to_string())?;
     let output_abs = std::path::absolute(output).map_err(|e| e.to_string())?;
-    let mut child = Command::new(helper)
+    let mut child = super::no_console::no_console_window(&mut Command::new(helper))
         .arg("render")
         .arg(&snapshot)
         .arg(&output_abs)

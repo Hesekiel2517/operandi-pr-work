@@ -33,6 +33,7 @@ mod gltf_write;
 #[cfg(test)]
 mod gltf_write_tests;
 mod iges;
+pub mod import_into;
 mod import_steps;
 mod lwo;
 #[cfg(test)]
@@ -1530,6 +1531,11 @@ pub fn finish_mesh(mesh: &mut Mesh, name: &str, notes: &mut Vec<String>) -> Resu
         ));
     }
     mesh.attributes.degenerate_faces = degenerate;
+    // The last guard (#1195): whatever polygon `validate` would still
+    // refuse, for any reason it knows, is skipped and counted, so one bad
+    // polygon can never fail a whole file. It asks the validator's own
+    // per-polygon check, so the two can't drift apart.
+    skip_polygons_validate_refuses(mesh, name, notes)?;
     let exceptions = edge_exceptions(mesh);
     if !exceptions.is_empty() {
         notes.push(format!(
@@ -1557,6 +1563,30 @@ fn skip_invalid_polygons(mesh: &mut Mesh, name: &str, notes: &mut Vec<String>) -
     mesh.remove_faces(&bad)?;
     notes.push(format!(
         "{name}: {} polygon(s) that can't be read were skipped",
+        bad.len()
+    ));
+    Ok(())
+}
+
+/// Removes every polygon `Mesh::validate` would refuse (whatever the
+/// reason), with a note naming how many.
+fn skip_polygons_validate_refuses(
+    mesh: &mut Mesh,
+    name: &str,
+    notes: &mut Vec<String>,
+) -> Result<()> {
+    let bad: BTreeSet<usize> = (0..mesh.faces.len())
+        .into_par_iter()
+        .filter(|&f| mesh.face_error(f, &mesh.faces[f]).is_some())
+        .collect::<Vec<usize>>()
+        .into_iter()
+        .collect();
+    if bad.is_empty() {
+        return Ok(());
+    }
+    mesh.remove_faces(&bad)?;
+    notes.push(format!(
+        "{name}: {} polygon(s) that can't be held were skipped",
         bad.len()
     ));
     Ok(())

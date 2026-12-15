@@ -708,6 +708,15 @@ pub(crate) trait TreeHooks<K> {
     fn outward_drag(&mut self, _key: K, _response: &Response) -> bool {
         false
     }
+    /// A file dragged in from the OS, for lists that accept files.
+    fn file_drag_pointer(&self) -> Option<Pos2> {
+        None
+    }
+    /// Let the panel accept or adjust the insertion point before drawing.
+    /// `center` is the row under the pointer between its insertion bands.
+    fn file_drop_target(&mut self, _at: DropAt<K>, _center: Option<K>) -> Option<DropAt<K>> {
+        None
+    }
 }
 
 /// View state of one list (not part of the document, not undone).
@@ -749,6 +758,9 @@ pub(crate) struct TreeState<K> {
     /// Set when a header drag ends over another column (CHL-173): move
     /// column `.0` to index `.1`. The panel takes it after drawing.
     pub moved_column: Option<(usize, usize)>,
+    /// A row to scroll into view on the next draw (#1285: Shift+A over the
+    /// list shows the selection); taken once it is drawn.
+    pub scroll_to: Option<K>,
 }
 
 impl<K> Default for TreeState<K> {
@@ -774,6 +786,7 @@ impl<K> Default for TreeState<K> {
             reorder_columns: false,
             moving: None,
             moved_column: None,
+            scroll_to: None,
         }
     }
 }
@@ -1397,6 +1410,14 @@ fn body<K: Copy + Eq + Hash + Debug + 'static>(
             vec2(right - left, ROW),
         );
         state.rects.push((row.key, rect));
+        if state.scroll_to == Some(row.key) {
+            ui.scroll_to_rect_animation(
+                rect,
+                Some(egui::Align::Center),
+                egui::style::ScrollAnimation::none(),
+            );
+            state.scroll_to = None;
+        }
         // Rows scrolled out of sight (or past the panel) only record where
         // they are: a list of 10,000 items lays out the few dozen on screen.
         // A row being renamed keeps its editor.
@@ -1510,6 +1531,58 @@ struct RowParts {
 /// Where a drag would drop and how to show it: the place, the row's
 /// rect, and the insert line's start x and height.
 type DropLine<K> = (DropAt<K>, Rect, f32, f32);
+
+/// UIC-143: use the same zones as a row drag. A file dropped onto a
+/// container gets an indented line at its first child position.
+fn file_drop_line<K: Copy + Eq>(
+    rows: &[TreeRow<K>],
+    body: Rect,
+    name_left: f32,
+    pointer: Pos2,
+    mut target: impl FnMut(DropAt<K>, Option<K>) -> Option<DropAt<K>>,
+) -> Option<DropLine<K>> {
+    if !body.contains(pointer) {
+        return None;
+    }
+    let offset = (pointer.y - body.top()) / ROW;
+    let index = offset as usize;
+    let top = body.top() + index as f32 * ROW;
+    if let Some(row) = rows.get(index) {
+        let t = offset.fract();
+        let (at, depth) = drop_zone(rows, index, t, &[])?;
+        let center = (INSERT_BAND..=1. - INSERT_BAND)
+            .contains(&t)
+            .then_some(row.key);
+        let at = target(at, center)?;
+        let depth = depth + usize::from(matches!(at, DropAt::On(_)));
+        let y = if at == DropAt::Before(row.key) {
+            top
+        } else {
+            top + ROW
+        };
+        let rect = Rect::from_min_size(pos2(body.left(), top), vec2(body.width(), ROW));
+        return Some((at, rect, name_left + PAD + depth as f32 * INDENT, y));
+    }
+    let depth = rows
+        .iter()
+        .filter(|r| !r.fixed)
+        .map(|r| r.depth)
+        .min()
+        .unwrap_or(0);
+    let y = body.top() + rows.len() as f32 * ROW;
+    Some((
+        target(DropAt::End, None)?,
+        body,
+        name_left + PAD + depth as f32 * INDENT,
+        y,
+    ))
+}
+
+fn paint_insert_line(painter: &Painter, x: f32, right: f32, y: f32, stroke: Stroke) {
+    painter.hline(x..=right, y, stroke);
+    // A small tick at the start shows the level it lands at.
+    painter.vline(x, y - 3.0..=y + 3., stroke);
+}
 
 /// A row's background, connector, disclosure, icon and attributes toggle.
 fn row_head<K: Copy + Eq + Hash + Debug + 'static>(
@@ -2034,6 +2107,21 @@ fn body_end<K: Copy + Eq + Hash + Debug + 'static>(
         );
     }
     // Drop feedback: an insert line between rows, an outline on a row.
+    if let Some(p) = hooks.file_drag_pointer()
+        && ui.clip_rect().contains(p)
+        && let Some((_, rect, x, y)) =
+            file_drop_line(rows, whole, name_span.min, p, |at, center| {
+                hooks.file_drop_target(at, center)
+            })
+    {
+        paint_insert_line(
+            ui.painter(),
+            x,
+            rect.right(),
+            y,
+            Stroke::new(2_f32, palette::drop_indicator()),
+        );
+    }
     if let Some((at, rect, x, y)) = drop {
         let stroke = Stroke::new(2_f32, palette::drop_indicator());
         match at {
@@ -2042,9 +2130,7 @@ fn body_end<K: Copy + Eq + Hash + Debug + 'static>(
                     .rect_stroke(rect.shrink(1.), 0., stroke, StrokeKind::Inside);
             }
             DropAt::Before(_) | DropAt::After(_) | DropAt::End => {
-                ui.painter().hline(x..=rect.right(), y, stroke);
-                // A small tick at the start shows the level it lands at.
-                ui.painter().vline(x, y - 3.0..=y + 3., stroke);
+                paint_insert_line(ui.painter(), x, rect.right(), y, stroke);
             }
         }
         state.drop = Some(at);
@@ -2363,6 +2449,35 @@ mod tests {
         let mut state = TreeState::default();
         press_enter(&mut state, &rows, true, true);
         assert_eq!(state.rename, None);
+    }
+
+    #[test]
+    fn shader_file_drop_line_follows_the_row_zones() {
+        let mut group = TreeRow::new(1, 1, "Group", 1);
+        group.accepts_children = true;
+        let next = TreeRow::new(2, 1, "Next", 1);
+        let rows = [group, next];
+        let body = Rect::from_min_size(pos2(10., 20.), vec2(200., 4. * ROW));
+        let line = |offset: f32| {
+            file_drop_line(
+                &rows,
+                body,
+                30.,
+                pos2(50., body.top() + offset * ROW),
+                |at, _| Some(at),
+            )
+            .map(|(at, _, x, y)| (at, x, y))
+        };
+        let x = 30. + PAD + INDENT;
+        assert_eq!(line(0.125), Some((DropAt::Before(1), x, body.top())));
+        assert_eq!(
+            line(0.5),
+            Some((DropAt::On(1), x + INDENT, body.top() + ROW))
+        );
+        assert_eq!(line(0.875), Some((DropAt::After(1), x, body.top() + ROW)));
+        assert_eq!(line(1.125), Some((DropAt::Before(2), x, body.top() + ROW)));
+        assert_eq!(line(3.), Some((DropAt::End, x, body.top() + 2. * ROW)));
+        assert_eq!(line(-0.25), None);
     }
 
     #[test]

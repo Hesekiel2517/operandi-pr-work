@@ -35,13 +35,9 @@ impl Operandi {
         // Wide enough for the base and every variant, so a held key never
         // reflows the bar (MB: the button keeps its width).
         let font = crate::typography::standard_font();
-        let label_text = |this: &Self, shown: &button_variants::Shown| {
-            format!(
-                "{}{}",
-                shown.label,
-                this.shortcut(shown.action.shortcut_action().unwrap_or_default())
-            )
-        };
+        // The label alone: no "[1]" key hint on the mode buttons (Jason,
+        // 2026-12-14; the tooltip still names the key, button_variants.rs).
+        let label_text = |_: &Self, shown: &button_variants::Shown| shown.label.to_string();
         let text_width = std::iter::once(button_variants::Mods::NONE)
             .chain(button_variants::variants(button).iter().map(|v| v.mods))
             .map(|mods| {
@@ -176,9 +172,17 @@ impl Operandi {
     pub(crate) fn shading_tab(&self) -> bool {
         self.front_panel(panel_registry::PanelKind::ShaderTree)
     }
-    /// The Mesh Stack tab is in front with an op of the active mesh selected:
-    /// Properties shows that op (MO-10, MO-19).
+    /// The front Shader Tree supplies Properties, except lights use item rows.
+    pub(crate) fn shader_properties_active(&self) -> bool {
+        self.shading_tab() && !self.shading_light_selected()
+    }
+    /// Whether Properties shows the selected Mesh Stack operation (MO-10, MO-19).
     pub(crate) fn mesh_op_tab(&self) -> bool {
+        // UIC-101, #1287: both panels can be in front in different groups.
+        // The tabs must follow the same Shader Tree context as the rows.
+        if self.shader_properties_active() {
+            return false;
+        }
         let Some((item, op)) = self.selected_mesh_op() else {
             // MSS-95: a selection row picked on its own shows its tab.
             return self.picked_row_alone().is_some()
@@ -395,10 +399,18 @@ impl Operandi {
         // #140: a texture layer's Layer / Texture Locator choice is the
         // Shader Tree's (its locator row opens the Texture Locator tab), so
         // the strip shows and sets that.
-        let locator_tabs =
-            self.shading_tab() && tabs.len() == 2 && tabs[1] == crate::shading_panel::LOCATOR_TAB;
+        // Tabs after those two (User Channels, Tags; RS-T10) are ordinary.
+        let locator_tabs = self.shader_properties_active()
+            && tabs.get(1) == Some(&crate::shading_panel::LOCATOR_TAB);
+        let later = tabs
+            .iter()
+            .skip(2)
+            .position(|t| *t == self.properties_tab)
+            .map(|k| k + 2);
         let active = if locator_tabs {
-            usize::from(self.shading.layer_tab == crate::shading_panel::LayerTab::TextureLocator)
+            later.unwrap_or(usize::from(
+                self.shading.layer_tab == crate::shading_panel::LayerTab::TextureLocator,
+            ))
         } else {
             tabs.iter()
                 .position(|t| *t == self.properties_tab)
@@ -406,6 +418,7 @@ impl Operandi {
         };
         let tab = tabs.get(active).copied().unwrap_or("");
         let content = if tabs.is_empty() {
+            self.properties_tab_rects.clear();
             body
         } else {
             let strip = Rect::from_min_max(
@@ -469,7 +482,7 @@ impl Operandi {
     }
     /// One Properties tab's rows.
     pub(crate) fn properties_tab_rows(&mut self, ui: &mut Ui, tab: &str) {
-        if self.shading_tab() && !self.shading_light_selected() {
+        if self.shader_properties_active() {
             self.shading_properties(ui);
         } else if self.mesh_op_tab() {
             self.mesh_op_properties_panel(ui, tab);
@@ -484,12 +497,17 @@ impl Operandi {
             return vec![crate::mesh_stack_ui::MESH_OP_TAB];
         }
         // #279: a light picked in the Shader Tree shows its own tabs.
-        if self.shading_tab() && !self.shading_light_selected() {
+        if self.shader_properties_active() {
             use crate::environment_ui::{
                 ENVIRONMENT_MATERIAL_TAB, ENVIRONMENT_TAB, EnvironmentRow,
             };
             match self.shading.environment {
-                Some(EnvironmentRow::Item(_)) => return vec![ENVIRONMENT_TAB],
+                // RS-T10: it ends with User Channels and Tags like every
+                // item (the generic item tabs: it is a scene item).
+                Some(EnvironmentRow::Item(_)) => {
+                    use crate::item_extras_ui::{CHANNELS_TAB, TAGS_TAB};
+                    return vec![ENVIRONMENT_TAB, CHANNELS_TAB, TAGS_TAB];
+                }
                 Some(EnvironmentRow::Material(_)) => return vec![ENVIRONMENT_MATERIAL_TAB],
                 Some(EnvironmentRow::Layer(item, layer)) => {
                     // #140: a texture layer adds its Texture Locator tab.
@@ -518,11 +536,19 @@ impl Operandi {
             if matches!(node.kind, NodeKind::Material(_)) {
                 return crate::material_layout::TABS.to_vec();
             }
+            // Every layer ends with User Channels and Tags (RS-T10; a
+            // Material lists them in TABS).
+            use crate::material_layout::{TAGS_TAB, USER_CHANNELS_TAB};
             // #140: a texture layer's Texture Locator is its second tab.
             if matches!(node.kind, NodeKind::Texture(_)) {
-                return vec!["Texture", crate::shading_panel::LOCATOR_TAB];
+                return vec![
+                    "Texture",
+                    crate::shading_panel::LOCATOR_TAB,
+                    USER_CHANNELS_TAB,
+                    TAGS_TAB,
+                ];
             }
-            return vec![match node.kind {
+            let own = match node.kind {
                 NodeKind::RenderOutput(_) => "Render Output",
                 NodeKind::Material(_) => crate::material_layout::MATERIAL_REF_TAB,
                 NodeKind::Shader(_) => "Shader",
@@ -530,7 +556,8 @@ impl Operandi {
                 NodeKind::Folder => "Folder",
                 NodeKind::Texture(_) => "Texture",
                 NodeKind::NodeMaterial(_) => "Node Material",
-            }];
+            };
+            return vec![own, USER_CHANNELS_TAB, TAGS_TAB];
         }
         // Display and Assembly come with every item kind (shared tabs,
         // item_common_ui.rs); a light's own tab is named after its kind
@@ -570,11 +597,16 @@ impl Operandi {
             Some(i) if i.splats.is_some() => vec![crate::splat_ui::SPLATS_TAB],
             Some(i) if i.kit.is_some() => vec![crate::items::kit_item_ui::KIT_ITEM_TAB],
             Some(i) if i.is_falloff() => vec![crate::mesh_stack_falloff_ui::FALLOFF_TAB],
-            // ENVIRONMENT-PLACEMENT §2: only its own tab (Intensity, the
-            // Visible to … switches and the LPE label); no Transform and
-            // none of the shared item tabs.
+            // ENVIRONMENT-PLACEMENT §2: its own tab (Intensity, the
+            // Visible to … switches and the LPE label); no Transform, no
+            // Display or Assembly. RS-T10: User Channels and Tags last.
             Some(i) if i.environment.is_some() => {
-                return vec![crate::environment_ui::ENVIRONMENT_TAB];
+                use crate::item_extras_ui::{CHANNELS_TAB, TAGS_TAB};
+                return vec![
+                    crate::environment_ui::ENVIRONMENT_TAB,
+                    CHANNELS_TAB,
+                    TAGS_TAB,
+                ];
             }
             Some(i) => match &i.light {
                 Some(l) => vec![l.kind.tab_name()],
@@ -1421,22 +1453,22 @@ impl Operandi {
                         (
                             "Subdivision Level",
                             &mut next.subdivision_level,
-                            "Tab polygons. Above level 1 the surface is provisional (SDV-Q01).",
+                            "Subdivision polygons. Above level 1 the surface is provisional (SDV-Q01).",
                         ),
                         (
                             "Catmull-Clark Level",
                             &mut next.catmull_clark_level,
-                            "Shift+Tab polygons",
+                            "Catmull-Clark polygons",
                         ),
                         (
                             "Subdivision Render Level",
                             &mut next.subdivision_render_level,
-                            "Tab polygons in Cycles renders",
+                            "Subdivision polygons in Cycles renders",
                         ),
                         (
                             "Catmull-Clark Render Level",
                             &mut next.catmull_clark_render_level,
-                            "Shift+Tab polygons in Cycles renders",
+                            "Catmull-Clark polygons in Cycles renders",
                         ),
                     ] {
                         ui.horizontal(|ui| {
@@ -1586,6 +1618,10 @@ impl Operandi {
             self.editor.spatial_falloff.map_or("None", |f| f.label())
         );
         let response = ui.add(icons::button(ui, icons::Icon::Falloff, &label));
+        #[cfg(test)]
+        self.layouts
+            .mode_bar_rects
+            .insert("Falloff".into(), response.rect);
         Popup::menu(&response).show(|ui| self.falloff_menu(ui));
     }
 
@@ -2023,45 +2059,7 @@ impl Operandi {
             open = open && still_open;
         }
         self.show_plane = open;
-        let mut open = self.show_diagnostics;
-        if open {
-            let (still_open, _) = self.palette_window(
-                ctx,
-                "diagnostics",
-                "Diagnostics",
-                [520., 360.],
-                None,
-                |app, ui| {
-                    ui.label(&app.gpu);
-                    let font = crate::typography::report(ctx);
-                    ui.label(format!(
-                        "UI font: {} {} · size {} · source {} · face {:?}",
-                        font.family, font.face, font.standard_size, font.source, font.face_index
-                    ));
-                    ui.label(format!(
-                        "Fallback: {}",
-                        font.fallback
-                            .as_deref()
-                            .unwrap_or("none (missing glyphs use egui defaults)")
-                    ));
-                    ui.label(format!(
-                        "Scale: {} pixels/point · native {:?}",
-                        ctx.pixels_per_point(),
-                        ctx.input(|i| i.viewport().native_pixels_per_point)
-                    ));
-                    ui.label(format!("Viewport drawable: {:?}", app.last_drawable));
-                    ui.label("Modeling development build · feature acceptance remains bounded");
-                    ui.label(format!(
-                        "Executable: {}",
-                        std::env::current_exe()
-                            .map(|p| p.display().to_string())
-                            .unwrap_or_default()
-                    ));
-                },
-            );
-            open = open && still_open;
-        }
-        self.show_diagnostics = open;
+        self.diagnostics_window(ctx);
     }
     pub(crate) fn load_layout(&mut self, ctx: &Context) {
         let path = self.environment.paths().layout();
