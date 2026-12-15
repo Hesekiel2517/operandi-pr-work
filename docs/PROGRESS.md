@@ -1,6 +1,6 @@
 # Milestone progress ledger
 
-- **LWO3 export (2026-12-15, codex/lwo3-export).** Explicit export writes layers, maps, corner normals and a static Principled surface. Unchanged self-contained 2025 Standard, Principled and Scalar networks can keep their original nodes. Image and plug-in nodes remain open.
+- **LWO3 export (2026-12-15, codex/lwo3-export).** Layers, maps, corner normals and a named UV base colour still. Supported edits can retain Standard, Principled, Scalar and Image nodes. Other texture inputs, animation and plug-ins remain open.
 
 - **LWO3 materials (2026-12-15, codex/lwo3-import).** Import Standard and Principled settings, direct Scalar inputs, smoothing and authored corner normals. Original surface records survive native saves. Graph evaluation is partial, colour interpretation provisional (LWO-Q05), and export remains LWO2.
 

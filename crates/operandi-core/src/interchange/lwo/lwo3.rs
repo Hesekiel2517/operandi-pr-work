@@ -6,7 +6,11 @@ use crate::{Result, Scene};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::interchange::lwo_write::image::Still;
+use std::path::Path;
+
 mod channels;
+mod edit;
 mod preserve;
 
 pub(in crate::interchange) use preserve::original_graph;
@@ -73,9 +77,12 @@ pub(super) fn install(
     scene: &mut Scene,
     name: &str,
     data: &[u8],
+    folder: &Path,
     notes: &mut BTreeSet<String>,
 ) -> Result<()> {
-    let surface = match translate(data) {
+    let surface = match nested(data, &[b"NODS"])
+        .and_then(|g| translate(g.ok_or("No LWO3 node graph")?, Some(folder)))
+    {
         Ok(surface) => surface,
         Err(reason) => {
             notes.insert(format!(
@@ -84,7 +91,9 @@ pub(super) fn install(
             Surface::default()
         }
     };
-    let (preset, more) = surface_preset(name, &surface, &|_| None)?;
+    let (preset, more) = surface_preset(name, &surface, &|p| {
+        Some(crate::node_graph::picture_size(p).unwrap_or((1, 1)))
+    })?;
     let group = crate::preset::add_material_group(scene, &preset.scene, name)?;
     let node = scene
         .shader_tree
@@ -169,8 +178,66 @@ fn wires(data: &[u8]) -> Result<Vec<Wire>> {
     Ok(result)
 }
 
-fn translate(data: &[u8]) -> Result<Surface> {
-    let graph = nested(data, &[b"NODS"])?.ok_or("No LWO3 node graph")?;
+fn still(data: &[u8]) -> Result<Still> {
+    let get = |keys: &[&[u8; 4]]| {
+        let bytes = nested(data, keys)?.ok_or("Missing LWO3 image field")?;
+        Rd::new(bytes).s0()
+    };
+    let pic = Still {
+        path: get(&[b"IIMG", b"CLIP", b"STIL", b"    "])?,
+        uv: get(&[b"IUVI"])?,
+    };
+    if pic.path.is_empty() || pic.uv.is_empty() || pic.encode() != data {
+        return Err("Expected a default UV still image".into());
+    }
+    Ok(pic)
+}
+
+fn attach(surface: &mut Surface, pic: Still, folder: Option<&Path>, name: &str) {
+    use super::{BlendMode, Img, Src};
+    let path = pic
+        .path
+        .strip_prefix(':')
+        .map(|p| format!("/{p}"))
+        .unwrap_or(pic.path);
+    let file = if let Some(folder) = folder {
+        let (found, exists) = super::picture(&path, folder);
+        if !exists {
+            surface.notes.push(format!("Missing LWO3 image '{path}'"));
+        }
+        if !exists && Path::new(&path).is_absolute() {
+            Path::new(&path).to_owned()
+        } else {
+            found
+        }
+    } else {
+        path.into()
+    };
+    let image = Img {
+        file,
+        colorspace: Some("srgb_texture".into()),
+        channel: None,
+        scale: 1.,
+        invert: false,
+        flip: [false; 3],
+        negate: [false; 3],
+        normal: None,
+        repeat: [1., 1.],
+        rotate: 0.,
+        node: name.into(),
+        uv_map: Some(pic.uv),
+        offset: [0., 0.],
+    };
+    surface.images.push((
+        crate::openpbr::Param::BaseColor,
+        Src::Layers {
+            under: None,
+            layers: vec![(image, BlendMode::Normal, 1.)],
+        },
+    ));
+}
+
+fn translate(graph: &[u8], folder: Option<&Path>) -> Result<Surface> {
     let entries = blocks(graph)?;
     let nodes = nodes(find(&entries, b"NNDS").ok_or("No surface nodes")?)?;
     let links = wires(find(&entries, b"NCON").unwrap_or_default())?;
@@ -196,6 +263,13 @@ fn translate(data: &[u8]) -> Result<Surface> {
     for wire in links.iter().filter(|w| w.to == root.from) {
         let src = nodes.get(&wire.from);
         if let Some(node) = src
+            && node.server == "Image"
+            && wire.output == "Color"
+            && wire.input == "Color"
+            && let Ok(pic) = still(node.data)
+        {
+            attach(&mut surface, pic, folder, &wire.from);
+        } else if let Some(node) = src
             && node.server == "Scalar"
             && wire.output == "Scalar"
             && let Some(v) = channels::scalar(node.data)?

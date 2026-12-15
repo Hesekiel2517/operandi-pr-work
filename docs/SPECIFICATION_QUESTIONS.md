@@ -10961,6 +10961,7 @@ Built from the public LWO2/LWOB format documents; nothing here claims Modo parit
 - LWO-Q03 **Image layer order.** BLOKs are stacked by ordinal with the lowest at the bottom; only UV-projected IMAP layers on COLR, LUMI, SPEC, GLOS, REFL, TRAN come in. *Provisional.*
 - LWO-Q04 **Pivots.** A layer's pivot becomes the item position and points are stored relative to it (world places kept); a child's position is its pivot less its parent's. Export writes the item's world position as the pivot and bakes rotation and scale into the points. *Provisional.*
 - LWO-Q05 **LWO3.** Layout 2025 FORM SURF imports the connected Standard or Principled node and static Scalar links. Layout 2025.0.5 saved both surface NSTA states as 1. Its renderer followed a Scalar wired to Luminous with either flag, including after saving. Follow these connections for both values. Other editors remain untested. Are all authored colours linear across project colour settings? *Provisional* — use linear values and approximate shading through OpenPBR. Keep source records as material group tags.
+- LWO-Q06 **Image nodes.** How should project colour management, alpha and non-default sampling map between applications? *Provisional* — treat a default 2025 UV still wired from Color to Color as sRGB. Keep the external path and map name. Report unsupported inputs.
 
 ## LightWave LWS scene export and import (no spec; 2026-11-30, branch lws-scenes, provisional)
 

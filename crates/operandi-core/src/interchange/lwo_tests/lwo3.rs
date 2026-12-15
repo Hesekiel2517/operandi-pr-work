@@ -75,6 +75,10 @@ fn link(to: &str, input: &str, from: &str, output: &str) -> B {
 }
 
 fn surface(active: &str, state: bool) -> B {
+    network(active, state, None)
+}
+
+fn network(active: &str, state: bool, texture: Option<B>) -> B {
     let scalar = form(
         b"SCLR",
         form(
@@ -109,6 +113,21 @@ fn surface(active: &str, state: bool) -> B {
     };
     let wires = link("end", "Material", active, "Material")
         .bytes(&link("paint", "Roughness", "control", "Scalar").0);
+    let wires = if active == "shared" {
+        link("end", "Material", "paint", "Material")
+            .bytes(&link("paint", "Roughness", "control", "Scalar").0)
+            .bytes(&link("paint", "Metallic", "control", "Scalar").0)
+    } else {
+        wires
+    };
+    let (nodes, wires) = if let Some(data) = texture {
+        (
+            nodes.bytes(&node("Image", "swatch", data).0),
+            wires.bytes(&link("paint", "Color", "swatch", "Color").0),
+        )
+    } else {
+        (nodes, wires)
+    };
     let graph = form(
         b"NROT",
         B::default()
@@ -382,21 +401,14 @@ fn original_network_survives_geometry_edit_and_native_save() {
 #[test]
 fn edited_shader_takes_priority_over_archived_scalar() {
     let mut scene = import_bytes(&object(&surface("paint", true)), "edited").scene;
-    let id = scene.shader_tree.material_for_tag("Red").unwrap();
-    let node = scene
-        .shader_tree
-        .nodes
-        .iter_mut()
-        .find(|n| n.id == id)
-        .unwrap();
-    let crate::shader_tree::NodeKind::Material(m) = &mut node.kind else {
-        panic!("missing material")
-    };
-    m.roughness = 0.37;
+    edit_material(&mut scene, |m| m.roughness = 0.37);
     let dest = scratch("edited").join("result.lwo");
     let report = export(&dest, &scene, ExportFormat::Lwo3).unwrap();
     assert!(
-        report.notes.iter().any(|s| s.contains("Shading differs")),
+        report
+            .notes
+            .iter()
+            .any(|s| s.contains("preserved original")),
         "{:?}",
         report.notes
     );
@@ -432,7 +444,12 @@ fn layout_2025_preservation_probe() {
     let dest = PathBuf::from(std::env::var_os("OPERANDI_LWO3_OUT").unwrap());
     assert!(!dest.exists());
     let scene = import(&src).unwrap().scene;
-    let native = crate::persistence::decode(&crate::persistence::encode(&scene).unwrap()).unwrap();
+    let mut native =
+        crate::persistence::decode(&crate::persistence::encode(&scene).unwrap()).unwrap();
+    if std::env::var_os("OPERANDI_LWO3_EDIT").is_some() {
+        assert_eq!(native.images.len(), 1);
+        edit_material(&mut native, |m| m.roughness = 0.37);
+    }
     let report = export(&dest, &native, ExportFormat::Lwo3).unwrap();
     assert!(
         report
@@ -463,4 +480,137 @@ fn corrupted_or_mismatched_source_cannot_replace_the_current_shader() {
         assert!(report.notes.iter().any(|s| s.contains("static Principled")));
         assert!((input(&import(&dest).unwrap().scene, Input::Roughness) - 0.8).abs() < 1e-5);
     }
+}
+
+fn edit_material(scene: &mut Scene, edit: impl FnOnce(&mut crate::shader_tree::MaterialChannels)) {
+    let id = scene.shader_tree.material_for_tag("Red").unwrap();
+    let node = scene
+        .shader_tree
+        .nodes
+        .iter_mut()
+        .find(|n| n.id == id)
+        .unwrap();
+    let crate::shader_tree::NodeKind::Material(m) = &mut node.kind else {
+        panic!("missing material")
+    };
+    edit(m);
+}
+
+fn image_data() -> Vec<u8> {
+    crate::interchange::lwo_write::image::Still {
+        path: "tile.png".into(),
+        uv: "UVMap".into(),
+    }
+    .encode()
+}
+
+#[test]
+fn uv_still_relinks_and_preserves_unrelated_nodes_after_native_save() {
+    let source = object(&network("paint", true, Some(B(image_data()))));
+    let loaded = import_bytes(&source, "still");
+    assert!(
+        loaded
+            .notes
+            .iter()
+            .any(|s| s.contains("Missing LWO3 image")),
+        "{:?}",
+        loaded.notes
+    );
+    let mut scene =
+        crate::persistence::decode(&crate::persistence::encode(&loaded.scene).unwrap()).unwrap();
+    assert_eq!(scene.images.len(), 1);
+    let folder = scratch("relink");
+    let path = folder.join("result.lwo");
+    let new = folder.join("replacement tile.png");
+    fs::write(&new, b"").unwrap();
+    scene.images[0].path = new.to_string_lossy().into_owned();
+    edit_material(&mut scene, |m| m.metallic = 0.4);
+    let report = export(&path, &scene, ExportFormat::Lwo3).unwrap();
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|s| s.contains("preserved original")),
+        "{:?}",
+        report.notes
+    );
+    let bytes = fs::read(&path).unwrap();
+    assert_eq!(bytes.windows(4).filter(|w| *w == b"CLIP").count(), 2);
+    assert!(bytes.windows(6).any(|w| w == b"swatch"));
+    assert!(bytes.windows(5).any(|w| w == b"UVMap"));
+    let back = import(&path).unwrap().scene;
+    assert_eq!(back.images[0].path, scene.images[0].path);
+    assert!((input(&back, Input::Metallic) - 0.4).abs() < 1e-5);
+    assert!((input(&back, Input::Roughness) - 0.8).abs() < 1e-5);
+}
+
+#[test]
+fn new_principled_graph_can_carry_a_uv_still() {
+    let mut scene = import_bytes(
+        &object(&network("paint", true, Some(B(image_data())))),
+        "fresh",
+    )
+    .scene;
+    for node in &mut scene.shader_tree.nodes {
+        node.extras.edit_tags(|tags| tags.clear());
+    }
+    let path = scratch("fresh").join("result.lwo");
+    let report = export(&path, &scene, ExportFormat::Lwo3).unwrap();
+    assert!(
+        report.notes.iter().any(|s| s.contains("UVMap")),
+        "{:?}",
+        report.notes
+    );
+    assert_eq!(import(&path).unwrap().scene.images.len(), 1);
+}
+
+#[test]
+fn non_uv_image_is_reported_and_never_replayed() {
+    let mut data = image_data();
+    let pos = data.windows(4).position(|w| w == b"IMAP").unwrap();
+    data[pos + 11] = 0;
+    let loaded = import_bytes(&object(&network("paint", true, Some(B(data)))), "planar");
+    assert!(loaded.scene.images.is_empty());
+    let path = scratch("planar").join("result.lwo");
+    let report = export(&path, &loaded.scene, ExportFormat::Lwo3).unwrap();
+    assert!(report.notes.iter().any(|s| s.contains("static Principled")));
+    assert!(!fs::read(path).unwrap().windows(4).any(|w| w == b"IIMG"));
+}
+
+#[test]
+fn shared_scalar_does_not_change_the_other_input() {
+    let mut scene = import_bytes(&object(&surface("shared", true)), "shared").scene;
+    edit_material(&mut scene, |m| m.roughness = 0.37);
+    let path = scratch("shared").join("result.lwo");
+    let report = export(&path, &scene, ExportFormat::Lwo3).unwrap();
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|s| s.contains("shared or non-scalar")),
+        "{:?}",
+        report.notes
+    );
+    let back = import(&path).unwrap().scene;
+    assert!((input(&back, Input::Roughness) - 0.37).abs() < 1e-5);
+    assert!((input(&back, Input::Metallic) - 0.8).abs() < 1e-5);
+}
+
+#[test]
+fn direct_colour_edit_changes_only_the_active_material_values() {
+    let mut scene = import_bytes(&object(&surface("paint", true)), "colour").scene;
+    edit_material(&mut scene, |m| m.diffuse_color = [0.1, 0.2, 0.3]);
+    let path = scratch("colour").join("result.lwo");
+    let report = export(&path, &scene, ExportFormat::Lwo3).unwrap();
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|s| s.contains("preserved original")),
+        "{:?}",
+        report.notes
+    );
+    let back = import(&path).unwrap().scene;
+    assert!((input(&back, Input::BaseColor) - 0.1).abs() < 1e-5);
+    assert!((input(&back, Input::Roughness) - 0.8).abs() < 1e-5);
 }

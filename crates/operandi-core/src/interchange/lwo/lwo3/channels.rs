@@ -125,5 +125,5 @@ pub(super) fn apply(channels: Channels, principled: bool, surface: &mut Surface)
     if !principled {
         values.set(EmissionColor, values.get(BaseColor));
     }
-    surface.notes.push("LWO3 shading approximated from static values. Original nodes and plug-in settings kept on the material group".into());
+    surface.notes.push("LWO3 shading approximated from supported inputs. Original nodes and plug-in settings kept on the material group".into());
 }

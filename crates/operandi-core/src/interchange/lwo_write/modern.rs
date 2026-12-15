@@ -1,22 +1,23 @@
 //! LWO3 uses nested IFF forms with 32-bit sizes even inside a surface.
 //! Reuse validated self-contained nodes. Archived plug-in and clip references
 //! belong to their original object and cannot safely be spliced into this one.
+use super::image::Still;
 use super::{BTreeSet, DMat3, Flat, Input, Principled, Result, Scene, W, flat, to_file};
 
 impl W {
-    fn form(&mut self, kind: &[u8; 4], body: W) {
+    pub(super) fn form(&mut self, kind: &[u8; 4], body: W) {
         let mut data = W::default();
         data.id(kind).0.extend(body.0);
         self.chunk(b"FORM", data);
     }
 
-    fn string(&mut self, id: &[u8; 4], text: &str) {
+    pub(super) fn string(&mut self, id: &[u8; 4], text: &str) {
         let mut body = W::default();
         body.s0(text);
         self.chunk(id, body);
     }
 
-    fn integer(&mut self, id: &[u8; 4], v: u32) {
+    pub(super) fn integer(&mut self, id: &[u8; 4], v: u32) {
         self.chunk(id, W(v.to_be_bytes().to_vec()));
     }
 }
@@ -66,7 +67,7 @@ fn node(nodes: &mut W, server: &str, reference: &str, x: i32, data: W) {
     nodes.form(b"NTAG", tag);
 }
 
-fn graph(table: W) -> W {
+fn graph(table: W, still: Option<&Still>) -> W {
     let mut meta = W::default();
     meta.integer(b"VERS", 1);
     meta.integer(b"ENUM", 0);
@@ -80,13 +81,30 @@ fn graph(table: W) -> W {
     // Leave space for one expanded shader between input and output.
     const SPACING: i32 = 300;
     node(&mut nodes, "Surface", "Surface", SPACING, W::default());
-    node(&mut nodes, "Input", "Input", -SPACING, W::default());
+    node(
+        &mut nodes,
+        "Input",
+        "Input",
+        if still.is_some() {
+            -2 * SPACING
+        } else {
+            -SPACING
+        },
+        W::default(),
+    );
     node(&mut nodes, "Principled BSDF", MATERIAL, 0, data);
     let mut connection = W::default();
     connection.string(b"INME", "Surface");
     connection.string(b"IINM", "Material");
     connection.string(b"IINN", MATERIAL);
     connection.string(b"IONM", "Material");
+    if let Some(pic) = still {
+        node(&mut nodes, "Image", "Image (1)", -SPACING, W(pic.encode()));
+        connection.string(b"INME", MATERIAL);
+        connection.string(b"IINM", "Color");
+        connection.string(b"IINN", "Image (1)");
+        connection.string(b"IONM", "Color");
+    }
     let mut root = W::default();
     root.chunk(b"NLOC", W(vec![0; 8]));
     root.integer(b"NZOM", 1f32.to_bits());
@@ -107,6 +125,7 @@ pub(super) fn surface(
     smooth: bool,
     scene: &Scene,
     notes: &mut BTreeSet<String>,
+    still: Option<&Still>,
 ) -> Result<()> {
     let mut body = W::default();
     let mut header = W::default();
@@ -121,25 +140,44 @@ pub(super) fn surface(
     // Surface record version written by Layout 2025.0.5.
     const VERSION: u32 = 0x6a4;
     body.integer(b"VERS", VERSION);
-    let nodes = match super::super::lwo::lwo3::original_graph(scene, name, p) {
+    let nodes = match super::super::lwo::lwo3::original_graph(scene, name, p, still) {
         Ok(graph) => {
             notes.insert(format!("{name}: preserved original LWO3 node network. Surface settings outside the network rebuilt"));
             W(graph)
         }
         Err(reason) => {
-            notes.insert(format!("{name}: {reason}. Converted to static Principled values. Source networks, plug-ins and other inputs omitted"));
-            static_graph(name, p, notes)?
+            let conversion = if still.is_some() {
+                "a new Principled material with a UV image"
+            } else {
+                "static Principled values"
+            };
+            notes.insert(format!("{name}: {reason}. Converted to {conversion}. Original network and unsupported inputs omitted"));
+            static_graph(name, p, notes, still)?
         }
     };
+    if let Some(pic) = still {
+        notes.insert(format!(
+            "{name}: external base colour image on UV map '{}'. Keep the picture with the project",
+            pic.uv
+        ));
+    }
     body.form(b"NODS", nodes);
     out.form(b"SURF", body);
     Ok(())
 }
 
-fn static_graph(name: &str, p: &Principled, notes: &mut BTreeSet<String>) -> Result<W> {
+fn static_graph(
+    name: &str,
+    p: &Principled,
+    notes: &mut BTreeSet<String>,
+    still: Option<&Still>,
+) -> Result<W> {
     // UIC-244: evaluate the combined shader, in linear space.
     let mut table = W::default();
     let mut read = |input: Input, default: [f64; 3]| {
+        if input == Input::BaseColor && still.is_some() {
+            return default;
+        }
         let Some((_, expr)) = p.inputs.iter().find(|(key, _)| *key == input) else {
             return default;
         };
@@ -147,7 +185,7 @@ fn static_graph(name: &str, p: &Principled, notes: &mut BTreeSet<String>) -> Res
             return v;
         }
         notes.insert(format!(
-            "{name}: texture or procedural input approximated with a constant, images omitted"
+            "{name}: texture or procedural input approximated with a constant, this texture omitted"
         ));
         let v = expr.eval(&|_, _| [0.5; 4]);
         [v[0], v[1], v[2]]
@@ -168,7 +206,7 @@ fn static_graph(name: &str, p: &Principled, notes: &mut BTreeSet<String>) -> Res
         "Luminous Color",
         &read(Input::EmissionColor, [0.; 3]),
     )?;
-    Ok(graph(table))
+    Ok(graph(table, still))
 }
 
 pub(super) fn normals(

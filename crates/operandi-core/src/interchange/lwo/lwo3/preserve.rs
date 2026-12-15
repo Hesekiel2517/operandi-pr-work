@@ -53,30 +53,37 @@ pub(in crate::interchange) fn original_graph(
     scene: &Scene,
     name: &str,
     current: &Principled,
+    still: Option<&super::Still>,
 ) -> Result<Vec<u8>> {
     let data = archive(scene, name)?;
     let fields = blocks(&data)?;
     let graph = find(&fields, b"NODS").ok_or(UNSUPPORTED)?;
     validate(graph)?;
-    // UIC-244. Recreate the same lossy import, then compare the *combined*
-    // shader. A source value can differ from its imported representation.
-    let surface = translate(&data)?;
-    let (preset, _) = super::surface_preset(name, &surface, &|_| None)?;
+    super::edit::patch(graph, scene, name, current, still)
+}
+
+pub(super) fn evaluate(graph: &[u8], scene: &Scene, name: &str) -> Result<Principled> {
+    // UIC-244. Compare the combined shader with a fresh import, including
+    // its image IDs, without reading any files named by the archive.
+    let surface = translate(graph, None)?;
+    let (preset, _) = super::surface_preset(name, &surface, &|_| Some((1, 1)))?;
     let mut baseline = Scene::default();
+    if !surface.images.is_empty() {
+        baseline.images = scene.images.clone();
+    }
     crate::preset::add_material_group(&mut baseline, &preset.scene, name)?;
+    // The imported UV locator is itself an identity item. Supply its
+    // frame so evaluation retains the named map in the image lookup.
+    let item = baseline.items.first().map_or(0, |i| i.id);
     let ctx = Context {
-        item: 0,
+        item,
         ancestors: &[],
         material: name,
         part: None,
         sets: &[],
-        locators: &[],
+        locators: &baseline.locator_frames(item),
     };
-    let expected = baseline.shading_tree().evaluate(&ctx).principled();
-    if &expected != current {
-        return Err("Shading differs from the imported material".into());
-    }
-    Ok(graph.to_vec())
+    Ok(baseline.shading_tree().evaluate(&ctx).principled())
 }
 
 // Unlike the tolerant importer, require every byte to belong to a known
@@ -187,6 +194,7 @@ fn validate(graph: &[u8]) -> Result<()> {
             to.server.as_str(),
         ) {
             ("Standard" | "Principled BSDF", "Material", "Surface") => link.input == "Material",
+            ("Image", "Color", "Standard" | "Principled BSDF") => link.input == "Color",
             ("Scalar", "Scalar", "Standard" | "Principled BSDF") => {
                 let params =
                     channels::read(to.data, to.server == "Principled BSDF", &mut Vec::new())?;
@@ -205,26 +213,37 @@ fn validate(graph: &[u8]) -> Result<()> {
 }
 
 fn validate_node(server: &str, data: &[u8]) -> Result<()> {
-    let t = shape(
-        data,
-        &[
-            b"NRNM", b"NNME", b"NCRD", b"NMOD", b"NSEL", b"NDTA", b"NPRW", b"NPLA", b"NCOL",
-        ],
-    )?;
-    text(t[0].1)?;
-    text(t[6].1)?;
-    if text(t[1].1)?.is_empty()
-        || t[2].1.len() != 8
-        || t[3].1.len() != 4
-        || t[4].1.len() != 4
-        || t[7].1.len() != 4
-        || t[8].1.len() != 3
+    // Opening the editor can remove NPLA. Fresh exports also lack
+    // preview metadata until the first save in Layout.
+    let t = records(data)?;
+    let mut ids = t.iter().map(|(id, _)| id);
+    if !ids
+        .by_ref()
+        .take(6)
+        .eq([b"NRNM", b"NNME", b"NCRD", b"NMOD", b"NSEL", b"NDTA"])
     {
+        return Err(UNSUPPORTED.into());
+    }
+    let tail = &t[6..];
+    if !tail.is_empty() {
+        let has = |keys: &[&[u8; 4]]| tail.iter().map(|(id, _)| id).eq(keys.iter().copied());
+        if !(has(&[b"NPRW", b"NCOL"])
+            || (has(&[b"NPRW", b"NPLA", b"NCOL"]) && tail[1].1.len() == 4))
+            || tail[tail.len() - 1].1.len() != 3
+        {
+            return Err(UNSUPPORTED.into());
+        }
+        text(tail[0].1)?;
+    }
+    text(t[0].1)?;
+
+    if text(t[1].1)?.is_empty() || t[2].1.len() != 8 || t[3].1.len() != 4 || t[4].1.len() != 4 {
         return Err(UNSUPPORTED.into());
     }
     let data = t[5].1;
     match server {
         "Surface" | "Input" if data.is_empty() => Ok(()),
+        "Image" => super::still(data).map(|_| ()),
         "Scalar" => {
             let scalar = shape(data, &[b"SCLR"])?;
             let v = shape(scalar[0].1, &[b"VPRM"])?;

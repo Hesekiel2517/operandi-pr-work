@@ -430,6 +430,8 @@ fn parse_lwo2(body: &[u8], kind: Flavour, file: &mut File) -> Result<()> {
             }
             b"VMAP" | b"VMAD" => read_map(file, &mut r, &id == b"VMAD")?,
             b"FORM" if kind == Flavour::Lwo3 => match &r.id()? {
+                // Each Image node carries its own unnumbered clip.
+                b"CLIP" => {}
                 b"SURF" => lwo3::read(&data[4..], file)?,
                 other => {
                     file.notes
@@ -928,7 +930,7 @@ pub(super) fn add_object(
     // Material groups, in the file's surface order.
     for name in file.surface_order.clone() {
         if let Some(data) = file.modern.get(&name) {
-            lwo3::install(scene, &name, data, &mut file.notes)?;
+            lwo3::install(scene, &name, data, &folder, &mut file.notes)?;
             continue;
         }
         let surf = file.surfaces[&name].clone();

@@ -26,8 +26,11 @@ separate [`operandi-usd`](../../../operandi-usd/README.md) crate.
   `LWO3.SURF.v1.<part>` hold the original SURF body after its type ID in
   zero-based numeric order, each part base64-encoded separately. Treat the
   bytes as untrusted. Only `lwo/lwo3/preserve.rs` can return the original
-  NODS after checking all nodes and comparing the current shader to a
-  fresh translation. Explicit format lwo3 otherwise uses
+  NODS after checking all nodes. `lwo/lwo3/edit.rs` changes the active
+  inputs on a copy and checks the result against the combined shader by
+  importing it again. `lwo_write/image.rs` writes a numbered CLIP and an
+  independent unnumbered clip inside Image. Its canonical encoding limits
+  reuse to default UV stills. Explicit format lwo3 otherwise uses
   `lwo_write/modern.rs` for static node surfaces and per-corner normals.
   Extension-only .lwo and LWS companions still use LWO2.
 - CAD export: `cad.rs` (shared exact surfaces), `step.rs`, `iges.rs`.

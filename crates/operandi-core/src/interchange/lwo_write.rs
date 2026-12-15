@@ -33,6 +33,7 @@ use crate::{PolygonRepresentation, Result, Scene};
 use glam::{DMat3, DVec2, DVec3, DVec4};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(super) mod image;
 mod modern;
 
 /// The surface written for polygons with no material tag.
@@ -405,6 +406,8 @@ impl Job<'_> {
         let tree = scene.shading_tree();
         let mut clips: Vec<u64> = Vec::new();
         let mut written = Vec::new();
+        let mut stills = BTreeSet::new();
+        let mut forms = W::default();
         for name in surfaces {
             let (item, smooth) = users[name];
             let ancestors = scene.item_ancestors(item);
@@ -424,7 +427,19 @@ impl Job<'_> {
             };
             let principled = tree.evaluate(&ctx).principled();
             if self.modern {
-                modern::surface(out, name, &principled, smooth, scene, notes)?;
+                let still = image::base_color(scene, item, &principled);
+                if let Some(pic) = &still {
+                    stills.insert(pic.path.clone());
+                }
+                modern::surface(
+                    &mut forms,
+                    name,
+                    &principled,
+                    smooth,
+                    scene,
+                    notes,
+                    still.as_ref(),
+                )?;
                 continue;
             }
             let surf = surface_values(&principled, smooth, scene, notes, name);
@@ -434,6 +449,13 @@ impl Job<'_> {
                 }
             }
             written.push((name, surf));
+        }
+        if self.modern {
+            for (i, path) in stills.iter().enumerate() {
+                out.form(b"CLIP", image::clip(path, Some(i as u32 + 1)));
+            }
+            out.0.extend(forms.0);
+            return Ok(());
         }
         for (n, image) in clips.iter().enumerate() {
             let Some(img) = scene.images.iter().find(|i| i.id == *image) else {

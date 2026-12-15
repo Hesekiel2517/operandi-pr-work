@@ -10,6 +10,7 @@ Use a generated LWO3 object with a disconnected red Standard node, a connected g
 
 ## Export
 
-6. Choose File > Export > LWO3 (.lwo) on the edited scene. Cancel once, then write a fresh file. Check the document name and undo history stay unchanged. Confirm the report explains the static conversion (UIC-244).
+6. Choose File > Export > LWO3 (.lwo) on the edited scene. Cancel once, then write a fresh file. Check the document name and undo history stay unchanged. Check the report identifies preserved and converted materials (UIC-244).
 7. Load the copy in Layout 2025. Check the connected Principled surface and edited roughness. Save a separate object copy and compare surface values, layers and maps. Keep the original for comparison.
 8. Reopen the unedited material, move the mesh and export again. Verify the report names the preserved network. In Layout check the unused Standard node and the Scalar connection. Compare a Scalar wired to Luminous at zero and one against a disconnected control.
+9. Connect Image Color to Principled Color with a named UV map. Save, open in Operandi and check the image layer. Save and reopen the native scene. Export once unchanged, then change roughness and export again. Check the image, UV name, disconnected nodes and wires in Layout 2025. Relink a picture with a longer name and check both clip paths.
