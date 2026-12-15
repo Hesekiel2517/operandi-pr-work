@@ -362,7 +362,9 @@ fn ng189_an_input_picks_a_port_from_the_list_and_gets_a_giving_instance() {
     let ws = rig.s.a.editor.scene.animation.rig.workspaces[0].id;
     for line in [
         format!("operandi.graph.map node:{item} channel:pos.Y as:output"),
-        format!("operandi.graph.ngPortAdd workspace:{ws} node:{item} channel:pos.Y name:Lift at:400/40"),
+        format!(
+            "operandi.graph.ngPortAdd workspace:{ws} node:{item} channel:pos.Y name:Lift at:400/40"
+        ),
     ] {
         rig.s.a.execute(&line);
     }
@@ -383,7 +385,7 @@ fn ng189_an_input_picks_a_port_from_the_list_and_gets_a_giving_instance() {
         .into_iter()
         .filter(|(t, _)| t == "Lift")
         .map(|(_, r)| r.center())
-        .last()
+        .next_back()
         .expect("Lift in the list");
     let mut lines = vec![];
     for events in [
@@ -395,7 +397,9 @@ fn ng189_an_input_picks_a_port_from_the_list_and_gets_a_giving_instance() {
         lines.extend(rig.frame(events).1);
     }
     assert!(
-        lines.iter().any(|l| l.contains("B=") && l.contains("pos.Y")),
+        lines
+            .iter()
+            .any(|l| l.contains("B=") && l.contains("pos.Y")),
         "the rig wire from the source: {lines:?} ({})",
         rig.s.a.status
     );
@@ -409,10 +413,126 @@ fn ng189_an_input_picks_a_port_from_the_list_and_gets_a_giving_instance() {
     // Delete on the giving instance takes it and its wire away.
     rig.s.a.schematic.selected_nodes = [format!("ngport:{id}.1")].into_iter().collect();
     let lines = rig.frame(vec![key(Key::Delete)]).1;
-    assert!(lines.iter().any(|l| l.contains("ngPortUnplace")), "{lines:?}");
-    assert!(lines.iter().any(|l| l.contains("operandi.rig.unwire")), "{lines:?}");
+    assert!(
+        lines.iter().any(|l| l.contains("ngPortUnplace")),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.contains("operandi.rig.unwire")),
+        "{lines:?}"
+    );
     assert_eq!(
-        rig.s.a.editor.scene.animation.rig.graph_ports[0].instances.len(),
+        rig.s.a.editor.scene.animation.rig.graph_ports[0]
+            .instances
+            .len(),
         1
     );
+}
+
+/// A port "Lift" from item 0's pos.Y, with a giving instance feeding the
+/// piece's B: (receiving key, giving key).
+fn lift_port(rig: &mut Rig) -> (String, String) {
+    let (item, piece) = (rig.item(0), rig.piece_key());
+    let ws = rig.s.a.editor.scene.animation.rig.workspaces[0].id;
+    for line in [
+        format!("operandi.graph.map node:{item} channel:pos.Y as:output"),
+        format!(
+            "operandi.graph.ngPortAdd workspace:{ws} node:{item} channel:pos.Y name:Lift at:400/40"
+        ),
+    ] {
+        rig.s.a.execute(&line);
+    }
+    let id = rig.s.a.editor.scene.animation.rig.graph_ports[0].id;
+    let view = rig.s.a.schematic.shown_page_view().expect("a page").clone();
+    let to = crate::node_canvas::model::PortRef::new(
+        &piece,
+        "B",
+        crate::node_canvas::model::Side::Input,
+    );
+    let lines = rig.s.a.schematic_port_feed_lines(
+        operandi_core::schematic_pages::PageId::Saved(ws),
+        &view,
+        id,
+        None,
+        &to,
+        [420., 220.],
+    );
+    for line in lines {
+        rig.s.a.execute(&line);
+    }
+    assert_eq!(
+        rig.s.a.editor.scene.animation.rig.graph_ports[0]
+            .instances
+            .len(),
+        2
+    );
+    (format!("ngport:{id}.0"), format!("ngport:{id}.1"))
+}
+
+#[test]
+fn ng127c_a_port_s_name_never_crosses_its_ring_in_either_flow() {
+    for vertical in [false, true] {
+        let mut rig = Rig::compact();
+        rig.s.a.ui_preferences.rig_vertical = vertical;
+        lift_port(&mut rig);
+        let (shapes, _) = rig.frame(vec![]);
+        let names: Vec<_> = rig
+            .texts()
+            .into_iter()
+            .filter(|(t, _)| t == "Lift")
+            .map(|(_, r)| r)
+            .collect();
+        assert_eq!(names.len(), 2, "both instances named");
+        // The ring's dashes: short segments; every one stays off the names.
+        let dashes: Vec<[Pos2; 2]> = shapes
+            .iter()
+            .filter_map(|s| match s {
+                eframe::egui::epaint::Shape::LineSegment { points, .. }
+                    if points[0].distance(points[1]) < 4. =>
+                {
+                    Some(*points)
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(!dashes.is_empty(), "rings drawn");
+        for name in &names {
+            for d in &dashes {
+                assert!(
+                    !name.contains(d[0]) && !name.contains(d[1]),
+                    "vertical {vertical}: a dash at {d:?} crosses the name at {name:?}"
+                );
+            }
+        }
+        if !vertical {
+            // Centred on its dot: the ring's middle is level with the name.
+            for name in &names {
+                let own: Vec<f32> = dashes
+                    .iter()
+                    .flat_map(|d| [d[0].y, d[1].y])
+                    .filter(|y| (y - name.center().y).abs() < 15.)
+                    .collect();
+                assert!(!own.is_empty(), "a ring beside {name:?}");
+                let (lo, hi) = own
+                    .iter()
+                    .fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(*y), b.max(*y)));
+                let mid = (lo + hi) / 2.;
+                assert!(
+                    (name.center().y - mid).abs() < 2.,
+                    "name {name:?} off its ring's middle {mid}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ng127d_port_links_toggle_and_are_on_by_default() {
+    let mut rig = Rig::compact();
+    assert!(rig.s.a.ui_preferences.graph_port_links);
+    lift_port(&mut rig);
+    rig.s.a.execute("operandi.graph.portLinks value:toggle");
+    assert!(!rig.s.a.ui_preferences.graph_port_links);
+    rig.s.a.execute("operandi.graph.portLinks value:on");
+    assert!(rig.s.a.ui_preferences.graph_port_links);
 }

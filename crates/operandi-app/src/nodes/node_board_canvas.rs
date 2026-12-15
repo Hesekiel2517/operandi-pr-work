@@ -312,6 +312,7 @@ pub(crate) fn board_model(board: &Board, selected: Option<&str>) -> CanvasModel 
         boxes,
         wires,
         stubs,
+        links: vec![],
     }
 }
 

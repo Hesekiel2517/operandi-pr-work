@@ -82,7 +82,8 @@ The Schematic moves like an orthographic 3D view, with the same keys from your n
 A nodegraph port carries the value of one output across the page, so other nodes can use it without a long wire.
 
 - Drag a wire from an output (or from a channel's dot in a node's **OUT** menu) and let go on empty background. A small window asks for the port's **name** (it starts as the node and channel, such as "Camera 1 pos.X") and whether it is **Local** (used on this level only) or **Global** (also inside the groups on this level). **Create** (or Enter) makes it where you let go, in one undo step; **Cancel** or Esc changes nothing.
-- The port is drawn as a small box with its name, its dot wired from the output it carries and ringed with a dashed circle; a global port's ring is wider.
+- The port is drawn as its dot ringed with a dashed circle (wider for a global port) and its name. When the flow runs left to right, the name sits beside the ring, level with the dot. When it runs top to bottom, the name sits under the ring of the instance wired from the output, and over the ring of an instance that feeds inputs.
+- A thick dark dashed link joins the first instance to each other instance on the page, under the wires, so you can see which belong together. It isn't a wire and can't be selected. **Port links** in the toolbar shows or hides these links (`operandi.graph.portLinks`); they are shown by default.
 - To use a port, open a node's **IN** menu, drag a channel's dot and let go on empty background: a list of the level's ports opens (type to search). Pick one and a second instance of the port appears there, wired to that input, in one undo step. Ports that come from the same node are greyed (it would read itself back).
 - Drag from that instance's dot to other inputs to feed them too.
 - The rig keeps an ordinary wire from the port's source to each input; the page draws it through the instance instead.

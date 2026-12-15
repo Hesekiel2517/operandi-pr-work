@@ -153,6 +153,7 @@ pub(crate) fn layout(input: &DotInput) -> Vec<Dot> {
         match b.display {
             Display::Expanded => expanded_dots(b, r, input.zoom, &wired, &mut dots),
             Display::Compact => compact_dots(input, i, &wired, &mut dots),
+            Display::Pin => pin_dots(input, b, r, &wired, &mut dots),
         }
     }
     for (i, b) in input.model.boxes.iter().enumerate() {
@@ -209,6 +210,34 @@ fn expanded_dots(
             wired: wired.contains(&at),
             port: at,
             pos: pos2(x, y),
+            edge,
+            fan: false,
+            button: false,
+        });
+    }
+}
+
+/// A pin's dots: each centred on the edge the flow gives its side.
+fn pin_dots(
+    input: &DotInput,
+    b: &CanvasBox,
+    r: Rect,
+    wired: &BTreeSet<PortRef>,
+    dots: &mut Vec<Dot>,
+) {
+    for port in &b.ports {
+        let at = PortRef::new(b.id.0.clone(), port.name.clone(), port.side);
+        let edge = Edge::default_for(port.side, input.orientation);
+        let pos = match edge {
+            Edge::Left => r.left_center(),
+            Edge::Right => r.right_center(),
+            Edge::Top => r.center_top(),
+            Edge::Bottom => r.center_bottom(),
+        };
+        dots.push(Dot {
+            wired: wired.contains(&at),
+            port: at,
+            pos,
             edge,
             fan: false,
             button: false,

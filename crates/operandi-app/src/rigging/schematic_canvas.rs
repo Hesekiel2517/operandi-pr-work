@@ -466,6 +466,10 @@ impl Operandi {
             view,
             page,
             &self.schematic.selected_nodes,
+            (
+                self.ui_preferences.rig_vertical,
+                self.ui_preferences.graph_port_links,
+            ),
             &mut built,
         );
         let fit = self
@@ -498,10 +502,11 @@ impl Operandi {
             .collect();
         let weak = ui.visuals().weak_text_color();
         let rings = super::schematic_ng_ports::rings(&self.editor.scene);
+        let vertical = self.ui_preferences.rig_vertical;
         let mut extras = |_: &mut Ui, f: BoxFrame| {
             paint_detail(&f, &details, &metrics, weak);
             if let Some((global, receiving)) = rings.get(f.canvas_box.id.0.as_str()) {
-                super::schematic_ng_ports::paint_ring(&f, *global, *receiving);
+                super::schematic_ng_ports::paint_ring(&f, *global, *receiving, vertical);
             }
         };
         let state = &mut self.schematic.canvas;

@@ -112,3 +112,8 @@ editor uses yet, which fails the build once it is no longer needed.
 board's options, each on and off), `style_tests.rs` and `canvas_tests.rs`
 (real egui input, and drawing odd models), `marking_tests.rs` (selection
 drags, the cut line and chain drags).
+
+- `Display::Pin` is a box drawn as nothing but its dot, centred on the
+  edge the flow gives its side; the level paints its label in the box
+  extras. `CanvasModel::links` are dashed links painted under the wires
+  between two boxes (nodegraph port links, NG-127d).

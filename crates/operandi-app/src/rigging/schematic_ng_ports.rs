@@ -46,11 +46,14 @@ pub(crate) struct PortChoice {
 /// giving one's output.
 const IN_PORT: &str = "in";
 const OUT_PORT: &str = "out";
-/// The instance box's height, and its width around the name, in page units.
+/// The instance's height in a horizontal flow, in page units.
 const BOX_H: f32 = 20.;
-const BOX_PAD: f32 = 22.;
-/// Average width of a name character, in page units, to size the box.
-const CHAR_W: f32 = 6.5;
+/// The name's text size, and the room between the ring and the name, in
+/// page units.
+const LABEL_SIZE: f32 = 12.;
+const LABEL_GAP: f32 = 4.;
+/// Average width of a name character, in page units, to size the pin.
+const CHAR_W: f32 = 7.;
 /// The dashed ring around the instance's dot: radius, dash and gap, in
 /// page units, and how much wider a global port's ring is (NG-127c).
 const RING_RADIUS: f32 = 8.;
@@ -63,9 +66,16 @@ const DIALOG_W: f32 = 180.;
 
 /// One instance's box: a receiving one takes the source on its left, a
 /// giving one feeds inputs from its right (NG-65, NG-127c).
-fn instance_box(ui: &Ui, p: &GraphPort, n: usize, colour: Color32, selected: bool) -> CanvasBox {
+fn instance_box(
+    ui: &Ui,
+    p: &GraphPort,
+    n: usize,
+    colour: Color32,
+    selected: bool,
+    vertical: bool,
+) -> CanvasBox {
     let i = &p.instances[n];
-    let w = BOX_PAD + CHAR_W * p.name.chars().count() as f32;
+    let [w, h] = pin_size(&p.name, vertical);
     let visuals = ui.visuals();
     let (name, side, drag) = if i.receiving {
         (IN_PORT, Side::Input, PortDrag::None)
@@ -73,15 +83,15 @@ fn instance_box(ui: &Ui, p: &GraphPort, n: usize, colour: Color32, selected: boo
         (OUT_PORT, Side::Output, PortDrag::StartWire)
     };
     CanvasBox {
-        display: Display::Expanded,
+        display: Display::Pin,
         raised: false,
         id: BoxId::new(graph_ports::instance_key(p.id, n)),
-        rect: [i.x, i.y, w, BOX_H],
+        rect: [i.x, i.y, w, h],
         ports: vec![Port {
             shape: Default::default(),
             name: name.to_owned(),
             side,
-            y: BOX_H / 2.,
+            y: h / 2.,
             label: None,
             label_colour: None,
             colour,
@@ -93,7 +103,7 @@ fn instance_box(ui: &Ui, p: &GraphPort, n: usize, colour: Color32, selected: boo
         }],
         hidden: false,
         title: p.name.clone(),
-        header_h: BOX_H,
+        header_h: h,
         look: BoxLook {
             strip: None,
             fill: visuals.extreme_bg_color,
@@ -105,6 +115,23 @@ fn instance_box(ui: &Ui, p: &GraphPort, n: usize, colour: Color32, selected: boo
         selected,
         movable: true,
         opens: false,
+    }
+}
+
+/// The ring's outer radius at zoom 1, global or not.
+fn ring_radius(global: bool) -> f32 {
+    RING_RADIUS + if global { RING_GLOBAL } else { 0. }
+}
+
+/// A pin's page size: the ring beside its name in a horizontal flow, above
+/// or below it in a vertical one, so the name never crosses the ring.
+fn pin_size(name: &str, vertical: bool) -> [f32; 2] {
+    let text = CHAR_W * name.chars().count() as f32;
+    let ring = RING_RADIUS + RING_GLOBAL;
+    if vertical {
+        [text.max(2. * ring), ring + LABEL_GAP + LABEL_SIZE]
+    } else {
+        [ring + LABEL_GAP + text, BOX_H]
     }
 }
 
@@ -122,6 +149,7 @@ pub(super) fn add_instances(
     view: &PageView,
     page: PageId,
     selected: &std::collections::BTreeSet<String>,
+    (vertical, links): (bool, bool),
     built: &mut super::schematic_canvas::RigModel,
 ) {
     let PageId::Saved(ws) = page else {
@@ -133,15 +161,34 @@ pub(super) fn add_instances(
         let colour = source.map_or(ui.visuals().weak_text_color(), |n| {
             crate::node_canvas::port_looks::wire_colour(&look.port_type(n, &p.channel, true))
         });
+        // NG-127d: the receiving instance's link to each giving one here.
+        let receiving = p
+            .instances
+            .iter()
+            .position(|i| i.receiving && i.workspace == ws);
+        if let (true, Some(r)) = (links, receiving) {
+            for (n, _) in p
+                .instances
+                .iter()
+                .enumerate()
+                .filter(|(_, i)| i.workspace == ws && !i.receiving)
+            {
+                built.model.links.push((
+                    BoxId::new(graph_ports::instance_key(p.id, r)),
+                    BoxId::new(graph_ports::instance_key(p.id, n)),
+                ));
+            }
+        }
         for (n, i) in p.instances.iter().enumerate() {
             if i.workspace != ws {
                 continue;
             }
             let key = graph_ports::instance_key(p.id, n);
+            let picked = selected.contains(&key);
             built
                 .model
                 .boxes
-                .push(instance_box(ui, p, n, colour, selected.contains(&key)));
+                .push(instance_box(ui, p, n, colour, picked, vertical));
             let mut drawn: Vec<(String, PortRef, PortRef)> = vec![];
             let mut wire = |id: String, from: PortRef, to: PortRef| drawn.push((id, from, to));
             if i.receiving && source.is_some() && shown(&p.node) {
@@ -195,28 +242,57 @@ pub(super) fn rings(scene: &operandi_core::Scene) -> BTreeMap<String, (bool, boo
     out
 }
 
-/// The dashed ring around an instance's dot (NG-127c), drawn with its box
-/// so it follows a drag; a global port's ring is wider.
-pub(super) fn paint_ring(f: &BoxFrame, global: bool, receiving: bool) {
+/// An instance's dashed ring and name (NG-127c), drawn with its box so
+/// they follow a drag. The ring sits round the dot; the name beside it in
+/// a horizontal flow (centred on the dot), under it for a receiving
+/// instance and over it for a giving one in a vertical flow. A global
+/// port's ring is wider.
+pub(super) fn paint_ring(f: &BoxFrame, global: bool, receiving: bool, vertical: bool) {
     let zoom = f.transform.zoom;
-    let x = if receiving {
-        f.rect.left()
-    } else {
-        f.rect.right()
+    let r = f.rect;
+    let off = (RING_RADIUS + RING_GLOBAL + LABEL_GAP) * zoom;
+    let (centre, label, align) = match (vertical, receiving) {
+        (false, true) => (
+            r.left_center(),
+            pos2(r.left() + off, r.center().y),
+            Align2::LEFT_CENTER,
+        ),
+        (false, false) => (
+            r.right_center(),
+            pos2(r.right() - off, r.center().y),
+            Align2::RIGHT_CENTER,
+        ),
+        (true, true) => (
+            r.center_top(),
+            pos2(r.center().x, r.top() + off),
+            Align2::CENTER_TOP,
+        ),
+        (true, false) => (
+            r.center_bottom(),
+            pos2(r.center().x, r.bottom() - off),
+            Align2::CENTER_BOTTOM,
+        ),
     };
-    let centre = pos2(x, f.rect.center().y);
-    let r = (RING_RADIUS + if global { RING_GLOBAL } else { 0. }) * zoom;
+    let radius = ring_radius(global) * zoom;
     let step = (RING_DASH + RING_GAP) * zoom;
-    let dashes = (std::f32::consts::TAU * r / step).floor().max(4.) as usize;
+    let dashes = (std::f32::consts::TAU * radius / step).floor().max(4.) as usize;
     let slice = std::f32::consts::TAU / dashes as f32;
     let dash = slice * RING_DASH / (RING_DASH + RING_GAP);
-    let colour = f.canvas_box.look.text.gamma_multiply(0.7);
+    let text = f.canvas_box.look.text;
+    let colour = text.gamma_multiply(0.7);
     for d in 0..dashes {
         let a = d as f32 * slice;
-        let at = |a: f32| centre + r * vec2(a.cos(), a.sin());
+        let at = |a: f32| centre + radius * vec2(a.cos(), a.sin());
         f.painter
             .line_segment([at(a), at(a + dash)], Stroke::new(RING_STROKE, colour));
     }
+    f.painter.text(
+        label,
+        align,
+        &f.canvas_box.title,
+        FontId::proportional(LABEL_SIZE * zoom),
+        text,
+    );
 }
 
 impl Operandi {

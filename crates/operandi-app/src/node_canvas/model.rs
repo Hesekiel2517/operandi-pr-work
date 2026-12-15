@@ -77,6 +77,10 @@ pub(crate) enum Display {
     /// nodes they're wired to (NG-77); unwired ports show only in the
     /// port fan (NG-78).
     Compact,
+    /// A nodegraph port instance (NG-127c): no box drawn, its one dot
+    /// centred on the edge the flow gives its side (left or top for an
+    /// input, right or bottom for an output). The level draws its name.
+    Pin,
 }
 
 /// What a drag that starts on a port does (in `Interaction::Edit`).
@@ -234,6 +238,10 @@ pub(crate) struct CanvasModel {
     pub boxes: Vec<CanvasBox>,
     pub wires: Vec<Wire>,
     pub stubs: Vec<Stub>,
+    /// Port links (NG-127d): a thick dark dashed link under the wires
+    /// from each first box's downstream edge to the second box's upstream
+    /// edge. They show which boxes belong together; they aren't wires.
+    pub links: Vec<(BoxId, BoxId)>,
 }
 
 impl CanvasModel {

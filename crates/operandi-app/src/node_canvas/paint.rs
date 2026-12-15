@@ -56,6 +56,38 @@ pub(crate) enum Overlay {
     },
 }
 
+/// Port links' look (NG-127d): width, dash and gap in page units, and
+/// how dark they are over the background.
+const LINK_WIDTH: f32 = 4.;
+const LINK_DASH: f32 = 9.;
+const LINK_GAP: f32 = 6.;
+const LINK_ALPHA: u8 = 150;
+
+/// The port links, under everything else (NG-127d): from the first box's
+/// downstream edge to the second's upstream edge, so they follow drags.
+fn paint_links(painter: &Painter, geo: &ScreenGeometry, style: &CanvasStyle) {
+    let zoom = geo.transform().zoom;
+    let rect = |id: &BoxId| geo.boxes().find(|(b, _)| &b.id == id).map(|(_, r)| r);
+    let vertical = style.orientation == super::dots::Orientation::Vertical;
+    let stroke = Stroke::new(LINK_WIDTH * zoom, Color32::from_black_alpha(LINK_ALPHA));
+    for (from, to) in &geo.model().links {
+        let (Some(a), Some(b)) = (rect(from), rect(to)) else {
+            continue;
+        };
+        let (start, end) = if vertical {
+            (a.center_bottom(), b.center_top())
+        } else {
+            (a.right_center(), b.left_center())
+        };
+        painter.extend(eframe::egui::Shape::dashed_line(
+            &[start, end],
+            stroke,
+            LINK_DASH * zoom,
+            LINK_GAP * zoom,
+        ));
+    }
+}
+
 /// `after_box` runs right after each shown box is drawn, so what a level
 /// adds on a box (the board's value cells and padlocks) is covered by the
 /// boxes above it, like the box's own text.
@@ -73,6 +105,7 @@ pub(crate) fn paint(
     if p.drag_under {
         paint_overlay(painter, geo, p, overlay);
     }
+    paint_links(painter, geo, style);
     paint_wires(painter, geo, p);
     paint_stubs(painter, geo, style);
     for (b, r) in geo.boxes().filter(|(b, _)| !b.hidden) {
@@ -211,6 +244,18 @@ fn paint_box(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canvas
     // The fan labels the box's own dots, so the box no longer dims behind
     // it (Sylvain, 2026-12-15, replacing NG-78, 4).
     let fade = |c: Color32| c;
+    if b.display == Display::Pin {
+        // Only its dot and the level's label; selected, a faint outline.
+        if b.selected {
+            painter.rect_stroke(
+                r,
+                corner,
+                Stroke::new(OUTLINE, p.accent),
+                StrokeKind::Outside,
+            );
+        }
+        return;
+    }
     painter.rect_filled(r, corner, fade(b.look.fill));
     if b.display == Display::Compact {
         paint_compact(painter, geo, p, b, r, &fade);

@@ -120,6 +120,7 @@ pub(crate) fn graph_model(g: &StoredGraph, selected: Option<usize>) -> CanvasMod
         boxes,
         wires: graph_wires(g),
         stubs: vec![],
+        links: vec![],
     }
 }
 
