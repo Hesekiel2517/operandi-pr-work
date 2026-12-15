@@ -174,7 +174,7 @@ impl Operandi {
 
 /// UIC-25: true once the face has been pressed and held long enough to
 /// open the list; keeps the frames coming until then.
-fn hold_opens(ui: &Ui, button: &Response) -> bool {
+pub(crate) fn hold_opens(ui: &Ui, button: &Response) -> bool {
     let pressed_for = ui.input(|i| i.pointer.press_start_time().map(|t| i.time - t));
     let holding = button.is_pointer_button_down_on() && button.contains_pointer();
     let held = holding && pressed_for.is_some_and(|t| t > HOLD_SECS);
