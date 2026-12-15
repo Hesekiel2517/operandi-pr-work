@@ -54,8 +54,8 @@ impl Operandi {
         paint_corner(ui, rect, open);
         // UIC-25 (#1454): right-click or press-and-hold opens the list of
         // what the zone can show; a plain click toggles it.
-        let list = response.secondary_clicked()
-            || crate::transforms::center_pivot_button::hold_opens(ui, &response);
+        let list =
+            response.secondary_clicked() || crate::controls::press_hold::hold_opens(ui, &response);
         let response = response.on_hover_text(self.zone_toggle_tip(zone, &line));
         if response.clicked() {
             self.execute(&line);
