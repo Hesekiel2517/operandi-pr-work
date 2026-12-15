@@ -44,7 +44,7 @@ fn compact_trio() -> CanvasModel {
     m
 }
 
-fn dots_of<'a>(geo: &'a ScreenGeometry, node: &str, name: &str) -> Vec<(Pos2, Edge, bool)> {
+fn dots_of(geo: &ScreenGeometry, node: &str, name: &str) -> Vec<(Pos2, Edge, bool)> {
     geo.dots()
         .iter()
         .filter(|d| d.port.node.0 == node && d.port.port == name)
@@ -179,8 +179,10 @@ fn ng78_while_a_wire_is_drawn_other_compact_boxes_fan_the_ports_that_take_it() {
 #[test]
 fn ng78_the_fan_stays_up_near_its_box_and_drops_further_away() {
     let model = compact_trio();
-    let mut style = CanvasStyle::default();
-    style.port_fan = true;
+    let style = CanvasStyle {
+        port_fan: true,
+        ..Default::default()
+    };
     let geo = ScreenGeometry::new(&model, &style, &at(1.));
     let mut state = CanvasState::default();
     let over = pos2(50., 15.);

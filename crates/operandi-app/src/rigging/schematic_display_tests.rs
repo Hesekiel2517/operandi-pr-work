@@ -6,6 +6,8 @@ use eframe::egui::epaint::Shape;
 use eframe::egui::{Event, Modifiers, PointerButton, Pos2, Rect, vec2};
 
 const LEFT: PointerButton = PointerButton::Primary;
+/// Empty frames (1/60 s each) that outlast egui's 0.3 s double-click time.
+const IDLE_FRAMES: usize = 30;
 
 impl Rig {
     /// The Schematic with compact nodes, as a new user sees it.
@@ -49,6 +51,12 @@ impl Rig {
     fn double_click(&mut self, p: Pos2) -> Vec<String> {
         let mods = self.mods;
         let mut lines = vec![];
+        // egui counts a click within its double-click time of the last
+        // double-click as a triple click; let that time (0.3 s, 1/60 s a
+        // frame) run out first.
+        for _ in 0..IDLE_FRAMES {
+            lines.extend(self.frame(vec![]).1);
+        }
         for events in [
             vec![Event::PointerMoved(p)],
             vec![button(p, LEFT, true, mods)],
@@ -250,5 +258,9 @@ fn ng44_the_flow_is_a_preference_and_its_command_says_which_way() {
     rig.s.a.execute("operandi.graph.orientation value:toggle");
     assert!(!rig.s.a.ui_preferences.rig_vertical);
     rig.s.a.execute("operandi.graph.orientation value:sideways");
-    assert!(!rig.s.a.ui_preferences.rig_vertical, "refused: {}", rig.s.a.status);
+    assert!(
+        !rig.s.a.ui_preferences.rig_vertical,
+        "refused: {}",
+        rig.s.a.status
+    );
 }
