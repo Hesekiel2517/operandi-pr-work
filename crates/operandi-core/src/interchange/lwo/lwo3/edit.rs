@@ -1,6 +1,7 @@
 //! Edit only the active branch of a validated surface. Keep coordinates,
 //! labels, disconnected alternatives and the original wire list intact.
 use super::{Rd, blocks, find, nested, nodes, preserve::evaluate, wires};
+use crate::interchange::lwo_write::image::equivalent;
 use crate::{
     Result, Scene,
     shader_eval::{Expr, Input, Principled},
@@ -30,7 +31,7 @@ pub(super) fn patch(
     name: &str,
     current: &Principled,
     maps: &[crate::interchange::lwo_write::image::Route],
-) -> Result<Vec<u8>> {
+) -> Result<(Vec<u8>, bool)> {
     let source = super::routing::rewire(graph, maps)?;
     let graph = source.as_slice();
     let list = nested(graph, &[b"NNDS"])?.ok_or(DIFFERENT)?;
@@ -44,10 +45,10 @@ pub(super) fn patch(
     let active = |label: &str| links.iter().find(|w| w.to == root.from && w.input == label);
     let mut out = graph.to_vec();
     let expected = evaluate(&out, scene, name)?;
-    if &expected == current {
-        return Ok(out);
+    if equivalent(&expected, current) {
+        return Ok((out, false));
     }
-    let updated = &map;
+    let mut detach = Vec::new();
     let principled = material.server == "Principled BSDF";
     let mut target = current.clone();
     for (key, label) in [
@@ -89,13 +90,11 @@ pub(super) fn patch(
         if gloss {
             numbers[0] = 1. - numbers[0];
         }
-        if let Some(driver) = active(label) {
-            let node = &updated[&driver.from];
-            if node.server != "Scalar"
-                || links.iter().filter(|w| w.from == driver.from).count() != 1
-            {
-                return Err("Cannot change a shared or non-scalar driver".into());
-            }
+        if let Some(driver) = active(label)
+            && map[&driver.from].server == "Scalar"
+            && links.iter().filter(|w| w.from == driver.from).count() == 1
+        {
+            let node = &map[&driver.from];
             let field =
                 nested(node.data, &[b"SCLR", b"VPRM", b"VPVL", b"    "])?.ok_or(DIFFERENT)?;
             let pos = offset(&source, field);
@@ -113,10 +112,15 @@ pub(super) fn patch(
                 }; 3],
             );
         } else if let Ok(field) = attribute(
-            updated[&root.from].data,
+            map[&root.from].data,
             if principled { b"ATTR" } else { b"SATR" },
             label,
         ) {
+            // A constant edit supersedes just this input. Keep a shared
+            // Scalar or procedural branch for its other consumers.
+            if active(label).is_some() {
+                detach.push(label);
+            }
             let pos = offset(&source, field);
             let (slots, _) = out[pos..pos + field.len()].as_chunks_mut::<8>();
             for (slot, v) in slots.iter_mut().zip(numbers) {
@@ -124,8 +128,52 @@ pub(super) fn patch(
             }
         }
     }
-    if evaluate(&out, scene, name)? != target {
+    if !detach.is_empty() {
+        let remaining = links
+            .iter()
+            .filter(|w| w.to != root.from || !detach.contains(&w.input.as_str()))
+            .cloned()
+            .collect::<Vec<_>>();
+        out = super::routing::with_links(&out, &remaining)?;
+    }
+    let mut imported = evaluate(&out, scene, name)?;
+    let alpha = direct_rgb(&mut imported, &target);
+    if !equivalent(&imported, &target) {
         return Err(DIFFERENT.into());
     }
-    Ok(out)
+    Ok((out, alpha))
+}
+
+// A 2025 Image Color output also uses the picture's alpha. Moving an
+// RGB-only data layer to Color has no exact equivalent for transparent
+// pictures. Report that difference and still check the entire shader,
+// including the exact image identity, coordinates and other connections.
+fn direct_rgb(imported: &mut Principled, target: &Principled) -> bool {
+    use crate::shader_eval::Mix;
+    let Some((_, Expr::ImageColor(rgb))) =
+        target.inputs.iter().find(|(k, _)| *k == Input::BaseColor)
+    else {
+        return false;
+    };
+    let Some((_, color)) = imported
+        .inputs
+        .iter_mut()
+        .find(|(k, _)| *k == Input::BaseColor)
+    else {
+        return false;
+    };
+    if let Expr::Mix {
+        mode: Mix::Blend,
+        fac,
+        a,
+        b,
+    } = color
+        && matches!(fac.as_ref(), Expr::ImageAlpha(image) if image == rgb)
+        && matches!(b.as_ref(), Expr::ImageColor(image) if image == rgb)
+        && a.constant().is_some()
+    {
+        *color = Expr::ImageColor(rgb.clone());
+        return true;
+    }
+    false
 }

@@ -12,7 +12,9 @@ use std::path::Path;
 mod channels;
 mod edit;
 mod preserve;
+mod procedural;
 pub(in crate::interchange) mod routing;
+mod sampling;
 
 pub(in crate::interchange) use preserve::original_graph;
 
@@ -79,17 +81,18 @@ pub(super) fn install(
     name: &str,
     data: &[u8],
     folder: &Path,
+    colors: &ClipColors,
     notes: &mut BTreeSet<String>,
 ) -> Result<()> {
     let surface = match nested(data, &[b"NODS"])
-        .and_then(|g| translate(g.ok_or("No LWO3 node graph")?, Some(folder)))
+        .and_then(|g| translate(g.ok_or("No LWO3 node graph")?, Some((folder, colors))))
     {
         Ok(surface) => surface,
         Err(reason) => {
             notes.insert(format!(
                 "{name}: {reason}. Used a default material and kept the LWO3 surface data"
             ));
-            Surface::default()
+            Translated::default()
         }
     };
     let (preset, more) = surface_preset(name, &surface, &|p| {
@@ -102,7 +105,31 @@ pub(super) fn install(
         .iter_mut()
         .find(|n| n.id == group)
         .ok_or("Missing imported LWO3 material group")?;
+    // Numbered clips live outside SURF. Retain only conflicting overrides
+    // so reopening a native scene never changes the source record.
+    let mut overrides = ClipColors::new();
+    if let Ok(Some(graph)) = nested(data, &[b"NODS"])
+        && let Ok(paths) = routing::paths(graph)
+    {
+        for (path, inline) in paths {
+            if let Some(&color) = colors.get(&path)
+                && color != inline
+            {
+                overrides.insert(path, color);
+            }
+        }
+    }
     node.extras.edit_tags(|tags| {
+        if !overrides.is_empty() {
+            let encoded = serde_json::to_vec(&overrides).map_err(|e| e.to_string())?;
+            for (part, bytes) in encoded.chunks(PART_BYTES).enumerate() {
+                crate::item_extras::set_tag(
+                    tags,
+                    &format!("LWO3.CLIP.v1.{part}"),
+                    &STANDARD.encode(bytes),
+                )?;
+            }
+        }
         for (part, bytes) in data.chunks(PART_BYTES).enumerate() {
             crate::item_extras::set_tag(
                 tags,
@@ -180,23 +207,58 @@ fn wires(data: &[u8]) -> Result<Vec<Wire>> {
     Ok(result)
 }
 
+use crate::interchange::lwo_write::image::Color;
+pub(super) type ClipColors = BTreeMap<String, Color>;
+
+pub(super) fn read_color(data: &[u8], file: &mut File) -> Result<()> {
+    let Some(bytes) = nested(data, &[b"STIL", b"    "])? else {
+        return Ok(());
+    };
+    let path = Rd::new(bytes).s0()?;
+    let fields = blocks(data)?;
+    let color = Color::read(find(&fields, b"CLRS"), find(&fields, b"CLRA"))?;
+    file.colors.entry(path).or_insert(color);
+    Ok(())
+}
+
 fn still(data: &[u8], normal: bool) -> Result<Still> {
     let get = |keys: &[&[u8; 4]]| {
         let bytes = nested(data, keys)?.ok_or("Missing LWO3 image field")?;
         Rd::new(bytes).s0()
     };
     let pic = Still {
+        color: Color::read(
+            nested(data, &[b"IIMG", b"CLIP", b"CLRS"])?,
+            nested(data, &[b"IIMG", b"CLIP", b"CLRA"])?,
+        )?,
+        settings: sampling::read(data, normal)?,
         normal,
         path: get(&[b"IIMG", b"CLIP", b"STIL", b"    "])?,
         uv: get(&[b"IUVI"])?,
     };
     if pic.path.is_empty() || pic.uv.is_empty() || pic.encode() != data {
-        return Err("Expected a default UV still image".into());
+        return Err("Expected a supported UV still image".into());
     }
     Ok(pic)
 }
 
-fn attach(surface: &mut Surface, pic: Still, folder: Option<&Path>, wire: &Wire) {
+#[derive(Default)]
+struct Translated {
+    surface: Surface,
+    sampling: BTreeMap<String, crate::interchange::lwo_write::image::Sampling>,
+}
+impl std::ops::Deref for Translated {
+    type Target = Surface;
+    fn deref(&self) -> &Surface {
+        &self.surface
+    }
+}
+impl std::ops::DerefMut for Translated {
+    fn deref_mut(&mut self) -> &mut Surface {
+        &mut self.surface
+    }
+}
+fn attach(surface: &mut Translated, pic: Still, folder: Option<&Path>, wire: &Wire) {
     use super::{BlendMode, Img, Src};
     let path = pic
         .path
@@ -223,31 +285,53 @@ fn attach(surface: &mut Surface, pic: Still, folder: Option<&Path>, wire: &Wire)
         "Alpha" => Some(3),
         _ => None,
     };
+    surface.sampling.insert(wire.input.clone(), pic.settings);
     let image = Img {
         file,
-        colorspace: Some(
-            if wire.input == "Color" {
-                "srgb_texture"
-            } else {
-                "raw"
-            }
-            .into(),
-        ),
+        colorspace: Some(pic.color.space(&wire.input, &wire.output).into()),
         channel,
         scale: 1.,
         invert: false,
         flip: [false; 3],
         negate: [false; 3],
         normal: pic.normal.then_some(1.),
-        repeat: [1., 1.],
+        repeat: pic.settings.repeat,
         rotate: 0.,
         node: wire.from.clone(),
         uv_map: Some(pic.uv),
         offset: [0., 0.],
     };
+    let opacity = match wire.input.as_str() {
+        "Bump" => 1.,
+        "Normal" => {
+            if pic.settings.amplitude > 1. {
+                surface.notes.push(
+                    "Normal strength above 100% retained in source, preview limited to 100%".into(),
+                );
+            }
+            pic.settings.amplitude.min(1.)
+        }
+        _ => pic.settings.opacity,
+    };
+    let under = if opacity < 1. && !pic.normal {
+        let bg = pic.settings.background;
+        Some(if wire.input == "Color" {
+            bg.to_vec()
+        } else {
+            vec![match channel {
+                Some(3) => 0.,
+                Some(i) => bg[i as usize],
+                None => crate::shader_eval::Expr::luma(crate::shader_eval::Expr::Const(bg))
+                    .constant()
+                    .unwrap_or_default()[0],
+            }]
+        })
+    } else {
+        None
+    };
     let layer = Src::Layers {
-        under: None,
-        layers: vec![(image, BlendMode::Normal, 1.)],
+        under,
+        layers: vec![(image, BlendMode::Normal, opacity)],
     };
     use crate::openpbr::Param;
     let param = match wire.input.as_str() {
@@ -267,7 +351,7 @@ fn attach(surface: &mut Surface, pic: Still, folder: Option<&Path>, wire: &Wire)
 
 fn surface_preset(
     name: &str,
-    surface: &Surface,
+    surface: &Translated,
     size: &dyn Fn(&Path) -> Option<(u32, u32)>,
 ) -> Result<(crate::preset::Preset, Vec<String>)> {
     use crate::shader_tree::{ImageAlpha, NodeKind, TextureEffect as E, TextureSource};
@@ -275,10 +359,11 @@ fn surface_preset(
     for n in &mut preset.scene.shader_tree.nodes {
         // The MaterialX builder disables bump. Restore the native default
         // for a connected height so it contributes to the combined shader.
-        if surface.displacement.is_some()
+        if let Some(bump) = surface.sampling.get("Bump")
             && let NodeKind::Material(m) = &mut n.kind
         {
-            m.bump_amplitude = crate::shader_tree::MaterialChannels::default().bump_amplitude;
+            m.bump_amplitude =
+                crate::shader_tree::MaterialChannels::default().bump_amplitude * bump.amplitude;
         }
         let NodeKind::Texture(t) = &mut n.kind else {
             continue;
@@ -286,6 +371,21 @@ fn surface_preset(
         if t.effect == E::Displacement {
             t.effect = E::Bump;
             n.name = format!("{name} Bump");
+        }
+        let input = match t.effect {
+            E::DiffuseColor => "Color",
+            E::Roughness => "Roughness",
+            E::Metallic => "Metallic",
+            E::Bump => "Bump",
+            E::Normal => "Normal",
+            _ => continue,
+        };
+        if let Some(sample) = surface.sampling.get(input)
+            && let Some(id) = t.locator
+            && let Some(item) = preset.scene.items.iter_mut().find(|i| i.id == id)
+            && let Some(crate::texture_locator::TextureItem::Locator(l)) = &mut item.texture
+        {
+            l.tiling = sample.tiling;
         }
         if matches!(t.effect, E::Metallic | E::Roughness | E::Normal | E::Bump)
             && let TextureSource::ImageMap { settings, .. } = &mut t.source
@@ -308,7 +408,7 @@ fn supported(server: &str, wire: &Wire, principled: bool) -> bool {
     }
 }
 
-fn translate(graph: &[u8], folder: Option<&Path>) -> Result<Surface> {
+fn translate(graph: &[u8], source: Option<(&Path, &ClipColors)>) -> Result<Translated> {
     let entries = blocks(graph)?;
     let nodes = nodes(find(&entries, b"NNDS").ok_or("No surface nodes")?)?;
     let links = wires(find(&entries, b"NCON").unwrap_or_default())?;
@@ -327,7 +427,7 @@ fn translate(graph: &[u8], folder: Option<&Path>) -> Result<Surface> {
         "Principled BSDF" => true,
         other => return Err(format!("Unsupported material node '{other}'")),
     };
-    let mut surface = Surface::default();
+    let mut surface = Translated::default();
     let mut values = channels::read(material.data, principled, &mut surface.notes)?;
     // Layout 2025.0.5 saves NSTA 1 even on active surface editors.
     // Its renderer follows connected Scalars for both 0 and 1.
@@ -335,9 +435,22 @@ fn translate(graph: &[u8], folder: Option<&Path>) -> Result<Surface> {
         let src = nodes.get(&wire.from);
         if let Some(node) = src
             && supported(&node.server, wire, principled)
-            && let Ok(pic) = still(node.data, node.server == "NormalMap")
+            && let Ok(mut pic) = still(node.data, node.server == "NormalMap")
         {
-            attach(&mut surface, pic, folder, wire);
+            if let Some((_, colors)) = source
+                && let Some(&color) = colors.get(&pic.path)
+                && pic.color != color
+            {
+                surface.notes.push(format!(
+                    "{}: using object clip colour settings over differing node settings",
+                    wire.input
+                ));
+                pic.color = color;
+            }
+            if let Some(note) = pic.color.note(&wire.input, &wire.output) {
+                surface.notes.push(format!("{}: {note}", wire.input));
+            }
+            attach(&mut surface, pic, source.map(|s| s.0), wire);
         } else if let Some(node) = src
             && node.server == "Scalar"
             && wire.output == "Scalar"

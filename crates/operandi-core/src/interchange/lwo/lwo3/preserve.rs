@@ -14,7 +14,7 @@ const PREFIX: &str = "LWO3.SURF.v1.";
 const UNSUPPORTED: &str = "Unsupported or damaged LWO3 network";
 const INVALID: &str = "Incomplete or mismatched LWO3 source";
 
-fn archive(scene: &Scene, name: &str) -> Result<Vec<u8>> {
+fn archive(scene: &Scene, name: &str) -> Result<(Vec<u8>, super::ClipColors)> {
     let mut groups = scene.shader_tree.nodes.iter().filter(|n| {
         matches!(&n.kind, NodeKind::Group(g)
             if g.tag_type == TagType::Material && matches!(&g.tag, TagMask::Name(t) if t == name))
@@ -23,30 +23,40 @@ fn archive(scene: &Scene, name: &str) -> Result<Vec<u8>> {
     if groups.next().is_some() || !group.layer.enable || group.parent.is_some() {
         return Err("Ambiguous or inactive LWO3 material group".into());
     }
-    let mut parts = Vec::new();
-    for tag in group.extras.tags() {
-        if let Some(number) = tag.kind.strip_prefix(PREFIX) {
-            let index = number.parse::<usize>().map_err(|_| INVALID)?;
-            parts.push((index, &tag.value));
+    let decode = |prefix: &str| -> Result<Vec<u8>> {
+        let mut parts = Vec::new();
+        for tag in group.extras.tags() {
+            if let Some(number) = tag.kind.strip_prefix(prefix) {
+                let index = number.parse::<usize>().map_err(|_| INVALID)?;
+                parts.push((index, &tag.value));
+            }
         }
-    }
-    if parts.is_empty() {
-        return Err("No archived LWO3 surface".into());
-    }
-    parts.sort_unstable_by_key(|p| p.0);
-    let mut data = Vec::new();
-    for (i, (index, value)) in parts.into_iter().enumerate() {
-        if index != i || !data.len().is_multiple_of(PART_BYTES) || value.is_empty() {
-            return Err(INVALID.into());
+        if prefix == PREFIX && parts.is_empty() {
+            return Err("No archived LWO3 surface".into());
         }
-        data.extend(STANDARD.decode(value).map_err(|_| INVALID)?);
-    }
+        parts.sort_unstable_by_key(|p| p.0);
+        let mut data = Vec::new();
+        for (i, (index, value)) in parts.into_iter().enumerate() {
+            if index != i || !data.len().is_multiple_of(PART_BYTES) || value.is_empty() {
+                return Err(INVALID.into());
+            }
+            data.extend(STANDARD.decode(value).map_err(|_| INVALID)?);
+        }
+        Ok(data)
+    };
+    let data = decode(PREFIX)?;
+    let extra = decode("LWO3.CLIP.v1.")?;
+    let colors = if extra.is_empty() {
+        super::ClipColors::new()
+    } else {
+        serde_json::from_slice(&extra).map_err(|_| INVALID)?
+    };
     let fields = blocks(&data)?;
     let mut header = Rd::new(find(&fields, b"    ").ok_or(INVALID)?);
     if header.s0()? != name || !header.s0()?.is_empty() || !header.done() {
         return Err(INVALID.into());
     }
-    Ok(data)
+    Ok((data, colors))
 }
 
 pub(in crate::interchange) fn original_graph(
@@ -54,12 +64,45 @@ pub(in crate::interchange) fn original_graph(
     name: &str,
     current: &Principled,
     maps: &[crate::interchange::lwo_write::image::Route],
-) -> Result<Vec<u8>> {
-    let data = archive(scene, name)?;
+) -> Result<(Vec<u8>, String)> {
+    let (data, colors) = archive(scene, name)?;
     let fields = blocks(&data)?;
     let graph = find(&fields, b"NODS").ok_or(UNSUPPORTED)?;
     validate(graph)?;
-    super::edit::patch(graph, scene, name, current, maps)
+    let synced = super::routing::sync_colors(graph, &colors)?;
+    let (result, alpha) = super::edit::patch(&synced, scene, name, current, maps)?;
+    let count = nodes(find(&blocks(graph)?, b"NNDS").ok_or(UNSUPPORTED)?)?
+        .values()
+        .filter(|n| super::procedural::known(&n.server))
+        .count();
+    let mut detail = if result == graph {
+        "unchanged".to_owned()
+    } else {
+        validate(&result)?;
+        let links = |g: &[u8]| wires(find(&blocks(g)?, b"NCON").ok_or(UNSUPPORTED)?);
+        let before = links(graph)?;
+        let after = links(&result)?;
+        let index: BTreeSet<_> = before
+            .iter()
+            .map(|w| (&w.from, &w.output, &w.to, &w.input))
+            .collect();
+        let kept = after
+            .iter()
+            .filter(|w| index.contains(&(&w.from, &w.output, &w.to, &w.input)))
+            .count();
+        format!(
+            "with edits ({kept} original wires kept, {} removed, {} added)",
+            before.len() - kept,
+            after.len() - kept
+        )
+    };
+    if alpha {
+        detail.push_str(". RGB-only layer approximated with Image Color. Transparent pixels can use the picture’s alpha");
+    }
+    if count > 0 {
+        detail.push_str(&format!(". Kept {count} native procedural or utility nodes for Layout. Operandi previews their stored material defaults"));
+    }
+    Ok((result, detail))
 }
 
 pub(super) fn evaluate(graph: &[u8], scene: &Scene, name: &str) -> Result<Principled> {
@@ -127,7 +170,7 @@ fn records(data: &[u8]) -> Result<Blocks<'_>> {
     Ok(entries)
 }
 
-fn shape<'a>(data: &'a [u8], ids: &[&[u8; 4]]) -> Result<Blocks<'a>> {
+pub(super) fn shape<'a>(data: &'a [u8], ids: &[&[u8; 4]]) -> Result<Blocks<'a>> {
     let fields = records(data)?;
     if !fields.iter().map(|(id, _)| id).eq(ids.iter().copied()) {
         return Err(UNSUPPORTED.into());
@@ -135,7 +178,7 @@ fn shape<'a>(data: &'a [u8], ids: &[&[u8; 4]]) -> Result<Blocks<'a>> {
     Ok(fields)
 }
 
-fn text(data: &[u8]) -> Result<String> {
+pub(super) fn text(data: &[u8]) -> Result<String> {
     let mut r = Rd::new(data);
     let value = r.s0()?;
     if !r.done() || !data.len().is_multiple_of(2) {
@@ -185,7 +228,11 @@ fn validate(graph: &[u8]) -> Result<()> {
         }
     }
     let mut destinations = BTreeSet::new();
-    for link in wires(connections)? {
+    let links = wires(connections)?;
+    if !super::procedural::acyclic(&map, &links) {
+        return Err("Cyclic LWO3 network".into());
+    }
+    for link in links {
         let from = map.get(&link.from).ok_or(UNSUPPORTED)?;
         let to = map.get(&link.to).ok_or(UNSUPPORTED)?;
         let valid = match (
@@ -205,7 +252,7 @@ fn validate(graph: &[u8]) -> Result<()> {
                     Some(crate::openpbr::Value::Float(_))
                 )
             }
-            _ => false,
+            _ => super::procedural::valid_wire(&from.server, &to.server, &link),
         };
         if !valid || !destinations.insert((link.to, link.input)) {
             return Err(UNSUPPORTED.into());
@@ -258,7 +305,7 @@ fn validate_node(server: &str, data: &[u8]) -> Result<()> {
             }
             Ok(())
         }
-        "Standard" | "Principled BSDF" => {
+        "Standard" | "Principled BSDF" | "Add" => {
             let attrs = shape(
                 data,
                 &[if server == "Standard" {
@@ -278,8 +325,13 @@ fn validate_node(server: &str, data: &[u8]) -> Result<()> {
                     return Err(UNSUPPORTED.into());
                 }
             }
+            if server == "Add" && (names.len() != 2 || !names.contains("A") || !names.contains("B"))
+            {
+                return Err(UNSUPPORTED.into());
+            }
             Ok(())
         }
+        _ if super::procedural::known(server) => super::procedural::validate(server, data),
         _ => Err(UNSUPPORTED.into()),
     }
 }

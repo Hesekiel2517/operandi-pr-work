@@ -130,7 +130,7 @@ pub(super) fn surface(
     scene: &Scene,
     notes: &mut BTreeSet<String>,
     maps: &[Route],
-) -> Result<Vec<String>> {
+) -> Result<Vec<(String, super::image::Color)>> {
     let mut body = W::default();
     let mut header = W::default();
     header.s0(name).s0("");
@@ -145,8 +145,8 @@ pub(super) fn surface(
     const VERSION: u32 = 0x6a4;
     body.integer(b"VERS", VERSION);
     let nodes = match super::super::lwo::lwo3::original_graph(scene, name, p, maps) {
-        Ok(graph) => {
-            notes.insert(format!("{name}: preserved original LWO3 node network. Surface settings outside the network rebuilt"));
+        Ok((graph, detail)) => {
+            notes.insert(format!("{name}: preserved original LWO3 node network {detail}. Surface settings outside the network rebuilt"));
             W(graph)
         }
         Err(reason) => {
@@ -160,6 +160,13 @@ pub(super) fn surface(
         }
     };
     for r in maps {
+        if r.input == "Color"
+            && maps
+                .iter()
+                .any(|m| m.pic.path == r.pic.path && m.input != "Color" && m.output != "Alpha")
+        {
+            notes.insert(format!("{name}: one picture drives colour and data inputs. Check the shared clip colour space"));
+        }
         notes.insert(format!(
             "{name}: external {} image on UV map '{}' ({} output)",
             r.input, r.pic.uv, r.output
@@ -218,7 +225,7 @@ fn static_graph(
         "Luminous Color",
         &read(Input::EmissionColor, [0.; 3]),
     )?;
-    graph(table, maps)
+    graph(table, &super::image::color::defaults(maps))
 }
 
 pub(super) fn normals(

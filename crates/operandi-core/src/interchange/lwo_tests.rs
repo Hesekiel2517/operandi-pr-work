@@ -1,4 +1,5 @@
 //! LightWave object import and export (lwo.rs, lwo_write.rs).
+mod geometry_limits;
 mod lwo3;
 use super::*;
 use crate::PolygonRepresentation;

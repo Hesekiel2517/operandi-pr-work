@@ -1,4 +1,7 @@
 //! Small original IFF fixtures following the Layout 2025 surface structure.
+mod clip_color;
+mod procedural;
+mod uv_strength;
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 
@@ -130,6 +133,8 @@ fn network(active: &str, state: bool, texture: Option<B>) -> B {
     };
     let (nodes, wires) = if active == "maps" {
         let normal = crate::interchange::lwo_write::image::Still {
+            color: Default::default(),
+            settings: Default::default(),
             normal: true,
             path: "tile.png".into(),
             uv: "UVMap".into(),
@@ -143,6 +148,11 @@ fn network(active: &str, state: bool, texture: Option<B>) -> B {
                 .bytes(&link("paint", "Bump", "swatch", "Bump").0)
                 .bytes(&link("paint", "Normal", "tangent", "Normal").0),
         )
+    } else {
+        (nodes, wires)
+    };
+    let (nodes, wires) = if active.starts_with("proc") {
+        procedural::fixture(active, nodes)
     } else {
         (nodes, wires)
     };
@@ -469,7 +479,24 @@ fn layout_2025_preservation_probe() {
         edit_material(&mut native, |m| m.roughness = 0.37);
     }
     if let Ok(mode) = std::env::var("OPERANDI_LWO3_ROUTE") {
-        change_maps(&mut native, &mode);
+        match mode.as_str() {
+            "rotate" => uv_strength::locator(&mut native, Effect::Roughness).uv_rotation = 45.,
+            "strength" => {
+                let locator = uv_strength::locator(&mut native, Effect::Roughness);
+                locator.repeat = [2.5, 3.5];
+                locator.tiling = [
+                    crate::texture_locator::Tiling::Mirror,
+                    crate::texture_locator::Tiling::Edge,
+                ];
+                *uv_strength::opacity(&mut native, Effect::Roughness) = 0.35;
+                *uv_strength::opacity(&mut native, Effect::Normal) = 0.5;
+                edit_material(&mut native, |m| m.bump_amplitude *= 0.4);
+            }
+            _ => change_maps(&mut native, &mode),
+        }
+    }
+    if std::env::var_os("OPERANDI_LWO3_CONSTANT").is_some() {
+        edit_material(&mut native, |m| m.diffuse_color = [0.125, 0.5, 0.25]);
     }
     let report = export(&dest, &native, ExportFormat::Lwo3).unwrap();
     eprintln!("{:?}", report.notes);
@@ -520,6 +547,8 @@ fn edit_material(scene: &mut Scene, edit: impl FnOnce(&mut crate::shader_tree::M
 
 fn image_data() -> Vec<u8> {
     crate::interchange::lwo_write::image::Still {
+        color: Default::default(),
+        settings: Default::default(),
         normal: false,
         path: "tile.png".into(),
         uv: "UVMap".into(),
@@ -610,7 +639,7 @@ fn shared_scalar_does_not_change_the_other_input() {
         report
             .notes
             .iter()
-            .any(|s| s.contains("shared or non-scalar")),
+            .any(|s| s.contains("preserved original")),
         "{:?}",
         report.notes
     );
@@ -655,6 +684,15 @@ fn change_maps(scene: &mut Scene, mode: &str) {
             continue;
         };
         match (mode, t.effect) {
+            ("rgba", Effect::Roughness) => {
+                t.effect = Effect::DiffuseColor;
+                settings.swizzle = Swizzle::Rgba;
+                settings.alpha = crate::shader_tree::ImageAlpha::Use;
+            }
+            ("color", Effect::Roughness) => {
+                t.effect = Effect::DiffuseColor;
+                settings.swizzle = Swizzle::Rgb;
+            }
             ("move", Effect::Roughness) => t.effect = Effect::Metallic,
             ("move", Effect::Metallic) => n.layer.enable = false,
             ("swap", Effect::Roughness) => settings.swizzle = Swizzle::Blue,

@@ -2,14 +2,22 @@
 //! independent of the object's numbered image list.
 use super::{Flat, Input, Principled, Scene, Tiling, W, flat};
 
+pub(in crate::interchange) mod color;
+pub(in crate::interchange) use color::Color;
+mod sampling;
+pub(in crate::interchange) use sampling::{Sampling, equivalent};
+
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::interchange) struct Still {
+    pub color: Color,
     pub normal: bool,
+    pub settings: Sampling,
     pub path: String,
     pub uv: String,
 }
 
 use crate::shader_eval::Expr;
+#[derive(Clone)]
 pub(in crate::interchange) struct Route {
     pub input: &'static str,
     pub output: &'static str,
@@ -55,40 +63,22 @@ pub(super) fn routes(
     maps
 }
 
-fn route(scene: &Scene, item: u64, input: &'static str, expr: &Expr) -> Option<Route> {
-    // Operandi multiplies the folded height by its scene-unit amplitude.
-    // Accept only the default strength until a cross-renderer scale is known.
-    let expr = if input == "Bump" {
-        let amplitude = crate::shader_tree::MaterialChannels::default().bump_amplitude;
-        match expr {
-            Expr::Mix {
-                mode: crate::shader_eval::Mix::Multiply,
-                fac,
-                a,
-                b,
-            } if fac.constant() == Some([1.; 3]) && b.constant() == Some([amplitude; 3]) => {
-                a.as_ref()
-            }
-            _ => return None,
-        }
-    } else {
-        expr
-    };
+pub(super) fn route(scene: &Scene, item: u64, input: &'static str, expr: &Expr) -> Option<Route> {
+    let mut settings = Sampling::default();
+    let expr = sampling::strength(input, expr, &mut settings)?;
     // Preserve luma separately from Red. The generic flat reader treats
     // those as interchangeable for monochrome maps.
     let expr = match expr {
         Expr::Luma(inner) => inner.as_ref(),
         _ => expr,
     };
+    let (expr, color) = color::unwrap(expr, input)?;
     let Flat::Picture(r) = flat(expr)? else {
         return None;
     };
-    if r.repeat != [1.; 2]
-        || r.rotation != 0.
-        || r.wrap != Tiling::Repeat
-        || r.scale != [1.; 3]
-        || r.bias != [0.; 3]
-    {
+    settings.repeat = r.repeat;
+    settings.tiling = sampling::tiling(expr, r.wrap);
+    if r.rotation != 0. || r.scale != [1.; 3] || r.bias != [0.; 3] {
         return None;
     }
     // A default UV lookup is unambiguous with a single named map.
@@ -121,14 +111,16 @@ fn route(scene: &Scene, item: u64, input: &'static str, expr: &Expr) -> Option<R
         input,
         output,
         pic: Still {
+            color,
             path,
             uv,
             normal: input == "Normal",
+            settings,
         },
     })
 }
 
-pub(super) fn clip(path: &str, index: Option<u32>) -> W {
+pub(super) fn clip(path: &str, index: Option<u32>, color: Color) -> W {
     let mut clip = W::default();
     if let Some(n) = index {
         clip.integer(b"    ", n);
@@ -139,6 +131,7 @@ pub(super) fn clip(path: &str, index: Option<u32>) -> W {
     // Default still flags observed in 2025.0.5.
     const STILL_FLAGS: u32 = 0x80;
     clip.integer(b"FLAG", STILL_FLAGS);
+    color.write(&mut clip);
     clip
 }
 
@@ -166,8 +159,8 @@ impl Still {
     pub(in crate::interchange) fn encode(&self) -> Vec<u8> {
         let mut data = W::default();
         if !self.normal {
-            constant(&mut data, b"IBGC", &[0.; 3]);
-            constant(&mut data, b"IOPC", &[1.]);
+            constant(&mut data, b"IBGC", &self.settings.background);
+            constant(&mut data, b"IOPC", &[self.settings.opacity]);
         }
         data.integer(b"IPIX", 1);
         data.integer(b"IMIP", 1);
@@ -182,27 +175,36 @@ impl Still {
             data.integer(key, 0);
         }
         let mut image = W::default();
-        image.form(b"CLIP", clip(&self.path, None));
+        let inline = clip(&self.path, None, self.color);
+        image.form(b"CLIP", inline);
         data.form(b"IIMG", image);
-        constant(&mut data, b"IBMP", &[1.]);
+        constant(&mut data, b"IBMP", &[self.settings.amplitude]);
         const UV_MAP: u32 = 5;
         data.integer(b"IMAP", UV_MAP);
         data.integer(b"IAXS", 2);
-        for key in [b"IUTD", b"IVTD"] {
-            constant(&mut data, key, &[1.]);
-        }
-        constant(&mut data, b"ISCL", &[1.; 3]);
-        for key in [b"IPOS", b"IROT", b"IFAL"] {
-            constant(&mut data, key, &[0.; 3]);
-        }
+        constant(&mut data, b"IUTD", &[self.settings.repeat[0]]);
+        constant(&mut data, b"IVTD", &[self.settings.repeat[1]]);
+        constant(&mut data, b"ISCL", &self.settings.scale);
+        constant(&mut data, b"IPOS", &self.settings.position);
+        constant(&mut data, b"IROT", &self.settings.rotation);
+        constant(&mut data, b"IFAL", &[0.; 3]);
         data.integer(b"IFOT", 0);
         data.integer(b"IWRL", 0);
         data.string(b"IREF", "");
         data.string(b"IUVI", &self.uv);
         data.integer(b"IUTI", 0);
         data.integer(b"ITIM", 0);
-        data.integer(b"IUTL", 1);
-        data.integer(b"IVTL", 1);
+        for (key, axis) in [b"IUTL", b"IVTL"].into_iter().zip(self.settings.tiling) {
+            data.integer(
+                key,
+                match axis {
+                    Tiling::Reset => 0,
+                    Tiling::Repeat => 1,
+                    Tiling::Mirror => 2,
+                    Tiling::Edge => 3,
+                },
+            );
+        }
         data.0
     }
 }

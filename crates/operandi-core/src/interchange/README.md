@@ -30,7 +30,11 @@ separate [`operandi-usd`](../../../operandi-usd/README.md) crate.
   inputs on a copy and checks the result against the combined shader by
   importing it again. `lwo_write/image.rs` writes a numbered CLIP and an
   independent unnumbered clip inside Image. Its canonical encoding limits
-  reuse to default UV stills. `lwo/lwo3/routing.rs` rewires the active
+  reuse to validated static UV stills. Numbered clip overrides that differ
+  from inline profiles survive separately as LWO3.CLIP.v1.<part> tags.
+  `lwo_write/rotation.rs` adds transformed UV sets on the export copy.
+  `lwo/lwo3/procedural.rs` checks static node layouts and dependencies.
+  These branches use stored defaults in the preview. `lwo/lwo3/routing.rs` rewires the active
   material and collects paths even for unused nodes. Bump temporarily
   uses the preset builder’s height slot, then becomes a Bump layer before
   installation. Explicit format lwo3 otherwise uses

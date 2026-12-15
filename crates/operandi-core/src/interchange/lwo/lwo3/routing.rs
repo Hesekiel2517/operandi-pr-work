@@ -7,11 +7,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const INVALID: &str = "Invalid LWO3 routing";
 
-pub(in crate::interchange) fn paths(graph: &[u8]) -> Result<Vec<String>> {
+pub(in crate::interchange) fn paths(
+    graph: &[u8],
+) -> Result<Vec<(String, crate::interchange::lwo_write::image::Color)>> {
     let map = nodes(nested(graph, &[b"NNDS"])?.ok_or(INVALID)?)?;
     map.values()
         .filter(|n| matches!(n.server.as_str(), "Image" | "NormalMap"))
-        .map(|n| Ok(still(n.data, n.server == "NormalMap")?.path))
+        .map(|n| still(n.data, n.server == "NormalMap").map(|pic| (pic.path, pic.color)))
         .collect()
 }
 
@@ -20,6 +22,11 @@ fn write_wire(out: &mut W, w: &Wire) {
     out.string(b"IINM", &w.input);
     out.string(b"IINN", &w.from);
     out.string(b"IONM", &w.output);
+}
+
+pub(super) fn with_links(graph: &[u8], links: &[Wire]) -> Result<Vec<u8>> {
+    let list = nested(graph, &[b"NNDS"])?.ok_or(INVALID)?;
+    rebuild(graph, W(list.to_vec()), links)
 }
 
 fn rebuild(graph: &[u8], list: W, links: &[Wire]) -> Result<Vec<u8>> {
@@ -80,7 +87,19 @@ pub(in crate::interchange) fn rewire(graph: &[u8], routes: &[Route]) -> Result<V
             images.insert(id.clone(), still(n.data, n.server == "NormalMap")?);
         }
     }
-    let mut data = list.to_vec();
+    // Restore dormant projection and colour settings before comparing
+    // identities. A project default and an explicit profile are distinct.
+    let mut normalized = routes.to_vec();
+    for route in &mut normalized {
+        if let Some(source) = links
+            .iter()
+            .find(|w| &w.to == active && w.input == route.input)
+            .and_then(|w| images.get(&w.from))
+        {
+            route.pic.inherit(source, route.input);
+        }
+    }
+    let routes = normalized.as_slice();
     let mut pending = Vec::new();
     let mut additions = W::default();
     let mut desired = Vec::new();
@@ -108,7 +127,7 @@ pub(in crate::interchange) fn rewire(graph: &[u8], routes: &[Route]) -> Result<V
         }) {
             // No remaining consumer needs this source. Reuse it for the
             // first new picture and split off later consumers as needed.
-            pending.push((map[&w.from].data, &route.pic));
+            pending.push((map[&w.from].data, route.pic.clone()));
             images.insert(w.from.clone(), route.pic.clone());
             w.from.clone()
         } else {
@@ -123,23 +142,7 @@ pub(in crate::interchange) fn rewire(graph: &[u8], routes: &[Route]) -> Result<V
             output: route.output.into(),
         });
     }
-    pending.sort_by_key(|(body, _)| std::cmp::Reverse(body.as_ptr()));
-    for (body, pic) in pending {
-        let start = body.as_ptr() as usize - list.as_ptr() as usize;
-        let tag = blocks(list)?
-            .into_iter()
-            .find(|(id, t)| id == b"NTAG" && t.as_ptr_range().contains(&body.as_ptr()))
-            .ok_or(INVALID)?
-            .1;
-        let bytes = pic.encode();
-        for field in [body, tag] {
-            let size =
-                u32::try_from(field.len() - body.len() + bytes.len() + 4).map_err(|_| INVALID)?;
-            let pos = field.as_ptr() as usize - list.as_ptr() as usize - 8;
-            data[pos..pos + 4].copy_from_slice(&size.to_be_bytes());
-        }
-        data.splice(start..start + body.len(), bytes);
-    }
+    let mut data = replace_images(list, pending)?;
     data.extend(additions.0);
     let mut result = Vec::new();
     for wire in &links {
@@ -159,4 +162,50 @@ pub(in crate::interchange) fn rewire(graph: &[u8], routes: &[Route]) -> Result<V
         return Ok(graph.to_vec());
     }
     rebuild(graph, W(data), &result)
+}
+
+// Node data and its containing NTAG both have explicit sizes.
+fn replace_images(list: &[u8], mut pending: Vec<(&[u8], Still)>) -> Result<Vec<u8>> {
+    let mut data = list.to_vec();
+    pending.sort_by_key(|(body, _)| std::cmp::Reverse(body.as_ptr()));
+    for (body, pic) in pending {
+        let start = body.as_ptr() as usize - list.as_ptr() as usize;
+        let tag = blocks(list)?
+            .into_iter()
+            .find(|(id, t)| id == b"NTAG" && t.as_ptr_range().contains(&body.as_ptr()))
+            .ok_or(INVALID)?
+            .1;
+        let bytes = pic.encode();
+        for field in [body, tag] {
+            let size =
+                u32::try_from(field.len() - body.len() + bytes.len() + 4).map_err(|_| INVALID)?;
+            let pos = field.as_ptr() as usize - list.as_ptr() as usize - 8;
+            data[pos..pos + 4].copy_from_slice(&size.to_be_bytes());
+        }
+        data.splice(start..start + body.len(), bytes);
+    }
+    Ok(data)
+}
+
+pub(super) fn sync_colors(graph: &[u8], colors: &super::ClipColors) -> Result<Vec<u8>> {
+    if colors.is_empty() {
+        return Ok(graph.to_vec());
+    }
+    let list = nested(graph, &[b"NNDS"])?.ok_or(INVALID)?;
+    let map = nodes(list)?;
+    let mut pending = Vec::new();
+    for n in map
+        .values()
+        .filter(|n| matches!(n.server.as_str(), "Image" | "NormalMap"))
+    {
+        let mut pic = still(n.data, n.server == "NormalMap")?;
+        if let Some(&color) = colors.get(&pic.path)
+            && color != pic.color
+        {
+            pic.color = color;
+            pending.push((n.data, pic));
+        }
+    }
+    let links = wires(nested(graph, &[b"NCON"])?.ok_or(INVALID)?)?;
+    rebuild(graph, W(replace_images(list, pending)?), &links)
 }
