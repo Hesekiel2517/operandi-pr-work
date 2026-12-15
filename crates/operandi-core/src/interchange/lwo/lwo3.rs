@@ -7,6 +7,9 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod channels;
+mod preserve;
+
+pub(in crate::interchange) use preserve::original_graph;
 
 type Blocks<'a> = Vec<([u8; 4], &'a [u8])>;
 
@@ -188,18 +191,9 @@ fn translate(data: &[u8]) -> Result<Surface> {
     };
     let mut surface = Surface::default();
     let mut values = channels::read(material.data, principled, &mut surface.notes)?;
-    let disabled = nested(graph, &[b"NROT", b"NSTA"])?
-        .map(|d| Rd::new(d).u16())
-        .transpose()?
-        == Some(1);
+    // Layout 2025.0.5 saves NSTA 1 even on active surface editors.
+    // Its renderer follows connected Scalars for both 0 and 1.
     for wire in links.iter().filter(|w| w.to == root.from) {
-        if disabled {
-            surface.notes.push(format!(
-                "{} uses its stored value because node evaluation is disabled",
-                wire.input
-            ));
-            continue;
-        }
         let src = nodes.get(&wire.from);
         if let Some(node) = src
             && node.server == "Scalar"

@@ -25,7 +25,9 @@ separate [`operandi-usd`](../../../operandi-usd/README.md) crate.
   `lwo/lwo3/channels.rs` maps static values to OpenPBR. Material group tags
   `LWO3.SURF.v1.<part>` hold the original SURF body after its type ID in
   zero-based numeric order, each part base64-encoded separately. Treat the
-  bytes as opaque source data. Neither writer replays them. Explicit format lwo3 uses
+  bytes as untrusted. Only `lwo/lwo3/preserve.rs` can return the original
+  NODS after checking all nodes and comparing the current shader to a
+  fresh translation. Explicit format lwo3 otherwise uses
   `lwo_write/modern.rs` for static node surfaces and per-corner normals.
   Extension-only .lwo and LWS companions still use LWO2.
 - CAD export: `cad.rs` (shared exact surfaces), `step.rs`, `iges.rs`.

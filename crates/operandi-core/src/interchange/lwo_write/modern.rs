@@ -1,5 +1,5 @@
 //! LWO3 uses nested IFF forms with 32-bit sizes even inside a surface.
-//! Emit fresh, self-contained nodes. Archived plug-in and clip references
+//! Reuse validated self-contained nodes. Archived plug-in and clip references
 //! belong to their original object and cannot safely be spliced into this one.
 use super::{BTreeSet, DMat3, Flat, Input, Principled, Result, Scene, W, flat, to_file};
 
@@ -108,6 +108,35 @@ pub(super) fn surface(
     scene: &Scene,
     notes: &mut BTreeSet<String>,
 ) -> Result<()> {
+    let mut body = W::default();
+    let mut header = W::default();
+    header.s0(name).s0("");
+    body.chunk(b"    ", header);
+    let angle = if smooth {
+        scene.smoothing.angle.clamp(0., 180.).to_radians()
+    } else {
+        0.
+    };
+    body.integer(b"SMAN", (angle as f32).to_bits());
+    // Surface record version written by Layout 2025.0.5.
+    const VERSION: u32 = 0x6a4;
+    body.integer(b"VERS", VERSION);
+    let nodes = match super::super::lwo::lwo3::original_graph(scene, name, p) {
+        Ok(graph) => {
+            notes.insert(format!("{name}: preserved original LWO3 node network. Surface settings outside the network rebuilt"));
+            W(graph)
+        }
+        Err(reason) => {
+            notes.insert(format!("{name}: {reason}. Converted to static Principled values. Source networks, plug-ins and other inputs omitted"));
+            static_graph(name, p, notes)?
+        }
+    };
+    body.form(b"NODS", nodes);
+    out.form(b"SURF", body);
+    Ok(())
+}
+
+fn static_graph(name: &str, p: &Principled, notes: &mut BTreeSet<String>) -> Result<W> {
     // UIC-244: evaluate the combined shader, in linear space.
     let mut table = W::default();
     let mut read = |input: Input, default: [f64; 3]| {
@@ -139,23 +168,7 @@ pub(super) fn surface(
         "Luminous Color",
         &read(Input::EmissionColor, [0.; 3]),
     )?;
-    let mut body = W::default();
-    let mut header = W::default();
-    header.s0(name).s0("");
-    body.chunk(b"    ", header);
-    let angle = if smooth {
-        scene.smoothing.angle.clamp(0., 180.).to_radians()
-    } else {
-        0.
-    };
-    body.integer(b"SMAN", (angle as f32).to_bits());
-    // Surface record version written by Layout 2025.0.5.
-    const VERSION: u32 = 0x6a4;
-    body.integer(b"VERS", VERSION);
-    body.form(b"NODS", graph(table));
-    out.form(b"SURF", body);
-    notes.insert("LWO3 surfaces converted to static Principled values. Source networks, plug-ins and other inputs omitted".into());
-    Ok(())
+    Ok(graph(table))
 }
 
 pub(super) fn normals(

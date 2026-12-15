@@ -23,6 +23,7 @@ fn param(name: &str, v: &[f64]) -> B {
         b"ENTR",
         B::default()
             .chunk(b"NAME", B::default().s(name))
+            .chunk(b"FLAG", B::default().u32(4))
             .bytes(&value.0),
     )
 }
@@ -39,7 +40,13 @@ fn material(principled: bool) -> B {
     }
     form(
         if principled { b"ATTR" } else { b"SATR" },
-        form(b"META", form(b"ADAT", attrs)),
+        form(
+            b"META",
+            B::default()
+                .chunk(b"VERS", B::default().u32(1))
+                .chunk(b"ENUM", B::default().u32(0))
+                .bytes(&form(b"ADAT", attrs).0),
+        ),
     )
 }
 
@@ -47,7 +54,13 @@ fn node(server: &str, id: &str, data: B) -> B {
     let tag = B::default()
         .chunk(b"NRNM", B::default().s("Display label"))
         .chunk(b"NNME", B::default().s(id))
-        .bytes(&form(b"NDTA", data).0);
+        .chunk(b"NCRD", B::default().u32(32).u32(64))
+        .chunk(b"NMOD", B::default().u32(1))
+        .chunk(b"NSEL", B::default().u32(0))
+        .bytes(&form(b"NDTA", data).0)
+        .chunk(b"NPRW", B::default().s(""))
+        .chunk(b"NPLA", B::default().u32(3))
+        .chunk(b"NCOL", B(vec![23, 45, 67]));
     B::default()
         .chunk(b"NSRV", B::default().s(server))
         .bytes(&form(b"NTAG", tag).0)
@@ -61,37 +74,52 @@ fn link(to: &str, input: &str, from: &str, output: &str) -> B {
         .chunk(b"IONM", B::default().s(output))
 }
 
-fn surface(active: &str, disabled: bool) -> B {
+fn surface(active: &str, state: bool) -> B {
     let scalar = form(
         b"SCLR",
         form(
             b"VPRM",
-            form(
-                b"VPVL",
-                B::default().chunk(b"    ", B::default().f(0.8).u16(0)),
-            ),
+            B::default()
+                .chunk(b"    ", B::default().u32(3).u32(0))
+                .bytes(
+                    &form(
+                        b"VPVL",
+                        B::default().chunk(b"    ", B::default().f(0.8).u16(0)),
+                    )
+                    .0,
+                ),
         ),
     );
     let nodes = node("Surface", "end", B::default())
+        .bytes(&node("Input", "src", B::default()).0)
         .bytes(&node("Standard", "old", material(false)).0)
         .bytes(&node("Principled BSDF", "paint", material(true)).0)
-        .bytes(&node("Scalar", "control", scalar).0)
-        .bytes(
+        .bytes(&node("Scalar", "control", scalar).0);
+    let nodes = if active == "plugin" {
+        nodes.bytes(
             &node(
                 "Unknown",
                 "plugin",
                 B::default().bytes(b"unreadable plug-in data"),
             )
             .0,
-        );
+        )
+    } else {
+        nodes
+    };
     let wires = link("end", "Material", active, "Material")
         .bytes(&link("paint", "Roughness", "control", "Scalar").0);
     let graph = form(
         b"NROT",
-        B::default().chunk(b"NSTA", B::default().u16(u16::from(disabled))),
+        B::default()
+            .chunk(b"NLOC", B::default().u32(0).u32(0))
+            .chunk(b"NZOM", B::default().f(1.))
+            .chunk(b"NSTA", B::default().u16(u16::from(state))),
     )
+    .chunk(b"NVER", B::default().u32(1))
     .bytes(&form(b"NNDS", nodes).0)
-    .bytes(&form(b"NCON", wires).0);
+    .bytes(&form(b"NCON", wires).0)
+    .bytes(&form(b"NFRS", B::default()).0);
     B::default()
         .chunk(b"    ", B::default().s("Red").s(""))
         .chunk(b"SMAN", B::default().f(0.7))
@@ -163,9 +191,9 @@ fn authored_normals_follow_corner_overrides_and_winding() {
 }
 
 #[test]
-fn principled_uses_references_and_obeys_disabled_connections() {
-    for (disabled, expected) in [(false, 0.8), (true, 0.2)] {
-        let scene = import_bytes(&object(&surface("paint", disabled)), "principled").scene;
+fn principled_follows_scalar_for_both_layout_2025_states() {
+    for (state, expected) in [(false, 0.8), (true, 0.8)] {
+        let scene = import_bytes(&object(&surface("paint", state)), "principled").scene;
         assert!((input(&scene, Input::Metallic) - 0.7).abs() < 1e-5);
         assert!((input(&scene, Input::Roughness) - expected).abs() < 1e-5);
     }
@@ -234,12 +262,12 @@ fn layout_2025_connected_surface() {
         imported.notes
     );
     assert!(
-        (input(scene, Input::Roughness) - 0.1).abs() < 1e-5,
+        (input(scene, Input::Roughness) - 1.0).abs() < 1e-5,
         "{:?}",
         imported.notes
     );
     let reopened = crate::persistence::decode(&crate::persistence::encode(scene).unwrap()).unwrap();
-    assert!((input(&reopened, Input::Roughness) - 0.1).abs() < 1e-5);
+    assert!((input(&reopened, Input::Roughness) - 1.0).abs() < 1e-5);
 }
 
 #[test]
@@ -250,7 +278,14 @@ fn explicit_export_keeps_source_and_writes_evaluated_material() {
     let before = crate::persistence::encode(&scene).unwrap();
     let path = scratch("modern").join("object.lwo");
     let report = export(&path, &scene, ExportFormat::Lwo3).unwrap();
-    assert!(report.notes.iter().any(|s| s.contains("Source networks")));
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|s| s.contains("preserved original")),
+        "{:?}",
+        report.notes
+    );
     assert_eq!(&fs::read(&path).unwrap()[8..12], b"LWO3");
     assert_eq!(before, crate::persistence::encode(&scene).unwrap());
     let read = import(&path).unwrap().scene;
@@ -308,4 +343,124 @@ fn layout_2025_export_probe() {
             .corner_normals
             .contains_key("TestNormals")
     );
+}
+
+#[test]
+fn original_network_survives_geometry_edit_and_native_save() {
+    for (active, state) in [("paint", true), ("old", false)] {
+        let raw = surface(active, state);
+        let mut scene = import_bytes(&object(&raw), "original").scene;
+        scene
+            .items
+            .iter_mut()
+            .find(|i| i.name == "Body")
+            .unwrap()
+            .transform
+            .translation
+            .x = 3.;
+        let reopened =
+            crate::persistence::decode(&crate::persistence::encode(&scene).unwrap()).unwrap();
+        let dest = scratch("archived").join("result.lwo");
+        let report = export(&dest, &reopened, ExportFormat::Lwo3).unwrap();
+        let data = fs::read(&dest).unwrap();
+        let graph = &raw.0[raw.0.windows(4).position(|w| w == b"NODS").unwrap()..];
+        assert!(
+            data.windows(graph.len()).any(|w| w == graph),
+            "{:?}",
+            report.notes
+        );
+        assert_eq!(
+            item(&import(&dest).unwrap().scene, "Body")
+                .transform
+                .translation
+                .x,
+            3.
+        );
+    }
+}
+
+#[test]
+fn edited_shader_takes_priority_over_archived_scalar() {
+    let mut scene = import_bytes(&object(&surface("paint", true)), "edited").scene;
+    let id = scene.shader_tree.material_for_tag("Red").unwrap();
+    let node = scene
+        .shader_tree
+        .nodes
+        .iter_mut()
+        .find(|n| n.id == id)
+        .unwrap();
+    let crate::shader_tree::NodeKind::Material(m) = &mut node.kind else {
+        panic!("missing material")
+    };
+    m.roughness = 0.37;
+    let dest = scratch("edited").join("result.lwo");
+    let report = export(&dest, &scene, ExportFormat::Lwo3).unwrap();
+    assert!(
+        report.notes.iter().any(|s| s.contains("Shading differs")),
+        "{:?}",
+        report.notes
+    );
+    assert!((input(&import(&dest).unwrap().scene, Input::Roughness) - 0.37).abs() < 1e-5);
+}
+
+#[test]
+fn unknown_disconnected_nodes_and_animated_scalars_fall_back() {
+    for (key, offset, byte) in [
+        (&b"Standard"[..], 0, b'X'),
+        (b"VPVL", 17, 1),
+        (b"NSEL", 0, b'X'),
+    ] {
+        let mut raw = surface("paint", false);
+        let at = raw.0.windows(key.len()).position(|w| w == key).unwrap();
+        raw.0[at + offset] = byte;
+        let scene = import_bytes(&object(&raw), "unsafe").scene;
+        let dest = scratch("fallback").join("result.lwo");
+        let report = export(&dest, &scene, ExportFormat::Lwo3).unwrap();
+        assert!(
+            report.notes.iter().any(|s| s.contains("static Principled")),
+            "{:?}",
+            report.notes
+        );
+        assert!(!fs::read(dest).unwrap().windows(7).any(|w| w == b"control"));
+    }
+}
+
+#[test]
+#[ignore = "Set OPERANDI_LWO3_PROBE to a generated Layout 2025 connected Scalar object and OPERANDI_LWO3_OUT to a fresh file"]
+fn layout_2025_preservation_probe() {
+    let src = PathBuf::from(std::env::var_os("OPERANDI_LWO3_PROBE").unwrap());
+    let dest = PathBuf::from(std::env::var_os("OPERANDI_LWO3_OUT").unwrap());
+    assert!(!dest.exists());
+    let scene = import(&src).unwrap().scene;
+    let native = crate::persistence::decode(&crate::persistence::encode(&scene).unwrap()).unwrap();
+    let report = export(&dest, &native, ExportFormat::Lwo3).unwrap();
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|s| s.starts_with("Red: preserved original")),
+        "{:?}",
+        report.notes
+    );
+}
+
+#[test]
+fn corrupted_or_mismatched_source_cannot_replace_the_current_shader() {
+    for bad in [
+        "invalid base64".to_owned(),
+        STANDARD.encode(surface("old", false).0),
+    ] {
+        let mut scene = import_bytes(&object(&surface("paint", false)), "corrupt").scene;
+        let group = scene
+            .shader_tree
+            .nodes
+            .iter_mut()
+            .find(|n| !n.extras.tags().is_empty())
+            .unwrap();
+        group.extras.edit_tags(|tags| tags[0].value = bad);
+        let dest = scratch("corrupt").join("result.lwo");
+        let report = export(&dest, &scene, ExportFormat::Lwo3).unwrap();
+        assert!(report.notes.iter().any(|s| s.contains("static Principled")));
+        assert!((input(&import(&dest).unwrap().scene, Input::Roughness) - 0.8).abs() < 1e-5);
+    }
 }

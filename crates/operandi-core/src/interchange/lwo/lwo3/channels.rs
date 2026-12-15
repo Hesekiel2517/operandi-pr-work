@@ -20,7 +20,7 @@ fn number(r: &mut Rd<'_>) -> Result<f64> {
     Ok(v)
 }
 
-fn parameter(data: &[u8]) -> Result<Option<Value>> {
+pub(super) fn parameter(data: &[u8]) -> Result<Option<Value>> {
     let fields = blocks(data)?;
     let Some(kind) = find(&fields, b"    ") else {
         return Ok(None);

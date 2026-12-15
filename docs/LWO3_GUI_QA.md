@@ -3,7 +3,7 @@
 Use a generated LWO3 object with a disconnected red Standard node, a connected grey Principled BSDF and a Scalar wired to Roughness.
 
 1. Open the object. Verify the grey material in the Shader Tree and check its smoothing and vertex normal map.
-2. Compare copies with node evaluation on and off. The first uses the constant Scalar, the second the stored roughness. Change roughness in the Shader Tree and check the viewport follows it (UIC-244).
+2. Compare copies with surface NSTA 0 and 1. Both follow the connected Scalar in 2025.0.5. Disconnect the wire to see the stored roughness. Change roughness in the Shader Tree and check the viewport follows it (UIC-244).
 3. Save an .opscene copy and reopen. Check the edit and the material group’s LWO3 source tags survive.
 4. Import into a second scene. Check selection, undo and redo. Cancel a file choice and check a damaged file leaves the scene unchanged.
 5. Open an LWS scene referring to the same object. Check the same surface and UV seams. Export LWO2 to a new name and check the original is untouched.
@@ -12,3 +12,4 @@ Use a generated LWO3 object with a disconnected red Standard node, a connected g
 
 6. Choose File > Export > LWO3 (.lwo) on the edited scene. Cancel once, then write a fresh file. Check the document name and undo history stay unchanged. Confirm the report explains the static conversion (UIC-244).
 7. Load the copy in Layout 2025. Check the connected Principled surface and edited roughness. Save a separate object copy and compare surface values, layers and maps. Keep the original for comparison.
+8. Reopen the unedited material, move the mesh and export again. Verify the report names the preserved network. In Layout check the unused Standard node and the Scalar connection. Compare a Scalar wired to Luminous at zero and one against a disconnected control.

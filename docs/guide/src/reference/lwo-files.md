@@ -9,7 +9,7 @@
 - **Polygons.** Ordinary polygons stay polygons. Subpatch polygons come in as **Subdivs**, and Catmull-Clark ones as **Catmull-Clark**.
 - **Maps, by their own names.** Every UV map, weight map, morph (relative or absolute), vertex colour map, vertex normal map and point selection set comes in under the name it had in the file.
 - **LWO2 surfaces.** Each surface becomes a material group in the **Shader Tree**, named after the surface. Colour, diffuse, specular, glossiness, reflection, transparency, refraction index and luminosity set the **Material**. Image layers mapped by a UV map come in as **Image Map** layers on the same input, reading that UV map. A surface with a smoothing angle makes its polygons smooth.
-- **LWO3 surfaces.** Open the material group in the **Shader Tree** to edit the values from the connected Standard or Principled BSDF material. These include colour, roughness, metalness, transparency and emission. A connected constant Scalar can supply a value such as roughness. With node evaluation off, the material’s own setting applies.
+- **LWO3 surfaces.** Open the material group in the **Shader Tree** to edit the values from the connected Standard or Principled BSDF material. These include colour, roughness, metalness, transparency and emission. A connected constant Scalar can supply a value such as roughness. Disconnect that input in the source object to use the material’s stored setting.
 - **Parts.** Part names come in as each polygon's part.
 
 Older object files (the format before layers had pivots) come in too: points, polygons and surface colours.
@@ -33,7 +33,7 @@ The material group’s tags keep the original LWO3 surface record, including dis
 - **Polygons.** Polygons, **Subdivs** and **Catmull-Clark** polygons. Curves and polygons with more than 1,023 corners are left out.
 - **Maps.** Every UV map, weight map, morph, colour map and vertex selection set, under its own name.
 - **LWO2 surfaces.** Each material tag becomes a surface with what the renderer shades with: colour, specular, glossiness, reflection, transparency and refraction index, and luminosity. Pictures on those inputs go out as UV-mapped image layers.
-- **LWO3 surfaces.** Each material becomes a new Principled BSDF with constant colour, roughness, specular, metalness, transparency, refraction index and emission settings. The file includes named corner normals. Pictures and procedural inputs can change the look because the export substitutes constant values. The original network and plug-in settings stay in the saved scene. Export to a new file to keep your source object intact.
+- **LWO3 surfaces.** An unchanged material can keep its original network of Standard, Principled BSDF and constant Scalar nodes, including disconnected nodes. Moving or editing the mesh keeps this option. Check the export report for each material. If the shading changed or the network uses unsupported nodes, the export makes a new Principled BSDF with constant colour, roughness, specular, metalness, transparency, refraction index and emission settings. The file includes named corner normals. Pictures, animated inputs and procedural textures can change the look because the conversion substitutes constant values. The original network and plug-in settings stay in the saved scene. Export to a new file to keep your source object intact.
 
 ## Tips
 

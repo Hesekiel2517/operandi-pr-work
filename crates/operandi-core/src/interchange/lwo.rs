@@ -40,7 +40,7 @@
 //! layers are stacked in ordinal order with the first at the bottom; LWO3
 //! static node values are read in linear space (see lwo/lwo3.rs).
 
-mod lwo3;
+pub(super) mod lwo3;
 use super::{UV_MAP, finish_mesh, gltf_io};
 use crate::materialx::import::{Img, Src, gltf_surface, surface_preset};
 use crate::shader_tree::BlendMode;
