@@ -13,7 +13,7 @@ use crate::*;
 /// One row's height, in points: compact, as in the sketch.
 pub(super) const ROW_H: f32 = 18.;
 /// The menu's width, so it doesn't change as the search narrows it.
-pub(super) const MENU_W: f32 = 170.;
+pub(super) const MENU_W: f32 = 110.;
 /// Rows shown before the list scrolls.
 pub(super) const MENU_ROWS: usize = 12;
 /// How far the menu opens beside the "+" it belongs to, in points.
