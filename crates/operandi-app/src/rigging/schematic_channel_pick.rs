@@ -10,7 +10,6 @@
 //! wire maps the channel on that side (`operandi.graph.map`, one undo
 //! step). Esc or a click outside cancels and changes nothing.
 
-use crate::controls::unavailable::Gate;
 use crate::node_canvas::geometry::Hits;
 use crate::node_canvas::model::Side;
 use crate::*;
@@ -51,13 +50,6 @@ pub(crate) struct PickRow {
     pub(crate) refused: Option<String>,
 }
 
-/// Most rows the menu shows before it scrolls, in points.
-const MENU_HEIGHT: f32 = 260.;
-/// The menu's width, so it doesn't jump as the search narrows it.
-const MENU_WIDTH: f32 = 200.;
-/// How far up and left of the pointer the menu's corner goes, in points,
-/// so it opens under the pointer rather than beside it.
-const MENU_UNDER: f32 = 8.;
 /// How far a held press may move and still count as a click, in points:
 /// letting go there leaves the menu open.
 const CLICK_SLOP: f32 = 4.;
@@ -226,48 +218,79 @@ impl Operandi {
         let colour = |name: &str| {
             crate::node_canvas::port_looks::port_look(&item_channel_type(scene, pick.item, name)).0
         };
+        use super::schematic_menu_list::{
+            MENU_BESIDE, MENU_MARGIN, MENU_W, RowLook, menu_frame, menu_row, scrolled_rows,
+        };
+        // Beside the "+": the OUT menu to its right, the IN menu to its
+        // left, centred on it (Sylvain's sketch, 2026-12-15).
+        // Flipped to the other side when it wouldn't fit on screen, so it
+        // never lands on the pointer that opened it.
+        let room = MENU_W + MENU_BESIDE + 2. * MENU_MARGIN;
+        let screen = ui.ctx().content_rect();
+        let left = if pick.input {
+            pick.at.x - room >= screen.left()
+        } else {
+            pick.at.x + room > screen.right()
+        };
+        let (pivot, beside) = if left {
+            (Align2::RIGHT_CENTER, -MENU_BESIDE)
+        } else {
+            (Align2::LEFT_CENTER, MENU_BESIDE)
+        };
+        // The list keeps the height of the unfiltered menu, so it doesn't
+        // move while typing.
+        let all = pick_rows(
+            &self.editor.scene,
+            &ChannelPick {
+                search: String::new(),
+                ..pick.clone()
+            },
+        )
+        .len();
         let shown = egui::Area::new(egui::Id::new("schematic-pick"))
-            .fixed_pos(pick.at - vec2(MENU_UNDER, MENU_UNDER))
+            .pivot(pivot)
+            .fixed_pos(pick.at + vec2(beside, 0.))
             .order(egui::Order::Foreground)
             .show(ui.ctx(), |ui| {
-                egui::Frame::menu(ui.style()).show(ui, |ui| {
-                    ui.set_width(MENU_WIDTH);
-                    ui.label(if pick.input {
-                        "Add Input"
-                    } else {
-                        "Add Output"
-                    });
+                menu_frame(ui).show(ui, |ui| {
+                    ui.set_width(MENU_W);
                     let field = ui.add(
                         egui::TextEdit::singleline(&mut pick.search)
-                            .hint_text("Search channels")
+                            .hint_text("Search")
+                            .frame(false)
                             .desired_width(f32::INFINITY),
                     );
                     crate::controls::numeric_tab::register(ui, &field, Some(&pick.search));
                     field.request_focus();
+                    ui.separator();
                     // Enter takes the first channel that fits.
                     if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                         chosen = rows.iter().find(|r| r.refused.is_none()).cloned();
                     }
-                    egui::ScrollArea::vertical()
-                        .max_height(MENU_HEIGHT)
-                        .show(ui, |ui| {
-                            if rows.is_empty() {
-                                ui.weak("No channels to add");
+                    scrolled_rows(ui, all, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.;
+                        if rows.is_empty() {
+                            ui.weak("No channels to add");
+                        }
+                        for row in &rows {
+                            let look = RowLook {
+                                input: pick.input,
+                                held: pick.held,
+                                pointer,
+                                dot: dots.then(|| colour(&row.name)),
+                            };
+                            let hit = menu_row(ui, row, &look);
+                            if hit.clicked {
+                                chosen = Some(row.clone());
                             }
-                            for row in &rows {
-                                let dot = dots.then(|| (colour(&row.name), pick.input));
-                                let hit = menu_row(ui, row, pick.held, pointer, dot);
-                                if hit.clicked {
-                                    chosen = Some(row.clone());
-                                }
-                                if hit.under_pointer {
-                                    released_on = Some(row.clone());
-                                }
-                                if let Some(start) = hit.wire_from {
-                                    wire_from = Some((row.name.clone(), start));
-                                }
+                            if hit.under_pointer {
+                                released_on = Some(row.clone());
                             }
-                        });
+                            if let Some(start) = hit.wire_from {
+                                wire_from = Some((row.name.clone(), start));
+                            }
+                        }
+                    });
                 });
             });
         let menu = shown.response.rect;
@@ -344,72 +367,5 @@ impl Operandi {
         ui.input(|i| {
             i.pointer.any_pressed() && i.pointer.press_origin().is_some_and(|p| !menu.contains(p))
         })
-    }
-}
-
-/// What a row of the menu did this frame.
-struct RowHit {
-    clicked: bool,
-    /// The held press is over it: letting go picks it.
-    under_pointer: bool,
-    /// A wire started from its dot, here on screen.
-    wire_from: Option<Pos2>,
-}
-
-/// One row: greyed with its reason when it doesn't fit (NG-179, UIC-92);
-/// while a press is held, lit when the pointer is over it, since the held
-/// pointer gives no hover of its own.
-///
-/// With `dot` (its colour, and whether it's an input), the channel has a
-/// port dot to drag a wire from: on the right for an output, on the left
-/// for an input, as on a node.
-fn menu_row(
-    ui: &mut Ui,
-    row: &PickRow,
-    held: bool,
-    pointer: Option<Pos2>,
-    dot: Option<(Color32, bool)>,
-) -> RowHit {
-    use super::schematic_menu_wire::{MENU_DOT_W, menu_dot};
-    let h = ui.spacing().interact_size.y;
-    let room = if dot.is_some() { MENU_DOT_W } else { 0. };
-    let ahead = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width() - room, h));
-    let lit = held && row.refused.is_none() && pointer.is_some_and(|p| ahead.contains(p));
-    let mut wire_from = None;
-    let name = |ui: &mut Ui| {
-        let w = ui.available_width() - room;
-        ui.allocate_ui(vec2(w, h), |ui| {
-            ui.set_width(w);
-            ui.gated(
-                row.refused.as_deref(),
-                egui::Button::new(&row.name).frame(false).selected(lit),
-            )
-        })
-        .inner
-    };
-    let mut dot_at = |ui: &mut Ui, colour: Color32| {
-        let d = menu_dot(ui, colour);
-        if d.drag_started() {
-            wire_from = Some(d.rect.center());
-        }
-    };
-    let button = ui
-        .horizontal(|ui| match dot {
-            Some((colour, true)) => {
-                dot_at(ui, colour);
-                name(ui)
-            }
-            Some((colour, false)) => {
-                let b = name(ui);
-                dot_at(ui, colour);
-                b
-            }
-            None => name(ui),
-        })
-        .inner;
-    RowHit {
-        clicked: button.clicked(),
-        under_pointer: held && pointer.is_some_and(|p| button.rect.contains(p)),
-        wire_from,
     }
 }

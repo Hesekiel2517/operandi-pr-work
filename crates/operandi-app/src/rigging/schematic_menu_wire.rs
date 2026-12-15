@@ -18,27 +18,10 @@ pub(crate) struct MenuWire {
     pub(crate) start: Pos2,
 }
 
-/// The port dot beside a menu channel: its width, its radius, and how far
-/// a wire's ends bend out along the flow, in points.
-pub(super) const MENU_DOT_W: f32 = 16.;
-const MENU_DOT_RADIUS: f32 = 4.5;
+/// How far a wire's ends bend out along the flow, in points.
 const WIRE_BEND: f32 = 60.;
 /// The dragged wire's width, in points.
 const WIRE_WIDTH: f32 = 2.;
-
-/// A channel's port dot in the menu, in its type's colour; dragging it
-/// starts a wire.
-pub(super) fn menu_dot(ui: &mut Ui, colour: Color32) -> egui::Response {
-    let h = ui.spacing().interact_size.y;
-    let (rect, response) = ui.allocate_exact_size(vec2(MENU_DOT_W, h), egui::Sense::drag());
-    let r = if response.hovered() || response.dragged() {
-        MENU_DOT_RADIUS + 1.5
-    } else {
-        MENU_DOT_RADIUS
-    };
-    ui.painter().circle_filled(rect.center(), r, colour);
-    response.on_hover_text("Drag to a port to link this channel to it")
-}
 
 impl Operandi {
     /// Draws the wire from its menu dot to the pointer, over everything.
