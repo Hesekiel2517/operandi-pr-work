@@ -11477,14 +11477,20 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 ### Viewport colour management (Advanced viewport §6, provisional)
 
 - **VCM-Q01.** In an Advanced view, choose Color Space OCIO, sRGB or
-  Linear. sRGB is the default and keeps the earlier drawing; Quality sets
-  OCIO (§11). OCIO reads `$OCIO`, else the built-in CG config (Operandi has
-  no global OCIO setting yet), and uses its default display and view from
-  linear Rec.709. The shading is display-referred 8-bit, so OCIO sees only
-  0–1 linear values (no HDR highlights) and is baked into a 33³ table.
-  Only Advanced surfaces change; wire, grid, background and overlays don't.
-  The §6 preference that turns colour management on for all views is not
-  built. Which of these should differ, and does OCIO cover the background?
+  Linear. OCIO is the default for new views and every preset (VCM-01,
+  spec subd-uv-colour-edgew-2026-12-15); a layout saved earlier without
+  the setting keeps sRGB. OCIO reads `$OCIO`; without it the scene config
+  is the standard one whose view is the plain piecewise sRGB curve clipped
+  at 1 (VCM-02), which is the picture as drawn, so no table is baked
+  (Operandi has no global OCIO setting yet). A `$OCIO` config uses its
+  default display and view from linear Rec.709. Open: whether Modo's
+  plain sRGB mode is a 2.2 power curve (VCM-Q1). The shading is
+  display-referred 8-bit, so OCIO sees only 0–1 linear values (no HDR
+  highlights) and is baked into a 33³ table. Only Advanced surfaces change;
+  wire, grid, background and overlays don't. The §6 preference that turns
+  colour management on for all views is not built; it is off by default
+  and left Shaded unchanged (VCM-04), so the other styles stay uncorrected.
+  Does OCIO cover the background?
 
 ### Progressive depth of field (Advanced viewport §8, provisional)
 
