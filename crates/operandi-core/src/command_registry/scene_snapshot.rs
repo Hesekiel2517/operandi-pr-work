@@ -19,6 +19,12 @@ use serde::Serialize;
 use serde_json::{Map, Value, json, value::RawValue};
 use std::collections::{BTreeMap, HashSet};
 
+/// The vertex map a mesh carries its own point speeds in (metres per
+/// second, the item's own space): a 3D typed map, or a morph map such as a
+/// MeshOp writes. A renderer's motion blur takes them over speeds worked
+/// out between frames.
+pub const VELOCITY_MAP: &str = "velocity";
+
 /// The handler behind the registry entry: a query changes nothing.
 pub fn run(
     _: &mut crate::Editor,
@@ -319,7 +325,62 @@ fn revision(scene: &crate::Scene, item: &crate::Item) -> String {
         .unwrap_or_default()
         .hash(&mut h);
     format!("{:?}", scene.smoothing).hash(&mut h);
-    format!("{:x}-{:x}", item.mesh.stamp(), h.finish())
+    format!("{:x}-{:x}", content_key(&item.mesh), h.finish())
+}
+
+/// A key of what a mesh holds. An evaluated mesh stack or deformer makes a
+/// new slot, with a new stamp, on every evaluation, so the stamp alone
+/// changed on every snapshot of a still scene (kit issue #34: a renderer's
+/// motion blur never settled). Equal contents give equal keys; the key
+/// for a stamp is remembered, so an untouched mesh isn't read again.
+fn content_key(slot: &crate::MeshSlot) -> u64 {
+    use std::collections::HashMap;
+    use std::hash::{Hash, Hasher};
+    use std::sync::{Mutex, OnceLock};
+    const REMEMBERED: usize = 4096;
+    static KEYS: OnceLock<Mutex<HashMap<u64, u64>>> = OnceLock::new();
+    let keys = KEYS.get_or_init(Default::default);
+    let stamp = slot.stamp();
+    if let Some(k) = keys.lock().ok().and_then(|k| k.get(&stamp).copied()) {
+        return k;
+    }
+    let mesh: &crate::Mesh = slot;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for v in &mesh.vertices {
+        v.to_array().map(f64::to_bits).hash(&mut h);
+    }
+    for f in mesh.faces.iter() {
+        f.vertices.hash(&mut h);
+        f.material.hash(&mut h);
+        f.smooth.hash(&mut h);
+        f.part.hash(&mut h);
+        if let Some(uv) = &f.uv {
+            for c in uv {
+                c.to_array().map(f64::to_bits).hash(&mut h);
+            }
+        }
+    }
+    // the maps and everything else, as written to a file
+    struct Feed<'a>(&'a mut std::collections::hash_map::DefaultHasher);
+    impl std::io::Write for Feed<'_> {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.write(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let _ = serde_json::to_writer(Feed(&mut h), &*mesh.uv_maps);
+    let _ = serde_json::to_writer(Feed(&mut h), &*mesh.attributes);
+    let key = h.finish();
+    if let Ok(mut k) = keys.lock() {
+        if k.len() >= REMEMBERED {
+            k.clear();
+        }
+        k.insert(stamp, key);
+    }
+    key
 }
 
 fn snapshot(scene: &crate::Scene, geometry: &Geometry) -> Map<String, Value> {
@@ -351,6 +412,11 @@ fn snapshot(scene: &crate::Scene, geometry: &Geometry) -> Map<String, Value> {
             "world": rows(world),
             "revision": revision(scene, item),
         });
+        if velocities(&item.mesh).is_some()
+            && let Value::Object(o) = &mut m
+        {
+            o.insert("velocity".into(), json!(true));
+        }
         if let Some(source) = scene.instance_source(item.id)
             && let Value::Object(o) = &mut m
         {
@@ -640,6 +706,12 @@ fn mesh_geometry(scene: &crate::Scene, item: &crate::Item) -> Map<String, Value>
     }
     let points: Vec<[f64; 3]> = mesh.vertices.iter().map(|v| v.to_array()).collect();
     let mut out = Map::new();
+    // the cage's own speeds; a subdivided surface has other points
+    if std::ptr::eq(mesh, cage)
+        && let Some(v) = velocities(mesh)
+    {
+        out.insert("velocities".into(), json!(v));
+    }
     out.insert("points".into(), json!(points));
     out.insert("polygons".into(), json!(polygons));
     out.insert("tags".into(), json!(tags));
@@ -648,6 +720,29 @@ fn mesh_geometry(scene: &crate::Scene, item: &crate::Item) -> Map<String, Value>
         out.insert("uvs".into(), json!(uvs));
     }
     out
+}
+
+/// Each point's speed from the mesh's velocity map (none: zero), or None
+/// without one.
+fn velocities(mesh: &crate::Mesh) -> Option<Vec<[f64; 3]>> {
+    let a = &mesh.attributes;
+    let n = mesh.vertices.len();
+    if let Some(map) = a.typed_maps.get(VELOCITY_MAP).filter(|m| m.dimension == 3) {
+        return Some(
+            (0..n as u32)
+                .map(|v| match map.points.get(&v) {
+                    Some(x) if x.len() == 3 => [x[0], x[1], x[2]],
+                    _ => [0.0; 3],
+                })
+                .collect(),
+        );
+    }
+    let morph = a.relative_morphs.get(VELOCITY_MAP)?;
+    Some(
+        (0..n as u32)
+            .map(|v| morph.get(&v).map_or([0.0; 3], |d| d.to_array()))
+            .collect(),
+    )
 }
 
 /// The first image an input reads, as a file path.
@@ -883,6 +978,45 @@ mod tests {
         assert_eq!(locators[0]["world"].as_array().map(Vec::len), Some(4));
     }
 
+    /// A mesh's revision follows its contents, not its slot: the same
+    /// shape evaluated again keeps it (kit issue #34).
+    #[test]
+    fn the_same_shape_in_a_new_slot_keeps_its_revision() {
+        let mut e = editor_with_cube();
+        let before = ask(&e, json!({}))["meshes"][0]["revision"].clone();
+        let copy: crate::Mesh = (*e.scene.items[0].mesh).clone();
+        e.scene.items[0].mesh = crate::MeshSlot::new(copy.clone());
+        assert_eq!(ask(&e, json!({}))["meshes"][0]["revision"], before);
+        let mut moved = copy;
+        moved.vertices[0].x += 1.0;
+        e.scene.items[0].mesh = crate::MeshSlot::new(moved);
+        assert_ne!(ask(&e, json!({}))["meshes"][0]["revision"], before);
+    }
+
+    /// A mesh's velocity map (a MeshOp's morph map "velocity") comes as a
+    /// speed per point, zero where the map has none.
+    #[test]
+    fn a_velocity_map_comes_as_a_speed_per_point() {
+        let mut e = editor_with_cube();
+        let s = ask(&e, json!({"geometry": "all"}));
+        assert!(s["meshes"][0].get("velocity").is_none());
+        assert!(s["meshes"][0].get("velocities").is_none());
+        let mesh = &mut e.scene.items[0].mesh;
+        let mut morph = BTreeMap::new();
+        morph.insert(2u32, glam::DVec3::new(24.0, 0.0, 0.0));
+        mesh.attributes
+            .relative_morphs
+            .insert(VELOCITY_MAP.into(), morph);
+        let s = ask(&e, json!({"geometry": "all"}));
+        let m = &s["meshes"][0];
+        assert_eq!(m["velocity"], json!(true));
+        let v = m["velocities"].as_array().expect("velocities");
+        assert_eq!(v.len(), m["points"].as_array().unwrap().len());
+        assert_eq!(v[2], json!([24.0, 0.0, 0.0]));
+        assert_eq!(v[0], json!([0.0, 0.0, 0.0]));
+        assert!(ask(&e, json!({}))["meshes"][0].get("velocities").is_none());
+    }
+
     /// A procedural base colour comes as an OSL shader beside the plain
     /// values; a constant one doesn't.
     #[test]
@@ -938,9 +1072,17 @@ mod tests {
             after["meshes"][0]["revision"], before,
             "the first cube is unchanged"
         );
-        assert_ne!(
+        assert_eq!(
             after["meshes"][1]["revision"], before,
-            "a new mesh, a new stamp"
+            "the same shape: one file serves both"
+        );
+        let mut moved: crate::Mesh = (*e.scene.items[1].mesh).clone();
+        moved.vertices[0].z += 0.5;
+        e.scene.items[1].mesh = crate::MeshSlot::new(moved);
+        assert_ne!(
+            ask(&e, json!({}))["meshes"][1]["revision"],
+            before,
+            "another shape, another revision"
         );
     }
 

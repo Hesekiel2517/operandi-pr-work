@@ -345,7 +345,14 @@ flags (`render`: camera, shadows, reflection, refraction).
 Geometry (points, polygons, tag per polygon, UVs and normals per polygon
 corner, subdivision at its render level) comes only for the meshes named,
 so a bridge polling with `operandi.every` asks again only when a
-`revision` changed. `transforms:true` (Python `transforms=True`) answers
+`revision` changed. The revision follows what the mesh holds: a mesh
+stack or deformer evaluated again to the same shape keeps it, and two
+meshes of the same shape share one. A mesh with a velocity map (a 3D typed map or a morph map named
+`velocity`, such as a MeshOp writes with `m.morphs["velocity"]`) is marked
+`velocity: true`, and its geometry brings `velocities`: each point's speed
+in metres per second in the item's own space, zero where the map has none,
+for a renderer's motion blur (not on a subdivided surface, whose points
+differ from the cage's). `transforms:true` (Python `transforms=True`) answers
 only where things are, without evaluating materials, geometry or the
 environment: the camera, the lights and each mesh's id, visible and world
 matrix, cheap enough for a bridge that sends moves on every tick. It always
