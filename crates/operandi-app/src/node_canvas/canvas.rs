@@ -10,7 +10,7 @@ use super::nav::CanvasNav;
 use super::paint::{Overlay, paint};
 use super::style::{CanvasStyle, KeyFocus};
 use super::view::{CanvasView, Transform};
-use eframe::egui::{Key, Painter, PointerButton, Rect, Response, Sense, Ui};
+use eframe::egui::{Key, Painter, PointerButton, Pos2, Rect, Response, Sense, Ui};
 
 /// What a level hands the canvas each frame.
 pub(crate) struct CanvasInput<'a> {
@@ -22,6 +22,11 @@ pub(crate) struct CanvasInput<'a> {
     /// What a primary drag on empty space does: `None` pans; a tool
     /// selects or cuts (NG-162, NG-184a).
     pub tool: Option<CanvasTool>,
+    /// A wire the level is drawing from outside the canvas (a channel
+    /// dragged out of the "+" menu), from this port: every box fans out
+    /// the ports that can take it, and `hover` follows the pointer over
+    /// the canvas although the drag isn't the canvas's own.
+    pub outside_wire: Option<PortRef>,
 }
 
 /// What the canvas reports back.
@@ -104,8 +109,7 @@ pub(crate) fn show_with_box_extras(
     let fan = {
         let t = view.transform(panel, input.style.anchor);
         let base = ScreenGeometry::new(input.model, input.style, &t);
-        let fan = state.next_fan(&base, fan_pointer);
-        fan_ports(input.model, &fan, input.accepts)
+        fan_now(state, &base, fan_pointer, input)
     };
     let cx = StepInput {
         model: input.model,
@@ -132,11 +136,7 @@ pub(crate) fn show_with_box_extras(
     // swaps it for the boxes that can take its wire.
     let fan = {
         let base = ScreenGeometry::new(input.model, input.style, &transform);
-        fan_ports(
-            input.model,
-            &state.next_fan(&base, fan_pointer),
-            input.accepts,
-        )
+        fan_now(state, &base, fan_pointer, input)
     };
     let mut geo = ScreenGeometry::new(input.model, input.style, &transform).with_fan(fan);
     let preview = state.preview();
@@ -149,9 +149,10 @@ pub(crate) fn show_with_box_extras(
     if input.style.preview_move {
         geo = with_dropped(geo, &events);
     }
+    let over = |p: &Pos2| frame.hovered || (input.outside_wire.is_some() && panel.contains(*p));
     let hover = frame
         .pos
-        .filter(|_| frame.hovered)
+        .filter(over)
         .map(|p| geo.hits(p))
         .unwrap_or_default();
     let overlay = overlay(&geo, input, &preview, &hover);
@@ -175,6 +176,21 @@ pub(crate) fn show_with_box_extras(
         hover,
         transform,
     }
+}
+
+/// The fans up this frame: the boxes that can take a wire drawn from
+/// outside the canvas, else what the gesture state says.
+fn fan_now(
+    state: &mut CanvasState,
+    base: &ScreenGeometry,
+    pointer: Option<Pos2>,
+    input: &CanvasInput,
+) -> std::collections::BTreeMap<super::model::BoxId, Vec<PortRef>> {
+    let fan = match &input.outside_wire {
+        Some(from) => super::dots::Fan::Accepting(from.clone()),
+        None => state.next_fan(base, pointer),
+    };
+    fan_ports(input.model, &fan, input.accepts)
 }
 
 /// This frame's input as the gesture sees it. egui ends a drag as

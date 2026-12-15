@@ -76,6 +76,10 @@ pub(crate) struct SchematicView {
     /// The channel menu of an item's "+" (NG-178), open until a pick or
     /// a cancel.
     pub(super) pick: Option<super::schematic_channel_pick::ChannelPick>,
+    /// A wire dragged out of the channel menu, and the port under it on
+    /// the canvas last frame.
+    pub(super) menu_wire: Option<super::schematic_menu_wire::MenuWire>,
+    pub(super) wire_target: Option<crate::node_canvas::model::PortRef>,
     /// What the right-click menu is for (a node key, or "" for the page).
     pub(super) menu: Option<(String, Pos2)>,
     /// A workspace name being typed: (renaming which, the text).
@@ -834,7 +838,7 @@ impl Operandi {
         lines: &mut Vec<String>,
     ) {
         self.schematic_context_menu(ui, view, page, lines);
-        self.schematic_channel_menu(ui, lines);
+        self.schematic_channel_menu(ui, &view.schematic, lines);
         self.schematic_workspace_prompt(ui, lines);
         self.schematic_expression_prompt(ui, lines);
     }

@@ -6,9 +6,11 @@
 //! sides, NG-77): inputs on the upstream edges (left or top), outputs on
 //! the downstream ones (right or bottom), so the flow never reads
 //! backwards. A declared port with no wire still shows, hollow, on its
-//! default edge (Sylvain, 2026-12-15). The port fan (NG-78) adds hollow dots just outside a
-//! hovered compact box for every port, wired or not, and while a wire is
-//! dragged, for every port that can take it.
+//! default edge (Sylvain, 2026-12-15). The port fan (NG-78) of a hovered
+//! compact box (and while a wire is dragged, of every box, for the ports
+//! that can take it) labels the box's own dots, and shows its other ports
+//! (the "+" affordances) as buttons under the box, or on its right when
+//! the flow runs downward (Sylvain, 2026-12-15).
 //!
 //! Sides are chosen from the boxes' places in the model, not where a drag
 //! shows them, so a dot never changes side during a drag (NG-79).
@@ -86,19 +88,22 @@ pub(crate) struct Dot {
     pub port: PortRef,
     pub pos: Pos2,
     pub edge: Edge,
-    /// A port fan dot, drawn hollow outside its box with its name.
+    /// A port fan dot: a label beside one of the box's own dots, or a
+    /// button (`button`).
     pub fan: bool,
+    /// A fan port the box has no dot for (a "+" affordance): drawn as a
+    /// button under the box, or on its right in a downward flow.
+    pub button: bool,
     /// Some wire or stub ends at the port (NG-111: filled, else hollow).
     pub wired: bool,
 }
 
-/// Space between a fan dot and its box's edge, in page units (NG-78).
-pub(crate) const FAN_GAP: f32 = 14.;
-/// Space between fan dots along the edge, in page units: room for a
-/// label pill each.
-const FAN_STEP: f32 = 20.;
-/// The same across a vertical flow, where labels sit side by side.
-const FAN_STEP_ACROSS: f32 = 70.;
+/// A fan button's centre: how far out from the box's bottom (or right)
+/// edge, how far in from its corner, and the step between two buttons on
+/// the same side, in page units (Sylvain's sketch, 2026-12-15).
+const BUTTON_OUT: f32 = 13.;
+const BUTTON_IN: f32 = 8.;
+const BUTTON_STEP: f32 = 18.;
 /// How far the pointer may leave a compact box and keep its fan up, in
 /// page units (NG-78, provisional "about 56").
 pub(crate) const FAN_REACH: f32 = 56.;
@@ -186,6 +191,7 @@ fn expanded_dots(
             pos: pos2(x, r.top() + port.y * zoom),
             edge,
             fan: false,
+            button: false,
         });
     }
 }
@@ -256,13 +262,16 @@ fn compact_dots(input: &DotInput, i: usize, wired: &BTreeSet<PortRef>, dots: &mu
                 pos,
                 edge,
                 fan: false,
+                button: false,
             });
         }
     }
 }
 
-/// The fan's hollow dots just outside box `b`: inputs on its upstream
-/// edge, outputs on its downstream edge, centred on the box (NG-78, 4).
+/// Box `b`'s fan: each port that already has a dot on the box gets a
+/// fan dot on top of it (the painter labels it); the others become
+/// buttons, inputs at the box's upstream corner and outputs at its
+/// downstream one, under the box (on its right in a downward flow).
 fn fan_dots(
     input: &DotInput,
     b: &CanvasBox,
@@ -272,31 +281,46 @@ fn fan_dots(
     dots: &mut Vec<Dot>,
 ) {
     let zoom = input.zoom;
-    for side in [Side::Input, Side::Output] {
-        let list: Vec<&PortRef> = ports.iter().filter(|p| p.side == side).collect();
-        let edge = Edge::default_for(side, input.orientation);
-        let n = list.len() as f32;
-        for (k, at) in list.into_iter().enumerate() {
-            let off = k as f32 - (n - 1.) / 2.;
-            let gap = FAN_GAP * zoom;
-            let pos = match edge {
-                Edge::Left => pos2(r.left() - gap, r.center().y + off * FAN_STEP * zoom),
-                Edge::Right => pos2(r.right() + gap, r.center().y + off * FAN_STEP * zoom),
-                Edge::Top => pos2(r.center().x + off * FAN_STEP_ACROSS * zoom, r.top() - gap),
-                Edge::Bottom => pos2(
-                    r.center().x + off * FAN_STEP_ACROSS * zoom,
-                    r.bottom() + gap,
-                ),
-            };
-            debug_assert_eq!(at.node, b.id);
+    let mut buttons = [0usize; 2];
+    for at in ports {
+        if let Some(own) = dots.iter().find(|d| &d.port == at && !d.fan).cloned() {
             dots.push(Dot {
-                wired: wired.contains(at),
-                port: at.clone(),
-                pos,
-                edge,
                 fan: true,
+                button: false,
+                ..own
             });
+            continue;
         }
+        let k = &mut buttons[usize::from(at.side == Side::Output)];
+        let step = *k as f32 * BUTTON_STEP * zoom;
+        *k += 1;
+        let (out, inset) = (BUTTON_OUT * zoom, BUTTON_IN * zoom);
+        let (pos, edge) = match (input.orientation, at.side) {
+            (Orientation::Horizontal, Side::Input) => (
+                pos2(r.left() + inset, r.bottom() + out + step),
+                Edge::Bottom,
+            ),
+            (Orientation::Horizontal, Side::Output) => (
+                pos2(r.right() - inset, r.bottom() + out + step),
+                Edge::Bottom,
+            ),
+            (Orientation::Vertical, Side::Input) => {
+                (pos2(r.right() + out, r.top() + inset + step), Edge::Right)
+            }
+            (Orientation::Vertical, Side::Output) => (
+                pos2(r.right() + out, r.bottom() - inset - step),
+                Edge::Right,
+            ),
+        };
+        debug_assert_eq!(at.node, b.id);
+        dots.push(Dot {
+            wired: wired.contains(at),
+            port: at.clone(),
+            pos,
+            edge,
+            fan: true,
+            button: true,
+        });
     }
 }
 
@@ -327,7 +351,12 @@ pub(crate) fn fan_ports(
         Fan::Accepting(from) => {
             for b in model.boxes.iter().filter(compact) {
                 let ports: Vec<PortRef> = if b.id == from.node {
-                    vec![from.clone()]
+                    // A wire from outside the canvas (a menu) may start at
+                    // a port the box doesn't have yet.
+                    b.port(&from.port, from.side)
+                        .map(|_| from.clone())
+                        .into_iter()
+                        .collect()
                 } else {
                     let takes = |p: &PortRef| p.side != from.side && accepts(from, p);
                     refs(b).into_iter().filter(takes).collect()

@@ -145,6 +145,7 @@ pub(crate) fn board_canvas(
         nav: &SimpleNav,
         accepts: &accepts,
         tool: None,
+        outside_wire: None,
     };
     // Value cells and padlocks are drawn with each box, so a box above
     // covers them as it covers the box (as the board did before the move).

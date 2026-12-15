@@ -208,9 +208,9 @@ fn paint_box(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canvas
     if b.raised {
         super::paint_fan::paint_shadow(painter, r, corner);
     }
-    // NG-78, 4: a hovered compact box dims behind its fan.
-    let dim = geo.fan_up(&b.id) && b.display == Display::Compact && !b.selected;
-    let fade = |c: Color32| if dim { c.gamma_multiply(DIM) } else { c };
+    // The fan labels the box's own dots, so the box no longer dims behind
+    // it (Sylvain, 2026-12-15, replacing NG-78, 4).
+    let fade = |c: Color32| c;
     painter.rect_filled(r, corner, fade(b.look.fill));
     if b.display == Display::Compact {
         paint_compact(painter, geo, p, b, r, &fade);
@@ -266,8 +266,6 @@ fn paint_box(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canvas
     paint_ports(painter, geo, p, b);
 }
 
-/// How bright a dimmed box is next to its normal look (NG-78, 4).
-const DIM: f32 = 0.5;
 /// The family strip's height at zoom 1, in points (NG-92).
 const STRIP_H: f32 = 3.;
 

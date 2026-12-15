@@ -4,7 +4,7 @@
 //! row under the pointer lights up and letting go on it picks it
 //! (Sylvain, 2026-12-15); let go where it was pressed and the menu stays
 //! open for a click. The menu has a focused search field, then the item's
-//! channels not yet on that side of the node, in Properties order. With a
+//! channels (those already on that side greyed), in Properties order. With a
 //! wire, channels whose type doesn't fit it (NG-22) are listed faded with
 //! the reason. Picking one connects the wire (one undo step), or with no
 //! wire maps the channel on that side (`operandi.graph.map`, one undo
@@ -31,7 +31,7 @@ pub(crate) struct ChannelPick {
     pub(crate) line: Option<String>,
     /// The type at the wire's other end.
     pub(crate) wire: Option<PortType>,
-    /// Channels already on that side of the node: not offered again.
+    /// Channels already on that side of the node: listed greyed.
     pub(crate) taken: Vec<String>,
     /// Kit driver wires also take the world matrix channels.
     pub(crate) matrix: bool,
@@ -72,9 +72,14 @@ pub(crate) fn pick_rows(scene: &Scene, pick: &ChannelPick) -> Vec<PickRow> {
     let search = pick.search.trim().to_lowercase();
     names
         .into_iter()
-        .filter(|n| !pick.taken.iter().any(|t| t.eq_ignore_ascii_case(n)))
         .filter(|n| search.is_empty() || n.to_lowercase().contains(&search))
         .map(|name| {
+            // Already on that side: listed greyed (Sylvain's sketch,
+            // 2026-12-15); its dot still starts a wire.
+            if pick.taken.iter().any(|t| t.eq_ignore_ascii_case(&name)) {
+                let refused = Some("Already on this side of the node".to_owned());
+                return PickRow { name, refused };
+            }
             let refused = pick.wire.as_ref().and_then(|wire| {
                 let ty = item_channel_type(scene, pick.item, &name);
                 // The wire drives the channel (input) or the channel
@@ -200,7 +205,12 @@ impl Operandi {
     }
 
     /// Draws the open channel menu; a pick or a cancel closes it.
-    pub(super) fn schematic_channel_menu(&mut self, ui: &Ui, lines: &mut Vec<String>) {
+    pub(super) fn schematic_channel_menu(
+        &mut self,
+        ui: &Ui,
+        model: &Schematic,
+        lines: &mut Vec<String>,
+    ) {
         let Some(mut pick) = self.schematic.pick.take() else {
             return;
         };
@@ -208,6 +218,14 @@ impl Operandi {
         let pointer = ui.input(|i| i.pointer.latest_pos());
         let mut chosen = None;
         let mut released_on = None;
+        let mut wire_from = None;
+        // Each channel has a port dot to drag a wire from, unless the menu
+        // finishes a wire already (NG-178).
+        let dots = pick.line.is_none();
+        let scene = &self.editor.scene;
+        let colour = |name: &str| {
+            crate::node_canvas::port_looks::port_look(&item_channel_type(scene, pick.item, name)).0
+        };
         let shown = egui::Area::new(egui::Id::new("schematic-pick"))
             .fixed_pos(pick.at - vec2(MENU_UNDER, MENU_UNDER))
             .order(egui::Order::Foreground)
@@ -237,24 +255,50 @@ impl Operandi {
                                 ui.weak("No channels to add");
                             }
                             for row in &rows {
-                                let hit = menu_row(ui, row, pick.held, pointer);
+                                let dot = dots.then(|| (colour(&row.name), pick.input));
+                                let hit = menu_row(ui, row, pick.held, pointer, dot);
                                 if hit.clicked {
                                     chosen = Some(row.clone());
                                 }
                                 if hit.under_pointer {
                                     released_on = Some(row.clone());
                                 }
+                                if let Some(start) = hit.wire_from {
+                                    wire_from = Some((row.name.clone(), start));
+                                }
                             }
                         });
                 });
             });
-        let close = self.schematic_menu_settle(
-            ui,
-            &mut pick,
-            shown.response.rect,
-            released_on,
-            &mut chosen,
-        );
+        let menu = shown.response.rect;
+        if let Some((channel, start)) = wire_from {
+            let side = if pick.input {
+                Side::Input
+            } else {
+                Side::Output
+            };
+            self.schematic.menu_wire = Some(super::schematic_menu_wire::MenuWire {
+                from: crate::node_canvas::model::PortRef::new(
+                    format!("item:{}", pick.item),
+                    channel,
+                    side,
+                ),
+                start,
+            });
+        }
+        if self.schematic.menu_wire.is_some() {
+            self.schematic_paint_menu_wire(ui);
+            if ui.input(|i| i.pointer.primary_released()) {
+                let over_menu = pointer.is_some_and(|p| menu.contains(p));
+                if self.schematic_drop_menu_wire(model, over_menu, pointer, lines) {
+                    // Linked, or the other node's menu took over.
+                    return;
+                }
+            }
+            self.schematic.pick = Some(pick);
+            return;
+        }
+        let close = self.schematic_menu_settle(ui, &mut pick, menu, released_on, &mut chosen);
         if let Some(row) = chosen {
             lines.push(pick_line(&pick, &row.name));
         } else if !close {
@@ -308,21 +352,64 @@ struct RowHit {
     clicked: bool,
     /// The held press is over it: letting go picks it.
     under_pointer: bool,
+    /// A wire started from its dot, here on screen.
+    wire_from: Option<Pos2>,
 }
 
 /// One row: greyed with its reason when it doesn't fit (NG-179, UIC-92);
 /// while a press is held, lit when the pointer is over it, since the held
 /// pointer gives no hover of its own.
-fn menu_row(ui: &mut Ui, row: &PickRow, held: bool, pointer: Option<Pos2>) -> RowHit {
-    let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
-    let ahead = Rect::from_min_size(ui.cursor().min, size);
+///
+/// With `dot` (its colour, and whether it's an input), the channel has a
+/// port dot to drag a wire from: on the right for an output, on the left
+/// for an input, as on a node.
+fn menu_row(
+    ui: &mut Ui,
+    row: &PickRow,
+    held: bool,
+    pointer: Option<Pos2>,
+    dot: Option<(Color32, bool)>,
+) -> RowHit {
+    use super::schematic_menu_wire::{MENU_DOT_W, menu_dot};
+    let h = ui.spacing().interact_size.y;
+    let room = if dot.is_some() { MENU_DOT_W } else { 0. };
+    let ahead = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width() - room, h));
     let lit = held && row.refused.is_none() && pointer.is_some_and(|p| ahead.contains(p));
-    let button = ui.gated(
-        row.refused.as_deref(),
-        egui::Button::new(&row.name).frame(false).selected(lit),
-    );
+    let mut wire_from = None;
+    let name = |ui: &mut Ui| {
+        let w = ui.available_width() - room;
+        ui.allocate_ui(vec2(w, h), |ui| {
+            ui.set_width(w);
+            ui.gated(
+                row.refused.as_deref(),
+                egui::Button::new(&row.name).frame(false).selected(lit),
+            )
+        })
+        .inner
+    };
+    let mut dot_at = |ui: &mut Ui, colour: Color32| {
+        let d = menu_dot(ui, colour);
+        if d.drag_started() {
+            wire_from = Some(d.rect.center());
+        }
+    };
+    let button = ui
+        .horizontal(|ui| match dot {
+            Some((colour, true)) => {
+                dot_at(ui, colour);
+                name(ui)
+            }
+            Some((colour, false)) => {
+                let b = name(ui);
+                dot_at(ui, colour);
+                b
+            }
+            None => name(ui),
+        })
+        .inner;
     RowHit {
         clicked: button.clicked(),
         under_pointer: held && pointer.is_some_and(|p| button.rect.contains(p)),
+        wire_from,
     }
 }

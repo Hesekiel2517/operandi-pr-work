@@ -53,7 +53,11 @@ editor uses yet, which fails the build once it is no longer needed.
   per edge that has wires, on the edge facing its neighbours (free sides,
   NG-77, inputs only on upstream edges), a hollow dot on the default
   edge for each `Port::declared` port with no wire, plus the hover fan (`Fan`,
-  NG-78) of every port, or the ports that accept the wire being drawn.
+  NG-78) of every port, or the ports that accept the wire being drawn:
+  a fan port with a dot on the box gets a fan dot on top of it (the
+  painter labels it), the others are buttons under the box (`Dot::button`,
+  the "+" affordances). `CanvasInput::outside_wire` fans and hovers for a
+  wire the level drags from outside the canvas (the rig's channel menu).
   `ScreenGeometry::with_fan` / `port_dot` / `end_dot` read them; a wire
   leaves straight out of its dot's edge (`curve_between`, NG-130).
 - `paint.rs`: drawing. `paint_fan.rs` draws the fan's pills, the

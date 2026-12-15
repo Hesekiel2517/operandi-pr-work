@@ -5,10 +5,9 @@ use super::schematic_channel_pick::{ChannelPick, pick_line, pick_rows};
 use eframe::egui::{Key, Modifiers, PointerButton, Pos2};
 use operandi_core::nodes::graph_model::PortType;
 
-/// The fan dot sits this far from its pill's near edge: a 4-point dot,
-/// a 5-point gap and 5 points of padding (as `fan_dot` in the display
-/// tests).
-const PILL_TO_DOT: f32 = 14.;
+/// A "+" button's centre is this far from its word: the 4-point gap and
+/// the 7-point radius (`paint_fan::paint_button`).
+const WORD_TO_BUTTON: f32 = 11.;
 
 fn menu(rig: &Rig, item: u64, input: bool) -> ChannelPick {
     let _ = rig;
@@ -26,21 +25,21 @@ fn menu(rig: &Rig, item: u64, input: bool) -> ChannelPick {
 }
 
 impl Rig {
-    /// The "+" fan dot on one side of a compact node, from its pill: the
-    /// output's "+" is right of the node's middle, the input's left.
+    /// The "+" button on one side of a compact node, from its word: OUT
+    /// sits left of its button, IN right of it (Sylvain, 2026-12-15).
     fn plus_dot(&mut self, node: &str, output: bool) -> Pos2 {
         let middle = self.middle_of(node);
         self.hover(middle);
+        let word = if output { "OUT" } else { "IN" };
         let texts = self.texts();
         let (_, r) = texts
             .iter()
-            .filter(|(t, _)| t == "+")
-            .find(|(_, r)| (r.center().x > middle.x) == output)
-            .unwrap_or_else(|| panic!("no + on {node}: {texts:?}"));
+            .find(|(t, _)| t == word)
+            .unwrap_or_else(|| panic!("no {word} on {node}: {texts:?}"));
         if output {
-            Pos2::new(r.left() - PILL_TO_DOT, r.center().y)
+            Pos2::new(r.right() + WORD_TO_BUTTON, r.center().y)
         } else {
-            Pos2::new(r.right() + PILL_TO_DOT, r.center().y)
+            Pos2::new(r.left() - WORD_TO_BUTTON, r.center().y)
         }
     }
 
@@ -70,7 +69,11 @@ fn ng178_the_menu_offers_the_channels_not_on_that_side_and_filters_by_search() {
         .map(|r| r.name)
         .collect();
     assert!(names.iter().any(|n| n == "pos.Y"), "{names:?}");
-    assert!(!names.iter().any(|n| n == "pos.X"), "taken: {names:?}");
+    let taken = pick_rows(scene, &pick)
+        .into_iter()
+        .find(|r| r.name == "pos.X")
+        .expect("listed greyed");
+    assert!(taken.refused.is_some(), "already on that side");
     pick.search = "ROT".into();
     let names: Vec<String> = pick_rows(scene, &pick)
         .into_iter()
@@ -202,4 +205,69 @@ fn letting_go_of_plus_where_it_was_pressed_leaves_the_menu_open_for_a_click() {
     assert!(lines.is_empty(), "{lines:?}");
     let pick = rig.s.a.schematic.pick.clone().expect("still open");
     assert!(pick.input && !pick.held);
+}
+
+impl Rig {
+    /// The port dot drawn beside a menu channel: the small circle on that
+    /// channel's row.
+    fn menu_dot(&mut self, channel: &str) -> Pos2 {
+        let row = self
+            .texts()
+            .into_iter()
+            .find(|(t, _)| t == channel)
+            .map(|(_, r)| r)
+            .unwrap_or_else(|| panic!("no {channel} row"));
+        let (shapes, _) = self.frame(vec![]);
+        shapes
+            .iter()
+            .find_map(|s| match s {
+                eframe::egui::epaint::Shape::Circle(c)
+                    if (c.center.y - row.center().y).abs() < 3. && c.radius < 7. =>
+                {
+                    Some(c.center)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no dot on the {channel} row"))
+    }
+}
+
+#[test]
+fn a_channel_s_dot_in_the_menu_drags_a_wire_that_links_it_to_the_port_it_is_let_go_on() {
+    let mut rig = Rig::compact();
+    let (item, piece) = (rig.item(0), rig.piece_key());
+    let at = rig.plus_dot(&item, true);
+    rig.click_plus(at);
+    assert!(rig.s.a.schematic.pick.is_some(), "the OUT menu is open");
+    let dot = rig.menu_dot("pos.Y");
+    let step = dot + eframe::egui::vec2(20., 0.);
+    for events in [
+        vec![eframe::egui::Event::PointerMoved(dot)],
+        vec![button(dot, PointerButton::Primary, true, Modifiers::NONE)],
+        vec![eframe::egui::Event::PointerMoved(step)],
+        vec![],
+    ] {
+        rig.frame(events);
+    }
+    assert!(rig.s.a.schematic.menu_wire.is_some(), "a wire is drawn");
+    // The piece lights up the inputs that can take it; B is one.
+    let to = rig.fan_dot("B", false);
+    let mut lines = vec![];
+    for events in [
+        vec![eframe::egui::Event::PointerMoved(to)],
+        vec![button(to, PointerButton::Primary, false, Modifiers::NONE)],
+        vec![],
+    ] {
+        lines.extend(rig.frame(events).1);
+    }
+    let id = piece.trim_start_matches("piece:");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains(&format!("piece:{id}")) && l.contains("B=") && l.contains("pos.Y")),
+        "pos.Y wired into B: {lines:?} ({})",
+        rig.s.a.status
+    );
+    assert!(rig.s.a.schematic.menu_wire.is_none());
+    assert!(rig.s.a.schematic.pick.is_none(), "the menu closes");
 }

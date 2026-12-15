@@ -348,7 +348,12 @@ fn rig_box(
                 name: port.clone(),
                 side: side(output),
                 y,
-                label: Some(port.clone()),
+                // The "+" buttons read IN and OUT (Sylvain, 2026-12-15).
+                label: Some(match (port == ADD, output) {
+                    (true, false) => "IN".to_owned(),
+                    (true, true) => "OUT".to_owned(),
+                    _ => port.clone(),
+                }),
                 label_colour: None,
                 colour,
                 // "+" opens its channel menu on the press (it holds the
@@ -462,6 +467,7 @@ impl Operandi {
             nav: &PresetNav(&self.input_preferences),
             accepts: &accepts,
             tool: Some(self.schematic_tool()),
+            outside_wire: self.schematic.menu_wire.as_ref().map(|w| w.from.clone()),
         };
         let (pan, zoom) = self.schematic.view(page);
         let mut canvas_view = CanvasView {
@@ -484,6 +490,10 @@ impl Operandi {
         self.schematic_dropped_channels(ui, &shown, &built, page, view, lines);
         self.schematic_dropped_items(ui, &shown, page, view, lines);
         self.schematic_add_pressed(&shown, &view.schematic);
+        self.schematic.wire_target =
+            self.schematic.menu_wire.as_ref().and_then(|w| {
+                super::schematic_menu_wire::wire_target(w, shown.hover.port.as_ref())
+            });
         self.schematic_events(&shown, &built, page, view, &metrics, lines);
         self.schematic_hover(&shown, view);
         self.schematic_note(ui, &shown);
