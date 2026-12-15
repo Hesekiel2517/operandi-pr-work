@@ -31,6 +31,8 @@ const SCHEMATIC_RECTS: &str = "schematic-key-rects";
 const SCHEMATIC_PANEL_RECTS: &str = "schematic-panel-key-rects";
 /// UV clipboard shortcuts follow the pointer, including in a torn-off view.
 const UV_VIEW_RECTS: &str = "uv-view-key-rects";
+/// Where any tree list was drawn: its arrow keys walk its rows (#1473).
+const TREE_LIST_RECTS: &str = "tree-list-key-rects";
 
 /// Notes that the Items list (docked or a popover copy) covers `rect` this
 /// pass.
@@ -52,6 +54,18 @@ pub(crate) fn note_channels_list_rect(ctx: &Context, rect: Rect) {
 /// Notes that the Shader Tree covers `rect` this pass.
 pub(crate) fn note_shader_tree_rect(ctx: &Context, rect: Rect) {
     note_rect(ctx, SHADER_TREE_RECTS, rect);
+}
+
+/// Notes that a tree list (Items, Shader Tree, Groups ...) covers `rect`
+/// this pass (#1468, #1473).
+pub(crate) fn note_tree_list_rect(ctx: &Context, rect: Rect) {
+    note_rect(ctx, TREE_LIST_RECTS, rect);
+}
+
+/// Whether the pointer is over a tree list drawn this pass or the last:
+/// plain arrow keys walk its rows then, not the scene (#1473).
+pub(crate) fn pointer_over_tree_list(ctx: &Context) -> bool {
+    pointer_over(ctx, TREE_LIST_RECTS, 1)
 }
 
 pub(crate) fn note_uv_view_rect(ctx: &Context, rect: Rect) {
@@ -136,6 +150,9 @@ pub(crate) struct KeyScope {
     /// SS-U03: Escape's default Drop Cube fallback for Smooth Shift.
     pub(crate) smooth_shift_default_drop: Option<&'static (&'static str, &'static str)>,
     pub(crate) escape_drops_tool: bool,
+    /// The pointer is over a tree list, off the views: plain arrows are
+    /// the list's (#1473).
+    pub(crate) tree_list: bool,
 }
 
 /// One key press as the shortcut filter sees it.
@@ -248,6 +265,7 @@ impl Operandi {
                     && self.scene_focus_tab == Some(crate::panel_registry::PanelKind::Items)),
             smooth_shift_default_drop,
             escape_drops_tool: self.escape_drops_tool(),
+            tree_list: !pointer_over_view && pointer_over_tree_list(ctx),
         }
     }
 
@@ -315,6 +333,8 @@ impl Operandi {
                 || scope.pointer_over_view
                 || scope.over_panel)
             && (!press.digit || press.location == Some(binding.chord.contains("Numpad")))
+            // #1473: over a list, plain arrows walk its rows.
+            && !(scope.tree_list && press.modifiers.is_none() && is_arrow(press.key))
             && binding.matches(press.key, press.modifiers)
     }
 
@@ -375,6 +395,13 @@ impl Operandi {
         }
         event_commands
     }
+}
+
+fn is_arrow(key: Key) -> bool {
+    matches!(
+        key,
+        Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight
+    )
 }
 
 fn schematic_frame_line(command: &str) -> Option<&'static str> {
