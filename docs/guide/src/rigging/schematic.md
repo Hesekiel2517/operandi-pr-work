@@ -76,7 +76,7 @@ The Schematic moves like an orthographic 3D view, with the same keys from your n
 
 ## Select, move and cut
 
-- Click a node or a wire to select only it. Shift-click or Cmd-click (Ctrl-click on Windows and Linux) adds it to the selection, or takes it out if it's already selected. Click empty space to clear the selection.
+- Click a node or a wire to select only it. Shift-click or Cmd-click (Ctrl-click on Windows and Linux) adds it to the selection, or takes it out if it's already selected. Click empty space to clear the selection; the items whose nodes are on this page are deselected in the scene too, and other items stay selected.
 - Drag on empty space to select every node the box touches, with the wires between them. **Select: Box / Lasso** in the toolbar switches to a lasso, which selects the nodes whose middle you draw around. Hold Shift to add to the selection, or Cmd (Ctrl) to switch nodes in or out. Your choice of box or lasso is kept for next time.
 - Selecting an item's node selects the item in the scene too. Selecting a rig piece changes nothing in the scene.
 - Drag any selected node to move the whole selection, as one undo step.
