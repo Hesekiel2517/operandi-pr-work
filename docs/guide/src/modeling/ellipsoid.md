@@ -7,6 +7,8 @@
 
 ## How to use
 
+Use **(none)** or **Automatic** in the **Action Center** menu.
+
 1. Make sure the mesh you want to add to is selected in the **Items list**.
 2. Click **Ellipsoid** in the **Primitives** section of the **Create** tool tab.
 3. Drag in the **3D view**. The drag draws the ellipsoid's base flat on the
