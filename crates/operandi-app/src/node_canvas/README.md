@@ -40,6 +40,14 @@ editor uses yet, which fails the build once it is no longer needed.
 - `events.rs`: what the canvas reports (`CanvasEvent`). The canvas
   changes only its view; moves, wiring, deleting and menus are the
   level's, done with its existing commands.
+- `marking.rs` (node graph 1.6, One Schematic step 5B): what a box or
+  lasso drag selects, which wires a cut line crosses, and a box's
+  upstream or downstream chain; `CanvasTool` (box, lasso, cut) and
+  `SelectOp` (replace, add, toggle). A level opts in by passing a `tool`
+  (none: a drag on empty space pans, as before) and the style's
+  `group_moves` (a selected box drags the selection; Shift and Cmd+Shift
+  drag chains, reported as `MovedWith` before the dragged box's
+  `MoveEnded`) and `middle_cuts`. Only the rig Schematic opts in so far.
 - `paint.rs`: drawing.
 
 ## Gotchas
@@ -70,4 +78,5 @@ editor uses yet, which fails the build once it is no longer needed.
 `view_tests.rs`, `geometry_tests.rs`, `nav_tests.rs`, `gesture_tests.rs`
 (gestures frame by frame without egui), `gesture_options_tests.rs` (the
 board's options, each on and off), `style_tests.rs` and `canvas_tests.rs`
-(real egui input, and drawing odd models).
+(real egui input, and drawing odd models), `marking_tests.rs` (selection
+drags, the cut line and chain drags).

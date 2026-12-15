@@ -320,6 +320,13 @@ pub(crate) struct CanvasStyle {
     /// the pointer has taken it, so the level may apply the move only on
     /// `MoveEnded`.
     pub preview_move: bool,
+    /// Dragging a selected box moves every selected box; Shift+drag also
+    /// moves the boxes it feeds, Cmd+Shift+drag those that feed it
+    /// (NG-210, NG-210a). Off: only the box under the pointer moves.
+    pub group_moves: bool,
+    /// A middle-button drag the navigation leaves free draws the cut line
+    /// (NG-184a) instead of panning.
+    pub middle_cuts: bool,
     pub paint: PaintStyle,
 }
 
@@ -396,6 +403,8 @@ impl Default for CanvasStyle {
             keys: KeyFocus::Hovered,
             escape_cancels: false,
             preview_move: false,
+            group_moves: false,
+            middle_cuts: false,
             paint: PAINT,
         }
     }

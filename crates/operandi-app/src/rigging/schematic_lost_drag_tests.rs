@@ -185,9 +185,10 @@ fn a_node_drag_lost_while_hidden_does_not_move_the_node_on_the_next_drag() {
         "no place is saved for the lost drag: {ran:?}"
     );
     assert_eq!(rig.saved_piece_place(), PIECE);
-    // The empty drag pans the page 20 points left, node and all.
+    // The empty drag is a selection drag now (NG-162, One Schematic step
+    // 5B; it panned before): the page and the node stay put.
     let after = rig.corner(&piece);
-    assert_eq!(after, before - vec2(20., 0.));
+    assert_eq!(after, before);
 }
 
 #[test]

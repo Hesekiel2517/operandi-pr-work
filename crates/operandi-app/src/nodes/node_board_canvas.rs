@@ -144,6 +144,7 @@ pub(crate) fn board_canvas(
         style: &style,
         nav: &SimpleNav,
         accepts: &accepts,
+        tool: None,
     };
     // Value cells and padlocks are drawn with each box, so a box above
     // covers them as it covers the box (as the board did before the move).
@@ -529,6 +530,11 @@ fn act_on_events(
             CanvasEvent::BoxMoved { .. }
             | CanvasEvent::MoveEnded { .. }
             | CanvasEvent::DeleteKey { .. } => {}
+            // The board has no selection tool or group moves yet (node
+            // graph 1.6, One Schematic step 5B: the rig level first).
+            CanvasEvent::Marked { .. }
+            | CanvasEvent::Cut { .. }
+            | CanvasEvent::MovedWith { .. } => {}
         }
     }
 }

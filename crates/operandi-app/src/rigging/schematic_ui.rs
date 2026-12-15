@@ -12,7 +12,7 @@ use operandi_core::command_registry::{self as table, Area};
 use operandi_core::rig_schematic::{self, Schematic, WORLD, driver_projection};
 use operandi_core::schematic_layout::{ADD, Metrics};
 use operandi_core::schematic_pages::{self, PageId, PageView};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A wire's selection: the piece it belongs to and its port ("out" for
 /// a piece's output).
@@ -63,9 +63,15 @@ pub(crate) struct SchematicView {
     cache: Option<(u64, PageId, PageView)>,
     /// The canvas's gesture in progress (a node or wire drag, a pan).
     pub(super) canvas: crate::node_canvas::gesture::CanvasState,
-    /// The node last clicked (Delete takes it off the page, SC-41).
-    pub(super) selected_node: Option<String>,
-    pub(super) selected_wire: Option<WireSelection>,
+    /// The nodes and wires selected on the canvas, for the session
+    /// (NG-160..165; Delete takes the nodes off the page, SC-41).
+    pub(super) selected_nodes: BTreeSet<String>,
+    pub(super) selected_wires: BTreeSet<WireSelection>,
+    /// X was pressed: the next left-drag draws the cut line (NG-184a).
+    pub(crate) cut_armed: bool,
+    /// The toolbar's Delete was pressed: the canvas deletes the selection
+    /// on its next frame, where it knows the page.
+    pub(super) delete_requested: bool,
     /// A drop on an "add channel" port waits for a channel pick: the
     /// line to finish, with `{}` for the channel.
     pick: Option<(u64, String, Pos2)>,
@@ -90,6 +96,9 @@ pub(crate) struct SchematicView {
     /// A modifier just added from Add ▾: it is put on the page in the
     /// middle of the view once it exists.
     place_new_piece: bool,
+    /// Lines being folded into one undo step: the history mark before
+    /// the first and the step's name (`schematic_select::folded`).
+    fold: Option<(u64, String)>,
 }
 
 /// `operandi.rig.schematicFit`'s argument.
@@ -663,15 +672,7 @@ impl Operandi {
                 let only = ui.input(|i| i.modifiers.shift);
                 lines.push(format!("operandi.rig.schematicFit selected:{only}"));
             }
-            if let Some((piece, port)) = self.schematic.selected_wire.clone()
-                && ui
-                    .button("Delete Wire")
-                    .on_hover_text("Delete the selected wire (Delete)\noperandi.rig.unwire")
-                    .clicked()
-            {
-                lines.push(format!("operandi.rig.unwire piece:{piece} port:{{{port}}}"));
-                self.schematic.selected_wire = None;
-            }
+            self.schematic_select_buttons(ui, lines);
         });
     }
 
@@ -753,6 +754,19 @@ impl Operandi {
     }
 
     fn schematic_run_one(&mut self, l: &str) {
+        // Lines between the fold marks are one undo step (step 5B).
+        if let Some(label) = l.strip_prefix(super::schematic_select::FOLD_BEGIN) {
+            self.schematic.fold = Some((self.editor.history_mark(), label.to_owned()));
+            return;
+        }
+        if l == super::schematic_select::FOLD_END {
+            if let Some((mark, label)) = self.schematic.fold.take()
+                && self.editor.steps_since(mark) > 0
+            {
+                operandi_core::command_exec::fold_steps(&mut self.editor, mark, &label);
+            }
+            return;
+        }
         let before = self.editor.scene.animation.rig.workspaces.len();
         let pieces = self.editor.scene.animation.rig.pieces.len();
         self.execute(l);

@@ -122,6 +122,9 @@ pub struct UiPreferences {
     /// Where Compact's Tool Properties popover was left and its size, in
     /// points: x, y, width, height (Jason, 2026-11-28). Not on the page.
     pub tool_properties_popover: Option<[i32; 4]>,
+    /// Schematic selection drags draw a lasso instead of a box (node graph
+    /// spec NG-162, `operandi.graph.tool`). Off by default: box.
+    pub graph_lasso: bool,
 }
 
 /// A Never delay saved by test builds before Auto-Hide Tool Tabs: read as
@@ -147,6 +150,7 @@ impl Default for UiPreferences {
             compact_tooltip_ms: 250,
             stack_hold_ms: 350,
             tool_properties_popover: None,
+            graph_lasso: false,
         }
     }
 }

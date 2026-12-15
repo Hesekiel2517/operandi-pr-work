@@ -883,6 +883,9 @@ fn schematic_panels(r: &mut Commands) {
     on(r, &["operandi.graph.panels"], |a, _| {
         a.status = a.schematic_panels_text()
     });
+    on_words(r, &["operandi.graph.tool"], |a, c| {
+        a.graph_tool_command(c.rest)
+    });
 }
 
 /// Keys from scripts (`operandi.key.*`, key_commands.rs, IM-38).

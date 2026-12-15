@@ -227,3 +227,4 @@ These keys work only where the second column says, and there they win over the s
 | Select Input Items | Over the Channels panel · any mode | **I** |
 | Select Output Items | Over the Channels panel · any mode | **O** |
 | operandi.graph.levelUp | Over a Schematic · any mode | **Ctrl+Up Arrow** |
+| operandi.graph.tool value:cut | Over a Schematic · any mode | **X** |

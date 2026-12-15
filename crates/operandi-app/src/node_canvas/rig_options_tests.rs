@@ -54,6 +54,7 @@ fn drag_on_a(nav: &dyn CanvasNav) -> (Vec<CanvasEvent>, Vec2, f32) {
         style: &style,
         nav,
         accepts: &accepts,
+        tool: None,
         panel: PANEL,
     };
     let (from, to) = (pos2(40., 40.), pos2(90., 70.));
@@ -216,6 +217,7 @@ fn painted(model: &CanvasModel, style: &CanvasStyle, zoom: f32) -> Vec<Shape> {
                 style,
                 nav: &SimpleNav,
                 accepts: &accepts,
+                tool: None,
             };
             show(ui, &mut state, &mut view, &input);
         });

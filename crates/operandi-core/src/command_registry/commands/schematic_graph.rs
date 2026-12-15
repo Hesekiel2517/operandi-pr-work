@@ -19,6 +19,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .args(&[opt("on", ArgType::Choice(&["true", "false", "toggle"]), N, Some("toggle"))])
         .ui(),
+    script("operandi.graph.tool", Items, "What a left-drag on empty Schematic space does (NG-162, NG-184a): box or lasso selects (a user preference), cut arms the cut line for the next drag, which cuts every wire it crosses; cut again, or Esc, cancels it. X over a Schematic is cut.")
+        .operandi()
+        .args(&[arg("value", ArgType::Choice(&["box", "lasso", "cut"]), N)])
+        .example("operandi.graph.tool value:lasso")
+        .ui(),
     script("operandi.graph.newWindow", Items, "Opens another Schematic window at the level of the panel last used, with Follow selection off, so it keeps that level.")
         .operandi()
         .ui(),
