@@ -6750,6 +6750,16 @@ Built as an Operandi improvement (Jason, 2026-11-14), not a reference match.
   Provisional: a channel stored twice keeps its value when both agree;
   disagreeing values, unreadable CHNV vector types and unreadable ACTN value
   types refuse only a modeled owner's group. Are any of these unsafe?
+- **LXO-LEG-Q06** (2026-12-15, branch lxo-legacy-edge-weights) LEG-06
+  said to keep subdivision edge weights once Operandi can store them; it
+  can. Formats 2–4 now read a VMED SUBV map (dimension 1) with the format
+  16/17 layout (type, dimension, name, then point A, point B, weight) and
+  keep its weights as the mesh's edge weights, like the 16/17 reader:
+  zero is no weight, and weights on edges no polygon has are counted in a
+  note; an entry naming the same point twice is skipped silently.
+  Answered 2026-12-15 by spec subd-uv-colour-edgew EWL-01..03 (formats
+  3.0/4.0/4.1 confirmed; 2.x still assumed, EWL-Q1). Point subdivision
+  weights (SUBV on VMAP) are still left out with a note.
 - **LXO-OLD-Q01** (2026-11-14, branch lxoxide-borrow) LXO formats 2.x and
   3.x (Modo older than 8) are read by the format 4.x reader, mesh content
   only, using lxoxide (MIT, ea7ede6) as the reference for record layouts.
