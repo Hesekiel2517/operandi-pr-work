@@ -362,6 +362,7 @@ fn labelled_box() -> CanvasModel {
             title: "Noise".into(),
             header_h: 22.,
             look: BoxLook {
+                strip: None,
                 fill: Color32::from_gray(40),
                 header: Some(Color32::from_rgb(90, 60, 20)),
                 outline: Color32::from_gray(90),

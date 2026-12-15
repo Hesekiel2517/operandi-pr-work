@@ -1,5 +1,6 @@
 //! The egui side: `show` takes the rest of the panel, turns this frame's
 //! input into a `PointerFrame`, steps the gesture and draws.
+use super::dots::fan_ports;
 use super::events::{CanvasEvent, MoveEnd};
 use super::geometry::{Hits, ScreenGeometry};
 use super::gesture::{CanvasState, PointerFrame, Preview, StepInput};
@@ -90,6 +91,13 @@ pub(crate) fn show_with_box_extras(
         response.request_focus();
     }
     let frame = pointer_frame(ui, &response);
+    let fan = {
+        let t = view.transform(panel, input.style.anchor);
+        let base = ScreenGeometry::new(input.model, input.style, &t);
+        let pointer = frame.pos.filter(|_| frame.hovered);
+        let fan = state.next_fan(&base, pointer);
+        fan_ports(input.model, &fan, input.accepts)
+    };
     let cx = StepInput {
         model: input.model,
         style: input.style,
@@ -97,10 +105,18 @@ pub(crate) fn show_with_box_extras(
         accepts: input.accepts,
         tool: input.tool,
         panel,
+        fan: &fan,
     };
     let events = state.step(view, &cx, &frame);
     let transform = view.transform(panel, input.style.anchor);
-    let mut geo = ScreenGeometry::new(input.model, input.style, &transform);
+    // A gesture that started this frame takes the fan down (a move) or
+    // swaps it for the boxes that can take its wire.
+    let fan = {
+        let base = ScreenGeometry::new(input.model, input.style, &transform);
+        let pointer = frame.pos.filter(|_| frame.hovered);
+        fan_ports(input.model, &state.next_fan(&base, pointer), input.accepts)
+    };
+    let mut geo = ScreenGeometry::new(input.model, input.style, &transform).with_fan(fan);
     let preview = state.preview();
     if let (Preview::Move { id, to }, true) = (&preview, input.style.preview_move) {
         geo = geo.with_moved(id, *to);
@@ -182,7 +198,7 @@ fn pointer_frame(ui: &Ui, response: &Response) -> PointerFrame {
 fn overlay(geo: &ScreenGeometry, input: &CanvasInput, preview: &Preview, hover: &Hits) -> Overlay {
     match preview {
         Preview::Wire { from, at } => {
-            let Some(start) = geo.port_pos(from) else {
+            let Some(start) = geo.port_dot(from) else {
                 return Overlay::None;
             };
             // Only while the pointer is over the canvas (`hover` is empty
@@ -192,8 +208,9 @@ fn overlay(geo: &ScreenGeometry, input: &CanvasInput, preview: &Preview, hover: 
                     .drop_port_at(*at)
                     .is_some_and(|to| &to != from && !(input.accepts)(from, &to));
             Overlay::Wire {
-                from: start,
+                from: start.pos,
                 side: from.side,
+                edge: start.edge,
                 to: *at,
                 refused,
             }

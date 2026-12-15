@@ -32,6 +32,7 @@ impl Rig {
     fn new() -> Self {
         crate::anim_switch::set_for_test(true);
         let mut a = box_app();
+        a.ui_preferences.graph_compact = false;
         a.editor.scene.new_mesh().unwrap();
         let ids: Vec<u64> = a.editor.scene.items.iter().map(|i| i.id).collect();
         let (source, owner) = (ids[0], ids[1]);
