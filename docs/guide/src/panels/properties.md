@@ -69,6 +69,12 @@ You can use either effect on its own or both together. Press **F9** to render.
 - **Load a Backdrop image**. Select the **Backdrop** in **Items** and
   click its **Image** field. Open **Add Clip** and choose **(load image)…**.
   The picker accepts PNG, JPEG, TIFF, OpenEXR, HDR, TGA and BMP.
+- **Trace a Backdrop in front of the model**. Press **O** over a 3D view
+  to open its **Viewport Properties**, and on the **Visibility** tab turn
+  on **Backdrop Overlay** (under **Show Backdrop**). In that view the
+  picture now draws on top of the meshes and grid. Raise the Backdrop's
+  own **Transparency** to see the model through it, for example 50 %.
+  Other views keep the picture behind the meshes.
 - **Type an exact value**: click a field, type, and press **Return**.
   Fields take expressions, such as `250 mm` or `1 m/4`. A number typed
   after the shown value replaces it: `0 m` with `1` typed after it

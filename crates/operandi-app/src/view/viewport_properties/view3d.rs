@@ -27,6 +27,9 @@ pub(crate) const VIEW3D: &[(&str, &str)] = &[
     ("view3d.fillSelected", key::SELECTED_FILLING),
     ("view3d.outlineSelected", key::SELECTED_OUTLINE),
     ("view3d.showBackdrop", key::BACKDROPS),
+    // BD-77: an Operandi name until the command-name map has the
+    // reference's (docs/SPECIFICATION_QUESTIONS.md BD-Q16).
+    ("operandi.view3d.backdropOverlay", key::BACKDROP_OVERLAY),
     // An Operandi extra (Jason, 2026-11-14): hide the symmetry plane outline.
     ("operandi.view3d.showSymmetryPlane", key::SYMMETRY_PLANE),
     ("view3d.useTrackball", key::TRACKBALL),

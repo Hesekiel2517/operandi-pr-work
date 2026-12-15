@@ -1181,6 +1181,22 @@ New questions:
   Orthographic view and camera views keep world X/Y even when they show a
   Backdrop. The view is the one of the most recent captured point.
 
+### Backdrop Overlay BD-70..78 — 2026-12-14 (provisional readings)
+
+Spec: backdrop-overlay-2026-12-14 (#1415). Its open questions reuse the
+numbers BD-Q12..15; they are listed here as BD-Q12o..15o.
+
+- **BD-Q12o** The view's own background-imagery settings: not built; only
+  the Backdrop item's Transparency mixes an overlaid picture (as proposed).
+- **BD-Q13o** Clicking through an overlaid picture still picks the mesh
+  under it: the picture is display only.
+- **BD-Q14o** Perspective with Overlay on: pictures on top, as in the
+  axis views.
+- **BD-Q15o** Selection highlights (this frame's components, rollover,
+  dots) draw over an overlaid picture; cached wireframes go under it.
+- **BD-Q16o** The reference's command for the switch isn't in the name
+  map, so it is `operandi.view3d.backdropOverlay` for now.
+
 ## New primitives: Torus, Capsule, Arc, Tube — 2026-11-04 (provisional readings)
 
 Spec: specifications/new-primitives-2026-11-03 (NPR). All 36 oracles pass
