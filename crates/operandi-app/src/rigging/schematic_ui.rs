@@ -99,6 +99,8 @@ pub(crate) struct SchematicView {
     /// Lines being folded into one undo step: the history mark before
     /// the first and the step's name (`schematic_select::folded`).
     fold: Option<(u64, String)>,
+    /// The node expanded on a compact page (NG-76a), for the session.
+    pub(crate) expanded: Option<String>,
 }
 
 /// `operandi.rig.schematicFit`'s argument.
@@ -157,6 +159,11 @@ pub(crate) fn register(r: &mut Commands) {
 }
 
 impl SchematicView {
+    /// The page view last worked out for the shown page.
+    pub(crate) fn shown_page_view(&self) -> Option<&PageView> {
+        self.cache.as_ref().map(|(_, _, v)| v)
+    }
+
     pub(super) fn view(&self, page: PageId) -> (Vec2, f32) {
         self.views.get(&page).copied().unwrap_or((Vec2::ZERO, 1.))
     }
@@ -673,6 +680,7 @@ impl Operandi {
                 lines.push(format!("operandi.rig.schematicFit selected:{only}"));
             }
             self.schematic_select_buttons(ui, lines);
+            self.schematic_display_buttons(ui, lines);
         });
     }
 
