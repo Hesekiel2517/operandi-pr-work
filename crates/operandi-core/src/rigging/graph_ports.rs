@@ -1,0 +1,309 @@
+//! Nodegraph ports on the rig level (node graph plan 1.4, #1386; NG-64..69).
+//! A nodegraph port is a named connection point on the graph's surface
+//! that carries the value of one output (its source), so it can be picked
+//! up elsewhere without a wire running across the graph.
+//!
+//! This first part makes a port and places its receiving instance:
+//! dropping a wire from an output on empty background asks for a name and
+//! a scope (local or global; Sylvain, 2026-12-15), then
+//! `operandi.graph.ngPortAdd` saves the port on the rig (`Rig::graph_ports`,
+//! native v135) in one undo step. `operandi.graph.ngPortMove` moves an
+//! instance, `operandi.graph.ngPortRemove` deletes the port. The port is
+//! graph data: it never changes a result (NG-67).
+//!
+//! Provisional: giving instances (NG-189), binding again (NG-69), port
+//! links (NG-127d) and groups' scope (NG-66, NG-68) come next.
+
+use crate::Editor;
+use crate::Scene;
+use crate::rig_schematic;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// One nodegraph port (NG-64).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphPort {
+    pub id: u64,
+    /// Unique on the level.
+    pub name: String,
+    /// Global ports are also usable inside groups (NG-66); local is the
+    /// default.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub global: bool,
+    /// The source: the node key and output channel it was made from.
+    pub node: String,
+    pub channel: String,
+    /// Where it is drawn (NG-65).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instances: Vec<PortInstance>,
+}
+
+/// One drawn instance of a port, on one Schematic page.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortInstance {
+    /// The workspace (page) it's on.
+    pub workspace: u64,
+    pub x: f32,
+    pub y: f32,
+    /// The one instance wired from the source (NG-65).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub receiving: bool,
+}
+
+/// The canvas key of a port's instance: `ngport:<id>`.
+pub fn instance_key(port: u64) -> String {
+    format!("ngport:{port}")
+}
+
+/// The port id in an instance key.
+pub fn parse_key(key: &str) -> Option<u64> {
+    key.strip_prefix("ngport:")?.parse().ok()
+}
+
+/// The longest port name, in bytes, as other names in the scene.
+const MAX_NAME: usize = 1024;
+
+/// A port's default name: its source node's label and channel ("Camera 1
+/// pos.X"; NG-64).
+pub fn default_name(scene: &Scene, node: &str, channel: &str) -> String {
+    let model = rig_schematic::build(scene);
+    let label = model
+        .nodes
+        .iter()
+        .find(|n| n.key == node)
+        .map_or(node, |n| n.label.as_str());
+    let base = format!("{label} {channel}");
+    unique_name(scene, &base)
+}
+
+/// `base`, or `base 2`, `base 3`... the first not used on the level.
+pub fn unique_name(scene: &Scene, base: &str) -> String {
+    let taken = |n: &str| ports(scene).iter().any(|p| p.name == n);
+    if !taken(base) {
+        return base.to_owned();
+    }
+    (2..)
+        .map(|i| format!("{base} {i}"))
+        .find(|n| !taken(n))
+        .expect("an unused number")
+}
+
+/// The level's ports.
+pub fn ports(scene: &Scene) -> &[GraphPort] {
+    &scene.animation.rig.graph_ports
+}
+
+/// The port made from this output, if there is one.
+pub fn port_from<'a>(scene: &'a Scene, node: &str, channel: &str) -> Option<&'a GraphPort> {
+    ports(scene)
+        .iter()
+        .find(|p| p.node == node && p.channel == channel)
+}
+
+type Args = Map<String, Value>;
+
+fn text<'a>(a: &'a Args, name: &str) -> Result<Option<&'a str>, String> {
+    match a.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.trim())),
+        Some(_) => Err(format!("{name} is text")),
+    }
+}
+
+fn id_arg(a: &Args, name: &str) -> Result<Option<u64>, String> {
+    match a.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n.as_u64().map(Some).ok_or(format!("{name} is an id")),
+        Some(Value::String(s)) => s
+            .trim()
+            .parse()
+            .map(Some)
+            .map_err(|_| format!("{name} is an id")),
+        Some(_) => Err(format!("{name} is an id")),
+    }
+}
+
+/// `at:x/y`, a place on the page.
+fn at_arg(a: &Args) -> Result<[f32; 2], String> {
+    let at = text(a, "at")?.ok_or("Give at:x/y")?;
+    let bad = || format!("at is x/y, such as 40/60, not {at}");
+    let (x, y) = at.split_once('/').ok_or_else(bad)?;
+    let (x, y): (f32, f32) = (
+        x.trim().parse().map_err(|_| bad())?,
+        y.trim().parse().map_err(|_| bad())?,
+    );
+    if x.is_finite() && y.is_finite() {
+        Ok([x, y])
+    } else {
+        Err(bad())
+    }
+}
+
+fn scope_arg(a: &Args) -> Result<bool, String> {
+    match text(a, "scope")?.map(str::to_ascii_lowercase).as_deref() {
+        None | Some("local") => Ok(false),
+        Some("global") => Ok(true),
+        Some(s) => Err(format!("scope is local or global, not {s}")),
+    }
+}
+
+fn port_arg(e: &Editor, a: &Args) -> Result<u64, String> {
+    let id = id_arg(a, "port")?.ok_or("Give port (its id)")?;
+    if ports(&e.scene).iter().any(|p| p.id == id) {
+        Ok(id)
+    } else {
+        Err(format!("No nodegraph port {id}"))
+    }
+}
+
+fn port_mut(scene: &mut Scene, id: u64) -> &mut GraphPort {
+    scene
+        .animation
+        .rig
+        .graph_ports
+        .iter_mut()
+        .find(|p| p.id == id)
+        .expect("checked")
+}
+
+/// A new port's name: given, or the default; never empty, too long or
+/// already used.
+fn name_arg(e: &Editor, a: &Args, node: &str, channel: &str) -> Result<String, String> {
+    let name = match text(a, "name")?.filter(|s| !s.is_empty()) {
+        Some(n) => n.to_owned(),
+        None => default_name(&e.scene, node, channel),
+    };
+    if name.len() > MAX_NAME {
+        return Err(format!("A port name is at most {MAX_NAME} bytes"));
+    }
+    if ports(&e.scene).iter().any(|p| p.name == name) {
+        return Err(format!(
+            "There is already a nodegraph port named \"{name}\""
+        ));
+    }
+    Ok(name)
+}
+
+/// The new port's source: an output that exists on the rig level and
+/// isn't already a port's source (NG-188 places another instance of
+/// that one instead).
+fn source_args(e: &Editor, a: &Args) -> Result<(String, String), String> {
+    let node = text(a, "node")?.ok_or("Give node (item:<id> or piece:<id>)")?;
+    let channel = text(a, "channel")?
+        .filter(|c| !c.is_empty())
+        .ok_or("Give channel")?;
+    let model = rig_schematic::build_with_drivers(&e.scene, &e.eval.driver_catalog());
+    let found = model.nodes.iter().find(|n| n.key == node);
+    let Some(n) = found else {
+        return Err(format!("No node {node} on the rig level"));
+    };
+    if !n.outputs.iter().any(|o| o == channel) {
+        return Err(format!("{} has no output {channel}", n.label));
+    }
+    if let Some(p) = port_from(&e.scene, node, channel) {
+        return Err(format!(
+            "{} {channel} already feeds the nodegraph port \"{}\"",
+            n.label, p.name
+        ));
+    }
+    Ok((node.to_owned(), channel.to_owned()))
+}
+
+fn workspace_arg(e: &Editor, a: &Args) -> Result<u64, String> {
+    let id = id_arg(a, "workspace")?.ok_or("Give workspace (its id)")?;
+    if e.scene.animation.rig.workspaces.iter().any(|w| w.id == id) {
+        Ok(id)
+    } else {
+        Err(format!("No workspace {id}"))
+    }
+}
+
+/// `operandi.graph.ngPortAdd`, `ngPortMove`, `ngPortRemove`, `ngPortSet`.
+pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<crate::Command>, String> {
+    match name {
+        "operandi.graph.ngPortAdd" => {
+            let ws = workspace_arg(e, a)?;
+            let (node, channel) = source_args(e, a)?;
+            let label = name_arg(e, a, &node, &channel)?;
+            let global = scope_arg(a)?;
+            let [x, y] = at_arg(a)?;
+            e.anim_step("New Nodegraph Port", |e| {
+                if e.scene.next_id >= u64::MAX - 1 {
+                    return Err("Scene item/identity budget exhausted".into());
+                }
+                let id = e.scene.next_id;
+                e.scene.next_id += 1;
+                e.scene.animation.rig.graph_ports.push(GraphPort {
+                    id,
+                    name: label,
+                    global,
+                    node,
+                    channel,
+                    instances: vec![PortInstance {
+                        workspace: ws,
+                        x,
+                        y,
+                        receiving: true,
+                    }],
+                });
+                Ok(true)
+            })?;
+        }
+        "operandi.graph.ngPortMove" => {
+            let id = port_arg(e, a)?;
+            let ws = workspace_arg(e, a)?;
+            let [x, y] = at_arg(a)?;
+            e.anim_step("Move Nodegraph Port", |e| {
+                let p = port_mut(&mut e.scene, id);
+                let Some(i) = p.instances.iter_mut().find(|i| i.workspace == ws) else {
+                    return Err("That port has no instance on this workspace".into());
+                };
+                let changed = i.x != x || i.y != y;
+                (i.x, i.y) = (x, y);
+                Ok(changed)
+            })?;
+        }
+        "operandi.graph.ngPortSet" => {
+            let id = port_arg(e, a)?;
+            let rename = match text(a, "name")? {
+                Some("") => return Err("A port name can't be empty".into()),
+                Some(n) if n.len() > MAX_NAME => {
+                    return Err(format!("A port name is at most {MAX_NAME} bytes"));
+                }
+                Some(n) if ports(&e.scene).iter().any(|p| p.name == n && p.id != id) => {
+                    return Err(format!("There is already a nodegraph port named \"{n}\""));
+                }
+                other => other.map(str::to_owned),
+            };
+            let scope = a.contains_key("scope").then(|| scope_arg(a)).transpose()?;
+            e.anim_step("Edit Nodegraph Port", |e| {
+                let p = port_mut(&mut e.scene, id);
+                let before = p.clone();
+                if let Some(n) = rename {
+                    p.name = n;
+                }
+                if let Some(g) = scope {
+                    p.global = g;
+                }
+                Ok(*p != before)
+            })?;
+        }
+        "operandi.graph.ngPortRemove" => {
+            let id = port_arg(e, a)?;
+            e.anim_step("Delete Nodegraph Port", |e| {
+                e.scene.animation.rig.graph_ports.retain(|p| p.id != id);
+                Ok(true)
+            })?;
+        }
+        _ => return Err(format!("Unknown command {name}")),
+    }
+    Ok(None)
+}
+
+/// `operandi.graph.ngPorts`: the level's nodegraph ports as JSON.
+pub fn answer(e: &Editor, name: &str, _: &Args) -> Option<Result<String, String>> {
+    (name == "operandi.graph.ngPorts")
+        .then(|| serde_json::to_string(ports(&e.scene)).map_err(|e| e.to_string()))
+}

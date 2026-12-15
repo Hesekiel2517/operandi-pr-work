@@ -80,6 +80,10 @@ pub(crate) struct SchematicView {
     /// the canvas last frame.
     pub(super) menu_wire: Option<super::schematic_menu_wire::MenuWire>,
     pub(super) wire_target: Option<crate::node_canvas::model::PortRef>,
+    /// A nodegraph port being named (NG-188), and the canvas's last
+    /// page-to-screen transform, to place one from a menu wire.
+    pub(super) port_draft: Option<super::schematic_ng_ports::PortDraft>,
+    pub(super) transform: Option<crate::node_canvas::view::Transform>,
     /// What the right-click menu is for (a node key, or "" for the page).
     pub(super) menu: Option<(String, Pos2)>,
     /// A workspace name being typed: (renaming which, the text).
@@ -839,6 +843,7 @@ impl Operandi {
     ) {
         self.schematic_context_menu(ui, view, page, lines);
         self.schematic_channel_menu(ui, &view.schematic, lines);
+        self.schematic_port_dialog(ui, view, page, lines);
         self.schematic_workspace_prompt(ui, lines);
         self.schematic_expression_prompt(ui, lines);
     }

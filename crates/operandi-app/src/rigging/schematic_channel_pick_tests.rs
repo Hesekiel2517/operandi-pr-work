@@ -271,3 +271,78 @@ fn a_channel_s_dot_in_the_menu_drags_a_wire_that_links_it_to_the_port_it_is_let_
     assert!(rig.s.a.schematic.menu_wire.is_none());
     assert!(rig.s.a.schematic.pick.is_none(), "the menu closes");
 }
+
+#[test]
+fn ng188_a_menu_wire_let_go_on_empty_background_asks_for_a_nodegraph_port() {
+    let mut rig = Rig::compact();
+    let item = rig.item(0);
+    let at = rig.plus_dot(&item, true);
+    rig.click_plus(at);
+    let dot = rig.menu_dot("pos.Y");
+    let empty = dot + eframe::egui::vec2(120., 140.);
+    for events in [
+        vec![eframe::egui::Event::PointerMoved(dot)],
+        vec![button(dot, PointerButton::Primary, true, Modifiers::NONE)],
+        vec![eframe::egui::Event::PointerMoved(empty)],
+        vec![],
+        vec![button(empty, PointerButton::Primary, false, Modifiers::NONE)],
+        vec![],
+    ] {
+        rig.frame(events);
+    }
+    let draft = rig
+        .s
+        .a
+        .schematic
+        .port_draft
+        .clone()
+        .expect("the port dialog opens");
+    assert_eq!(
+        (draft.from.node.0.as_str(), draft.from.port.as_str()),
+        (item.as_str(), "pos.Y")
+    );
+    assert!(!draft.global, "local by default");
+    assert!(rig.texts().iter().any(|(t, _)| t == "New nodegraph port"));
+    // Global, then Enter creates it where the wire was let go.
+    rig.s.a.schematic.port_draft.as_mut().unwrap().global = true;
+    let lines = rig.frame(vec![key(Key::Enter)]).1;
+    let add = lines
+        .iter()
+        .find(|l| l.starts_with("operandi.graph.ngPortAdd"))
+        .unwrap_or_else(|| panic!("a port is made: {lines:?}"));
+    assert!(add.contains(&format!("node:{item}")), "{add}");
+    assert!(add.contains("pos.Y") && add.contains("scope:global"), "{add}");
+    assert!(!add.contains("refused"), "{add} ({})", rig.s.a.status);
+    let ports = &rig.s.a.editor.scene.animation.rig.graph_ports;
+    assert_eq!(ports.len(), 1, "{lines:?}");
+    assert!(ports[0].global && ports[0].instances[0].receiving);
+    // Its instance is drawn on the page, under its name (NG-127c).
+    let name = ports[0].name.clone();
+    rig.frame(vec![]);
+    assert!(
+        rig.texts().iter().any(|(t, _)| *t == name),
+        "{name} on the page: {:?}",
+        rig.texts()
+    );
+    assert!(rig.s.a.schematic.port_draft.is_none(), "the dialog closes");
+}
+
+#[test]
+fn ng188_esc_closes_the_port_dialog_and_changes_nothing() {
+    let mut rig = Rig::compact();
+    let item = rig.item(0);
+    rig.s.a.schematic.port_draft = Some(super::schematic_ng_ports::PortDraft {
+        from: crate::node_canvas::model::PortRef::new(
+            &item,
+            "pos.Y",
+            crate::node_canvas::model::Side::Output,
+        ),
+        at: [0., 0.],
+        screen: Pos2::new(200., 200.),
+        name: "Lift".into(),
+        global: false,
+    });
+    let lines = rig.frame(vec![key(Key::Escape)]).1;
+    assert!(lines.is_empty(), "{lines:?}");
+    assert!(rig.s.a.schematic.port_draft.is_none());
+}

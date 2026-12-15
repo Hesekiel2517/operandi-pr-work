@@ -40,6 +40,7 @@ pub(crate) mod schematic_kit_wire_tests;
 pub(crate) mod schematic_lost_drag_tests;
 pub(crate) mod schematic_menu_list;
 pub(crate) mod schematic_menu_wire;
+pub(crate) mod schematic_ng_ports;
 #[cfg(test)]
 pub(crate) mod schematic_port_hover_tests;
 pub(crate) mod schematic_select;

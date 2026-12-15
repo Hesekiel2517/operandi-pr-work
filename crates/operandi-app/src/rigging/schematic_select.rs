@@ -201,12 +201,26 @@ impl Operandi {
         lines: &mut Vec<String>,
     ) {
         let wires = std::mem::take(&mut self.schematic.selected_wires);
-        let nodes: Vec<String> = std::mem::take(&mut self.schematic.selected_nodes)
+        let picked = std::mem::take(&mut self.schematic.selected_nodes);
+        // Selected nodegraph port instances delete their port (NG-69).
+        let ports: Vec<u64> = picked
+            .iter()
+            .filter_map(|k| operandi_core::rigging::graph_ports::parse_key(k))
+            .collect();
+        let nodes: Vec<String> = picked
             .into_iter()
             .filter(|k| view.positions.contains_key(k))
             .collect();
         let mut out: Vec<String> = wires.iter().map(unwire_line).collect();
         let mut status = vec![];
+        if !ports.is_empty() {
+            out.extend(
+                ports
+                    .iter()
+                    .map(|id| format!("operandi.graph.ngPortRemove port:{id}")),
+            );
+            status.push(format!("deleted {} nodegraph port(s)", ports.len()));
+        }
         if !wires.is_empty() {
             status.push(format!("deleted {} wire(s)", wires.len()));
         }

@@ -77,6 +77,15 @@ The Schematic moves like an orthographic 3D view, with the same keys from your n
 - Drag a node to move it. Its new place is saved with the scene, and the move is one undo step.
 - Click an item's node to select the item.
 
+## Nodegraph ports
+
+A nodegraph port carries the value of one output across the page, so other nodes can use it without a long wire.
+
+- Drag a wire from an output (or from a channel's dot in a node's **OUT** menu) and let go on empty background. A small window asks for the port's **name** (it starts as the node and channel, such as "Camera 1 pos.X") and whether it is **Local** (used on this level only) or **Global** (also inside the groups on this level). **Create** (or Enter) makes it where you let go, in one undo step; **Cancel** or Esc changes nothing.
+- The port is drawn as a small box with its name, its dot wired from the output it carries and ringed with a dashed circle; a global port's ring is wider.
+- Drag it to move it. Select it and press Delete to delete the port.
+- Using a port from other nodes comes next.
+
 ## Select, move and cut
 
 - Click a node or a wire to select only it. Shift-click or Cmd-click (Ctrl-click on Windows and Linux) adds it to the selection, or takes it out if it's already selected. Click empty space to clear the selection; the items whose nodes are on this page are deselected in the scene too, and other items stay selected.

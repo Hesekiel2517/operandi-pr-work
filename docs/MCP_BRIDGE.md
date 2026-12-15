@@ -1095,6 +1095,11 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `at` (string): x/y on the page for items not on it yet.
   - `as` (string): output (the default) or input.
 - **`operandi.graph.map`** — Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. The mapping is the node's, the same on every Schematic page. Refused with the reason when it would loop, is already mapped, or would remove a locked wire.
+- **`operandi.graph.ngPortAdd`** — Make a nodegraph port from an output and place its receiving instance on a workspace, one undo step (name, scope local/global, at x/y).
+- **`operandi.graph.ngPortMove`** — Move a nodegraph port's instance on a workspace, one undo step.
+- **`operandi.graph.ngPortRemove`** — Delete a nodegraph port and its instances, one undo step.
+- **`operandi.graph.ngPortSet`** — Rename a nodegraph port or change its scope, one undo step.
+- **`operandi.graph.ngPorts`** — Read the nodegraph ports as JSON.
   - `level` (string): The graph level; only rig for now (the default).
   - `node` (string, required): The item node: item:<id>.
   - `channel` (string, required): The channel: pos, pos.X, world, or a user channel's name.

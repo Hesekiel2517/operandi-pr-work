@@ -62,6 +62,15 @@ impl Operandi {
     ) -> bool {
         let wire = self.schematic.menu_wire.take();
         let target = self.schematic.wire_target.take();
+        // An output's wire let go on empty background offers a new
+        // nodegraph port (NG-188).
+        if let (Some(w), None, false, Some(at), Some(t)) =
+            (&wire, &target, over_menu, pointer, self.schematic.transform)
+            && w.from.side == Side::Output
+        {
+            self.schematic_port_draft(&w.from, at, t);
+            return true;
+        }
         let (Some(wire), Some(to), false) = (wire, target, over_menu) else {
             return false;
         };
