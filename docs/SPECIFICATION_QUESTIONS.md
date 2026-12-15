@@ -662,10 +662,13 @@ Not built:
   by shared edges) that holds both kinds is subdivided as all Catmull-Clark
   at the Catmull-Clark level, so it stays closed. Regions of one kind keep
   their own rule and level. Not tested against SDV-O-MIX-subd3-psub3-L1.
-- SDV-Q06: Freeze keeps UVs as a linear subdivision per polygon (SDV-15);
-  multi-quad island smoothing, Linear UVs and UV Boundary Rule are open.
-  Freeze drops weights on frozen edges; Face polygons' edges keep theirs
-  (EW-10).
+- SDV-Q06: answered by spec subd-uv-colour-edgew-2026-12-15 (SUV-01..07)
+  and built: the display surface, its patches and Freeze smooth UVs on the
+  UV mesh (seams cut it), UV corners pin per SUV-04/05, Linear UVs and UV
+  Boundary Rule are mesh settings. Provisional: SUV-Q1 (extraordinary
+  points and n-gons on the UV mesh use the kind's own rule), SUV-Q2 (no
+  edge weights on the UV mesh). Freeze drops weights on frozen edges; Face
+  polygons' edges keep theirs (EW-10).
 
 - **SDV-02, active mesh scope.** The maintainer clarified that with no selection, Tab toggles every polygon of the active mesh only. Both subdivision shortcuts use the same scope. Empty meshes, line elements and stack results outside Edit Base Mesh are skipped.
 - **PF-10, Tab is Catmull-Clark (approved departure, Jason 2026-12-14).** The factory keys are swapped: Tab toggles Catmull-Clark and Shift+Tab toggles Subdivision, the reverse of the reference. Only the factory map changed; a key the user set themselves still wins. *Decided; not a research question.*
