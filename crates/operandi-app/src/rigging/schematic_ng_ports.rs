@@ -9,6 +9,7 @@
 //! a global port's ring is wider. It moves like a node and Delete removes
 //! the port.
 
+use crate::controls::unavailable::Gate;
 use crate::node_canvas::canvas::BoxFrame;
 use crate::node_canvas::model::{
     BoxId, BoxLook, CanvasBox, Display, Port, PortDrag, PortRef, Side, Wire,
@@ -348,7 +349,10 @@ impl Operandi {
                     });
                     let empty = draft.name.trim().is_empty();
                     ui.horizontal(|ui| {
-                        let ok = ui.add_enabled(!empty, egui::Button::new("Create"));
+                        let ok = ui.gated(
+                            empty.then_some("Give the port a name"),
+                            egui::Button::new("Create"),
+                        );
                         create = ok.clicked();
                         close = ui.button("Cancel").clicked();
                     });
