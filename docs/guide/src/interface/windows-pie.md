@@ -13,7 +13,9 @@ A zone's button is lit while the zone is open. Pick it again to close the zone. 
 
 You can also use the three small buttons at the right end of the top bar, one each for the **Left**, **Lower** and **Right Viewport**. Each shows a window with that side filled in. Click one to open its zone, and click it again to close it. A button is lit while its zone is open. The buttons stay in the top bar even when every zone is hidden, so one click brings a zone back.
 
-Hover over a zone button to see its name and any shortcuts you mapped to it. Press **F1**, then click a zone button to open this guide page.
+Each button has a shortcut on the number pad: **Cmd+4** for the Left Viewport, **Cmd+2** for the Lower Viewport and **Cmd+6** for the Right Viewport (**Ctrl** on Windows and Linux). Only the number pad keys work; the number keys above the letters keep their own jobs. On Windows and Linux, Num Lock must be on.
+
+Hover over a zone button to see its name and its shortcuts, including any you mapped to it yourself. To change the keys, look for the zone lines (operandi.layout.zone) in Edit > Input Map. Press **F1**, then click a zone button to open this guide page.
 
 | Zone | Where | Shows at first |
 | --- | --- | --- |

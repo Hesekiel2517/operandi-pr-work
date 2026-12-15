@@ -26,6 +26,7 @@ pub(crate) mod scrub;
 #[cfg(test)]
 pub(crate) mod scrub_tests;
 pub(crate) mod tree_list;
+pub(crate) mod tree_list_keys;
 #[cfg(test)]
 pub(crate) mod tree_list_tests;
 pub(crate) mod typography;
