@@ -329,6 +329,13 @@ fn rig_box(
     // Items take new channels through their "+" port, on either side.
     let add_port = [ADD.to_owned()];
     let add: &[String] = if n.piece { &[] } else { &add_port };
+    // Channels the user mapped (NG-128b): removable while unwired.
+    let map = (!n.piece)
+        .then(|| operandi_core::rigging::rig_node_maps::map_of(look.scene, n.id))
+        .flatten();
+    let mapped = |port: &String, output: bool| {
+        map.is_some_and(|m| if output { &m.outputs } else { &m.inputs }.contains(port))
+    };
     let mut ports = Vec::new();
     for (output, list) in [(false, &n.inputs), (true, &n.outputs)] {
         for port in list.iter().chain(add) {
@@ -352,6 +359,7 @@ fn rig_box(
                     PortDrag::None
                 },
                 drops_ignored: false,
+                removable: mapped(port, output),
             });
         }
     }
@@ -636,6 +644,13 @@ impl Operandi {
                         continue;
                     }
                     self.schematic_clicked(hits, built, mods, lines);
+                }
+                // NG-128b: the ✕ beside an unwired mapped channel unmaps it.
+                CanvasEvent::RemovePort(port) => {
+                    lines.push(format!(
+                        "operandi.graph.map node:{} channel:{{{}}} as:none",
+                        port.node.0, port.port
+                    ));
                 }
                 CanvasEvent::DoubleClicked(hits) => {
                     if let Some(line) = self.schematic_bring_beside(view, metrics, page, hits) {
