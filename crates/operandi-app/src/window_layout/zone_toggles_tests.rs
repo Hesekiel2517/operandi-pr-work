@@ -230,3 +230,58 @@ fn the_toggles_need_no_undo_step() {
         history
     );
 }
+
+/// Press and release keypad (or main-row) `digit` with `modifiers`.
+fn digit_press(a: &mut Operandi, ctx: &Context, digit: u8, keypad: bool, modifiers: Modifiers) {
+    let key = Key::from_name(&digit.to_string()).unwrap();
+    for pressed in [true, false] {
+        a.native_numbers = vec![native::NumberKey {
+            digit,
+            keypad,
+            pressed,
+        }];
+        let event = Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        draw(a, ctx, SIZE, vec![event]);
+    }
+    frames(a, ctx, 2);
+}
+
+/// Jason 2026-12-15: Cmd+keypad 4 / 2 / 6 (Ctrl off macOS) show and hide
+/// the Left, Lower and Right zones like their buttons; the main row's
+/// Cmd+4/2/6 keep their own jobs, and the tooltip names the key (UIC-04).
+#[test]
+fn cmd_keypad_4_2_6_toggle_the_left_lower_and_right_zones() {
+    use crate::input_devices::key_dispatch::KeyPress;
+    let (mut a, ctx) = app();
+    let cmd = input::chord("Cmd+Numpad4").unwrap().0;
+    for (zone, digit) in [(Zone::Left, 4), (Zone::Lower, 2), (Zone::Right, 6)] {
+        // The main row's key (a pie off macOS) never runs the zone line.
+        let scope = a.key_scope(&ctx);
+        let main_row = KeyPress {
+            key: Key::from_name(&digit.to_string()).unwrap(),
+            modifiers: cmd,
+            digit: true,
+            location: Some(false),
+        };
+        let commands = a.key_event_commands(&scope, main_row);
+        assert!(!commands.contains(&zone.line()), "{zone:?}: {commands:?}");
+        let was = open(&a, zone);
+        digit_press(&mut a, &ctx, digit, true, cmd);
+        assert_eq!(open(&a, zone), !was, "{zone:?}: {}", a.status);
+        digit_press(&mut a, &ctx, digit, true, cmd);
+        assert_eq!(open(&a, zone), was, "{zone:?}: {}", a.status);
+    }
+    ctx.style_mut(|s| {
+        s.interaction.tooltip_delay = 0.;
+        s.interaction.show_tooltips_only_when_still = false;
+    });
+    a.input_preferences.options.tooltip_delay = 0.;
+    let tip = tooltip_text(&mut a, &ctx, Zone::Left);
+    assert!(tip.contains(&input::display_chord("Cmd+Numpad4")), "{tip}");
+}
