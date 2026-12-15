@@ -241,3 +241,71 @@ fn layout_2025_connected_surface() {
     let reopened = crate::persistence::decode(&crate::persistence::encode(scene).unwrap()).unwrap();
     assert!((input(&reopened, Input::Roughness) - 0.1).abs() < 1e-5);
 }
+
+#[test]
+fn explicit_export_keeps_source_and_writes_evaluated_material() {
+    assert_eq!(script_export_format("LWO3"), Some(ExportFormat::Lwo3));
+    assert_eq!(export_format_of_path("a.lwo"), Some(ExportFormat::Lwo));
+    let scene = import_bytes(&object(&surface("paint", false)), "wired").scene;
+    let before = crate::persistence::encode(&scene).unwrap();
+    let path = scratch("modern").join("object.lwo");
+    let report = export(&path, &scene, ExportFormat::Lwo3).unwrap();
+    assert!(report.notes.iter().any(|s| s.contains("Source networks")));
+    assert_eq!(&fs::read(&path).unwrap()[8..12], b"LWO3");
+    assert_eq!(before, crate::persistence::encode(&scene).unwrap());
+    let read = import(&path).unwrap().scene;
+    assert!((input(&read, Input::Roughness) - 0.8).abs() < 1e-5);
+    assert!((input(&read, Input::Metallic) - 0.7).abs() < 1e-5);
+    assert!(item(&read, "Body").mesh.faces[0].smooth);
+}
+
+#[test]
+fn mirrored_layer_keeps_sparse_corner_normals() {
+    let mut scene = import_bytes(&object(&surface("paint", true)), "normals").scene;
+    scene
+        .items
+        .iter_mut()
+        .find(|i| i.name == "Body")
+        .unwrap()
+        .transform
+        .scale
+        .x = -2.;
+    let path = scratch("normal-out").join("normals.lwo");
+    export(&path, &scene, ExportFormat::Lwo3).unwrap();
+    let read = import(&path).unwrap().scene;
+    let row = &item(&read, "Body").mesh.attributes.corner_normals["Normals"][0];
+    assert_eq!(
+        row.normals().collect::<Vec<_>>(),
+        [Some(-DVec3::X), Some(-DVec3::Z), None]
+    );
+}
+
+#[test]
+fn empty_export_preserves_existing_file() {
+    let path = scratch("empty").join("existing.lwo");
+    fs::write(&path, b"original").unwrap();
+    assert!(export(&path, &Scene::default(), ExportFormat::Lwo3).is_err());
+    assert_eq!(fs::read(path).unwrap(), b"original");
+}
+
+#[test]
+#[ignore = "Set OPERANDI_LWO3_SCENE to a generated QA .opscene and OPERANDI_LWO3_OUT to a fresh output path for Layout 2025"]
+fn layout_2025_export_probe() {
+    let scene = crate::persistence::decode(
+        &fs::read(std::env::var_os("OPERANDI_LWO3_SCENE").unwrap()).unwrap(),
+    )
+    .unwrap();
+    let path = PathBuf::from(std::env::var_os("OPERANDI_LWO3_OUT").unwrap());
+    assert!(!path.exists());
+    export(&path, &scene, ExportFormat::Lwo3).unwrap();
+    let read = import(&path).unwrap().scene;
+    assert!((input(&read, Input::Roughness) - input(&scene, Input::Roughness)).abs() < 1e-5);
+    let body = item(&read, "Body");
+    assert_eq!(body.mesh.uv_maps, item(&scene, "Body").mesh.uv_maps);
+    assert!(
+        body.mesh
+            .attributes
+            .corner_normals
+            .contains_key("TestNormals")
+    );
+}

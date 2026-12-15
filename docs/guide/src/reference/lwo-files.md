@@ -1,7 +1,7 @@
-<!-- help-ids: scene.importReference format:lwo, scene.saveAs format:lwo ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: scene.importReference format:lwo, scene.saveAs format:lwo, scene.saveAs format:lwo3 ; template: concept ; since: 0.1.0 -->
 # LWO files
 
-**File > Import…** and **File > Open…** read LWO object files (`.lwo`): every layer as an item, with its pivot, parent, maps and surfaces. **File > Export ▸ LWO (.lwo)** writes LWO2. Save an **.opscene** copy to keep imported LWO3 surface records.
+**File > Import…** and **File > Open…** read LWO object files (`.lwo`): every layer as an item, with its pivot, parent, maps and surfaces. **File > Export ▸ LWO (.lwo)** writes LWO2. Choose **File > Export ▸ LWO3 (.lwo)** for a node material and vertex normals. Both use the same file extension. Save an **.opscene** copy to keep imported LWO3 surface records.
 
 ## What comes in
 
@@ -33,6 +33,7 @@ The material group’s tags keep the original LWO3 surface record, including dis
 - **Polygons.** Polygons, **Subdivs** and **Catmull-Clark** polygons. Curves and polygons with more than 1,023 corners are left out.
 - **Maps.** Every UV map, weight map, morph, colour map and vertex selection set, under its own name.
 - **LWO2 surfaces.** Each material tag becomes a surface with what the renderer shades with: colour, specular, glossiness, reflection, transparency and refraction index, and luminosity. Pictures on those inputs go out as UV-mapped image layers.
+- **LWO3 surfaces.** Each material becomes a new Principled BSDF with constant colour, roughness, specular, metalness, transparency, refraction index and emission settings. The file includes named corner normals. Pictures and procedural inputs can change the look because the export substitutes constant values. The original network and plug-in settings stay in the saved scene. Export to a new file to keep your source object intact.
 
 ## Tips
 

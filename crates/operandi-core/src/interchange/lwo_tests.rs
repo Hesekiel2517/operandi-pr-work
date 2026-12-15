@@ -372,10 +372,19 @@ fn lwo_is_listed_for_import_and_export() {
 
 #[test]
 fn export_then_import_gives_the_same_scene() {
+    check_object_roundtrip(ExportFormat::Lwo);
+}
+
+#[test]
+fn lwo3_layers_and_maps_roundtrip() {
+    check_object_roundtrip(ExportFormat::Lwo3);
+}
+
+fn check_object_roundtrip(format: ExportFormat) {
     let first = import_bytes(&sample(), "round").scene;
     let dir = scratch("round-out");
     let path = dir.join("again.lwo");
-    let report = export(&path, &first, ExportFormat::Lwo).unwrap();
+    let report = export(&path, &first, format).unwrap();
     assert_eq!(report.items, 2);
     assert_eq!(report.polygons, 2);
     let second = import(&path).unwrap().scene;

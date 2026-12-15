@@ -1,4 +1,4 @@
-//! LightWave object (.lwo, LWO2) export.
+//! LightWave object (.lwo, LWO2 and LWO3) export.
 //!
 //! Written from the public LWO2 file format document, and shaped so that
 //! [`super::lwo`] reads it back as the same scene:
@@ -32,6 +32,8 @@ use crate::texture_locator::Tiling;
 use crate::{PolygonRepresentation, Result, Scene};
 use glam::{DMat3, DVec2, DVec3, DVec4};
 use std::collections::{BTreeMap, BTreeSet};
+
+mod modern;
 
 /// The surface written for polygons with no material tag.
 const DEFAULT_SURFACE: &str = "Default";
@@ -145,6 +147,7 @@ pub(super) enum Places {
 struct Job<'a> {
     scene: &'a Scene,
     places: Places,
+    modern: bool,
     turn: DMat3,
     /// Each mesh item's layer number.
     layer_of: &'a BTreeMap<u64, usize>,
@@ -302,6 +305,7 @@ impl Job<'_> {
         out: &mut W,
         mesh: &crate::Mesh,
         mirrored: bool,
+        world: glam::DMat4,
         uv_points: &[(&String, BTreeMap<u32, DVec2>)],
         colour_points: &[(&String, bool, BTreeMap<u32, DVec4>)],
     ) -> (usize, usize) {
@@ -385,6 +389,9 @@ impl Job<'_> {
                 }
                 out.chunk(b"PTAG", s);
             }
+            if self.modern {
+                modern::normals(out, mesh, &faces, world, self.turn);
+            }
             corner_maps(out, mesh, &faces, uv_points, colour_points);
         }
         (other, long)
@@ -416,6 +423,10 @@ impl Job<'_> {
                 locators: &locators,
             };
             let principled = tree.evaluate(&ctx).principled();
+            if self.modern {
+                modern::surface(out, name, &principled, smooth, scene, notes)?;
+                continue;
+            }
             let surf = surface_values(&principled, smooth, scene, notes, name);
             for (_, image, ..) in &surf.images {
                 if !clips.contains(image) {
@@ -534,7 +545,12 @@ fn corner_maps(
 }
 
 /// The LWO file for a scene.
-pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) -> Result<Vec<u8>> {
+pub(super) fn write(
+    scene: &Scene,
+    report: &mut ExportReport,
+    places: Places,
+    modern: bool,
+) -> Result<Vec<u8>> {
     let turn = io_options().file_to_scene().transpose();
     let items: Vec<&crate::Item> = scene.items.iter().filter(|i| i.is_mesh()).collect();
     if items.iter().all(|i| i.mesh.faces.is_empty()) {
@@ -564,7 +580,7 @@ pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) ->
     let tags: Vec<String> = surfaces.iter().chain(&parts).cloned().collect();
 
     let mut out = W::default();
-    out.id(b"LWO2");
+    out.id(if modern { b"LWO3" } else { b"LWO2" });
     let mut t = W::default();
     for tag in &tags {
         t.s0(tag);
@@ -576,6 +592,7 @@ pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) ->
     let job = Job {
         scene,
         places,
+        modern,
         turn,
         layer_of: &layer_of,
         surfaces: &surfaces,
@@ -602,7 +619,8 @@ pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) ->
             })
             .collect();
         job.point_maps(&mut out, mesh, world, &uv_points, &colour_points);
-        let (other, long) = job.polygons(&mut out, mesh, mirrored, &uv_points, &colour_points);
+        let (other, long) =
+            job.polygons(&mut out, mesh, mirrored, world, &uv_points, &colour_points);
         if other > 0 {
             notes.insert(format!(
                 "{}: {other} curve or patch polygon(s) not exported",
