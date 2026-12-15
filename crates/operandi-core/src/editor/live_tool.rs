@@ -101,8 +101,7 @@ impl Editor {
     /// Record the live transform tool's change since its last step as one
     /// undo step, then keep the tool live from the result with zero offset.
     /// The center follows a move so the handle stays on the moved
-    /// selection. Provisional (Jason, 2026-11-03; HND-Q03): the tool's
-    /// fields restart from zero after each drag.
+    /// selection. The 3D tool fields can still refine the saved step.
     pub(crate) fn commit_transform_step(&mut self) -> Result<()> {
         // Relax reuses the UV Box handles, but keeps one undo step per
         // Relax session (UVS-1 §3).
@@ -114,7 +113,7 @@ impl Editor {
         {
             return Ok(());
         }
-        self.finish_transform_step(false)?;
+        self.finish_transform_step(false, false)?;
         // A drag that returned to its start may have no step to record,
         // but its modifier override still ends with the drag (UVT-312).
         if let Some(live) = self.session.live.as_mut()
@@ -125,7 +124,11 @@ impl Editor {
         Ok(())
     }
 
-    pub(crate) fn finish_transform_step(&mut self, keep_zero_weight_step: bool) -> Result<()> {
+    pub(crate) fn finish_transform_step(
+        &mut self,
+        keep_zero_weight_step: bool,
+        editable_in_fields: bool,
+    ) -> Result<()> {
         let live = self
             .session
             .live
@@ -139,7 +142,7 @@ impl Editor {
             return Ok(());
         }
         self.scene.validate()?;
-        self.session.last_transform_step = Some(Arc::new(crate::transform_repeat::TransformStep {
+        let mut step = crate::transform_repeat::TransformStep {
             tool: live.tool,
             base: live.base.clone(),
             params: live.params.clone(),
@@ -149,8 +152,9 @@ impl Editor {
             identity_base: live.identity_base.clone(),
             applied: live.applied,
             point_copy_drag: live.point_copy_drag,
+            editable_in_fields,
             after: self.scene.clone(),
-        }));
+        };
         let mut next = live.clone();
         if matches!(live.tool, Tool::Move | Tool::Transform)
             && let Some(frame) = next.action_frame.as_mut()
@@ -198,6 +202,8 @@ impl Editor {
         // TK-30: the drag's edit keys when it ends, not only on Drop.
         let base = std::mem::take(&mut next.base);
         self.auto_key_from(&base);
+        step.after = self.scene.clone();
+        self.session.last_transform_step = Some(Arc::new(step));
         next.base = self.scene.clone();
         next.applied = false;
         next.point_copy_drag = false;

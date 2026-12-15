@@ -1141,6 +1141,14 @@ impl crate::Editor {
     /// Select Connected in a UV view (UVV-04): every polygon (or its
     /// points or edges, by mode) of the UV islands holding the selection.
     pub(crate) fn select_uv_islands(&mut self, map: Option<String>) -> Result<()> {
+        self.select_uv_islands_from(map, &[])
+    }
+
+    pub(crate) fn select_uv_islands_from(
+        &mut self,
+        map: Option<String>,
+        polygon_seeds: &[u32],
+    ) -> Result<()> {
         self.require_idle()?;
         let item = self.scene.active().ok_or("Select a mesh")?;
         let mesh = &item.mesh;
@@ -1167,7 +1175,7 @@ impl crate::Editor {
         let sel = &self.scene.selection;
         let points: BTreeSet<u32> = sel.vertices.iter().copied().collect();
         let edges: BTreeSet<(u32, u32)> = sel.edges.iter().map(|&(a, b)| edge_key(a, b)).collect();
-        let polys: BTreeSet<u32> = sel.faces.iter().copied().collect();
+        let polys: BTreeSet<u32> = sel.faces.iter().chain(polygon_seeds).copied().collect();
         let mode = sel.mode;
         let mut hit = vec![false; count];
         for (k, &f) in used.iter().enumerate() {

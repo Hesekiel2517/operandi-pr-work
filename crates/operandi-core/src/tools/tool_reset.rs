@@ -90,6 +90,13 @@ impl Editor {
             .ok_or_else(|| format!("{} could not be reset", tool.label()))?
             .params
             .clone();
+        if let Some(shown) = self.transform_field_params() {
+            return if factory == *shown {
+                Ok(())
+            } else {
+                self.dispatch(Command::AdjustTransformStep(factory))
+            };
+        }
         if factory == live.params {
             return Ok(());
         }

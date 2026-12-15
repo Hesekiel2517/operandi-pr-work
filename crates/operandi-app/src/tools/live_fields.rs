@@ -73,7 +73,11 @@ impl ToolFields for LiveFields {
     fn params(app: &Operandi) -> Option<LiveP> {
         let live = live_tool(app)?;
         Some(LiveP {
-            params: live.params.clone(),
+            params: app
+                .editor
+                .transform_field_params()
+                .unwrap_or(&live.params)
+                .clone(),
             centre: live.action_frame.map(|frame| frame.center),
             auto_axis: app.editor.auto_axis,
             uv_tear_off: app.editor.uv_tear_off,
@@ -146,14 +150,23 @@ impl ToolFields for LiveFields {
         let Some(live) = live_tool(app).cloned() else {
             return Err("The tool isn't active".into());
         };
+        let configure_tool = if let Some(previous) = app.editor.transform_field_params() {
+            if p.params != *previous {
+                app.editor
+                    .dispatch(Command::AdjustTransformStep(p.params))?;
+            }
+            None
+        } else {
+            (p.params != live.params).then(|| configure(live.tool, p.params))
+        };
         for (row, shown) in app.channel_rows().into_iter().zip(&p.channels) {
             let value = shown / row.scale;
             if (value - row.value).abs() > 1e-12 {
                 app.editor.dispatch((row.make)(value))?;
             }
         }
-        if p.params != live.params {
-            app.editor.dispatch(configure(live.tool, p.params))?;
+        if let Some(command) = configure_tool {
+            app.editor.dispatch(command)?;
         }
         Ok(())
     }
