@@ -676,10 +676,11 @@ impl Operandi {
             if let Some(p) = page
                 && ui
                     .button("Arrange")
-                    .on_hover_text("Lay the page out by data flow; nodes you moved by hand stay put (SC-60)\noperandi.rig.schematicArrange")
+                    .on_hover_text("Lay out the selected nodes by data flow, or the whole page when nothing is selected (NG-212d)\noperandi.rig.schematicArrange")
                     .clicked()
+                && let Some(line) = self.schematic_arrange_line(view)
             {
-                self.schematic_on_page(p, view, "operandi.rig.schematicArrange workspace:{ws}".into(), lines);
+                self.schematic_on_page(p, view, line, lines);
             }
             if ui
                 .button("Fit")
