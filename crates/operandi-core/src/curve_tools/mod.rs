@@ -6,6 +6,7 @@ pub mod contour;
 pub mod curve_boolean;
 pub mod curve_commands;
 pub mod curve_convert;
+pub mod curve_edge_pieces;
 pub mod curve_edit;
 pub mod curve_fit;
 pub mod curve_ops;
