@@ -73,6 +73,39 @@ fn row(cache: &mut Resident, tag: &str) -> (u32, [f32; 4]) {
 }
 
 #[test]
+fn deleting_last_material_group_restores_viewport_base_colour() {
+    let mut e = Editor::default();
+    e.scene.new_mesh().unwrap();
+    e.scene.items[0].mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap().into();
+    e.dispatch(Command::SetMaterial(operandi_core::MaterialAssignment {
+        name: "Paint".into(),
+        expected: None,
+        material: Some(operandi_core::Material {
+            color: [1., 0., 0.],
+            diffuse: 1.,
+            ..Default::default()
+        }),
+    }))
+    .unwrap();
+
+    let mut cache = Resident::default();
+    let painted = draw(&mut cache, &e.scene);
+    assert_eq!(row(&mut cache, "Paint").1, [1., 0., 0., 0.]);
+    let tree = &e.scene.shader_tree;
+    let layer = tree.material_for_tag("Paint").unwrap();
+    let group = tree.get(layer).unwrap().parent.unwrap();
+    e.dispatch(Command::ShaderTree(ShaderTreeEdit::Remove(vec![group])))
+        .unwrap();
+
+    assert_ne!(draw(&mut cache, &e.scene), painted);
+    let geometry = &cache.items[&e.scene.items[0].id].geometry;
+    assert!(geometry.diffuse_tag.is_none());
+    assert!(!geometry.fill.is_empty());
+    assert!(geometry.fill.iter().all(|v| v.color == palette::solid()));
+    assert_eq!(e.scene.items[0].mesh.faces[0].material, "Paint");
+}
+
+#[test]
 fn held_diffuse_moves_publish_the_current_row() {
     let mut e = Editor {
         scene: scene(&["Paint"]),
