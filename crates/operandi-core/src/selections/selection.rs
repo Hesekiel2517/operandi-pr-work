@@ -620,21 +620,46 @@ fn grow_or_shrink(p: &Picked, operation: SelectionOperation) -> Result<Picks> {
     })
 }
 
-/// Ring: the quad strip through one or two selected edges.
+/// Ring: the quad strip through each selected edge, joined (#1477; was one
+/// seed, or two in the same strip). The selection keeps its order with the
+/// new edges after it, as Edge Loop's several seeds do (Jason,
+/// 2026-11-06).
 fn ring(p: &Picked, incidence: &LoopIncidence) -> Result<Picks> {
     let (mode, selected) = (p.mode, &p.selected);
-    let faces = &incidence.faces;
-    let incident = |edge: usize| -> &[usize] { &incidence.edge_faces[edge] };
     if mode != Mode::Edge || selected.is_empty() {
         // Spec: SEL-U05
         return Err("Ring needs selected edges".into());
     }
-    if selected.len() > 2 {
-        return Err("Ring supports one seed or two seeds in the same regular quad strip".into());
+    let mut result: Vec<usize> = Vec::with_capacity(p.ordered.len());
+    let mut reached = vec![false; p.edges.len()];
+    for &edge in &p.ordered {
+        if !std::mem::replace(&mut reached[edge], true) {
+            result.push(edge);
+        }
     }
-    let first = *selected.first().ok_or("Select an edge")?;
-    let mut reached = BTreeSet::from([first]);
-    let mut pending = vec![first];
+    // A seed an earlier seed's ring already covered adds nothing new.
+    let mut walked_over = vec![false; p.edges.len()];
+    for &seed in &p.ordered {
+        if walked_over[seed] {
+            continue;
+        }
+        for edge in ring_of(incidence, seed)? {
+            walked_over[edge] = true;
+            if !std::mem::replace(&mut reached[edge], true) {
+                result.push(edge);
+            }
+        }
+    }
+    Ok((mode, result))
+}
+
+/// The quad strip through edge `seed`, in walk order.
+fn ring_of(incidence: &LoopIncidence, seed: usize) -> Result<Vec<usize>> {
+    let faces = &incidence.faces;
+    let incident = |edge: usize| -> &[usize] { &incidence.edge_faces[edge] };
+    let mut reached = BTreeSet::from([seed]);
+    let mut order = vec![seed];
+    let mut pending = vec![seed];
     while let Some(edge) = pending.pop() {
         // A ring stops where it reaches a non-quad, or an
         // edge shared by more than two polygons.
@@ -652,15 +677,12 @@ fn ring(p: &Picked, incidence: &LoopIncidence) -> Result<Picks> {
                 .ok_or("Invalid ring incidence")?;
             let next = faces[face][(index + 2) % 4];
             if reached.insert(next) {
+                order.push(next);
                 pending.push(next);
             }
         }
     }
-    if !selected.is_subset(&reached) {
-        // Spec: SEL-U05
-        return Err("The selected edges aren't in one quad strip; nothing changed".into());
-    }
-    Ok((mode, reached.into_iter().collect()))
+    Ok(order)
 }
 
 /// Edge Loop: the loop of each selected edge.
