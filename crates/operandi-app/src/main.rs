@@ -771,6 +771,8 @@ operandi_state! {
     /// suggests (`rename_scene`).
     scene_save_name: Option<String>,
     scene_root_rect: Option<Rect>,
+    /// Work Plane Settings is a floating palette (UIC-183), so the 3D view
+    /// and its shortcuts stay available while it is open.
     show_plane: bool,
     show_diagnostics: bool,
     /// Help > About Operandi (about.rs).
@@ -3205,8 +3207,7 @@ impl Operandi {
             ctx.request_repaint();
             return;
         }
-        if self.show_plane
-            || self.show_diagnostics
+        if self.show_diagnostics
             || self.show_about
             || self.layout_owned_input
             || self.menu_owned_input
