@@ -4,20 +4,88 @@ use super::{Flat, Input, Principled, Scene, Tiling, W, flat};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::interchange) struct Still {
+    pub normal: bool,
     pub path: String,
     pub uv: String,
 }
 
-pub(super) fn base_color(scene: &Scene, item: u64, p: &Principled) -> Option<Still> {
-    let (_, expr) = p.inputs.iter().find(|(k, _)| *k == Input::BaseColor)?;
+use crate::shader_eval::Expr;
+pub(in crate::interchange) struct Route {
+    pub input: &'static str,
+    pub output: &'static str,
+    pub pic: Still,
+}
+
+pub(super) fn routes(
+    scene: &Scene,
+    item: u64,
+    p: &Principled,
+    notes: &mut super::BTreeSet<String>,
+    name: &str,
+) -> Vec<Route> {
+    let mut maps = Vec::new();
+    let mut add = |label, expr: &Expr| {
+        if let Some(route) = route(scene, item, label, expr) {
+            maps.push(route);
+        } else if expr.constant().is_none() {
+            notes.insert(format!(
+                "{name}: unsupported {label} texture or adjustment omitted from conversion"
+            ));
+        }
+    };
+    for (key, expr) in &p.inputs {
+        match key {
+            Input::BaseColor => add("Color", expr),
+            Input::Roughness => add("Roughness", expr),
+            Input::Metallic => add("Metallic", expr),
+            _ => {}
+        }
+    }
+    if let Some(n) = &p.normal_map {
+        add("Normal", n);
+    }
+    if let Some(b) = &p.bump {
+        add("Bump", b);
+    }
+    if maps.iter().any(|r| matches!(r.input, "Normal" | "Bump")) {
+        notes.insert(format!(
+            "{name}: check normal orientation and bump strength in the receiving renderer"
+        ));
+    }
+    maps
+}
+
+fn route(scene: &Scene, item: u64, input: &'static str, expr: &Expr) -> Option<Route> {
+    // Operandi multiplies the folded height by its scene-unit amplitude.
+    // Accept only the default strength until a cross-renderer scale is known.
+    let expr = if input == "Bump" {
+        let amplitude = crate::shader_tree::MaterialChannels::default().bump_amplitude;
+        match expr {
+            Expr::Mix {
+                mode: crate::shader_eval::Mix::Multiply,
+                fac,
+                a,
+                b,
+            } if fac.constant() == Some([1.; 3]) && b.constant() == Some([amplitude; 3]) => {
+                a.as_ref()
+            }
+            _ => return None,
+        }
+    } else {
+        expr
+    };
+    // Preserve luma separately from Red. The generic flat reader treats
+    // those as interchangeable for monochrome maps.
+    let expr = match expr {
+        Expr::Luma(inner) => inner.as_ref(),
+        _ => expr,
+    };
     let Flat::Picture(r) = flat(expr)? else {
         return None;
     };
     if r.repeat != [1.; 2]
         || r.rotation != 0.
         || r.wrap != Tiling::Repeat
-        || r.alpha
-        || r.component.is_some()
         || r.scale != [1.; 3]
         || r.bias != [0.; 3]
     {
@@ -42,7 +110,22 @@ pub(super) fn base_color(scene: &Scene, item: u64, p: &Principled) -> Option<Sti
     let path = path
         .strip_prefix('/')
         .map_or_else(|| path.clone(), |rest| format!(":{rest}"));
-    Some(Still { path, uv })
+    let output = match (input, r.alpha, r.component) {
+        ("Roughness" | "Metallic", true, _) => "Alpha",
+        ("Roughness" | "Metallic", false, Some(c)) => *["Red", "Green", "Blue"].get(c as usize)?,
+        ("Roughness" | "Metallic", false, None) => "Luma",
+        ("Color" | "Bump" | "Normal", false, None) => input,
+        _ => return None,
+    };
+    Some(Route {
+        input,
+        output,
+        pic: Still {
+            path,
+            uv,
+            normal: input == "Normal",
+        },
+    })
 }
 
 pub(super) fn clip(path: &str, index: Option<u32>) -> W {
@@ -82,14 +165,20 @@ impl Still {
     // other projections and plug-in clips cannot pass a byte comparison.
     pub(in crate::interchange) fn encode(&self) -> Vec<u8> {
         let mut data = W::default();
-        constant(&mut data, b"IBGC", &[0.; 3]);
-        constant(&mut data, b"IOPC", &[1.]);
+        if !self.normal {
+            constant(&mut data, b"IBGC", &[0.; 3]);
+            constant(&mut data, b"IOPC", &[1.]);
+        }
         data.integer(b"IPIX", 1);
         data.integer(b"IMIP", 1);
         let mut strength = W::default();
         strength.integer(b"    ", 1f32.to_bits());
         data.form(b"IMST", strength);
-        for key in [b"IMOD", b"IINV", b"INCR"] {
+        for key in if self.normal {
+            [b"IINX", b"IINY", b"IINZ"]
+        } else {
+            [b"IMOD", b"IINV", b"INCR"]
+        } {
             data.integer(key, 0);
         }
         let mut image = W::default();

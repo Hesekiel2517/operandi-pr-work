@@ -34,14 +34,14 @@ use glam::{DMat3, DVec2, DVec3, DVec4};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) mod image;
-mod modern;
+pub(super) mod modern;
 
 /// The surface written for polygons with no material tag.
 const DEFAULT_SURFACE: &str = "Default";
 
 /// Big-endian bytes.
 #[derive(Default)]
-struct W(Vec<u8>);
+pub(super) struct W(pub(super) Vec<u8>);
 impl W {
     fn u16(&mut self, v: u16) -> &mut Self {
         self.0.extend_from_slice(&v.to_be_bytes());
@@ -80,7 +80,7 @@ impl W {
         self
     }
     /// A top-level chunk (4-byte size).
-    fn chunk(&mut self, id: &[u8; 4], body: W) {
+    pub(super) fn chunk(&mut self, id: &[u8; 4], body: W) {
         self.id(id).u32(body.0.len() as u32);
         let odd = body.0.len() % 2 == 1;
         self.0.extend(body.0);
@@ -427,19 +427,16 @@ impl Job<'_> {
             };
             let principled = tree.evaluate(&ctx).principled();
             if self.modern {
-                let still = image::base_color(scene, item, &principled);
-                if let Some(pic) = &still {
-                    stills.insert(pic.path.clone());
-                }
-                modern::surface(
+                let maps = image::routes(scene, item, &principled, notes, name);
+                stills.extend(modern::surface(
                     &mut forms,
                     name,
                     &principled,
                     smooth,
                     scene,
                     notes,
-                    still.as_ref(),
-                )?;
+                    &maps,
+                )?);
                 continue;
             }
             let surf = surface_values(&principled, smooth, scene, notes, name);

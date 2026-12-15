@@ -128,6 +128,24 @@ fn network(active: &str, state: bool, texture: Option<B>) -> B {
     } else {
         (nodes, wires)
     };
+    let (nodes, wires) = if active == "maps" {
+        let normal = crate::interchange::lwo_write::image::Still {
+            normal: true,
+            path: "tile.png".into(),
+            uv: "UVMap".into(),
+        };
+        (
+            nodes.bytes(&node("NormalMap", "tangent", B(normal.encode())).0),
+            link("end", "Material", "paint", "Material")
+                .bytes(&link("paint", "Color", "swatch", "Color").0)
+                .bytes(&link("paint", "Roughness", "swatch", "Green").0)
+                .bytes(&link("paint", "Metallic", "swatch", "Blue").0)
+                .bytes(&link("paint", "Bump", "swatch", "Bump").0)
+                .bytes(&link("paint", "Normal", "tangent", "Normal").0),
+        )
+    } else {
+        (nodes, wires)
+    };
     let graph = form(
         b"NROT",
         B::default()
@@ -450,7 +468,11 @@ fn layout_2025_preservation_probe() {
         assert_eq!(native.images.len(), 1);
         edit_material(&mut native, |m| m.roughness = 0.37);
     }
+    if let Ok(mode) = std::env::var("OPERANDI_LWO3_ROUTE") {
+        change_maps(&mut native, &mode);
+    }
     let report = export(&dest, &native, ExportFormat::Lwo3).unwrap();
+    eprintln!("{:?}", report.notes);
     assert!(
         report
             .notes
@@ -498,6 +520,7 @@ fn edit_material(scene: &mut Scene, edit: impl FnOnce(&mut crate::shader_tree::M
 
 fn image_data() -> Vec<u8> {
     crate::interchange::lwo_write::image::Still {
+        normal: false,
         path: "tile.png".into(),
         uv: "UVMap".into(),
     }
@@ -613,4 +636,152 @@ fn direct_colour_edit_changes_only_the_active_material_values() {
     let back = import(&path).unwrap().scene;
     assert!((input(&back, Input::BaseColor) - 0.1).abs() < 1e-5);
     assert!((input(&back, Input::Roughness) - 0.8).abs() < 1e-5);
+}
+
+use crate::shader_tree::{NodeKind, Swizzle, TextureEffect as Effect, TextureSource};
+
+fn change_maps(scene: &mut Scene, mode: &str) {
+    let replacement = if mode == "split" {
+        let path = PathBuf::from(&scene.images[0].path).with_file_name("black.png");
+        Some(scene.image_for_path(&path.to_string_lossy(), 1, 1).unwrap())
+    } else {
+        None
+    };
+    for n in &mut scene.shader_tree.nodes {
+        let NodeKind::Texture(t) = &mut n.kind else {
+            continue;
+        };
+        let TextureSource::ImageMap { image, settings } = &mut t.source else {
+            continue;
+        };
+        match (mode, t.effect) {
+            ("move", Effect::Roughness) => t.effect = Effect::Metallic,
+            ("move", Effect::Metallic) => n.layer.enable = false,
+            ("swap", Effect::Roughness) => settings.swizzle = Swizzle::Blue,
+            ("swap", Effect::Metallic) => settings.swizzle = Swizzle::Green,
+            ("split", Effect::Roughness) => *image = replacement,
+            ("off", Effect::Metallic | Effect::Normal) => n.layer.enable = false,
+            ("luma", Effect::Roughness) => settings.swizzle = Swizzle::Rgb,
+            ("alpha", Effect::Roughness) => settings.swizzle = Swizzle::Alpha,
+            _ => {}
+        }
+    }
+}
+
+fn maps_scene() -> Scene {
+    let imported = import_bytes(
+        &object(&network("maps", true, Some(B(image_data())))),
+        "maps",
+    );
+    assert_eq!(imported.scene.images.len(), 1);
+    crate::persistence::decode(&crate::persistence::encode(&imported.scene).unwrap()).unwrap()
+}
+
+fn exported_maps(scene: &Scene, keep: bool) -> Vec<u8> {
+    let dest = scratch("routes").join("copy.lwo");
+    let report = export(&dest, scene, ExportFormat::Lwo3).unwrap();
+    assert_eq!(
+        report
+            .notes
+            .iter()
+            .any(|n| n.contains("preserved original")),
+        keep,
+        "{:?}",
+        report.notes
+    );
+    fs::read(dest).unwrap()
+}
+
+fn has_link(raw: &[u8], input: &str, from: &str, output: &str) -> bool {
+    let bytes = link("paint", input, from, output).0;
+    raw.windows(bytes.len()).any(|w| w == bytes)
+}
+
+#[test]
+fn packed_channels_and_both_relief_maps_survive_native_reopen() {
+    let mut scene = maps_scene();
+    let raw = exported_maps(&scene, true);
+    for (input, src, out) in [
+        ("Roughness", "swatch", "Green"),
+        ("Metallic", "swatch", "Blue"),
+        ("Bump", "swatch", "Bump"),
+        ("Normal", "tangent", "Normal"),
+    ] {
+        assert!(has_link(&raw, input, src, out), "{input}");
+    }
+    for n in &mut scene.shader_tree.nodes {
+        n.extras.edit_tags(|tags| tags.clear());
+    }
+    let fresh = exported_maps(&scene, false);
+    let back = import_bytes(&fresh, "rebuilt");
+    assert_eq!(
+        back.scene
+            .shader_tree
+            .nodes
+            .iter()
+            .filter(|n| matches!(n.kind, NodeKind::Texture(_)))
+            .count(),
+        5,
+        "{:?}",
+        back.notes
+    );
+    assert_eq!(fresh.windows(4).filter(|w| *w == b"CLIP").count(), 3);
+}
+
+#[test]
+fn editing_packed_channels_rewrites_only_selected_wires() {
+    for (mode, channel) in [("swap", "Blue"), ("luma", "Luma"), ("alpha", "Alpha")] {
+        let mut scene = maps_scene();
+        let before = exported_maps(&scene, true);
+        change_maps(&mut scene, mode);
+        let after = exported_maps(&scene, true);
+        assert!(has_link(&after, "Roughness", "swatch", channel), "{mode}");
+        assert!(has_link(
+            &after,
+            "Metallic",
+            "swatch",
+            if mode == "swap" { "Green" } else { "Blue" }
+        ));
+        let list = |raw: &[u8]| {
+            let start = raw.windows(4).position(|w| w == b"NNDS").unwrap();
+            let end = raw.windows(4).position(|w| w == b"NCON").unwrap();
+            raw[start..end].to_vec()
+        };
+        assert_eq!(list(&before), list(&after));
+    }
+}
+
+#[test]
+fn disconnect_leaves_other_outputs_and_unused_nodes_intact() {
+    let mut scene = maps_scene();
+    change_maps(&mut scene, "off");
+    let raw = exported_maps(&scene, true);
+    assert!(raw.windows(7).any(|w| w == b"tangent"));
+    assert!(!has_link(&raw, "Metallic", "swatch", "Blue"));
+    assert!(!has_link(&raw, "Normal", "tangent", "Normal"));
+    assert!(has_link(&raw, "Roughness", "swatch", "Green"));
+    assert!(has_link(&raw, "Bump", "swatch", "Bump"));
+    assert!((input(&import_bytes(&raw, "removed").scene, Input::Metallic) - 0.7).abs() < 1e-5);
+}
+
+#[test]
+fn one_new_picture_splits_a_shared_driver() {
+    let mut scene = maps_scene();
+    change_maps(&mut scene, "split");
+    let raw = exported_maps(&scene, true);
+    assert!(has_link(&raw, "Metallic", "swatch", "Blue"));
+    assert!(has_link(&raw, "Roughness", "Image (1)", "Green"));
+    assert_eq!(import_bytes(&raw, "split").scene.images.len(), 2);
+}
+
+#[test]
+fn moving_a_texture_effect_keeps_the_other_sockets() {
+    let mut scene = maps_scene();
+    change_maps(&mut scene, "move");
+    let raw = exported_maps(&scene, true);
+    assert!(has_link(&raw, "Metallic", "swatch", "Green"));
+    assert!(!has_link(&raw, "Roughness", "swatch", "Green"));
+    assert!(has_link(&raw, "Normal", "tangent", "Normal"));
+    assert!(has_link(&raw, "Bump", "swatch", "Bump"));
+    assert!((input(&import_bytes(&raw, "moved").scene, Input::Roughness) - 0.2).abs() < 1e-5);
 }

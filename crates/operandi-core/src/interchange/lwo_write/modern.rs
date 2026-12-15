@@ -1,17 +1,18 @@
 //! LWO3 uses nested IFF forms with 32-bit sizes even inside a surface.
 //! Reuse validated self-contained nodes. Archived plug-in and clip references
 //! belong to their original object and cannot safely be spliced into this one.
-use super::image::Still;
+use super::image::Route;
 use super::{BTreeSet, DMat3, Flat, Input, Principled, Result, Scene, W, flat, to_file};
+use crate::interchange::lwo::lwo3::routing;
 
 impl W {
-    pub(super) fn form(&mut self, kind: &[u8; 4], body: W) {
+    pub(in crate::interchange) fn form(&mut self, kind: &[u8; 4], body: W) {
         let mut data = W::default();
         data.id(kind).0.extend(body.0);
         self.chunk(b"FORM", data);
     }
 
-    pub(super) fn string(&mut self, id: &[u8; 4], text: &str) {
+    pub(in crate::interchange) fn string(&mut self, id: &[u8; 4], text: &str) {
         let mut body = W::default();
         body.s0(text);
         self.chunk(id, body);
@@ -53,13 +54,20 @@ fn parameter(table: &mut W, name: &str, values: &[f64]) -> Result<()> {
     Ok(())
 }
 
-fn node(nodes: &mut W, server: &str, reference: &str, x: i32, data: W) {
+pub(in crate::interchange) fn node(
+    nodes: &mut W,
+    server: &str,
+    reference: &str,
+    x: i32,
+    y: i32,
+    data: W,
+) {
     nodes.string(b"NSRV", server);
     let mut tag = W::default();
     tag.string(b"NRNM", server);
     tag.string(b"NNME", reference);
     let mut location = W::default();
-    location.u32(x as u32).u32(0);
+    location.u32(x as u32).u32(y as u32);
     tag.chunk(b"NCRD", location);
     tag.integer(b"NMOD", 1);
     tag.integer(b"NSEL", 0);
@@ -67,7 +75,10 @@ fn node(nodes: &mut W, server: &str, reference: &str, x: i32, data: W) {
     nodes.form(b"NTAG", tag);
 }
 
-fn graph(table: W, still: Option<&Still>) -> W {
+// Leave space for one expanded shader between input and output.
+pub(in crate::interchange) const SPACING: i32 = 300;
+
+fn graph(table: W, maps: &[Route]) -> Result<W> {
     let mut meta = W::default();
     meta.integer(b"VERS", 1);
     meta.integer(b"ENUM", 0);
@@ -78,33 +89,26 @@ fn graph(table: W, still: Option<&Still>) -> W {
     data.form(b"ATTR", attrs);
     let mut nodes = W::default();
     const MATERIAL: &str = "Principled BSDF (1)";
-    // Leave space for one expanded shader between input and output.
-    const SPACING: i32 = 300;
-    node(&mut nodes, "Surface", "Surface", SPACING, W::default());
+
+    node(&mut nodes, "Surface", "Surface", SPACING, 0, W::default());
     node(
         &mut nodes,
         "Input",
         "Input",
-        if still.is_some() {
+        if !maps.is_empty() {
             -2 * SPACING
         } else {
             -SPACING
         },
+        0,
         W::default(),
     );
-    node(&mut nodes, "Principled BSDF", MATERIAL, 0, data);
+    node(&mut nodes, "Principled BSDF", MATERIAL, 0, 0, data);
     let mut connection = W::default();
     connection.string(b"INME", "Surface");
     connection.string(b"IINM", "Material");
     connection.string(b"IINN", MATERIAL);
     connection.string(b"IONM", "Material");
-    if let Some(pic) = still {
-        node(&mut nodes, "Image", "Image (1)", -SPACING, W(pic.encode()));
-        connection.string(b"INME", MATERIAL);
-        connection.string(b"IINM", "Color");
-        connection.string(b"IINN", "Image (1)");
-        connection.string(b"IONM", "Color");
-    }
     let mut root = W::default();
     root.chunk(b"NLOC", W(vec![0; 8]));
     root.integer(b"NZOM", 1f32.to_bits());
@@ -115,7 +119,7 @@ fn graph(table: W, still: Option<&Still>) -> W {
     graph.form(b"NNDS", nodes);
     graph.form(b"NCON", connection);
     graph.form(b"NFRS", W::default());
-    graph
+    Ok(W(routing::rewire(&graph.0, maps)?))
 }
 
 pub(super) fn surface(
@@ -125,8 +129,8 @@ pub(super) fn surface(
     smooth: bool,
     scene: &Scene,
     notes: &mut BTreeSet<String>,
-    still: Option<&Still>,
-) -> Result<()> {
+    maps: &[Route],
+) -> Result<Vec<String>> {
     let mut body = W::default();
     let mut header = W::default();
     header.s0(name).s0("");
@@ -140,42 +144,50 @@ pub(super) fn surface(
     // Surface record version written by Layout 2025.0.5.
     const VERSION: u32 = 0x6a4;
     body.integer(b"VERS", VERSION);
-    let nodes = match super::super::lwo::lwo3::original_graph(scene, name, p, still) {
+    let nodes = match super::super::lwo::lwo3::original_graph(scene, name, p, maps) {
         Ok(graph) => {
             notes.insert(format!("{name}: preserved original LWO3 node network. Surface settings outside the network rebuilt"));
             W(graph)
         }
         Err(reason) => {
-            let conversion = if still.is_some() {
+            let conversion = if !maps.is_empty() {
                 "a new Principled material with a UV image"
             } else {
                 "static Principled values"
             };
             notes.insert(format!("{name}: {reason}. Converted to {conversion}. Original network and unsupported inputs omitted"));
-            static_graph(name, p, notes, still)?
+            static_graph(name, p, notes, maps)?
         }
     };
-    if let Some(pic) = still {
+    for r in maps {
         notes.insert(format!(
-            "{name}: external base colour image on UV map '{}'. Keep the picture with the project",
-            pic.uv
+            "{name}: external {} image on UV map '{}' ({} output)",
+            r.input, r.pic.uv, r.output
         ));
     }
+    let paths = routing::paths(&nodes.0)?;
     body.form(b"NODS", nodes);
     out.form(b"SURF", body);
-    Ok(())
+    Ok(paths)
 }
 
 fn static_graph(
     name: &str,
     p: &Principled,
     notes: &mut BTreeSet<String>,
-    still: Option<&Still>,
+    maps: &[Route],
 ) -> Result<W> {
     // UIC-244: evaluate the combined shader, in linear space.
     let mut table = W::default();
     let mut read = |input: Input, default: [f64; 3]| {
-        if input == Input::BaseColor && still.is_some() {
+        if maps.iter().any(|r| {
+            matches!(
+                (r.input, input),
+                ("Color", Input::BaseColor)
+                    | ("Roughness", Input::Roughness)
+                    | ("Metallic", Input::Metallic)
+            )
+        }) {
             return default;
         }
         let Some((_, expr)) = p.inputs.iter().find(|(key, _)| *key == input) else {
@@ -206,7 +218,7 @@ fn static_graph(
         "Luminous Color",
         &read(Input::EmissionColor, [0.; 3]),
     )?;
-    Ok(graph(table, still))
+    graph(table, maps)
 }
 
 pub(super) fn normals(

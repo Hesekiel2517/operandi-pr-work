@@ -30,7 +30,10 @@ separate [`operandi-usd`](../../../operandi-usd/README.md) crate.
   inputs on a copy and checks the result against the combined shader by
   importing it again. `lwo_write/image.rs` writes a numbered CLIP and an
   independent unnumbered clip inside Image. Its canonical encoding limits
-  reuse to default UV stills. Explicit format lwo3 otherwise uses
+  reuse to default UV stills. `lwo/lwo3/routing.rs` rewires the active
+  material and collects paths even for unused nodes. Bump temporarily
+  uses the preset builder’s height slot, then becomes a Bump layer before
+  installation. Explicit format lwo3 otherwise uses
   `lwo_write/modern.rs` for static node surfaces and per-corner normals.
   Extension-only .lwo and LWS companions still use LWO2.
 - CAD export: `cad.rs` (shared exact surfaces), `step.rs`, `iges.rs`.

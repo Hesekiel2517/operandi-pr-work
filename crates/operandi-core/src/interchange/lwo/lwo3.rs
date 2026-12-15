@@ -1,7 +1,7 @@
 //! LWO3 surface forms. Layout 2025 nests node data inside IFF FORMs.
 //! Only descend through known paths. Plug-in state is opaque, never executable.
 use super::{File, Rd, Surf, chunks};
-use crate::materialx::import::{Surface, surface_preset};
+use crate::materialx::import::Surface;
 use crate::{Result, Scene};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,6 +12,7 @@ use std::path::Path;
 mod channels;
 mod edit;
 mod preserve;
+pub(in crate::interchange) mod routing;
 
 pub(in crate::interchange) use preserve::original_graph;
 
@@ -145,6 +146,7 @@ fn nodes(data: &[u8]) -> Result<BTreeMap<String, Node<'_>>> {
     Ok(nodes)
 }
 
+#[derive(Clone, PartialEq)]
 struct Wire {
     to: String,
     input: String,
@@ -178,12 +180,13 @@ fn wires(data: &[u8]) -> Result<Vec<Wire>> {
     Ok(result)
 }
 
-fn still(data: &[u8]) -> Result<Still> {
+fn still(data: &[u8], normal: bool) -> Result<Still> {
     let get = |keys: &[&[u8; 4]]| {
         let bytes = nested(data, keys)?.ok_or("Missing LWO3 image field")?;
         Rd::new(bytes).s0()
     };
     let pic = Still {
+        normal,
         path: get(&[b"IIMG", b"CLIP", b"STIL", b"    "])?,
         uv: get(&[b"IUVI"])?,
     };
@@ -193,7 +196,7 @@ fn still(data: &[u8]) -> Result<Still> {
     Ok(pic)
 }
 
-fn attach(surface: &mut Surface, pic: Still, folder: Option<&Path>, name: &str) {
+fn attach(surface: &mut Surface, pic: Still, folder: Option<&Path>, wire: &Wire) {
     use super::{BlendMode, Img, Src};
     let path = pic
         .path
@@ -213,28 +216,96 @@ fn attach(surface: &mut Surface, pic: Still, folder: Option<&Path>, name: &str) 
     } else {
         path.into()
     };
+    let channel = match wire.output.as_str() {
+        "Red" => Some(0),
+        "Green" => Some(1),
+        "Blue" => Some(2),
+        "Alpha" => Some(3),
+        _ => None,
+    };
     let image = Img {
         file,
-        colorspace: Some("srgb_texture".into()),
-        channel: None,
+        colorspace: Some(
+            if wire.input == "Color" {
+                "srgb_texture"
+            } else {
+                "raw"
+            }
+            .into(),
+        ),
+        channel,
         scale: 1.,
         invert: false,
         flip: [false; 3],
         negate: [false; 3],
-        normal: None,
+        normal: pic.normal.then_some(1.),
         repeat: [1., 1.],
         rotate: 0.,
-        node: name.into(),
+        node: wire.from.clone(),
         uv_map: Some(pic.uv),
         offset: [0., 0.],
     };
-    surface.images.push((
-        crate::openpbr::Param::BaseColor,
-        Src::Layers {
-            under: None,
-            layers: vec![(image, BlendMode::Normal, 1.)],
-        },
-    ));
+    let layer = Src::Layers {
+        under: None,
+        layers: vec![(image, BlendMode::Normal, 1.)],
+    };
+    use crate::openpbr::Param;
+    let param = match wire.input.as_str() {
+        "Roughness" => Param::SpecularRoughness,
+        "Metallic" => Param::BaseMetalness,
+        "Normal" => Param::GeometryNormal,
+        "Bump" => {
+            // The preset builder has a separate height slot. Turn it into
+            // a bump layer before installing the preset, with zero displacement.
+            surface.displacement = Some((layer, 0.));
+            return;
+        }
+        _ => Param::BaseColor,
+    };
+    surface.images.push((param, layer));
+}
+
+fn surface_preset(
+    name: &str,
+    surface: &Surface,
+    size: &dyn Fn(&Path) -> Option<(u32, u32)>,
+) -> Result<(crate::preset::Preset, Vec<String>)> {
+    use crate::shader_tree::{ImageAlpha, NodeKind, TextureEffect as E, TextureSource};
+    let (mut preset, notes) = crate::materialx::import::surface_preset(name, surface, size)?;
+    for n in &mut preset.scene.shader_tree.nodes {
+        // The MaterialX builder disables bump. Restore the native default
+        // for a connected height so it contributes to the combined shader.
+        if surface.displacement.is_some()
+            && let NodeKind::Material(m) = &mut n.kind
+        {
+            m.bump_amplitude = crate::shader_tree::MaterialChannels::default().bump_amplitude;
+        }
+        let NodeKind::Texture(t) = &mut n.kind else {
+            continue;
+        };
+        if t.effect == E::Displacement {
+            t.effect = E::Bump;
+            n.name = format!("{name} Bump");
+        }
+        if matches!(t.effect, E::Metallic | E::Roughness | E::Normal | E::Bump)
+            && let TextureSource::ImageMap { settings, .. } = &mut t.source
+        {
+            settings.alpha = ImageAlpha::Ignore;
+        }
+    }
+    Ok((preset, notes))
+}
+
+fn supported(server: &str, wire: &Wire, principled: bool) -> bool {
+    match (server, wire.output.as_str(), wire.input.as_str()) {
+        ("Image", "Color", "Color")
+        | ("NormalMap", "Normal", "Normal")
+        | ("Image", "Bump", "Bump") => true,
+        ("Image", "Red" | "Green" | "Blue" | "Alpha" | "Luma", "Roughness" | "Metallic") => {
+            principled
+        }
+        _ => false,
+    }
 }
 
 fn translate(graph: &[u8], folder: Option<&Path>) -> Result<Surface> {
@@ -263,12 +334,10 @@ fn translate(graph: &[u8], folder: Option<&Path>) -> Result<Surface> {
     for wire in links.iter().filter(|w| w.to == root.from) {
         let src = nodes.get(&wire.from);
         if let Some(node) = src
-            && node.server == "Image"
-            && wire.output == "Color"
-            && wire.input == "Color"
-            && let Ok(pic) = still(node.data)
+            && supported(&node.server, wire, principled)
+            && let Ok(pic) = still(node.data, node.server == "NormalMap")
         {
-            attach(&mut surface, pic, folder, &wire.from);
+            attach(&mut surface, pic, folder, wire);
         } else if let Some(node) = src
             && node.server == "Scalar"
             && wire.output == "Scalar"

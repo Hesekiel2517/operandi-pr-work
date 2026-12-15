@@ -53,13 +53,13 @@ pub(in crate::interchange) fn original_graph(
     scene: &Scene,
     name: &str,
     current: &Principled,
-    still: Option<&super::Still>,
+    maps: &[crate::interchange::lwo_write::image::Route],
 ) -> Result<Vec<u8>> {
     let data = archive(scene, name)?;
     let fields = blocks(&data)?;
     let graph = find(&fields, b"NODS").ok_or(UNSUPPORTED)?;
     validate(graph)?;
-    super::edit::patch(graph, scene, name, current, still)
+    super::edit::patch(graph, scene, name, current, maps)
 }
 
 pub(super) fn evaluate(graph: &[u8], scene: &Scene, name: &str) -> Result<Principled> {
@@ -68,7 +68,7 @@ pub(super) fn evaluate(graph: &[u8], scene: &Scene, name: &str) -> Result<Princi
     let surface = translate(graph, None)?;
     let (preset, _) = super::surface_preset(name, &surface, &|_| Some((1, 1)))?;
     let mut baseline = Scene::default();
-    if !surface.images.is_empty() {
+    if !surface.images.is_empty() || surface.displacement.is_some() {
         baseline.images = scene.images.clone();
     }
     crate::preset::add_material_group(&mut baseline, &preset.scene, name)?;
@@ -194,7 +194,9 @@ fn validate(graph: &[u8]) -> Result<()> {
             to.server.as_str(),
         ) {
             ("Standard" | "Principled BSDF", "Material", "Surface") => link.input == "Material",
-            ("Image", "Color", "Standard" | "Principled BSDF") => link.input == "Color",
+            ("Image" | "NormalMap", _, "Standard" | "Principled BSDF") => {
+                super::supported(&from.server, &link, to.server == "Principled BSDF")
+            }
             ("Scalar", "Scalar", "Standard" | "Principled BSDF") => {
                 let params =
                     channels::read(to.data, to.server == "Principled BSDF", &mut Vec::new())?;
@@ -243,7 +245,7 @@ fn validate_node(server: &str, data: &[u8]) -> Result<()> {
     let data = t[5].1;
     match server {
         "Surface" | "Input" if data.is_empty() => Ok(()),
-        "Image" => super::still(data).map(|_| ()),
+        "Image" | "NormalMap" => super::still(data, server == "NormalMap").map(|_| ()),
         "Scalar" => {
             let scalar = shape(data, &[b"SCLR"])?;
             let v = shape(scalar[0].1, &[b"VPRM"])?;
