@@ -448,6 +448,10 @@ struct RowShape<'a> {
     /// both side points: the round turns about the old point so it stays
     /// in that polygon ([`end_in_cap`]).
     in_cap: bool,
+    /// Square or Sharp where two or more strips meet: how far the middle
+    /// row ends along the strip's own edge (EBQ-02, research 2026-12-14),
+    /// the Inset every edge at the kept point slides.
+    square_slide: Option<f64>,
 }
 
 /// The one other selected edge at `v`'s point when exactly two selected
@@ -530,6 +534,10 @@ fn end_rows(
     let corner = match upright {
         Some(u) => u,
         None if shape.in_cap || (shape.at_point && onto_flat) => v,
+        // EBQ-01..05: the old point stays and the middle row ends the
+        // Inset along the edge, whatever the side points' levels; the
+        // corner patch then meets on the kept point in quads.
+        None if let Some(d) = shape.square_slide => v + (other - v).normalize_or_zero() * d,
         None => profile_corner(v, other, a, b, shape.at_point),
     };
     draw(corner, a, b)
@@ -2540,6 +2548,8 @@ fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
                     // rows are mitred first (EB-FOLD-01).
                     at_point: !chamfer,
                     in_cap: false,
+                    square_slide: (square && !chamfer && facts.strips_at(v) >= 2)
+                        .then(|| facts.width * facts.weight(v) * facts.mean_factor(v)),
                 };
                 let turn = turn_partner(&corners[&v], other, |s| is_sel(v, s)).map(p);
                 // EBV (research 2026-12-11, V4 Square/Sharp): a Square or
