@@ -29,8 +29,9 @@ pub struct Clipboard {
     pub mode: Mode,
     pub mesh: Mesh,
     /// Item mode (#1467): the copied items with their branches, materials
-    /// and animation, as an Assembly preset holds them (`mesh` is empty).
-    pub items: Option<Box<crate::preset::Preset>>,
+    /// and animation, as an Assembly preset holds them (`mesh` is empty;
+    /// clipboard/item_clipboard.rs).
+    pub items: Option<Box<crate::Scene>>,
 }
 
 /// Where and how big the Paste Tool puts a copy (PST-04): the copy's

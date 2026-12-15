@@ -251,7 +251,8 @@ impl Operandi {
                     && self.scene_focus_tab == Some(crate::panel_registry::PanelKind::Items)),
             smooth_shift_default_drop,
             escape_drops_tool: self.escape_drops_tool(),
-            tree_list: !pointer_over_view && crate::controls::tree_list_keys::pointer_over_tree_list(ctx),
+            tree_list: !pointer_over_view
+                && crate::controls::tree_list_keys::pointer_over_tree_list(ctx),
         }
     }
 

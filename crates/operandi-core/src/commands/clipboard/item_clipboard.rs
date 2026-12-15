@@ -7,13 +7,13 @@
 //! Copy changes nothing. Provisional until research says otherwise
 //! (CLP-Q1467): Cut of items isn't built (Copy, then Delete), and the
 //! Paste Tool still places only geometry.
-use super::Clipboard;
-use crate::preset::{Preset, PresetSource};
-use crate::{Editor, Mesh, Mode, Result};
+use super::{Clipboard, PastePlacement};
+use crate::preset::{Preset, PresetHeader, PresetKind, PresetSource};
+use crate::{Editor, Mesh, Mode, Result, Scene};
 
 impl Editor {
     /// Item-mode Copy: the clipboard takes the selected items.
-    pub(super) fn copy_items(&mut self) -> Result<()> {
+    pub(crate) fn copy_items(&mut self) -> Result<()> {
         self.require_idle()?;
         let built = PresetSource::Assembly
             .build(&self.scene)
@@ -21,16 +21,16 @@ impl Editor {
         self.clipboard = Some(Box::new(Clipboard {
             mode: Mode::Item,
             mesh: Mesh::default(),
-            items: Some(Box::new(built.preset)),
+            items: Some(Box::new(built.preset.scene)),
         }));
         Ok(())
     }
 
     /// Paste of copied items, as one "Paste" undo step.
-    pub(super) fn paste_items(
+    pub(crate) fn paste_items(
         &mut self,
-        items: Preset,
-        placement: Option<super::PastePlacement>,
+        items: Scene,
+        placement: Option<PastePlacement>,
     ) -> Result<()> {
         if placement.is_some() {
             return Err("The Paste Tool places geometry; use Paste for items".into());
@@ -41,7 +41,15 @@ impl Editor {
         if self.i2_active() {
             return Err("Finish or Cancel the Extrude stage before Paste".into());
         }
-        let candidate = self.preset_candidate(self.scene.clone(), items, None)?;
+        let preset = Preset {
+            header: PresetHeader {
+                kind: PresetKind::Assembly,
+                thumbnail: None,
+                source: None,
+            },
+            scene: items,
+        };
+        let candidate = self.preset_candidate(self.scene.clone(), preset, None)?;
         if candidate == self.scene {
             return Ok(());
         }
