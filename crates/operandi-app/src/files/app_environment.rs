@@ -500,6 +500,10 @@ impl AppPaths {
     pub fn dialog_values(&self) -> PathBuf {
         self.data_root.join(crate::form::MEMORY_FILE)
     }
+    /// What every tool finished with (tool_memory_sync.rs, TLM-02).
+    pub fn tool_memory(&self) -> PathBuf {
+        self.data_root.join("tool-memory.json")
+    }
     pub fn runtime_viewport(&self) -> PathBuf {
         self.data_root.join("runtime-viewport.json")
     }

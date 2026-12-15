@@ -18,7 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Range 0, X/Y/Z on, the Rigid switches off. Seed: the Deform button's
 /// 666, which every way of starting the tool in Operandi uses; the bare
 /// tool's 137 is the MeshOp's starting value (DFF-Q01).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct JitterOptions {
     /// Half-widths: each point moves within ±Range on each axis (DP-01).
     pub range: DVec3,
@@ -203,7 +204,8 @@ pub fn jitter_geometry(
 // -------------------------------------------------------------- Quantize
 
 /// Quantize: Step X/Y/Z (DP-05); 0 leaves that axis alone.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct QuantizeOptions {
     pub step: DVec3,
 }
@@ -420,7 +422,7 @@ fn run_normal(points: &[DVec3]) -> DVec3 {
 
 // --------------------------------------------------------- Radial Align
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RadialMode {
     /// A full circle (DP-10).
     #[default]
@@ -443,7 +445,8 @@ impl RadialMode {
 
 /// Radial Align's options; starting values from DP "Starting values".
 /// Angles are degrees.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct RadialAlignOptions {
     pub mode: RadialMode,
     pub sides: u32,
@@ -770,7 +773,7 @@ fn relax_inner(
 
 // --------------------------------------------------------- Linear Align
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LinearMode {
     /// A straight line between the run's ends.
     #[default]
@@ -789,7 +792,8 @@ impl LinearMode {
 }
 
 /// Linear Align's options; starting values from DP "Starting values".
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct LinearAlignOptions {
     pub mode: LinearMode,
     /// Even spacing (DP-16); off, each point moves to its nearest spot on
@@ -980,7 +984,8 @@ pub fn linear_align_geometry(
 // ------------------------------------------------------------ Relax Mesh
 
 /// Relax Mesh... (DP-20..22): Iterations 5, Constrain off.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct RelaxMeshOptions {
     pub iterations: u32,
     pub constrain: bool,
@@ -1145,5 +1150,6 @@ impl crate::Editor {
 /// Relax Mesh's last-used options (UIC-95).
 pub enum RelaxMeshPreset {}
 impl crate::PresetKey for RelaxMeshPreset {
+    const NAME: &str = "RelaxMeshPreset";
     type Value = RelaxMeshOptions;
 }

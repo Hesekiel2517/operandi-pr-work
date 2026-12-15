@@ -287,6 +287,15 @@ and picked its direction.
   adds Inset or a miter by accident; a real diagonal still changes both.
   Set both to 0 to turn it off.
 
+## Forget the tools' settings
+
+Tools remember the settings you last used, across restarts (see [Tools
+remember their settings](tool-properties.md#tools-remember-their-settings)).
+**Preferences > Defaults > Tool Settings > Reset All Tool Settings** makes
+every tool forget them and start from its starting values again. The
+button is grey while no tool remembers anything. To reset only the tool
+you have picked, press **Ctrl+D**.
+
 ## Common tasks
 
 - **Change a setting**: pick a page on the left and change the row. It

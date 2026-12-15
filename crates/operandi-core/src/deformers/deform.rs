@@ -86,7 +86,7 @@ impl DeformPreset {
 }
 
 /// Push's Selection Normals (DEFORM: Push).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PushNormals {
     /// Each point's normal from every polygon around it.
     #[default]
@@ -97,7 +97,7 @@ pub enum PushNormals {
 }
 
 /// How Smooth moves a point.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SmoothMethod {
     /// Toward the plain average of the points it shares an edge with.
     #[default]
@@ -109,7 +109,8 @@ pub enum SmoothMethod {
 }
 
 /// Smooth's options; starting values from STARTING-VALUES-1A-1B (1B).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct SmoothOptions {
     /// Average (Modo's) or Curvature Flow (beyond Modo).
     pub method: SmoothMethod,

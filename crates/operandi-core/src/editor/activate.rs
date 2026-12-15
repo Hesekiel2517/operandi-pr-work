@@ -259,7 +259,8 @@ impl Editor {
             transform_duplicate: *self
                 .presets
                 .get::<crate::transform_duplicate::TransformDuplicatePreset>(),
-            ..Default::default()
+            // TLM-01: the rest as the tool was last dropped.
+            ..self.remembered_parameters(t)
         };
         // Bend v2 (BN-02, BN-24 revised): the pivot is the action centre
         // and the spine is fitted from it over the target's box.

@@ -28,7 +28,8 @@ pub const MAX_SEGMENTS: u32 = 1_000_000;
 
 /// Slide options added by the tool audit (defaults match the reference's
 /// recorded defaults, ES-D-01).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct SlideExtras {
     /// Stop at the neighbouring edges. Edge Slide (ESS-01..04): both signs
     /// slide; Percent is limited to ±100 %, Distance to the shortest rail

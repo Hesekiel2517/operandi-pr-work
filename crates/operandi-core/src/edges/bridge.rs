@@ -12,14 +12,15 @@ use crate::*;
 use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BridgeMode {
     Linear,
     #[default]
     Curve,
     Smooth,
 }
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct BridgeParameters {
     pub segments: u32,
     pub twist: i32,
@@ -719,5 +720,6 @@ pub(crate) fn exceptional_uses(faces: &[Face]) -> BTreeMap<String, Vec<[u32; 3]>
 /// Bridge's last-used values (preset_store.rs).
 pub enum BridgePreset {}
 impl crate::PresetKey for BridgePreset {
+    const NAME: &str = "BridgePreset";
     type Value = BridgeParameters;
 }

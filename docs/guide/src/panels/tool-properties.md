@@ -56,8 +56,27 @@ on the left. Every tool page in this guide lists its rows.
 Rows in grey aren't available right now; rest the pointer on one to see
 why. With no tool active, the panel says so and shows nothing else.
 
+## Tools remember their settings
+
+Every tool remembers the settings it had when you dropped it. The next
+time you pick it, its panel starts from those settings instead of the
+starting values, even after you quit and start Operandi again, and
+whichever scene you open. For example, drop **Bevel** with an **Inset**
+of 10 cm and 3 **Segments**, and the next **Bevel** shows the same.
+Picking a tool shows the remembered settings but doesn't apply them by
+itself.
+
+Each tool button keeps its own settings: changing **Rotate**'s options
+doesn't change **Move**'s. **Move**, **Rotate**, **Scale**,
+**Transform**, **Tweak**, **Push**, **Slide** and **Edge Weight**
+remember their options but start every use with no amount, so a new
+**Move** never repeats the last offset by itself (middle-click repeats
+it when you want that).
+
 **Ctrl+D** (**Reset Tool Attributes**) puts the active tool's settings back
-to their starting values.
+to their starting values, and the tool remembers those from then on. To
+make every tool forget its settings at once, click **Reset All Tool
+Settings** under **Preferences > Defaults > Tool Settings**.
 
 ## Fit a falloff to the selection
 

@@ -82,6 +82,9 @@ pub(crate) mod tool_exit_hint;
 pub(crate) mod tool_field_handoff_tests;
 pub(crate) mod tool_framing;
 pub(crate) mod tool_info;
+pub(crate) mod tool_memory_sync;
+#[cfg(test)]
+pub(crate) mod tool_memory_sync_tests;
 #[cfg(test)]
 pub(crate) mod tool_properties_header_tests;
 #[cfg(test)]

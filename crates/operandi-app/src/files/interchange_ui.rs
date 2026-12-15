@@ -52,6 +52,7 @@ impl Operandi {
                     scene: imported.scene,
                     ..Default::default()
                 };
+                self.keep_tool_memory();
                 // Any imported file (OBJ, FBX, USD…) is a new, unsaved
                 // document until saved as .opscene, like LXO (2026-11-19).
                 self.saved = Scene::default();

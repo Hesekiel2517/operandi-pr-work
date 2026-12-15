@@ -1562,11 +1562,13 @@ pub fn pack_args(a: &Args, base: &PackOptions) -> Result<PackOptions> {
 /// them between uses, UV-Q10).
 pub enum UvUnwrapPreset {}
 impl crate::PresetKey for UvUnwrapPreset {
+    const NAME: &str = "UvUnwrapPreset";
     type Value = UnwrapOptions;
 }
 
 /// UvPack's last-used values (preset_store.rs).
 pub enum UvPackPreset {}
 impl crate::PresetKey for UvPackPreset {
+    const NAME: &str = "UvPackPreset";
     type Value = PackOptions;
 }
