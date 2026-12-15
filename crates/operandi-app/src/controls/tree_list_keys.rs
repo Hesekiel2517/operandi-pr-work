@@ -4,9 +4,41 @@
 //! out to its parent). The keys become ordinary list events (a plain
 //! click, a disclosure), so each panel's own click rules apply.
 use super::tree_list::{ClickHow, Selected, TreeEvent, TreeRow, TreeState};
-use eframe::egui::{Key, Modifiers, Rect, Ui};
+use eframe::egui::{Context, Id, Key, Modifiers, Rect, Ui};
 use std::fmt::Debug;
 use std::hash::Hash;
+
+/// Where the tree lists drawn this pass are, for the key filter.
+fn rects_id() -> Id {
+    Id::new("tree-list-key-rects")
+}
+
+/// Notes that a tree list covers `rect` this pass.
+pub(crate) fn note_tree_list_rect(ctx: &Context, rect: Rect) {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| {
+        let (drawn, rects) = d.get_temp_mut_or_default::<(u64, Vec<Rect>)>(rects_id());
+        if *drawn != pass {
+            *drawn = pass;
+            rects.clear();
+        }
+        rects.push(rect);
+    });
+}
+
+/// Whether the pointer is over a tree list drawn this pass or the last
+/// (keys may be read before the lists are drawn): plain arrow keys walk
+/// its rows then, not the scene (#1473).
+pub(crate) fn pointer_over_tree_list(ctx: &Context) -> bool {
+    let Some(pointer) = ctx.pointer_hover_pos() else {
+        return false;
+    };
+    let pass = ctx.cumulative_pass_nr();
+    let (drawn, rects) = ctx
+        .data(|d| d.get_temp::<(u64, Vec<Rect>)>(rects_id()))
+        .unwrap_or_default();
+    drawn >= pass.saturating_sub(1) && rects.iter().any(|r| r.contains(pointer))
+}
 
 /// The plain arrow pressed this frame over `area`, taken from the input so
 /// nothing else acts on it, or `None`.

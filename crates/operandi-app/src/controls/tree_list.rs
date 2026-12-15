@@ -1157,7 +1157,7 @@ pub(crate) fn show<K: Copy + Eq + Hash + Debug + 'static>(
     };
     let outer = ui.available_rect_before_wrap();
     // #1468, #1473: plain arrows over the list walk its rows.
-    crate::input_devices::key_dispatch::note_tree_list_rect(ui.ctx(), outer);
+    super::tree_list_keys::note_tree_list_rect(ui.ctx(), outer);
     if let Some(key) = super::tree_list_keys::take_arrow(ui, outer)
         && let Some(event) = super::tree_list_keys::arrow_event(rows, state, key)
     {
