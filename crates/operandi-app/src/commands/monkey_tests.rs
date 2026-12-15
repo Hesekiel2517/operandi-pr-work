@@ -285,10 +285,28 @@ fn a_shorter_run_counts_only_when_it_fails_the_same_way() {
 
 /// Seeds that fail for a known reason, skipped until it's fixed; the run
 /// says when one passes again so it can come off the list.
-const KNOWN_SEEDS: &[(u64, &str)] = &[(
-    4966,
-    "edge.addPoint records 2 undo steps (command_contract_tests KNOWN)",
-)];
+const KNOWN_SEEDS: &[(u64, &str)] = &[
+    (
+        1053,
+        "a scene saved in rig Setup reopens in its animated pose (monkey_open_bugs_tests)",
+    ),
+    (
+        1984,
+        "a scene saved in rig Setup reopens in its animated pose (monkey_open_bugs_tests)",
+    ),
+    (
+        2661,
+        "script mesh replacements skip the lock/hide guard (monkey_open_bugs_tests)",
+    ),
+    (
+        2838,
+        "script mesh replacements skip the lock/hide guard (monkey_open_bugs_tests)",
+    ),
+    (
+        4966,
+        "edge.addPoint records 2 undo steps (command_contract_tests KNOWN)",
+    ),
+];
 
 /// Runs `count` seeds from `first`; panics listing every failing seed.
 fn run_seeds(first: u64, count: u64) {
