@@ -9,6 +9,7 @@ pub mod curve_convert;
 pub mod curve_edit;
 pub mod curve_fit;
 pub mod curve_ops;
+pub(crate) mod curve_point_delete;
 pub mod curves;
 pub mod patch;
 pub mod patch_live;

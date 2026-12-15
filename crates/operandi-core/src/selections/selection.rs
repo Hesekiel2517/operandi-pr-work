@@ -59,6 +59,23 @@ impl SelectionOperation {
         }
     }
 }
+/// The spans of the curve or polyline element `edge` lies on, in curve
+/// order, or `None` when no polyline element has that span (the edge
+/// belongs to ordinary polygons only, so Loop walks it instead).
+fn curve_spans_through(mesh: &crate::Mesh, edge: (u32, u32)) -> Option<Vec<(u32, u32)>> {
+    let element = (0..mesh.faces.len()).find(|&f| {
+        mesh.is_polyline(f)
+            && mesh
+                .element_spans(f)
+                .any(|(a, b)| (a.min(b), a.max(b)) == edge)
+    })?;
+    Some(
+        mesh.element_spans(element)
+            .map(|(a, b)| (a.min(b), a.max(b)))
+            .collect(),
+    )
+}
+
 impl Scene {
     /// Edge-mode double-click: select `edge` of `item` plus its edge loop.
     /// With `add` the loop joins the existing edge selection (kept first,
@@ -81,6 +98,20 @@ impl Scene {
         // Validates the edge and makes `item` active (clearing another
         // item's components) exactly as an ordinary click would.
         self.select_component(item, crate::Component::Edge(edge.0, edge.1), !add, false)?;
+        // #1444: a span of a curve or polyline selects its whole element.
+        if let Some(spans) = self
+            .item(item)
+            .and_then(|i| curve_spans_through(&i.mesh, edge))
+        {
+            let grew = spans.iter().any(|&e| e != edge);
+            let selected = &mut self.selection.edges;
+            let mut seen: std::collections::HashSet<(u32, u32)> =
+                selected.iter().copied().collect();
+            let mut merged = selected.to_vec();
+            merged.extend(spans.into_iter().filter(|e| seen.insert(*e)));
+            *selected = merged.into();
+            return Ok(grew);
+        }
         let kept = std::mem::replace(&mut self.selection.edges, vec![edge].into());
         if self.selection_operation(SelectionOperation::Loop).is_err() {
             self.selection.edges = kept;
