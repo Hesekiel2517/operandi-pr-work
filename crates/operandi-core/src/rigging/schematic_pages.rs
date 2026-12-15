@@ -351,6 +351,23 @@ fn middle<'a>(places: impl Iterator<Item = &'a [f32; 2]>) -> Option<[f32; 2]> {
     any.then(|| [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.])
 }
 
+/// `block`; when the line names its nodes (`nodes:`), shifted so the
+/// block's middle sits where those nodes' middle was (`before`).
+fn laid_out(
+    scene: &Scene,
+    keys: &BTreeSet<String>,
+    keep: &BTreeMap<String, [f32; 2]>,
+    m: &Metrics,
+    a: &Args,
+    before: &BTreeMap<String, [f32; 2]>,
+) -> Vec<(String, [f32; 2])> {
+    let mut out = block(scene, keys, keep, m);
+    if a.contains_key("nodes") {
+        recentre(&mut out, before);
+    }
+    out
+}
+
 /// Shifts `arranged` so its middle sits where those nodes' middle was.
 fn recentre(arranged: &mut [(String, [f32; 2])], before: &BTreeMap<String, [f32; 2]>) {
     let old = middle(arranged.iter().filter_map(|(k, _)| before.get(k)));
@@ -703,9 +720,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>, Stri
                 .find(|w| w.id == ws)
                 .expect("checked");
             // Named nodes, or every node not moved by hand (SC-60).
-            let named = node_keys(e, a)?;
-            let centred = named.is_some();
-            let chosen: BTreeSet<String> = match named {
+            let chosen: BTreeSet<String> = match node_keys(e, a)? {
                 Some(keys) => keys
                     .into_iter()
                     .filter(|k| view.positions.contains_key(k))
@@ -723,12 +738,9 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>, Stri
                 .filter(|(k, _)| !chosen.contains(*k) && view.saved.contains(*k))
                 .map(|(k, p)| (k.clone(), *p))
                 .collect();
-            let mut arranged = block(&e.scene, &chosen, &keep, &m);
-            if centred {
-                // Named nodes (the selection, or the whole page from the
-                // toolbar) stay centred where they were (NG-212d).
-                recentre(&mut arranged, &view.positions);
-            }
+            // Named nodes (the selection, or the whole page from the
+            // toolbar) stay centred where they were (NG-212d).
+            let arranged = laid_out(&e.scene, &chosen, &keep, &m, a, &view.positions);
             e.anim_step("Arrange", |e| {
                 Ok(put(workspace_mut(&mut e.scene, ws), &arranged, false))
             })?;
