@@ -400,6 +400,7 @@ fn input_port(board: &Board, b: &NodeBox, k: usize, s: &Socket) -> Port {
         drag,
         drops_ignored: s.target.is_none(),
         removable: false,
+        declared: false,
     }
 }
 
@@ -423,6 +424,7 @@ fn output_port(b: &NodeBox, k: usize, name: &str) -> Port {
         drag,
         drops_ignored: true,
         removable: false,
+        declared: false,
     }
 }
 

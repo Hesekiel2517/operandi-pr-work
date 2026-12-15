@@ -121,6 +121,10 @@ pub(crate) struct Port {
     /// The user may remove it (a channel mapped on an item node, NG-128b):
     /// while it has no wire, a small round ✕ beside it does that.
     pub removable: bool,
+    /// A compact box shows it even with no wire (a channel declared on
+    /// the node, Sylvain 2026-12-15), on its default edge. Off for
+    /// affordances such as "+", which only the fan shows.
+    pub declared: bool,
 }
 
 /// How a box is painted.

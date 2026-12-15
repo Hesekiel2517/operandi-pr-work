@@ -1,11 +1,12 @@
 //! Where each port's dot sits on screen (node graph spec NG-75..NG-79).
 //!
 //! An expanded box keeps one dot per port on its fixed side, at its row.
-//! A compact box draws a port only where it has wires, one dot per edge
+//! A compact box draws a port where it has wires, one dot per edge
 //! its wires use, on the edge facing the node at the other end (free
 //! sides, NG-77): inputs on the upstream edges (left or top), outputs on
 //! the downstream ones (right or bottom), so the flow never reads
-//! backwards. The port fan (NG-78) adds hollow dots just outside a
+//! backwards. A declared port with no wire still shows, hollow, on its
+//! default edge (Sylvain, 2026-12-15). The port fan (NG-78) adds hollow dots just outside a
 //! hovered compact box for every port, wired or not, and while a wire is
 //! dragged, for every port that can take it.
 //!
@@ -230,7 +231,11 @@ fn compact_dots(input: &DotInput, i: usize, wired: &BTreeSet<PortRef>, dots: &mu
     let mut per_edge: BTreeMap<Edge, Vec<PortRef>> = BTreeMap::new();
     for port in &b.ports {
         let at = PortRef::new(b.id.0.clone(), port.name.clone(), port.side);
-        for edge in port_edges(input, i, &at) {
+        let mut edges = port_edges(input, i, &at);
+        if edges.is_empty() && port.declared {
+            edges.insert(Edge::default_for(port.side, input.orientation));
+        }
+        for edge in edges {
             per_edge.entry(edge).or_default().push(at.clone());
         }
     }
