@@ -9,6 +9,8 @@ pub(crate) mod canvas_tests;
 pub(crate) mod events;
 pub(crate) mod geometry;
 #[cfg(test)]
+pub(crate) mod geometry_extremes_tests;
+#[cfg(test)]
 pub(crate) mod geometry_tests;
 pub(crate) mod gesture;
 #[cfg(test)]
@@ -29,5 +31,7 @@ pub(crate) mod style;
 #[cfg(test)]
 pub(crate) mod style_tests;
 pub(crate) mod view;
+#[cfg(test)]
+pub(crate) mod view_extremes_tests;
 #[cfg(test)]
 pub(crate) mod view_tests;
