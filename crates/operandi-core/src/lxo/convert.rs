@@ -870,16 +870,18 @@ fn validate_layer_maps(
 }
 
 /// A subdivision edge weight map: type SUBV, one value per edge, on the
-/// edge domain (lxo-import-phase1 "Edge weights: VMED"; formats 2–4 read
-/// with the same layout, provisional LXO-LEG-Q06).
+/// edge domain (lxo-import-phase1 "Edge weights: VMED"; EWL-01: formats
+/// 3.0, 4.0 and 4.1 use the same layout; 2.x is assumed, EWL-Q1).
 fn is_edge_weight_map(domain: [u8; 4], kind: [u8; 4], dimension: u16) -> bool {
     domain == *b"VMED" && kind == *b"SUBV" && dimension == 1
 }
 
 /// LEG-06: subdivision edge weights become the mesh's edge weights, as
-/// the format 16/17 reader keeps them. Only polygon edges can carry one:
-/// weights on edges no polygon has (curve spans, deleted polygons, a
-/// point paired with itself) are counted in a note. Zero is no weight.
+/// the format 16/17 reader keeps them, raw and unclamped (EWL-03). An
+/// entry naming the same point twice is skipped silently, as Modo does
+/// (EWL-03). Only polygon edges can carry one: weights on edges no polygon
+/// has (curve spans, deleted polygons) are counted in a note. Zero is no
+/// weight.
 fn apply_layer_edge_weights(mesh: &mut Mesh, maps: &[Map], name: &str, report: &mut Report) {
     let mut weights = BTreeMap::new();
     for map in maps
@@ -887,7 +889,9 @@ fn apply_layer_edge_weights(mesh: &mut Mesh, maps: &[Map], name: &str, report: &
         .filter(|m| is_edge_weight_map(m.domain, m.kind, m.dimension))
     {
         for (a, b, values) in &map.entries {
-            if let (Some(b), Some(&w)) = (b, values.first()) {
+            if let (Some(b), Some(&w)) = (b, values.first())
+                && a != b
+            {
                 weights.insert(((*a).min(*b), (*a).max(*b)), w);
             }
         }

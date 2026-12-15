@@ -484,6 +484,8 @@ fn leg_06_subdivision_edge_weights_are_kept() {
             (p2, p1, -0.25),
             (p0, f[3] as u16, 0.0),
             (stray.0, stray.1, 0.5),
+            // EWL-03: the same point twice is skipped without a note.
+            (p2, p2, 0.75),
         ]);
         insert_chunk(b, b"POLS", b"VMED", &payload);
     })
