@@ -154,6 +154,9 @@ pub(crate) fn show_with_box_extras(
         };
         extras(ui, frame);
     });
+    if let Some(port) = &hover.port {
+        super::paint_fan::paint_port_hover(&painter, &geo, &input.style.paint, port);
+    }
     CanvasOutput {
         response,
         events,

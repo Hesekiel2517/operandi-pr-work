@@ -167,3 +167,28 @@ pub(crate) fn paint_shadow(painter: &Painter, r: Rect, corner: CornerRadius) {
     };
     painter.add(shadow.as_shape(r, corner));
 }
+
+/// How much bigger than its dot the hover ring around a port is, in
+/// points, and its stroke (Sylvain, 2026-12-15: ports light up under the
+/// pointer, so it is clear what a press will grab).
+const HOVER_RING_GROW: f32 = 3.;
+const HOVER_RING_STROKE: f32 = 1.6;
+/// The hover glow's opacity inside the ring.
+const HOVER_GLOW: f32 = 0.35;
+
+/// The port under the pointer lights up: a soft accent glow and ring
+/// around its dot, drawn over everything else.
+pub(crate) fn paint_port_hover(
+    painter: &Painter,
+    geo: &ScreenGeometry,
+    p: &PaintStyle,
+    port: &PortRef,
+) {
+    let Some(at) = geo.port_pos(port) else {
+        return;
+    };
+    let zoom = geo.transform().zoom;
+    let r = (p.port_radius * zoom).max(p.port_min) + HOVER_RING_GROW;
+    painter.circle_filled(at, r, p.accent.gamma_multiply(HOVER_GLOW));
+    painter.circle_stroke(at, r, Stroke::new(HOVER_RING_STROKE, p.accent));
+}
