@@ -998,6 +998,21 @@ impl Operandi {
                 Rect::from_center_size(line.center(), vec2(line.width(), 2. * layout::EDGE_GRAB));
             self.tool_divider_layer = Some(ui.layer_id());
         }
+        self.tool_list(ui, list_rect, compact, compact_look);
+        if combined && !compact_here {
+            self.tool_properties_panel(ui, props_rect, !self.is_floating(floating::Panel::Toolbox));
+        }
+    }
+
+    /// The tool drawer: the shown tab's form in a scroll area with no
+    /// scroll bar, plus its scroll arrows.
+    fn tool_list(
+        &mut self,
+        ui: &mut Ui,
+        list_rect: Rect,
+        compact: bool,
+        compact_look: crate::toolbar_mode::BarButtons,
+    ) {
         // A child, not a scope: a row wider than the drawer (the UV form's
         // in the column layouts, no longer masked by the tab strip's band)
         // must not widen the column frame after frame.
@@ -1040,9 +1055,6 @@ impl Operandi {
                 self.toolbar.bar_icons = None;
             });
             self.tool_scroll_cues(ui, &scrolled);
-        }
-        if combined && !compact_here {
-            self.tool_properties_panel(ui, props_rect, !self.is_floating(floating::Panel::Toolbox));
         }
     }
 
