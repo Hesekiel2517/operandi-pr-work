@@ -1024,14 +1024,20 @@ impl Operandi {
             let ui = &mut list;
             // Jason, 2026-11-28: no scroll bar; the wheel, or dragging the
             // tools up and down, scrolls them, and an arrow at the top or
-            // bottom shows there are more (toolbar_mode.rs).
+            // bottom shows there are more (toolbar_mode.rs). A flick keeps
+            // them coasting (Jason, 2026-12-15; toolbox_flick.rs), which
+            // does the drag itself, so the area takes only the wheel.
             let jump = crate::toolbar_mode::take_scroll_jump(ui);
+            let flick_id = ui.id().with("toolbox-flick");
             let mut area = ScrollArea::vertical()
                 .id_salt("toolbox-body")
                 .auto_shrink([false, false])
                 .max_height(list_rect.height())
+                .scroll_source(egui::scroll_area::ScrollSource::MOUSE_WHEEL)
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
-            if let Some(offset) = jump {
+            if let Some(offset) =
+                crate::window_layout::toolbox_flick::before(ui, list_rect, flick_id, jump)
+            {
                 area = area.vertical_scroll_offset(offset);
             }
             let scrolled = area.show(ui, |ui| {
@@ -1054,6 +1060,7 @@ impl Operandi {
                 self.toolbar.drawing_compact = false;
                 self.toolbar.bar_icons = None;
             });
+            crate::window_layout::toolbox_flick::after(ui, flick_id, &scrolled);
             self.tool_scroll_cues(ui, &scrolled);
         }
     }
