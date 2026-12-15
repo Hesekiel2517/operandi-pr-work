@@ -242,7 +242,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("scale.absolute mode:explicit absolute_size_x:2"),
     script("vert.center", Modeling, "Centres the selection (or mesh) on the origin along the given axes.")
         .headless(
-            "Center: move the selected points, edges or polygons (the whole mesh when none) so their world bounding-box centre is 0 on the given axes, one undo step (BRQ-10).",
+            "Center: move the selected points, edges or polygons (the whole mesh when none) so their bounding-box centre is 0 on the given axes of the fixed work plane or world, one undo step (BRQ-10).",
             &[jreq("axis", "string", "\"all\", \"x\", \"y\", \"z\", \"xy\", \"yz\" or \"zx\".")],
         )
         .args(&[arg("axis", AXES, N)])

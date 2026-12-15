@@ -245,7 +245,10 @@ impl Operandi {
     /// The Mirror plane handle: centre, Left (the hinge), Up turned by the
     /// hinge, half size.
     fn mirror_handle(&self, p: &Parameters, r: Rect) -> Option<(DVec3, DVec3, DVec3, f64)> {
-        let m = &p.duplicate.mirror;
+        let m = p
+            .duplicate
+            .mirror
+            .in_world(self.editor.scene.workplane_origin_frame());
         let (_, left, up) = m.frame().ok()?;
         let up = m.hinge().ok()? * up;
         Some((m.center, left, up, self.duplicate_reach(m.center, r)))
@@ -576,9 +579,11 @@ impl Operandi {
         p: &mut Parameters,
     ) {
         let ray = self.camera.ray(pos, r);
+        // UIC-76: draw and drag the same plane the preview uses.
+        let reference = self.editor.scene.workplane_origin_frame();
+        let m = p.duplicate.mirror.in_world(reference);
         match drag {
             DupDrag::MirrorCenter => {
-                let m = &p.duplicate.mirror;
                 let Ok(n) = m.plane_normal() else {
                     return;
                 };
@@ -587,9 +592,10 @@ impl Operandi {
                 };
                 let mut centre = m.center + n * t;
                 // MR-33: with snapping on, Snap to World Axis puts the plane
-                // through the origin when the grip comes near it.
+                // through the working origin when the grip comes near it.
                 if m.snap_world_axis && self.snap_targets().any() {
-                    let on = centre - n * centre.dot(n);
+                    let origin = reference.transform_point3(DVec3::ZERO);
+                    let on = centre - n * (centre - origin).dot(n);
                     if let (Some((a, _)), Some((b, _))) =
                         (self.camera.project(centre, r), self.camera.project(on, r))
                         && a.distance(b) <= self.snapping.inner_range
@@ -597,10 +603,9 @@ impl Operandi {
                         centre = on;
                     }
                 }
-                p.duplicate.mirror.center = centre;
+                p.duplicate.mirror.center = reference.inverse().transform_point3(centre);
             }
             DupDrag::MirrorAngle => {
-                let m = &p.duplicate.mirror;
                 let Ok((_, left, up)) = m.frame() else {
                     return;
                 };
@@ -618,7 +623,6 @@ impl Operandi {
                 p.duplicate.mirror.angle = angle;
             }
             DupDrag::MirrorTurn => {
-                let m = &p.duplicate.mirror;
                 // Free Rotation: the plane turns about its Up line; the grip
                 // sits on Left.
                 let Ok((_, _, up)) = m.frame() else {
@@ -629,8 +633,9 @@ impl Operandi {
                 };
                 let left = (hit - m.center).normalize_or_zero();
                 if left != DVec3::ZERO {
-                    p.duplicate.mirror.left = left;
-                    p.duplicate.mirror.up = up;
+                    let inverse = reference.inverse();
+                    p.duplicate.mirror.left = inverse.transform_vector3(left);
+                    p.duplicate.mirror.up = inverse.transform_vector3(up);
                 }
             }
             _ => {}

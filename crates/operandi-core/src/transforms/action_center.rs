@@ -1,7 +1,7 @@
 //! VAC-A01..05: transient tool context, deliberately separate from scene pivots
 //! and persistence. Advanced frame/cluster weighting remains a handoff question.
 use crate::{Mode, Result, Scene};
-use glam::{DMat3, DVec3};
+use glam::{DMat3, DMat4, DVec3};
 use std::collections::BTreeSet;
 
 // The table of named modes and its rules (`action_center_modes.rs`), with
@@ -230,6 +230,12 @@ impl Scene {
         } else {
             DMat3::IDENTITY
         }
+    }
+
+    /// Maps coordinates in the fixed work plane to world coordinates.
+    /// With the automatic work plane, this is the world frame.
+    pub fn workplane_origin_frame(&self) -> DMat4 {
+        DMat4::from_mat3_translation(self.workplane_origin_axes(), self.workplane_origin())
     }
 }
 impl ActionContext {

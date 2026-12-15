@@ -15,7 +15,7 @@
 //!   Cycles takes the item's matrix as the object transform).
 //! - Bounding Box (draw as box) is left out until items have a per-item
 //!   box display (UIC-117).
-use crate::duplicate::{faces_bounds, item_placement, transforms};
+use crate::duplicate::{faces_bounds, item_placement, scene_transforms};
 use crate::{Item, Result, Scene};
 use glam::{DMat3, DMat4, DVec3};
 use std::collections::BTreeSet;
@@ -224,7 +224,7 @@ pub(crate) fn item_copies(
             .map_or(world.transform_point3(DVec3::ZERO), |(lo, hi)| {
                 (lo + hi) / 2.
             });
-        let placed = transforms(tool, p, centre)?;
+        let placed = scene_transforms(tool, p, centre, scene)?;
         if replicating(p) {
             crate::replicator::add(scene, id, &placed, p.replica, &mut ids)?;
             continue;

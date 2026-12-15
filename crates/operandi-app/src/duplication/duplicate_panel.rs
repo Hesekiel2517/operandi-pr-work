@@ -215,7 +215,7 @@ fn mirror_rows(p: &Parameters) -> Vec<tf::Item<Parameters>> {
                 m.up = up;
             },
         )
-        .tip("The plane's facing direction: X mirrors across the Y-Z plane"),
+        .tip("The plane's facing direction along a fixed work plane axis or a world axis"),
     )
     .field(
         num(
@@ -287,7 +287,7 @@ fn mirror_snap_rows() -> Vec<tf::Item<Parameters>> {
             |p| p.duplicate.mirror.snap_world_axis,
             |p, on| p.duplicate.mirror.snap_world_axis = on,
         )
-        .tip("With snapping on (X), the centre grip snaps the plane onto the world origin"),
+        .tip("With snapping on (X), the centre grip snaps the plane through the fixed work plane's centre or the world origin"),
     );
     to_items(f)
 }

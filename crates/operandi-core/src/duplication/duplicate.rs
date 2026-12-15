@@ -69,11 +69,11 @@ pub struct Mirror {
     /// reflection (MR-21, probe).
     pub angle: f64,
     pub mode: MirrorMode,
-    /// A point on the plane (world).
+    /// A point on the plane, in the tool's reference frame.
     pub center: DVec3,
     pub left: DVec3,
     pub up: DVec3,
-    /// MR-33: the centre grip snaps to the world axes' zero.
+    /// MR-33: the centre grip snaps to the reference frame's origin.
     pub snap_world_axis: bool,
     pub copies: Copies,
 }
@@ -97,6 +97,25 @@ impl Default for Mirror {
     }
 }
 impl Mirror {
+    /// Resolve a live Mirror's settings into world coordinates for its
+    /// geometry and viewport handles.
+    pub fn in_world(self, reference: DMat4) -> Self {
+        if reference == DMat4::IDENTITY {
+            return self;
+        }
+        let (left, up) = match self.mode {
+            MirrorMode::Axis => Self::axis_frame(self.axis),
+            MirrorMode::FreeRotation => (self.left, self.up),
+        };
+        Self {
+            mode: MirrorMode::FreeRotation,
+            center: reference.transform_point3(self.center),
+            left: reference.transform_vector3(left),
+            up: reference.transform_vector3(up),
+            ..self
+        }
+    }
+
     /// MR-22 (probe for X, the same rotation for Y and Z): Left and Up for
     /// an Axis; the facing direction is Left × Up and the hinge runs along
     /// Up.
@@ -1023,6 +1042,19 @@ pub fn transforms(
     }
 }
 
+pub(crate) fn scene_transforms(
+    tool: crate::editor::Tool,
+    p: &DuplicateParameters,
+    centre: DVec3,
+    scene: &Scene,
+) -> Result<Vec<DMat4>> {
+    if tool == crate::editor::Tool::Mirror {
+        let mirror = p.mirror.in_world(scene.workplane_origin_frame());
+        return Ok(vec![mirror.transform()?]);
+    }
+    transforms(tool, p, centre)
+}
+
 /// The live preview of a Duplicate tool on the base scene (`scene`).
 /// Before the first click or Apply nothing changes (DS-30).
 pub(crate) fn preview(
@@ -1134,7 +1166,7 @@ fn mesh_copies(
         // The other side's placement is the primary one seen in the mirror,
         // pivoting on the mirrored centre.
         let centre = m.map_or(centre, |m| m.point(centre));
-        let placed: Vec<DMat4> = transforms(tool, p, centre)?
+        let placed: Vec<DMat4> = scene_transforms(tool, p, centre, scene)?
             .into_iter()
             .map(|t| m.map_or(t, |m| m.conjugate(t)))
             .map(|t| local * t * world)

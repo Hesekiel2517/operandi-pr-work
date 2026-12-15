@@ -616,7 +616,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `absolute_size_center_x` (string): What stays put along X: "center" (default), "high", "low" or "origin" (the item's origin).
   - `absolute_size_center_y` (string): Along Y: "center", "high", "low" or "origin".
   - `absolute_size_center_z` (string): Along Z: "center", "high", "low" or "origin".
-- **`vert.center`** — Center: move the selected points, edges or polygons (the whole mesh when none) so their world bounding-box centre is 0 on the given axes, one undo step (BRQ-10).
+- **`vert.center`** — Center: move the selected points, edges or polygons (the whole mesh when none) so their bounding-box centre is 0 on the given axes of the fixed work plane or world, one undo step (BRQ-10).
   - `axis` (string, required): "all", "x", "y", "z", "xy", "yz" or "zx".
 - **`poly.freeze`** — Freeze curves and subdivision surfaces of the active mesh into plain polygons (the selected polygons in Polygon mode, else all), one undo step. Arguments not given keep the last Freeze's values (defaults: faces, tess true, fixed true, 5°). Never opens the dialog here.
   - `face` (string): Curves become 0 / "faces", 1 / "polylines" or 2 / "twoPointPolygons" (2 is Operandi's).
