@@ -518,7 +518,7 @@ changes (once the pointer is let go), so the panel applies itself.
   value:true|false`); a setting runs `action:set key value`. An entry of
   a choice row in `tabs` style (a renderer's pass row) can be dragged onto
   a stack of the same kit: it runs `action:drop value` with the row it
-  landed next to (`id`, `place above|below`), or none on the empty space; `no_drop` (`{value: reason}`) names values the stack refuses, and the reason shows while one is over it. U over the stack runs `action:reveal` (show or hide the values with keys). A number being dragged runs `action:preview key value` about ten times a second (show it, keep nothing) and `action:set` once on release, so a drag is one undo step. A choice column with `whip = true` gets an "@" pick whip: dragging it onto another top-level row runs `action:whip id key to:{row}`.
+  landed next to (`id`, `place above|below`), or none on the empty space; `no_drop` (`{value: reason}`) names values the stack refuses, and the reason shows while one is over it. U over the stack runs `action:reveal` (show or hide the values with keys). A number being dragged runs `action:preview key value` about ten times a second (show it, keep nothing) and `action:set` once on release, so a drag is one undo step. A choice column with `whip = true` gets an "@" pick whip: dragging it onto another top-level row runs `action:whip id key to:{row}`. `tools` (`[{label, icon, action, value, row}]`) are icon buttons in a bar under the rows: `icon` is a `.svg` or `.png` by its full path, `label` its tooltip; a click runs `action:{action}` (with `value:` when given), with the selected row's `id` when `row` is true (greyed out while none is selected). Rows are striped as in the Items list.
 
     ```toml
     [[view]]

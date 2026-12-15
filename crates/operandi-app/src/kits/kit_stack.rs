@@ -40,6 +40,25 @@ pub(crate) struct Stack {
     /// Dragged values the stack doesn't take, with the reason shown while
     /// one is over it (a comp can't go into a comp).
     pub no_drop: HashMap<String, String>,
+    /// Icon buttons in a bar under the rows (Leo, 2026-12-15: the comp's
+    /// and layer's commands as icons under the layers, not as a row of
+    /// words over them).
+    pub tools: Vec<Tool>,
+}
+
+/// A button in the bar under the rows: a click runs `action:` (with the
+/// chosen row's `id:` when `row` is true, so it acts on that row).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct Tool {
+    /// Its tooltip, and its text when the icon can't be read.
+    pub label: String,
+    /// A `.svg` or `.png` file, by its full path.
+    pub icon: Option<String>,
+    pub action: String,
+    pub value: Option<String>,
+    /// Acts on the chosen row; greyed out while none is chosen.
+    pub row: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -500,6 +519,9 @@ const FIELD_WIDTH: f32 = 80.;
 const NAME_SHARE: f32 = 0.6;
 /// The pick whip's "@", line and end dot (points).
 const WHIP_SIZE: f32 = 16.;
+/// Height of the icon bar under the rows (an 18 pt icon button and the
+/// line over it).
+const TOOL_BAR: f32 = 34.;
 const WHIP_LINE: f32 = 2.;
 const WHIP_DOT: f32 = 4.;
 /// Seconds between the kit's previews of a number being dragged.
@@ -598,19 +620,21 @@ impl Operandi {
             }
         }
         let rows_top = child.cursor().top();
+        let bar = if stack.tools.is_empty() { 0. } else { TOOL_BAR };
         egui::ScrollArea::vertical()
             .id_salt(("kit-stack", key))
             .auto_shrink([false, false])
+            .max_height((child.available_height() - bar).max(ROW_HEIGHT))
             .show(&mut child, |ui| {
                 if stack.rows.is_empty() {
                     ui.label(stack.empty.as_deref().unwrap_or("Nothing here yet"));
                 }
-                for row in visible(&stack.rows) {
+                for (index, row) in visible(&stack.rows).into_iter().enumerate() {
                     stack_row(
                         ui,
                         &view.kit,
                         &stack,
-                        row,
+                        (index, row),
                         map.map(|m| (m, now)),
                         cmd,
                         &mut state,
@@ -619,9 +643,10 @@ impl Operandi {
                 }
                 stack_space(ui, &view.kit, &stack, cmd, &mut actions);
             });
+        stack_tools(&mut child, &stack, cmd, &mut actions);
         if let Some(m) = map {
             let x = m.x(now);
-            let bottom = child.max_rect().bottom();
+            let bottom = child.max_rect().bottom() - bar;
             child.painter().line_segment(
                 [egui::pos2(x, rows_top - ROW_HEIGHT), egui::pos2(x, bottom)],
                 egui::Stroke::new(LINE, theme::orange()),
@@ -648,6 +673,43 @@ impl Operandi {
         }
         ui.ctx().data_mut(|data| data.insert_temp(state_id, state));
     }
+}
+
+/// The bar of icon buttons under the rows ([`Stack::tools`]).
+fn stack_tools(ui: &mut egui::Ui, stack: &Stack, cmd: &str, run: &mut Vec<String>) {
+    if stack.tools.is_empty() {
+        return;
+    }
+    let chosen = stack
+        .rows
+        .iter()
+        .find(|r| r.selected)
+        .map(|r| r.id.as_str());
+    ui.separator();
+    ui.horizontal(|ui| {
+        for t in &stack.tools {
+            let button = operandi_core::kit_manifest::PanelButton {
+                label: t.label.clone(),
+                command: String::new(),
+                icon: t.icon.clone(),
+                section: None,
+                pick: false,
+                on: None,
+                auto: false,
+            };
+            let usable = !t.row || chosen.is_some();
+            let r = ui
+                .add_enabled_ui(usable, |ui| {
+                    super::kit_ui::kit_button(ui, &button, true, false)
+                })
+                .inner;
+            if r.clicked() {
+                let id = if t.row { chosen.unwrap_or("") } else { "" };
+                let value = t.value.as_deref().map(|v| ("value", v.to_string()));
+                run.push(line(cmd, &t.action, id, value.as_slice()));
+            }
+        }
+    });
 }
 
 /// The tabs (a click runs `action:tab`), and on the right the stack menu's submenus as drop-down
@@ -734,13 +796,23 @@ fn stack_header(
     }
 }
 
+/// A row's background as the Items list paints it (Leo, 2026-12-15: rows
+/// apart at a glance): zebra stripes, the selection's fill over them.
+fn row_fill(index: usize, selected: bool) -> egui::Color32 {
+    if selected {
+        theme::workspace::selected()
+    } else {
+        crate::controls::tree_list::row_fill(index)
+    }
+}
+
 /// One row: its cells, then its track.
 #[allow(clippy::too_many_arguments)]
 fn stack_row(
     ui: &mut egui::Ui,
     kit: &str,
     stack: &Stack,
-    row: &Row,
+    (index, row): (usize, &Row),
     timeline: Option<(TimeMap, f64)>,
     cmd: &str,
     state: &mut StackState,
@@ -751,9 +823,8 @@ fn stack_row(
         egui::vec2(ui.available_width(), ROW_HEIGHT),
         egui::Sense::click_and_drag(),
     );
-    if row.selected {
-        ui.painter().rect_filled(rect, 0., theme::hover());
-    }
+    ui.painter()
+        .rect_filled(rect, 0., row_fill(index, row.selected));
     let mut x = rect.left() + INDENT * row.depth as f32;
     if let Some(open) = row.open {
         let arrow =
@@ -1595,6 +1666,33 @@ mod tests {
             map.ruler_ticks().collect::<Vec<_>>(),
             [0., 2e11, 4e11, 6e11, 8e11, 1e12]
         );
+    }
+
+    #[test]
+    fn tools_under_the_rows_read_with_their_icon_and_whether_they_need_a_row() {
+        let stack = parse(
+            r#"{"command": "kit.x", "tools": [
+                {"label": "New Comp", "icon": "/k/icons/new.svg", "action": "newcomp"},
+                {"label": "Delete Layer", "action": "delete", "row": true}]}"#,
+        )
+        .expect("reads");
+        assert_eq!(stack.tools.len(), 2);
+        assert_eq!(stack.tools[0].icon.as_deref(), Some("/k/icons/new.svg"));
+        assert!(!stack.tools[0].row && stack.tools[1].row);
+        assert_eq!(
+            line("kit.x", &stack.tools[1].action, "c1l2", &[]),
+            "kit.x action:delete id:{c1l2}"
+        );
+    }
+
+    #[test]
+    fn rows_are_striped_as_in_the_items_list_and_a_selected_one_stands_out() {
+        assert_ne!(row_fill(0, false), row_fill(1, false));
+        assert_eq!(row_fill(0, false), row_fill(2, false));
+        for i in 0..2 {
+            assert_ne!(row_fill(i, true), row_fill(0, false));
+            assert_ne!(row_fill(i, true), row_fill(1, false));
+        }
     }
 
     #[test]

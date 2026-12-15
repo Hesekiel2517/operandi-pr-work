@@ -143,6 +143,11 @@ the content arrow in a view area and choose the kit's stack view.
   again to remove its keys.
 - Right-click the space under the rows or use the menus beside the tabs
   to add layers.
+- Rows are striped as in the Items list, and the selected layer is
+  highlighted.
+- Some stacks have a bar of icon buttons under the rows, such as new
+  group, duplicate and delete. Hold the pointer over an icon to see its
+  name. Icons that act on a layer are greyed out until you select one.
 
 If the view has a timeline, click or drag the ruler to set the time.
 Drag either end of a layer's bar to trim it, or drag the middle to move
