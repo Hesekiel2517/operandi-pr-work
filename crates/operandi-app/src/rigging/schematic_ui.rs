@@ -1160,6 +1160,7 @@ impl Operandi {
                             matrix,
                             at: pointer.unwrap_or_default(),
                             search: String::new(),
+                            held: false,
                         });
                     }
                     Err(e) => self.status = e,

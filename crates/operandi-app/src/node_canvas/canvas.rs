@@ -91,11 +91,20 @@ pub(crate) fn show_with_box_extras(
         response.request_focus();
     }
     let frame = pointer_frame(ui, &response);
+    // A press that began on the canvas and is still down keeps the fan it
+    // was made on, even when the pointer leaves for a menu the press
+    // opened (the "+" channel menu), until its drag starts.
+    let held = ui.input(|i| i.pointer.primary_down())
+        && frame.press_origin.is_some_and(|p| panel.contains(p));
+    let fan_pointer = if held {
+        frame.press_origin
+    } else {
+        frame.pos.filter(|_| frame.hovered)
+    };
     let fan = {
         let t = view.transform(panel, input.style.anchor);
         let base = ScreenGeometry::new(input.model, input.style, &t);
-        let pointer = frame.pos.filter(|_| frame.hovered);
-        let fan = state.next_fan(&base, pointer);
+        let fan = state.next_fan(&base, fan_pointer);
         fan_ports(input.model, &fan, input.accepts)
     };
     let cx = StepInput {
@@ -123,8 +132,11 @@ pub(crate) fn show_with_box_extras(
     // swaps it for the boxes that can take its wire.
     let fan = {
         let base = ScreenGeometry::new(input.model, input.style, &transform);
-        let pointer = frame.pos.filter(|_| frame.hovered);
-        fan_ports(input.model, &state.next_fan(&base, pointer), input.accepts)
+        fan_ports(
+            input.model,
+            &state.next_fan(&base, fan_pointer),
+            input.accepts,
+        )
     };
     let mut geo = ScreenGeometry::new(input.model, input.style, &transform).with_fan(fan);
     let preview = state.preview();

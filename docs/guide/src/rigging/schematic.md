@@ -50,7 +50,9 @@ A port with a ring around it has a wire to a node that isn't on this page. Hover
 
 ## Compact and expanded nodes
 
-Nodes start **compact**: just a coloured strip for their kind (items, constraints, links, maths) and their name. A dot sits on a node's edge for each side that has wires: inputs on the left (top when the flow runs downward), outputs on the right (bottom). Wires take the colour of what they carry and have an arrow in the middle that points the way the value flows. A port with no wire has a hollow dot.
+Nodes start **compact**: just a coloured strip for their kind (items, constraints, links, maths) and their name. Each port on the node has a dot on its edge, wired or not: inputs on the left (top when the flow runs downward), outputs on the right (bottom), and a node with many ports grows taller to fit them. A wired port's dot sits on the edge facing the node at the other end. Wires take the colour of what they carry and have an arrow in the middle that points the way the value flows. A port with no wire has a hollow dot.
+
+The port under the pointer lights up with a ring, so you can see what a press will grab.
 
 - Hover a compact node to fan out all its ports with their names, and the rest of the node dims. Drag from a fanned port to wire it. While you drag a wire, a node you pass over fans out the ports that can take it.
 - Double-click a node to **expand** it and see every port with its value; double-click it again to shrink it back. One node is expanded at a time: expanding another shrinks the first. An expanded node grows from its middle and sits on top of the others, with a shadow.
@@ -58,7 +60,7 @@ Nodes start **compact**: just a coloured strip for their kind (items, constraint
 
 ## Arrange
 
-**Arrange** lays the page out by data flow: what drives sits on the left, what is driven on the right, each modifier between its inputs and the item it drives, ordered to cross as few wires as it can. Nodes you moved by hand stay where you put them. Arrange is one undo step.
+**Arrange** lays nodes out by data flow: what drives sits on the left, what is driven on the right, each modifier between its inputs and the item it drives, ordered to cross as few wires as it can. With two or more nodes selected it lays out only those, centred where they were; with nothing selected it lays out the whole page. With one node selected it does nothing and the status bar says why. Arrange is one undo step.
 
 ## Move around
 
@@ -88,7 +90,7 @@ The Schematic moves like an orthographic 3D view, with the same keys from your n
 - A **Math** node shows its operation under its name (A + B, A − B, A × B, A ÷ B, min(A, B), max(A, B) or A ^ B). To change it, right-click the node and pick **Add**, **Subtract**, **Multiply**, **Divide**, **Minimum**, **Maximum** or **Power** at the top of the menu; the ticked one is the current operation. Each change is one undo step.
 - Drag from an output port (right side) to an input port (left side) to wire them.
 - Every item node has a **+** port on each side (on a compact node, hover it to see them). Drop a wire on **+** and a menu asks which channel to use: type to search, and pick one to wire it, in one undo step. Channels already on that side aren't listed; channels whose type doesn't fit the wire are greyed, and hovering one says why. Esc or a click outside closes the menu without changing anything.
-- Click **+** without a wire to add a channel to that side of the node with the same menu, ready to wire later. Enter takes the first channel in the list.
+- Press **+** without a wire and the same menu opens under the pointer, to add a channel to that side of the node, ready to wire later. Keep the button down, move onto a channel (it lights up) and let go to pick it; or let go where you pressed and the menu stays open, to type a search or click a channel. Enter takes the first channel in the list.
 - A channel you added that has no wire shows a small round **✕** beside its name while the node's ports fan out, or while the node is expanded. Click it to take the channel off the node (one undo step). Channels with a wire have no ✕: delete the wire first.
 - Press Delete (or **Delete** in the toolbar) to delete the selected wires and take the selected nodes off the page, as one undo step. The scene keeps the nodes. To delete a rig piece from the scene, right-click it and choose **Delete Piece**.
 

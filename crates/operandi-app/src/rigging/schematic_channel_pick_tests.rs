@@ -21,6 +21,7 @@ fn menu(rig: &Rig, item: u64, input: bool) -> ChannelPick {
         matrix: false,
         at: Pos2::ZERO,
         search: String::new(),
+        held: false,
     }
 }
 
@@ -146,4 +147,59 @@ fn ng178_esc_closes_the_menu_and_changes_nothing() {
     let lines = rig.frame(vec![key(Key::Escape)]).1;
     assert!(lines.is_empty(), "{lines:?}");
     assert!(rig.s.a.schematic.pick.is_none());
+}
+
+#[test]
+fn pressing_plus_opens_the_menu_and_letting_go_on_a_row_picks_it() {
+    let mut rig = Rig::compact();
+    let item = rig.item(0);
+    let at = rig.plus_dot(&item, true);
+    rig.frame(vec![eframe::egui::Event::PointerMoved(at)]);
+    rig.frame(vec![button(
+        at,
+        PointerButton::Primary,
+        true,
+        Modifiers::NONE,
+    )]);
+    let pick = rig.s.a.schematic.pick.clone().expect("open on the press");
+    assert!(pick.held, "the button is still down");
+    let first = pick_rows(&rig.s.a.editor.scene, &pick)
+        .into_iter()
+        .find(|r| r.refused.is_none())
+        .expect("a channel to add")
+        .name;
+    let row = rig
+        .texts()
+        .into_iter()
+        .find(|(t, _)| *t == first)
+        .map(|(_, r)| r.center())
+        .expect("its row on screen");
+    rig.frame(vec![eframe::egui::Event::PointerMoved(row)]);
+    assert!(rig.s.a.schematic.pick.is_some(), "still open while held");
+    let lines = rig
+        .frame(vec![button(
+            row,
+            PointerButton::Primary,
+            false,
+            Modifiers::NONE,
+        )])
+        .1;
+    assert_eq!(
+        lines,
+        vec![format!(
+            "operandi.graph.map node:{item} channel:{first} as:output"
+        )]
+    );
+    assert!(rig.s.a.schematic.pick.is_none(), "the pick closes it");
+}
+
+#[test]
+fn letting_go_of_plus_where_it_was_pressed_leaves_the_menu_open_for_a_click() {
+    let mut rig = Rig::compact();
+    let item = rig.item(0);
+    let at = rig.plus_dot(&item, false);
+    let lines = rig.click_plus(at);
+    assert!(lines.is_empty(), "{lines:?}");
+    let pick = rig.s.a.schematic.pick.clone().expect("still open");
+    assert!(pick.input && !pick.held);
 }

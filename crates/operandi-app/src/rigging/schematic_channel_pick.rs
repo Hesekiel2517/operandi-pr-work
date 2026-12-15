@@ -1,6 +1,9 @@
 //! The channel menu on an item node's "+" (node graph plan 2.2b, #1394;
-//! NG-178, NG-178a, NG-179). A wire dropped on "+" or a click on it opens
-//! a menu at the pointer: a focused search field, then the item's
+//! NG-178, NG-178a, NG-179). A wire dropped on "+", or a press on it,
+//! opens a menu under the pointer. Pressed, the button can stay down: the
+//! row under the pointer lights up and letting go on it picks it
+//! (Sylvain, 2026-12-15); let go where it was pressed and the menu stays
+//! open for a click. The menu has a focused search field, then the item's
 //! channels not yet on that side of the node, in Properties order. With a
 //! wire, channels whose type doesn't fit it (NG-22) are listed faded with
 //! the reason. Picking one connects the wire (one undo step), or with no
@@ -36,6 +39,9 @@ pub(crate) struct ChannelPick {
     pub(crate) at: Pos2,
     /// The search text.
     pub(crate) search: String,
+    /// Opened by a press that is still down: letting go over a row picks
+    /// it.
+    pub(crate) held: bool,
 }
 
 /// One row of the menu: a channel, and why it can't take the wire.
@@ -49,6 +55,12 @@ pub(crate) struct PickRow {
 const MENU_HEIGHT: f32 = 260.;
 /// The menu's width, so it doesn't jump as the search narrows it.
 const MENU_WIDTH: f32 = 200.;
+/// How far up and left of the pointer the menu's corner goes, in points,
+/// so it opens under the pointer rather than beside it.
+const MENU_UNDER: f32 = 8.;
+/// How far a held press may move and still count as a click, in points:
+/// letting go there leaves the menu open.
+const CLICK_SLOP: f32 = 4.;
 
 /// The menu's rows for the current search (case-insensitive, anywhere in
 /// the name).
@@ -136,6 +148,10 @@ impl Operandi {
         let Some(port) = hits.port.as_ref().filter(|p| p.port == ADD) else {
             return false;
         };
+        // Already open: the press opened it (schematic_add_pressed).
+        if self.schematic.pick.is_some() {
+            return true;
+        }
         let key = &port.node.0;
         let item = key
             .strip_prefix("item:")
@@ -153,8 +169,34 @@ impl Operandi {
             matrix: false,
             at: at.unwrap_or_default(),
             search: String::new(),
+            held: false,
         });
         true
+    }
+
+    /// A press on an item node's "+" opens its channel menu right away,
+    /// under the pointer, with the button still down (Sylvain,
+    /// 2026-12-15). The click that follows doesn't open it again.
+    pub(super) fn schematic_add_pressed(
+        &mut self,
+        shown: &crate::node_canvas::canvas::CanvasOutput,
+        model: &Schematic,
+    ) {
+        let pressed = shown.response.ctx.input(|i| {
+            i.pointer
+                .primary_pressed()
+                .then(|| i.pointer.press_origin())
+                .flatten()
+        });
+        let Some(at) = pressed.filter(|p| shown.response.rect.contains(*p)) else {
+            return;
+        };
+        if self.schematic.pick.is_none()
+            && self.schematic_add_clicked(&shown.hover, model, Some(at))
+            && let Some(pick) = &mut self.schematic.pick
+        {
+            pick.held = true;
+        }
     }
 
     /// Draws the open channel menu; a pick or a cancel closes it.
@@ -163,10 +205,11 @@ impl Operandi {
             return;
         };
         let rows = pick_rows(&self.editor.scene, &pick);
+        let pointer = ui.input(|i| i.pointer.latest_pos());
         let mut chosen = None;
-        let mut close = false;
+        let mut released_on = None;
         let shown = egui::Area::new(egui::Id::new("schematic-pick"))
-            .fixed_pos(pick.at)
+            .fixed_pos(pick.at - vec2(MENU_UNDER, MENU_UNDER))
             .order(egui::Order::Foreground)
             .show(ui.ctx(), |ui| {
                 egui::Frame::menu(ui.style()).show(ui, |ui| {
@@ -194,34 +237,92 @@ impl Operandi {
                                 ui.weak("No channels to add");
                             }
                             for row in &rows {
-                                // Greyed with its reason (NG-179, UIC-92).
-                                let button = ui.gated(
-                                    row.refused.as_deref(),
-                                    egui::Button::new(&row.name).frame(false),
-                                );
-                                if button.clicked() {
+                                let hit = menu_row(ui, row, pick.held, pointer);
+                                if hit.clicked {
                                     chosen = Some(row.clone());
+                                }
+                                if hit.under_pointer {
+                                    released_on = Some(row.clone());
                                 }
                             }
                         });
                 });
             });
-        // Esc, or a press outside the menu, cancels (NG-178).
-        let outside = ui.input(|i| {
-            i.pointer.any_pressed()
-                && i.pointer
-                    .press_origin()
-                    .is_some_and(|p| !shown.response.rect.contains(p))
-        });
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) || outside {
-            close = true;
-        }
+        let close = self.schematic_menu_settle(
+            ui,
+            &mut pick,
+            shown.response.rect,
+            released_on,
+            &mut chosen,
+        );
         if let Some(row) = chosen {
             lines.push(pick_line(&pick, &row.name));
-            close = true;
-        }
-        if !close {
+        } else if !close {
             self.schematic.pick = Some(pick);
         }
+    }
+
+    /// What this frame's input does to the open menu: a held press let go
+    /// over a fitting row picks it, let go where it was pressed leaves the
+    /// menu open for a click, let go elsewhere closes it; Esc, or a new
+    /// press outside the menu, cancels (NG-178). Returns whether it
+    /// closes.
+    fn schematic_menu_settle(
+        &self,
+        ui: &Ui,
+        pick: &mut ChannelPick,
+        menu: Rect,
+        released_on: Option<PickRow>,
+        chosen: &mut Option<PickRow>,
+    ) -> bool {
+        let (released, pointer, escape) = ui.input(|i| {
+            (
+                i.pointer.primary_released(),
+                i.pointer.latest_pos(),
+                i.key_pressed(egui::Key::Escape),
+            )
+        });
+        if escape {
+            return true;
+        }
+        if pick.held {
+            if !released {
+                return false;
+            }
+            pick.held = false;
+            if let Some(row) = released_on.filter(|r| r.refused.is_none()) {
+                *chosen = Some(row);
+                return false;
+            }
+            let still = pointer.is_some_and(|p| p.distance(pick.at) <= CLICK_SLOP);
+            return !(still || pointer.is_some_and(|p| menu.contains(p)));
+        }
+        ui.input(|i| {
+            i.pointer.any_pressed() && i.pointer.press_origin().is_some_and(|p| !menu.contains(p))
+        })
+    }
+}
+
+/// What a row of the menu did this frame.
+struct RowHit {
+    clicked: bool,
+    /// The held press is over it: letting go picks it.
+    under_pointer: bool,
+}
+
+/// One row: greyed with its reason when it doesn't fit (NG-179, UIC-92);
+/// while a press is held, lit when the pointer is over it, since the held
+/// pointer gives no hover of its own.
+fn menu_row(ui: &mut Ui, row: &PickRow, held: bool, pointer: Option<Pos2>) -> RowHit {
+    let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
+    let ahead = Rect::from_min_size(ui.cursor().min, size);
+    let lit = held && row.refused.is_none() && pointer.is_some_and(|p| ahead.contains(p));
+    let button = ui.gated(
+        row.refused.as_deref(),
+        egui::Button::new(&row.name).frame(false).selected(lit),
+    );
+    RowHit {
+        clicked: button.clicked(),
+        under_pointer: held && pointer.is_some_and(|p| button.rect.contains(p)),
     }
 }

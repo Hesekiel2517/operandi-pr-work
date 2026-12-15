@@ -351,9 +351,12 @@ fn rig_box(
                 label: Some(port.clone()),
                 label_colour: None,
                 colour,
-                // Only a drag from an output draws a wire; one from an
-                // input moves its node (or pans off it).
-                drag: if output {
+                // "+" opens its channel menu on the press (it holds the
+                // pointer). Only a drag from an output draws a wire; one
+                // from an input moves its node (or pans off it).
+                drag: if port == ADD {
+                    PortDrag::Hold
+                } else if output {
                     PortDrag::StartWire
                 } else {
                     PortDrag::None
@@ -480,6 +483,7 @@ impl Operandi {
             .set_view(page, canvas_view.pan, canvas_view.zoom);
         self.schematic_dropped_channels(ui, &shown, &built, page, view, lines);
         self.schematic_dropped_items(ui, &shown, page, view, lines);
+        self.schematic_add_pressed(&shown, &view.schematic);
         self.schematic_events(&shown, &built, page, view, &metrics, lines);
         self.schematic_hover(&shown, view);
         self.schematic_note(ui, &shown);
@@ -641,7 +645,11 @@ impl Operandi {
                 }
                 CanvasEvent::Clicked(hits) if !stub_double => {
                     let at = shown.response.hover_pos();
-                    if self.schematic_add_clicked(hits, &view.schematic, at) {
+                    // A click while the channel menu is open only closes
+                    // it; it doesn't also select or deselect.
+                    if self.schematic_add_clicked(hits, &view.schematic, at)
+                        || self.schematic.pick.is_some()
+                    {
                         continue;
                     }
                     self.schematic_clicked(hits, built, mods, lines);

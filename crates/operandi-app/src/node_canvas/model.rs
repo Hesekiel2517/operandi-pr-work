@@ -96,6 +96,10 @@ pub(crate) enum PortDrag {
     /// Pan, with no message (the board's unwired inputs, D3 in the step 3
     /// plan).
     Pan,
+    /// Nothing at all until the button is let go: the level acts on the
+    /// press itself (an item node's "+" opens its channel menu at the
+    /// press, Sylvain 2026-12-15), so the node neither moves nor pans.
+    Hold,
 }
 
 /// A port row on a box.
