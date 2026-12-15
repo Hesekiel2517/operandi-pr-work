@@ -18,6 +18,7 @@
     - [Shader Tree](panels/shader-tree.md)
     - [Vertex Maps](panels/vertex-maps.md)
     - [Preferences](panels/preferences.md)
+    - [The Diagnostics window](interface/diagnostics.md)
     - [The Input Map](interface/input-map.md)
     - [Pie menus](interface/pie-menus.md)
     - [Advanced viewport shading](interface/viewport-shading.md)

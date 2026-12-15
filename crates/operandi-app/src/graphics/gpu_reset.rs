@@ -162,7 +162,7 @@ fn relaunch(files: &[PathBuf]) -> Result<(), String> {
 
 /// A native message box: the window can't draw one.
 fn tell(text: &str) {
-    eprintln!("Operandi: {text}");
+    crate::log_ring::log_line!("Operandi: {text}");
     rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Warning)
         .set_title("Operandi")

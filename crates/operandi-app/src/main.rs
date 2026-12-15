@@ -1,3 +1,10 @@
+// Windows release builds open no console window beside the app; the log
+// lines it showed are in Window > Diagnostics, and `--console` brings a
+// console back (files/windows_console.rs). Debug builds keep theirs.
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
 mod files;
 #[allow(unused_imports)]
 use files::kit_import_ui;
@@ -4116,6 +4123,7 @@ static GLOBAL: files::out_of_memory::Watched<std::alloc::System> =
 
 fn main() -> eframe::Result {
     let args = command_line_words(std::env::args_os().skip(1));
+    files::windows_console::prepare(&args);
     crate::kits::kit_worker::run_child_if_requested(&args);
     if args.first().map(String::as_str) == Some("--check-bundled-python") {
         match operandi_python::check_bundled() {

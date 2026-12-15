@@ -2059,45 +2059,7 @@ impl Operandi {
             open = open && still_open;
         }
         self.show_plane = open;
-        let mut open = self.show_diagnostics;
-        if open {
-            let (still_open, _) = self.palette_window(
-                ctx,
-                "diagnostics",
-                "Diagnostics",
-                [520., 360.],
-                None,
-                |app, ui| {
-                    ui.label(&app.gpu);
-                    let font = crate::typography::report(ctx);
-                    ui.label(format!(
-                        "UI font: {} {} · size {} · source {} · face {:?}",
-                        font.family, font.face, font.standard_size, font.source, font.face_index
-                    ));
-                    ui.label(format!(
-                        "Fallback: {}",
-                        font.fallback
-                            .as_deref()
-                            .unwrap_or("none (missing glyphs use egui defaults)")
-                    ));
-                    ui.label(format!(
-                        "Scale: {} pixels/point · native {:?}",
-                        ctx.pixels_per_point(),
-                        ctx.input(|i| i.viewport().native_pixels_per_point)
-                    ));
-                    ui.label(format!("Viewport drawable: {:?}", app.last_drawable));
-                    ui.label("Modeling development build · feature acceptance remains bounded");
-                    ui.label(format!(
-                        "Executable: {}",
-                        std::env::current_exe()
-                            .map(|p| p.display().to_string())
-                            .unwrap_or_default()
-                    ));
-                },
-            );
-            open = open && still_open;
-        }
-        self.show_diagnostics = open;
+        self.diagnostics_window(ctx);
     }
     pub(crate) fn load_layout(&mut self, ctx: &Context) {
         let path = self.environment.paths().layout();
