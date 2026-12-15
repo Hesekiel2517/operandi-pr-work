@@ -73,6 +73,7 @@ pub(crate) fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
         style: &style,
         nav: &SimpleNav,
         accepts: &|_, _| false,
+        tool: None,
     };
     let out = show_fitting(ui, &mut w.canvas, &mut view, &input, fit);
     w.pan = view.pan;

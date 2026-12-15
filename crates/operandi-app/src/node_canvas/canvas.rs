@@ -3,6 +3,7 @@
 use super::events::CanvasEvent;
 use super::geometry::{Hits, ScreenGeometry};
 use super::gesture::{CanvasState, PointerFrame, Preview, StepInput};
+use super::marking::CanvasTool;
 use super::model::{CanvasBox, CanvasModel, PortRef};
 use super::nav::CanvasNav;
 use super::paint::{Overlay, paint};
@@ -17,6 +18,9 @@ pub(crate) struct CanvasInput<'a> {
     pub nav: &'a dyn CanvasNav,
     /// Whether a wire from the first port may end on the second (NE-08).
     pub accepts: &'a dyn Fn(&PortRef, &PortRef) -> bool,
+    /// What a primary drag on empty space does: `None` pans; a tool
+    /// selects or cuts (NG-162, NG-184a).
+    pub tool: Option<CanvasTool>,
 }
 
 /// What the canvas reports back.
@@ -91,6 +95,7 @@ pub(crate) fn show_with_box_extras(
         style: input.style,
         nav: input.nav,
         accepts: input.accepts,
+        tool: input.tool,
         panel,
     };
     let events = state.step(view, &cx, &frame);
@@ -99,6 +104,9 @@ pub(crate) fn show_with_box_extras(
     let preview = state.preview();
     if let (Preview::Move { id, to }, true) = (&preview, input.style.preview_move) {
         geo = geo.with_moved(id, *to);
+        for (other, at) in state.followers() {
+            geo = geo.with_moved(&other, at);
+        }
     }
     let hover = frame
         .pos
@@ -188,6 +196,14 @@ fn overlay(geo: &ScreenGeometry, input: &CanvasInput, preview: &Preview, hover: 
             }
         }
         Preview::BoxZoom(r) => Overlay::BoxZoom(*r),
+        Preview::Mark { lasso, points } => Overlay::Mark {
+            lasso: *lasso,
+            points: points.clone(),
+        },
+        Preview::Cut { from, at } => Overlay::Cut {
+            from: *from,
+            to: *at,
+        },
         Preview::Move { .. } | Preview::None => Overlay::None,
     }
 }

@@ -26,6 +26,9 @@ pub(crate) mod schematic_helpers_tests;
 pub(crate) mod schematic_kit_wire_tests;
 #[cfg(test)]
 pub(crate) mod schematic_lost_drag_tests;
+pub(crate) mod schematic_select;
+#[cfg(test)]
+pub(crate) mod schematic_select_tests;
 pub(crate) mod schematic_ui;
 #[cfg(test)]
 pub(crate) mod skeleton_tool_tests;

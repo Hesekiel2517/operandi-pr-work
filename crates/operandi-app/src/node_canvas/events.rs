@@ -2,6 +2,7 @@
 //! but its view: moves, wiring, deleting and menus are the level's to do
 //! (as commands, so undo works as it does today, NE-15/16).
 use super::geometry::Hits;
+use super::marking::SelectOp;
 use super::model::{BoxId, PortRef};
 use eframe::egui::Pos2;
 
@@ -92,4 +93,24 @@ pub(crate) enum CanvasEvent {
     /// A drag started on a port that refuses it (NE-05); the message is
     /// the port's.
     Refused(String),
+    /// A selection drag ended (NG-162): the boxes it reached and the wires
+    /// between them, to combine with the selection by `op`. Only with a
+    /// selection `tool`.
+    Marked {
+        boxes: Vec<BoxId>,
+        wires: Vec<String>,
+        op: SelectOp,
+    },
+    /// A cut line ended (NG-184a): the wires it crossed, maybe none. Sent
+    /// for every cut drag, so the level can put its tool back.
+    Cut {
+        wires: Vec<String>,
+    },
+    /// The boxes that moved along with the dragged one (style
+    /// `group_moves`): `(id, from, to)` each, sent once, just before the
+    /// dragged box's `MoveEnded`, with the same `end`.
+    MovedWith {
+        boxes: Vec<(BoxId, [f32; 2], [f32; 2])>,
+        end: MoveEnd,
+    },
 }

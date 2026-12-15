@@ -40,6 +40,17 @@ pub(crate) enum Overlay {
         refused: bool,
     },
     BoxZoom(Rect),
+    /// A selection drag: the rectangle between two corners, or the lasso
+    /// through its points (NG-162).
+    Mark {
+        lasso: bool,
+        points: Vec<Pos2>,
+    },
+    /// The cut line (NG-184a).
+    Cut {
+        from: Pos2,
+        to: Pos2,
+    },
 }
 
 /// `after_box` runs right after each shown box is drawn, so what a level
@@ -294,6 +305,10 @@ fn paint_overlay(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, overla
                 StrokeKind::Middle,
             );
         }
+        Overlay::Mark { lasso, ref points } => paint_mark(painter, lasso, points, p.accent),
+        Overlay::Cut { from, to } => {
+            painter.line_segment([from, to], Stroke::new(CUT_WIDTH, p.refused));
+        }
     }
 }
 
@@ -312,4 +327,28 @@ fn paint_go_in(painter: &Painter, mark: Rect, colour: Color32) {
         [inner.right_bottom(), pos2(inner.right(), inner.center().y)],
         stroke,
     );
+}
+
+/// The cut line's width in screen points (NG-135: drawn like a wire in
+/// the refusal colour, so it reads as "these go").
+const CUT_WIDTH: f32 = 2.;
+/// How see-through a selection drag's fill is.
+const MARK_FILL_ALPHA: u8 = 24;
+
+/// A selection rectangle or lasso: a faint fill in the accent colour and
+/// an outline (NG-162).
+fn paint_mark(painter: &Painter, lasso: bool, points: &[Pos2], accent: Color32) {
+    let stroke = Stroke::new(BOX_ZOOM_WIDTH, accent);
+    let fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), MARK_FILL_ALPHA);
+    if !lasso {
+        if let (Some(a), Some(b)) = (points.first(), points.last()) {
+            let r = Rect::from_two_pos(*a, *b);
+            painter.rect_filled(r, 0., fill);
+            painter.rect_stroke(r, 0., stroke, StrokeKind::Middle);
+        }
+    } else if points.len() > 2 {
+        painter.add(eframe::egui::Shape::closed_line(points.to_vec(), stroke));
+    } else {
+        painter.add(eframe::egui::Shape::line(points.to_vec(), stroke));
+    }
 }

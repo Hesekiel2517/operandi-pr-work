@@ -376,5 +376,15 @@ pub fn default_extra_keys() -> Vec<Binding> {
                 ..Scope::default()
             },
         },
+        // Over a Schematic, X arms the cut line (NG-184a, NG-240): the
+        // next left-drag cuts the wires it crosses.
+        Binding {
+            chord: "X".into(),
+            command: "operandi.graph.tool value:cut".into(),
+            scope: Scope {
+                panel: Panel::Schematic,
+                ..Scope::default()
+            },
+        },
     ]
 }

@@ -45,9 +45,9 @@ const ITEM_B: [f32; 2] = [600., 0.];
 /// link into the third's scl.Z from the second item, which isn't on the
 /// page (a stub). One saved workspace holds the first item, the modifier
 /// and the third item.
-struct Scene {
-    a: Operandi,
-    ids: [u64; 3],
+pub(super) struct Scene {
+    pub(super) a: Operandi,
+    pub(super) ids: [u64; 3],
     piece: u64,
 }
 
@@ -107,14 +107,16 @@ fn scene() -> Scene {
 
 /// The Schematic docked in a window, and the history line count before
 /// the last frame.
-struct Rig {
+pub(super) struct Rig {
     ctx: Context,
-    s: Scene,
+    pub(super) s: Scene,
     seen: usize,
+    /// Modifier keys held in every frame (step 5B's Shift and Cmd drags).
+    pub(super) mods: Modifiers,
 }
 
 impl Rig {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let ctx = Context::default();
         crate::theme::install(&ctx);
         // Pin egui's own fonts: the theme installs the system face on
@@ -124,7 +126,12 @@ impl Rig {
         ctx.set_fonts(egui::FontDefinitions::default());
         let s = scene();
         let seen = s.a.history.log.records.len();
-        let mut rig = Self { ctx, s, seen };
+        let mut rig = Self {
+            ctx,
+            s,
+            seen,
+            mods: Modifiers::NONE,
+        };
         rig.frame(vec![]);
         rig.frame(vec![]);
         let ws = rig.s.a.editor.scene.animation.rig.workspaces[0].id;
@@ -134,10 +141,11 @@ impl Rig {
 
     /// One frame of the Schematic filling the window: its shapes, and the
     /// lines it ran.
-    fn frame(&mut self, events: Vec<Event>) -> (Vec<Shape>, Vec<String>) {
+    pub(super) fn frame(&mut self, events: Vec<Event>) -> (Vec<Shape>, Vec<String>) {
         let raw = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
             events,
+            modifiers: self.mods,
             ..Default::default()
         };
         let a = &mut self.s.a;
@@ -174,7 +182,7 @@ impl Rig {
 
     /// The canvas's rectangle: the largest rect filled with the extreme
     /// background colour.
-    fn canvas(&mut self) -> Rect {
+    pub(super) fn canvas(&mut self) -> Rect {
         let bg = self.ctx.style().visuals.extreme_bg_color;
         let (shapes, _) = self.frame(vec![]);
         shapes
@@ -188,11 +196,11 @@ impl Rig {
     }
 
     /// A node's key on the page.
-    fn item(&self, k: usize) -> String {
+    pub(super) fn item(&self, k: usize) -> String {
         format!("item:{}", self.s.ids[k])
     }
 
-    fn piece_key(&self) -> String {
+    pub(super) fn piece_key(&self) -> String {
         format!("piece:{}", self.s.piece)
     }
 
@@ -333,7 +341,7 @@ impl Rig {
     /// Where a node's top-left corner is on screen now, read from its
     /// label (drawn at the corner plus (6, 4) times the zoom, 13 points
     /// times the zoom tall).
-    fn node_screen(&mut self, key: &str) -> Option<Pos2> {
+    pub(super) fn node_screen(&mut self, key: &str) -> Option<Pos2> {
         let label = self
             .s
             .a
@@ -355,7 +363,7 @@ impl Rig {
     }
 
     /// A port on screen at zoom 1 with the view as it starts.
-    fn port(&mut self, key: &str, port: &str, output: bool) -> Pos2 {
+    pub(super) fn port(&mut self, key: &str, port: &str, output: bool) -> Pos2 {
         let page = self.s.a.schematic.page.expect("a page");
         let view = self.s.a.schematic_page(page);
         let n = view
@@ -371,12 +379,17 @@ impl Rig {
     }
 
     /// Inside a node's title row.
-    fn on_node(&mut self, key: &str) -> Pos2 {
+    pub(super) fn on_node(&mut self, key: &str) -> Pos2 {
         self.node_screen(key).expect(key) + vec2(80., 8.)
     }
 }
 
-fn button(at: Pos2, button: PointerButton, pressed: bool, modifiers: Modifiers) -> Event {
+pub(super) fn button(
+    at: Pos2,
+    button: PointerButton,
+    pressed: bool,
+    modifiers: Modifiers,
+) -> Event {
     Event::PointerButton {
         pos: at,
         button,
@@ -385,7 +398,7 @@ fn button(at: Pos2, button: PointerButton, pressed: bool, modifiers: Modifiers) 
     }
 }
 
-fn key(key: Key) -> Event {
+pub(super) fn key(key: Key) -> Event {
     Event::Key {
         key,
         physical_key: None,
@@ -427,7 +440,9 @@ impl Log {
             .count();
         let delete_wire = shapes
             .iter()
-            .any(|s| matches!(s, Shape::Text(t) if t.galley.text() == "Delete Wire"));
+            // Step 5B: the toolbar's Delete covers every selected wire and
+            // node (it was "Delete Wire" for the one picked wire).
+            .any(|s| matches!(s, Shape::Text(t) if t.galley.text() == "Delete"));
         let piece = rig.piece_key();
         let at = rig.node_screen(&piece);
         let zoom = shapes.iter().find_map(|s| match s {
@@ -458,7 +473,7 @@ impl Log {
 /// How far the first move of a scripted drag goes: just past egui's
 /// 6-point click distance, so the drag starts there, still inside the
 /// 7-point port radius (the Schematic hit-tests where the drag starts).
-const FIRST_STEP: f32 = 6.5;
+pub(super) const FIRST_STEP: f32 = 6.5;
 
 fn drag_with(
     rig: &mut Rig,
@@ -572,15 +587,18 @@ fn scripts() -> Vec<Script> {
                 vec![button(p, PointerButton::Primary, false, Modifiers::NONE)],
             );
         }),
-        ("middle-drag a node pans", |r, l| {
-            let p = r.on_node(&r.piece_key());
-            drag(r, l, PointerButton::Middle, p, p + vec2(40., 60.));
-        }),
+        (
+            "middle-drag a node cuts, never moves it (NG-184a)",
+            |r, l| {
+                let p = r.on_node(&r.piece_key());
+                drag(r, l, PointerButton::Middle, p, p + vec2(40., 60.));
+            },
+        ),
         ("right-drag a node pans", |r, l| {
             let p = r.on_node(&r.piece_key());
             drag(r, l, PointerButton::Secondary, p, p + vec2(40., 60.));
         }),
-        ("drag empty space pans", |r, l| {
+        ("drag empty space selects (NG-162)", |r, l| {
             let e = empty(r);
             drag(r, l, PointerButton::Primary, e, e - vec2(50., 30.));
         }),

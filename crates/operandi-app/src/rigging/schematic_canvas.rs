@@ -26,7 +26,7 @@ use crate::*;
 use operandi_core::rig_schematic::driver_projection;
 use operandi_core::schematic_layout::{ADD, Metrics};
 use operandi_core::schematic_pages::{self, PageId, PageView};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Zoom limits (SC-65).
 const ZOOM: ZoomLimits = ZoomLimits { min: 0.1, max: 3. };
@@ -117,6 +117,11 @@ pub(super) fn rig_style(ui: &Ui) -> CanvasStyle {
         keys: KeyFocus::Hovered,
         escape_cancels: false,
         preview_move: true,
+        // Step 5B: a selected node drags the selection, Shift and Cmd+Shift
+        // drag chains (NG-210, NG-210a); a middle drag the navigation
+        // preset leaves free cuts wires (NG-184a).
+        group_moves: true,
+        middle_cuts: true,
         ..CanvasStyle::default()
     };
     let p = &mut style.paint;
@@ -188,11 +193,19 @@ pub(super) struct RigModel {
     wires: Vec<Option<WireSelection>>,
 }
 
+impl RigModel {
+    /// What selecting canvas wire `i` selects; `None` for a kit driver's.
+    pub(super) fn wire_key(&self, i: usize) -> Option<WireSelection> {
+        self.wires.get(i).cloned().flatten()
+    }
+}
+
 /// What the level knows about selection when it builds the model.
 pub(super) struct Lit<'a> {
-    pub item: Option<u64>,
-    pub node: Option<&'a String>,
-    pub wire: Option<&'a WireSelection>,
+    /// The scene's selected items (SC-70: their nodes show selected).
+    pub items: &'a [u64],
+    pub nodes: &'a BTreeSet<String>,
+    pub wires: &'a BTreeSet<WireSelection>,
 }
 
 /// The model for one page: nodes at their saved or shown places (SC-91),
@@ -222,7 +235,7 @@ pub(super) fn rig_model(ui: &Ui, metrics: &Metrics, view: &PageView, lit: &Lit) 
             from: PortRef::new(&w.from, &w.from_port, Side::Output),
             to: PortRef::new(&w.to, &w.to_port, Side::Input),
             colour: text,
-            selected: key.is_some() && key.as_ref() == lit.wire,
+            selected: key.as_ref().is_some_and(|k| lit.wires.contains(k)),
             ignores_pointer: kit,
         });
         keys.push(key);
@@ -311,7 +324,7 @@ fn rig_box(
         },
         // Its item selected (SC-70) or the node picked: accent outline
         // (UIC-01).
-        selected: (!n.piece && lit.item == Some(n.id)) || lit.node == Some(&n.key),
+        selected: (!n.piece && lit.items.contains(&n.id)) || lit.nodes.contains(&n.key),
         movable: true,
         opens: false,
     }
@@ -355,10 +368,11 @@ impl Operandi {
         lines: &mut Vec<String>,
     ) {
         let metrics = Metrics::default();
+        let items = self.editor.scene.selected_items();
         let lit = Lit {
-            item: self.editor.scene.selection.item,
-            node: self.schematic.selected_node.as_ref(),
-            wire: self.schematic.selected_wire.as_ref(),
+            items: &items,
+            nodes: &self.schematic.selected_nodes,
+            wires: &self.schematic.selected_wires,
         };
         let built = rig_model(ui, &metrics, view, &lit);
         let fit = self
@@ -373,6 +387,7 @@ impl Operandi {
             style: &style,
             nav: &PresetNav(&self.input_preferences),
             accepts: &accepts,
+            tool: Some(self.schematic_tool()),
         };
         let (pan, zoom) = self.schematic.view(page);
         let mut canvas_view = CanvasView {
@@ -407,7 +422,7 @@ impl Operandi {
         let mut bounds = Rect::NOTHING;
         for (k, p) in &view.positions {
             let keep = !only
-                || self.schematic.selected_node.as_ref() == Some(k)
+                || self.schematic.selected_nodes.contains(k)
                 || k.strip_prefix("item:")
                     .and_then(|id| id.parse().ok())
                     .is_some_and(|id| selected_items.contains(&id));
@@ -467,8 +482,26 @@ impl Operandi {
             matches!(e, CanvasEvent::DoubleClicked(h)
                 if stub_of(view, h).is_some_and(|s| view.positions.contains_key(&s.node)))
         });
-        let mut deleted = false;
+        let mut deleted = std::mem::take(&mut self.schematic.delete_requested);
+        if deleted {
+            self.schematic_delete(page, view, lines);
+        }
+        let (mods, escape) = shown
+            .response
+            .ctx
+            .input(|i| (i.modifiers, i.key_pressed(egui::Key::Escape)));
+        // Esc over the canvas puts the cut tool away (NG-184a).
+        if escape && shown.response.hovered() && self.schematic.cut_armed {
+            self.schematic.cut_armed = false;
+            self.status = "Cut cancelled".into();
+        }
+        // Boxes that moved along with the dragged one (NG-210): saved in
+        // the same line as it, so the whole move is one undo step.
+        let mut moved_with = Vec::new();
         for event in &shown.events {
+            if self.schematic_select_event(event, built, &mut moved_with, lines) {
+                continue;
+            }
             match event {
                 CanvasEvent::MoveEnded {
                     id,
@@ -476,7 +509,9 @@ impl Operandi {
                     end: MoveEnd::Finished,
                     ..
                 } => {
-                    let line = self.schematic_save_line(page, view, &[(id.0.clone(), *to)]);
+                    let mut places = vec![(id.0.clone(), *to)];
+                    places.append(&mut moved_with);
+                    let line = self.schematic_save_line(page, view, &places);
                     lines.push(line);
                 }
                 CanvasEvent::WireDropped {
@@ -492,7 +527,7 @@ impl Operandi {
                     );
                 }
                 CanvasEvent::Clicked(hits) if !stub_double => {
-                    self.schematic_clicked(hits, built, lines);
+                    self.schematic_clicked(hits, built, mods, lines);
                 }
                 CanvasEvent::DoubleClicked(hits) => {
                     if let Some(line) = self.schematic_bring_beside(view, metrics, page, hits) {
@@ -512,19 +547,6 @@ impl Operandi {
         }
     }
 
-    fn schematic_clicked(&mut self, hits: &Hits, built: &RigModel, lines: &mut Vec<String>) {
-        self.schematic.selected_wire = hits
-            .wire
-            .as_ref()
-            .and_then(|id| id.parse::<usize>().ok())
-            .and_then(|i| built.wires.get(i).cloned().flatten());
-        self.schematic.selected_node = hits.node.as_ref().map(|b| b.0.clone());
-        // SC-70: clicking an item's node selects the item.
-        if let Some(id) = hits.node.as_ref().and_then(|b| b.0.strip_prefix("item:")) {
-            lines.push(format!("select.item {id}"));
-        }
-    }
-
     /// SC-14: a double-clicked stub brings the other end onto the page
     /// beside its node.
     fn schematic_bring_beside(
@@ -539,23 +561,6 @@ impl Operandi {
         let side = if stub.output { 1. } else { -1. };
         let x = p[0] + side * (metrics.node_w + metrics.gap_x);
         Some(self.schematic_save_line(page, view, &[(stub.other.clone(), [x, p[1]])]))
-    }
-
-    /// Delete or Backspace over the canvas: unwire the picked wire, else
-    /// take the picked node off the page (SC-41: never out of the scene).
-    fn schematic_delete(&mut self, page: PageId, view: &PageView, lines: &mut Vec<String>) {
-        if let Some((piece, port)) = self.schematic.selected_wire.take() {
-            lines.push(format!("operandi.rig.unwire piece:{piece} port:{{{port}}}"));
-            self.status = "Deleted the wire".into();
-        } else if let Some(key) = self.schematic.selected_node.take() {
-            self.schematic_on_page(
-                page,
-                view,
-                format!("operandi.rig.schematicRemove workspace:{{ws}} nodes:{{{key}}}"),
-                lines,
-            );
-            self.status = "Took the node off this page (the scene keeps it)".into();
-        }
     }
 
     /// Hovering a piece says what it is and what it drives; hovering a

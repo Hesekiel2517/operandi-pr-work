@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1499 of them: 1063 script commands (dotted names such as `poly.flip`) and 436 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1500 of them: 1064 script commands (dotted names such as `poly.flip`) and 436 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -1153,6 +1153,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.graph.newWindow` | Opens another Schematic window at the level of the panel last used, with Follow selection off, so it keeps that level. Needs the window. | `operandi.graph.newWindow` |
 | `operandi.graph.openLevel level:text [page:text]` | Shows a level in the Schematic panel last used: level:rig (the Scene), level:material:&lt;group id> (a Material Group's board) or level:mtlx:&lt;graph id> (a node graph, read only); optional page:&lt;name>. Needs the window. | `operandi.graph.openLevel level:rig` |
 | `operandi.graph.panels` | Says in the status line which Schematic panels exist: where each is shown, its level and page, and whether it follows the selection. Needs the window. | `operandi.graph.panels` |
+| `operandi.graph.tool value:box\|lasso\|cut` | What a left-drag on empty Schematic space does (NG-162, NG-184a): box or lasso selects (a user preference), cut arms the cut line for the next drag, which cuts every wire it crosses; cut again, or Esc, cancels it. X over a Schematic is cut. Needs the window. | `operandi.graph.tool value:lasso` |
 | `operandi.ik.addGoal [joint:integer] [mode:string]` | Add Goal: a box goal at the joint with a position and an orientation task wired to it. Undoable.<br>`joint` (integer): The joint (default the selected item).<br>`mode` (string): position, rotation or both (default). | `operandi.ik.addGoal joint:7` |
 | `operandi.ik.addTask [joint:integer] mode:string` | Add Position Task / Add Orientation Task: pins the joint where it is now. Undoable.<br>`joint` (integer): The joint (default the selected item).<br>`mode` (string, required): position or orientation. | `operandi.ik.addTask joint:9 mode:position` |
 | `operandi.ik.addToChain [joints:string] [piece:integer]` | Add to Chain: joints (or branches) join their full-body IK chain. Undoable.<br>`joints` (string): Joint ids, comma separated.<br>`piece` (integer): The solver (default the one above the joints). | `operandi.ik.addToChain joints:12` |

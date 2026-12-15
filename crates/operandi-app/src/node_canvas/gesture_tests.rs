@@ -73,6 +73,7 @@ impl Rig {
             style: &self.style,
             nav: self.nav.as_ref(),
             accepts: &accepts,
+            tool: None,
             panel: panel(),
         };
         self.state.step(&mut self.view, &cx, &f)

@@ -192,8 +192,8 @@ fn a_click_on_a_kit_driver_wire_selects_nothing() {
     assert!(
         !shapes
             .iter()
-            .any(|s| matches!(s, Shape::Text(t) if t.galley.text() == "Delete Wire")),
-        "no Delete Wire button"
+            .any(|s| matches!(s, Shape::Text(t) if t.galley.text() == "Delete")),
+        "no Delete button"
     );
     let ran: Vec<&str> = rig
         .a
