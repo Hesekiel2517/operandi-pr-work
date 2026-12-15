@@ -28,6 +28,9 @@ pub(crate) mod schematic_display;
 pub(crate) mod schematic_display_tests;
 #[cfg(test)]
 pub(crate) mod schematic_helpers_tests;
+pub(crate) mod schematic_item_drop;
+#[cfg(test)]
+pub(crate) mod schematic_item_drop_tests;
 #[cfg(test)]
 pub(crate) mod schematic_kit_wire_tests;
 #[cfg(test)]

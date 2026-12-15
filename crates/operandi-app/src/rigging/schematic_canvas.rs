@@ -10,6 +10,7 @@
 use super::schematic_display::NodeLook;
 use super::schematic_ui::WireSelection;
 use crate::node_canvas::canvas::{BoxFrame, CanvasInput, CanvasOutput, show_with_box_extras};
+use crate::node_canvas::dots::Orientation;
 use crate::node_canvas::events::{CanvasEvent, MoveEnd, WireDrop};
 use crate::node_canvas::geometry::Hits;
 use crate::node_canvas::gesture::Preview;
@@ -468,7 +469,8 @@ impl Operandi {
         let shown = show_with_box_extras(ui, state, &mut canvas_view, &input, fit, &mut extras);
         self.schematic
             .set_view(page, canvas_view.pan, canvas_view.zoom);
-        self.schematic_dropped_channels(ui, &shown, page, view, lines);
+        self.schematic_dropped_channels(ui, &shown, &built, page, view, lines);
+        self.schematic_dropped_items(ui, &shown, page, view, lines);
         self.schematic_events(&shown, &built, page, view, &metrics, lines);
         self.schematic_hover(&shown, view);
         self.schematic_note(ui, &shown);
@@ -510,20 +512,56 @@ impl Operandi {
         &mut self,
         ui: &Ui,
         shown: &CanvasOutput,
+        built: &RigModel,
         page: PageId,
         view: &PageView,
         lines: &mut Vec<String>,
     ) {
-        if let Some(drag) = shown
-            .response
-            .dnd_release_payload::<crate::form::rows::ChannelDrag>()
+        // take_payload empties the slot whatever its type: ask first, so
+        // dropped items reach schematic_dropped_items.
+        if egui::DragAndDrop::has_payload_of_type::<crate::form::rows::ChannelDrag>(ui.ctx())
+            && let Some(drag) = shown
+                .response
+                .dnd_release_payload::<crate::form::rows::ChannelDrag>()
             && let Some(p) = ui.input(|i| i.pointer.interact_pos())
         {
             let at = shown.transform.to_page(p);
-            if let Some(line) = self.schematic_channels_line(&drag, at) {
+            let input = self.schematic_drop_side(built, &drag, at);
+            if let Some(line) = self.schematic_channels_line_as(&drag, at, input) {
                 self.schematic_on_page(page, view, line, lines);
             }
         }
+    }
+
+    /// NG-177: channels dropped on the upstream half of their own item's
+    /// node (left, or top when the flow is vertical) map as inputs;
+    /// anywhere else, as outputs.
+    fn schematic_drop_side(
+        &self,
+        built: &RigModel,
+        drag: &crate::form::rows::ChannelDrag,
+        at: Pos2,
+    ) -> bool {
+        let Some(item) = drag
+            .channels
+            .first()
+            .and_then(|c| c.split_once(':'))
+            .map(|(i, _)| format!("item:{i}"))
+        else {
+            return false;
+        };
+        let Some(b) = built.model.boxes.iter().rev().find(|b| {
+            let [x, y, w, h] = b.rect;
+            !b.hidden && at.x >= x && at.x <= x + w && at.y >= y && at.y <= y + h
+        }) else {
+            return false;
+        };
+        let [x, y, w, h] = b.rect;
+        b.id.0 == item
+            && match self.schematic_orientation() {
+                Orientation::Horizontal => at.x < x + w / 2.,
+                Orientation::Vertical => at.y < y + h / 2.,
+            }
     }
 
     /// The canvas's gestures as Schematic lines: a node place on release,
