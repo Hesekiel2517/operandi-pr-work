@@ -124,7 +124,8 @@ below the picture. The kit's buttons stay above it.
 ## Stack views
 
 Some kits show a stack of layers, such as a renderer's compositor. Open
-the content arrow in a view area and choose the kit's stack view.
+the content arrow in a view area and choose the kit's stack view. A stack
+view without buttons of its own starts with its tabs at the top.
 
 - Click a tab to switch groups. Right-click a tab for its commands, such
   as renaming or deleting it, when the kit offers them. Click a layer to select it, or click its

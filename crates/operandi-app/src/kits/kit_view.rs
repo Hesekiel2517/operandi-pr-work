@@ -298,19 +298,29 @@ impl Operandi {
             );
             content.max.y = row.top();
         }
-        let bottom = toolbar_bottom(ui, key, content, |child| {
-            self.kit_view_buttons(child, view, &mut state, &mut run);
-            if !below {
-                self.kit_view_settings(
-                    child,
-                    key,
-                    view,
-                    image_path.as_deref(),
-                    &mut state,
-                    &mut run,
-                );
-            }
-        });
+        // A stack view without buttons or choices has nothing for the
+        // tool row: its tabs start at the top (Leo, 2026-12-15: an empty
+        // band over the compositor's tabs)
+        let bare = view.decl.stack.is_some()
+            && view.decl.buttons.is_empty()
+            && (below || view.decl.choices.is_empty());
+        let bottom = if bare {
+            content.top()
+        } else {
+            toolbar_bottom(ui, key, content, |child| {
+                self.kit_view_buttons(child, view, &mut state, &mut run);
+                if !below {
+                    self.kit_view_settings(
+                        child,
+                        key,
+                        view,
+                        image_path.as_deref(),
+                        &mut state,
+                        &mut run,
+                    );
+                }
+            })
+        };
         let area = egui::Rect::from_min_max(egui::pos2(body.left(), bottom), content.max);
         if let Some(text) = &info {
             let status =
