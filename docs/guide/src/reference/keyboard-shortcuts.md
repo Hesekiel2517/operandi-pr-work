@@ -220,6 +220,7 @@ These keys work only where the second column says, and there they win over the s
 
 | Action | Where | Key |
 |---|---|---|
+| Frame Selection | Over the Items list · any mode | **F** |
 | Add Locator | Over the Items list · any mode · no active tool | **L** |
 | Group Stack Rows | Over the Mesh Stack · any mode | **Control+G** |
 | Channel Haul | Over a view · any mode | **C** |
