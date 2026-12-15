@@ -204,6 +204,7 @@ fn transforms(scene: &crate::Scene) -> Value {
     json!({
         "camera": camera_id.and_then(|id| camera(scene, id, size)),
         "lights": lights(scene),
+        "locators": locators(scene),
         "meshes": meshes,
     })
 }
@@ -434,6 +435,7 @@ fn snapshot(scene: &crate::Scene, geometry: &Geometry) -> Map<String, Value> {
         "materials": materials,
         "environment": environment(scene),
         "lights": lights(scene),
+        "locators": locators(scene),
         "kit_items": scene.kit_items_snapshot(rows),
         "kit_layers": tree.kit_layers_snapshot(),
         "outputs": outputs(&tree),
@@ -518,6 +520,22 @@ fn write_rows(out: &mut Vec<u8>, m: &DMat4) {
 /// −Z), intensity (dimmed by Dissolve), colour and the sizes its kind
 /// uses; angles in degrees. Mesh and Dome lights are listed with their
 /// kind only so a bridge can say it skips them.
+/// Every locator (and group locator) with its world matrix: a renderer's
+/// compositor pins a layer to one, as a 3D tracker does (the Octane kit's
+/// Follow Item).
+fn locators(scene: &crate::Scene) -> Value {
+    let list: Vec<Value> = scene
+        .items
+        .iter()
+        .filter(|i| i.locator.is_some())
+        .filter_map(|item| {
+            let world = scene.world_matrix(item.id).ok()?;
+            Some(json!({"id": item.id, "name": item.name, "world": rows(world)}))
+        })
+        .collect();
+    Value::Array(list)
+}
+
 fn lights(scene: &crate::Scene) -> Value {
     use crate::camera_light::{AreaShape, LightKind, ShadowType};
     let mut out = Vec::new();
@@ -850,6 +868,19 @@ mod tests {
         assert!(meshes[0]["revision"].as_str().is_some());
         assert_eq!(s["render"]["width"], json!(e.scene.render.frame[0]));
         assert!(s["materials"].as_object().is_some_and(|m| !m.is_empty()));
+    }
+
+    /// Locators come with their world matrix, for a compositor's Follow
+    /// Item; meshes don't.
+    #[test]
+    fn locators_are_listed_with_their_world_matrix() {
+        let mut e = editor_with_cube();
+        let id = e.scene.add_locator().expect("a locator");
+        let s = ask(&e, json!({}));
+        let locators = s["locators"].as_array().expect("locators");
+        assert_eq!(locators.len(), 1);
+        assert_eq!(locators[0]["id"], json!(id));
+        assert_eq!(locators[0]["world"].as_array().map(Vec::len), Some(4));
     }
 
     /// A procedural base colour comes as an OSL shader beside the plain
