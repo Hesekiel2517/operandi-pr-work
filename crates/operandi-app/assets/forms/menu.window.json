@@ -16,7 +16,7 @@
     { "divider": "" },
     {
       "command": "operandi.window.diagnostics",
-      "label": "Diagnostics…"
+      "label": "Diagnostics"
     },
     {
       "command": "operandi.window.frameTime",
