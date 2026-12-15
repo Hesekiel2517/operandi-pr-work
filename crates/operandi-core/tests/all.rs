@@ -234,6 +234,8 @@ mod curve_commands;
 mod curve_convert;
 #[path = "curve_deformer_items.rs"]
 mod curve_deformer_items;
+#[path = "curve_edge_pieces.rs"]
+mod curve_edge_pieces;
 #[path = "curve_edit.rs"]
 mod curve_edit;
 #[path = "curve_extrude_carry.rs"]

@@ -11,6 +11,10 @@ commands that build, convert and offset them.
 
 **Hair Guide** is greyed: hair isn't available yet.
 
+In **Edges** mode a curve's edges are pieces of the curve itself: hover
+or click the curve where you see it, never the straight lines between
+its points. A **Bezier**'s handles aren't edges, so they don't pick there.
+
 ## Related
 
 - [Freeze](../edit/freeze.md)

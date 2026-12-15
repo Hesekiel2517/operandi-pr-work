@@ -12017,3 +12017,9 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 ### Edge Bevel Square corners (EBQ-01..09, 2026-12-14, provisional)
 
 - **EBQ-Q2.** Only Inset mode, Square, Round Level 0, Mitering Offset 0 was measured (Jason's cylinder with boxes, matched exactly). Sharp, Width mode, Mitering Offset above 0 and falloff weights use the same rule: where two or more strips meet, the old point stays and each strip's middle row ends the Inset (times the point's weight) along its edge. *Provisional.*
+
+### Curve display and Edge picking (curve-display-1442, CDE-xx, #1442, provisional)
+
+- **CDE-Q5 (CDE-13, Bezier edges).** The spec says a Bezier's edges run anchor to anchor and its handles are on no edge. Operandi's Bezier edges still join every stored point (anchor, handle, handle, anchor), and changing that would change the edge model under every edge tool. So for now the curve between two anchors picks and lights the middle span (out handle to next in handle), and the anchor–handle spans are not pickable or drawn in Edge mode. *Provisional.* Making real anchor-to-anchor edges is a follow-up for Jason to schedule.
+- **CDE-Q1 / CDE-Q2 / CDE-Q3** as the spec states: picking uses the same pieces as the highlight; each B-Spline edge lights its own piece (the reference's glitch is not copied); a closed B-Spline has N edges over N equal parameter steps.
+- **Not built yet:** CDE-16 (small hollow circle at a selected curve's first point in Polygon mode). CDE-20..25 (control lines only with a curve tool, and the tool starting on click) were not changed: clicking a curve in Polygon mode already opens its tool (Selecting a Curve Opens Its Tool); whether each tool draws exactly the lines CDE-21..23 list is not checked.
