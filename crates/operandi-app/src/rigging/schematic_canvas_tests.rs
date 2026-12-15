@@ -643,9 +643,15 @@ fn scripts() -> Vec<Script> {
                 drag(r, l, PointerButton::Primary, a, e);
             },
         ),
-        ("drag from an input moves its node", |r, l| {
+        // Inputs draw wires too (Sylvain, 2026-12-16): the node stays.
+        ("drag from an input draws a wire, not a move", |r, l| {
             let a = r.port(&r.piece_key(), "A", false) + vec2(3., 0.);
             drag(r, l, PointerButton::Primary, a, a + vec2(30., 40.));
+        }),
+        ("drag from an input onto an output wires a link", |r, l| {
+            let a = r.port(&r.piece_key(), "A", false);
+            let b = r.port(&r.item(0), "pos.X", true);
+            drag(r, l, PointerButton::Primary, a, b);
         }),
         ("a drag pressed on a port but started off it", |r, l| {
             // Pressed on the output, moving left into the node: the drag

@@ -363,14 +363,12 @@ fn rig_box(
                 label_colour: None,
                 colour,
                 // "+" opens its channel menu on the press (it holds the
-                // pointer). Only a drag from an output draws a wire; one
-                // from an input moves its node (or pans off it).
+                // pointer). A drag from any other port draws a wire, from
+                // an input as from an output (Sylvain, 2026-12-16).
                 drag: if port == ADD {
                     PortDrag::Hold
-                } else if output {
-                    PortDrag::StartWire
                 } else {
-                    PortDrag::None
+                    PortDrag::StartWire
                 },
                 drops_ignored: false,
                 removable: mapped(port, output),
@@ -676,21 +674,28 @@ impl Operandi {
                     from,
                     drop: WireDrop::Compatible { to },
                     ..
-                } if to.side == Side::Input => {
+                } if to.side != from.side => {
+                    // Drawn from either end: the output feeds the input.
+                    let (out, inp) = if from.side == Side::Output {
+                        (from, to)
+                    } else {
+                        (to, from)
+                    };
                     // From a nodegraph port's giving instance: one more
                     // input fed from it (NG-189).
-                    if self.schematic_port_dropped(page, view, from, to, lines) {
+                    if self.schematic_port_dropped(page, view, out, inp, lines) {
                         continue;
                     }
                     let pointer = shown.response.hover_pos();
                     let model = &view.schematic;
-                    let (from_key, to_key) = (&from.node.0, &to.node.0);
+                    let (from_key, to_key) = (&out.node.0, &inp.node.0);
                     self.schematic_drop(
-                        model, from_key, &from.port, to_key, &to.port, pointer, lines,
+                        model, from_key, &out.port, to_key, &inp.port, pointer, lines,
                     );
                 }
                 // NG-188: an output's wire let go on empty background
-                // offers a new nodegraph port.
+                // offers a new nodegraph port; NG-189: an input's lists
+                // the ports it can use.
                 CanvasEvent::WireDropped {
                     from,
                     lifted: None,
@@ -698,6 +703,7 @@ impl Operandi {
                 } if operandi_core::rigging::graph_ports::parse_key(&from.node.0).is_none() => {
                     if let Some(at) = shown.response.ctx.input(|i| i.pointer.latest_pos()) {
                         self.schematic_port_draft(from, at, shown.transform);
+                        self.schematic_port_choice_open(from, at, shown.transform);
                     }
                 }
                 CanvasEvent::Clicked(hits) if !stub_double => {

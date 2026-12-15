@@ -56,12 +56,35 @@ pub(crate) enum Overlay {
     },
 }
 
-/// Port links' look (NG-127d): width, dash and gap in page units, and
-/// how dark they are over the background.
+/// Port links' look (NG-127d): width, dash and gap in page units; how far
+/// their colour goes from the background towards white (10%, the same
+/// tint; Sylvain, 2026-12-16); and how many straight pieces draw a curve.
 const LINK_WIDTH: f32 = 4.;
 const LINK_DASH: f32 = 9.;
 const LINK_GAP: f32 = 6.;
-const LINK_ALPHA: u8 = 150;
+const LINK_LIGHTER: f32 = 0.1;
+const LINK_STEPS: usize = 32;
+
+/// `c` a fraction `t` of the way to white, keeping its tint.
+fn lighter(c: Color32, t: f32) -> Color32 {
+    let up = |v: u8| (v as f32 + (255. - v as f32) * t).round() as u8;
+    Color32::from_rgb(up(c.r()), up(c.g()), up(c.b()))
+}
+
+/// Points along a cubic curve, for a dashed line that follows it.
+fn curve_points(c: [Pos2; 4], steps: usize) -> Vec<Pos2> {
+    (0..=steps)
+        .map(|i| {
+            let t = i as f32 / steps as f32;
+            let u = 1. - t;
+            let w = [u * u * u, 3. * u * u * t, 3. * u * t * t, t * t * t];
+            pos2(
+                c.iter().zip(w).map(|(p, w)| p.x * w).sum(),
+                c.iter().zip(w).map(|(p, w)| p.y * w).sum(),
+            )
+        })
+        .collect()
+}
 
 /// The port links, under everything else (NG-127d): from the first box's
 /// downstream edge to the second's upstream edge, so they follow drags.
@@ -69,18 +92,22 @@ fn paint_links(painter: &Painter, geo: &ScreenGeometry, style: &CanvasStyle) {
     let zoom = geo.transform().zoom;
     let rect = |id: &BoxId| geo.boxes().find(|(b, _)| &b.id == id).map(|(_, r)| r);
     let vertical = style.orientation == super::dots::Orientation::Vertical;
-    let stroke = Stroke::new(LINK_WIDTH * zoom, Color32::from_black_alpha(LINK_ALPHA));
+    let Some(bg) = style.paint.background else {
+        return;
+    };
+    let stroke = Stroke::new(LINK_WIDTH * zoom, lighter(bg, LINK_LIGHTER));
     for (from, to) in &geo.model().links {
         let (Some(a), Some(b)) = (rect(from), rect(to)) else {
             continue;
         };
-        let (start, end) = if vertical {
-            (a.center_bottom(), b.center_top())
+        // The same curve as a wire between the two (NG-130).
+        let curve = if vertical {
+            geo.curve_between(a.center_bottom(), Edge::Bottom, b.center_top(), Edge::Top)
         } else {
-            (a.right_center(), b.left_center())
+            geo.curve_between(a.right_center(), Edge::Right, b.left_center(), Edge::Left)
         };
         painter.extend(eframe::egui::Shape::dashed_line(
-            &[start, end],
+            &curve_points(curve, LINK_STEPS),
             stroke,
             LINK_DASH * zoom,
             LINK_GAP * zoom,
