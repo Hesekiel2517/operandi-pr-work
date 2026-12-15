@@ -662,10 +662,13 @@ Not built:
   by shared edges) that holds both kinds is subdivided as all Catmull-Clark
   at the Catmull-Clark level, so it stays closed. Regions of one kind keep
   their own rule and level. Not tested against SDV-O-MIX-subd3-psub3-L1.
-- SDV-Q06: Freeze keeps UVs as a linear subdivision per polygon (SDV-15);
-  multi-quad island smoothing, Linear UVs and UV Boundary Rule are open.
-  Freeze drops weights on frozen edges; Face polygons' edges keep theirs
-  (EW-10).
+- SDV-Q06: answered by spec subd-uv-colour-edgew-2026-12-15 (SUV-01..07)
+  and built: the display surface, its patches and Freeze smooth UVs on the
+  UV mesh (seams cut it), UV corners pin per SUV-04/05, Linear UVs and UV
+  Boundary Rule are mesh settings. Provisional: SUV-Q1 (extraordinary
+  points and n-gons on the UV mesh use the kind's own rule), SUV-Q2 (no
+  edge weights on the UV mesh). Freeze drops weights on frozen edges; Face
+  polygons' edges keep theirs (EW-10).
 
 - **SDV-02, active mesh scope.** The maintainer clarified that with no selection, Tab toggles every polygon of the active mesh only. Both subdivision shortcuts use the same scope. Empty meshes, line elements and stack results outside Edit Base Mesh are skipped.
 - **PF-10, Tab is Catmull-Clark (approved departure, Jason 2026-12-14).** The factory keys are swapped: Tab toggles Catmull-Clark and Shift+Tab toggles Subdivision, the reverse of the reference. Only the factory map changed; a key the user set themselves still wins. *Decided; not a research question.*
@@ -6750,6 +6753,16 @@ Built as an Operandi improvement (Jason, 2026-11-14), not a reference match.
   Provisional: a channel stored twice keeps its value when both agree;
   disagreeing values, unreadable CHNV vector types and unreadable ACTN value
   types refuse only a modeled owner's group. Are any of these unsafe?
+- **LXO-LEG-Q06** (2026-12-15, branch lxo-legacy-edge-weights) LEG-06
+  said to keep subdivision edge weights once Operandi can store them; it
+  can. Formats 2–4 now read a VMED SUBV map (dimension 1) with the format
+  16/17 layout (type, dimension, name, then point A, point B, weight) and
+  keep its weights as the mesh's edge weights, like the 16/17 reader:
+  zero is no weight, and weights on edges no polygon has are counted in a
+  note; an entry naming the same point twice is skipped silently.
+  Answered 2026-12-15 by spec subd-uv-colour-edgew EWL-01..03 (formats
+  3.0/4.0/4.1 confirmed; 2.x still assumed, EWL-Q1). Point subdivision
+  weights (SUBV on VMAP) are still left out with a note.
 - **LXO-OLD-Q01** (2026-11-14, branch lxoxide-borrow) LXO formats 2.x and
   3.x (Modo older than 8) are read by the format 4.x reader, mesh content
   only, using lxoxide (MIT, ea7ede6) as the reference for record layouts.
@@ -11477,14 +11490,20 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
 ### Viewport colour management (Advanced viewport §6, provisional)
 
 - **VCM-Q01.** In an Advanced view, choose Color Space OCIO, sRGB or
-  Linear. sRGB is the default and keeps the earlier drawing; Quality sets
-  OCIO (§11). OCIO reads `$OCIO`, else the built-in CG config (Operandi has
-  no global OCIO setting yet), and uses its default display and view from
-  linear Rec.709. The shading is display-referred 8-bit, so OCIO sees only
-  0–1 linear values (no HDR highlights) and is baked into a 33³ table.
-  Only Advanced surfaces change; wire, grid, background and overlays don't.
-  The §6 preference that turns colour management on for all views is not
-  built. Which of these should differ, and does OCIO cover the background?
+  Linear. OCIO is the default for new views and every preset (VCM-01,
+  spec subd-uv-colour-edgew-2026-12-15); a layout saved earlier without
+  the setting keeps sRGB. OCIO reads `$OCIO`; without it the scene config
+  is the standard one whose view is the plain piecewise sRGB curve clipped
+  at 1 (VCM-02), which is the picture as drawn, so no table is baked
+  (Operandi has no global OCIO setting yet). A `$OCIO` config uses its
+  default display and view from linear Rec.709. Open: whether Modo's
+  plain sRGB mode is a 2.2 power curve (VCM-Q1). The shading is
+  display-referred 8-bit, so OCIO sees only 0–1 linear values (no HDR
+  highlights) and is baked into a 33³ table. Only Advanced surfaces change;
+  wire, grid, background and overlays don't. The §6 preference that turns
+  colour management on for all views is not built; it is off by default
+  and left Shaded unchanged (VCM-04), so the other styles stay uncorrected.
+  Does OCIO cover the background?
 
 ### Progressive depth of field (Advanced viewport §8, provisional)
 

@@ -337,6 +337,8 @@ fn board_box(board: &Board, b: &NodeBox, at: Pos2, selected: bool) -> CanvasBox 
         .enumerate()
         .map(|(k, name)| output_port(b, k, name));
     CanvasBox {
+        display: Default::default(),
+        raised: false,
         id: BoxId::new(b.name.clone()),
         rect: [at.x, at.y, NODE_W, box_height(b)],
         ports: inputs.chain(outputs).collect(),
@@ -344,6 +346,7 @@ fn board_box(board: &Board, b: &NodeBox, at: Pos2, selected: bool) -> CanvasBox 
         title: b.title.clone(),
         header_h: HEADER_H,
         look: BoxLook {
+            strip: None,
             fill: theme::panel().gamma_multiply(fade.max(FILL_MIN)),
             header: Some(header),
             outline: theme::text().gamma_multiply(OUTLINE_TINT),
@@ -387,6 +390,7 @@ fn input_port(board: &Board, b: &NodeBox, k: usize, s: &Socket) -> Port {
         theme::text().gamma_multiply(UNTARGETED_PORT)
     };
     Port {
+        shape: Default::default(),
         name: s.name.clone(),
         side: Side::Input,
         y: row_y(k),
@@ -408,6 +412,7 @@ fn output_port(b: &NodeBox, k: usize, name: &str) -> Port {
         _ => PortDrag::None,
     };
     Port {
+        shape: Default::default(),
         name: name.to_string(),
         side: Side::Output,
         y: row_y(k),

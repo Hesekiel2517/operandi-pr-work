@@ -47,6 +47,14 @@ Added nodes land in the middle of the view, laid out together, and a line at the
 
 A port with a ring around it has a wire to a node that isn't on this page. Hover it to see which, and double-click it to bring that node onto the page beside this one.
 
+## Compact and expanded nodes
+
+Nodes start **compact**: just a coloured strip for their kind (items, constraints, links, maths) and their name. A dot sits on a node's edge for each side that has wires: inputs on the left (top when the flow runs downward), outputs on the right (bottom). Wires take the colour of what they carry and have an arrow in the middle that points the way the value flows. A port with no wire has a hollow dot.
+
+- Hover a compact node to fan out all its ports with their names, and the rest of the node dims. Drag from a fanned port to wire it. While you drag a wire, a node you pass over fans out the ports that can take it.
+- Double-click a node to **expand** it and see every port with its value; double-click it again to shrink it back. One node is expanded at a time: expanding another shrinks the first. An expanded node grows from its middle and sits on top of the others, with a shadow.
+- **Nodes: Compact / Expanded** in the toolbar switches every page between the two looks. **Flow: → / ↓** switches between left-to-right and top-to-bottom. Both are kept for next time.
+
 ## Arrange
 
 **Arrange** lays the page out by data flow: what drives sits on the left, what is driven on the right, each modifier between its inputs and the item it drives, ordered to cross as few wires as it can. Nodes you moved by hand stay where you put them. Arrange is one undo step.

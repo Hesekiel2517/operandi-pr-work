@@ -54,6 +54,9 @@ pub(super) struct Scene {
 fn scene() -> Scene {
     crate::anim_switch::set_for_test(true);
     let mut a = box_app();
+    // These pin the expanded look (every port on its row); compact
+    // nodes have their own tests (`schematic_display_tests.rs`).
+    a.ui_preferences.graph_compact = false;
     a.editor.scene.new_mesh().unwrap();
     a.editor.scene.new_mesh().unwrap();
     let all: Vec<u64> = a.editor.scene.items.iter().map(|i| i.id).collect();

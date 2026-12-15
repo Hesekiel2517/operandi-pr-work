@@ -297,7 +297,7 @@ pub use editor_color::EditorColor;
 pub use polygon_part::*;
 pub use polygon_unify::*;
 pub use tag_selection::{TagRegion, TagSelection};
-mod rigging;
+pub mod rigging;
 #[allow(unused_imports)]
 pub use rigging::{
     acs3_biped, acs3_controllers, acs3_ik, acs3_ikfk, acs3_links, acs3_panels, acs3_spline_spine,
