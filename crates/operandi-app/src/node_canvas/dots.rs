@@ -104,6 +104,8 @@ pub(crate) struct Dot {
 const BUTTON_OUT: f32 = 13.;
 const BUTTON_IN: f32 = 8.;
 const BUTTON_STEP: f32 = 18.;
+/// A button's radius in page units, to keep it inside an expanded box.
+const BUTTON_RADIUS: f32 = 7.;
 /// How far the pointer may leave a compact box and keep its fan up, in
 /// page units (NG-78, provisional "about 56").
 pub(crate) const FAN_REACH: f32 = 56.;
@@ -180,15 +182,33 @@ fn expanded_dots(
     dots: &mut Vec<Dot>,
 ) {
     for port in &b.ports {
+        let at = PortRef::new(b.id.0.clone(), port.name.clone(), port.side);
+        let y = r.top() + port.y * zoom;
+        if port.button {
+            // In its row at the bottom, at the box's corner: IN on the
+            // left, OUT on the right, whatever the flow.
+            let x = match port.side {
+                Side::Input => r.left() + (BUTTON_IN + BUTTON_RADIUS) * zoom,
+                Side::Output => r.right() - (BUTTON_IN + BUTTON_RADIUS) * zoom,
+            };
+            dots.push(Dot {
+                wired: false,
+                port: at,
+                pos: pos2(x, y),
+                edge: Edge::Bottom,
+                fan: true,
+                button: true,
+            });
+            continue;
+        }
         let (x, edge) = match port.side {
             Side::Input => (r.left(), Edge::Left),
             Side::Output => (r.right(), Edge::Right),
         };
-        let at = PortRef::new(b.id.0.clone(), port.name.clone(), port.side);
         dots.push(Dot {
             wired: wired.contains(&at),
             port: at,
-            pos: pos2(x, r.top() + port.y * zoom),
+            pos: pos2(x, y),
             edge,
             fan: false,
             button: false,

@@ -369,6 +369,7 @@ fn rig_box(
                 drops_ignored: false,
                 removable: mapped(port, output),
                 declared: port != ADD,
+                button: port == ADD,
             });
         }
     }

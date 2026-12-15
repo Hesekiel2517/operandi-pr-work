@@ -129,6 +129,11 @@ pub(crate) struct Port {
     /// the node, Sylvain 2026-12-15), on its default edge. Off for
     /// affordances such as "+", which only the fan shows.
     pub declared: bool,
+    /// An affordance drawn as a circled "+" with its label (the rig's
+    /// IN and OUT "+", Sylvain 2026-12-15): under a compact box while its
+    /// fan is up, and always at the bottom of an expanded box, in its own
+    /// row, whatever the flow.
+    pub button: bool,
 }
 
 /// How a box is painted.

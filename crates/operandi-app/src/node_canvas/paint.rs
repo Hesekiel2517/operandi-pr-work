@@ -416,7 +416,8 @@ fn paint_ports(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canv
     let zoom = geo.transform().zoom;
     let label_size = p.label.at(zoom).filter(|_| zoom >= p.label_min_zoom);
     let box_label_colour = p.label_colour.unwrap_or(b.look.text);
-    for port in &b.ports {
+    // Buttons are drawn by the fan painter (`paint_fan::paint_button`).
+    for port in b.ports.iter().filter(|p| !p.button) {
         let base = match port.side {
             Side::Output => p.output_radius.unwrap_or(p.port_radius),
             Side::Input => p.port_radius,
