@@ -3,6 +3,8 @@
 
 **Symmetrize** makes a mesh symmetric: it deletes one side and mirrors the other side over it.
 
+You can use **Symmetrize** after **Thicken** or **Extrude**. Mirrored polygons keep their smoothing groups.
+
 ## How to use
 
 1. Click **Symmetrize** on the **Duplicate** tool tab. With nothing
