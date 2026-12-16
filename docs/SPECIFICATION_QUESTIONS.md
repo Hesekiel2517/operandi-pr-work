@@ -12059,6 +12059,13 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **PNM-02..04.** With no mesh selected (nothing, or a camera, light or locator), a primitive builds in the last selected mesh (VP-04), also in Item mode. Operandi selects that mesh again; the reference keeps the other item selected (PNM-Q1, not built: the tools edit the selected item).
 - **PNM-D1 (the maintainer, 2026-12-15, departure).** With no last mesh, the reference refuses ("No active mesh"). Operandi makes a new **Mesh** item as its own "New Mesh" step when the tool is picked, so the button never looks dead; the shape still draws only on the first drag or Apply. If the tool closes with nothing drawn and "New Mesh" is still the newest step, the mesh and its step go. A Unit shape added to the existing mesh (Plane, Teapot, Ctrl-click) makes the mesh in its own one step.
 
+### Create Polygons and Curve To Bezier (meshops-full-pass-2026-12-16, GAPS C-medium, provisional)
+
+The spec lists these ops' rows (CATALOGUE.md) but not what they do; each is built on the plainest reading.
+
+- **CPO-Q1 Create Polygons (`pmodel.createPolygons`).** No Selection input. Point Mode picks the points: None = the loose points in point order as one element; Line / Curve = one new element through each straight line / smooth curve (the source stays). Polygon Type: Face, Subdivision, Catmull-Clark (closed, 3+ points) or an open Curve / Line (closed when the source was). Too few points makes nothing. Deform Behavior, Rotation and the unlabelled shape size are kept, hidden, unused.
+- **CTB-Q1 Curve To Bezier (`curveToBezier`).** No Selection input. Curve Index counts the mesh's curves and lines from 0; a missing one changes nothing. Knots = the curve's points (a Bezier's own knots); handles along next - previous (end knots of an open curve toward their one neighbour), Tangent Length x in / out scale (labels "In/Out Tangent Scale" are ours). Replaces the curve in place, at the end of the element list.
+
 ## Bug batch 2026-12-15-d (#1502, #1505, #1506)
 
 - **#1502 Delete with nothing selected:** in Vertex, Edge or Polygon mode

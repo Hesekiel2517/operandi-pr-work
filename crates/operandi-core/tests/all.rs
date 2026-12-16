@@ -679,6 +679,8 @@ mod meshop_cable_grow;
 mod meshop_cable_sim;
 #[path = "meshop_chamfer_edit.rs"]
 mod meshop_chamfer_edit;
+#[path = "meshop_create_polygons_curve_to_bezier.rs"]
+mod meshop_create_polygons_curve_to_bezier;
 #[path = "meshop_curve_boolean.rs"]
 mod meshop_curve_boolean;
 #[path = "meshop_curve_convert.rs"]
