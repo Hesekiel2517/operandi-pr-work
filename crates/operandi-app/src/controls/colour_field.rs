@@ -282,7 +282,10 @@ pub fn show(ui: &mut Ui, rgb: &mut [f64; 3], options: Options) -> FieldResponse 
     if !response.is_pointer_button_down_on() && !response.dragged() {
         state.press = None;
     }
-    if click && !crate::os_color::open_system_for(id, *rgb) {
+    // A colour brighter than white (HDR) opens Operandi's own picker: the
+    // system pickers stop at 1 and would clip it (#1513).
+    let in_range = rgb.iter().all(|c| *c <= 1.);
+    if click && !(in_range && crate::os_color::open_system_for(id, *rgb)) {
         colour_picker::open(id, rect);
     }
     // The system colour panel (Preferences > Defaults > Use OS Color

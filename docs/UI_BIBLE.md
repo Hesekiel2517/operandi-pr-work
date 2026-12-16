@@ -256,7 +256,11 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   three at once: Shift = brightness, Ctrl = hue, Alt = saturation. A click
   anywhere on the swatch (no drag) opens the colour picker popover, which
   is non-modal and closes when the pointer leaves it. [ref] Details: CN
-  spec. Double-clicking the numbers to type a value is an Operandi
+  spec. Amended (the maintainer, 2026-12-16, #1513): on macOS and
+  Windows the click opens the system colour picker by default
+  (Preferences > Defaults > Use OS Color Picker); Operandi's popover
+  opens on Linux, for a colour above 1 (HDR), and with the preference
+  off. Double-clicking the numbers to type a value is an Operandi
   addition (an exception to UIC-51).
 - **UIC-59** One preference sets colour units everywhere colours are shown
   or typed: 0–1 decimals (default), percent, 0–255 integers, or hex. [ref]

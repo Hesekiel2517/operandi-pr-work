@@ -1,8 +1,9 @@
 //! Preferences > Defaults > Application > Use OS Color Picker for the
-//! shared colour field (colour_field.rs). Off (the default), a click opens
-//! Operandi's colour picker. On, it opens the system colour panel (macOS
-//! NSColorPanel) and the field follows it while the panel stays open; other
-//! platforms keep Operandi's picker.
+//! shared colour field (colour_field.rs). On (the default since #1513,
+//! Jason 2026-12-16), a click opens the system colour picker: the macOS
+//! Colors panel, which the field follows while it stays open, or the
+//! Windows colour dialog (modal). Off, and on Linux, it opens Operandi's
+//! own picker, which also handles values above 1 (HDR).
 use eframe::egui::Id;
 use std::cell::Cell;
 
@@ -10,6 +11,9 @@ thread_local! {
     static ENABLED: Cell<bool> = const { Cell::new(false) };
     /// The swatch the system panel is open for.
     static OWNER: Cell<Option<Id>> = const { Cell::new(None) };
+    /// Windows: the colour the modal dialog picked for a field, until the
+    /// field takes it.
+    static PENDING: Cell<Option<(Id, [f64; 3])>> = const { Cell::new(None) };
 }
 
 pub fn set_enabled(on: bool) {
@@ -19,7 +23,7 @@ pub fn set_enabled(on: bool) {
     }
 }
 fn enabled() -> bool {
-    ENABLED.with(Cell::get) && cfg!(target_os = "macos")
+    ENABLED.with(Cell::get) && system_dialog_available()
 }
 
 /// The shared colour field's click with the preference on: open the system
@@ -28,6 +32,14 @@ fn enabled() -> bool {
 pub(crate) fn open_system_for(owner: Id, rgb: [f64; 3]) -> bool {
     if !enabled() {
         return false;
+    }
+    if cfg!(target_os = "windows") {
+        // Modal: the pick (if any) waits for the field's next
+        // `follow_system`.
+        if let SystemDialog::Picked(c) = open_dialog_for(owner, rgb) {
+            PENDING.with(|p| p.set(Some((owner, c))));
+        }
+        return true;
     }
     let srgb = rgb.map(|c| operandi_core::colour_math::linear_to_srgb(c.clamp(0., 1.)) as f32);
     if color_panel::open(srgb) {
@@ -88,6 +100,12 @@ pub(crate) fn system_open_for(owner: Id) -> bool {
 /// While the system panel is open for `owner`: its colour (linear) when it
 /// differs from `rgb`.
 pub(crate) fn follow_system(owner: Id, rgb: [f64; 3]) -> Option<[f64; 3]> {
+    if let Some((id, picked)) = PENDING.with(Cell::get)
+        && id == owner
+    {
+        PENDING.with(|p| p.set(None));
+        return (picked != rgb).then_some(picked);
+    }
     if OWNER.with(Cell::get) != Some(owner) {
         return None;
     }
@@ -121,7 +139,7 @@ mod tests {
         assert!(!system_open_for(owner));
         assert_eq!(follow_system(owner, [0.5; 3]), None);
         set_enabled(true);
-        assert_eq!(enabled(), cfg!(target_os = "macos"));
+        assert_eq!(enabled(), system_dialog_available());
         set_enabled(false);
     }
 }

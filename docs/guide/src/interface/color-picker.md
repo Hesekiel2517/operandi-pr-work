@@ -1,8 +1,14 @@
 <!-- help-ids: colour-picker; template: interface; since: 0.1 -->
 # The Color Picker
 
-The Color Picker opens when you click a color field. It edits that field
-live, and it closes when your pointer moves away or you press Esc.
+On a Mac or Windows, clicking a color field opens your system's own color
+picker (the Mac **Colors** panel, or the Windows color dialog). Operandi's
+own Color Picker opens instead on Linux, for colors brighter than white
+(values above 1), and when **Use OS Color Picker** is off in
+Preferences > Defaults.
+
+Operandi's Color Picker edits its field live, and it closes when your
+pointer moves away or you press Esc.
 
 ## Use the system color dialog
 

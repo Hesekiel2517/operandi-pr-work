@@ -12093,3 +12093,9 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
   Load Presets as HDR option (CS-19). Not built yet: dragging the swatch
   onto the strip (CS-15), harmony Save as Presets (CS-16), folders and
   extra paths (CS-12, CS-22).
+- **Approved departure (Jason 2026-12-16):** Use OS Color Picker is on by
+  default (was off, PREF-Q17) on macOS and now Windows too, so a colour
+  field opens the system picker. Files saved under the old default pick
+  it up once. Operandi's picker stays for Linux, for colours above 1
+  (the system pickers clip them), and with the preference off. Bible
+  UIC-58 amended.
