@@ -91,6 +91,13 @@ fn pen_clone_scale_pivot_picks_the_point_held_on_the_path() {
     assert!(lowest_y(&pen(json!({})), 8).abs() < 1e-9);
     assert!((lowest_y(&pen(json!({ "scalePivot": 0 })), 8) + 0.5).abs() < 1e-9);
     assert!((lowest_y(&pen(json!({ "scalePivot": 1 })), 8) + 1.0).abs() < 1e-9);
+    // Front = −Z (measured): the copy's −Z face sits on the point.
+    let front = pen(json!({ "scalePivot": 5 }));
+    let lowest_z = front.vertices[8..]
+        .iter()
+        .map(|p| p.z)
+        .fold(f64::INFINITY, f64::min);
+    assert!(lowest_z.abs() < 1e-9, "Front {lowest_z}");
 }
 
 #[test]

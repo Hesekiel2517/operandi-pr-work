@@ -186,7 +186,7 @@ pub enum ScalePivot {
     Center,
     /// The live ops' other Scale Pivot choices (clone-family settings
     /// list, research efb9744): the middle of that side of the bounding
-    /// box. Front/Back = +Z/−Z *provisional* (MFP-Q9).
+    /// box. Front = −Z, Back = +Z (measured, MFP-Q9a).
     Top,
     Left,
     Right,
@@ -214,8 +214,8 @@ impl ScalePivot {
             Self::Top => p.y = hi.y,
             Self::Left => p.x = lo.x,
             Self::Right => p.x = hi.x,
-            Self::Front => p.z = hi.z,
-            Self::Back => p.z = lo.z,
+            Self::Front => p.z = lo.z,
+            Self::Back => p.z = hi.z,
         }
         p
     }
