@@ -213,7 +213,14 @@ effector's own rows:
 
 Click the step's row in the stack to go back to the mesh and the step's
 own rows (**Strength**, **Influence**); its **Select Effector** button
-selects the effector again.
+selects the effector again (in Items mode).
+
+While an effector step is picked in the stack, **W**, **E** and **R** work
+on its effector, not on the mesh: they select the effector in Items mode
+and start Move, Rotate or Scale on it. For **Bend** and **Twist**, the
+effector says where the effect starts and which way it runs; how much it
+bends or twists comes from the step's own **Angle** or **Twist Per Unit**,
+so set those first.
 
 One effector can drive several meshes: select the effector, then the other
 mesh, and add the same deformer to it. The new step uses the selected
@@ -228,7 +235,7 @@ same as before.
 
 | Step | What it does |
 |---|---|
-| **Bend** | Curls the points into an arc along **Axis**, from its effector item (the axis turns with the effector). With **Use Length** on, the bend builds up over **Length** to the full **Angle**; with it off, **Radius** sets the arc's radius instead (it is greyed while Use Length is on). Points beyond carry on bent at the full amount; points behind the center stay. A new Bend (Angle 0°) changes nothing. |
+| **Bend** | Curls the points into an arc, starting at its effector item. **Axis** is the direction the mesh runs along, and a positive **Angle** curls it towards the next axis round: an X Axis curls towards +Y, Y towards +Z and Z towards +X (a negative Angle curls the other way). Turning the effector turns the whole bend. With **Use Length** on, the arc covers **Length** of the mesh; with it off, **Radius** sets the arc's radius instead (it is greyed while Use Length is on). The mesh past the arc carries on straight in the bent direction; points behind the effector stay. A new Bend (Angle 0°) changes nothing. |
 | **Twist** | Turns the points around a line through its effector item along **Axis** (the axis turns with the effector). **Twist Per Unit** turns them more for every metre along the axis; **Taper Per Unit** widens (or, below 0%, narrows) them for every metre along it; **Spiral Amount** turns them more the further they are from the axis, by the full amount at **Spiral Radius**. With **Spiral Decay** on, the spiral fades with distance along the axis. A new Twist changes nothing. |
 | **Transform Effector** | Moves, turns and scales the points by how far its effector item has moved, turned and scaled from its rest pose (see [Effector items](#effector-items)). Turning and scaling pivot at the effector. A new step changes nothing. |
 | **Rotation Effector** | Turns the points by how far its effector item has turned from its rest pose, around the effector's position. Moving or scaling the effector alone changes nothing. |

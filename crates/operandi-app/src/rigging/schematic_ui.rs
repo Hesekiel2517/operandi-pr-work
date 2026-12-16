@@ -88,6 +88,13 @@ pub(crate) struct SchematicView {
     /// The nodegraph port under the pointer last frame: its instances
     /// and source are lit (NG-127c).
     pub(super) port_hover: Option<u64>,
+    /// NG-127b: while a node is Cmd-dragged, the group it would enter
+    /// and the one it would leave (none for the top of the level).
+    pub(super) group_drop: Option<(Option<u64>, Option<u64>)>,
+    /// A group's or group port's name being typed (NG-217).
+    pub(super) group_typing: Option<super::schematic_group_props::Typing>,
+    /// A group input's own value while it's dragged or typed (NG-56).
+    pub(super) group_value: Option<f64>,
     /// A selected port's name being typed in its properties (NG-189).
     pub(super) port_name: Option<(u64, String)>,
     pub(super) transform: Option<crate::node_canvas::view::Transform>,
@@ -1059,7 +1066,7 @@ impl Operandi {
                 egui::Frame::menu(ui.style()).show(ui, |ui| {
                     ui.label("Edit Expression");
                     let field = ui.add(
-                        egui::TextEdit::singleline(&mut edit.text)
+                        crate::controls::field_edit::singleline(&mut edit.text)
                             .font(egui::TextStyle::Monospace)
                             .desired_width(EXPRESSION_FIELD_WIDTH)
                             .hint_text("a * 2 + sin(time)"),
@@ -1103,7 +1110,7 @@ impl Operandi {
                         } else {
                             "New Workspace"
                         });
-                        let edit = ui.text_edit_singleline(&mut name);
+                        let edit = crate::controls::field_edit::add_singleline(ui, &mut name);
                         edit.request_focus();
                         let enter =
                             edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));

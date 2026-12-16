@@ -10,7 +10,7 @@
 //! them (DX-43d). Merge welds only mirrored points that land on the plane,
 //! including points unselected polygons use (DX-43g). Original selected
 //! polygons left untouched stay selected (DX-43h).
-use crate::symmetry::{Side, match_tolerance};
+use crate::symmetry::{Side, carry_mirrored_face_data, match_tolerance, prune_edge_exceptions};
 use crate::{Mesh, Result, Scene, SymmetrizeSide, Symmetry};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -70,6 +70,7 @@ pub(crate) fn symmetrize_selected(
         .collect();
     let mut out = cut.clone();
     out.remove_faces(&doomed)?;
+    prune_edge_exceptions(&mut out);
     // Faces keep their order: a kept face's new index is its rank among
     // the survivors.
     let renumber = |f: usize| f - doomed.range(..f).count();
@@ -225,6 +226,8 @@ fn mirror_faces(
     mesh.faces = list.into();
     mesh.uv_maps = uv_maps.into();
     mesh.attributes.representations = representations;
+    let sources: Vec<_> = faces.iter().copied().collect();
+    carry_mirrored_face_data(&mut mesh, &sources, |v| copy_of[&v])?;
     mesh.validate()?;
     Ok(mesh)
 }

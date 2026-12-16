@@ -460,7 +460,7 @@ impl Operandi {
                         ("Suffix −", &mut t.suffix_minus),
                     ] {
                         ui.label(label);
-                        ui.text_edit_singleline(field);
+                        crate::controls::field_edit::add_singleline(ui, field);
                         ui.end_row();
                     }
                     for (label, field, salt) in [

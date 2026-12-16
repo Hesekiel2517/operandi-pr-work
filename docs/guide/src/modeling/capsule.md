@@ -7,6 +7,8 @@
 
 ## How to use
 
+Use **(none)** or **Automatic** in the **Action Center** menu.
+
 1. Select the mesh you want to add to in the **Items list**. With no
    mesh selected, the shape goes into the mesh you selected last. If
    there is none, a new **Mesh** item appears to hold it; drop the tool

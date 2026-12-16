@@ -1095,7 +1095,7 @@ fn search_row<K>(ui: &mut Ui, id: &str, state: &mut TreeState<K>) -> Response {
                 .on_hover_text("* matches any run of characters, ? one character");
         });
     let search = row.add(
-        TextEdit::singleline(&mut s.text)
+        crate::controls::field_edit::singleline(&mut s.text)
             .hint_text("Search")
             .id_salt((id, "search"))
             .desired_width(row.available_width()),
@@ -1771,7 +1771,7 @@ fn row_name<K: Copy + Eq + Hash + Debug + 'static>(
         let key = *key;
         let edit = ui.put(
             text_rect.shrink2(vec2(0., 0.5)),
-            TextEdit::singleline(text)
+            crate::controls::field_edit::singleline(text)
                 .id_salt((spec.id, "rename"))
                 .font(crate::typography::standard_font())
                 .margin(Margin::symmetric(2, 0)),

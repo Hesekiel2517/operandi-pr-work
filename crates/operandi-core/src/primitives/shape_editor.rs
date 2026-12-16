@@ -16,8 +16,19 @@ impl Editor {
         // A moved mesh takes the shape where it is drawn (mapped into its
         // local space); only a zero-scale transform is refused.
         self.scene.world_to_local(target)?;
-        if self.action_context != ActionContext::default() {
-            // Spec: NPR-Q11
+        let draws_round_primitive = matches!(kind, ShapeKind::Torus | ShapeKind::Capsule);
+        // These draws supply their own center and share the same axes in
+        // Automatic and (none).
+        let automatic = self.action_context.center == CenterMode::Automatic
+            && self.action_context.axis == AxisOrientation::World;
+        let supported =
+            self.action_context == ActionContext::default() || (draws_round_primitive && automatic);
+        if !supported {
+            if draws_round_primitive {
+                return Err(format!(
+                    "Set Action Center to (none) or Automatic for {name}"
+                ));
+            }
             return Err(format!(
                 "{name} supports only the None or World action center"
             ));

@@ -1111,8 +1111,8 @@ all-off defaults is upgraded once.
 Spec: specifications/backdrop-2026-11-04 (BD-01..BD-52). The spec's own open
 questions BD-Q01..Q17 are built with these defaults, each easy to change:
 
-- BD-Q01: clicking a picture in a viewport never selects it and passes
-  through to meshes; select Backdrops in the Items list.
+- BD-Q01 (updated for #1455): in Item mode, a viewport click that misses
+  the other items can select a visible Backdrop.
 - BD-Q03 (answered v2): Auto Fit for Back, Bottom and Left uses the smallest Z, Y, X face.
 - BD-Q04: Auto Fit resets the out-of-plane scale to 1 (answered v2,
   BD-33). Box (BD-61, 2026-11-09, provisional): the combined box of the
@@ -11593,7 +11593,10 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   Spiral Amount = Angle at Spiral Radius = Radius (its fade ran the other
   way, so the look changes).
 - DI-10: Bend uses the Bend tool's arc, leaning as the tool starts for that
-  spine (Axis Y curls toward +X); points behind Center stay. With Use
+  spine (Axis Y curls toward +X); points behind Center stay. Superseded
+  2026-12-16 by EFX-10/11 (measured): X curls to +Y, Y to +Z, Z to +X, on a
+  circle of Length / Angle, the rest carrying on straight; behind the
+  effector nothing moves (EFX-Q2 still open). With Use
   Length off the arc radius is Radius and it builds up over Radius x Angle;
   with it on, Radius is greyed and unused (not shown as following Length).
   Old Bend: Axis = the Spine's longest direction, Length = its length; the
@@ -12169,6 +12172,13 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
   old points and makes new ones at rest. A deleted point acts as if at
   rest. A new Lattice Effector sits at the mesh's origin with a 1 m box,
   as the old default box, not fitted to the mesh.
+- EFI-Q8 (provisional, Jason's 2026-12-16 test build): with an effector
+  step picked in the Mesh Stack (which selects its mesh), W, E and R
+  select the step's effector in Items mode and start Move, Rotate or
+  Scale on it, instead of transforming the mesh item or refusing in a
+  component mode ("The selected mesh is empty"). Select Effector also
+  switches to Items mode. What the reference's transform keys do with a
+  deformer row picked is not measured.
 
 ## Mesh op inputs (meshops full pass 2026-12-16, GAPS G4/G5, MFP-11/12)
 
@@ -12296,3 +12306,16 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
 - **Smoothing Angle "default differs"** on Curve Clone/Extrude: 0.087 rad
   is the list rounding 5° (0.0873); no change.
 - **Curve Sweep's 21 rows** were not done in this lane.
+
+## Bug batch 2026-12-16-b
+
+- **SL-Q-1564 (provisional, #1564):** an Edge Slice point slides to 0% and
+  100% of its edge (it used to stop one Snap step, or 0.1%, short). There it
+  welds: the cut goes through the existing end point, with no new point.
+  From the tester's description of the reference; not measured.
+
+## Shift+click starts a new step (geometry creation tools, 2026-12-16)
+
+Source: the reference's published mouse standards: for geometry creation tools, Shift+click resets the tool and starts a new application of it, hauling the new one (Polygon Bevel is its example). Jason asked for Extrude to match Bevel (2026-12-16). Built for Bevel, Twist Bevel, Extrude, Inset, Shift, Smart Inset, Edge Extrude, Vertex Bevel and Vertex Extrude (the MR-01 creation tools); the drag in the same press shapes the new step (`viewport/shift_new_step.rs`).
+- **SSN-Q1 Edge Bevel / Edge Chamfer.** Not changed yet. Resetting Width to 0 means a lone Shift+click (no drag) would leave a zero-width strip, because our Edge Bevel still builds one at Width 0. Research: what does a Shift+click with no drag do with Edge Bevel and Edge Chamfer, and does the new step start at Width 0?
+- **SSN-Q2 Which tools.** The page names no list; we used the middle-click repeat's measured set (MR-01). Research: confirm each by hand, especially Inset, Shift, Smart Inset and the Vertex tools.

@@ -70,14 +70,14 @@ impl Operandi {
         let r = crate::option_row::row(ui, label, |ui| {
             if multiline {
                 ui.add(
-                    TextEdit::multiline(&mut text)
+                    crate::controls::field_edit::multiline(&mut text)
                         .desired_rows(3)
                         .hint_text(hint)
                         .desired_width(ui.available_width()),
                 )
             } else {
                 ui.add(
-                    TextEdit::singleline(&mut text)
+                    crate::controls::field_edit::singleline(&mut text)
                         .hint_text(hint)
                         .desired_width(ui.available_width()),
                 )
@@ -463,7 +463,10 @@ impl Operandi {
                     }
                     ui.separator();
                     let mut name: String = ui.data_mut(|d| d.get_temp(custom).unwrap_or_default());
-                    let r = ui.add(TextEdit::singleline(&mut name).hint_text("Custom tag type"));
+                    let r = ui.add(
+                        crate::controls::field_edit::singleline(&mut name)
+                            .hint_text("Custom tag type"),
+                    );
                     self.text_editors.insert(r.id);
                     crate::numeric_tab::register(ui, &r, Some(&name));
                     ui.data_mut(|d| d.insert_temp(custom, name.clone()));

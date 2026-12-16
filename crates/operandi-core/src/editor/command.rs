@@ -714,6 +714,12 @@ pub enum Command {
     },
     /// A UV view pick of one UV copy of a point (#758, UVP-01).
     SelectUvCopy(crate::selections::uv_copy_selection::UvCopyClick),
+    RememberUvEdgePicks {
+        map: String,
+        previous: Option<std::sync::Arc<crate::selections::uv_copy_selection::UvEdgePicks>>,
+        remove: bool,
+        hits: Vec<((u32, u32), u32)>,
+    },
     BeginSelection,
     EndSelection {
         cancel: bool,

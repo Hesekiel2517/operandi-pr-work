@@ -1017,7 +1017,7 @@ fn hex_row(ui: &mut Ui, open: &mut Open, rgb: &mut [f64; 3]) {
     ui.label("Hex");
     let display = value_display::display_space();
     let text = open.hex.get_or_insert_with(|| cm::hex_rgb(*rgb, display));
-    let response = ui.add(egui::TextEdit::singleline(text).desired_width(80.));
+    let response = ui.add(crate::controls::field_edit::singleline(text).desired_width(80.));
     crate::numeric_tab::register(ui, &response, Some(text.as_str()));
     if response.lost_focus() {
         if let Some(c) = cm::parse_hex_rgb(text, display) {

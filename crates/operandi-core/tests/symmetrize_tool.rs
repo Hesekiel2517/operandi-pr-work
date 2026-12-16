@@ -111,6 +111,83 @@ fn closed(m: &Mesh) -> bool {
 }
 
 #[test]
+fn symmetrize_after_thicken_and_extrude() {
+    for tool in [Tool::Thicken, Tool::Extrude] {
+        for crosses_plane in [false, true] {
+            let mut e = shell_editor(tool, crosses_plane);
+            let edited = mesh(&e).clone();
+            assert!(!edited.attributes.extrude_edge_uses.is_empty(), "{tool:?}");
+            assert!(
+                edited
+                    .attributes
+                    .smoothing_labels
+                    .iter()
+                    .any(Option::is_some)
+            );
+
+            for selected in [false, true] {
+                e.dispatch(Command::ClearSelection).unwrap();
+                if selected {
+                    e.scene.selection.faces = (0..edited.faces.len() as u32).collect();
+                }
+                e.dispatch(Command::Activate(Tool::Symmetrize))
+                    .unwrap_or_else(|err| {
+                        panic!(
+                            "{tool:?}, crosses_plane={crosses_plane}, selected={selected}: {err}"
+                        )
+                    });
+                e.dispatch(Command::Drop).unwrap();
+                assert_mirrored_shell(&edited, mesh(&e), crosses_plane);
+                e.dispatch(Command::Undo).unwrap();
+                assert_eq!(mesh(&e), &edited);
+            }
+        }
+    }
+}
+
+fn shell_editor(tool: Tool, crosses_plane: bool) -> Editor {
+    let mut base = ringed_box(&[0.2, 0.7]);
+    base.attributes.smoothing_labels = vec![None; base.faces.len()];
+    base.attributes.smoothing_labels[1] = Some("Cap".into());
+    let extent = if crosses_plane {
+        for p in &mut base.vertices {
+            *p = DVec3::new(0.125 - p.y, p.x, p.z);
+        }
+        DVec3::Y
+    } else {
+        DVec3::X
+    };
+    let mut e = editor(base, Mode::Polygon);
+    e.scene.selection.faces = vec![1].into();
+    e.dispatch(Command::Activate(tool)).unwrap();
+    let mut p = params(&e);
+    p.smooth_shift.offset = 0.25;
+    p.extrude_mode = ExtrudeMode::Thick;
+    p.extent = extent * 0.25;
+    e.dispatch(Command::Preview(p)).unwrap();
+    e.dispatch(Command::Drop).unwrap();
+    e
+}
+
+fn assert_mirrored_shell(original: &Mesh, mirrored: &Mesh, crosses_plane: bool) {
+    mirrored.validate().unwrap();
+    assert!(!mirrored.attributes.extrude_edge_uses.is_empty());
+    let labels = &mirrored.attributes.smoothing_labels;
+    assert!(labels.iter().any(Option::is_some));
+    if !crosses_plane {
+        assert_eq!(mirrored.faces.len(), 2 * original.faces.len());
+        assert_eq!(
+            mirrored.attributes.extrude_edge_uses.len(),
+            2 * original.attributes.extrude_edge_uses.len()
+        );
+        let expected = &original.attributes.smoothing_labels;
+        assert_eq!(&labels[..expected.len()], expected);
+        assert_eq!(&labels[expected.len()..], expected);
+    }
+    assert!(symmetry::unpaired_points(mirrored, Symmetry::x(), 1e-9).is_empty());
+}
+
+#[test]
 fn starting_values_follow_the_spec() {
     let s = symmetrize_tool::Symmetrize::default();
     assert_eq!(s.axis, 0);
