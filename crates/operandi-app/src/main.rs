@@ -902,6 +902,8 @@ operandi_state! {
     drill: Option<drill_dialog::DrillDialog>,
     /// Armed Edge panel click tool (Add Loop / Add Point), if any.
     edge_click: Option<edge_panel::EdgeClick>,
+    /// The Add Loop placement that subsequent presses can still slide.
+    active_add_loop: Option<edge_panel::ActiveAddLoop>,
     /// Percent shown beside the pointer while an Add Loop slides.
     edge_insert_label: Option<(Pos2, String)>,
     /// Add Loop and Add Point tool properties (tool audit Tier 1).
