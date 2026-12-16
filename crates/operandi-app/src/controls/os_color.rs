@@ -30,7 +30,9 @@ fn enabled() -> bool {
 /// panel for field `owner` on linear `rgb`. False (nothing opened) when the
 /// preference is off, so the field opens its own picker.
 pub(crate) fn open_system_for(owner: Id, rgb: [f64; 3]) -> bool {
-    if !enabled() {
+    // A colour brighter than white (HDR) opens Operandi's own picker: the
+    // system pickers stop at 1 and would clip it (#1513).
+    if !enabled() || rgb.iter().any(|c| *c > 1.) {
         return false;
     }
     if cfg!(target_os = "windows") {
