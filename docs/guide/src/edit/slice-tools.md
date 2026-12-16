@@ -73,7 +73,9 @@ that axis. Drawing a cut in a view sets **Axis** to that view's axis.
 5. Press **Q** to keep the cut.
 
 A click near a point uses that point, so the cut runs right through it.
-Drag a point on an edge to slide it along the edge.
+Drag a point on an edge to slide it along the edge. It slides all the way
+to either end; there the cut goes through the point already at that end,
+without adding a new one.
 
 ### Edge Slice properties
 
