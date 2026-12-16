@@ -858,9 +858,7 @@ fn sweep_group(
             crate::vertex_commands::append_face(&mut b.out, quad, Some(f as usize));
         }
     }
-    if tool.sweep.uvs != SweepUvs::None {
-        wall_uvs(&mut b.out, first_new, mesh, &boundary, last, tool.sweep.uvs);
-    }
+    let walls_end = b.out.faces.len();
     let cap_end = tool.sweep.cap_end && !b.ring;
     if cap_end {
         for &f in group {
@@ -882,7 +880,30 @@ fn sweep_group(
     }
     // Cap Start keeps the original polygon, turned to face back along the
     // walls.
-    if tool.sweep.cap_start && !attached && !b.ring {
+    let start_cap = tool.sweep.cap_start && !attached && !b.ring;
+    // Sweep UVs with Angle weren't measured to a rule (research: most UVs
+    // drop), so a turned profile gets none (MFP-Q9e).
+    if tool.sweep.uvs != SweepUvs::None && tool.sweep.angle == 0. {
+        let caps = SweepCaps {
+            start: if start_cap {
+                group.to_vec()
+            } else {
+                Vec::new()
+            },
+            end: walls_end..b.out.faces.len(),
+            group: group.to_vec(),
+        };
+        sweep_uvs(
+            &mut b.out,
+            mesh,
+            first_new,
+            &boundary,
+            last,
+            &caps,
+            tool.sweep.uvs,
+        );
+    }
+    if start_cap {
         if !flip {
             b.reversed.extend(group.iter().map(|&f| f as usize));
         }
@@ -895,28 +916,45 @@ fn sweep_group(
     Ok(())
 }
 
-/// Sweep UVs on the walls `first_new..` (laid out k = 1..=last, then one
-/// per boundary edge): U along the path by step, V round the profile by
-/// the edges' share of its length (a square: 0.25 per side, measured).
-/// V swaps them. Equal steps and sides were measured; uneven ones follow
-/// the same fractions (MFP-Q9e).
-fn wall_uvs(
+/// The cap polygons of one swept group: the kept source polygons and the
+/// end caps' range.
+struct SweepCaps {
+    start: Vec<u32>,
+    end: std::ops::Range<usize>,
+    /// The source polygon of each end cap, in order.
+    group: Vec<u32>,
+}
+
+/// Sweep UVs (measured, research path_curveextrude_*, ce_rect_*) into the
+/// "Texture" map, made if missing. Walls `first_new..` (k = 1..=last,
+/// then one per boundary edge): U = step / steps, by step not distance;
+/// V = edge / edges round the outline, equal per side whatever its
+/// length, from the polygon's first point in winding order. Caps collapse
+/// to a line: start cap U 0, end cap U 1, V = the corner's value. V swaps
+/// U and V.
+fn sweep_uvs(
     out: &mut Mesh,
-    first_new: usize,
     mesh: &Mesh,
+    first_new: usize,
     boundary: &[(u32, u32, u32)],
     last: usize,
+    caps: &SweepCaps,
     uvs: SweepUvs,
 ) {
-    let lengths: Vec<f64> = boundary
+    let edges = boundary.len().max(1) as f64;
+    let at = |u: f64, v: f64| {
+        Some(if uvs == SweepUvs::V {
+            DVec2::new(v, u)
+        } else {
+            DVec2::new(u, v)
+        })
+    };
+    // Each outline point's V: where its edge starts.
+    let corner_v: BTreeMap<u32, f64> = boundary
         .iter()
-        .map(|&(a, c, _)| mesh.vertices[a as usize].distance(mesh.vertices[c as usize]))
+        .enumerate()
+        .map(|(i, &(a, _, _))| (a, i as f64 / edges))
         .collect();
-    let total = lengths.iter().sum::<f64>().max(f64::MIN_POSITIVE);
-    let mut around = vec![0.];
-    for l in &lengths {
-        around.push(around.last().copied().unwrap_or(0.) + l / total);
-    }
     let corner_counts: Vec<usize> = out.faces.iter().map(|f| f.vertices.len()).collect();
     let map = out
         .uv_maps
@@ -925,21 +963,27 @@ fn wall_uvs(
     for k in 1..=last {
         let (u0, u1) = ((k - 1) as f64 / last as f64, k as f64 / last as f64);
         for i in 0..boundary.len() {
-            let (v0, v1) = (around[i], around[i + 1]);
-            let corners = [(u0, v0), (u0, v1), (u1, v1), (u1, v0)];
-            let f = first_new + (k - 1) * boundary.len() + i;
-            if let Some(row) = map.get_mut(f) {
-                *row = corners
-                    .iter()
-                    .map(|&(u, v)| {
-                        Some(if uvs == SweepUvs::V {
-                            DVec2::new(v, u)
-                        } else {
-                            DVec2::new(u, v)
-                        })
-                    })
-                    .collect();
+            let (v0, v1) = (i as f64 / edges, (i + 1) as f64 / edges);
+            if let Some(row) = map.get_mut(first_new + (k - 1) * boundary.len() + i) {
+                *row = vec![at(u0, v0), at(u0, v1), at(u1, v1), at(u1, v0)];
             }
+        }
+    }
+    let cap = |source: usize, u: f64| -> Vec<Option<DVec2>> {
+        mesh.faces[source]
+            .vertices
+            .iter()
+            .map(|v| corner_v.get(v).and_then(|&v| at(u, v)))
+            .collect()
+    };
+    for &f in &caps.start {
+        if let Some(row) = map.get_mut(f as usize) {
+            *row = cap(f as usize, 0.);
+        }
+    }
+    for (slot, &source) in caps.end.clone().zip(&caps.group) {
+        if let Some(row) = map.get_mut(slot) {
+            *row = cap(source as usize, 1.);
         }
     }
 }

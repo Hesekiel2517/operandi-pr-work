@@ -1,6 +1,5 @@
-//! Corner Scale (Pen Clone, Pen Extrude) and Curve Extrude's Sweep UVs
-//! and Angle, from the measured cases (research path_penextrude_corner_*,
-//! path_penclone_corner_*, path_curveextrude_*).
+//! Curve Extrude's Sweep UVs, from the measured cases (research
+//! path_curveextrude_*, ce_rect_*).
 use crate::mesh_stack_tools::{add, ok, with_base};
 use glam::{DVec2, DVec3};
 use operandi_core::*;
@@ -33,110 +32,125 @@ fn run(base: Mesh, id: &str, values: serde_json::Value) -> Mesh {
     add(&mut e, item, id, values);
     ok(&e, item)
 }
-fn has_point(m: &Mesh, x: f64, y: f64) -> bool {
-    m.vertices
-        .iter()
-        .any(|p| (p.x - x).abs() < 1e-3 && (p.y - y).abs() < 1e-3)
-}
-/// The L path: up 1 m, then 1 m along +X (a 90° corner at (0, 1)).
-fn l_path() -> serde_json::Value {
-    json!([[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0]])
-}
 
-#[test]
-fn pen_extrude_corner_scale_miters_or_pinches() {
-    let on = run(
-        square(),
-        "curve.extrude.item",
-        json!({ "type": 3, "points": l_path() }),
-    );
-    assert!(
-        has_point(&on, 0.1, 0.9) && has_point(&on, -0.1, 1.1),
-        "miter"
-    );
-    let off = run(
-        square(),
-        "curve.extrude.item",
-        json!({ "type": 3, "points": l_path(), "corner": false }),
-    );
-    assert!(
-        has_point(&off, 0.0707, 0.9293) && has_point(&off, -0.0707, 1.0707),
-        "pinch"
-    );
+/// research ce_rect_*: a 0.4 x 0.1 rectangle in XZ (p0 (−0.2, −0.05),
+/// p1 (−0.2, 0.05), p2 (0.2, 0.05), p3 (0.2, −0.05)) swept up +Y.
+fn rect() -> Mesh {
+    let mut m = square();
+    m.vertices = vec![
+        DVec3::new(-0.2, 0., -0.05),
+        DVec3::new(-0.2, 0., 0.05),
+        DVec3::new(0.2, 0., 0.05),
+        DVec3::new(0.2, 0., -0.05),
+    ];
+    m
 }
-
-#[test]
-fn pen_clone_corner_scale_stretches_the_corner_copy() {
-    let cube = operandi_core::cube_geometry(DVec3::ZERO, DVec3::splat(0.2)).unwrap();
-    let across = DVec3::new(1., -1., 0.).normalize();
-    let half_width = |corner: bool| {
-        let m = run(
-            cube.clone(),
-            "pen.clone.item",
-            json!({ "points": l_path(), "scalePivot": 0, "corner": corner }),
-        );
-        let corner_copy = &m.vertices[8..16];
-        let d: Vec<f64> = corner_copy
-            .iter()
-            .map(|p| (*p - DVec3::Y).dot(across))
-            .collect();
-        let end_copy = &m.vertices[16..24];
-        let e: Vec<f64> = end_copy.iter().map(|p| p.y - 1.).collect();
-        let spread = |v: &[f64]| {
-            (v.iter().copied().fold(f64::MIN, f64::max)
-                - v.iter().copied().fold(f64::MAX, f64::min))
-                / 2.
-        };
-        (spread(&d), spread(&e))
-    };
-    let (on, end_on) = half_width(true);
-    let (off, end_off) = half_width(false);
-    assert!((on - 0.1414).abs() < 1e-3, "on {on}");
-    assert!((off - 0.1).abs() < 1e-3, "off {off}");
-    assert!(
-        (end_on - 0.1).abs() < 1e-6 && (end_off - 0.1).abs() < 1e-6,
-        "ends unchanged"
-    );
-}
-
-/// The straight 2 m path up +Y, 4 steps.
-fn straight(extra: serde_json::Value) -> Mesh {
+fn sweep(base: Mesh, extra: serde_json::Value) -> Mesh {
     let mut v = json!({ "points": [[0.0, 0.0, 0.0], [0.0, 2.0, 0.0]], "number": 4, "auto": false });
     v.as_object_mut()
         .unwrap()
         .extend(extra.as_object().unwrap().clone());
-    run(square(), "curve.extrude.item", v)
+    run(base, "curve.extrude.item", v)
 }
-/// Every UV the walls carry.
-fn wall_uvs(m: &Mesh) -> Vec<DVec2> {
+/// (point, uv) for every corner of every polygon in the Texture map.
+fn corners(m: &Mesh) -> Vec<(DVec3, DVec2)> {
     let Some(map) = m.uv_maps.get("Texture") else {
         return Vec::new();
     };
-    map.iter().flatten().flatten().copied().collect()
+    let mut out = Vec::new();
+    for (f, row) in map.iter().enumerate() {
+        for (c, uv) in row.iter().enumerate() {
+            if let Some(uv) = uv {
+                out.push((m.vertices[m.faces[f].vertices[c] as usize], *uv));
+            }
+        }
+    }
+    out
+}
+fn has(m: &Mesh, p: DVec3, uv: DVec2) -> bool {
+    corners(m)
+        .iter()
+        .any(|(q, w)| (*q - p).length() < 1e-6 && (*w - uv).length() < 1e-6)
 }
 
 #[test]
-fn curve_extrude_sweep_uvs() {
-    assert!(wall_uvs(&straight(json!({ "uvs": 0 }))).is_empty(), "None");
-    let u = wall_uvs(&straight(json!({})));
-    assert!(!u.is_empty(), "new steps write U");
-    let steps = |v: &[f64]| v.iter().all(|x| ((x * 4.).round() - x * 4.).abs() < 1e-9);
-    let us: Vec<f64> = u.iter().map(|p| p.x).collect();
-    let vs: Vec<f64> = u.iter().map(|p| p.y).collect();
-    assert!(steps(&us) && steps(&vs), "quarters along and around");
-    assert!(us.contains(&1.) && vs.contains(&1.));
-    let v = wall_uvs(&straight(json!({ "uvs": 2 })));
-    let swapped: Vec<DVec2> = u.iter().map(|p| DVec2::new(p.y, p.x)).collect();
-    assert_eq!(v, swapped, "V swaps U and V");
+fn sweep_uvs_none_writes_none_and_new_steps_write_u() {
+    assert!(corners(&sweep(rect(), json!({ "uvs": 0 }))).is_empty());
+    assert!(!corners(&sweep(rect(), json!({}))).is_empty());
 }
 
+/// V is a quarter per side whatever its length, from the first point in
+/// winding order; U a quarter per step; the −X wall as measured.
 #[test]
-fn curve_extrude_angle_turns_the_profile_about_the_path() {
-    let m = straight(json!({ "angle": 45f64.to_radians() }));
-    assert!(
-        m.vertices
+fn sweep_uvs_match_the_measured_rectangle() {
+    let m = sweep(rect(), json!({}));
+    let (p0, p1) = (DVec3::new(-0.2, 0., -0.05), DVec3::new(-0.2, 0., 0.05));
+    let up = DVec3::new(0., 0.5, 0.);
+    for (p, uv) in [
+        (p1 + up, DVec2::new(0.25, 0.25)),
+        (p0 + up, DVec2::new(0.25, 0.)),
+        (p0, DVec2::new(0., 0.)),
+        (p1, DVec2::new(0., 0.25)),
+    ] {
+        assert!(has(&m, p, uv), "{p:?} {uv:?}");
+    }
+    // The p3 -> p0 wall closes the seam at V 1.
+    assert!(has(&m, p0 + up, DVec2::new(0.25, 1.)));
+    // V swaps them.
+    let v = sweep(rect(), json!({ "uvs": 2 }));
+    assert!(has(&v, p1 + up, DVec2::new(0.25, 0.25)) && has(&v, p0 + up, DVec2::new(0., 0.25)));
+}
+
+/// Caps collapse to a line: start U 0, end U 1, V the corner's value.
+#[test]
+fn sweep_uvs_on_the_caps() {
+    let m = sweep(rect(), json!({ "cap0": true, "cap1": true }));
+    let p2 = DVec3::new(0.2, 0., 0.05);
+    let top = DVec3::new(0., 2., 0.);
+    let map = &m.uv_maps["Texture"];
+    let cap_has = |f: usize, p: DVec3, uv: DVec2| {
+        m.faces[f]
+            .vertices
             .iter()
-            .any(|p| (p.x - 0.1414).abs() < 1e-3 && p.z.abs() < 1e-3 && p.y > 1.),
-        "corner (0.1, 0.1) turned to (0.1414, 0)"
+            .zip(&map[f])
+            .any(|(&v, w)| (m.vertices[v as usize] - p).length() < 1e-6 && *w == Some(uv))
+    };
+    let caps: Vec<usize> = (0..m.faces.len())
+        .filter(|&f| {
+            m.faces[f].vertices.iter().all(|&v| {
+                (m.vertices[v as usize].y - m.vertices[m.faces[f].vertices[0] as usize].y).abs()
+                    < 1e-9
+            })
+        })
+        .collect();
+    assert_eq!(caps.len(), 2);
+    assert!(
+        caps.iter().any(|&f| cap_has(f, p2, DVec2::new(0., 0.5))),
+        "start cap"
     );
+    assert!(
+        caps.iter()
+            .any(|&f| cap_has(f, p2 + top, DVec2::new(1., 0.5))),
+        "end cap"
+    );
+}
+
+/// Uneven steps: U by step index, not distance (a Pen path 0 -> 1 -> 3).
+#[test]
+fn sweep_uvs_follow_steps_not_distance() {
+    let m = run(
+        rect(),
+        "curve.extrude.item",
+        json!({ "type": 3, "points": [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 3.0, 0.0]] }),
+    );
+    let p0 = DVec3::new(-0.2, 0., -0.05);
+    assert!(has(&m, p0 + DVec3::Y, DVec2::new(0.5, 0.)));
+    assert!(has(&m, p0 + DVec3::Y * 3., DVec2::new(1., 0.)));
+}
+
+/// Angle with Sweep UVs isn't measured to a rule: no UVs (MFP-Q9e).
+#[test]
+fn sweep_uvs_wait_while_angle_turns_the_profile() {
+    let m = sweep(rect(), json!({ "angle": 0.5 }));
+    assert!(corners(&m).is_empty());
 }

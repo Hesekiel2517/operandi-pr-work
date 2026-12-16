@@ -12099,11 +12099,10 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
   held). Curve Index and Align to Normal now save as `index` and `orient`;
   old `curveIndex` and `alignNormal` still read.
 - **MFP-Q9e Corner Scale, Sweep UVs, Angle** (measured, research
-  path_penextrude_corner_*, path_penclone_corner_*, path_curveextrude_*):
-  built. Not measured, so following the measured fractions: uneven steps
-  (U by step) and uneven sides (V by the edge's share of the outline);
-  which edge V starts at; UVs with Angle; caps get no UVs. Radial Sweep's
-  rows still not kept.
+  path_penextrude_corner_*, path_penclone_corner_*, path_curveextrude_*,
+  ce_rect_*): built. Sweep UVs with Angle measured as "most UVs drop",
+  not a rule: Operandi writes none while Angle is set (Sweep UVs greyed),
+  for Jason to confirm. Radial Sweep's rows still not kept.
 - **Smoothing Angle "default differs"** on Curve Clone/Extrude: 0.087 rad
   is the list rounding 5° (0.0873); no change.
 - **Curve Sweep's 21 rows** were not done in this lane.

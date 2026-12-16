@@ -541,10 +541,19 @@ impl Default for CurveExtrudeOp {
     }
 }
 impl TypedOp for CurveExtrudeOp {
-    /// UIC-117: Corner Scale only applies to Pen paths (type 3).
+    /// UIC-117: Corner Scale only applies to Pen paths (type 3); Sweep UVs
+    /// not with an Angle.
     fn field_unavailable(key: &str, values: &serde_json::Value) -> Option<String> {
         let pen = values.get("type").and_then(|t| t.as_u64()) == Some(PEN_TYPE);
-        (key == "corner" && !pen).then(|| "Only Pen paths have corners".into())
+        let turned = values.get("angle").and_then(|a| a.as_f64()).unwrap_or(0.) != 0.;
+        match key {
+            "corner" if !pen => Some("Only Pen paths have corners".into()),
+            // MFP-Q9e: UVs on a turned profile aren't measured to a rule.
+            "uvs" if turned => {
+                Some("Sweep UVs aren't written while Angle turns the profile".into())
+            }
+            _ => None,
+        }
     }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let tools: Vec<PathTool> = self
