@@ -969,6 +969,11 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "setvmap.seam.item" => "uv-split",
         "setvmap.vnorm.item" => "harden-normals",
         "pmodel.geodesic.mOp" => "paint-target",
+        // Weight ops (meshops-full-pass 12-16), borrowed icons until their own.
+        "setvmap.grow" => "paint-fill",
+        "setvmap.jitter" => "jitter",
+        "setvmap.remap" => "vmap-set-value",
+        "setvmap.smooth" => "smooth",
         "cRebuild.mOp" | "curve.rebuildSpan" | "curvefill" | "curveWinding.meshop.item" => "curve",
         "pmodel.edgeToCurve.item" => "edges-to-curves",
         "curveBoolean.meshop.item" => "curve-boolean",
