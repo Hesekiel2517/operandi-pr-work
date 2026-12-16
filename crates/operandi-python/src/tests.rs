@@ -197,6 +197,32 @@ except operandi.CommandError as err:
 }
 
 #[test]
+fn mesh_get_data_reads_back_what_mesh_set_wrote() {
+    let (mut e, _) = triangle();
+    let out = ok(
+        &mut e,
+        "import operandi
+m = operandi.mesh_get()
+operandi.mesh_set(m['points'], m['polygons'], materials=['Red'],
+    uvs={'UVMap': [[(0, 0), (1, 0), (0, 1)]]}, weights={'W': {1: 0.5}},
+    morphs={'Up': {2: (0, 0, 1)}})
+d = operandi.mesh_get(data=True)
+print(d['materials'], d['uvs']['UVMap'][0], d['weights'], d['morphs'])
+# Written back unchanged, it stays the same.
+operandi.mesh_set(d['points'], d['polygons'], materials=d['materials'],
+    uvs=d['uvs'], weights=d['weights'], morphs=d['morphs'])
+print(operandi.mesh_get(data=True) == d)
+",
+    );
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines[0],
+        "['Red'] [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]] {'W': {1: 0.5}} {'Up': {2: [0.0, 0.0, 1.0]}}"
+    );
+    assert_eq!(lines[1], "True");
+}
+
+#[test]
 fn stop_interrupts_a_long_script() {
     let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
     let mut e = Editor::default();

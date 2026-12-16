@@ -99,6 +99,9 @@ pub enum Request {
     /// The innermost `undo_group` closed.
     GroupEnd,
     MeshGet(Option<u64>),
+    /// `operandi.mesh_get(data=True)`: the mesh's maps and per-polygon
+    /// data as JSON (`script_mesh::mesh_extra`).
+    MeshExtra(Option<u64>),
     MeshSet {
         item: Option<u64>,
         points: Vec<[f64; 3]>,
@@ -509,6 +512,12 @@ impl Script {
                 let id = item.or(e.scene.selection.item);
                 match operandi_core::script_mesh::mesh_data(e, id) {
                     Ok(d) => Reply::Mesh(id.unwrap_or_default(), d),
+                    Err(e) => Reply::Failed(e),
+                }
+            }
+            Request::MeshExtra(item) => {
+                match operandi_core::script_mesh::mesh_extra(host.editor(), item) {
+                    Ok(map) => Reply::Text(Some(serde_json::Value::Object(map).to_string())),
                     Err(e) => Reply::Failed(e),
                 }
             }

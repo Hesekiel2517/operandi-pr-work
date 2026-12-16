@@ -79,16 +79,33 @@ def undo_group(name="Script"):
         _operandi.call("group_end", "")
 
 
-def mesh_get(item=None, flat=False):
+def mesh_get(item=None, flat=False, data=False):
     """A mesh item's points and polygons (item space, metres) as
     {"item", "points", "polygons"}. points is a list of (x, y, z), or with
-    flat=True one memoryview of doubles x0, y0, z0, x1, ..."""
+    flat=True one memoryview of doubles x0, y0, z0, x1, ...
+
+    data=True adds the rest of the mesh in the shapes mesh_set takes:
+    materials (a tag per polygon), parts, kinds, uvs ({map name: per
+    polygon a list of (u, v) per corner, or None}), weights / colors /
+    morphs ({map name: {point index: value}}) and creases. So a script can
+    read a mesh, change part of it and write it back."""
     ok, found, points, polygons = _operandi.mesh_get(item, flat)
     if not ok:
         raise CommandError(found)
     if flat:
         points = memoryview(points).cast("d")
-    return {"item": found, "points": points, "polygons": polygons}
+    out = {"item": found, "points": points, "polygons": polygons}
+    if data:
+        ok, text = _operandi.mesh_extra(found)
+        if not ok:
+            raise CommandError(text)
+        extra = _json.loads(text)
+        for key in ("weights", "colors", "morphs"):
+            # JSON object keys are text; give point indices back as numbers.
+            extra[key] = {m: {int(p): v for p, v in d.items()}
+                          for m, d in extra.get(key, {}).items()}
+        out.update(extra)
+    return out
 
 
 def mesh_set(points, polygons=None, item=None, materials=None, parts=None, kinds=None, uvs=None, weights=None, colors=None, morphs=None, creases=None):

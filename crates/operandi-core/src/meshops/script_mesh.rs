@@ -52,6 +52,22 @@ pub fn mesh_data(e: &Editor, item: Option<u64>) -> Result<MeshData> {
     })
 }
 
+/// Everything [`POLYGON_DATA`] names, read from `item` (default the active
+/// item) in the shapes a write takes: `materials` (one tag per polygon),
+/// `parts`, `kinds`, `uvs`, `weights`, `colors`, `morphs` and `creases`.
+/// A script reads a mesh, changes what it needs and writes it back.
+pub fn mesh_extra(e: &Editor, item: Option<u64>) -> Result<Map<String, Value>> {
+    let id = mesh_item(e, item)?;
+    let mesh = e.scene.item(id).expect("checked").mesh.open();
+    let mut out = crate::meshop_python_data::maps_json(mesh);
+    out.retain(|k, _| POLYGON_DATA.contains(&k.as_str()));
+    out.insert(
+        "materials".into(),
+        json!(mesh.faces.iter().map(|f| &f.material).collect::<Vec<_>>()),
+    );
+    Ok(out)
+}
+
 /// The per-polygon and per-point data a mesh write may carry besides points
 /// and polygons (module docs).
 pub const POLYGON_DATA: [&str; 8] = [
