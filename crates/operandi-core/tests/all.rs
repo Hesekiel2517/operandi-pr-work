@@ -360,6 +360,8 @@ mod edge_zip_spec;
 mod editor_color;
 #[path = "effector_items.rs"]
 mod effector_items;
+#[path = "effector_procedural.rs"]
+mod effector_procedural;
 #[path = "ellipsoid_clean_spec.rs"]
 mod ellipsoid_clean_spec;
 #[path = "ellipsoid_numeric.rs"]

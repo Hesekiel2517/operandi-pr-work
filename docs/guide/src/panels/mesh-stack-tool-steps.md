@@ -151,15 +151,20 @@ With no curve to follow, the curve deformers pass the mesh through.
 
 ### Effector items
 
-A **Transform Effector** or **Rotation Effector** is driven by an item in
-the scene, its *effector*, not by numbers on its step.
+A **Transform Effector**, **Rotation Effector**, **Bend**, **Twist** or
+**Magnet** is driven by an item in the scene, its *effector*, not by
+numbers on its step.
 
-1. Select a mesh and add **Transform Effector** (or **Rotation Effector**)
-   with **Add Operator…**. A locator named after it appears next to the
-   mesh in the Items list, already selected.
+1. Select a mesh and add one of them with **Add Operator…**. A locator
+   named after it ("Bend Effector" ...) appears next to the mesh in the
+   Items list, already selected.
 2. Move, rotate or scale the effector with **W**, **E** and **R**, or type
-   its **Item Transform**. The mesh follows by how far the effector has
-   moved from where it was made, its *rest pose*.
+   its **Item Transform**:
+   - **Transform** and **Rotation Effector**, **Magnet**: the mesh follows
+     by how far the effector has moved from where it was made, its *rest
+     pose*.
+   - **Bend** and **Twist**: the effector is where the bend or twist
+     starts, and turning it turns its **Axis**. Scaling it changes nothing.
 3. Key the effector like any item to animate the deformation.
 
 While the effector is selected, the **Mesh Stack** panel still shows its
@@ -189,11 +194,11 @@ same as before.
 
 | Step | What it does |
 |---|---|
-| **Bend** | Curls the points into an arc along **Axis**, from **Center**. With **Use Length** on, the bend builds up over **Length** to the full **Angle**; with it off, **Radius** sets the arc's radius instead (it is greyed while Use Length is on). Points beyond carry on bent at the full amount; points behind the center stay. A new Bend (Angle 0°) changes nothing. |
-| **Twist** | Turns the points around a line through **Center** along **Axis**. **Twist Per Unit** turns them more for every metre along the axis; **Taper Per Unit** widens (or, below 0%, narrows) them for every metre along it; **Spiral Amount** turns them more the further they are from the axis, by the full amount at **Spiral Radius**. With **Spiral Decay** on, the spiral fades with distance along the axis. A new Twist changes nothing. |
+| **Bend** | Curls the points into an arc along **Axis**, from its effector item (the axis turns with the effector). With **Use Length** on, the bend builds up over **Length** to the full **Angle**; with it off, **Radius** sets the arc's radius instead (it is greyed while Use Length is on). Points beyond carry on bent at the full amount; points behind the center stay. A new Bend (Angle 0°) changes nothing. |
+| **Twist** | Turns the points around a line through its effector item along **Axis** (the axis turns with the effector). **Twist Per Unit** turns them more for every metre along the axis; **Taper Per Unit** widens (or, below 0%, narrows) them for every metre along it; **Spiral Amount** turns them more the further they are from the axis, by the full amount at **Spiral Radius**. With **Spiral Decay** on, the spiral fades with distance along the axis. A new Twist changes nothing. |
 | **Transform Effector** | Moves, turns and scales the points by how far its effector item has moved, turned and scaled from its rest pose (see [Effector items](#effector-items)). Turning and scaling pivot at the effector. A new step changes nothing. |
 | **Rotation Effector** | Turns the points by how far its effector item has turned from its rest pose, around the effector's position. Moving or scaling the effector alone changes nothing. |
-| **Magnet** | Pulls the points near **Center** by **Offset X/Y/Z**: fully at the center, fading smoothly to nothing at **Radius**. |
+| **Magnet** | The points near where its effector item rests follow the effector's move: fully at the rest position, fading smoothly to nothing at **Range**. An effector still at rest changes nothing. |
 | **Push Influence** | Pushes each point out along its normal by **Distance**. With a **Map Name**, each point is pushed by its share of that weight map. |
 | **Morph Influence** | Moves each point by its offset in the morph map named in **Map Name**, times **Strength**, so you can dial a morph in partway, or past 100%. |
 | **Lattice** | A box cage from **Min** to **Max** with **Divisions X/Y/Z** control points. Select the step and drag a control point in the view: the points inside the box bend smoothly with it. Points outside the box don't move. Changing **Divisions** starts the control points over. |
