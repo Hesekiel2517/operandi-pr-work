@@ -792,6 +792,11 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `mesh` (integer): Accepted, not used yet.
 - **`deformer.rebind`** — Rebind a Wrap mesh operation, as its Rebind button does: stick each point of the step's input to its nearest spot on the Target as they are now, and save that binding with the step. Refuses when the op isn't a Wrap or has no Target.
   - `deformer` (string): The Wrap op, op:<item>:<op>; default the selected one.
+- **`operandi.effector.mode`** — Set an effector item's Deformation Mode: world reads the effector's move in the world; local reads it against each deformed mesh's setup placement, as if the mesh were still at rest; the three local rotation modes apply only the effector's turn. One undo step.
+  - `mode` (string, required): world, local, localYZ, localXZ or localXY.
+  - `item` (integer): The effector item (default the active item).
+- **`operandi.effector.setRest`** — Make an effector item's rest pose its current local transform. The meshes it drives go back to their undeformed shape until the effector moves again. One undo step.
+  - `item` (integer): The effector item (default the active item).
 - **`operandi.cage.add`** — Add a Cage Deformer step on top of a mesh's Mesh Stack, reading another mesh item as its cage, and bind it at once: moving or deforming the cage then moves the mesh inside with it. Default: select the cage, then the mesh last. One undo step.
   - `item` (integer): The mesh to deform (default the last selected item).
   - `cage` (integer): The cage mesh item (default the first other selected item).

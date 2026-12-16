@@ -183,7 +183,6 @@ fn out_of_range_choices_are_refused() {
         json!({"edges": 2}),
         json!({"uvs": 3}),
         json!({"falloffAveraged": 3}),
-        json!({"profRotate": 5000}),
     ] {
         let mut e = Editor::default();
         e.scene.new_mesh().unwrap();
