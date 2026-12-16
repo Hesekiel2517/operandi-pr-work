@@ -179,8 +179,8 @@ that used it.
 - Deformers (**Bend**, **Twist**, **Magnet**, **Lattice**, **Wrap** ...)
   move each point by the falloff's strength there, on top of their own
   **Strength**.
-- **Polygon Bevel** and **Smooth Shift** weigh their shift and inset by
-  it, as their tools do.
+- **Polygon Bevel**, **Smooth Shift** and **Thicken** weigh their shift
+  and inset by it, as their tools do.
 - Primitives (**Cube**, **Sphere**, **Cylinder**, **Cone**, **Capsule**,
   **Ellipsoid**, **Torus**) use the weight as a shape profile, just like
   their direct modelling tools. At the default **Falloff Scale** of 0%,
@@ -191,7 +191,8 @@ that used it.
   at zero weight. Set it to 100% to turn off the radius taper.
   **Falloff Offset** and **Falloff Twist** still reach their full values
   at full weight.
-- A step that adds or removes points, such as **Subdivide**, and the UV
+- A step that adds or removes points, such as **Subdivide** or the
+  slices (**Loop Slice**, **Primitive Slice** ...), and the UV
   and vertex map steps aren't shaped yet: their row says "Not shaped by
   falloffs yet".
 

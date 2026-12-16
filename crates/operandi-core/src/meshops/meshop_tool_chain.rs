@@ -193,12 +193,18 @@ pub const FALLOFF_OPS: &[&str] = &[
     "poly.reduct.item",
     "poly.smshift.item",
     "poly.spikey.item",
+    // G4 (MFP-12, meshops full pass 2026-12-16): Thicken is a Smooth Shift
+    // and weighs its shift the same way.
+    "poly.thicken.item",
     "poly.unsubdiv.item",
     "prim.capsule.item",
     "prim.cone.item",
     "prim.cube.item",
     "prim.cylinder.item",
     "prim.ellipsoid.item",
+    // G4 (MFP-12): the slot, like the other slices; it adds points, so
+    // its row says it isn't shaped yet (MSF-10).
+    "prim.slice.item",
     "prim.sphere.item",
     "prim.text.item",
     "prim.toroid.item",
@@ -260,6 +266,7 @@ pub fn takes_falloff(type_id: &str) -> bool {
 const SHAPED: &[&str] = &[
     "poly.bevel.item",
     "poly.smshift.item",
+    "poly.thicken.item",
     "prim.capsule.item",
     "prim.cone.item",
     "prim.cube.item",

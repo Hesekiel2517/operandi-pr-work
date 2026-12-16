@@ -12077,3 +12077,22 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **DX-43-Q1/Q2** (hidden or locked polygons in a selection; other axes and
   offsets) stay open as the addendum lists them.
 
+
+## Mesh op inputs (meshops full pass 2026-12-16, GAPS G4/G5, MFP-11/12)
+
+- **G4.** Thicken and Primitive Slice have a Falloffs slot. Thicken weighs
+  its shift as Smooth Shift does; Primitive Slice adds points, so its row
+  says it isn't shaped yet, like the other slices (MSF-10).
+- **G5.** Symmetrize (polygons, DX-43a region) and Hard Edge Convert
+  (edges) gained a Selection input. Curve Sweep, Curve Fill, Curve Rebuild,
+  Transform UV Map and Set Vertex Normals lost theirs and work on the whole
+  mesh; a Selection link left in an older file is kept but unused, and the
+  row says so (results of such files change).
+- **MFP-Q6 Hard Edge Convert with a Selection** (provisional): only the
+  chosen edges become hard; Remove Normal Map and Remove Smoothing Groups
+  still act on the whole mesh. Not measured.
+- **MFP-Q7 Geodesic Weight's start points** (kept, provisional): the
+  reference forms no Selection link on it, but the spec doesn't say which
+  points it measures from. Operandi's mesh carries no selection down the
+  stack, so without its Selection input the op would do nothing; it keeps
+  the input until Research answers.
