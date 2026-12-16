@@ -125,7 +125,8 @@ fn a_scene_saved_with_a_rig_in_setup_reopens_the_same() {
             ok(&mut e, &step.replace("{id}", &id.to_string()));
             let bytes = persistence::encode(&e.scene).unwrap();
             let reopened = persistence::decode(&bytes).unwrap();
-            assert_eq!(reopened.animation.setup, e.scene.animation.setup, "{step}");
+            let rig = !e.scene.animation.rig.characters.is_empty();
+            assert_eq!(reopened.animation.setup, rig, "{step}: Setup with the rig");
             assert!(
                 persistence::encode(&reopened).unwrap() == bytes,
                 "{step}: reopens differently"
@@ -134,12 +135,17 @@ fn a_scene_saved_with_a_rig_in_setup_reopens_the_same() {
     }
 }
 
-/// With no rig, a reopened scene shows the animated pose as before.
+/// With no rig, a scene saved with Setup turned on by hand reopens
+/// animated, and saves the same again; the open scene stays in Setup.
 #[test]
 fn a_scene_without_a_rig_reopens_animated() {
     let (mut e, id) = keyed();
     ok(&mut e, "operandi.anim.setup on:true");
-    let reopened = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let reopened = persistence::decode(&bytes).unwrap();
     assert!(!reopened.animation.setup);
     assert_eq!(reopened.item(id).unwrap().transform.translation.y, 4.);
+    assert!(persistence::encode(&reopened).unwrap() == bytes);
+    assert!(e.scene.animation.setup);
+    assert_eq!(y(&e, id), 1., "saving doesn't change the open scene");
 }

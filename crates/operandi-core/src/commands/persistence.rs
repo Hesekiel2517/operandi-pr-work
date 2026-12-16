@@ -1692,13 +1692,46 @@ fn document_unchecked<'a>(
 }
 
 fn encode_document(scene: &Scene, preset: Option<&crate::preset::PresetHeader>) -> Result<Vec<u8>> {
+    let posed = reopen_pose(scene);
+    let scene = posed.as_ref().unwrap_or(scene);
     serde_json::to_vec_pretty(&document_out(scene, preset)?).map_err(|e| e.to_string())
+}
+
+/// Whether a reopened scene starts in Setup mode: SK-01 Setup mode isn't
+/// saved, but a character rig's Setup context is (#1518, PROVISIONAL
+/// SKQ-1).
+fn reopens_in_setup(scene: &Scene) -> bool {
+    scene
+        .animation
+        .rig
+        .characters
+        .iter()
+        .any(|rig| rig.context.is_setup())
+}
+
+/// #1518: the scene posed as it will reopen, when Setup mode now differs
+/// from how it reopens (Setup turned on by hand, or a new rig in a Setup
+/// context before its first guide edit). Items are saved in that pose,
+/// so a reopened scene shows and saves what was saved. `None` (no copy)
+/// in the usual case.
+fn reopen_pose(scene: &Scene) -> Option<Scene> {
+    let setup = reopens_in_setup(scene);
+    if scene.animation.setup == setup {
+        return None;
+    }
+    let mut copy = scene.clone();
+    copy.animation.setup = setup;
+    let now = copy.time.current;
+    crate::animation::pose(&mut copy, now);
+    Some(copy)
 }
 
 /// Encodes `scene` into `out` as it goes, so the encoded file never sits
 /// in memory whole (a 47-million-triangle scene's is 25 GB, on top of the
 /// scene itself).
 fn write_document(scene: &Scene, layout: Layout, out: &mut dyn Write) -> Result<()> {
+    let posed = reopen_pose(scene);
+    let scene = posed.as_ref().unwrap_or(scene);
     let mut doc = document_out(scene, None)?;
     // Big mesh lists go outside the JSON, as raw blocks (block_file.rs).
     if has_v34_packed(scene) || has_v93_packed_normals(scene) {
@@ -2254,16 +2287,9 @@ fn settle_document(
     // CHL-70: old item-extras user channels join the rig's user channels.
     crate::rigging::rig_user_adopt::adopt_item_extras_channels(&mut scene);
     scene.validate()?;
-    // SK-01 Setup mode isn't saved, but a character rig's Setup context
-    // is, and rig commands keep the two in step (`setup_step`): a scene
-    // saved with a rig in Setup reopens in Setup, in the pose it was saved
-    // in (#1518; PROVISIONAL SKQ-1).
-    scene.animation.setup = scene
-        .animation
-        .rig
-        .characters
-        .iter()
-        .any(|rig| rig.context.is_setup());
+    // #1518: Setup mode follows the rigs' saved context (`reopen_pose`
+    // saved the items in that pose).
+    scene.animation.setup = reopens_in_setup(&scene);
     // TK-42: a reopened scene shows its curves at the saved time; edits
     // that were never keyed don't survive closing it.
     let now = scene.time.current;

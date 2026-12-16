@@ -217,13 +217,6 @@ fn rig_add(e: &mut Editor, a: &Args) -> Result<Option<Command>> {
         e.scene.select_item(Some(made));
         Ok(true)
     })?;
-    // Setup mode follows the new rig's context, as after every rig edit
-    // (`setup_step`), so a scene saved now reopens the same (#1518).
-    let want = e
-        .scene
-        .character_rig(made)
-        .is_some_and(|c| c.context.is_setup());
-    set_setup(e, want);
     Ok(None)
 }
 

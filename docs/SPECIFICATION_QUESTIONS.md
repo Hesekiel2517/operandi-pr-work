@@ -12085,9 +12085,8 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
   (they numbered the old elements, like the UV maps and selection that
   already went). Points alone keep them. Alternative: refuse the script
   while anything is locked or hidden.
-- **SKQ-1 (provisional, #1518):** Setup mode stays unsaved (SK-01), but it
-  follows the character rigs' saved context: a scene with a rig in a Setup
-  context reopens in Setup, in the pose it was saved in. New Rig now turns
-  Setup on with its context too, as every other rig edit already did. A
-  scene with no rig, saved with Setup turned on by hand, still reopens
-  animated.
+- **SKQ-1 (provisional, #1518):** Setup mode stays unsaved (SK-01), but a
+  reopened scene starts in Setup when a character rig is in a Setup
+  context. When Setup mode differs from that at save (turned on by hand,
+  or a new rig before its first guide edit), the items are saved in the
+  pose the scene will reopen in, so it reopens and saves the same.
