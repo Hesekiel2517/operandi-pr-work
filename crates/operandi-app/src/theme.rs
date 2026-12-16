@@ -60,6 +60,10 @@ pub fn panel() -> Color32 {
 pub fn window() -> Color32 {
     color(ColorId::Window)
 }
+/// Text in text and number fields (follows Text unless set).
+pub fn field_ink() -> Color32 {
+    color(ColorId::FieldText)
+}
 pub fn field() -> Color32 {
     color(ColorId::Field)
 }
@@ -925,6 +929,9 @@ colors! {
     }
     "Interface Text" {
         Text "text.normal" "Text" = TEXT;
+        // Text in text and number fields; follows Text unless set (Hazy
+        // Gray's light fields need black text).
+        FieldText "text.field" "Field Text" = TEXT;
         WeakText "text.secondary" "Secondary Text" = WEAK_TEXT;
         DisabledText "text.disabled" "Disabled Text" = DISABLED_TEXT;
         ErrorText "text.error" "Error Text" = ERROR;
@@ -1087,7 +1094,7 @@ impl ColorId {
     /// them alone unless they name them. Curves follow the wire colours
     /// until the user picks one (CTC-01..03).
     pub fn follows_another_by_default(self) -> bool {
-        self.follows_accent_by_default() || self == Self::Curve
+        self.follows_accent_by_default() || matches!(self, Self::Curve | Self::FieldText)
     }
     /// The live default, ignoring this swatch's own override.
     pub fn default_color(self) -> Color32 {
@@ -1100,6 +1107,9 @@ impl ColorId {
         }
         if self == Self::Curve {
             return viewport::wireframe();
+        }
+        if self == Self::FieldText {
+            return text();
         }
         if self.follows_accent_by_default() {
             orange()

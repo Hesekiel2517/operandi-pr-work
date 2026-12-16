@@ -705,7 +705,7 @@ impl Operandi {
             rename.map(|(_, _, name)| draft.map_or_else(|| name.to_owned(), |(text, _)| text));
         let name = draft.as_mut().unwrap_or(&mut self.corner.properties.naming);
         let response = ui.add(
-            TextEdit::singleline(name)
+            crate::controls::field_edit::singleline(name)
                 .hint_text(hint)
                 .id_salt("viewport-preset-name")
                 .desired_width(170.),
@@ -811,7 +811,7 @@ impl Operandi {
     fn all_tabs_menu(&mut self, ui: &mut Ui) {
         use view_tab_presets::TYPE_NAME;
         let find = ui.add(
-            TextEdit::singleline(&mut self.corner.properties.find)
+            crate::controls::field_edit::singleline(&mut self.corner.properties.find)
                 .hint_text("Find")
                 .id_salt("viewport-preset-find")
                 .desired_width(170.),

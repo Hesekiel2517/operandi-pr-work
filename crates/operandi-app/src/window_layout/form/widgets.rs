@@ -6,8 +6,7 @@ use super::{Kind, Row, Unit, Value};
 use crate::theme;
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Key, Pos2, Rect, Response,
-    Sense, Shape, Stroke, StrokeKind, TextEdit, TextStyle, Ui, UiBuilder, WidgetInfo, WidgetType,
-    pos2, vec2,
+    Sense, Shape, Stroke, StrokeKind, TextStyle, Ui, UiBuilder, WidgetInfo, WidgetType, pos2, vec2,
 };
 use std::collections::BTreeMap;
 
@@ -86,6 +85,17 @@ fn body(ui: &Ui) -> FontId {
 fn text_colour(ui: &Ui) -> Color32 {
     if ui.is_enabled() {
         theme::text()
+    } else {
+        theme::disabled_text()
+    }
+}
+
+/// Text drawn on a field's fill (text boxes, dropdowns, unchosen
+/// segments): the Field Text colour, so a scheme with light fields can
+/// give them dark text; dim when the row is greyed (UIC-92).
+fn field_text_colour(ui: &Ui) -> Color32 {
+    if ui.is_enabled() {
+        theme::field_ink()
     } else {
         theme::disabled_text()
     }
@@ -279,13 +289,13 @@ fn number(
     }
     let edit = ui.put(
         text_rect.shrink2(vec2(INSET, 0.)),
-        TextEdit::singleline(&mut text)
+        crate::controls::field_edit::singleline(&mut text)
             .id(text_id)
             .frame(false)
             .margin(vec2(0., 2.))
             .horizontal_align(Align::LEFT)
             .vertical_align(Align::Center)
-            .text_color(text_colour(ui)),
+            .text_color(field_text_colour(ui)),
     );
     fields.text_ids.push(text_id);
     if fields.focus.as_deref() == Some(row.key.as_str()) {
@@ -485,7 +495,7 @@ fn check(ui: &mut Ui, rect: Rect, id: Id, text: &str, on: &mut bool, mixed: bool
         let y = boxed.center().y;
         painter.line_segment(
             [pos2(boxed.left() + 3.5, y), pos2(boxed.right() - 3.5, y)],
-            Stroke::new(1.6f32, text_colour(ui)),
+            Stroke::new(1.6f32, field_text_colour(ui)),
         );
     } else if *on {
         let r = boxed.shrink(3.);
@@ -541,13 +551,13 @@ fn choice(
     } else {
         options.get(*index).map_or("", |o| leaf(o))
     };
-    let (galley, _) = fitted(ui, shown, rect.width() - INSET - END, text_colour(ui));
+    let (galley, _) = fitted(ui, shown, rect.width() - INSET - END, field_text_colour(ui));
     let at = pos2(rect.left() + INSET, rect.center().y - galley.size().y / 2.);
-    ui.painter().galley(at, galley, text_colour(ui));
+    ui.painter().galley(at, galley, field_text_colour(ui));
     paint_down(
         ui,
         pos2(rect.right() - END / 2. - 1., rect.center().y),
-        text_colour(ui),
+        field_text_colour(ui),
     );
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, enabled, shown));
@@ -559,7 +569,7 @@ fn choice(
             let mut picked = None;
             let filter = if options.len() > FILTER_FROM {
                 let edit = ui.add(
-                    TextEdit::singleline(&mut fields.filter)
+                    crate::controls::field_edit::singleline(&mut fields.filter)
                         .hint_text("Filter")
                         .desired_width(f32::INFINITY),
                 );
@@ -692,8 +702,11 @@ fn segments(ui: &mut Ui, rect: Rect, id: Id, options: &[String], index: &mut usi
         ui.painter().rect_filled(cell, radius, fill);
         let color = if chosen && enabled {
             theme::on_orange()
-        } else {
+        } else if !chosen && r.hovered() && enabled {
+            // Hovered cells take the button fill, so button text.
             text_colour(ui)
+        } else {
+            field_text_colour(ui)
         };
         let (galley, _) = fitted(ui, option, cell.width() - 4., color);
         ui.painter()
@@ -749,13 +762,13 @@ fn text_field(
     let before = text.clone();
     let mut response = ui.put(
         text_rect.shrink2(vec2(INSET, 0.)),
-        TextEdit::singleline(text)
+        crate::controls::field_edit::singleline(text)
             .id(text_id)
             .frame(false)
             .margin(vec2(0., 2.))
             .horizontal_align(Align::LEFT)
             .vertical_align(Align::Center)
-            .text_color(text_colour(ui)),
+            .text_color(field_text_colour(ui)),
     );
     fields.text_ids.push(text_id);
     crate::numeric_tab::register(ui, &response, Some(text));
@@ -777,7 +790,7 @@ fn text_field(
             .on_hover_text("Existing names");
         let enabled = ui.is_enabled();
         arrow.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, enabled, "Existing names"));
-        paint_down(ui, list_rect.center(), text_colour(ui));
+        paint_down(ui, list_rect.center(), field_text_colour(ui));
         let picked = egui::Popup::menu(&arrow)
             .width(rect.width())
             .align(egui::RectAlign::BOTTOM_END)

@@ -407,8 +407,9 @@ mod tests {
             assert_eq!(
                 colors.len(),
                 match preset {
-                    // Accent followers but Selection, and Curves (CTC-03).
-                    Preset::ClassicGrey => COLORS.len() - 5,
+                    // Accent followers but Selection, Curves (CTC-03) and
+                    // Field Text.
+                    Preset::ClassicGrey => COLORS.len() - 6,
                     Preset::Steel => 41,
                     Preset::HazyGray | Preset::Pewter => preset.viewport_scheme_len().unwrap(),
                     _ => 42,
@@ -429,8 +430,13 @@ mod tests {
         for preset in Preset::ALL {
             let scheme = Scheme::BuiltIn(preset);
             theme::set_overrides(&scheme.colors(Path::new("")).unwrap());
+            // Hazy Gray copies the reference's version-16 interface as
+            // measured (spec hazy-gray-ui-2026-12-16, section 5), which is
+            // fainter than our own schemes' targets.
+            let hazy = preset == Preset::HazyGray;
+            let pick = |ours: f64, reference: f64| if hazy { reference } else { ours };
             for (text, ground, minimum) in [
-                (Text, Panel, 7.),
+                (Text, Panel, pick(7., 5.6)),
                 (
                     ItemsText,
                     ItemsList,
@@ -440,9 +446,10 @@ mod tests {
                         7.
                     },
                 ),
-                (WeakText, Panel, 4.5),
-                (ItemsSelectedText, ItemsSelected, 4.5),
+                (WeakText, Panel, pick(4.5, 2.4)),
+                (ItemsSelectedText, ItemsSelected, pick(4.5, 3.6)),
                 (OnAccent, Accent, 4.5),
+                (FieldText, Field, 4.5),
             ] {
                 let ratio = contrast(theme::color(text), theme::color(ground));
                 assert!(

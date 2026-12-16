@@ -255,7 +255,7 @@ impl Operandi {
                 menu_frame(ui).show(ui, |ui| {
                     ui.set_width(MENU_W);
                     let field = ui.add(
-                        egui::TextEdit::singleline(&mut pick.search)
+                        crate::controls::field_edit::singleline(&mut pick.search)
                             .hint_text("Search")
                             .frame(false)
                             .desired_width(f32::INFINITY),

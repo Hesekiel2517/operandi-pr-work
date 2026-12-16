@@ -586,7 +586,7 @@ mod tests {
                 },
                 |ctx| {
                     egui::CentralPanel::default().show(ctx, |ui| {
-                        let edit = ui.text_edit_singleline(&mut name);
+                        let edit = ui.add(crate::controls::field_edit::singleline(&mut name));
                         focus_and_select_on_open(&edit, &name, &mut opening);
                         id = edit.id;
                     });
@@ -885,7 +885,7 @@ mod tests {
                     },
                     |ctx| {
                         egui::CentralPanel::default().show(ctx, |ui| {
-                            let r = ui.text_edit_singleline(&mut text);
+                            let r = ui.add(crate::controls::field_edit::singleline(&mut text));
                             if n == 0 {
                                 r.request_focus();
                             }
@@ -957,6 +957,7 @@ mod tests {
                 }
                 let name = path.file_name().unwrap().to_string_lossy().into_owned();
                 if name == "numeric_tab.rs"
+                    || name == "field_edit.rs"
                     || name.ends_with("_tests.rs")
                     || name == "tests.rs"
                     || path.extension().is_none_or(|e| e != "rs")
@@ -967,7 +968,9 @@ mod tests {
                 let lines: Vec<&str> = source.lines().collect();
                 for (at, line) in lines.iter().enumerate() {
                     if !(line.contains("TextEdit::singleline(")
-                        || line.contains("TextEdit::multiline("))
+                        || line.contains("TextEdit::multiline(")
+                        || line.contains("field_edit::singleline(")
+                        || line.contains("field_edit::multiline("))
                     {
                         continue;
                     }

@@ -382,7 +382,7 @@ fn new_port_form(ui: &mut Ui, draft: &mut PortDraft, unbound: &[(u64, String)]) 
     let mut pick = DraftPick::None;
     ui.strong("New nodegraph port");
     let field = ui.add(
-        egui::TextEdit::singleline(&mut draft.name)
+        crate::controls::field_edit::singleline(&mut draft.name)
             .hint_text("Name")
             .desired_width(f32::INFINITY),
     );
@@ -729,7 +729,7 @@ impl Operandi {
                 menu_frame(ui).show(ui, |ui| {
                     ui.set_width(MENU_W);
                     let field = ui.add(
-                        egui::TextEdit::singleline(&mut choice.search)
+                        crate::controls::field_edit::singleline(&mut choice.search)
                             .hint_text("Search ports")
                             .frame(false)
                             .desired_width(f32::INFINITY),
@@ -905,7 +905,8 @@ impl Operandi {
             ui.set_width(PROPS_W - 2. * super::schematic_menu_list::MENU_MARGIN);
             ui.strong("Nodegraph port");
             let typed = &mut self.schematic.port_name.as_mut().expect("set above").1;
-            let field = ui.add(egui::TextEdit::singleline(typed).desired_width(f32::INFINITY));
+            let field =
+                ui.add(crate::controls::field_edit::singleline(typed).desired_width(f32::INFINITY));
             crate::controls::numeric_tab::register(ui, &field, Some(typed));
             let done = field.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter));
             let trimmed = typed.trim().to_owned();

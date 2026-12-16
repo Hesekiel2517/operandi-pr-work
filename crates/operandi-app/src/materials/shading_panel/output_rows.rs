@@ -136,7 +136,7 @@ fn output_file_rows(ui: &mut Ui, s: &mut OutputSettings) {
     crate::option_row::field_row(ui, "Output Filename", |ui| {
         let response = ui
             .add(
-                egui::TextEdit::singleline(&mut s.filename)
+                crate::controls::field_edit::singleline(&mut s.filename)
                     .hint_text("Render N (output name)")
                     .desired_width(160.),
             )
