@@ -41,6 +41,8 @@ pub(crate) fn field(ui: &mut egui::Ui, text: &mut String) -> egui::Response {
             .desired_width(ui.available_width()),
     );
     let field = field.on_hover_text("Show only the colors whose name or section has these words");
+    // Tab reaches the field like every other text field.
+    crate::numeric_tab::register(ui, &field, Some(text.as_str()));
     if !text.is_empty() {
         let mut rect = field.rect;
         rect.min.x = rect.max.x - f32::from(CLEAR_WIDTH);

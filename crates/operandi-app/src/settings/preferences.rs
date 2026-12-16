@@ -554,7 +554,6 @@ impl crate::Operandi {
         }
         ui.separator();
         let filter = crate::settings::color_filter::field(ui, &mut state.color_filter);
-        crate::numeric_tab::register(ui, &filter, Some(&state.color_filter));
         let filter_id = filter.id;
         changed |= color_groups(ui, &state.color_filter);
         self.text_editors.insert(filter_id);
