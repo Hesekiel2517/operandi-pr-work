@@ -215,6 +215,11 @@ so. Today the configuration drives how **OCIO** views show color (see
 It doesn't change your renders or the color numbers you type: Cycles
 always renders in linear color, whichever configuration you pick.
 
+**Affect System Color Dialog** (on by default) decides which numbers the
+system color dialog (macOS Colors panel, Windows color dialog) shows. On,
+it shows the same display (sRGB) values as Operandi's color fields. Off,
+it shows the raw linear numbers Operandi stores.
+
 ## Render Device
 
 On the **Rendering** page, under **Final Rendering**. **Render Device**

@@ -2,6 +2,8 @@
 //! render-prefs-2026-12-16): Default OCIO Config, the config new scenes
 //! get (`operandi_core::ocio_config`). The scene's own config draws the
 //! Advanced views set to OCIO; `$OCIO`, when set, wins over both.
+//! Affect System Color Dialog (RP-06): sRGB or raw values for the
+//! system colour dialog (`controls/os_color.rs`).
 use crate::unavailable::Gate;
 use eframe::egui;
 use operandi_core::ocio_config::{self, OcioConfig};
@@ -61,6 +63,16 @@ impl crate::Operandi {
                          with.",
                     );
                 },
+            );
+            // RP-06: on by default; a plain boolean pref (UIC-88 checkbox
+            // row with its status circle).
+            rows::check_d(
+                ui,
+                "Affect System Color Dialog",
+                &mut self.render_preferences.affect_system_color_dialog,
+                true,
+                "On: the system colour dialog shows display (sRGB) values, as colour \
+                 fields do. Off: it shows the raw linear numbers.",
             );
         });
         match pick {
