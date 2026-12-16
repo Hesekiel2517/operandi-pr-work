@@ -704,44 +704,14 @@ impl Operandi {
                     end: MoveEnd::Finished,
                     ..
                 } => {
-                    let mut places = vec![(id.0.clone(), *to)];
-                    places.append(&mut moved_with);
-                    // The expanded node is drawn around its centre;
-                    // save the compact node's corner (NG-76a).
-                    for (key, at) in &mut places {
-                        *at = built.saved_place(key, *at);
-                    }
-                    // NG-218: a Cmd drag (not Cmd+Shift) also moves the
-                    // nodes in or out of a group, in the same undo step.
-                    let others: Vec<String> = places[1..].iter().map(|(k, _)| k.clone()).collect();
-                    let regroup = (mods.command && !mods.shift)
-                        .then(|| {
-                            super::schematic_group_drag::drop_line(
-                                &self.editor.scene,
-                                built,
-                                &id.0,
-                                *to,
-                                &others,
-                            )
-                        })
-                        .flatten();
-                    // A group's members move with it (NG-127).
-                    self.schematic_group_moves(built, view, &mut places);
-                    // Nodegraph port instances move by their own command.
-                    Self::schematic_port_moves(page, &mut places, lines);
-                    let mut step = vec![];
-                    if !places.is_empty() {
-                        step.push(self.schematic_save_line(page, view, &places));
-                    }
-                    if let Some((line, status)) = regroup {
-                        step.push(line);
-                        // The status bar is rewritten when the lines run;
-                        // the canvas note stays.
-                        self.schematic.note = Some(status);
-                        lines.extend(super::schematic_select::folded("Move to Group", step));
-                    } else {
-                        lines.extend(step);
-                    }
+                    let moved = std::mem::take(&mut moved_with);
+                    let cx = MoveCx {
+                        built,
+                        view,
+                        page,
+                        mods,
+                    };
+                    self.schematic_move_ended(&cx, &id.0, *to, moved, lines);
                 }
                 CanvasEvent::WireDropped {
                     from,
@@ -940,4 +910,64 @@ fn stub_of<'v>(view: &'v PageView, hits: &Hits) -> Option<&'v schematic_pages::S
 
 fn graph_groups_key(id: u64) -> String {
     operandi_core::rigging::graph_groups::group_key(id)
+}
+
+/// What a finished move needs from the frame.
+struct MoveCx<'a> {
+    built: &'a RigModel,
+    view: &'a PageView,
+    page: PageId,
+    mods: egui::Modifiers,
+}
+
+impl Operandi {
+    /// A finished node move: the places to save (with what moved along,
+    /// NG-210), and with Cmd a change of group (NG-218), in one step.
+    fn schematic_move_ended(
+        &mut self,
+        cx: &MoveCx,
+        id: &str,
+        to: [f32; 2],
+        mut moved_with: Vec<(String, [f32; 2])>,
+        lines: &mut Vec<String>,
+    ) {
+        let MoveCx {
+            built,
+            view,
+            page,
+            mods,
+        } = *cx;
+        let mut places = vec![(id.to_owned(), to)];
+        places.append(&mut moved_with);
+        // The expanded node is drawn around its centre; save the compact
+        // node's corner (NG-76a).
+        for (key, at) in &mut places {
+            *at = built.saved_place(key, *at);
+        }
+        // NG-218: a Cmd drag (not Cmd+Shift) also moves the nodes in or
+        // out of a group, in the same undo step.
+        let others: Vec<String> = places[1..].iter().map(|(k, _)| k.clone()).collect();
+        let regroup = (mods.command && !mods.shift)
+            .then(|| {
+                super::schematic_group_drag::drop_line(&self.editor.scene, built, id, to, &others)
+            })
+            .flatten();
+        // A group's members move with it (NG-127).
+        self.schematic_group_moves(built, view, &mut places);
+        // Nodegraph port instances move by their own command.
+        Self::schematic_port_moves(page, &mut places, lines);
+        let mut step = vec![];
+        if !places.is_empty() {
+            step.push(self.schematic_save_line(page, view, &places));
+        }
+        if let Some((line, status)) = regroup {
+            step.push(line);
+            // The status bar is rewritten when the lines run; the canvas
+            // note stays.
+            self.schematic.note = Some(status);
+            lines.extend(super::schematic_select::folded("Move to Group", step));
+        } else {
+            lines.extend(step);
+        }
+    }
 }

@@ -10,6 +10,7 @@
 
 use super::schematic_group_wire::{fed_outside, unwire};
 use super::schematic_menu_list::{MENU_MARGIN, menu_frame};
+use crate::controls::unavailable::Gate;
 use crate::*;
 use operandi_core::animation::{self, ChannelKey};
 use operandi_core::rigging::graph_groups::{self, PortView, Ports};
@@ -136,6 +137,7 @@ impl Operandi {
             return;
         };
         let field = ui.add(egui::TextEdit::singleline(&mut t.text).desired_width(NAME_W));
+        crate::controls::numeric_tab::register(ui, &field, Some(t.text.as_str()));
         field.request_focus();
         if field.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             let to = t.text.trim().to_owned();
@@ -180,13 +182,12 @@ impl Operandi {
                             p.key
                         )
                     };
-                    if ui.add_enabled(k > 0, egui::Button::new("▲")).clicked() {
+                    let first = (k == 0).then_some("Already first");
+                    if ui.gated(first, egui::Button::new("▲")).clicked() {
                         out.push(set(k - 1));
                     }
-                    if ui
-                        .add_enabled(k + 1 < list.len(), egui::Button::new("▼"))
-                        .clicked()
-                    {
+                    let last = (k + 1 == list.len()).then_some("Already last");
+                    if ui.gated(last, egui::Button::new("▼")).clicked() {
                         out.push(set(k + 1));
                     }
                     if ui
