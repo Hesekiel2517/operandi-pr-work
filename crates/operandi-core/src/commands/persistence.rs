@@ -21,7 +21,17 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = GRAPH_PORTS_VERSION;
+const CURRENT_VERSION: u32 = IMAGE_COLORSPACE_VERSION;
+
+/// Version 137: a scene image's Colorspace other than Default (RP-02,
+/// image_colorspace.rs). Older builds refuse the unknown field; a scene
+/// without any keeps its older number. (136 is taken by the effector
+/// items, #1532; renumber if they merge in another order.)
+const IMAGE_COLORSPACE_VERSION: u32 = 137;
+
+fn has_image_colorspaces(scene: &Scene) -> bool {
+    crate::render::image_colorspace::scene_has_colorspaces(scene)
+}
 
 /// Version 135: nodegraph ports on the rig (`Rig::graph_ports`,
 /// graph_ports.rs, NG-64). Older builds refuse the unknown field; a scene
@@ -1496,7 +1506,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 37] = [
+    let checks: [(VersionCheck, u32); 38] = [
+        (has_image_colorspaces, IMAGE_COLORSPACE_VERSION),
         (has_graph_ports, GRAPH_PORTS_VERSION),
         (has_node_maps, NODE_MAPS_VERSION),
         (has_normal_space, NORMAL_SPACE_VERSION),
@@ -2327,6 +2338,11 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < IMAGE_COLORSPACE_VERSION && has_image_colorspaces(&doc.scene) {
+        return Err(format!(
+            "An image's Colorspace requires native version {IMAGE_COLORSPACE_VERSION}"
+        ));
+    }
     if doc.version < GRAPH_PORTS_VERSION && has_graph_ports(&doc.scene) {
         return Err(format!(
             "Nodegraph ports require native version {GRAPH_PORTS_VERSION}"

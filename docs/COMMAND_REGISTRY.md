@@ -376,6 +376,9 @@ Wired so far:
   directly. Item Name rows run `item.name`.
 - **Every shader-tree layer (common block):** `enable`, `invert` (bool),
   `blend` (enum of the blend modes), `opacity` (percent 0–1).
+- **Image Map layers:** `colorspace` (enum default|srgb|linear|raw), the
+  Colorspace of the image the layer shows (RP-02, `image_colorspace.rs`):
+  it belongs to the image, so every layer showing it changes together.
 - **Environment items** (`environment_channels.rs`): `intensity` (float),
   `visCamera`, `visIndirect`, `visReflection`, `visRefraction` (bool),
   `lpeLabel` (text).
