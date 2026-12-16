@@ -10962,7 +10962,7 @@ Built from the public LWO2/LWOB format documents; nothing here claims Modo parit
 - LWO-Q02 **Surface values to the material.** Base colour = COLR × DIFF; SPEC → Specular weight; GLOS → roughness 1 − GLOS; REFL → metalness; TRAN → transmission with RIND as IOR; LUMI → emission (colour × LUMI). Export inverts this (DIFF 1, so a round trip folds diffuse into the colour). *Provisional: approximate, not a renderer match.*
 - LWO-Q03 **Image layer order.** BLOKs are stacked by ordinal with the lowest at the bottom; only UV-projected IMAP layers on COLR, LUMI, SPEC, GLOS, REFL, TRAN come in. *Provisional.*
 - LWO-Q04 **Pivots.** A layer's pivot becomes the item position and points are stored relative to it (world places kept); a child's position is its pivot less its parent's. Export writes the item's world position as the pivot and bakes rotation and scale into the points. *Provisional.*
-- LWO-Q05 **LWO3.** Geometry chunks are read as LWO2's; surfaces come in by name with default settings and clips by their first still name. *Provisional: no public LWO3 document was used.*
+- LWO-Q05 **LWO3.** Layout 2025 FORM SURF imports the connected Standard or Principled node and static Scalar links. NSTA 1 uses stored inputs per the 2025 SDK. Are all authored colours linear across project colour settings? *Provisional* — use linear values and approximate shading through OpenPBR. Keep source records as material group tags.
 
 ## LightWave LWS scene export and import (no spec; 2026-11-30, branch lws-scenes, provisional)
 
