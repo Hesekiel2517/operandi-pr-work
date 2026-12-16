@@ -1,8 +1,7 @@
-//! Open bugs the monkey sessions found (Windows test run of 2026-12-15,
-//! upstream main `998d4d098`), cut down to their shortest steps by
-//! `monkey_replay_tests.rs`. Each test states the behaviour that should
-//! hold and is ignored until its bug is fixed; the fix takes the `ignore`
-//! off and the seeds off `KNOWN_SEEDS` in monkey_tests.rs.
+//! Bugs the monkey sessions found (Windows test run of 2026-12-15,
+//! upstream main `998d4d098`, seeds 1053, 1984, 2661, 2838), cut down to
+//! their shortest steps by `monkey_replay_tests.rs`. Both were fixed in
+//! #1517 and #1518; these keep the monkey's own steps passing.
 use crate::command_contract_tests::Setup;
 use operandi_core::persistence;
 
@@ -25,7 +24,6 @@ fn saves_and_reopens_the_same(a: &crate::Operandi, after: &str) {
 /// editor and never reach the lock/hide guard (`protect_elements`) that
 /// every dispatched command goes through.
 #[test]
-#[ignore = "open bug: script mesh replacements skip the lock/hide guard (monkey seeds 2661, 2838)"]
 fn replacing_a_mesh_by_script_leaves_no_lock_or_hide_on_missing_elements() {
     let cases = [
         (
@@ -64,7 +62,6 @@ fn replacing_a_mesh_by_script_leaves_no_lock_or_hide_on_missing_elements() {
 /// the reopened scene shows another pose and saves differently. The keys
 /// and setup values themselves are saved, so nothing is lost.
 #[test]
-#[ignore = "open bug: a scene saved in rig Setup reopens in its animated pose (monkey seeds 1053, 1984)"]
 fn a_scene_saved_in_rig_setup_reopens_the_same() {
     let cases = [
         (
