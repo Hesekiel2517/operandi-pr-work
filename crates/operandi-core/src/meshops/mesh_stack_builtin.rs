@@ -110,15 +110,16 @@ pub struct MirrorOp {
     /// Merge Vertices on the plane, within `dist`.
     pub merge: bool,
     pub dist: f64,
-    /// Mode (`frot`): 0 Axis, 1 Free Rotation. The reference's Three
-    /// Points waits for measured research (MFP-Q9c).
+    /// Mode (`frot`): 0 Axis, 1 Free Rotation (the Mirror tool's MR-23),
+    /// 2 Three Points (measured, research cf_rot_mirror_all.json).
     #[serde(default)]
     pub frot: u32,
     /// Radians the plane turns about its hinge (MR-21).
     #[serde(default)]
     pub angle: f64,
-    /// Free Rotation: the plane's Left and Up directions (MR-23; not
-    /// shown, as in the reference).
+    /// Free Rotation: the plane's Left and Up directions (MR-23); Three
+    /// Points: the Left and Up positions, taken as points on the plane.
+    /// Not shown, as in the reference.
     #[serde(rename = "leftX", default)]
     pub left_x: f64,
     #[serde(rename = "leftY", default = "one")]
@@ -179,7 +180,13 @@ impl MirrorOp {
                 (MirrorMode::Axis, l, u)
             }
             1 => (MirrorMode::FreeRotation, left, up),
-            _ => return Err("Mirror Mode must be 0 (Axis) or 1 (Free Rotation)".into()),
+            // The plane through Center, Left and Up as points.
+            2 => (MirrorMode::FreeRotation, left - center, up - center),
+            _ => {
+                return Err(
+                    "Mirror Mode must be 0 (Axis), 1 (Free Rotation) or 2 (Three Points)".into(),
+                );
+            }
         };
         Ok(crate::duplicate::Mirror {
             axis: self.axis as usize,
@@ -214,14 +221,19 @@ pub struct ArrayOp {
     /// Missing from v1 files, which saved Array flat (`array.clone.item`).
     #[serde(default)]
     pub dist: f64,
-    /// Jitter and Scale: saved, not shown, as in the reference. (Its
-    /// Rotate rows wait for measured research, MFP-Q9b.)
+    /// Jitter, Rotate and Scale: saved, not shown, as in the reference.
+    /// Rotate X (`angP`) waits for measured research (MFP-Q9b).
     #[serde(rename = "jitX", default)]
     pub jit_x: f64,
     #[serde(rename = "jitY", default)]
     pub jit_y: f64,
     #[serde(rename = "jitZ", default)]
     pub jit_z: f64,
+    /// Rotate Y and Z, radians (measured, research cf_rot_mirror_all.json).
+    #[serde(rename = "angH", default)]
+    pub ang_h: f64,
+    #[serde(rename = "angB", default)]
+    pub ang_b: f64,
     /// 1 = 100%.
     #[serde(rename = "sclX", default = "one")]
     pub scl_x: f64,
@@ -255,6 +267,8 @@ impl Default for ArrayOp {
             jit_x: 0.,
             jit_y: 0.,
             jit_z: 0.,
+            ang_h: 0.,
+            ang_b: 0.,
             scl_x: 1.,
             scl_y: 1.,
             scl_z: 1.,
@@ -398,10 +412,16 @@ impl ArrayOp {
         tool
     }
     /// One transform per cell: the tool's cell spot (offset, jitter),
-    /// then every copy scaled by Scale about the Scale Pivot (AR-14).
+    /// then every copy scaled by Scale (AR-14) and turned by Rotate, both
+    /// about the Scale Pivot point. Measured (research
+    /// cf_rot_mirror_all.json): every copy gets the same turn, the source
+    /// none; Rotate Y turns about Y, Rotate Z about Z.
     fn cells(&self, mesh: &Mesh, source: &[usize]) -> Result<Vec<DMat4>> {
         let scale = DVec3::new(self.scl_x, self.scl_y, self.scl_z);
-        finite(&scale.to_array(), "Scale")?;
+        finite(
+            &[self.scl_x, self.scl_y, self.scl_z, self.ang_h, self.ang_b],
+            "Scale and Rotate",
+        )?;
         finite(&[self.dist], "Distance")?;
         if self.dist < 0. {
             return Err("Array Distance can't be negative".into());
@@ -412,7 +432,12 @@ impl ArrayOp {
         self.pivot.check()?;
         let centre = faces_centre(mesh, source);
         let pivot = self.pivot.pivot(mesh, source);
-        let each = crate::meshops::meshop_clone_effector::about(pivot, DMat4::from_scale(scale));
+        let turn =
+            glam::DQuat::from_rotation_z(self.ang_b) * glam::DQuat::from_rotation_y(self.ang_h);
+        let each = crate::meshops::meshop_clone_effector::about(
+            pivot,
+            DMat4::from_quat(turn) * DMat4::from_scale(scale),
+        );
         Ok(crate::duplicate::array_transforms(&self.tool(), centre)?
             .into_iter()
             .map(|cell| cell * each)
@@ -545,7 +570,7 @@ const CLONE_GROUPS: &[(&str, &str)] = &[
 fn mirror_fields() -> Vec<Field> {
     let mut mirror = vec![
         choice("axis", "Axis", &["X", "Y", "Z"]),
-        choice("frot", "Mode", &["Axis", "Free Rotation"]),
+        choice("frot", "Mode", &["Axis", "Free Rotation", "Three Points"]),
         Field::new("angle", "Angle", FieldKind::Angle),
     ];
     mirror.extend(xyz("cen", "Position", FieldKind::Distance));
@@ -554,8 +579,8 @@ fn mirror_fields() -> Vec<Field> {
     mirror.extend(effector_fields());
     mirror
 }
-/// Array's rows: the generator's, then the effector's (MPA-12). Jitter
-/// and Scale are saved but not shown, as in the reference.
+/// Array's rows: the generator's, then the effector's (MPA-12). Jitter,
+/// Rotate Y/Z and Scale are saved but not shown, as in the reference.
 fn array_fields() -> Vec<Field> {
     let mut array = Vec::new();
     array.extend(xyz(
@@ -569,7 +594,12 @@ fn array_fields() -> Vec<Field> {
     array.extend(xyz("off", "Offset", FieldKind::Distance));
     array.push(check("between", "Between"));
     let hidden = |key: &'static str| Field::new(key, key, FieldKind::Hidden);
-    array.extend(["jitX", "jitY", "jitZ", "sclX", "sclY", "sclZ"].map(hidden));
+    array.extend(
+        [
+            "jitX", "jitY", "jitZ", "angH", "angB", "sclX", "sclY", "sclZ",
+        ]
+        .map(hidden),
+    );
     array.extend(effector_fields());
     array.push(crate::meshops::meshop_clone_effector::pivot_field());
     array

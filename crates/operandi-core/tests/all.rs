@@ -679,6 +679,8 @@ mod meshop_cable_grow;
 mod meshop_cable_sim;
 #[path = "meshop_chamfer_edit.rs"]
 mod meshop_chamfer_edit;
+#[path = "meshop_clone_rotate_mirror.rs"]
+mod meshop_clone_rotate_mirror;
 #[path = "meshop_clone_settings.rs"]
 mod meshop_clone_settings;
 #[path = "meshop_curve_boolean.rs"]
