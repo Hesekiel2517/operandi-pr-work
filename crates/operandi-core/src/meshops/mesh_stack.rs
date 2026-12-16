@@ -1394,10 +1394,11 @@ impl Runtime {
         if id == reader || visiting.contains(&id) {
             return fail(LOOP_INPUT);
         }
-        // Joints link too, for the skin (skin.rs): their mesh is empty.
+        // Joints link too, for the skin (skin.rs), and plain Locators for
+        // a Locators field (MFP-Q7): their mesh is empty.
         let Some(source) = scene
             .item(id)
-            .filter(|i| (i.is_mesh() || i.is_joint()) && i.kit.is_none())
+            .filter(|i| (i.is_mesh() || i.is_joint() || i.is_plain_locator()) && i.kit.is_none())
         else {
             return fail(MISSING_INPUT);
         };

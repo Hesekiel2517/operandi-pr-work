@@ -12084,6 +12084,11 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **PNM-02..04.** With no mesh selected (nothing, or a camera, light or locator), a primitive builds in the last selected mesh (VP-04), also in Item mode. Operandi selects that mesh again; the reference keeps the other item selected (PNM-Q1, not built: the tools edit the selected item).
 - **PNM-D1 (the maintainer, 2026-12-15, departure).** With no last mesh, the reference refuses ("No active mesh"). Operandi makes a new **Mesh** item as its own "New Mesh" step when the tool is picked, so the button never looks dead; the shape still draws only on the first drag or Apply. If the tool closes with nothing drawn and "New Mesh" is still the newest step, the mesh and its step go. A Unit shape added to the existing mesh (Plane, Teapot, Ctrl-click) makes the mesh in its own one step.
 
+### Create Polygons and Curve To Bezier (meshops-full-pass-2026-12-16; measured spec meshops-weight-poly-bezier-2026-12-16)
+
+- **Create Polygons (`pmodel.createPolygons`)** is not built: it makes polygons from Positions arrays fed in through the node graph (WPB-CP-01..04), and Operandi has no array input yet. Its catalogue rows Point Mode, Rotation, shape size and Deform Behavior don't exist.
+- **Curve To Bezier (`curveToBezier`)** follows WPB-CB-01..07 (end handles per v1.1 CB-05). Open: **CB-Q2** the Tangent Normals input (not built); **CB-Q3** Bezier and B-Spline inputs (not measured; not counted by Curve Index or converted).
+
 ### Transform Effector handles (deformers-vs-meshops DVM-01..03, 2026-12-16, provisional)
 
 - **Superseded by effector items (EFI, below).** The effector is now its own item, moved with the ordinary W/E/R tools, so the step's own handles (TEH-01) were removed; TEH-Q1 is answered by EFI and TEH-Q2 no longer applies.
@@ -12110,6 +12115,14 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **DX-43-Q1/Q2** (hidden or locked polygons in a selection; other axes and
   offsets) stay open as the addendum lists them.
 
+### Weight map ops (meshops-full-pass-2026-12-16; measured spec meshops-weight-poly-bezier-2026-12-16)
+
+GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those rules. Still open (built as noted, nothing guessed beyond it):
+
+- Answered by spec v1.1: Linear Gradient (part ring = 1 - part), border values (only 1.0 blocks), Flood Border on strips (+2 rings past the border), Jitter Min/Max (plain numbers), Remap Falloff Type Before/After.
+- **GW-Q2b** Flood Border on 2D regions and border values above 1 (built: the strip rule; 1 or more blocks).
+- **GW-Q3** Not measured, provisional: Grow with a falloff on points that already had a weight (the falloff scales the kept value); Shrink with a falloff, border map, Save Step Map or Linear Gradient (as Grow / Linear).
+- **RW-Q1** Remap's Automatic Input with a Selection (built: the whole map's lowest/highest). **RW-Q3** Remap and Smooth with a blank or missing Map Name (built: no change, as Grow and Jitter measured). Not built: the Gradient curves of Grow and Remap (their default straight line is used), Target Map Types other than a weight map, Map Type containers.
 
 ## Effector items (EFI, MFP-05..08 / DVM-01..04, 2026-12-16, provisional)
 
@@ -12156,14 +12169,18 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
   Transform UV Map and Set Vertex Normals lost theirs and work on the whole
   mesh; a Selection link left in an older file is kept but unused, and the
   row says so (results of such files change).
-- **MFP-Q6 Hard Edge Convert with a Selection** (provisional): only the
-  chosen edges become hard; Remove Normal Map and Remove Smoothing Groups
-  still act on the whole mesh. Not measured.
-- **MFP-Q7 Geodesic Weight's start points** (kept, provisional): the
-  reference forms no Selection link on it, but the spec doesn't say which
-  points it measures from. Operandi's mesh carries no selection down the
-  stack, so without its Selection input the op would do nothing; it keeps
-  the input until Research answers.
+- **MFP-Q6 Hard Edge Convert** (measured 2026-12-16): with no Selection
+  (or one that isn't wired) every edge whose shading really splits turns
+  hard; Remove Smoothing Groups clears every polygon. Still provisional:
+  with a wired Selection only the chosen edges turn hard (not measured).
+- **MFP-Q7 Geodesic Weight** (measured 2026-12-16, Jason chose Start
+  Locators): no Selection. Start points are the mesh points nearest the
+  linked Locators (the reference reads them through an array input);
+  locator size does nothing; distance over the triangulated surface,
+  nearest start wins; no locator or Triangulate Mesh off = no map. The
+  reference's ~0.03 at a second start point isn't matched, and on the
+  measured strip (starts at x 2 and x 8) the heat solver gives 0.67 at
+  x 0 and 0.55 at x 10 where the reference gives 0.64 and 0.70.
 
 ## Mesh ops full pass, lane C-high (meshops-full-pass 2026-12-16, provisional)
 
