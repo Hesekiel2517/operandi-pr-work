@@ -344,9 +344,6 @@ impl OpKind {
             }
             map.insert(k.clone(), v.clone());
         }
-        if let Some(def) = kind.def() {
-            def.link_values(changes, &mut values);
-        }
         match Self::from_raw(kind.type_id(), kind.version(), values) {
             Self::Placeholder { reason, .. } => Err(reason),
             next => Ok(next),

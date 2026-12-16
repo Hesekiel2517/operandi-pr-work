@@ -207,9 +207,15 @@ macro_rules! common_options {
 }
 common_options!(CubeOp, SphereOp, CylinderOp, CapsuleOp, TorusOp);
 
-/// Min and Max (lane 4) as the primitive steps keep them: the corners
-/// `cen ± half`, where `half` is Size (the radial shapes' radii) or half
-/// of it (the Cube's Size is its full size, `full`).
+/// The six Min/Max keys, in the order [`corners`] gives them.
+const BOUND_KEYS: [&str; 6] = ["minX", "minY", "minZ", "maxX", "maxY", "maxZ"];
+/// How far a Min or Max may drift from its default and still count as
+/// "at the default" (values come back from JSON unchanged, so this only
+/// absorbs rounding in hand-written files).
+const BOUND_SAME: f64 = 1e-9;
+
+/// The corners `cen ± half`, where `half` is Size (the radial shapes'
+/// radii) or half of it (the Cube's Size is its full size, `full`).
 fn corners(cen: [f64; 3], size: [f64; 3], full: bool) -> [f64; 6] {
     let half = |a: usize| if full { size[a] / 2. } else { size[a] };
     [
@@ -221,63 +227,97 @@ fn corners(cen: [f64; 3], size: [f64; 3], full: bool) -> [f64; 6] {
         cen[2] + half(2),
     ]
 }
-/// After a set: an axis whose Min or Max changed takes its Position and
-/// Size from them, the other bound held where it was (the tools' numeric
-/// Min/Max rule); then every Min and Max follows Position and Size.
-fn link_bounds(
-    changes: &serde_json::Map<String, serde_json::Value>,
-    values: &mut serde_json::Value,
+/// The Position and Size a primitive step builds with (measured,
+/// mesh-op gap lane 4, PRIM-OP-Q09): per axis and per side, a Min (Max)
+/// that differs from its default places that side; one at its default
+/// leaves the side at Position − Size (+ Size). Nothing is written back:
+/// the stored Position, Size, Min and Max stay as they were set.
+fn placed(
+    cen: [f64; 3],
+    size: [f64; 3],
+    bounds: [f64; 6],
+    defaults: [f64; 6],
     full: bool,
-) {
-    let num = |v: &serde_json::Value, k: &str| v[k].as_f64();
-    for a in ["X", "Y", "Z"] {
-        let (min_key, max_key) = (format!("min{a}"), format!("max{a}"));
-        if !changes.contains_key(&min_key) && !changes.contains_key(&max_key) {
-            continue;
+) -> ([f64; 3], [f64; 3]) {
+    let derived = corners(cen, size, full);
+    let side = |i: usize| {
+        if (bounds[i] - defaults[i]).abs() > BOUND_SAME {
+            bounds[i]
+        } else {
+            derived[i]
         }
-        let (Some(lo), Some(hi)) = (num(values, &min_key), num(values, &max_key)) else {
-            continue;
-        };
-        let half = (hi - lo) / 2.;
-        values[format!("cen{a}")] = ((lo + hi) / 2.).into();
-        values[format!("size{a}")] = (if full { half * 2. } else { half }).into();
+    };
+    let (mut c, mut s) = (cen, size);
+    for a in 0..3 {
+        let (lo, hi) = (side(a), side(a + 3));
+        c[a] = (lo + hi) / 2.;
+        s[a] = if full { hi - lo } else { (hi - lo) / 2. };
     }
-    let axis =
-        |prefix: &str| ["X", "Y", "Z"].map(|a| num(values, &format!("{prefix}{a}")).unwrap_or(0.));
-    let c = corners(axis("cen"), axis("size"), full);
-    for (i, k) in ["minX", "minY", "minZ", "maxX", "maxY", "maxZ"]
-        .into_iter()
-        .enumerate()
-    {
-        values[k] = c[i].into();
+    (c, s)
+}
+/// Min/Max an older file doesn't have start at their defaults.
+fn fill_bounds(values: &mut serde_json::Value, defaults: [f64; 6]) {
+    let Some(map) = values.as_object_mut() else {
+        return;
+    };
+    for (k, d) in BOUND_KEYS.into_iter().zip(defaults) {
+        map.entry(k).or_insert(d.into());
     }
 }
 macro_rules! op_bounds {
-    ($($op:ty => $full:expr),*) => {$(
+    ($($op:ty: $shape:ty => $full:expr),*) => {$(
         impl $op {
-            /// This op with Min and Max from its Position and Size.
-            fn bounded(mut self) -> Self {
-                let c = corners(
+            /// Min and Max as a new step has them: the default shape's corners.
+            fn default_bounds() -> [f64; 6] {
+                let d = Self::plain(&<$shape>::default());
+                corners(
+                    [d.cen_x, d.cen_y, d.cen_z],
+                    [d.size_x, d.size_y, d.size_z],
+                    $full,
+                )
+            }
+            /// The Position and Size this step builds with (see [`placed`]).
+            fn placed(&self) -> ([f64; 3], [f64; 3]) {
+                placed(
                     [self.cen_x, self.cen_y, self.cen_z],
                     [self.size_x, self.size_y, self.size_z],
+                    [self.min_x, self.min_y, self.min_z, self.max_x, self.max_y, self.max_z],
+                    Self::default_bounds(),
                     $full,
-                );
-                [
-                    self.min_x, self.min_y, self.min_z,
-                    self.max_x, self.max_y, self.max_z,
-                ] = c;
-                self
+                )
+            }
+        }
+        impl $op {
+            fn placed_position(&self) -> Result<DVec3> {
+                finite(
+                    &[self.min_x, self.min_y, self.min_z, self.max_x, self.max_y, self.max_z],
+                    "Min and Max",
+                )?;
+                let (c, _) = self.placed();
+                vec3(c[0], c[1], c[2], "Position")
+            }
+            fn placed_size(&self, label: &str) -> Result<DVec3> {
+                let (_, s) = self.placed();
+                vec3(s[0], s[1], s[2], label)
+            }
+        }
+        impl From<&$shape> for $op {
+            fn from(s: &$shape) -> Self {
+                let mut op = Self::plain(s);
+                [op.min_x, op.min_y, op.min_z, op.max_x, op.max_y, op.max_z] =
+                    Self::default_bounds();
+                op
             }
         }
     )*};
 }
 op_bounds!(
-    CubeOp => true,
-    SphereOp => false,
-    CylinderOp => false,
-    ConeOp => false,
-    CapsuleOp => false,
-    EllipsoidOp => false
+    CubeOp: CubeShape => true,
+    SphereOp: SphereShape => false,
+    CylinderOp: CylinderShape => false,
+    ConeOp: ConeParameters => false,
+    CapsuleOp: CapsuleParameters => false,
+    EllipsoidOp: EllipsoidParameters => false
 );
 
 // ---- Cube ----
@@ -297,20 +337,20 @@ pub struct CubeOp {
     pub size_y: f64,
     #[serde(rename = "sizeZ")]
     pub size_z: f64,
-    /// Min and Max (lane 4): the lowest and highest corner, kept in step
-    /// with Position and Size (see [`link_bounds`]); older scenes have
-    /// none and get them on the next change.
-    #[serde(rename = "minX", default)]
+    /// Min and Max (lane 4): a side set away from its default places
+    /// that side instead of Position and Size (see [`placed`]); older
+    /// scenes have none and read them at their defaults.
+    #[serde(rename = "minX")]
     pub min_x: f64,
-    #[serde(rename = "minY", default)]
+    #[serde(rename = "minY")]
     pub min_y: f64,
-    #[serde(rename = "minZ", default)]
+    #[serde(rename = "minZ")]
     pub min_z: f64,
-    #[serde(rename = "maxX", default)]
+    #[serde(rename = "maxX")]
     pub max_x: f64,
-    #[serde(rename = "maxY", default)]
+    #[serde(rename = "maxY")]
     pub max_y: f64,
-    #[serde(rename = "maxZ", default)]
+    #[serde(rename = "maxZ")]
     pub max_z: f64,
     #[serde(rename = "segmentsX")]
     pub segments_x: u32,
@@ -369,8 +409,8 @@ pub struct CubeOp {
 impl CubeOp {
     pub fn shape(&self) -> Result<CubeShape> {
         Ok(CubeShape {
-            position: vec3(self.cen_x, self.cen_y, self.cen_z, "Position")?,
-            size: vec3(self.size_x, self.size_y, self.size_z, "Size")?,
+            position: self.placed_position()?,
+            size: self.placed_size("Size")?,
             segments: [self.segments_x, self.segments_y, self.segments_z],
             rounding: CubeRounding {
                 radius: self.radius,
@@ -386,8 +426,9 @@ impl CubeOp {
         })
     }
 }
-impl From<&CubeShape> for CubeOp {
-    fn from(s: &CubeShape) -> Self {
+impl CubeOp {
+    /// This op from `s`, Min and Max still unset.
+    fn plain(s: &CubeShape) -> Self {
         let CubeShape {
             position: p,
             size,
@@ -434,7 +475,6 @@ impl From<&CubeShape> for CubeOp {
             max_y: 0.,
             max_z: 0.,
         }
-        .bounded()
     }
 }
 fn rounding_segments() -> u32 {
@@ -451,12 +491,10 @@ impl Default for CubeOp {
 impl TypedOp for CubeOp {
     /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
     /// version 1 names still read (Jason 2026-12-16).
-    const VERSION: u32 = 2;
-    fn link_values(
-        changes: &serde_json::Map<String, serde_json::Value>,
-        values: &mut serde_json::Value,
-    ) {
-        link_bounds(changes, values, true);
+    /// 3: Min and Max (lane 4); older values read them at their defaults.
+    const VERSION: u32 = 3;
+    fn upgrade(_version: u32, values: &mut serde_json::Value) {
+        fill_bounds(values, Self::default_bounds());
     }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let s = self.shape()?;
@@ -483,20 +521,20 @@ pub struct SphereOp {
     pub size_y: f64,
     #[serde(rename = "sizeZ")]
     pub size_z: f64,
-    /// Min and Max (lane 4): the lowest and highest corner, kept in step
-    /// with Position and Size (see [`link_bounds`]); older scenes have
-    /// none and get them on the next change.
-    #[serde(rename = "minX", default)]
+    /// Min and Max (lane 4): a side set away from its default places
+    /// that side instead of Position and Size (see [`placed`]); older
+    /// scenes have none and read them at their defaults.
+    #[serde(rename = "minX")]
     pub min_x: f64,
-    #[serde(rename = "minY", default)]
+    #[serde(rename = "minY")]
     pub min_y: f64,
-    #[serde(rename = "minZ", default)]
+    #[serde(rename = "minZ")]
     pub min_z: f64,
-    #[serde(rename = "maxX", default)]
+    #[serde(rename = "maxX")]
     pub max_x: f64,
-    #[serde(rename = "maxY", default)]
+    #[serde(rename = "maxY")]
     pub max_y: f64,
-    #[serde(rename = "maxZ", default)]
+    #[serde(rename = "maxZ")]
     pub max_z: f64,
     pub sides: u32,
     pub segments: u32,
@@ -552,8 +590,8 @@ impl SphereOp {
             return Err("Sphere Mode must be 0 (Globe), 1 (Quad Ball) or 2 (Tessellated)".into());
         }
         Ok(SphereShape {
-            position: vec3(self.cen_x, self.cen_y, self.cen_z, "Position")?,
-            radius: vec3(self.size_x, self.size_y, self.size_z, "Radius")?,
+            position: self.placed_position()?,
+            radius: self.placed_size("Radius")?,
             sides: self.sides,
             segments: self.segments,
             axis: axis_of(self.axis)?,
@@ -565,8 +603,9 @@ impl SphereOp {
         })
     }
 }
-impl From<&SphereShape> for SphereOp {
-    fn from(s: &SphereShape) -> Self {
+impl SphereOp {
+    /// This op from `s`, Min and Max still unset.
+    fn plain(s: &SphereShape) -> Self {
         let SphereShape {
             position: p,
             radius: r,
@@ -615,7 +654,6 @@ impl From<&SphereShape> for SphereOp {
             max_y: 0.,
             max_z: 0.,
         }
-        .bounded()
     }
 }
 impl Default for SphereOp {
@@ -626,8 +664,10 @@ impl Default for SphereOp {
 impl TypedOp for SphereOp {
     /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
     /// version 1 names still read (Jason 2026-12-16).
-    const VERSION: u32 = 2;
+    /// 3: Min and Max (lane 4); older values read them at their defaults.
+    const VERSION: u32 = 3;
     fn upgrade(version: u32, values: &mut serde_json::Value) {
+        fill_bounds(values, Self::default_bounds());
         // Version 1 saved Tessellated as 1 and Quad Ball as 2.
         if version < 2 {
             let swapped = match values["method"].as_u64() {
@@ -664,20 +704,20 @@ pub struct CylinderOp {
     pub size_y: f64,
     #[serde(rename = "sizeZ")]
     pub size_z: f64,
-    /// Min and Max (lane 4): the lowest and highest corner, kept in step
-    /// with Position and Size (see [`link_bounds`]); older scenes have
-    /// none and get them on the next change.
-    #[serde(rename = "minX", default)]
+    /// Min and Max (lane 4): a side set away from its default places
+    /// that side instead of Position and Size (see [`placed`]); older
+    /// scenes have none and read them at their defaults.
+    #[serde(rename = "minX")]
     pub min_x: f64,
-    #[serde(rename = "minY", default)]
+    #[serde(rename = "minY")]
     pub min_y: f64,
-    #[serde(rename = "minZ", default)]
+    #[serde(rename = "minZ")]
     pub min_z: f64,
-    #[serde(rename = "maxX", default)]
+    #[serde(rename = "maxX")]
     pub max_x: f64,
-    #[serde(rename = "maxY", default)]
+    #[serde(rename = "maxY")]
     pub max_y: f64,
-    #[serde(rename = "maxZ", default)]
+    #[serde(rename = "maxZ")]
     pub max_z: f64,
     pub sides: u32,
     pub segments: u32,
@@ -733,8 +773,8 @@ pub struct CylinderOp {
 impl CylinderOp {
     pub fn shape(&self) -> Result<CylinderShape> {
         Ok(CylinderShape {
-            position: vec3(self.cen_x, self.cen_y, self.cen_z, "Position")?,
-            radius: vec3(self.size_x, self.size_y, self.size_z, "Radius")?,
+            position: self.placed_position()?,
+            radius: self.placed_size("Radius")?,
             sides: self.sides,
             segments: self.segments,
             axis: axis_of(self.axis)?,
@@ -749,8 +789,9 @@ impl CylinderOp {
         })
     }
 }
-impl From<&CylinderShape> for CylinderOp {
-    fn from(s: &CylinderShape) -> Self {
+impl CylinderOp {
+    /// This op from `s`, Min and Max still unset.
+    fn plain(s: &CylinderShape) -> Self {
         let CylinderShape {
             position: p,
             radius: r,
@@ -797,7 +838,6 @@ impl From<&CylinderShape> for CylinderOp {
             max_y: 0.,
             max_z: 0.,
         }
-        .bounded()
     }
 }
 impl Default for CylinderOp {
@@ -808,12 +848,10 @@ impl Default for CylinderOp {
 impl TypedOp for CylinderOp {
     /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
     /// version 1 names still read (Jason 2026-12-16).
-    const VERSION: u32 = 2;
-    fn link_values(
-        changes: &serde_json::Map<String, serde_json::Value>,
-        values: &mut serde_json::Value,
-    ) {
-        link_bounds(changes, values, false);
+    /// 3: Min and Max (lane 4); older values read them at their defaults.
+    const VERSION: u32 = 3;
+    fn upgrade(_version: u32, values: &mut serde_json::Value) {
+        fill_bounds(values, Self::default_bounds());
     }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let s = self.shape()?;
@@ -886,20 +924,20 @@ pub struct ConeOp {
     pub size_y: f64,
     #[serde(rename = "sizeZ")]
     pub size_z: f64,
-    /// Min and Max (lane 4): the lowest and highest corner, kept in step
-    /// with Position and Size (see [`link_bounds`]); older scenes have
-    /// none and get them on the next change.
-    #[serde(rename = "minX", default)]
+    /// Min and Max (lane 4): a side set away from its default places
+    /// that side instead of Position and Size (see [`placed`]); older
+    /// scenes have none and read them at their defaults.
+    #[serde(rename = "minX")]
     pub min_x: f64,
-    #[serde(rename = "minY", default)]
+    #[serde(rename = "minY")]
     pub min_y: f64,
-    #[serde(rename = "minZ", default)]
+    #[serde(rename = "minZ")]
     pub min_z: f64,
-    #[serde(rename = "maxX", default)]
+    #[serde(rename = "maxX")]
     pub max_x: f64,
-    #[serde(rename = "maxY", default)]
+    #[serde(rename = "maxY")]
     pub max_y: f64,
-    #[serde(rename = "maxZ", default)]
+    #[serde(rename = "maxZ")]
     pub max_z: f64,
     pub sides: u32,
     pub segments: u32,
@@ -958,8 +996,8 @@ impl ConeOp {
         )?;
         Ok(ConeParameters {
             falloff: self.drive()?,
-            position: vec3(self.cen_x, self.cen_y, self.cen_z, "Position")?,
-            size: vec3(self.size_x, self.size_y, self.size_z, "Size")?,
+            position: self.placed_position()?,
+            size: self.placed_size("Size")?,
             axis: axis_of(self.axis)?,
             sides: self.sides,
             segments: self.segments,
@@ -976,8 +1014,9 @@ impl ConeOp {
         })
     }
 }
-impl From<&ConeParameters> for ConeOp {
-    fn from(c: &ConeParameters) -> Self {
+impl ConeOp {
+    /// This op from `c`, Min and Max still unset.
+    fn plain(c: &ConeParameters) -> Self {
         let ConeParameters {
             falloff,
             position: p,
@@ -1031,7 +1070,6 @@ impl From<&ConeParameters> for ConeOp {
             flip_plane: *flip_plane,
             bulge: *bulge,
         }
-        .bounded()
     }
 }
 impl Default for ConeOp {
@@ -1042,12 +1080,10 @@ impl Default for ConeOp {
 impl TypedOp for ConeOp {
     /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
     /// version 1 names still read (Jason 2026-12-16).
-    const VERSION: u32 = 2;
-    fn link_values(
-        changes: &serde_json::Map<String, serde_json::Value>,
-        values: &mut serde_json::Value,
-    ) {
-        link_bounds(changes, values, false);
+    /// 3: Min and Max (lane 4); older values read them at their defaults.
+    const VERSION: u32 = 3;
+    fn upgrade(_version: u32, values: &mut serde_json::Value) {
+        fill_bounds(values, Self::default_bounds());
     }
     fn field_unavailable(key: &str, values: &serde_json::Value) -> Option<String> {
         edge_weight_unavailable(key, values)
@@ -1087,20 +1123,20 @@ pub struct CapsuleOp {
     pub size_y: f64,
     #[serde(rename = "sizeZ")]
     pub size_z: f64,
-    /// Min and Max (lane 4): the lowest and highest corner, kept in step
-    /// with Position and Size (see [`link_bounds`]); older scenes have
-    /// none and get them on the next change.
-    #[serde(rename = "minX", default)]
+    /// Min and Max (lane 4): a side set away from its default places
+    /// that side instead of Position and Size (see [`placed`]); older
+    /// scenes have none and read them at their defaults.
+    #[serde(rename = "minX")]
     pub min_x: f64,
-    #[serde(rename = "minY", default)]
+    #[serde(rename = "minY")]
     pub min_y: f64,
-    #[serde(rename = "minZ", default)]
+    #[serde(rename = "minZ")]
     pub min_z: f64,
-    #[serde(rename = "maxX", default)]
+    #[serde(rename = "maxX")]
     pub max_x: f64,
-    #[serde(rename = "maxY", default)]
+    #[serde(rename = "maxY")]
     pub max_y: f64,
-    #[serde(rename = "maxZ", default)]
+    #[serde(rename = "maxZ")]
     pub max_z: f64,
     pub sides: u32,
     pub segments: u32,
@@ -1156,8 +1192,8 @@ impl CapsuleOp {
         finite(&[self.end_size, self.bulge], "End Size and Bulge")?;
         Ok(CapsuleParameters {
             falloff: self.drive()?,
-            position: vec3(self.cen_x, self.cen_y, self.cen_z, "Position")?,
-            radius: vec3(self.size_x, self.size_y, self.size_z, "Radius")?,
+            position: self.placed_position()?,
+            radius: self.placed_size("Radius")?,
             sides: self.sides,
             segments: self.segments,
             end_segments: self.end_segments,
@@ -1171,8 +1207,9 @@ impl CapsuleOp {
         .normalized())
     }
 }
-impl From<&CapsuleParameters> for CapsuleOp {
-    fn from(c: &CapsuleParameters) -> Self {
+impl CapsuleOp {
+    /// This op from `c`, Min and Max still unset.
+    fn plain(c: &CapsuleParameters) -> Self {
         let CapsuleParameters {
             falloff,
             position: p,
@@ -1221,7 +1258,6 @@ impl From<&CapsuleParameters> for CapsuleOp {
             compensation: common.uv_compensation,
             gaps: common.uv_gaps / 100.,
         }
-        .bounded()
     }
 }
 impl Default for CapsuleOp {
@@ -1232,12 +1268,10 @@ impl Default for CapsuleOp {
 impl TypedOp for CapsuleOp {
     /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
     /// version 1 names still read (Jason 2026-12-16).
-    const VERSION: u32 = 2;
-    fn link_values(
-        changes: &serde_json::Map<String, serde_json::Value>,
-        values: &mut serde_json::Value,
-    ) {
-        link_bounds(changes, values, false);
+    /// 3: Min and Max (lane 4); older values read them at their defaults.
+    const VERSION: u32 = 3;
+    fn upgrade(_version: u32, values: &mut serde_json::Value) {
+        fill_bounds(values, Self::default_bounds());
     }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let p = self.parameters()?;
@@ -1431,20 +1465,20 @@ pub struct EllipsoidOp {
     pub size_y: f64,
     #[serde(rename = "sizeZ")]
     pub size_z: f64,
-    /// Min and Max (lane 4): the lowest and highest corner, kept in step
-    /// with Position and Size (see [`link_bounds`]); older scenes have
-    /// none and get them on the next change.
-    #[serde(rename = "minX", default)]
+    /// Min and Max (lane 4): a side set away from its default places
+    /// that side instead of Position and Size (see [`placed`]); older
+    /// scenes have none and read them at their defaults.
+    #[serde(rename = "minX")]
     pub min_x: f64,
-    #[serde(rename = "minY", default)]
+    #[serde(rename = "minY")]
     pub min_y: f64,
-    #[serde(rename = "minZ", default)]
+    #[serde(rename = "minZ")]
     pub min_z: f64,
-    #[serde(rename = "maxX", default)]
+    #[serde(rename = "maxX")]
     pub max_x: f64,
-    #[serde(rename = "maxY", default)]
+    #[serde(rename = "maxY")]
     pub max_y: f64,
-    #[serde(rename = "maxZ", default)]
+    #[serde(rename = "maxZ")]
     pub max_z: f64,
     pub sides: u32,
     pub segments: u32,
@@ -1499,8 +1533,8 @@ impl EllipsoidOp {
         )?;
         Ok(EllipsoidParameters {
             falloff: self.drive()?,
-            position: vec3(self.cen_x, self.cen_y, self.cen_z, "Position")?,
-            radius: vec3(self.size_x, self.size_y, self.size_z, "Radius")?,
+            position: self.placed_position()?,
+            radius: self.placed_size("Radius")?,
             sides: self.sides,
             segments: self.segments,
             polygon: pick(&POLYGONS, self.pol_type, "Polygon Type")?,
@@ -1518,8 +1552,9 @@ impl EllipsoidOp {
         .normalized())
     }
 }
-impl From<&EllipsoidParameters> for EllipsoidOp {
-    fn from(e: &EllipsoidParameters) -> Self {
+impl EllipsoidOp {
+    /// This op from `e`, Min and Max still unset.
+    fn plain(e: &EllipsoidParameters) -> Self {
         let EllipsoidParameters {
             falloff,
             position: p,
@@ -1574,7 +1609,6 @@ impl From<&EllipsoidParameters> for EllipsoidOp {
             flip_plane: *flip_plane,
             hole_size: *hole_size,
         }
-        .bounded()
     }
 }
 fn default_hole_size() -> f64 {
@@ -1588,12 +1622,10 @@ impl Default for EllipsoidOp {
 impl TypedOp for EllipsoidOp {
     /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
     /// version 1 names still read (Jason 2026-12-16).
-    const VERSION: u32 = 2;
-    fn link_values(
-        changes: &serde_json::Map<String, serde_json::Value>,
-        values: &mut serde_json::Value,
-    ) {
-        link_bounds(changes, values, false);
+    /// 3: Min and Max (lane 4); older values read them at their defaults.
+    const VERSION: u32 = 3;
+    fn upgrade(_version: u32, values: &mut serde_json::Value) {
+        fill_bounds(values, Self::default_bounds());
     }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let p = self.parameters()?;
@@ -2262,7 +2294,9 @@ mod tests {
             "prim.ellipsoid.item",
         ] {
             let def = table.iter().find(|d| d.id() == id).unwrap();
-            assert_eq!(def.version(), 2, "{id}");
+            // 3 once Min and Max came (all but the Torus).
+            let want = if id == "prim.toroid.item" { 2 } else { 3 };
+            assert_eq!(def.version(), want, "{id}");
             let new = def.defaults();
             let mut old = new.clone();
             let map = old.as_object_mut().unwrap();
