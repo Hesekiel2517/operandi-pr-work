@@ -527,10 +527,12 @@ impl crate::Operandi {
         changed |= state.scheme_actions(ui, &current);
         // UIC-116: each file action fills its own field-column row.
         let import = option_row::button(ui, "Import…")
-            .on_hover_text("Import…\nLoad a color scheme from a JSON file")
+            .on_hover_text(
+                "Import…\nLoad a color scheme from an XML file (or an older JSON export)",
+            )
             .clicked();
         let export = option_row::button(ui, "Export…")
-            .on_hover_text("Export…\nWrite all current colors to a JSON file")
+            .on_hover_text("Export…\nWrite the current colors to an XML file to keep or share")
             .clicked();
         let (saved, save_status) = state.scheme_name_row(ui, &dir);
         let folder = (import || export).then(|| crate::file_chooser::split(paths.open_dialog()).0);
@@ -606,7 +608,7 @@ impl crate::Operandi {
             return;
         }
         let name = format!(
-            "{}.json",
+            "{}.xml",
             self.preferences_ui
                 .scheme
                 .as_ref()
@@ -642,10 +644,10 @@ impl crate::Operandi {
     pub(crate) fn import_color_scheme(&mut self, source: &std::path::Path) {
         let paths = self.environment.paths();
         let message = match color_theme::import_scheme(source, &paths.color_schemes()) {
-            Ok((scheme, colors, count)) => {
-                let noun = if count == 1 { "color" } else { "colors" };
-                let message = format!("Loaded {count} {noun} into \"{}\".", scheme.name());
-                self.preferences_ui.select_scheme(scheme, colors);
+            Ok(imported) => {
+                let message = import_message(&imported);
+                self.preferences_ui
+                    .select_scheme(imported.scheme, imported.colors);
                 self.preferences_ui.schemes = None;
                 self.preferences_ui.save_name = None;
                 let file =
@@ -660,11 +662,16 @@ impl crate::Operandi {
         self.color_status(message);
     }
 
+    /// Export… writes XML (Jason 2026-12-16); a typed name without an
+    /// extension gets `.xml`.
     pub(crate) fn export_color_scheme(&mut self, mut path: std::path::PathBuf) {
         if path.extension().is_none() {
-            path.set_extension("json");
+            path.set_extension("xml");
         }
-        let message = match color_theme::export_scheme(&path) {
+        // The name inside the file is the one typed in the Save panel, so
+        // a renamed copy of a built-in scheme imports under its new name.
+        let name = path.file_stem().and_then(|s| s.to_str()).map(str::to_owned);
+        let message = match crate::settings::color_scheme_xml::export(&path, name.as_deref()) {
             Ok(()) => "Exported the current colors.".to_owned(),
             Err(error) => format!("Could not export the color scheme: {error}"),
         };
@@ -851,6 +858,25 @@ impl PreferencesUi {
             Err(error) => (false, Some(format!("Could not save the scheme: {error}"))),
         }
     }
+}
+
+/// "Loaded 40 colors into "Name"." plus how many entries were skipped.
+fn import_message(imported: &color_theme::Imported) -> String {
+    let plural = |n: usize| if n == 1 { "color" } else { "colors" };
+    let mut message = format!(
+        "Loaded {} {} into \"{}\".",
+        imported.count,
+        plural(imported.count),
+        imported.scheme.name()
+    );
+    if imported.skipped > 0 {
+        message.push_str(&format!(
+            " Skipped {} unknown {}; the rest keep their defaults.",
+            imported.skipped,
+            plural(imported.skipped)
+        ));
+    }
+    message
 }
 
 /// One section per colour group (UIC-105), each with its own Reset
