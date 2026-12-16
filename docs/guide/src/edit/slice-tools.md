@@ -72,6 +72,7 @@ that axis. Drawing a cut in a view sets **Axis** to that view's axis.
    colour when the pointer is on it.
 5. Press **Q** to keep the cut.
 
+A vertex or edge under the pointer highlights before you click.
 A click near a point uses that point, so the cut runs right through it.
 Drag a point on an edge to slide it along the edge. It slides all the way
 to either end; there the cut goes through the point already at that end,
