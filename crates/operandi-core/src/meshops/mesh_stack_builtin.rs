@@ -190,7 +190,13 @@ impl MirrorOp {
         };
         Ok(crate::duplicate::Mirror {
             axis: self.axis as usize,
-            angle: self.angle.to_degrees(),
+            // Free Rotation ignores Angle (measured, research
+            // cf_mir_frot_*.json); Angle only turns an Axis plane.
+            angle: if self.frot == 0 {
+                self.angle.to_degrees()
+            } else {
+                0.
+            },
             mode,
             center,
             left,
