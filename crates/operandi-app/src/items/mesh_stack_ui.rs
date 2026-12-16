@@ -507,7 +507,10 @@ fn rule_kind_rows(
         | SelKind::VertexMapValue { .. }
         | SelKind::Falloff { .. }
         | SelKind::ConditionalLoop(..) => other_rule_rows(ui, kind, active_falloff),
-        SelKind::GrowShrink { .. } | SelKind::BoundaryEdges {} => reshape_rows(ui, kind),
+        SelKind::GrowShrink { .. }
+        | SelKind::BoundaryEdges {}
+        | SelKind::Loop {}
+        | SelKind::Ring {} => reshape_rows(ui, kind),
         _ => measure_rule_rows(ui, kind),
     }
 }
@@ -682,6 +685,20 @@ fn reshape_rows(ui: &mut Ui, kind: &mut SelKind) {
             rows::note(
                 ui,
                 "The outline of the polygons selected below: edges with one selected polygon.",
+            );
+        }
+        SelKind::Loop {} => {
+            rows::note(
+                ui,
+                "Adds the loops through the selection below: polygon loops, edge loops, \
+                 or the loops of edges whose two points are selected.",
+            );
+        }
+        SelKind::Ring {} => {
+            rows::note(
+                ui,
+                "Adds the rings through the selected edges below (or edges whose two points \
+                 are selected). Polygons pass through unchanged.",
             );
         }
         _ => {}
@@ -922,6 +939,7 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "pmodel.partTag.item" => "tag-part",
         "setvmap.subd.item" => "edge-crease",
         "hardedge.meshop.item" | "hardedgeconvert.meshop.item" => "harden-normals",
+        "freeze.meshop.item" => "freeze",
         "assignselectionset.meshop.item" => "tag-selection-set",
         "symmetry.tool.item" => "symmetry",
         "pmodel.workplane.item" => "workplane",
