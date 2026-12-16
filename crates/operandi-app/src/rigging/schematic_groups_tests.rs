@@ -579,7 +579,7 @@ fn ng127e_a_cut_beside_a_group_port_keeps_the_port_with_its_other_side() {
             assert!(kept[0].targets.is_empty());
         } else {
             assert!(kept[0].source.is_none());
-            assert_eq!(kept[0].targets, [target.clone()]);
+            assert_eq!(kept[0].targets, std::slice::from_ref(&target));
         }
     }
 }

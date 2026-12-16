@@ -367,7 +367,7 @@ fn lines(model: &Schematic, a: &End, b: &End) -> std::result::Result<Vec<String>
         } if !port.input => {
             let targets = &port.targets;
             if let Some(old) = &port.source {
-                out.extend(unwire(model, old, &targets));
+                out.extend(unwire(model, old, targets));
             }
             for t in targets {
                 out.push(connect(model, &source, t)?);

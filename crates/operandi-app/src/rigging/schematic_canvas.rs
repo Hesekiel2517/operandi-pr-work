@@ -764,33 +764,11 @@ impl Operandi {
                         model, from_key, &out.port, to_key, &inp.port, pointer, lines,
                     );
                 }
-                // NG-127e: a wire let go on a group's bank makes a port
-                // there, wired to it.
                 CanvasEvent::WireDropped {
                     from,
                     lifted: None,
                     drop: WireDrop::Empty,
-                } if let Some((frame, input)) = &shown.hover.bank
-                    && let Some(g) = operandi_core::rigging::graph_groups::parse_key(&frame.0) =>
-                {
-                    match self.schematic_bank_drop(page, view, (from, g, *input)) {
-                        Ok(more) => lines.extend(more),
-                        Err(e) => self.status = e,
-                    }
-                }
-                // NG-188: an output's wire let go on empty background
-                // offers a new nodegraph port; NG-189: an input's lists
-                // the ports it can use.
-                CanvasEvent::WireDropped {
-                    from,
-                    lifted: None,
-                    drop: WireDrop::Empty,
-                } if operandi_core::rigging::graph_ports::parse_key(&from.node.0).is_none() => {
-                    if let Some(at) = shown.response.ctx.input(|i| i.pointer.latest_pos()) {
-                        self.schematic_port_draft(from, at, shown.transform);
-                        self.schematic_port_choice_open(from, at, shown.transform);
-                    }
-                }
+                } => self.schematic_empty_drop(shown, view, page, from, lines),
                 CanvasEvent::Clicked(hits) if !stub_double => {
                     let at = shown.response.hover_pos();
                     // A click while the channel menu is open only closes
@@ -860,6 +838,36 @@ impl Operandi {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// A wire let go on no port: on a group's bank it makes a port there,
+    /// wired to it (NG-127e); elsewhere an output's offers a new
+    /// nodegraph port (NG-188) and an input's lists the ports it can use
+    /// (NG-189).
+    fn schematic_empty_drop(
+        &mut self,
+        shown: &CanvasOutput,
+        view: &PageView,
+        page: PageId,
+        from: &PortRef,
+        lines: &mut Vec<String>,
+    ) {
+        if let Some((frame, input)) = &shown.hover.bank
+            && let Some(g) = operandi_core::rigging::graph_groups::parse_key(&frame.0)
+        {
+            match self.schematic_bank_drop(page, view, (from, g, *input)) {
+                Ok(more) => lines.extend(more),
+                Err(e) => self.status = e,
+            }
+            return;
+        }
+        if operandi_core::rigging::graph_ports::parse_key(&from.node.0).is_some() {
+            return;
+        }
+        if let Some(at) = shown.response.ctx.input(|i| i.pointer.latest_pos()) {
+            self.schematic_port_draft(from, at, shown.transform);
+            self.schematic_port_choice_open(from, at, shown.transform);
         }
     }
 

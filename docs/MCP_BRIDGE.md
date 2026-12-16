@@ -1109,21 +1109,23 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `name` (string): The group's name (Group, Group 2... by default).
 - **`operandi.graph.ungroup`** — Ungroup, one undo step: the group's nodes and groups go back where the group was. The wires never change (NG-57).
   - `group` (string, required): The group: group:<id> or its id.
-- **`operandi.graph.groupPortAdd`** — Add a kept group port, one undo step: an input (with the member inputs it feeds, and the outside output wired to it, if any) or an output (with the member output that feeds it, if any). Graph data only: the rig's wires are added by their own commands.
+- **`operandi.graph.groupPortAdd`** — Add a kept group port, one undo step: an input (with the member inputs it feeds, and the outside output wired to it, if any) or an output (with the member output that feeds it and the outside inputs it feeds, if any). Graph data only: the rig's wires are added by their own commands.
   - `group` (string, required): The group: group:<id> or its id.
   - `side` (string): input (the default) or output.
-  - `name` (string): The port's name (its channel by default).
+  - `name` (string): The port's name; none: the name of the node it's wired to inside the group, else outside, else none.
   - `source` (string): The output it carries: node|channel (outside for an input, a member's for an output).
   - `feeds` (string): An input's member inputs, node|channel, comma-separated.
+  - `targets` (string): An output's outside inputs, node|channel, comma-separated.
 - **`operandi.graph.groupPortRemove`** — Remove the kept port, one undo step. Graph data only: the rig wires through it are removed by their own commands.
   - `group` (string, required): The group: group:<id> or its id.
   - `port` (string, required): The port: #<id>.
 - **`operandi.graph.groupPortSet`** — Change the port, one undo step: a worked-out port (named by its source) becomes a kept one the first time. Graph data only.
   - `group` (string, required): The group: group:<id> or its id.
   - `port` (string, required): The port: #<id>, or a worked-out port's source node|channel.
-  - `name` (string): A new name.
+  - `name` (string): A new name; empty goes back to the name of what it's wired to.
   - `source` (string): The output it carries, node|channel; empty clears it.
   - `feeds` (string): An input's member inputs, node|channel, comma-separated (replaces the list).
+  - `targets` (string): An output's outside inputs, node|channel, comma-separated (replaces the list).
   - `index` (integer): Its new place among the ports on its side, from 0.
 - **`operandi.graph.groupRename`** — Rename the group, one undo step. Refused when the name is empty.
   - `group` (string, required): The group: group:<id> or its id.
