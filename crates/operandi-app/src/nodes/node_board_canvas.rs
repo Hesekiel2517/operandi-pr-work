@@ -145,6 +145,7 @@ pub(crate) fn board_canvas(
         nav: &SimpleNav,
         accepts: &accepts,
         tool: None,
+        outside_wire: None,
     };
     // Value cells and padlocks are drawn with each box, so a box above
     // covers them as it covers the box (as the board did before the move).
@@ -311,6 +312,7 @@ pub(crate) fn board_model(board: &Board, selected: Option<&str>) -> CanvasModel 
         boxes,
         wires,
         stubs,
+        links: vec![],
     }
 }
 
@@ -337,6 +339,8 @@ fn board_box(board: &Board, b: &NodeBox, at: Pos2, selected: bool) -> CanvasBox 
         .enumerate()
         .map(|(k, name)| output_port(b, k, name));
     CanvasBox {
+        display: Default::default(),
+        raised: false,
         id: BoxId::new(b.name.clone()),
         rect: [at.x, at.y, NODE_W, box_height(b)],
         ports: inputs.chain(outputs).collect(),
@@ -344,6 +348,7 @@ fn board_box(board: &Board, b: &NodeBox, at: Pos2, selected: bool) -> CanvasBox 
         title: b.title.clone(),
         header_h: HEADER_H,
         look: BoxLook {
+            strip: None,
             fill: theme::panel().gamma_multiply(fade.max(FILL_MIN)),
             header: Some(header),
             outline: theme::text().gamma_multiply(OUTLINE_TINT),
@@ -387,6 +392,7 @@ fn input_port(board: &Board, b: &NodeBox, k: usize, s: &Socket) -> Port {
         theme::text().gamma_multiply(UNTARGETED_PORT)
     };
     Port {
+        shape: Default::default(),
         name: s.name.clone(),
         side: Side::Input,
         y: row_y(k),
@@ -395,6 +401,9 @@ fn input_port(board: &Board, b: &NodeBox, k: usize, s: &Socket) -> Port {
         colour,
         drag,
         drops_ignored: s.target.is_none(),
+        removable: false,
+        declared: false,
+        button: false,
     }
 }
 
@@ -408,6 +417,7 @@ fn output_port(b: &NodeBox, k: usize, name: &str) -> Port {
         _ => PortDrag::None,
     };
     Port {
+        shape: Default::default(),
         name: name.to_string(),
         side: Side::Output,
         y: row_y(k),
@@ -416,6 +426,9 @@ fn output_port(b: &NodeBox, k: usize, name: &str) -> Port {
         colour: theme::text(),
         drag,
         drops_ignored: true,
+        removable: false,
+        declared: false,
+        button: false,
     }
 }
 
@@ -535,6 +548,8 @@ fn act_on_events(
             CanvasEvent::Marked { .. }
             | CanvasEvent::Cut { .. }
             | CanvasEvent::MovedWith { .. } => {}
+            // The board's ports aren't removable (NG-128b is the rig's).
+            CanvasEvent::RemovePort(_) => {}
         }
     }
 }

@@ -44,7 +44,7 @@ mod uv_layers;
 mod uv_partners;
 mod uv_patch;
 
-use uv_partners::{PickSides, UvMark};
+use uv_partners::UvMark;
 
 /// Existing UV seam tolerance, in UV units.
 const UV_SEAM_TOLERANCE: f64 = 1e-6;
@@ -121,7 +121,6 @@ pub(super) struct UvView {
     /// Box Transform's box as last worked out (corners, pivot), for
     /// painting.
     pub(super) box_now: Option<([DVec2; 4], DVec2)>,
-    edge_picks: std::rc::Rc<std::cell::RefCell<PickSides>>,
     /// This frame's click is the second of a double-click (#754).
     double_click: bool,
 }
@@ -250,7 +249,6 @@ impl Default for UvView {
             tweak_hover: None,
             tweak_clicked: None,
             box_now: None,
-            edge_picks: Default::default(),
             double_click: false,
         }
     }
@@ -944,6 +942,8 @@ impl Operandi {
             } else {
                 Drag::Pan { last: at }
             }
+        } else if !self.uv_start_armed_tool(r, uv, at) {
+            Drag::Nothing
         } else if self.uv_tool_is(Tool::Tweak) {
             // UVT-131: press on a UV element and drag it; a press on a
             // clicked element's handles drags that one (UVT-Q13).
@@ -1048,6 +1048,24 @@ impl Operandi {
             self.uv_paint_at(r, uv, at, remove);
             Drag::Paint { remove }
         }
+    }
+
+    /// #1491, UIC-77 + UIC-329: a tool picked with Click to Start on is
+    /// only armed; the press in a UV view is its starting click, as a
+    /// press in a 3D view is, so the same drag then drives it. The click
+    /// lands on the UV plane. False when the click couldn't start it (the
+    /// status line says why).
+    fn uv_start_armed_tool(&mut self, r: Rect, uv: &UvView, at: Pos2) -> bool {
+        let Some(tool) = self.editor.armed_tool() else {
+            return true;
+        };
+        if !operandi_core::uv_pipe::runs_on_uvs(tool) || !self.uv_tool_live() {
+            return true;
+        }
+        self.run_ok(Command::ToolClick {
+            point: uv.to_uv(r, at).extend(0.),
+            plane: operandi_core::uv_pipe::UV_WORK_PLANE,
+        })
     }
 
     fn uv_begin_secondary_drag(&mut self, r: Rect, uv: &UvView, at: Pos2) -> Drag {
@@ -1559,14 +1577,12 @@ impl Operandi {
             how,
             over_skipped_mesh: false,
         });
+        if let Some(before) = before {
+            self.remember_uv_edge_picks(map, before, how, hit);
+        }
         self.run(Command::EndSelection { cancel: false });
         if !uv.double_click {
             self.finish_polygon_click();
-        }
-        if let Some(before) = before {
-            uv.edge_picks
-                .borrow_mut()
-                .record(map, &before, &self.editor.scene.selection, how, hit);
         }
         if uv.double_click && hit.is_some() && !remove {
             self.uv_island_double_click(Command::Selection(SelectionOperation::Connected));
@@ -1631,13 +1647,7 @@ impl Operandi {
                     over_skipped_mesh: false,
                 });
                 if let (Some(before), Some(map)) = (before, edge_map) {
-                    uv.edge_picks.borrow_mut().record(
-                        map,
-                        &before,
-                        &self.editor.scene.selection,
-                        how,
-                        [(hit, face)],
-                    );
+                    self.remember_uv_edge_picks(map, before, how, [(hit, face)]);
                 }
             }
         }
@@ -1715,16 +1725,39 @@ impl Operandi {
                 over_skipped_mesh: false,
             });
         }
-        self.run(Command::EndSelection { cancel: false });
         if let Some(before) = before {
-            uv.edge_picks.borrow_mut().record(
-                map,
-                &before,
-                &self.editor.scene.selection,
-                how,
-                hits,
-            );
+            self.remember_uv_edge_picks(map, before, how, hits);
         }
+        self.run(Command::EndSelection { cancel: false });
+    }
+
+    /// Keep the UV side on the scene selection so every Move and Sew entry
+    /// point uses the same pick (UIC-160).
+    fn remember_uv_edge_picks(
+        &mut self,
+        map: String,
+        mut before: operandi_core::Selection,
+        how: ClickHow,
+        hits: impl IntoIterator<Item = (Component, u32)>,
+    ) {
+        let previous = if how != ClickHow::Replace && before.uv_edge_picks(&map).is_some() {
+            before.uv_edge_picks.take()
+        } else {
+            None
+        };
+        let hits = hits
+            .into_iter()
+            .filter_map(|(component, face)| match component {
+                Component::Edge(a, b) => Some(((a.min(b), a.max(b)), face)),
+                _ => None,
+            })
+            .collect();
+        self.run(Command::RememberUvEdgePicks {
+            map,
+            previous,
+            remove: how == ClickHow::Remove,
+            hits,
+        });
     }
 
     /// A UV view lasso in Vertex mode: Shift adds, Ctrl removes, plain
@@ -1978,8 +2011,7 @@ impl Operandi {
             &[]
         };
 
-        let picks = uv.edge_picks.borrow();
-        let picks = picks.active(&data.key.map, sel);
+        let picks = sel.uv_edge_picks(&data.key.map).map(std::sync::Arc::as_ref);
         let (selected, partner) = (palette::selection(), palette::uv_seam_partner());
         uv_partners::selection_marks(&data.geometry, points, sel, picks, |mark, paired| {
             let colour = if paired { partner } else { selected };

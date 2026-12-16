@@ -48,10 +48,42 @@ editor uses yet, which fails the build once it is no longer needed.
   `group_moves` (a selected box drags the selection; Shift and Cmd+Shift
   drag chains, reported as `MovedWith` before the dragged box's
   `MoveEnded`) and `middle_cuts`. Only the rig Schematic opts in so far.
-- `paint.rs`: drawing.
+- `dots.rs` (node graph 1.5, #1387): where a box's port dots sit.
+  Expanded boxes keep their rows; a `Display::Compact` box gets one dot
+  per edge that has wires, on the edge facing its neighbours (free sides,
+  NG-77, inputs only on upstream edges), a hollow dot on the default
+  edge for each `Port::declared` port with no wire, plus the hover fan (`Fan`,
+  NG-78) of every port, or the ports that accept the wire being drawn:
+  a fan port with a dot on the box gets a fan dot on top of it (the
+  painter labels it), the others are buttons under the box (`Dot::button`,
+  the "+" affordances). `CanvasInput::outside_wire` fans and hovers for a
+  wire the level drags from outside the canvas (the rig's channel menu).
+  `ScreenGeometry::with_fan` / `port_dot` / `end_dot` read them; a wire
+  leaves straight out of its dot's edge (`curve_between`, NG-130).
+- `paint.rs`: drawing. `paint_fan.rs` draws the fan's pills, the
+  remove ✕ marks and the raised (expanded) box's shadow; `port_looks.rs` gives each port type a
+  colour and dot shape (placeholder colours, NG-110).
 
 ## Gotchas
 
+- `PortDrag::Hold` makes a press on a port do nothing on the canvas
+  until it is let go (`Gesture::Hold`): the level acts on the press
+  itself (the rig's "+" opens its channel menu under the pointer). While
+  a press that began on the canvas is held, the fan follows the press
+  point, not the pointer, so a menu the press opened over the canvas
+  doesn't take the fan (and the pressed fan dot) away before the drag
+  starts.
+
+- The ✕ that removes a port (`Port::removable`, NG-128b) is hit-tested
+  from where the *last* frame drew it (`CanvasState::marks`, returned by
+  `paint`): only the painter knows a pill's width. A click there comes
+  back as `CanvasEvent::RemovePort` instead of `Clicked`, and the fan
+  stays up while the pointer is on one of its pills or marks.
+
+- Compact layout is opt-in: `CanvasStyle::port_fan` turns the fan on and
+  only boxes marked `Display::Compact` lay out free-side dots. Only the
+  rig Schematic does so far. Sides change only after a drop (NG-79): the
+  dots are laid out from the model's page positions, not the drag's.
 - Every `MoveStarted` gets exactly one `MoveEnded`, and every wire drag
   one `WireDropped`, finished or cancelled. A cancelled move means "put
   the box back at `from`".
@@ -80,3 +112,8 @@ editor uses yet, which fails the build once it is no longer needed.
 board's options, each on and off), `style_tests.rs` and `canvas_tests.rs`
 (real egui input, and drawing odd models), `marking_tests.rs` (selection
 drags, the cut line and chain drags).
+
+- `Display::Pin` is a box drawn as nothing but its dot, centred on the
+  edge the flow gives its side; the level paints its label in the box
+  extras. `CanvasModel::links` are dashed links painted under the wires
+  between two boxes (nodegraph port links, NG-127d).

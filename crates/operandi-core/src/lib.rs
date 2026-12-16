@@ -81,9 +81,10 @@ pub use align_tools::{
 };
 #[allow(unused_imports)]
 pub use curve_tools::{
-    contour, curve_boolean, curve_commands, curve_convert, curve_edit, curve_fit, curve_ops,
-    curves, patch, patch_live, path_tools, pen, pen_interactive, sketch, sketch_extrude,
-    solid_sketch_editor, solid_sketch_store, solid_sketch_symmetry, text, topology_pen,
+    contour, curve_boolean, curve_commands, curve_convert, curve_edge_pieces, curve_edit,
+    curve_fit, curve_ops, curves, patch, patch_live, path_tools, pen, pen_interactive, sketch,
+    sketch_extrude, solid_sketch_editor, solid_sketch_store, solid_sketch_symmetry, text,
+    topology_pen,
 };
 mod commands;
 #[allow(unused_imports)]
@@ -121,10 +122,11 @@ pub use meshops::volume_stack;
 pub use meshops::{
     eval_build, eval_graph, eval_state, evaluate, generator_ops, mesh_stack, mesh_stack_deform,
     mesh_stack_editor, mesh_stack_items, mesh_stack_selection, mesh_stack_tools, meshop_cage,
-    meshop_cage_commands, meshop_conditional_loop, meshop_curve_source, meshop_deformer_influence,
-    meshop_lattice, meshop_screw, meshop_selection, meshop_selection_items, meshop_tool_chain,
-    meshop_tool_pipe, meshop_types, meshop_uv_transform, meshop_wrap, procedural, screw_parts,
-    script_mesh, splat_stack,
+    meshop_cage_commands, meshop_channels, meshop_conditional_loop, meshop_curve_source,
+    meshop_deformer_influence, meshop_effector, meshop_effector_controls, meshop_lattice,
+    meshop_screw, meshop_selection, meshop_selection_items, meshop_tool_chain, meshop_tool_pipe,
+    meshop_types, meshop_uv_transform, meshop_wrap, procedural, screw_parts, script_mesh,
+    splat_stack,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{
@@ -178,6 +180,7 @@ pub use unit_insert::UnitShape;
 mod render;
 #[allow(unused_imports)]
 pub(crate) use render::environment_channels;
+pub use render::ocio_config;
 #[allow(unused_imports)]
 pub use render::{
     backdrop, camera_light, camera_light_defaults, camera_props, environment,
@@ -296,7 +299,7 @@ pub use editor_color::EditorColor;
 pub use polygon_part::*;
 pub use polygon_unify::*;
 pub use tag_selection::{TagRegion, TagSelection};
-mod rigging;
+pub mod rigging;
 #[allow(unused_imports)]
 pub use rigging::{
     acs3_biped, acs3_controllers, acs3_ik, acs3_ikfk, acs3_links, acs3_panels, acs3_spline_spine,

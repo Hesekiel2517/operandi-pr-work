@@ -1,8 +1,9 @@
 //! Draws a frame: background, wires, stubs, boxes with their ports, then
 //! whatever the gesture in progress shows. Colours come from the model
 //! (each box, port and wire) and from `PaintStyle` (the canvas's own).
+use super::dots::Edge;
 use super::geometry::ScreenGeometry;
-use super::model::{BoxId, CanvasBox, PortRef, Side, Stub};
+use super::model::{BoxId, CanvasBox, Display, DotShape, PortRef, Side, Stub};
 use super::style::{
     CanvasStyle, HeaderCorners, PaintStyle, StubColour, StubRing, StubStyle, TitleAt,
 };
@@ -36,6 +37,8 @@ pub(crate) enum Overlay {
     Wire {
         from: Pos2,
         side: Side,
+        /// The edge its dot sits on: the wire leaves straight out of it.
+        edge: Edge,
         to: Pos2,
         refused: bool,
     },
@@ -53,6 +56,65 @@ pub(crate) enum Overlay {
     },
 }
 
+/// Port links' look (NG-127d): width, dash and gap in page units; how far
+/// their colour goes from the background towards white (10%, the same
+/// tint; Sylvain, 2026-12-16); and how many straight pieces draw a curve.
+const LINK_WIDTH: f32 = 4.;
+const LINK_DASH: f32 = 9.;
+const LINK_GAP: f32 = 6.;
+const LINK_LIGHTER: f32 = 0.1;
+const LINK_STEPS: usize = 32;
+
+/// `c` a fraction `t` of the way to white, keeping its tint.
+fn lighter(c: Color32, t: f32) -> Color32 {
+    let up = |v: u8| (v as f32 + (255. - v as f32) * t).round() as u8;
+    Color32::from_rgb(up(c.r()), up(c.g()), up(c.b()))
+}
+
+/// Points along a cubic curve, for a dashed line that follows it.
+fn curve_points(c: [Pos2; 4], steps: usize) -> Vec<Pos2> {
+    (0..=steps)
+        .map(|i| {
+            let t = i as f32 / steps as f32;
+            let u = 1. - t;
+            let w = [u * u * u, 3. * u * u * t, 3. * u * t * t, t * t * t];
+            pos2(
+                c.iter().zip(w).map(|(p, w)| p.x * w).sum(),
+                c.iter().zip(w).map(|(p, w)| p.y * w).sum(),
+            )
+        })
+        .collect()
+}
+
+/// The port links, under everything else (NG-127d): from the first box's
+/// downstream edge to the second's upstream edge, so they follow drags.
+fn paint_links(painter: &Painter, geo: &ScreenGeometry, style: &CanvasStyle) {
+    let zoom = geo.transform().zoom;
+    let rect = |id: &BoxId| geo.boxes().find(|(b, _)| &b.id == id).map(|(_, r)| r);
+    let vertical = style.orientation == super::dots::Orientation::Vertical;
+    let Some(bg) = style.paint.background else {
+        return;
+    };
+    let stroke = Stroke::new(LINK_WIDTH * zoom, lighter(bg, LINK_LIGHTER));
+    for (from, to) in &geo.model().links {
+        let (Some(a), Some(b)) = (rect(from), rect(to)) else {
+            continue;
+        };
+        // The same curve as a wire between the two (NG-130).
+        let curve = if vertical {
+            geo.curve_between(a.center_bottom(), Edge::Bottom, b.center_top(), Edge::Top)
+        } else {
+            geo.curve_between(a.right_center(), Edge::Right, b.left_center(), Edge::Left)
+        };
+        painter.extend(eframe::egui::Shape::dashed_line(
+            &curve_points(curve, LINK_STEPS),
+            stroke,
+            LINK_DASH * zoom,
+            LINK_GAP * zoom,
+        ));
+    }
+}
+
 /// `after_box` runs right after each shown box is drawn, so what a level
 /// adds on a box (the board's value cells and padlocks) is covered by the
 /// boxes above it, like the box's own text.
@@ -62,7 +124,7 @@ pub(crate) fn paint(
     style: &CanvasStyle,
     overlay: &Overlay,
     after_box: &mut dyn FnMut(&CanvasBox, Rect),
-) {
+) -> super::paint_fan::FanMarks {
     let p = &style.paint;
     if let Some(bg) = p.background {
         painter.rect_filled(painter.clip_rect(), 0., bg);
@@ -70,19 +132,25 @@ pub(crate) fn paint(
     if p.drag_under {
         paint_overlay(painter, geo, p, overlay);
     }
+    paint_links(painter, geo, style);
     paint_wires(painter, geo, p);
     paint_stubs(painter, geo, style);
     for (b, r) in geo.boxes().filter(|(b, _)| !b.hidden) {
         paint_box(painter, geo, p, b, r);
         after_box(b, r);
     }
+    // No ✕ while a wire is drawn (NG-128b).
+    let removes = !matches!(overlay, Overlay::Wire { .. });
+    let marks = super::paint_fan::paint_fans(painter, geo, p, removes);
     if !p.drag_under {
         paint_overlay(painter, geo, p, overlay);
     }
+    marks
 }
 
 fn paint_wires(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle) {
-    let width = p.wire_width.at(geo.transform().zoom);
+    let zoom = geo.transform().zoom;
+    let width = p.wire_width.at(zoom);
     for (w, pts) in geo.wire_curves() {
         let stroke = if w.selected {
             Stroke::new(width + SELECTED_EXTRA, p.accent)
@@ -95,7 +163,42 @@ fn paint_wires(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle) {
             Color32::TRANSPARENT,
             stroke,
         ));
+        if p.wire_arrows {
+            paint_arrow(painter, pts, zoom, stroke.color);
+        }
     }
+}
+
+/// The direction arrow's length and half width at zoom 1, in points
+/// (NG-130a), and the smallest and largest it gets.
+const ARROW_LEN: f32 = 7.;
+const ARROW_HALF: f32 = 3.5;
+const ARROW_MIN: f32 = 0.6;
+const ARROW_MAX: f32 = 1.4;
+
+/// A small arrowhead at the middle of a wire, pointing from its output to
+/// its input (NG-130a).
+pub(crate) fn paint_arrow(painter: &Painter, pts: [Pos2; 4], zoom: f32, colour: Color32) {
+    let [a, b, c, d] = pts.map(|q| q.to_vec2());
+    // The bezier's point and direction at its middle.
+    let mid = (a + 3. * b + 3. * c + d) / 8.;
+    let dir = ((d + c) - (a + b)).normalized();
+    if !dir.is_finite() {
+        return;
+    }
+    let s = zoom.clamp(ARROW_MIN, ARROW_MAX);
+    let side = vec2(-dir.y, dir.x) * ARROW_HALF * s;
+    let tip = mid + dir * ARROW_LEN * s / 2.;
+    let back = mid - dir * ARROW_LEN * s / 2.;
+    painter.add(eframe::egui::Shape::convex_polygon(
+        vec![
+            tip.to_pos2(),
+            (back + side).to_pos2(),
+            (back - side).to_pos2(),
+        ],
+        colour,
+        Stroke::NONE,
+    ));
 }
 
 fn paint_stubs(painter: &Painter, geo: &ScreenGeometry, style: &CanvasStyle) {
@@ -162,7 +265,29 @@ fn hidden(geo: &ScreenGeometry, id: &BoxId) -> bool {
 fn paint_box(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &CanvasBox, r: Rect) {
     let zoom = geo.transform().zoom;
     let corner = CornerRadius::from(p.corner * zoom);
-    painter.rect_filled(r, corner, b.look.fill);
+    if b.raised {
+        super::paint_fan::paint_shadow(painter, r, corner);
+    }
+    // The fan labels the box's own dots, so the box no longer dims behind
+    // it (Sylvain, 2026-12-15, replacing NG-78, 4).
+    let fade = |c: Color32| c;
+    if b.display == Display::Pin {
+        // Only its dot and the level's label; selected, a faint outline.
+        if b.selected {
+            painter.rect_stroke(
+                r,
+                corner,
+                Stroke::new(OUTLINE, p.accent),
+                StrokeKind::Outside,
+            );
+        }
+        return;
+    }
+    painter.rect_filled(r, corner, fade(b.look.fill));
+    if b.display == Display::Compact {
+        paint_compact(painter, geo, p, b, r, &fade);
+        return;
+    }
     let header = Rect::from_min_size(r.min, vec2(r.width(), b.header_h * zoom));
     if let Some(band) = b.look.header {
         let round = match p.header_corners {
@@ -207,7 +332,136 @@ fn paint_box(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canvas
             b.look.text,
         );
     }
+    if let Some(strip) = b.look.strip {
+        paint_strip(painter, r, corner, zoom, strip);
+    }
     paint_ports(painter, geo, p, b);
+}
+
+/// The family strip's height at zoom 1, in points (NG-92).
+const STRIP_H: f32 = 3.;
+
+/// The node family's strip along a box's top edge (NG-92).
+fn paint_strip(painter: &Painter, r: Rect, corner: CornerRadius, zoom: f32, colour: Color32) {
+    let band = Rect::from_min_size(r.min, vec2(r.width(), (STRIP_H * zoom).max(1.)));
+    let round = CornerRadius {
+        sw: 0,
+        se: 0,
+        ..corner
+    };
+    painter.rect_filled(band, round, colour);
+}
+
+/// A compact box (NG-75): its outline, family strip, its name in the
+/// middle, and its dots (each where its wires go, NG-77).
+fn paint_compact(
+    painter: &Painter,
+    geo: &ScreenGeometry,
+    p: &PaintStyle,
+    b: &CanvasBox,
+    r: Rect,
+    fade: &dyn Fn(Color32) -> Color32,
+) {
+    let zoom = geo.transform().zoom;
+    let corner = CornerRadius::from(p.corner * zoom);
+    if let Some(strip) = b.look.strip {
+        paint_strip(painter, r, corner, zoom, fade(strip));
+    }
+    let outline = if b.selected {
+        Stroke::new(OUTLINE + SELECTED_EXTRA, p.accent)
+    } else {
+        Stroke::new(OUTLINE, fade(b.look.outline))
+    };
+    painter.rect_stroke(r, corner, outline, StrokeKind::Inside);
+    if let Some(size) = p.title.at(zoom) {
+        let font = FontId::proportional(size);
+        let galley = painter.layout(
+            b.title.clone(),
+            font,
+            fade(b.look.text),
+            (r.width() - 2. * TEXT_PAD * zoom).max(1.),
+        );
+        let at = r.center() - galley.size() / 2.;
+        painter.galley(at, galley, b.look.text);
+    }
+    let radius = (p.port_radius * zoom).max(p.port_min);
+    for dot in geo.dots().iter().filter(|d| d.port.node == b.id && !d.fan) {
+        let Some(port) = b.port(&dot.port.port, dot.port.side) else {
+            continue;
+        };
+        paint_dot(
+            painter,
+            dot.pos,
+            radius,
+            port.shape,
+            fade(port.colour),
+            dot.wired,
+        );
+    }
+}
+
+/// Outline width of a hollow (unconnected) dot, in points (NG-111).
+const HOLLOW_STROKE: f32 = 1.5;
+
+/// One port dot in its type's shape (NG-110): filled when wired, a
+/// hollow outline of the same shape when not (NG-111).
+pub(crate) fn paint_dot(
+    painter: &Painter,
+    at: Pos2,
+    radius: f32,
+    shape: DotShape,
+    colour: Color32,
+    filled: bool,
+) {
+    use eframe::egui::Shape;
+    let (fill, stroke) = if filled {
+        (colour, Stroke::NONE)
+    } else {
+        (Color32::TRANSPARENT, Stroke::new(HOLLOW_STROKE, colour))
+    };
+    let poly = |pts: Vec<Pos2>| {
+        if filled {
+            Shape::convex_polygon(pts, fill, stroke)
+        } else {
+            Shape::closed_line(pts, stroke)
+        }
+    };
+    let ring = |n: usize, turn: f32| -> Vec<Pos2> {
+        (0..n)
+            .map(|k| {
+                let a = turn + k as f32 * std::f32::consts::TAU / n as f32;
+                at + vec2(a.cos(), a.sin()) * radius
+            })
+            .collect()
+    };
+    let square = Rect::from_center_size(at, vec2(radius, radius) * 1.8);
+    match shape {
+        DotShape::Circle => {
+            if filled {
+                painter.circle_filled(at, radius, fill);
+            } else {
+                painter.circle_stroke(at, radius, stroke);
+            }
+        }
+        DotShape::Square | DotShape::SquareCross => {
+            painter.rect(square, 1., fill, stroke, StrokeKind::Middle);
+            if shape == DotShape::SquareCross {
+                let cross = Stroke::new(1_f32, if filled { Color32::BLACK } else { colour });
+                let inner = square.shrink(radius * 0.35);
+                painter.line_segment([inner.left_top(), inner.right_bottom()], cross);
+                painter.line_segment([inner.right_top(), inner.left_bottom()], cross);
+            }
+        }
+        DotShape::Diamond => {
+            painter.add(poly(ring(4, 0.)));
+        }
+        DotShape::Hexagon => {
+            painter.add(poly(ring(6, 0.)));
+        }
+        DotShape::Triangle => {
+            painter.add(poly(ring(3, -std::f32::consts::FRAC_PI_2)));
+        }
+    }
 }
 
 /// A small padlock ending at `at`: a body and its shackle, drawn in
@@ -234,7 +488,8 @@ fn paint_ports(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canv
     let zoom = geo.transform().zoom;
     let label_size = p.label.at(zoom).filter(|_| zoom >= p.label_min_zoom);
     let box_label_colour = p.label_colour.unwrap_or(b.look.text);
-    for port in &b.ports {
+    // Buttons are drawn by the fan painter (`paint_fan::paint_button`).
+    for port in b.ports.iter().filter(|p| !p.button) {
         let base = match port.side {
             Side::Output => p.output_radius.unwrap_or(p.port_radius),
             Side::Input => p.port_radius,
@@ -252,7 +507,8 @@ fn paint_ports(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canv
         if let (Some(colour), StubRing::AroundPort { extra }) = (ring_at(geo, p, &r), p.stub_ring) {
             painter.circle_stroke(at, radius + extra, Stroke::new(STUB_WIDTH, colour));
         }
-        painter.circle_filled(at, radius, port.colour);
+        let filled = !p.hollow_unwired || geo.port_dot(&r).is_some_and(|d| d.wired);
+        paint_dot(painter, at, radius, port.shape, port.colour, filled);
         let (Some(label), Some(size)) = (port.label.as_ref(), label_size) else {
             continue;
         };
@@ -276,6 +532,7 @@ fn paint_overlay(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, overla
         Overlay::Wire {
             from,
             side,
+            edge,
             to,
             refused,
         } => {
@@ -287,8 +544,8 @@ fn paint_overlay(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, overla
                 return;
             }
             let pts = match side {
-                Side::Output => geo.curve(from, to),
-                Side::Input => geo.curve(to, from),
+                Side::Output => geo.curve_between(from, edge, to, edge.opposite()),
+                Side::Input => geo.curve_between(to, edge.opposite(), from, edge),
             };
             painter.add(CubicBezierShape::from_points_stroke(
                 pts,
@@ -296,6 +553,9 @@ fn paint_overlay(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, overla
                 Color32::TRANSPARENT,
                 stroke,
             ));
+            if p.wire_arrows {
+                paint_arrow(painter, pts, geo.transform().zoom, colour);
+            }
         }
         Overlay::BoxZoom(r) => {
             painter.rect_stroke(

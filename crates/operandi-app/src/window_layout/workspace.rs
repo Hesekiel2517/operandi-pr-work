@@ -183,6 +183,11 @@ impl Operandi {
         if self.shader_properties_active() {
             return false;
         }
+        // MFP-16: a selected effector shows its own rows, with its step
+        // still marked in the stack.
+        if self.editor.scene.active().is_some_and(|i| i.is_effector()) {
+            return false;
+        }
         let Some((item, op)) = self.selected_mesh_op() else {
             // MSS-95: a selection row picked on its own shows its tab.
             return self.picked_row_alone().is_some()
@@ -1294,6 +1299,8 @@ impl Operandi {
                 self.locator_shape_properties(ui, item);
             }
         } else if item.is_plain_locator() {
+            // MFP-05: an effector is a Locator with its own rows first.
+            self.effector_properties(ui, item);
             self.locator_shape_properties(ui, item);
         } else if item.replicator.is_some() {
             self.replicator_properties(ui, item);
@@ -1505,6 +1512,22 @@ impl Operandi {
                             (BoundaryRule::Smooth, "Smooth"),
                             (BoundaryRule::CreaseEdges, "Crease Edges"),
                         ],
+                    );
+                    // SUV-05: corners of UV borders on Catmull-Clark
+                    // polygons; SUV-07: Linear UVs skips the smoothing.
+                    crate::option_row::choice(
+                        ui,
+                        "subdivision-uv-boundary-rule",
+                        "UV Boundary Rule",
+                        &mut next.uv_boundary_rule,
+                        &[
+                            (BoundaryRule::Crease, "Crease"),
+                            (BoundaryRule::Smooth, "Smooth"),
+                            (BoundaryRule::CreaseEdges, "Crease Edges"),
+                        ],
+                    );
+                    crate::option_row::check(ui, "Linear UVs", &mut next.linear_uvs).on_hover_text(
+                        "Split the UVs straight on the smooth surface instead of smoothing them with it",
                     );
                     let can_freeze = operandi_core::subdivision::slot_has_smooth(&item.mesh)
                         || operandi_core::patch_live::has_patches(&item.mesh);
