@@ -10,7 +10,8 @@
 //!   Scatter Clone and the path clones) is the point of the source's
 //!   bounding box the copies are scaled about (new ops: Bottom). Files
 //!   saved before it existed read Center, which is how they were built.
-//!   Front/Back = +Z/−Z *provisional* (MFP-Q9a, not measured).
+//!   Measured (research cf_scalepivot_all.json): the pivot keeps that
+//!   face of each copy's unscaled box fixed; Front = −Z, Back = +Z.
 //!
 //! The reference's other effector rows (Source, Source Index and the
 //! curve-source rows) aren't kept: nothing in Operandi backs them yet
@@ -70,8 +71,8 @@ impl PivotRow {
             2 => p.y = lo.y,
             3 => p.x = lo.x,
             4 => p.x = hi.x,
-            5 => p.z = hi.z,
-            6 => p.z = lo.z,
+            5 => p.z = lo.z,
+            6 => p.z = hi.z,
             _ => {}
         }
         p
@@ -148,7 +149,7 @@ mod tests {
         assert_eq!(at(2), DVec3::new(0., -0.5, 0.));
         assert_eq!(at(3), DVec3::new(-0.5, 0., 0.));
         assert_eq!(at(4), DVec3::new(0.5, 0., 0.));
-        assert_eq!(at(5), DVec3::new(0., 0., 0.5));
-        assert_eq!(at(6), DVec3::new(0., 0., -0.5));
+        assert_eq!(at(5), DVec3::new(0., 0., -0.5), "Front = -Z");
+        assert_eq!(at(6), DVec3::new(0., 0., 0.5), "Back = +Z");
     }
 }

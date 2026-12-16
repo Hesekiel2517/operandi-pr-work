@@ -241,3 +241,47 @@ fn clone_settings_save_and_reopen() {
     assert_eq!(v["scalePivot"], json!(4));
     assert_eq!(v["vertexOnly"], json!(true));
 }
+
+/// The measured Scale Pivot case (research cf_scalepivot_all.json): Array
+/// of a unit cube, 3 cells, Offset X 2, Scale 0.5. Each pivot keeps that
+/// face of the copy's unscaled box fixed; Front = −Z, Back = +Z. Every
+/// copy has the same scale and the source isn't scaled.
+#[test]
+fn array_scale_pivot_matches_the_measured_case() {
+    let cases: [(u32, [f64; 3]); 7] = [
+        (0, [0., 0., 0.]),
+        (1, [0., 0.25, 0.]),
+        (2, [0., -0.25, 0.]),
+        (3, [-0.25, 0., 0.]),
+        (4, [0.25, 0., 0.]),
+        (5, [0., 0., -0.25]),
+        (6, [0., 0., 0.25]),
+    ];
+    for (pivot, shift) in cases {
+        let m = run(
+            "array.clone.item",
+            json!({ "numX": 3, "numY": 1, "numZ": 1, "offX": 2.0,
+                    "sclX": 0.5, "sclY": 0.5, "sclZ": 0.5, "scalePivot": pivot }),
+        );
+        assert_eq!(m.vertices.len(), 24);
+        let source = &m.vertices[..8];
+        assert!(
+            source.iter().all(|p| p.abs().max_element() == 0.5),
+            "source unscaled"
+        );
+        for (k, cell_x) in [(1, 2.), (2, 4.)] {
+            let copy = &m.vertices[8 * k..8 * k + 8];
+            let lo = copy.iter().fold(glam::DVec3::INFINITY, |a, p| a.min(*p));
+            let hi = copy
+                .iter()
+                .fold(glam::DVec3::NEG_INFINITY, |a, p| a.max(*p));
+            assert!(((hi - lo) - glam::DVec3::splat(0.5)).abs().max_element() < 1e-9);
+            let want = glam::DVec3::new(cell_x, 0., 0.) + glam::DVec3::from_array(shift);
+            assert!(
+                ((lo + hi) / 2. - want).abs().max_element() < 1e-9,
+                "pivot {pivot} copy {k}: {:?}",
+                (lo + hi) / 2.
+            );
+        }
+    }
+}
