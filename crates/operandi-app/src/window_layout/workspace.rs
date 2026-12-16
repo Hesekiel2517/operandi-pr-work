@@ -661,7 +661,7 @@ impl Operandi {
         let edit = crate::form::rows::row(ui, "Name", |ui| {
             ui.add_sized(
                 [ui.available_width(), crate::option_row::ROW_HEIGHT],
-                TextEdit::singleline(&mut self.name)
+                crate::controls::field_edit::singleline(&mut self.name)
                     .horizontal_align(Align::LEFT)
                     .background_color(palette::list())
                     .text_color(palette::field_text()),
@@ -863,11 +863,13 @@ impl Operandi {
         }
         let response = ui.put(
             text_rect,
-            TextEdit::singleline(self.item_fields.entry(key.clone()).or_default())
-                .id_salt(("item", &key))
-                .horizontal_align(Align::LEFT)
-                .background_color(palette::list())
-                .text_color(palette::field_text()),
+            crate::controls::field_edit::singleline(
+                self.item_fields.entry(key.clone()).or_default(),
+            )
+            .id_salt(("item", &key))
+            .horizontal_align(Align::LEFT)
+            .background_color(palette::list())
+            .text_color(palette::field_text()),
         );
         self.note_item_field(&key, &response);
         // Dragging the value itself scrubs too; a still click types.
@@ -1557,7 +1559,7 @@ impl Operandi {
         ui.horizontal(|ui| {
             ui.label("Command");
             let response = ui.add(
-                TextEdit::singleline(&mut self.command)
+                crate::controls::field_edit::singleline(&mut self.command)
                     .id(Id::new("command-entry"))
                     .font(FontId::proportional(11.))
                     .desired_width(ui.available_width())

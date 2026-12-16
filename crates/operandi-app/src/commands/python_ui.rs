@@ -474,7 +474,7 @@ impl Operandi {
         ui.horizontal(|ui| {
             let run_width = 120.;
             let field = ui.add(
-                egui::TextEdit::singleline(&mut self.python.input)
+                crate::controls::field_edit::singleline(&mut self.python.input)
                     .font(egui::TextStyle::Monospace)
                     .hint_text("Python, e.g. operandi.run(\"operandi.time.set frame:12\")")
                     .desired_width((ui.available_width() - run_width).max(80.)),

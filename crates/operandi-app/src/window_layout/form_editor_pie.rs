@@ -449,7 +449,7 @@ impl Operandi {
                 ui.set_width(300.);
                 ui.label(RichText::new("Browse Icons").strong());
                 let edit = ui.add(
-                    egui::TextEdit::singleline(&mut self.form_editor.icon_search)
+                    crate::controls::field_edit::singleline(&mut self.form_editor.icon_search)
                         .hint_text("Search icons")
                         .desired_width(ui.available_width()),
                 );
@@ -556,7 +556,7 @@ impl Operandi {
                 .cloned()
                 .unwrap_or_else(|| current.clone());
             let r = ui.add(
-                egui::TextEdit::singleline(&mut text)
+                crate::controls::field_edit::singleline(&mut text)
                     .hint_text("Command line")
                     .desired_width(ui.available_width() - 80.),
             );

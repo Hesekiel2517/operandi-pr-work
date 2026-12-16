@@ -1534,7 +1534,7 @@ impl Operandi {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(d.label);
-                    let r = ui.text_edit_singleline(&mut d.text);
+                    let r = crate::controls::field_edit::add_singleline(ui, &mut d.text);
                     self.text_editors.insert(r.id);
                     r.request_focus();
                     if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
@@ -1735,7 +1735,7 @@ impl Operandi {
         let shown = animation::time_text(display, rate, current);
         let mut text = self.timeline.frame_text.clone().unwrap_or(shown);
         let r = ui.add(
-            egui::TextEdit::singleline(&mut text)
+            crate::controls::field_edit::singleline(&mut text)
                 .desired_width(64.)
                 .horizontal_align(Align::Center),
         );

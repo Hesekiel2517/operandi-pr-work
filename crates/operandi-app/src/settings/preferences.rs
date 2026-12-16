@@ -816,7 +816,7 @@ impl PreferencesUi {
         let mut save = false;
         let mut cancel = false;
         option_row::row(ui, "Scheme Name", |ui| {
-            let field = ui.add(egui::TextEdit::singleline(name).desired_width(180.));
+            let field = ui.add(crate::controls::field_edit::singleline(name).desired_width(180.));
             crate::numeric_tab::register(ui, &field, Some(name.as_str()));
             if !field.has_focus() && name.is_empty() {
                 field.request_focus();
