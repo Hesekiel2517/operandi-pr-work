@@ -59,7 +59,9 @@ fn m16_replacement_history_attributes_cancel_and_committed_save_reopen() {
         // A preview that isn't a step yet: Redo would replace it.
         assert!(e.dispatch(Command::Redo).is_err());
         let valid = e.clone();
-        for invalid in [f64::NAN, f64::INFINITY, -1., 1e12] {
+        // A negative radius is valid: it mirrors the shape (research
+        // 2026-12-16, `signed_radius`).
+        for invalid in [f64::NAN, f64::INFINITY, 1e12] {
             let mut bad = p.clone();
             bad.radial.as_mut().unwrap().radius.y = invalid;
             assert!(e.dispatch(Command::Preview(bad)).is_err());
