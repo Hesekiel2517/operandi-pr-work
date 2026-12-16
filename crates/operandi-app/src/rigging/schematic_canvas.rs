@@ -490,6 +490,7 @@ impl Operandi {
             ),
             &mut built,
         );
+        self.schematic_group_feedback(ui, &built);
         let fit = self
             .schematic
             .fit
@@ -525,7 +526,18 @@ impl Operandi {
             self.schematic.port_hover,
         );
         let vertical = self.ui_preferences.rig_vertical;
-        let mut extras = |_: &mut Ui, f: BoxFrame| {
+        let drop = self.schematic.group_drop.map(|(enter, leave)| {
+            let key = |g: Option<u64>| g.map(graph_groups_key);
+            (key(enter), key(leave))
+        });
+        let mut extras = |ui: &mut Ui, f: BoxFrame| {
+            if let Some((enter, leave)) = &drop {
+                if enter.as_deref() == Some(f.canvas_box.id.0.as_str()) {
+                    super::schematic_group_drag::paint_drop(ui, &f, true);
+                } else if leave.as_deref() == Some(f.canvas_box.id.0.as_str()) {
+                    super::schematic_group_drag::paint_drop(ui, &f, false);
+                }
+            }
             paint_detail(&f, &details, &metrics, weak);
             if let Some(ring) = rings.get(f.canvas_box.id.0.as_str()) {
                 super::schematic_ng_ports::paint_ring(&f, *ring, vertical);
@@ -697,13 +709,36 @@ impl Operandi {
                     for (key, at) in &mut places {
                         *at = built.saved_place(key, *at);
                     }
+                    // NG-218: a Cmd drag (not Cmd+Shift) also moves the
+                    // nodes in or out of a group, in the same undo step.
+                    let others: Vec<String> = places[1..].iter().map(|(k, _)| k.clone()).collect();
+                    let regroup = (mods.command && !mods.shift)
+                        .then(|| {
+                            super::schematic_group_drag::drop_line(
+                                &self.editor.scene,
+                                built,
+                                &id.0,
+                                *to,
+                                &others,
+                            )
+                        })
+                        .flatten();
                     // A group's members move with it (NG-127).
                     self.schematic_group_moves(built, view, &mut places);
                     // Nodegraph port instances move by their own command.
                     Self::schematic_port_moves(page, &mut places, lines);
+                    let mut step = vec![];
                     if !places.is_empty() {
-                        let line = self.schematic_save_line(page, view, &places);
-                        lines.push(line);
+                        step.push(self.schematic_save_line(page, view, &places));
+                    }
+                    if let Some((line, status)) = regroup {
+                        step.push(line);
+                        // The status bar is rewritten when the lines run;
+                        // the canvas note stays.
+                        self.schematic.note = Some(status);
+                        lines.extend(super::schematic_select::folded("Move to Group", step));
+                    } else {
+                        lines.extend(step);
                     }
                 }
                 CanvasEvent::WireDropped {
@@ -873,4 +908,8 @@ impl Operandi {
 fn stub_of<'v>(view: &'v PageView, hits: &Hits) -> Option<&'v schematic_pages::Stub> {
     let i: usize = hits.stub.as_ref()?.parse().ok()?;
     view.stubs.get(i)
+}
+
+fn graph_groups_key(id: u64) -> String {
+    operandi_core::rigging::graph_groups::group_key(id)
 }

@@ -176,3 +176,55 @@ fn a_click_inside_a_frame_is_canvas_not_the_group() {
     );
     assert!(rig.s.a.schematic.selected_nodes.is_empty());
 }
+
+impl Rig {
+    /// A primary drag from `from` to `to` with `mods` held throughout.
+    fn drag_with(&mut self, from: Pos2, to: Pos2, mods: Modifiers) -> Vec<String> {
+        self.mods = mods;
+        let mut lines = vec![];
+        for events in [
+            vec![Event::PointerMoved(from)],
+            vec![button(from, LEFT, true, mods)],
+            vec![Event::PointerMoved(from + (to - from) * 0.3)],
+            vec![Event::PointerMoved(to)],
+            vec![button(to, LEFT, false, mods)],
+            vec![],
+        ] {
+            lines.extend(self.frame(events).1);
+        }
+        self.mods = Modifiers::NONE;
+        lines
+    }
+}
+
+#[test]
+fn ng218_cmd_drag_takes_a_node_into_a_frame_and_back_out() {
+    let mut rig = Rig::new();
+    let (a, piece, c) = (rig.item(0), rig.piece_key(), rig.item(2));
+    rig.group(&[a.clone(), piece.clone()]);
+    rig.s.a.schematic.selected_nodes.clear();
+    let members = |rig: &Rig| rig.s.a.editor.scene.animation.rig.graph_groups[0].members.clone();
+    // A plain drag over the frame only moves the node.
+    let frame = rig.frame_rect(&a, &piece);
+    let from = rig.on_node(&c);
+    let into = frame.center();
+    rig.drag_with(from, into, Modifiers::NONE);
+    assert!(!members(&rig).contains(&c), "a plain drag doesn't regroup");
+    // A Cmd drag back over it takes it in, in one undo step with the move.
+    let from = rig.on_node(&c);
+    let lines = rig.drag_with(from, from + vec2(-30., 0.), Modifiers::COMMAND);
+    assert!(
+        lines.iter().any(|l| l.contains("operandi.graph.groupMove")),
+        "{lines:?}"
+    );
+    assert!(members(&rig).contains(&c));
+    let note = rig.s.a.schematic.note.clone().unwrap_or_default();
+    assert!(note.contains("Moved into"), "{note}");
+    // And Cmd-dragged far out, it leaves.
+    let from = rig.on_node(&c);
+    let out = pos2(rig.canvas().right() - 40., rig.canvas().bottom() - 40.);
+    rig.drag_with(from, out, Modifiers::COMMAND);
+    assert!(!members(&rig).contains(&c));
+    rig.s.a.editor.dispatch(operandi_core::Command::Undo).unwrap();
+    assert!(members(&rig).contains(&c), "undo puts it back in one step");
+}

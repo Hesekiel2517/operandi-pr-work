@@ -88,6 +88,9 @@ pub(crate) struct SchematicView {
     /// The nodegraph port under the pointer last frame: its instances
     /// and source are lit (NG-127c).
     pub(super) port_hover: Option<u64>,
+    /// NG-127b: while a node is Cmd-dragged, the group it would enter
+    /// and the one it would leave (none for the top of the level).
+    pub(super) group_drop: Option<(Option<u64>, Option<u64>)>,
     /// A selected port's name being typed in its properties (NG-189).
     pub(super) port_name: Option<(u64, String)>,
     pub(super) transform: Option<crate::node_canvas::view::Transform>,
