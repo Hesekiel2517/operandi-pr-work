@@ -12296,3 +12296,10 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
 - **Smoothing Angle "default differs"** on Curve Clone/Extrude: 0.087 rad
   is the list rounding 5° (0.0873); no change.
 - **Curve Sweep's 21 rows** were not done in this lane.
+
+## Bug batch 2026-12-16-b
+
+- **SL-Q-1564 (provisional, #1564):** an Edge Slice point slides to 0% and
+  100% of its edge (it used to stop one Snap step, or 0.1%, short). There it
+  welds: the cut goes through the existing end point, with no new point.
+  From the tester's description of the reference; not measured.
