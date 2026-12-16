@@ -27,7 +27,7 @@ pub mod stretch;
 use crate::curves::{self, CurveKind};
 use crate::duplicate::{Copies, WeldAt, copy_faces, reverse_corners, source_faces};
 use crate::{Mesh, Mode, Result, Scene};
-use glam::{DMat4, DQuat, DVec3};
+use glam::{DMat4, DQuat, DVec2, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
 pub use stretch::{PathStretch, Piece};
 
@@ -164,6 +164,12 @@ pub struct SweepEffector {
     /// tube, on = out. Off (the buttons): Invert follows the source's
     /// winding (CX-Q5).
     pub facing_free: bool,
+    /// The live op's Sweep UVs (measured, research path_curveextrude_*):
+    /// the walls' "Texture" UVs. The buttons write none.
+    pub uvs: SweepUvs,
+    /// The live op's Angle, degrees: the profile turns about the path's
+    /// direction, right-hand rule (measured, research path_curveextrude_*).
+    pub angle: f64,
 }
 impl Default for SweepEffector {
     fn default() -> Self {
@@ -173,9 +179,26 @@ impl Default for SweepEffector {
             cap_end: true,
             size: 1.,
             facing_free: false,
+            uvs: SweepUvs::None,
+            angle: 0.,
         }
     }
 }
+
+/// Which UVs a sweep writes on its walls (measured: a 0.2 m square swept
+/// up a straight path in 4 steps).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SweepUvs {
+    /// No UVs on the walls.
+    #[default]
+    None,
+    /// U runs along the path 0..1 (by step), V round the profile 0..1.
+    U,
+    /// U and V swapped.
+    V,
+}
+/// The UV map a sweep writes.
+const SWEEP_UV_MAP: &str = "Texture";
 
 /// Where a Clone copy is held when it is placed and turned (CX-21).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -575,6 +598,17 @@ fn corner_widening(tool: &PathTool, path: &[Section], k: usize) -> Option<(DVec3
     (half.cos() > 1e-3).then(|| (across, 1. / half.cos()))
 }
 
+/// Pen Clone's Corner Scale (measured, research path_penclone_corner_*):
+/// a corner copy stretches across the bend by the same 1 / cos(θ / 2) as
+/// a Pen Extrude section; end copies don't.
+fn corner_stretch(tool: &PathTool, path: &[Section], k: usize) -> DMat4 {
+    corner_widening(tool, path, k).map_or(DMat4::IDENTITY, |(w, f)| {
+        DMat4::from_mat3(
+            glam::DMat3::IDENTITY + glam::DMat3::from_cols(w * w.x, w * w.y, w * w.z) * (f - 1.),
+        )
+    })
+}
+
 /// Section scale: 1 at the first section, Size at the last.
 fn scale_at(size: f64, k: usize, count: usize) -> f64 {
     let last = count.saturating_sub(1).max(1) as f64;
@@ -778,7 +812,8 @@ fn sweep_group(
     let last = path.len() - 1;
     let place = |k: usize, q: DVec3| {
         let widen = corner_widening(tool, path, k);
-        let r = turns[k] * ((q - c0) * scale_at(size, k, path.len()));
+        let spin = DQuat::from_axis_angle(path[k].tangent, tool.sweep.angle.to_radians());
+        let r = spin * (turns[k] * ((q - c0) * scale_at(size, k, path.len())));
         let r = widen.map_or(r, |(w, f)| r + w * (r.dot(w) * (f - 1.)));
         path[k].position + offset + r
     };
@@ -823,6 +858,9 @@ fn sweep_group(
             crate::vertex_commands::append_face(&mut b.out, quad, Some(f as usize));
         }
     }
+    if tool.sweep.uvs != SweepUvs::None {
+        wall_uvs(&mut b.out, first_new, mesh, &boundary, last, tool.sweep.uvs);
+    }
     let cap_end = tool.sweep.cap_end && !b.ring;
     if cap_end {
         for &f in group {
@@ -855,6 +893,55 @@ fn sweep_group(
         b.removed.extend(group.iter().map(|&f| f as usize));
     }
     Ok(())
+}
+
+/// Sweep UVs on the walls `first_new..` (laid out k = 1..=last, then one
+/// per boundary edge): U along the path by step, V round the profile by
+/// the edges' share of its length (a square: 0.25 per side, measured).
+/// V swaps them. Equal steps and sides were measured; uneven ones follow
+/// the same fractions (MFP-Q9e).
+fn wall_uvs(
+    out: &mut Mesh,
+    first_new: usize,
+    mesh: &Mesh,
+    boundary: &[(u32, u32, u32)],
+    last: usize,
+    uvs: SweepUvs,
+) {
+    let lengths: Vec<f64> = boundary
+        .iter()
+        .map(|&(a, c, _)| mesh.vertices[a as usize].distance(mesh.vertices[c as usize]))
+        .collect();
+    let total = lengths.iter().sum::<f64>().max(f64::MIN_POSITIVE);
+    let mut around = vec![0.];
+    for l in &lengths {
+        around.push(around.last().copied().unwrap_or(0.) + l / total);
+    }
+    let corner_counts: Vec<usize> = out.faces.iter().map(|f| f.vertices.len()).collect();
+    let map = out
+        .uv_maps
+        .entry(SWEEP_UV_MAP.into())
+        .or_insert_with(|| corner_counts.iter().map(|&n| vec![None; n]).collect());
+    for k in 1..=last {
+        let (u0, u1) = ((k - 1) as f64 / last as f64, k as f64 / last as f64);
+        for i in 0..boundary.len() {
+            let (v0, v1) = (around[i], around[i + 1]);
+            let corners = [(u0, v0), (u0, v1), (u1, v1), (u1, v0)];
+            let f = first_new + (k - 1) * boundary.len() + i;
+            if let Some(row) = map.get_mut(f) {
+                *row = corners
+                    .iter()
+                    .map(|&(u, v)| {
+                        Some(if uvs == SweepUvs::V {
+                            DVec2::new(v, u)
+                        } else {
+                            DVec2::new(u, v)
+                        })
+                    })
+                    .collect();
+            }
+        }
+    }
 }
 
 /// Whether a free-standing group's walls and caps are turned round from
@@ -960,6 +1047,7 @@ pub fn clone_transforms(mesh: &Mesh, source: &[usize], tool: &PathTool) -> Resul
         .map(|k| {
             let s = scale_at(size, k, path.len());
             DMat4::from_translation(path[k].position + offset)
+                * corner_stretch(tool, &path, k)
                 * DMat4::from_quat(turns[k])
                 * DMat4::from_scale(DVec3::splat(s))
                 * DMat4::from_translation(-pivot)

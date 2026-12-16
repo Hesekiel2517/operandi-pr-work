@@ -14,7 +14,7 @@
 use crate::curves::{CurveKind, bezier_points};
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, OpNote, Typed, TypedOp};
 use crate::meshops::meshop_clone_effector::{EffectorRows, PivotRow, SCALE_PIVOTS};
-use crate::path_tools::{PathKind, PathStretch, PathTool, Piece, ScalePivot};
+use crate::path_tools::{self, PathKind, PathStretch, PathTool, Piece, ScalePivot};
 use crate::{Face, Mesh, PolygonRepresentation, Result};
 use glam::{DVec2, DVec3};
 use serde::{Deserialize, Serialize};
@@ -331,7 +331,33 @@ pub struct PathOp {
     /// Index into [`ScalePivot::ALL`].
     #[serde(default = "bottom_pivot", rename = "scalePivot")]
     pub scale_pivot: u32,
+    /// Corner Scale (Pen paths, measured): on, a corner section or copy
+    /// stretches across the bend so the width holds (miter); off, it
+    /// keeps its own size (pinches). Older scenes read on, as built.
+    #[serde(default = "on")]
+    pub corner: bool,
+    /// Curve Extrude's Sweep UVs: 0 None, 1 U, 2 V (measured). Older
+    /// scenes read None, as built; new steps start at U.
+    #[serde(default)]
+    pub uvs: u32,
+    /// Curve Extrude's Angle, radians: the profile turns about the path
+    /// (measured).
+    #[serde(default)]
+    pub angle: f64,
 }
+fn on() -> bool {
+    true
+}
+/// Sweep UVs' choices (saved as the index).
+const SWEEP_UVS: [path_tools::SweepUvs; 3] = [
+    path_tools::SweepUvs::None,
+    path_tools::SweepUvs::U,
+    path_tools::SweepUvs::V,
+];
+/// Path Type's index for Pen.
+const PEN_TYPE: u64 = 3;
+/// A new Curve Extrude's Sweep UVs: U (the reference's default).
+const NEW_SWEEP_UVS: u32 = 1;
 
 /// The reference's Scale Pivot for the path clone ops, and how they were
 /// built before it was a row: Bottom.
@@ -379,6 +405,9 @@ impl PathOp {
             curves: String::new(),
             vertex_only: false,
             scale_pivot: BOTTOM_PIVOT,
+            corner: true,
+            uvs: NEW_SWEEP_UVS,
+            angle: 0.,
         }
     }
     /// Vertex Only, applied as the other clone ops do.
@@ -392,7 +421,11 @@ impl PathOp {
         PivotRow {
             scale_pivot: self.scale_pivot,
         }
-        .check()
+        .check()?;
+        if self.uvs as usize >= SWEEP_UVS.len() {
+            return Err("Sweep UVs must be 0 (None), 1 (U) or 2 (V)".into());
+        }
+        crate::mesh_stack_builtin::finite(&[self.angle], "Angle")
     }
     /// The tool settings these values describe.
     pub fn tool(&self) -> PathTool {
@@ -422,6 +455,12 @@ impl PathOp {
         t.sweep.cap_start = self.cap0;
         t.sweep.cap_end = self.cap1;
         t.sweep.size = self.size;
+        t.sweep.uvs = SWEEP_UVS
+            .get(self.uvs as usize)
+            .copied()
+            .unwrap_or_default();
+        t.sweep.angle = self.angle.to_degrees();
+        t.corner_scale = self.corner;
         // The live op's Invert doesn't depend on the source's facing
         // (EC-30b).
         t.sweep.facing_free = true;
@@ -502,6 +541,11 @@ impl Default for CurveExtrudeOp {
     }
 }
 impl TypedOp for CurveExtrudeOp {
+    /// UIC-117: Corner Scale only applies to Pen paths (type 3).
+    fn field_unavailable(key: &str, values: &serde_json::Value) -> Option<String> {
+        let pen = values.get("type").and_then(|t| t.as_u64()) == Some(PEN_TYPE);
+        (key == "corner" && !pen).then(|| "Only Pen paths have corners".into())
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let tools: Vec<PathTool> = self
             .0
@@ -728,6 +772,20 @@ fn path_fields(sweep: bool, pen: bool) -> Vec<Field> {
         shown(!sweep, field("merge", "Merge Vertices", FieldKind::Check)),
         shown(!sweep, field("dist", "Distance", FieldKind::Distance)),
         field("size", "Size", FieldKind::Percent),
+        shown(
+            sweep,
+            field(
+                "uvs",
+                "Sweep UVs",
+                FieldKind::Choice(vec!["None".into(), "U".into(), "V".into()]),
+            ),
+        ),
+        shown(sweep, field("angle", "Angle", FieldKind::Angle)),
+        // Corner Scale: Pen Clone, and Curve Extrude on a Pen path.
+        shown(
+            sweep || pen,
+            field("corner", "Corner Scale", FieldKind::Check),
+        ),
         // The clone effector's rows (MFP settings list), on the clone ops.
         shown(!sweep, field("vertexOnly", "Vertex Only", FieldKind::Check)),
         shown(
