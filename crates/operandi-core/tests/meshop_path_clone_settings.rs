@@ -49,18 +49,13 @@ fn path_ops_save_the_reference_names_and_defaults() {
         assert_eq!(d["orient"], json!(true), "{id}");
         assert!(d.get("curveIndex").is_none() && d.get("alignNormal").is_none());
         // Nothing backs these yet, so they aren't kept (MFP-Q9d, Q9e).
-        for key in [
-            "source",
-            "tolerance",
-            "offsetx",
-            "reversex",
-            "corner",
-            "uvs",
-            "angle",
-        ] {
+        for key in ["source", "tolerance", "offsetx", "reversex"] {
             assert!(d.get(key).is_none(), "{id}: no {key}");
         }
     }
+    let extrude = op_def("curve.extrude.item").unwrap().defaults();
+    assert_eq!(extrude["corner"], json!(true));
+    assert!(extrude.get("uvs").is_none(), "Sweep UVs wait for measuring");
     for id in ["curve.clone.item", "pen.clone.item"] {
         let d = op_def(id).unwrap().defaults();
         assert_eq!(d["vertexOnly"], json!(false), "{id}");

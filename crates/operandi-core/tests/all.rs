@@ -767,6 +767,8 @@ mod meshop_option_order;
 mod meshop_part_tag;
 #[path = "meshop_path_clone_settings.rs"]
 mod meshop_path_clone_settings;
+#[path = "meshop_path_corner_angle.rs"]
+mod meshop_path_corner_angle;
 #[path = "meshop_polygon_type.rs"]
 mod meshop_polygon_type;
 #[path = "meshop_primitive_bounds.rs"]
