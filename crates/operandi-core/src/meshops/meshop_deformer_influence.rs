@@ -580,7 +580,7 @@ pub(crate) fn retired_type(
     match type_id {
         VORTEX_ID => Some((
             crate::meshop_twist::TWIST_ID,
-            crate::meshop_twist::TWIST_VERSION,
+            crate::meshop_twist::TWIST_CENTER_VERSION,
             crate::meshop_twist::from_vortex(values),
         )),
         WEIGHT_INFLUENCE_ID => Some((

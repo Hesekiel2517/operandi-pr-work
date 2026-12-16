@@ -34,10 +34,12 @@ pub const EFFECTOR_KEY: &str = "effector";
 pub const PLACEMENT_KEY: &str = "placement";
 
 /// The deformer types whose step is driven by an effector item, sorted.
-/// Bend, Twist and Magnet join in a later step of the effector work.
-const EFFECTOR_OPS: [&str; 2] = [
+const EFFECTOR_OPS: [&str; 5] = [
+    crate::meshop_bend::BEND_ID,
+    crate::meshop_magnet::MAGNET_ID,
     crate::meshop_rotate_effector::ROTATE_EFFECTOR_ID,
     crate::meshop_transform_effector::TRANSFORM_EFFECTOR_ID,
+    crate::meshop_twist::TWIST_ID,
 ];
 
 /// Whether steps of `type_id` are driven by an effector item.
@@ -166,6 +168,13 @@ impl EffectorFrame {
         let (_, now, _) = self.current.to_scale_rotation_translation();
         let (_, rest, _) = self.rest.to_scale_rotation_translation();
         (now * rest.inverse()).normalize()
+    }
+    /// Where the effector is now and which way it faces, its scale left
+    /// out (DVM-02: Bend and Twist take their base and direction from it;
+    /// scale only sizes its drawing).
+    pub fn pose(&self) -> (DQuat, DVec3) {
+        let (_, turn, at) = self.current.to_scale_rotation_translation();
+        (turn.normalize(), at)
     }
     fn reads(&self) -> [f64; 32] {
         let mut out = [0.; 32];
@@ -437,8 +446,7 @@ pub fn adopt_effector(scene: &mut Scene, item: u64, op: u64) -> Result<Option<u6
     let frame = placement_of(&values)
         .and_then(|p| p.frame())
         .unwrap_or(EffectorFrame::at_rest(DMat4::IDENTITY));
-    let label = kind.label();
-    let id = scene.add_effector_item(item, &label, frame)?;
+    let id = scene.add_effector_item(item, &effector_name(&kind.label()), frame)?;
     let mut changes = serde_json::Map::new();
     changes.insert(EFFECTOR_KEY.into(), id.into());
     if values.get(PLACEMENT_KEY).is_some() {
@@ -453,6 +461,16 @@ pub fn adopt_effector(scene: &mut Scene, item: u64, op: u64) -> Result<Option<u6
         o.kind = new_kind;
     }
     Ok(Some(id))
+}
+
+/// The name of a new effector item for a step labelled `label`: "Bend"
+/// makes a "Bend Effector" (DVM-09); "Transform Effector" stays as it is.
+fn effector_name(label: &str) -> String {
+    if label.ends_with("Effector") {
+        label.into()
+    } else {
+        format!("{label} Effector")
+    }
 }
 
 /// At open: every effector step without an effector item gets one, placed
@@ -505,6 +523,9 @@ pub(crate) fn upgrade(
         crate::meshop_rotate_effector::ROTATE_EFFECTOR_ID => {
             Some(crate::meshop_rotate_effector::from_v1(values)?)
         }
+        crate::meshop_bend::BEND_ID => Some(crate::meshop_bend::from_v2(values)?),
+        crate::meshop_twist::TWIST_ID => Some(crate::meshop_twist::from_v2(values)?),
+        crate::meshop_magnet::MAGNET_ID => Some(crate::meshop_magnet::from_v1(values)?),
         _ => None,
     })
 }
