@@ -161,6 +161,42 @@ fn loop_slice_bar_drag_moves_the_slice_as_one_undo_step() {
 }
 
 #[test]
+fn edge_slice_highlights_vertices_and_edges_on_hover() {
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = grid_app(&ctx);
+    a.activate(Tool::EdgeSlice);
+    draw(&mut a, &ctx, size, vec![]);
+
+    let vertex = screen(&a, DVec3::new(0., 0., 1.));
+    let other = screen(&a, DVec3::new(1., 0., 1.));
+    let middle = vertex.lerp(other, 0.5);
+    let color = theme::viewport::rollover();
+    let vertex_mark = |shape: &egui::Shape| matches!(shape, egui::Shape::Circle(c) if c.center.distance(vertex) < 0.5 && c.fill == color);
+    let edge_mark = |shape: &egui::Shape| {
+        matches!(shape, egui::Shape::LineSegment { points, stroke }
+            if stroke.color == color && (points[0].distance(vertex) < 0.5 && points[1].distance(other) < 0.5
+                || points[1].distance(vertex) < 0.5 && points[0].distance(other) < 0.5))
+    };
+
+    let out = draw(&mut a, &ctx, size, vec![Event::PointerMoved(vertex)]);
+    assert!(out.shapes.iter().any(|s| vertex_mark(&s.shape)));
+    assert!(!out.shapes.iter().any(|s| edge_mark(&s.shape)));
+
+    let out = draw(&mut a, &ctx, size, vec![Event::PointerMoved(middle)]);
+    assert!(out.shapes.iter().any(|s| edge_mark(&s.shape)));
+    assert!(!out.shapes.iter().any(|s| vertex_mark(&s.shape)));
+
+    let out = draw(&mut a, &ctx, size, vec![Event::PointerGone]);
+    assert!(
+        !out.shapes
+            .iter()
+            .any(|s| vertex_mark(&s.shape) || edge_mark(&s.shape))
+    );
+    assert!(a.slice_params().unwrap().slice.edge_slice.points.is_empty());
+}
+
+#[test]
 fn edge_slice_clicks_cut_and_undo_takes_back_one_click() {
     let ctx = Context::default();
     let size = vec2(1440., 900.);
