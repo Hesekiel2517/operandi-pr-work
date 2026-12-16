@@ -34,8 +34,9 @@ pub const EFFECTOR_KEY: &str = "effector";
 pub const PLACEMENT_KEY: &str = "placement";
 
 /// The deformer types whose step is driven by an effector item, sorted.
-const EFFECTOR_OPS: [&str; 5] = [
+const EFFECTOR_OPS: [&str; 6] = [
     crate::meshop_bend::BEND_ID,
+    crate::meshop_lattice::LATTICE_ID,
     crate::meshop_magnet::MAGNET_ID,
     crate::meshop_rotate_effector::ROTATE_EFFECTOR_ID,
     crate::meshop_transform_effector::TRANSFORM_EFFECTOR_ID,
@@ -213,6 +214,19 @@ impl NoEffector {
 }
 /// The status code of a read that found the effector.
 const FOUND: f64 = 1.;
+/// How many numbers a found effector's reads take: status, mode and two
+/// 4x4 matrices.
+const FOUND_LEN: usize = 2 + 32;
+
+/// How many of reads `r` are the effector's own ([`scene_reads`]); the
+/// rest belong to the step (its control places).
+pub fn reads_len(r: &[f64]) -> usize {
+    match r.first() {
+        Some(&s) if s == FOUND => FOUND_LEN,
+        Some(_) => 1,
+        None => 0,
+    }
+}
 
 /// What a step linking `effector` reads for mesh `item`: a status, then
 /// (when found) the Deformation Mode and the [`EffectorFrame`].
@@ -452,6 +466,16 @@ pub fn adopt_effector(scene: &mut Scene, item: u64, op: u64) -> Result<Option<u6
     if values.get(PLACEMENT_KEY).is_some() {
         changes.insert(PLACEMENT_KEY.into(), serde_json::Value::Null);
     }
+    if kind.type_id() == crate::meshop_lattice::LATTICE_ID {
+        // MFP-05: the Lattice's grid of control locators.
+        let own = crate::meshop_lattice::make_controls(scene, &values, id, &frame)?;
+        for key in [
+            crate::meshops::meshop_effector_controls::CONTROLS_KEY,
+            "offsets",
+        ] {
+            changes.insert(key.into(), own[key].clone());
+        }
+    }
     let new_kind = kind.with_values(&changes)?;
     if let Some(o) = scene
         .item_mut(item)
@@ -532,6 +556,7 @@ pub(crate) fn upgrade(
         crate::meshop_bend::BEND_ID => Some(crate::meshop_bend::from_v2(values)?),
         crate::meshop_twist::TWIST_ID => Some(crate::meshop_twist::from_v2(values)?),
         crate::meshop_magnet::MAGNET_ID => Some(crate::meshop_magnet::from_v1(values)?),
+        crate::meshop_lattice::LATTICE_ID => Some(crate::meshop_lattice::from_v1(values)?),
         _ => None,
     })
 }

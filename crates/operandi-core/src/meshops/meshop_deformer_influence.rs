@@ -17,6 +17,7 @@
 //! Influence is set.
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, OpNote, SelElement};
 use crate::meshops::meshop_effector as effector;
+use crate::meshops::meshop_effector_controls as controls;
 use crate::{Mesh, Result, Scene};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -366,7 +367,12 @@ impl OpDef for Deformer {
             return Vec::new();
         };
         match &s.effector {
-            Some((link, _)) => effector::scene_reads(scene, item, link.as_u64().unwrap_or(0)),
+            Some((link, _)) => {
+                let link = link.as_u64().unwrap_or(0);
+                let mut reads = effector::scene_reads(scene, item, link);
+                reads.extend(controls::control_reads(scene, link, &s.rest));
+                reads
+            }
             None => self.inner.scene_reads(&s.rest, scene, item),
         }
     }
@@ -447,7 +453,8 @@ fn run_with_effector(
         time: ctx.time,
         notes: Default::default(),
         falloff: ctx.falloff,
-        reads: &[],
+        // The step's own reads: its control places (Lattice).
+        reads: controls::after_effector(ctx.reads),
         effector: Some(frame),
     };
     let out = inner.run(&with, values);

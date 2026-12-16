@@ -395,7 +395,12 @@ impl Editor {
             return Ok(());
         }
         let label = format!("{} Values", next.label());
-        stack.ops[i].kind = next;
+        let was = std::mem::replace(&mut stack.ops[i].kind, next);
+        // MFP-05: new Lattice Divisions make its control locators over.
+        if let Err(e) = crate::meshop_lattice::refit_controls(&mut self.scene, r.item, r.op, &was) {
+            self.scene = before;
+            return Err(e);
+        }
         self.refuse_loop(&before)?;
         self.record(label, before);
         Ok(())
