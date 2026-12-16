@@ -13,6 +13,15 @@
 //!   mesh goes again and leaves no step behind (`settle_primitive_mesh`).
 use crate::{Command, Editor, Result, Scene};
 
+/// Whether `cmd` starts a primitive, which may make its own mesh.
+pub(crate) fn starts_primitive(cmd: &Command) -> bool {
+    match cmd {
+        Command::Activate(t) => t.is_primitive(),
+        Command::ArmCone | Command::ArmEllipsoid | Command::ArmShape(_) => true,
+        _ => false,
+    }
+}
+
 impl Editor {
     /// The mesh a starting primitive builds in (see the module notes).
     /// Called by each primitive's start, after its own refusals.

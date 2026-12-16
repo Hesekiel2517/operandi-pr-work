@@ -140,3 +140,15 @@ fn a_unit_shape_with_no_mesh_makes_one_in_the_same_step() {
         assert!(meshes(&e).is_empty(), "{shape:?}");
     }
 }
+
+#[test]
+fn deleting_the_mesh_under_an_open_primitive_makes_no_new_one() {
+    let mut e = empty();
+    e.dispatch(Command::NewMesh).unwrap();
+    e.dispatch(Command::Activate(Tool::Sphere)).unwrap();
+    // UIC-307: the tool settles, the delete runs, and the tool can't start
+    // again with no mesh left: it stays closed rather than make one.
+    e.dispatch(Command::DeleteItem).unwrap();
+    assert!(e.scene.items.is_empty());
+    assert!(!e.session.has_active_task());
+}
