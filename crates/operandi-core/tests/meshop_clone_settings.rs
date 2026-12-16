@@ -201,6 +201,24 @@ fn mirror_mode_and_angle() {
         json!({ "cenX": 1.0, "merge": false, "angle": 0.3 }),
     );
     assert_ne!(axis, tilted);
+    // Free Rotation: the plane through Center facing Left × Up; Angle is
+    // ignored (measured, research cf_mir_frot_*.json).
+    let free_tilted = run(
+        "mirror.clone.item",
+        json!({ "cenX": 1.0, "merge": false, "frot": 1, "angle": 0.5 }),
+    );
+    assert_eq!(free, free_tilted);
+    let diagonal = run(
+        "mirror.clone.item",
+        json!({ "cenX": 2.0, "merge": false, "frot": 1,
+                "leftX": 1.0, "leftY": 1.0, "leftZ": 0.0, "upX": 0.0, "upY": 0.0, "upZ": 1.0 }),
+    );
+    let copy = &diagonal.vertices[8..];
+    let middle = copy.iter().fold(glam::DVec3::ZERO, |a, p| a + *p) / copy.len() as f64;
+    assert!(
+        (middle - glam::DVec3::new(2., -2., 0.)).length() < 1e-9,
+        "{middle:?}"
+    );
     // Three Points isn't built (MFP-Q9c): refused, the scene unchanged.
     let (mut e, item) = with_base(cube());
     let op = add(&mut e, item, "mirror.clone.item", json!({}));
