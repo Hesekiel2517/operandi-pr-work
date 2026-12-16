@@ -114,7 +114,9 @@ list. It has the same properties as the tool, and the tool and the stack
 step build exactly the same cylinder from the same values, so you can
 change it later without rebuilding the mesh. A **Falloff** step below it in the stack shapes it (see Mesh Stack tool
 steps): its **Falloff** rows work as above, with that step's falloff. Rows that only steer the
-tool's handles (**Handle Mode**, **Min** and **Max**) aren't there. Scripts
+tool's handles (**Handle Mode**, **Min** and **Max**) aren't there. The step also has **Polygon Type** (**Face**, **Subdivs** or
+**Catmull-Clark**), which the tool doesn't offer yet; a new step starts at
+the **Default Primitive Polygon** preference. Its **Edge Weight** (100% to start) sets how sharp both end rims stay when the polygons are subdivided; it is greyed with **Face** polygons. Scripts
 add it with `meshop.create type:prim.cylinder.item`.
 
 With the step selected in the stack and no tool on, its handles show in the
