@@ -63,6 +63,12 @@ kit interface doesn't have to be GPL. The details are in
 and
 [KIT-EXCEPTION](https://github.com/operandi3d/operandi/blob/main/KIT-EXCEPTION).
 
+For a closed-source kit with no room for doubt, put its code in a helper
+program or a kit worker, which run in their own process. A Python part
+that runs inside Operandi is covered for Operandi's own code, but a few
+parts of Operandi come from other GPL projects, and the kit exception
+can't speak for those.
+
 Contributors working on Operandi itself will find where kits live in the
 code, and the rules kits are built on, in
 [docs/KITS.md](https://github.com/operandi3d/operandi/blob/main/docs/KITS.md).
