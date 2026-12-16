@@ -47,7 +47,7 @@ fn chain(e: &mut Editor) -> [String; 5] {
     ok(
         e,
         &format!(
-            "operandi.rig.linkAdd driven:{}:pos.Y driver:{}:pos.X",
+            "operandi.rig.linkAdd driven:{}:pos.Y driver:{}:pos.X mode:relationship",
             id(&b),
             id(&a)
         ),
@@ -56,7 +56,7 @@ fn chain(e: &mut Editor) -> [String; 5] {
     ok(
         e,
         &format!(
-            "operandi.rig.linkAdd driven:{}:pos.Y driver:{}:pos.Z",
+            "operandi.rig.linkAdd driven:{}:pos.Y driver:{}:pos.Z mode:relationship",
             id(&c),
             id(&b)
         ),
