@@ -42,6 +42,7 @@ The entries of the **File** menu, in order. A **▸** opens a submenu. Keys in b
   - **STEP (.step)…** · `scene.saveAs format:step export:true`
   - **IGES (.iges)…** · `scene.saveAs format:iges export:true`
   - **LWO (.lwo)…** · `scene.saveAs format:lwo export:true`
+  - **LWO3 (.lwo)…** · `scene.saveAs format:lwo3 export:true`
   - **LWS Scene (.lws)…** · `scene.saveAs format:lws export:true`
 - **Export USD Overrides Only…** · `usd.exportOverrides`
 - **Export USD Overrides, Meshes in Full…** · `usd.exportOverrides full:true`

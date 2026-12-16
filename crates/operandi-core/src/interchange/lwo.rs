@@ -40,7 +40,7 @@
 //! layers are stacked in ordinal order with the first at the bottom; LWO3
 //! static node values are read in linear space (see lwo/lwo3.rs).
 
-mod lwo3;
+pub(super) mod lwo3;
 use super::{UV_MAP, finish_mesh, gltf_io};
 use crate::materialx::import::{Img, Src, gltf_surface, surface_preset};
 use crate::shader_tree::BlendMode;
@@ -323,6 +323,7 @@ struct File {
     /// Surface names in file order.
     surface_order: Vec<String>,
     clips: BTreeMap<u32, String>,
+    colors: lwo3::ClipColors,
     notes: BTreeSet<String>,
 }
 impl File {
@@ -430,6 +431,12 @@ fn parse_lwo2(body: &[u8], kind: Flavour, file: &mut File) -> Result<()> {
             }
             b"VMAP" | b"VMAD" => read_map(file, &mut r, &id == b"VMAD")?,
             b"FORM" if kind == Flavour::Lwo3 => match &r.id()? {
+                b"CLIP" => {
+                    if let Err(reason) = lwo3::read_color(&data[4..], file) {
+                        file.notes
+                            .insert(format!("LWO3 clip colour settings ignored: {reason}"));
+                    }
+                }
                 b"SURF" => lwo3::read(&data[4..], file)?,
                 other => {
                     file.notes
@@ -928,7 +935,7 @@ pub(super) fn add_object(
     // Material groups, in the file's surface order.
     for name in file.surface_order.clone() {
         if let Some(data) = file.modern.get(&name) {
-            lwo3::install(scene, &name, data, &mut file.notes)?;
+            lwo3::install(scene, &name, data, &folder, &file.colors, &mut file.notes)?;
             continue;
         }
         let surf = file.surfaces[&name].clone();

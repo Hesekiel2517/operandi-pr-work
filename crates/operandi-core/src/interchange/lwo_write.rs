@@ -1,4 +1,4 @@
-//! LightWave object (.lwo, LWO2) export.
+//! LightWave object (.lwo, LWO2 and LWO3) export.
 //!
 //! Written from the public LWO2 file format document, and shaped so that
 //! [`super::lwo`] reads it back as the same scene:
@@ -33,12 +33,22 @@ use crate::{PolygonRepresentation, Result, Scene};
 use glam::{DMat3, DVec2, DVec3, DVec4};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(super) mod image;
+pub(super) mod modern;
+mod rotation;
+
+struct Uv<'a> {
+    name: &'a str,
+    rows: &'a [Vec<Option<DVec2>>],
+    values: BTreeMap<u32, DVec2>,
+}
+
 /// The surface written for polygons with no material tag.
 const DEFAULT_SURFACE: &str = "Default";
 
 /// Big-endian bytes.
 #[derive(Default)]
-struct W(Vec<u8>);
+pub(super) struct W(pub(super) Vec<u8>);
 impl W {
     fn u16(&mut self, v: u16) -> &mut Self {
         self.0.extend_from_slice(&v.to_be_bytes());
@@ -77,7 +87,7 @@ impl W {
         self
     }
     /// A top-level chunk (4-byte size).
-    fn chunk(&mut self, id: &[u8; 4], body: W) {
+    pub(super) fn chunk(&mut self, id: &[u8; 4], body: W) {
         self.id(id).u32(body.0.len() as u32);
         let odd = body.0.len() % 2 == 1;
         self.0.extend(body.0);
@@ -145,6 +155,7 @@ pub(super) enum Places {
 struct Job<'a> {
     scene: &'a Scene,
     places: Places,
+    modern: bool,
     turn: DMat3,
     /// Each mesh item's layer number.
     layer_of: &'a BTreeMap<u64, usize>,
@@ -194,7 +205,9 @@ impl Job<'_> {
         if places == Places::World
             && let Some(p) = parent.and_then(|p| layer_of.get(&p))
         {
-            l.u16(*p as u16);
+            // The parent slot is signed. A negative number means no parent.
+            let parent = i16::try_from(*p).map_err(|_| "LWO parent layer index exceeds 32,767")?;
+            l.u16(parent as u16);
         }
         out.chunk(b"LAYR", l);
         Ok((world, mirrored))
@@ -228,11 +241,11 @@ impl Job<'_> {
         out: &mut W,
         mesh: &crate::Mesh,
         world: glam::DMat4,
-        uv_points: &[(&String, BTreeMap<u32, DVec2>)],
+        uv_points: &[Uv<'_>],
         colour_points: &[(&String, bool, BTreeMap<u32, DVec4>)],
     ) {
         let turn = self.turn;
-        for (name, values) in uv_points {
+        for Uv { name, values, .. } in uv_points {
             let mut v = W::default();
             v.id(b"TXUV").u16(2).s0(name);
             for (p, uv) in values {
@@ -302,7 +315,8 @@ impl Job<'_> {
         out: &mut W,
         mesh: &crate::Mesh,
         mirrored: bool,
-        uv_points: &[(&String, BTreeMap<u32, DVec2>)],
+        world: glam::DMat4,
+        uv_points: &[Uv<'_>],
         colour_points: &[(&String, bool, BTreeMap<u32, DVec4>)],
     ) -> (usize, usize) {
         let surfaces = self.surfaces;
@@ -385,19 +399,29 @@ impl Job<'_> {
                 }
                 out.chunk(b"PTAG", s);
             }
+            if self.modern {
+                modern::normals(out, mesh, &faces, world, self.turn);
+            }
             corner_maps(out, mesh, &faces, uv_points, colour_points);
         }
         (other, long)
     }
 
     /// Surfaces and the pictures they use (CLIP and SURF chunks).
-    fn surfaces(&self, out: &mut W, notes: &mut BTreeSet<String>) -> Result<()> {
+    fn surfaces(
+        &self,
+        out: &mut W,
+        notes: &mut BTreeSet<String>,
+        rotations: &mut rotation::Plan,
+    ) -> Result<()> {
         let scene = self.scene;
         let surfaces = self.surfaces;
         let users = self.users;
         let tree = scene.shading_tree();
         let mut clips: Vec<u64> = Vec::new();
         let mut written = Vec::new();
+        let mut stills = BTreeSet::new();
+        let mut forms = W::default();
         for name in surfaces {
             let (item, smooth) = users[name];
             let ancestors = scene.item_ancestors(item);
@@ -415,7 +439,21 @@ impl Job<'_> {
                 sets: &[],
                 locators: &locators,
             };
-            let principled = tree.evaluate(&ctx).principled();
+            let mut principled = tree.evaluate(&ctx).principled();
+            if self.modern {
+                rotations.prepare(scene, item, name, &mut principled, notes);
+                let maps = image::routes(scene, item, &principled, notes, name);
+                stills.extend(modern::surface(
+                    &mut forms,
+                    name,
+                    &principled,
+                    smooth,
+                    scene,
+                    notes,
+                    &maps,
+                )?);
+                continue;
+            }
             let surf = surface_values(&principled, smooth, scene, notes, name);
             for (_, image, ..) in &surf.images {
                 if !clips.contains(image) {
@@ -423,6 +461,11 @@ impl Job<'_> {
                 }
             }
             written.push((name, surf));
+        }
+        if self.modern {
+            image::color::write_clips(out, stills, notes);
+            out.0.extend(forms.0);
+            return Ok(());
         }
         for (n, image) in clips.iter().enumerate() {
             let Some(img) = scene.images.iter().find(|i| i.id == *image) else {
@@ -477,11 +520,10 @@ fn corner_maps(
     out: &mut W,
     mesh: &crate::Mesh,
     faces: &[usize],
-    uv_points: &[(&String, BTreeMap<u32, DVec2>)],
+    uv_points: &[Uv<'_>],
     colour_points: &[(&String, bool, BTreeMap<u32, DVec4>)],
 ) {
-    for (name, values) in uv_points {
-        let rows = &mesh.uv_maps[*name];
+    for Uv { name, values, rows } in uv_points {
         let mut v = W::default();
         v.id(b"TXUV").u16(2).s0(name);
         let mut any = false;
@@ -533,12 +575,61 @@ fn corner_maps(
     }
 }
 
+// VX reserves the high byte for the long-form marker. Layer and
+// polygon tag indices are unsigned 16-bit values. All are zero-based.
+const VX_COUNT: usize = 1 << 24;
+const U16_COUNT: usize = 1 << 16;
+
+pub(super) fn check_counts(layers: usize, tags: usize, points: usize, faces: usize) -> Result<()> {
+    if layers > U16_COUNT {
+        return Err("Too many layers for LWO (65,536 maximum)".into());
+    }
+    if tags > U16_COUNT {
+        return Err("Too many surface and part tags for LWO (65,536 combined maximum)".into());
+    }
+    if points > VX_COUNT || faces > VX_COUNT {
+        return Err(
+            "Too many points or polygons in an LWO layer (16,777,216 of each maximum)".into(),
+        );
+    }
+    Ok(())
+}
+
+/// UIC-244. One evaluated result per tag cannot reproduce context-dependent
+/// differences between polygons that share that tag.
+fn mask_note(scene: &Scene, notes: &mut BTreeSet<String>) {
+    use crate::shader_tree::{ItemMask, NodeKind, TagMask, TagType};
+    if scene.shader_tree.nodes.iter().any(|node| {
+        let NodeKind::Group(g) = &node.kind else {
+            return false;
+        };
+        node.layer.enable
+            && (g.item != ItemMask::All
+                || (g.tag_type != TagType::Material && matches!(&g.tag, TagMask::Name(_))))
+    }) {
+        notes.insert("Each LWO3 material uses the first item with that tag. Item, part and selection set masks can shade other polygons differently".into());
+    }
+}
+
 /// The LWO file for a scene.
-pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) -> Result<Vec<u8>> {
+pub(super) fn write(
+    scene: &Scene,
+    report: &mut ExportReport,
+    places: Places,
+    modern: bool,
+) -> Result<Vec<u8>> {
     let turn = io_options().file_to_scene().transpose();
     let items: Vec<&crate::Item> = scene.items.iter().filter(|i| i.is_mesh()).collect();
     if items.iter().all(|i| i.mesh.faces.is_empty()) {
         return Err("Nothing to export: no item has polygons".into());
+    }
+    for item in &items {
+        check_counts(
+            items.len(),
+            0,
+            item.mesh.vertices.len(),
+            item.mesh.faces.len(),
+        )?;
     }
     let layer_of: BTreeMap<u64, usize> = items.iter().enumerate().map(|(n, i)| (i.id, n)).collect();
     // Tags: surfaces first (in the order polygons use them), then parts.
@@ -561,10 +652,11 @@ pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) ->
             }
         }
     }
+    check_counts(items.len(), surfaces.len() + parts.len(), 0, 0)?;
     let tags: Vec<String> = surfaces.iter().chain(&parts).cloned().collect();
 
     let mut out = W::default();
-    out.id(b"LWO2");
+    out.id(if modern { b"LWO3" } else { b"LWO2" });
     let mut t = W::default();
     for tag in &tags {
         t.s0(tag);
@@ -572,10 +664,14 @@ pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) ->
     out.chunk(b"TAGS", t);
 
     let mut notes = BTreeSet::new();
+    if modern {
+        mask_note(scene, &mut notes);
+    }
     let mut baked = 0usize;
     let job = Job {
         scene,
         places,
+        modern,
         turn,
         layer_of: &layer_of,
         surfaces: &surfaces,
@@ -583,14 +679,25 @@ pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) ->
         users: &users,
         tags: &tags,
     };
+    // Plan rotated UV sets before writing layer maps. Surface chunks
+    // still follow all geometry, as in the original file layout.
+    let mut rotations = rotation::Plan::default();
+    let mut materials = W::default();
+    job.surfaces(&mut materials, &mut notes, &mut rotations)?;
     for (n, item) in items.iter().enumerate() {
         let (world, mirrored) = job.layer(&mut out, n, item, &mut baked)?;
         let mesh = &item.mesh;
         job.points(&mut out, mesh, world);
-        let uv_points: Vec<(&String, BTreeMap<u32, DVec2>)> = mesh
+        let derived = rotations.maps(item)?;
+        let uv_points: Vec<_> = mesh
             .uv_maps
             .iter()
-            .map(|(name, rows)| (name, first_values(mesh, rows)))
+            .chain(derived.iter())
+            .map(|(name, rows)| Uv {
+                name,
+                rows,
+                values: first_values(mesh, rows, modern),
+            })
             .collect();
         let colour_points: Vec<(&String, bool, BTreeMap<u32, DVec4>)> = mesh
             .attributes
@@ -598,11 +705,12 @@ pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) ->
             .iter()
             .map(|(name, rows)| {
                 let alpha = rows.iter().flatten().flatten().any(|c| c.w != 1.);
-                (name, alpha, first_values(mesh, rows))
+                (name, alpha, first_values(mesh, rows, modern))
             })
             .collect();
         job.point_maps(&mut out, mesh, world, &uv_points, &colour_points);
-        let (other, long) = job.polygons(&mut out, mesh, mirrored, &uv_points, &colour_points);
+        let (other, long) =
+            job.polygons(&mut out, mesh, mirrored, world, &uv_points, &colour_points);
         if other > 0 {
             notes.insert(format!(
                 "{}: {other} curve or patch polygon(s) not exported",
@@ -618,16 +726,21 @@ pub(super) fn write(scene: &Scene, report: &mut ExportReport, places: Places) ->
         report.items += 1;
         report.polygons += mesh.faces.len() - other - long;
     }
+    if modern && report.polygons == 0 {
+        return Err("Nothing to export: no polygons supported by LWO3".into());
+    }
     if baked > 0 {
         notes.insert(format!(
             "{baked} item(s) rotated or scaled: LightWave layers have only a pivot, so the turn and size were baked into the points"
         ));
     }
-    job.surfaces(&mut out, &mut notes)?;
+    out.0.extend(materials.0);
 
     report.notes.extend(notes);
     let mut file = W::default();
-    file.id(b"FORM").u32(out.0.len() as u32);
+    let size =
+        u32::try_from(out.0.len()).map_err(|_| "LWO object exceeds the 32-bit FORM size limit")?;
+    file.id(b"FORM").u32(size);
     file.0.extend(out.0);
     Ok(file.0)
 }
@@ -641,12 +754,32 @@ fn surface_name(material: &str) -> String {
 }
 
 /// Each point's value from the first corner that has one.
-fn first_values<T: Copy>(mesh: &crate::Mesh, rows: &[Vec<Option<T>>]) -> BTreeMap<u32, T> {
+fn first_values<T: Copy>(
+    mesh: &crate::Mesh,
+    rows: &[Vec<Option<T>>],
+    modern: bool,
+) -> BTreeMap<u32, T> {
     let mut out = BTreeMap::new();
+    let mut sparse = rows.len() < mesh.faces.len();
     for (face, row) in mesh.faces.iter().zip(rows) {
+        sparse |= row.len() < face.vertices.len();
         for (&point, value) in face.vertices.iter().zip(row) {
             if let Some(v) = value {
                 out.entry(point).or_insert(*v);
+            } else {
+                sparse = true;
+            }
+        }
+    }
+    // A VMAP default fills *every* corner at its point. Leave points
+    // with holes out of VMAP so the populated corners use VMAD only.
+    if modern && sparse {
+        for (index, face) in mesh.faces.iter().enumerate() {
+            let row = rows.get(index);
+            for (corner, point) in face.vertices.iter().enumerate() {
+                if !matches!(row.and_then(|v| v.get(corner)), Some(Some(_))) {
+                    out.remove(point);
+                }
             }
         }
     }
