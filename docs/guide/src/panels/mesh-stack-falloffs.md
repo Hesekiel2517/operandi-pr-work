@@ -191,6 +191,12 @@ that used it.
   at zero weight. Set it to 100% to turn off the radius taper.
   **Falloff Offset** and **Falloff Twist** still reach their full values
   at full weight.
+- The clone steps (**Array**, **Clone**, **Mirror**, **Radial Array**,
+  **Radial Sweep**, **Scatter Clone**, **Curve Clone**, **Pen Clone** and
+  **Curve Extrude**) have a **Falloffs** row and keep the falloffs you
+  plug in, but the falloffs don't change them: every copy keeps its
+  place, size and count. To fade copies, put a step that moves points,
+  such as **Push**, above the clone step and give that step the falloff.
 - A step that adds or removes points, such as **Subdivide** or the
   slices (**Loop Slice**, **Primitive Slice** ...), and the UV
   and vertex map steps aren't shaped yet: their row says "Not shaped by

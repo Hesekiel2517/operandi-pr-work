@@ -156,10 +156,15 @@ impl FalloffKind {
 /// Symmetry and Set Work Plane steps take none (Operandi's own), nor does
 /// any op not listed (Booleans, drills, Merge Meshes, curve ops, ...).
 pub const FALLOFF_OPS: &[&str] = &[
+    // MFP-12/12a (G4): the clone family takes falloffs, which change
+    // nothing in its result ([`UNWEIGHED`]).
+    "array.clone.item",
     "chamfer.edit.item",
     "curve.circle.item",
+    "curve.clone.item",
     "curve.diamond.item",
     "curve.ellipse.item",
+    "curve.extrude.item",
     "curve.nsided.item",
     "curve.rectangle.item",
     "curve.star.item",
@@ -183,7 +188,10 @@ pub const FALLOFF_OPS: &[&str] = &[
     "edge.extrude.item",
     "edge.relax.item",
     "edge.slide.item",
+    "linear.clone.item",
     "meshcleanup.tool.item",
+    "mirror.clone.item",
+    "pen.clone.item",
     "pmodel.edge.subdivide",
     "poly.bevel.item",
     "poly.extrude.item",
@@ -208,6 +216,9 @@ pub const FALLOFF_OPS: &[&str] = &[
     "prim.sphere.item",
     "prim.text.item",
     "prim.toroid.item",
+    "radial.array.item",
+    "radial.sweep.item",
+    "scatter.clone.item",
     "setvmap.rgb.item",
     "setvmap.seam.item",
     "setvmap.subd.item",
@@ -276,6 +287,24 @@ const SHAPED: &[&str] = &[
     "prim.toroid.item",
     "typeop.modifier.item",
     "typeop.richtext.item",
+];
+
+/// The clone family (MFP-12a, measured 2026-12-16 on Array, Mirror and
+/// Scatter): a falloff in its Tool Pipe is linked and saved but changes
+/// nothing, so every copy's place, size and count are the same with or
+/// without it. The rest of the family (Clone, Radial Array, Radial Sweep,
+/// Curve/Pen Clone, Curve Extrude) is treated the same, *provisional*
+/// until measured. Their results are never weighed and get no note.
+const UNWEIGHED: &[&str] = &[
+    "array.clone.item",
+    "curve.clone.item",
+    "curve.extrude.item",
+    "linear.clone.item",
+    "mirror.clone.item",
+    "pen.clone.item",
+    "radial.array.item",
+    "radial.sweep.item",
+    "scatter.clone.item",
 ];
 
 /// How a falloff row combines with the weight of the rows below it (F-4,
@@ -513,7 +542,7 @@ impl ToolChain {
     /// only by the weight at its old place. `None` when it applied (or
     /// the op shapes itself), else why the op's result isn't shaped.
     pub fn weigh(&self, type_id: &str, input: &Mesh, out: &mut Mesh) -> Option<&'static str> {
-        if self.is_empty() || SHAPED.contains(&type_id) {
+        if self.is_empty() || SHAPED.contains(&type_id) || UNWEIGHED.contains(&type_id) {
             return None;
         }
         let def = crate::meshop_types::op_def(type_id)?;
