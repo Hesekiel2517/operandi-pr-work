@@ -681,6 +681,8 @@ mod meshop_cable_grow;
 mod meshop_cable_sim;
 #[path = "meshop_chamfer_edit.rs"]
 mod meshop_chamfer_edit;
+#[path = "meshop_channel_haul.rs"]
+mod meshop_channel_haul;
 #[path = "meshop_clone_falloff.rs"]
 mod meshop_clone_falloff;
 #[path = "meshop_curve_boolean.rs"]

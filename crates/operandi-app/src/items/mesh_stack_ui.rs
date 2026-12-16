@@ -1826,6 +1826,12 @@ impl Operandi {
                             &[operandi_core::animation::ChannelKey::new(item.id, channel)],
                             value != default,
                         );
+                    } else if is_number_field(&f.kind)
+                        && let Some(light) = self.op_row_light(item.id, op_id, key)
+                    {
+                        // OH-01/OH-31, UIC-326: every number value of an
+                        // op is a channel, so its row keys and hauls.
+                        light.apply(value != default);
                     }
                     let row = FieldRow {
                         key,
@@ -1947,8 +1953,10 @@ impl Operandi {
             self.status = e;
         }
         if def_id == operandi_core::meshop_python::PYTHON_MESHOP {
-            dragged |=
-                crate::python_meshop_ui::sections(ui, item.id, op_id, values, status, changes);
+            let light = |name: &str| self.op_row_light(item.id, op_id, name);
+            dragged |= crate::python_meshop_ui::sections(
+                ui, item.id, op_id, values, status, changes, &light,
+            );
         }
         // DI-02: a deformer's Influence picks the points it moves.
         if operandi_core::meshop_types::op_def(def_id).is_some_and(|d| d.has_influence()) {
@@ -2080,6 +2088,19 @@ struct FieldLists {
     any_items: Vec<(u64, String)>,
     /// The computer's fonts (#161).
     font_names: Vec<String>,
+}
+
+/// A field drawn as a number row (a count, a distance, an angle, a
+/// percentage or a plain number): the rows that take a haul cell.
+fn is_number_field(kind: &FieldKind) -> bool {
+    matches!(
+        kind,
+        FieldKind::Count { .. }
+            | FieldKind::Number
+            | FieldKind::Distance
+            | FieldKind::Angle
+            | FieldKind::Percent
+    )
 }
 
 /// One row of an op's form, drawn by its field kind.

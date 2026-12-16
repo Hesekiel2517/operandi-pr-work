@@ -210,3 +210,55 @@ fn the_haul_menu_assigns_and_its_ticked_entry_clears() {
         HaulAsk::Assign(MIDDLE_UP)
     );
 }
+
+#[test]
+fn c_opens_the_haul_panel_at_the_views_bottom_and_turning_off_closes_it() {
+    // Jason 2026-12-16: C shows the hauled channels in a panel centred at
+    // the bottom of the 3D view, and the status line names the tool.
+    let (mut a, _) = app();
+    a.viewport_rect = Rect::from_min_size(pos2(100., 50.), vec2(800., 600.));
+    a.execute("Channel Haul");
+    let m = a.mini_properties.expect("the panel opened");
+    assert!(m.by_haul);
+    let width = crate::tools::mini_properties::width(&a);
+    let right = m.at.x - crate::tools::mini_properties::OFFSET;
+    assert!((right - width / 2. - 500.).abs() < 0.5, "centred: {right}");
+    assert!(m.at.y < 650. + crate::tools::mini_properties::OFFSET);
+    assert!(a.mini_shows_tool(), "it shows the tool's rows");
+    assert_eq!(a.status, "Channel Haul [Snap: OFF]");
+    a.run(Command::Drop);
+    a.channel_haul_panel_frame();
+    assert!(a.mini_properties.is_none(), "closes with the tool");
+    assert!(!a.status.starts_with("Channel Haul ["), "{}", a.status);
+}
+
+#[test]
+fn a_space_opened_mini_properties_stays_when_channel_haul_turns_off() {
+    let (mut a, _) = app();
+    a.execute(crate::tools::mini_properties::SPACE_LINE);
+    assert!(a.mini_properties.is_some_and(|m| !m.by_haul));
+    a.execute("Channel Haul");
+    a.run(Command::Drop);
+    a.channel_haul_panel_frame();
+    assert!(a.mini_properties.is_some(), "UIC-66: only Space closes it");
+}
+
+#[test]
+fn the_haul_panel_lists_hauled_channels_and_a_typed_value_is_one_step() {
+    // The rows' values are the Channels panel's (one setValues line).
+    let (mut a, id) = app();
+    let k = ChannelKey::new(id, "pos.X");
+    ask(&mut a, std::slice::from_ref(&k), HaulAsk::Assign(MIDDLE_UP));
+    let rows = a.channel_haul_rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].key, k);
+    let steps = a.editor.history.undo.len();
+    let v = crate::anim::channels_list_values::parse_number(&a.editor.scene, &k, "0.25").unwrap();
+    let line = operandi_core::channel_set_values::line(&[(k.clone(), v)], a.editor.key_time());
+    a.channels_list_run(vec![line]);
+    assert_eq!(
+        operandi_core::animation::read(&a.editor.scene, &k),
+        Some(0.25)
+    );
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+}
