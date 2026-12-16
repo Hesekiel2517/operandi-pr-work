@@ -765,6 +765,8 @@ mod meshop_loop_slice;
 mod meshop_option_order;
 #[path = "meshop_part_tag.rs"]
 mod meshop_part_tag;
+#[path = "meshop_path_clone_settings.rs"]
+mod meshop_path_clone_settings;
 #[path = "meshop_polygon_type.rs"]
 mod meshop_polygon_type;
 #[path = "meshop_primitive_bounds.rs"]

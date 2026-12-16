@@ -12281,3 +12281,13 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
   (Curve Subdivision Tolerance, Offset X/Y, Reverse X/Y): nothing in
   Operandi backs them (no unbacked settings, 2026-12-12). Scale Pivot is
   only on the ops that scale copies (no greyed rows).
+- **Path ops** (same list): Curve Clone and Pen Clone take Vertex Only
+  and Scale Pivot (old saves read Bottom, how path copies were always
+  held). Curve Index and Align to Normal now save as `index` and `orient`;
+  old `curveIndex` and `alignNormal` still read.
+- **MFP-Q9e not kept, need measuring:** Pen Clone's Corner Scale, Curve
+  Extrude's Sweep UVs and Angle, Radial Sweep's curve-source rows and
+  Angle (nothing backs them, or their meaning is a guess).
+- **Smoothing Angle "default differs"** on Curve Clone/Extrude: 0.087 rad
+  is the list rounding 5° (0.0873); no change.
+- **Curve Sweep's 21 rows** were not done in this lane.

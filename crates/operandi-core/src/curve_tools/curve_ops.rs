@@ -13,7 +13,8 @@
 //! offer the Sweep's and Clone's groups.
 use crate::curves::{CurveKind, bezier_points};
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, OpNote, Typed, TypedOp};
-use crate::path_tools::{PathKind, PathStretch, PathTool, Piece};
+use crate::meshops::meshop_clone_effector::{EffectorRows, PivotRow, SCALE_PIVOTS};
+use crate::path_tools::{PathKind, PathStretch, PathTool, Piece, ScalePivot};
 use crate::{Face, Mesh, PolygonRepresentation, Result};
 use glam::{DVec2, DVec3};
 use serde::{Deserialize, Serialize};
@@ -299,8 +300,10 @@ pub struct PathOp {
     /// points. Scenes saved before it read as 0.
     #[serde(default, rename = "curveItem")]
     pub curve_item: u64,
-    /// Which of the Path Item's curves, counting from 0 (EC-02).
-    #[serde(default, rename = "curveIndex")]
+    /// Which of the Path Item's curves, counting from 0 (EC-02). Saved as
+    /// the reference's `index` (clone-family settings list, research
+    /// efb9744); scenes saved before read `curveIndex`.
+    #[serde(default, rename = "index", alias = "curveIndex")]
     pub curve_index: u32,
     /// Start, End and Slide (EC-21): the stretch of the path used, as
     /// fractions of its length. Scenes saved before them read as the
@@ -311,13 +314,30 @@ pub struct PathOp {
     pub end: f64,
     #[serde(default)]
     pub slide: f64,
-    /// Align to Normal (EC-24). Scenes saved before it read as off.
-    #[serde(default, rename = "alignNormal")]
+    /// Align to Normal (EC-24). Scenes saved before it read as off. Saved
+    /// as the reference's `orient`; older scenes read `alignNormal`.
+    #[serde(default, rename = "orient", alias = "alignNormal")]
     pub align_normal: bool,
     /// Which of the Path Item's curves (EC-26): empty or "..." = all of
     /// them, else a comma list of indices and ranges ("1", "0,2", "0-1").
     #[serde(default)]
     pub curves: String,
+    /// The clone effector's rows (Curve Clone, Pen Clone; clone-family
+    /// settings list, research efb9744), as on the other clone ops
+    /// (`meshop_clone_effector`). Scenes saved before them read as they
+    /// were built: polygons, Bottom.
+    #[serde(default, rename = "vertexOnly")]
+    pub vertex_only: bool,
+    /// Index into [`ScalePivot::ALL`].
+    #[serde(default = "bottom_pivot", rename = "scalePivot")]
+    pub scale_pivot: u32,
+}
+
+/// The reference's Scale Pivot for the path clone ops, and how they were
+/// built before it was a row: Bottom.
+const BOTTOM_PIVOT: u32 = 2;
+fn bottom_pivot() -> u32 {
+    BOTTOM_PIVOT
 }
 
 /// End's value for the whole path (EC-21), for scenes saved before it.
@@ -357,7 +377,22 @@ impl PathOp {
             // The live op's observed starting value (EC table).
             align_normal: true,
             curves: String::new(),
+            vertex_only: false,
+            scale_pivot: BOTTOM_PIVOT,
         }
+    }
+    /// Vertex Only, applied as the other clone ops do.
+    fn effector(&self) -> EffectorRows {
+        EffectorRows {
+            vertex_only: self.vertex_only,
+        }
+    }
+    /// Refuses a Scale Pivot no choice names.
+    fn check(&self) -> Result<()> {
+        PivotRow {
+            scale_pivot: self.scale_pivot,
+        }
+        .check()
     }
     /// The tool settings these values describe.
     pub fn tool(&self) -> PathTool {
@@ -396,6 +431,10 @@ impl PathOp {
         t.clone.copies.distance = self.dist;
         t.clone.size = self.size;
         t.clone.all_on_path = true;
+        t.clone.pivot = ScalePivot::ALL
+            .get(self.scale_pivot as usize)
+            .copied()
+            .unwrap_or_default();
         t
     }
     /// The tool settings for each path to follow: the op's own path, or
@@ -405,6 +444,7 @@ impl PathOp {
     /// note on the step's row, SAFE-08). Curve Index has no effect
     /// (EC-26).
     pub fn tools_in(&self, ctx: &OpContext) -> Result<Vec<PathTool>> {
+        self.check()?;
         let mut t = self.tool();
         if self.curve_item == 0 {
             return Ok(vec![t]);
@@ -578,6 +618,9 @@ fn clone_run(op: &PathOp, ctx: &OpContext, pen: bool) -> Result<Mesh> {
         crate::duplicate::WeldAt::Original,
         t.clone.copies.distance,
     )?;
+    if op.vertex_only {
+        return op.effector().points_only(r.mesh, r.new_faces);
+    }
     let mut out = r.mesh;
     let end = out.faces.len() as u32;
     let start = end.saturating_sub(r.new_faces as u32);
@@ -644,7 +687,7 @@ fn path_fields(sweep: bool, pen: bool) -> Vec<Field> {
         // EC-26: Curves picks the Path Item's curves; Curve Index is kept
         // for saved scenes but has no effect.
         field("curves", "Curves", FieldKind::Text),
-        field("curveIndex", "Curve Index", FieldKind::Hidden),
+        field("index", "Curve Index", FieldKind::Hidden),
         // EC-21: the order the Curve Slice step shows them in.
         field("slide", "Slide", FieldKind::Percent),
         field("start", "Start", FieldKind::Percent),
@@ -671,7 +714,7 @@ fn path_fields(sweep: bool, pen: bool) -> Vec<Field> {
             if pen { "Align" } else { "Align to Path" },
             FieldKind::Check,
         ),
-        field("alignNormal", "Align to Normal", FieldKind::Check),
+        field("orient", "Align to Normal", FieldKind::Check),
         field("bank", "Bank", FieldKind::Number),
         field("twist", "Twist", FieldKind::Number),
         field(
@@ -685,6 +728,16 @@ fn path_fields(sweep: bool, pen: bool) -> Vec<Field> {
         shown(!sweep, field("merge", "Merge Vertices", FieldKind::Check)),
         shown(!sweep, field("dist", "Distance", FieldKind::Distance)),
         field("size", "Size", FieldKind::Percent),
+        // The clone effector's rows (MFP settings list), on the clone ops.
+        shown(!sweep, field("vertexOnly", "Vertex Only", FieldKind::Check)),
+        shown(
+            !sweep,
+            field(
+                "scalePivot",
+                "Scale Pivot",
+                FieldKind::Choice(SCALE_PIVOTS.iter().map(|n| (*n).into()).collect()),
+            ),
+        ),
     ]
 }
 
