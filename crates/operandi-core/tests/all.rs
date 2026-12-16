@@ -739,6 +739,8 @@ mod meshop_group_rows;
 mod meshop_grow_shrink;
 #[path = "meshop_hard_edge.rs"]
 mod meshop_hard_edge;
+#[path = "meshop_inputs_g4_g5.rs"]
+mod meshop_inputs_g4_g5;
 #[path = "meshop_lace.rs"]
 mod meshop_lace;
 #[path = "meshop_loop_slice.rs"]

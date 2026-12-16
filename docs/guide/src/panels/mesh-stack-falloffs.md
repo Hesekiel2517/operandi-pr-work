@@ -179,8 +179,8 @@ that used it.
 - Deformers (**Bend**, **Twist**, **Magnet**, **Lattice**, **Wrap** ...)
   move each point by the falloff's strength there, on top of their own
   **Strength**.
-- **Polygon Bevel** and **Smooth Shift** weigh their shift and inset by
-  it, as their tools do.
+- **Polygon Bevel**, **Smooth Shift** and **Thicken** weigh their shift
+  and inset by it, as their tools do.
 - Primitives (**Cube**, **Sphere**, **Cylinder**, **Cone**, **Capsule**,
   **Ellipsoid**, **Torus**) use the weight as a shape profile, just like
   their direct modelling tools. At the default **Falloff Scale** of 0%,
@@ -197,7 +197,8 @@ that used it.
   plug in, but the falloffs don't change them: every copy keeps its
   place, size and count. To fade copies, put a step that moves points,
   such as **Push**, above the clone step and give that step the falloff.
-- A step that adds or removes points, such as **Subdivide**, and the UV
+- A step that adds or removes points, such as **Subdivide** or the
+  slices (**Loop Slice**, **Primitive Slice** ...), and the UV
   and vertex map steps aren't shaped yet: their row says "Not shaped by
   falloffs yet".
 
