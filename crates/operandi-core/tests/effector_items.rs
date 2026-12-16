@@ -321,6 +321,19 @@ fn a_deleted_effector_leaves_its_steps_moving_nothing() {
     assert_eq!(*r.mesh, cube());
 }
 
+/// A step whose Effector was set to none reopens that way: opening makes
+/// effector items only for steps saved before effectors were items.
+#[test]
+fn a_step_with_no_effector_reopens_without_a_new_item() {
+    let (mut e, id) = with_base(cube());
+    let op = add(&mut e, id, MOVE, json!({}));
+    let mut none = serde_json::Map::new();
+    none.insert("effector".into(), json!(0));
+    e.dispatch(Command::MeshOpSet { op, values: none }).unwrap();
+    let back = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
+    assert_eq!(back, e.scene);
+}
+
 /// MFP-16: with the effector selected the stack shown is its mesh's, and
 /// the step stays picked; selecting another mesh lets go of it.
 #[test]

@@ -455,8 +455,10 @@ pub fn adopt_effector(scene: &mut Scene, item: u64, op: u64) -> Result<Option<u6
     Ok(Some(id))
 }
 
-/// At open: every effector step without an effector item gets one, placed
-/// so the scene deforms as it did when it was saved (MFP-05).
+/// At open: every effector step saved before effectors were items (it
+/// still has its own [`Placement`]) gets an effector item, placed so the
+/// scene deforms as it did when it was saved (MFP-05). A newer step whose
+/// Effector was set to none stays that way, so a scene reopens as saved.
 pub fn adopt_effector_items(scene: &mut Scene) {
     let steps: Vec<(u64, u64)> = scene
         .items
@@ -465,7 +467,11 @@ pub fn adopt_effector_items(scene: &mut Scene) {
             i.mesh_stack
                 .iter()
                 .flat_map(|s| &s.ops)
-                .filter(|o| takes_effector(o.kind.type_id()) && effector_of(&o.kind).is_none())
+                .filter(|o| {
+                    takes_effector(o.kind.type_id())
+                        && effector_of(&o.kind).is_none()
+                        && placement_of(&o.kind.values()).is_some()
+                })
                 .map(move |o| (i.id, o.id))
         })
         .collect();
