@@ -4,6 +4,7 @@
 
 pub(crate) mod branding;
 pub(crate) mod collapse_line;
+pub(crate) mod colour_eyedropper;
 pub(crate) mod colour_field;
 pub(crate) mod colour_picker;
 pub(crate) mod colour_presets;

@@ -12090,12 +12090,21 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - Our calls: Linux has no system dialog (the swatch's tooltip says so);
   Save Preset names the colour "Color N" with no dialog (rename from the
   strip); presets always load their exact (HDR) value, so there is no
-  Load Presets as HDR option (CS-19). Not built yet: dragging the swatch
-  onto the strip (CS-15), harmony Save as Presets (CS-16), folders and
-  extra paths (CS-12, CS-22).
+  Load Presets as HDR option (CS-19). Not built yet: harmony Save as
+  Presets (CS-16), folders and extra paths (CS-12, CS-22).
 - **Approved departure (Jason 2026-12-16):** Use OS Color Picker is on by
   default (was off, PREF-Q17) on macOS and now Windows too, so a colour
   field opens the system picker. Files saved under the old default pick
   it up once. Operandi's picker stays for Linux, for colours above 1
   (the system pickers clip them), and with the preference off. Bible
   UIC-58 amended.
+- **Backup picker redesign (Jason approved the mockup 2026-12-16):**
+  Operandi's own picker gets a bigger wheel (200 pt) with the strip
+  standing beside it, Old/New swatches (Old = the colour at opening,
+  click restores), an eyedropper inside the window (window capture;
+  placeholder "Pick" text button until a studio icon), HSV/RGB/Kelvin
+  tabs with one number row plus Hex, Stops only on HDR fields (non-HDR
+  fields pick with Stops 1), and a System Picker… button. Hue as Wheel
+  and Axis moved to Options. CS-15 built: drag New onto the "+" slot to
+  save, onto a user preset to replace its colour (onto a starter swatch:
+  saves a new one, our call).
