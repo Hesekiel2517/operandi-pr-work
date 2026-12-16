@@ -667,6 +667,8 @@ mod meshblend_strips;
 mod meshop_arc;
 #[path = "meshop_assign_selection_set.rs"]
 mod meshop_assign_selection_set;
+#[path = "meshop_bevel_options.rs"]
+mod meshop_bevel_options;
 #[path = "meshop_bevel_regions.rs"]
 mod meshop_bevel_regions;
 #[path = "meshop_bridge.rs"]
