@@ -359,7 +359,10 @@ Wired so far:
   while the kit is missing. Every-item channels still set.
 - **The scene** (`scene:true`): `fps`, `start`, `end`, `time` (seconds,
   provisional names). Every channel reads through how it is held
-  (`channels::Held`, AR-08): a constant today.
+  (`channels::Held`, AR-08): a constant today. `ocioConfig` (text:
+  `standard`, `aces-cg`, `aces-studio` or a config file path; RP-01,
+  `render/ocio_config.rs`) is the scene's OCIO config, one undo step,
+  saved at native v138 when not standard; `$OCIO` still wins for the view.
 - **Every item:** `rotOrder` (enum XYZ|ZXY; Item Transform > Rotation
   Order runs it).
 - **Lights (every Light Properties value):** also `falloff`, `spread`,

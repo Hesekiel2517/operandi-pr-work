@@ -21,7 +21,16 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = IMAGE_COLORSPACE_VERSION;
+const CURRENT_VERSION: u32 = OCIO_CONFIG_VERSION;
+
+/// Version 138: a scene's OCIO config other than Standard (RP-01,
+/// ocio_config.rs). Older builds refuse the unknown field; a Standard
+/// scene keeps its older number.
+const OCIO_CONFIG_VERSION: u32 = 138;
+
+fn has_ocio_config(scene: &Scene) -> bool {
+    !scene.render.ocio_config.is_standard()
+}
 
 /// Version 137: a scene image's Colorspace other than Default (RP-02,
 /// image_colorspace.rs). Older builds refuse the unknown field; a scene
@@ -1506,7 +1515,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 38] = [
+    let checks: [(VersionCheck, u32); 39] = [
+        (has_ocio_config, OCIO_CONFIG_VERSION),
         (has_image_colorspaces, IMAGE_COLORSPACE_VERSION),
         (has_graph_ports, GRAPH_PORTS_VERSION),
         (has_node_maps, NODE_MAPS_VERSION),
@@ -2338,6 +2348,11 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < OCIO_CONFIG_VERSION && has_ocio_config(&doc.scene) {
+        return Err(format!(
+            "A scene's OCIO config requires native version {OCIO_CONFIG_VERSION}"
+        ));
+    }
     if doc.version < IMAGE_COLORSPACE_VERSION && has_image_colorspaces(&doc.scene) {
         return Err(format!(
             "An image's Colorspace requires native version {IMAGE_COLORSPACE_VERSION}"
