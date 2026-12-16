@@ -12084,7 +12084,14 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **PNM-02..04.** With no mesh selected (nothing, or a camera, light or locator), a primitive builds in the last selected mesh (VP-04), also in Item mode. Operandi selects that mesh again; the reference keeps the other item selected (PNM-Q1, not built: the tools edit the selected item).
 - **PNM-D1 (the maintainer, 2026-12-15, departure).** With no last mesh, the reference refuses ("No active mesh"). Operandi makes a new **Mesh** item as its own "New Mesh" step when the tool is picked, so the button never looks dead; the shape still draws only on the first drag or Apply. If the tool closes with nothing drawn and "New Mesh" is still the newest step, the mesh and its step go. A Unit shape added to the existing mesh (Plane, Teapot, Ctrl-click) makes the mesh in its own one step.
 
+### Create Polygons and Curve To Bezier (meshops-full-pass-2026-12-16; measured spec meshops-weight-poly-bezier-2026-12-16)
+
+- **Create Polygons (`pmodel.createPolygons`)** is not built: it makes polygons from Positions arrays fed in through the node graph (WPB-CP-01..04), and Operandi has no array input yet. Its catalogue rows Point Mode, Rotation, shape size and Deform Behavior don't exist.
+- **Curve To Bezier (`curveToBezier`)** follows WPB-CB-01..07 (end handles per v1.1 CB-05). Open: **CB-Q2** the Tangent Normals input (not built); **CB-Q3** Bezier and B-Spline inputs (not measured; not counted by Curve Index or converted).
+
 ### Transform Effector handles (deformers-vs-meshops DVM-01..03, 2026-12-16, provisional)
+
+- **Superseded by effector items (EFI, below).** The effector is now its own item, moved with the ordinary W/E/R tools, so the step's own handles (TEH-01) were removed; TEH-Q1 is answered by EFI and TEH-Q2 no longer applies.
 
 - **TEH-01 (built).** With a Transform Effector step picked and no tool on, the view shows the effector's place (Center + Position). W, E and R (and the Move, Rotate and Scale buttons and menu entries) show Move, Rotate or Scale handles there instead of starting the tool on the mesh; dragging one edits Position, Rotation or Scale live, one undo step per drag. Space, Q or Esc put the handles away. Move arrows and rings follow the mesh's axes; Scale follows the effector's turn (its Scale is applied before its Rotation).
 - **TEH-Q1 (not built).** In the reference the effector is its own item (DVM-01, DVM-14): listed in the Items list, keyable, moved with the ordinary item tools, and the step only names it. Operandi keeps the effector's placement on the step. Making it an item changes the Mesh Stack's selection rules (the stack follows the selected mesh) and saved scenes; it waits for the maintainer's call.
@@ -12108,6 +12115,49 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **DX-43-Q1/Q2** (hidden or locked polygons in a selection; other axes and
   offsets) stay open as the addendum lists them.
 
+### Weight map ops (meshops-full-pass-2026-12-16; measured spec meshops-weight-poly-bezier-2026-12-16)
+
+GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those rules. Still open (built as noted, nothing guessed beyond it):
+
+- Answered by spec v1.1: Linear Gradient (part ring = 1 - part), border values (only 1.0 blocks), Flood Border on strips (+2 rings past the border), Jitter Min/Max (plain numbers), Remap Falloff Type Before/After.
+- **GW-Q2b** Flood Border on 2D regions and border values above 1 (built: the strip rule; 1 or more blocks).
+- **GW-Q3** Not measured, provisional: Grow with a falloff on points that already had a weight (the falloff scales the kept value); Shrink with a falloff, border map, Save Step Map or Linear Gradient (as Grow / Linear).
+- **RW-Q1** Remap's Automatic Input with a Selection (built: the whole map's lowest/highest). **RW-Q3** Remap and Smooth with a blank or missing Map Name (built: no change, as Grow and Jitter measured). Not built: the Gradient curves of Grow and Remap (their default straight line is used), Target Map Types other than a weight map, Map Type containers.
+
+## Effector items (EFI, MFP-05..08 / DVM-01..04, 2026-12-16, provisional)
+
+- Built: Transform and Rotation Effector steps are driven by a plain
+  Locator effector item (`ItemCommon::effector`, native v136) linked by the
+  step's `effector` value; points move by the effector's change from its
+  rest pose, read in the mesh's space. Old steps' Center/Position/
+  Rotation/Scale (Angle/Axis) open as an effector item placed to match.
+  Rotate Effector is labelled Rotation Effector (MFP-08). Bend, Twist,
+  Magnet next; Lattice/Spline/Bezier control locators after (MFP-05).
+- EFI-Q1: rest pose = the effector's local transform when made; only Set
+  Rest Pose (`operandi.effector.setRest`) changes it. Operandi has no
+  separate setup action, so moving it in Setup mode deforms too. An item
+  without effector settings linked as an effector rests at its setup pose.
+- EFI-Q2: Local YZ/XZ/XY Rotation all act as Local, applying only the
+  effector's turn (MFP-07 names them; meaning not measured).
+- EFI-Q3: the rest is read under the effector's parent as the parent is
+  now, so moving a parent of both deforms nothing.
+- EFI-Q4: adding a deformer to a mesh links a selected effector item that
+  doesn't already drive that mesh (DVM-08 one effector, many meshes);
+  otherwise a new one is made beside the mesh (same parent) and selected
+  with the step picked (DVM-13). Picking a step row while an effector is
+  selected goes back to the row's mesh; Select Effector goes the other way.
+- EFI-Q5: Strength stays on the step (Operandi's own, not in MFP-06's
+  influence rows). Interpolation (MFP-06) is not built yet.
+- Bend, Twist, Magnet (step 2): Bend and Twist start at the effector's
+  position with the Axis turned by it; its scale changes nothing (DVM-02).
+  Old steps' Center becomes the effector's place. Magnet's Center/Offset
+  become the effector's rest and move; Radius is called Range.
+- EFI-Q6: Magnet's points follow the effector's whole change from rest
+  (move, turn and scale, about the effector) scaled by the fade
+  (1 - (d / Range)^2)^2 from the rest position; the reference only says
+  "pulls points within a range towards the effector's movement".
+  Repulsive, Shape (plane/sphere/cylinder), Axis and Solid Core (MFP
+  catalogue) are not built yet.
 
 ## Mesh op inputs (meshops full pass 2026-12-16, GAPS G4/G5, MFP-11/12)
 
@@ -12119,14 +12169,18 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
   Transform UV Map and Set Vertex Normals lost theirs and work on the whole
   mesh; a Selection link left in an older file is kept but unused, and the
   row says so (results of such files change).
-- **MFP-Q6 Hard Edge Convert with a Selection** (provisional): only the
-  chosen edges become hard; Remove Normal Map and Remove Smoothing Groups
-  still act on the whole mesh. Not measured.
-- **MFP-Q7 Geodesic Weight's start points** (kept, provisional): the
-  reference forms no Selection link on it, but the spec doesn't say which
-  points it measures from. Operandi's mesh carries no selection down the
-  stack, so without its Selection input the op would do nothing; it keeps
-  the input until Research answers.
+- **MFP-Q6 Hard Edge Convert** (measured 2026-12-16): with no Selection
+  (or one that isn't wired) every edge whose shading really splits turns
+  hard; Remove Smoothing Groups clears every polygon. Still provisional:
+  with a wired Selection only the chosen edges turn hard (not measured).
+- **MFP-Q7 Geodesic Weight** (measured 2026-12-16, Jason chose Start
+  Locators): no Selection. Start points are the mesh points nearest the
+  linked Locators (the reference reads them through an array input);
+  locator size does nothing; distance over the triangulated surface,
+  nearest start wins; no locator or Triangulate Mesh off = no map. The
+  reference's ~0.03 at a second start point isn't matched, and on the
+  measured strip (starts at x 2 and x 8) the heat solver gives 0.67 at
+  x 0 and 0.55 at x 10 where the reference gives 0.64 and 0.70.
 
 ## Mesh ops full pass, lane C-high (meshops-full-pass 2026-12-16, provisional)
 

@@ -358,6 +358,10 @@ mod edge_slide_stop;
 mod edge_zip_spec;
 #[path = "editor_color.rs"]
 mod editor_color;
+#[path = "effector_items.rs"]
+mod effector_items;
+#[path = "effector_procedural.rs"]
+mod effector_procedural;
 #[path = "ellipsoid_clean_spec.rs"]
 mod ellipsoid_clean_spec;
 #[path = "ellipsoid_numeric.rs"]
@@ -697,6 +701,8 @@ mod meshop_curve_rebuild;
 mod meshop_curve_rebuild_spans;
 #[path = "meshop_curve_sweep.rs"]
 mod meshop_curve_sweep;
+#[path = "meshop_curve_to_bezier.rs"]
+mod meshop_curve_to_bezier;
 #[path = "meshop_curve_winding.rs"]
 mod meshop_curve_winding;
 #[path = "meshop_deformers_batch10.rs"]
@@ -795,6 +801,8 @@ mod meshop_uv_batch4;
 mod meshop_uv_transform;
 #[path = "meshop_vertex_maps_batch4.rs"]
 mod meshop_vertex_maps_batch4;
+#[path = "meshop_weight_ops.rs"]
+mod meshop_weight_ops;
 #[path = "mid_tool_undo.rs"]
 mod mid_tool_undo;
 #[path = "mode_availability.rs"]
