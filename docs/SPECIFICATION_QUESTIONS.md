@@ -12285,11 +12285,11 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
   and Scale Pivot (old saves read Bottom, how path copies were always
   held). Curve Index and Align to Normal now save as `index` and `orient`;
   old `curveIndex` and `alignNormal` still read.
-- **MFP-Q9e Corner Scale, Angle** (measured, research
-  path_penextrude_corner_*, path_penclone_corner_*, path_curveextrude_*):
-  built. Curve Extrude's Sweep UVs wait for research to measure uneven
-  sides and steps, where V starts, UVs with Angle and caps. Radial
-  Sweep's rows still not kept.
+- **MFP-Q9e Corner Scale, Sweep UVs, Angle** (measured, research
+  path_penextrude_corner_*, path_penclone_corner_*, path_curveextrude_*,
+  ce_rect_*): built. Sweep UVs with Angle measured as "most UVs drop",
+  not a rule: Operandi writes none while Angle is set (Sweep UVs greyed),
+  for Jason to confirm. Radial Sweep's rows still not kept.
 - **Smoothing Angle "default differs"** on Curve Clone/Extrude: 0.087 rad
   is the list rounding 5° (0.0873); no change.
 - **Curve Sweep's 21 rows** were not done in this lane.

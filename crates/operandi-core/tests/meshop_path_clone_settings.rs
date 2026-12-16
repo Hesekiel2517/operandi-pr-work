@@ -54,8 +54,10 @@ fn path_ops_save_the_reference_names_and_defaults() {
         }
     }
     let extrude = op_def("curve.extrude.item").unwrap().defaults();
-    assert_eq!(extrude["corner"], json!(true));
-    assert!(extrude.get("uvs").is_none(), "Sweep UVs wait for measuring");
+    assert_eq!(
+        (&extrude["uvs"], &extrude["corner"]),
+        (&json!(1), &json!(true))
+    );
     for id in ["curve.clone.item", "pen.clone.item"] {
         let d = op_def(id).unwrap().defaults();
         assert_eq!(d["vertexOnly"], json!(false), "{id}");
