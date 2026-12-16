@@ -12297,6 +12297,13 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
   is the list rounding 5° (0.0873); no change.
 - **Curve Sweep's 21 rows** were not done in this lane.
 
+## Bug batch 2026-12-16-b
+
+- **SL-Q-1564 (provisional, #1564):** an Edge Slice point slides to 0% and
+  100% of its edge (it used to stop one Snap step, or 0.1%, short). There it
+  welds: the cut goes through the existing end point, with no new point.
+  From the tester's description of the reference; not measured.
+
 ## Shift+click starts a new step (geometry creation tools, 2026-12-16)
 
 Source: the reference's published mouse standards: for geometry creation tools, Shift+click resets the tool and starts a new application of it, hauling the new one (Polygon Bevel is its example). Jason asked for Extrude to match Bevel (2026-12-16). Built for Bevel, Twist Bevel, Extrude, Inset, Shift, Smart Inset, Edge Extrude, Vertex Bevel and Vertex Extrude (the MR-01 creation tools); the drag in the same press shapes the new step (`viewport/shift_new_step.rs`).

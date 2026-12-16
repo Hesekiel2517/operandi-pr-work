@@ -322,16 +322,39 @@ impl Default for EdgeSlice {
         }
     }
 }
+/// How near an end of its edge an Edge Slice point welds onto that end
+/// (the cut itself refuses points closer than this, slice_cut.rs).
+const END_WELD: f64 = 1e-9;
+
 impl EdgeSlice {
-    /// A placement `t` on an edge with Snap Value applied, kept off the ends.
+    /// A placement `t` on an edge with Snap Value applied. It slides all
+    /// the way to either end (#1564): a point at an end welds onto that
+    /// end's point when the cut is made (`with_ends_welded`).
     pub fn snapped(&self, t: f64) -> f64 {
         let t = if self.snap > 0. {
             (t / self.snap).round() * self.snap
         } else {
             t
         };
-        let margin = if self.snap > 0. { self.snap } else { 0.001 }.min(0.25);
-        t.clamp(margin, 1. - margin)
+        t.clamp(0., 1.)
+    }
+
+    /// The path with every edge point slid to an end of its edge replaced
+    /// by that end's point, so the cut goes through the existing point
+    /// instead of making a second one on top of it (#1564, the reported
+    /// "auto weld" at 0% and 100%; provisional, SL-Q-1564).
+    pub fn with_ends_welded(&self) -> Self {
+        let mut o = self.clone();
+        for p in &mut o.points {
+            if let SlicePoint::Edge { a, b, t } = *p {
+                if t <= END_WELD {
+                    *p = SlicePoint::Vertex { v: a };
+                } else if t >= 1. - END_WELD {
+                    *p = SlicePoint::Vertex { v: b };
+                }
+            }
+        }
+        o
     }
 }
 
@@ -2394,10 +2417,11 @@ pub(crate) fn preview(
             }
         }
         Tool::EdgeSlice => {
-            let (mut mesh, _) = edge_slice_geometry(&item.mesh, &p.edge_slice)?;
+            let welded = p.edge_slice.with_ends_welded();
+            let (mut mesh, _) = edge_slice_geometry(&item.mesh, &welded)?;
             // SYM3-10 / class D: the mirrored path is cut too, found again
             // in the first cut's result by position.
-            if let Some(o) = mirrored_edge_slice(&item.mesh, &mesh, &p.edge_slice, symmetry) {
+            if let Some(o) = mirrored_edge_slice(&item.mesh, &mesh, &welded, symmetry) {
                 mesh = edge_slice_geometry(&mesh, &o)?.0;
             }
             scene.active_mut().ok_or("Select a mesh")?.mesh = mesh.into();
