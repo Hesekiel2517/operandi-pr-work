@@ -12140,6 +12140,19 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
   reference saves 0 Globe, 1 Quad Ball, 2 Tessellated. The steps now do;
   version 1 values (1 and 2 swapped) are swapped on read.
 
+## Bug batch 2026-12-16-a
+
+- **#1517 (provisional):** Set Mesh Data with polygons and Set Point Cloud
+  replace the whole mesh, so they drop the item's locked and hidden sets
+  (they numbered the old elements, like the UV maps and selection that
+  already went). Points alone keep them. Alternative: refuse the script
+  while anything is locked or hidden.
+- **SKQ-1 (provisional, #1518):** Setup mode stays unsaved (SK-01), but a
+  reopened scene starts in Setup when a character rig is in a Setup
+  context. When Setup mode differs from that at save (turned on by hand,
+  or a new rig before its first guide edit), the items are saved in the
+  pose the scene will reopen in, so it reopens and saves the same.
+
 ## Colour picker swatches (#1513, CS-xx, 2026-12-16, provisional)
 
 - **CSQ-1 (CS research Q-1):** the Windows dialog's 16 custom colours are
