@@ -30,6 +30,7 @@ use crate::mesh_slot::UvChanges;
 use sparse::RowBuffers;
 
 use crate::topology::edge_key;
+use crate::uv_symmetry::{PolygonPartners, UvSymmetry};
 use crate::{Mesh, Mode, Result, Scene, Selection, TweakElement};
 use glam::{DVec2, DVec3};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -152,6 +153,7 @@ pub struct UvProxy {
     spare_records: Vec<u32>,
     edited_attributes: Arc<Mutex<Option<EditedAttributes>>>,
     row_buffers: Arc<Mutex<RowBuffers>>,
+    polygon_partners: Arc<Mutex<Option<PolygonPartners>>>,
 }
 
 impl UvProxy {
@@ -294,6 +296,7 @@ impl UvProxy {
             spare_records,
             edited_attributes: Default::default(),
             row_buffers: Default::default(),
+            polygon_partners: Default::default(),
         })
     }
 
@@ -335,6 +338,31 @@ impl UvProxy {
                 .faces
                 .get(f as usize)
                 .is_some_and(|face| face.vertices.iter().all(|v| points.contains(v))),
+        }
+    }
+
+    fn mirror_edit(&self, moved: &mut [DVec3], symmetry: UvSymmetry) {
+        if symmetry.axis.is_none() {
+            return;
+        }
+        let mesh = self.mesh();
+        let selected = &self.scene.selection.faces;
+        if selected.is_empty() {
+            crate::uv_symmetry::mirror_edit(&mesh.vertices, moved, &symmetry);
+            return;
+        }
+        let mut cached = self
+            .polygon_partners
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if cached
+            .as_ref()
+            .is_none_or(|pairs| pairs.symmetry != symmetry)
+        {
+            *cached = Some(PolygonPartners::new(mesh, selected, symmetry));
+        }
+        if let Some(pairs) = cached.as_ref() {
+            pairs.mirror_edit(&mesh.vertices, moved);
         }
     }
 
@@ -761,13 +789,7 @@ impl crate::Editor {
         let mut result_scene = std::mem::replace(&mut self.scene, live.base.clone());
         let moved = &mut result_scene.items.first_mut().ok_or("Select a mesh")?.mesh;
         // UVT-70: the UV Symmetry layer copies each edit to its partner.
-        if self.uv_symmetry.axis.is_some() {
-            crate::uv_symmetry::mirror_edit(
-                &proxy.mesh().vertices,
-                &mut moved.vertices,
-                &self.uv_symmetry,
-            );
-        }
+        proxy.mirror_edit(&mut moved.vertices, self.uv_symmetry);
         let item = self.scene.item_mut(proxy.item).ok_or("Select a mesh")?;
         item.mesh = proxy.write_back(moved)?;
         self.scene.validate()

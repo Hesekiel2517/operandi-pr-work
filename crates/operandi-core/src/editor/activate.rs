@@ -61,6 +61,10 @@ impl Editor {
         {
             self.dispatch(Command::Mode(Mode::Item))?;
         }
+        // PNM-02..04, PNM-D1: a primitive finds or makes its mesh.
+        if t.is_primitive() {
+            self.primitive_target()?;
+        }
         let item = self
             .scene
             .active()
@@ -590,7 +594,11 @@ impl Editor {
             params
         };
         let params = if t == Tool::Extrude {
-            self.presets.get::<crate::ExtrudePreset>().clone()
+            // Each new activation starts at zero extent (#1462).
+            Parameters {
+                extent: DVec3::ZERO,
+                ..self.presets.get::<crate::ExtrudePreset>().clone()
+            }
         } else {
             params
         };
