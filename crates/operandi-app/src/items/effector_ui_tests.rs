@@ -88,3 +88,61 @@ fn deformation_mode_and_set_rest_pose_are_one_undo_step_each() {
     assert_eq!(e.mode, DeformationMode::Local);
     assert_eq!(e.rest, t);
 }
+
+/// A mesh with a Bend step, the step picked in the Mesh Stack (which
+/// selects the mesh), in Polygons mode: Jason's 2026-12-16 test-build
+/// state.
+fn bend_step_picked() -> (Operandi, u64, u64) {
+    let mut a = Operandi::empty();
+    a.run(Command::NewMesh);
+    let mesh = a.editor.scene.items[0].id;
+    a.run(Command::MeshOpCreate("deform.bend.item".into()));
+    let op = a.editor.scene.items[0].mesh_stack.as_ref().unwrap().ops[0].id;
+    let fx = operandi_core::meshop_effector::effector_of(
+        &a.editor.scene.items[0].mesh_stack.as_ref().unwrap().ops[0].kind,
+    )
+    .unwrap();
+    a.run(Command::MeshOpSelect(Some(OpRow {
+        item: mesh,
+        op: Some(op),
+    })));
+    a.run(Command::Mode(Mode::Polygon));
+    assert_eq!(a.editor.scene.selected_items(), [mesh]);
+    (a, mesh, fx)
+}
+
+/// EFI-Q8: W, E and R with an effector step picked start on its effector
+/// item, in Items mode, and leave the mesh where it is.
+#[test]
+fn w_e_r_with_an_effector_step_picked_act_on_its_effector() {
+    for tool in [Tool::Move, Tool::Rotate, Tool::Scale] {
+        let (mut a, mesh, fx) = bend_step_picked();
+        assert!(a.run_ok(Command::Activate(tool)), "{tool:?}: {}", a.status);
+        assert!(a.editor.scene.selection.mode.is_item_selection());
+        assert_eq!(a.editor.scene.selected_items(), [fx], "{tool:?}");
+        assert_eq!(
+            a.editor.session.live.as_ref().map(|l| l.tool),
+            Some(tool),
+            "{tool:?} is on"
+        );
+        let item = a.editor.scene.item(mesh).unwrap();
+        assert_eq!(item.transform, Default::default(), "the mesh didn't move");
+    }
+}
+
+/// A step with no effector (a primitive) keeps the keys on the mesh.
+#[test]
+fn w_with_a_plain_step_picked_still_moves_the_mesh() {
+    let mut a = Operandi::empty();
+    a.run(Command::NewMesh);
+    let mesh = a.editor.scene.items[0].id;
+    a.run(Command::MeshOpCreate("prim.cube.item".into()));
+    let op = a.editor.scene.items[0].mesh_stack.as_ref().unwrap().ops[0].id;
+    a.run(Command::MeshOpSelect(Some(OpRow {
+        item: mesh,
+        op: Some(op),
+    })));
+    a.run(Command::Mode(Mode::Item));
+    assert!(a.run_ok(Command::Activate(Tool::Move)), "{}", a.status);
+    assert_eq!(a.editor.scene.selected_items(), [mesh]);
+}

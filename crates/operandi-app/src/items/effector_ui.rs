@@ -7,10 +7,18 @@
 //!   Deformation Mode, Set Rest Pose, and the meshes it drives. Each edit
 //!   is one undo step through `Command::EditEffector` (UIC-224), the same
 //!   as `operandi.effector.mode` and `operandi.effector.setRest`.
+//! - W, E and R with an effector step picked in the Mesh Stack act on the
+//!   step's effector item, not on the mesh ([`Operandi::effector_step_tool`]).
+//!   Picking the step selects the mesh, so before this E turned the whole
+//!   mesh item (Jason's 2026-12-16 test build), and in a component mode
+//!   it refused because the mesh's shape comes only from its stack.
+//!   Provisional (EFI-Q8): the reference's reaction to these keys with a
+//!   deformer row picked isn't measured; this keeps Jason's 12-16 ask for
+//!   the Transform Effector step (W, E, R move, turn, scale the effector).
 use crate::Operandi;
 use eframe::egui::{self, Ui};
-use operandi_core::Command;
 use operandi_core::meshop_effector::{DeformationMode, EFFECTOR_KEY, EffectorEdit};
+use operandi_core::{Command, Mode, Tool};
 
 /// The effector step's Effector section; returns the effector item to
 /// select when Select Effector was clicked.
@@ -108,5 +116,50 @@ impl Operandi {
                 edit,
             });
         }
+    }
+
+    /// The effector item of the step picked in the Mesh Stack, when the
+    /// step takes one and its item exists.
+    pub(crate) fn picked_step_effector(&self) -> Option<u64> {
+        let row = self.editor.meshop_row?;
+        let op_id = row.op?;
+        let op = self
+            .editor
+            .scene
+            .item(row.item)?
+            .mesh_stack
+            .as_ref()?
+            .ops
+            .iter()
+            .find(|o| o.id == op_id)?;
+        let fx = operandi_core::meshop_effector::effector_of(&op.kind)?;
+        self.editor.scene.item(fx).map(|_| fx)
+    }
+
+    /// Selects effector `fx` alone, in Items mode, so W, E and R move,
+    /// turn and scale it (effectors are moved as items, MFP-05).
+    pub(crate) fn select_effector(&mut self, fx: u64) {
+        if !self.editor.scene.selection.mode.is_item_selection() {
+            self.run(Command::Mode(Mode::Item));
+        }
+        self.run(Command::SelectItem(Some(fx)));
+    }
+
+    /// Move, Rotate or Scale starting while an effector step is picked:
+    /// starts it on the step's effector item instead of the mesh.
+    /// `None` when `c` is something else, or the effector is already the
+    /// one selected item in Items mode (the tool then starts as usual);
+    /// otherwise whether the tool started.
+    pub(crate) fn effector_step_tool(&mut self, c: &Command) -> Option<bool> {
+        let Command::Activate(t @ (Tool::Move | Tool::Rotate | Tool::Scale)) = c else {
+            return None;
+        };
+        let fx = self.picked_step_effector()?;
+        let scene = &self.editor.scene;
+        if scene.selection.mode.is_item_selection() && scene.selected_items() == [fx] {
+            return None;
+        }
+        self.select_effector(fx);
+        Some(self.run_ok(Command::Activate(*t)))
     }
 }

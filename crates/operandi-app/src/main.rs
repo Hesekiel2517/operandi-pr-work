@@ -2028,6 +2028,11 @@ impl Operandi {
     /// when it was refused or failed. Use this instead of reading the status
     /// text to find out what happened.
     fn run_ok(&mut self, c: Command) -> bool {
+        // W, E and R with an effector step picked act on its effector
+        // item (items/effector_ui.rs).
+        if let Some(ok) = self.effector_step_tool(&c) {
+            return ok;
+        }
         self.cancel_mesh_curve_preview();
         let starting_uv_bend = match &c {
             Command::Activate(Tool::Bend) => true,

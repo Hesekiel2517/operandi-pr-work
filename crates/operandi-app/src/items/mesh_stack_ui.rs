@@ -1976,7 +1976,7 @@ impl Operandi {
             && let Some(id) =
                 crate::items::effector_ui::step_section(ui, &self.editor.scene, values)
         {
-            self.run(Command::SelectItem(Some(id)));
+            self.select_effector(id);
         }
         // DI-02: a deformer's Influence picks the points it moves.
         if operandi_core::meshop_types::op_def(def_id).is_some_and(|d| d.has_influence()) {
