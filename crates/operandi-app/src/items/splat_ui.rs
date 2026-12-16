@@ -266,7 +266,10 @@ impl Operandi {
                 let mut draft: String = ui
                     .data(|d| d.get_temp(draft_id))
                     .unwrap_or_else(|| current.file.clone());
-                let r = ui.add(TextEdit::singleline(&mut draft).hint_text("a 3DGS .ply file"));
+                let r = ui.add(
+                    crate::controls::field_edit::singleline(&mut draft)
+                        .hint_text("a 3DGS .ply file"),
+                );
                 crate::numeric_tab::register(ui, &r, Some(draft.as_str()));
                 self.text_editors.insert(r.id);
                 if r.has_focus() {

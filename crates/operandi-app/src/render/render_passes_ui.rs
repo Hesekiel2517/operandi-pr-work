@@ -150,7 +150,7 @@ impl Operandi {
             if draft.is_empty() {
                 *draft = "Passes".into();
             }
-            let field = ui.add(egui::TextEdit::singleline(draft).desired_width(90.));
+            let field = ui.add(crate::controls::field_edit::singleline(draft).desired_width(90.));
             self.text_editors.insert(field.id);
             crate::numeric_tab::register(ui, &field, Some(draft.as_str()));
             let selected = self.editor.anim.selected_channels.len();
@@ -176,7 +176,7 @@ impl Operandi {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Filter");
                 let f = ui.add(
-                    egui::TextEdit::singleline(&mut self.passes_ui.filter)
+                    crate::controls::field_edit::singleline(&mut self.passes_ui.filter)
                         .desired_width(110.)
                         .hint_text("channel or pass"),
                 );
@@ -630,7 +630,7 @@ impl Operandi {
         if let Some((rid, text)) = &mut self.passes_ui.renaming
             && *rid == pid
         {
-            let r = ui.add(egui::TextEdit::singleline(text).desired_width(90.));
+            let r = ui.add(crate::controls::field_edit::singleline(text).desired_width(90.));
             self.text_editors.insert(r.id);
             crate::numeric_tab::register(ui, &r, Some(text.as_str()));
             r.request_focus();
@@ -759,7 +759,7 @@ impl Operandi {
             && *epid == pid
             && *eaddr == row.addr
         {
-            let r = ui.add(egui::TextEdit::singleline(text).desired_width(80.));
+            let r = ui.add(crate::controls::field_edit::singleline(text).desired_width(80.));
             self.text_editors.insert(r.id);
             crate::numeric_tab::register(ui, &r, Some(text.as_str()));
             r.request_focus();
@@ -1018,7 +1018,7 @@ impl Operandi {
         if draft.is_empty() {
             *draft = "Combinations".into();
         }
-        let f = ui.add(egui::TextEdit::singleline(draft).desired_width(100.));
+        let f = ui.add(crate::controls::field_edit::singleline(draft).desired_width(100.));
         text_editors.insert(f.id);
         crate::numeric_tab::register(ui, &f, Some(draft.as_str()));
         if ui

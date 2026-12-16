@@ -299,7 +299,7 @@ impl Operandi {
             ui.horizontal(|ui| {
                 crate::option_row::label(ui, "Normal Map Name");
                 crate::option_row::fill(ui, |ui| {
-                    ui.text_edit_singleline(&mut options.map_name);
+                    crate::controls::field_edit::add_singleline(ui, &mut options.map_name);
                 });
             });
             ui.horizontal(|ui| {

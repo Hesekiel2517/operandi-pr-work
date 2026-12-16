@@ -144,7 +144,7 @@ impl Operandi {
                     .max_height(height)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        egui::TextEdit::multiline(&mut w.draft)
+                        crate::controls::field_edit::multiline(&mut w.draft)
                             .id(edit_id)
                             .font(egui::TextStyle::Monospace)
                             .desired_width(f32::INFINITY)
@@ -299,7 +299,7 @@ fn format_toolbar(
         ui.gated_ui(why, |ui| {
             let field = ui
                 .add(
-                    egui::TextEdit::singleline(&mut w.material)
+                    crate::controls::field_edit::singleline(&mut w.material)
                         .desired_width(90.)
                         .hint_text("Material"),
                 )

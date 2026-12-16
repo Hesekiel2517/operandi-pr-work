@@ -297,7 +297,7 @@ impl Operandi {
             }
             ui.horizontal(|ui| {
                 let field = ui.add(
-                    egui::TextEdit::singleline(&mut self.links.user_name)
+                    crate::controls::field_edit::singleline(&mut self.links.user_name)
                         .hint_text("name")
                         .desired_width(110.),
                 );
@@ -348,7 +348,8 @@ impl Operandi {
             ui.horizontal(|ui| {
                 ui.label("Driven value");
                 let field = ui.add(
-                    egui::TextEdit::singleline(&mut self.links.driven_value).desired_width(90.),
+                    crate::controls::field_edit::singleline(&mut self.links.driven_value)
+                        .desired_width(90.),
                 );
                 crate::numeric_tab::register(ui, &field, Some(&self.links.driven_value));
                 let value = self.links.driven_value.trim().parse::<f64>().ok();

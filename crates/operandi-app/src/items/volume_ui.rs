@@ -543,7 +543,8 @@ fn vdb_file_row(
         let mut draft: String = ui
             .data(|d| d.get_temp(draft_id))
             .unwrap_or_else(|| current_file.to_owned());
-        let r = ui.add(TextEdit::singleline(&mut draft).hint_text("a .vdb file"));
+        let r =
+            ui.add(crate::controls::field_edit::singleline(&mut draft).hint_text("a .vdb file"));
         crate::numeric_tab::register(ui, &r, Some(draft.as_str()));
         text_editors.insert(r.id);
         if r.has_focus() {
