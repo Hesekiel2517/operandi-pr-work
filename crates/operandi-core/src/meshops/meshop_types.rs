@@ -416,6 +416,9 @@ pub struct Typed<T> {
     pub time: bool,
     /// Select by Previous Operation groups, (id, label).
     pub groups: Vec<(&'static str, &'static str)>,
+    /// Whether the op weighs its own result by its Tool Chain falloff
+    /// ([`OpDef::applies_falloff_weights`]).
+    pub weighs_falloffs: bool,
     pub _values: PhantomData<fn() -> T>,
 }
 impl<T: TypedOp> Typed<T> {
@@ -434,12 +437,18 @@ impl<T: TypedOp> Typed<T> {
             fields,
             time: false,
             groups: Vec::new(),
+            weighs_falloffs: false,
             _values: PhantomData,
         }
     }
     /// The same entry offering these (id, label) groups.
     pub fn with_groups(mut self, groups: &[(&'static str, &'static str)]) -> Self {
         self.groups = groups.to_vec();
+        self
+    }
+    /// The same entry weighing its own result by its falloffs.
+    pub fn with_falloff_weights(mut self) -> Self {
+        self.weighs_falloffs = true;
         self
     }
     fn parse(values: &serde_json::Value) -> Result<T> {
@@ -481,6 +490,9 @@ impl<T: TypedOp> OpDef for Typed<T> {
     }
     fn uses_time(&self) -> bool {
         self.time
+    }
+    fn applies_falloff_weights(&self) -> bool {
+        self.weighs_falloffs
     }
     fn groups(&self) -> Vec<(String, String)> {
         self.groups

@@ -1,4 +1,4 @@
-<!-- help-ids: edge.bridge.item, poly.loopSlice.item, poly.thicken.item, poly.setType.meshop.item, edge.slide.item, setvmap.subd.item, hardedge.meshop.item, hardedgeconvert.meshop.item, chamfer.edit.item, pmodel.partTag.item, assignselectionset.meshop.item, curveconvert.meshop.item, curveWinding.meshop.item, curvefill, curveBoolean.meshop.item, pmodel.edgeToCurve.item, cRebuild.mOp, curve.rebuildSpan, laceGeom, uvtransform, deformer.rebind, curve.sweep, curve.extrude.item, curve.clone.item, pen.clone.item, radial.sweep.item, prim.text.item, prim.arc.item, uv.create.item, uv.relax.item, uv.pelt.item, uvflip.meshop.item, uvconvert.meshop.item, setvmap.create.item, setvmap.weight.item, setvmap.flood.item, setvmap.rgb.item, setvmap.seam.item, setvmap.vnorm.item, pmodel.geodesic.mOp, Create UV Map, UV Relax, UV Unwrap and Relax, UV Flip, Convert UV to Mesh, Create Vertex Map, Set Weight, Flood Weight, Set RGB, Set Seam, Set Vertex Normals, Geodesic Weight, Curve Convert, Curve Winding Aligner, Curve Fill, Curve Boolean, Curve Rebuild, Curve Rebuild Spans, Lace Geometry, UV Transform, Curve Sweep, Assign Selection Set, Set Polygon Type, Hard Edge, Hard Edge Convert, Part Tag ; template: concept ; since: 0.1.2 -->
+<!-- help-ids: edge.bridge.item, poly.loopSlice.item, poly.thicken.item, poly.setType.meshop.item, edge.slide.item, setvmap.subd.item, hardedge.meshop.item, hardedgeconvert.meshop.item, chamfer.edit.item, pmodel.partTag.item, assignselectionset.meshop.item, curveconvert.meshop.item, curveWinding.meshop.item, curvefill, curveBoolean.meshop.item, pmodel.edgeToCurve.item, cRebuild.mOp, curve.rebuildSpan, laceGeom, uvtransform, deformer.rebind, curve.sweep, curve.extrude.item, curve.clone.item, pen.clone.item, radial.sweep.item, prim.text.item, prim.arc.item, uv.create.item, uv.relax.item, uv.pelt.item, uvflip.meshop.item, uvconvert.meshop.item, setvmap.create.item, setvmap.weight.item, setvmap.flood.item, setvmap.rgb.item, setvmap.seam.item, setvmap.vnorm.item, pmodel.geodesic.mOp, setvmap.grow, setvmap.jitter, setvmap.remap, setvmap.smooth, Create UV Map, UV Relax, UV Unwrap and Relax, UV Flip, Convert UV to Mesh, Create Vertex Map, Set Weight, Flood Weight, Set RGB, Set Seam, Set Vertex Normals, Geodesic Weight, Grow Weight, Jitter Weight, Remap Weight, Smooth Weight, Curve Convert, Curve Winding Aligner, Curve Fill, Curve Boolean, Curve Rebuild, Curve Rebuild Spans, Lace Geometry, UV Transform, Curve Sweep, Assign Selection Set, Set Polygon Type, Hard Edge, Hard Edge Convert, Part Tag ; template: concept ; since: 0.1.2 -->
 # Tool steps in the Mesh Stack
 
 Many modeling tools can also be a step in a mesh's **Mesh Stack**, so you
@@ -56,6 +56,8 @@ every curve.
 
 These steps write into a mesh's UV maps and vertex maps. A step names its
 map in **UV Map** or **Map Name**; a map that doesn't exist yet is made.
+Grow, Jitter, Remap and Smooth Weight also take falloffs: where the
+falloff is weaker, the new weight is blended less into the old one.
 
 | Step | Works on | What it does |
 |---|---|---|
@@ -71,6 +73,10 @@ map in **UV Map** or **Map Name**; a map that doesn't exist yet is made.
 | **Geodesic Weight** | Points | Makes a weight map of each point's distance from the chosen points, measured along the edges. **Normalize** makes the farthest point 100%; **Invert** turns it round. |
 | **Set Seam** | Edges | Adds the chosen edges to a UV seam map, so a UV Unwrap above can cut there. |
 | **Set Vertex Normals** | Points | Rebuilds the vertex normal map on the chosen points, splitting at hard edges. |
+| **Grow Weight** | Points | Spreads a weight map's weights out to the next points, ring by ring, for **Steps** rings (**Grow**), or eats into them from the unweighted side (**Shrink**). **Method: Linear** copies the full weight, **Gradient** fades it out over the rings, **Linear Gradient** holds it for the first **Falloff Start Percent** of the steps, then fades. Points at or below **Start Threshold** count as unweighted. **Connection Type** says which points are next to each other: ones sharing a polygon, or only ones joined by an edge. |
+| **Jitter Weight** | Points | Gives each chosen point a random weight from 0% to 100%. The same **Seed** always gives the same weights; change it for a new pattern. |
+| **Remap Weight** | Points | Stretches the weights from the **Input** range onto the **Output** range, for example 0..1 onto 1..0 to turn them round. Weights outside the input range stay at its ends. **Automatic Input: Min / Max** use the lowest and highest weight there is. The result goes into **Target Map**, or back into **Map Name** when that is empty. |
+| **Smooth Weight** | Points | Blurs a weight map: each pass moves every chosen point's weight towards the average of its neighbours by **Weight**, **Count** times. **Weighting Type** picks the neighbours as **Connection Type** does above. |
 
 ## Slice steps
 

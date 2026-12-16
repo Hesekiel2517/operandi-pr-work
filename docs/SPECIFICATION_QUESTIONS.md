@@ -12077,3 +12077,13 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **DX-43-Q1/Q2** (hidden or locked polygons in a selection; other axes and
   offsets) stay open as the addendum lists them.
 
+### Weight map ops (meshops-full-pass-2026-12-16, GAPS C-medium, provisional)
+
+The spec lists these ops' rows (CATALOGUE.md) but not what they do; each is built on the plainest reading.
+
+- **GWO-Q1 Grow Weight (`setvmap.grow`).** Weighted = above Start Threshold. Each ring out takes the ring before's weight times Method's factor: Linear 1 (a fractional last step gives the fraction), Gradient 1 - d/(Steps+1), Linear Gradient 1 for the first Falloff Start Percent of Steps, then fading. A point keeps its own weight where higher (Grow) or lower (Shrink). Only chosen points change. Flood Border, Border Map Name, Save Step Map not built (kept, hidden).
+- **GWO-Q2 Missing weights.** A point with no value in the map reads as 0 for Grow and Smooth.
+- **GWO-Q3 Jitter Weight (`setvmap.jitter`).** No Amount row, so each chosen point gets a repeatable random 0..100% from Seed and its point number (our numbers, as Jitter's DP-02).
+- **GWO-Q4 Remap Weight (`setvmap.remap`).** Straight-line map, clamped to the input range; Automatic Min/Max read the chosen points' weights; only points with a weight are remapped. Falloff Type, Use Inputs, Target Map Type not built (kept, hidden).
+- **GWO-Q5 Smooth Weight (`setvmap.smooth`).** Each pass: w += (average of neighbours - w) x Weight; Polygon = points sharing a polygon, Vertex = joined by an edge.
+- **GWO-Q6 Falloffs.** All four take a Tool Chain falloff (MFP-12): the new weight is blended from the old by the falloff's weight at the point.
