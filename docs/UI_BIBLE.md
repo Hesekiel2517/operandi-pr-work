@@ -893,7 +893,9 @@ type icons and names; the selected rows darker with names in accent.
   - top-level scene/root row: **bold**, with "*" after the name when it
     has unsaved changes;
   - instances: *italic* (with a tinted icon);
-  - disabled/hidden rows: dimmed name [OP].
+  - disabled/hidden rows: dimmed name [OP];
+  - a short note after the name in dimmed text, e.g. "(Full Mesh)" on a
+    deformer operator that moves the whole mesh (MOL-03, 2026-12-16).
 - **UIC-142** A row can carry a user-chosen **editor colour**, drawn as a
   tint behind the row (12 colours to choose from). [ref]
 - **UIC-143** Drag rows to reorder or reparent them. Dropping **on** a row

@@ -341,7 +341,7 @@ impl Editor {
             }
             Command::EditEffector { item, edit } => {
                 self.scene.refuse_locked(&[item])?;
-                self.scene.edit_effector(item, edit)?
+                self.scene.edit_effector(item, &edit)?
             }
             Command::EditVolume { item, volume } => {
                 self.scene.refuse_locked(&[item])?;

@@ -12180,6 +12180,34 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
   switches to Items mode. What the reference's transform keys do with a
   deformer row picked is not measured.
 
+## Effectors, one pattern for every kind (EFX spec 2026-12-16, MOL)
+
+- EFX-01..03 built for Transform, Rotation, Bend, Twist and Magnet: the
+  effector item holds its kind, its own Enable and every shaping setting
+  (native version 141); the operator's form is its Influence only (no
+  effector picker, no Select Effector button: its Mesh Ops row selects it).
+  Settings given to a step by name (older files, `meshop.set`) wait in
+  its `effectorSettings` value and move onto the effector at open and
+  after each edit. Settings are effector channels (`effector.angle`); a
+  mesh's old `op<id>.angle` channel reads and writes the effector's, so
+  older keys and links keep working.
+- EFX-L1 (provisional): Lattice keeps Divisions and Strength on its
+  operator (EFX-Q1 open; its control locators are remade from them).
+- EFX-L2 (provisional): Strength (Operandi's own, no row in EFX-03) moves
+  to the effector and shows there only while it isn't 100%.
+- EFX-L3 (provisional): two steps that linked one effector with different
+  settings (only possible on 2026-12-16 builds) open with the later
+  step's.
+- Not built: the operator's Interpolation (EFX-Q5 open) and Use World
+  Transform (its effect isn't measured); Deformation Mode stays in the
+  effector's own section rather than in its Transform section.
+- MOL-01..06, MOL-10/11: the Mesh Ops list has the mesh row on top, ops
+  one level in; an effector's operator reads "Bend (Full Mesh)" (the
+  suffix dimmed, while Influence is Entire Mesh); opened, an Effector
+  group row holds the effector's row (eye, selected when it is).
+  Operators are no longer listed in the Items list (#162 is undone);
+  the mesh keeps its gear. MOL-Q1..Q5 not built.
+
 ## Mesh op inputs (meshops full pass 2026-12-16, GAPS G4/G5, MFP-11/12)
 
 - **G4.** Thicken and Primitive Slice have a Falloffs slot. Thicken weighs
