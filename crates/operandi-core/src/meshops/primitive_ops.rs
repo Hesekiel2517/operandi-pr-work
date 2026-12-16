@@ -101,6 +101,36 @@ const POLYGONS: [PolygonRepresentation; 3] = [
     PolygonRepresentation::Subdivs,
     PolygonRepresentation::CatmullClark,
 ];
+/// Polygon Type for steps whose tool has none yet (Sphere, Cylinder,
+/// Capsule, Torus; mesh-op gap lane 4): a new step starts at the user's
+/// Default Primitive Polygon, as the Cone's and Ellipsoid's do; older
+/// scenes have none and read Face.
+fn default_polygon() -> u32 {
+    index_of(
+        &POLYGONS,
+        &crate::user_defaults::current().primitive_polygon,
+    )
+}
+/// Edge Weight's start: 100%.
+fn full_weight() -> f64 {
+    1.
+}
+/// `mesh` made of `pol_type`'s polygons (the shape's points and UVs as
+/// they are).
+fn typed(mut mesh: Mesh, pol_type: u32) -> Result<Mesh> {
+    let kind = pick(&POLYGONS, pol_type, "Polygon Type")?;
+    if kind != PolygonRepresentation::Face {
+        mesh.attributes.representations = vec![kind; mesh.faces.len()];
+    }
+    Ok(mesh)
+}
+/// UIC-117: Edge Weight only shapes subdivision polygons (the Cone tool's
+/// reason, cone_editor.rs).
+fn edge_weight_unavailable(key: &str, values: &serde_json::Value) -> Option<String> {
+    (key == "edgeWeight" && values["polType"].as_u64().unwrap_or(0) == 0).then(|| {
+        "Edge Weight is disabled in Face; choose a subdivision representation to edit it".into()
+    })
+}
 const CAPSULE_ENDS: [CapsuleEnds; 2] = [CapsuleEnds::Polar, CapsuleEnds::QuadGrid];
 
 /// The primitive ops' falloff values (#15; Cone, Capsule, Torus and
@@ -355,6 +385,10 @@ pub struct SphereOp {
     pub sides: u32,
     pub segments: u32,
     pub axis: u32,
+    /// Polygon Type: 0 Face, 1 Subdivs, 2 Catmull-Clark (lane 4);
+    /// older scenes have none: Face.
+    #[serde(default)]
+    pub pol_type: u32,
     /// Sphere Mode: 0 Globe, 1 Tessellated, 2 Quad Ball.
     pub method: u32,
     /// Tessellated's and Quad Ball's Subdivision Level.
@@ -437,6 +471,7 @@ impl From<&SphereShape> for SphereOp {
             sides,
             segments,
             axis: axis as u32,
+            pol_type: default_polygon(),
             method: match (level, quad_ball) {
                 (None, _) => 0,
                 (Some(_), false) => 1,
@@ -470,7 +505,8 @@ impl TypedOp for SphereOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let s = self.shape()?;
         let w = weigher(ctx.falloff)?;
-        generated(ctx, s.mesh_weighted(as_weight(&w))?, s.axis)
+        let mesh = typed(s.mesh_weighted(as_weight(&w))?, self.pol_type)?;
+        generated(ctx, mesh, s.axis)
     }
 }
 
@@ -495,6 +531,14 @@ pub struct CylinderOp {
     pub sides: u32,
     pub segments: u32,
     pub axis: u32,
+    /// Polygon Type: 0 Face, 1 Subdivs, 2 Catmull-Clark (lane 4);
+    /// older scenes have none: Face.
+    #[serde(default)]
+    pub pol_type: u32,
+    /// Edge Weight on the end rims, as a fraction (1.0 = 100%); only
+    /// subdivision polygons use it. Older scenes have none: 100%.
+    #[serde(default = "full_weight")]
+    pub edge_weight: f64,
     /// Index into `CylinderCap::ALL`.
     pub cap_top: u32,
     pub cap_bottom: u32,
@@ -578,6 +622,8 @@ impl From<&CylinderShape> for CylinderOp {
             sides,
             segments,
             axis: axis as u32,
+            pol_type: default_polygon(),
+            edge_weight: full_weight(),
             cap_top: index_of(&CylinderCap::ALL, &top),
             cap_bottom: index_of(&CylinderCap::ALL, &bottom),
             make_uvs,
@@ -608,8 +654,56 @@ impl TypedOp for CylinderOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let s = self.shape()?;
         let w = weigher(ctx.falloff)?;
-        generated(ctx, s.mesh_weighted(as_weight(&w))?, s.axis)
+        let mut mesh = typed(s.mesh_weighted(as_weight(&w))?, self.pol_type)?;
+        if self.pol_type != 0 {
+            crease_rims(&mut mesh, &s.mesh()?, s.axis, self.edge_weight)?;
+        }
+        generated(ctx, mesh, s.axis)
     }
+    fn field_unavailable(key: &str, values: &serde_json::Value) -> Option<String> {
+        edge_weight_unavailable(key, values)
+    }
+}
+
+/// Cylinder Edge Weight (lane 4): crease the two end rims, the side
+/// polygons' edges whose points are both at one end of the axis, as the
+/// Cone creases its base rim. `plain` is the cylinder before any falloff
+/// (same points and polygons), so a falloff can't hide an end.
+fn crease_rims(mesh: &mut Mesh, plain: &Mesh, axis: usize, weight: f64) -> Result<()> {
+    finite(&[weight], "Edge Weight")?;
+    if !(0. ..=1.).contains(&weight) {
+        return Err("Edge Weight must be 0% to 100%".into());
+    }
+    let along = |v: u32| plain.vertices[v as usize][axis];
+    let (lo, hi) = plain
+        .vertices
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+            (lo.min(v[axis]), hi.max(v[axis]))
+        });
+    // Rims sit exactly at the ends; allow for rounding in the ring maths.
+    let tolerance = (hi - lo).abs().max(1.) * 1e-9;
+    let at_end = |v: u32| (along(v) - lo).abs() < tolerance || (along(v) - hi).abs() < tolerance;
+    let mut rims = std::collections::BTreeSet::new();
+    for (fi, face) in plain.faces.iter().enumerate() {
+        if plain.normal(fi)[axis].abs() > 1. - 1e-9 {
+            continue; // a cap polygon
+        }
+        let n = face.vertices.len();
+        for c in 0..n {
+            let (a, b) = (face.vertices[c], face.vertices[(c + 1) % n]);
+            if at_end(a) && at_end(b) && (along(a) - along(b)).abs() < tolerance {
+                rims.insert((a.min(b), a.max(b)));
+            }
+        }
+    }
+    mesh.attributes
+        .creases
+        .extend(
+            rims.into_iter()
+                .map(|(a, b)| crate::MeshCrease { a, b, weight }),
+        );
+    Ok(())
 }
 
 // ---- Cone ----
@@ -765,6 +859,9 @@ impl TypedOp for ConeOp {
     /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
     /// version 1 names still read (Jason 2026-12-16).
     const VERSION: u32 = 2;
+    fn field_unavailable(key: &str, values: &serde_json::Value) -> Option<String> {
+        edge_weight_unavailable(key, values)
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let p = self.parameters()?;
         // #35: shaped by the op's own falloff copy, as the tool is by the
@@ -811,6 +908,10 @@ pub struct CapsuleOp {
     pub ends: u32,
     pub bulge: f64,
     pub axis: u32,
+    /// Polygon Type: 0 Face, 1 Subdivs, 2 Catmull-Clark (lane 4);
+    /// older scenes have none: Face.
+    #[serde(default)]
+    pub pol_type: u32,
     #[serde(rename = "uvs", alias = "makeUVs")]
     pub make_uvs: bool,
     /// Flip Plane, Distortion Compensation and Gaps (PR-02..04). Older
@@ -903,6 +1004,7 @@ impl From<&CapsuleParameters> for CapsuleOp {
             ends: index_of(&CAPSULE_ENDS, &ends),
             bulge,
             axis: axis as u32,
+            pol_type: default_polygon(),
             make_uvs,
             flip_plane: common.flip_plane,
             compensation: common.uv_compensation,
@@ -932,7 +1034,7 @@ impl TypedOp for CapsuleOp {
             false,
             as_weight(&w),
         )?;
-        generated(ctx, mesh, p.axis)
+        generated(ctx, typed(mesh, self.pol_type)?, p.axis)
     }
 }
 
@@ -957,6 +1059,10 @@ pub struct TorusOp {
     pub bulge_top: f64,
     pub bulge_side: f64,
     pub axis: u32,
+    /// Polygon Type: 0 Face, 1 Subdivs, 2 Catmull-Clark (lane 4);
+    /// older scenes have none: Face.
+    #[serde(default)]
+    pub pol_type: u32,
     #[serde(rename = "uvs", alias = "makeUVs")]
     pub make_uvs: bool,
     /// Flip Plane, Distortion Compensation and Gaps (PR-02..04). Older
@@ -1056,6 +1162,7 @@ impl From<&TorusParameters> for TorusOp {
             bulge_top,
             bulge_side,
             axis: axis as u32,
+            pol_type: default_polygon(),
             make_uvs,
             flip_plane: common.flip_plane,
             compensation: common.uv_compensation,
@@ -1085,7 +1192,7 @@ impl TypedOp for TorusOp {
             false,
             as_weight(&w),
         )?;
-        generated(ctx, mesh, p.axis)
+        generated(ctx, typed(mesh, self.pol_type)?, p.axis)
     }
 }
 
@@ -1430,6 +1537,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
             &["Globe", "Tessellated", "Quad Ball"],
         ),
         count("order", "Subdivision Level", 0, 6),
+        polygon_type(),
         axis(),
         make_uvs(),
     ]);
@@ -1441,8 +1549,10 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
     cylinder.extend([
         count("sides", "Sides", 3, BIG),
         count("segments", "Segments", 1, BIG),
+        polygon_type(),
         choice("capTop", "Cap Top", &cylinder_caps),
         choice("capBottom", "Cap Bottom", &cylinder_caps),
+        Field::new("edgeWeight", "Edge Weight", FieldKind::Percent),
         number("bulge", "Bulge"),
         axis(),
         make_uvs(),
@@ -1473,6 +1583,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         count("segments", "Segments", 1, BIG),
         count("endsegments", "End Segments", 1, BIG),
         Field::new("endsize", "End Size", FieldKind::Distance),
+        polygon_type(),
         choice("ends", "Ends", &["Polar", "Quad Grid"]),
         number("bulge", "Bulge"),
         axis(),
@@ -1485,6 +1596,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
     torus.extend([
         count("sides", "Sides", 3, BIG),
         count("segments", "Segments", 3, BIG),
+        polygon_type(),
         Field::new("ringRadius", "Ring Radius", FieldKind::Distance),
         Field::new("xSection", "Cross Section", FieldKind::Distance),
         Field::new("height", "Height", FieldKind::Distance),
@@ -1909,6 +2021,18 @@ mod tests {
                     f.key
                 );
             }
+        }
+    }
+
+    #[test]
+    fn edge_weight_greys_with_face_polygons() {
+        let table = crate::mesh_stack_builtin::builtin();
+        for id in ["prim.cone.item", "prim.cylinder.item"] {
+            let def = table.iter().find(|d| d.id() == id).unwrap();
+            let face = serde_json::json!({"polType": 0});
+            let subd = serde_json::json!({"polType": 2});
+            assert!(def.field_unavailable("edgeWeight", &face).is_some(), "{id}");
+            assert!(def.field_unavailable("edgeWeight", &subd).is_none(), "{id}");
         }
     }
 }

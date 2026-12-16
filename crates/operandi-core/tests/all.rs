@@ -745,6 +745,8 @@ mod meshop_option_order;
 mod meshop_part_tag;
 #[path = "meshop_polygon_type.rs"]
 mod meshop_polygon_type;
+#[path = "meshop_primitive_polygon_type.rs"]
+mod meshop_primitive_polygon_type;
 #[path = "meshop_python.rs"]
 mod meshop_python;
 #[path = "meshop_radial_sweep.rs"]
