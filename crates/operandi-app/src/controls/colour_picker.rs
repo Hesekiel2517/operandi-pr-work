@@ -10,7 +10,9 @@
 //! The Options tab holds the Color Unit System (the same preference as
 //! Preferences > Input), the wheel type and the dynamic strip.
 //!
-//! Harmony rules and presets (B6) are scaffolded only: listed, greyed.
+//! Harmony rules (B6) are scaffolded only: listed, greyed. Colour presets
+//! (#1513) are a strip along the bottom (colour_presets.rs), and the
+//! current swatch opens the system colour dialog (os_color.rs, CS-01).
 use crate::colour_field::{Options, fill_color, next_gesture};
 use crate::unavailable::Gate;
 use crate::value_display;
@@ -26,6 +28,9 @@ use std::cell::RefCell;
 
 const AREA: f32 = 168.;
 const STRIP: f32 = 14.;
+/// Room the colour preset strip takes below the picker (CS-10), for
+/// placing the popover above its field when there's no room below.
+const PRESET_STRIP: f32 = 70.;
 /// How far the pointer may stray outside the popover and its field before
 /// it rolls off.
 const ROLL_OFF_MARGIN: f32 = 18.;
@@ -181,6 +186,8 @@ pub(crate) fn saturation_strip_for_test() {
 }
 
 pub fn open(owner: Id, _anchor: Rect) {
+    // Presets saved elsewhere (another window, by hand) show up.
+    crate::controls::colour_presets::refresh();
     OPEN.with(|o| {
         *o.borrow_mut() = Some(Open {
             owner,
@@ -231,9 +238,10 @@ pub fn show_pair(
     let mut opts = options_now();
     let before = *rgb;
     let mut swapped = false;
+    let mut dialog_open = false;
     // Below the field, or above when there's no room.
     let screen = ctx.content_rect();
-    let height = AREA + STRIP + 120.;
+    let height = AREA + STRIP + 120. + PRESET_STRIP;
     let pos = if field.bottom() + height < screen.bottom() {
         field.left_bottom() + vec2(0., 2.)
     } else {
@@ -250,20 +258,15 @@ pub fn show_pair(
                 });
                 match open.tab {
                     Tab::Picker => picker_tab(ui, &mut open, &mut opts, rgb, options.hdr),
-                    Tab::Options => options_tab(ui, &mut opts),
+                    Tab::Options => options_tab(ui, &mut opts, *rgb),
                 }
                 ui.horizontal(|ui| {
                     // Bottom right: the current colour, with a swap arrow
                     // where the context has two colours.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (r, _) = ui.allocate_exact_size(vec2(44., 22.), Sense::hover());
-                        ui.painter().rect_filled(r, 2., fill(*rgb));
-                        ui.painter().rect_stroke(
-                            r,
-                            2.,
-                            Stroke::new(1_f32, crate::theme::border()),
-                            egui::StrokeKind::Inside,
-                        );
+                        if let Some(picked) = current_swatch(ui, owner, *rgb, &mut dialog_open) {
+                            *rgb = picked;
+                        }
                         if let Some(other) = other {
                             if ui.small_button("⇄").on_hover_text("Swap colors").clicked() {
                                 std::mem::swap(rgb, other);
@@ -274,6 +277,11 @@ pub fn show_pair(
                         }
                     });
                 });
+                // CS-10: the colour preset strip along the bottom.
+                ui.separator();
+                if let Some(loaded) = crate::controls::colour_presets::strip(ui, fill) {
+                    *rgb = loaded;
+                }
             });
         });
     let rect = area.response.rect;
@@ -299,12 +307,56 @@ pub fn show_pair(
     }
     let changed = *rgb != before || swapped;
     let gesture = changed.then(|| *open.gesture.get_or_insert_with(next_gesture));
-    if rolled_off || escape {
+    // The system dialog took over (CS-01): the picker steps aside, and
+    // the field follows the panel.
+    if rolled_off || escape || dialog_open {
         close();
     } else {
         OPEN.with(|o| *o.borrow_mut() = Some(open));
     }
     gesture
+}
+
+/// The current-colour swatch, bottom right. CS-01: a left click opens the
+/// system colour dialog (`dialog_open` is set when the picker should step
+/// aside for it); CS-14: right-click saves it as a preset. Returns a colour
+/// the (modal) dialog picked.
+fn current_swatch(
+    ui: &mut Ui,
+    owner: Id,
+    rgb: [f64; 3],
+    dialog_open: &mut bool,
+) -> Option<[f64; 3]> {
+    use crate::os_color::{SystemDialog, open_dialog_for, system_dialog_available};
+    let (r, response) = ui.allocate_exact_size(vec2(44., 22.), Sense::click());
+    ui.painter().rect_filled(r, 2., fill(rgb));
+    ui.painter().rect_stroke(
+        r,
+        2.,
+        Stroke::new(1_f32, crate::theme::border()),
+        egui::StrokeKind::Inside,
+    );
+    let tip = if system_dialog_available() {
+        "Current color. Click to open the system color dialog; right-click to save it as a preset."
+    } else {
+        "Current color. Right-click to save it as a preset (no system color dialog on this platform)."
+    };
+    let response = response.on_hover_text(tip);
+    let mut picked = None;
+    if response.clicked() {
+        match open_dialog_for(owner, rgb) {
+            SystemDialog::Following => *dialog_open = true,
+            SystemDialog::Picked(c) => picked = Some(c),
+            SystemDialog::Cancelled | SystemDialog::Unavailable => {}
+        }
+    }
+    response.context_menu(|ui| {
+        if ui.button("Save as Preset").clicked() {
+            crate::controls::colour_presets::save_current(rgb);
+            ui.close();
+        }
+    });
+    picked
 }
 
 fn fill(rgb: [f64; 3]) -> Color32 {
@@ -847,7 +899,7 @@ fn numeric_fields(ui: &mut Ui, open: &mut Open, rgb: &mut [f64; 3], top: f64) {
     }
 }
 
-fn options_tab(ui: &mut Ui, opts: &mut PickerOptions) {
+fn options_tab(ui: &mut Ui, opts: &mut PickerOptions, rgb: [f64; 3]) {
     egui::Grid::new("picker-options")
         .num_columns(2)
         .show(ui, |ui| {
@@ -885,11 +937,16 @@ fn options_tab(ui: &mut Ui, opts: &mut PickerOptions) {
                     });
             });
             ui.end_row();
+            // CS-13: saves the current colour as a new preset (no dialog;
+            // rename it from the strip).
             ui.label("Presets");
-            ui.gated(
-                Some("Color presets come later"),
-                egui::Button::new("Save Current Color"),
-            );
+            if ui
+                .button("Save Preset")
+                .on_hover_text("Save the current color in the preset strip")
+                .clicked()
+            {
+                crate::controls::colour_presets::save_current(rgb);
+            }
             ui.end_row();
         });
     let _ = KELVIN_DEFAULT;

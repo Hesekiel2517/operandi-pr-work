@@ -732,6 +732,7 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     table.extend(crate::meshop_curve_slice::entries());
     table.extend(crate::meshop_pen_slice::entries());
     table.extend(crate::meshop_hard_edge::entries());
+    table.extend(crate::meshops::meshop_freeze::entries());
     table.extend(crate::mesh_stack_tools::deform_entries());
     table.extend(crate::mesh_stack_tools::uv_entries());
     table.extend(crate::meshop_create_uv_map::entries());
@@ -747,6 +748,7 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     table.extend(crate::meshop_set_seam::entries());
     table.extend(crate::meshop_set_vertex_normals::entries());
     table.extend(crate::meshop_geodesic_weight::entries());
+    table.extend(crate::meshops::meshop_weight_common::entries());
     table.extend(crate::meshop_assign_selection_set::entries());
     table.extend(crate::meshop_tool_pipe::entries());
     // The Deform finish tools' ops (mesh_stack_deform.rs).
@@ -766,6 +768,7 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     table.extend(crate::meshop_bezier_deformer::entries());
     table.extend(crate::meshop_curve_constraint::entries());
     table.extend(crate::curve_ops::entries());
+    table.extend(crate::meshops::meshop_curve_to_bezier::entries());
     table.extend(crate::meshop_curve_fill::entries());
     table.extend(crate::meshop_curve_rebuild::entries());
     table.extend(crate::meshop_curve_rebuild_spans::entries());
