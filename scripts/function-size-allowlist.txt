@@ -101,8 +101,6 @@
 158 crates/operandi-core/src/interchange/gltf_scene.rs mesh
 162 crates/operandi-core/src/interchange/gltf_write.rs write
 228 crates/operandi-core/src/interchange/gltf_write.rs write_mesh
-228 crates/operandi-core/src/interchange/lwo.rs parse_lwo2
-175 crates/operandi-core/src/interchange/lwo.rs surface
 186 crates/operandi-core/src/interchange/ply.rs read
 204 crates/operandi-core/src/interchange/step.rs write
 223 crates/operandi-core/src/interchange/threemf.rs read
