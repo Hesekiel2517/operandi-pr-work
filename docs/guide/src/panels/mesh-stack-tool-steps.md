@@ -213,7 +213,14 @@ effector's own rows:
 
 Click the step's row in the stack to go back to the mesh and the step's
 own rows (**Strength**, **Influence**); its **Select Effector** button
-selects the effector again.
+selects the effector again (in Items mode).
+
+While an effector step is picked in the stack, **W**, **E** and **R** work
+on its effector, not on the mesh: they select the effector in Items mode
+and start Move, Rotate or Scale on it. For **Bend** and **Twist**, the
+effector says where the effect starts and which way it runs; how much it
+bends or twists comes from the step's own **Angle** or **Twist Per Unit**,
+so set those first.
 
 One effector can drive several meshes: select the effector, then the other
 mesh, and add the same deformer to it. The new step uses the selected

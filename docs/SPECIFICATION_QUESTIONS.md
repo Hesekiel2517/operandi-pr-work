@@ -12169,6 +12169,13 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
   old points and makes new ones at rest. A deleted point acts as if at
   rest. A new Lattice Effector sits at the mesh's origin with a 1 m box,
   as the old default box, not fitted to the mesh.
+- EFI-Q8 (provisional, Jason's 2026-12-16 test build): with an effector
+  step picked in the Mesh Stack (which selects its mesh), W, E and R
+  select the step's effector in Items mode and start Move, Rotate or
+  Scale on it, instead of transforming the mesh item or refusing in a
+  component mode ("The selected mesh is empty"). Select Effector also
+  switches to Items mode. What the reference's transform keys do with a
+  deformer row picked is not measured.
 
 ## Mesh op inputs (meshops full pass 2026-12-16, GAPS G4/G5, MFP-11/12)
 
