@@ -281,6 +281,8 @@ pub struct PreferencesUi {
     /// colour file isn't written yet: it's written once the press ends, not
     /// on every move (each write waits for the disk).
     colors_unsaved: bool,
+    /// What's typed in the Colors page's filter field (not saved).
+    pub(crate) color_filter: String,
     /// Reset Preferences… is asking for confirmation.
     pub confirm_reset: bool,
 }
@@ -290,6 +292,9 @@ impl crate::Operandi {
         self.show_preferences = true;
         self.preferences_ui.schemes = None;
         self.preferences_ui.color_status = None;
+        // A filter left from last time would hide colors with no
+        // explanation; the window opens on the whole list.
+        self.preferences_ui.color_filter.clear();
     }
     /// Settings apply and save as they change; Close or Escape dismisses.
     pub(crate) fn preferences_window(&mut self, ctx: &egui::Context) {
@@ -548,7 +553,11 @@ impl crate::Operandi {
             ui.label(message);
         }
         ui.separator();
-        changed |= color_groups(ui);
+        let filter = crate::settings::color_filter::field(ui, &mut state.color_filter);
+        let filter_id = filter.id;
+        changed |= color_groups(ui, &state.color_filter);
+        self.text_editors.insert(filter_id);
+        let state = &mut self.preferences_ui;
 
         if changed {
             state.colors_unsaved = true;
@@ -880,9 +889,10 @@ fn import_message(imported: &color_theme::Imported) -> String {
 }
 
 /// One section per colour group (UIC-105), each with its own Reset
-/// Section. Returns whether any colour changed.
-fn color_groups(ui: &mut egui::Ui) -> bool {
-    let current = color_theme::current();
+/// Section. While the filter field holds text, only matching colours and
+/// the sections that hold them show, folded sections open, and "No colors
+/// match" stands in for an empty list. Returns whether any colour changed.
+fn color_groups(ui: &mut egui::Ui, filter: &str) -> bool {
     let mut changed = false;
     egui::ScrollArea::vertical()
         .id_salt("preferences-colors")
@@ -895,36 +905,70 @@ fn color_groups(ui: &mut egui::Ui) -> bool {
                     groups.push(entry.group);
                 }
             }
+            let filtering = crate::settings::color_filter::active(filter);
+            let mut shown = false;
             for group in groups {
-                crate::form::rows::section(ui, group, false, |ui| {
-                    // Reset to Defaults for this section only.
-                    let edited = theme::COLORS
-                        .iter()
-                        .any(|e| e.group == group && current.contains_key(&e.id));
-                    option_row::row(ui, "", |ui| {
-                        if ui
-                            .gated(
-                                crate::unavailable::unless(
-                                    edited,
-                                    "This section is already the default",
-                                ),
-                                egui::Button::new("Reset Section"),
-                            )
-                            .on_hover_text("This section's colours back to the default")
-                            .clicked()
-                        {
-                            for entry in theme::COLORS.iter().filter(|e| e.group == group) {
-                                theme::set_override(entry.id, None);
-                            }
-                            changed = true;
-                        }
-                    });
-                    for entry in theme::COLORS.iter().filter(|e| e.group == group) {
-                        changed |= color_row(ui, entry);
-                    }
-                });
+                let rows: Vec<&theme::ColorEntry> = theme::COLORS
+                    .iter()
+                    .filter(|e| e.group == group)
+                    .filter(|e| crate::settings::color_filter::matches(filter, e.group, e.label))
+                    .collect();
+                if rows.is_empty() {
+                    continue;
+                }
+                shown = true;
+                let whole = rows.len() == theme::COLORS.iter().filter(|e| e.group == group).count();
+                let add = |ui: &mut egui::Ui| color_section_rows(ui, group, &rows, whole);
+                changed |= if filtering {
+                    // Show matches even in a folded section. Its saved
+                    // fold (UIC-107) is left alone: the bar doesn't fold
+                    // while filtering, so clearing the field restores it.
+                    let width = ui.available_width();
+                    crate::form::rows::section_bar(ui, width, group, true);
+                    add(ui)
+                } else {
+                    crate::form::rows::section(ui, group, false, add).unwrap_or(false)
+                };
+            }
+            if !shown {
+                ui.weak(format!("No colors match \"{}\".", filter.trim()));
             }
         });
+    changed
+}
+
+/// One section's rows: Reset Section (only when every colour of the
+/// section is listed, so it never resets colours the filter hides), then
+/// each colour. Returns whether any colour changed.
+fn color_section_rows(
+    ui: &mut egui::Ui,
+    group: &str,
+    rows: &[&theme::ColorEntry],
+    whole: bool,
+) -> bool {
+    let current = color_theme::current();
+    let mut changed = false;
+    if whole {
+        let edited = rows.iter().any(|e| current.contains_key(&e.id));
+        option_row::row(ui, "", |ui| {
+            if ui
+                .gated(
+                    crate::unavailable::unless(edited, "This section is already the default"),
+                    egui::Button::new("Reset Section"),
+                )
+                .on_hover_text("This section's colours back to the default")
+                .clicked()
+            {
+                for entry in theme::COLORS.iter().filter(|e| e.group == group) {
+                    theme::set_override(entry.id, None);
+                }
+                changed = true;
+            }
+        });
+    }
+    for entry in rows {
+        changed |= color_row(ui, entry);
+    }
     changed
 }
 
