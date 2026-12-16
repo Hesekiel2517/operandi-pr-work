@@ -228,3 +228,58 @@ fn ng218_cmd_drag_takes_a_node_into_a_frame_and_back_out() {
     rig.s.a.editor.dispatch(operandi_core::Command::Undo).unwrap();
     assert!(members(&rig).contains(&c), "undo puts it back in one step");
 }
+
+#[test]
+fn ng55_a_wire_that_skips_a_groups_ports_is_refused_and_one_through_them_works() {
+    use crate::node_canvas::model::{PortRef, Side};
+    let mut rig = Rig::new();
+    let (a, piece, c) = (rig.item(0), rig.piece_key(), rig.item(2));
+    rig.group(&[a.clone(), piece.clone()]);
+    let g = rig.s.a.editor.scene.animation.rig.graph_groups[0].id;
+    let page = rig.s.a.schematic.page.unwrap();
+    let view = rig.s.a.schematic_page(page);
+    let w = view
+        .schematic
+        .wires
+        .iter()
+        .find(|w| w.from == piece && w.to == c)
+        .expect("piece feeds c")
+        .clone();
+    let member_out = PortRef::new(piece.clone(), w.from_port.clone(), Side::Output);
+    let c_in = PortRef::new(c.clone(), w.to_port.clone(), Side::Input);
+    // Straight from the member to c, outside: refused with the reason.
+    let err = rig
+        .s
+        .a
+        .schematic_group_wire(page, &view, &member_out, &c_in)
+        .expect("groups are involved")
+        .unwrap_err();
+    assert!(err.contains("through the group's ports"), "{err}");
+    // From the group's output port, outside, to c: the rig wire.
+    let port = format!("out:{piece}|{}", w.from_port);
+    let group_out = PortRef::new(format!("group:{g}"), port, Side::Output);
+    let lines = rig
+        .s
+        .a
+        .schematic_group_wire(page, &view, &group_out, &c_in)
+        .expect("a group port")
+        .expect("allowed");
+    assert!(lines.iter().any(|l| l.starts_with("operandi.rig.")), "{lines:?}");
+    // From the input slot, inside, to a member's input: a new port.
+    let slot = PortRef::new(format!("group:{g}"), "in:+", Side::Output);
+    let a_in = PortRef::new(a.clone(), "pos.Y", Side::Input);
+    let lines = rig
+        .s
+        .a
+        .schematic_group_wire(page, &view, &slot, &a_in)
+        .expect("a slot")
+        .expect("allowed");
+    assert_eq!(
+        lines,
+        [format!("operandi.graph.groupPortAdd group:{g} side:input feeds:{{{a}|pos.Y}}")]
+    );
+    rig.s.a.schematic_run(lines);
+    let ports = &rig.s.a.editor.scene.animation.rig.graph_groups[0].ports;
+    assert_eq!(ports.len(), 1);
+    assert_eq!(ports[0].feeds, [format!("{a}|pos.Y")]);
+}

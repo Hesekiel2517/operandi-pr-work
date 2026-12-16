@@ -757,6 +757,15 @@ impl Operandi {
                     if self.schematic_port_dropped(page, view, out, inp, lines) {
                         continue;
                     }
+                    // Through group ports, or refused when it would skip
+                    // them (NG-55).
+                    if let Some(r) = self.schematic_group_wire(page, view, out, inp) {
+                        match r {
+                            Ok(more) => lines.extend(more),
+                            Err(e) => self.status = e,
+                        }
+                        continue;
+                    }
                     let pointer = shown.response.hover_pos();
                     let model = &view.schematic;
                     let (from_key, to_key) = (&out.node.0, &inp.node.0);
@@ -789,6 +798,15 @@ impl Operandi {
                     self.schematic_clicked(hits, built, mods, lines);
                 }
                 // NG-128b: the ✕ beside an unwired mapped channel unmaps it.
+                CanvasEvent::RemovePort(port)
+                    if let Some(g) = operandi_core::rigging::graph_groups::parse_key(&port.node.0) =>
+                {
+                    // NG-128a: an unused group port.
+                    let key = port.port.split_once(':').map_or("", |(_, k)| k);
+                    lines.push(format!(
+                        "operandi.graph.groupPortRemove group:{g} port:{{{key}}}"
+                    ));
+                }
                 CanvasEvent::RemovePort(port) => {
                     lines.push(format!(
                         "operandi.graph.map node:{} channel:{{{}}} as:none",

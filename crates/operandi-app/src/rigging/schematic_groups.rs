@@ -184,8 +184,8 @@ fn group_port(name: String, side: Side, y: f32, label: Option<String>, colour: C
         label,
         label_colour: None,
         colour,
-        drag: PortDrag::None,
-        drops_ignored: true,
+        drag: PortDrag::StartWire,
+        drops_ignored: false,
         removable: false,
         declared: true,
         button: false,
@@ -226,7 +226,25 @@ fn group_box(
                 (Side::Output, Side::Input)
             };
             list.push(group_port(name.clone(), outer, along, None, colour));
-            list.push(group_port(name, inner, along, Some(text), colour));
+            let mut half = group_port(name, inner, along, Some(text), colour);
+            // NG-128a: a kept port nothing inside uses can be removed.
+            half.removable = p.kept.is_some() && !p.used;
+            list.push(half);
+        }
+    }
+    // NG-217: each edge's empty slot makes a new port. On a frame it's
+    // the inside half (wired from members); a closed group takes a new
+    // input from outside.
+    let slot = |input: bool| super::schematic_group_wire::slot_name(input);
+    if closed {
+        let mut s = group_port(slot(true), Side::Input, 0., None, colour);
+        s.drag = PortDrag::None;
+        list.push(s);
+    } else {
+        for (input, side, text) in [(true, Side::Output, "+ input"), (false, Side::Input, "+ output")] {
+            let mut s = group_port(slot(input), side, 0., Some(text.into()), colour);
+            s.label_colour = Some(visuals.weak_text_color());
+            list.push(s);
         }
     }
     let fill = visuals.widgets.noninteractive.bg_fill;
