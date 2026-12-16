@@ -11593,7 +11593,10 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   Spiral Amount = Angle at Spiral Radius = Radius (its fade ran the other
   way, so the look changes).
 - DI-10: Bend uses the Bend tool's arc, leaning as the tool starts for that
-  spine (Axis Y curls toward +X); points behind Center stay. With Use
+  spine (Axis Y curls toward +X); points behind Center stay. Superseded
+  2026-12-16 by EFX-10/11 (measured): X curls to +Y, Y to +Z, Z to +X, on a
+  circle of Length / Angle, the rest carrying on straight; behind the
+  effector nothing moves (EFX-Q2 still open). With Use
   Length off the arc radius is Radius and it builds up over Radius x Angle;
   with it on, Radius is greyed and unused (not shown as following Length).
   Old Bend: Axis = the Spine's longest direction, Length = its length; the
