@@ -464,6 +464,9 @@ struct UntilQuit {
     /// The size Mini Properties' corner was dragged to (UIC-66); it opens
     /// that size next time.
     mini_properties_size: Option<Vec2>,
+    /// CC-41: where the Channel Haul panel was when it last closed; it
+    /// opens there next time (channel_haul_panel.rs).
+    haul_panel: Option<mini_properties::MiniProperties>,
     /// The last Vertex, Edge or Polygon mode (space_mode_keys.rs).
     last_component_mode: Option<operandi_core::Mode>,
     /// When the "Try Trackball Rotation?" note started to show
@@ -803,6 +806,10 @@ operandi_state! {
     mini_properties: Option<mini_properties::MiniProperties>,
     /// Where the next Mini Properties opens (the pointer at the Space tap).
     mini_properties_anchor: Option<Pos2>,
+    /// CC-42: each channel's value when the Channel Haul panel first
+    /// listed it, so an edited one shows its yellow dot and can be put
+    /// back (channel_haul_panel.rs).
+    haul_panel_starts: BTreeMap<operandi_core::animation::ChannelKey, f64>,
     /// N03: where the in-window pop-overs (Mini Properties, Smooth Shift's
     /// mini window) were last drawn. Presses there belong to them, not to
     /// the viewport under them.
