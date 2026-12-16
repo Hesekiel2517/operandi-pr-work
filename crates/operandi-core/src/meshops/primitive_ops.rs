@@ -207,6 +207,79 @@ macro_rules! common_options {
 }
 common_options!(CubeOp, SphereOp, CylinderOp, CapsuleOp, TorusOp);
 
+/// Min and Max (lane 4) as the primitive steps keep them: the corners
+/// `cen ± half`, where `half` is Size (the radial shapes' radii) or half
+/// of it (the Cube's Size is its full size, `full`).
+fn corners(cen: [f64; 3], size: [f64; 3], full: bool) -> [f64; 6] {
+    let half = |a: usize| if full { size[a] / 2. } else { size[a] };
+    [
+        cen[0] - half(0),
+        cen[1] - half(1),
+        cen[2] - half(2),
+        cen[0] + half(0),
+        cen[1] + half(1),
+        cen[2] + half(2),
+    ]
+}
+/// After a set: an axis whose Min or Max changed takes its Position and
+/// Size from them, the other bound held where it was (the tools' numeric
+/// Min/Max rule); then every Min and Max follows Position and Size.
+fn link_bounds(
+    changes: &serde_json::Map<String, serde_json::Value>,
+    values: &mut serde_json::Value,
+    full: bool,
+) {
+    let num = |v: &serde_json::Value, k: &str| v[k].as_f64();
+    for a in ["X", "Y", "Z"] {
+        let (min_key, max_key) = (format!("min{a}"), format!("max{a}"));
+        if !changes.contains_key(&min_key) && !changes.contains_key(&max_key) {
+            continue;
+        }
+        let (Some(lo), Some(hi)) = (num(values, &min_key), num(values, &max_key)) else {
+            continue;
+        };
+        let half = (hi - lo) / 2.;
+        values[format!("cen{a}")] = ((lo + hi) / 2.).into();
+        values[format!("size{a}")] = (if full { half * 2. } else { half }).into();
+    }
+    let axis =
+        |prefix: &str| ["X", "Y", "Z"].map(|a| num(values, &format!("{prefix}{a}")).unwrap_or(0.));
+    let c = corners(axis("cen"), axis("size"), full);
+    for (i, k) in ["minX", "minY", "minZ", "maxX", "maxY", "maxZ"]
+        .into_iter()
+        .enumerate()
+    {
+        values[k] = c[i].into();
+    }
+}
+macro_rules! op_bounds {
+    ($($op:ty => $full:expr),*) => {$(
+        impl $op {
+            /// This op with Min and Max from its Position and Size.
+            fn bounded(mut self) -> Self {
+                let c = corners(
+                    [self.cen_x, self.cen_y, self.cen_z],
+                    [self.size_x, self.size_y, self.size_z],
+                    $full,
+                );
+                [
+                    self.min_x, self.min_y, self.min_z,
+                    self.max_x, self.max_y, self.max_z,
+                ] = c;
+                self
+            }
+        }
+    )*};
+}
+op_bounds!(
+    CubeOp => true,
+    SphereOp => false,
+    CylinderOp => false,
+    ConeOp => false,
+    CapsuleOp => false,
+    EllipsoidOp => false
+);
+
 // ---- Cube ----
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -224,6 +297,21 @@ pub struct CubeOp {
     pub size_y: f64,
     #[serde(rename = "sizeZ")]
     pub size_z: f64,
+    /// Min and Max (lane 4): the lowest and highest corner, kept in step
+    /// with Position and Size (see [`link_bounds`]); older scenes have
+    /// none and get them on the next change.
+    #[serde(rename = "minX", default)]
+    pub min_x: f64,
+    #[serde(rename = "minY", default)]
+    pub min_y: f64,
+    #[serde(rename = "minZ", default)]
+    pub min_z: f64,
+    #[serde(rename = "maxX", default)]
+    pub max_x: f64,
+    #[serde(rename = "maxY", default)]
+    pub max_y: f64,
+    #[serde(rename = "maxZ", default)]
+    pub max_z: f64,
     #[serde(rename = "segmentsX")]
     pub segments_x: u32,
     #[serde(rename = "segmentsY")]
@@ -339,7 +427,14 @@ impl From<&CubeShape> for CubeOp {
             falloff_sample: index_of(&FalloffSample::ALL, &falloff.sample),
             falloff_spacing: index_of(&FalloffSpacing::ALL, &falloff.spacing),
             falloff: None,
+            min_x: 0.,
+            min_y: 0.,
+            min_z: 0.,
+            max_x: 0.,
+            max_y: 0.,
+            max_z: 0.,
         }
+        .bounded()
     }
 }
 fn rounding_segments() -> u32 {
@@ -357,6 +452,12 @@ impl TypedOp for CubeOp {
     /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
     /// version 1 names still read (Jason 2026-12-16).
     const VERSION: u32 = 2;
+    fn link_values(
+        changes: &serde_json::Map<String, serde_json::Value>,
+        values: &mut serde_json::Value,
+    ) {
+        link_bounds(changes, values, true);
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let s = self.shape()?;
         let w = weigher(ctx.falloff)?;
@@ -382,6 +483,21 @@ pub struct SphereOp {
     pub size_y: f64,
     #[serde(rename = "sizeZ")]
     pub size_z: f64,
+    /// Min and Max (lane 4): the lowest and highest corner, kept in step
+    /// with Position and Size (see [`link_bounds`]); older scenes have
+    /// none and get them on the next change.
+    #[serde(rename = "minX", default)]
+    pub min_x: f64,
+    #[serde(rename = "minY", default)]
+    pub min_y: f64,
+    #[serde(rename = "minZ", default)]
+    pub min_z: f64,
+    #[serde(rename = "maxX", default)]
+    pub max_x: f64,
+    #[serde(rename = "maxY", default)]
+    pub max_y: f64,
+    #[serde(rename = "maxZ", default)]
+    pub max_z: f64,
     pub sides: u32,
     pub segments: u32,
     pub axis: u32,
@@ -490,7 +606,14 @@ impl From<&SphereShape> for SphereOp {
             falloff_sample: index_of(&FalloffSample::ALL, &falloff.sample),
             falloff_spacing: index_of(&FalloffSpacing::ALL, &falloff.spacing),
             falloff: None,
+            min_x: 0.,
+            min_y: 0.,
+            min_z: 0.,
+            max_x: 0.,
+            max_y: 0.,
+            max_z: 0.,
         }
+        .bounded()
     }
 }
 impl Default for SphereOp {
@@ -502,6 +625,12 @@ impl TypedOp for SphereOp {
     /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
     /// version 1 names still read (Jason 2026-12-16).
     const VERSION: u32 = 2;
+    fn link_values(
+        changes: &serde_json::Map<String, serde_json::Value>,
+        values: &mut serde_json::Value,
+    ) {
+        link_bounds(changes, values, false);
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let s = self.shape()?;
         let w = weigher(ctx.falloff)?;
@@ -528,6 +657,21 @@ pub struct CylinderOp {
     pub size_y: f64,
     #[serde(rename = "sizeZ")]
     pub size_z: f64,
+    /// Min and Max (lane 4): the lowest and highest corner, kept in step
+    /// with Position and Size (see [`link_bounds`]); older scenes have
+    /// none and get them on the next change.
+    #[serde(rename = "minX", default)]
+    pub min_x: f64,
+    #[serde(rename = "minY", default)]
+    pub min_y: f64,
+    #[serde(rename = "minZ", default)]
+    pub min_z: f64,
+    #[serde(rename = "maxX", default)]
+    pub max_x: f64,
+    #[serde(rename = "maxY", default)]
+    pub max_y: f64,
+    #[serde(rename = "maxZ", default)]
+    pub max_z: f64,
     pub sides: u32,
     pub segments: u32,
     pub axis: u32,
@@ -639,7 +783,14 @@ impl From<&CylinderShape> for CylinderOp {
             falloff_sample: index_of(&FalloffSample::ALL, &falloff.sample),
             falloff_spacing: index_of(&FalloffSpacing::ALL, &falloff.spacing),
             falloff: None,
+            min_x: 0.,
+            min_y: 0.,
+            min_z: 0.,
+            max_x: 0.,
+            max_y: 0.,
+            max_z: 0.,
         }
+        .bounded()
     }
 }
 impl Default for CylinderOp {
@@ -651,6 +802,12 @@ impl TypedOp for CylinderOp {
     /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
     /// version 1 names still read (Jason 2026-12-16).
     const VERSION: u32 = 2;
+    fn link_values(
+        changes: &serde_json::Map<String, serde_json::Value>,
+        values: &mut serde_json::Value,
+    ) {
+        link_bounds(changes, values, false);
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let s = self.shape()?;
         let w = weigher(ctx.falloff)?;
@@ -724,6 +881,21 @@ pub struct ConeOp {
     pub size_y: f64,
     #[serde(rename = "sizeZ")]
     pub size_z: f64,
+    /// Min and Max (lane 4): the lowest and highest corner, kept in step
+    /// with Position and Size (see [`link_bounds`]); older scenes have
+    /// none and get them on the next change.
+    #[serde(rename = "minX", default)]
+    pub min_x: f64,
+    #[serde(rename = "minY", default)]
+    pub min_y: f64,
+    #[serde(rename = "minZ", default)]
+    pub min_z: f64,
+    #[serde(rename = "maxX", default)]
+    pub max_x: f64,
+    #[serde(rename = "maxY", default)]
+    pub max_y: f64,
+    #[serde(rename = "maxZ", default)]
+    pub max_z: f64,
     pub sides: u32,
     pub segments: u32,
     /// Polygon Type: 0 Face, 1 Subdivs, 2 Catmull-Clark.
@@ -828,6 +1000,12 @@ impl From<&ConeParameters> for ConeOp {
             falloff_sample: index_of(&FalloffSample::ALL, &falloff.sample),
             falloff_spacing: index_of(&FalloffSpacing::ALL, &falloff.spacing),
             falloff: None,
+            min_x: 0.,
+            min_y: 0.,
+            min_z: 0.,
+            max_x: 0.,
+            max_y: 0.,
+            max_z: 0.,
             cen_x: p.x,
             cen_y: p.y,
             cen_z: p.z,
@@ -848,6 +1026,7 @@ impl From<&ConeParameters> for ConeOp {
             flip_plane: *flip_plane,
             bulge: *bulge,
         }
+        .bounded()
     }
 }
 impl Default for ConeOp {
@@ -859,6 +1038,12 @@ impl TypedOp for ConeOp {
     /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
     /// version 1 names still read (Jason 2026-12-16).
     const VERSION: u32 = 2;
+    fn link_values(
+        changes: &serde_json::Map<String, serde_json::Value>,
+        values: &mut serde_json::Value,
+    ) {
+        link_bounds(changes, values, false);
+    }
     fn field_unavailable(key: &str, values: &serde_json::Value) -> Option<String> {
         edge_weight_unavailable(key, values)
     }
@@ -897,6 +1082,21 @@ pub struct CapsuleOp {
     pub size_y: f64,
     #[serde(rename = "sizeZ")]
     pub size_z: f64,
+    /// Min and Max (lane 4): the lowest and highest corner, kept in step
+    /// with Position and Size (see [`link_bounds`]); older scenes have
+    /// none and get them on the next change.
+    #[serde(rename = "minX", default)]
+    pub min_x: f64,
+    #[serde(rename = "minY", default)]
+    pub min_y: f64,
+    #[serde(rename = "minZ", default)]
+    pub min_z: f64,
+    #[serde(rename = "maxX", default)]
+    pub max_x: f64,
+    #[serde(rename = "maxY", default)]
+    pub max_y: f64,
+    #[serde(rename = "maxZ", default)]
+    pub max_z: f64,
     pub sides: u32,
     pub segments: u32,
     #[serde(rename = "endsegments", alias = "endSegments")]
@@ -991,6 +1191,12 @@ impl From<&CapsuleParameters> for CapsuleOp {
             falloff_sample: index_of(&FalloffSample::ALL, &falloff.sample),
             falloff_spacing: index_of(&FalloffSpacing::ALL, &falloff.spacing),
             falloff: None,
+            min_x: 0.,
+            min_y: 0.,
+            min_z: 0.,
+            max_x: 0.,
+            max_y: 0.,
+            max_z: 0.,
             cen_x: p.x,
             cen_y: p.y,
             cen_z: p.z,
@@ -1010,6 +1216,7 @@ impl From<&CapsuleParameters> for CapsuleOp {
             compensation: common.uv_compensation,
             gaps: common.uv_gaps / 100.,
         }
+        .bounded()
     }
 }
 impl Default for CapsuleOp {
@@ -1021,6 +1228,12 @@ impl TypedOp for CapsuleOp {
     /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
     /// version 1 names still read (Jason 2026-12-16).
     const VERSION: u32 = 2;
+    fn link_values(
+        changes: &serde_json::Map<String, serde_json::Value>,
+        values: &mut serde_json::Value,
+    ) {
+        link_bounds(changes, values, false);
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let p = self.parameters()?;
         // #35: shaped by the op's own falloff copy, as the tool is by the
@@ -1213,6 +1426,21 @@ pub struct EllipsoidOp {
     pub size_y: f64,
     #[serde(rename = "sizeZ")]
     pub size_z: f64,
+    /// Min and Max (lane 4): the lowest and highest corner, kept in step
+    /// with Position and Size (see [`link_bounds`]); older scenes have
+    /// none and get them on the next change.
+    #[serde(rename = "minX", default)]
+    pub min_x: f64,
+    #[serde(rename = "minY", default)]
+    pub min_y: f64,
+    #[serde(rename = "minZ", default)]
+    pub min_z: f64,
+    #[serde(rename = "maxX", default)]
+    pub max_x: f64,
+    #[serde(rename = "maxY", default)]
+    pub max_y: f64,
+    #[serde(rename = "maxZ", default)]
+    pub max_z: f64,
     pub sides: u32,
     pub segments: u32,
     /// Polygon Type: 0 Face, 1 Subdivs, 2 Catmull-Clark.
@@ -1316,6 +1544,12 @@ impl From<&EllipsoidParameters> for EllipsoidOp {
             falloff_sample: index_of(&FalloffSample::ALL, &falloff.sample),
             falloff_spacing: index_of(&FalloffSpacing::ALL, &falloff.spacing),
             falloff: None,
+            min_x: 0.,
+            min_y: 0.,
+            min_z: 0.,
+            max_x: 0.,
+            max_y: 0.,
+            max_z: 0.,
             cen_x: p.x,
             cen_y: p.y,
             cen_z: p.z,
@@ -1335,6 +1569,7 @@ impl From<&EllipsoidParameters> for EllipsoidOp {
             flip_plane: *flip_plane,
             hole_size: *hole_size,
         }
+        .bounded()
     }
 }
 fn default_hole_size() -> f64 {
@@ -1349,6 +1584,12 @@ impl TypedOp for EllipsoidOp {
     /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
     /// version 1 names still read (Jason 2026-12-16).
     const VERSION: u32 = 2;
+    fn link_values(
+        changes: &serde_json::Map<String, serde_json::Value>,
+        values: &mut serde_json::Value,
+    ) {
+        link_bounds(changes, values, false);
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let p = self.parameters()?;
         // #35: shaped by the op's own falloff copy, as the tool is by the
@@ -1460,6 +1701,13 @@ fn polygon_type() -> Field {
         &["Face", "Subdivs", "Catmull-Clark"],
     )
 }
+/// Min and Max (lane 4), after the tool's order (they follow its
+/// Handle Mode there).
+fn bounds_rows() -> [Field; 6] {
+    let [a, b, c] = xyz("min", "Min", FieldKind::Distance);
+    let [d, e, f] = xyz("max", "Max", FieldKind::Distance);
+    [a, b, c, d, e, f]
+}
 /// The Falloff rows (#15): what the op's own falloff copy drives.
 fn falloff_fields() -> Vec<Field> {
     let mut f = vec![Field::new(
@@ -1524,6 +1772,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         make_uvs(),
     ]);
     cube.extend(common_rows());
+    cube.extend(bounds_rows());
     cube.extend(falloff_fields());
 
     let mut sphere = position().to_vec();
@@ -1542,6 +1791,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         make_uvs(),
     ]);
     sphere.extend(common_rows());
+    sphere.extend(bounds_rows());
     sphere.extend(falloff_fields());
 
     let mut cylinder = position().to_vec();
@@ -1558,6 +1808,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         make_uvs(),
     ]);
     cylinder.extend(common_rows());
+    cylinder.extend(bounds_rows());
     cylinder.extend(falloff_fields());
 
     let mut cone = position().to_vec();
@@ -1574,6 +1825,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
     ]);
     cone.extend(uv_rows());
     cone.push(check("flip", "Flip Plane"));
+    cone.extend(bounds_rows());
     cone.extend(falloff_fields());
 
     let mut capsule = position().to_vec();
@@ -1590,6 +1842,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         make_uvs(),
     ]);
     capsule.extend(common_rows());
+    capsule.extend(bounds_rows());
     capsule.extend(falloff_fields());
 
     let mut torus = position().to_vec();
@@ -1620,6 +1873,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
     ]);
     ellipsoid.extend(uv_rows());
     ellipsoid.extend([check("flip", "Flip Plane"), number("hole", "Hole Size")]);
+    ellipsoid.extend(bounds_rows());
     ellipsoid.extend(falloff_fields());
 
     let mut teapot = position().to_vec();

@@ -320,6 +320,16 @@ pub trait OpDef: Send + Sync {
     /// A new op's values, given the other items selected when it was
     /// added (in selection order). Boolean takes the first as its driver
     /// (BOP-10); most ops ignore them.
+    /// Keep linked values in step after a set changed `changes` (already
+    /// in `values`): a primitive's Min/Max follow its Position and Size,
+    /// and the other way round (mesh-op gap lane 4).
+    fn link_values(
+        &self,
+        changes: &serde_json::Map<String, serde_json::Value>,
+        values: &mut serde_json::Value,
+    ) {
+        let _ = (changes, values);
+    }
     fn created(&self, values: &mut serde_json::Value, picked: &[u64]) {
         let _ = (values, picked);
     }
@@ -403,6 +413,13 @@ pub trait TypedOp: Serialize + DeserializeOwned + Default + Send + Sync + 'stati
     fn field_unavailable(_key: &str, _values: &serde_json::Value) -> Option<String> {
         None
     }
+    /// See [`OpDef::link_values`].
+    fn link_values(
+        changes: &serde_json::Map<String, serde_json::Value>,
+        values: &mut serde_json::Value,
+    ) {
+        let _ = (changes, values);
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh>;
 }
 
@@ -477,7 +494,11 @@ impl<T: TypedOp> OpDef for Typed<T> {
             ));
         }
         let typed = Self::parse(values)?;
-        serde_json::to_value(typed).map_err(|e| e.to_string())
+        let mut read = serde_json::to_value(typed).map_err(|e| e.to_string())?;
+        // Values an older file doesn't have follow the ones it does
+        // (a primitive's Min/Max from its Position and Size).
+        T::link_values(&serde_json::Map::new(), &mut read);
+        Ok(read)
     }
     fn uses_time(&self) -> bool {
         self.time
@@ -490,6 +511,13 @@ impl<T: TypedOp> OpDef for Typed<T> {
     }
     fn field_unavailable(&self, key: &str, values: &serde_json::Value) -> Option<String> {
         T::field_unavailable(key, values)
+    }
+    fn link_values(
+        &self,
+        changes: &serde_json::Map<String, serde_json::Value>,
+        values: &mut serde_json::Value,
+    ) {
+        T::link_values(changes, values)
     }
     fn run(&self, ctx: &OpContext, values: &serde_json::Value) -> Result<Mesh> {
         Self::parse(values)?.run(ctx)
@@ -541,6 +569,13 @@ impl OpDef for WithElement {
     }
     fn fields(&self) -> &[Field] {
         self.inner.fields()
+    }
+    fn link_values(
+        &self,
+        changes: &serde_json::Map<String, serde_json::Value>,
+        values: &mut serde_json::Value,
+    ) {
+        self.inner.link_values(changes, values)
     }
     fn defaults(&self) -> serde_json::Value {
         self.inner.defaults()

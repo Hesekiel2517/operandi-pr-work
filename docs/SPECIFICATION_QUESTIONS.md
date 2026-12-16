@@ -12086,3 +12086,14 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
   2 Quad Ball); the reference's list is globe, qball, tess. Reordering
   needs a version-aware read, so it waits for an LXO import of sphere
   steps to need it.
+- **PRIM-OP-Q06 Torus Radius X/Y/Z, Min/Max and Hole Size** (open): the
+  research list has these on the Torus step, with Radius 0.25 and Min/Max
+  ±0.25 beside Ring Radius 0.5 and Cross Section 0.25, so they aren't the
+  ring's extent. What do they change on a torus? Operandi's Torus derives
+  its hole from Ring Radius and Cross Section and has no such rows.
+- **PRIM-OP-Q07 Ellipsoid Ring Radius, Cross Section, Height** (open): listed
+  on the Ellipsoid step (1, 0.5, 0.5). Do they change an ellipsoid, or are
+  they stored only?
+- **PRIM-OP-Q08 Handle Mode and Show Corner Handles on steps** (open): the
+  tools build Handle Mode only on the Cube and no Show Corner at all, so
+  the steps leave both out until the tools have them.

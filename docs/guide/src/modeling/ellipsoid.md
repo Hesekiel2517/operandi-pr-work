@@ -107,8 +107,7 @@ You can also add an Ellipsoid as a step of a mesh's **Mesh Stack**: choose
 list. It has the same properties as the tool, and the tool and the stack
 step build exactly the same ellipsoid from the same values, so you can
 change it later without rebuilding the mesh. A **Falloff** step below it in the stack shapes it (see Mesh Stack tool
-steps): its **Falloff** rows work as above, with that step's falloff. **Min**, **Max** and
-**Numeric Symmetry** aren't there; use a **Symmetrize** step for symmetry. Scripts
+steps): its **Falloff** rows work as above, with that step's falloff. **Numeric Symmetry** isn't there; use a **Symmetrize** step for symmetry. **Min** and **Max** are the lowest and highest corner: changing one moves **Position** and **Size** with the opposite corner held, and they follow **Position** and **Size**. Scripts
 add it with `meshop.create type:prim.ellipsoid.item`.
 
 With the step selected in the stack and no tool on, its handles show in the
