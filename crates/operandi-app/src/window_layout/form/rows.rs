@@ -292,6 +292,16 @@ fn haul_controls(ui: &mut Ui, row_rect: Rect, row: &AnimRow) {
 }
 
 /// TK-20/24, UIC-119: a keyable row's light, label and right-click menu.
+/// What a click on a row's status light runs (UIC-112, CC-20): key the
+/// row's channels (`list`, comma-separated) at the current time, then
+/// select them for Channel Haul; `add` keeps the channels already picked.
+pub(crate) fn light_click_lines(list: &str, add: bool) -> [String; 2] {
+    [
+        format!("operandi.key.toggle channels:{list}"),
+        format!("operandi.channel.select channels:{list} add:{add}"),
+    ]
+}
+
 fn anim_controls(ui: &mut Ui, label: &Response, circle: Pos2, row: &AnimRow) {
     if row.channels.is_empty() {
         return;
@@ -308,9 +318,20 @@ fn anim_controls(ui: &mut Ui, label: &Response, circle: Pos2, row: &AnimRow) {
         Sense::click(),
     );
     if light.clicked() {
-        request(format!("operandi.key.toggle channels:{list}"));
+        // UIC-112 / CC-20 (Jason 2026-12-16, "Pick and key"): the click
+        // keys the row AND selects its channels, so Channel Haul (C)
+        // drags them (CC-30, the implicit left / sideways slot). Cmd/Ctrl
+        // adds them to the selection (provisional, CC-Q1).
+        let add = ui.input(|i| i.modifiers.command);
+        for line in light_click_lines(&list, add) {
+            request(line);
+        }
+        STATE.with(|s| s.borrow_mut().anchor = Some(first.clone()));
     }
-    let light = light.on_hover_text("Click to set a key here, or remove the key on this frame");
+    let light = light.on_hover_text(
+        "Click to set a key here (or remove the key on this frame) and pick the channel for \
+         Channel Haul",
+    );
     if label.drag_started() {
         // #133: a drag over the labels selects the rows from here to the
         // one under the pointer, down or up; Cmd adds them to the

@@ -118,6 +118,35 @@ fn status_light_click_keys_and_the_row_shows_key_then_animated() {
 }
 
 #[test]
+fn status_light_click_keys_and_picks_the_channel_for_channel_haul() {
+    // CC-20 / CC-30 (Jason 2026-12-16, "Pick and key"): the click keys the
+    // row and selects its channels, so Channel Haul drags them with the
+    // implicit left / sideways slot; Cmd adds to the pick.
+    let (mut a, id) = items_app();
+    let (x, y) = (ChannelKey::new(id, "pos.X"), ChannelKey::new(id, "pos.Y"));
+    for line in crate::form::rows::light_click_lines(&x.text(), false) {
+        a.execute(&line);
+    }
+    assert!(a.editor.scene.animation.is_animated(&x), "keyed");
+    assert!(a.editor.anim.selected_channels.contains(&x), "picked");
+    for line in crate::form::rows::light_click_lines(&y.text(), true) {
+        a.execute(&line);
+    }
+    let picked = &a.editor.anim.selected_channels;
+    assert!(picked.contains(&x) && picked.contains(&y), "Cmd adds");
+    let targets: Vec<ChannelKey> = a.channel_haul_rows().into_iter().map(|r| r.key).collect();
+    assert_eq!(targets, vec![x.clone(), y.clone()]);
+    for line in crate::form::rows::light_click_lines(&x.text(), false) {
+        a.execute(&line);
+    }
+    let picked = &a.editor.anim.selected_channels;
+    assert!(
+        picked.contains(&x) && !picked.contains(&y),
+        "a plain click replaces"
+    );
+}
+
+#[test]
 fn playback_advances_and_stops_with_one_history_line() {
     let ctx = Context::default();
     let (mut a, _) = items_app();
