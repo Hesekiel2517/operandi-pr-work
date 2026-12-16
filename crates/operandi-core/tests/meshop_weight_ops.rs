@@ -151,12 +151,16 @@ fn grow_weight_rings_take_the_method_values() {
     same(&row0(&grad(1.), "W", 6), &[1., 0., U, U, U, U, U]);
     same(&row0(&grad(3.), "W", 6), &[1., 0.6667, 0.3333, 0., U, U, U]);
     same(&row0(&grad(1.5), "W", 6), &[1., 0.3333, 0., U, U, U, U]);
-    // Linear Gradient measured the same as Linear (GW-Q1 open).
-    let lg = grow(
-        seed(),
-        json!({ "MapName": "W", "Steps": 1.5, "GrowMethod": 2 }),
-    );
-    same(&row0(&lg, "W", 6), &[1., 1., 0.5, U, U, U, U]);
+    // Linear Gradient: as Linear, but the part ring gets 1 - its part.
+    let lg = |steps: f64| {
+        grow(
+            seed(),
+            json!({ "MapName": "W", "Steps": steps, "GrowMethod": 2 }),
+        )
+    };
+    same(&row0(&lg(1.25), "W", 6), &[1., 1., 0.75, U, U, U, U]);
+    same(&row0(&lg(2.25), "W", 6), &[1., 1., 1., 0.75, U, U, U]);
+    same(&row0(&lin(1.25), "W", 6), &[1., 1., 0.25, U, U, U, U]);
     // The rings' values don't come from the seed's.
     let low = || columns(6, &[Some(0.6)]);
     let m = grow(low(), json!({ "MapName": "W", "Steps": 3.0 }));
@@ -474,20 +478,18 @@ fn remap_weight_writes_every_point_and_the_target_map() {
 }
 
 #[test]
-fn remap_weight_falloff_type_none_ignores_the_falloff() {
+fn remap_weight_falloff_none_ignores_and_after_scales() {
     let ramp: Vec<Option<f64>> = (0..=10).map(|i| Some(f64::from(i) / 10.)).collect();
     let base = || columns(10, &ramp);
     let plain = run(base(), "setvmap.remap", json!({ "MapName": "W" }), None);
     let none = run_with_falloff(base(), "setvmap.remap", json!({ "MapName": "W" }));
     assert_eq!(plain, none);
-    for kind in [1, 2] {
-        let m = run_with_falloff(
-            base(),
-            "setvmap.remap",
-            json!({ "MapName": "W", "falloffType": kind }),
-        );
-        same(&row0(&m, "W", 10)[..6], &[1., 0.675, 0.4, 0.175, 0., 0.]);
-    }
+    let m = run_with_falloff(
+        base(),
+        "setvmap.remap",
+        json!({ "MapName": "W", "falloffType": 2 }),
+    );
+    same(&row0(&m, "W", 10)[..6], &[1., 0.675, 0.4, 0.175, 0., 0.]);
 }
 
 fn smooth(base: Mesh, values: Value) -> Mesh {
@@ -597,4 +599,65 @@ fn bad_values_are_refused() {
             "{id}"
         );
     }
+}
+
+#[test]
+fn grow_weight_flood_border_counts_two_extra_rings() {
+    let base = |border: &[(u32, f64)]| with_map(columns(10, &[Some(1.)]), "B", border);
+    let b3 = [(3, 1.), (14, 1.)];
+    let flood = |border: &[(u32, f64)], method: u32| {
+        grow(
+            base(border),
+            json!({ "MapName": "W", "Steps": 8.0, "GrowMethod": method,
+                "BorderMapName": "B", "BreakBorder": true }),
+        )
+    };
+    let m = flood(&b3, 1);
+    same(
+        &row0(&m, "W", 10),
+        &[1., 1., 1., 1., 1., 1., 1., U, U, U, U],
+    );
+    let m = flood(&b3, 0);
+    same(
+        &row0(&m, "W", 10),
+        &[1., 0.875, 0.75, 0.625, 0.25, 0.125, 0., U, U, U, U],
+    );
+    // A border two points wide adds no more.
+    let m = flood(&[(3, 1.), (4, 1.), (14, 1.), (15, 1.)], 1);
+    same(
+        &row0(&m, "W", 10),
+        &[1., 1., 1., 1., 1., 1., 1., U, U, U, U],
+    );
+    // Border values below 1 don't block.
+    let m = grow(
+        base(&[(3, 0.99), (14, 0.99)]),
+        json!({ "MapName": "W", "Steps": 5.0, "BorderMapName": "B" }),
+    );
+    same(&row0(&m, "W", 10), &[1., 1., 1., 1., 1., 1., U, U, U, U, U]);
+}
+
+#[test]
+fn jitter_weight_min_and_max_set_the_range() {
+    let flat = || columns(20, &vec![Some(0.5); 21]);
+    let plain = jitter(flat(), json!({ "MapName": "W" }), None);
+    let ranged = jitter(
+        flat(),
+        json!({ "MapName": "W", "Min": 0.2, "Max": 0.5 }),
+        None,
+    );
+    for (a, b) in plain.iter().zip(&ranged) {
+        assert!((0.2 + a.unwrap() * 0.3 - b.unwrap()).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn remap_weight_falloff_before_scales_the_input() {
+    let ramp: Vec<Option<f64>> = (0..=10).map(|i| Some(f64::from(i) / 10.)).collect();
+    // Before: 1 - (w x F); columns weigh 1 .75 .5 .25 0 ...
+    let m = run_with_falloff(
+        columns(10, &ramp),
+        "setvmap.remap",
+        json!({ "MapName": "W", "falloffType": 1 }),
+    );
+    same(&row0(&m, "W", 10)[..6], &[1., 0.925, 0.9, 0.925, 1., 1.]);
 }

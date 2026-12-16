@@ -12081,8 +12081,7 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 
 GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those rules. Still open (built as noted, nothing guessed beyond it):
 
-- **GW-Q1** What Linear Gradient does differently from Linear (built as Linear, the only measured result).
-- **GW-Q2** Border map values below 1, and Flood Border (only one 1D case measured). Built: a border weight of 1 or more stops growth; Flood Border is stored but not shown or used.
-- **GW-Q3** Not measured, provisional: Grow with a falloff on points that already had a weight (the falloff scales the kept value); Shrink with a falloff, border map or Save Step Map (same rules as Grow).
-- **JW-Q1** Jitter's Min and Max curves (not built; behaves as the default curves).
-- **RW-Q1** Remap's Automatic Input with a Selection (built: the whole map's lowest/highest). **RW-Q2** Falloff Type Before vs After (both built as "x falloff after"). **RW-Q3** Remap and Smooth with a blank or missing Map Name (built: no change, as Grow and Jitter measured). The Gradient curve (only its default, 1 - w), Target Map Types other than a weight map and Map Type containers are not built.
+- Answered by spec v1.1: Linear Gradient (part ring = 1 - part), border values (only 1.0 blocks), Flood Border on strips (+2 rings past the border), Jitter Min/Max (plain numbers), Remap Falloff Type Before/After.
+- **GW-Q2b** Flood Border on 2D regions and border values above 1 (built: the strip rule; 1 or more blocks).
+- **GW-Q3** Not measured, provisional: Grow with a falloff on points that already had a weight (the falloff scales the kept value); Shrink with a falloff, border map, Save Step Map or Linear Gradient (as Grow / Linear).
+- **RW-Q1** Remap's Automatic Input with a Selection (built: the whole map's lowest/highest). **RW-Q3** Remap and Smooth with a blank or missing Map Name (built: no change, as Grow and Jitter measured). Not built: the Gradient curves of Grow and Remap (their default straight line is used), Target Map Types other than a weight map, Map Type containers.

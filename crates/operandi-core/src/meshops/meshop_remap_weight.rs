@@ -12,8 +12,8 @@
 //! - Every (selected) point is written; a point with no value reads as 0
 //!   (RW-05, RW-07). Target Map is made when missing and the source stays
 //!   as it was (RW-06).
-//! - Falloff Type None ignores a linked falloff; Before and After both
-//!   multiply the result by it (RW-08; the difference is RW-Q2, open).
+//! - Falloff Type None ignores a linked falloff; Before multiplies each
+//!   weight by it before remapping, After multiplies the result (RW-08).
 //!
 //! Not built: the Gradient curve (only its default, the straight 1 - w),
 //! Target Map Types other than a weight map, Map Type containers. A blank
@@ -74,6 +74,10 @@ impl Default for RemapWeightOp {
         }
     }
 }
+
+/// Falloff Type values: 0 None, 1 Before, 2 After.
+const FALLOFF_BEFORE: u32 = 1;
+const FALLOFF_AFTER: u32 = 2;
 
 /// Which parts of the remap run (Use Inputs).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -152,7 +156,16 @@ impl TypedOp for RemapWeightOp {
             UseInputs::Gradient => None,
             _ => Some(self.input_range(map)?),
         };
-        let weights = dense(ctx.input, &name);
+        let mut weights = dense(ctx.input, &name);
+        // Falloff Type Before scales the input, After the result
+        // (WPB-RW-08 v1.1); None ignores the falloff.
+        if self.falloff_type == FALLOFF_BEFORE
+            && let Some(f) = ctx.point_weights()
+        {
+            for (w, f) in weights.iter_mut().zip(f) {
+                *w *= f;
+            }
+        }
         let new: BTreeMap<u32, f64> = chosen_points(ctx)
             .into_iter()
             .map(|v| {
@@ -169,7 +182,13 @@ impl TypedOp for RemapWeightOp {
             "" => name,
             t => t.to_owned(),
         };
-        write_scaled(ctx, &mut out, &target, &new, self.falloff_type != 0);
+        write_scaled(
+            ctx,
+            &mut out,
+            &target,
+            &new,
+            self.falloff_type == FALLOFF_AFTER,
+        );
         Ok(out)
     }
 }

@@ -6,16 +6,17 @@
 //! - Seeds (Grow): points whose weight is at least the map's highest
 //!   weight x (1 - Start Threshold); they keep their value (GW-01).
 //! - Ring d (d = 1..ceil(Steps)) gets Linear: 1, a fractional last ring
-//!   its fraction; Gradient: max(0, 1 - d / Steps). Linear Gradient
-//!   behaves as Linear (all that was measured; GW-Q1 open). A ring point
+//!   its fraction; Gradient: max(0, 1 - d / Steps); Linear Gradient: as
+//!   Linear, but a fractional last ring gets 1 - fraction. The Gradient
+//!   curve isn't built: its default straight line is used. A ring point
 //!   keeps the larger of its old and new weight; unset points get one
 //!   (GW-02, 03, 05).
 //! - Connection Type: Polygon = shares a polygon, Vertex = shares an edge
 //!   (GW-04).
-//! - A point whose Border Map Name weight is 1 or more is written, but the
-//!   rings stop there (GW-06). Border values below 1 and Flood Border are
-//!   not measured enough to build (GW-Q2): below 1 is not a border, and
-//!   Flood Border is kept, not shown.
+//! - A point whose Border Map Name weight is 1 is written, but the rings
+//!   stop there; lower values don't block. With Flood Border the rings
+//!   carry on past it, each point beyond counting 2 rings more (GW-06;
+//!   measured on strips, 2D regions open, GW-Q2b).
 //! - Save Step Map writes map "StepMap": ring d gets d - 1 (GW-07).
 //! - Shrink needs a Selection: selected points become seeds set to 1.0,
 //!   rings get Linear 0 (a fractional last ring 1 - fraction) or
@@ -27,7 +28,8 @@
 //!
 //! Provisional where nothing was measured (GW-Q3): with a falloff, the
 //! falloff scales the value after the keep-larger/smaller step; Shrink
-//! honours the border map and writes the step map the same way Grow does.
+//! honours the border map and writes the step map the same way Grow does,
+//! and treats Linear Gradient as Linear.
 use crate::mesh_stack_builtin::{check, choice};
 use crate::mesh_stack_tools::hidden;
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, SelElement, Typed, TypedOp};
@@ -89,22 +91,29 @@ impl Default for GrowWeightOp {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Method {
     Gradient,
-    /// Linear, and Linear Gradient (measured identical, GW-Q1).
     Linear,
+    /// Linear, except a fractional last ring gets Gradient(fraction) =
+    /// 1 - fraction with the default curve (WPB-GW-02 v1.1).
+    LinearGradient,
 }
 
 /// The weight map the op writes ring numbers to (WPB-GW-07).
 pub(crate) const STEP_MAP: &str = "StepMap";
 
-/// A border map weight at or above this stops the rings (the measured
-/// border value, WPB-GW-06; lower values are open, GW-Q2).
+/// A border map weight at or above this stops the rings: only 1.0 blocks,
+/// lower values don't (WPB-GW-06 v1.1; above 1 is not measured, GW-Q2b).
 const BORDER_STOPS_AT: f64 = 1.;
+
+/// With Flood Border, each point past the border counts this many rings
+/// more (measured on strips, WPB-GW-06 v1.1; 2D regions are GW-Q2b).
+const FLOOD_EXTRA_RINGS: usize = 2;
 
 impl GrowWeightOp {
     fn method(&self) -> Result<Method> {
         match self.grow_method {
             0 => Ok(Method::Gradient),
-            1 | 2 => Ok(Method::Linear),
+            1 => Ok(Method::Linear),
+            2 => Ok(Method::LinearGradient),
             _ => Err("Method must be 0 (Gradient), 1 (Linear) or 2 (Linear Gradient)".into()),
         }
     }
@@ -117,6 +126,11 @@ impl GrowWeightOp {
             Method::Linear => {
                 let reach = (self.steps - (d - 1.)).clamp(0., 1.);
                 if grow { reach } else { 1. - reach }
+            }
+            Method::LinearGradient => {
+                let reach = (self.steps - (d - 1.)).clamp(0., 1.);
+                // Shrink with Linear Gradient isn't measured: as Linear.
+                if grow && reach >= 1. { 1. } else { 1. - reach }
             }
             Method::Gradient => (1. - d / self.steps).max(0.),
         }
@@ -206,6 +220,7 @@ impl TypedOp for GrowWeightOp {
             seeds: &seeds,
             near: &neighbours(ctx.input, how),
             border: &self.borders(ctx.input),
+            flood: self.break_border,
             count: rings_wanted,
         });
         let protected = self.protected(ctx, grow);
@@ -254,37 +269,47 @@ impl TypedOp for GrowWeightOp {
 struct Rings<'a> {
     seeds: &'a [u32],
     near: &'a [Vec<u32>],
-    /// Points the walk writes but does not step past.
+    /// Points the walk writes but does not step past (unless `flood`).
     border: &'a [bool],
+    /// Flood Border: carry on past the border, FLOOD_EXTRA_RINGS later.
+    flood: bool,
     count: usize,
 }
 
 /// Each point's ring number out from the seeds (0 for a seed), or None
 /// beyond the last ring.
 fn rings(r: &Rings) -> Vec<Option<usize>> {
-    let mut ring = vec![None; r.near.len()];
-    let mut front: Vec<u32> = Vec::new();
+    let mut ring: Vec<Option<usize>> = vec![None; r.near.len()];
+    // Rings by cost: one step normally, FLOOD_EXTRA_RINGS more for a step
+    // from a border point out to a non-border point (WPB-GW-06).
+    let mut buckets: Vec<Vec<u32>> = vec![Vec::new(); r.count + 1];
     for &v in r.seeds {
         ring[v as usize] = Some(0);
-        front.push(v);
+        buckets[0].push(v);
     }
-    for d in 1..=r.count {
-        let mut next = Vec::new();
-        for &v in &front {
-            if d > 1 && r.border[v as usize] {
+    for d in 0..=r.count {
+        let todo = std::mem::take(&mut buckets[d]);
+        for v in todo {
+            if ring[v as usize] != Some(d) {
+                continue;
+            }
+            let on_border = d > 0 && r.border[v as usize];
+            if on_border && !r.flood {
                 continue;
             }
             for &n in &r.near[v as usize] {
-                if ring[n as usize].is_none() {
-                    ring[n as usize] = Some(d);
-                    next.push(n);
+                let extra = if on_border && !r.border[n as usize] {
+                    FLOOD_EXTRA_RINGS
+                } else {
+                    0
+                };
+                let at = d + 1 + extra;
+                if at <= r.count && ring[n as usize].is_none_or(|old| at < old) {
+                    ring[n as usize] = Some(at);
+                    buckets[at].push(n);
                 }
             }
         }
-        if next.is_empty() {
-            break;
-        }
-        front = next;
     }
     ring
 }
@@ -314,8 +339,8 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                     ),
                     choice("connectedVerts", "Connection Type", &["Polygon", "Vertex"]),
                     Field::new("BorderMapName", "Border Map Name", FieldKind::Text),
+                    check("BreakBorder", "Flood Border"),
                     check("SaveStepMap", "Save Step Map"),
-                    hidden("BreakBorder"),
                     hidden("UseWeightContainer"),
                 ],
             )

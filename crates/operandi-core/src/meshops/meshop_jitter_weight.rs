@@ -2,8 +2,8 @@
 //! weights of weight map Map Name with random ones. Measured spec
 //! meshops-weight-poly-bezier-2026-12-16, WPB-JW-01..06.
 //!
-//! - Each changed point gets a fresh random weight from 0 to 1, whatever
-//!   it had before (JW-01).
+//! - Each changed point gets a fresh random weight, whatever it had
+//!   before (JW-01).
 //! - Points at 0 or with no value are left alone and use up no random
 //!   number (JW-02).
 //! - One random stream per Seed, taken in point-index order over the
@@ -13,8 +13,9 @@
 //! - A falloff can be linked but changes nothing (JW-05).
 //! - A blank or missing map: no change, no map made (JW-06).
 //!
-//! Not built: the Min and Max curves (JW-Q1 open); Jitter behaves as with
-//! the default curves. Map Type is kept, not shown.
+//! - Min + random x (Max - Min) (JW-01 v1.1). The reference stores Min and
+//!   Max as curves but reads them only at 1.0, so they are plain numbers
+//!   here, Min 0% and Max 100%. Map Type is kept, not shown.
 use crate::mesh_stack_builtin::count;
 use crate::mesh_stack_tools::hidden;
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, SelElement, Typed, TypedOp};
@@ -33,6 +34,12 @@ pub struct JitterWeightOp {
     pub map_name: String,
     #[serde(rename = "UseWeightContainer")]
     pub use_weight_container: u32,
+    /// The lowest weight a point can get (WPB-JW-01 v1.1).
+    #[serde(rename = "Min")]
+    pub min: f64,
+    /// The highest weight a point can get.
+    #[serde(rename = "Max")]
+    pub max: f64,
 }
 impl Default for JitterWeightOp {
     fn default() -> Self {
@@ -40,6 +47,8 @@ impl Default for JitterWeightOp {
             seed: 1,
             map_name: String::new(),
             use_weight_container: 0,
+            min: 0.,
+            max: 1.,
         }
     }
 }
@@ -50,6 +59,14 @@ pub(crate) fn jitter_weight(seed: u32, k: u32) -> f64 {
 }
 
 impl TypedOp for JitterWeightOp {
+    fn validate(&self) -> Result<()> {
+        if self.min.is_finite() && self.max.is_finite() {
+            Ok(())
+        } else {
+            Err("Min and Max must be numbers".into())
+        }
+    }
+
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let mut out = ctx.input.clone();
         let Some(name) = existing_map(ctx.input, &self.map_name) else {
@@ -65,7 +82,7 @@ impl TypedOp for JitterWeightOp {
             if *w == 0. {
                 continue;
             }
-            *w = jitter_weight(self.seed, k);
+            *w = self.min + jitter_weight(self.seed, k) * (self.max - self.min);
             k += 1;
         }
         Ok(out)
@@ -83,6 +100,8 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                 vec![
                     Field::new("MapName", "Map Name", FieldKind::Text),
                     count("Seed", "Seed", 0, u32::MAX),
+                    Field::new("Min", "Min", FieldKind::Percent),
+                    Field::new("Max", "Max", FieldKind::Percent),
                     hidden("UseWeightContainer"),
                 ],
             )
