@@ -12077,3 +12077,28 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **DX-43-Q1/Q2** (hidden or locked polygons in a selection; other axes and
   offsets) stay open as the addendum lists them.
 
+
+## Effector items (EFI, MFP-05..08 / DVM-01..04, 2026-12-16, provisional)
+
+- Built: Transform and Rotation Effector steps are driven by a plain
+  Locator effector item (`ItemCommon::effector`, native v136) linked by the
+  step's `effector` value; points move by the effector's change from its
+  rest pose, read in the mesh's space. Old steps' Center/Position/
+  Rotation/Scale (Angle/Axis) open as an effector item placed to match.
+  Rotate Effector is labelled Rotation Effector (MFP-08). Bend, Twist,
+  Magnet next; Lattice/Spline/Bezier control locators after (MFP-05).
+- EFI-Q1: rest pose = the effector's local transform when made; only Set
+  Rest Pose (`operandi.effector.setRest`) changes it. Operandi has no
+  separate setup action, so moving it in Setup mode deforms too. An item
+  without effector settings linked as an effector rests at its setup pose.
+- EFI-Q2: Local YZ/XZ/XY Rotation all act as Local, applying only the
+  effector's turn (MFP-07 names them; meaning not measured).
+- EFI-Q3: the rest is read under the effector's parent as the parent is
+  now, so moving a parent of both deforms nothing.
+- EFI-Q4: adding a deformer to a mesh links a selected effector item that
+  doesn't already drive that mesh (DVM-08 one effector, many meshes);
+  otherwise a new one is made beside the mesh (same parent) and selected
+  with the step picked (DVM-13). Picking a step row while an effector is
+  selected goes back to the row's mesh; Select Effector goes the other way.
+- EFI-Q5: Strength stays on the step (Operandi's own, not in MFP-06's
+  influence rows). Interpolation (MFP-06) is not built yet.

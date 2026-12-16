@@ -21,7 +21,16 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = GRAPH_PORTS_VERSION;
+const CURRENT_VERSION: u32 = EFFECTOR_ITEMS_VERSION;
+
+/// Version 136: effector items (`ItemCommon::effector`,
+/// meshop_effector.rs, MFP-05). Older builds refuse the unknown field; a
+/// scene without any keeps its older number.
+const EFFECTOR_ITEMS_VERSION: u32 = 136;
+
+fn has_effector_items(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| i.is_effector())
+}
 
 /// Version 135: nodegraph ports on the rig (`Rig::graph_ports`,
 /// graph_ports.rs, NG-64). Older builds refuse the unknown field; a scene
@@ -1496,7 +1505,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 37] = [
+    let checks: [(VersionCheck, u32); 38] = [
+        (has_effector_items, EFFECTOR_ITEMS_VERSION),
         (has_graph_ports, GRAPH_PORTS_VERSION),
         (has_node_maps, NODE_MAPS_VERSION),
         (has_normal_space, NORMAL_SPACE_VERSION),
@@ -2249,6 +2259,9 @@ fn settle_document(
     // DI-07: deformer steps have no Selection input any more; first, so
     // an old step's own rows never become items.
     crate::meshops::meshop_deformer_influence::retire_deformer_selections(&mut scene);
+    // MFP-05: effector steps saved with their own placement get their
+    // effector item, placed to deform as they did.
+    crate::meshops::meshop_effector::adopt_effector_items(&mut scene);
     // MSS-01: an op's own selection rows (older versions) become items.
     crate::meshop_selection_items::adopt_legacy(&mut scene);
     // CHL-70: old item-extras user channels join the rig's user channels.
@@ -2291,6 +2304,11 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < EFFECTOR_ITEMS_VERSION && has_effector_items(&doc.scene) {
+        return Err(format!(
+            "Effector items require native version {EFFECTOR_ITEMS_VERSION}"
+        ));
+    }
     if doc.version < GRAPH_PORTS_VERSION && has_graph_ports(&doc.scene) {
         return Err(format!(
             "Nodegraph ports require native version {GRAPH_PORTS_VERSION}"

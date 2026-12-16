@@ -458,6 +458,12 @@ pub enum Command {
         item: u64,
         shape: Box<crate::render::locator_shape::LocatorShape>,
     },
+    /// An effector item's rest pose or Deformation Mode
+    /// (meshop_effector.rs, MFP-05), one undo step.
+    EditEffector {
+        item: u64,
+        edit: crate::meshops::meshop_effector::EffectorEdit,
+    },
     /// A VDB Volume's settings (volume.rs), replaced whole, one undo step.
     EditVolume {
         item: u64,

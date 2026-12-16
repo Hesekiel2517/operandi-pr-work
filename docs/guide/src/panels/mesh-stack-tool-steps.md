@@ -1,4 +1,4 @@
-<!-- help-ids: edge.bridge.item, poly.loopSlice.item, poly.thicken.item, poly.setType.meshop.item, edge.slide.item, setvmap.subd.item, hardedge.meshop.item, hardedgeconvert.meshop.item, chamfer.edit.item, pmodel.partTag.item, assignselectionset.meshop.item, curveconvert.meshop.item, curveWinding.meshop.item, curvefill, curveBoolean.meshop.item, pmodel.edgeToCurve.item, cRebuild.mOp, curve.rebuildSpan, laceGeom, uvtransform, deformer.rebind, curve.sweep, curve.extrude.item, curve.clone.item, pen.clone.item, radial.sweep.item, prim.text.item, prim.arc.item, uv.create.item, uv.relax.item, uv.pelt.item, uvflip.meshop.item, uvconvert.meshop.item, setvmap.create.item, setvmap.weight.item, setvmap.flood.item, setvmap.rgb.item, setvmap.seam.item, setvmap.vnorm.item, pmodel.geodesic.mOp, Create UV Map, UV Relax, UV Unwrap and Relax, UV Flip, Convert UV to Mesh, Create Vertex Map, Set Weight, Flood Weight, Set RGB, Set Seam, Set Vertex Normals, Geodesic Weight, Curve Convert, Curve Winding Aligner, Curve Fill, Curve Boolean, Curve Rebuild, Curve Rebuild Spans, Lace Geometry, UV Transform, Curve Sweep, Assign Selection Set, Set Polygon Type, Hard Edge, Hard Edge Convert, Part Tag ; template: concept ; since: 0.1.2 -->
+<!-- help-ids: operandi.effector.mode, operandi.effector.setRest, edge.bridge.item, poly.loopSlice.item, poly.thicken.item, poly.setType.meshop.item, edge.slide.item, setvmap.subd.item, hardedge.meshop.item, hardedgeconvert.meshop.item, chamfer.edit.item, pmodel.partTag.item, assignselectionset.meshop.item, curveconvert.meshop.item, curveWinding.meshop.item, curvefill, curveBoolean.meshop.item, pmodel.edgeToCurve.item, cRebuild.mOp, curve.rebuildSpan, laceGeom, uvtransform, deformer.rebind, curve.sweep, curve.extrude.item, curve.clone.item, pen.clone.item, radial.sweep.item, prim.text.item, prim.arc.item, uv.create.item, uv.relax.item, uv.pelt.item, uvflip.meshop.item, uvconvert.meshop.item, setvmap.create.item, setvmap.weight.item, setvmap.flood.item, setvmap.rgb.item, setvmap.seam.item, setvmap.vnorm.item, pmodel.geodesic.mOp, Create UV Map, UV Relax, UV Unwrap and Relax, UV Flip, Convert UV to Mesh, Create Vertex Map, Set Weight, Flood Weight, Set RGB, Set Seam, Set Vertex Normals, Geodesic Weight, Curve Convert, Curve Winding Aligner, Curve Fill, Curve Boolean, Curve Rebuild, Curve Rebuild Spans, Lace Geometry, UV Transform, Curve Sweep, Assign Selection Set, Set Polygon Type, Hard Edge, Hard Edge Convert, Part Tag ; template: concept ; since: 0.1.2 -->
 # Tool steps in the Mesh Stack
 
 Many modeling tools can also be a step in a mesh's **Mesh Stack**, so you
@@ -136,12 +136,50 @@ steps open as a **Transform Effector** with Weight Map influence.
 
 With no curve to follow, the curve deformers pass the mesh through.
 
+### Effector items
+
+A **Transform Effector** or **Rotation Effector** is driven by an item in
+the scene, its *effector*, not by numbers on its step.
+
+1. Select a mesh and add **Transform Effector** (or **Rotation Effector**)
+   with **Add Operator…**. A locator named after it appears next to the
+   mesh in the Items list, already selected.
+2. Move, rotate or scale the effector with **W**, **E** and **R**, or type
+   its **Item Transform**. The mesh follows by how far the effector has
+   moved from where it was made, its *rest pose*.
+3. Key the effector like any item to animate the deformation.
+
+While the effector is selected, the **Mesh Stack** panel still shows its
+mesh's stack, with the step marked, and **Properties** shows the
+effector's own rows:
+
+| Row | What it does | Default |
+|---|---|---|
+| **Deformation Mode** | **World** reads the effector's move in the world. **Local** reads it against each mesh's setup placement, as if the mesh were still at rest wherever it has moved (for rigs). The three **Local … Rotation** modes apply only the effector's turn. | World |
+| **Set Rest Pose** | Makes where the effector is now its rest pose: the meshes it drives go back to their undeformed shape until it moves again. Greyed while it is at rest. | |
+| **Drives** | The meshes whose stack uses this effector. | |
+
+Click the step's row in the stack to go back to the mesh and the step's
+own rows (**Strength**, **Influence**); its **Select Effector** button
+selects the effector again.
+
+One effector can drive several meshes: select the effector, then the other
+mesh, and add the same deformer to it. The new step uses the selected
+effector instead of making another one. Its **Effector** row picks a
+different one later. If an effector item is deleted, its steps move
+nothing and say so on their rows.
+
+Scenes from earlier versions, whose Transform and Rotate Effector steps had
+their own **Center**, **Position**, **Rotation**, **Scale**, **Angle** and
+**Axis** numbers, open with an effector item placed so the mesh looks the
+same as before.
+
 | Step | What it does |
 |---|---|
 | **Bend** | Curls the points into an arc along **Axis**, from **Center**. With **Use Length** on, the bend builds up over **Length** to the full **Angle**; with it off, **Radius** sets the arc's radius instead (it is greyed while Use Length is on). Points beyond carry on bent at the full amount; points behind the center stay. A new Bend (Angle 0°) changes nothing. |
 | **Twist** | Turns the points around a line through **Center** along **Axis**. **Twist Per Unit** turns them more for every metre along the axis; **Taper Per Unit** widens (or, below 0%, narrows) them for every metre along it; **Spiral Amount** turns them more the further they are from the axis, by the full amount at **Spiral Radius**. With **Spiral Decay** on, the spiral fades with distance along the axis. A new Twist changes nothing. |
-| **Transform Effector** | Moves, turns and scales the points about **Center**: scaled by **Scale X/Y/Z** first, then turned by **Rotation X**, then **Y**, then **Z**, then moved by **Position X/Y/Z**. A new step changes nothing. |
-| **Rotate Effector** | Turns the points by **Angle** around a line through **Center** along **Axis**. |
+| **Transform Effector** | Moves, turns and scales the points by how far its effector item has moved, turned and scaled from its rest pose (see [Effector items](#effector-items)). Turning and scaling pivot at the effector. A new step changes nothing. |
+| **Rotation Effector** | Turns the points by how far its effector item has turned from its rest pose, around the effector's position. Moving or scaling the effector alone changes nothing. |
 | **Magnet** | Pulls the points near **Center** by **Offset X/Y/Z**: fully at the center, fading smoothly to nothing at **Radius**. |
 | **Push Influence** | Pushes each point out along its normal by **Distance**. With a **Map Name**, each point is pushed by its share of that weight map. |
 | **Morph Influence** | Moves each point by its offset in the morph map named in **Map Name**, times **Strength**, so you can dial a morph in partway, or past 100%. |

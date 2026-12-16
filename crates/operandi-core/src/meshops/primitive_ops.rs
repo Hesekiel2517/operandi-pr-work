@@ -1524,6 +1524,7 @@ mod tests {
             notes: Default::default(),
             falloff: None,
             reads: &[],
+            effector: None,
         };
         def.run(&ctx, &values)
     }

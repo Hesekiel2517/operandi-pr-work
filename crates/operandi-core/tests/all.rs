@@ -358,6 +358,8 @@ mod edge_slide_stop;
 mod edge_zip_spec;
 #[path = "editor_color.rs"]
 mod editor_color;
+#[path = "effector_items.rs"]
+mod effector_items;
 #[path = "ellipsoid_clean_spec.rs"]
 mod ellipsoid_clean_spec;
 #[path = "ellipsoid_numeric.rs"]
