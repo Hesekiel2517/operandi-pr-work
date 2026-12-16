@@ -351,6 +351,8 @@ mod tests {
                 "Charcoal",
                 "Midnight",
                 "None More Black",
+                "Hazy Gray",
+                "Pewter",
             ]
         );
         for preset in Preset::ALL {
@@ -361,6 +363,7 @@ mod tests {
                     // Accent followers but Selection, and Curves (CTC-03).
                     Preset::ClassicGrey => COLORS.len() - 5,
                     Preset::Steel => 41,
+                    Preset::HazyGray | Preset::Pewter => preset.viewport_scheme_len().unwrap(),
                     _ => 42,
                 },
                 "{}",
