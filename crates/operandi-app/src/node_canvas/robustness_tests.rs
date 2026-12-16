@@ -729,6 +729,11 @@ fn a_large_graph_hits_its_last_box_and_moves_it() {
     );
 }
 
+/// The large graph really draws, where the fit put it, and answers the
+/// pointer: a box's rectangle and its incoming wire are in the frame's
+/// shapes at their fitted screen positions, and hovering the box reports
+/// it. (Before, the frame's output was thrown away, so an empty
+/// frame passed; independent review, 2026-12-16.)
 #[test]
 fn a_large_graph_draws_through_egui() {
     let ctx = Context::default();
@@ -738,18 +743,63 @@ fn a_large_graph_draws_through_egui() {
     let mut view = CanvasView::default();
     let bounds = model.page_bounds(|_| true);
     assert!(view.fit(panel(), style.anchor, bounds, style.fit));
-    frame(&ctx, &model, &style, &mut state, &mut view, vec![]);
-    frame(
-        &ctx,
-        &model,
-        &style,
-        &mut state,
-        &mut view,
-        vec![Event::PointerMoved(pos2(400., 300.))],
-    );
+    let t = view.transform(panel(), style.anchor);
+    let geo = ScreenGeometry::new(&model, &style, &t);
+    // The fit stops at the style's smallest zoom, so not every box is on
+    // screen: take the last one that is, with a wire coming in (every
+    // tenth box has a stub instead).
+    let (last, rect) = (1..1_000usize)
+        .rev()
+        .filter(|k| k % 10 != 0)
+        .map(|k| BoxId::new(format!("n{k}")))
+        .find_map(|id| {
+            let r = geo.rect(&id)?;
+            panel().contains_rect(r).then_some((id, r))
+        })
+        .expect("a wired box on screen");
+    let input = rect.left_top() + vec2(0., 30. * t.zoom);
+
+    let (drawn, _) = frame(&ctx, &model, &style, &mut state, &mut view, vec![]);
+    let shapes = flat_shapes(drawn.shapes);
+    let near = |a: Pos2, b: Pos2| a.distance(b) < SCREEN_TOLERANCE;
+    let boxes = shapes
+        .iter()
+        .filter(|s| matches!(s, egui::Shape::Rect(r) if near(r.rect.min, rect.min) && near(r.rect.max, rect.max)))
+        .count();
+    assert!(boxes > 0, "{last:?}'s rectangle at {rect:?}");
+    let wire_in = shapes
+        .iter()
+        .any(|s| matches!(s, egui::Shape::CubicBezier(c) if near(c.points[3], input)));
+    assert!(wire_in, "a wire ending at {last:?}'s input, {input:?}");
+
+    // egui reports the hover on the frame after the pointer moves in.
+    let to_box = vec![Event::PointerMoved(rect.center())];
+    frame(&ctx, &model, &style, &mut state, &mut view, to_box);
+    let (_, hover) = frame(&ctx, &model, &style, &mut state, &mut view, vec![]);
+    assert_eq!(hover.node, Some(last));
 }
 
-/// One egui frame of the canvas filling an 800 x 600 window.
+/// How far, in screen points, a drawn shape may be from where the
+/// geometry says it is (rounding to pixels and stroke alignment).
+const SCREEN_TOLERANCE: f32 = 0.75;
+
+/// The frame's shapes, nested groups opened.
+fn flat_shapes(clipped: Vec<egui::epaint::ClippedShape>) -> Vec<egui::Shape> {
+    fn open(s: egui::Shape, out: &mut Vec<egui::Shape>) {
+        match s {
+            egui::Shape::Vec(v) => v.into_iter().for_each(|s| open(s, out)),
+            s => out.push(s),
+        }
+    }
+    let mut out = Vec::new();
+    for c in clipped {
+        open(c.shape, &mut out);
+    }
+    out
+}
+
+/// One egui frame of the canvas filling an 800 x 600 window: what egui
+/// drew, and what the canvas found under the pointer.
 fn frame(
     ctx: &Context,
     model: &CanvasModel,
@@ -757,14 +807,15 @@ fn frame(
     state: &mut CanvasState,
     view: &mut CanvasView,
     events: Vec<Event>,
-) {
+) -> (egui::FullOutput, super::geometry::Hits) {
     let raw = egui::RawInput {
         screen_rect: Some(panel()),
         events,
         modifiers: Modifiers::NONE,
         ..Default::default()
     };
-    let _ = ctx.run(raw, |ctx| {
+    let mut hover = super::geometry::Hits::default();
+    let drawn = ctx.run(raw, |ctx| {
         CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
             let input = CanvasInput {
                 model,
@@ -772,8 +823,10 @@ fn frame(
                 nav: &SimpleNav,
                 accepts: &accepts,
                 tool: None,
+                outside_wire: None,
             };
-            show(ui, state, view, &input);
+            hover = show(ui, state, view, &input).hover;
         });
     });
+    (drawn, hover)
 }
