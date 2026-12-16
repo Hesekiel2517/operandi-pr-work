@@ -1,17 +1,25 @@
-//! Jitter Weight as a Mesh Stack op (`setvmap.jitter`, meshops-full-pass
-//! 2026-12-16): gives each chosen point a random weight in weight map Map
-//! Name (made when missing).
+//! Jitter Weight as a Mesh Stack op (`setvmap.jitter`): replaces the
+//! weights of weight map Map Name with random ones. Measured spec
+//! meshops-weight-poly-bezier-2026-12-16, WPB-JW-01..06.
 //!
-//! Provisional (GWO-Q3, the spec has no Amount row): each point's new
-//! weight is a repeatable random value from 0% to 100%, picked from Seed
-//! and the point's number only (Operandi's own numbers, like Jitter's
-//! DP-02), so the same Seed always gives the same weights. A falloff
-//! blends from the old weight towards it. Map Type is kept, not shown.
+//! - Each changed point gets a fresh random weight from 0 to 1, whatever
+//!   it had before (JW-01).
+//! - Points at 0 or with no value are left alone and use up no random
+//!   number (JW-02).
+//! - One random stream per Seed, taken in point-index order over the
+//!   changed points, so the same Seed gives the same weights (JW-03).
+//!   The numbers are Operandi's own.
+//! - With a Selection only the selected points change (JW-04).
+//! - A falloff can be linked but changes nothing (JW-05).
+//! - A blank or missing map: no change, no map made (JW-06).
+//!
+//! Not built: the Min and Max curves (JW-Q1 open); Jitter behaves as with
+//! the default curves. Map Type is kept, not shown.
 use crate::mesh_stack_builtin::count;
 use crate::mesh_stack_tools::hidden;
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, SelElement, Typed, TypedOp};
-use crate::meshop_vertex_map_common::{chosen_points, weight_map_name};
-use crate::meshops::meshop_weight_common::write_weighted;
+use crate::meshop_vertex_map_common::chosen_points;
+use crate::meshops::meshop_weight_common::existing_map;
 use crate::{Mesh, Result};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -36,20 +44,30 @@ impl Default for JitterWeightOp {
     }
 }
 
-/// Point `v`'s random weight for `seed`, in [0, 1).
-pub(crate) fn jitter_weight(seed: u32, v: u32) -> f64 {
-    crate::vertex_map_texture::random01((u64::from(seed) << 32) | u64::from(v))
+/// The `k`th number (from 0) of Seed `seed`'s random stream, in [0, 1).
+pub(crate) fn jitter_weight(seed: u32, k: u32) -> f64 {
+    crate::vertex_map_texture::random01((u64::from(seed) << 32) | u64::from(k))
 }
 
 impl TypedOp for JitterWeightOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let mut out = ctx.input.clone();
-        let name = weight_map_name(&out, &self.map_name);
-        let new = chosen_points(ctx)
-            .into_iter()
-            .map(|v| (v, jitter_weight(self.seed, v)))
-            .collect();
-        write_weighted(ctx, &mut out, &name, &new);
+        let Some(name) = existing_map(ctx.input, &self.map_name) else {
+            return Ok(out);
+        };
+        let map = out.attributes.point_weights.entry(name).or_default();
+        let mut order = chosen_points(ctx);
+        order.sort_unstable();
+        order.dedup();
+        let mut k = 0;
+        for v in order {
+            let Some(w) = map.get_mut(&v) else { continue };
+            if *w == 0. {
+                continue;
+            }
+            *w = jitter_weight(self.seed, k);
+            k += 1;
+        }
         Ok(out)
     }
 }

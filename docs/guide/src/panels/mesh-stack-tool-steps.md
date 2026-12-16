@@ -56,8 +56,11 @@ every curve.
 
 These steps write into a mesh's UV maps and vertex maps. A step names its
 map in **UV Map** or **Map Name**; a map that doesn't exist yet is made.
-Grow, Jitter, Remap and Smooth Weight also take falloffs: where the
-falloff is weaker, the new weight is blended less into the old one.
+Grow, Remap and Smooth Weight also take falloffs: the new weight is
+multiplied by the falloff, so where the falloff is 0 the weight becomes 0.
+Remap uses it only when its **Falloff Type** is not None. Jitter Weight
+takes a falloff but ignores it. These four weight steps need **Map Name**
+to name a weight map the mesh already has; otherwise they change nothing.
 
 | Step | Works on | What it does |
 |---|---|---|
@@ -73,10 +76,10 @@ falloff is weaker, the new weight is blended less into the old one.
 | **Geodesic Weight** | Points | Makes a weight map of each point's distance from the chosen points, measured along the edges. **Normalize** makes the farthest point 100%; **Invert** turns it round. |
 | **Set Seam** | Edges | Adds the chosen edges to a UV seam map, so a UV Unwrap above can cut there. |
 | **Set Vertex Normals** | Points | Rebuilds the vertex normal map on the chosen points, splitting at hard edges. |
-| **Grow Weight** | Points | Spreads a weight map's weights out to the next points, ring by ring, for **Steps** rings (**Grow**), or eats into them from the unweighted side (**Shrink**). **Method: Linear** copies the full weight, **Gradient** fades it out over the rings, **Linear Gradient** holds it for the first **Falloff Start Percent** of the steps, then fades. Points at or below **Start Threshold** count as unweighted. **Connection Type** says which points are next to each other: ones sharing a polygon, or only ones joined by an edge. |
-| **Jitter Weight** | Points | Gives each chosen point a random weight from 0% to 100%. The same **Seed** always gives the same weights; change it for a new pattern. |
-| **Remap Weight** | Points | Stretches the weights from the **Input** range onto the **Output** range, for example 0..1 onto 1..0 to turn them round. Weights outside the input range stay at its ends. **Automatic Input: Min / Max** use the lowest and highest weight there is. The result goes into **Target Map**, or back into **Map Name** when that is empty. |
-| **Smooth Weight** | Points | Blurs a weight map: each pass moves every chosen point's weight towards the average of its neighbours by **Weight**, **Count** times. **Weighting Type** picks the neighbours as **Connection Type** does above. |
+| **Grow Weight** | Points | Grows the highest weights of a weight map outwards, ring by ring, for **Steps** rings (**Grow**). The points at the top weight (within **Start Threshold** of it) keep their value. **Method: Linear** gives every ring 100% (a part step gives that part); **Gradient** fades from the top towards 0% at the last ring; **Linear Gradient** currently works like Linear. A point keeps its own weight where that is higher. **Connection Type** says which points are next to each other: ones sharing a polygon, or only ones joined by an edge. Points with a **Border Map Name** weight of 100% get a weight, but growth stops there. **Save Step Map** also writes a map called StepMap with each ring's number (the first ring is 0). With a Selection, the selected points are left alone (growth still passes through them). **Shrink** works from the selection instead: selected points become 100% and the rings around them fade in from 0%. A falloff scales the rings beyond **Falloff Start Percent** of the steps. |
+| **Jitter Weight** | Points | Replaces each weight with a random one from 0% to 100%. Points at 0% or with no weight are left alone. The same **Seed** always gives the same weights; change it for a new pattern. |
+| **Remap Weight** | Points | Remaps a weight map. **Use Inputs: Gradient** (the default) turns the weights round: 100% becomes 0% and 0% becomes 100%. **Inputs** stretches the weights from the **Input** range onto the **Output** range, without holding them inside it. **Both** stretches first, then turns the result round. **Automatic Input: Min / Max** use the map's lowest and highest weight. Points with no weight count as 0% and get one. The result goes into **Target Map** (made if needed), or back into **Map Name** when that is empty. |
+| **Smooth Weight** | Points | Smooths a weight map, **Count** times: each point's weight is averaged with the points it shares polygons with (**Weighting Type: Polygon**) or is joined to by an edge (**Vertex**). A higher **Weight** smooths harder; 0% does nothing. Points with no weight count as 0% and get one. With a Selection, only the selected points change. |
 
 ## Slice steps
 

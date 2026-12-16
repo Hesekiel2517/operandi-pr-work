@@ -1,19 +1,28 @@
-//! Remap Weight as a Mesh Stack op (`setvmap.remap`, meshops-full-pass
-//! 2026-12-16): maps the weights of weight map Map Name from the input
-//! range (Input Minimum..Maximum) onto the output range (Output
-//! Minimum..Maximum), writing them to Target Map (Map Name when blank).
+//! Remap Weight as a Mesh Stack op (`setvmap.remap`): remaps the weights
+//! of weight map Map Name, writing them to Target Map (Map Name itself
+//! when blank). Measured spec meshops-weight-poly-bezier-2026-12-16,
+//! WPB-RW-01..08.
 //!
-//! Provisional (GWO-Q4, the spec gives only the rows): the mapping is a
-//! straight line, and weights outside the input range are held at its
-//! ends. Automatic Input Min / Max take the lowest / highest weight among
-//! the chosen points instead of the typed value. Only points that have a
-//! weight in Map Name are remapped. Target Map Type, Falloff Type and Use
-//! Inputs are kept, not shown.
-use crate::mesh_stack_builtin::check;
+//! - Use Inputs "Gradient" (the default): 1 - w, with w held to 0..1; the
+//!   ranges and Automatic Input are ignored (RW-01).
+//! - "Inputs": the straight line Input Min..Max -> Output Min..Max, not
+//!   held (RW-02). "Both": that line, held to 0..1, then 1 - it (RW-03).
+//! - Automatic Input Min / Max use the lowest / highest weight in the map
+//!   (Inputs and Both only; RW-04, RW-Q1 open for a Selection).
+//! - Every (selected) point is written; a point with no value reads as 0
+//!   (RW-05, RW-07). Target Map is made when missing and the source stays
+//!   as it was (RW-06).
+//! - Falloff Type None ignores a linked falloff; Before and After both
+//!   multiply the result by it (RW-08; the difference is RW-Q2, open).
+//!
+//! Not built: the Gradient curve (only its default, the straight 1 - w),
+//! Target Map Types other than a weight map, Map Type containers. A blank
+//! or missing Map Name changes nothing (not measured, RW-Q3).
+use crate::mesh_stack_builtin::{check, choice};
 use crate::mesh_stack_tools::hidden;
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, SelElement, Typed, TypedOp};
-use crate::meshop_vertex_map_common::{chosen_points, weight_map_name};
-use crate::meshops::meshop_weight_common::write_weighted;
+use crate::meshop_vertex_map_common::chosen_points;
+use crate::meshops::meshop_weight_common::{dense, existing_map, write_scaled};
 use crate::{Mesh, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -66,15 +75,52 @@ impl Default for RemapWeightOp {
     }
 }
 
-/// `w` mapped from `lo..hi` onto `out_lo..out_hi`, held at the ends. An
-/// empty input range maps everything at or above it to the output top.
-pub(crate) fn remap(w: f64, (lo, hi): (f64, f64), (out_lo, out_hi): (f64, f64)) -> f64 {
-    let t = if hi == lo {
-        if w >= lo { 1. } else { 0. }
-    } else {
-        ((w - lo) / (hi - lo)).clamp(0., 1.)
-    };
-    out_lo + (out_hi - out_lo) * t
+/// Which parts of the remap run (Use Inputs).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum UseInputs {
+    Gradient,
+    Inputs,
+    Both,
+}
+
+/// The default Gradient curve: 1 - x, x held to 0..1 (WPB-RW-01).
+pub(crate) fn gradient(x: f64) -> f64 {
+    1. - x.clamp(0., 1.)
+}
+
+/// `w` on the straight line from `lo..hi` onto `out_lo..out_hi`, not
+/// held (WPB-RW-02).
+pub(crate) fn line(w: f64, (lo, hi): (f64, f64), (out_lo, out_hi): (f64, f64)) -> f64 {
+    out_lo + (w - lo) / (hi - lo) * (out_hi - out_lo)
+}
+
+impl RemapWeightOp {
+    fn use_inputs(&self) -> Result<UseInputs> {
+        match self.use_inputs {
+            0 => Ok(UseInputs::Gradient),
+            1 => Ok(UseInputs::Inputs),
+            2 => Ok(UseInputs::Both),
+            _ => Err("Use Inputs must be 0 (Gradient), 1 (Inputs) or 2 (Both)".into()),
+        }
+    }
+
+    /// The input range, with Automatic Input from the map (WPB-RW-04).
+    fn input_range(&self, map: &BTreeMap<u32, f64>) -> Result<(f64, f64)> {
+        let lowest = map.values().copied().reduce(f64::min);
+        let highest = map.values().copied().reduce(f64::max);
+        let lo = match lowest {
+            Some(l) if self.auto_min => l,
+            _ => self.input_min,
+        };
+        let hi = match highest {
+            Some(h) if self.auto_max => h,
+            _ => self.input_max,
+        };
+        if lo == hi {
+            return Err("Input Minimum and Input Maximum must differ".into());
+        }
+        Ok((lo, hi))
+    }
 }
 
 impl TypedOp for RemapWeightOp {
@@ -85,48 +131,45 @@ impl TypedOp for RemapWeightOp {
             self.output_min,
             self.output_max,
         ];
-        if all.iter().all(|v| v.is_finite()) {
-            Ok(())
-        } else {
-            Err("The input and output ranges must be numbers".into())
+        if !all.iter().all(|v| v.is_finite()) {
+            return Err("The input and output ranges must be numbers".into());
         }
+        if self.falloff_type > 2 {
+            return Err("Falloff Type must be 0 (None), 1 (Before) or 2 (After)".into());
+        }
+        self.use_inputs().map(|_| ())
     }
 
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
+        let mode = self.use_inputs()?;
         let mut out = ctx.input.clone();
-        let name = weight_map_name(&out, &self.map_name);
-        let Some(source) = ctx.input.attributes.point_weights.get(&name) else {
+        let Some(name) = existing_map(ctx.input, &self.map_name) else {
             return Ok(out);
         };
-        let had: Vec<(u32, f64)> = chosen_points(ctx)
-            .into_iter()
-            .filter_map(|v| source.get(&v).map(|&w| (v, w)))
-            .collect();
-        if had.is_empty() {
-            return Ok(out);
-        }
-        let lowest = had.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
-        let highest = had.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
-        let lo = if self.auto_min {
-            lowest
-        } else {
-            self.input_min
-        };
-        let hi = if self.auto_max {
-            highest
-        } else {
-            self.input_max
-        };
+        let map = &ctx.input.attributes.point_weights[&name];
         let output = (self.output_min, self.output_max);
-        let new: BTreeMap<u32, f64> = had
+        let range = match mode {
+            UseInputs::Gradient => None,
+            _ => Some(self.input_range(map)?),
+        };
+        let weights = dense(ctx.input, &name);
+        let new: BTreeMap<u32, f64> = chosen_points(ctx)
             .into_iter()
-            .map(|(v, w)| (v, remap(w, (lo, hi), output)))
+            .map(|v| {
+                let w = weights[v as usize];
+                let value = match (mode, range) {
+                    (UseInputs::Inputs, Some(r)) => line(w, r, output),
+                    (UseInputs::Both, Some(r)) => gradient(line(w, r, output)),
+                    _ => gradient(w),
+                };
+                (v, value)
+            })
             .collect();
         let target = match self.target_map.trim() {
             "" => name,
             t => t.to_owned(),
         };
-        write_weighted(ctx, &mut out, &target, &new);
+        write_scaled(ctx, &mut out, &target, &new, self.falloff_type != 0);
         Ok(out)
     }
 }
@@ -142,16 +185,16 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                 vec![
                     Field::new("MapName", "Map Name", FieldKind::Text),
                     Field::new("TargetMap", "Target Map", FieldKind::Text),
+                    choice("useInputs", "Use Inputs", &["Gradient", "Inputs", "Both"]),
                     Field::new("inputMin", "Input Minimum", FieldKind::Number),
                     Field::new("inputMax", "Input Maximum", FieldKind::Number),
                     Field::new("outputMin", "Output Minimum", FieldKind::Number),
                     Field::new("outputMax", "Output Maximum", FieldKind::Number),
                     check("autoMin", "Automatic Input: Min"),
                     check("autoMax", "Automatic Input: Max"),
+                    choice("falloffType", "Falloff Type", &["None", "Before", "After"]),
                     hidden("UseWeightContainer"),
                     hidden("TargetUseWeightContainer"),
-                    hidden("falloffType"),
-                    hidden("useInputs"),
                 ],
             )
             .with_falloff_weights(),

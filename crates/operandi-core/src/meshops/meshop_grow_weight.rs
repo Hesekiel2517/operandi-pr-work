@@ -1,24 +1,38 @@
-//! Grow Weight as a Mesh Stack op (`setvmap.grow`, meshops-full-pass
-//! 2026-12-16): spreads the weights of weight map Map Name out to the
-//! neighbouring points, ring by ring, for Steps rings (Grow), or eats into
-//! them from the unweighted side (Shrink).
+//! Grow Weight as a Mesh Stack op (`setvmap.grow`): grows the highest
+//! weights of weight map Map Name out ring by ring for Steps rings
+//! (Grow), or fades the map in from the selected points (Shrink).
+//! Measured spec meshops-weight-poly-bezier-2026-12-16, WPB-GW-01..11.
 //!
-//! Provisional (GWO-Q1, the spec gives only the rows): a point counts as
-//! weighted when its weight is above Start Threshold. Each ring out from
-//! the weighted points takes the weight of the ring before it times a
-//! factor: Linear 1 (a fractional last step gives that fraction), Gradient
-//! fading evenly to 0 over Steps + 1 rings, Linear Gradient holding 1 for
-//! the first Falloff Start Percent of the steps and then fading. A point
-//! keeps its own weight where that is higher (Grow) or lower (Shrink).
-//! Only the chosen points change. Flood Border, Border Map Name, Save
-//! Step Map and Map Type are kept, not shown.
-use crate::mesh_stack_builtin::choice;
+//! - Seeds (Grow): points whose weight is at least the map's highest
+//!   weight x (1 - Start Threshold); they keep their value (GW-01).
+//! - Ring d (d = 1..ceil(Steps)) gets Linear: 1, a fractional last ring
+//!   its fraction; Gradient: max(0, 1 - d / Steps). Linear Gradient
+//!   behaves as Linear (all that was measured; GW-Q1 open). A ring point
+//!   keeps the larger of its old and new weight; unset points get one
+//!   (GW-02, 03, 05).
+//! - Connection Type: Polygon = shares a polygon, Vertex = shares an edge
+//!   (GW-04).
+//! - A point whose Border Map Name weight is 1 or more is written, but the
+//!   rings stop there (GW-06). Border values below 1 and Flood Border are
+//!   not measured enough to build (GW-Q2): below 1 is not a border, and
+//!   Flood Border is kept, not shown.
+//! - Save Step Map writes map "StepMap": ring d gets d - 1 (GW-07).
+//! - Shrink needs a Selection: selected points become seeds set to 1.0,
+//!   rings get Linear 0 (a fractional last ring 1 - fraction) or
+//!   Gradient 1 - d / Steps, keeping the smaller weight (GW-08).
+//! - On Grow a Selection protects the selected points: never written, the
+//!   rings still pass through them (GW-09).
+//! - A falloff multiplies each written ring value, except rings at or
+//!   below Falloff Start Percent x Steps (GW-10).
+//!
+//! Provisional where nothing was measured (GW-Q3): with a falloff, the
+//! falloff scales the value after the keep-larger/smaller step; Shrink
+//! honours the border map and writes the step map the same way Grow does.
+use crate::mesh_stack_builtin::{check, choice};
 use crate::mesh_stack_tools::hidden;
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, SelElement, Typed, TypedOp};
-use crate::meshop_vertex_map_common::weight_map_name;
-use crate::meshops::meshop_weight_common::{
-    Connection, chosen_flags, dense, neighbours, write_weighted,
-};
+use crate::meshop_vertex_map_common::chosen_points;
+use crate::meshops::meshop_weight_common::{Connection, existing_map, neighbours};
 use crate::{Mesh, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -71,41 +85,88 @@ impl Default for GrowWeightOp {
     }
 }
 
-/// How each ring's weight is scaled (Method).
+/// How each ring's weight is worked out (Method).
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Method {
     Gradient,
+    /// Linear, and Linear Gradient (measured identical, GW-Q1).
     Linear,
-    LinearGradient,
 }
+
+/// The weight map the op writes ring numbers to (WPB-GW-07).
+pub(crate) const STEP_MAP: &str = "StepMap";
+
+/// A border map weight at or above this stops the rings (the measured
+/// border value, WPB-GW-06; lower values are open, GW-Q2).
+const BORDER_STOPS_AT: f64 = 1.;
 
 impl GrowWeightOp {
     fn method(&self) -> Result<Method> {
         match self.grow_method {
             0 => Ok(Method::Gradient),
-            1 => Ok(Method::Linear),
-            2 => Ok(Method::LinearGradient),
+            1 | 2 => Ok(Method::Linear),
             _ => Err("Method must be 0 (Gradient), 1 (Linear) or 2 (Linear Gradient)".into()),
         }
     }
 
-    /// The share of the spreading weight that ring `d` (1 = next to the
-    /// weighted points) gets.
-    fn factor(&self, method: Method, d: usize) -> f64 {
+    /// The weight ring `d` (1 = next to the seeds) gets (WPB-GW-02,
+    /// WPB-GW-08).
+    fn ring_value(&self, method: Method, d: usize, grow: bool) -> f64 {
         let d = d as f64;
-        let steps = self.steps;
         match method {
-            Method::Linear => (steps - (d - 1.)).clamp(0., 1.),
-            Method::Gradient => (1. - d / (steps + 1.)).max(0.),
-            Method::LinearGradient => {
-                let hold = self.start_falloff.clamp(0., 1.) * steps;
-                if d <= hold {
-                    1.
-                } else {
-                    (1. - (d - hold) / (steps + 1. - hold)).max(0.)
+            Method::Linear => {
+                let reach = (self.steps - (d - 1.)).clamp(0., 1.);
+                if grow { reach } else { 1. - reach }
+            }
+            Method::Gradient => (1. - d / self.steps).max(0.),
+        }
+    }
+
+    /// The points the rings start from, or None when there are none.
+    fn seeds(&self, ctx: &OpContext, map: &BTreeMap<u32, f64>, grow: bool) -> Vec<u32> {
+        if !grow {
+            // Shrink: the selected points (WPB-GW-08); none without one.
+            return match ctx.selection {
+                Some(_) => chosen_points(ctx),
+                None => Vec::new(),
+            };
+        }
+        let Some(top) = map.values().copied().reduce(f64::max) else {
+            return Vec::new();
+        };
+        let floor = top * (1. - self.high_weight_threshold);
+        let n = ctx.input.vertices.len() as u32;
+        map.iter()
+            .filter(|&(&v, &w)| v < n && w >= floor)
+            .map(|(&v, _)| v)
+            .collect()
+    }
+
+    /// The points a Grow must not write (the Selection, WPB-GW-09).
+    fn protected(&self, ctx: &OpContext, grow: bool) -> Vec<bool> {
+        let mut out = vec![false; ctx.input.vertices.len()];
+        if grow && ctx.selection.is_some() {
+            for v in chosen_points(ctx) {
+                out[v as usize] = true;
+            }
+        }
+        out
+    }
+
+    /// Border map points that stop the rings (WPB-GW-06).
+    fn borders(&self, mesh: &Mesh) -> Vec<bool> {
+        let mut out = vec![false; mesh.vertices.len()];
+        let name = self.border_map_name.trim();
+        if let Some(map) = mesh.attributes.point_weights.get(name) {
+            for (&v, &b) in map {
+                if b >= BORDER_STOPS_AT
+                    && let Some(slot) = out.get_mut(v as usize)
+                {
+                    *slot = true;
                 }
             }
         }
+        out
     }
 }
 
@@ -128,80 +189,104 @@ impl TypedOp for GrowWeightOp {
         let method = self.method()?;
         let how = Connection::from_index(self.connected_verts, "Connection Type")?;
         let mut out = ctx.input.clone();
-        let name = weight_map_name(&out, &self.map_name);
-        let rings = self.steps.ceil() as usize;
-        if rings == 0 {
+        let rings_wanted = self.steps.ceil() as usize;
+        let Some(name) = existing_map(ctx.input, &self.map_name) else {
+            return Ok(out);
+        };
+        if rings_wanted == 0 {
             return Ok(out);
         }
-        let weights = dense(ctx.input, &name);
         let grow = self.grow_shrink == 1;
-        let new = spread(
-            &Spread {
-                weights: &weights,
-                near: &neighbours(ctx.input, how),
-                chosen: &chosen_flags(ctx),
-                threshold: self.high_weight_threshold,
-                grow,
-                rings,
-            },
-            |d| self.factor(method, d),
-        );
-        write_weighted(ctx, &mut out, &name, &new);
+        let map = &ctx.input.attributes.point_weights[&name];
+        let seeds = self.seeds(ctx, map, grow);
+        if seeds.is_empty() {
+            return Ok(out);
+        }
+        let ring = rings(&Rings {
+            seeds: &seeds,
+            near: &neighbours(ctx.input, how),
+            border: &self.borders(ctx.input),
+            count: rings_wanted,
+        });
+        let protected = self.protected(ctx, grow);
+        let falloff = ctx.point_weights();
+        let unscaled_up_to = self.start_falloff * self.steps;
+        let target = out.attributes.point_weights.entry(name).or_default();
+        if !grow {
+            for &v in &seeds {
+                target.insert(v, 1.);
+            }
+        }
+        for (v, d) in ring.iter().enumerate() {
+            let Some(d) = *d else { continue };
+            if d == 0 || protected[v] {
+                continue;
+            }
+            let new = self.ring_value(method, d, grow);
+            let kept = match target.get(&(v as u32)) {
+                Some(&old) if grow => old.max(new),
+                Some(&old) => old.min(new),
+                None => new,
+            };
+            let scale = match &falloff {
+                Some(f) if d as f64 > unscaled_up_to => f.get(v).copied().unwrap_or(1.),
+                _ => 1.,
+            };
+            target.insert(v as u32, kept * scale);
+        }
+        if self.save_step_map {
+            let steps = out
+                .attributes
+                .point_weights
+                .entry(STEP_MAP.into())
+                .or_default();
+            for (v, d) in ring.iter().enumerate() {
+                if let Some(d) = d.filter(|&d| d > 0) {
+                    steps.insert(v as u32, d as f64 - 1.);
+                }
+            }
+        }
         Ok(out)
     }
 }
 
-/// What one spread reads.
-struct Spread<'a> {
-    weights: &'a [f64],
+/// What one ring walk reads.
+struct Rings<'a> {
+    seeds: &'a [u32],
     near: &'a [Vec<u32>],
-    chosen: &'a [bool],
-    threshold: f64,
-    /// Grow spreads high weights out; Shrink spreads low ones in.
-    grow: bool,
-    rings: usize,
+    /// Points the walk writes but does not step past.
+    border: &'a [bool],
+    count: usize,
 }
 
-/// Ring by ring out from the seed points (weighted ones for Grow,
-/// unweighted ones for Shrink), the new weight of each chosen point the
-/// spread reaches. Each ring carries the strongest (Grow: highest,
-/// Shrink: lowest) weight of the ring before it.
-fn spread(s: &Spread, factor: impl Fn(usize) -> f64) -> BTreeMap<u32, f64> {
-    let is_seed = |w: f64| (w > s.threshold) == s.grow;
-    let better = |a: f64, b: f64| if s.grow { a.max(b) } else { a.min(b) };
-    let mut carried: Vec<Option<f64>> =
-        s.weights.iter().map(|&w| is_seed(w).then_some(w)).collect();
-    let mut front: Vec<u32> = (0..s.weights.len() as u32)
-        .filter(|&v| carried[v as usize].is_some())
-        .collect();
-    let mut out = BTreeMap::new();
-    for d in 1..=s.rings {
-        let mut next: BTreeMap<u32, f64> = BTreeMap::new();
+/// Each point's ring number out from the seeds (0 for a seed), or None
+/// beyond the last ring.
+fn rings(r: &Rings) -> Vec<Option<usize>> {
+    let mut ring = vec![None; r.near.len()];
+    let mut front: Vec<u32> = Vec::new();
+    for &v in r.seeds {
+        ring[v as usize] = Some(0);
+        front.push(v);
+    }
+    for d in 1..=r.count {
+        let mut next = Vec::new();
         for &v in &front {
-            let from = carried[v as usize].unwrap_or_default();
-            for &n in &s.near[v as usize] {
-                if carried[n as usize].is_none() {
-                    let e = next.entry(n).or_insert(from);
-                    *e = better(*e, from);
+            if d > 1 && r.border[v as usize] {
+                continue;
+            }
+            for &n in &r.near[v as usize] {
+                if ring[n as usize].is_none() {
+                    ring[n as usize] = Some(d);
+                    next.push(n);
                 }
             }
         }
         if next.is_empty() {
             break;
         }
-        let f = factor(d);
-        for (&n, &from) in &next {
-            carried[n as usize] = Some(from);
-            if !s.chosen[n as usize] {
-                continue;
-            }
-            let own = s.weights[n as usize];
-            let reached = own + (from - own) * f;
-            out.insert(n, better(own, reached));
-        }
-        front = next.into_keys().collect();
+        front = next;
     }
-    out
+    ring
 }
 
 pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
@@ -228,9 +313,9 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                         FieldKind::Percent,
                     ),
                     choice("connectedVerts", "Connection Type", &["Polygon", "Vertex"]),
-                    hidden("BorderMapName"),
+                    Field::new("BorderMapName", "Border Map Name", FieldKind::Text),
+                    check("SaveStepMap", "Save Step Map"),
                     hidden("BreakBorder"),
-                    hidden("SaveStepMap"),
                     hidden("UseWeightContainer"),
                 ],
             )

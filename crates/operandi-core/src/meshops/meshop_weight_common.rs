@@ -3,10 +3,11 @@
 //! which, reading a weight map as a dense list, and writing new weights
 //! through the op's Tool Chain falloff.
 //!
-//! These four ops weigh their own result by the falloff (each chosen
-//! point's new weight is moved from its old weight by the falloff's
-//! weight there), so they are listed in `FALLOFF_OPS` and say
-//! `applies_falloff_weights`.
+//! Behaviour comes from the measured spec
+//! meshops-weight-poly-bezier-2026-12-16 (rules WPB-GW/JW/RW/SW). All four
+//! take a falloff link (`FALLOFF_OPS`) and weigh their own result
+//! (`applies_falloff_weights`): Grow, Remap and Smooth multiply what they
+//! write by it, Jitter ignores it (WPB-JW-05).
 use crate::Mesh;
 use crate::meshop_types::{OpContext, OpDef};
 use crate::meshop_vertex_map_common::chosen_points;
@@ -67,8 +68,16 @@ pub(crate) fn neighbours(mesh: &Mesh, how: Connection) -> Vec<Vec<u32>> {
     out
 }
 
+/// Map Name trimmed, when it names a weight map the mesh has. A blank or
+/// missing map means the op changes nothing and makes no map (WPB-GW-05,
+/// WPB-JW-06).
+pub(crate) fn existing_map(mesh: &Mesh, name: &str) -> Option<String> {
+    let name = name.trim();
+    (!name.is_empty() && mesh.attributes.point_weights.contains_key(name)).then(|| name.to_owned())
+}
+
 /// Weight map `name` as one value per point; a point with no value reads
-/// as 0 (provisional, GWO-Q2).
+/// as 0 (Remap and Smooth, WPB-RW-05, WPB-SW-04).
 pub(crate) fn dense(mesh: &Mesh, name: &str) -> Vec<f64> {
     let mut out = vec![0.; mesh.vertices.len()];
     if let Some(map) = mesh.attributes.point_weights.get(name) {
@@ -90,17 +99,19 @@ pub(crate) fn chosen_flags(ctx: &OpContext) -> Vec<bool> {
     out
 }
 
-/// Writes `new` (point -> weight) into weight map `name` of `out`, each
-/// value moved from the point's old weight by the Tool Chain falloff's
-/// weight there (all the way with no falloff). A point the falloff gives
-/// nothing keeps what it had, and gets no value if it had none.
-pub(crate) fn write_weighted(
+/// Writes `new` (point -> weight) into weight map `name` of `out` (made
+/// when missing), each value multiplied by the Tool Chain falloff's
+/// weight there when `use_falloff` (WPB-GW-10, WPB-RW-08, WPB-SW-06: a
+/// falloff scales the result; it does not blend from the old value, so
+/// falloff 0 gives 0).
+pub(crate) fn write_scaled(
     ctx: &OpContext,
     out: &mut Mesh,
     name: &str,
     new: &BTreeMap<u32, f64>,
+    use_falloff: bool,
 ) {
-    let falloff = ctx.point_weights();
+    let falloff = use_falloff.then(|| ctx.point_weights()).flatten();
     let map = out
         .attributes
         .point_weights
@@ -111,10 +122,6 @@ pub(crate) fn write_weighted(
             .as_ref()
             .and_then(|f| f.get(v as usize).copied())
             .unwrap_or(1.);
-        if w == 0. {
-            continue;
-        }
-        let old = map.get(&v).copied().unwrap_or(0.);
-        map.insert(v, old + (value - old) * w);
+        map.insert(v, value * w);
     }
 }
