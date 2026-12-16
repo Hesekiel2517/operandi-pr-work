@@ -155,26 +155,13 @@ impl Operandi {
         let mut browse = false;
         let mut reload = false;
         crate::form::rows::section(ui, "File", true, |ui| {
-            crate::option_row::field_row(ui, "VDB File", |ui| {
-                // A typed path is a draft until the field is left, so the
-                // file isn't read once per keystroke.
-                let draft_id = ui.make_persistent_id(("vdb-file-draft", item.id));
-                let mut draft: String = ui
-                    .data(|d| d.get_temp(draft_id))
-                    .unwrap_or_else(|| current.file.clone());
-                let r = ui.add(TextEdit::singleline(&mut draft).hint_text("a .vdb file"));
-                crate::numeric_tab::register(ui, &r, Some(draft.as_str()));
-                self.text_editors.insert(r.id);
-                if r.has_focus() {
-                    ui.data_mut(|d| d.insert_temp(draft_id, draft));
-                } else {
-                    if r.lost_focus() {
-                        next.file = draft;
-                    }
-                    ui.data_mut(|d| d.remove::<String>(draft_id));
-                }
-                r.on_hover_text("The OpenVDB file to show (it stays where it is)")
-            });
+            vdb_file_row(
+                ui,
+                item.id,
+                &current.file,
+                &mut next,
+                &mut self.text_editors,
+            );
             if crate::option_row::button(ui, "Browse...")
                 .on_hover_text("Pick a .vdb file")
                 .clicked()
@@ -538,6 +525,36 @@ fn volume_shading_sections(ui: &mut Ui, next: &mut Volume) {
             &mut next.blackbody,
             "0 % a flat flame colour, 100 % the blackbody ramp",
         );
+    });
+}
+
+/// The VDB File row: a typed path is a draft until the field is left.
+fn vdb_file_row(
+    ui: &mut Ui,
+    item_id: u64,
+    current_file: &str,
+    next: &mut Volume,
+    text_editors: &mut std::collections::HashSet<egui::Id>,
+) {
+    crate::option_row::field_row(ui, "VDB File", |ui| {
+        // A typed path is a draft until the field is left, so the
+        // file isn't read once per keystroke.
+        let draft_id = ui.make_persistent_id(("vdb-file-draft", item_id));
+        let mut draft: String = ui
+            .data(|d| d.get_temp(draft_id))
+            .unwrap_or_else(|| current_file.to_owned());
+        let r = ui.add(TextEdit::singleline(&mut draft).hint_text("a .vdb file"));
+        crate::numeric_tab::register(ui, &r, Some(draft.as_str()));
+        text_editors.insert(r.id);
+        if r.has_focus() {
+            ui.data_mut(|d| d.insert_temp(draft_id, draft));
+        } else {
+            if r.lost_focus() {
+                next.file = draft;
+            }
+            ui.data_mut(|d| d.remove::<String>(draft_id));
+        }
+        r.on_hover_text("The OpenVDB file to show (it stays where it is)")
     });
 }
 

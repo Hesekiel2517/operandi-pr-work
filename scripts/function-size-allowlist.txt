@@ -23,7 +23,7 @@
 165 crates/operandi-app/src/items/groups_ui.rs groups_section
 194 crates/operandi-app/src/items/meshblend_ui.rs sections
 361 crates/operandi-app/src/items/statistics_ui.rs stats_lines
-230 crates/operandi-app/src/items/volume_ui.rs volume_properties
+219 crates/operandi-app/src/items/volume_ui.rs volume_properties
 175 crates/operandi-app/src/kits/kit_commands.rs kit_command_result
 178 crates/operandi-app/src/layouts.rs apply_layout_doc
 157 crates/operandi-app/src/main.rs execute_line
