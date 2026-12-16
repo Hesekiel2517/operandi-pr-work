@@ -469,7 +469,8 @@ fn lift_port(rig: &mut Rig) -> (String, String) {
         2
     );
     assert!(
-        rig.s.a
+        rig.s
+            .a
             .editor
             .scene
             .animation
@@ -594,7 +595,9 @@ fn ng69_deleting_the_receiving_instance_unbinds_and_bind_wires_it_again() {
     let (receiving, _) = lift_port(&mut rig);
     let piece = rig.piece_key();
     // Keys reach the canvas while the pointer is over it.
-    rig.frame(vec![eframe::egui::Event::PointerMoved(Pos2::new(300., 300.))]);
+    rig.frame(vec![eframe::egui::Event::PointerMoved(Pos2::new(
+        300., 300.,
+    ))]);
     rig.s.a.schematic.selected_nodes = [receiving].into_iter().collect();
     let lines = rig.frame(vec![key(Key::Delete)]).1;
     assert!(
