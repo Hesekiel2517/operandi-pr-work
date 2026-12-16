@@ -48,6 +48,7 @@ pub(crate) mod meshop_curve_rebuild_spans;
 pub(crate) mod meshop_curve_slice;
 pub mod meshop_curve_source;
 pub(crate) mod meshop_curve_sweep;
+pub(crate) mod meshop_curve_to_bezier;
 pub(crate) mod meshop_curve_winding;
 pub(crate) mod meshop_cutter_common;
 pub(crate) mod meshop_deformer_common;

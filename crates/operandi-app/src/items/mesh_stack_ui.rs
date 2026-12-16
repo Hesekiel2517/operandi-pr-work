@@ -978,6 +978,8 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "pmodel.edgeToCurve.item" => "edges-to-curves",
         "curveBoolean.meshop.item" => "curve-boolean",
         "curveconvert.meshop.item" => "bezier-curve",
+        // Curve To Bezier (meshops-full-pass 12-16), borrowed icon.
+        "curveToBezier" => "bezier-curve",
         // Curve tools and batch 5 (provisional: borrowed icons until their own).
         "curve.circle.item"
         | "curve.ellipse.item"

@@ -697,6 +697,8 @@ mod meshop_curve_rebuild;
 mod meshop_curve_rebuild_spans;
 #[path = "meshop_curve_sweep.rs"]
 mod meshop_curve_sweep;
+#[path = "meshop_curve_to_bezier.rs"]
+mod meshop_curve_to_bezier;
 #[path = "meshop_curve_winding.rs"]
 mod meshop_curve_winding;
 #[path = "meshop_deformers_batch10.rs"]
