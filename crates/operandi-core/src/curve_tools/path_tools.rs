@@ -164,6 +164,9 @@ pub struct SweepEffector {
     /// tube, on = out. Off (the buttons): Invert follows the source's
     /// winding (CX-Q5).
     pub facing_free: bool,
+    /// The live op's Angle, degrees: the profile turns about the path's
+    /// direction, right-hand rule (measured, research path_curveextrude_*).
+    pub angle: f64,
 }
 impl Default for SweepEffector {
     fn default() -> Self {
@@ -173,6 +176,7 @@ impl Default for SweepEffector {
             cap_end: true,
             size: 1.,
             facing_free: false,
+            angle: 0.,
         }
     }
 }
@@ -575,6 +579,17 @@ fn corner_widening(tool: &PathTool, path: &[Section], k: usize) -> Option<(DVec3
     (half.cos() > 1e-3).then(|| (across, 1. / half.cos()))
 }
 
+/// Pen Clone's Corner Scale (measured, research path_penclone_corner_*):
+/// a corner copy stretches across the bend by the same 1 / cos(θ / 2) as
+/// a Pen Extrude section; end copies don't.
+fn corner_stretch(tool: &PathTool, path: &[Section], k: usize) -> DMat4 {
+    corner_widening(tool, path, k).map_or(DMat4::IDENTITY, |(w, f)| {
+        DMat4::from_mat3(
+            glam::DMat3::IDENTITY + glam::DMat3::from_cols(w * w.x, w * w.y, w * w.z) * (f - 1.),
+        )
+    })
+}
+
 /// Section scale: 1 at the first section, Size at the last.
 fn scale_at(size: f64, k: usize, count: usize) -> f64 {
     let last = count.saturating_sub(1).max(1) as f64;
@@ -778,7 +793,8 @@ fn sweep_group(
     let last = path.len() - 1;
     let place = |k: usize, q: DVec3| {
         let widen = corner_widening(tool, path, k);
-        let r = turns[k] * ((q - c0) * scale_at(size, k, path.len()));
+        let spin = DQuat::from_axis_angle(path[k].tangent, tool.sweep.angle.to_radians());
+        let r = spin * (turns[k] * ((q - c0) * scale_at(size, k, path.len())));
         let r = widen.map_or(r, |(w, f)| r + w * (r.dot(w) * (f - 1.)));
         path[k].position + offset + r
     };
@@ -960,6 +976,7 @@ pub fn clone_transforms(mesh: &Mesh, source: &[usize], tool: &PathTool) -> Resul
         .map(|k| {
             let s = scale_at(size, k, path.len());
             DMat4::from_translation(path[k].position + offset)
+                * corner_stretch(tool, &path, k)
                 * DMat4::from_quat(turns[k])
                 * DMat4::from_scale(DVec3::splat(s))
                 * DMat4::from_translation(-pivot)
