@@ -407,6 +407,11 @@ pub trait TypedOp: Serialize + DeserializeOwned + Default + Send + Sync + 'stati
     fn field_unavailable(_key: &str, _values: &serde_json::Value) -> Option<String> {
         None
     }
+    /// Bring values saved by an older `version` of this op up to date
+    /// before they are read (a choice whose order changed).
+    fn upgrade(version: u32, values: &mut serde_json::Value) {
+        let _ = (version, values);
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh>;
 }
 
@@ -480,7 +485,9 @@ impl<T: TypedOp> OpDef for Typed<T> {
                 "Saved by a newer Operandi (version {version} of this operation)"
             ));
         }
-        let typed = Self::parse(values)?;
+        let mut values = values.clone();
+        T::upgrade(version, &mut values);
+        let typed = Self::parse(&values)?;
         serde_json::to_value(typed).map_err(|e| e.to_string())
     }
     fn uses_time(&self) -> bool {

@@ -211,16 +211,16 @@ pub struct CubeOp {
     pub bulge: f64,
     /// The rounding axis, and the spine a falloff shapes the cube along.
     pub axis: u32,
-    #[serde(rename = "makeUVs")]
+    #[serde(rename = "uvs", alias = "makeUVs")]
     pub make_uvs: bool,
     /// Flip Plane, Distortion Compensation and Gaps (PR-02..04). Older
     /// scenes have none: off, off, 0.
-    #[serde(rename = "flipPlane", default)]
+    #[serde(rename = "flip", alias = "flipPlane", default)]
     pub flip_plane: bool,
-    #[serde(default)]
+    #[serde(rename = "uvCompensation", alias = "compensation", default)]
     pub compensation: bool,
     /// Fraction (0.1 = 10%), as the Cone's.
-    #[serde(default)]
+    #[serde(rename = "uvGaps", alias = "gaps", default)]
     pub gaps: f64,
     /// Patch (PR-05): subdivision polygons.
     #[serde(default)]
@@ -324,6 +324,9 @@ impl Default for CubeOp {
     }
 }
 impl TypedOp for CubeOp {
+    /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
+    /// version 1 names still read (Jason 2026-12-16).
+    const VERSION: u32 = 2;
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let s = self.shape()?;
         let w = weigher(ctx.falloff)?;
@@ -352,20 +355,23 @@ pub struct SphereOp {
     pub sides: u32,
     pub segments: u32,
     pub axis: u32,
-    /// Sphere Mode: 0 Globe, 1 Tessellated, 2 Quad Ball.
+    /// Sphere Mode in the reference's saved order (measured 2026-12-16):
+    /// 0 Globe, 1 Quad Ball, 2 Tessellated. Version 1 saved 1 and 2 the
+    /// other way round; [`SphereOp::upgrade`] swaps them on read.
     pub method: u32,
     /// Tessellated's and Quad Ball's Subdivision Level.
+    #[serde(rename = "order", alias = "level")]
     pub level: u32,
-    #[serde(rename = "makeUVs")]
+    #[serde(rename = "uvs", alias = "makeUVs")]
     pub make_uvs: bool,
     /// Flip Plane, Distortion Compensation and Gaps (PR-02..04). Older
     /// scenes have none: off, off, 0.
-    #[serde(rename = "flipPlane", default)]
+    #[serde(rename = "flip", alias = "flipPlane", default)]
     pub flip_plane: bool,
-    #[serde(default)]
+    #[serde(rename = "uvCompensation", alias = "compensation", default)]
     pub compensation: bool,
     /// Fraction (0.1 = 10%), as the Cone's.
-    #[serde(default)]
+    #[serde(rename = "uvGaps", alias = "gaps", default)]
     pub gaps: f64,
     /// What the op's falloff does (#15); see [`OpFalloff`].
     #[serde(rename = "falloffScale")]
@@ -393,7 +399,7 @@ pub struct SphereOp {
 impl SphereOp {
     pub fn shape(&self) -> Result<SphereShape> {
         if self.method > 2 {
-            return Err("Sphere Mode must be 0 (Globe), 1 (Tessellated) or 2 (Quad Ball)".into());
+            return Err("Sphere Mode must be 0 (Globe), 1 (Quad Ball) or 2 (Tessellated)".into());
         }
         Ok(SphereShape {
             position: vec3(self.cen_x, self.cen_y, self.cen_z, "Position")?,
@@ -402,7 +408,7 @@ impl SphereOp {
             segments: self.segments,
             axis: axis_of(self.axis)?,
             level: (self.method > 0).then_some(self.level),
-            quad_ball: self.method == 2,
+            quad_ball: self.method == 1,
             make_uvs: self.make_uvs,
             common: self.common()?,
             falloff: self.drive()?,
@@ -435,8 +441,8 @@ impl From<&SphereShape> for SphereOp {
             axis: axis as u32,
             method: match (level, quad_ball) {
                 (None, _) => 0,
-                (Some(_), false) => 1,
-                (Some(_), true) => 2,
+                (Some(_), true) => 1,
+                (Some(_), false) => 2,
             },
             level: level.unwrap_or(0),
             make_uvs,
@@ -460,6 +466,20 @@ impl Default for SphereOp {
     }
 }
 impl TypedOp for SphereOp {
+    /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
+    /// version 1 names still read (Jason 2026-12-16).
+    const VERSION: u32 = 2;
+    fn upgrade(version: u32, values: &mut serde_json::Value) {
+        // Version 1 saved Tessellated as 1 and Quad Ball as 2.
+        if version < 2 {
+            let swapped = match values["method"].as_u64() {
+                Some(1) => 2,
+                Some(2) => 1,
+                _ => return,
+            };
+            values["method"] = swapped.into();
+        }
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let s = self.shape()?;
         let w = weigher(ctx.falloff)?;
@@ -491,16 +511,16 @@ pub struct CylinderOp {
     /// Index into `CylinderCap::ALL`.
     pub cap_top: u32,
     pub cap_bottom: u32,
-    #[serde(rename = "makeUVs")]
+    #[serde(rename = "uvs", alias = "makeUVs")]
     pub make_uvs: bool,
     /// Flip Plane, Distortion Compensation and Gaps (PR-02..04). Older
     /// scenes have none: off, off, 0.
-    #[serde(rename = "flipPlane", default)]
+    #[serde(rename = "flip", alias = "flipPlane", default)]
     pub flip_plane: bool,
-    #[serde(default)]
+    #[serde(rename = "uvCompensation", alias = "compensation", default)]
     pub compensation: bool,
     /// Fraction (0.1 = 10%), as the Cone's.
-    #[serde(default)]
+    #[serde(rename = "uvGaps", alias = "gaps", default)]
     pub gaps: f64,
     /// Bulge (PR-06): squarer or pointier rings.
     #[serde(default)]
@@ -595,6 +615,9 @@ impl Default for CylinderOp {
     }
 }
 impl TypedOp for CylinderOp {
+    /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
+    /// version 1 names still read (Jason 2026-12-16).
+    const VERSION: u32 = 2;
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let s = self.shape()?;
         let w = weigher(ctx.falloff)?;
@@ -630,16 +653,18 @@ pub struct ConeOp {
     /// Fraction (1.0 = 100%).
     pub edge_weight: f64,
     pub axis: u32,
-    #[serde(rename = "makeUVs")]
+    #[serde(rename = "uvs", alias = "makeUVs")]
     pub make_uvs: bool,
+    #[serde(rename = "uvCompensation", alias = "compensation")]
     pub compensation: bool,
     /// Fraction (0.07 = 7%).
+    #[serde(rename = "uvGaps", alias = "gaps")]
     pub gaps: f64,
     /// The UV map to write; empty = the primitive map.
     #[serde(rename = "uvMap")]
     pub uv_map: String,
     /// Flip Plane (LO-02); older scenes have none: off.
-    #[serde(rename = "flipPlane", default)]
+    #[serde(rename = "flip", alias = "flipPlane", default)]
     pub flip_plane: bool,
     /// Bulge (LO-01); older scenes have none: 0, round.
     #[serde(default)]
@@ -750,6 +775,9 @@ impl Default for ConeOp {
     }
 }
 impl TypedOp for ConeOp {
+    /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
+    /// version 1 names still read (Jason 2026-12-16).
+    const VERSION: u32 = 2;
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let p = self.parameters()?;
         // #35: shaped by the op's own falloff copy, as the tool is by the
@@ -787,23 +815,25 @@ pub struct CapsuleOp {
     pub size_z: f64,
     pub sides: u32,
     pub segments: u32,
+    #[serde(rename = "endsegments", alias = "endSegments")]
     pub end_segments: u32,
     /// Each rounded end's height, metres.
+    #[serde(rename = "endsize", alias = "endSize")]
     pub end_size: f64,
     /// 0 Polar, 1 Quad Grid.
     pub ends: u32,
     pub bulge: f64,
     pub axis: u32,
-    #[serde(rename = "makeUVs")]
+    #[serde(rename = "uvs", alias = "makeUVs")]
     pub make_uvs: bool,
     /// Flip Plane, Distortion Compensation and Gaps (PR-02..04). Older
     /// scenes have none: off, off, 0.
-    #[serde(rename = "flipPlane", default)]
+    #[serde(rename = "flip", alias = "flipPlane", default)]
     pub flip_plane: bool,
-    #[serde(default)]
+    #[serde(rename = "uvCompensation", alias = "compensation", default)]
     pub compensation: bool,
     /// Fraction (0.1 = 10%), as the Cone's.
-    #[serde(default)]
+    #[serde(rename = "uvGaps", alias = "gaps", default)]
     pub gaps: f64,
     /// What the op's falloff does (#35, as #15); see `op_falloff!`.
     #[serde(rename = "falloffScale")]
@@ -899,6 +929,9 @@ impl Default for CapsuleOp {
     }
 }
 impl TypedOp for CapsuleOp {
+    /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
+    /// version 1 names still read (Jason 2026-12-16).
+    const VERSION: u32 = 2;
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let p = self.parameters()?;
         // #35: shaped by the op's own falloff copy, as the tool is by the
@@ -931,21 +964,22 @@ pub struct TorusOp {
     pub segments: u32,
     /// Ring Radius, Cross Section and Height: the stored sizes (NPR-TOR-03).
     pub ring_radius: f64,
+    #[serde(rename = "xSection", alias = "crossSection")]
     pub cross_section: f64,
     pub height: f64,
     pub bulge_top: f64,
     pub bulge_side: f64,
     pub axis: u32,
-    #[serde(rename = "makeUVs")]
+    #[serde(rename = "uvs", alias = "makeUVs")]
     pub make_uvs: bool,
     /// Flip Plane, Distortion Compensation and Gaps (PR-02..04). Older
     /// scenes have none: off, off, 0.
-    #[serde(rename = "flipPlane", default)]
+    #[serde(rename = "flip", alias = "flipPlane", default)]
     pub flip_plane: bool,
-    #[serde(default)]
+    #[serde(rename = "uvCompensation", alias = "compensation", default)]
     pub compensation: bool,
     /// Fraction (0.1 = 10%), as the Cone's.
-    #[serde(default)]
+    #[serde(rename = "uvGaps", alias = "gaps", default)]
     pub gaps: f64,
     /// What the op's falloff does (#35, as #15); see `op_falloff!`.
     #[serde(rename = "falloffScale")]
@@ -1048,6 +1082,9 @@ impl Default for TorusOp {
     }
 }
 impl TypedOp for TorusOp {
+    /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
+    /// version 1 names still read (Jason 2026-12-16).
+    const VERSION: u32 = 2;
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let p = self.parameters()?;
         // #35: shaped by the op's own falloff copy, as the tool is by the
@@ -1089,18 +1126,20 @@ pub struct EllipsoidOp {
     pub bulge_top: f64,
     pub bulge_side: f64,
     pub axis: u32,
-    #[serde(rename = "makeUVs")]
+    #[serde(rename = "uvs", alias = "makeUVs")]
     pub make_uvs: bool,
+    #[serde(rename = "uvCompensation", alias = "compensation")]
     pub compensation: bool,
     /// Fraction (0.07 = 7%).
+    #[serde(rename = "uvGaps", alias = "gaps")]
     pub gaps: f64,
     #[serde(rename = "uvMap")]
     pub uv_map: String,
     /// Flip Plane (LO-02); older scenes have none: off.
-    #[serde(rename = "flipPlane", default)]
+    #[serde(rename = "flip", alias = "flipPlane", default)]
     pub flip_plane: bool,
     /// Hole Size (LO-03); older scenes have none: the reset value 2.
-    #[serde(rename = "holeSize", default = "default_hole_size")]
+    #[serde(rename = "hole", alias = "holeSize", default = "default_hole_size")]
     pub hole_size: f64,
     /// What the op's falloff does (#35, as #15); see `op_falloff!`.
     #[serde(rename = "falloffScale")]
@@ -1213,6 +1252,9 @@ impl Default for EllipsoidOp {
     }
 }
 impl TypedOp for EllipsoidOp {
+    /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
+    /// version 1 names still read (Jason 2026-12-16).
+    const VERSION: u32 = 2;
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let p = self.parameters()?;
         // #35: shaped by the op's own falloff copy, as the tool is by the
@@ -1244,7 +1286,7 @@ pub struct TeapotOp {
     /// The longest side, spout tip to handle.
     pub size: f64,
     pub axis: u32,
-    #[serde(rename = "makeUVs")]
+    #[serde(rename = "uvs", alias = "makeUVs")]
     pub make_uvs: bool,
 }
 impl TeapotOp {
@@ -1282,6 +1324,9 @@ impl Default for TeapotOp {
     }
 }
 impl TypedOp for TeapotOp {
+    /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
+    /// version 1 names still read (Jason 2026-12-16).
+    const VERSION: u32 = 2;
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let p = self.parameters()?;
         generated(ctx, crate::teapot::teapot_geometry(&p)?, p.axis)
@@ -1309,7 +1354,7 @@ fn axis() -> Field {
     choice("axis", "Axis", &["X", "Y", "Z"])
 }
 fn make_uvs() -> Field {
-    check("makeUVs", "Make UVs")
+    check("uvs", "Make UVs")
 }
 fn number(key: &'static str, label: &'static str) -> Field {
     Field::new(key, label, FieldKind::Number)
@@ -1340,8 +1385,8 @@ fn falloff_fields() -> Vec<Field> {
 fn uv_rows() -> [Field; 4] {
     [
         make_uvs(),
-        check("compensation", "Distortion Compensation"),
-        Field::new("gaps", "Gaps", FieldKind::Percent),
+        check("uvCompensation", "Distortion Compensation"),
+        Field::new("uvGaps", "Gaps", FieldKind::Percent),
         Field::new("uvMap", "UV Map", FieldKind::Text),
     ]
 }
@@ -1350,9 +1395,9 @@ fn uv_rows() -> [Field; 4] {
 /// (PR-02..04).
 fn common_rows() -> [Field; 3] {
     [
-        check("compensation", "Distortion Compensation"),
-        Field::new("gaps", "Gaps", FieldKind::Percent),
-        check("flipPlane", "Flip Plane"),
+        check("uvCompensation", "Distortion Compensation"),
+        Field::new("uvGaps", "Gaps", FieldKind::Percent),
+        check("flip", "Flip Plane"),
     ]
 }
 
@@ -1395,9 +1440,9 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         choice(
             "method",
             "Sphere Mode",
-            &["Globe", "Tessellated", "Quad Ball"],
+            &["Globe", "Quad Ball", "Tessellated"],
         ),
-        count("level", "Subdivision Level", 0, 6),
+        count("order", "Subdivision Level", 0, 6),
         axis(),
         make_uvs(),
     ]);
@@ -1431,7 +1476,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         axis(),
     ]);
     cone.extend(uv_rows());
-    cone.push(check("flipPlane", "Flip Plane"));
+    cone.push(check("flip", "Flip Plane"));
     cone.extend(falloff_fields());
 
     let mut capsule = position().to_vec();
@@ -1439,8 +1484,8 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
     capsule.extend([
         count("sides", "Sides", 3, BIG),
         count("segments", "Segments", 1, BIG),
-        count("endSegments", "End Segments", 1, BIG),
-        Field::new("endSize", "End Size", FieldKind::Distance),
+        count("endsegments", "End Segments", 1, BIG),
+        Field::new("endsize", "End Size", FieldKind::Distance),
         choice("ends", "Ends", &["Polar", "Quad Grid"]),
         number("bulge", "Bulge"),
         axis(),
@@ -1454,7 +1499,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         count("sides", "Sides", 3, BIG),
         count("segments", "Segments", 3, BIG),
         Field::new("ringRadius", "Ring Radius", FieldKind::Distance),
-        Field::new("crossSection", "Cross Section", FieldKind::Distance),
+        Field::new("xSection", "Cross Section", FieldKind::Distance),
         Field::new("height", "Height", FieldKind::Distance),
         number("bulgeTop", "Bulge Top"),
         number("bulgeSide", "Bulge Side"),
@@ -1475,10 +1520,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         axis(),
     ]);
     ellipsoid.extend(uv_rows());
-    ellipsoid.extend([
-        check("flipPlane", "Flip Plane"),
-        number("holeSize", "Hole Size"),
-    ]);
+    ellipsoid.extend([check("flip", "Flip Plane"), number("hole", "Hole Size")]);
     ellipsoid.extend(falloff_fields());
 
     let mut teapot = position().to_vec();
@@ -1816,12 +1858,12 @@ mod tests {
         );
         let op = run(
             "prim.cylinder.item",
-            with("prim.cylinder.item", serde_json::json!({"bulge": 0.75, "gaps": 0.125, "compensation": true, "flipPlane": true})),
+            with("prim.cylinder.item", serde_json::json!({"bulge": 0.75, "uvGaps": 0.125, "uvCompensation": true, "flip": true})),
         )
         .unwrap();
         same(&op, &cylinder.mesh().unwrap());
         let mut old = serde_json::to_value(CubeOp::default()).unwrap();
-        for key in ["patch", "compensation", "gaps", "flipPlane"] {
+        for key in ["patch", "uvCompensation", "uvGaps", "flip"] {
             old.as_object_mut().unwrap().remove(key);
         }
         let old: CubeOp = serde_json::from_value(old).unwrap();
@@ -1829,9 +1871,78 @@ mod tests {
         assert!(
             run(
                 "prim.cube.item",
-                with("prim.cube.item", serde_json::json!({"gaps": 0.6}))
+                with("prim.cube.item", serde_json::json!({"uvGaps": 0.6}))
             )
             .is_err()
         );
+    }
+
+    /// Version 1 names (makeUVs, flipPlane, compensation, gaps, level,
+    /// endSegments, endSize, crossSection, holeSize) still read, and save
+    /// under the reference's names.
+    #[test]
+    fn version_1_names_still_read() {
+        let renames = [
+            ("makeUVs", "uvs"),
+            ("flipPlane", "flip"),
+            ("compensation", "uvCompensation"),
+            ("gaps", "uvGaps"),
+            ("level", "order"),
+            ("endSegments", "endsegments"),
+            ("endSize", "endsize"),
+            ("crossSection", "xSection"),
+            ("holeSize", "hole"),
+        ];
+        let table = crate::mesh_stack_builtin::builtin();
+        for id in [
+            "prim.cube.item",
+            "prim.sphere.item",
+            "prim.cylinder.item",
+            "prim.cone.item",
+            "prim.capsule.item",
+            "prim.toroid.item",
+            "prim.ellipsoid.item",
+        ] {
+            let def = table.iter().find(|d| d.id() == id).unwrap();
+            assert_eq!(def.version(), 2, "{id}");
+            let new = def.defaults();
+            let mut old = new.clone();
+            let map = old.as_object_mut().unwrap();
+            for (was, now) in renames {
+                if let Some(v) = map.remove(now) {
+                    map.insert(was.into(), v);
+                }
+            }
+            assert_ne!(old, new, "{id} has no renamed value");
+            assert_eq!(def.read(1, &old).unwrap(), new, "{id}");
+            for f in def.fields() {
+                assert!(
+                    new.get(f.key.as_ref()).is_some(),
+                    "{id}: row {} not saved",
+                    f.key
+                );
+            }
+        }
+    }
+
+    /// Sphere Mode is saved in the reference's order (measured
+    /// 2026-12-16: 0 Globe, 1 Quad Ball, 2 Tessellated); version 1 files
+    /// had 1 and 2 swapped and still open as the same sphere.
+    #[test]
+    fn sphere_mode_uses_the_reference_order() {
+        let table = crate::mesh_stack_builtin::builtin();
+        let def = table.iter().find(|d| d.id() == "prim.sphere.item").unwrap();
+        let mut v = def.defaults();
+        v["order"] = 2.into();
+        for (saved, quad_ball) in [(1, true), (2, false)] {
+            v["method"] = saved.into();
+            let op: SphereOp = serde_json::from_value(def.read(2, &v).unwrap()).unwrap();
+            let s = op.shape().unwrap();
+            assert_eq!((s.quad_ball, s.level), (quad_ball, Some(2)), "{saved}");
+            // The same sphere saved by version 1 used the other number.
+            let mut old = v.clone();
+            old["method"] = (3 - saved).into();
+            assert_eq!(def.read(1, &old).unwrap()["method"], saved);
+        }
     }
 }
