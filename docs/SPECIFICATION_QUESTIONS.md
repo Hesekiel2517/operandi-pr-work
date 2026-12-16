@@ -12193,6 +12193,22 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
 - **PRIM-OP-Q05 Sphere Mode order** (answered, measured 2026-12-16): the
   reference saves 0 Globe, 1 Quad Ball, 2 Tessellated. The steps now do;
   version 1 values (1 and 2 swapped) are swapped on read.
+- **PRIM-OP-Q06 Torus Radius X/Y/Z, Min/Max and Hole Size** (answered,
+  measured 2026-12-16; not built yet): each overrides a Torus size only
+  when Ring Radius, Cross Section or Height sits at its default. Open: with
+  Cross Section changed, Hole seems to scale a fixed 0.25 instead of Radius.
+- **PRIM-OP-Q07 Ellipsoid Ring Radius, Cross Section, Height** (answered,
+  measured 2026-12-16; not built yet): Cross Section and Height replace the
+  radii when away from their defaults; Ring Radius and Hole do nothing, so
+  they stay out (no unbacked settings).
+- **PRIM-OP-Q08 Handle Mode and Show Corner Handles on steps** (open): the
+  tools build Handle Mode only on the Cube and no Show Corner at all, so
+  the steps leave both out until the tools have them.
+- **PRIM-OP-Q09 Min and Max on primitive steps** (answered, measured
+  2026-12-16): nothing writes back between Min/Max and Position/Size. Per
+  axis and side, a Min (Max) away from its default places that side;
+  one at its default leaves the side at Position − Size (+ Size; half Size
+  on the Cube). Built on Cube, Sphere, Cylinder, Cone, Capsule, Ellipsoid.
 
 ## Bug batch 2026-12-16-a
 
