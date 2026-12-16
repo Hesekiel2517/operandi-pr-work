@@ -166,6 +166,8 @@ pub struct ScatterOp {
     pub dist: f64,
     #[serde(flatten)]
     pub effector: crate::meshops::meshop_clone_effector::EffectorRows,
+    #[serde(flatten)]
+    pub pivot: crate::meshops::meshop_clone_effector::PivotRow,
 }
 impl Default for ScatterOp {
     fn default() -> Self {
@@ -189,6 +191,7 @@ impl Default for ScatterOp {
             merge: false,
             dist: 0.,
             effector: Default::default(),
+            pivot: Default::default(),
         }
     }
 }
@@ -243,10 +246,10 @@ impl TypedOp for ScatterOp {
         if source.is_empty() || self.number <= 1 && !self.replace {
             return Ok(ctx.input.clone());
         }
-        self.effector.check()?;
+        self.pivot.check()?;
         let c = faces_centre(ctx.input, &source);
         // Scale Pivot: each copy is sized about this point of the source.
-        let pivot = self.effector.pivot(ctx.input, &source);
+        let pivot = self.pivot.pivot(ctx.input, &source);
         let points = self.points()?;
         let base = DVec3::new(self.ang_p, self.ang_h, self.ang_b) * (180. / std::f64::consts::PI);
         let vary =
@@ -1385,6 +1388,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                 ]
                 .into_iter()
                 .chain(crate::mesh_stack_builtin::effector_fields())
+                .chain([crate::meshops::meshop_clone_effector::pivot_field()])
                 .collect(),
             )
             .with_groups(CLONE_GROUP),

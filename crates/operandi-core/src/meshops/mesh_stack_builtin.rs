@@ -5,7 +5,7 @@
 //! The ops call the direct tools' kernels (`bevel_geometry_applied`,
 //! `smooth_shift_geometry`, `copy_faces` ...), never their live sessions.
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
-use crate::meshops::meshop_clone_effector::EffectorRows;
+use crate::meshops::meshop_clone_effector::{EffectorRows, PivotRow};
 use crate::{Mesh, Result};
 use glam::{DMat4, DVec3};
 use serde::{Deserialize, Serialize};
@@ -110,14 +110,15 @@ pub struct MirrorOp {
     /// Merge Vertices on the plane, within `dist`.
     pub merge: bool,
     pub dist: f64,
-    /// Mode (`frot`): 0 Axis, 1 Free Rotation, 2 Three Points.
+    /// Mode (`frot`): 0 Axis, 1 Free Rotation. The reference's Three
+    /// Points waits for measured research (MFP-Q9c).
     #[serde(default)]
     pub frot: u32,
     /// Radians the plane turns about its hinge (MR-21).
     #[serde(default)]
     pub angle: f64,
-    /// Free Rotation: the plane's Left and Up directions; Three Points:
-    /// two more points on the plane (saved only, as in the reference).
+    /// Free Rotation: the plane's Left and Up directions (MR-23; not
+    /// shown, as in the reference).
     #[serde(rename = "leftX", default)]
     pub left_x: f64,
     #[serde(rename = "leftY", default = "one")]
@@ -165,8 +166,7 @@ impl Default for MirrorOp {
     }
 }
 impl MirrorOp {
-    /// The tool's plane from Mode, Angle, Left and Up. Three Points reads
-    /// Left and Up as points on the plane (*provisional*, MFP-Q9).
+    /// The tool's plane from Mode, Angle, Left and Up.
     fn plane(&self, center: DVec3) -> Result<crate::duplicate::Mirror> {
         use crate::duplicate::MirrorMode;
         let left = DVec3::new(self.left_x, self.left_y, self.left_z);
@@ -179,12 +179,7 @@ impl MirrorOp {
                 (MirrorMode::Axis, l, u)
             }
             1 => (MirrorMode::FreeRotation, left, up),
-            2 => (MirrorMode::FreeRotation, left - center, up - center),
-            _ => {
-                return Err(
-                    "Mirror Mode must be 0 (Axis), 1 (Free Rotation) or 2 (Three Points)".into(),
-                );
-            }
+            _ => return Err("Mirror Mode must be 0 (Axis) or 1 (Free Rotation)".into()),
         };
         Ok(crate::duplicate::Mirror {
             axis: self.axis as usize,
@@ -219,20 +214,14 @@ pub struct ArrayOp {
     /// Missing from v1 files, which saved Array flat (`array.clone.item`).
     #[serde(default)]
     pub dist: f64,
-    /// Jitter, Rotate and Scale: saved, not shown, as in the reference.
+    /// Jitter and Scale: saved, not shown, as in the reference. (Its
+    /// Rotate rows wait for measured research, MFP-Q9b.)
     #[serde(rename = "jitX", default)]
     pub jit_x: f64,
     #[serde(rename = "jitY", default)]
     pub jit_y: f64,
     #[serde(rename = "jitZ", default)]
     pub jit_z: f64,
-    /// Radians.
-    #[serde(rename = "angP", default)]
-    pub ang_p: f64,
-    #[serde(rename = "angH", default)]
-    pub ang_h: f64,
-    #[serde(rename = "angB", default)]
-    pub ang_b: f64,
     /// 1 = 100%.
     #[serde(rename = "sclX", default = "one")]
     pub scl_x: f64,
@@ -248,6 +237,8 @@ pub struct ArrayOp {
     pub flip: bool,
     #[serde(flatten)]
     pub effector: EffectorRows,
+    #[serde(flatten)]
+    pub pivot: PivotRow,
 }
 impl Default for ArrayOp {
     fn default() -> Self {
@@ -264,9 +255,6 @@ impl Default for ArrayOp {
             jit_x: 0.,
             jit_y: 0.,
             jit_z: 0.,
-            ang_p: 0.,
-            ang_h: 0.,
-            ang_b: 0.,
             scl_x: 1.,
             scl_y: 1.,
             scl_z: 1.,
@@ -274,6 +262,7 @@ impl Default for ArrayOp {
             replace: false,
             flip: false,
             effector: EffectorRows::default(),
+            pivot: PivotRow::default(),
         }
     }
 }
@@ -337,9 +326,6 @@ impl TypedOp for SmoothShiftOp {
     }
 }
 impl TypedOp for MirrorOp {
-    fn field_unavailable(key: &str, _values: &serde_json::Value) -> Option<String> {
-        crate::meshops::meshop_clone_effector::unscaled_pivot(key)
-    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let o = self;
         let center = DVec3::new(o.cen_x, o.cen_y, o.cen_z);
@@ -351,7 +337,6 @@ impl TypedOp for MirrorOp {
         if o.dist < 0. {
             return Err("Mirror Distance can't be negative".into());
         }
-        o.effector.check()?;
         let tool = o.plane(center)?;
         let copies = crate::duplicate::Copies {
             replace_source: o.replace,
@@ -413,16 +398,10 @@ impl ArrayOp {
         tool
     }
     /// One transform per cell: the tool's cell spot (offset, jitter),
-    /// then every copy scaled by Scale about the Scale Pivot and turned by
-    /// Rotate (X, then Y, then Z) about its bounding-box centre. Rotate
-    /// on Array is *provisional* (MFP-Q9; AR-14's rule for Scale).
+    /// then every copy scaled by Scale about the Scale Pivot (AR-14).
     fn cells(&self, mesh: &Mesh, source: &[usize]) -> Result<Vec<DMat4>> {
         let scale = DVec3::new(self.scl_x, self.scl_y, self.scl_z);
-        let turn = DVec3::new(self.ang_p, self.ang_h, self.ang_b);
-        finite(
-            &[scale.to_array(), turn.to_array()].concat(),
-            "Scale and Rotate",
-        )?;
+        finite(&scale.to_array(), "Scale")?;
         finite(&[self.dist], "Distance")?;
         if self.dist < 0. {
             return Err("Array Distance can't be negative".into());
@@ -430,14 +409,10 @@ impl ArrayOp {
         if scale.abs().min_element() < MIN_ARRAY_SCALE {
             return Err("Array Scale can't be 0 %".into());
         }
-        self.effector.check()?;
+        self.pivot.check()?;
         let centre = faces_centre(mesh, source);
-        let pivot = self.effector.pivot(mesh, source);
-        let spin = glam::DQuat::from_rotation_z(turn.z)
-            * glam::DQuat::from_rotation_y(turn.y)
-            * glam::DQuat::from_rotation_x(turn.x);
-        let each = crate::meshops::meshop_clone_effector::about(centre, DMat4::from_quat(spin))
-            * crate::meshops::meshop_clone_effector::about(pivot, DMat4::from_scale(scale));
+        let pivot = self.pivot.pivot(mesh, source);
+        let each = crate::meshops::meshop_clone_effector::about(pivot, DMat4::from_scale(scale));
         Ok(crate::duplicate::array_transforms(&self.tool(), centre)?
             .into_iter()
             .map(|cell| cell * each)
@@ -570,7 +545,7 @@ const CLONE_GROUPS: &[(&str, &str)] = &[
 fn mirror_fields() -> Vec<Field> {
     let mut mirror = vec![
         choice("axis", "Axis", &["X", "Y", "Z"]),
-        choice("frot", "Mode", &["Axis", "Free Rotation", "Three Points"]),
+        choice("frot", "Mode", &["Axis", "Free Rotation"]),
         Field::new("angle", "Angle", FieldKind::Angle),
     ];
     mirror.extend(xyz("cen", "Position", FieldKind::Distance));
@@ -579,8 +554,8 @@ fn mirror_fields() -> Vec<Field> {
     mirror.extend(effector_fields());
     mirror
 }
-/// Array's rows: the generator's, then the effector's (MPA-12). Jitter,
-/// Rotate and Scale are saved but not shown, as in the reference.
+/// Array's rows: the generator's, then the effector's (MPA-12). Jitter
+/// and Scale are saved but not shown, as in the reference.
 fn array_fields() -> Vec<Field> {
     let mut array = Vec::new();
     array.extend(xyz(
@@ -594,31 +569,22 @@ fn array_fields() -> Vec<Field> {
     array.extend(xyz("off", "Offset", FieldKind::Distance));
     array.push(check("between", "Between"));
     let hidden = |key: &'static str| Field::new(key, key, FieldKind::Hidden);
-    array.extend(
-        [
-            "jitX", "jitY", "jitZ", "angP", "angH", "angB", "sclX", "sclY", "sclZ",
-        ]
-        .map(hidden),
-    );
+    array.extend(["jitX", "jitY", "jitZ", "sclX", "sclY", "sclZ"].map(hidden));
     array.extend(effector_fields());
+    array.push(crate::meshops::meshop_clone_effector::pivot_field());
     array
 }
 /// The clone effector's rows, in the reference's order: Replace Source,
-/// Invert Polygons, Merge Vertices, Vertex Only, Distance, Scale Pivot,
-/// then the saved-only ones.
+/// Invert Polygons, Merge Vertices, Vertex Only, Distance. An op that
+/// scales its copies adds Scale Pivot after them.
 pub(crate) fn effector_fields() -> Vec<Field> {
-    let mut rows = vec![
+    vec![
         check("replace", "Replace Source"),
         check("flip", "Invert Polygons"),
         check("merge", "Merge Vertices"),
-    ];
-    let shared = crate::meshops::meshop_clone_effector::fields();
-    let (shown, saved) = shared.split_at(2);
-    rows.push(shown[0].clone());
-    rows.push(distance("dist", "Distance"));
-    rows.push(shown[1].clone());
-    rows.extend(saved.iter().cloned());
-    rows
+        crate::meshops::meshop_clone_effector::vertex_only_field(),
+        distance("dist", "Distance"),
+    ]
 }
 
 /// Operandi's own op types, in Add Operator order. Ids are the reference

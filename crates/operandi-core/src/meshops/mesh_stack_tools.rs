@@ -12,7 +12,7 @@
 //! not VRTX, until selection ops pick points, MOQ-21).
 use crate::mesh_stack_builtin::finite;
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
-use crate::meshops::meshop_clone_effector::EffectorRows;
+use crate::meshops::meshop_clone_effector::{EffectorRows, PivotRow};
 use crate::{Command, Editor, Mesh, Mode, Result};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
@@ -1422,11 +1422,7 @@ impl Default for RadialArrayOp {
     }
 }
 impl TypedOp for RadialArrayOp {
-    fn field_unavailable(key: &str, _values: &serde_json::Value) -> Option<String> {
-        crate::meshops::meshop_clone_effector::unscaled_pivot(key)
-    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        self.effector.check()?;
         if self.axis > 2 {
             return Err("Axis must be 0 (X), 1 (Y) or 2 (Z)".into());
         }
@@ -1473,6 +1469,8 @@ pub struct LinearCloneOp {
     pub dist: f64,
     #[serde(flatten)]
     pub effector: EffectorRows,
+    #[serde(flatten)]
+    pub pivot: PivotRow,
 }
 impl Default for LinearCloneOp {
     fn default() -> Self {
@@ -1494,6 +1492,7 @@ impl Default for LinearCloneOp {
             merge: false,
             dist: 0.,
             effector: EffectorRows::default(),
+            pivot: PivotRow::default(),
         }
     }
 }
@@ -1512,9 +1511,9 @@ impl TypedOp for LinearCloneOp {
             .into_iter()
             .map(|f| f as usize)
             .collect();
-        self.effector.check()?;
+        self.pivot.check()?;
         let centre = crate::mesh_stack_builtin::faces_centre(ctx.input, &faces);
-        let pivot = self.effector.pivot(ctx.input, &faces);
+        let pivot = self.pivot.pivot(ctx.input, &faces);
         let transforms = pivoted_clones(&c, centre, pivot)?;
         copied(ctx, &transforms, &c.copies, &self.effector)
     }
@@ -1605,6 +1604,7 @@ pub(crate) fn duplicate_entries() -> Vec<Arc<dyn OpDef>> {
         hidden("independent"),
     ];
     clone.extend(effector());
+    clone.push(crate::meshops::meshop_clone_effector::pivot_field());
     vec![
         Arc::new(
             Typed::<RadialArrayOp>::new(

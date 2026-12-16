@@ -12086,15 +12086,11 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **MFP-Q9a Scale Pivot** (provisional): Front = +Z, Back = −Z of the
   source's bounding box. Old saves read Center (how they were built); new
   steps start at Bottom (the reference's default).
-- **MFP-Q9b Array Rotate** (saved-only `angP/angH/angB`, provisional):
-  every copy turned by the same angles about its centre, X then Y then Z,
-  as AR-14 does for Scale.
-- **MFP-Q9c Mirror Three Points** (provisional): the plane goes through
-  Position and the saved Left and Up *points*; Free Rotation reads Left and
-  Up as directions (MR-23).
-- **MFP-Q9d not built, saved only:** Source and Source Index (Operandi
-  copies only the step's own mesh, DS-15) and the curve-source rows
-  (Curve Subdivision Tolerance, Offset X/Y, Reverse X/Y). Clone's
-  Independent Rotation and Radial Array's Square stay saved-only too: their
-  meaning against CL-13 (copies already turn about their own centre) and
-  for a ring of copies is unconfirmed.
+- **MFP-Q9b Array Rotate** (`angP/angH/angB`): NOT built; what it does
+  needs measuring (no-inference rule, 2026-12-16).
+- **MFP-Q9c Mirror Three Points**: NOT built (Mode offers Axis and Free
+  Rotation); what it does needs measuring.
+- **MFP-Q9d not kept:** Source, Source Index and the curve-source rows
+  (Curve Subdivision Tolerance, Offset X/Y, Reverse X/Y): nothing in
+  Operandi backs them (no unbacked settings, 2026-12-12). Scale Pivot is
+  only on the ops that scale copies (no greyed rows).
