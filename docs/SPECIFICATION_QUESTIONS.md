@@ -12059,6 +12059,12 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **PNM-02..04.** With no mesh selected (nothing, or a camera, light or locator), a primitive builds in the last selected mesh (VP-04), also in Item mode. Operandi selects that mesh again; the reference keeps the other item selected (PNM-Q1, not built: the tools edit the selected item).
 - **PNM-D1 (the maintainer, 2026-12-15, departure).** With no last mesh, the reference refuses ("No active mesh"). Operandi makes a new **Mesh** item as its own "New Mesh" step when the tool is picked, so the button never looks dead; the shape still draws only on the first drag or Apply. If the tool closes with nothing drawn and "New Mesh" is still the newest step, the mesh and its step go. A Unit shape added to the existing mesh (Plane, Teapot, Ctrl-click) makes the mesh in its own one step.
 
+### Transform Effector handles (deformers-vs-meshops DVM-01..03, 2026-12-16, provisional)
+
+- **TEH-01 (built).** With a Transform Effector step picked and no tool on, the view shows the effector's place (Center + Position). W, E and R (and the Move, Rotate and Scale buttons and menu entries) show Move, Rotate or Scale handles there instead of starting the tool on the mesh; dragging one edits Position, Rotation or Scale live, one undo step per drag. Space, Q or Esc put the handles away. Move arrows and rings follow the mesh's axes; Scale follows the effector's turn (its Scale is applied before its Rotation).
+- **TEH-Q1 (not built).** In the reference the effector is its own item (DVM-01, DVM-14): listed in the Items list, keyable, moved with the ordinary item tools, and the step only names it. Operandi keeps the effector's placement on the step. Making it an item changes the Mesh Stack's selection rules (the stack follows the selected mesh) and saved scenes; it waits for the maintainer's call.
+- **TEH-Q2.** Rotate Effector has no handles yet (its Angle and Axis don't map onto rings one to one).
+
 ## Bug batch 2026-12-15-d (#1502, #1505, #1506)
 
 - **#1502 Delete with nothing selected:** in Vertex, Edge or Polygon mode
