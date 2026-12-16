@@ -23,7 +23,7 @@ use crate::theme;
 use eframe::egui::{Align2, FontId, Key, Modifiers, Painter, Pos2, Rect, Stroke, Ui, pos2, vec2};
 use operandi_core::node_view::{self, NodeEdit, Target};
 use operandi_core::node_view_board::{Board, NodeBox, Role, Socket, Value};
-use operandi_core::shader_tree::{NodeId, ShaderTree};
+use operandi_core::shader_tree::{NodeId, NodeKind, ShaderTree};
 
 /// A box's width, in page units.
 const NODE_W: f32 = 190.;
@@ -126,7 +126,10 @@ pub(crate) fn board_canvas(
     w: &mut GraphWindow,
     out: &mut Vec<BoardAction>,
 ) {
-    let model = board_model(board, w.board.selected.as_deref());
+    let mut model = board_model(board, w.board.selected.as_deref());
+    for b in &mut model.boxes {
+        b.opens = opens_level(tree, &b.id.0).is_some();
+    }
     let style = board_style();
     // `zoom` 0 means "not framed yet" (opening another group resets it).
     let mut view = CanvasView {
@@ -141,6 +144,8 @@ pub(crate) fn board_canvas(
         style: &style,
         nav: &SimpleNav,
         accepts: &accepts,
+        tool: None,
+        outside_wire: None,
     };
     // Value cells and padlocks are drawn with each box, so a box above
     // covers them as it covers the box (as the board did before the move).
@@ -161,7 +166,20 @@ pub(crate) fn board_canvas(
     }
     out.append(&mut cell_actions);
     keys(ui, &style, &shown, &w.board, out);
-    board_menu(&shown.response, board, &w.board, out);
+    board_menu(&shown.response, board, tree, &w.board, out);
+}
+
+/// The layer a box goes into as a level (NG-81, One Schematic 5A): a Node
+/// Material layer's graph, or a Material Group inside this one.
+pub(crate) fn opens_level(tree: &ShaderTree, name: &str) -> Option<NodeId> {
+    let (id, false) = node_view::layer_of(name)? else {
+        return None;
+    };
+    match tree.get(id).map(|n| &n.kind) {
+        Some(NodeKind::NodeMaterial(m)) if m.graph.is_some() => Some(id),
+        Some(NodeKind::Group(_)) => Some(id),
+        _ => None,
+    }
 }
 
 /// The box being moved and where to, while the drag is held: the board
@@ -294,6 +312,7 @@ pub(crate) fn board_model(board: &Board, selected: Option<&str>) -> CanvasModel 
         boxes,
         wires,
         stubs,
+        links: vec![],
     }
 }
 
@@ -320,6 +339,8 @@ fn board_box(board: &Board, b: &NodeBox, at: Pos2, selected: bool) -> CanvasBox 
         .enumerate()
         .map(|(k, name)| output_port(b, k, name));
     CanvasBox {
+        display: Default::default(),
+        raised: false,
         id: BoxId::new(b.name.clone()),
         rect: [at.x, at.y, NODE_W, box_height(b)],
         ports: inputs.chain(outputs).collect(),
@@ -327,6 +348,7 @@ fn board_box(board: &Board, b: &NodeBox, at: Pos2, selected: bool) -> CanvasBox 
         title: b.title.clone(),
         header_h: HEADER_H,
         look: BoxLook {
+            strip: None,
             fill: theme::panel().gamma_multiply(fade.max(FILL_MIN)),
             header: Some(header),
             outline: theme::text().gamma_multiply(OUTLINE_TINT),
@@ -336,6 +358,8 @@ fn board_box(board: &Board, b: &NodeBox, at: Pos2, selected: bool) -> CanvasBox 
         },
         selected,
         movable: true,
+        // Set by `board_canvas`, which has the Shader Tree.
+        opens: false,
     }
 }
 
@@ -368,6 +392,7 @@ fn input_port(board: &Board, b: &NodeBox, k: usize, s: &Socket) -> Port {
         theme::text().gamma_multiply(UNTARGETED_PORT)
     };
     Port {
+        shape: Default::default(),
         name: s.name.clone(),
         side: Side::Input,
         y: row_y(k),
@@ -376,6 +401,9 @@ fn input_port(board: &Board, b: &NodeBox, k: usize, s: &Socket) -> Port {
         colour,
         drag,
         drops_ignored: s.target.is_none(),
+        removable: false,
+        declared: false,
+        button: false,
     }
 }
 
@@ -389,6 +417,7 @@ fn output_port(b: &NodeBox, k: usize, name: &str) -> Port {
         _ => PortDrag::None,
     };
     Port {
+        shape: Default::default(),
         name: name.to_string(),
         side: Side::Output,
         y: row_y(k),
@@ -397,6 +426,9 @@ fn output_port(b: &NodeBox, k: usize, name: &str) -> Port {
         colour: theme::text(),
         drag,
         drops_ignored: true,
+        removable: false,
+        declared: false,
+        button: false,
     }
 }
 
@@ -492,6 +524,12 @@ fn act_on_events(
                     out.push(BoardAction::Edit(NodeEdit::Show(vec![name.clone()])));
                 }
             }
+            // The canvas reports this only for boxes that open a level.
+            CanvasEvent::OpenLevel(id) => {
+                if let Some((layer, false)) = node_view::layer_of(&id.0) {
+                    out.push(BoardAction::Open(layer));
+                }
+            }
             CanvasEvent::ContextMenu { hits, page, .. } => {
                 let on = hits.node.as_ref().map(|n| n.0.clone());
                 if let Some(n) = &on {
@@ -505,6 +543,13 @@ fn act_on_events(
             CanvasEvent::BoxMoved { .. }
             | CanvasEvent::MoveEnded { .. }
             | CanvasEvent::DeleteKey { .. } => {}
+            // The board has no selection tool or group moves yet (node
+            // graph 1.6, One Schematic step 5B: the rig level first).
+            CanvasEvent::Marked { .. }
+            | CanvasEvent::Cut { .. }
+            | CanvasEvent::MovedWith { .. } => {}
+            // The board's ports aren't removable (NG-128b is the rig's).
+            CanvasEvent::RemovePort(_) => {}
         }
     }
 }

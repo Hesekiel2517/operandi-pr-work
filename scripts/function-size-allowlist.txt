@@ -13,7 +13,7 @@
 156 crates/operandi-app/src/controls/colour_field.rs show
 172 crates/operandi-app/src/create_tools/primitive_input.rs update_primitive
 151 crates/operandi-app/src/create_tools/solid_sketch_ui.rs form
-325 crates/operandi-app/src/deformers/deform_panel.rs deform_finish_form
+202 crates/operandi-app/src/deformers/deform_panel.rs deform_finish_form
 154 crates/operandi-app/src/edges/edge_panel.rs edge_bevel_property
 162 crates/operandi-app/src/files/image_viewer_ui.rs viewer_picture
 157 crates/operandi-app/src/graphics/frame_stats.rs step_drag_bench
@@ -68,11 +68,8 @@
 216 crates/operandi-app/src/tools/live_fields.rs edge_bevel_form
 426 crates/operandi-app/src/tools/live_fields.rs live_body
 216 crates/operandi-app/src/topology_tools/topology_pen_ui.rs pen_form
-188 crates/operandi-app/src/view/duplicate_view.rs duplicate_drag
 350 crates/operandi-app/src/view/snapping.rs snapping_popover_ui
-266 crates/operandi-app/src/view/viewport_properties/rows.rs panel_tabs
-353 crates/operandi-app/src/viewport/handles.rs all_handles
-159 crates/operandi-app/src/viewport/handles.rs handle_axis
+314 crates/operandi-app/src/viewport/handles.rs all_handles
 154 crates/operandi-app/src/window_layout/form/command_form.rs add_form
 164 crates/operandi-app/src/window_layout/form/dialog.rs contents
 164 crates/operandi-app/src/window_layout/form_editor.rs form_properties
@@ -82,7 +79,6 @@
 220 crates/operandi-app/src/window_layout/layouts_edit.rs layout_command
 152 crates/operandi-app/src/window_layout/panel_registry.rs group_tabs
 176 crates/operandi-app/src/window_layout/panels.rs dialogs
-176 crates/operandi-app/src/window_layout/toolbox.rs toolbox
 190 crates/operandi-app/src/window_layout/toolbox_form.rs draw_form
 192 crates/operandi-app/src/window_layout/toolbox_form.rs form_button
 217 crates/operandi-app/src/window_layout/workbench.rs workbench_run
@@ -155,8 +151,6 @@
 155 crates/operandi-core/src/polygons/polygon_merge.rs remap_mesh
 157 crates/operandi-core/src/polygons/polygon_triple.rs remap_mesh
 192 crates/operandi-core/src/polygons/reduction.rs reduce_planar_disk
-181 crates/operandi-core/src/polygons/reduction_qem.rs build
-228 crates/operandi-core/src/polygons/reduction_qem.rs reduce_general
 179 crates/operandi-core/src/polygons/smart_inset.rs smart_inset_geometry
 200 crates/operandi-core/src/polygons/smooth_shift.rs transfer
 245 crates/operandi-core/src/polygons/vertex_commands.rs bevel_cap
@@ -174,7 +168,6 @@
 226 crates/operandi-core/src/rigging/ik_switch.rs run
 157 crates/operandi-core/src/rigging/pose_tool.rs run
 167 crates/operandi-core/src/rigging/schematic_layout.rs layout_group
-239 crates/operandi-core/src/rigging/schematic_pages.rs run
 156 crates/operandi-core/src/rigging/skeleton.rs run
 279 crates/operandi-core/src/rigging/skin_weights.rs run
 272 crates/operandi-core/src/scene_items/identity_editor.rs dispatch_selected
@@ -192,7 +185,6 @@
 163 crates/operandi-core/src/slicing/slice.rs edge_slice_geometry
 161 crates/operandi-core/src/slicing/slice.rs loop_slice_cut
 154 crates/operandi-core/src/subdivision/patches.rs new
-232 crates/operandi-core/src/tools/tool_card.rs card
 194 crates/operandi-core/src/uv/uv_charts.rs charts
 189 crates/operandi-core/src/uv/uv_ops.rs script_command
 163 crates/operandi-core/src/uv/uv_peel.rs peel_mesh

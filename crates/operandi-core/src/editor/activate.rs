@@ -61,6 +61,10 @@ impl Editor {
         {
             self.dispatch(Command::Mode(Mode::Item))?;
         }
+        // PNM-02..04, PNM-D1: a primitive finds or makes its mesh.
+        if t.is_primitive() {
+            self.primitive_target()?;
+        }
         let item = self
             .scene
             .active()
@@ -184,12 +188,25 @@ impl Editor {
             // empty mesh (or one shaped only by its Mesh Stack) transforms
             // like any other item (GitHub issue #3).
             && !item_transform
+            // TP-54: Topology Pen starts on an empty mesh too; its Point,
+            // Ctrl+click quad and Fill make the first geometry (#1446).
+            && !self.topology_pen_starting(t)
             && item.is_mesh()
             && item.mesh.faces.is_empty()
         {
             return Err("The selected mesh is empty".into());
         }
         Ok(())
+    }
+
+    /// Tweak is starting as Topology Pen (its preset row is open).
+    fn topology_pen_starting(&self, t: Tool) -> bool {
+        t == Tool::Tweak
+            && self
+                .session
+                .preset
+                .as_ref()
+                .is_some_and(|p| p.row().actor.topology_pen)
     }
 
     /// The polygon tools' selection rules, and the Symmetry and Deform
@@ -259,7 +276,8 @@ impl Editor {
             transform_duplicate: *self
                 .presets
                 .get::<crate::transform_duplicate::TransformDuplicatePreset>(),
-            ..Default::default()
+            // TLM-01: the rest as the tool was last dropped.
+            ..self.remembered_parameters(t)
         };
         // Bend v2 (BN-02, BN-24 revised): the pivot is the action centre
         // and the spine is fitted from it over the target's box.
@@ -576,7 +594,11 @@ impl Editor {
             params
         };
         let params = if t == Tool::Extrude {
-            self.presets.get::<crate::ExtrudePreset>().clone()
+            // Each new activation starts at zero extent (#1462).
+            Parameters {
+                extent: DVec3::ZERO,
+                ..self.presets.get::<crate::ExtrudePreset>().clone()
+            }
         } else {
             params
         };

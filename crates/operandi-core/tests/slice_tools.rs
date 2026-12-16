@@ -346,6 +346,38 @@ fn edge_slice_inside_points_cut_into_a_polygon() {
 }
 
 #[test]
+fn select_more_continues_along_inside_edge_slice() {
+    let mut e = editor(grid(1), Mode::Polygon);
+    e.dispatch(Command::Activate(Tool::EdgeSlice)).unwrap();
+    let mut p = params(&e);
+    let inside = [
+        DVec3::new(0.2, 0., 0.2),
+        DVec3::new(0.5, 0., 0.6),
+        DVec3::new(0.8, 0., 0.8),
+    ];
+    p.slice.edge_slice.points = inside.map(|at| SlicePoint::Inside { face: 0, at }).to_vec();
+    preview(&mut e, p);
+    e.dispatch(Command::Drop).unwrap();
+    e.dispatch(Command::Mode(Mode::Edge)).unwrap();
+
+    let [a, b, c] = inside.map(|at| {
+        mesh(&e)
+            .vertices
+            .iter()
+            .position(|v| v.distance(at) < 1e-9)
+            .unwrap() as u32
+    });
+    let edge = |a: u32, b: u32| (a.min(b), a.max(b));
+    e.scene.selection.edges = vec![edge(0, a), edge(a, b)].into();
+    e.dispatch(Command::Selection(SelectionOperation::More))
+        .unwrap();
+    assert_eq!(
+        e.scene.selection.edges,
+        vec![edge(0, a), edge(a, b), edge(b, c)]
+    );
+}
+
+#[test]
 fn edge_slice_cuts_through_existing_points() {
     // Corner to opposite corner of one quad (SL-Q17): two triangles, no
     // new point.

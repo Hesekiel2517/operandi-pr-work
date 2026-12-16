@@ -17,13 +17,16 @@ pub(crate) mod numeric_tab_tests;
 pub(crate) mod original_compatible;
 pub(crate) mod os_color;
 pub(crate) mod os_mouse;
+pub(crate) mod percent_snap;
 pub(crate) mod popup_title;
+pub(crate) mod press_hold;
 pub(crate) mod range_labels;
 pub(crate) mod rendered_icons;
 pub(crate) mod scrub;
 #[cfg(test)]
 pub(crate) mod scrub_tests;
 pub(crate) mod tree_list;
+pub(crate) mod tree_list_keys;
 #[cfg(test)]
 pub(crate) mod tree_list_tests;
 pub(crate) mod typography;

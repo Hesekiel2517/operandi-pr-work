@@ -1,14 +1,16 @@
 //! The egui side: `show` takes the rest of the panel, turns this frame's
 //! input into a `PointerFrame`, steps the gesture and draws.
-use super::events::CanvasEvent;
+use super::dots::fan_ports;
+use super::events::{CanvasEvent, MoveEnd};
 use super::geometry::{Hits, ScreenGeometry};
 use super::gesture::{CanvasState, PointerFrame, Preview, StepInput};
+use super::marking::CanvasTool;
 use super::model::{CanvasBox, CanvasModel, PortRef};
 use super::nav::CanvasNav;
 use super::paint::{Overlay, paint};
 use super::style::{CanvasStyle, KeyFocus};
 use super::view::{CanvasView, Transform};
-use eframe::egui::{Key, Painter, PointerButton, Rect, Response, Sense, Ui};
+use eframe::egui::{Key, Painter, PointerButton, Pos2, Rect, Response, Sense, Ui};
 
 /// What a level hands the canvas each frame.
 pub(crate) struct CanvasInput<'a> {
@@ -17,6 +19,14 @@ pub(crate) struct CanvasInput<'a> {
     pub nav: &'a dyn CanvasNav,
     /// Whether a wire from the first port may end on the second (NE-08).
     pub accepts: &'a dyn Fn(&PortRef, &PortRef) -> bool,
+    /// What a primary drag on empty space does: `None` pans; a tool
+    /// selects or cuts (NG-162, NG-184a).
+    pub tool: Option<CanvasTool>,
+    /// A wire the level is drawing from outside the canvas (a channel
+    /// dragged out of the "+" menu), from this port: every box fans out
+    /// the ports that can take it, and `hover` follows the pointer over
+    /// the canvas although the drag isn't the canvas's own.
+    pub outside_wire: Option<PortRef>,
 }
 
 /// What the canvas reports back.
@@ -86,28 +96,68 @@ pub(crate) fn show_with_box_extras(
         response.request_focus();
     }
     let frame = pointer_frame(ui, &response);
+    // A press that began on the canvas and is still down keeps the fan it
+    // was made on, even when the pointer leaves for a menu the press
+    // opened (the "+" channel menu), until its drag starts.
+    let held = ui.input(|i| i.pointer.primary_down())
+        && frame.press_origin.is_some_and(|p| panel.contains(p));
+    let fan_pointer = if held {
+        frame.press_origin
+    } else {
+        frame.pos.filter(|_| frame.hovered)
+    };
+    let fan = {
+        let t = view.transform(panel, input.style.anchor);
+        let base = ScreenGeometry::new(input.model, input.style, &t);
+        fan_now(state, &base, fan_pointer, input)
+    };
     let cx = StepInput {
         model: input.model,
         style: input.style,
         nav: input.nav,
         accepts: input.accepts,
+        tool: input.tool,
         panel,
+        fan: &fan,
     };
-    let events = state.step(view, &cx, &frame);
+    let mut events = state.step(view, &cx, &frame);
+    // A click on a ✕ drawn last frame removes its port (NG-128b).
+    if let Some(p) = frame.pos {
+        for e in &mut events {
+            if let CanvasEvent::Clicked(_) = e
+                && let Some(port) = state.marks.remove_at(p)
+            {
+                *e = CanvasEvent::RemovePort(port.clone());
+            }
+        }
+    }
     let transform = view.transform(panel, input.style.anchor);
-    let mut geo = ScreenGeometry::new(input.model, input.style, &transform);
+    // A gesture that started this frame takes the fan down (a move) or
+    // swaps it for the boxes that can take its wire.
+    let fan = {
+        let base = ScreenGeometry::new(input.model, input.style, &transform);
+        fan_now(state, &base, fan_pointer, input)
+    };
+    let mut geo = ScreenGeometry::new(input.model, input.style, &transform).with_fan(fan);
     let preview = state.preview();
     if let (Preview::Move { id, to }, true) = (&preview, input.style.preview_move) {
         geo = geo.with_moved(id, *to);
+        for (other, at) in state.followers() {
+            geo = geo.with_moved(&other, at);
+        }
     }
+    if input.style.preview_move {
+        geo = with_dropped(geo, &events);
+    }
+    let over = |p: &Pos2| frame.hovered || (input.outside_wire.is_some() && panel.contains(*p));
     let hover = frame
         .pos
-        .filter(|_| frame.hovered)
+        .filter(over)
         .map(|p| geo.hits(p))
         .unwrap_or_default();
     let overlay = overlay(&geo, input, &preview, &hover);
     let painter = ui.painter_at(panel);
-    paint(&painter, &geo, input.style, &overlay, &mut |b, r| {
+    state.marks = paint(&painter, &geo, input.style, &overlay, &mut |b, r| {
         let frame = BoxFrame {
             canvas_box: b,
             rect: r,
@@ -117,12 +167,30 @@ pub(crate) fn show_with_box_extras(
         };
         extras(ui, frame);
     });
+    if let Some(port) = &hover.port {
+        super::paint_fan::paint_port_hover(&painter, &geo, &input.style.paint, port);
+    }
     CanvasOutput {
         response,
         events,
         hover,
         transform,
     }
+}
+
+/// The fans up this frame: the boxes that can take a wire drawn from
+/// outside the canvas, else what the gesture state says.
+fn fan_now(
+    state: &mut CanvasState,
+    base: &ScreenGeometry,
+    pointer: Option<Pos2>,
+    input: &CanvasInput,
+) -> std::collections::BTreeMap<super::model::BoxId, Vec<PortRef>> {
+    let fan = match &input.outside_wire {
+        Some(from) => super::dots::Fan::Accepting(from.clone()),
+        None => state.next_fan(base, pointer),
+    };
+    fan_ports(input.model, &fan, input.accepts)
 }
 
 /// This frame's input as the gesture sees it. egui ends a drag as
@@ -171,7 +239,7 @@ fn pointer_frame(ui: &Ui, response: &Response) -> PointerFrame {
 fn overlay(geo: &ScreenGeometry, input: &CanvasInput, preview: &Preview, hover: &Hits) -> Overlay {
     match preview {
         Preview::Wire { from, at } => {
-            let Some(start) = geo.port_pos(from) else {
+            let Some(start) = geo.port_dot(from) else {
                 return Overlay::None;
             };
             // Only while the pointer is over the canvas (`hover` is empty
@@ -181,13 +249,52 @@ fn overlay(geo: &ScreenGeometry, input: &CanvasInput, preview: &Preview, hover: 
                     .drop_port_at(*at)
                     .is_some_and(|to| &to != from && !(input.accepts)(from, &to));
             Overlay::Wire {
-                from: start,
+                from: start.pos,
                 side: from.side,
+                edge: start.edge,
                 to: *at,
                 refused,
             }
         }
         Preview::BoxZoom(r) => Overlay::BoxZoom(*r),
+        Preview::Mark { lasso, points } => Overlay::Mark {
+            lasso: *lasso,
+            points: points.clone(),
+        },
+        Preview::Cut { from, at } => Overlay::Cut {
+            from: *from,
+            to: *at,
+        },
         Preview::Move { .. } | Preview::None => Overlay::None,
     }
+}
+
+/// On the frame a move is let go, its boxes are drawn where they were
+/// dropped: the page saves the new places only after this frame is
+/// painted, so drawing the model as it is would show them back at their
+/// old places for one frame before they jump (Sylvain's QA of #1441).
+pub(super) fn with_dropped<'a>(
+    mut geo: ScreenGeometry<'a>,
+    events: &[CanvasEvent],
+) -> ScreenGeometry<'a> {
+    for event in events {
+        match event {
+            CanvasEvent::MoveEnded {
+                id,
+                to,
+                end: MoveEnd::Finished,
+                ..
+            } => geo = geo.with_moved(id, *to),
+            CanvasEvent::MovedWith {
+                boxes,
+                end: MoveEnd::Finished,
+            } => {
+                for (id, _, to) in boxes {
+                    geo = geo.with_moved(id, *to);
+                }
+            }
+            _ => {}
+        }
+    }
+    geo
 }

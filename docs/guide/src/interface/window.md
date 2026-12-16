@@ -109,6 +109,7 @@ report a problem.
     one **Work Plane** undo step. A fixed plane is saved with the scene.
 
     Option-click or right-click **Work Plane** to open **Work Plane Settings**.
+    You can navigate the 3D view and use tools while the settings stay open.
     Use **Position and Rotation** to enter the centre and angles in world
     coordinates. The angles apply in Y, X, Z order. Set all six fields to
     zero to return to Automatic. In **Rotate and Offset**, choose one of
@@ -135,14 +136,18 @@ report a problem.
     same way scripts do.
 19. **Message line**: short messages from Operandi, such as what just
     happened.
-20. **Mode bar**: the bar along the bottom that holds parts 21 to 23. Drag
-    its grip to dock it at the top of the window instead. When the window
+20. **Mode bar**: the bar along the top, under the tool set bar, that
+    holds parts 21 to 23. Drag its grip to dock it at the bottom of the
+    window instead. When the window
     is too narrow for the whole bar, the buttons that don't fit move into
     a **»** button at its end: click it for a menu with the rest, one
     button per line, which work just as they do in the bar.
 21. **Selection modes**: choose what you click on in the 3D view: points
     (**Vertices**, key **1**), **Edges** (**2**) or **Polygons** (**3**).
-    **Center** and **Pivot** select item frames. See [Centers and Pivots](../modeling/center-pivot.md).
+    The button to the right of **Materials** selects item frames: it shows
+    **Center** or **Pivot**, whichever you used last. Right-click it, hold
+    it down or click its **▾** to switch between them. See
+    [Centers and Pivots](../modeling/center-pivot.md).
 22. **Modeling aids**: settings that change how every tool behaves: where
     it pivots (**Action Center**), how its effect fades (**Falloff**),
     mirroring (**Symmetry**), sticking to a surface (**Mesh Constraint**),
@@ -179,8 +184,8 @@ prefix when typing these commands.
 
 ## Windows and Linux
 
-On Windows and Linux, the top row also has two parts that a Mac keeps
-elsewhere:
+On Windows and Linux, the top row also has the **menu bar**, which a Mac
+keeps elsewhere:
 
 - **Menu bar**: every command in Operandi lives somewhere in these menus.
   On Windows and Linux, click a title to open its menu, then click an item.
@@ -190,9 +195,9 @@ elsewhere:
   Use the scroll wheel to reach more commands when a menu is taller
   than the space below the menu bar.
   On a Mac they are in the macOS menu bar at the top of the screen.
-- **Save, Undo and Redo**: save your scene, or step back and forward
-  through your changes. **Undo** names the change it will take back. On a
-  Mac, use **File > Save** and **Edit > Undo**, or their keys.
+- **Save, Undo and Redo** are in the menus on every system: **File >
+  Save**, **Edit > Undo** and **Edit > Redo**, or their keys. **Undo**
+  names the change it will take back.
 
 When a tool is active, two more parts appear: the **Tool handles** in the
 3D view (drag an arrow, ring or square to change the selection) and the
@@ -225,6 +230,13 @@ Subdivision settings, the UV tab's buttons, the UV map lists and the
 still don't select while a tool is on: select first, then pick the tool.
 
 ## Common tasks
+
+### Check a camera’s framing
+
+Choose a camera from the 3D view header’s **Camera** menu. The render frame
+shows what the camera captures. Adjust **Film Offset X** and **Film Offset Y**
+on the camera’s **Camera View** tab to shift the frame horizontally and
+vertically.
 
 ### Move a panel or bar
 

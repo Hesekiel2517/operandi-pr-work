@@ -35,13 +35,9 @@ impl Operandi {
         // Wide enough for the base and every variant, so a held key never
         // reflows the bar (MB: the button keeps its width).
         let font = crate::typography::standard_font();
-        let label_text = |this: &Self, shown: &button_variants::Shown| {
-            format!(
-                "{}{}",
-                shown.label,
-                this.shortcut(shown.action.shortcut_action().unwrap_or_default())
-            )
-        };
+        // The label alone: no "[1]" key hint on the mode buttons (Jason,
+        // 2026-12-14; the tooltip still names the key, button_variants.rs).
+        let label_text = |_: &Self, shown: &button_variants::Shown| shown.label.to_string();
         let text_width = std::iter::once(button_variants::Mods::NONE)
             .chain(button_variants::variants(button).iter().map(|v| v.mods))
             .map(|mods| {
@@ -1457,22 +1453,22 @@ impl Operandi {
                         (
                             "Subdivision Level",
                             &mut next.subdivision_level,
-                            "Tab polygons. Above level 1 the surface is provisional (SDV-Q01).",
+                            "Subdivision polygons. Above level 1 the surface is provisional (SDV-Q01).",
                         ),
                         (
                             "Catmull-Clark Level",
                             &mut next.catmull_clark_level,
-                            "Shift+Tab polygons",
+                            "Catmull-Clark polygons",
                         ),
                         (
                             "Subdivision Render Level",
                             &mut next.subdivision_render_level,
-                            "Tab polygons in Cycles renders",
+                            "Subdivision polygons in Cycles renders",
                         ),
                         (
                             "Catmull-Clark Render Level",
                             &mut next.catmull_clark_render_level,
-                            "Shift+Tab polygons in Cycles renders",
+                            "Catmull-Clark polygons in Cycles renders",
                         ),
                     ] {
                         ui.horizontal(|ui| {
@@ -1509,6 +1505,22 @@ impl Operandi {
                             (BoundaryRule::Smooth, "Smooth"),
                             (BoundaryRule::CreaseEdges, "Crease Edges"),
                         ],
+                    );
+                    // SUV-05: corners of UV borders on Catmull-Clark
+                    // polygons; SUV-07: Linear UVs skips the smoothing.
+                    crate::option_row::choice(
+                        ui,
+                        "subdivision-uv-boundary-rule",
+                        "UV Boundary Rule",
+                        &mut next.uv_boundary_rule,
+                        &[
+                            (BoundaryRule::Crease, "Crease"),
+                            (BoundaryRule::Smooth, "Smooth"),
+                            (BoundaryRule::CreaseEdges, "Crease Edges"),
+                        ],
+                    );
+                    crate::option_row::check(ui, "Linear UVs", &mut next.linear_uvs).on_hover_text(
+                        "Split the UVs straight on the smooth surface instead of smoothing them with it",
                     );
                     let can_freeze = operandi_core::subdivision::slot_has_smooth(&item.mesh)
                         || operandi_core::patch_live::has_patches(&item.mesh);
@@ -1622,6 +1634,10 @@ impl Operandi {
             self.editor.spatial_falloff.map_or("None", |f| f.label())
         );
         let response = ui.add(icons::button(ui, icons::Icon::Falloff, &label));
+        #[cfg(test)]
+        self.layouts
+            .mode_bar_rects
+            .insert("Falloff".into(), response.rect);
         Popup::menu(&response).show(|ui| self.falloff_menu(ui));
     }
 
@@ -2059,45 +2075,7 @@ impl Operandi {
             open = open && still_open;
         }
         self.show_plane = open;
-        let mut open = self.show_diagnostics;
-        if open {
-            let (still_open, _) = self.palette_window(
-                ctx,
-                "diagnostics",
-                "Diagnostics",
-                [520., 360.],
-                None,
-                |app, ui| {
-                    ui.label(&app.gpu);
-                    let font = crate::typography::report(ctx);
-                    ui.label(format!(
-                        "UI font: {} {} · size {} · source {} · face {:?}",
-                        font.family, font.face, font.standard_size, font.source, font.face_index
-                    ));
-                    ui.label(format!(
-                        "Fallback: {}",
-                        font.fallback
-                            .as_deref()
-                            .unwrap_or("none (missing glyphs use egui defaults)")
-                    ));
-                    ui.label(format!(
-                        "Scale: {} pixels/point · native {:?}",
-                        ctx.pixels_per_point(),
-                        ctx.input(|i| i.viewport().native_pixels_per_point)
-                    ));
-                    ui.label(format!("Viewport drawable: {:?}", app.last_drawable));
-                    ui.label("Modeling development build · feature acceptance remains bounded");
-                    ui.label(format!(
-                        "Executable: {}",
-                        std::env::current_exe()
-                            .map(|p| p.display().to_string())
-                            .unwrap_or_default()
-                    ));
-                },
-            );
-            open = open && still_open;
-        }
-        self.show_diagnostics = open;
+        self.diagnostics_window(ctx);
     }
     pub(crate) fn load_layout(&mut self, ctx: &Context) {
         let path = self.environment.paths().layout();

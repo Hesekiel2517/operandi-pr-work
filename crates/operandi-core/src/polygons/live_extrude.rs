@@ -782,6 +782,7 @@ impl Editor {
 /// Extrude's last-used values (preset_store.rs).
 pub enum ExtrudePreset {}
 impl crate::PresetKey for ExtrudePreset {
+    const NAME: &str = "ExtrudePreset";
     type Value = crate::Parameters;
 }
 

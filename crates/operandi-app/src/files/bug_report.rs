@@ -126,10 +126,13 @@ pub fn os_description() -> &'static str {
     })
 }
 fn command_text(program: &str, args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new(program)
-        .args(args)
-        .output()
-        .ok()?;
+    // `cmd /C ver` on Windows: no console window flashing up.
+    let out = operandi_core::kits::no_console::no_console_window(&mut std::process::Command::new(
+        program,
+    ))
+    .args(args)
+    .output()
+    .ok()?;
     let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     (out.status.success() && !text.is_empty()).then_some(text)
 }

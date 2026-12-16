@@ -315,8 +315,7 @@ impl Operandi {
         self.kit_menus(&mut menus, &item);
         menus
     }
-    /// Whether File…Help (and Save/Undo/Redo beside them) live in the system
-    /// menu bar, so the window's top row leaves them out: the installed Mac
+    /// Whether File…Help live in the system menu bar, so the window's top row leaves them out: the installed Mac
     /// menu, or the offscreen QA harness standing in for it.
     pub(crate) fn menus_in_system_bar(&self) -> bool {
         self.menus_in_system_bar || native_menu::installed()
@@ -913,10 +912,9 @@ mod tests {
             assert!(item.enabled);
             assert_eq!(item.checked, mode == Mode::Polygon);
         }
-        assert_eq!(
-            find(&a, &ctx, mode_line(Mode::Edge)).title,
-            format!("Edges\t{}", crate::menu_chord_text::chord_text("Ctrl+2"))
-        );
+        // The mode entries show no shortcut (Jason, 2026-12-14), even
+        // remapped.
+        assert_eq!(find(&a, &ctx, mode_line(Mode::Edge)).title, "Edges");
         a.show_bindings = true;
         assert!(!find(&a, &ctx, mode_line(Mode::Edge)).enabled);
         a.show_bindings = false;

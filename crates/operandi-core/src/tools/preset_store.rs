@@ -14,7 +14,12 @@
 //! shared between copies of the editor (it is copied for every command)
 //! and copied only when one copy writes.
 //!
-//! Not saved: like the fields it replaces, the store lives for the session.
+//! Saved between launches (TLM-02, #1424): each key has a fixed `NAME`,
+//! and `to_saved` / `read_saved` turn the store into one JSON object and
+//! back (`tool_memory.rs` writes it to the user's data folder). A saved
+//! value that no longer reads (an older build, a removed option) is left
+//! out, so that key starts from its default.
+use serde::{Serialize, de::DeserializeOwned};
 use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -22,7 +27,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// A tool's key into [`ToolPresets`]: usually an empty enum in the tool's
 /// own file, naming the type of value it keeps.
 pub trait PresetKey: 'static {
-    type Value: Clone + Default + PartialEq + Send + Sync + 'static;
+    /// The key's name in the saved tool memory. Never rename one: the
+    /// saved values under the old name would be forgotten.
+    const NAME: &'static str;
+    type Value: Clone + Default + PartialEq + Send + Sync + Serialize + DeserializeOwned + 'static;
 }
 
 /// A stored value with its type erased.
@@ -32,9 +40,10 @@ trait Entry: Send + Sync {
     fn is_default(&self) -> bool;
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
+    fn to_json(&self) -> Option<serde_json::Value>;
 }
 
-impl<T: Clone + Default + PartialEq + Send + Sync + 'static> Entry for T {
+impl<T: Clone + Default + PartialEq + Send + Sync + Serialize + 'static> Entry for T {
     fn clone_entry(&self) -> Arc<dyn Entry> {
         Arc::new(self.clone())
     }
@@ -50,29 +59,43 @@ impl<T: Clone + Default + PartialEq + Send + Sync + 'static> Entry for T {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
+    fn to_json(&self) -> Option<serde_json::Value> {
+        serde_json::to_value(self).ok()
+    }
 }
 
 /// The tools' last-used values, one per [`PresetKey`].
 #[derive(Clone, Default)]
 pub struct ToolPresets {
-    values: BTreeMap<TypeId, Arc<dyn Entry>>,
+    values: BTreeMap<TypeId, Slot>,
+}
+
+/// One written key: its saved name and value.
+#[derive(Clone)]
+struct Slot {
+    name: &'static str,
+    entry: Arc<dyn Entry>,
 }
 
 impl ToolPresets {
     /// The value `K` keeps: its last write, or `K::Value::default()`.
     pub fn get<K: PresetKey>(&self) -> &K::Value {
         match self.values.get(&TypeId::of::<K>()) {
-            Some(entry) => downcast::<K>(entry.as_ref()),
+            Some(slot) => downcast::<K>(slot.entry.as_ref()),
             None => default_of::<K>(),
         }
     }
 
     /// The value `K` keeps, to change in place.
     pub fn get_mut<K: PresetKey>(&mut self) -> &mut K::Value {
-        let entry = self
+        let slot = self
             .values
             .entry(TypeId::of::<K>())
-            .or_insert_with(|| Arc::new(K::Value::default()));
+            .or_insert_with(|| Slot {
+                name: K::NAME,
+                entry: Arc::new(K::Value::default()),
+            });
+        let entry = &mut slot.entry;
         if Arc::get_mut(entry).is_none() {
             // Shared with another copy of the editor: copy it first.
             *entry = entry.clone_entry();
@@ -86,13 +109,45 @@ impl ToolPresets {
 
     /// Replaces the value `K` keeps.
     pub fn set<K: PresetKey>(&mut self, value: K::Value) {
-        self.values.insert(TypeId::of::<K>(), Arc::new(value));
+        self.values.insert(
+            TypeId::of::<K>(),
+            Slot {
+                name: K::NAME,
+                entry: Arc::new(value),
+            },
+        );
     }
 
     /// Forgets `K`'s value, so it reads as the default again (a fresh
     /// launch's, `Command::ResetToolAttributes`).
     pub fn forget<K: PresetKey>(&mut self) {
         self.values.remove(&TypeId::of::<K>());
+    }
+
+    /// Nothing was ever written (a new editor's store).
+    pub fn is_untouched(&self) -> bool {
+        self.values.is_empty()
+    }
+
+    /// Every written key that differs from its default, by name, for the
+    /// saved tool memory (TLM-02).
+    pub fn to_saved(&self) -> serde_json::Map<String, serde_json::Value> {
+        self.values
+            .values()
+            .filter(|slot| !slot.entry.is_default())
+            .filter_map(|slot| Some((slot.name.to_string(), slot.entry.to_json()?)))
+            .collect()
+    }
+
+    /// `K`'s value from saved tool memory, when it is there and still
+    /// reads; otherwise `K` is left as it was.
+    pub fn read_saved<K: PresetKey>(&mut self, saved: &serde_json::Map<String, serde_json::Value>) {
+        if let Some(value) = saved
+            .get(K::NAME)
+            .and_then(|v| serde_json::from_value::<K::Value>(v.clone()).ok())
+        {
+            self.set::<K>(value);
+        }
     }
 }
 
@@ -102,8 +157,9 @@ impl PartialEq for ToolPresets {
     fn eq(&self, other: &Self) -> bool {
         let matches = |a: &Self, b: &Self| {
             a.values.iter().all(|(id, x)| match b.values.get(id) {
-                Some(y) => x.same(y.as_ref()),
-                None => x.is_default(),
+                // Shared by two copies: the same value without a compare.
+                Some(y) => Arc::ptr_eq(&x.entry, &y.entry) || x.entry.same(y.entry.as_ref()),
+                None => x.entry.is_default(),
             })
         };
         matches(self, other) && matches(other, self)
@@ -140,15 +196,18 @@ mod tests {
 
     enum Size {}
     impl PresetKey for Size {
+        const NAME: &str = "Size";
         type Value = f64;
     }
     enum Name {}
     impl PresetKey for Name {
+        const NAME: &str = "Name";
         type Value = Option<String>;
     }
     /// A second key with the same value type keeps its own value.
     enum OtherSize {}
     impl PresetKey for OtherSize {
+        const NAME: &str = "OtherSize";
         type Value = f64;
     }
 
@@ -196,5 +255,25 @@ mod tests {
         assert!(other == written);
         other.set::<Name>(Some(String::new()));
         assert!(other != written);
+    }
+
+    /// TLM-02: written values come back by name; defaults are left out,
+    /// and a value that no longer reads leaves its key at the default.
+    #[test]
+    fn saved_values_read_back_by_name() {
+        let mut p = ToolPresets::default();
+        p.set::<Size>(2.5);
+        p.set::<Name>(None);
+        let saved = p.to_saved();
+        assert_eq!(saved.len(), 1, "the default Name is not saved");
+        let mut back = ToolPresets::default();
+        back.read_saved::<Size>(&saved);
+        back.read_saved::<Name>(&saved);
+        assert!(back == p);
+        let mut broken = serde_json::Map::new();
+        broken.insert("Size".into(), serde_json::json!("not a number"));
+        let mut fresh = ToolPresets::default();
+        fresh.read_saved::<Size>(&broken);
+        assert_eq!(*fresh.get::<Size>(), 0.0);
     }
 }

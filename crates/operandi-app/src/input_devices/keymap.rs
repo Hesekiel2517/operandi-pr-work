@@ -42,6 +42,9 @@ pub enum Panel {
     MeshStack,
     /// The Channels panel (CHL-62, CHL-65: its S, I and O keys).
     ChannelsList,
+    /// A Schematic panel, any level (One Schematic 5A; node graph spec
+    /// NG-240: its keys work only with the pointer over the canvas).
+    Schematic,
 }
 
 /// The selection modes and tool states a binding works in: one bit per
@@ -156,6 +159,10 @@ impl Scope {
         };
         let tools = match action {
             "Drop Cube" => vec![operandi_core::Tool::Box.label().to_owned()],
+            // PIE-E2: the Brushes pie's B needs a sculpt or paint brush.
+            a if crate::pie_menu::tool_scoped(a) => {
+                vec![crate::pie_menu::BRUSH_SCOPE_TOOL.to_owned()]
+            }
             _ => vec![],
         };
         Self {
@@ -293,6 +300,15 @@ pub const SELECT_OUTPUT_ITEMS: &str = "Select Output Items";
 
 /// The factory's extra keys: keys beyond each command's own row (IM-32),
 /// usually panel keys (IM-24).
+/// A global extra key that shows or hides `zone`.
+fn zone_key(chord: &str, zone: crate::window_pie::Zone) -> Binding {
+    Binding {
+        chord: chord.into(),
+        command: zone.line(),
+        scope: Scope::default(),
+    }
+}
+
 pub fn default_extra_keys() -> Vec<Binding> {
     vec![
         // Over the Items list, L adds a locator in every selection mode,
@@ -354,6 +370,37 @@ pub fn default_extra_keys() -> Vec<Binding> {
             command: SELECT_OUTPUT_ITEMS.into(),
             scope: Scope {
                 panel: Panel::ChannelsList,
+                ..Scope::default()
+            },
+        },
+        // Over a Schematic, Cmd+Up (Ctrl+Up off macOS) goes up a level
+        // (NG-153; Jason on #1289). Elsewhere Ctrl+Up stays First Key.
+        Binding {
+            // `schematic_editor::LEVEL_UP_KEY` / `LEVEL_UP` (a test
+            // checks they agree).
+            chord: "Cmd+ArrowUp".into(),
+            command: "operandi.graph.levelUp".into(),
+            scope: Scope {
+                panel: Panel::Schematic,
+                ..Scope::default()
+            },
+        },
+        // The top bar's zone toggles (#809, zone_toggles.rs), anywhere in
+        // the window: Cmd+keypad 4 / 2 / 6 for the Left, Lower and Right
+        // zones, laid out as the keypad's arrows (Jason, 2026-12-15; Ctrl
+        // off macOS). Keypad keys only, so main-row Ctrl+2/4/6 stay with
+        // their pies. Extra keys, as they run a line with an argument; the
+        // tooltips name them (UIC-04), the buttons themselves show no key.
+        zone_key("Cmd+Numpad4", crate::window_pie::Zone::Left),
+        zone_key("Cmd+Numpad2", crate::window_pie::Zone::Lower),
+        zone_key("Cmd+Numpad6", crate::window_pie::Zone::Right),
+        // Over a Schematic, X arms the cut line (NG-184a, NG-240): the
+        // next left-drag cuts the wires it crosses.
+        Binding {
+            chord: "X".into(),
+            command: "operandi.graph.tool value:cut".into(),
+            scope: Scope {
+                panel: Panel::Schematic,
                 ..Scope::default()
             },
         },

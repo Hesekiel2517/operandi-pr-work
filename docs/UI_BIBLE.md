@@ -368,7 +368,14 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   Empty until hovered (a faint mouse); lit mouse plus arrow for each button
   and direction that drives it. Drag on it with a button and direction:
   that button and direction also drive this value; with Ctrl it replaces
-  what that button and direction drove. Click: Clear This / Clear All. The
+  what that button and direction drove. A left or right click opens the
+  haul menu: the six buttons and directions, ticked where they drive the
+  value (an unticked one moves the value to it, a ticked one takes it
+  off, the tool's own drag shows ticked and greyed), a separator, then
+  Clear This / Clear All, a separator, then Save Hauling as Default /
+  Load Default Hauling / Restore Factory Hauling (per tool, kept in the
+  data folder). Pointing at an unhauled value's row shows its faint
+  icon. [OP] (Jason 2026-12-14.) The
   cell's column is always reserved so rows don't shift. Fields with no haul
   owner show no cell. [OP] (Jason 2026-12-12, FreeHaul stage 2.)
   The Properties panel's keyable number rows have the same cell at the
@@ -408,6 +415,11 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   Duplicate and Paste placing, Pen, Tube and Path points). If the tool
   can't apply, the click changes nothing and the status line says why.
   [OP] (the maintainer, 2026-11-25.)
+- **UIC-329** Viewport clicks act on mouse down; buttons act on release.
+  A tool that acts on a click in a 3D view acts on mouse down; a toolbar
+  or panel button acts on release, so press-and-drag on a button still
+  works. (Built first for Bridge and Spike's applying click, UIC-78.)
+  [OP] (Jason 2026-12-15.)
 - **UIC-306** Grow and Shrink keep a transform tool live. While Move,
   Rotate, Scale or Transform is on, Grow (Shift+Up) and Shrink
   (Shift+Down) change the component selection without dropping the tool:
@@ -472,6 +484,17 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   plane, on the side of the plane's two positive axes, outside the ring,
   so a press on a circle never lands on a ring. Scale's circles and
   centre circle keep their place. [OP] (Same approval, GitHub #392.)
+- **UIC-328** Move cross: under the Action Centers whose centre the user
+  can move (Automatic and (none)), Move, Rotate, Scale and Transform draw
+  a small cyan 3D cross on the handle's centre square, one arm along each
+  handle axis, starting just outside the square and reaching a little
+  past it both ways. Dragging an arm moves the handle itself (the centre)
+  along that axis, never the model, snapping to the snap target's spot
+  along the axis when snapping is on. The centre square keeps its own
+  press; the arms win over the inner stretch of the axis lines they lie
+  on. Cyan sets it apart from the rest of the handle. [OP] (Jason
+  2026-12-14; an approved visual departure, made easier to see and grab
+  than the reference.)
 
 ## 8. Dialogs (command option boxes)
 
@@ -1484,3 +1507,5 @@ later rules in the same topic; never renumber an existing rule.
 
 UIC-325 · 7 Viewports · Items Over Card Memory.
 UIC-326 · 7 Viewports · Haul icon on number fields (FreeHaul).
+UIC-328 · 7 Viewports · Move cross on the transform handle's centre.
+UIC-329 · 7 Viewports · Viewport clicks act on mouse down; buttons on release.

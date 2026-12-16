@@ -34,6 +34,8 @@ pub(crate) enum BoardAction {
     /// A Properties edit of a layer (NE-01, NE-05).
     Layer(Box<operandi_core::shader_tree::Node>, bool),
     Refused(String),
+    /// Go into the level this layer opens (NG-153, One Schematic 5A).
+    Open(NodeId),
 }
 
 /// The board's right-click menu: Delete and Hide on a box; Add and Show
@@ -41,6 +43,7 @@ pub(crate) enum BoardAction {
 pub(crate) fn board_menu(
     response: &egui::Response,
     board: &Board,
+    tree: &operandi_core::shader_tree::ShaderTree,
     state: &BoardState,
     out: &mut Vec<BoardAction>,
 ) {
@@ -66,6 +69,16 @@ pub(crate) fn board_menu(
                 }
                 if ui.button("Hide Node").clicked() {
                     out.push(BoardAction::Edit(NodeEdit::Hide(vec![name.clone()])));
+                    ui.close();
+                }
+                // NG-153: Open goes into the level the box holds.
+                if let Some(layer) = crate::nodes::node_board_canvas::opens_level(tree, name)
+                    && ui
+                        .button("Open")
+                        .on_hover_text("Go into this level (or double-click the box's go-in mark)\noperandi.graph.openLevel")
+                        .clicked()
+                {
+                    out.push(BoardAction::Open(layer));
                     ui.close();
                 }
             }
@@ -387,6 +400,7 @@ impl Operandi {
         for a in actions {
             match a {
                 BoardAction::Refused(why) => self.status = why,
+                BoardAction::Open(layer) => self.schematic_go_into_layer(layer),
                 BoardAction::Layer(node, continuing) => self.replace_layer(*node, continuing),
                 // A drag's frames fold into one step (NE-16, UIC-226).
                 // A drag's frames fold into one step (NE-16, UIC-226):

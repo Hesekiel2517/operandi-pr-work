@@ -944,6 +944,8 @@ impl Operandi {
             } else {
                 Drag::Pan { last: at }
             }
+        } else if !self.uv_start_armed_tool(r, uv, at) {
+            Drag::Nothing
         } else if self.uv_tool_is(Tool::Tweak) {
             // UVT-131: press on a UV element and drag it; a press on a
             // clicked element's handles drags that one (UVT-Q13).
@@ -1048,6 +1050,24 @@ impl Operandi {
             self.uv_paint_at(r, uv, at, remove);
             Drag::Paint { remove }
         }
+    }
+
+    /// #1491, UIC-77 + UIC-329: a tool picked with Click to Start on is
+    /// only armed; the press in a UV view is its starting click, as a
+    /// press in a 3D view is, so the same drag then drives it. The click
+    /// lands on the UV plane. False when the click couldn't start it (the
+    /// status line says why).
+    fn uv_start_armed_tool(&mut self, r: Rect, uv: &UvView, at: Pos2) -> bool {
+        let Some(tool) = self.editor.armed_tool() else {
+            return true;
+        };
+        if !operandi_core::uv_pipe::runs_on_uvs(tool) || !self.uv_tool_live() {
+            return true;
+        }
+        self.run_ok(Command::ToolClick {
+            point: uv.to_uv(r, at).extend(0.),
+            plane: operandi_core::uv_pipe::UV_WORK_PLANE,
+        })
     }
 
     fn uv_begin_secondary_drag(&mut self, r: Rect, uv: &UvView, at: Pos2) -> Drag {
@@ -1532,11 +1552,24 @@ impl Operandi {
             self.select_uv_copy(id, hit, how);
             self.run(Command::EndSelection { cancel: false });
             if uv.double_click && !remove {
-                self.uv_island_double_click();
+                self.uv_island_double_click(Command::Selection(SelectionOperation::Connected));
             }
             return;
         }
         let hit = self.uv_hit(r, uv, p);
+        if !uv.double_click {
+            self.remember_polygon_click_seeds();
+        } else if !add
+            && !remove
+            && let Some((Component::Polygon(face), _)) = hit
+            && let Some(seeds) = self.take_polygon_click_seeds(id, face)
+        {
+            self.uv_island_double_click(Command::SelectPolygonIslands {
+                seeds,
+                uv_map: Some(map),
+            });
+            return;
+        }
         self.run(Command::BeginSelection);
         // The one selection-click path (AR-23), as in the 3D views.
         let before = (self.editor.scene.selection.mode == Mode::Edge)
@@ -1547,13 +1580,16 @@ impl Operandi {
             over_skipped_mesh: false,
         });
         self.run(Command::EndSelection { cancel: false });
+        if !uv.double_click {
+            self.finish_polygon_click();
+        }
         if let Some(before) = before {
             uv.edge_picks
                 .borrow_mut()
                 .record(map, &before, &self.editor.scene.selection, how, hit);
         }
         if uv.double_click && hit.is_some() && !remove {
-            self.uv_island_double_click();
+            self.uv_island_double_click(Command::Selection(SelectionOperation::Connected));
         }
     }
 
@@ -1562,10 +1598,10 @@ impl Operandi {
     /// (UVV-04). The first click was an ordinary click and its own undo
     /// step; the island is one more "Select Connected" step. With Shift
     /// both clicks add, so the island joins the selection.
-    fn uv_island_double_click(&mut self) {
+    fn uv_island_double_click(&mut self, command: Command) {
         // `run` turns Select Connected into Select UV Islands on the map
         // this view shows.
-        if self.run_ok(Command::Selection(SelectionOperation::Connected)) {
+        if self.run_ok(command) {
             // UIC-160: report the result of the command the gesture ran.
             let s = &self.editor.scene.selection;
             self.status = format!(

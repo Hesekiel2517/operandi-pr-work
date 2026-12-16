@@ -122,6 +122,19 @@ pub struct UiPreferences {
     /// Where Compact's Tool Properties popover was left and its size, in
     /// points: x, y, width, height (Jason, 2026-11-28). Not on the page.
     pub tool_properties_popover: Option<[i32; 4]>,
+    /// Schematic selection drags draw a lasso instead of a box (node graph
+    /// spec NG-162, `operandi.graph.tool`). Off by default: box.
+    pub graph_lasso: bool,
+    /// Schematic pages draw nodes compact: a name and bare dots, a node
+    /// expands on double-click (node graph spec NG-75,
+    /// `operandi.graph.display`). On by default (the spec's mockup).
+    pub graph_compact: bool,
+    /// The rig Schematic's flow runs top to bottom instead of left to
+    /// right (NG-44, `operandi.graph.orientation`).
+    pub rig_vertical: bool,
+    /// Schematic pages draw nodegraph port links (NG-127d,
+    /// `operandi.graph.portLinks`). On by default.
+    pub graph_port_links: bool,
 }
 
 /// A Never delay saved by test builds before Auto-Hide Tool Tabs: read as
@@ -147,6 +160,10 @@ impl Default for UiPreferences {
             compact_tooltip_ms: 250,
             stack_hold_ms: 350,
             tool_properties_popover: None,
+            graph_lasso: false,
+            graph_compact: true,
+            rig_vertical: false,
+            graph_port_links: true,
         }
     }
 }

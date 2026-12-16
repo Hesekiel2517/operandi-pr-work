@@ -19,7 +19,7 @@ pub(crate) enum Choose {
         name: String,
         format: operandi_core::interchange::ExportFormat,
     },
-    /// A PNG or JPEG picture for a Backdrop, starting in `folder`.
+    /// A picture starting in `folder`, with a filter chosen for its purpose.
     Image { folder: PathBuf },
     /// An IES photometry file for a photometric light (LP-PH-01).
     Photometry { folder: PathBuf },
@@ -335,7 +335,7 @@ pub(crate) fn start(request: Choose, purpose: Purpose) -> Pending {
             save,
             pick_folder,
         } => kit_file_panel(folder, name, title, &extensions, save, pick_folder),
-        request => scene_panel(request),
+        request => scene_panel(request, purpose),
     };
     Pending { purpose, future }
 }
@@ -369,7 +369,7 @@ fn kit_file_panel(
 
 /// The panel for scenes, models and the files items read; anything else
 /// goes on to `asset_panel`.
-fn scene_panel(request: Choose) -> Answer {
+fn scene_panel(request: Choose, purpose: Purpose) -> Answer {
     use rfd::AsyncFileDialog as D;
     let path = |h: Option<rfd::FileHandle>| h.map(|h| h.path().to_path_buf());
     match request {
@@ -414,15 +414,12 @@ fn scene_panel(request: Choose) -> Answer {
             Box::pin(async move { path(f.await) })
         }
         Choose::Image { folder } => {
-            let types: Vec<String> = ["png", "jpg", "jpeg"]
-                .iter()
-                .flat_map(|e| [e.to_string(), e.to_ascii_uppercase()])
-                .collect();
+            let (title, filter, types) = image_panel_options(purpose);
             save_or_pick(
                 D::new()
-                    .set_title("Load Backdrop Image")
+                    .set_title(title)
                     .set_directory(folder)
-                    .add_filter("PNG or JPEG picture", &types),
+                    .add_filter(filter, &types),
                 None,
             )
         }
@@ -497,6 +494,26 @@ fn scene_panel(request: Choose) -> Answer {
         }
         other => asset_panel(other),
     }
+}
+
+fn image_panel_options(purpose: Purpose) -> (&'static str, &'static str, Vec<String>) {
+    // Use the same picture formats as the Render window and name the
+    // operation in the title (UIC-81).
+    let supported = crate::image_viewer::LOAD_EXTENSIONS;
+    let (title, filter, extensions): (_, _, &[&str]) = match purpose {
+        Purpose::ShaderImage(_) => ("Load Image Map", "Pictures", supported),
+        Purpose::BackdropImage(_) => ("Load Backdrop Image", "Pictures", supported),
+        _ => (
+            "Load Backdrop Image",
+            "PNG or JPEG picture",
+            &["png", "jpg", "jpeg"],
+        ),
+    };
+    let types = extensions
+        .iter()
+        .flat_map(|e| [e.to_string(), e.to_ascii_uppercase()])
+        .collect();
+    (title, filter, types)
 }
 
 /// The panel for rigs, scripts, kits, node graphs, colour schemes,
@@ -959,6 +976,75 @@ impl crate::Operandi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_map_and_backdrop_pickers_offer_supported_formats() {
+        for (purpose, expected_title) in [
+            (Purpose::ShaderImage(1), "Load Image Map"),
+            (Purpose::BackdropImage(1), "Load Backdrop Image"),
+        ] {
+            let (title, _, extensions) = image_panel_options(purpose);
+            for ext in [
+                "png", "jpg", "jpeg", "tif", "tiff", "exr", "hdr", "tga", "bmp",
+            ] {
+                assert!(extensions.iter().any(|e| e == ext), "{purpose:?}: {ext}");
+                assert!(extensions.contains(&ext.to_ascii_uppercase()));
+            }
+            assert_eq!(title, expected_title);
+        }
+
+        let mut app = crate::Operandi::empty();
+        app.shading_add(operandi_core::shader_tree::NewLayer::ImageMap);
+        let layer = app.shading.selected[0];
+        app.camera.view = crate::camera::View::Front;
+        app.create_backdrop();
+        let backdrop = app.editor.scene.selection.item.unwrap();
+        let view = eframe::egui::Rect::from_min_size(
+            eframe::egui::Pos2::ZERO,
+            eframe::egui::vec2(800.0, 600.0),
+        );
+
+        use image::{DynamicImage, ImageBuffer, Rgba};
+        for (name, pixels) in [
+            (
+                "8-bit.tif",
+                DynamicImage::ImageRgba8(ImageBuffer::from_pixel(2, 2, Rgba([255, 0, 0, 255]))),
+            ),
+            (
+                "16-bit.tiff",
+                DynamicImage::ImageRgba16(ImageBuffer::from_pixel(
+                    2,
+                    2,
+                    Rgba([0, u16::MAX, 0, u16::MAX]),
+                )),
+            ),
+            (
+                "float.exr",
+                DynamicImage::ImageRgba32F(ImageBuffer::from_pixel(
+                    2,
+                    2,
+                    Rgba([0.0, 0.0, 1.0, 1.0]),
+                )),
+            ),
+        ] {
+            let path = app.environment.paths().data_root().join(name);
+            pixels.save(&path).unwrap();
+            app.chosen(Purpose::ShaderImage(layer), path.clone());
+            let scene = &app.editor.scene;
+            let clip = scene
+                .image(scene.shader_tree.layer_image(layer).unwrap())
+                .unwrap();
+            assert_eq!(Path::new(&clip.path), path.as_path(), "{name}");
+            let texture = crate::gpu_scene::load_image(Path::new(&clip.path));
+            assert_eq!(texture.rgba, pixels.to_rgba8().into_raw(), "{name}");
+
+            app.chosen(Purpose::BackdropImage(backdrop), path);
+            let (frame, placeholders) = app.backdrop_frame(view);
+            assert!(placeholders.is_empty(), "{name}");
+            assert_eq!(frame.items.len(), 1, "{name}");
+            assert_eq!(frame.items[0].pixels.rgba, texture.rgba, "{name}");
+        }
+    }
 
     #[test]
     fn a_backdrop_chosen_outside_the_project_uses_a_copy_and_undo_keeps_it() {

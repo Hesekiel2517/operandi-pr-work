@@ -21,7 +21,51 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = RIG_CLAY_VERSION;
+const CURRENT_VERSION: u32 = GRAPH_PORTS_VERSION;
+
+/// Version 135: nodegraph ports on the rig (`Rig::graph_ports`,
+/// graph_ports.rs, NG-64). Older builds refuse the unknown field; a scene
+/// without any keeps its older number.
+const GRAPH_PORTS_VERSION: u32 = 135;
+
+fn has_graph_ports(scene: &Scene) -> bool {
+    !scene.animation.rig.graph_ports.is_empty()
+}
+
+/// Version 134: item nodes' mapped channels on the rig (`Rig::node_maps`,
+/// rig_node_maps.rs, NG-17a). Older builds refuse the unknown field; a
+/// scene without any keeps its older number.
+const NODE_MAPS_VERSION: u32 = 134;
+
+fn has_node_maps(scene: &Scene) -> bool {
+    !scene.animation.rig.node_maps.is_empty()
+}
+
+/// Version 133: a normal output's Normal Space (World, Camera, Image
+/// Generation). Older builds refuse the unknown field, a clean refusal;
+/// a scene without it keeps its older number.
+const NORMAL_SPACE_VERSION: u32 = 133;
+
+fn has_normal_space(scene: &Scene) -> bool {
+    let outputs = &scene.shader_tree.outputs;
+    outputs.values().any(|s| s.needs_v133())
+}
+
+/// Version 132: Weight Map Falloff items on Mesh Stack operations
+/// (meshop_weight_map_falloff.rs, #1376).
+const WEIGHT_MAP_FALLOFF_VERSION: u32 = 132;
+
+fn has_weight_map_falloffs(scene: &Scene) -> bool {
+    scene.has_weight_map_falloffs()
+}
+
+/// Version 131: a Noise falloff's Type (falloff_noise_type.rs). Only a
+/// type other than Smooth needs it; an older build would read Smooth.
+const NOISE_TYPE_VERSION: u32 = 131;
+
+fn has_noise_types(scene: &Scene) -> bool {
+    crate::deformers::falloff_noise_type::scene_has_noise_types(scene)
+}
 
 /// Version 130: stable polygon identities and Auto Rig Clay regions.
 const RIG_CLAY_VERSION: u32 = 130;
@@ -1452,7 +1496,12 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 32] = [
+    let checks: [(VersionCheck, u32); 37] = [
+        (has_graph_ports, GRAPH_PORTS_VERSION),
+        (has_node_maps, NODE_MAPS_VERSION),
+        (has_normal_space, NORMAL_SPACE_VERSION),
+        (has_weight_map_falloffs, WEIGHT_MAP_FALLOFF_VERSION),
+        (has_noise_types, NOISE_TYPE_VERSION),
         (has_rig_clay, RIG_CLAY_VERSION),
         (has_rig_schemes, RIG_SCHEMES_VERSION),
         (has_rig_modules, RIG_MODULES_VERSION),
@@ -2138,6 +2187,8 @@ fn settle_document(
     keep_broken_polygons: bool,
 ) -> Result<(Scene, Option<crate::preset::PresetHeader>)> {
     let mut scene = doc.scene;
+    // Channels dragged onto Schematic pages (#54) become mapped outputs.
+    crate::rigging::rig_node_maps::adopt_page_channels(&mut scene);
     // First, so everything below reads the angles as they were saved.
     if doc.version < XYZ_FIRST_VERSION {
         scene.xyz_items_to_x_first();
@@ -2240,6 +2291,31 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < GRAPH_PORTS_VERSION && has_graph_ports(&doc.scene) {
+        return Err(format!(
+            "Nodegraph ports require native version {GRAPH_PORTS_VERSION}"
+        ));
+    }
+    if doc.version < NODE_MAPS_VERSION && has_node_maps(&doc.scene) {
+        return Err(format!(
+            "Mapped Schematic channels require native version {NODE_MAPS_VERSION}"
+        ));
+    }
+    if doc.version < NORMAL_SPACE_VERSION && has_normal_space(&doc.scene) {
+        return Err(format!(
+            "A normal output's Normal Space requires native version {NORMAL_SPACE_VERSION}"
+        ));
+    }
+    if doc.version < WEIGHT_MAP_FALLOFF_VERSION && has_weight_map_falloffs(&doc.scene) {
+        return Err(format!(
+            "Weight Map Falloffs require native version {WEIGHT_MAP_FALLOFF_VERSION}"
+        ));
+    }
+    if doc.version < NOISE_TYPE_VERSION && has_noise_types(&doc.scene) {
+        return Err(format!(
+            "Noise falloff types require native version {NOISE_TYPE_VERSION}"
+        ));
+    }
     if doc.version < RIG_CLAY_VERSION && has_rig_clay(&doc.scene) {
         return Err(format!(
             "Rig Clay requires native version {RIG_CLAY_VERSION}"

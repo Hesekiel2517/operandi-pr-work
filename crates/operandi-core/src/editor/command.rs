@@ -257,11 +257,15 @@ pub enum Command {
     /// as its own undo step and keep the tool live from the result (Jason,
     /// 2026-11-03). Nothing to record is not an error.
     CommitTransformStep,
+    /// Commit a 3D handle drag and keep its values editable in Tool Properties.
+    CommitViewportTransformStep,
     /// HM-02: Shift-drag with a transform tool takes up the drag just
     /// committed again, so its values keep growing instead of starting from
     /// zero. Nothing to continue (no drag yet, or the scene changed since)
     /// is not an error: the drag then starts fresh.
     ContinueTransformStep,
+    /// Refine the most recent 3D transform drag from its original base.
+    AdjustTransformStep(Parameters),
     /// HM-06 in Vertex/Edge/Polygon mode: copy the whole polygons the
     /// selection covers into the same mesh and select the copy, so a
     /// transform tool then moves the copy and leaves the original.
@@ -731,6 +735,12 @@ pub enum Command {
         face: u32,
         add: bool,
     },
+    /// Expand the polygon seeds picked before a double-click replaced them.
+    /// A UV map makes connectivity follow UV seams.
+    SelectPolygonIslands {
+        seeds: Box<crate::Selection>,
+        uv_map: Option<String>,
+    },
     SelectPolygonSet(String),
     /// SEL-081 Assign Selection Set: save the current Vertex, Edge or
     /// Polygon selection of the active mesh under a name (adds to an
@@ -811,7 +821,7 @@ pub enum Command {
     SpinQuads,
     /// MP-C08 one-shot Align of an explicitly selected adjacent quad pair.
     AlignPolygons,
-    /// MP-C04 one-shot Triple on the explicit polygon selection.
+    /// MP-C04 one-shot Triple on the selected polygons, or the whole mesh.
     Triple,
     /// MP-C10 one-shot Remove of the explicit polygon selection.
     RemovePolygons,
@@ -1012,7 +1022,7 @@ pub enum Command {
     SolidDrill(crate::DrillOptions),
     /// DRILL-01..27 Axis Drill (`poly.drill`) of the active mesh.
     AxisDrill(crate::DrillOptions),
-    /// CEN-01..04 Center (`vert.center`) on the world axes that are on.
+    /// CEN-01..04 Center (`vert.center`) on the selected work plane or world axes.
     CenterSelection([bool; 3]),
     /// M3 Vertex command rows (MV-C04..C15) on the selected points.
     VertexCommand(crate::VertexCommand),

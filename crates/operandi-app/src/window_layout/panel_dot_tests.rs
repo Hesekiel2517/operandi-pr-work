@@ -7,6 +7,10 @@ use crate::*;
 use operandi_layout::{Pane, Side};
 
 const SIZE: Vec2 = vec2(1440., 900.);
+/// Distance from the mode bar's left edge to a spot (around Falloff and
+/// Symmetry in the default layout at `SIZE`) whose button has no right-click
+/// menu of its own, so only the bar's dock menu opens there.
+const MODE_BAR_PLAIN_X: f32 = 560.;
 
 /// One frame with these events and modifiers held.
 fn frame(
@@ -356,7 +360,11 @@ fn panel_header_menu_floats_and_docks_at_existing_work_area_edges() {
 fn mode_bar_menu_only_offers_top_and_bottom() {
     let (mut a, ctx) = one_view();
     let row = a.layouts.mode_bar_rect.unwrap();
-    let out = right_click_panel(&mut a, &ctx, row.center());
+    // Not the row's centre: since the mode buttons lost their key hints,
+    // Mesh Constraint sits there, and its own right-click pop-up covers the
+    // bar's dock menu.
+    let at = pos2(row.left() + MODE_BAR_PLAIN_X, row.center().y);
+    let out = right_click_panel(&mut a, &ctx, at);
     for label in ["Float Panel", "Float Tab", "Dock at Left", "Dock at Right"] {
         assert!(menu_label(&out, label).is_none(), "unexpected {label}");
     }
@@ -2282,6 +2290,9 @@ fn docking_side_column_collapse_restores_its_width() {
         let root = data_root();
         let ctx = Context::default();
         let mut a = launch(&root, &ctx);
+        // The bottom bar's row holds the message line here; the bar ships
+        // at the top (Jason, 2026-12-14).
+        a.dock_mode_bar(true);
         idle(&mut a, &ctx);
         let before: Vec<Rect> = [Pane::Toolbox, Pane::ToolProperties, Pane::Items]
             .into_iter()
@@ -2417,6 +2428,9 @@ fn top_bar_collapses_to_a_thin_line() {
     let root = data_root();
     let ctx = Context::default();
     let mut a = launch(&root, &ctx);
+    // With the mode bar at the bottom (it ships at the top since Jason,
+    // 2026-12-14).
+    a.dock_mode_bar(true);
     idle(&mut a, &ctx);
     assert!(a.layouts.mode_bar_bottom);
     let logo = a.layouts.logo_rect.unwrap();

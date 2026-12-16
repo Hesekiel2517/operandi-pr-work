@@ -23,6 +23,10 @@ pub(crate) mod default_key_commands;
 #[cfg(test)]
 pub(crate) mod doors_tests;
 #[cfg(test)]
+pub(crate) mod field_sweep_tests;
+#[cfg(test)]
+pub(crate) mod guide_commands_tests;
+#[cfg(test)]
 pub(crate) mod guide_menus_tests;
 #[cfg(test)]
 pub(crate) mod guide_python_tests;

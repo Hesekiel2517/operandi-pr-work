@@ -5,6 +5,7 @@
 pub(crate) mod button_variants;
 #[cfg(test)]
 pub(crate) mod button_variants_tests;
+pub(crate) mod diagnostics_window;
 pub(crate) mod dialog_place;
 pub(crate) mod falloff_curve_ui;
 pub(crate) mod floating;
@@ -19,6 +20,7 @@ pub(crate) mod form_editor_tests;
 pub(crate) mod form_icons;
 #[cfg(test)]
 pub(crate) mod form_icons_tests;
+pub(crate) mod haul_panels;
 pub(crate) mod layout;
 pub(crate) mod layout_keys;
 #[cfg(test)]
@@ -82,6 +84,9 @@ pub(crate) mod toolbar_mode_tests;
 #[cfg(test)]
 pub(crate) mod toolbar_width_tests;
 pub(crate) mod toolbox;
+pub(crate) mod toolbox_flick;
+#[cfg(test)]
+pub(crate) mod toolbox_flick_tests;
 pub(crate) mod toolbox_form;
 #[cfg(test)]
 pub(crate) mod toolbox_form_tests;
@@ -99,6 +104,7 @@ pub(crate) mod workbench;
 #[cfg(test)]
 pub(crate) mod workbench_tests;
 pub(crate) mod workspace;
+pub(crate) mod zone_menu;
 pub(crate) mod zone_toggles;
 #[cfg(test)]
 pub(crate) mod zone_toggles_tests;

@@ -81,6 +81,7 @@ impl Editor {
         swap(&mut a.session.ellipsoid, &mut b.session.ellipsoid);
         swap(&mut a.session.shape, &mut b.session.shape);
         swap(&mut a.session.cone, &mut b.session.cone);
+        swap(&mut a.session.primitive_mesh, &mut b.session.primitive_mesh);
         // Ids and caches of this scene's items and elements.
         swap(
             &mut a.session.gesture_partners,
@@ -189,6 +190,7 @@ fn every_field_is_sorted(e: Editor) {
         revision: _,
         symmetry_note: _,
         boolean_note: _,
+        mesh_cleanup_counts: _,
         drill_note: _,
         command_note: _,
         skipped_meshes_note: _,
@@ -245,6 +247,7 @@ fn every_session_field_is_sorted(t: crate::ToolSession) {
         ellipsoid: _,
         shape: _,
         cone: _,
+        primitive_mesh: _,
         pen_draft: _,
         solid_sketch: _,
         // Shared: a cache matched by content, and bookkeeping of the

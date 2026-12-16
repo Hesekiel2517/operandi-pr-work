@@ -81,9 +81,10 @@ pub use align_tools::{
 };
 #[allow(unused_imports)]
 pub use curve_tools::{
-    contour, curve_boolean, curve_commands, curve_convert, curve_edit, curve_fit, curve_ops,
-    curves, patch, patch_live, path_tools, pen, pen_interactive, sketch, sketch_extrude,
-    solid_sketch_editor, solid_sketch_store, solid_sketch_symmetry, text, topology_pen,
+    contour, curve_boolean, curve_commands, curve_convert, curve_edge_pieces, curve_edit,
+    curve_fit, curve_ops, curves, patch, patch_live, path_tools, pen, pen_interactive, sketch,
+    sketch_extrude, solid_sketch_editor, solid_sketch_store, solid_sketch_symmetry, text,
+    topology_pen,
 };
 mod commands;
 #[allow(unused_imports)]
@@ -113,6 +114,8 @@ pub use meshops::meshop_cable_sim;
 pub use meshops::meshop_python;
 #[allow(unused_imports)]
 pub use meshops::meshop_python_data;
+// Its own line: the app and tests name WeightMapFalloff (#1376).
+pub use meshops::meshop_weight_map_falloff;
 #[allow(unused_imports)]
 pub use meshops::volume_stack;
 #[allow(unused_imports)]
@@ -121,8 +124,8 @@ pub use meshops::{
     mesh_stack_editor, mesh_stack_items, mesh_stack_selection, mesh_stack_tools, meshop_cage,
     meshop_cage_commands, meshop_conditional_loop, meshop_curve_source, meshop_deformer_influence,
     meshop_lattice, meshop_screw, meshop_selection, meshop_selection_items, meshop_tool_chain,
-    meshop_tool_pipe, meshop_types, meshop_uv_transform, meshop_wrap, procedural, screw_parts,
-    script_mesh, splat_stack,
+    meshop_tool_pipe, meshop_transform_effector, meshop_types, meshop_uv_transform, meshop_wrap,
+    procedural, screw_parts, script_mesh, splat_stack,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{
@@ -137,9 +140,8 @@ pub(crate) use meshops::{
     meshop_primitive_slice, meshop_push_influence, meshop_radial_sweep, meshop_rotate_effector,
     meshop_scene, meshop_set_edge_weight, meshop_set_rgb, meshop_set_seam,
     meshop_set_vertex_normals, meshop_set_weight, meshop_spline_deformer, meshop_text,
-    meshop_thicken, meshop_transform_effector, meshop_twist, meshop_uv_flip, meshop_uv_relax,
-    meshop_uv_to_mesh, meshop_uv_unwrap_relax, meshop_vertex_map_common, primitive_ops,
-    screw_heads, screw_marks,
+    meshop_thicken, meshop_twist, meshop_uv_flip, meshop_uv_relax, meshop_uv_to_mesh,
+    meshop_uv_unwrap_relax, meshop_vertex_map_common, primitive_ops, screw_heads, screw_marks,
 };
 mod scene_items;
 pub use clipboard::{Clipboard, PastePlacement};
@@ -252,7 +254,7 @@ pub use materials::{
 };
 pub mod subdivision;
 pub use polygon::*;
-mod nodes;
+pub mod nodes;
 #[allow(unused_imports)]
 pub use nodes::{
     graph_view, node_graph, node_graph_reader, node_material, node_view, node_view_board,
@@ -294,7 +296,7 @@ pub use editor_color::EditorColor;
 pub use polygon_part::*;
 pub use polygon_unify::*;
 pub use tag_selection::{TagRegion, TagSelection};
-mod rigging;
+pub mod rigging;
 #[allow(unused_imports)]
 pub use rigging::{
     acs3_biped, acs3_controllers, acs3_ik, acs3_ikfk, acs3_links, acs3_panels, acs3_spline_spine,

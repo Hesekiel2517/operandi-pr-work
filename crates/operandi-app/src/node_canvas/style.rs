@@ -285,6 +285,15 @@ pub(crate) struct PaintStyle {
     /// The wire being drawn goes under the wires and boxes instead of on
     /// top (the board).
     pub drag_under: bool,
+    /// Each wire carries an arrowhead at its middle (NG-130a).
+    pub wire_arrows: bool,
+    /// Ports without a wire are drawn as hollow outlines (NG-111); off,
+    /// every dot is filled.
+    pub hollow_unwired: bool,
+    /// The fill and border of label pills drawn outside a box (the port
+    /// fan's, NG-94).
+    pub pill_fill: Color32,
+    pub pill_border: Color32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -320,6 +329,18 @@ pub(crate) struct CanvasStyle {
     /// the pointer has taken it, so the level may apply the move only on
     /// `MoveEnded`.
     pub preview_move: bool,
+    /// Dragging a selected box moves every selected box; Shift+drag also
+    /// moves the boxes it feeds, Cmd+Shift+drag those that feed it
+    /// (NG-210, NG-210a). Off: only the box under the pointer moves.
+    pub group_moves: bool,
+    /// A middle-button drag the navigation leaves free draws the cut line
+    /// (NG-184a) instead of panning.
+    pub middle_cuts: bool,
+    /// Which way data flows (NG-44, NG-71): the fixed sides of expanded
+    /// boxes' fans and stubs, and which side wins near a diagonal.
+    pub orientation: super::dots::Orientation,
+    /// Hovering a compact box shows its port fan (NG-78).
+    pub port_fan: bool,
     pub paint: PaintStyle,
 }
 
@@ -374,6 +395,10 @@ const PAINT: PaintStyle = PaintStyle {
     drag_curve: true,
     drag_width: None,
     drag_under: false,
+    wire_arrows: false,
+    hollow_unwired: false,
+    pill_fill: Color32::from_gray(24),
+    pill_border: Color32::from_gray(90),
 };
 
 impl Default for CanvasStyle {
@@ -396,6 +421,10 @@ impl Default for CanvasStyle {
             keys: KeyFocus::Hovered,
             escape_cancels: false,
             preview_move: false,
+            group_moves: false,
+            middle_cuts: false,
+            orientation: super::dots::Orientation::Horizontal,
+            port_fan: false,
             paint: PAINT,
         }
     }

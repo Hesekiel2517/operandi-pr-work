@@ -12,7 +12,8 @@
 //!   quads around a centre point back into one quad and (Flat off) undoes the
 //!   Catmull-Clark move of the corners.
 //! * **Center** (`vert.center`, CEN-01..04): moves the selected elements so
-//!   their world bounding-box centre sits at 0 on the chosen axes.
+//!   their bounding-box centre sits at 0 on the chosen axes of the fixed
+//!   work plane or world.
 //!
 //! The geometry functions take a mesh and return a new one; the `Editor`
 //! methods at the end publish them as one undo step each.
@@ -1913,10 +1914,10 @@ fn uv_continuous(mesh: &Mesh, faces: &[usize]) -> bool {
 // Center
 // ---------------------------------------------------------------------------
 
-/// CEN-01..03: move `points` (every used point when empty) so their world
-/// bounding-box centre is 0 on the `axes` that are on. `world` is the mesh
-/// item's world matrix.
-pub fn center_points(mesh: &Mesh, world: DMat4, points: &[u32], axes: [bool; 3]) -> Result<Mesh> {
+/// CEN-01..03: move `points` (every used point when empty) so their
+/// bounding-box centre is 0 on the `axes` that are on. `frame` maps mesh
+/// points into the coordinate system in which the bounds are measured.
+pub fn center_points(mesh: &Mesh, frame: DMat4, points: &[u32], axes: [bool; 3]) -> Result<Mesh> {
     let points: Vec<u32> = if points.is_empty() {
         let used = mesh.used_points();
         (0..mesh.vertices.len() as u32)
@@ -1931,14 +1932,14 @@ pub fn center_points(mesh: &Mesh, world: DMat4, points: &[u32], axes: [bool; 3])
     let mut lo = DVec3::INFINITY;
     let mut hi = DVec3::NEG_INFINITY;
     for &v in &points {
-        let w = world.transform_point3(
+        let p = frame.transform_point3(
             *mesh
                 .vertices
                 .get(v as usize)
                 .ok_or("A selected point no longer exists")?,
         );
-        lo = lo.min(w);
-        hi = hi.max(w);
+        lo = lo.min(p);
+        hi = hi.max(p);
     }
     let centre = (lo + hi) / 2.;
     let mask = DVec3::new(
@@ -1946,12 +1947,11 @@ pub fn center_points(mesh: &Mesh, world: DMat4, points: &[u32], axes: [bool; 3])
         f64::from(u8::from(axes[1])),
         f64::from(u8::from(axes[2])),
     );
-    let world_delta = -centre * mask;
-    let inverse = world.inverse();
+    let inverse = frame.inverse();
     if !inverse.is_finite() {
         return Err("Center: the item's transform can't be inverted".into());
     }
-    let local = inverse.transform_vector3(world_delta);
+    let local = inverse.transform_vector3(-centre * mask);
     let mut out = mesh.clone();
     let mut moved = BTreeSet::new();
     for &v in &points {
@@ -2236,7 +2236,7 @@ impl crate::Editor {
         )
     }
 
-    /// CEN-01..04 Center on the chosen world axes, one undo step.
+    /// CEN-01..04 Center on the chosen axes of the work plane or world.
     pub(crate) fn center_selection(&mut self, axes: [bool; 3]) -> Result<()> {
         let item = self.edge_insert_target("Center")?;
         let selection = &self.scene.selection;
@@ -2260,8 +2260,9 @@ impl crate::Editor {
             }
         };
         let world = self.scene.world_matrix(item)?;
+        let frame = self.scene.workplane_origin_frame().inverse() * world;
         let mesh = &self.scene.active().ok_or("Select a mesh")?.mesh;
-        let out = center_points(mesh, world, &points, axes)?;
+        let out = center_points(mesh, frame, &points, axes)?;
         if out == **mesh {
             return Ok(());
         }
@@ -2280,11 +2281,13 @@ impl crate::Editor {
 /// the Method and reuse the rest.
 pub enum SubdividePreset {}
 impl crate::PresetKey for SubdividePreset {
+    const NAME: &str = "SubdividePreset";
     type Value = SubdivideOptions;
 }
 
 /// UnSubdivide's last-used options (SUB-40).
 pub enum UnsubdividePreset {}
 impl crate::PresetKey for UnsubdividePreset {
+    const NAME: &str = "UnsubdividePreset";
     type Value = UnsubdivideOptions;
 }

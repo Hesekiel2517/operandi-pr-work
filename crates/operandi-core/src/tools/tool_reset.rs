@@ -30,6 +30,10 @@ impl Editor {
             .session
             .active_task()
             .ok_or("No tool is active, so there is nothing to reset")?;
+        // TLM-10: the reset values are what the tool remembers now.
+        if let ActiveTask::Live(tool) = task {
+            self.forget_live(tool);
+        }
         let own = match task {
             ActiveTask::Cone => {
                 let mut staged = self.clone();
@@ -86,6 +90,13 @@ impl Editor {
             .ok_or_else(|| format!("{} could not be reset", tool.label()))?
             .params
             .clone();
+        if let Some(shown) = self.transform_field_params() {
+            return if factory == *shown {
+                Ok(())
+            } else {
+                self.dispatch(Command::AdjustTransformStep(factory))
+            };
+        }
         if factory == live.params {
             return Ok(());
         }

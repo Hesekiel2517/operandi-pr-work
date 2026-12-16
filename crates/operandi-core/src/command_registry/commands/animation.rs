@@ -583,19 +583,134 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.rig.schematicArrange workspace:40"),
-    script("operandi.rig.schematicChannels", Items, "Shows channels on a Schematic workspace as ports of their items, putting items not on it yet at the drop (#54: channels dragged from Properties).")
+    script("operandi.rig.schematicChannels", Items, "Maps channels on their items' Schematic nodes, putting items not on the workspace yet at the drop (#54, NG-177: channels dragged from Properties).")
         .on_editor(
-            "Show channels as ports on a workspace, one undo step: each channel's item comes onto the page (at at:, else arranged below) and keeps the channel as an input and output port, wired or not.",
+            "Map channels on their items' nodes, one undo step: each channel's item comes onto the page (at at:, else arranged below) and the channel is mapped as an output (as:input for an input), the same on every page. Channels already shown there are left as they are.",
             &[
             jreq("workspace", "integer", "The workspace id."),
             jreq("channels", "string", "item:name pairs, comma-separated: 3:pos.X,3:rot.Y."),
             jopt("at", "string", "x/y on the page for items not on it yet."),
+            jopt("as", "string", "output (the default) or input."),
         ],
             crate::schematic_pages::run,
         )
         .undo()
         .operandi()
         .example("operandi.rig.schematicChannels workspace:40 channels:3:pos.X at:40/60"),
+    script("operandi.graph.map", Items, "Maps a channel on an item's node as an input or an output, or unmaps it (node graph, NG-17a; rig level for now).")
+        .on_editor(
+            "Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. The mapping is the node's, the same on every Schematic page. Refused with the reason when it would loop, is already mapped, or would remove a locked wire.",
+            &[
+            jopt("level", "string", "The graph level; only rig for now (the default)."),
+            jreq("node", "string", "The item node: item:<id>."),
+            jreq("channel", "string", "The channel: pos, pos.X, world, or a user channel's name."),
+            jreq("as", "string", "input, output or none."),
+        ],
+            crate::rigging::rig_node_maps::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.map node:item:3 channel:pos as:input"),
+    script("operandi.graph.ngPortAdd", Items, "Makes a nodegraph port from an output and places its receiving instance on a Schematic workspace (node graph, NG-64, NG-188; rig level for now).")
+        .on_editor(
+            "Make a nodegraph port, one undo step: it carries the value of node's output channel and is drawn at at on the workspace. The name defaults to the source's node and channel; scope is local (the default) or global. Refused when the output already feeds a port, the name is taken, or the output doesn't exist.",
+            &[
+            jreq("workspace", "integer", "The workspace id."),
+            jreq("node", "string", "The source node: item:<id> or piece:<id>."),
+            jreq("channel", "string", "The source output channel."),
+            jopt("name", "string", "The port's name, unique on the level."),
+            jopt("scope", "string", "local (the default) or global."),
+            jreq("at", "string", "Where the instance goes on the page: x/y."),
+        ],
+            crate::rigging::graph_ports::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.ngPortAdd workspace:40 node:item:3 channel:pos.X name:Height scope:global at:200/80"),
+    script("operandi.graph.ngPortMove", Items, "Moves a nodegraph port's instance on a Schematic workspace (node graph, NG-65).")
+        .on_editor(
+            "Move the port's instance on the workspace to at, one undo step. Never changes a result.",
+            &[
+            jreq("port", "integer", "The port id."),
+            jopt("instance", "integer", "Which instance (0, the receiving one, by default)."),
+            jreq("at", "string", "The new place: x/y."),
+        ],
+            crate::rigging::graph_ports::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.ngPortMove port:52 instance:1 at:240/80"),
+    script("operandi.graph.ngPortPlace", Items, "Places a giving instance of a nodegraph port on a Schematic workspace, feeding inputs (node graph, NG-189).")
+        .on_editor(
+            "Place a giving instance of the port at at on the workspace, one undo step; feeds lists the inputs it stands for (each also needs its ordinary wire from the port's source, NG-67). Refused for the source's own node or a missing input.",
+            &[
+            jreq("port", "integer", "The port id."),
+            jreq("workspace", "integer", "The workspace id."),
+            jreq("at", "string", "Where the instance goes on the page: x/y."),
+            jopt("feeds", "string", "Inputs it feeds, node|channel, comma-separated: piece:7|A."),
+        ],
+            crate::rigging::graph_ports::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.ngPortPlace port:52 workspace:40 at:300/120 feeds:piece:7|A"),
+    script("operandi.graph.ngPortFeed", Items, "Adds inputs to a nodegraph port's giving instance (node graph, NG-189).")
+        .on_editor(
+            "Add inputs the giving instance feeds, one undo step (each also needs its ordinary wire from the port's source). Refused on the receiving instance.",
+            &[
+            jreq("port", "integer", "The port id."),
+            jreq("instance", "integer", "The giving instance."),
+            jreq("feeds", "string", "Inputs, node|channel, comma-separated."),
+        ],
+            crate::rigging::graph_ports::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.ngPortFeed port:52 instance:1 feeds:piece:9|B"),
+    script("operandi.graph.ngPortUnplace", Items, "Removes a nodegraph port's giving instance (node graph, NG-189).")
+        .on_editor(
+            "Remove the giving instance, one undo step; its wires are removed separately. Refused on the receiving instance (delete the port instead).",
+            &[
+            jreq("port", "integer", "The port id."),
+            jreq("instance", "integer", "The giving instance."),
+        ],
+            crate::rigging::graph_ports::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.ngPortUnplace port:52 instance:1"),
+    script("operandi.graph.ngPortRemove", Items, "Deletes a nodegraph port and all its instances (node graph, NG-69).")
+        .on_editor(
+            "Delete the port and its instances, one undo step.",
+            &[jreq("port", "integer", "The port id.")],
+            crate::rigging::graph_ports::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.ngPortRemove port:52"),
+    script("operandi.graph.ngPortSet", Items, "Renames a nodegraph port or changes its scope (node graph, NG-64, NG-66).")
+        .on_editor(
+            "Change the port's name or scope, one undo step. Refused when the name is empty or taken.",
+            &[
+            jreq("port", "integer", "The port id."),
+            jopt("name", "string", "The new name, unique on the level."),
+            jopt("scope", "string", "local or global."),
+        ],
+            crate::rigging::graph_ports::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.ngPortSet port:52 name:Height scope:global"),
+    script("operandi.graph.ngPorts", Items, "Reads the rig level's nodegraph ports as JSON (node graph, NG-64).")
+        .on_editor(
+            "Read the nodegraph ports: id, name, global, source node and channel, and instances (workspace, x, y, receiving).",
+            &[],
+            crate::rigging::graph_ports::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.graph.ngPorts"),
     script("operandi.rig.schematicPlace", Items, "Puts nodes on a Schematic workspace or moves them there (SC-10, SC-91); nodes given without a place arrive arranged.")
         .on_editor(
             "Place nodes on a workspace, one undo step: place puts each key at x/y (moving it if it is there already, marked as moved by hand unless pinned:false); nodes adds keys not on the page yet, arranged together below what is there (SC-60). Never changes the items or pieces.",
