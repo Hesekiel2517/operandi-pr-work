@@ -51,6 +51,18 @@ fixtures for worker kits.
 | [`examples/kits/snapshot_preview`](https://github.com/operandi3d/operandi/tree/main/examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
 | [`fixtures/kits/reference_demo`](https://github.com/operandi3d/operandi/tree/main/fixtures/kits/reference_demo) | A hand-written reference-style kit for `operandi.kit.check`. |
 
+## Licence for your kit
+
+Your kit can use any licence you choose, open or closed, free or paid.
+The kit SDK (the Kit API headers, the Python `operandi` module, these
+pages and the example kits) is under the MIT licence, so you can copy
+from it freely; keep the MIT notice with anything you copy. Operandi
+itself is GPL with a kit exception: a kit that uses only the documented
+kit interface doesn't have to be GPL. The details are in
+[LICENSE-SDK](https://github.com/operandi3d/operandi/blob/main/LICENSE-SDK)
+and
+[KIT-EXCEPTION](https://github.com/operandi3d/operandi/blob/main/KIT-EXCEPTION).
+
 Contributors working on Operandi itself will find where kits live in the
 code, and the rules kits are built on, in
 [docs/KITS.md](https://github.com/operandi3d/operandi/blob/main/docs/KITS.md).

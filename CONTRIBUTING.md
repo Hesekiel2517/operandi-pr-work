@@ -113,6 +113,18 @@ Blender-derived files described below, keep it. In practice:
 - Nobody, the maintainer included, can take your work closed-source.
   Everyone gets it on the same terms.
 
+Two additions apply to every contribution:
+
+- **The kit SDK is MIT.** Changes to the paths listed in
+  [LICENSE-SDK](LICENSE-SDK) (the Kit API headers and crate, the Python
+  `operandi` module's `operandi.py`, example kits, kit fixtures and the
+  kit and scripting docs) come in under the MIT licence, so kit authors
+  can copy them into kits under any licence.
+- **The Kit Exception.** Your GPL contribution also carries the
+  [Operandi Kit Exception](KIT-EXCEPTION): a kit that talks to Operandi
+  only through the public kit interface may use any licence, closed
+  source included. Operandi itself, and any change to it, stays GPL.
+
 If you can't agree to this, please open an issue describing your idea
 instead of sending code.
 
