@@ -314,6 +314,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   view, or where it was last left until you quit, and closes when Channel
   Haul is dropped; a Space-opened popover stays open. The status line
   reads "Channel Haul [Snap: ON/OFF]". [OP] (the maintainer, 2026-12-16.)
+  The Channel Haul panel is about 30% narrower than Mini Properties and
+  see-through (60% opaque by default, set in Preferences > Display > Tool
+  Handles > Channel Haul > Panel Opacity); in each row the mark and name
+  sit left and the value right. [OP] (the maintainer, 2026-12-16, later.)
 
 ## 7. Viewports, windows, drag and drop
 
@@ -393,7 +397,7 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   row's left edge; there it gives the row's channels to Channel Haul, as
   the Channels panel's Haul column does. [OP] (Jason 2026-12-13.)
   The cell shows only on picked rows (click a row's name; Shift for a
-  range, Ctrl to toggle) or on rows that already drive a value, so picking
+  range, Ctrl to toggle; Cmd toggles too on a Mac) or on rows that already drive a value, so picking
   a row is what offers it to Channel Haul. Mesh Stack op rows are channels
   too and get the same light and cell. [OP] (the maintainer, 2026-12-16.)
 - **UIC-77** Tools start live or wait for a click. **A tool that only
@@ -889,7 +893,9 @@ type icons and names; the selected rows darker with names in accent.
   - top-level scene/root row: **bold**, with "*" after the name when it
     has unsaved changes;
   - instances: *italic* (with a tinted icon);
-  - disabled/hidden rows: dimmed name [OP].
+  - disabled/hidden rows: dimmed name [OP];
+  - a short note after the name in dimmed text, e.g. "(Full Mesh)" on a
+    deformer operator that moves the whole mesh (MOL-03, 2026-12-16).
 - **UIC-142** A row can carry a user-chosen **editor colour**, drawn as a
   tint behind the row (12 colours to choose from). [ref]
 - **UIC-143** Drag rows to reorder or reparent them. Dropping **on** a row

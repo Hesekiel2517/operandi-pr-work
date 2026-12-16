@@ -939,6 +939,8 @@ operandi_state! {
     /// The Mesh Stack tab's list state and its drag gesture (mesh_stack_ui.rs).
     mesh_stack_tree: Box<tree_list::TreeState<mesh_stack_ui::OpKey>>,
     mesh_stack_gesture: Option<u64>,
+    /// The undo step an effector settings drag folds into (effector_ui.rs).
+    effector_gesture: Option<u64>,
     /// The Tool Chain falloff picked in the Mesh Stack list, with its op
     /// (mesh_stack_falloff_ui.rs): its handles show in the view.
     mesh_stack_falloff: Option<(operandi_core::mesh_stack_editor::OpRef, u64)>,
@@ -2028,6 +2030,11 @@ impl Operandi {
     /// when it was refused or failed. Use this instead of reading the status
     /// text to find out what happened.
     fn run_ok(&mut self, c: Command) -> bool {
+        // W, E and R with an effector step picked act on its effector
+        // item (items/effector_ui.rs).
+        if let Some(ok) = self.effector_step_tool(&c) {
+            return ok;
+        }
         self.cancel_mesh_curve_preview();
         let starting_uv_bend = match &c {
             Command::Activate(Tool::Bend) => true,

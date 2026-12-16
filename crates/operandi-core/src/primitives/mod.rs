@@ -17,5 +17,6 @@ pub(crate) mod rounded_cube;
 pub(crate) mod shape_editor;
 pub mod shape_falloff;
 pub mod shapes;
+pub(crate) mod signed_radius;
 pub mod teapot;
 pub mod unit_insert;

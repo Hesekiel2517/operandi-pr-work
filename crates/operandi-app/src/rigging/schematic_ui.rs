@@ -1068,7 +1068,7 @@ impl Operandi {
                 egui::Frame::menu(ui.style()).show(ui, |ui| {
                     ui.label("Edit Expression");
                     let field = ui.add(
-                        egui::TextEdit::singleline(&mut edit.text)
+                        crate::controls::field_edit::singleline(&mut edit.text)
                             .font(egui::TextStyle::Monospace)
                             .desired_width(EXPRESSION_FIELD_WIDTH)
                             .hint_text("a * 2 + sin(time)"),
@@ -1112,7 +1112,7 @@ impl Operandi {
                         } else {
                             "New Workspace"
                         });
-                        let edit = ui.text_edit_singleline(&mut name);
+                        let edit = crate::controls::field_edit::add_singleline(ui, &mut name);
                         edit.request_focus();
                         let enter =
                             edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));

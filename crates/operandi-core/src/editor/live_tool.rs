@@ -533,9 +533,9 @@ impl Editor {
         if self.session.live.as_ref().is_some_and(|l| {
             l.params
                 .radial
-                .is_some_and(|p| p.radius.min_element() == 0.)
+                .is_some_and(|p| p.radius.abs().min_element() == 0.)
         }) {
-            return Err("Flat Sphere/Cylinder draft has no committed topology; enter positive Radius values or Cancel before Save".into());
+            return Err("Flat Sphere/Cylinder draft has no committed topology; enter Radius values other than 0 or Cancel before Save".into());
         }
         let mut staged = self.clone();
         staged.dispatch(Command::Drop)?;

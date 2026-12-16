@@ -83,7 +83,7 @@ impl Operandi {
                 ui.put(
                     field_rect,
                     // UIC-90: the value reads from the left, unit after it.
-                    TextEdit::singleline(text)
+                    crate::controls::field_edit::singleline(text)
                         .horizontal_align(Align::LEFT)
                         .id_salt(key),
                 )
@@ -193,7 +193,8 @@ impl Operandi {
     /// confirmed text doesn't read as a number are left alone, and so is
     /// everything when the typed text doesn't; the form's own checks then
     /// confirm or refuse the lot. Whole-number groups round. Returns false
-    /// when linked radii collapse below a disc during a scrub.
+    /// when linked radii pass through a shape with no preview (a line)
+    /// during a scrub.
     fn spread_link(
         &mut self,
         key: &str,
@@ -237,18 +238,11 @@ impl Operandi {
                 None => return true,
             }
         }
-        let mut new = mode.apply(old, axis, typed);
-        if linked_radii {
-            // Radii are lengths. Relative can flatten one axis at a
-            // time, while Proportional grows in the same ratio past zero.
-            new = match mode {
-                LinkMode::Relative => new.map(|v| v.max(0.)),
-                LinkMode::Proportional => new.map(f64::abs),
-                _ => new,
-            };
-        }
+        // Radii pass through 0 unclamped (research 2026-12-16: the
+        // reference never clamps a Sphere/Cylinder radius at 0).
+        let new = mode.apply(old, axis, typed);
         for (i, v) in new.into_iter().enumerate() {
-            if i == axis && (!linked_radii || v == typed) {
+            if i == axis {
                 continue;
             }
             let v = if kind == scrub::Kind::Count {
@@ -259,7 +253,7 @@ impl Operandi {
             self.fields
                 .insert(format!("{base}{i}"), workspace::number_text(v, unit));
         }
-        scrub.is_none() || new.into_iter().filter(|&v| v > 0.).count() >= 2
+        scrub.is_none() || operandi_core::primitive_shapes::radii_show(new.into())
     }
     /// Put the confirmed texts back in the other rows of `base`'s group
     /// (a spread the form refused).

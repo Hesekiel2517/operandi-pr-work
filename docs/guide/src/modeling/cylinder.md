@@ -69,9 +69,10 @@ Rows in grey aren't available yet; they show their value only. They are **Edge W
 
 ## Tips
 
-- With the **Radius** link set to **Relative**, a radius can stay at zero
-  while the others keep changing. With **Proportional**, dragging past
-  zero grows the cylinder again in its original proportions.
+- A **Radius** can go to 0 and below. At 0 that side is flat; below 0
+  the cylinder is mirrored on that axis. With every **Radius** at 0 there
+  is nothing to make. Linked radii (any link mode) drag through 0 the
+  same way.
 - **Top Cap** set to **None** leaves that end open, for a pipe or a cup.
 - Right-drag in the **3D view**, away from the handles: left and right change **Sides**, up and down change **Segments**.
 
@@ -113,8 +114,9 @@ You can also add a Cylinder as a step of a mesh's **Mesh Stack**: choose
 list. It has the same properties as the tool, and the tool and the stack
 step build exactly the same cylinder from the same values, so you can
 change it later without rebuilding the mesh. A **Falloff** step below it in the stack shapes it (see Mesh Stack tool
-steps): its **Falloff** rows work as above, with that step's falloff. Rows that only steer the
-tool's handles (**Handle Mode**, **Min** and **Max**) aren't there. Scripts
+steps): its **Falloff** rows work as above, with that step's falloff. **Handle Mode** only steers the tool's handles, so it isn't there. On the step, **Min** and **Max** don't change **Position** or **Size**: a side you set away from its starting value sits exactly there, and a side left at its starting value follows **Position** and **Size**. The step also has **Polygon Type** (**Face**, **Subdivs** or
+**Catmull-Clark**), which the tool doesn't offer yet; a new step starts at
+the **Default Primitive Polygon** preference. Its **Edge Weight** (100% to start) sets how sharp both end rims stay when the polygons are subdivided; it is greyed with **Face** polygons. Scripts
 add it with `meshop.create type:prim.cylinder.item`.
 
 With the step selected in the stack and no tool on, its handles show in the

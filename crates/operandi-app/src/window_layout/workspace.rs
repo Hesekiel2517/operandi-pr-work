@@ -188,15 +188,12 @@ impl Operandi {
         if self.editor.scene.active().is_some_and(|i| i.is_effector()) {
             return false;
         }
-        let Some((item, op)) = self.selected_mesh_op() else {
+        if self.selected_mesh_op().is_none() {
             // MSS-95: a selection row picked on its own shows its tab.
             return self.picked_row_alone().is_some()
                 && self.front_panel(panel_registry::PanelKind::MeshStack);
-        };
-        // #162: an op picked in the Item List shows its values too.
+        }
         self.front_panel(panel_registry::PanelKind::MeshStack)
-            || matches!(self.rig_row, Some(crate::items_tree::ItemKey::MeshOp(_, i, o))
-                if i == item.id && o == op)
     }
     /// Is `kind` the front tab of either panel group?
     pub(crate) fn front_panel(&self, kind: panel_registry::PanelKind) -> bool {
@@ -661,7 +658,7 @@ impl Operandi {
         let edit = crate::form::rows::row(ui, "Name", |ui| {
             ui.add_sized(
                 [ui.available_width(), crate::option_row::ROW_HEIGHT],
-                TextEdit::singleline(&mut self.name)
+                crate::controls::field_edit::singleline(&mut self.name)
                     .horizontal_align(Align::LEFT)
                     .background_color(palette::list())
                     .text_color(palette::field_text()),
@@ -863,11 +860,13 @@ impl Operandi {
         }
         let response = ui.put(
             text_rect,
-            TextEdit::singleline(self.item_fields.entry(key.clone()).or_default())
-                .id_salt(("item", &key))
-                .horizontal_align(Align::LEFT)
-                .background_color(palette::list())
-                .text_color(palette::field_text()),
+            crate::controls::field_edit::singleline(
+                self.item_fields.entry(key.clone()).or_default(),
+            )
+            .id_salt(("item", &key))
+            .horizontal_align(Align::LEFT)
+            .background_color(palette::list())
+            .text_color(palette::field_text()),
         );
         self.note_item_field(&key, &response);
         // Dragging the value itself scrubs too; a still click types.
@@ -1557,7 +1556,7 @@ impl Operandi {
         ui.horizontal(|ui| {
             ui.label("Command");
             let response = ui.add(
-                TextEdit::singleline(&mut self.command)
+                crate::controls::field_edit::singleline(&mut self.command)
                     .id(Id::new("command-entry"))
                     .font(FontId::proportional(11.))
                     .desired_width(ui.available_width())

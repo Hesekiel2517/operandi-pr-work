@@ -106,7 +106,7 @@ fn script_section(
         }
         ui.add_space(2.0);
         let editor = ui.add(
-            egui::TextEdit::multiline(&mut draft.1)
+            crate::controls::field_edit::multiline(&mut draft.1)
                 .code_editor()
                 .desired_rows(14)
                 .desired_width(f32::INFINITY)

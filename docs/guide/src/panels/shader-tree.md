@@ -56,6 +56,9 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
 - **Reorder**: drag a layer up or down.
 - **Right-click** a layer for its menu (instance, duplicate, delete and
   more).
+- **Delete a material**: right-click its layer or group and choose
+  **Delete**. The polygons keep their material name and show the remaining
+  layers that apply to them, such as the **Base Material**.
 - **Set how a see-through material bends light**: select the material
   and change **Refractive Index** (water 1.33, glass 1.5). It's on the
   **Transparency** tab of **Properties** and on **Material Ref**, beside

@@ -7,6 +7,8 @@
 
 ## How to use
 
+Use **(none)** or **Automatic** in the **Action Center** menu.
+
 1. Select the mesh you want to add to in the **Items list**. With no
    mesh selected, the shape goes into the mesh you selected last. If
    there is none, a new **Mesh** item appears to hold it; drop the tool
@@ -110,7 +112,9 @@ list. It has the same properties as the tool, and the tool and the stack
 step build exactly the same torus from the same values, so you can
 change it later without rebuilding the mesh. A **Falloff** step below it in the stack shapes it (see Mesh Stack tool
 steps): its **Falloff** rows work as above, with that step's falloff. **Hole Size** isn't there:
-it follows from **Ring Radius** and **Cross Section**, which are. Scripts
+it follows from **Ring Radius** and **Cross Section**, which are. The step also has **Polygon Type** (**Face**, **Subdivs** or
+**Catmull-Clark**), which the tool doesn't offer yet; a new step starts at
+the **Default Primitive Polygon** preference. Scripts
 add it with `meshop.create type:prim.toroid.item`.
 
 With the step selected in the stack and no tool on, its handles show in the

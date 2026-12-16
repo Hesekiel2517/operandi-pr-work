@@ -33,6 +33,7 @@ mod pointer_release;
 pub(crate) mod precision_handles;
 pub(crate) mod replica_boxes;
 mod select_click;
+pub(crate) mod shift_new_step;
 mod sketch_pen;
 mod stack_ghost;
 mod view_components;

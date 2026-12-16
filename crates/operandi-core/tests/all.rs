@@ -360,8 +360,12 @@ mod edge_zip_spec;
 mod editor_color;
 #[path = "effector_items.rs"]
 mod effector_items;
+#[path = "effector_lattice.rs"]
+mod effector_lattice;
 #[path = "effector_procedural.rs"]
 mod effector_procedural;
+#[path = "effector_settings.rs"]
+mod effector_settings;
 #[path = "ellipsoid_clean_spec.rs"]
 mod ellipsoid_clean_spec;
 #[path = "ellipsoid_numeric.rs"]
@@ -691,6 +695,10 @@ mod meshop_chamfer_edit;
 mod meshop_channel_haul;
 #[path = "meshop_clone_falloff.rs"]
 mod meshop_clone_falloff;
+#[path = "meshop_clone_rotate_mirror.rs"]
+mod meshop_clone_rotate_mirror;
+#[path = "meshop_clone_settings.rs"]
+mod meshop_clone_settings;
 #[path = "meshop_curve_boolean.rs"]
 mod meshop_curve_boolean;
 #[path = "meshop_curve_convert.rs"]
@@ -763,8 +771,18 @@ mod meshop_loop_slice;
 mod meshop_option_order;
 #[path = "meshop_part_tag.rs"]
 mod meshop_part_tag;
+#[path = "meshop_path_clone_settings.rs"]
+mod meshop_path_clone_settings;
+#[path = "meshop_path_corner_angle.rs"]
+mod meshop_path_corner_angle;
+#[path = "meshop_path_corner_uvs.rs"]
+mod meshop_path_corner_uvs;
 #[path = "meshop_polygon_type.rs"]
 mod meshop_polygon_type;
+#[path = "meshop_primitive_bounds.rs"]
+mod meshop_primitive_bounds;
+#[path = "meshop_primitive_polygon_type.rs"]
+mod meshop_primitive_polygon_type;
 #[path = "meshop_python.rs"]
 mod meshop_python;
 #[path = "meshop_radial_sweep.rs"]

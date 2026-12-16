@@ -5,7 +5,7 @@
 //! `item_list::list_rows`, all in operandi-core.
 use crate::unavailable::Gate;
 use eframe::egui::{
-    self, Button, PopupCloseBehavior, TextEdit, Ui,
+    self, Button, PopupCloseBehavior, Ui,
     containers::menu::{MenuButton, MenuConfig},
 };
 use operandi_core::camera_light::LightKind;
@@ -376,7 +376,7 @@ impl crate::Operandi {
         self.menu_owned_input = true;
         ui.set_min_width(180.);
         let find = ui.add(
-            TextEdit::singleline(&mut self.item_list.find)
+            crate::controls::field_edit::singleline(&mut self.item_list.find)
                 .hint_text("Find")
                 .id_salt("add-item-find"),
         );
@@ -489,7 +489,7 @@ impl crate::Operandi {
             .horizontal(|ui| {
                 ui.label("Pattern");
                 ui.add(
-                    TextEdit::singleline(&mut query.pattern)
+                    crate::controls::field_edit::singleline(&mut query.pattern)
                         .id_salt("item-pattern")
                         .desired_width(120.),
                 )

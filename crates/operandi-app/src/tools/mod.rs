@@ -73,6 +73,8 @@ pub(crate) mod poly_haul_drag;
 #[cfg(test)]
 pub(crate) mod reset_tool_tests;
 #[cfg(test)]
+pub(crate) mod shift_click_new_step_tests;
+#[cfg(test)]
 pub(crate) mod stack_drag_frames_tests;
 pub(crate) mod tag_mode_ui;
 #[cfg(test)]

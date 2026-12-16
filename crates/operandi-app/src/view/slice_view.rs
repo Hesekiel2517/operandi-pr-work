@@ -8,7 +8,7 @@
 //! was when the tool started), so picking here reads that mesh, not the
 //! cut preview on screen.
 use crate::*;
-use operandi_core::{LoopSliceEdit, Mesh, PlaneCut, SlicePoint, SliceShow};
+use operandi_core::{EdgeSlice, LoopSliceEdit, Mesh, PlaneCut, SlicePoint, SliceShow};
 
 /// Marks the base item's id in the subdivision cache (`slice_base_item`).
 const SLICE_BASE: u64 = 1 << 62;
@@ -18,6 +18,10 @@ pub(crate) const GRAB: f32 = 8.;
 
 /// Line width (points) of the current Loop Slice loop drawn on the model.
 const CURRENT_LOOP_WIDTH: f32 = 2.;
+
+/// Match the viewport's tool rollover marks, in screen points.
+const EDGE_SLICE_HOVER_POINT_RADIUS: f32 = 3.5;
+const EDGE_SLICE_HOVER_EDGE_WIDTH: f32 = 2.;
 
 /// Loop Slice's current loop on the model (PF-06), with what it was cut
 /// from: the options, Symmetry and the base item (id, points, polygons;
@@ -214,6 +218,19 @@ impl Operandi {
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, v, _)| v)
+    }
+
+    /// UIC-77: preview the same component that a press would place a point on.
+    fn edge_slice_component_at(&self, o: &EdgeSlice, pos: Pos2, r: Rect) -> Option<SlicePoint> {
+        let raycast = o.always_raycast
+            || self.display.settings.active.style != view_display::Style::Wireframe;
+        // An existing vertex wins over the edges that meet there (SL-Q17).
+        self.slice_pick_vertex(pos, r, raycast)
+            .map(|v| SlicePoint::Vertex { v })
+            .or_else(|| {
+                self.slice_pick_edge(pos, r, raycast)
+                    .map(|(a, b, t)| SlicePoint::Edge { a, b, t })
+            })
     }
 
     fn slice_point_screen(&self, point: &SlicePoint, r: Rect) -> Option<Pos2> {
@@ -467,29 +484,27 @@ impl Operandi {
             self.status = "Edge Slice: the loop is closed; Drop (Q) keeps it".into();
             return None;
         }
-        let raycast = o.always_raycast
-            || self.display.settings.active.style != view_display::Style::Wireframe;
-        // A press on an existing point cuts through it (provisional,
-        // SL-Q17); it wins over the edges that meet there.
-        if let Some(v) = self.slice_pick_vertex(pos, r, raycast) {
-            if !self.multi_slice_join(&mut p, SlicePoint::Vertex { v }, r) {
-                return None;
-            }
-            p.slice.edge_slice.points.push(SlicePoint::Vertex { v });
-            self.slice_publish(p);
-            return None;
-        }
-        if let Some((a, b, t)) = self.slice_pick_edge(pos, r, raycast) {
+        if let Some(point) = self.edge_slice_component_at(o, pos, r) {
             let middle = mods.ctrl || o.split_middle;
-            let t = if middle { 0.5 } else { o.snapped(t) };
-            if !self.multi_slice_join(&mut p, SlicePoint::Edge { a, b, t }, r) {
+            let point = match point {
+                SlicePoint::Edge { a, b, t } => SlicePoint::Edge {
+                    a,
+                    b,
+                    t: if middle { 0.5 } else { o.snapped(t) },
+                },
+                point => point,
+            };
+            if !self.multi_slice_join(&mut p, point, r) {
                 return None;
             }
-            p.slice.edge_slice.points.push(SlicePoint::Edge { a, b, t });
+            p.slice.edge_slice.points.push(point);
             let index = p.slice.edge_slice.points.len() - 1;
             if !self.slice_publish(p) {
                 return None;
             }
+            let SlicePoint::Edge { a, b, .. } = point else {
+                return None;
+            };
             self.slice_readout(index, r);
             if middle {
                 return None;
@@ -896,7 +911,45 @@ impl Operandi {
         }
     }
 
-    pub(crate) fn draw_slice(&self, painter: &egui::Painter, r: Rect) {
+    fn draw_edge_slice_hover(&self, painter: &egui::Painter, r: Rect, target: SlicePoint) {
+        let color = theme::viewport::rollover();
+        match target {
+            SlicePoint::Vertex { .. } => {
+                if let Some(at) = self.slice_point_screen(&target, r) {
+                    painter.circle_filled(at, EDGE_SLICE_HOVER_POINT_RADIUS, color);
+                }
+            }
+            SlicePoint::Edge { a, b, .. } => {
+                let Some((item, matrix)) = self.slice_base_item() else {
+                    return;
+                };
+                let paths = crate::subdivision_view::edge_segments(
+                    &self.subdivision_cache,
+                    &item,
+                    matrix,
+                    &[(a.min(b), a.max(b))].into(),
+                );
+                let stroke = Stroke::new(EDGE_SLICE_HOVER_EDGE_WIDTH, color);
+                for (_, segments) in paths {
+                    for (a, b) in segments {
+                        if let (Some((a, _)), Some((b, _))) =
+                            (self.camera.project(a, r), self.camera.project(b, r))
+                        {
+                            painter.line_segment([a, b], stroke);
+                        }
+                    }
+                }
+            }
+            SlicePoint::Inside { .. } => {}
+        }
+    }
+
+    pub(crate) fn draw_slice(
+        &self,
+        painter: &egui::Painter,
+        r: Rect,
+        component_hover: Option<Pos2>,
+    ) {
         let Some(tool) = self.slice_tool() else {
             return;
         };
@@ -948,6 +1001,14 @@ impl Operandi {
                     .iter()
                     .map(|pt| self.slice_point_screen(pt, r))
                     .collect();
+                // Placed points take the press first, including closing the loop.
+                if !o.closed
+                    && let Some(at) = component_hover
+                    && !screen.iter().flatten().any(|q| q.distance(at) <= GRAB)
+                    && let Some(target) = self.edge_slice_component_at(o, at, r)
+                {
+                    self.draw_edge_slice_hover(painter, r, target);
+                }
                 for w in screen.windows(2) {
                     if let (Some(a), Some(b)) = (w[0], w[1]) {
                         painter.line_segment([a, b], Stroke::new(1.5f32, point));

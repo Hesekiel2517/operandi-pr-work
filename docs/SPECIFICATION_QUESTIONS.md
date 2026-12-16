@@ -1111,8 +1111,8 @@ all-off defaults is upgraded once.
 Spec: specifications/backdrop-2026-11-04 (BD-01..BD-52). The spec's own open
 questions BD-Q01..Q17 are built with these defaults, each easy to change:
 
-- BD-Q01: clicking a picture in a viewport never selects it and passes
-  through to meshes; select Backdrops in the Items list.
+- BD-Q01 (updated for #1455): in Item mode, a viewport click that misses
+  the other items can select a visible Backdrop.
 - BD-Q03 (answered v2): Auto Fit for Back, Bottom and Left uses the smallest Z, Y, X face.
 - BD-Q04: Auto Fit resets the out-of-plane scale to 1 (answered v2,
   BD-33). Box (BD-61, 2026-11-09, provisional): the combined box of the
@@ -11593,7 +11593,10 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   Spiral Amount = Angle at Spiral Radius = Radius (its fade ran the other
   way, so the look changes).
 - DI-10: Bend uses the Bend tool's arc, leaning as the tool starts for that
-  spine (Axis Y curls toward +X); points behind Center stay. With Use
+  spine (Axis Y curls toward +X); points behind Center stay. Superseded
+  2026-12-16 by EFX-10/11 (measured): X curls to +Y, Y to +Z, Z to +X, on a
+  circle of Length / Angle, the rest carrying on straight; behind the
+  effector nothing moves (EFX-Q2 still open). With Use
   Length off the arc radius is Radius and it builds up over Radius x Angle;
   with it on, Radius is greyed and unused (not shown as following Length).
   Old Bend: Axis = the Spine's longest direction, Length = its length; the
@@ -12158,6 +12161,52 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
   "pulls points within a range towards the effector's movement".
   Repulsive, Shape (plane/sphere/cylinder), Axis and Solid Core (MFP
   catalogue) are not built yet.
+- Lattice (step 3, MFP-05 / G2): a Lattice Effector item is the cage (the
+  unit box around it at rest; its scale sizes the box) and each control
+  point is a plain "Lattice Point" locator under it. Old steps' Min/Max
+  become the effector's place and scale; their offsets place the points.
+  Its old drag handles on the step are gone (the points are items).
+- EFI-Q7: Divisions stay Operandi's own (control points per axis, 3 x 3 x 3
+  default; the reference's Division X/Y/Z default 2/4/2 and made 3 x 5 x 3
+  = 45 locators, so it likely counts cells). Changing them deletes the
+  old points and makes new ones at rest. A deleted point acts as if at
+  rest. A new Lattice Effector sits at the mesh's origin with a 1 m box,
+  as the old default box, not fitted to the mesh.
+- EFI-Q8 (provisional, Jason's 2026-12-16 test build): with an effector
+  step picked in the Mesh Stack (which selects its mesh), W, E and R
+  select the step's effector in Items mode and start Move, Rotate or
+  Scale on it, instead of transforming the mesh item or refusing in a
+  component mode ("The selected mesh is empty"). Select Effector also
+  switches to Items mode. What the reference's transform keys do with a
+  deformer row picked is not measured.
+
+## Effectors, one pattern for every kind (EFX spec 2026-12-16, MOL)
+
+- EFX-01..03 built for Transform, Rotation, Bend, Twist and Magnet: the
+  effector item holds its kind, its own Enable and every shaping setting
+  (native version 141); the operator's form is its Influence only (no
+  effector picker, no Select Effector button: its Mesh Ops row selects it).
+  Settings given to a step by name (older files, `meshop.set`) wait in
+  its `effectorSettings` value and move onto the effector at open and
+  after each edit. Settings are effector channels (`effector.angle`); a
+  mesh's old `op<id>.angle` channel reads and writes the effector's, so
+  older keys and links keep working.
+- EFX-L1 (provisional): Lattice keeps Divisions and Strength on its
+  operator (EFX-Q1 open; its control locators are remade from them).
+- EFX-L2 (provisional): Strength (Operandi's own, no row in EFX-03) moves
+  to the effector and shows there only while it isn't 100%.
+- EFX-L3 (provisional): two steps that linked one effector with different
+  settings (only possible on 2026-12-16 builds) open with the later
+  step's.
+- Not built: the operator's Interpolation (EFX-Q5 open) and Use World
+  Transform (its effect isn't measured); Deformation Mode stays in the
+  effector's own section rather than in its Transform section.
+- MOL-01..06, MOL-10/11: the Mesh Ops list has the mesh row on top, ops
+  one level in; an effector's operator reads "Bend (Full Mesh)" (the
+  suffix dimmed, while Influence is Entire Mesh); opened, an Effector
+  group row holds the effector's row (eye, selected when it is).
+  Operators are no longer listed in the Items list (#162 is undone);
+  the mesh keeps its gear. MOL-Q1..Q5 not built.
 
 ## Mesh op inputs (meshops full pass 2026-12-16, GAPS G4/G5, MFP-11/12)
 
@@ -12193,6 +12242,22 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
 - **PRIM-OP-Q05 Sphere Mode order** (answered, measured 2026-12-16): the
   reference saves 0 Globe, 1 Quad Ball, 2 Tessellated. The steps now do;
   version 1 values (1 and 2 swapped) are swapped on read.
+- **PRIM-OP-Q06 Torus Radius X/Y/Z, Min/Max and Hole Size** (answered,
+  measured 2026-12-16; not built yet): each overrides a Torus size only
+  when Ring Radius, Cross Section or Height sits at its default. Open: with
+  Cross Section changed, Hole seems to scale a fixed 0.25 instead of Radius.
+- **PRIM-OP-Q07 Ellipsoid Ring Radius, Cross Section, Height** (answered,
+  measured 2026-12-16; not built yet): Cross Section and Height replace the
+  radii when away from their defaults; Ring Radius and Hole do nothing, so
+  they stay out (no unbacked settings).
+- **PRIM-OP-Q08 Handle Mode and Show Corner Handles on steps** (open): the
+  tools build Handle Mode only on the Cube and no Show Corner at all, so
+  the steps leave both out until the tools have them.
+- **PRIM-OP-Q09 Min and Max on primitive steps** (answered, measured
+  2026-12-16): nothing writes back between Min/Max and Position/Size. Per
+  axis and side, a Min (Max) away from its default places that side;
+  one at its default leaves the side at Position − Size (+ Size; half Size
+  on the Cube). Built on Cube, Sphere, Cylinder, Cone, Capsule, Ellipsoid.
 
 ## Bug batch 2026-12-16-a
 
@@ -12238,3 +12303,47 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
   save, onto a user preset to replace its colour (onto a starter swatch:
   saves a new one, our call).
 
+## Clone family settings and falloffs (meshops full pass MFP-12/12a, GAPS D, 2026-12-16)
+
+- **MFP-12a (measured):** a falloff on a clone op is linked and saved but
+  changes nothing. Clone, Radial Array, Radial Sweep, Curve/Pen Clone and
+  Curve Extrude were not measured; treated the same (provisional).
+- **MFP-Q9a Scale Pivot** (measured, research cf_scalepivot_all.json):
+  Front = −Z, Back = +Z of the source's bounding box. Old saves read Center (how they were built); new
+  steps start at Bottom (the reference's default).
+- **MFP-Q9b Array Rotate** (measured, research cf_rot_mirror_all.json):
+  Rotate Y/Z turn every copy alike about the Scale Pivot point, the source
+  not at all. Rotate X (`angP`) not measured, not built.
+- **MFP-Q9c Mirror** (measured): Three Points = the plane through
+  Center, Left and Up as points; Free Rotation = normal Left × Up through
+  Center, Angle ignored; Axis + Angle turns the plane (Axis X measured).
+  Angle with Three Points not measured: ignored, as in Free Rotation.
+- **MFP-Q9d not kept:** Source, Source Index and the curve-source rows
+  (Curve Subdivision Tolerance, Offset X/Y, Reverse X/Y): nothing in
+  Operandi backs them (no unbacked settings, 2026-12-12). Scale Pivot is
+  only on the ops that scale copies (no greyed rows).
+- **Path ops** (same list): Curve Clone and Pen Clone take Vertex Only
+  and Scale Pivot (old saves read Bottom, how path copies were always
+  held). Curve Index and Align to Normal now save as `index` and `orient`;
+  old `curveIndex` and `alignNormal` still read.
+- **MFP-Q9e Corner Scale, Sweep UVs, Angle** (measured, research
+  path_penextrude_corner_*, path_penclone_corner_*, path_curveextrude_*,
+  ce_rect_*): built. Sweep UVs with Angle measured as "most UVs drop",
+  not a rule: Operandi writes none while Angle is set (Sweep UVs greyed),
+  for Jason to confirm. Radial Sweep's rows still not kept.
+- **Smoothing Angle "default differs"** on Curve Clone/Extrude: 0.087 rad
+  is the list rounding 5° (0.0873); no change.
+- **Curve Sweep's 21 rows** were not done in this lane.
+
+## Bug batch 2026-12-16-b
+
+- **SL-Q-1564 (provisional, #1564):** an Edge Slice point slides to 0% and
+  100% of its edge (it used to stop one Snap step, or 0.1%, short). There it
+  welds: the cut goes through the existing end point, with no new point.
+  From the tester's description of the reference; not measured.
+
+## Shift+click starts a new step (geometry creation tools, 2026-12-16)
+
+Source: the reference's published mouse standards: for geometry creation tools, Shift+click resets the tool and starts a new application of it, hauling the new one (Polygon Bevel is its example). Jason asked for Extrude to match Bevel (2026-12-16). Built for Bevel, Twist Bevel, Extrude, Inset, Shift, Smart Inset, Edge Extrude, Vertex Bevel and Vertex Extrude (the MR-01 creation tools); the drag in the same press shapes the new step (`viewport/shift_new_step.rs`).
+- **SSN-Q1 Edge Bevel / Edge Chamfer.** Not changed yet. Resetting Width to 0 means a lone Shift+click (no drag) would leave a zero-width strip, because our Edge Bevel still builds one at Width 0. Research: what does a Shift+click with no drag do with Edge Bevel and Edge Chamfer, and does the new step start at Width 0?
+- **SSN-Q2 Which tools.** The page names no list; we used the middle-click repeat's measured set (MR-01). Research: confirm each by hand, especially Inset, Shift, Smart Inset and the Vertex tools.
