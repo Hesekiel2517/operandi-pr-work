@@ -34,6 +34,7 @@ pub mod meshop_cage_commands;
 pub(crate) mod meshop_cdt;
 pub(crate) mod meshop_chamfer_edit;
 pub mod meshop_channels;
+pub(crate) mod meshop_clone_effector;
 pub mod meshop_conditional_loop;
 pub(crate) mod meshop_create_uv_map;
 pub(crate) mod meshop_create_vertex_map;

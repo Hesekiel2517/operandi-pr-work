@@ -12265,3 +12265,19 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
   save, onto a user preset to replace its colour (onto a starter swatch:
   saves a new one, our call).
 
+## Clone family settings and falloffs (meshops full pass MFP-12/12a, GAPS D, 2026-12-16)
+
+- **MFP-12a (measured):** a falloff on a clone op is linked and saved but
+  changes nothing. Clone, Radial Array, Radial Sweep, Curve/Pen Clone and
+  Curve Extrude were not measured; treated the same (provisional).
+- **MFP-Q9a Scale Pivot** (measured, research cf_scalepivot_all.json):
+  Front = −Z, Back = +Z of the source's bounding box. Old saves read Center (how they were built); new
+  steps start at Bottom (the reference's default).
+- **MFP-Q9b Array Rotate** (`angP/angH/angB`): NOT built; what it does
+  needs measuring (no-inference rule, 2026-12-16).
+- **MFP-Q9c Mirror Three Points**: NOT built (Mode offers Axis and Free
+  Rotation); what it does needs measuring.
+- **MFP-Q9d not kept:** Source, Source Index and the curve-source rows
+  (Curve Subdivision Tolerance, Offset X/Y, Reverse X/Y): nothing in
+  Operandi backs them (no unbacked settings, 2026-12-12). Scale Pivot is
+  only on the ops that scale copies (no greyed rows).
