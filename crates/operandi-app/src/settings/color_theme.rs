@@ -351,6 +351,8 @@ mod tests {
                 "Charcoal",
                 "Midnight",
                 "None More Black",
+                "Hazy Gray",
+                "Pewter",
             ]
         );
         for preset in Preset::ALL {
@@ -360,6 +362,7 @@ mod tests {
                 match preset {
                     Preset::ClassicGrey => COLORS.len() - 4,
                     Preset::Steel => 41,
+                    Preset::HazyGray | Preset::Pewter => preset.viewport_scheme_len().unwrap(),
                     _ => 42,
                 },
                 "{}",

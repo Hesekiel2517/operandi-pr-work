@@ -194,6 +194,17 @@ On Windows Operandi reads the device directly, so the 3D mouse maker's own
 settings app doesn't change how the view moves in Operandi. Use this page
 instead.
 
+## Color schemes
+
+**Display > Colors** lists every color you can change. The **Scheme** menu
+swaps in a whole set at once: **Steel** (the default), **Slate Blue**,
+**Fog**, **Classic Grey**, **Gradient Sky**, **Charcoal**, **Midnight** and
+**None More Black** recolor the whole interface. **Hazy Gray** and
+**Pewter** recolor only the 3D view: a light background with a black grid,
+plus their own wire, selection, handle, rollover and topology colors. The
+panels keep their default colors with these two. **Save to Scheme…**,
+**Export…** and **Import…** keep and share your own sets.
+
 ## Color Management
 
 At the top of the **Rendering** page, **Default OCIO Config** picks the
