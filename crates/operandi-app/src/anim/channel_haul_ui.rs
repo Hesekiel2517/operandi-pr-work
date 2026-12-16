@@ -30,6 +30,8 @@ pub(crate) const KEY: &str = "C";
 const MARK_WIDTH: f32 = 36.;
 /// Least width of a row's value cell, points (room for "-1234.567 mm").
 const VALUE_WIDTH: f32 = 80.;
+/// Width of a row's edited dot at its right (CC-42), points.
+const DOT_WIDTH: f32 = 14.;
 
 /// One channel Channel Haul would change now.
 #[derive(Clone, Debug, PartialEq)]
@@ -71,20 +73,29 @@ impl Operandi {
     /// The channels a haul would change now, with the slot driving each.
     pub(crate) fn channel_haul_rows(&self) -> Vec<HaulRow> {
         let scene = &self.editor.scene;
-        operandi_core::haul_assign::haul_targets(
+        let targets = operandi_core::haul_assign::haul_targets(
             scene,
             &self.editor.anim.selected_channels,
             &scene.selected_items(),
-        )
-        .into_iter()
-        .map(|(key, slot)| {
-            let item = scene
-                .item(key.item)
-                .map_or_else(|| key.item.to_string(), |i| i.name.clone());
-            let name = format!("{item}: {}", display_name(scene, &key));
-            HaulRow { key, slot, name }
-        })
-        .collect()
+        );
+        // CC-43 (provisional, CC-Q8): one channel reads by its own name,
+        // several as "Item: Channel".
+        let alone = targets.len() == 1;
+        targets
+            .into_iter()
+            .map(|(key, slot)| {
+                let channel = display_name(scene, &key);
+                let name = if alone {
+                    channel
+                } else {
+                    let item = scene
+                        .item(key.item)
+                        .map_or_else(|| key.item.to_string(), |i| i.name.clone());
+                    format!("{item}: {channel}")
+                };
+                HaulRow { key, slot, name }
+            })
+            .collect()
     }
 
     /// Tool Properties (and Mini Properties, which C opens at the pointer)
@@ -116,13 +127,14 @@ impl Operandi {
                     false,
                 );
                 ui.label(&row.name).on_hover_text(slot_text(row.slot));
-                let size = vec2(
-                    ui.available_width().max(VALUE_WIDTH),
-                    ui.spacing().interact_size.y,
-                );
+                let height = ui.spacing().interact_size.y;
+                let size = vec2((ui.available_width() - DOT_WIDTH).max(VALUE_WIDTH), height);
                 ui.allocate_ui(size, |ui| {
                     lines.extend(self.channel_haul_value(ui, &row.key))
                 });
+                let (dot, response) =
+                    ui.allocate_exact_size(vec2(DOT_WIDTH, height), Sense::click());
+                lines.extend(self.channel_haul_edit_dot(ui, dot, &response, &row.key));
             });
         }
         if !lines.is_empty() {

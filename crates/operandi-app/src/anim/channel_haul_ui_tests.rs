@@ -262,3 +262,33 @@ fn the_haul_panel_lists_hauled_channels_and_a_typed_value_is_one_step() {
     );
     assert_eq!(a.editor.history.undo.len(), steps + 1);
 }
+
+#[test]
+fn the_haul_panel_reopens_where_it_was_left_and_tracks_edits() {
+    // CC-41: it remembers its place; CC-42: values count as edited from
+    // when the panel first listed them, until the tool turns off.
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let (mut a, id) = app();
+    let k = ChannelKey::new(id, "pos.X");
+    a.editor.select_channels(std::slice::from_ref(&k), false);
+    a.execute("Channel Haul");
+    let mut m = a.mini_properties.expect("open");
+    m.moved = vec2(-40., -30.);
+    a.mini_properties = Some(m);
+    for _ in 0..2 {
+        let _ = crate::tests::draw(&mut a, &ctx, vec2(1400., 900.), vec![]);
+    }
+    assert_eq!(a.haul_panel_starts.get(&k), Some(&0.), "start noted");
+    assert_eq!(
+        a.channel_haul_rows()[0].name,
+        "Position X",
+        "one channel: no item"
+    );
+    a.run(Command::Drop);
+    a.channel_haul_panel_frame();
+    assert!(a.mini_properties.is_none());
+    assert!(a.haul_panel_starts.is_empty(), "edits reset with the tool");
+    a.execute("Channel Haul");
+    assert_eq!(a.mini_properties.map(|m| m.moved), Some(vec2(-40., -30.)));
+}

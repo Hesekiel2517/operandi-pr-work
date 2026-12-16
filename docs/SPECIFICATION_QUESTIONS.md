@@ -11730,6 +11730,16 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   name and value (drag or type; one undo step); it closes when Channel
   Haul turns off. A Mini Properties opened with Space stays. The status
   line reads "Channel Haul [Snap: ON/OFF]" while the tool is on.
+- Channel circle spec v0.4 (CC-xx, 2026-12-16; Jason's hands-on check):
+  the row's name label picks channels (ours already did, UIC-119); the
+  circle doesn't. Built provisional: Properties haul button only on picked
+  rows or rows with their own assignment (CC-30, UIC-326 change pending
+  Jason's OK); the Channel Haul panel reopens where it was left (CC-41),
+  rows show a yellow dot once edited, click puts the value back (CC-42);
+  one channel reads by its own name, several as "Item: Channel" (CC-Q8).
+  Not built: the 6-channel limit (CC-40), the view's "Channels: N" info
+  (CC-46), op-haul on selecting a mesh op (CC-47), the orange box around a
+  picked circle (CC-24; ours draws the #133 orange bar).
 - UIC-326 amendment (Jason 12-13 card "Icons on Properties panel rows",
   provisional details): the Properties panel's keyable number rows (any
   channel whose value is a number) show the Channels panel's Haul cell at

@@ -6,7 +6,9 @@
 //! too. The panel goes when Channel Haul turns off (C again, Q, Esc,
 //! another tool). A Mini Properties the Space key opened is left alone:
 //! it was the user's, not the tool's (UIC-66). While the tool is on, the
-//! status line reads "Channel Haul [Snap: ON/OFF]".
+//! status line reads "Channel Haul [Snap: ON/OFF]". The panel opens
+//! where it was last left (CC-41), and a row's dot turns yellow once its
+//! value is edited; clicking it puts the value back (CC-42).
 use crate::tools::mini_properties::{self, MiniProperties};
 use crate::*;
 
@@ -24,6 +26,11 @@ impl Operandi {
         }
         self.status = self.channel_haul_status();
         if self.mini_properties.is_some() {
+            return;
+        }
+        // CC-41: it opens where it was last left.
+        if let Some(last) = self.until_quit.haul_panel {
+            self.mini_properties = Some(last);
             return;
         }
         // The pop-over hangs above-left of `at` (MP-04), so `at` is the
@@ -53,7 +60,12 @@ impl Operandi {
     pub(crate) fn channel_haul_panel_frame(&mut self) {
         let on = self.editor.session.channel_haul.is_some();
         if self.mini_properties.is_some_and(|m| m.by_haul) && !on {
-            self.mini_properties = None;
+            // CC-41: remember where it was for next time.
+            self.until_quit.haul_panel = self.mini_properties.take();
+        }
+        if !on {
+            // CC-42: edits count from the next time the tool comes on.
+            self.haul_panel_starts.clear();
         }
         if self.status.starts_with(STATUS) {
             self.status = if on {
@@ -62,5 +74,39 @@ impl Operandi {
                 String::new()
             };
         }
+    }
+}
+
+/// Radius of a row's edited dot (CC-42), points.
+const DOT_RADIUS: f32 = 3.5;
+/// The edited dot's colour (CC-42: yellow once the value has changed).
+const DOT_YELLOW: Color32 = Color32::from_rgb(235, 200, 40);
+
+impl Operandi {
+    /// CC-42: a row's dot at its right. It turns yellow once the channel's
+    /// value differs from what it was when the panel first listed it;
+    /// clicking the yellow dot puts that value back (one undo step).
+    /// Returns the command line the click asks for.
+    pub(crate) fn channel_haul_edit_dot(
+        &mut self,
+        ui: &Ui,
+        rect: Rect,
+        response: &Response,
+        key: &operandi_core::animation::ChannelKey,
+    ) -> Option<String> {
+        let now = operandi_core::animation::read(&self.editor.scene, key)?;
+        let start = *self.haul_panel_starts.entry(key.clone()).or_insert(now);
+        if now == start {
+            return None;
+        }
+        ui.painter()
+            .circle_filled(rect.center(), DOT_RADIUS, DOT_YELLOW);
+        response
+            .clone()
+            .on_hover_text("Edited: click to put the value back");
+        response.clicked().then(|| {
+            let time = self.editor.key_time();
+            operandi_core::channel_set_values::line(&[(key.clone(), start)], time)
+        })
     }
 }
