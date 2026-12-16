@@ -14,6 +14,34 @@ thread_local! {
     /// Windows: the colour the modal dialog picked for a field, until the
     /// field takes it.
     static PENDING: Cell<Option<(Id, [f64; 3])>> = const { Cell::new(None) };
+    /// Preferences > Rendering > Affect System Color Dialog (RP-06).
+    static AFFECT: Cell<bool> = const { Cell::new(true) };
+}
+
+/// RP-06 (render-prefs-2026-12-16): On (the default), the system dialog
+/// gets and gives display (sRGB) values; Off, the raw linear numbers.
+pub fn set_affect_dialog(on: bool) {
+    AFFECT.with(|c| c.set(on));
+}
+
+/// A linear channel as the system dialog shows it (clipped to 0..1: the
+/// system pickers stop at 1).
+fn to_dialog(c: f64) -> f32 {
+    let c = c.clamp(0., 1.);
+    if AFFECT.with(Cell::get) {
+        operandi_core::colour_math::linear_to_srgb(c) as f32
+    } else {
+        c as f32
+    }
+}
+
+/// A channel the system dialog picked, back to linear.
+fn from_dialog(c: f32) -> f64 {
+    if AFFECT.with(Cell::get) {
+        operandi_core::colour_math::srgb_to_linear(f64::from(c))
+    } else {
+        f64::from(c)
+    }
 }
 
 pub fn set_enabled(on: bool) {
@@ -43,7 +71,7 @@ pub(crate) fn open_system_for(owner: Id, rgb: [f64; 3]) -> bool {
         }
         return true;
     }
-    let srgb = rgb.map(|c| operandi_core::colour_math::linear_to_srgb(c.clamp(0., 1.)) as f32);
+    let srgb = rgb.map(to_dialog);
     if color_panel::open(srgb) {
         OWNER.with(|o| o.set(Some(owner)));
         true
@@ -76,12 +104,10 @@ pub(crate) const fn system_dialog_available() -> bool {
 /// colour dialog on linear `rgb` for field `owner`, whatever the Use OS
 /// Color Picker preference says (that one is about fields).
 pub(crate) fn open_dialog_for(owner: Id, rgb: [f64; 3]) -> SystemDialog {
-    let srgb = rgb.map(|c| operandi_core::colour_math::linear_to_srgb(c.clamp(0., 1.)) as f32);
+    let srgb = rgb.map(to_dialog);
     if cfg!(target_os = "windows") {
         return match windows_dialog::choose(srgb) {
-            Some(Some(picked)) => SystemDialog::Picked(
-                picked.map(|c| operandi_core::colour_math::srgb_to_linear(f64::from(c))),
-            ),
+            Some(Some(picked)) => SystemDialog::Picked(picked.map(from_dialog)),
             Some(None) => SystemDialog::Cancelled,
             None => SystemDialog::Unavailable,
         };
@@ -113,12 +139,12 @@ pub(crate) fn follow_system(owner: Id, rgb: [f64; 3]) -> Option<[f64; 3]> {
     }
     match color_panel::poll() {
         Some(picked) => {
-            let linear = picked.map(|c| operandi_core::colour_math::srgb_to_linear(f64::from(c)));
-            let now = rgb.map(|c| operandi_core::colour_math::linear_to_srgb(c.clamp(0., 1.)));
+            let linear = picked.map(from_dialog);
+            let now = rgb.map(to_dialog);
             picked
                 .iter()
                 .zip(now)
-                .any(|(&p, n)| (f64::from(p) - n).abs() > 1. / 512.)
+                .any(|(&p, n)| (p - n).abs() > 1. / 512.)
                 .then_some(linear)
         }
         None => {
@@ -144,12 +170,27 @@ mod tests {
         assert_eq!(enabled(), system_dialog_available());
         set_enabled(false);
     }
+
+    /// RP-06: On hands the dialog display (sRGB) values and reads them
+    /// back as linear; Off passes the linear numbers straight through.
+    #[test]
+    fn affect_system_color_dialog_chooses_srgb_or_raw_values() {
+        let linear = 0.214_041_14; // sRGB 0.5
+        assert!((to_dialog(linear) - 0.5).abs() < 1e-4);
+        assert!((from_dialog(0.5) - linear).abs() < 1e-6);
+        assert_eq!(to_dialog(2.0), 1.0, "the system pickers stop at 1");
+        set_affect_dialog(false);
+        assert!((to_dialog(linear) - linear as f32).abs() < 1e-7);
+        assert!((from_dialog(0.5) - 0.5).abs() < 1e-7);
+        set_affect_dialog(true);
+    }
 }
 
 /// The system color picker (macOS NSColorPanel), used by Set Material's
 /// Color swatch. It is a floating panel, not a modal: the dialog opens it
 /// with a starting color and reads the panel's color back every frame while
-/// the panel is visible. Colors here are sRGB components, 0 to 1.
+/// the panel is visible. Colors here are the dialog's values, 0 to 1:
+/// sRGB, or linear with Affect System Color Dialog off (RP-06).
 #[cfg(target_os = "macos")]
 mod color_panel {
     use objc2::rc::Retained;

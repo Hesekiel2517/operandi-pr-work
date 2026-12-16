@@ -69,6 +69,10 @@ pub struct RenderPreferences {
     /// Color Management > Default OCIO Config (RP-01): the config NEW
     /// scenes get. Default Standard (the plain sRGB picture, as before).
     pub default_ocio_config: OcioConfig,
+    /// Color Management > Affect System Color Dialog (RP-06): the system
+    /// colour dialog shows sRGB values (on, the default) or the raw linear
+    /// numbers (off).
+    pub affect_system_color_dialog: bool,
 }
 impl Default for RenderPreferences {
     fn default() -> Self {
@@ -82,6 +86,7 @@ impl Default for RenderPreferences {
             preview_start_paused: true,
             cycles_viewport: Default::default(),
             default_ocio_config: OcioConfig::Standard,
+            affect_system_color_dialog: true,
         }
     }
 }
@@ -252,6 +257,7 @@ impl crate::Operandi {
         self.keep_awake_while_rendering();
         self.hand_cycles_render_device();
         self.hand_viewport_ocio_config();
+        crate::os_color::set_affect_dialog(self.render_preferences.affect_system_color_dialog);
     }
 
     /// Keep the Mac awake while a final render runs.

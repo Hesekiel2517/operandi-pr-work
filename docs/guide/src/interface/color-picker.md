@@ -24,6 +24,10 @@ slots (kept while Operandi stays open). On a Mac it is the system
 **Colors** panel: the field follows it while the panel stays open. Linux
 has no system dialog here, so the click does nothing there.
 
+The dialog shows the same display (sRGB) values as Operandi's color
+fields. To see the raw linear numbers there instead, turn off **Affect
+System Color Dialog** in [Preferences > Rendering](../panels/preferences.md#color-management).
+
 ## Save and reuse colors (presets)
 
 Saved colors sit in the **Presets** strip along the bottom of the picker.
