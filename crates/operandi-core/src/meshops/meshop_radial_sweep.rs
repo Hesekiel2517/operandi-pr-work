@@ -6,13 +6,11 @@
 //! a Helix generator (`pmodel.helix`) in its Tool Pipe; Operandi keeps the
 //! two as one op with flat values, as Curve Extrude does (TYPE-IDS.md).
 //!
-//! Provisional (MOQ-47): the op's own id `radial.sweep.item`. The Sweep
-//! Effector's curve-source rows and Angle (Curve Subdivision Tolerance,
-//! Offset X/Y, Reverse X/Y, Angle; clone-family settings list, research
-//! efb9744) are kept and saved under the reference's names but not shown
-//! and change nothing: the profile is always the op's own mesh, and
-//! Angle's meaning is unconfirmed (MFP-Q9d, MFP-Q9f). Square is kept, not
-//! shown, as on Radial Array. The sweep runs in the mesh's own space.
+//! Provisional (MOQ-47): the op's own id `radial.sweep.item`, and the
+//! Sweep Effector channels Operandi's sweep doesn't use (Size, Curve
+//! Subdivision Tolerance, Offset X/Y, Reverse X/Y, Pivot, Angle) aren't
+//! kept. Square is kept, not shown, as on Radial Array. The sweep runs in
+//! the mesh's own space.
 use crate::duplicate::{Circle, Lathe, Sweep, UvsAround};
 use crate::mesh_stack_builtin::{check, choice, distance};
 use crate::mesh_stack_tools::hidden;
@@ -45,24 +43,6 @@ pub struct RadialSweepOp {
     pub flip: bool,
     pub cap0: bool,
     pub cap1: bool,
-    /// Saved only (see the module notes). Scenes saved before them read
-    /// the reference's defaults.
-    #[serde(default = "curve_tolerance")]
-    pub tolerance: f64,
-    #[serde(default, rename = "offsetx")]
-    pub offset_x: f64,
-    #[serde(default, rename = "offsety")]
-    pub offset_y: f64,
-    #[serde(default, rename = "reversex")]
-    pub reverse_x: bool,
-    #[serde(default, rename = "reversey")]
-    pub reverse_y: bool,
-    /// Radians.
-    #[serde(default)]
-    pub angle: f64,
-}
-fn curve_tolerance() -> f64 {
-    crate::meshops::meshop_clone_effector::EffectorRows::default().tolerance
 }
 impl Default for RadialSweepOp {
     fn default() -> Self {
@@ -83,12 +63,6 @@ impl Default for RadialSweepOp {
             flip: false,
             cap0: true,
             cap1: true,
-            tolerance: curve_tolerance(),
-            offset_x: 0.,
-            offset_y: 0.,
-            reverse_x: false,
-            reverse_y: false,
-            angle: 0.,
         }
     }
 }
@@ -100,10 +74,6 @@ impl TypedOp for RadialSweepOp {
         if self.uvs > 1 {
             return Err("Sweep UVs must be 0 (U) or 1 (V)".into());
         }
-        crate::mesh_stack_builtin::finite(
-            &[self.tolerance, self.offset_x, self.offset_y, self.angle],
-            "Curve Subdivision Tolerance, Offset and Angle",
-        )?;
         let lathe = Lathe {
             circle: Circle {
                 count: self.sides,
@@ -176,12 +146,6 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         check("flip", "Invert Polygons"),
         check("cap0", "Cap Start"),
         check("cap1", "Cap End"),
-        hidden("tolerance"),
-        hidden("offsetx"),
-        hidden("offsety"),
-        hidden("reversex"),
-        hidden("reversey"),
-        hidden("angle"),
     ];
     crate::meshop_types::with_element(
         vec![Arc::new(Typed::<RadialSweepOp>::new(

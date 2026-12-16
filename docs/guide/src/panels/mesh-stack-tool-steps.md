@@ -47,22 +47,20 @@ every clone step has the same copy settings:
 | **Invert Polygons** | Flips the copies' facing. | Off |
 | **Merge Vertices**, **Distance** | Welds copy points that land within **Distance** of another point. | Off, 0 m |
 | **Vertex Only** | Adds only the copies' points, no polygons. | Off |
-| **Scale Pivot** | The point of the original's bounding box that scaled copies shrink or grow about: **Center**, **Top**, **Bottom**, **Left**, **Right**, **Front** or **Back**. **Bottom** keeps scaled copies standing on the original's floor. Mirror and Radial Array never scale their copies, so it's greyed out there. | Bottom |
+| **Scale Pivot** | The point of the original's bounding box that scaled copies shrink or grow about: **Center**, **Top**, **Bottom**, **Left**, **Right**, **Front** or **Back**. **Bottom** keeps scaled copies standing on the original's floor. Only Array, Clone and Scatter Clone have it: Mirror and Radial Array never scale their copies. | Bottom |
 
 A step saved before Scale Pivot existed opens with **Center**, so its
 copies stay where they were.
 
 - **Array** also has **Between**: **Offset** is the distance from the
   first cell to the last instead of the step between neighbours. A script
-  can also set its per-copy jitter (`jitX`, `jitY`, `jitZ`), turn (`angP`,
-  `angH`, `angB`) and size (`sclX`, `sclY`, `sclZ`, 1 = 100%); every copy
-  gets the same turn and size.
+  can also set its per-copy jitter (`jitX`, `jitY`, `jitZ`) and size
+  (`sclX`, `sclY`, `sclZ`, 1 = 100%); every copy gets the same size.
 - **Mirror** also has **Mode** and **Angle**. **Axis** mirrors across the
   plane facing **Axis** through **Position**. **Free Rotation** uses the
   plane's own Left and Up directions (`leftX`... and `upX`... in a
-  script; to start with they make the X plane). **Three Points** puts the
-  plane through **Position** and the Left and Up points. **Angle** turns
-  the plane about its hinge.
+  script; to start with they make the X plane). **Angle** turns the plane
+  about its hinge.
 
 ## Curve steps
 

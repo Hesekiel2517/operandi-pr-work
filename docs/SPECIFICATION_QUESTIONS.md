@@ -12086,31 +12086,21 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **MFP-Q9a Scale Pivot** (provisional): Front = +Z, Back = −Z of the
   source's bounding box. Old saves read Center (how they were built); new
   steps start at Bottom (the reference's default).
-- **MFP-Q9b Array Rotate** (saved-only `angP/angH/angB`, provisional):
-  every copy turned by the same angles about its centre, X then Y then Z,
-  as AR-14 does for Scale.
-- **MFP-Q9c Mirror Three Points** (provisional): the plane goes through
-  Position and the saved Left and Up *points*; Free Rotation reads Left and
-  Up as directions (MR-23).
-- **MFP-Q9d not built, saved only:** Source and Source Index (Operandi
-  copies only the step's own mesh, DS-15) and the curve-source rows
-  (Curve Subdivision Tolerance, Offset X/Y, Reverse X/Y). Clone's
-  Independent Rotation and Radial Array's Square stay saved-only too: their
-  meaning against CL-13 (copies already turn about their own centre) and
-  for a ring of copies is unconfirmed.
-- **Path ops and Radial Sweep** (same list): Curve Clone and Pen Clone
-  take the clone rows (Vertex Only, Scale Pivot work; old saves read
-  Bottom, how path copies were always held). Curve Index and Align to
-  Normal now save as `index` and `orient`; old `curveIndex` and
-  `alignNormal` still read. The curve-source rows on all path ops and on
-  Radial Sweep are saved only (MFP-Q9d).
-- **MFP-Q9e Pen Clone Corner Scale** (saved only, provisional): Operandi's
-  corner widening (CX-31) is a sweep thing; what it does to clones is
-  unconfirmed.
-- **MFP-Q9f Sweep UVs and Angle** (saved only, provisional): Curve
-  Extrude's `uvs` (None/U/V, default U) and `angle`, and Radial Sweep's
-  `angle`. Operandi's path sweep writes no UVs yet; Angle's meaning is
-  unconfirmed.
+- **MFP-Q9b Array Rotate** (`angP/angH/angB`): NOT built; what it does
+  needs measuring (no-inference rule, 2026-12-16).
+- **MFP-Q9c Mirror Three Points**: NOT built (Mode offers Axis and Free
+  Rotation); what it does needs measuring.
+- **MFP-Q9d not kept:** Source, Source Index and the curve-source rows
+  (Curve Subdivision Tolerance, Offset X/Y, Reverse X/Y): nothing in
+  Operandi backs them (no unbacked settings, 2026-12-12). Scale Pivot is
+  only on the ops that scale copies (no greyed rows).
+- **Path ops** (same list): Curve Clone and Pen Clone take Vertex Only
+  and Scale Pivot (old saves read Bottom, how path copies were always
+  held). Curve Index and Align to Normal now save as `index` and `orient`;
+  old `curveIndex` and `alignNormal` still read.
+- **MFP-Q9e not kept, need measuring:** Pen Clone's Corner Scale, Curve
+  Extrude's Sweep UVs and Angle, Radial Sweep's curve-source rows and
+  Angle (nothing backs them, or their meaning is a guess).
 - **Smoothing Angle "default differs"** on Curve Clone/Extrude: 0.087 rad
   is the list rounding 5° (0.0873); no change.
 - **Curve Sweep's 21 rows** were not done in this lane.
