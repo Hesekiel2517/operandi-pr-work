@@ -400,7 +400,13 @@ fn ng127c_a_frames_ports_sit_in_banks_with_in_and_out_buttons_under_it() {
     let frame = rig.frame_rect(&a, &piece);
     // The piece feeds an item outside: an output port, named inside the
     // frame, in its right-hand bank.
-    let name = format!("{} out", rig.label_of(&piece));
+    let g = rig.s.a.editor.scene.animation.rig.graph_groups[0].id;
+    let out = rig.s.a.editor.scene.animation.rig.pieces[0].id;
+    let lines = vec![format!(
+        "operandi.graph.groupPortSet group:{g} port:{{piece:{out}|out}} name:Lift"
+    )];
+    rig.s.a.schematic_run(lines);
+    let name = "Lift".to_owned();
     let at = rig.drawn(&name).expect("the port's name is drawn");
     assert!(frame.contains(at), "{at:?} inside {frame:?}");
     assert!(at.x > frame.center().x, "in the downstream bank");
@@ -422,4 +428,93 @@ fn ng127c_a_frames_ports_sit_in_banks_with_in_and_out_buttons_under_it() {
         "under the frame"
     );
     assert!(i.x < o.x);
+}
+
+/// The bank name `text`'s middle, checked to be inside the frame.
+fn bank_name(rig: &mut Rig, text: &str) -> Pos2 {
+    rig.drawn(text)
+        .unwrap_or_else(|| panic!("{text} is drawn: {:?}", rig.texts()))
+}
+
+#[test]
+fn ng127e_a_double_click_on_a_bank_name_types_a_new_one() {
+    let mut rig = Rig::new();
+    let (a, piece) = (rig.item(0), rig.piece_key());
+    rig.group(&[a.clone(), piece.clone()]);
+    let g = rig.s.a.editor.scene.animation.rig.graph_groups[0].id;
+    let out = rig.s.a.editor.scene.animation.rig.pieces[0].id;
+    rig.s.a.schematic_run(vec![format!(
+        "operandi.graph.groupPortSet group:{g} port:{{piece:{out}|out}} name:Lift"
+    )]);
+    let at = bank_name(&mut rig, "Lift");
+    rig.double_click(at);
+    let typing = rig.s.a.schematic.bank_typing.clone().expect("typing");
+    assert_eq!(typing.text, "Lift");
+    rig.s.a.schematic.bank_typing.as_mut().unwrap().text = "Raise".into();
+    let (_, lines) = rig.frame(vec![key(Key::Enter)]);
+    let (_, more) = rig.frame(vec![]);
+    let all: Vec<String> = lines.into_iter().chain(more).collect();
+    assert!(
+        all.iter()
+            .any(|l| l.contains("groupPortSet") && l.contains("Raise")),
+        "{all:?}"
+    );
+    assert!(rig.s.a.schematic.bank_typing.is_none());
+    assert!(rig.drawn("Raise").is_some());
+}
+
+#[test]
+fn ng127e_a_click_on_in_makes_a_port_named_none() {
+    let mut rig = Rig::new();
+    let (a, piece) = (rig.item(0), rig.piece_key());
+    rig.group(&[a.clone(), piece.clone()]);
+    let at = rig.drawn("IN").expect("IN");
+    // The "+" sits left of its word.
+    let plus = at - vec2(12., 0.);
+    let mut lines = vec![];
+    for events in [
+        vec![Event::PointerMoved(plus)],
+        vec![button(plus, LEFT, true, Modifiers::NONE)],
+        vec![button(plus, LEFT, false, Modifiers::NONE)],
+        vec![],
+    ] {
+        lines.extend(rig.frame(events).1);
+    }
+    let g = rig.s.a.editor.scene.animation.rig.graph_groups[0].id;
+    assert!(
+        lines.contains(&format!("operandi.graph.groupPortAdd group:{g} side:input")),
+        "{lines:?}"
+    );
+    let ports = &rig.s.a.editor.scene.animation.rig.graph_groups[0].ports;
+    assert_eq!(ports.len(), 1);
+    assert!(ports[0].name.is_empty() && ports[0].input);
+    let frame = rig.frame_rect(&a, &piece);
+    let none = bank_name(&mut rig, "none");
+    assert!(frame.contains(none) && none.x < frame.center().x);
+}
+
+#[test]
+fn ng127e_no_line_is_drawn_under_a_bank_name() {
+    let mut rig = Rig::new();
+    let (a, piece) = (rig.item(0), rig.piece_key());
+    rig.group(&[a.clone(), piece.clone()]);
+    let g = rig.s.a.editor.scene.animation.rig.graph_groups[0].id;
+    let out = rig.s.a.editor.scene.animation.rig.pieces[0].id;
+    rig.s.a.schematic_run(vec![format!(
+        "operandi.graph.groupPortSet group:{g} port:{{piece:{out}|out}} name:Lift"
+    )]);
+    let at = bank_name(&mut rig, "Lift");
+    let (shapes, _) = rig.frame(vec![]);
+    let crosses = |pts: &[Pos2]| {
+        pts.windows(2).any(|w| {
+            let (lo, hi) = (w[0].x.min(w[1].x), w[0].x.max(w[1].x));
+            lo < at.x && at.x < hi && (w[0].y - at.y).abs() < 3. && (w[1].y - at.y).abs() < 3.
+        })
+    };
+    let under = shapes.iter().any(|s| match s {
+        Shape::Path(p) => crosses(&p.points),
+        Shape::LineSegment { points, .. } => crosses(points),
+        _ => false,
+    });
+    assert!(!under, "a wire runs under the name at {at:?}");
 }

@@ -227,6 +227,68 @@ fn ng218_group_move_takes_nodes_in_out_and_across_and_removes_empty_groups() {
     assert_eq!(e.scene.animation.rig.graph_groups.len(), 2);
 }
 
+/// The shown name of the first group's kept input `#1`.
+fn kept_name(e: &Editor) -> serde_json::Value {
+    let list = groups(e);
+    let inputs = list[0]["inputs"].as_array().unwrap();
+    inputs.iter().find(|p| p["key"] == "#1").unwrap()["name"].clone()
+}
+
+/// A node's name on the rig level.
+fn node_label(e: &Editor, key: &str) -> String {
+    let model = rig_schematic::build(&e.scene);
+    model
+        .nodes
+        .iter()
+        .find(|n| n.key == key)
+        .unwrap()
+        .label
+        .clone()
+}
+
+#[test]
+fn ng127e_an_unnamed_port_shows_the_node_it_is_wired_to() {
+    let mut e = Editor::default();
+    let [a, b, c, _l1, l2] = chain(&mut e);
+    ok(
+        &mut e,
+        &format!("operandi.graph.group nodes:{b},{c},{l2} name:Arm"),
+    );
+    let id = e.scene.animation.rig.graph_groups[0].id;
+    // A worked-out port: the member it feeds.
+    let list = groups(&e);
+    assert_eq!(list[0]["inputs"][0]["name"], node_label(&e, &b));
+    assert_eq!(list[0]["inputs"][0]["renamed"], false);
+    // A port made with nothing wired: `none`.
+    ok(&mut e, &format!("operandi.graph.groupPortAdd group:{id}"));
+    assert_eq!(kept_name(&e), "none");
+    // Wired only from outside: the outside node.
+    ok(
+        &mut e,
+        &format!("operandi.graph.groupPortSet group:{id} port:#1 source:{a}|pos.X"),
+    );
+    assert_eq!(kept_name(&e), node_label(&e, &a));
+    // Then to a member: the member wins.
+    ok(
+        &mut e,
+        &format!("operandi.graph.groupPortSet group:{id} port:#1 feeds:{c}|pos.X"),
+    );
+    assert_eq!(kept_name(&e), node_label(&e, &c));
+    // A name given, then cleared: back to the member's.
+    ok(
+        &mut e,
+        &format!("operandi.graph.groupPortSet group:{id} port:#1 name:Lift"),
+    );
+    assert_eq!(kept_name(&e), "Lift");
+    ok(
+        &mut e,
+        &format!("operandi.graph.groupPortSet group:{id} port:#1 name:{{}}"),
+    );
+    assert_eq!(kept_name(&e), node_label(&e, &c));
+    let back = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
+    assert_eq!(back.animation.rig, e.scene.animation.rig);
+}
+
 #[test]
 fn ng217_kept_ports_are_made_named_reordered_and_removed() {
     let mut e = Editor::default();
@@ -257,7 +319,7 @@ fn ng217_kept_ports_are_made_named_reordered_and_removed() {
         &format!("operandi.graph.groupPortAdd group:{id} feeds:{c}|pos.X"),
     );
     let list = groups(&e);
-    assert_eq!(list[0]["inputs"][2]["name"], "pos.X");
+    assert_eq!(list[0]["inputs"][2]["name"], node_label(&e, &c));
     assert_eq!(list[0]["inputs"][2]["used"], true);
     // Reordered to the front.
     ok(

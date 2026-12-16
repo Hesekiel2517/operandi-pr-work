@@ -7,7 +7,7 @@ use super::geometry::ScreenGeometry;
 use super::model::{CanvasBox, PortRef};
 use super::style::PaintStyle;
 use eframe::egui::epaint::CornerRadius;
-use eframe::egui::{Align2, Color32, FontId, Painter, Rect, pos2};
+use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, pos2};
 
 /// How dark a bank is over the frame's fill (Sylvain's sketch: a clearly
 /// darker column).
@@ -69,6 +69,58 @@ pub(crate) fn paint_bank_fills(
     }
 }
 
+/// One port's name in a bank.
+pub(crate) struct BankLabel<'b> {
+    /// The half that carries the name.
+    pub port: PortRef,
+    pub text: &'b str,
+    pub colour: Option<Color32>,
+    /// Where its middle is, on screen.
+    pub at: Pos2,
+    /// Its row (a column's slice in a downward flow), for double-clicks.
+    pub hit: Rect,
+    /// Either half has a wire.
+    pub used: bool,
+}
+
+/// Frame `b`'s bank names, drawn at `r` on screen: each across from its
+/// dots, in the middle of its bank.
+pub(crate) fn labels<'b>(geo: &ScreenGeometry, b: &'b CanvasBox, r: Rect) -> Vec<BankLabel<'b>> {
+    let zoom = geo.transform().zoom;
+    let half = b.banks.map_or(0., |k| k.step) * zoom / 2.;
+    let mut out = vec![];
+    for port in b.ports.iter().filter(|q| !q.button) {
+        let Some(text) = &port.label else {
+            continue;
+        };
+        let k = usize::from(!port.name.starts_with("in:"));
+        let at = PortRef::new(b.id.0.clone(), port.name.clone(), port.side);
+        let (Some(bank), Some(dot)) = (bank_rect(geo, b, r, k), geo.port_dot(&at)) else {
+            continue;
+        };
+        let (centre, hit) = match geo.style().orientation {
+            Orientation::Horizontal => (
+                pos2(bank.center().x, dot.pos.y),
+                Rect::from_x_y_ranges(bank.x_range(), dot.pos.y - half..=dot.pos.y + half),
+            ),
+            Orientation::Vertical => (
+                pos2(dot.pos.x, bank.center().y),
+                Rect::from_x_y_ranges(dot.pos.x - half..=dot.pos.x + half, bank.y_range()),
+            ),
+        };
+        let other = PortRef::new(b.id.0.clone(), port.name.clone(), port.side.other());
+        out.push(BankLabel {
+            port: at,
+            text,
+            colour: port.label_colour,
+            at: centre,
+            hit,
+            used: dot.wired || geo.port_dot(&other).is_some_and(|d| d.wired),
+        });
+    }
+    out
+}
+
 /// Each port's name in its bank, across from its dots; faded while
 /// neither half has a wire.
 pub(crate) fn paint_bank_labels(
@@ -83,33 +135,17 @@ pub(crate) fn paint_bank_labels(
         return;
     };
     let base = p.label_colour.unwrap_or(b.look.text);
-    for port in b.ports.iter().filter(|q| !q.button) {
-        let Some(label) = &port.label else {
-            continue;
-        };
-        let k = usize::from(!port.name.starts_with("in:"));
-        let (Some(bank), Some(dot)) = (
-            bank_rect(geo, b, r, k),
-            geo.port_dot(&PortRef::new(b.id.0.clone(), port.name.clone(), port.side)),
-        ) else {
-            continue;
-        };
-        let at = match geo.style().orientation {
-            Orientation::Horizontal => pos2(bank.center().x, dot.pos.y),
-            Orientation::Vertical => pos2(dot.pos.x, bank.center().y),
-        };
-        let other = PortRef::new(b.id.0.clone(), port.name.clone(), port.side.other());
-        let used = dot.wired || geo.port_dot(&other).is_some_and(|d| d.wired);
-        let colour = port.label_colour.unwrap_or(base);
-        let colour = if used {
+    for l in labels(geo, b, r) {
+        let colour = l.colour.unwrap_or(base);
+        let colour = if l.used {
             colour
         } else {
             colour.gamma_multiply(UNUSED_FADE)
         };
         painter.text(
-            at,
+            l.at,
             Align2::CENTER_CENTER,
-            label,
+            l.text,
             FontId::proportional(size),
             colour,
         );

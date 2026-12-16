@@ -13,6 +13,7 @@
 
 use super::schematic_select::folded;
 use super::schematic_ui::connect_line;
+use crate::node_canvas::geometry::Hits;
 use crate::node_canvas::model::{PortRef, Side};
 use crate::*;
 use operandi_core::Scene;
@@ -25,6 +26,21 @@ pub(super) const SLOT: &str = "+";
 /// A group's slot port name on its input or output edge.
 pub(super) fn slot_name(input: bool) -> String {
     format!("{}{SLOT}", if input { "in:" } else { "out:" })
+}
+
+/// A click on a group's IN or OUT (NG-127e; Sylvain, 2026-12-16): a new
+/// port on that side with nothing wired to it, shown as `none` until it
+/// is.
+pub(super) fn slot_click(hits: &Hits) -> Option<String> {
+    let port = hits.port.as_ref()?;
+    let group = graph_groups::parse_key(&port.node.0)?;
+    let input = [true, false]
+        .into_iter()
+        .find(|&input| port.port == slot_name(input))?;
+    let side = if input { "input" } else { "output" };
+    Some(format!(
+        "operandi.graph.groupPortAdd group:{group} side:{side}"
+    ))
 }
 
 /// What one end of a dropped wire is.

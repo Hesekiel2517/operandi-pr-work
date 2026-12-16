@@ -52,6 +52,9 @@ pub struct GraphGroup {
 pub struct GroupPort {
     /// Unique within its group, never reused there.
     pub id: u64,
+    /// The name the user gave it; empty: named after what it's wired to
+    /// (NG-127e, `port_label`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
     pub input: bool,
     /// The rig output it carries, `node|channel`: for an input, the
@@ -121,8 +124,11 @@ pub struct PortView {
     pub key: String,
     /// A kept port's id.
     pub kept: Option<u64>,
-    /// A kept port's name; a worked-out port is named after its source.
+    /// The name the user gave it, if any.
     pub name: Option<String>,
+    /// The name it shows (NG-127e): the user's, else the node it's wired
+    /// to inside the group, else the one outside, else `none`.
+    pub label: String,
     pub input: bool,
     /// The rig output it carries (`GroupPort::source`).
     pub source: Option<String>,
@@ -171,7 +177,8 @@ pub fn ports(scene: &Scene, model: &rig_schematic::Schematic, id: u64) -> Ports 
         let view = PortView {
             key: format!("#{}", p.id),
             kept: Some(p.id),
-            name: Some(p.name.clone()),
+            name: (!p.name.is_empty()).then(|| p.name.clone()),
+            label: String::new(),
             input: p.input,
             source: p.source.clone(),
             feeds: p.feeds.iter().filter(|f| within(f)).cloned().collect(),
@@ -217,7 +224,77 @@ pub fn ports(scene: &Scene, model: &rig_schematic::Schematic, id: u64) -> Ports 
     for p in &mut out.outputs {
         p.used = p.source.as_deref().is_some_and(within);
     }
+    // An output's outside ends: the inputs its source feeds out there.
+    let outside = |source: &str| -> Vec<String> {
+        model
+            .wires
+            .iter()
+            .filter(|w| format!("{}|{}", w.from, w.from_port) == source)
+            .filter(|w| !inside(scene, &w.to, id))
+            .map(|w| format!("{}|{}", w.to, w.to_port))
+            .collect()
+    };
+    for p in out.inputs.iter_mut() {
+        let outer: Vec<String> = p.source.iter().cloned().collect();
+        p.label = port_label(model, p, &outer);
+    }
+    for p in out.outputs.iter_mut() {
+        let outer = p.source.as_deref().map(outside).unwrap_or_default();
+        p.label = port_label(model, p, &outer);
+    }
+    distinct(&mut out.inputs);
+    distinct(&mut out.outputs);
     out
+}
+
+/// What a port nothing names shows (Sylvain, 2026-12-16).
+const UNWIRED_NAME: &str = "none";
+
+/// A port's shown name (NG-127e): the user's; else the node it's wired to
+/// inside the group; else, with only an outside node wired, that one's;
+/// else `none`. `outer` is its outside ends.
+fn port_label(model: &rig_schematic::Schematic, p: &PortView, outer: &[String]) -> String {
+    if let Some(n) = &p.name {
+        return n.clone();
+    }
+    let inner: Vec<&String> = if p.input {
+        p.feeds.iter().collect()
+    } else {
+        p.source.iter().collect()
+    };
+    let node = |end: &str| {
+        let key = end_node(end);
+        model
+            .nodes
+            .iter()
+            .find(|n| n.key == key)
+            .map_or(key.to_owned(), |n| n.label.clone())
+    };
+    inner
+        .first()
+        .map(|s| s.as_str())
+        .or(outer.first().map(String::as_str))
+        .map_or(UNWIRED_NAME.to_owned(), node)
+}
+
+/// Two unnamed ports on one side that would show the same node's name
+/// also show their channel (`Sphere pos.Z`).
+fn distinct(list: &mut [PortView]) {
+    let shown: Vec<String> = list.iter().map(|p| p.label.clone()).collect();
+    for (i, p) in list.iter_mut().enumerate() {
+        let twice = shown.iter().filter(|l| **l == shown[i]).count() > 1;
+        if !twice || p.name.is_some() || p.label == UNWIRED_NAME {
+            continue;
+        }
+        let end = if p.input {
+            p.feeds.first().or(p.source.as_ref())
+        } else {
+            p.source.as_ref()
+        };
+        if let Some((_, ch)) = end.and_then(|e| e.split_once('|')) {
+            p.label = format!("{} {ch}", p.label);
+        }
+    }
 }
 
 type Args = Map<String, Value>;
@@ -556,7 +633,8 @@ pub fn answer(e: &Editor, name: &str, _: &Args) -> Option<Result<String, String>
 fn port_json(p: &PortView) -> Value {
     json!({
         "key": p.key,
-        "name": p.name,
+        "name": p.label,
+        "renamed": p.name.is_some(),
         "source": p.source,
         "feeds": p.feeds,
         "used": p.used,

@@ -45,6 +45,9 @@ pub(crate) struct Hits {
     pub node: Option<BoxId>,
     /// The nearest wire.
     pub wire: Option<String>,
+    /// A frame's port name in its bank (NG-127e), with its place on
+    /// screen.
+    pub label: Option<(PortRef, Rect)>,
 }
 
 /// The one thing a gesture acts on, in order of precedence.
@@ -383,7 +386,22 @@ impl<'a> ScreenGeometry<'a> {
             port,
             node: self.box_at(p),
             wire: self.wire_at(p),
+            label: self.bank_label_at(p),
         }
+    }
+
+    /// The bank name under `p` (NG-127e), on the topmost frame that has
+    /// one there.
+    pub(crate) fn bank_label_at(&self, p: Pos2) -> Option<(PortRef, Rect)> {
+        self.model
+            .boxes
+            .iter()
+            .zip(&self.rects)
+            .rev()
+            .filter(|(b, _)| !b.hidden && b.banks.is_some())
+            .flat_map(|(b, r)| super::paint_banks::labels(self, b, *r))
+            .find(|l| l.hit.contains(p))
+            .map(|l| (l.port, l.hit))
     }
 
     /// The box whose go-in mark (NG-81) is under `p`, when the topmost box

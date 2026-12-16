@@ -93,6 +93,8 @@ pub(crate) struct SchematicView {
     pub(super) group_drop: Option<(Option<u64>, Option<u64>)>,
     /// A group's or group port's name being typed (NG-217).
     pub(super) group_typing: Option<super::schematic_group_props::Typing>,
+    /// A group port's name being typed in its bank (NG-127e).
+    pub(super) bank_typing: Option<super::schematic_group_props::BankTyping>,
     /// A group input's own value while it's dragged or typed (NG-56).
     pub(super) group_value: Option<f64>,
     /// A selected port's name being typed in its properties (NG-189).

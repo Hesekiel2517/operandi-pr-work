@@ -403,11 +403,21 @@ sizes are *provisional* and belong to the theme, not to this page.
   runs downward) holds the ports, centred along it. Each port's name sits
   in the bank with a dot on each side of it: the outer dot on the frame's
   edge takes the wires outside, the inner dot on the bank's inner edge
-  takes the members' wires. A port nothing uses has a faded name. The
+  takes the members' wires; no wire is drawn across the bank, under the
+  name. A port nothing uses has a faded name. A port's name is the one
+  the user gave it (double-click the name in its bank to type a new one;
+  emptied, it goes back to the default); by default the name of the
+  node it's wired to inside the group, or with only an outside node
+  wired, that node's, or `none` with nothing wired (two ports on one
+  side that would share a node's name also show their channel). The
   bank is as deep as the longest name plus room for its two dots, and
-  members never sit in it. Under the frame, **IN** (left) and **OUT**
-  (right) "+" buttons work like a node's (NG-178a): drag a member's port
-  onto one to make a group port. A closed group shows the same two
+  members never sit in it; between a bank and the members there is at
+  least twice a wire's least reach out of a port, so a wire from the bank
+  to a member bends once instead of folding into a Z. Under the frame,
+  **IN** (left) and **OUT** (right) "+" buttons work like a node's
+  (NG-178a): click one to make a port on that side with nothing wired
+  (`none`, until it's wired), or drag a member's port onto one to make a
+  group port for it. A closed group shows the same two
   buttons under it while the pointer is over it; drop a wire from
   outside on its IN to make an input port (its OUT asks to open the
   group, since what an output carries comes from inside).

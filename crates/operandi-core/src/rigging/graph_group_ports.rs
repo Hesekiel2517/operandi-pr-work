@@ -85,16 +85,14 @@ fn source_arg(
     }
 }
 
-/// A port's default name: its channel (`pos.X`), or Input / Output.
-fn default_name(input: bool, source: Option<&str>, feeds: &[String]) -> String {
-    let end = if input {
-        feeds.first().map(String::as_str).or(source)
+/// A port's name: empty (named after what it's wired to, NG-127e) or a
+/// valid name.
+fn port_name_ok(name: &str) -> Result<(), String> {
+    if name.is_empty() {
+        Ok(())
     } else {
-        source
-    };
-    end.and_then(|e| e.split_once('|'))
-        .map(|(_, ch)| ch.to_owned())
-        .unwrap_or_else(|| if input { "Input" } else { "Output" }.to_owned())
+        name_ok(name)
+    }
 }
 
 /// `operandi.graph.groupPortAdd`, `groupPortSet`, `groupPortRemove`.
@@ -140,11 +138,9 @@ fn add(e: &mut Editor, a: &Args) -> Result<(), String> {
     } else {
         vec![]
     };
-    let label = match text(a, "name")?.filter(|s| !s.is_empty()) {
-        Some(n) => n.to_owned(),
-        None => default_name(input, source.as_deref(), &feeds),
-    };
-    name_ok(&label)?;
+    // No name: it shows the name of what it's wired to, `none` until then.
+    let label = text(a, "name")?.unwrap_or_default().trim().to_owned();
+    port_name_ok(&label)?;
     e.anim_step("Add Group Port", |e| {
         let g = group_mut(&mut e.scene, id);
         let pid = g.ports.iter().map(|p| p.id).max().map_or(1, |m| m + 1);
@@ -172,9 +168,10 @@ fn set(e: &mut Editor, a: &Args) -> Result<(), String> {
         .ok_or(format!("No port {key}"))?;
     let source = source_arg(e, &model, a, (id, view.input))?;
     let feeds = feeds_arg(e, &model, a, id)?;
-    let label = text(a, "name")?.map(str::to_owned);
+    // An empty name goes back to the name of what it's wired to.
+    let label = text(a, "name")?.map(|n| n.trim().to_owned());
     if let Some(n) = &label {
-        name_ok(n)?;
+        port_name_ok(n)?;
     }
     let index = match a.get("index") {
         None | Some(Value::Null) => None,
@@ -193,7 +190,7 @@ fn set(e: &mut Editor, a: &Args) -> Result<(), String> {
                 let pid = g.ports.iter().map(|p| p.id).max().map_or(1, |m| m + 1);
                 g.ports.push(GroupPort {
                     id: pid,
-                    name: default_name(view.input, view.source.as_deref(), &view.feeds),
+                    name: String::new(),
                     input: view.input,
                     source: view.source.clone(),
                     feeds: vec![],

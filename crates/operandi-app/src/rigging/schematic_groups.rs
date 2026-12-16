@@ -26,6 +26,10 @@ use std::collections::{BTreeMap, BTreeSet};
 const HEADER_H: f32 = 22.;
 /// The room round the members on the sides without ports, in page units.
 const MARGIN: f32 = 14.;
+/// The room between a bank and the members (Sylvain, 2026-12-16): twice
+/// a wire's least reach out of a port, so a wire from a bank to a member
+/// beside it bends once instead of folding into a Z (`curve_between`).
+const BANK_ROOM: f32 = 2. * super::schematic_canvas::WIRE_SPREAD;
 /// A port bank's room (NG-127e): beside the name, on each side, for its
 /// dot; an average character's width; in a downward flow the bank's
 /// height and the gap between two names. In page units.
@@ -52,25 +56,10 @@ fn port_name(input: bool, source: &str) -> String {
     format!("{}{source}", if input { "in:" } else { "out:" })
 }
 
-/// A group port's label: its name, or its source's.
-pub(super) fn port_label(view: &PageView, p: &graph_groups::PortView) -> String {
-    match (&p.name, &p.source) {
-        (Some(n), _) => n.clone(),
-        (None, Some(src)) => label(view, src),
-        (None, None) => p.key.clone(),
-    }
-}
-
-/// A port's label: its source node's name and channel.
-fn label(view: &PageView, source: &str) -> String {
-    let (node, channel) = source.split_once('|').unwrap_or((source, ""));
-    let name = view
-        .schematic
-        .nodes
-        .iter()
-        .find(|n| n.key == node)
-        .map_or(node, |n| n.label.as_str());
-    format!("{name} {channel}")
+/// A group port's shown name (NG-127e): the user's, else the node it's
+/// wired to (`graph_groups::ports` works it out).
+pub(super) fn port_label(p: &graph_groups::PortView) -> String {
+    p.label.clone()
 }
 
 /// What the page shows of the level's groups.
@@ -151,7 +140,7 @@ fn rects(
             let h = ((busy + 1.) * CLOSED_STEP).max(CLOSED_MIN[1]);
             Rect::from_min_size(content.min, vec2(w, h))
         } else {
-            frame_rect(content, &banks(view, &p, s.vertical), &p, s.vertical)
+            frame_rect(content, &banks(&p, s.vertical), &p, s.vertical)
         };
         out.insert(g.id, rect);
     }
@@ -161,10 +150,10 @@ fn rects(
 /// A frame's banks (NG-127e): deep enough for the longest name with a dot
 /// on each side of it (a row high enough for a name in a downward flow),
 /// none on a side without ports.
-fn banks(view: &PageView, p: &graph_groups::Ports, vertical: bool) -> Banks {
+fn banks(p: &graph_groups::Ports, vertical: bool) -> Banks {
     let widest = |set: &[graph_groups::PortView]| {
         set.iter()
-            .map(|q| port_label(view, q).chars().count() as f32 * CHAR_W)
+            .map(|q| port_label(q).chars().count() as f32 * CHAR_W)
             .fold(0., f32::max)
     };
     let depth = |set: &[graph_groups::PortView]| match (set.is_empty(), vertical) {
@@ -187,17 +176,20 @@ fn banks(view: &PageView, p: &graph_groups::Ports, vertical: bool) -> Banks {
 /// ports, and room under it for the "+" buttons.
 fn frame_rect(content: Rect, banks: &Banks, p: &graph_groups::Ports, vertical: bool) -> Rect {
     let [din, dout] = banks.depth;
+    // A side with a bank keeps the members a wire's bend away from it.
+    let room = |depth: f32| if depth > 0. { BANK_ROOM } else { MARGIN };
+    let (rin, rout) = (room(din), room(dout));
     let need = p.inputs.len().max(p.outputs.len()) as f32 * banks.step;
     if vertical {
         let r = Rect::from_min_max(
-            content.min - vec2(MARGIN, HEADER_H + din + MARGIN),
-            content.max + vec2(MARGIN, dout + MARGIN + BUTTON_ROOM),
+            content.min - vec2(MARGIN, HEADER_H + din + rin),
+            content.max + vec2(MARGIN, dout + rout + BUTTON_ROOM),
         );
         r.expand2(vec2(((need - r.width()) / 2.).max(0.), 0.))
     } else {
         let mut r = Rect::from_min_max(
-            content.min - vec2(din + MARGIN, HEADER_H + MARGIN),
-            content.max + vec2(dout + MARGIN, MARGIN + BUTTON_ROOM),
+            content.min - vec2(din + rin, HEADER_H + MARGIN),
+            content.max + vec2(dout + rout, MARGIN + BUTTON_ROOM),
         );
         r.max.y = r.max.y.max(r.min.y + HEADER_H + need + 2. * MARGIN);
         r
@@ -228,7 +220,6 @@ fn group_port(name: String, side: Side, y: f32, label: Option<String>, colour: C
 fn group_box(
     ui: &Ui,
     s: &Shown,
-    view: &PageView,
     g: &GraphGroup,
     rect: Rect,
     (ports, selected): (&graph_groups::Ports, bool),
@@ -240,7 +231,7 @@ fn group_box(
     for (input, set) in [(true, &ports.inputs), (false, &ports.outputs)] {
         for (k, p) in set.iter().enumerate() {
             let name = port_name(input, &p.key);
-            let text = port_label(view, p);
+            let text = port_label(p);
             if closed {
                 let side = if input { Side::Input } else { Side::Output };
                 let y = (k as f32 + 1.) * CLOSED_STEP;
@@ -309,7 +300,7 @@ fn group_box(
         selected,
         movable: true,
         opens: false,
-        banks: (!closed).then(|| banks(view, ports, s.vertical)),
+        banks: (!closed).then(|| banks(ports, s.vertical)),
     }
 }
 
@@ -404,7 +395,6 @@ pub(super) fn add_groups(
         let b = group_box(
             ui,
             &s,
-            view,
             g,
             rects[&g.id],
             (&ports[&g.id], selected.contains(&key)),
@@ -459,6 +449,12 @@ fn reroute(s: &Shown, built: &mut RigModel) {
             let (Some(from), Some(to)) = (&pair[0], &pair[1]) else {
                 continue;
             };
+            // Across a bank, from a port's outside dot to its inside one:
+            // the name sits there, so no line is drawn (Sylvain,
+            // 2026-12-16).
+            if from.node == to.node && from.port == to.port {
+                continue;
+            }
             built.push_segment(
                 Wire {
                     id: String::new(),

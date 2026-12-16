@@ -11,6 +11,7 @@
 use super::schematic_group_wire::{fed_outside, unwire};
 use super::schematic_menu_list::{MENU_MARGIN, menu_frame};
 use crate::controls::unavailable::Gate;
+use crate::node_canvas::geometry::Hits;
 use crate::*;
 use operandi_core::animation::{self, ChannelKey};
 use operandi_core::rigging::graph_groups::{self, PortView, Ports};
@@ -32,6 +33,26 @@ pub(super) struct Typing {
     /// None: the group's own name; else the port's key.
     pub port: Option<String>,
     pub text: String,
+}
+
+/// A group port's name being typed in its bank, over the name (NG-127e).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct BankTyping {
+    pub group: u64,
+    /// The port's key (`#<id>` or its source).
+    pub port: String,
+    pub text: String,
+    /// Where the name is on screen.
+    pub at: Rect,
+}
+
+/// The least width of the field typed over a bank name, in points.
+const BANK_FIELD_MIN: f32 = 80.;
+
+/// The command that names group `id`'s port `key`; an empty name goes
+/// back to the name of what it's wired to.
+fn port_rename_line(id: u64, key: &str, to: &str) -> String {
+    format!("operandi.graph.groupPortSet group:{id} port:{{{key}}} name:{{{to}}}")
 }
 
 /// An item channel in a `node|channel` end.
@@ -141,14 +162,16 @@ impl Operandi {
         field.request_focus();
         if field.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             let to = t.text.trim().to_owned();
-            if !to.is_empty() && to != name {
-                out.push(match port {
-                    None => format!("operandi.graph.groupRename group:{id} name:{{{to}}}"),
-                    Some(p) => format!(
-                        "operandi.graph.groupPortSet group:{id} port:{{{}}} name:{{{to}}}",
-                        p.key
-                    ),
-                });
+            // A port's name may be emptied: it then shows what it's wired
+            // to again (NG-127e); a group always has a name.
+            match port {
+                None if !to.is_empty() && to != name => {
+                    out.push(format!(
+                        "operandi.graph.groupRename group:{id} name:{{{to}}}"
+                    ));
+                }
+                Some(p) if to != name => out.push(port_rename_line(id, &p.key, &to)),
+                _ => {}
             }
             self.schematic.group_typing = None;
         }
@@ -168,10 +191,7 @@ impl Operandi {
             ui.weak(title);
             for (k, p) in list.iter().enumerate() {
                 ui.horizontal(|ui| {
-                    let name = p
-                        .name
-                        .clone()
-                        .unwrap_or_else(|| super::schematic_groups::port_label(view, p));
+                    let name = super::schematic_groups::port_label(p);
                     self.group_name_row(ui, id, Some(p), &name, out);
                     if p.input && p.source.is_none() && !p.feeds.is_empty() {
                         self.group_own_value(ui, p, out);
@@ -254,5 +274,68 @@ impl Operandi {
             n => format!("Removed the port and {n} wires"),
         });
         out.extend(super::schematic_select::folded("Remove Group Port", step));
+    }
+
+    /// A double-click on a port's name in a frame's bank starts typing a
+    /// new one there (Sylvain, 2026-12-16). True when it did.
+    pub(super) fn schematic_bank_rename_start(&mut self, hits: &Hits, view: &PageView) -> bool {
+        let Some((port, at)) = &hits.label else {
+            return false;
+        };
+        let Some(group) = graph_groups::parse_key(&port.node.0) else {
+            return false;
+        };
+        let key = port.port.split_once(':').map_or("", |(_, k)| k).to_owned();
+        let ports = graph_groups::ports(&self.editor.scene, &view.schematic, group);
+        let Some(p) = ports.by_key(&key) else {
+            return false;
+        };
+        self.schematic.bank_typing = Some(BankTyping {
+            group,
+            port: key,
+            text: p.name.clone().unwrap_or_default(),
+            at: *at,
+        });
+        true
+    }
+
+    /// The field over a bank name: Enter or clicking away names the port
+    /// (one undo step), Esc leaves it as it was. Left empty, the port
+    /// shows what it's wired to again.
+    pub(super) fn schematic_bank_rename(&mut self, ui: &Ui, lines: &mut Vec<String>) {
+        let Some(mut t) = self.schematic.bank_typing.clone() else {
+            return;
+        };
+        let mut done = false;
+        egui::Area::new(egui::Id::new("schematic-bank-name"))
+            .fixed_pos(t.at.left_top())
+            .order(egui::Order::Foreground)
+            .show(ui.ctx(), |ui| {
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut t.text)
+                        .desired_width(t.at.width().max(BANK_FIELD_MIN))
+                        .hint_text("none"),
+                );
+                crate::controls::numeric_tab::register(ui, &field, Some(t.text.as_str()));
+                field.request_focus();
+                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    done = true;
+                } else if field.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    let before = graph_groups::group(&self.editor.scene, t.group)
+                        .and_then(|g| {
+                            g.ports
+                                .iter()
+                                .find(|p| format!("#{}", p.id) == t.port)
+                                .map(|p| p.name.clone())
+                        })
+                        .unwrap_or_default();
+                    let to = t.text.trim();
+                    if to != before {
+                        lines.push(port_rename_line(t.group, &t.port, to));
+                    }
+                    done = true;
+                }
+            });
+        self.schematic.bank_typing = (!done).then_some(t);
     }
 }

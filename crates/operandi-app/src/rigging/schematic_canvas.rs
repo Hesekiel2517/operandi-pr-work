@@ -48,7 +48,7 @@ const PORT_HIT: f32 = 10.;
 const WIRE_HIT: f32 = 6.;
 /// A wire leaves its port horizontally by half the distance between its
 /// ends, but at least this many page units (SC-33).
-const WIRE_SPREAD: f32 = 40.;
+pub(super) const WIRE_SPREAD: f32 = 40.;
 /// Wires are 1.5 points at zoom 1, kept between 0.6 and 2.5.
 const WIRE_WIDTH: WireWidth = WireWidth::Clamped {
     base: 1.5,
@@ -567,6 +567,7 @@ impl Operandi {
             .map(|(id, _)| id);
         self.schematic_port_properties(ui, shown.response.rect, view, lines);
         self.schematic_group_properties(ui, shown.response.rect, view, lines);
+        self.schematic_bank_rename(ui, lines);
         if shown.response.hovered() {
             self.schematic_group_keys(ui, lines);
         }
@@ -768,6 +769,12 @@ impl Operandi {
                     {
                         continue;
                     }
+                    // NG-127e: a group's IN or OUT makes a port with
+                    // nothing wired, named `none` until it is.
+                    if let Some(line) = super::schematic_group_wire::slot_click(hits) {
+                        lines.push(line);
+                        continue;
+                    }
                     // NG-127a: a group's ▾ / ▸ mark closes or opens it.
                     if let (Some(node), Some(at)) = (&hits.node, at)
                         && super::schematic_groups::on_mark(built, node, shown.transform, at)
@@ -795,7 +802,11 @@ impl Operandi {
                     ));
                 }
                 CanvasEvent::DoubleClicked(hits) => {
-                    if let Some(line) = self.schematic_bring_beside(view, metrics, page, hits) {
+                    if self.schematic_bank_rename_start(hits, view) {
+                        // NG-127e: a port's name in its bank is typed in.
+                    } else if let Some(line) =
+                        self.schematic_bring_beside(view, metrics, page, hits)
+                    {
                         lines.push(line);
                     } else if hits.port.is_none()
                         && let Some(node) = &hits.node
