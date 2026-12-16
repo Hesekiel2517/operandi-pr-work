@@ -10209,7 +10209,9 @@ node definitions (no behaviour spec; the plan is Jason's A31 approval).
   object transform, so Instance Mirror uses a negative X scale (DX-34).
   GUI check 7 confirms it.
 - **DXQ-3 answered (the maintainer, 2026-11-20: OK):** Symmetrize uses the
-  whole mesh and clears a component selection (DX-43).
+  whole mesh and clears a component selection (DX-43). **Replaced
+  2026-12-16** by the research addendum DX-43a..i (#1506): a polygon
+  selection is the region; Vertex/Edge selections change nothing.
 - **DX-Q4 Symmetrize plane** is in the item's own space (like Symmetry's
   Symmetrize), not world space.
 
@@ -12051,3 +12053,22 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **SEL-Q1477 (Ring, several seeds).** Ring joins the ring of every selected edge, seeds first in pick order, as Edge Loop's several seeds do (2026-11-06); it no longer refuses edges in different strips.
 - **CLP-Q1467 (items).** Item-mode Copy takes the selected items as an Assembly preset does (branches, materials, animation, world placement); Paste adds and selects them in any open scene, one undo step. Cut of items and the Paste Tool for items are not built.
 - **#1468 / #1473 (list arrow keys).** With the pointer over a tree list (Items list, Shader Tree), plain Up/Down select the row above/below and Right/Left open/close or step in/out; the input map's arrow bindings and Item-mode pick walk stand aside there.
+
+## Bug batch 2026-12-15-d (#1502, #1505, #1506)
+
+- **#1502 Delete with nothing selected:** in Vertex, Edge or Polygon mode
+  Delete removes the whole active mesh (polygons, curves, loose points,
+  hidden ones too), the shared "nothing selected = everything" rule. An
+  empty mesh is refused.
+- **#1505:** hidden points and edges no longer light up or pick (HID-03
+  extended to Vertex and Edge mode picking).
+- **DX-43-Q3 Topology with a selection** (provisional): Topology on keeps
+  to the whole mesh; the addendum measured Topology off only.
+- **DX-43-Q4 Weld onto a third polygon** (provisional): the reference
+  welds a selected half's copy to on-plane points an unselected removed-side
+  polygon also uses (case U, 21/12). Operandi's meshes can't put three
+  polygons on one edge, so the copy keeps its own on-plane points there
+  (24/12, as Merge off).
+- **DX-43-Q1/Q2** (hidden or locked polygons in a selection; other axes and
+  offsets) stay open as the addendum lists them.
+
