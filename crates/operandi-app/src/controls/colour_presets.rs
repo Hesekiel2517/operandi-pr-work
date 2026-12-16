@@ -14,9 +14,13 @@
 //!   browser; the spec's Q-3 is open).
 //! - CS-17/19: presets keep the exact (HDR) value and load it as it is.
 //! - CS-20: right-click > Rename or Delete (Delete removes the file; no undo).
+//! - CS-15: drag the picker's New swatch onto the strip's "+" slot to save
+//!   it, or onto one of your presets to replace that preset's colour
+//!   (dropped on a starter swatch, it saves a new preset: the starter set
+//!   is built in). Clicking "+" saves the current colour too.
 //!
-//! Not built yet: dragging the current swatch onto the strip (CS-15),
-//! folders and extra paths (CS-12, CS-22), harmony Save as Presets (CS-16).
+//! Not built yet: folders and extra paths (CS-12, CS-22), harmony Save as
+//! Presets (CS-16).
 use eframe::egui::{self, Color32, Sense, Stroke, Ui, vec2};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -45,6 +49,10 @@ const STARTER: [(&str, &str); 14] = [
     ("Pink", "#d81b60"),
     ("Brown", "#6d4c41"),
 ];
+
+/// A colour being dragged out of the picker's New swatch (CS-15).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ColourDrag(pub [f64; 3]);
 
 /// A colour preset: the user's (with its file) or a starter one.
 #[derive(Clone, Debug, PartialEq)]
@@ -168,6 +176,12 @@ pub(crate) fn save_in(folder: &Path, rgb: [f64; 3]) -> Result<String, String> {
     Ok(name)
 }
 
+/// CS-15: give the preset at `path` a new colour (keeps its name).
+pub(crate) fn replace(path: &Path, rgb: [f64; 3]) -> Result<(), String> {
+    let text = serde_json::json!({ "rgb": rgb }).to_string();
+    std::fs::write(path, text).map_err(|e| format!("Can't save {}: {e}", path.display()))
+}
+
 /// CS-20: rename the preset at `path` to `name`. Returns the new path.
 pub(crate) fn rename(path: &Path, name: &str) -> Result<PathBuf, String> {
     let name = name.trim();
@@ -189,11 +203,7 @@ pub(crate) fn delete(path: &Path) -> Result<(), String> {
 
 /// Save the current colour as a preset (the picker's buttons).
 pub(crate) fn save_current(rgb: [f64; 3]) {
-    let result = match folder() {
-        Some(folder) => save_in(&folder, rgb).map(|_| ()),
-        None => Err("No preset folder".into()),
-    };
-    finish(result);
+    finish(save_here(rgb));
 }
 
 fn finish(result: Result<(), String>) {
@@ -204,9 +214,13 @@ fn finish(result: Result<(), String>) {
     });
 }
 
-/// The strip: every preset as a swatch. Returns the colour to load when
-/// one was activated this frame.
-pub(crate) fn strip(ui: &mut Ui, fill: impl Fn([f64; 3]) -> Color32) -> Option<[f64; 3]> {
+/// The strip: every preset as a swatch, then the "+" slot that saves
+/// `current`. Returns the colour to load when one was activated this frame.
+pub(crate) fn strip(
+    ui: &mut Ui,
+    fill: impl Fn([f64; 3]) -> Color32,
+    current: [f64; 3],
+) -> Option<[f64; 3]> {
     let mut load = None;
     ui.label("Presets");
     let presets = all();
@@ -219,6 +233,7 @@ pub(crate) fn strip(ui: &mut Ui, fill: impl Fn([f64; 3]) -> Color32) -> Option<[
                     load = Some(rgb);
                 }
             }
+            add_slot(ui, current);
         });
     });
     rename_row(ui);
@@ -231,7 +246,14 @@ pub(crate) fn strip(ui: &mut Ui, fill: impl Fn([f64; 3]) -> Color32) -> Option<[
 fn swatch(ui: &mut Ui, preset: &Preset, fill: &impl Fn([f64; 3]) -> Color32) -> Option<[f64; 3]> {
     let (rect, response) = ui.allocate_exact_size(vec2(SWATCH, SWATCH), Sense::click());
     ui.painter().rect_filled(rect, 2., fill(preset.rgb));
-    let stroke = if response.hovered() {
+    if let Some(dropped) = response.dnd_release_payload::<ColourDrag>() {
+        finish(match &preset.path {
+            Some(path) => replace(path, dropped.0),
+            None => save_here(dropped.0),
+        });
+    }
+    let dropping = response.dnd_hover_payload::<ColourDrag>().is_some();
+    let stroke = if response.hovered() || dropping {
         Stroke::new(1.5_f32, crate::theme::text())
     } else {
         Stroke::new(1_f32, crate::theme::border())
@@ -240,7 +262,8 @@ fn swatch(ui: &mut Ui, preset: &Preset, fill: &impl Fn([f64; 3]) -> Color32) -> 
         .rect_stroke(rect, 2., stroke, egui::StrokeKind::Inside);
     let tip = match preset.path {
         Some(_) => format!(
-            "{}\nDouble-click to load. Right-click to rename or delete.",
+            "{}\nDouble-click to load. Right-click to rename or delete. \
+             Drop a color here to replace it.",
             preset.name
         ),
         None => format!("{} (starter set)\nDouble-click to load.", preset.name),
@@ -265,6 +288,46 @@ fn swatch(ui: &mut Ui, preset: &Preset, fill: &impl Fn([f64; 3]) -> Color32) -> 
         }
     });
     load
+}
+
+/// The "+" slot after the presets: click saves the current colour, and a
+/// colour dragged onto it is saved (CS-13, CS-15).
+fn add_slot(ui: &mut Ui, current: [f64; 3]) {
+    let (rect, response) = ui.allocate_exact_size(vec2(SWATCH, SWATCH), Sense::click());
+    let dropping = response.dnd_hover_payload::<ColourDrag>().is_some();
+    let colour = if response.hovered() || dropping {
+        crate::theme::text()
+    } else {
+        crate::theme::border()
+    };
+    ui.painter().rect_stroke(
+        rect,
+        2.,
+        Stroke::new(1_f32, colour),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "+",
+        egui::FontId::proportional(SWATCH - 4.),
+        colour,
+    );
+    let response = response.on_hover_text(
+        "Save the current color as a preset. You can also drag the New swatch here.",
+    );
+    if let Some(dropped) = response.dnd_release_payload::<ColourDrag>() {
+        save_current(dropped.0);
+    } else if response.clicked() {
+        save_current(current);
+    }
+}
+
+fn save_here(rgb: [f64; 3]) -> Result<(), String> {
+    match folder() {
+        Some(folder) => save_in(&folder, rgb).map(|_| ()),
+        None => Err("No preset folder".into()),
+    }
 }
 
 /// The name field of a preset being renamed: Enter renames, Esc cancels.
@@ -330,6 +393,19 @@ mod tests {
         assert_eq!(read_folder(&dir).len(), 1);
         // A freed name is used again.
         assert_eq!(save_in(&dir, [0.; 3]).unwrap(), "Color 1");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cs15_replace_keeps_the_name_and_changes_the_colour() {
+        let dir = scratch("replace");
+        let name = save_in(&dir, [0.1, 0.2, 0.3]).unwrap();
+        let path = dir.join(format!("{name}.{EXTENSION}"));
+        replace(&path, [2., 0.5, 0.]).unwrap();
+        let read = read_folder(&dir);
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].name, name);
+        assert_eq!(read[0].rgb, [2., 0.5, 0.]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
