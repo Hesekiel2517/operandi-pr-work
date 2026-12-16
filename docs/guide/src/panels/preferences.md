@@ -200,7 +200,8 @@ instead.
 swaps in a whole set at once: **Steel** (the default), **Slate Blue**,
 **Fog**, **Classic Grey**, **Gradient Sky**, **Charcoal**, **Midnight** and
 **None More Black** recolor the whole interface. **Hazy Gray** and
-**Pewter** recolor only the 3D view: a light background with a black grid,
+**Pewter** recolor only the 3D views (Perspective, Top/Front/Side and UV
+alike): a light background with a black grid,
 plus their own wire, selection, handle, rollover and topology colors. The
 panels keep their default colors with these two. **Save to Scheme…**,
 **Export…** and **Import…** keep and share your own sets.

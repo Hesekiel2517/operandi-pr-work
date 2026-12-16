@@ -9,9 +9,11 @@
 //! into the stored one before it becomes a screen byte, and the view looks
 //! the way it did in the screenshot's app, not the way its swatch did.
 //!
-//! The panel, toolbox, list and text colours are not in the screenshots,
-//! so they keep the default (Steel) values, as do the view colours the
-//! screenshots don't name.
+//! Every kind of view (Perspective, Top/Front/Side and UV) takes the same
+//! background, grid, work plane and wire (Jason, 2026-12-16: "all
+//! viewports should be the same"). The panel, toolbox, list and text
+//! colours are not in the screenshots, so they keep the default (Steel)
+//! values, as do the view colours the screenshots don't name.
 use crate::theme::ColorId;
 use eframe::egui::Color32;
 
@@ -50,6 +52,8 @@ macro_rules! shared_rows {
             $($extra)*
             // Background and grids.
             (Grid, [0.0, 0.0, 0.0]),
+            (OrthoGrid, [0.0, 0.0, 0.0]),
+            (UvGrid, [0.0, 0.0, 0.0]),
             (GridAxisX, [1.0, 0.58, 0.49]),
             (GridAxisY, [0.58, 1.0, 0.67]),
             (GridAxisZ, [0.58, 0.67, 1.0]),
@@ -92,16 +96,26 @@ macro_rules! shared_rows {
 /// the view actually shows (colours spec colors-2026-11-16, section 3).
 pub(super) const HAZY_GRAY: ViewportScheme = ViewportScheme(shared_rows![
     (ViewportBackground, [0.63, 0.67, 0.68]),
+    (OrthoBackground, [0.63, 0.67, 0.68]),
+    (UvBackground, [0.63, 0.67, 0.68]),
     (WorkPlane, [0.77, 0.8, 0.83]),
+    (OrthoWorkPlane, [0.77, 0.8, 0.83]),
     (Wireframe, [0.87, 0.87, 0.87]),
+    (OrthoWireframe, [0.87, 0.87, 0.87]),
+    (UvWireframe, [0.87, 0.87, 0.87]),
     (FalloffCool, [0.49, 0.0, 0.83]),
     (FalloffWarm, [1.0, 0.93, 0.0]),
 ]);
 
 pub(super) const PEWTER: ViewportScheme = ViewportScheme(shared_rows![
     (ViewportBackground, [0.58, 0.58, 0.58]),
+    (OrthoBackground, [0.58, 0.58, 0.58]),
+    (UvBackground, [0.58, 0.58, 0.58]),
     (WorkPlane, [0.8, 0.8, 0.8]),
+    (OrthoWorkPlane, [0.8, 0.8, 0.8]),
     (Wireframe, [0.88, 0.88, 0.88]),
+    (OrthoWireframe, [0.88, 0.88, 0.88]),
+    (UvWireframe, [0.88, 0.88, 0.88]),
     (FalloffCool, [0.49, 0.49, 0.49]),
     (FalloffWarm, [1.0, 1.0, 1.0]),
 ]);
