@@ -413,12 +413,10 @@ pub trait TypedOp: Serialize + DeserializeOwned + Default + Send + Sync + 'stati
     fn field_unavailable(_key: &str, _values: &serde_json::Value) -> Option<String> {
         None
     }
-    /// See [`OpDef::link_values`].
-    fn link_values(
-        changes: &serde_json::Map<String, serde_json::Value>,
-        values: &mut serde_json::Value,
-    ) {
-        let _ = (changes, values);
+    /// Bring values saved by an older `version` of this op up to date
+    /// before they are read (a choice whose order changed).
+    fn upgrade(version: u32, values: &mut serde_json::Value) {
+        let _ = (version, values);
     }
     fn run(&self, ctx: &OpContext) -> Result<Mesh>;
 }
@@ -493,12 +491,10 @@ impl<T: TypedOp> OpDef for Typed<T> {
                 "Saved by a newer Operandi (version {version} of this operation)"
             ));
         }
-        let typed = Self::parse(values)?;
-        let mut read = serde_json::to_value(typed).map_err(|e| e.to_string())?;
-        // Values an older file doesn't have follow the ones it does
-        // (a primitive's Min/Max from its Position and Size).
-        T::link_values(&serde_json::Map::new(), &mut read);
-        Ok(read)
+        let mut values = values.clone();
+        T::upgrade(version, &mut values);
+        let typed = Self::parse(&values)?;
+        serde_json::to_value(typed).map_err(|e| e.to_string())
     }
     fn uses_time(&self) -> bool {
         self.time

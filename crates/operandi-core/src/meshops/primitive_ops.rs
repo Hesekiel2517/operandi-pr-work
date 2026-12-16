@@ -505,7 +505,9 @@ pub struct SphereOp {
     /// older scenes have none: Face.
     #[serde(default)]
     pub pol_type: u32,
-    /// Sphere Mode: 0 Globe, 1 Tessellated, 2 Quad Ball.
+    /// Sphere Mode in the reference's saved order (measured 2026-12-16):
+    /// 0 Globe, 1 Quad Ball, 2 Tessellated. Version 1 saved 1 and 2 the
+    /// other way round; [`SphereOp::upgrade`] swaps them on read.
     pub method: u32,
     /// Tessellated's and Quad Ball's Subdivision Level.
     #[serde(rename = "order", alias = "level")]
@@ -547,7 +549,7 @@ pub struct SphereOp {
 impl SphereOp {
     pub fn shape(&self) -> Result<SphereShape> {
         if self.method > 2 {
-            return Err("Sphere Mode must be 0 (Globe), 1 (Tessellated) or 2 (Quad Ball)".into());
+            return Err("Sphere Mode must be 0 (Globe), 1 (Quad Ball) or 2 (Tessellated)".into());
         }
         Ok(SphereShape {
             position: vec3(self.cen_x, self.cen_y, self.cen_z, "Position")?,
@@ -556,7 +558,7 @@ impl SphereOp {
             segments: self.segments,
             axis: axis_of(self.axis)?,
             level: (self.method > 0).then_some(self.level),
-            quad_ball: self.method == 2,
+            quad_ball: self.method == 1,
             make_uvs: self.make_uvs,
             common: self.common()?,
             falloff: self.drive()?,
@@ -590,8 +592,8 @@ impl From<&SphereShape> for SphereOp {
             pol_type: default_polygon(),
             method: match (level, quad_ball) {
                 (None, _) => 0,
-                (Some(_), false) => 1,
-                (Some(_), true) => 2,
+                (Some(_), true) => 1,
+                (Some(_), false) => 2,
             },
             level: level.unwrap_or(0),
             make_uvs,
@@ -625,11 +627,16 @@ impl TypedOp for SphereOp {
     /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
     /// version 1 names still read (Jason 2026-12-16).
     const VERSION: u32 = 2;
-    fn link_values(
-        changes: &serde_json::Map<String, serde_json::Value>,
-        values: &mut serde_json::Value,
-    ) {
-        link_bounds(changes, values, false);
+    fn upgrade(version: u32, values: &mut serde_json::Value) {
+        // Version 1 saved Tessellated as 1 and Quad Ball as 2.
+        if version < 2 {
+            let swapped = match values["method"].as_u64() {
+                Some(1) => 2,
+                Some(2) => 1,
+                _ => return,
+            };
+            values["method"] = swapped.into();
+        }
     }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let s = self.shape()?;
@@ -822,38 +829,34 @@ impl TypedOp for CylinderOp {
     }
 }
 
-/// Cylinder Edge Weight (lane 4): crease the two end rims, the side
-/// polygons' edges whose points are both at one end of the axis, as the
-/// Cone creases its base rim. `plain` is the cylinder before any falloff
-/// (same points and polygons), so a falloff can't hide an end.
+/// Cylinder Edge Weight (lane 4, measured 2026-12-16): only the outer
+/// rims, the edges where a side polygon meets a cap polygon, get the
+/// weight; cap-interior, side and middle-ring edges don't, and an end
+/// without a cap has no rim. Found on `plain`, the cylinder before any
+/// falloff (same points and polygons), so a falloff can't turn a cap.
 fn crease_rims(mesh: &mut Mesh, plain: &Mesh, axis: usize, weight: f64) -> Result<()> {
     finite(&[weight], "Edge Weight")?;
     if !(0. ..=1.).contains(&weight) {
         return Err("Edge Weight must be 0% to 100%".into());
     }
-    let along = |v: u32| plain.vertices[v as usize][axis];
-    let (lo, hi) = plain
-        .vertices
-        .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
-            (lo.min(v[axis]), hi.max(v[axis]))
-        });
-    // Rims sit exactly at the ends; allow for rounding in the ring maths.
-    let tolerance = (hi - lo).abs().max(1.) * 1e-9;
-    let at_end = |v: u32| (along(v) - lo).abs() < tolerance || (along(v) - hi).abs() < tolerance;
-    let mut rims = std::collections::BTreeSet::new();
-    for (fi, face) in plain.faces.iter().enumerate() {
-        if plain.normal(fi)[axis].abs() > 1. - 1e-9 {
-            continue; // a cap polygon
-        }
+    // A cap polygon faces straight along the axis; side polygons don't.
+    let is_cap = |f: usize| plain.normal(f)[axis].abs() > 1. - CAP_FACING;
+    let mut sides_of: std::collections::HashMap<(u32, u32), [bool; 2]> =
+        std::collections::HashMap::new();
+    for (f, face) in plain.faces.iter().enumerate() {
+        let slot = usize::from(is_cap(f));
         let n = face.vertices.len();
         for c in 0..n {
             let (a, b) = (face.vertices[c], face.vertices[(c + 1) % n]);
-            if at_end(a) && at_end(b) && (along(a) - along(b)).abs() < tolerance {
-                rims.insert((a.min(b), a.max(b)));
-            }
+            sides_of.entry((a.min(b), a.max(b))).or_default()[slot] = true;
         }
     }
+    let mut rims: Vec<(u32, u32)> = sides_of
+        .into_iter()
+        .filter(|(_, [side, cap])| *side && *cap)
+        .map(|(e, _)| e)
+        .collect();
+    rims.sort_unstable();
     mesh.attributes
         .creases
         .extend(
@@ -862,6 +865,8 @@ fn crease_rims(mesh: &mut Mesh, plain: &Mesh, axis: usize, weight: f64) -> Resul
         );
     Ok(())
 }
+/// How far from exactly along the axis a cap polygon's normal may be.
+const CAP_FACING: f64 = 1e-9;
 
 // ---- Cone ----
 
@@ -1783,7 +1788,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         choice(
             "method",
             "Sphere Mode",
-            &["Globe", "Tessellated", "Quad Ball"],
+            &["Globe", "Quad Ball", "Tessellated"],
         ),
         count("order", "Subdivision Level", 0, 6),
         polygon_type(),
@@ -2287,6 +2292,27 @@ mod tests {
             let subd = serde_json::json!({"polType": 2});
             assert!(def.field_unavailable("edgeWeight", &face).is_some(), "{id}");
             assert!(def.field_unavailable("edgeWeight", &subd).is_none(), "{id}");
+        }
+    }
+
+    /// Sphere Mode is saved in the reference's order (measured
+    /// 2026-12-16: 0 Globe, 1 Quad Ball, 2 Tessellated); version 1 files
+    /// had 1 and 2 swapped and still open as the same sphere.
+    #[test]
+    fn sphere_mode_uses_the_reference_order() {
+        let table = crate::mesh_stack_builtin::builtin();
+        let def = table.iter().find(|d| d.id() == "prim.sphere.item").unwrap();
+        let mut v = def.defaults();
+        v["order"] = 2.into();
+        for (saved, quad_ball) in [(1, true), (2, false)] {
+            v["method"] = saved.into();
+            let op: SphereOp = serde_json::from_value(def.read(2, &v).unwrap()).unwrap();
+            let s = op.shape().unwrap();
+            assert_eq!((s.quad_ball, s.level), (quad_ball, Some(2)), "{saved}");
+            // The same sphere saved by version 1 used the other number.
+            let mut old = v.clone();
+            old["method"] = (3 - saved).into();
+            assert_eq!(def.read(1, &old).unwrap()["method"], saved);
         }
     }
 }

@@ -62,6 +62,12 @@ const STEPS: [&str; 4] = [
 #[test]
 fn polygon_type_makes_every_polygon_that_kind() {
     for id in STEPS {
+        let open = step(
+            "prim.cylinder.item",
+            json!({"polType": 2, "edgeWeight": 0.5, "capTop": 0, "capBottom": 0}),
+        )
+        .unwrap();
+        assert!(open.attributes.creases.is_empty(), "no caps, no rims");
         let face = step(id, json!({"polType": 0})).unwrap();
         assert!(
             kinds(&face)
@@ -85,7 +91,9 @@ fn polygon_type_makes_every_polygon_that_kind() {
 #[test]
 fn cylinder_edge_weight_creases_both_rims() {
     let sides = 8;
-    for (cap, label) in [(1, "single"), (0, "none"), (3, "radial")] {
+    // Measured 2026-12-16: Single, Quads and Radial caps weight both
+    // outer rims and nothing else; the middle ring doesn't.
+    for (cap, label) in [(1, "single"), (2, "quads"), (3, "radial")] {
         let m = step(
             "prim.cylinder.item",
             json!({"polType": 2, "edgeWeight": 0.5, "sides": sides, "segments": 3,
