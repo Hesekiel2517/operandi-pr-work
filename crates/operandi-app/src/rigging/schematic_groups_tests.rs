@@ -238,7 +238,7 @@ fn ng218_cmd_drag_takes_a_node_into_a_frame_and_back_out() {
 }
 
 #[test]
-fn ng55_a_wire_that_skips_a_groups_ports_is_refused_and_one_through_them_works() {
+fn ng55_nodes_wire_across_groups_and_a_port_that_skips_scope_is_refused() {
     use crate::node_canvas::model::{PortRef, Side};
     let mut rig = Rig::new();
     let (a, piece, c) = (rig.item(0), rig.piece_key(), rig.item(2));
@@ -255,11 +255,22 @@ fn ng55_a_wire_that_skips_a_groups_ports_is_refused_and_one_through_them_works()
         .clone();
     let member_out = PortRef::new(piece.clone(), w.from_port.clone(), Side::Output);
     let c_in = PortRef::new(c.clone(), w.to_port.clone(), Side::Input);
-    // Straight from the member to c, outside: refused with the reason.
+    // Straight from the member to c, outside: the ordinary rig wire; the
+    // group edge it crosses shows a port for it (Sylvain, 2026-12-16).
+    assert!(
+        rig.s
+            .a
+            .schematic_group_wire(page, &view, &member_out, &c_in)
+            .is_none()
+    );
+    // From the group's output port, outside, to a member: refused.
+    let port = format!("out:{piece}|{}", w.from_port);
+    let outside = PortRef::new(format!("group:{g}"), port, Side::Output);
+    let a_in = PortRef::new(a.clone(), "pos.Y", Side::Input);
     let err = rig
         .s
         .a
-        .schematic_group_wire(page, &view, &member_out, &c_in)
+        .schematic_group_wire(page, &view, &outside, &a_in)
         .expect("groups are involved")
         .unwrap_err();
     assert!(err.contains("through the group's ports"), "{err}");

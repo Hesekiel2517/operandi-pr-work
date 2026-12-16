@@ -301,13 +301,16 @@ sizes are *provisional* and belong to the theme, not to this page.
   same dots, rows and wires. The tooltip (NG-136) says what a port is
   bound to ("Sphere · pos.X", or "mesh from the step below").
 - **NG-115** A node whose target has channels it doesn't map (NG-17)
-  ends its input list and its output list each with a small **"+"** row;
-  clicking it opens the channel picker (NG-176) for that side. Like the
-  rig's `+` port today, it's a UI affordance, not a port (NG-26). On a
-  **compact** node the "+" appears only on hover, one on the upstream
-  edge (add an input) and one on the downstream edge (add an output),
-  beside the port fan (NG-78); while a wire is dragged over the node it
-  becomes the **add connector** (NG-178). Its header shows the target's name, and the
+  has an **IN** and an **OUT** "+" button; clicking one opens the
+  channel picker (NG-176) for that side. Like the rig's `+` port today,
+  it's a UI affordance, not a port (NG-26). On a compact node and on an
+  expanded one alike, the buttons appear only while the pointer is over
+  the node, under it (an expanded node's always under it; a compact
+  node's on its right when the flow runs downward), beside the port fan
+  (NG-78); while a wire is dragged they show on every node that can
+  take it, as the **add connector** (NG-178): let go on one and the
+  picker opens to choose the channel the wire ends on (Sylvain,
+  2026-12-16). Its header shows the target's name, and the
   kind in its detail line when the two differ ("Left Hand · Position
   constraint").
 

@@ -67,11 +67,11 @@ impl Metrics {
             }
     }
 
-    /// Port rows: the longer port list, and on items one more for the
-    /// "add channel" port ([`ADD`], RG-70) after both lists.
+    /// Port rows: the longer port list. An item's "add channel" port
+    /// ([`ADD`], RG-70) has no row: its IN and OUT buttons show under the
+    /// node while the pointer is over it (Sylvain, 2026-12-16).
     pub fn rows(&self, n: &Node) -> usize {
-        let ports = n.inputs.len().max(n.outputs.len());
-        if n.piece { ports.max(1) } else { ports + 1 }
+        n.inputs.len().max(n.outputs.len()).max(1)
     }
 
     pub fn height(&self, n: &Node) -> f32 {
@@ -83,7 +83,11 @@ impl Metrics {
         let list = if output { &n.outputs } else { &n.inputs };
         let i = match list.iter().position(|p| p == port) {
             Some(i) => i,
-            None if port == ADD && !n.piece => self.rows(n) - 1,
+            // At the node's bottom edge; the canvas puts its buttons
+            // under it.
+            None if port == ADD && !n.piece => {
+                return Some(self.head(n) + self.rows(n) as f32 * self.row_h);
+            }
             None => return None,
         };
         Some(self.head(n) + (i as f32 + 0.5) * self.row_h)

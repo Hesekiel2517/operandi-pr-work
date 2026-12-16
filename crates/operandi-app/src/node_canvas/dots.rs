@@ -187,21 +187,9 @@ fn expanded_dots(
     for port in &b.ports {
         let at = PortRef::new(b.id.0.clone(), port.name.clone(), port.side);
         let y = r.top() + port.y * zoom;
+        // Its "+" buttons show under it while its fan is up, as on a
+        // compact box (`fan_dots`; Sylvain, 2026-12-16).
         if port.button {
-            // In its row at the bottom, at the box's corner: IN on the
-            // left, OUT on the right, whatever the flow.
-            let x = match port.side {
-                Side::Input => r.left() + (BUTTON_IN + BUTTON_RADIUS) * zoom,
-                Side::Output => r.right() - (BUTTON_IN + BUTTON_RADIUS) * zoom,
-            };
-            dots.push(Dot {
-                wired: false,
-                port: at,
-                pos: pos2(x, y),
-                edge: Edge::Bottom,
-                fan: true,
-                button: true,
-            });
             continue;
         }
         let (x, edge) = match port.side {
@@ -474,7 +462,14 @@ fn fan_dots(
         let step = *k as f32 * BUTTON_STEP * zoom;
         *k += 1;
         let (out, inset) = (BUTTON_OUT * zoom, BUTTON_IN * zoom);
-        let (pos, edge) = match (input.orientation, at.side) {
+        // An expanded box's buttons are under it whatever the flow
+        // (Sylvain, 2026-12-15).
+        let flow = if b.display == Display::Expanded {
+            Orientation::Horizontal
+        } else {
+            input.orientation
+        };
+        let (pos, edge) = match (flow, at.side) {
             (Orientation::Horizontal, Side::Input) => (
                 pos2(r.left() + inset, r.bottom() + out + step),
                 Edge::Bottom,
@@ -519,7 +514,20 @@ pub(crate) fn fan_ports(
             .map(|p| PortRef::new(b.id.0.clone(), p.name.clone(), p.side))
             .collect()
     };
-    let compact = |b: &&CanvasBox| !b.hidden && b.display == Display::Compact;
+    // An expanded box's fan holds only its "+" buttons: its own dots
+    // already show their names.
+    let compact =
+        |b: &&CanvasBox| !b.hidden && matches!(b.display, Display::Compact | Display::Expanded);
+    let refs = |b: &CanvasBox| -> Vec<PortRef> {
+        let all = refs(b);
+        if b.display == Display::Expanded {
+            all.into_iter()
+                .filter(|p| b.port(&p.port, p.side).is_some_and(|q| q.button))
+                .collect()
+        } else {
+            all
+        }
+    };
     match fan {
         Fan::None => {}
         Fan::Box(id) => {
@@ -533,6 +541,7 @@ pub(crate) fn fan_ports(
                     // A wire from outside the canvas (a menu) may start at
                     // a port the box doesn't have yet.
                     b.port(&from.port, from.side)
+                        .filter(|q| b.display == Display::Compact || q.button)
                         .map(|_| from.clone())
                         .into_iter()
                         .collect()

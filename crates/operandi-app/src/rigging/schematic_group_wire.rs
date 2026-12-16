@@ -1,10 +1,11 @@
 //! Wiring through group ports on the rig Schematic (node graph plan 1.3,
 //! #1385; NG-54, NG-55, NG-217).
 //!
-//! A wire joins two ends that see each other (NG-55): two nodes of the
-//! same group (or both at the top), a member and its group's ports from
-//! inside, a group's ports and its siblings from outside. Anything else
-//! is refused with the reason. A drop on a group port becomes the rig
+//! Two nodes can always be wired, in any groups: the rig wire is made
+//! and every group edge it crosses shows a port for it (Sylvain,
+//! 2026-12-16). A group port's ends must see each other (NG-55): a member
+//! and its group's ports from inside, a group's ports and its siblings
+//! from outside; anything else is refused with the reason. A drop on a group port becomes the rig
 //! wires it stands for: an outside output on an input port feeds every
 //! member that port feeds; a member's output on an output port feeds
 //! every outside input that port feeds. A drop on a frame's empty slot
@@ -146,6 +147,12 @@ pub(super) fn drop_lines(
     let a = end(&ports, out, is_closed(out))?;
     let b = end(&ports, inp, is_closed(inp))?;
     if a.scope(scene) != b.scope(scene) {
+        // Two nodes in different groups: the rig wire between them is
+        // made as it is, and every group edge it crosses shows a port
+        // for it (Sylvain, 2026-12-16, replacing NG-55's refusal).
+        if let (End::Node(_), End::Node(_)) = (&a, &b) {
+            return None;
+        }
         return Some(Err(scope_reason(scene, model, &a, &b)));
     }
     if let (End::Node(_), End::Node(_)) = (&a, &b) {
