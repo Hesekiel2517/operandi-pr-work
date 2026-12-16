@@ -184,6 +184,41 @@ pub enum ScalePivot {
     #[default]
     Bottom,
     Center,
+    /// The live ops' other Scale Pivot choices (clone-family settings
+    /// list, research efb9744): the middle of that side of the bounding
+    /// box. Front/Back = +Z/−Z *provisional* (MFP-Q9).
+    Top,
+    Left,
+    Right,
+    Front,
+    Back,
+}
+impl ScalePivot {
+    /// The live ops' Scale Pivot choices, in the reference's order (saved
+    /// as the index; the names are in `meshop_clone_effector::SCALE_PIVOTS`).
+    pub const ALL: [ScalePivot; 7] = [
+        Self::Center,
+        Self::Top,
+        Self::Bottom,
+        Self::Left,
+        Self::Right,
+        Self::Front,
+        Self::Back,
+    ];
+    /// This point of the box `lo`..`hi`.
+    pub fn point(self, lo: DVec3, hi: DVec3) -> DVec3 {
+        let mut p = (lo + hi) / 2.;
+        match self {
+            Self::Center => {}
+            Self::Bottom => p.y = lo.y,
+            Self::Top => p.y = hi.y,
+            Self::Left => p.x = lo.x,
+            Self::Right => p.x = hi.x,
+            Self::Front => p.z = hi.z,
+            Self::Back => p.z = lo.z,
+        }
+        p
+    }
 }
 
 /// The Clone effector (CX-02).
@@ -892,10 +927,7 @@ pub fn clone_transforms(mesh: &Mesh, source: &[usize], tool: &PathTool) -> Resul
     let path = sections(tool, false)?;
     let faces: Vec<u32> = source.iter().map(|&f| f as u32).collect();
     let (lo, hi) = bounds_of(mesh, &faces).ok_or("Nothing to copy")?;
-    let pivot = match tool.clone.pivot {
-        ScalePivot::Bottom => DVec3::new((lo.x + hi.x) / 2., lo.y, (lo.z + hi.z) / 2.),
-        ScalePivot::Center => (lo + hi) / 2.,
-    };
+    let pivot = tool.clone.pivot.point(lo, hi);
     // Pen paths and Start at Source off use the path where it was drawn.
     let offset = if tool.curve.kind.uses_steps() && tool.steps.start_at_source {
         pivot - path[0].position

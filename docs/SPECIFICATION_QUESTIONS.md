@@ -12098,3 +12098,19 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
   Independent Rotation and Radial Array's Square stay saved-only too: their
   meaning against CL-13 (copies already turn about their own centre) and
   for a ring of copies is unconfirmed.
+- **Path ops and Radial Sweep** (same list): Curve Clone and Pen Clone
+  take the clone rows (Vertex Only, Scale Pivot work; old saves read
+  Bottom, how path copies were always held). Curve Index and Align to
+  Normal now save as `index` and `orient`; old `curveIndex` and
+  `alignNormal` still read. The curve-source rows on all path ops and on
+  Radial Sweep are saved only (MFP-Q9d).
+- **MFP-Q9e Pen Clone Corner Scale** (saved only, provisional): Operandi's
+  corner widening (CX-31) is a sweep thing; what it does to clones is
+  unconfirmed.
+- **MFP-Q9f Sweep UVs and Angle** (saved only, provisional): Curve
+  Extrude's `uvs` (None/U/V, default U) and `angle`, and Radial Sweep's
+  `angle`. Operandi's path sweep writes no UVs yet; Angle's meaning is
+  unconfirmed.
+- **Smoothing Angle "default differs"** on Curve Clone/Extrude: 0.087 rad
+  is the list rounding 5° (0.0873); no change.
+- **Curve Sweep's 21 rows** were not done in this lane.
