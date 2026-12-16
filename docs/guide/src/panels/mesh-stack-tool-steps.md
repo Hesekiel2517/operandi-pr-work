@@ -1,4 +1,4 @@
-<!-- help-ids: edge.bridge.item, poly.loopSlice.item, poly.thicken.item, poly.setType.meshop.item, edge.slide.item, setvmap.subd.item, hardedge.meshop.item, hardedgeconvert.meshop.item, chamfer.edit.item, pmodel.partTag.item, assignselectionset.meshop.item, curveconvert.meshop.item, curveWinding.meshop.item, curvefill, curveBoolean.meshop.item, pmodel.edgeToCurve.item, cRebuild.mOp, curve.rebuildSpan, laceGeom, uvtransform, deformer.rebind, curve.sweep, curve.extrude.item, curve.clone.item, pen.clone.item, radial.sweep.item, prim.text.item, prim.arc.item, uv.create.item, uv.relax.item, uv.pelt.item, uvflip.meshop.item, uvconvert.meshop.item, setvmap.create.item, setvmap.weight.item, setvmap.flood.item, setvmap.rgb.item, setvmap.seam.item, setvmap.vnorm.item, pmodel.geodesic.mOp, Create UV Map, UV Relax, UV Unwrap and Relax, UV Flip, Convert UV to Mesh, Create Vertex Map, Set Weight, Flood Weight, Set RGB, Set Seam, Set Vertex Normals, Geodesic Weight, Curve Convert, Curve Winding Aligner, Curve Fill, Curve Boolean, Curve Rebuild, Curve Rebuild Spans, Lace Geometry, UV Transform, Curve Sweep, Assign Selection Set, Set Polygon Type, Hard Edge, Hard Edge Convert, Part Tag ; template: concept ; since: 0.1.2 -->
+<!-- help-ids: array.clone.item, linear.clone.item, mirror.clone.item, radial.array.item, scatter.clone.item, edge.bridge.item, poly.loopSlice.item, poly.thicken.item, poly.setType.meshop.item, edge.slide.item, setvmap.subd.item, hardedge.meshop.item, hardedgeconvert.meshop.item, chamfer.edit.item, pmodel.partTag.item, assignselectionset.meshop.item, curveconvert.meshop.item, curveWinding.meshop.item, curvefill, curveBoolean.meshop.item, pmodel.edgeToCurve.item, cRebuild.mOp, curve.rebuildSpan, laceGeom, uvtransform, deformer.rebind, curve.sweep, curve.extrude.item, curve.clone.item, pen.clone.item, radial.sweep.item, prim.text.item, prim.arc.item, uv.create.item, uv.relax.item, uv.pelt.item, uvflip.meshop.item, uvconvert.meshop.item, setvmap.create.item, setvmap.weight.item, setvmap.flood.item, setvmap.rgb.item, setvmap.seam.item, setvmap.vnorm.item, pmodel.geodesic.mOp, Create UV Map, UV Relax, UV Unwrap and Relax, UV Flip, Convert UV to Mesh, Create Vertex Map, Set Weight, Flood Weight, Set RGB, Set Seam, Set Vertex Normals, Geodesic Weight, Curve Convert, Curve Winding Aligner, Curve Fill, Curve Boolean, Curve Rebuild, Curve Rebuild Spans, Lace Geometry, UV Transform, Curve Sweep, Assign Selection Set, Set Polygon Type, Hard Edge, Hard Edge Convert, Part Tag ; template: concept ; since: 0.1.2 -->
 # Tool steps in the Mesh Stack
 
 Many modeling tools can also be a step in a mesh's **Mesh Stack**, so you
@@ -31,6 +31,38 @@ polygon, or every edge for the edge steps.
 | **Radial Sweep** | Duplicate | Edges | Spins a profile round an axis into a surface, as [Radial Sweep](../duplicate/radial-sweep.md). With nothing selected the whole mesh is the profile, and its lines and curves are used up. |
 | **Text** | Create / Primitives | Adds | Adds the letters of **Text** as flat polygons, as the [Text](../modeling/text.md) tool. Empty text adds nothing. |
 | **Arc** | Create / Primitives | Adds | Adds an arc-shaped polygon round **Center**, starting toward **Start** and turning **Angle** toward **End**, as the [Arc](../modeling/arc.md) tool. |
+
+## Clone steps
+
+**Array**, **Clone**, **Mirror**, **Radial Array** and **Scatter Clone**
+copy the chosen polygons the way their tools do ([Array](../duplicate/array.md),
+[Clone](../duplicate/clone.md), [Mirror](../duplicate/mirror.md),
+[Radial Array](../duplicate/radial-array.md),
+[Scatter Clone](../duplicate/scatter-clone.md)). Under their own values,
+every clone step has the same copy settings:
+
+| Setting | What it does | New step |
+|---|---|---|
+| **Replace Source** | Removes the original; a copy takes its place. | Off |
+| **Invert Polygons** | Flips the copies' facing. | Off |
+| **Merge Vertices**, **Distance** | Welds copy points that land within **Distance** of another point. | Off, 0 m |
+| **Vertex Only** | Adds only the copies' points, no polygons. | Off |
+| **Scale Pivot** | The point of the original's bounding box that scaled copies shrink or grow about: **Center**, **Top**, **Bottom**, **Left**, **Right**, **Front** or **Back**. **Bottom** keeps scaled copies standing on the original's floor. Mirror and Radial Array never scale their copies, so it's greyed out there. | Bottom |
+
+A step saved before Scale Pivot existed opens with **Center**, so its
+copies stay where they were.
+
+- **Array** also has **Between**: **Offset** is the distance from the
+  first cell to the last instead of the step between neighbours. A script
+  can also set its per-copy jitter (`jitX`, `jitY`, `jitZ`), turn (`angP`,
+  `angH`, `angB`) and size (`sclX`, `sclY`, `sclZ`, 1 = 100%); every copy
+  gets the same turn and size.
+- **Mirror** also has **Mode** and **Angle**. **Axis** mirrors across the
+  plane facing **Axis** through **Position**. **Free Rotation** uses the
+  plane's own Left and Up directions (`leftX`... and `upX`... in a
+  script; to start with they make the X plane). **Three Points** puts the
+  plane through **Position** and the Left and Up points. **Angle** turns
+  the plane about its hinge.
 
 ## Curve steps
 

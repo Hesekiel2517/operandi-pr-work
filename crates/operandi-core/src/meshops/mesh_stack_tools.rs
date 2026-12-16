@@ -12,6 +12,7 @@
 //! not VRTX, until selection ops pick points, MOQ-21).
 use crate::mesh_stack_builtin::finite;
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
+use crate::meshops::meshop_clone_effector::EffectorRows;
 use crate::{Command, Editor, Mesh, Mode, Result};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
@@ -1331,11 +1332,13 @@ fn copies(replace: bool, flip: bool, merge: bool, dist: f64) -> Result<crate::du
         item: Default::default(),
     })
 }
-/// The copies of the chosen polygons by `transforms`, with clone groups.
+/// The copies of the chosen polygons by `transforms`, with clone groups,
+/// or only their points with Vertex Only.
 fn copied(
     ctx: &OpContext,
     transforms: &[glam::DMat4],
     c: &crate::duplicate::Copies,
+    rows: &EffectorRows,
 ) -> Result<Mesh> {
     let source: Vec<usize> = ctx
         .chosen_or_all()?
@@ -1350,6 +1353,9 @@ fn copied(
         crate::duplicate::WeldAt::Original,
         c.distance,
     )?;
+    if rows.vertex_only {
+        return rows.points_only(r.mesh, r.new_faces);
+    }
     let mut mesh = r.mesh;
     let end = mesh.faces.len() as u32;
     if let Some(start) = end.checked_sub(r.new_faces as u32) {
@@ -1365,8 +1371,10 @@ fn copied(
     Ok(mesh)
 }
 
+/// Radial Array's values; the effector rows are flattened in, so unknown
+/// names aren't refused on load (edits still refuse them).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct RadialArrayOp {
     /// 0 X, 1 Y, 2 Z.
     pub axis: u32,
@@ -1387,6 +1395,8 @@ pub struct RadialArrayOp {
     pub flip: bool,
     pub merge: bool,
     pub dist: f64,
+    #[serde(flatten)]
+    pub effector: EffectorRows,
 }
 impl Default for RadialArrayOp {
     fn default() -> Self {
@@ -1407,11 +1417,16 @@ impl Default for RadialArrayOp {
             flip: false,
             merge: false,
             dist: 0.,
+            effector: EffectorRows::default(),
         }
     }
 }
 impl TypedOp for RadialArrayOp {
+    fn field_unavailable(key: &str, _values: &serde_json::Value) -> Option<String> {
+        crate::meshops::meshop_clone_effector::unscaled_pivot(key)
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
+        self.effector.check()?;
         if self.axis > 2 {
             return Err("Axis must be 0 (X), 1 (Y) or 2 (Z)".into());
         }
@@ -1428,12 +1443,14 @@ impl TypedOp for RadialArrayOp {
             copies: copies(self.replace, self.flip, self.merge, self.dist)?,
         };
         let transforms = crate::duplicate::radial_transforms(&r)?;
-        copied(ctx, &transforms, &r.copies)
+        copied(ctx, &transforms, &r.copies, &self.effector)
     }
 }
 
+/// Clone's values; the effector rows are flattened in (see
+/// [`RadialArrayOp`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct LinearCloneOp {
     /// Copies, not counting the original.
     pub num: u32,
@@ -1454,6 +1471,8 @@ pub struct LinearCloneOp {
     pub flip: bool,
     pub merge: bool,
     pub dist: f64,
+    #[serde(flatten)]
+    pub effector: EffectorRows,
 }
 impl Default for LinearCloneOp {
     fn default() -> Self {
@@ -1474,6 +1493,7 @@ impl Default for LinearCloneOp {
             flip: false,
             merge: false,
             dist: 0.,
+            effector: EffectorRows::default(),
         }
     }
 }
@@ -1492,10 +1512,43 @@ impl TypedOp for LinearCloneOp {
             .into_iter()
             .map(|f| f as usize)
             .collect();
+        self.effector.check()?;
         let centre = crate::mesh_stack_builtin::faces_centre(ctx.input, &faces);
-        let transforms = crate::duplicate::clone_transforms(&c, centre)?;
-        copied(ctx, &transforms, &c.copies)
+        let pivot = self.effector.pivot(ctx.input, &faces);
+        let transforms = pivoted_clones(&c, centre, pivot)?;
+        copied(ctx, &transforms, &c.copies, &self.effector)
     }
+}
+
+/// Clone's copies (CL-10..15) with each copy's Scale read about `pivot`
+/// (Scale Pivot) instead of the copy's centre; Rotate still turns about
+/// the centre. With the pivot at the centre this is the tool's own
+/// placement.
+fn pivoted_clones(
+    c: &crate::duplicate::CloneLine,
+    centre: DVec3,
+    pivot: DVec3,
+) -> Result<Vec<glam::DMat4>> {
+    let placed = crate::duplicate::clone_transforms(c, centre)?;
+    if pivot == centre {
+        return Ok(placed);
+    }
+    // The tool's turns and moves alone, then each copy's own scale.
+    let unscaled = crate::duplicate::CloneLine {
+        scale: DVec3::splat(100.),
+        ..*c
+    };
+    let first = if c.copies.replace_source { 0 } else { 1 };
+    let per = if c.between { c.count.max(1) as f64 } else { 1. };
+    Ok(crate::duplicate::clone_transforms(&unscaled, centre)?
+        .into_iter()
+        .enumerate()
+        .map(|(k, m)| {
+            let n = (first + k) as f64 / per;
+            let scale = glam::DMat4::from_scale((c.scale / 100.).powf(n));
+            m * crate::meshops::meshop_clone_effector::about(pivot, scale)
+        })
+        .collect())
 }
 
 const CLONE_GROUPS: &[(&str, &str)] = &[
@@ -1507,14 +1560,7 @@ const CLONE_GROUPS: &[(&str, &str)] = &[
 ];
 
 pub(crate) fn duplicate_entries() -> Vec<Arc<dyn OpDef>> {
-    let effector = || {
-        [
-            check("replace", "Replace Source"),
-            check("flip", "Invert Polygons"),
-            check("merge", "Merge Vertices"),
-            distance("dist", "Distance"),
-        ]
-    };
+    let effector = crate::mesh_stack_builtin::effector_fields;
     let mut radial = vec![
         choice("axis", "Axis", &["X", "Y", "Z"]),
         Field::new(

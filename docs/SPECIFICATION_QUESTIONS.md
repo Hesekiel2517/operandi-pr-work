@@ -12077,3 +12077,24 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **DX-43-Q1/Q2** (hidden or locked polygons in a selection; other axes and
   offsets) stay open as the addendum lists them.
 
+
+## Clone family settings and falloffs (meshops full pass MFP-12/12a, GAPS D, 2026-12-16)
+
+- **MFP-12a (measured):** a falloff on a clone op is linked and saved but
+  changes nothing. Clone, Radial Array, Radial Sweep, Curve/Pen Clone and
+  Curve Extrude were not measured; treated the same (provisional).
+- **MFP-Q9a Scale Pivot** (provisional): Front = +Z, Back = −Z of the
+  source's bounding box. Old saves read Center (how they were built); new
+  steps start at Bottom (the reference's default).
+- **MFP-Q9b Array Rotate** (saved-only `angP/angH/angB`, provisional):
+  every copy turned by the same angles about its centre, X then Y then Z,
+  as AR-14 does for Scale.
+- **MFP-Q9c Mirror Three Points** (provisional): the plane goes through
+  Position and the saved Left and Up *points*; Free Rotation reads Left and
+  Up as directions (MR-23).
+- **MFP-Q9d not built, saved only:** Source and Source Index (Operandi
+  copies only the step's own mesh, DS-15) and the curve-source rows
+  (Curve Subdivision Tolerance, Offset X/Y, Reverse X/Y). Clone's
+  Independent Rotation and Radial Array's Square stay saved-only too: their
+  meaning against CL-13 (copies already turn about their own centre) and
+  for a ring of copies is unconfirmed.
