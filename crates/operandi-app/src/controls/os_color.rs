@@ -38,6 +38,48 @@ pub(crate) fn open_system_for(owner: Id, rgb: [f64; 3]) -> bool {
     }
 }
 
+/// What opening the system colour dialog from the picker's swatch did
+/// (#1513, CS-01/02).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum SystemDialog {
+    /// macOS: the floating panel is open; the field follows it
+    /// (`follow_system`) while it stays open (PROVISIONAL CSQ-2).
+    Following,
+    /// Windows: the modal dialog closed on this colour (linear).
+    Picked([f64; 3]),
+    /// Windows: the dialog was cancelled; nothing changes.
+    Cancelled,
+    /// No system dialog on this platform (Linux).
+    Unavailable,
+}
+
+/// Whether this platform has a system colour dialog to open (CS-01).
+pub(crate) const fn system_dialog_available() -> bool {
+    cfg!(any(target_os = "macos", target_os = "windows"))
+}
+
+/// CS-01: the Colour Picker's main swatch was clicked: open the system
+/// colour dialog on linear `rgb` for field `owner`, whatever the Use OS
+/// Color Picker preference says (that one is about fields).
+pub(crate) fn open_dialog_for(owner: Id, rgb: [f64; 3]) -> SystemDialog {
+    let srgb = rgb.map(|c| operandi_core::colour_math::linear_to_srgb(c.clamp(0., 1.)) as f32);
+    if cfg!(target_os = "windows") {
+        return match windows_dialog::choose(srgb) {
+            Some(Some(picked)) => SystemDialog::Picked(
+                picked.map(|c| operandi_core::colour_math::srgb_to_linear(f64::from(c))),
+            ),
+            Some(None) => SystemDialog::Cancelled,
+            None => SystemDialog::Unavailable,
+        };
+    }
+    if color_panel::open(srgb) {
+        OWNER.with(|o| o.set(Some(owner)));
+        SystemDialog::Following
+    } else {
+        SystemDialog::Unavailable
+    }
+}
+
 /// Whether the system panel is open for `owner`.
 pub(crate) fn system_open_for(owner: Id) -> bool {
     OWNER.with(Cell::get) == Some(owner)
@@ -173,4 +215,57 @@ mod color_panel {
         None
     }
     pub fn close() {}
+}
+
+/// The Windows stock colour dialog (comdlg32 `ChooseColorW`), modal (CS-03).
+/// Its 16 custom colours are kept for the session, between openings
+/// (PROVISIONAL CSQ-1: research Q-1 is open on whether they persist).
+#[cfg(target_os = "windows")]
+mod windows_dialog {
+    use std::cell::Cell;
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        CC_ANYCOLOR, CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+    thread_local! {
+        static CUSTOM: Cell<[u32; 16]> = const { Cell::new([0x00ff_ffff; 16]) };
+    }
+
+    /// `COLORREF` is 0x00bbggrr.
+    fn colorref(rgb: [f32; 3]) -> u32 {
+        let [r, g, b] = rgb.map(|c| (c.clamp(0., 1.) * 255.).round() as u32);
+        r | (g << 8) | (b << 16)
+    }
+
+    /// Shows the dialog on sRGB `rgb`: `Some(Some(colour))` when confirmed,
+    /// `Some(None)` when cancelled.
+    pub fn choose(rgb: [f32; 3]) -> Option<Option<[f32; 3]>> {
+        let mut custom = CUSTOM.with(Cell::get);
+        let mut dialog = CHOOSECOLORW {
+            lStructSize: std::mem::size_of::<CHOOSECOLORW>() as u32,
+            // SAFETY: a plain query with no arguments.
+            hwndOwner: unsafe { GetForegroundWindow() },
+            hInstance: 0,
+            rgbResult: colorref(rgb),
+            lpCustColors: custom.as_mut_ptr(),
+            Flags: CC_RGBINIT | CC_FULLOPEN | CC_ANYCOLOR,
+            lCustData: 0,
+            lpfnHook: None,
+            lpTemplateName: std::ptr::null(),
+        };
+        // SAFETY: `dialog` is fully initialised, its size field is set, and
+        // `custom` (16 COLORREFs, as the API requires) outlives the call.
+        let ok = unsafe { ChooseColorW(&mut dialog) } != 0;
+        CUSTOM.with(|c| c.set(custom));
+        let c = dialog.rgbResult;
+        let channel = |shift: u32| ((c >> shift) & 0xff) as f32 / 255.;
+        Some(ok.then(|| [channel(0), channel(8), channel(16)]))
+    }
+}
+#[cfg(not(target_os = "windows"))]
+mod windows_dialog {
+    pub fn choose(_: [f32; 3]) -> Option<Option<[f32; 3]>> {
+        None
+    }
 }

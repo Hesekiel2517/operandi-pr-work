@@ -1304,6 +1304,12 @@ const JOURNAL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15)
 /// write; rewritten 15 s after each change, it kept the whole computer
 /// busy (a tester, 2026-12-05).
 const JOURNAL_REST: u32 = 9;
+/// The data folder exists, and the colour presets (#1513, CS-21) live in
+/// its Presets/Colors folder.
+fn prepare_data_folder(paths: &app_environment::AppPaths) {
+    let _ = std::fs::create_dir_all(paths.data_root());
+    crate::controls::colour_presets::set_folder(paths.presets().join("Colors"));
+}
 /// Input devices that start with the window: #1144's own orbit, pan and
 /// zoom pointers, and pen pressure under X11 (pen_x11.rs).
 fn install_input_devices() {
@@ -1491,7 +1497,7 @@ impl Operandi {
         if mcp::on_at_launch() {
             app.set_mcp(&cc.egui_ctx, true);
         }
-        let _ = std::fs::create_dir_all(app.environment.paths().data_root());
+        prepare_data_folder(app.environment.paths());
         app.first_run_tip();
         app.viewport_preferences = viewport_preferences::ViewportPreferences::load(
             &app.environment.paths().viewport_display(),

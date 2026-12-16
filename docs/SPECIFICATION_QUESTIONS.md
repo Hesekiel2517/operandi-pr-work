@@ -12077,3 +12077,19 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **DX-43-Q1/Q2** (hidden or locked polygons in a selection; other axes and
   offsets) stay open as the addendum lists them.
 
+
+## Colour picker swatches (#1513, CS-xx, 2026-12-16, provisional)
+
+- **CSQ-1 (CS research Q-1):** the Windows dialog's 16 custom colours are
+  kept for the session only, between openings, not across restarts.
+- **CSQ-2 (Q-2):** on a Mac the system Colors panel floats and the field
+  follows it live (as Use OS Color Picker already did); the picker steps
+  aside while it is open.
+- **CSQ-3 (Q-3):** a preset loads on double-click or right-click > Load;
+  a single click does nothing.
+- Our calls: Linux has no system dialog (the swatch's tooltip says so);
+  Save Preset names the colour "Color N" with no dialog (rename from the
+  strip); presets always load their exact (HDR) value, so there is no
+  Load Presets as HDR option (CS-19). Not built yet: dragging the swatch
+  onto the strip (CS-15), harmony Save as Presets (CS-16), folders and
+  extra paths (CS-12, CS-22).
