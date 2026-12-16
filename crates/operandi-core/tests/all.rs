@@ -691,6 +691,8 @@ mod meshop_chamfer_edit;
 mod meshop_channel_haul;
 #[path = "meshop_clone_falloff.rs"]
 mod meshop_clone_falloff;
+#[path = "meshop_clone_rotate_mirror.rs"]
+mod meshop_clone_rotate_mirror;
 #[path = "meshop_clone_settings.rs"]
 mod meshop_clone_settings;
 #[path = "meshop_curve_boolean.rs"]

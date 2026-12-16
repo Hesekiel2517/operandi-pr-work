@@ -55,13 +55,16 @@ copies stay where they were.
 
 - **Array** also has **Between**: **Offset** is the distance from the
   first cell to the last instead of the step between neighbours. A script
-  can also set its per-copy jitter (`jitX`, `jitY`, `jitZ`) and size
-  (`sclX`, `sclY`, `sclZ`, 1 = 100%); every copy gets the same size.
+  can also set its per-copy jitter (`jitX`, `jitY`, `jitZ`), turn about Y
+  and Z (`angH`, `angB`, radians) and size (`sclX`, `sclY`, `sclZ`,
+  1 = 100%). Every copy gets the same turn and size, about the **Scale
+  Pivot** point; the original isn't changed.
 - **Mirror** also has **Mode** and **Angle**. **Axis** mirrors across the
   plane facing **Axis** through **Position**. **Free Rotation** uses the
   plane's own Left and Up directions (`leftX`... and `upX`... in a
-  script; to start with they make the X plane). **Angle** turns the plane
-  about its hinge.
+  script; to start with they make the X plane). **Three Points** puts the
+  plane through **Position** and the Left and Up points. **Angle** turns
+  an **Axis** plane about its hinge; the other modes ignore it.
 
 ## Curve steps
 

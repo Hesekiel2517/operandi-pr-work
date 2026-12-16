@@ -219,10 +219,10 @@ fn mirror_mode_and_angle() {
         (middle - glam::DVec3::new(2., -2., 0.)).length() < 1e-9,
         "{middle:?}"
     );
-    // Three Points isn't built (MFP-Q9c): refused, the scene unchanged.
+    // Mode 3 doesn't exist: refused, the scene unchanged.
     let (mut e, item) = with_base(cube());
     let op = add(&mut e, item, "mirror.clone.item", json!({}));
-    let values = json!({ "frot": 2 }).as_object().unwrap().clone();
+    let values = json!({ "frot": 3 }).as_object().unwrap().clone();
     let set = e.dispatch(Command::MeshOpSet { op, values });
     let r = e
         .mesh_stack
