@@ -12083,8 +12083,8 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **MFP-12a (measured):** a falloff on a clone op is linked and saved but
   changes nothing. Clone, Radial Array, Radial Sweep, Curve/Pen Clone and
   Curve Extrude were not measured; treated the same (provisional).
-- **MFP-Q9a Scale Pivot** (provisional): Front = +Z, Back = −Z of the
-  source's bounding box. Old saves read Center (how they were built); new
+- **MFP-Q9a Scale Pivot** (measured, research cf_scalepivot_all.json):
+  Front = −Z, Back = +Z of the source's bounding box. Old saves read Center (how they were built); new
   steps start at Bottom (the reference's default).
 - **MFP-Q9b Array Rotate** (`angP/angH/angB`): NOT built; what it does
   needs measuring (no-inference rule, 2026-12-16).
