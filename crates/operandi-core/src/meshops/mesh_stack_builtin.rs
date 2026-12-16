@@ -524,6 +524,7 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     table.extend(crate::meshop_curve_slice::entries());
     table.extend(crate::meshop_pen_slice::entries());
     table.extend(crate::meshop_hard_edge::entries());
+    table.extend(crate::meshops::meshop_freeze::entries());
     table.extend(crate::mesh_stack_tools::deform_entries());
     table.extend(crate::mesh_stack_tools::uv_entries());
     table.extend(crate::meshop_create_uv_map::entries());
