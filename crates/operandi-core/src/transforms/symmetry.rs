@@ -1000,6 +1000,7 @@ impl Scene {
             }
         }
         let s = &mut self.selection;
+        let edges_before = s.uv_edge_picks.as_ref().map(|_| s.edges.clone());
         for &(_, c) in partners.iter().filter(|(i, _)| *i == active) {
             match c {
                 crate::Component::Vertex(v) => to_end(&mut s.vertices, v),
@@ -1016,6 +1017,9 @@ impl Scene {
                 crate::Component::Polygon(f) => to_end(&mut s.faces, f),
                 crate::Component::Item => {}
             }
+        }
+        if let Some(edges_before) = edges_before {
+            s.carry_uv_edge_pick_order(&edges_before);
         }
     }
 }
