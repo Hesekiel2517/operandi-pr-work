@@ -43,6 +43,7 @@ impl Rig {
 
     fn step(&mut self, f: PointerFrame) {
         let cx = StepInput {
+            fan: &super::gesture::NO_FAN,
             model: &self.model,
             style: &self.style,
             nav: &SimpleNav,
@@ -429,6 +430,7 @@ fn a_panel_that_moves_mid_drag_keeps_the_box_under_the_pointer() {
     let mut view = CanvasView::default();
     let step = |state: &mut CanvasState, view: &mut CanvasView, panel: Rect, f| {
         let cx = StepInput {
+            fan: &super::gesture::NO_FAN,
             model: &model,
             style: &style,
             nav: &SimpleNav,
@@ -524,6 +526,7 @@ fn a_box_zoom_whose_pointer_leaves_the_window_keeps_its_last_corner() {
     let (model, style) = (rig.model.clone(), rig.style);
     let step = |rig: &mut Rig, f: PointerFrame| {
         let input = StepInput {
+            fan: &super::gesture::NO_FAN,
             model: &model,
             style: &style,
             nav: &alt,
