@@ -268,65 +268,7 @@ impl Operandi {
                 lines.push(format!("operandi.rig.linkRemove piece:{p}"));
             }
         });
-        // RG-52: the relationship's keys: driver value now, driven typed.
-        if let Some(p) = existing
-            && let Some(piece) = self.editor.scene.animation.rig.piece(p).cloned()
-            && let Some(curve) = &piece.curve
-        {
-            ui.separator();
-            let driver = match (piece.targets.first(), piece.names.get("driver")) {
-                (Some(&i), Some(c)) => animation::read(&self.editor.scene, &ChannelKey::new(i, c)),
-                _ => None,
-            };
-            let driver = driver.unwrap_or(0.);
-            ui.label(format!("Driver value: {driver:.4}"));
-            ui.horizontal(|ui| {
-                ui.label("Driven value");
-                let field = ui.add(
-                    egui::TextEdit::singleline(&mut self.links.driven_value).desired_width(90.),
-                );
-                crate::numeric_tab::register(ui, &field, Some(&self.links.driven_value));
-                let value = self.links.driven_value.trim().parse::<f64>().ok();
-                if ui
-                    .gated(
-                        value.is_none().then_some("Type the driven value"),
-                        egui::Button::new("Key"),
-                    )
-                    .on_hover_text("Store this driver → driven pair\noperandi.rig.relationshipKey")
-                    .clicked()
-                    && let Some(v) = value
-                {
-                    lines.push(format!(
-                        "operandi.rig.relationshipKey piece:{p} driver:{driver} driven:{v}"
-                    ));
-                }
-                let here = curve
-                    .key_at(operandi_core::time_tick::Tick::from_seconds(driver))
-                    .is_some();
-                if ui
-                    .gated(
-                        (!here).then_some("No key at the driver's value"),
-                        egui::Button::new("Delete Key"),
-                    )
-                    .on_hover_text("operandi.rig.relationshipKeyRemove")
-                    .clicked()
-                {
-                    lines.push(format!(
-                        "operandi.rig.relationshipKeyRemove piece:{p} driver:{driver}"
-                    ));
-                }
-            });
-            let keys: Vec<String> = curve
-                .keys
-                .iter()
-                .map(|k| format!("{:.3} → {:.3}", k.time.seconds(), k.value))
-                .collect();
-            ui.label(if keys.is_empty() {
-                "No keys yet".to_owned()
-            } else {
-                format!("Keys: {}", keys.join(", "))
-            });
-        }
+        self.relationship_keys(ui, existing, &mut lines);
         // RG-53: the driven item's user channels.
         if let Some(item) = self.links.driven_item {
             ui.separator();
@@ -385,6 +327,70 @@ impl Operandi {
         }
         for l in lines {
             self.execute(&l);
+        }
+    }
+
+    /// RG-52: a relationship link's keys: the driver's value now, the
+    /// driven value typed.
+    fn relationship_keys(&mut self, ui: &mut Ui, existing: Option<u64>, lines: &mut Vec<String>) {
+        // RG-52: the relationship's keys: driver value now, driven typed.
+        if let Some(p) = existing
+            && let Some(piece) = self.editor.scene.animation.rig.piece(p).cloned()
+            && let Some(curve) = &piece.curve
+        {
+            ui.separator();
+            let driver = match (piece.targets.first(), piece.names.get("driver")) {
+                (Some(&i), Some(c)) => animation::read(&self.editor.scene, &ChannelKey::new(i, c)),
+                _ => None,
+            };
+            let driver = driver.unwrap_or(0.);
+            ui.label(format!("Driver value: {driver:.4}"));
+            ui.horizontal(|ui| {
+                ui.label("Driven value");
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut self.links.driven_value).desired_width(90.),
+                );
+                crate::numeric_tab::register(ui, &field, Some(&self.links.driven_value));
+                let value = self.links.driven_value.trim().parse::<f64>().ok();
+                if ui
+                    .gated(
+                        value.is_none().then_some("Type the driven value"),
+                        egui::Button::new("Key"),
+                    )
+                    .on_hover_text("Store this driver → driven pair\noperandi.rig.relationshipKey")
+                    .clicked()
+                    && let Some(v) = value
+                {
+                    lines.push(format!(
+                        "operandi.rig.relationshipKey piece:{p} driver:{driver} driven:{v}"
+                    ));
+                }
+                let here = curve
+                    .key_at(operandi_core::time_tick::Tick::from_seconds(driver))
+                    .is_some();
+                if ui
+                    .gated(
+                        (!here).then_some("No key at the driver's value"),
+                        egui::Button::new("Delete Key"),
+                    )
+                    .on_hover_text("operandi.rig.relationshipKeyRemove")
+                    .clicked()
+                {
+                    lines.push(format!(
+                        "operandi.rig.relationshipKeyRemove piece:{p} driver:{driver}"
+                    ));
+                }
+            });
+            let keys: Vec<String> = curve
+                .keys
+                .iter()
+                .map(|k| format!("{:.3} → {:.3}", k.time.seconds(), k.value))
+                .collect();
+            ui.label(if keys.is_empty() {
+                "No keys yet".to_owned()
+            } else {
+                format!("Keys: {}", keys.join(", "))
+            });
         }
     }
 }

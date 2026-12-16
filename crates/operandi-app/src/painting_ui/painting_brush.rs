@@ -2488,46 +2488,8 @@ impl Operandi {
     /// The rows of tips `tips` (the paint tools' or the sculpt brushes'),
     /// as `operandi.paint.tipSet` lines.
     pub(crate) fn tip_rows_for(&self, ui: &mut Ui, lines: &mut Vec<String>, tips: &Brush) {
-        use operandi_core::paint_tips::{ImageMode, PatternType};
+        use operandi_core::paint_tips::ImageMode;
         let tip = tips.tip();
-        let pct = |ui: &mut Ui, label: &str, v: f64, line: &str, lines: &mut Vec<String>| {
-            crate::option_row::field_row(ui, label, |ui| {
-                let mut x = v * 100.;
-                if ui
-                    .add(
-                        crate::numeric_tab::DragValue::new(&mut x)
-                            .range(0. ..=500.)
-                            .suffix(" %"),
-                    )
-                    .changed()
-                {
-                    lines.push(format!("{line}:{}", x / 100.));
-                }
-            });
-        };
-        let check = |ui: &mut Ui, label: &str, on: bool, line: &str, lines: &mut Vec<String>| {
-            crate::option_row::field_row(ui, label, |ui| {
-                let mut v = on;
-                if ui.checkbox(&mut v, "").changed() {
-                    lines.push(format!("{line}:{v}"));
-                }
-            });
-        };
-        let degrees = |ui: &mut Ui, v: f64, lines: &mut Vec<String>| {
-            crate::option_row::field_row(ui, "Rotation", |ui| {
-                let mut d = v.to_degrees();
-                if ui
-                    .add(
-                        crate::numeric_tab::DragValue::new(&mut d)
-                            .range(-360. ..=360.)
-                            .suffix("°"),
-                    )
-                    .changed()
-                {
-                    lines.push(format!("operandi.paint.tipSet rotation:{d}"));
-                }
-            });
-        };
         ui.separator();
         ui.strong(format!("{} Tip", tips.choice.label()));
         crate::option_row::field_row(ui, "Size", |ui| {
@@ -2543,7 +2505,7 @@ impl Operandi {
                 lines.push(format!("operandi.paint.set size:{v}"));
             }
         });
-        check(
+        tip_check(
             ui,
             "Auto Scale",
             tip.auto_scale,
@@ -2552,17 +2514,17 @@ impl Operandi {
         );
         match tips.choice {
             TipChoice::Hard => {
-                pct(
+                tip_pct(
                     ui,
                     "Soft Border",
                     tip.soft_border,
                     "operandi.paint.set softBorder",
                     lines,
                 );
-                pct(ui, "Bias", tip.bias, "operandi.paint.set bias", lines);
+                tip_pct(ui, "Bias", tip.bias, "operandi.paint.set bias", lines);
             }
             TipChoice::Smooth => {
-                pct(ui, "Bias", tip.bias, "operandi.paint.set bias", lines);
+                tip_pct(ui, "Bias", tip.bias, "operandi.paint.set bias", lines);
                 crate::option_row::field_row(ui, "Shape Preset", |ui| {
                     egui::ComboBox::from_id_salt("paint-tip-shape")
                         .selected_text(tip.shape.label())
@@ -2605,77 +2567,26 @@ impl Operandi {
                 });
             }
             TipChoice::Procedural => {
-                let p = tips.procedural;
-                crate::option_row::field_row(ui, "Type", |ui| {
-                    egui::ComboBox::from_id_salt("paint-tip-pattern")
-                        .selected_text(p.pattern.label())
-                        .show_ui(ui, |ui| {
-                            for t in PatternType::ALL {
-                                if ui.selectable_label(p.pattern == t, t.label()).clicked() {
-                                    lines.push(format!(
-                                        "operandi.paint.tipSet pattern:{}",
-                                        t.label().to_ascii_lowercase()
-                                    ));
-                                }
-                            }
-                        });
-                });
-                check(
-                    ui,
-                    "Invert",
-                    p.invert,
-                    "operandi.paint.tipSet invert",
-                    lines,
-                );
-                pct(
-                    ui,
-                    "Scale U",
-                    p.scale[0],
-                    "operandi.paint.tipSet scaleU",
-                    lines,
-                );
-                pct(
-                    ui,
-                    "Scale V",
-                    p.scale[1],
-                    "operandi.paint.tipSet scaleV",
-                    lines,
-                );
-                pct(
-                    ui,
-                    "Scale W",
-                    p.scale[2],
-                    "operandi.paint.tipSet scaleW",
-                    lines,
-                );
-                pct(
-                    ui,
-                    "Amplitude",
-                    p.amplitude,
-                    "operandi.paint.tipSet amplitude",
-                    lines,
-                );
-                pct(ui, "Bias", tip.bias, "operandi.paint.set bias", lines);
-                pct(ui, "Gain", p.gain, "operandi.paint.tipSet gain", lines);
+                procedural_tip_rows(ui, tips, lines);
             }
             TipChoice::Sphere => {
                 let sp = tips.sphere;
-                pct(ui, "Bias", tip.bias, "operandi.paint.set bias", lines);
-                check(
+                tip_pct(ui, "Bias", tip.bias, "operandi.paint.set bias", lines);
+                tip_check(
                     ui,
                     "Height Shading",
                     sp.height_shading,
                     "operandi.paint.tipSet heightShading",
                     lines,
                 );
-                pct(
+                tip_pct(
                     ui,
                     "Flatness",
                     sp.flatness,
                     "operandi.paint.tipSet flatness",
                     lines,
                 );
-                pct(
+                tip_pct(
                     ui,
                     "Specular",
                     sp.specular,
@@ -2726,30 +2637,30 @@ impl Operandi {
                             });
                     });
                 }
-                pct(ui, "Bias", tip.bias, "operandi.paint.set bias", lines);
-                pct(
+                tip_pct(ui, "Bias", tip.bias, "operandi.paint.set bias", lines);
+                tip_pct(
                     ui,
                     "Offset",
                     im.offset,
                     "operandi.paint.tipSet offset",
                     lines,
                 );
-                degrees(ui, im.rotation, lines);
-                pct(
+                tip_degrees(ui, im.rotation, lines);
+                tip_pct(
                     ui,
                     "Soft Border",
                     im.soft_border,
                     "operandi.paint.tipSet border",
                     lines,
                 );
-                check(
+                tip_check(
                     ui,
                     "Use as Mask",
                     im.use_as_mask,
                     "operandi.paint.tipSet useAsMask",
                     lines,
                 );
-                check(
+                tip_check(
                     ui,
                     "Keep Aspect",
                     im.keep_aspect,
@@ -2758,53 +2669,7 @@ impl Operandi {
                 );
             }
             TipChoice::Text => {
-                let t = &tips.text;
-                crate::option_row::field_row(ui, "Text", |ui| {
-                    // The typing is kept as a draft while the field has
-                    // focus and committed when it loses it (Enter, Tab or a
-                    // click away); rebuilding it from the tip every frame
-                    // threw each keystroke away.
-                    let draft = egui::Id::new("paint-tip-text-draft");
-                    let mut text = ui
-                        .data(|d| d.get_temp::<String>(draft))
-                        .unwrap_or_else(|| t.text.clone());
-                    let edit =
-                        ui.add(egui::TextEdit::singleline(&mut text).id(draft.with("field")));
-                    crate::numeric_tab::register(ui, &edit, Some(&text));
-                    if edit.lost_focus() {
-                        ui.data_mut(|d| d.remove::<String>(draft));
-                        if text != t.text {
-                            lines.push(format!(
-                                "operandi.paint.tipSet text:\"{}\"",
-                                text.replace('"', "'")
-                            ));
-                        }
-                    } else if edit.has_focus() {
-                        ui.data_mut(|d| d.insert_temp(draft, text));
-                    } else {
-                        ui.data_mut(|d| d.remove::<String>(draft));
-                    }
-                });
-                crate::option_row::field_row(ui, "Font", |ui| {
-                    egui::ComboBox::from_id_salt("paint-tip-font")
-                        .selected_text(t.font.clone())
-                        .show_ui(ui, |ui| {
-                            for (name, _) in operandi_core::paint_tips::FONTS {
-                                if ui.selectable_label(t.font == *name, *name).clicked() {
-                                    lines.push(format!("operandi.paint.tipSet font:\"{name}\""));
-                                }
-                            }
-                        });
-                });
-                check(ui, "Bold", t.bold, "operandi.paint.tipSet bold", lines);
-                check(
-                    ui,
-                    "Italics",
-                    t.italics,
-                    "operandi.paint.tipSet italics",
-                    lines,
-                );
-                degrees(ui, t.rotation, lines);
+                text_tip_rows(ui, tips, lines);
             }
         }
     }
@@ -2901,4 +2766,156 @@ impl Operandi {
             });
         }
     }
+}
+
+/// pct row of the tip rows.
+fn tip_pct(ui: &mut Ui, label: &str, v: f64, line: &str, lines: &mut Vec<String>) {
+    crate::option_row::field_row(ui, label, |ui| {
+        let mut x = v * 100.;
+        if ui
+            .add(
+                crate::numeric_tab::DragValue::new(&mut x)
+                    .range(0. ..=500.)
+                    .suffix(" %"),
+            )
+            .changed()
+        {
+            lines.push(format!("{line}:{}", x / 100.));
+        }
+    });
+}
+
+/// check row of the tip rows.
+fn tip_check(ui: &mut Ui, label: &str, on: bool, line: &str, lines: &mut Vec<String>) {
+    crate::option_row::field_row(ui, label, |ui| {
+        let mut v = on;
+        if ui.checkbox(&mut v, "").changed() {
+            lines.push(format!("{line}:{v}"));
+        }
+    });
+}
+
+/// degrees row of the tip rows.
+fn tip_degrees(ui: &mut Ui, v: f64, lines: &mut Vec<String>) {
+    crate::option_row::field_row(ui, "Rotation", |ui| {
+        let mut d = v.to_degrees();
+        if ui
+            .add(
+                crate::numeric_tab::DragValue::new(&mut d)
+                    .range(-360. ..=360.)
+                    .suffix("°"),
+            )
+            .changed()
+        {
+            lines.push(format!("operandi.paint.tipSet rotation:{d}"));
+        }
+    });
+}
+
+/// The text tip's rows.
+fn text_tip_rows(ui: &mut Ui, tips: &Brush, lines: &mut Vec<String>) {
+    let t = &tips.text;
+    crate::option_row::field_row(ui, "Text", |ui| {
+        // The typing is kept as a draft while the field has
+        // focus and committed when it loses it (Enter, Tab or a
+        // click away); rebuilding it from the tip every frame
+        // threw each keystroke away.
+        let draft = egui::Id::new("paint-tip-text-draft");
+        let mut text = ui
+            .data(|d| d.get_temp::<String>(draft))
+            .unwrap_or_else(|| t.text.clone());
+        let edit = ui.add(egui::TextEdit::singleline(&mut text).id(draft.with("field")));
+        crate::numeric_tab::register(ui, &edit, Some(&text));
+        if edit.lost_focus() {
+            ui.data_mut(|d| d.remove::<String>(draft));
+            if text != t.text {
+                lines.push(format!(
+                    "operandi.paint.tipSet text:\"{}\"",
+                    text.replace('"', "'")
+                ));
+            }
+        } else if edit.has_focus() {
+            ui.data_mut(|d| d.insert_temp(draft, text));
+        } else {
+            ui.data_mut(|d| d.remove::<String>(draft));
+        }
+    });
+    crate::option_row::field_row(ui, "Font", |ui| {
+        egui::ComboBox::from_id_salt("paint-tip-font")
+            .selected_text(t.font.clone())
+            .show_ui(ui, |ui| {
+                for (name, _) in operandi_core::paint_tips::FONTS {
+                    if ui.selectable_label(t.font == *name, *name).clicked() {
+                        lines.push(format!("operandi.paint.tipSet font:\"{name}\""));
+                    }
+                }
+            });
+    });
+    tip_check(ui, "Bold", t.bold, "operandi.paint.tipSet bold", lines);
+    tip_check(
+        ui,
+        "Italics",
+        t.italics,
+        "operandi.paint.tipSet italics",
+        lines,
+    );
+    tip_degrees(ui, t.rotation, lines);
+}
+
+/// The procedural tip's rows.
+fn procedural_tip_rows(ui: &mut Ui, tips: &Brush, lines: &mut Vec<String>) {
+    use operandi_core::paint_tips::PatternType;
+    let tip = tips.tip();
+    let p = tips.procedural;
+    crate::option_row::field_row(ui, "Type", |ui| {
+        egui::ComboBox::from_id_salt("paint-tip-pattern")
+            .selected_text(p.pattern.label())
+            .show_ui(ui, |ui| {
+                for t in PatternType::ALL {
+                    if ui.selectable_label(p.pattern == t, t.label()).clicked() {
+                        lines.push(format!(
+                            "operandi.paint.tipSet pattern:{}",
+                            t.label().to_ascii_lowercase()
+                        ));
+                    }
+                }
+            });
+    });
+    tip_check(
+        ui,
+        "Invert",
+        p.invert,
+        "operandi.paint.tipSet invert",
+        lines,
+    );
+    tip_pct(
+        ui,
+        "Scale U",
+        p.scale[0],
+        "operandi.paint.tipSet scaleU",
+        lines,
+    );
+    tip_pct(
+        ui,
+        "Scale V",
+        p.scale[1],
+        "operandi.paint.tipSet scaleV",
+        lines,
+    );
+    tip_pct(
+        ui,
+        "Scale W",
+        p.scale[2],
+        "operandi.paint.tipSet scaleW",
+        lines,
+    );
+    tip_pct(
+        ui,
+        "Amplitude",
+        p.amplitude,
+        "operandi.paint.tipSet amplitude",
+        lines,
+    );
+    tip_pct(ui, "Bias", tip.bias, "operandi.paint.set bias", lines);
+    tip_pct(ui, "Gain", p.gain, "operandi.paint.tipSet gain", lines);
 }
