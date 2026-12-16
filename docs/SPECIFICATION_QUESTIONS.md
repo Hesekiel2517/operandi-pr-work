@@ -12158,6 +12158,17 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
   "pulls points within a range towards the effector's movement".
   Repulsive, Shape (plane/sphere/cylinder), Axis and Solid Core (MFP
   catalogue) are not built yet.
+- Lattice (step 3, MFP-05 / G2): a Lattice Effector item is the cage (the
+  unit box around it at rest; its scale sizes the box) and each control
+  point is a plain "Lattice Point" locator under it. Old steps' Min/Max
+  become the effector's place and scale; their offsets place the points.
+  Its old drag handles on the step are gone (the points are items).
+- EFI-Q7: Divisions stay Operandi's own (control points per axis, 3 x 3 x 3
+  default; the reference's Division X/Y/Z default 2/4/2 and made 3 x 5 x 3
+  = 45 locators, so it likely counts cells). Changing them deletes the
+  old points and makes new ones at rest. A deleted point acts as if at
+  rest. A new Lattice Effector sits at the mesh's origin with a 1 m box,
+  as the old default box, not fitted to the mesh.
 
 ## Mesh op inputs (meshops full pass 2026-12-16, GAPS G4/G5, MFP-11/12)
 

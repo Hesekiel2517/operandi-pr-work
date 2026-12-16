@@ -34,6 +34,8 @@ each and look alike, so it is easier than it looks.
   (a deformer's own locator, its rest pose and Deformation Mode) and
   their `operandi.effector.*` commands; `meshop_deformer_influence.rs`
   links a step to its effector and hands the op its frame.
+  `meshop_effector_controls.rs`: control locators under an effector
+  (Lattice Points) and the reads that place them.
 - `evaluate.rs`, `eval_graph.rs`, `eval_build.rs`, `eval_state.rs`: the
   evaluated scene and the graph of who reads whom.
 - `eval_drivers.rs`, `eval_driver_nodes.rs`: API 4 driver and constraint
