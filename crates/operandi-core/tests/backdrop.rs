@@ -635,6 +635,7 @@ fn moving_a_backdrop_to_another_scene_keeps_its_picture() {
                 path: "/refs/new.png".into(),
                 width: 1,
                 height: 1,
+                colorspace: Default::default(),
             }],
         })
         .is_err()
