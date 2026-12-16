@@ -11716,6 +11716,30 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   tool on. A section's hauls are shared by every tool. Sculpt brushes
   share one owner. Paint brushes and the Constrain popover still have no
   icons.
+- OH-01 / OH-31 Mesh Stack ops (provisional, Jason 2026-12-16 "hauling
+  needs to be added to all of the numeric properties for mesh ops"):
+  every number row of an op's Properties (counts, distances, angles,
+  percentages, plain numbers, and a Python op's number channels, each
+  part of a vector) takes the key light and haul cell of channel
+  `op<id>.<name>`; switches and choices don't (they key through the
+  Channels panel). Op channels read in their field's units in the
+  Channels panel, Channel Haul and its rates.
+- Channel Haul panel (provisional, Jason 2026-12-16, wording for UIC-66
+  pending his OK): the Channel Haul command (C) opens Mini Properties
+  centred just above the 3D view's bottom, listing each hauled channel's
+  name and value (drag or type; one undo step); it closes when Channel
+  Haul turns off. A Mini Properties opened with Space stays. The status
+  line reads "Channel Haul [Snap: ON/OFF]" while the tool is on.
+- Channel circle spec v0.4 (CC-xx, 2026-12-16; Jason's hands-on check):
+  the row's name label picks channels (ours already did, UIC-119); the
+  circle doesn't. Built provisional: Properties haul button only on picked
+  rows or rows with their own assignment (CC-30, UIC-326 change pending
+  Jason's OK); the Channel Haul panel reopens where it was left (CC-41),
+  rows show a yellow dot once edited, click puts the value back (CC-42);
+  one channel reads by its own name, several as "Item: Channel" (CC-Q8).
+  Not built: the 6-channel limit (CC-40), the view's "Channels: N" info
+  (CC-46), op-haul on selecting a mesh op (CC-47), the orange box around a
+  picked circle (CC-24; ours draws the #133 orange bar).
 - UIC-326 amendment (Jason 12-13 card "Icons on Properties panel rows",
   provisional details): the Properties panel's keyable number rows (any
   channel whose value is a number) show the Channels panel's Haul cell at
@@ -12033,7 +12057,8 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **TLM-04 action centre per tool.** AC-3 says Rotate's action centre doesn't change Move's. Operandi keeps one action centre for all tools (AC rules; its Last Selected default is already remembered across restarts), so only each tool's own options are per tool. Starting state: Rotate with Origin, then pick Move. Unclear: is the action centre really kept per toolbar entry, or is AC-3 a reading of the stored tool records?
 - **TLM-04 toolbar preset rows.** A preset row (Soft Move, Scale Absolute, the Duplicate rows ...) starts from the row's values every time and its drop isn't kept as the tool's memory. Unclear: does each row keep its own last values?
 - **TLM2-Q2 typing into a fresh primitive (provisional, 2026-12-15).** Spec tool-memory-2026-12-15 (TLM2-02) says picking shows and changes nothing. Operandi: a value typed into a picked Cube, Sphere or Cylinder before the first drag only changes the panel; Apply or a drag makes it (until now a typed value drew it at once at the remembered place). Unclear: does the reference's UI panel create it at once? (Scripted value changes didn't.)
-- **TLM-06 / TLM-Q1 amounts.** (TLM2-04 says the reference keeps the amount in the panel but never applies it on pick; Operandi still shows it at rest, which the spec allows.) Move, Rotate, Scale, Transform, Tweak, Push, Edge and Vertex Slide, Edge Weight and Edge Relax start each use with no amount. Polygon Extrude also starts each use with zero Extent (#1462). Every other tool (Bevel, Inset, Bend ...) keeps its amounts as AC-1 shows. Confirm the list.
+- **TLM3 amounts vs counts (spec tool-memory-2026-12-16, supersedes TLM-01/02/06 and TLM2-01/04).** Primitives keep every value (TLM3-01). Every other live tool keeps its counts and options and starts its amounts at factory values (TLM3-02..05). The amounts are the ones each tool's own drag sets (`tool_memory::PARAMETER_AMOUNTS`, following the app's OWN_DRAGS list, plus transform deltas and Extrude's extent); counts, switches, choices, profiles and panel-only numbers (Smooth Shift's max angle, Vertex Merge's distance) are kept. Same for the tool preset keys in `tool_memory::TOOL_PRESET_AMOUNTS`. Smooth Shift and Thicken still keep their Offset (TLM3-Q5, provisional): their saved Tool States are built on retained values, so resetting it needs that spec revisited. Provisional: which drag-set values count as amounts for tools research didn't drive (Jitter, Quantize, Symmetry threshold, Smooth strength, Bend angle, Edge Bevel mitering). Command dialogs (Freeze, Subdivide, Remesh, UV) still keep their values. Jason chose 2026-12-16 "amounts reset, counts stay": D-1 (counts kept), D-2 (Move/Rotate keep Slip UVs; the reference resets it), D-3 (Extrude's extent resets; the reference shows it). Open: TLM3-Q1..Q4.
+- (Superseded by TLM3 above.) **TLM-06 / TLM-Q1 amounts.** (TLM2-04 says the reference keeps the amount in the panel but never applies it on pick; Operandi still shows it at rest, which the spec allows.) Move, Rotate, Scale, Transform, Tweak, Push, Edge and Vertex Slide, Edge Weight and Edge Relax start each use with no amount. Polygon Extrude also starts each use with zero Extent (#1462). Every other tool (Bevel, Inset, Bend ...) keeps its amounts as AC-1 shows. Confirm the list.
 - **Not built yet:** Lock (TLM-12, TLM-Q2), the shared Lock UVs / Update Morphs switches (TLM-05: Operandi has no such shared switches yet), falloff settings per falloff type beyond Linear and Radial, and sculpt brush values (TLM-Q3; the sculpt panel keeps its own settings file).
 
 ### Edge Bevel Square corners (EBQ-01..09, 2026-12-14, provisional)
@@ -12129,3 +12154,50 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
   points it measures from. Operandi's mesh carries no selection down the
   stack, so without its Selection input the op would do nothing; it keeps
   the input until Research answers.
+
+## Mesh ops full pass, lane C-high (meshops-full-pass 2026-12-16, provisional)
+
+- **MFP-Q8 Select Loop / Select Ring rows.** Built under the measured ids `loop.selop.item` and `ring.selop.item` (no settings beyond Enable / Invert / Blend; Override by default as measured). The catalogue gives no meaning, so they reuse the Loop and Ring commands' walks on the selection below and keep what was below: polygons → polygon loops; edges → edge loops / rings; points → the loops or rings of edges whose two points are picked, as points. Provisional: Ring on polygons passes the selection through unchanged (no measured meaning); a walk that can't start adds nothing instead of failing the op; meshes with lines or curves pass through. Which of these does the reference do?
+- **MFP-Q9 Freeze op.** Built as `freeze.meshop.item` running the direct Freeze at the item's own subdivision settings; the kind checks (Subdivs, Catmull-Clark, Curves, Bezier, B-Spline, Spline Patch) pick what freezes. Provisional: **Polyline**, **Text** and **Curve Fill** are stored but greyed (Operandi's lines are straight already; its Text and Curve Fill ops already output polygons); `face` offers the two measured choices (Faces, Polylines); **Fixed Spans** defaults off and **Curve Refinement Angle** to 5° as measured (the direct dialog defaults Fixed Spans on); the unlabelled `drill` and `axis` values are not kept (an LXO or script that sets them is refused). Nothing to freeze passes the mesh on rather than erroring. What do `drill` and `axis` do, and does the reference freeze polylines into faces when Polyline is on?
+- **MFP-Q10 Type Filter and the Selection Operators (not built).** CATALOGUE gives `typefilter.selop` only "passes on vertex/edge/polygon parts of a selection separately" and the three Selection Operators are "meaning not confirmed"; none has a setting beyond Enable / Invert / Blend (the operators' index/pos/normal rows have no labels). In Operandi every row already picks in its op's kind and **Convert From** changes kind per row, so there is no reading that would do anything a user could see. Needs Research: what a Type Filter row changes in a stack (a before/after on a mixed selection), and what the operators combine.
+
+## Primitive step saved names (mesh-op gap lane 4, 2026-12-16)
+
+- **PRIM-OP-Q05 Sphere Mode order** (answered, measured 2026-12-16): the
+  reference saves 0 Globe, 1 Quad Ball, 2 Tessellated. The steps now do;
+  version 1 values (1 and 2 swapped) are swapped on read.
+
+## Bug batch 2026-12-16-a
+
+- **#1517 (provisional):** Set Mesh Data with polygons and Set Point Cloud
+  replace the whole mesh, so they drop the item's locked and hidden sets
+  (they numbered the old elements, like the UV maps and selection that
+  already went). Points alone keep them. Alternative: refuse the script
+  while anything is locked or hidden.
+- **SKQ-1 (provisional, #1518):** Setup mode stays unsaved (SK-01), but a
+  reopened scene starts in Setup when a character rig is in a Setup
+  context. When Setup mode differs from that at save (turned on by hand,
+  or a new rig before its first guide edit), the items are saved in the
+  pose the scene will reopen in, so it reopens and saves the same.
+
+## Colour picker swatches (#1513, CS-xx, 2026-12-16, provisional)
+
+- **CSQ-1 (CS research Q-1):** the Windows dialog's 16 custom colours are
+  kept for the session only, between openings, not across restarts.
+- **CSQ-2 (Q-2):** on a Mac the system Colors panel floats and the field
+  follows it live (as Use OS Color Picker already did); the picker steps
+  aside while it is open.
+- **CSQ-3 (Q-3):** a preset loads on double-click or right-click > Load;
+  a single click does nothing.
+- Our calls: Linux has no system dialog (the swatch's tooltip says so);
+  Save Preset names the colour "Color N" with no dialog (rename from the
+  strip); presets always load their exact (HDR) value, so there is no
+  Load Presets as HDR option (CS-19). Not built yet: dragging the swatch
+  onto the strip (CS-15), harmony Save as Presets (CS-16), folders and
+  extra paths (CS-12, CS-22).
+- **Approved departure (Jason 2026-12-16):** Use OS Color Picker is on by
+  default (was off, PREF-Q17) on macOS and now Windows too, so a colour
+  field opens the system picker. Files saved under the old default pick
+  it up once. Operandi's picker stays for Linux, for colours above 1
+  (the system pickers clip them), and with the preference off. Bible
+  UIC-58 amended.
