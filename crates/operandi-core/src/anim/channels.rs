@@ -382,6 +382,9 @@ pub fn get(scene: &Scene, target: Target, name: &str) -> Result<String> {
     if let Some(answer) = crate::render::image_colorspace::channel_get(scene, target, name) {
         return answer;
     }
+    if let Some(answer) = crate::render::ocio_config::channel_get(scene, target, name) {
+        return answer;
+    }
     if let Some(answer) = user_channel_get(scene, target, name) {
         return answer;
     }
@@ -442,6 +445,9 @@ pub fn command_for(scene: &Scene, target: Target, name: &str, value: &str) -> Re
     if let Some(command) =
         crate::render::image_colorspace::channel_command(scene, target, name, value)
     {
+        return command;
+    }
+    if let Some(command) = crate::render::ocio_config::channel_command(scene, target, name, value) {
         return command;
     }
     if let Some(command) = layer_field_command(scene, target, name, value) {

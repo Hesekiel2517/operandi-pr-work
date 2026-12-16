@@ -178,6 +178,7 @@ pub use unit_insert::UnitShape;
 mod render;
 #[allow(unused_imports)]
 pub(crate) use render::environment_channels;
+pub use render::ocio_config;
 #[allow(unused_imports)]
 pub use render::{
     backdrop, camera_light, camera_light_defaults, camera_props, environment,
