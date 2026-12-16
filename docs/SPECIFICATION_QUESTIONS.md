@@ -12127,8 +12127,15 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
   points it measures from. Operandi's mesh carries no selection down the
   stack, so without its Selection input the op would do nothing; it keeps
   the input until Research answers.
+
 ## Mesh ops full pass, lane C-high (meshops-full-pass 2026-12-16, provisional)
 
 - **MFP-Q8 Select Loop / Select Ring rows.** Built under the measured ids `loop.selop.item` and `ring.selop.item` (no settings beyond Enable / Invert / Blend; Override by default as measured). The catalogue gives no meaning, so they reuse the Loop and Ring commands' walks on the selection below and keep what was below: polygons → polygon loops; edges → edge loops / rings; points → the loops or rings of edges whose two points are picked, as points. Provisional: Ring on polygons passes the selection through unchanged (no measured meaning); a walk that can't start adds nothing instead of failing the op; meshes with lines or curves pass through. Which of these does the reference do?
 - **MFP-Q9 Freeze op.** Built as `freeze.meshop.item` running the direct Freeze at the item's own subdivision settings; the kind checks (Subdivs, Catmull-Clark, Curves, Bezier, B-Spline, Spline Patch) pick what freezes. Provisional: **Polyline**, **Text** and **Curve Fill** are stored but greyed (Operandi's lines are straight already; its Text and Curve Fill ops already output polygons); `face` offers the two measured choices (Faces, Polylines); **Fixed Spans** defaults off and **Curve Refinement Angle** to 5° as measured (the direct dialog defaults Fixed Spans on); the unlabelled `drill` and `axis` values are not kept (an LXO or script that sets them is refused). Nothing to freeze passes the mesh on rather than erroring. What do `drill` and `axis` do, and does the reference freeze polylines into faces when Polyline is on?
 - **MFP-Q10 Type Filter and the Selection Operators (not built).** CATALOGUE gives `typefilter.selop` only "passes on vertex/edge/polygon parts of a selection separately" and the three Selection Operators are "meaning not confirmed"; none has a setting beyond Enable / Invert / Blend (the operators' index/pos/normal rows have no labels). In Operandi every row already picks in its op's kind and **Convert From** changes kind per row, so there is no reading that would do anything a user could see. Needs Research: what a Type Filter row changes in a stack (a before/after on a mixed selection), and what the operators combine.
+
+## Primitive step saved names (mesh-op gap lane 4, 2026-12-16)
+
+- **PRIM-OP-Q05 Sphere Mode order** (answered, measured 2026-12-16): the
+  reference saves 0 Globe, 1 Quad Ball, 2 Tessellated. The steps now do;
+  version 1 values (1 and 2 swapped) are swapped on read.
