@@ -2,6 +2,7 @@
 //! the shapes `paint` hands egui: the drawing order, the wire being drawn,
 //! stubs, port dots, badges and selection. Tests only; nothing here
 //! changes what any editor draws.
+use super::dots::Edge;
 use super::geometry::{ScreenGeometry, go_in_mark};
 use super::geometry_tests::{node, pair, port, wire};
 use super::model::{BoxId, CanvasModel, PortRef, Side, Stub};
@@ -102,6 +103,7 @@ fn drawing() -> Overlay {
     Overlay::Wire {
         from: pos2(100., 30.),
         side: Side::Output,
+        edge: Edge::Right,
         to: pos2(400., 400.),
         refused: false,
     }
@@ -169,6 +171,7 @@ fn the_wire_being_drawn_is_a_curve_or_a_line_in_its_own_width_and_colour() {
     let refused = Overlay::Wire {
         from: pos2(100., 30.),
         side: Side::Output,
+        edge: Edge::Right,
         to: pos2(400., 400.),
         refused: true,
     };
@@ -195,6 +198,7 @@ fn a_wire_drawn_from_an_input_curves_as_if_it_ended_there() {
     let overlay = Overlay::Wire {
         from,
         side: Side::Input,
+        edge: Edge::Left,
         to,
         refused: false,
     };
