@@ -522,99 +522,9 @@ impl crate::Operandi {
         let paths = self.environment.paths();
         let dir = paths.color_schemes();
         let state = &mut self.preferences_ui;
-        let schemes = state
-            .schemes
-            .get_or_insert_with(|| color_theme::schemes(&dir))
-            .clone();
         let current = color_theme::current();
-        let mut changed = false;
-        let mut status = None;
-
-        use color_theme::Scheme;
-        use theme::presets::Preset;
-
-        let selected = state.scheme.as_ref();
-        let shown = selected.map_or(Preset::Steel.name(), Scheme::name);
-        let edited = match selected {
-            None => !current.is_empty(),
-            Some(_) => state
-                .scheme_colors
-                .as_ref()
-                .is_some_and(|colors| *colors != current),
-        };
-        let shown = if edited {
-            format!("{shown} (edited)")
-        } else {
-            shown.to_owned()
-        };
-        let picked = option_row::dropdown(ui, "color-scheme", "Scheme", &shown, |ui| {
-            let mut picked = None;
-            let mut add = |ui: &mut egui::Ui, scheme: Scheme| {
-                let active = selected == Some(&scheme)
-                    || (selected.is_none()
-                        && current.is_empty()
-                        && scheme == Scheme::BuiltIn(Preset::Steel));
-                let name = egui::RichText::new(scheme.name());
-                let name = if active {
-                    name.color(theme::on_orange())
-                } else {
-                    name
-                };
-                if ui.selectable_label(active, name).clicked() {
-                    picked = Some(scheme);
-                    ui.close();
-                }
-            };
-            for preset in Preset::ALL {
-                add(ui, Scheme::BuiltIn(preset));
-            }
-            if !schemes.is_empty() {
-                ui.separator();
-            }
-            for name in &schemes {
-                add(ui, Scheme::Saved(name.clone()));
-            }
-            picked
-        })
-        .inner;
-        if let Some(scheme) = picked {
-            match scheme.colors(&dir) {
-                Some(colors) => {
-                    state.select_scheme(scheme, colors);
-                    changed = true;
-                }
-                None => status = Some(format!("Could not read the scheme \"{}\".", scheme.name())),
-            }
-        }
-        option_row::row(ui, "", |ui| {
-            // UIC-03, UIC-04, UIC-22: label-only actions with tooltips.
-            if ui
-                .button("Save to Scheme…")
-                .on_hover_text("Save to Scheme…\nSave the current colors under a name")
-                .clicked()
-            {
-                state.save_name = Some(match &state.scheme {
-                    Some(Scheme::Saved(name)) => name.clone(),
-                    _ => String::new(),
-                });
-            }
-            if ui
-                .gated(
-                    crate::unavailable::unless(
-                        state.scheme.is_some() || !current.is_empty(),
-                        "Every colour is already the default",
-                    ),
-                    egui::Button::new("Reset All"),
-                )
-                .on_hover_text("Every colour back to the built-in default")
-                .clicked()
-            {
-                theme::set_overrides(&color_theme::Overrides::new());
-                state.scheme = None;
-                state.scheme_colors = None;
-                changed = true;
-            }
-        });
+        let (mut changed, mut status) = state.scheme_dropdown(ui, &dir, &current);
+        changed |= state.scheme_actions(ui, &current);
         // UIC-116: each file action fills its own field-column row.
         let import = option_row::button(ui, "Import…")
             .on_hover_text("Import…\nLoad a color scheme from a JSON file")
@@ -622,48 +532,42 @@ impl crate::Operandi {
         let export = option_row::button(ui, "Export…")
             .on_hover_text("Export…\nWrite all current colors to a JSON file")
             .clicked();
-        if let Some(name) = &mut state.save_name {
-            let mut save = false;
-            let mut cancel = false;
-            option_row::row(ui, "Scheme Name", |ui| {
-                let field = ui.add(egui::TextEdit::singleline(name).desired_width(180.));
-                crate::numeric_tab::register(ui, &field, Some(name.as_str()));
-                if !field.has_focus() && name.is_empty() {
-                    field.request_focus();
-                }
-                let clean = color_theme::clean_name(name);
-                let exists = clean.as_ref().is_some_and(|n| schemes.contains(n));
-                save = ui
-                    .gated(
-                        crate::unavailable::unless(clean.is_some(), "Type a scheme name first"),
-                        egui::Button::new(if exists { "Replace" } else { "Save" }),
-                    )
-                    .clicked()
-                    || (clean.is_some()
-                        && field.lost_focus()
-                        && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-                cancel =
-                    ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape));
-            });
-            if save && let Some(clean) = color_theme::clean_name(name) {
-                let path = color_theme::scheme_path(&dir, &clean);
-                let colors = color_theme::current();
-                match color_theme::ColorFile::new(&colors, None).save(&path) {
-                    Ok(()) => {
-                        state.select_scheme(Scheme::Saved(clean.clone()), colors);
-                        state.schemes = None;
-                        changed = true;
-                        status = Some(format!("Saved the colour scheme \"{clean}\"."));
-                    }
-                    Err(error) => status = Some(format!("Could not save the scheme: {error}")),
-                }
-                state.save_name = None;
-            } else if cancel {
-                state.save_name = None;
-            }
+        let (saved, save_status) = state.scheme_name_row(ui, &dir);
+        let folder = (import || export).then(|| crate::file_chooser::split(paths.open_dialog()).0);
+        changed |= saved;
+        if save_status.is_some() {
+            status = save_status;
         }
-        // UIC-113: a dropdown row. Every rendered icon has a dark-outline
-        // and a light-outline set (icon studio); Automatic follows Panel.
+        if let Some(error) = self.rendered_icon_outline_row(ui) {
+            status = Some(error);
+        }
+        let state = &mut self.preferences_ui;
+        if let Some(message) = status.as_ref().or(state.color_status.as_ref()) {
+            ui.label(message);
+        }
+        ui.separator();
+        changed |= color_groups(ui);
+
+        if changed {
+            state.colors_unsaved = true;
+            ui.ctx().request_repaint();
+        }
+        let pressed = ui.input(|i| i.pointer.any_down());
+        if let Some(error) = self.save_colors_when_released(pressed) {
+            status = Some(error);
+        }
+        if let Some(status) = status {
+            self.color_status(status);
+        }
+        if let Some(folder) = folder {
+            self.choose_color_scheme_file(folder, import);
+        }
+    }
+
+    /// UIC-113: a dropdown row. Every rendered icon has a dark-outline
+    /// and a light-outline set (icon studio); Automatic follows Panel.
+    /// Returns the error to show when saving the choice failed.
+    fn rendered_icon_outline_row(&mut self, ui: &mut egui::Ui) -> Option<String> {
         let panel = theme::panel();
         let choices: Vec<(crate::rendered_icons::OutlineChoice, String)> =
             crate::rendered_icons::OutlineChoice::ALL
@@ -680,97 +584,38 @@ impl crate::Operandi {
             &choices,
             "Rendered icons come with a dark outline for light colours and a light outline for dark ones. Automatic picks by the Panel colour",
         );
-        let state = &mut self.preferences_ui;
-        if self.ui_preferences.rendered_icon_outline != outline_before {
-            crate::rendered_icons::set_choice(self.ui_preferences.rendered_icon_outline);
-            if let Err(error) = self.ui_preferences.save(&paths.ui_preferences()) {
-                status = Some(format!("Could not save the icon outline: {error}"));
-            }
+        if self.ui_preferences.rendered_icon_outline == outline_before {
+            return None;
         }
-        if let Some(message) = status.as_ref().or(state.color_status.as_ref()) {
-            ui.label(message);
-        }
-        ui.separator();
+        crate::rendered_icons::set_choice(self.ui_preferences.rendered_icon_outline);
+        let paths = self.environment.paths();
+        self.ui_preferences
+            .save(&paths.ui_preferences())
+            .err()
+            .map(|error| format!("Could not save the icon outline: {error}"))
+    }
 
-        let current = color_theme::current();
-        egui::ScrollArea::vertical()
-            .id_salt("preferences-colors")
-            .max_height(ui.available_height())
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                // One section per colour group (UIC-105).
-                let mut groups: Vec<&str> = Vec::new();
-                for entry in theme::COLORS {
-                    if !groups.contains(&entry.group) {
-                        groups.push(entry.group);
-                    }
-                }
-                for group in groups {
-                    crate::form::rows::section(ui, group, false, |ui| {
-                        // Reset to Defaults for this section only.
-                        let edited = theme::COLORS
-                            .iter()
-                            .any(|e| e.group == group && current.contains_key(&e.id));
-                        option_row::row(ui, "", |ui| {
-                            if ui
-                                .gated(
-                                    crate::unavailable::unless(
-                                        edited,
-                                        "This section is already the default",
-                                    ),
-                                    egui::Button::new("Reset Section"),
-                                )
-                                .on_hover_text("This section's colours back to the default")
-                                .clicked()
-                            {
-                                for entry in theme::COLORS.iter().filter(|e| e.group == group) {
-                                    theme::set_override(entry.id, None);
-                                }
-                                changed = true;
-                            }
-                        });
-                        for entry in theme::COLORS.iter().filter(|e| e.group == group) {
-                            changed |= color_row(ui, entry);
-                        }
-                    });
-                }
-            });
-
-        if changed {
-            state.colors_unsaved = true;
-            ui.ctx().request_repaint();
-        }
-        let folder = (import || export).then(|| crate::file_chooser::split(paths.open_dialog()).0);
-        let pressed = ui.input(|i| i.pointer.any_down());
-        if let Some(error) = self.save_colors_when_released(pressed) {
-            status = Some(error);
-        }
-        if let Some(status) = status {
-            self.color_status(status);
-        }
-
-        // Use the app's shared native Open/Save sheets (UIC-80, UIC-98).
+    /// Use the app's shared native Open/Save sheets (UIC-80, UIC-98).
+    fn choose_color_scheme_file(&mut self, folder: std::path::PathBuf, import: bool) {
         use crate::file_chooser::{Choose, Purpose};
-        if let Some(folder) = folder {
-            if import {
-                self.choose(
-                    Choose::LoadColorScheme { folder },
-                    Purpose::ImportColorScheme,
-                );
-                return;
-            }
-            let name = format!(
-                "{}.json",
-                self.preferences_ui
-                    .scheme
-                    .as_ref()
-                    .map_or("Colors", Scheme::name)
-            );
+        if import {
             self.choose(
-                Choose::SaveColorScheme { folder, name },
-                Purpose::ExportColorScheme,
+                Choose::LoadColorScheme { folder },
+                Purpose::ImportColorScheme,
             );
+            return;
         }
+        let name = format!(
+            "{}.json",
+            self.preferences_ui
+                .scheme
+                .as_ref()
+                .map_or("Colors", color_theme::Scheme::name)
+        );
+        self.choose(
+            Choose::SaveColorScheme { folder, name },
+            Purpose::ExportColorScheme,
+        );
     }
 
     /// Writes the colour file once no press is under way. The colours
@@ -833,6 +678,228 @@ impl PreferencesUi {
         self.scheme = Some(scheme);
         self.scheme_colors = Some(colors);
     }
+}
+
+impl PreferencesUi {
+    /// Saved scheme names, read once when the Colors page opens.
+    fn saved_schemes(&mut self, dir: &std::path::Path) -> Vec<String> {
+        self.schemes
+            .get_or_insert_with(|| color_theme::schemes(dir))
+            .clone()
+    }
+
+    /// The Scheme dropdown. Returns whether a scheme was loaded, and the
+    /// message to show when one could not be read.
+    fn scheme_dropdown(
+        &mut self,
+        ui: &mut egui::Ui,
+        dir: &std::path::Path,
+        current: &color_theme::Overrides,
+    ) -> (bool, Option<String>) {
+        use color_theme::Scheme;
+        use theme::presets::Preset;
+
+        let schemes = self.saved_schemes(dir);
+        let selected = self.scheme.as_ref();
+        let shown = selected.map_or(Preset::Steel.name(), Scheme::name);
+        let edited = match selected {
+            None => !current.is_empty(),
+            Some(_) => self
+                .scheme_colors
+                .as_ref()
+                .is_some_and(|colors| colors != current),
+        };
+        let shown = if edited {
+            format!("{shown} (edited)")
+        } else {
+            shown.to_owned()
+        };
+        let picked = option_row::dropdown(ui, "color-scheme", "Scheme", &shown, |ui| {
+            let mut picked = None;
+            let mut add = |ui: &mut egui::Ui, scheme: Scheme| {
+                let active = selected == Some(&scheme)
+                    || (selected.is_none()
+                        && current.is_empty()
+                        && scheme == Scheme::BuiltIn(Preset::Steel));
+                let name = egui::RichText::new(scheme.name());
+                let name = if active {
+                    name.color(theme::on_orange())
+                } else {
+                    name
+                };
+                if ui.selectable_label(active, name).clicked() {
+                    picked = Some(scheme);
+                    ui.close();
+                }
+            };
+            for preset in Preset::ALL {
+                add(ui, Scheme::BuiltIn(preset));
+            }
+            if !schemes.is_empty() {
+                ui.separator();
+            }
+            for name in &schemes {
+                add(ui, Scheme::Saved(name.clone()));
+            }
+            picked
+        })
+        .inner;
+        let Some(scheme) = picked else {
+            return (false, None);
+        };
+        match scheme.colors(dir) {
+            Some(colors) => {
+                self.select_scheme(scheme, colors);
+                (true, None)
+            }
+            None => (
+                false,
+                Some(format!("Could not read the scheme \"{}\".", scheme.name())),
+            ),
+        }
+    }
+
+    /// The Save to Scheme… and Reset All row. Returns whether the colours
+    /// changed.
+    fn scheme_actions(&mut self, ui: &mut egui::Ui, current: &color_theme::Overrides) -> bool {
+        let mut changed = false;
+        option_row::row(ui, "", |ui| {
+            // UIC-03, UIC-04, UIC-22: label-only actions with tooltips.
+            if ui
+                .button("Save to Scheme…")
+                .on_hover_text("Save to Scheme…\nSave the current colors under a name")
+                .clicked()
+            {
+                self.save_name = Some(match &self.scheme {
+                    Some(color_theme::Scheme::Saved(name)) => name.clone(),
+                    _ => String::new(),
+                });
+            }
+            if ui
+                .gated(
+                    crate::unavailable::unless(
+                        self.scheme.is_some() || !current.is_empty(),
+                        "Every colour is already the default",
+                    ),
+                    egui::Button::new("Reset All"),
+                )
+                .on_hover_text("Every colour back to the built-in default")
+                .clicked()
+            {
+                theme::set_overrides(&color_theme::Overrides::new());
+                self.scheme = None;
+                self.scheme_colors = None;
+                changed = true;
+            }
+        });
+        changed
+    }
+
+    /// The Scheme Name row while Save to Scheme… is open. Returns whether
+    /// a scheme was saved and selected, and the message to show.
+    fn scheme_name_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        dir: &std::path::Path,
+    ) -> (bool, Option<String>) {
+        let schemes = self.saved_schemes(dir);
+        let Some(name) = &mut self.save_name else {
+            return (false, None);
+        };
+        let mut save = false;
+        let mut cancel = false;
+        option_row::row(ui, "Scheme Name", |ui| {
+            let field = ui.add(egui::TextEdit::singleline(name).desired_width(180.));
+            crate::numeric_tab::register(ui, &field, Some(name.as_str()));
+            if !field.has_focus() && name.is_empty() {
+                field.request_focus();
+            }
+            let clean = color_theme::clean_name(name);
+            let exists = clean.as_ref().is_some_and(|n| schemes.contains(n));
+            save = ui
+                .gated(
+                    crate::unavailable::unless(clean.is_some(), "Type a scheme name first"),
+                    egui::Button::new(if exists { "Replace" } else { "Save" }),
+                )
+                .clicked()
+                || (clean.is_some()
+                    && field.lost_focus()
+                    && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+            cancel =
+                ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape));
+        });
+        if save && let Some(clean) = color_theme::clean_name(name) {
+            self.save_name = None;
+            return self.save_scheme(dir, clean);
+        }
+        if cancel {
+            self.save_name = None;
+        }
+        (false, None)
+    }
+
+    /// Saves the current colours as the scheme `name` and selects it.
+    fn save_scheme(&mut self, dir: &std::path::Path, name: String) -> (bool, Option<String>) {
+        let path = color_theme::scheme_path(dir, &name);
+        let colors = color_theme::current();
+        match color_theme::ColorFile::new(&colors, None).save(&path) {
+            Ok(()) => {
+                self.select_scheme(color_theme::Scheme::Saved(name.clone()), colors);
+                self.schemes = None;
+                (true, Some(format!("Saved the colour scheme \"{name}\".")))
+            }
+            Err(error) => (false, Some(format!("Could not save the scheme: {error}"))),
+        }
+    }
+}
+
+/// One section per colour group (UIC-105), each with its own Reset
+/// Section. Returns whether any colour changed.
+fn color_groups(ui: &mut egui::Ui) -> bool {
+    let current = color_theme::current();
+    let mut changed = false;
+    egui::ScrollArea::vertical()
+        .id_salt("preferences-colors")
+        .max_height(ui.available_height())
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            let mut groups: Vec<&str> = Vec::new();
+            for entry in theme::COLORS {
+                if !groups.contains(&entry.group) {
+                    groups.push(entry.group);
+                }
+            }
+            for group in groups {
+                crate::form::rows::section(ui, group, false, |ui| {
+                    // Reset to Defaults for this section only.
+                    let edited = theme::COLORS
+                        .iter()
+                        .any(|e| e.group == group && current.contains_key(&e.id));
+                    option_row::row(ui, "", |ui| {
+                        if ui
+                            .gated(
+                                crate::unavailable::unless(
+                                    edited,
+                                    "This section is already the default",
+                                ),
+                                egui::Button::new("Reset Section"),
+                            )
+                            .on_hover_text("This section's colours back to the default")
+                            .clicked()
+                        {
+                            for entry in theme::COLORS.iter().filter(|e| e.group == group) {
+                                theme::set_override(entry.id, None);
+                            }
+                            changed = true;
+                        }
+                    });
+                    for entry in theme::COLORS.iter().filter(|e| e.group == group) {
+                        changed |= color_row(ui, entry);
+                    }
+                });
+            }
+        });
+    changed
 }
 
 impl crate::Operandi {
