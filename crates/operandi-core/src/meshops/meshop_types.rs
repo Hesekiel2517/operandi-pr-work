@@ -214,6 +214,9 @@ pub struct OpContext<'a> {
     /// What [`OpDef::scene_reads`] measured in the scene; empty for most
     /// ops.
     pub reads: &'a [f64],
+    /// Where the step's effector item is, for the deformers it drives
+    /// (meshop_effector.rs); `None` for every other op.
+    pub effector: Option<crate::meshops::meshop_effector::EffectorFrame>,
 }
 impl OpContext<'_> {
     /// The Tool Chain's weight at each input point, for ops whose tool

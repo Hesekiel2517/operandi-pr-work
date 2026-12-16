@@ -942,12 +942,6 @@ operandi_state! {
     /// The Tool Chain falloff picked in the Mesh Stack list, with its op
     /// (mesh_stack_falloff_ui.rs): its handles show in the view.
     mesh_stack_falloff: Option<(operandi_core::mesh_stack_editor::OpRef, u64)>,
-    /// The Move, Rotate or Scale handles W, E or R put on a picked
-    /// Transform Effector step (viewport/effector_handles.rs).
-    effector_tool: Option<(
-        operandi_core::mesh_stack_editor::OpRef,
-        viewport::effector_handles::EffectorTool,
-    )>,
     /// The Mesh Stack list's input rows: which ops show their Selection and
     /// Falloffs the other way from the default, the Add Selection
     /// browser's op and the picked selection row (mesh_stack_selection_ui.rs).
@@ -2034,11 +2028,6 @@ impl Operandi {
     /// when it was refused or failed. Use this instead of reading the status
     /// text to find out what happened.
     fn run_ok(&mut self, c: Command) -> bool {
-        // W, E and R on a picked Transform Effector show its handles
-        // instead of starting a tool on the mesh (effector_handles.rs).
-        if self.effector_command(&c) {
-            return true;
-        }
         self.cancel_mesh_curve_preview();
         let starting_uv_bend = match &c {
             Command::Activate(Tool::Bend) => true,

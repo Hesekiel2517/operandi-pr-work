@@ -2,7 +2,7 @@
 //! meshop_tool_chain.rs). A falloff is an item linked into an op's Tool
 //! Chain and shapes only the ops it is linked to. (This file held the
 //! retired stack-wide Falloff step's tests, batch 7.)
-use crate::mesh_stack_tools::{add, add_falloff, cube, ok, with_base};
+use crate::mesh_stack_tools::{add, add_effector, add_falloff, cube, ok, with_base};
 use glam::DVec3;
 use operandi_core::mesh_stack::OpStatus;
 use operandi_core::mesh_stack_editor::OpRef;
@@ -431,7 +431,7 @@ fn the_falloffs_slot_list_is_the_specs() {
 fn a_deformers_falloff_weights_its_move_times_strength() {
     let c = cube();
     let (mut e, id) = with_base(c.clone());
-    let op = add(
+    let op = add_effector(
         &mut e,
         id,
         "deform.transform.item",

@@ -690,6 +690,7 @@ fn run_op(
         notes: Default::default(),
         falloff: (!chain.is_empty()).then_some(chain),
         reads,
+        effector: None,
     };
     chain.validate()?;
     // G5 (MFP-11): a file or script can leave a Selection link on an op
@@ -763,6 +764,7 @@ pub fn guarded_point_op(
             element: def.selection_element(),
             links,
             reads,
+            effector: None,
             time,
             notes: Default::default(),
             falloff: (!chain.is_empty()).then_some(chain),

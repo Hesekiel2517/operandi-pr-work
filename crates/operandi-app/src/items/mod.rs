@@ -9,6 +9,9 @@ pub(crate) mod create_utility;
 pub(crate) mod create_utility_tests;
 pub(crate) mod deformer_influence_ui;
 pub(crate) mod duplicate_item_rows;
+pub(crate) mod effector_ui;
+#[cfg(test)]
+pub(crate) mod effector_ui_tests;
 pub(crate) mod generator_ui;
 #[cfg(test)]
 pub(crate) mod group_eye_tests;

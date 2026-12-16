@@ -12091,6 +12091,8 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 
 ### Transform Effector handles (deformers-vs-meshops DVM-01..03, 2026-12-16, provisional)
 
+- **Superseded by effector items (EFI, below).** The effector is now its own item, moved with the ordinary W/E/R tools, so the step's own handles (TEH-01) were removed; TEH-Q1 is answered by EFI and TEH-Q2 no longer applies.
+
 - **TEH-01 (built).** With a Transform Effector step picked and no tool on, the view shows the effector's place (Center + Position). W, E and R (and the Move, Rotate and Scale buttons and menu entries) show Move, Rotate or Scale handles there instead of starting the tool on the mesh; dragging one edits Position, Rotation or Scale live, one undo step per drag. Space, Q or Esc put the handles away. Move arrows and rings follow the mesh's axes; Scale follows the effector's turn (its Scale is applied before its Rotation).
 - **TEH-Q1 (not built).** In the reference the effector is its own item (DVM-01, DVM-14): listed in the Items list, keyable, moved with the ordinary item tools, and the step only names it. Operandi keeps the effector's placement on the step. Making it an item changes the Mesh Stack's selection rules (the stack follows the selected mesh) and saved scenes; it waits for the maintainer's call.
 - **TEH-Q2.** Rotate Effector has no handles yet (its Angle and Axis don't map onto rings one to one).
@@ -12121,6 +12123,31 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
 - **GW-Q2b** Flood Border on 2D regions and border values above 1 (built: the strip rule; 1 or more blocks).
 - **GW-Q3** Not measured, provisional: Grow with a falloff on points that already had a weight (the falloff scales the kept value); Shrink with a falloff, border map, Save Step Map or Linear Gradient (as Grow / Linear).
 - **RW-Q1** Remap's Automatic Input with a Selection (built: the whole map's lowest/highest). **RW-Q3** Remap and Smooth with a blank or missing Map Name (built: no change, as Grow and Jitter measured). Not built: the Gradient curves of Grow and Remap (their default straight line is used), Target Map Types other than a weight map, Map Type containers.
+
+## Effector items (EFI, MFP-05..08 / DVM-01..04, 2026-12-16, provisional)
+
+- Built: Transform and Rotation Effector steps are driven by a plain
+  Locator effector item (`ItemCommon::effector`, native v136) linked by the
+  step's `effector` value; points move by the effector's change from its
+  rest pose, read in the mesh's space. Old steps' Center/Position/
+  Rotation/Scale (Angle/Axis) open as an effector item placed to match.
+  Rotate Effector is labelled Rotation Effector (MFP-08). Bend, Twist,
+  Magnet next; Lattice/Spline/Bezier control locators after (MFP-05).
+- EFI-Q1: rest pose = the effector's local transform when made; only Set
+  Rest Pose (`operandi.effector.setRest`) changes it. Operandi has no
+  separate setup action, so moving it in Setup mode deforms too. An item
+  without effector settings linked as an effector rests at its setup pose.
+- EFI-Q2: Local YZ/XZ/XY Rotation all act as Local, applying only the
+  effector's turn (MFP-07 names them; meaning not measured).
+- EFI-Q3: the rest is read under the effector's parent as the parent is
+  now, so moving a parent of both deforms nothing.
+- EFI-Q4: adding a deformer to a mesh links a selected effector item that
+  doesn't already drive that mesh (DVM-08 one effector, many meshes);
+  otherwise a new one is made beside the mesh (same parent) and selected
+  with the step picked (DVM-13). Picking a step row while an effector is
+  selected goes back to the row's mesh; Select Effector goes the other way.
+- EFI-Q5: Strength stays on the step (Operandi's own, not in MFP-06's
+  influence rows). Interpolation (MFP-06) is not built yet.
 
 ## Mesh op inputs (meshops full pass 2026-12-16, GAPS G4/G5, MFP-11/12)
 

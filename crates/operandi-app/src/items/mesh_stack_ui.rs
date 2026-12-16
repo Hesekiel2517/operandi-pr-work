@@ -1188,13 +1188,8 @@ impl Hooks {
 impl Operandi {
     /// The Mesh Stack panel body (registered in panel_registry.rs).
     pub(crate) fn mesh_stack_section(&mut self, ui: &mut Ui, _area: Rect) {
-        let Some(item) = self
-            .editor
-            .scene
-            .active()
-            .filter(|i| i.takes_mesh_stack())
-            .cloned()
-        else {
+        // MFP-16: a selected effector shows the stack of the mesh it drives.
+        let Some(item) = self.editor.stack_owner().cloned() else {
             ui.add_space(6.);
             crate::form::rows::note(ui, "Select a mesh item to see its Mesh Stack.");
             return;
@@ -1645,11 +1640,7 @@ impl Operandi {
 
     /// The active mesh and its selected op row, when an op is selected.
     pub(crate) fn selected_mesh_op(&self) -> Option<(operandi_core::scene::Item, u64)> {
-        let item = self
-            .editor
-            .scene
-            .active()
-            .filter(|i| i.takes_mesh_stack())?;
+        let item = self.editor.stack_owner()?;
         let row = self.editor.meshop_row.filter(|r| r.item == item.id)?;
         Some((item.clone(), row.op?))
     }
@@ -1979,6 +1970,13 @@ impl Operandi {
             dragged |= crate::python_meshop_ui::sections(
                 ui, item.id, op_id, values, status, changes, &light,
             );
+        }
+        // MFP-16: Select Effector, to move the step's effector item.
+        if operandi_core::meshop_effector::takes_effector(def_id)
+            && let Some(id) =
+                crate::items::effector_ui::step_section(ui, &self.editor.scene, values)
+        {
+            self.run(Command::SelectItem(Some(id)));
         }
         // DI-02: a deformer's Influence picks the points it moves.
         if operandi_core::meshop_types::op_def(def_id).is_some_and(|d| d.has_influence()) {
