@@ -12132,14 +12132,18 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
   Transform UV Map and Set Vertex Normals lost theirs and work on the whole
   mesh; a Selection link left in an older file is kept but unused, and the
   row says so (results of such files change).
-- **MFP-Q6 Hard Edge Convert with a Selection** (provisional): only the
-  chosen edges become hard; Remove Normal Map and Remove Smoothing Groups
-  still act on the whole mesh. Not measured.
-- **MFP-Q7 Geodesic Weight's start points** (kept, provisional): the
-  reference forms no Selection link on it, but the spec doesn't say which
-  points it measures from. Operandi's mesh carries no selection down the
-  stack, so without its Selection input the op would do nothing; it keeps
-  the input until Research answers.
+- **MFP-Q6 Hard Edge Convert** (measured 2026-12-16): with no Selection
+  (or one that isn't wired) every edge whose shading really splits turns
+  hard; Remove Smoothing Groups clears every polygon. Still provisional:
+  with a wired Selection only the chosen edges turn hard (not measured).
+- **MFP-Q7 Geodesic Weight** (measured 2026-12-16, Jason chose Start
+  Locators): no Selection. Start points are the mesh points nearest the
+  linked Locators (the reference reads them through an array input);
+  locator size does nothing; distance over the triangulated surface,
+  nearest start wins; no locator or Triangulate Mesh off = no map. The
+  reference's ~0.03 at a second start point isn't matched, and on the
+  measured strip (starts at x 2 and x 8) the heat solver gives 0.67 at
+  x 0 and 0.55 at x 10 where the reference gives 0.64 and 0.70.
 
 ## Mesh ops full pass, lane C-high (meshops-full-pass 2026-12-16, provisional)
 
