@@ -1089,15 +1089,46 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.rig.schematicArrange`** — Lay out a workspace's nodes left to right by data flow, ordered to cut wire crossings, one undo step. With nodes, just those (even hand-placed ones); without, every node not moved by hand since the last Arrange, placed below the hand-placed ones.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `nodes` (string): Node keys to arrange, comma-separated (item:<id>, piece:<id>).
-- **`operandi.rig.schematicChannels`** — Show channels as ports on a workspace, one undo step: each channel's item comes onto the page (at at:, else arranged below) and keeps the channel as an input and output port, wired or not.
+- **`operandi.rig.schematicChannels`** — Map channels on their items' nodes, one undo step: each channel's item comes onto the page (at at:, else arranged below) and the channel is mapped as an output (as:input for an input), the same on every page. Channels already shown there are left as they are.
   - `workspace` (integer, required): The workspace id.
   - `channels` (string, required): item:name pairs, comma-separated: 3:pos.X,3:rot.Y.
   - `at` (string): x/y on the page for items not on it yet.
+  - `as` (string): output (the default) or input.
 - **`operandi.graph.map`** — Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. The mapping is the node's, the same on every Schematic page. Refused with the reason when it would loop, is already mapped, or would remove a locked wire.
   - `level` (string): The graph level; only rig for now (the default).
   - `node` (string, required): The item node: item:<id>.
   - `channel` (string, required): The channel: pos, pos.X, world, or a user channel's name.
   - `as` (string, required): input, output or none.
+- **`operandi.graph.ngPortAdd`** — Make a nodegraph port, one undo step: it carries the value of node's output channel and is drawn at at on the workspace. The name defaults to the source's node and channel; scope is local (the default) or global. Refused when the output already feeds a port, the name is taken, or the output doesn't exist.
+  - `workspace` (integer, required): The workspace id.
+  - `node` (string, required): The source node: item:<id> or piece:<id>.
+  - `channel` (string, required): The source output channel.
+  - `name` (string): The port's name, unique on the level.
+  - `scope` (string): local (the default) or global.
+  - `at` (string, required): Where the instance goes on the page: x/y.
+- **`operandi.graph.ngPortMove`** — Move the port's instance on the workspace to at, one undo step. Never changes a result.
+  - `port` (integer, required): The port id.
+  - `instance` (integer): Which instance (0, the receiving one, by default).
+  - `at` (string, required): The new place: x/y.
+- **`operandi.graph.ngPortPlace`** — Place a giving instance of the port at at on the workspace, one undo step; feeds lists the inputs it stands for (each also needs its ordinary wire from the port's source, NG-67). Refused for the source's own node or a missing input.
+  - `port` (integer, required): The port id.
+  - `workspace` (integer, required): The workspace id.
+  - `at` (string, required): Where the instance goes on the page: x/y.
+  - `feeds` (string): Inputs it feeds, node|channel, comma-separated: piece:7|A.
+- **`operandi.graph.ngPortFeed`** — Add inputs the giving instance feeds, one undo step (each also needs its ordinary wire from the port's source). Refused on the receiving instance.
+  - `port` (integer, required): The port id.
+  - `instance` (integer, required): The giving instance.
+  - `feeds` (string, required): Inputs, node|channel, comma-separated.
+- **`operandi.graph.ngPortUnplace`** — Remove the giving instance, one undo step; its wires are removed separately. Refused on the receiving instance (delete the port instead).
+  - `port` (integer, required): The port id.
+  - `instance` (integer, required): The giving instance.
+- **`operandi.graph.ngPortRemove`** — Delete the port and its instances, one undo step.
+  - `port` (integer, required): The port id.
+- **`operandi.graph.ngPortSet`** — Change the port's name or scope, one undo step. Refused when the name is empty or taken.
+  - `port` (integer, required): The port id.
+  - `name` (string): The new name, unique on the level.
+  - `scope` (string): local or global.
+- **`operandi.graph.ngPorts`** — Read the nodegraph ports: id, name, global, source node and channel, and instances (workspace, x, y, receiving). No arguments.
 - **`operandi.rig.schematicPlace`** — Place nodes on a workspace, one undo step: place puts each key at x/y (moving it if it is there already, marked as moved by hand unless pinned:false); nodes adds keys not on the page yet, arranged together below what is there (SC-60). Never changes the items or pieces.
   - `workspace` (integer, required): The workspace id.
   - `place` (string): key@x/y pairs, comma-separated: item:3@10/20,piece:7@-40/5.

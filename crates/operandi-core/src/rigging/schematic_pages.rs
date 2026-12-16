@@ -45,8 +45,9 @@ pub struct Placement {
     /// unless asked for it by name (SC-60).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
-    /// An item node's channels shown as ports even when nothing is wired
-    /// to them yet: channels dragged onto the page (#54).
+    /// Read from older files only: channels dragged onto the page (#54).
+    /// They become the item node's mapped outputs when the file is read
+    /// (`rig_node_maps::adopt_page_channels`); nothing writes new ones.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub channels: Vec<String>,
 }
@@ -271,20 +272,7 @@ pub fn page_with_drivers(scene: &Scene, id: PageId, m: &Metrics, catalog: &Catal
             for (piece, _, _) in &suggested {
                 keys.insert(piece.clone());
             }
-            let (mut s, stubs) = subset(&full, scene, &keys);
-            // #54: channels dragged onto the page show as ports, both sides,
-            // wired or not.
-            for p in w.nodes.iter().filter(|p| !p.channels.is_empty()) {
-                if let Some(n) = s.nodes.iter_mut().find(|n| n.key == p.key) {
-                    for c in &p.channels {
-                        for list in [&mut n.inputs, &mut n.outputs] {
-                            if !list.contains(c) {
-                                list.push(c.clone());
-                            }
-                        }
-                    }
-                }
-            }
+            let (s, stubs) = subset(&full, scene, &keys);
             let height = |k: &str| {
                 s.nodes
                     .iter()
@@ -346,6 +334,50 @@ fn block(
         .into_iter()
         .map(|(k, p)| (k, [p[0] + left, p[1] + top]))
         .collect()
+}
+
+/// The middle of `places`' top-left corners.
+fn middle<'a>(places: impl Iterator<Item = &'a [f32; 2]>) -> Option<[f32; 2]> {
+    let mut lo = [f32::MAX; 2];
+    let mut hi = [f32::MIN; 2];
+    let mut any = false;
+    for p in places {
+        any = true;
+        for i in 0..2 {
+            lo[i] = lo[i].min(p[i]);
+            hi[i] = hi[i].max(p[i]);
+        }
+    }
+    any.then(|| [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.])
+}
+
+/// `block`; when the line names its nodes (`nodes:`), shifted so the
+/// block's middle sits where those nodes' middle was (`before`).
+fn laid_out(
+    scene: &Scene,
+    keys: &BTreeSet<String>,
+    keep: &BTreeMap<String, [f32; 2]>,
+    m: &Metrics,
+    a: &Args,
+    before: &BTreeMap<String, [f32; 2]>,
+) -> Vec<(String, [f32; 2])> {
+    let mut out = block(scene, keys, keep, m);
+    if a.contains_key("nodes") {
+        recentre(&mut out, before);
+    }
+    out
+}
+
+/// Shifts `arranged` so its middle sits where those nodes' middle was.
+fn recentre(arranged: &mut [(String, [f32; 2])], before: &BTreeMap<String, [f32; 2]>) {
+    let old = middle(arranged.iter().filter_map(|(k, _)| before.get(k)));
+    let new = middle(arranged.iter().map(|(_, p)| p));
+    if let (Some(old), Some(new)) = (old, new) {
+        let d = [old[0] - new[0], old[1] - new[1]];
+        for (_, p) in arranged.iter_mut() {
+            *p = [p[0] + d[0], p[1] + d[1]];
+        }
+    }
 }
 
 /// `keys` laid out together by data flow, the block's top-left at the
@@ -463,6 +495,95 @@ fn workspace_mut(scene: &mut Scene, id: u64) -> &mut Workspace {
         .expect("checked")
 }
 
+/// `operandi.rig.schematicChannels` (#54, NG-177): the channels' items come
+/// onto the page (at at:, else arranged below) and the channels are mapped
+/// on their nodes.
+fn schematic_channels(e: &mut Editor, a: &Args, m: &Metrics) -> Result<(), String> {
+    let ws = workspace_arg(e, a)?;
+    let list = text(a, "channels")?.ok_or("Give channels:item:name,...")?;
+    let mut by_item: Vec<(u64, Vec<String>)> = Vec::new();
+    for k in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let key = crate::animation::ChannelKey::parse(k)?;
+        if crate::animation::read(&e.scene, &key).is_none() {
+            return Err(format!("{k} isn't a channel of an item in the scene"));
+        }
+        match by_item.iter_mut().find(|(i, _)| *i == key.item) {
+            Some((_, names)) if names.contains(&key.channel) => {}
+            Some((_, names)) => names.push(key.channel),
+            None => by_item.push((key.item, vec![key.channel])),
+        }
+    }
+    if by_item.is_empty() {
+        return Err("Give channels:item:name,...".into());
+    }
+    let at = match text(a, "at")? {
+        None => None,
+        Some(t) => {
+            let bad = || format!("at is x/y, such as 40/60, not {t}");
+            let (x, y) = t.split_once('/').ok_or_else(bad)?;
+            let (x, y): (f32, f32) = (
+                x.trim().parse().map_err(|_| bad())?,
+                y.trim().parse().map_err(|_| bad())?,
+            );
+            if !x.is_finite() || !y.is_finite() {
+                return Err(bad());
+            }
+            Some([x, y])
+        }
+    };
+    // Items not on the page yet: at the drop (one below another),
+    // or arranged below what is there.
+    let w = e
+        .scene
+        .animation
+        .rig
+        .workspaces
+        .iter()
+        .find(|w| w.id == ws)
+        .expect("checked");
+    let new: Vec<String> = by_item
+        .iter()
+        .map(|(i, _)| format!("item:{i}"))
+        .filter(|k| !w.nodes.iter().any(|n| &n.key == k))
+        .collect();
+    let placed: Vec<(String, [f32; 2])> = match at {
+        Some([x, y]) => new
+            .iter()
+            .enumerate()
+            .map(|(k, key)| (key.clone(), [x, y + k as f32 * m.row_h * 4.]))
+            .collect(),
+        None => {
+            let keep: BTreeMap<String, [f32; 2]> = w
+                .nodes
+                .iter()
+                .map(|n| (n.key.clone(), [n.x, n.y]))
+                .collect();
+            let set: BTreeSet<String> = new.iter().cloned().collect();
+            block(&e.scene, &set, &keep, m)
+        }
+    };
+    // NG-177: a dropped channel is mapped on its item's node, as an output
+    // unless as:input says otherwise.
+    use crate::rigging::rig_node_maps::{MapAs, map_quietly};
+    let to = match text(a, "as")? {
+        None => MapAs::Output,
+        Some(t) => match MapAs::parse(t)? {
+            MapAs::None => return Err("as is input or output here, not none".into()),
+            to => to,
+        },
+    };
+    let model = crate::rig_schematic::build_with_drivers(&e.scene, &e.eval.driver_catalog());
+    e.anim_step("Add Channels to Workspace", |e| {
+        let w = workspace_mut(&mut e.scene, ws);
+        let mut changed = put(w, &placed, at.is_some());
+        for (item, names) in &by_item {
+            changed |= map_quietly(&mut e.scene, &model, *item, names, to);
+        }
+        Ok(changed)
+    })?;
+    Ok(())
+}
+
 /// The handler for the workspace and placement commands.
 pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>, String> {
     let m = Metrics::default();
@@ -571,88 +692,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>, Stri
                 Ok(put(workspace_mut(&mut e.scene, ws), &placed, pinned))
             })?;
         }
-        "operandi.rig.schematicChannels" => {
-            let ws = workspace_arg(e, a)?;
-            let list = text(a, "channels")?.ok_or("Give channels:item:name,...")?;
-            let mut by_item: Vec<(u64, Vec<String>)> = Vec::new();
-            for k in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-                let key = crate::animation::ChannelKey::parse(k)?;
-                if crate::animation::read(&e.scene, &key).is_none() {
-                    return Err(format!("{k} isn't a channel of an item in the scene"));
-                }
-                match by_item.iter_mut().find(|(i, _)| *i == key.item) {
-                    Some((_, names)) if names.contains(&key.channel) => {}
-                    Some((_, names)) => names.push(key.channel),
-                    None => by_item.push((key.item, vec![key.channel])),
-                }
-            }
-            if by_item.is_empty() {
-                return Err("Give channels:item:name,...".into());
-            }
-            let at = match text(a, "at")? {
-                None => None,
-                Some(t) => {
-                    let bad = || format!("at is x/y, such as 40/60, not {t}");
-                    let (x, y) = t.split_once('/').ok_or_else(bad)?;
-                    let (x, y): (f32, f32) = (
-                        x.trim().parse().map_err(|_| bad())?,
-                        y.trim().parse().map_err(|_| bad())?,
-                    );
-                    if !x.is_finite() || !y.is_finite() {
-                        return Err(bad());
-                    }
-                    Some([x, y])
-                }
-            };
-            // Items not on the page yet: at the drop (one below another),
-            // or arranged below what is there.
-            let w = e
-                .scene
-                .animation
-                .rig
-                .workspaces
-                .iter()
-                .find(|w| w.id == ws)
-                .expect("checked");
-            let new: Vec<String> = by_item
-                .iter()
-                .map(|(i, _)| format!("item:{i}"))
-                .filter(|k| !w.nodes.iter().any(|n| &n.key == k))
-                .collect();
-            let placed: Vec<(String, [f32; 2])> = match at {
-                Some([x, y]) => new
-                    .iter()
-                    .enumerate()
-                    .map(|(k, key)| (key.clone(), [x, y + k as f32 * m.row_h * 4.]))
-                    .collect(),
-                None => {
-                    let keep: BTreeMap<String, [f32; 2]> = w
-                        .nodes
-                        .iter()
-                        .map(|n| (n.key.clone(), [n.x, n.y]))
-                        .collect();
-                    let set: BTreeSet<String> = new.iter().cloned().collect();
-                    block(&e.scene, &set, &keep, &m)
-                }
-            };
-            e.anim_step("Add Channels to Workspace", |e| {
-                let w = workspace_mut(&mut e.scene, ws);
-                let mut changed = put(w, &placed, at.is_some());
-                for (item, names) in &by_item {
-                    let key = format!("item:{item}");
-                    let Some(node) = w.nodes.iter_mut().find(|n| n.key == key) else {
-                        continue;
-                    };
-                    for n in names {
-                        if !node.channels.contains(n) {
-                            node.channels.push(n.clone());
-                            changed = true;
-                        }
-                    }
-                }
-                Ok(changed)
-            })?;
-        }
+        "operandi.rig.schematicChannels" => schematic_channels(e, a, &m)?,
         "operandi.rig.schematicRemove" => {
             let ws = workspace_arg(e, a)?;
             let keys: Vec<String> = text(a, "nodes")?
@@ -668,44 +708,51 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>, Stri
                 Ok(w.nodes.len() != before)
             })?;
         }
-        "operandi.rig.schematicArrange" => {
-            let ws = workspace_arg(e, a)?;
-            let view = page(&e.scene, PageId::Saved(ws), &m);
-            let w = e
-                .scene
-                .animation
-                .rig
-                .workspaces
-                .iter()
-                .find(|w| w.id == ws)
-                .expect("checked");
-            // Named nodes, or every node not moved by hand (SC-60).
-            let chosen: BTreeSet<String> = match node_keys(e, a)? {
-                Some(keys) => keys
-                    .into_iter()
-                    .filter(|k| view.positions.contains_key(k))
-                    .collect(),
-                None => view
-                    .positions
-                    .keys()
-                    .filter(|k| !w.nodes.iter().any(|n| &n.key == *k && n.pinned))
-                    .cloned()
-                    .collect(),
-            };
-            let keep: BTreeMap<String, [f32; 2]> = view
-                .positions
-                .iter()
-                .filter(|(k, _)| !chosen.contains(*k) && view.saved.contains(*k))
-                .map(|(k, p)| (k.clone(), *p))
-                .collect();
-            let arranged = block(&e.scene, &chosen, &keep, &m);
-            e.anim_step("Arrange", |e| {
-                Ok(put(workspace_mut(&mut e.scene, ws), &arranged, false))
-            })?;
-        }
+        "operandi.rig.schematicArrange" => schematic_arrange(e, a, &m)?,
         _ => return Err(format!("Unknown command {name}")),
     }
     Ok(None)
+}
+
+/// `operandi.rig.schematicArrange` (SC-60): the named nodes, or every node
+/// not moved by hand, laid out again.
+fn schematic_arrange(e: &mut Editor, a: &Args, m: &Metrics) -> Result<(), String> {
+    let ws = workspace_arg(e, a)?;
+    let view = page(&e.scene, PageId::Saved(ws), m);
+    let w = e
+        .scene
+        .animation
+        .rig
+        .workspaces
+        .iter()
+        .find(|w| w.id == ws)
+        .expect("checked");
+    // Named nodes, or every node not moved by hand (SC-60).
+    let chosen: BTreeSet<String> = match node_keys(e, a)? {
+        Some(keys) => keys
+            .into_iter()
+            .filter(|k| view.positions.contains_key(k))
+            .collect(),
+        None => view
+            .positions
+            .keys()
+            .filter(|k| !w.nodes.iter().any(|n| &n.key == *k && n.pinned))
+            .cloned()
+            .collect(),
+    };
+    let keep: BTreeMap<String, [f32; 2]> = view
+        .positions
+        .iter()
+        .filter(|(k, _)| !chosen.contains(*k) && view.saved.contains(*k))
+        .map(|(k, p)| (k.clone(), *p))
+        .collect();
+    // Named nodes (the selection, or the whole page from the toolbar) stay
+    // centred where they were (NG-212d).
+    let arranged = laid_out(&e.scene, &chosen, &keep, m, a, &view.positions);
+    e.anim_step("Arrange", |e| {
+        Ok(put(workspace_mut(&mut e.scene, ws), &arranged, false))
+    })?;
+    Ok(())
 }
 
 /// `operandi.rig.workspaces`: the saved workspaces and their nodes as

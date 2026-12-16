@@ -6,6 +6,7 @@
 //! undo, scripts and the bridge agree. Pan and zoom are the view's own,
 //! per page, for the session (SC-68). A floating window (UIC-183),
 //! hidden with the animation switch.
+use super::schematic_channel_pick::side_ports;
 use crate::command_handlers::Commands;
 use crate::*;
 use operandi_core::command_registry::{self as table, Area};
@@ -72,9 +73,19 @@ pub(crate) struct SchematicView {
     /// The toolbar's Delete was pressed: the canvas deletes the selection
     /// on its next frame, where it knows the page.
     pub(super) delete_requested: bool,
-    /// A drop on an "add channel" port waits for a channel pick: the
-    /// line to finish, with `{}` for the channel.
-    pick: Option<(u64, String, Pos2)>,
+    /// The channel menu of an item's "+" (NG-178), open until a pick or
+    /// a cancel.
+    pub(super) pick: Option<super::schematic_channel_pick::ChannelPick>,
+    /// A wire dragged out of the channel menu, and the port under it on
+    /// the canvas last frame.
+    pub(super) menu_wire: Option<super::schematic_menu_wire::MenuWire>,
+    pub(super) wire_target: Option<crate::node_canvas::model::PortRef>,
+    /// A nodegraph port being named (NG-188), and the canvas's last
+    /// page-to-screen transform, to place one from a menu wire.
+    pub(super) port_draft: Option<super::schematic_ng_ports::PortDraft>,
+    /// An input's list of nodegraph ports to use (NG-189).
+    pub(super) port_choice: Option<super::schematic_ng_ports::PortChoice>,
+    pub(super) transform: Option<crate::node_canvas::view::Transform>,
     /// What the right-click menu is for (a node key, or "" for the page).
     pub(super) menu: Option<(String, Pos2)>,
     /// A workspace name being typed: (renaming which, the text).
@@ -99,6 +110,8 @@ pub(crate) struct SchematicView {
     /// Lines being folded into one undo step: the history mark before
     /// the first and the step's name (`schematic_select::folded`).
     fold: Option<(u64, String)>,
+    /// The node expanded on a compact page (NG-76a), for the session.
+    pub(crate) expanded: Option<String>,
 }
 
 /// `operandi.rig.schematicFit`'s argument.
@@ -157,6 +170,11 @@ pub(crate) fn register(r: &mut Commands) {
 }
 
 impl SchematicView {
+    /// The page view last worked out for the shown page.
+    pub(crate) fn shown_page_view(&self) -> Option<&PageView> {
+        self.cache.as_ref().map(|(_, _, v)| v)
+    }
+
     pub(super) fn view(&self, page: PageId) -> (Vec2, f32) {
         self.views.get(&page).copied().unwrap_or((Vec2::ZERO, 1.))
     }
@@ -416,6 +434,17 @@ impl Operandi {
         drag: &crate::form::rows::ChannelDrag,
         at: Pos2,
     ) -> Option<String> {
+        self.schematic_channels_line_as(drag, at, false)
+    }
+
+    /// [`Self::schematic_channels_line`], mapping the channels as inputs
+    /// when `input` (NG-177: dropped on the upstream half of their node).
+    pub(crate) fn schematic_channels_line_as(
+        &mut self,
+        drag: &crate::form::rows::ChannelDrag,
+        at: Pos2,
+        input: bool,
+    ) -> Option<String> {
         let channels: Vec<String> = if drag.selected {
             self.editor
                 .anim
@@ -430,15 +459,17 @@ impl Operandi {
             return None;
         }
         self.schematic.note = Some(format!(
-            "Added {} channel{} to this page",
+            "Mapped {} channel{} as {}",
             channels.len(),
-            if channels.len() == 1 { "" } else { "s" }
+            if channels.len() == 1 { "" } else { "s" },
+            if input { "inputs" } else { "outputs" }
         ));
         Some(format!(
-            "operandi.rig.schematicChannels workspace:{{ws}} channels:{} at:{}/{}",
+            "operandi.rig.schematicChannels workspace:{{ws}} channels:{} at:{}/{}{}",
             channels.join(","),
             at.x.round(),
-            at.y.round()
+            at.y.round(),
+            if input { " as:input" } else { "" }
         ))
     }
 
@@ -655,10 +686,11 @@ impl Operandi {
             if let Some(p) = page
                 && ui
                     .button("Arrange")
-                    .on_hover_text("Lay the page out by data flow; nodes you moved by hand stay put (SC-60)\noperandi.rig.schematicArrange")
+                    .on_hover_text("Lay out the selected nodes by data flow, or the whole page when nothing is selected (NG-212d)\noperandi.rig.schematicArrange")
                     .clicked()
+                && let Some(line) = self.schematic_arrange_line(view)
             {
-                self.schematic_on_page(p, view, "operandi.rig.schematicArrange workspace:{ws}".into(), lines);
+                self.schematic_on_page(p, view, line, lines);
             }
             if ui
                 .button("Fit")
@@ -673,6 +705,7 @@ impl Operandi {
                 lines.push(format!("operandi.rig.schematicFit selected:{only}"));
             }
             self.schematic_select_buttons(ui, lines);
+            self.schematic_display_buttons(ui, lines);
         });
     }
 
@@ -811,7 +844,9 @@ impl Operandi {
         lines: &mut Vec<String>,
     ) {
         self.schematic_context_menu(ui, view, page, lines);
-        self.schematic_channel_picker(ui, lines);
+        self.schematic_channel_menu(ui, &view.schematic, lines);
+        self.schematic_port_dialog(ui, view, page, lines);
+        self.schematic_port_choice(ui, view, page, lines);
         self.schematic_workspace_prompt(ui, lines);
         self.schematic_expression_prompt(ui, lines);
     }
@@ -1049,43 +1084,6 @@ impl Operandi {
         self.schematic.expression_edit = (!close).then_some(edit);
     }
 
-    fn schematic_channel_picker(&mut self, ui: &Ui, lines: &mut Vec<String>) {
-        // A drop on "+" waits for the channel.
-        if let Some((item, line, p)) = self.schematic.pick.clone() {
-            let mut done = false;
-            egui::Area::new(egui::Id::new("schematic-pick"))
-                .fixed_pos(p)
-                .order(egui::Order::Foreground)
-                .show(ui.ctx(), |ui| {
-                    egui::Frame::menu(ui.style()).show(ui, |ui| {
-                        egui::ScrollArea::vertical()
-                            .max_height(260.)
-                            .show(ui, |ui| {
-                                let mut names = operandi_core::animation::keyable_channels(
-                                    &self.editor.scene,
-                                    item,
-                                );
-                                if line.contains("driver:{}") || line.contains("={}") {
-                                    names.extend(operandi_core::rig::matrix_channel_names());
-                                }
-                                for n in names {
-                                    if ui.button(&n).clicked() {
-                                        lines.push(line.replace("{}", &n));
-                                        done = true;
-                                    }
-                                }
-                            });
-                        if ui.button("Cancel").clicked() {
-                            done = true;
-                        }
-                    });
-                });
-            if done {
-                self.schematic.pick = None;
-            }
-        }
-    }
-
     fn schematic_workspace_prompt(&mut self, ui: &Ui, lines: &mut Vec<String>) {
         // New Workspace… / Rename Workspace…: the name (UIC-03).
         if let Some((renaming, mut name)) = self.schematic.naming.clone() {
@@ -1151,10 +1149,31 @@ impl Operandi {
             } else {
                 (from_port, placeholder, id_of(to))
             };
+            // The channel goes on the item's input side when the wire
+            // arrives at its "+" (the wire's other end is an output).
+            let input = to_port == ADD;
+            let (other, other_port) = if input {
+                (from, from_port)
+            } else {
+                (to, to_port)
+            };
             if let Some(item) = item {
                 match connect_line(model, from, fp, to, tp) {
                     Ok(line) => {
-                        self.schematic.pick = Some((item, line, pointer.unwrap_or_default()));
+                        let wire = self.schematic_port_type(model, other, other_port, input);
+                        let matrix = line.contains("driver:{}") || line.contains("={}");
+                        let node = if input { to } else { from };
+                        self.schematic.pick = Some(super::schematic_channel_pick::ChannelPick {
+                            item,
+                            input,
+                            line: Some(line),
+                            wire,
+                            taken: side_ports(model, node, input),
+                            matrix,
+                            at: pointer.unwrap_or_default(),
+                            search: String::new(),
+                            held: false,
+                        });
                     }
                     Err(e) => self.status = e,
                 }

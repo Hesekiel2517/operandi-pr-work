@@ -61,6 +61,10 @@ impl Editor {
         {
             self.dispatch(Command::Mode(Mode::Item))?;
         }
+        // PNM-02..04, PNM-D1: a primitive finds or makes its mesh.
+        if t.is_primitive() {
+            self.primitive_target()?;
+        }
         let item = self
             .scene
             .active()

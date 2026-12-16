@@ -7,13 +7,15 @@
 //!
 //! The toolbar, popups, channel picker and command sending stay in
 //! `schematic_ui.rs`.
+use super::schematic_display::NodeLook;
 use super::schematic_ui::WireSelection;
 use crate::node_canvas::canvas::{BoxFrame, CanvasInput, CanvasOutput, show_with_box_extras};
+use crate::node_canvas::dots::Orientation;
 use crate::node_canvas::events::{CanvasEvent, MoveEnd, WireDrop};
 use crate::node_canvas::geometry::Hits;
 use crate::node_canvas::gesture::Preview;
 use crate::node_canvas::model::{
-    BoxId, BoxLook, CanvasBox, CanvasModel, Port, PortDrag, PortRef, Side, Stub, Wire,
+    BoxId, BoxLook, CanvasBox, CanvasModel, Display, Port, PortDrag, PortRef, Side, Stub, Wire,
 };
 use crate::node_canvas::nav::{CanvasNav, NavKind};
 use crate::node_canvas::style::{
@@ -39,7 +41,9 @@ const FIT: FitStyle = FitStyle {
 /// The page's origin sits this far in from the panel's top-left corner.
 const ORIGIN_INSET: [f32; 2] = [20., 20.];
 /// The port hover radius stays in screen points as the canvas zooms.
-const PORT_HIT: f32 = 7.;
+/// 10 rather than the dot's few points, so a port is easy to grab and to
+/// drop a wire on (Sylvain's QA, step 5B).
+const PORT_HIT: f32 = 10.;
 /// How close (screen points) the pointer must be to a wire to pick it.
 const WIRE_HIT: f32 = 6.;
 /// A wire leaves its port horizontally by half the distance between its
@@ -106,8 +110,9 @@ pub(super) fn rig_style(ui: &Ui) -> CanvasStyle {
         output_hit: HitRadius::Screen(PORT_HIT),
         // The last port in reach wins, as the Schematic's own loop did.
         port_pick: PortPick::LastInReach,
-        // A drag is hit-tested where it starts moving.
-        drag_hit: DragHit::Started,
+        // A drag is hit-tested where the button went down, so a press on a
+        // small port still draws a wire after the pointer leaves it.
+        drag_hit: DragHit::Press,
         edit_any_button: false,
         wire_spread: WIRE_SPREAD,
         wire_hit: WIRE_HIT,
@@ -122,6 +127,8 @@ pub(super) fn rig_style(ui: &Ui) -> CanvasStyle {
         // preset leaves free cuts wires (NG-184a).
         group_moves: true,
         middle_cuts: true,
+        // Plan 1.5: compact nodes' port fan (NG-78).
+        port_fan: true,
         ..CanvasStyle::default()
     };
     let p = &mut style.paint;
@@ -150,6 +157,13 @@ pub(super) fn rig_style(ui: &Ui) -> CanvasStyle {
     p.drag_curve = false;
     p.drag_width = Some(WireWidth::Fixed(DRAG_WIDTH));
     p.drag_under = false;
+    // Plan 1.5: wires show their direction (NG-130a), unwired ports are
+    // hollow (NG-111), fan labels sit in pills (NG-94).
+    p.wire_arrows = true;
+    p.hollow_unwired = true;
+    p.pill_fill = ui.visuals().window_fill;
+    p.pill_border = ui.visuals().widgets.noninteractive.bg_stroke.color;
+    p.label_colour = Some(ui.visuals().text_color());
     style
 }
 
@@ -191,12 +205,30 @@ pub(super) struct RigModel {
     /// Per wire, by index (its canvas id): what selecting it selects;
     /// `None` for kit driver wires, which can't be picked.
     wires: Vec<Option<WireSelection>>,
+    /// Nodes drawn somewhere other than their saved top-left (the node
+    /// expanded on a compact page grows around its centre, NG-76a): the
+    /// drawn corner minus the saved one, in page units.
+    offsets: BTreeMap<String, [f32; 2]>,
 }
 
 impl RigModel {
+    /// A wire that is only drawn: it selects nothing.
+    pub(super) fn push_display_wire(&mut self, wire: Wire) {
+        self.model.wires.push(wire);
+        self.wires.push(None);
+    }
+
     /// What selecting canvas wire `i` selects; `None` for a kit driver's.
     pub(super) fn wire_key(&self, i: usize) -> Option<WireSelection> {
         self.wires.get(i).cloned().flatten()
+    }
+
+    /// The place to save for a node drawn with its top-left at `to`.
+    pub(super) fn saved_place(&self, key: &str, to: [f32; 2]) -> [f32; 2] {
+        match self.offsets.get(key) {
+            Some(d) => [to[0] - d[0], to[1] - d[1]],
+            None => to,
+        }
     }
 }
 
@@ -210,15 +242,25 @@ pub(super) struct Lit<'a> {
 
 /// The model for one page: nodes at their saved or shown places (SC-91),
 /// wires between shown nodes, rings for wires leaving the page (SC-14).
-pub(super) fn rig_model(ui: &Ui, metrics: &Metrics, view: &PageView, lit: &Lit) -> RigModel {
-    let accent = crate::theme::orange();
+pub(super) fn rig_model(ui: &Ui, look: &NodeLook, view: &PageView, lit: &Lit) -> RigModel {
     let text = ui.visuals().text_color();
-    let boxes = view
+    let mut offsets = BTreeMap::new();
+    let mut boxes: Vec<CanvasBox> = view
         .schematic
         .nodes
         .iter()
-        .map(|n| rig_box(ui, metrics, view, n, lit, accent))
+        .map(|n| {
+            let b = rig_box(ui, look, view, n, lit);
+            let at = view.positions.get(&n.key).copied().unwrap_or([0., 0.]);
+            if b.rect[0] != at[0] || b.rect[1] != at[1] {
+                offsets.insert(n.key.clone(), [b.rect[0] - at[0], b.rect[1] - at[1]]);
+            }
+            b
+        })
         .collect();
+    // The expanded node is drawn last: on top, winning hits (NG-76a).
+    boxes.sort_by_key(|b| b.raised);
+    let node = |key: &str| view.schematic.nodes.iter().find(|n| n.key == key);
     let mut wires = Vec::new();
     let mut keys = Vec::new();
     for (i, w) in view.schematic.wires.iter().enumerate() {
@@ -230,11 +272,18 @@ pub(super) fn rig_model(ui: &Ui, metrics: &Metrics, view: &PageView, lit: &Lit) 
         let kit = driver_projection::parse(&w.from).is_some()
             || driver_projection::parse(&w.to).is_some();
         let key = (!kit).then_some((w.piece, port));
+        // NG-131: a wire takes its source port type's colour.
+        let colour = match node(&w.from) {
+            Some(n) if !kit => {
+                crate::node_canvas::port_looks::wire_colour(&look.port_type(n, &w.from_port, true))
+            }
+            _ => text,
+        };
         wires.push(Wire {
             id: i.to_string(),
             from: PortRef::new(&w.from, &w.from_port, Side::Output),
             to: PortRef::new(&w.to, &w.to_port, Side::Input),
-            colour: text,
+            colour,
             selected: key.as_ref().is_some_and(|k| lit.wires.contains(k)),
             ignores_pointer: kit,
         });
@@ -257,6 +306,7 @@ pub(super) fn rig_model(ui: &Ui, metrics: &Metrics, view: &PageView, lit: &Lit) 
             ..CanvasModel::default()
         },
         wires: keys,
+        offsets,
     }
 }
 
@@ -266,13 +316,14 @@ fn side(output: bool) -> Side {
 
 fn rig_box(
     ui: &Ui,
-    metrics: &Metrics,
+    look: &NodeLook,
     view: &PageView,
     n: &operandi_core::rig_schematic::Node,
     lit: &Lit,
-    accent: Color32,
 ) -> CanvasBox {
+    let metrics = look.metrics;
     let at = view.positions.get(&n.key).copied().unwrap_or([0., 0.]);
+    let place = look.place(n, at);
     let visuals = ui.visuals();
     let fill = if n.broken {
         visuals.error_fg_color.gamma_multiply(BROKEN_FILL)
@@ -284,38 +335,63 @@ fn rig_box(
     // Items take new channels through their "+" port, on either side.
     let add_port = [ADD.to_owned()];
     let add: &[String] = if n.piece { &[] } else { &add_port };
+    // Channels the user mapped (NG-128b): removable while unwired.
+    let map = (!n.piece)
+        .then(|| operandi_core::rigging::rig_node_maps::map_of(look.scene, n.id))
+        .flatten();
+    let mapped = |port: &String, output: bool| {
+        map.is_some_and(|m| if output { &m.outputs } else { &m.inputs }.contains(port))
+    };
     let mut ports = Vec::new();
     for (output, list) in [(false, &n.inputs), (true, &n.outputs)] {
         for port in list.iter().chain(add) {
             let Some(y) = metrics.port_y(n, port, output) else {
                 continue;
             };
+            let (colour, shape) = look.port_dot(n, port, output);
             ports.push(Port {
+                shape,
                 name: port.clone(),
                 side: side(output),
                 y,
-                label: Some(port.clone()),
+                // The "+" buttons read IN and OUT (Sylvain, 2026-12-15).
+                label: Some(match (port == ADD, output) {
+                    (true, false) => "IN".to_owned(),
+                    (true, true) => "OUT".to_owned(),
+                    _ => port.clone(),
+                }),
                 label_colour: None,
-                colour: accent,
-                // Only a drag from an output draws a wire; one from an
-                // input moves its node (or pans off it).
-                drag: if output {
-                    PortDrag::StartWire
+                colour,
+                // "+" opens its channel menu on the press (it holds the
+                // pointer). A drag from any other port draws a wire, from
+                // an input as from an output (Sylvain, 2026-12-16).
+                drag: if port == ADD {
+                    PortDrag::Hold
                 } else {
-                    PortDrag::None
+                    PortDrag::StartWire
                 },
                 drops_ignored: false,
+                removable: mapped(port, output),
+                declared: port != ADD,
+                button: port == ADD,
             });
         }
     }
     CanvasBox {
+        display: if place.compact {
+            Display::Compact
+        } else {
+            Display::Expanded
+        },
+        raised: place.raised,
         id: BoxId::new(&n.key),
-        rect: [at[0], at[1], metrics.node_w, metrics.height(n)],
+        rect: place.rect,
         ports,
         hidden: false,
         title: n.label.clone(),
         header_h: metrics.head_h,
         look: BoxLook {
+            strip: Some(look.family(n)),
             fill,
             header: None,
             outline: visuals.widgets.noninteractive.bg_stroke.color,
@@ -335,7 +411,8 @@ fn rig_box(
 /// covers it (decision D-B).
 fn paint_detail(f: &BoxFrame, details: &BTreeMap<&str, &str>, metrics: &Metrics, colour: Color32) {
     let zoom = f.transform.zoom;
-    if zoom < LABEL_MIN_ZOOM {
+    // A compact node has no room for it (NG-75).
+    if zoom < LABEL_MIN_ZOOM || f.canvas_box.display == Display::Compact {
         return;
     }
     let Some(detail) = details.get(f.canvas_box.id.0.as_str()) else {
@@ -374,13 +451,32 @@ impl Operandi {
             nodes: &self.schematic.selected_nodes,
             wires: &self.schematic.selected_wires,
         };
-        let built = rig_model(ui, &metrics, view, &lit);
+        let look = NodeLook {
+            scene: &self.editor.scene,
+            compact: self.ui_preferences.graph_compact,
+            expanded: self.schematic.expanded.as_deref(),
+            metrics: &metrics,
+        };
+        let mut built = rig_model(ui, &look, view, &lit);
+        super::schematic_ng_ports::add_instances(
+            ui,
+            &look,
+            view,
+            page,
+            &self.schematic.selected_nodes,
+            (
+                self.ui_preferences.rig_vertical,
+                self.ui_preferences.graph_port_links,
+            ),
+            &mut built,
+        );
         let fit = self
             .schematic
             .fit
             .take()
             .map(|only| self.schematic_fit_bounds(view, &metrics, only));
-        let style = rig_style(ui);
+        let mut style = rig_style(ui);
+        style.orientation = self.schematic_orientation();
         let accepts = |_: &PortRef, _: &PortRef| true;
         let input = CanvasInput {
             model: &built.model,
@@ -388,6 +484,7 @@ impl Operandi {
             nav: &PresetNav(&self.input_preferences),
             accepts: &accepts,
             tool: Some(self.schematic_tool()),
+            outside_wire: self.schematic.menu_wire.as_ref().map(|w| w.from.clone()),
         };
         let (pan, zoom) = self.schematic.view(page);
         let mut canvas_view = CanvasView {
@@ -402,12 +499,26 @@ impl Operandi {
             .filter_map(|n| Some((n.key.as_str(), n.detail.as_deref()?)))
             .collect();
         let weak = ui.visuals().weak_text_color();
-        let mut extras = |_: &mut Ui, f: BoxFrame| paint_detail(&f, &details, &metrics, weak);
+        let rings = super::schematic_ng_ports::rings(&self.editor.scene);
+        let vertical = self.ui_preferences.rig_vertical;
+        let mut extras = |_: &mut Ui, f: BoxFrame| {
+            paint_detail(&f, &details, &metrics, weak);
+            if let Some((global, receiving)) = rings.get(f.canvas_box.id.0.as_str()) {
+                super::schematic_ng_ports::paint_ring(&f, *global, *receiving, vertical);
+            }
+        };
         let state = &mut self.schematic.canvas;
         let shown = show_with_box_extras(ui, state, &mut canvas_view, &input, fit, &mut extras);
         self.schematic
             .set_view(page, canvas_view.pan, canvas_view.zoom);
-        self.schematic_dropped_channels(ui, &shown, page, view, lines);
+        self.schematic.transform = Some(shown.transform);
+        self.schematic_dropped_channels(ui, &shown, &built, page, view, lines);
+        self.schematic_dropped_items(ui, &shown, page, view, lines);
+        self.schematic_add_pressed(&shown, &view.schematic);
+        self.schematic.wire_target =
+            self.schematic.menu_wire.as_ref().and_then(|w| {
+                super::schematic_menu_wire::wire_target(w, shown.hover.port.as_ref())
+            });
         self.schematic_events(&shown, &built, page, view, &metrics, lines);
         self.schematic_hover(&shown, view);
         self.schematic_note(ui, &shown);
@@ -449,20 +560,56 @@ impl Operandi {
         &mut self,
         ui: &Ui,
         shown: &CanvasOutput,
+        built: &RigModel,
         page: PageId,
         view: &PageView,
         lines: &mut Vec<String>,
     ) {
-        if let Some(drag) = shown
-            .response
-            .dnd_release_payload::<crate::form::rows::ChannelDrag>()
+        // take_payload empties the slot whatever its type: ask first, so
+        // dropped items reach schematic_dropped_items.
+        if egui::DragAndDrop::has_payload_of_type::<crate::form::rows::ChannelDrag>(ui.ctx())
+            && let Some(drag) = shown
+                .response
+                .dnd_release_payload::<crate::form::rows::ChannelDrag>()
             && let Some(p) = ui.input(|i| i.pointer.interact_pos())
         {
             let at = shown.transform.to_page(p);
-            if let Some(line) = self.schematic_channels_line(&drag, at) {
+            let input = self.schematic_drop_side(built, &drag, at);
+            if let Some(line) = self.schematic_channels_line_as(&drag, at, input) {
                 self.schematic_on_page(page, view, line, lines);
             }
         }
+    }
+
+    /// NG-177: channels dropped on the upstream half of their own item's
+    /// node (left, or top when the flow is vertical) map as inputs;
+    /// anywhere else, as outputs.
+    fn schematic_drop_side(
+        &self,
+        built: &RigModel,
+        drag: &crate::form::rows::ChannelDrag,
+        at: Pos2,
+    ) -> bool {
+        let Some(item) = drag
+            .channels
+            .first()
+            .and_then(|c| c.split_once(':'))
+            .map(|(i, _)| format!("item:{i}"))
+        else {
+            return false;
+        };
+        let Some(b) = built.model.boxes.iter().rev().find(|b| {
+            let [x, y, w, h] = b.rect;
+            !b.hidden && at.x >= x && at.x <= x + w && at.y >= y && at.y <= y + h
+        }) else {
+            return false;
+        };
+        let [x, y, w, h] = b.rect;
+        b.id.0 == item
+            && match self.schematic_orientation() {
+                Orientation::Horizontal => at.x < x + w / 2.,
+                Orientation::Vertical => at.y < y + h / 2.,
+            }
     }
 
     /// The canvas's gestures as Schematic lines: a node place on release,
@@ -511,27 +658,88 @@ impl Operandi {
                 } => {
                     let mut places = vec![(id.0.clone(), *to)];
                     places.append(&mut moved_with);
-                    let line = self.schematic_save_line(page, view, &places);
-                    lines.push(line);
+                    // The expanded node is drawn around its centre;
+                    // save the compact node's corner (NG-76a).
+                    for (key, at) in &mut places {
+                        *at = built.saved_place(key, *at);
+                    }
+                    // Nodegraph port instances move by their own command.
+                    Self::schematic_port_moves(page, &mut places, lines);
+                    if !places.is_empty() {
+                        let line = self.schematic_save_line(page, view, &places);
+                        lines.push(line);
+                    }
                 }
                 CanvasEvent::WireDropped {
                     from,
                     drop: WireDrop::Compatible { to },
                     ..
-                } if to.side == Side::Input => {
+                } if to.side != from.side => {
+                    // Drawn from either end: the output feeds the input.
+                    let (out, inp) = if from.side == Side::Output {
+                        (from, to)
+                    } else {
+                        (to, from)
+                    };
+                    // From a nodegraph port's giving instance: one more
+                    // input fed from it (NG-189).
+                    if self.schematic_port_dropped(page, view, out, inp, lines) {
+                        continue;
+                    }
                     let pointer = shown.response.hover_pos();
                     let model = &view.schematic;
-                    let (from_key, to_key) = (&from.node.0, &to.node.0);
+                    let (from_key, to_key) = (&out.node.0, &inp.node.0);
                     self.schematic_drop(
-                        model, from_key, &from.port, to_key, &to.port, pointer, lines,
+                        model, from_key, &out.port, to_key, &inp.port, pointer, lines,
                     );
                 }
+                // NG-188: an output's wire let go on empty background
+                // offers a new nodegraph port; NG-189: an input's lists
+                // the ports it can use.
+                CanvasEvent::WireDropped {
+                    from,
+                    lifted: None,
+                    drop: WireDrop::Empty,
+                } if operandi_core::rigging::graph_ports::parse_key(&from.node.0).is_none() => {
+                    if let Some(at) = shown.response.ctx.input(|i| i.pointer.latest_pos()) {
+                        self.schematic_port_draft(from, at, shown.transform);
+                        self.schematic_port_choice_open(from, at, shown.transform);
+                    }
+                }
                 CanvasEvent::Clicked(hits) if !stub_double => {
+                    let at = shown.response.hover_pos();
+                    // A click while the channel menu is open only closes
+                    // it; it doesn't also select or deselect.
+                    if self.schematic_add_clicked(hits, &view.schematic, at)
+                        || self.schematic.pick.is_some()
+                    {
+                        continue;
+                    }
                     self.schematic_clicked(hits, built, mods, lines);
+                }
+                // NG-128b: the ✕ beside an unwired mapped channel unmaps it.
+                CanvasEvent::RemovePort(port) => {
+                    lines.push(format!(
+                        "operandi.graph.map node:{} channel:{{{}}} as:none",
+                        port.node.0, port.port
+                    ));
                 }
                 CanvasEvent::DoubleClicked(hits) => {
                     if let Some(line) = self.schematic_bring_beside(view, metrics, page, hits) {
                         lines.push(line);
+                    } else if let (Some(node), None, true, false) = (
+                        &hits.node,
+                        &hits.port,
+                        self.ui_preferences.graph_compact,
+                        mods.any(),
+                    ) {
+                        // NG-76a: a plain double-click on a compact page
+                        // expands or shrinks a node (Shift- and Cmd-clicks
+                        // in a row only select, NG-160).
+                        lines.push(format!(
+                            "operandi.graph.display node:{} display:toggle",
+                            node.0
+                        ));
                     }
                 }
                 CanvasEvent::ContextMenu { hits, screen, .. } => {

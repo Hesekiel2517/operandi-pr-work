@@ -81,7 +81,8 @@ Turn on **Select > Lasso Style > Within Selection** (or **Within Selection** in 
 
 ## Tips
 
-- With nothing selected, most tools work on the whole mesh.
+- With nothing selected, most tools work on the whole mesh. **Delete** with nothing selected in **Vertices**, **Edges** or **Polygons** mode deletes the whole active mesh, including hidden parts; **Undo** brings it back.
+- Hidden points, edges and polygons don't light up under the pointer or get picked, so you can reach what's shown in the same place.
 - **Alt+1**, **Alt+2** and **Alt+3** turn the current selection into points,
   edges or polygons and switch to that mode.
 
