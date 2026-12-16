@@ -1054,7 +1054,9 @@ fn options_tab(ui: &mut Ui, opts: &mut PickerOptions) {
             ui.end_row();
             ui.label("Square Axis")
                 .on_hover_text("Which component the strip changes when the picker shows a square");
-            ui.add_enabled_ui(square_shown(opts), |ui| {
+            let reason = (!square_shown(opts))
+                .then_some("Only for the square: RGB, or HSV with Hue as Wheel off");
+            ui.gated_ui(reason, |ui| {
                 let names = axis_names(opts.model);
                 egui::ComboBox::from_id_salt("picker-axis")
                     .selected_text(names[opts.axis.0.min(2)])
