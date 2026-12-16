@@ -10209,7 +10209,9 @@ node definitions (no behaviour spec; the plan is Jason's A31 approval).
   object transform, so Instance Mirror uses a negative X scale (DX-34).
   GUI check 7 confirms it.
 - **DXQ-3 answered (the maintainer, 2026-11-20: OK):** Symmetrize uses the
-  whole mesh and clears a component selection (DX-43).
+  whole mesh and clears a component selection (DX-43). **Replaced
+  2026-12-16** by the research addendum DX-43a..i (#1506): a polygon
+  selection is the region; Vertex/Edge selections change nothing.
 - **DX-Q4 Symmetrize plane** is in the item's own space (like Symmetry's
   Symmetrize), not world space.
 
@@ -12062,4 +12064,22 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **TEH-01 (built).** With a Transform Effector step picked and no tool on, the view shows the effector's place (Center + Position). W, E and R (and the Move, Rotate and Scale buttons and menu entries) show Move, Rotate or Scale handles there instead of starting the tool on the mesh; dragging one edits Position, Rotation or Scale live, one undo step per drag. Space, Q or Esc put the handles away. Move arrows and rings follow the mesh's axes; Scale follows the effector's turn (its Scale is applied before its Rotation).
 - **TEH-Q1 (not built).** In the reference the effector is its own item (DVM-01, DVM-14): listed in the Items list, keyable, moved with the ordinary item tools, and the step only names it. Operandi keeps the effector's placement on the step. Making it an item changes the Mesh Stack's selection rules (the stack follows the selected mesh) and saved scenes; it waits for the maintainer's call.
 - **TEH-Q2.** Rotate Effector has no handles yet (its Angle and Axis don't map onto rings one to one).
+
+## Bug batch 2026-12-15-d (#1502, #1505, #1506)
+
+- **#1502 Delete with nothing selected:** in Vertex, Edge or Polygon mode
+  Delete removes the whole active mesh (polygons, curves, loose points,
+  hidden ones too), the shared "nothing selected = everything" rule. An
+  empty mesh is refused.
+- **#1505:** hidden points and edges no longer light up or pick (HID-03
+  extended to Vertex and Edge mode picking).
+- **DX-43-Q3 Topology with a selection** (provisional): Topology on keeps
+  to the whole mesh; the addendum measured Topology off only.
+- **DX-43-Q4 Weld onto a third polygon** (provisional): the reference
+  welds a selected half's copy to on-plane points an unselected removed-side
+  polygon also uses (case U, 21/12). Operandi's meshes can't put three
+  polygons on one edge, so the copy keeps its own on-plane points there
+  (24/12, as Merge off).
+- **DX-43-Q1/Q2** (hidden or locked polygons in a selection; other axes and
+  offsets) stay open as the addendum lists them.
 
