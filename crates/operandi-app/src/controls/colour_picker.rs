@@ -367,6 +367,33 @@ fn drag_preview(ctx: &Context) {
     );
 }
 
+/// The eyedropper button's size, points: square, as tall as a small button.
+const EYEDROPPER_BUTTON: f32 = 20.;
+/// Space between the button's edge and its icon, points.
+const EYEDROPPER_INSET: f32 = 2.;
+
+/// The eyedropper's icon button (the icon studio's `eyedropper`), lit on
+/// hover, greyed with the picker.
+fn eyedropper_button(ui: &mut Ui) -> egui::Response {
+    let (rect, response) =
+        ui.allocate_exact_size(egui::Vec2::splat(EYEDROPPER_BUTTON), Sense::click());
+    let response = response.on_hover_text(
+        "Eyedropper: click anywhere in the window to take its color. \
+         Esc or right-click cancels.",
+    );
+    if response.hovered() && ui.is_enabled() {
+        ui.painter()
+            .rect_filled(rect, 3., ui.visuals().widgets.hovered.weak_bg_fill);
+    }
+    let art = rect.shrink(EYEDROPPER_INSET);
+    if ui.is_enabled() {
+        crate::icons::paint(ui, art, crate::icons::Icon::Eyedropper);
+    } else {
+        crate::icons::paint_faded(ui, art, crate::icons::Icon::Eyedropper);
+    }
+    response
+}
+
 /// The Old and New swatches, the eyedropper and (with two colours) the
 /// swap arrow.
 fn swatch_row(ui: &mut Ui, open: &Open, rgb: &mut [f64; 3], s: &mut Swatches) {
@@ -385,16 +412,7 @@ fn swatch_row(ui: &mut Ui, open: &Open, rgb: &mut [f64; 3], s: &mut Swatches) {
             *rgb = picked;
         }
         ui.add_space(8.);
-        // Placeholder text button until the icon studio renders an
-        // eyedropper icon.
-        if ui
-            .small_button("Pick")
-            .on_hover_text(
-                "Eyedropper: click anywhere in the window to take its color. \
-                 Esc or right-click cancels.",
-            )
-            .clicked()
-        {
+        if eyedropper_button(ui).clicked() {
             colour_eyedropper::start(ui.ctx());
         }
         if let Some(other) = s.other.as_deref_mut() {
