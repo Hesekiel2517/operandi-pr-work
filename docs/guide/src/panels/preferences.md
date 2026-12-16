@@ -206,6 +206,16 @@ plus their own wire, selection, handle, rollover and topology colors. The
 panels keep their default colors with these two. **Save to Scheme…**,
 **Export…** and **Import…** keep and share your own sets.
 
+To find one color quickly, type in the **Filter colors** field above the
+list. The list keeps only the colors whose name or section has every word
+you typed, in any order and ignoring capitals: `curves` finds **Curves**,
+`handles` shows the whole Handles section, and `fill sel` finds
+**Selection Fill**. Folded sections open while they hold a match. The **×**
+in the field (or deleting the text) brings the whole list back.
+**Reset Section** shows only while a section's every color is listed, so
+it never resets colors you can't see. The field starts empty each time
+Preferences opens.
+
 ## Color Management
 
 At the top of the **Rendering** page, **Default OCIO Config** picks the
