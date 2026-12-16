@@ -355,7 +355,9 @@ pub struct SphereOp {
     pub sides: u32,
     pub segments: u32,
     pub axis: u32,
-    /// Sphere Mode: 0 Globe, 1 Tessellated, 2 Quad Ball.
+    /// Sphere Mode in the reference's saved order (measured 2026-12-16):
+    /// 0 Globe, 1 Quad Ball, 2 Tessellated. Version 1 saved 1 and 2 the
+    /// other way round; [`SphereOp::upgrade`] swaps them on read.
     pub method: u32,
     /// Tessellated's and Quad Ball's Subdivision Level.
     #[serde(rename = "order", alias = "level")]
@@ -397,7 +399,7 @@ pub struct SphereOp {
 impl SphereOp {
     pub fn shape(&self) -> Result<SphereShape> {
         if self.method > 2 {
-            return Err("Sphere Mode must be 0 (Globe), 1 (Tessellated) or 2 (Quad Ball)".into());
+            return Err("Sphere Mode must be 0 (Globe), 1 (Quad Ball) or 2 (Tessellated)".into());
         }
         Ok(SphereShape {
             position: vec3(self.cen_x, self.cen_y, self.cen_z, "Position")?,
@@ -406,7 +408,7 @@ impl SphereOp {
             segments: self.segments,
             axis: axis_of(self.axis)?,
             level: (self.method > 0).then_some(self.level),
-            quad_ball: self.method == 2,
+            quad_ball: self.method == 1,
             make_uvs: self.make_uvs,
             common: self.common()?,
             falloff: self.drive()?,
@@ -439,8 +441,8 @@ impl From<&SphereShape> for SphereOp {
             axis: axis as u32,
             method: match (level, quad_ball) {
                 (None, _) => 0,
-                (Some(_), false) => 1,
-                (Some(_), true) => 2,
+                (Some(_), true) => 1,
+                (Some(_), false) => 2,
             },
             level: level.unwrap_or(0),
             make_uvs,
@@ -467,6 +469,17 @@ impl TypedOp for SphereOp {
     /// 2: the reference's saved names (uvs, flip, uvCompensation, ...);
     /// version 1 names still read (Jason 2026-12-16).
     const VERSION: u32 = 2;
+    fn upgrade(version: u32, values: &mut serde_json::Value) {
+        // Version 1 saved Tessellated as 1 and Quad Ball as 2.
+        if version < 2 {
+            let swapped = match values["method"].as_u64() {
+                Some(1) => 2,
+                Some(2) => 1,
+                _ => return,
+            };
+            values["method"] = swapped.into();
+        }
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let s = self.shape()?;
         let w = weigher(ctx.falloff)?;
@@ -1427,7 +1440,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         choice(
             "method",
             "Sphere Mode",
-            &["Globe", "Tessellated", "Quad Ball"],
+            &["Globe", "Quad Ball", "Tessellated"],
         ),
         count("order", "Subdivision Level", 0, 6),
         axis(),
@@ -1909,6 +1922,27 @@ mod tests {
                     f.key
                 );
             }
+        }
+    }
+
+    /// Sphere Mode is saved in the reference's order (measured
+    /// 2026-12-16: 0 Globe, 1 Quad Ball, 2 Tessellated); version 1 files
+    /// had 1 and 2 swapped and still open as the same sphere.
+    #[test]
+    fn sphere_mode_uses_the_reference_order() {
+        let table = crate::mesh_stack_builtin::builtin();
+        let def = table.iter().find(|d| d.id() == "prim.sphere.item").unwrap();
+        let mut v = def.defaults();
+        v["order"] = 2.into();
+        for (saved, quad_ball) in [(1, true), (2, false)] {
+            v["method"] = saved.into();
+            let op: SphereOp = serde_json::from_value(def.read(2, &v).unwrap()).unwrap();
+            let s = op.shape().unwrap();
+            assert_eq!((s.quad_ball, s.level), (quad_ball, Some(2)), "{saved}");
+            // The same sphere saved by version 1 used the other number.
+            let mut old = v.clone();
+            old["method"] = (3 - saved).into();
+            assert_eq!(def.read(1, &old).unwrap()["method"], saved);
         }
     }
 }
