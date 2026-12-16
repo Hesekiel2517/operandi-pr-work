@@ -13,28 +13,28 @@ use serde_json::{Value, json};
 const MOVE: &str = "deform.transform.item";
 const TURN: &str = "deform.rotate.item";
 
-fn run(e: &mut Editor, text: &str) {
+pub(crate) fn run(e: &mut Editor, text: &str) {
     if let Err(err) = command_line::run_line(e, text).expect("headless") {
         panic!("{text}: {err}");
     }
 }
 
 /// Places item `id` by `t` through the ordinary item transform command.
-fn place(e: &mut Editor, id: u64, t: Transform) {
+pub(crate) fn place(e: &mut Editor, id: u64, t: Transform) {
     e.dispatch(Command::ItemTransform {
         item: id,
         transform: t,
     })
     .unwrap();
 }
-fn moved(x: DVec3) -> Transform {
+pub(crate) fn moved(x: DVec3) -> Transform {
     Transform {
         translation: x,
         ..Default::default()
     }
 }
 
-fn near(a: &Mesh, want: impl Fn(DVec3) -> DVec3) {
+pub(crate) fn near(a: &Mesh, want: impl Fn(DVec3) -> DVec3) {
     for (p, was) in a.vertices.iter().zip(&cube().vertices) {
         assert!(
             p.distance(want(*was)) < 1e-9,
@@ -244,19 +244,23 @@ fn deformation_mode_saves_and_the_move_reads_in_the_mesh_s_space() {
 }
 
 /// The scene saved by an older Operandi: one step of `type_id` at
-/// `version` with `values`, on a cube mesh.
+/// version 1 with `values`, on a cube mesh.
 fn old_scene(type_id: &str, values: Value) -> (Vec<u8>, u64) {
+    old_scene_at(type_id, 1, values)
+}
+/// [`old_scene`] with the step saved at `version`.
+pub(crate) fn old_scene_at(type_id: &str, version: u32, values: Value) -> (Vec<u8>, u64) {
     let (mut e, id) = with_base(cube());
     add(&mut e, id, "pmodel.triangulate.item", json!({}));
     let mut doc: Value = serde_json::from_slice(&persistence::encode(&e.scene).unwrap()).unwrap();
     let items = doc["scene"]["items"].as_array_mut().unwrap();
     let mesh = items.iter_mut().find(|i| i["id"] == json!(id)).unwrap();
-    mesh["mesh_ops"]["ops"] = json!([{ "type": type_id, "version": 1, "id": 1,
+    mesh["mesh_ops"]["ops"] = json!([{ "type": type_id, "version": version, "id": 1,
                                        "enabled": true, "values": values }]);
     mesh["mesh_ops"]["next_id"] = json!(2);
     (serde_json::to_vec(&doc).unwrap(), id)
 }
-fn opened(bytes: &[u8]) -> Editor {
+pub(crate) fn opened(bytes: &[u8]) -> Editor {
     Editor {
         scene: persistence::decode(bytes).unwrap(),
         ..Default::default()

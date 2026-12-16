@@ -12110,3 +12110,13 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
   selected goes back to the row's mesh; Select Effector goes the other way.
 - EFI-Q5: Strength stays on the step (Operandi's own, not in MFP-06's
   influence rows). Interpolation (MFP-06) is not built yet.
+- Bend, Twist, Magnet (step 2): Bend and Twist start at the effector's
+  position with the Axis turned by it; its scale changes nothing (DVM-02).
+  Old steps' Center becomes the effector's place. Magnet's Center/Offset
+  become the effector's rest and move; Radius is called Range.
+- EFI-Q6: Magnet's points follow the effector's whole change from rest
+  (move, turn and scale, about the effector) scaled by the fade
+  (1 - (d / Range)^2)^2 from the rest position; the reference only says
+  "pulls points within a range towards the effector's movement".
+  Repulsive, Shape (plane/sphere/cylinder), Axis and Solid Core (MFP
+  catalogue) are not built yet.

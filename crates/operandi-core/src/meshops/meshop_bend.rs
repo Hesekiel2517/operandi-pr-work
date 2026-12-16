@@ -180,10 +180,7 @@ impl TypedOp for BendOp {
     }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let along = axis_of(self.axis, "Bend")?;
-        crate::mesh_stack_builtin::finite(
-            &[self.angle, self.length, self.radius],
-            "Bend values",
-        )?;
+        crate::mesh_stack_builtin::finite(&[self.angle, self.length, self.radius], "Bend values")?;
         let range = if self.use_length {
             self.length
         } else {
