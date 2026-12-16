@@ -727,6 +727,8 @@ mod meshop_falloff_old_scenes;
 mod meshop_falloff_stack;
 #[path = "meshop_falloff_weight_map.rs"]
 mod meshop_falloff_weight_map;
+#[path = "meshop_freeze.rs"]
+mod meshop_freeze;
 #[path = "meshop_ghost_view.rs"]
 mod meshop_ghost_view;
 #[path = "meshop_group_rows.rs"]
@@ -737,6 +739,8 @@ mod meshop_grow_shrink;
 mod meshop_hard_edge;
 #[path = "meshop_lace.rs"]
 mod meshop_lace;
+#[path = "meshop_loop_ring.rs"]
+mod meshop_loop_ring;
 #[path = "meshop_loop_slice.rs"]
 mod meshop_loop_slice;
 #[path = "meshop_option_order.rs"]
