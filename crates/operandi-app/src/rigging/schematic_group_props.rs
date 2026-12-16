@@ -41,13 +41,23 @@ pub(super) struct BankTyping {
     pub group: u64,
     /// The port's key (`#<id>` or its source).
     pub port: String,
+    /// Its half's name on the canvas (`in:<key>` / `out:<key>`), whose
+    /// label is hidden while the field is over it.
+    pub canvas: String,
     pub text: String,
-    /// Where the name is on screen.
-    pub at: Rect,
+    /// The name as shown when typing began.
+    pub shown: String,
+    /// The name's row on screen, the middle it's drawn about and its text
+    /// size: the field takes the same.
+    pub row: Rect,
+    pub centre: Pos2,
+    pub size: f32,
+    /// Typing just began: focus the field and select the name.
+    pub opening: bool,
 }
 
-/// The least width of the field typed over a bank name, in points.
-const BANK_FIELD_MIN: f32 = 80.;
+/// How much taller than its text the field over a bank name is.
+const BANK_FIELD_LEADING: f32 = 1.3;
 
 /// The command that names group `id`'s port `key`; an empty name goes
 /// back to the name of what it's wired to.
@@ -279,9 +289,10 @@ impl Operandi {
     /// A double-click on a port's name in a frame's bank starts typing a
     /// new one there (Sylvain, 2026-12-16). True when it did.
     pub(super) fn schematic_bank_rename_start(&mut self, hits: &Hits, view: &PageView) -> bool {
-        let Some((port, at)) = &hits.label else {
+        let Some(hit) = &hits.label else {
             return false;
         };
+        let port = &hit.port;
         let Some(group) = graph_groups::parse_key(&port.node.0) else {
             return false;
         };
@@ -293,49 +304,72 @@ impl Operandi {
         self.schematic.bank_typing = Some(BankTyping {
             group,
             port: key,
-            text: p.name.clone().unwrap_or_default(),
-            at: *at,
+            canvas: port.port.clone(),
+            text: p.label.clone(),
+            shown: p.label.clone(),
+            row: hit.row,
+            centre: hit.centre,
+            size: hit.size,
+            opening: true,
         });
         true
     }
 
-    /// The field over a bank name: Enter or clicking away names the port
-    /// (one undo step), Esc leaves it as it was. Left empty, the port
-    /// shows what it's wired to again.
+    /// The field over a bank name, in its place and at its size (the
+    /// canvas hides the name under it): Enter or clicking anywhere else
+    /// names the port (one undo step), Esc leaves it as it was. Left
+    /// empty, it goes back to the default: the name of what it's wired
+    /// to, or `none`.
     pub(super) fn schematic_bank_rename(&mut self, ui: &Ui, lines: &mut Vec<String>) {
         let Some(mut t) = self.schematic.bank_typing.clone() else {
             return;
         };
         let mut done = false;
+        let h = t.size * BANK_FIELD_LEADING;
         egui::Area::new(egui::Id::new("schematic-bank-name"))
-            .fixed_pos(t.at.left_top())
+            .fixed_pos(pos2(t.row.left(), t.centre.y - h / 2.))
             .order(egui::Order::Foreground)
             .show(ui.ctx(), |ui| {
-                let field = ui.add(
+                let field = ui.add_sized(
+                    vec2(t.row.width(), h),
                     egui::TextEdit::singleline(&mut t.text)
-                        .desired_width(t.at.width().max(BANK_FIELD_MIN))
-                        .hint_text("none"),
+                        .frame(false)
+                        .margin(egui::Margin::ZERO)
+                        .horizontal_align(egui::Align::Center)
+                        .font(egui::FontId::proportional(t.size)),
                 );
                 crate::controls::numeric_tab::register(ui, &field, Some(t.text.as_str()));
-                field.request_focus();
+                crate::controls::numeric_tab::focus_and_select_on_open(
+                    &field,
+                    &t.text,
+                    &mut t.opening,
+                );
                 if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                     done = true;
                 } else if field.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    let before = graph_groups::group(&self.editor.scene, t.group)
-                        .and_then(|g| {
-                            g.ports
-                                .iter()
-                                .find(|p| format!("#{}", p.id) == t.port)
-                                .map(|p| p.name.clone())
-                        })
-                        .unwrap_or_default();
                     let to = t.text.trim();
-                    if to != before {
+                    if to != t.shown {
                         lines.push(port_rename_line(t.group, &t.port, to));
                     }
                     done = true;
                 }
             });
         self.schematic.bank_typing = (!done).then_some(t);
+    }
+
+    /// The canvas doesn't draw the bank name a field is typed over.
+    pub(super) fn schematic_bank_hide(&self, built: &mut super::schematic_canvas::RigModel) {
+        let Some(t) = &self.schematic.bank_typing else {
+            return;
+        };
+        let key = graph_groups::group_key(t.group);
+        let Some(b) = built.model.boxes.iter_mut().find(|b| b.id.0 == key) else {
+            return;
+        };
+        for p in b.ports.iter_mut().filter(|p| p.name == t.canvas) {
+            if p.label.is_some() {
+                p.label = Some(String::new());
+            }
+        }
     }
 }

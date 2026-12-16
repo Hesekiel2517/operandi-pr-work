@@ -45,12 +45,22 @@ pub(crate) struct Hits {
     pub node: Option<BoxId>,
     /// The nearest wire.
     pub wire: Option<String>,
-    /// A frame's port name in its bank (NG-127e), with its place on
-    /// screen.
-    pub label: Option<(PortRef, Rect)>,
+    /// A frame's port name in its bank (NG-127e), and where it's drawn.
+    pub label: Option<LabelHit>,
     /// A frame's bank (NG-127e): the frame, and whether it's its input
     /// bank.
     pub bank: Option<(BoxId, bool)>,
+}
+
+/// A bank name under the pointer (NG-127e): the half that carries it,
+/// its row and the middle it's drawn about, on screen, and its text
+/// size, so a field typed over it can sit exactly where it is.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct LabelHit {
+    pub port: PortRef,
+    pub row: Rect,
+    pub centre: Pos2,
+    pub size: f32,
 }
 
 /// The one thing a gesture acts on, in order of precedence.
@@ -396,7 +406,13 @@ impl<'a> ScreenGeometry<'a> {
 
     /// The bank name under `p` (NG-127e), on the topmost frame that has
     /// one there.
-    pub(crate) fn bank_label_at(&self, p: Pos2) -> Option<(PortRef, Rect)> {
+    pub(crate) fn bank_label_at(&self, p: Pos2) -> Option<LabelHit> {
+        // Names aren't drawn (so can't be hit) when too small to read.
+        let paint = &self.style.paint;
+        let size = paint
+            .label
+            .at(self.zoom)
+            .filter(|_| self.zoom >= paint.label_min_zoom)?;
         self.model
             .boxes
             .iter()
@@ -405,7 +421,12 @@ impl<'a> ScreenGeometry<'a> {
             .filter(|(b, _)| !b.hidden && b.banks.is_some())
             .flat_map(|(b, r)| super::paint_banks::labels(self, b, *r))
             .find(|l| l.hit.contains(p))
-            .map(|l| (l.port, l.hit))
+            .map(|l| LabelHit {
+                port: l.port,
+                row: l.hit,
+                centre: l.at,
+                size,
+            })
     }
 
     /// The bank under `p` (NG-127e), on the innermost frame that has one

@@ -473,6 +473,24 @@ fn ng127e_a_double_click_on_a_bank_name_types_a_new_one() {
     );
     assert!(rig.s.a.schematic.bank_typing.is_none());
     assert!(rig.drawn("Raise").is_some());
+    // Typing over the name: the field takes the name's row and size, and
+    // the canvas doesn't draw the name under it.
+    let at = bank_name(&mut rig, "Raise");
+    rig.double_click(at);
+    let t = rig.s.a.schematic.bank_typing.clone().expect("typing");
+    assert!(t.row.contains(at) && (t.centre.y - at.y).abs() < 2.);
+    // Emptied, then left: back to the default name (nothing is wired
+    // from outside to this output, so the member it carries).
+    rig.s.a.schematic.bank_typing.as_mut().unwrap().text.clear();
+    let (_, lines) = rig.frame(vec![key(Key::Enter)]);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("groupPortSet") && l.ends_with("name:\"\"")),
+        "{lines:?}"
+    );
+    let ports = &rig.s.a.editor.scene.animation.rig.graph_groups[0].ports;
+    assert!(ports[0].name.is_empty());
 }
 
 #[test]

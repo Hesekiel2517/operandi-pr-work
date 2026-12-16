@@ -508,6 +508,7 @@ impl Operandi {
             ),
             &mut built,
         );
+        self.schematic_bank_hide(&mut built);
         self.schematic_group_feedback(ui, &built);
         let fit = self
             .schematic

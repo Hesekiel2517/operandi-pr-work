@@ -408,8 +408,9 @@ sizes are *provisional* and belong to the theme, not to this page.
   edge takes the wires outside, the inner dot on the bank's inner edge
   takes the members' wires; no wire is drawn across the bank, under the
   name. A port nothing uses has a faded name. A port's name is the one
-  the user gave it (double-click the name in its bank to type a new one;
-  emptied, it goes back to the default); by default the name of the
+  the user gave it (double-click the name in its bank to edit it in
+  place, in the name's own place and size; Enter or a click elsewhere
+  keeps it, Esc cancels; emptied, it goes back to the default); by default the name of the
   node it's wired to inside the group, or with only an outside node
   wired, that node's, or `none` with nothing wired (two ports on one
   side that would share a node's name also show their channel). The
