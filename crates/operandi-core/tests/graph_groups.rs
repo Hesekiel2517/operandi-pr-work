@@ -290,6 +290,35 @@ fn ng127e_an_unnamed_port_shows_the_node_it_is_wired_to() {
 }
 
 #[test]
+fn ng127e_an_output_port_keeps_outside_inputs_with_nothing_feeding_it() {
+    let mut e = Editor::default();
+    let [a, b, c, _l1, l2] = chain(&mut e);
+    ok(
+        &mut e,
+        &format!("operandi.graph.group nodes:{b},{c},{l2} name:Arm"),
+    );
+    let id = e.scene.animation.rig.graph_groups[0].id;
+    ok(
+        &mut e,
+        &format!("operandi.graph.groupPortAdd group:{id} side:output targets:{a}|pos.Y"),
+    );
+    let list = groups(&e);
+    let out = &list[0]["outputs"][0];
+    assert_eq!(out["targets"][0], format!("{a}|pos.Y"));
+    assert_eq!(out["source"], serde_json::Value::Null);
+    // Named after the outside node, its only end.
+    assert_eq!(out["name"], node_label(&e, &a));
+    // A member is not an outside input.
+    let err = refused(
+        &mut e,
+        &format!("operandi.graph.groupPortSet group:{id} port:#1 targets:{b}|pos.Y"),
+    );
+    assert!(err.contains("inside the group"), "{err}");
+    let back = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
+    assert_eq!(back.animation.rig, e.scene.animation.rig);
+}
+
+#[test]
 fn ng217_kept_ports_are_made_named_reordered_and_removed() {
     let mut e = Editor::default();
     let [a, b, c, l1, l2] = chain(&mut e);

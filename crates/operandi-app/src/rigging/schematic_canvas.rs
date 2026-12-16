@@ -209,9 +209,25 @@ pub(super) struct RigModel {
     /// expanded on a compact page grows around its centre, NG-76a): the
     /// drawn corner minus the saved one, in page units.
     offsets: BTreeMap<String, [f32; 2]>,
+    /// Per wire, by index: the lines cutting it runs instead of unwiring
+    /// its rig wire (a stretch beside a group port keeps the port with
+    /// its other side, NG-127e).
+    cuts: BTreeMap<usize, Vec<String>>,
 }
 
 impl RigModel {
+    /// A stretch whose cut runs `cut` (NG-127e); `key` is what selecting
+    /// it selects.
+    pub(super) fn push_cut(&mut self, wire: Wire, key: Option<WireSelection>, cut: Vec<String>) {
+        self.cuts.insert(self.wires.len(), cut);
+        self.push_segment(wire, key);
+    }
+
+    /// What cutting canvas wire `i` runs, when it isn't a plain unwire.
+    pub(super) fn cut_lines(&self, i: usize) -> Option<&[String]> {
+        self.cuts.get(&i).map(Vec::as_slice)
+    }
+
     /// A wire that is only drawn: it selects nothing.
     pub(super) fn push_display_wire(&mut self, wire: Wire) {
         self.model.wires.push(wire);
@@ -315,6 +331,7 @@ pub(super) fn rig_model(ui: &Ui, look: &NodeLook, view: &PageView, lit: &Lit) ->
         },
         wires: keys,
         offsets,
+        cuts: BTreeMap::new(),
     }
 }
 
@@ -746,6 +763,20 @@ impl Operandi {
                     self.schematic_drop(
                         model, from_key, &out.port, to_key, &inp.port, pointer, lines,
                     );
+                }
+                // NG-127e: a wire let go on a group's bank makes a port
+                // there, wired to it.
+                CanvasEvent::WireDropped {
+                    from,
+                    lifted: None,
+                    drop: WireDrop::Empty,
+                } if let Some((frame, input)) = &shown.hover.bank
+                    && let Some(g) = operandi_core::rigging::graph_groups::parse_key(&frame.0) =>
+                {
+                    match self.schematic_bank_drop(page, view, (from, g, *input)) {
+                        Ok(more) => lines.extend(more),
+                        Err(e) => self.status = e,
+                    }
                 }
                 // NG-188: an output's wire let go on empty background
                 // offers a new nodegraph port; NG-189: an input's lists

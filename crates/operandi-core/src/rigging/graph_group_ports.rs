@@ -37,21 +37,23 @@ fn end_arg(model: &rig_schematic::Schematic, end: &str) -> Result<String, String
     Ok(end.to_owned())
 }
 
-/// `feeds:{a|x,b|y}`: member inputs of group `id`.
-fn feeds_arg(
+/// `feeds:{a|x,b|y}`: member inputs of group `id`; `targets:{…}`:
+/// inputs outside it (`within` false).
+fn ends_arg(
     e: &Editor,
     model: &rig_schematic::Schematic,
     a: &Args,
-    id: u64,
+    (id, name, within): (u64, &str, bool),
 ) -> Result<Option<Vec<String>>, String> {
-    let Some(list) = text(a, "feeds")? else {
+    let Some(list) = text(a, name)? else {
         return Ok(None);
     };
     let mut out = vec![];
     for f in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         let f = end_arg(model, f)?;
-        if !inside(&e.scene, end_node(&f), id) {
-            return Err(format!("{f} is not inside the group"));
+        if inside(&e.scene, end_node(&f), id) != within {
+            let place = if within { "not inside" } else { "inside" };
+            return Err(format!("{f} is {place} the group"));
         }
         if !out.contains(&f) {
             out.push(f);
@@ -134,9 +136,14 @@ fn add(e: &mut Editor, a: &Args) -> Result<(), String> {
     let model = rig_schematic::build_with_drivers(&e.scene, &e.eval.driver_catalog());
     let source = source_arg(e, &model, a, (id, input))?.flatten();
     let feeds = if input {
-        feeds_arg(e, &model, a, id)?.unwrap_or_default()
+        ends_arg(e, &model, a, (id, "feeds", true))?.unwrap_or_default()
     } else {
         vec![]
+    };
+    let targets = if input {
+        vec![]
+    } else {
+        ends_arg(e, &model, a, (id, "targets", false))?.unwrap_or_default()
     };
     // No name: it shows the name of what it's wired to, `none` until then.
     let label = text(a, "name")?.unwrap_or_default().trim().to_owned();
@@ -150,13 +157,14 @@ fn add(e: &mut Editor, a: &Args) -> Result<(), String> {
             input,
             source,
             feeds,
+            targets,
         });
         Ok(true)
     })
     .map(|_| ())
 }
 
-/// `groupPortSet group: port:#<id>|<source> [name:] [source:] [feeds:]
+/// `groupPortSet group: port:#<id>|<source> [name:] [source:] [feeds:] [targets:]
 /// [index:]`: a worked-out port (named by its source) becomes kept.
 fn set(e: &mut Editor, a: &Args) -> Result<(), String> {
     let id = group_arg(e, a)?;
@@ -167,7 +175,8 @@ fn set(e: &mut Editor, a: &Args) -> Result<(), String> {
         .cloned()
         .ok_or(format!("No port {key}"))?;
     let source = source_arg(e, &model, a, (id, view.input))?;
-    let feeds = feeds_arg(e, &model, a, id)?;
+    let feeds = ends_arg(e, &model, a, (id, "feeds", true))?;
+    let targets = ends_arg(e, &model, a, (id, "targets", false))?;
     // An empty name goes back to the name of what it's wired to.
     let label = text(a, "name")?.map(|n| n.trim().to_owned());
     if let Some(n) = &label {
@@ -194,6 +203,7 @@ fn set(e: &mut Editor, a: &Args) -> Result<(), String> {
                     input: view.input,
                     source: view.source.clone(),
                     feeds: vec![],
+                    targets: vec![],
                 });
                 g.ports.len() - 1
             }
@@ -207,6 +217,9 @@ fn set(e: &mut Editor, a: &Args) -> Result<(), String> {
         }
         if let Some(f) = feeds {
             p.feeds = f;
+        }
+        if let Some(t) = targets {
+            p.targets = t;
         }
         if let Some(to) = index {
             // Among the ports on the same side.

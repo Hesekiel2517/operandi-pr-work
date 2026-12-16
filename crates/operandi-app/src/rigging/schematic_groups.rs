@@ -40,8 +40,9 @@ const BANK_GAP: f32 = 12.;
 /// The step between two ports along a side bank, in page units (the
 /// canvas centres them along it, `dots::frame_dots`).
 const PORT_STEP: f32 = 20.;
-/// The room under a frame for its IN and OUT "+" buttons, in page units.
-const BUTTON_ROOM: f32 = 10.;
+/// A bank's least depth, so a frame with no ports on a side still has
+/// one to drop a wire on (Sylvain, 2026-12-16), in page units.
+const BANK_MIN: f32 = 20.;
 /// A closed group's height for each port on its busier side, and its
 /// least size, in page units.
 const CLOSED_STEP: f32 = 14.;
@@ -157,7 +158,7 @@ fn banks(p: &graph_groups::Ports, vertical: bool) -> Banks {
             .fold(0., f32::max)
     };
     let depth = |set: &[graph_groups::PortView]| match (set.is_empty(), vertical) {
-        (true, _) => 0.,
+        (true, _) => BANK_MIN,
         (false, false) => widest(set) + 2. * BANK_PAD,
         (false, true) => BANK_ROW,
     };
@@ -171,25 +172,26 @@ fn banks(p: &graph_groups::Ports, vertical: bool) -> Banks {
     }
 }
 
-/// An open group's frame round its members' `content`: the title band,
-/// a bank on each side with ports, long enough for the busier bank's
-/// ports, and room under it for the "+" buttons.
+/// An open group's frame round its members' `content`: the title band
+/// and a bank on each side, long enough for the busier bank's ports.
 fn frame_rect(content: Rect, banks: &Banks, p: &graph_groups::Ports, vertical: bool) -> Rect {
     let [din, dout] = banks.depth;
-    // A side with a bank keeps the members a wire's bend away from it.
-    let room = |depth: f32| if depth > 0. { BANK_ROOM } else { MARGIN };
-    let (rin, rout) = (room(din), room(dout));
+    // A bank with ports keeps the members a wire's bend away from it.
+    let room = |set: &[graph_groups::PortView]| {
+        if set.is_empty() { MARGIN } else { BANK_ROOM }
+    };
+    let (rin, rout) = (room(&p.inputs), room(&p.outputs));
     let need = p.inputs.len().max(p.outputs.len()) as f32 * banks.step;
     if vertical {
         let r = Rect::from_min_max(
             content.min - vec2(MARGIN, HEADER_H + din + rin),
-            content.max + vec2(MARGIN, dout + rout + BUTTON_ROOM),
+            content.max + vec2(MARGIN, dout + rout),
         );
         r.expand2(vec2(((need - r.width()) / 2.).max(0.), 0.))
     } else {
         let mut r = Rect::from_min_max(
             content.min - vec2(din + rin, HEADER_H + MARGIN),
-            content.max + vec2(dout + rout, MARGIN + BUTTON_ROOM),
+            content.max + vec2(dout + rout, MARGIN),
         );
         r.max.y = r.max.y.max(r.min.y + HEADER_H + need + 2. * MARGIN);
         r
@@ -254,18 +256,16 @@ fn group_box(
             list.push(half);
         }
     }
-    // NG-217: each edge's empty slot makes a new port. On a frame it's
-    // the inside half (wired from members); a closed group takes a new
-    // input from outside.
-    // Both are "+" buttons under the box, IN and OUT, as on a node
-    // (Sylvain, 2026-12-16): on a closed group, under it while its fan is
-    // up; on a frame, always. A frame's are its members' halves.
+    // NG-127e: a closed group has IN and OUT "+" buttons under it while
+    // its fan is up; a wire dropped on one makes a port and wires it, as
+    // on an open group's bank (Sylvain, 2026-12-16), and a click makes
+    // one with nothing wired.
     let slot = |input: bool| super::schematic_group_wire::slot_name(input);
-    for (input, word) in [(true, "IN"), (false, "OUT")] {
-        let side = match (input, closed) {
-            (true, true) | (false, false) => Side::Input,
-            (true, false) | (false, true) => Side::Output,
-        };
+    for (input, word) in [(true, "IN"), (false, "OUT")]
+        .into_iter()
+        .filter(|_| closed)
+    {
+        let side = if input { Side::Input } else { Side::Output };
         let mut s = group_port(slot(input), side, 0., Some(word.into()), colour);
         s.button = true;
         s.declared = false;
@@ -381,7 +381,7 @@ pub(super) fn add_groups(
         }
     }
     built.model.stubs.retain(|st| !s.hidden(&st.at.node.0));
-    reroute(&s, built);
+    reroute(&s, &view.schematic, built);
     // Frames go first, outer before inner, so members win hits; closed
     // groups after them, like nodes.
     let mut shown: Vec<&GraphGroup> = graph_groups::groups(scene)
@@ -411,6 +411,18 @@ pub(super) fn add_groups(
     }
     frames.append(&mut built.model.boxes);
     built.model.boxes = frames;
+    // Wires of ports wired on one side only, from their records.
+    let shown: Vec<super::schematic_group_cuts::ShownGroup> = graph_groups::groups(scene)
+        .iter()
+        .filter(|g| rects.contains_key(&g.id) && !s.hidden(&graph_groups::group_key(g.id)))
+        .map(|g| super::schematic_group_cuts::ShownGroup {
+            id: g.id,
+            closed: s.closed(g.id),
+            ports: &ports[&g.id],
+        })
+        .collect();
+    let colour = ui.visuals().weak_text_color();
+    super::schematic_group_cuts::port_wires(built, &shown, colour);
 }
 
 /// What a group's box moves along with it: its members on the page and
@@ -430,7 +442,7 @@ fn carried(s: &Shown, view: &PageView, g: &GraphGroup) -> Vec<BoxId> {
 
 /// Every rig wire that crosses a group's edge, or ends inside a closed
 /// group, is drawn as its stretches between the ports it passes.
-fn reroute(s: &Shown, built: &mut RigModel) {
+fn reroute(s: &Shown, model: &operandi_core::rig_schematic::Schematic, built: &mut RigModel) {
     let old = std::mem::take(&mut built.model.wires);
     for w in old {
         let Ok(i) = w.id.parse::<usize>() else {
@@ -445,6 +457,9 @@ fn reroute(s: &Shown, built: &mut RigModel) {
             continue;
         }
         let key = built.wire_key(i);
+        let source = format!("{}|{}", w.from.node.0, w.from.port);
+        let target = format!("{}|{}", w.to.node.0, w.to.port);
+        let ports = |g: u64| s.ports.get(&g).cloned();
         for pair in ends.windows(2) {
             let (Some(from), Some(to)) = (&pair[0], &pair[1]) else {
                 continue;
@@ -455,15 +470,25 @@ fn reroute(s: &Shown, built: &mut RigModel) {
             if from.node == to.node && from.port == to.port {
                 continue;
             }
-            built.push_segment(
-                Wire {
-                    id: String::new(),
-                    from: from.clone(),
-                    to: to.clone(),
-                    ..w.clone()
-                },
-                key.clone(),
+            let stretch = Wire {
+                id: String::new(),
+                from: from.clone(),
+                to: to.clone(),
+                ..w.clone()
+            };
+            // Cut beside a group port, the port keeps its other side
+            // (NG-127e).
+            let cut = super::schematic_group_cuts::cut_plan(
+                model,
+                &ports,
+                (from, to),
+                (&source, &target),
             );
+            if cut.is_empty() {
+                built.push_segment(stretch, key.clone());
+            } else {
+                built.push_cut(stretch, key.clone(), cut);
+            }
         }
     }
 }

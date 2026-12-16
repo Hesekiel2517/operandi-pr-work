@@ -421,13 +421,14 @@ fn ng127c_a_frames_ports_sit_in_banks_with_in_and_out_buttons_under_it() {
         _ => false,
     });
     assert!(bank, "a bank behind the name");
-    // IN and OUT "+" buttons under the frame, IN on the left.
-    let (i, o) = (rig.drawn("IN").expect("IN"), rig.drawn("OUT").expect("OUT"));
-    assert!(
-        i.y > frame.bottom() && o.y > frame.bottom(),
-        "under the frame"
-    );
-    assert!(i.x < o.x);
+    // An open group has no IN / OUT buttons: its banks take the drops.
+    // (Expanded nodes have their own, inside the frame.)
+    let under = rig.texts().into_iter().any(|(t, r)| {
+        (t == "IN" || t == "OUT")
+            && r.center().y > frame.bottom()
+            && frame.x_range().contains(r.center().x)
+    });
+    assert!(!under, "no IN / OUT under an open frame");
 }
 
 /// The bank name `text`'s middle, checked to be inside the frame.
@@ -464,33 +465,123 @@ fn ng127e_a_double_click_on_a_bank_name_types_a_new_one() {
 }
 
 #[test]
-fn ng127e_a_click_on_in_makes_a_port_named_none() {
+fn ng127e_a_wire_let_go_on_a_bank_makes_a_port_wired_to_it() {
+    use crate::node_canvas::model::{PortRef, Side};
     let mut rig = Rig::new();
-    let (a, piece) = (rig.item(0), rig.piece_key());
+    let (a, piece, c) = (rig.item(0), rig.piece_key(), rig.item(2));
     rig.group(&[a.clone(), piece.clone()]);
-    let at = rig.drawn("IN").expect("IN");
-    // The "+" sits left of its word.
-    let plus = at - vec2(12., 0.);
-    let mut lines = vec![];
-    for events in [
-        vec![Event::PointerMoved(plus)],
-        vec![button(plus, LEFT, true, Modifiers::NONE)],
-        vec![button(plus, LEFT, false, Modifiers::NONE)],
-        vec![],
-    ] {
-        lines.extend(rig.frame(events).1);
-    }
     let g = rig.s.a.editor.scene.animation.rig.graph_groups[0].id;
-    assert!(
-        lines.contains(&format!("operandi.graph.groupPortAdd group:{g} side:input")),
-        "{lines:?}"
+    let page = rig.s.a.schematic.page.unwrap();
+    let view = rig.s.a.schematic_page(page);
+    // A member's input on the input bank: an input port feeding it.
+    let a_in = PortRef::new(a.clone(), "pos.Y", Side::Input);
+    let lines = rig
+        .s
+        .a
+        .schematic_bank_drop(page, &view, (&a_in, g, true))
+        .expect("allowed");
+    assert_eq!(
+        lines,
+        [format!(
+            "operandi.graph.groupPortAdd group:{g} side:input feeds:{{{a}|pos.Y}}"
+        )]
     );
+    // On the output bank it's refused with the bank to use.
+    let err = rig
+        .s
+        .a
+        .schematic_bank_drop(page, &view, (&a_in, g, false))
+        .unwrap_err();
+    assert!(err.contains("input bank"), "{err}");
+    // An outside input on the output bank: an output port that will feed
+    // it, nothing inside feeding it yet.
+    let c_in = PortRef::new(c.clone(), "pos.X", Side::Input);
+    let lines = rig
+        .s
+        .a
+        .schematic_bank_drop(page, &view, (&c_in, g, false))
+        .expect("allowed");
+    assert_eq!(
+        lines,
+        [format!(
+            "operandi.graph.groupPortAdd group:{g} side:output targets:{{{c}|pos.X}}"
+        )]
+    );
+    rig.s.a.schematic_run(lines);
     let ports = &rig.s.a.editor.scene.animation.rig.graph_groups[0].ports;
-    assert_eq!(ports.len(), 1);
-    assert!(ports[0].name.is_empty() && ports[0].input);
-    let frame = rig.frame_rect(&a, &piece);
-    let none = bank_name(&mut rig, "none");
-    assert!(frame.contains(none) && none.x < frame.center().x);
+    assert_eq!(ports[0].targets, [format!("{c}|pos.X")]);
+    assert!(ports[0].source.is_none());
+}
+
+/// The group's worked-out output port for the piece's wire to `c`, and
+/// the rig wire's source and target.
+fn piece_port(rig: &mut Rig) -> (u64, String, String, String) {
+    let (piece, c) = (rig.piece_key(), rig.item(2));
+    let g = rig.s.a.editor.scene.animation.rig.graph_groups[0].id;
+    let page = rig.s.a.schematic.page.unwrap();
+    let view = rig.s.a.schematic_page(page);
+    let w = view
+        .schematic
+        .wires
+        .iter()
+        .find(|w| w.from == piece && w.to == c)
+        .expect("piece feeds c")
+        .clone();
+    let source = format!("{piece}|{}", w.from_port);
+    (g, source.clone(), format!("{c}|{}", w.to_port), source)
+}
+
+#[test]
+fn ng127e_a_cut_beside_a_group_port_keeps_the_port_with_its_other_side() {
+    use super::schematic_group_cuts::cut_plan;
+    use crate::node_canvas::model::{PortRef, Side};
+    use operandi_core::rigging::graph_groups;
+    for outside in [true, false] {
+        let mut rig = Rig::new();
+        let (a, piece) = (rig.item(0), rig.piece_key());
+        rig.group(&[a.clone(), piece.clone()]);
+        let (g, source, target, key) = piece_port(&mut rig);
+        let page = rig.s.a.schematic.page.unwrap();
+        let view = rig.s.a.schematic_page(page);
+        let scene = rig.s.a.editor.scene.clone();
+        let ports = |id: u64| Some(graph_groups::ports(&scene, &view.schematic, id));
+        let name = format!("out:{key}");
+        let (sp, tp) = (
+            source.split_once('|').unwrap(),
+            target.split_once('|').unwrap(),
+        );
+        let (from, to) = if outside {
+            (
+                PortRef::new(format!("group:{g}"), name, Side::Output),
+                PortRef::new(tp.0, tp.1, Side::Input),
+            )
+        } else {
+            (
+                PortRef::new(sp.0, sp.1, Side::Output),
+                PortRef::new(format!("group:{g}"), name, Side::Input),
+            )
+        };
+        let lines = cut_plan(&view.schematic, &ports, (&from, &to), (&source, &target));
+        assert!(!lines.is_empty());
+        rig.s.a.schematic_run(lines);
+        let model = rig.s.a.schematic_page(page).schematic;
+        assert!(
+            !model
+                .wires
+                .iter()
+                .any(|w| format!("{}|{}", w.from, w.from_port) == source),
+            "the rig wire is gone"
+        );
+        let kept = &rig.s.a.editor.scene.animation.rig.graph_groups[0].ports;
+        assert_eq!(kept.len(), 1, "the port stays");
+        if outside {
+            assert_eq!(kept[0].source.as_deref(), Some(source.as_str()));
+            assert!(kept[0].targets.is_empty());
+        } else {
+            assert!(kept[0].source.is_none());
+            assert_eq!(kept[0].targets, [target.clone()]);
+        }
+    }
 }
 
 #[test]

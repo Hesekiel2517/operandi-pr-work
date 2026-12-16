@@ -634,13 +634,14 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.graph.ungroup group:12"),
     script("operandi.graph.groupPortAdd", Items, "Adds a port to a group (node graph, NG-217).")
         .on_editor(
-            "Add a kept group port, one undo step: an input (with the member inputs it feeds, and the outside output wired to it, if any) or an output (with the member output that feeds it, if any). Graph data only: the rig's wires are added by their own commands.",
+            "Add a kept group port, one undo step: an input (with the member inputs it feeds, and the outside output wired to it, if any) or an output (with the member output that feeds it and the outside inputs it feeds, if any). Graph data only: the rig's wires are added by their own commands.",
             &[
             jreq("group", "string", "The group: group:<id> or its id."),
             jopt("side", "string", "input (the default) or output."),
-            jopt("name", "string", "The port's name (its channel by default)."),
+            jopt("name", "string", "The port's name; none: the name of the node it's wired to inside the group, else outside, else none."),
             jopt("source", "string", "The output it carries: node|channel (outside for an input, a member's for an output)."),
             jopt("feeds", "string", "An input's member inputs, node|channel, comma-separated."),
+            jopt("targets", "string", "An output's outside inputs, node|channel, comma-separated."),
         ],
             crate::rigging::graph_groups::run,
         )
@@ -665,9 +666,10 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
             jreq("group", "string", "The group: group:<id> or its id."),
             jreq("port", "string", "The port: #<id>, or a worked-out port's source node|channel."),
-            jopt("name", "string", "A new name."),
+            jopt("name", "string", "A new name; empty goes back to the name of what it's wired to."),
             jopt("source", "string", "The output it carries, node|channel; empty clears it."),
             jopt("feeds", "string", "An input's member inputs, node|channel, comma-separated (replaces the list)."),
+            jopt("targets", "string", "An output's outside inputs, node|channel, comma-separated (replaces the list)."),
             jopt("index", "integer", "Its new place among the ports on its side, from 0."),
         ],
             crate::rigging::graph_groups::run,

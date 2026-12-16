@@ -17,7 +17,7 @@ const UNUSED_FADE: f32 = 0.45;
 
 /// Bank `k` (0 inputs, 1 outputs) of frame `b` drawn at `r`, on screen;
 /// `None` when it has no depth.
-fn bank_rect(geo: &ScreenGeometry, b: &CanvasBox, r: Rect, k: usize) -> Option<Rect> {
+pub(crate) fn bank_rect(geo: &ScreenGeometry, b: &CanvasBox, r: Rect, k: usize) -> Option<Rect> {
     let zoom = geo.transform().zoom;
     let depth = b.banks?.depth[k] * zoom;
     if depth <= 0. {

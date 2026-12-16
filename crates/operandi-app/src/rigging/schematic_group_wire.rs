@@ -151,7 +151,7 @@ pub(super) fn drop_lines(
     if let (End::Node(_), End::Node(_)) = (&a, &b) {
         return None;
     }
-    Some(lines(scene, model, &a, &b).map(|l| folded("Wire", l)))
+    Some(lines(model, &a, &b).map(|l| folded("Wire", l)))
 }
 
 /// The rig line wiring output `source` into input `target` (node|port).
@@ -198,8 +198,49 @@ pub(super) fn fed_outside(
         .collect()
 }
 
+/// A wire from `from` let go on group `g`'s input bank (`input`) or
+/// output bank (NG-127e; Sylvain, 2026-12-16): a new port, wired to it.
+/// From outside, an output makes an input port and an input makes an
+/// output port; from a member, the other way round.
+pub(super) fn bank_drop(
+    scene: &Scene,
+    model: &Schematic,
+    (from, g, input): (&PortRef, u64, bool),
+    closed: &dyn Fn(u64) -> bool,
+) -> std::result::Result<Vec<String>, String> {
+    let ports: std::collections::BTreeMap<u64, Ports> = graph_groups::groups(scene)
+        .iter()
+        .map(|g| (g.id, graph_groups::ports(scene, model, g.id)))
+        .collect();
+    let shut = graph_groups::parse_key(&from.node.0).is_some_and(closed);
+    let a = end(&ports, from, shut).ok_or("Those two ports can't be wired")?;
+    let inner = a.scope(scene) == Some(g);
+    let slot = End::Slot {
+        g,
+        input,
+        inner: false,
+    };
+    if !inner && a.scope(scene) != slot.scope(scene) {
+        return Err(scope_reason(scene, model, &a, &slot));
+    }
+    let output = from.side == Side::Output;
+    // An outside output or a member input goes in by an input port.
+    let want = output != inner;
+    if want != input {
+        let bank = if want { "input" } else { "output" };
+        return Err(format!("Let go on the group's {bank} bank"));
+    }
+    let slot = End::Slot { g, input, inner };
+    let l = if output {
+        lines(model, &a, &slot)
+    } else {
+        lines(model, &slot, &a)
+    };
+    l.map(|l| folded("Wire", l))
+}
+
 /// A kept port's `groupPortSet` (a worked-out one is named by its source).
-fn set_line(g: u64, port: &PortView, args: &str) -> String {
+pub(super) fn set_line(g: u64, port: &PortView, args: &str) -> String {
     format!(
         "operandi.graph.groupPortSet group:{g} port:{{{}}} {args}",
         port.key
@@ -218,12 +259,7 @@ fn source_of(a: &End) -> std::result::Result<String, String> {
     }
 }
 
-fn lines(
-    scene: &Scene,
-    model: &Schematic,
-    a: &End,
-    b: &End,
-) -> std::result::Result<Vec<String>, String> {
+fn lines(model: &Schematic, a: &End, b: &End) -> std::result::Result<Vec<String>, String> {
     let mut out = vec![];
     // A new input port from a member's input (the wire is drawn from the
     // input, so the slot is the output end), NG-217.
@@ -263,14 +299,44 @@ fn lines(
         ));
         return Ok(out);
     }
-    // A closed group's OUT "+": what it carries comes from inside.
-    if let End::Slot {
-        input: false,
-        inner: false,
-        ..
-    } = a
+    // An outside input onto a closed group's OUT, or an open group's
+    // output bank: an output port that will feed it, with nothing inside
+    // feeding it yet (Sylvain, 2026-12-16).
+    if let (
+        End::Slot {
+            g,
+            input: false,
+            inner: false,
+        },
+        End::Node(target),
+    ) = (a, b)
     {
-        return Err("Open the group to pick what this output carries".into());
+        out.push(format!(
+            "operandi.graph.groupPortAdd group:{g} side:output targets:{{{target}}}"
+        ));
+        return Ok(out);
+    }
+    // An output port nothing inside feeds yet takes one more outside
+    // input.
+    if let (
+        End::Port {
+            g,
+            port,
+            inner: false,
+        },
+        End::Node(target),
+    ) = (a, b)
+        && !port.input
+        && port.source.is_none()
+    {
+        let mut targets = port.targets.clone();
+        targets.push(target.clone());
+        out.push(set_line(
+            *g,
+            port,
+            &format!("targets:{{{}}}", targets.join(",")),
+        ));
+        return Ok(out);
     }
     let source = source_of(a)?;
     match b {
@@ -299,11 +365,11 @@ fn lines(
             port,
             inner: true,
         } if !port.input => {
-            let targets = fed_outside(scene, model, *g, port);
+            let targets = &port.targets;
             if let Some(old) = &port.source {
                 out.extend(unwire(model, old, &targets));
             }
-            for t in &targets {
+            for t in targets {
                 out.push(connect(model, &source, t)?);
             }
             if port.kept.is_some() || targets.is_empty() {
@@ -336,6 +402,24 @@ fn lines(
 }
 
 impl Operandi {
+    /// A wire from `from` let go on group `g`'s input or output bank
+    /// (`bank_drop`).
+    pub(super) fn schematic_bank_drop(
+        &self,
+        page: operandi_core::schematic_pages::PageId,
+        view: &operandi_core::schematic_pages::PageView,
+        (from, g, input): (&PortRef, u64, bool),
+    ) -> std::result::Result<Vec<String>, String> {
+        let scene = &self.editor.scene;
+        let closed = |g: u64| match page {
+            operandi_core::schematic_pages::PageId::Saved(ws) => {
+                graph_groups::group(scene, g).is_some_and(|g| g.closed.contains(&ws))
+            }
+            _ => false,
+        };
+        bank_drop(scene, &view.schematic, (from, g, input), &closed)
+    }
+
     /// A wire dropped between `out` and `inp` on `page`, when groups are
     /// involved (`drop_lines`).
     pub(super) fn schematic_group_wire(

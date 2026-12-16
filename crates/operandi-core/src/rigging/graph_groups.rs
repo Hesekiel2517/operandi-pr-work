@@ -66,6 +66,10 @@ pub struct GroupPort {
     /// its own value (NG-56) while nothing is wired to it from outside.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub feeds: Vec<String>,
+    /// An output's outside inputs, `node|channel`: the ones it feeds once
+    /// a member feeds it, kept while nothing does (Sylvain, 2026-12-16).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub targets: Vec<String>,
 }
 
 /// A group's key: `group:<id>` (NG-10).
@@ -135,6 +139,9 @@ pub struct PortView {
     /// An input's member inputs: the ones wired from its source, and a
     /// kept port's own `feeds`.
     pub feeds: Vec<String>,
+    /// An output's outside inputs: the ones wired from its source, and a
+    /// kept port's own `targets`.
+    pub targets: Vec<String>,
     /// Something inside uses it (NG-128a): an input feeds a member, an
     /// output is fed by one.
     pub used: bool,
@@ -182,6 +189,7 @@ pub fn ports(scene: &Scene, model: &rig_schematic::Schematic, id: u64) -> Ports 
             input: p.input,
             source: p.source.clone(),
             feeds: p.feeds.iter().filter(|f| within(f)).cloned().collect(),
+            targets: p.targets.iter().filter(|t| !within(t)).cloned().collect(),
             used: false,
         };
         if p.input {
@@ -214,8 +222,13 @@ pub fn ports(scene: &Scene, model: &rig_schematic::Schematic, id: u64) -> Ports 
                 list.len() - 1
             }
         };
-        if input && !list[i].feeds.contains(&target) {
-            list[i].feeds.push(target);
+        let ends = if input {
+            &mut list[i].feeds
+        } else {
+            &mut list[i].targets
+        };
+        if !ends.contains(&target) {
+            ends.push(target);
         }
     }
     for p in &mut out.inputs {
@@ -224,22 +237,12 @@ pub fn ports(scene: &Scene, model: &rig_schematic::Schematic, id: u64) -> Ports 
     for p in &mut out.outputs {
         p.used = p.source.as_deref().is_some_and(within);
     }
-    // An output's outside ends: the inputs its source feeds out there.
-    let outside = |source: &str| -> Vec<String> {
-        model
-            .wires
-            .iter()
-            .filter(|w| format!("{}|{}", w.from, w.from_port) == source)
-            .filter(|w| !inside(scene, &w.to, id))
-            .map(|w| format!("{}|{}", w.to, w.to_port))
-            .collect()
-    };
     for p in out.inputs.iter_mut() {
         let outer: Vec<String> = p.source.iter().cloned().collect();
         p.label = port_label(model, p, &outer);
     }
     for p in out.outputs.iter_mut() {
-        let outer = p.source.as_deref().map(outside).unwrap_or_default();
+        let outer = p.targets.clone();
         p.label = port_label(model, p, &outer);
     }
     distinct(&mut out.inputs);
@@ -637,6 +640,7 @@ fn port_json(p: &PortView) -> Value {
         "renamed": p.name.is_some(),
         "source": p.source,
         "feeds": p.feeds,
+        "targets": p.targets,
         "used": p.used,
     })
 }

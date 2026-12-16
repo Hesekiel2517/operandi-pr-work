@@ -413,14 +413,20 @@ sizes are *provisional* and belong to the theme, not to this page.
   bank is as deep as the longest name plus room for its two dots, and
   members never sit in it; between a bank and the members there is at
   least twice a wire's least reach out of a port, so a wire from the bank
-  to a member bends once instead of folding into a Z. Under the frame,
-  **IN** (left) and **OUT** (right) "+" buttons work like a node's
-  (NG-178a): click one to make a port on that side with nothing wired
-  (`none`, until it's wired), or drag a member's port onto one to make a
-  group port for it. A closed group shows the same two
-  buttons under it while the pointer is over it; drop a wire from
-  outside on its IN to make an input port (its OUT asks to open the
-  group, since what an output carries comes from inside).
+  to a member bends once instead of folding into a Z. A side with no
+  ports still has its bank, at least 20 points deep. A wire let go on a
+  bank's background makes a port there and wires it: an outside output
+  or a member's input on the input bank, a member's output or an outside
+  input on the output bank (a wire on the wrong bank is refused, naming
+  the bank to use). A port may be wired outside only, inside only, or
+  both; the rig has a wire only when both sides are there, and the wires
+  of a one-sided port are drawn from its record. Cutting a stretch beside
+  a port takes away only that side; the port stays, with the other side,
+  until the user removes it. An open group has no IN / OUT buttons; a
+  closed group shows **IN** (left) and **OUT** (right) "+" buttons under
+  it while the pointer is over it, which take wires like the banks
+  (NG-178a), and a click on one makes a port on that side with nothing
+  wired (`none`, until it's wired).
 - **NG-128a** **Removing an unused port** (Sylvain, 2026-12-13). On an
   open group, a port that **nothing inside uses any more** (an input that
   feeds no member, an output that no member feeds) shows a small round
