@@ -1,6 +1,5 @@
 //! LightWave object (.lwo) import: LWO2 (LightWave 6 and later), the
-//! older LWOB/LWLO (LightWave 5) and the geometry of LWO3 (LightWave 2015
-//! and later).
+//! older LWOB/LWLO (LightWave 5) and LWO3 (including Standard and Principled surfaces).
 //!
 //! The reading follows the public LightWave object file format
 //! documents (an IFF `FORM` of big-endian chunks). It is a general
@@ -38,8 +37,10 @@
 //! Provisional (no spec; recorded in docs/SPECIFICATION_QUESTIONS.md,
 //! LWO-Q01..Q05): LightWave colours are read as sRGB; the surface values'
 //! mapping to the physically based material is approximate; image
-//! layers are stacked in ordinal order with the first at the bottom; an
-//! LWO3 file's surfaces come in as names only.
+//! layers are stacked in ordinal order with the first at the bottom; LWO3
+//! static node values are read in linear space (see lwo/lwo3.rs).
+
+mod lwo3;
 use super::{UV_MAP, finish_mesh, gltf_io};
 use crate::materialx::import::{Img, Src, gltf_surface, surface_preset};
 use crate::shader_tree::BlendMode;
@@ -317,6 +318,8 @@ impl Default for Surf {
 struct File {
     layers: Vec<Layer>,
     surfaces: BTreeMap<String, Surf>,
+    /// Unmodified FORM SURF bodies, keyed like the smoothing settings.
+    modern: BTreeMap<String, Vec<u8>>,
     /// Surface names in file order.
     surface_order: Vec<String>,
     clips: BTreeMap<u32, String>,
@@ -426,6 +429,13 @@ fn parse_lwo2(body: &[u8], kind: Flavour, file: &mut File) -> Result<()> {
                 }
             }
             b"VMAP" | b"VMAD" => read_map(file, &mut r, &id == b"VMAD")?,
+            b"FORM" if kind == Flavour::Lwo3 => match &r.id()? {
+                b"SURF" => lwo3::read(&data[4..], file)?,
+                other => {
+                    file.notes
+                        .insert(format!("LWO3 {} form left out", id_text(other)));
+                }
+            },
             b"CLIP" => read_clip(file, &mut r, kind)?,
             b"SURF" => {
                 let name = r.s0()?;
@@ -532,6 +542,9 @@ fn read_map(file: &mut File, r: &mut Rd<'_>, corner: bool) -> Result<()> {
     let points = layer.points.len();
     let latest = layer.latest.clone();
     let map = layer.map(kind, name, dim);
+    if map.dim != dim {
+        return Err("Inconsistent LightWave vertex map dimensions".into());
+    }
     while !r.done() {
         let v = r.vx()?;
         let poly = if corner { Some(r.vx()? as usize) } else { None };
@@ -914,6 +927,10 @@ pub(super) fn add_object(
     let mut found_pictures: BTreeMap<u32, Option<PathBuf>> = BTreeMap::new();
     // Material groups, in the file's surface order.
     for name in file.surface_order.clone() {
+        if let Some(data) = file.modern.get(&name) {
+            lwo3::install(scene, &name, data, &mut file.notes)?;
+            continue;
+        }
         let surf = file.surfaces[&name].clone();
         surface(
             scene,
@@ -1142,6 +1159,28 @@ impl Maps<'_> {
             .collect()
     }
 
+    // A VMAD seam overrides only this polygon's corner. The same handedness
+    // change as the positions applies, without translating by the layer pivot.
+    fn add_normals(&self, mesh: &mut Mesh, map: &VMap, label: String) {
+        let rows: Vec<crate::NormalRow> = self
+            .corner_rows(map)
+            .into_iter()
+            .map(|row| {
+                row.into_iter()
+                    .map(|value| {
+                        value.and_then(|v| point(DVec3::from_slice(&v), self.turn).try_normalize())
+                    })
+                    .collect()
+            })
+            .collect();
+        if rows.iter().any(|r| r.iter().any(|v| v.is_some())) {
+            if !mesh.attributes.corner_normals.contains_key(&label) {
+                mesh.attributes.normal_map_order.push(label.clone());
+            }
+            mesh.attributes.corner_normals.insert(label, rows);
+        }
+    }
+
     /// Adds the layer's UV, weight, selection, morph and colour maps to
     /// `mesh`, with a note for everything left out.
     fn add(&self, mesh: &mut Mesh, notes: &mut BTreeSet<String>) {
@@ -1258,11 +1297,7 @@ impl Maps<'_> {
                         mesh.attributes.corner_colors.insert(label, rows);
                     }
                 }
-                b"NORM" => {
-                    notes.insert(format!(
-                        "{name}: vertex normal map '{label}' left out (normals come from smoothing)"
-                    ));
-                }
+                b"NORM" if map.dim == 3 => self.add_normals(mesh, map, label),
                 _ => {
                     notes.insert(format!("{name}: {} map '{label}' left out", id_text(kind)));
                 }

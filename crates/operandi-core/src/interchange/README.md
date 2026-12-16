@@ -20,6 +20,12 @@ separate [`operandi-usd`](../../../operandi-usd/README.md) crate.
   builds packed meshes directly), `stl.rs`, `ply.rs`, `gltf_*.rs`,
   `fbx.rs` / `fbx_write.rs`, `abc.rs`, `threemf.rs` + `zip.rs`,
   `lwo.rs` / `lwo_write.rs`, `lws.rs`, `geo.rs`, `svg.rs`.
+- `lwo/lwo3.rs` reads nested FORM SURF records. Follow NNME references from
+  the Surface input, since unused nodes can precede the active material.
+  `lwo/lwo3/channels.rs` maps static values to OpenPBR. Material group tags
+  `LWO3.SURF.v1.<part>` hold the original SURF body after its type ID in
+  zero-based numeric order, each part base64-encoded separately. Treat the
+  bytes as opaque source data. The LWO2 writer does not use them.
 - CAD export: `cad.rs` (shared exact surfaces), `step.rs`, `iges.rs`.
 
 ## Adding a format
