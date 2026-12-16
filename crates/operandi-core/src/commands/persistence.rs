@@ -2254,6 +2254,16 @@ fn settle_document(
     // CHL-70: old item-extras user channels join the rig's user channels.
     crate::rigging::rig_user_adopt::adopt_item_extras_channels(&mut scene);
     scene.validate()?;
+    // SK-01 Setup mode isn't saved, but a character rig's Setup context
+    // is, and rig commands keep the two in step (`setup_step`): a scene
+    // saved with a rig in Setup reopens in Setup, in the pose it was saved
+    // in (#1518; PROVISIONAL SKQ-1).
+    scene.animation.setup = scene
+        .animation
+        .rig
+        .characters
+        .iter()
+        .any(|rig| rig.context.is_setup());
     // TK-42: a reopened scene shows its curves at the saved time; edits
     // that were never keyed don't survive closing it.
     let now = scene.time.current;

@@ -12077,3 +12077,17 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **DX-43-Q1/Q2** (hidden or locked polygons in a selection; other axes and
   offsets) stay open as the addendum lists them.
 
+
+## Bug batch 2026-12-16-a
+
+- **#1517 (provisional):** Set Mesh Data with polygons and Set Point Cloud
+  replace the whole mesh, so they drop the item's locked and hidden sets
+  (they numbered the old elements, like the UV maps and selection that
+  already went). Points alone keep them. Alternative: refuse the script
+  while anything is locked or hidden.
+- **SKQ-1 (provisional, #1518):** Setup mode stays unsaved (SK-01), but it
+  follows the character rigs' saved context: a scene with a rig in a Setup
+  context reopens in Setup, in the pose it was saved in. New Rig now turns
+  Setup on with its context too, as every other rig edit already did. A
+  scene with no rig, saved with Setup turned on by hand, still reopens
+  animated.
