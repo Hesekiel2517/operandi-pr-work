@@ -132,14 +132,28 @@ impl Operandi {
 
     /// Write the committed scene (live tool previews are not exported).
     pub(crate) fn export_to(&mut self, path: PathBuf, format: ExportFormat) -> bool {
+        self.export_chosen_to(path, format, None, false)
+    }
+
+    /// Export, or with `items` only those items (`local`: each in its own
+    /// coordinates; interchange/export_items.rs).
+    pub(crate) fn export_chosen_to(
+        &mut self,
+        path: PathBuf,
+        format: ExportFormat,
+        items: Option<&[u64]>,
+        local: bool,
+    ) -> bool {
         interchange::set_file_info(self.defaults_preferences.file_info());
-        match interchange::export(
-            &path,
-            &self
-                .editor
-                .evaluated(operandi_core::evaluate::Purpose::Final),
-            format,
-        ) {
+        let scene = self
+            .editor
+            .evaluated(operandi_core::evaluate::Purpose::Final);
+        let scene = match items {
+            Some(ids) => interchange::export_items::only_items(&scene, ids, local)
+                .map(std::borrow::Cow::Owned),
+            None => Ok(scene),
+        };
+        match scene.and_then(|scene| interchange::export(&path, &scene, format)) {
             Ok(report) => {
                 let file = path
                     .file_name()

@@ -21,6 +21,7 @@ mod bvh;
 mod cad;
 #[cfg(test)]
 mod cad_tests;
+pub mod export_items;
 mod fbx;
 mod fbx_write;
 mod geo;

@@ -1901,10 +1901,28 @@ fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange
             ..before.clone()
         });
     }
-    let result = interchange::export(path, &e.evaluated(crate::evaluate::Purpose::Final), format)
-        .map_err(|err| format!("Export {}: {err}", path.display()));
+    let result = export_chosen(e, a).and_then(|scene| {
+        interchange::export(path, &scene, format)
+            .map_err(|err| format!("Export {}: {err}", path.display()))
+    });
     interchange::set_io_options(before);
     result
+}
+
+/// The evaluated scene, cut down to `items:` (with `local:`) when given.
+fn export_chosen<'e>(
+    e: &'e Editor,
+    a: &Map<String, Value>,
+) -> Result<std::borrow::Cow<'e, crate::Scene>> {
+    use crate::interchange::export_items;
+    let scene = e.evaluated(crate::evaluate::Purpose::Final);
+    let local = opt_bool(a, "local")?.unwrap_or(false);
+    match opt_str(a, "items")? {
+        Some(text) => export_items::only_items(&scene, &export_items::parse_ids(text)?, local)
+            .map(std::borrow::Cow::Owned),
+        None if local => Err("local:true needs items:".into()),
+        None => Ok(scene),
+    }
 }
 
 /// operandi.nodeMaterial.setDefault's graph, exposed input and value text,

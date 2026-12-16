@@ -196,14 +196,20 @@ def import_file(path):
     return sorted(_item_ids() - before)
 
 
-def export_file(path, format=None):
+def export_file(path, format=None, items=None, local=False):
     """Writes the scene to an interchange file as File > Export does (the
     format from format, e.g. "obj", "glb", "fbx", "usd", or from the
     file's extension). The document keeps its own file name and saved
-    state."""
+    state. With items (a list of item ids) only those items are written,
+    in that order; local=True writes each in its own coordinates (no
+    parent, no placement)."""
     args = {"filename": str(path)}
     if format is not None:
         args["format"] = format
+    if items is not None:
+        args["items"] = ",".join(str(int(i)) for i in items)
+    if local:
+        args["local"] = True
     run("scene.saveAs", **args)
 
 

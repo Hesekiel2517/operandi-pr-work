@@ -573,3 +573,29 @@ default = 2.0
     assert_eq!(y(&e), 3.0, "lifted by the default 2 m");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn export_file_writes_only_the_chosen_items() {
+    let (mut e, first) = triangle();
+    let dir = std::env::temp_dir().join(format!("operandi-chosen-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("chosen.obj");
+    let code = format!(
+        "import operandi
+second = operandi.create_item('mesh', name='Second', position=(5, 0, 0))
+operandi.mesh_set([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [[0, 1, 2, 3]], item=second)
+operandi.export_file(r'{}', items=[second], local=True)",
+        path.display()
+    );
+    ok(&mut e, &code);
+    let obj = std::fs::read_to_string(&path).unwrap();
+    // Only the quad, at its own origin: the triangle and the move are left out.
+    assert_eq!(
+        obj.lines().filter(|l| l.starts_with("v ")).count(),
+        4,
+        "{obj}"
+    );
+    assert!(!obj.lines().any(|l| l.starts_with("v 5")), "{obj}");
+    assert!(e.scene.item(first).is_some());
+    std::fs::remove_dir_all(dir).unwrap();
+}
