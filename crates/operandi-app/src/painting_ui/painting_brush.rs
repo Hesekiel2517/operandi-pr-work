@@ -2824,7 +2824,8 @@ fn text_tip_rows(ui: &mut Ui, tips: &Brush, lines: &mut Vec<String>) {
         let mut text = ui
             .data(|d| d.get_temp::<String>(draft))
             .unwrap_or_else(|| t.text.clone());
-        let edit = ui.add(egui::TextEdit::singleline(&mut text).id(draft.with("field")));
+        let edit =
+            ui.add(crate::controls::field_edit::singleline(&mut text).id(draft.with("field")));
         crate::numeric_tab::register(ui, &edit, Some(&text));
         if edit.lost_focus() {
             ui.data_mut(|d| d.remove::<String>(draft));

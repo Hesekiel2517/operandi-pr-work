@@ -1725,7 +1725,9 @@ fn snap_types_section(
                 let mut add = false;
                 rows::row(ui, "Name", |ui| {
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        let edit = ui.add(egui::TextEdit::singleline(naming).desired_width(120.));
+                        let edit = ui.add(
+                            crate::controls::field_edit::singleline(naming).desired_width(120.),
+                        );
                         text_editors.insert(edit.id);
                         crate::numeric_tab::register(ui, &edit, Some(naming.as_str()));
                         add = ui.button("Add").clicked()

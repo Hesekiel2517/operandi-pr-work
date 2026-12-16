@@ -1875,7 +1875,7 @@ impl Operandi {
             let mut t = slot.clone().unwrap_or_else(|| shown(list));
             let r = ui.gated(
                 crate::unavailable::unless(has, "Select keys first"),
-                egui::TextEdit::singleline(&mut t).desired_width(64.),
+                crate::controls::field_edit::singleline(&mut t).desired_width(64.),
             );
             self.text_editors.insert(r.id);
             crate::numeric_tab::register(ui, &r, Some(&t));
