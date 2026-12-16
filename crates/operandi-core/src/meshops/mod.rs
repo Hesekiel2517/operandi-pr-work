@@ -35,7 +35,6 @@ pub(crate) mod meshop_cdt;
 pub(crate) mod meshop_chamfer_edit;
 pub mod meshop_channels;
 pub mod meshop_conditional_loop;
-pub(crate) mod meshop_create_polygons;
 pub(crate) mod meshop_create_uv_map;
 pub(crate) mod meshop_create_vertex_map;
 pub(crate) mod meshop_curve_boolean;

@@ -976,8 +976,6 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "uvrect.meshop.item" | "uvfit.meshop.item" | "vertexmaptransfer" => "tree-uv-map",
         "vert.bevel.item" => "vertex-bevel",
         "vert.extrude.item" => "vertex-extrude",
-        // Create Polygons (meshops-full-pass 12-16), borrowed icon.
-        "pmodel.createPolygons" => "vertex-make-polygon",
         "pmodel.createVertex" => "vertex-create",
         "vert.merge.item" => "vertex-merge",
         "vert.split.meshop.item" => "vertex-tear",
