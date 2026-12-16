@@ -12181,7 +12181,7 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
 
 - EFX-01..03 built for Transform, Rotation, Bend, Twist and Magnet: the
   effector item holds its kind, its own Enable and every shaping setting
-  (native version 139); the operator's form is its Influence only (no
+  (native version 141); the operator's form is its Influence only (no
   effector picker, no Select Effector button: its Mesh Ops row selects it).
   Settings given to a step by name (older files, `meshop.set`) wait in
   its `effectorSettings` value and move onto the effector at open and

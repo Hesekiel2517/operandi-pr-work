@@ -83,7 +83,7 @@ impl Operandi {
                 ui.put(
                     field_rect,
                     // UIC-90: the value reads from the left, unit after it.
-                    TextEdit::singleline(text)
+                    crate::controls::field_edit::singleline(text)
                         .horizontal_align(Align::LEFT)
                         .id_salt(key),
                 )

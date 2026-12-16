@@ -199,12 +199,23 @@ instead.
 **Display > Colors** lists every color you can change. The **Scheme** menu
 swaps in a whole set at once: **Steel** (the default), **Slate Blue**,
 **Fog**, **Classic Grey**, **Gradient Sky**, **Charcoal**, **Midnight** and
-**None More Black** recolor the whole interface. **Hazy Gray** and
-**Pewter** recolor only the 3D views (Perspective, Top/Front/Side and UV
-alike): a light background with a black grid,
-plus their own wire, selection, handle, rollover and topology colors. The
-panels keep their default colors with these two. **Save to Scheme…**,
+**None More Black** recolor the whole interface. **Hazy Gray** gives every
+3D view (Perspective, Top/Front/Side and UV alike) a light blue-grey
+background with a black grid, plus its own wire, selection, handle,
+rollover and topology colors, and pairs it with a classic interface:
+mid-grey panels and light blue-grey lists with black names. **Pewter**
+gives the views a neutral grey background and keeps the default panels. **Save to Scheme…**,
 **Export…** and **Import…** keep and share your own sets.
+
+To find one color quickly, type in the **Filter colors** field above the
+list. The list keeps only the colors whose name or section has every word
+you typed, in any order and ignoring capitals: `curves` finds **Curves**,
+`handles` shows the whole Handles section, and `fill sel` finds
+**Selection Fill**. Folded sections open while they hold a match. The **×**
+in the field (or deleting the text) brings the whole list back.
+**Reset Section** shows only while a section's every color is listed, so
+it never resets colors you can't see. The field starts empty each time
+Preferences opens.
 
 ## Color Management
 

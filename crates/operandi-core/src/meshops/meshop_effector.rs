@@ -141,7 +141,7 @@ pub struct Effector {
     pub enabled: bool,
     /// EFX-03: the settings that shape the deformation (Bend's Axis,
     /// Angle ...), by their saved names; one left out is at its default.
-    /// Native version 139 (meshop_effector_settings.rs).
+    /// Native version 141 (meshop_effector_settings.rs).
     #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub settings: serde_json::Map<String, serde_json::Value>,
 }

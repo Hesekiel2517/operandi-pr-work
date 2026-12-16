@@ -216,8 +216,8 @@ fn deformation_mode_saves_and_the_move_reads_in_the_mesh_s_space() {
     );
     let saved = persistence::encode(&e.scene).unwrap();
     let doc: Value = serde_json::from_slice(&saved).unwrap();
-    // 139: the effector holds its settings (EFX-01).
-    assert_eq!(doc["version"], 139);
+    // 141: the effector holds its settings (EFX-01).
+    assert_eq!(doc["version"], 141);
     let back = persistence::decode(&saved).unwrap();
     let settings = back.item(fx).unwrap().common.effector.as_deref().unwrap();
     assert_eq!(settings.mode, meshop_effector::DeformationMode::Local);
@@ -236,10 +236,10 @@ fn deformation_mode_saves_and_the_move_reads_in_the_mesh_s_space() {
     near(&ok(&e, id), |p| p + local);
     // An older reader refuses the effector's settings cleanly.
     let mut old = doc.clone();
-    old["version"] = 138.into();
+    old["version"] = 140.into();
     let err = persistence::decode(&serde_json::to_vec(&old).unwrap()).unwrap_err();
     assert!(
-        err.contains("Effector settings require native version 139"),
+        err.contains("Effector settings require native version 141"),
         "{err}"
     );
 }

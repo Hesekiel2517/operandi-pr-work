@@ -541,7 +541,7 @@ impl Operandi {
         });
         if self.preset_browser.search_open {
             let field = ui.add(
-                TextEdit::singleline(&mut self.preset_browser.search)
+                crate::controls::field_edit::singleline(&mut self.preset_browser.search)
                     .hint_text("Search")
                     .id_salt("preset-browser-search")
                     .desired_width(f32::INFINITY),

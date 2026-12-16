@@ -741,7 +741,7 @@ impl Operandi {
         });
         ui.horizontal(|ui| {
             let search = ui.add(
-                egui::TextEdit::singleline(&mut self.input_map_ui.search)
+                crate::controls::field_edit::singleline(&mut self.input_map_ui.search)
                     .hint_text("Search actions or keys (e.g. Shift+X)")
                     .desired_width(260.),
             );

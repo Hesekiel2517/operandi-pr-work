@@ -152,7 +152,7 @@ fn one_effector_shapes_every_mesh_it_drives() {
 
 /// EFX-01: a file saved before the settings moved (version 136: settings
 /// on the step, an effector item without them) opens with the settings on
-/// the effector and the same shape; saved again it needs 139.
+/// the effector and the same shape; saved again it needs 141.
 #[test]
 fn an_older_effector_step_opens_with_its_settings_on_the_effector() {
     let (mut e, id) = with_base(cube());
@@ -180,7 +180,7 @@ fn an_older_effector_step_opens_with_its_settings_on_the_effector() {
     assert!(step_values(&back, op).get("range").is_none());
     assert_eq!(ok(&back, id), want, "the same shape");
     let saved: Value = serde_json::from_slice(&persistence::encode(&back.scene).unwrap()).unwrap();
-    assert_eq!(saved["version"], 139);
+    assert_eq!(saved["version"], 141);
 }
 
 /// EFX-03: the effector's settings are its channels (`effector.angle`),

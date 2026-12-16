@@ -1169,7 +1169,7 @@ impl Operandi {
         let draft = &mut self.sculpt.new_map;
         ui.horizontal(|ui| {
             crate::option_row::label(ui, "Name");
-            let r = ui.text_edit_singleline(&mut draft.name);
+            let r = crate::controls::field_edit::add_singleline(ui, &mut draft.name);
             self.toolbox_rects
                 .insert("New Weight Map Name".into(), r.rect);
         });

@@ -23,11 +23,11 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // main's 97 (stack rows), 99 (generators) and 100.
 const CURRENT_VERSION: u32 = EFFECTOR_SETTINGS_VERSION;
 
-/// Version 139: an effector item's own Enable and settings
+/// Version 141: an effector item's own Enable and settings
 /// (`Effector::kind`, `enabled`, `settings`; meshop_effector_settings.rs,
 /// EFX-01..03). Older builds refuse the unknown fields; a scene without
 /// any keeps its older number.
-const EFFECTOR_SETTINGS_VERSION: u32 = 139;
+const EFFECTOR_SETTINGS_VERSION: u32 = 141;
 
 fn has_effector_settings(scene: &Scene) -> bool {
     scene.items.iter().any(|i| {
@@ -36,6 +36,29 @@ fn has_effector_settings(scene: &Scene) -> bool {
             .as_deref()
             .is_some_and(|e| !e.kind.is_empty() || !e.enabled || !e.settings.is_empty())
     })
+}
+
+/// Version 140: kept group ports (`GraphGroup::ports`,
+/// graph_group_ports.rs, NG-217). Older builds refuse the unknown field;
+/// a scene without any keeps its older number.
+const GROUP_PORTS_VERSION: u32 = 140;
+
+fn has_group_ports(scene: &Scene) -> bool {
+    scene
+        .animation
+        .rig
+        .graph_groups
+        .iter()
+        .any(|g| !g.ports.is_empty())
+}
+
+/// Version 139: groups on the rig (`Rig::graph_groups`, graph_groups.rs,
+/// NG-53). Older builds refuse the unknown field; a scene without any
+/// keeps its older number.
+const GRAPH_GROUPS_VERSION: u32 = 139;
+
+fn has_graph_groups(scene: &Scene) -> bool {
+    !scene.animation.rig.graph_groups.is_empty()
 }
 
 /// Version 138: a scene's OCIO config other than Standard (RP-01,
@@ -1539,8 +1562,10 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 41] = [
+    let checks: [(VersionCheck, u32); 43] = [
         (has_effector_settings, EFFECTOR_SETTINGS_VERSION),
+        (has_group_ports, GROUP_PORTS_VERSION),
+        (has_graph_groups, GRAPH_GROUPS_VERSION),
         (has_ocio_config, OCIO_CONFIG_VERSION),
         (has_image_colorspaces, IMAGE_COLORSPACE_VERSION),
         (has_effector_items, EFFECTOR_ITEMS_VERSION),
@@ -2379,6 +2404,16 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < GROUP_PORTS_VERSION && has_group_ports(&doc.scene) {
+        return Err(format!(
+            "Group ports require native version {GROUP_PORTS_VERSION}"
+        ));
+    }
+    if doc.version < GRAPH_GROUPS_VERSION && has_graph_groups(&doc.scene) {
+        return Err(format!(
+            "Groups require native version {GRAPH_GROUPS_VERSION}"
+        ));
+    }
     if doc.version < OCIO_CONFIG_VERSION && has_ocio_config(&doc.scene) {
         return Err(format!(
             "A scene's OCIO config requires native version {OCIO_CONFIG_VERSION}"
