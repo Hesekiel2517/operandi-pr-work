@@ -1111,8 +1111,8 @@ all-off defaults is upgraded once.
 Spec: specifications/backdrop-2026-11-04 (BD-01..BD-52). The spec's own open
 questions BD-Q01..Q17 are built with these defaults, each easy to change:
 
-- BD-Q01: clicking a picture in a viewport never selects it and passes
-  through to meshes; select Backdrops in the Items list.
+- BD-Q01 (updated for #1455): in Item mode, a viewport click that misses
+  the other items can select a visible Backdrop.
 - BD-Q03 (answered v2): Auto Fit for Back, Bottom and Left uses the smallest Z, Y, X face.
 - BD-Q04: Auto Fit resets the out-of-plane scale to 1 (answered v2,
   BD-33). Box (BD-61, 2026-11-09, provisional): the combined box of the
