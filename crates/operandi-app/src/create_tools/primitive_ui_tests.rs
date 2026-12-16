@@ -264,8 +264,9 @@ fn m16_shared_numeric_radius_bounds_resolution_and_invalid_input() {
         assert_eq!(p.radial.unwrap().radius.x, 2.);
         assert_eq!(p.position.x + p.radial.unwrap().radius.x, 2.);
         let scene = a.editor.scene.clone();
+        // A negative Radius is valid: it mirrors the shape (research
+        // 2026-12-16, `signed_radius`).
         for (key, text) in [
-            ("radius1", "-2 m"),
             ("radius0", "nan"),
             ("radial_sides", "8.5"),
             ("radial_segments", "0"),
