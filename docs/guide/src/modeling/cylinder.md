@@ -7,7 +7,10 @@
 
 ## How to use
 
-1. Make sure the mesh you want to add to is selected in the **Items list**.
+1. Select the mesh you want to add to in the **Items list**. With no
+   mesh selected, the shape goes into the mesh you selected last. If
+   there is none, a new **Mesh** item appears to hold it; drop the tool
+   without drawing and that empty mesh goes away again.
 2. Click **Cylinder** in the **Primitives** section of the **Create** tool tab.
 3. Drag in the **3D view**. The drag draws the cylinder's base flat on the
    **Work Plane**, from where you press to where you let go.
@@ -66,6 +69,9 @@ Rows in grey aren't available yet; they show their value only. They are **Edge W
 
 ## Tips
 
+- With the **Radius** link set to **Relative**, a radius can stay at zero
+  while the others keep changing. With **Proportional**, dragging past
+  zero grows the cylinder again in its original proportions.
 - **Top Cap** set to **None** leaves that end open, for a pipe or a cup.
 - Right-drag in the **3D view**, away from the handles: left and right change **Sides**, up and down change **Segments**.
 

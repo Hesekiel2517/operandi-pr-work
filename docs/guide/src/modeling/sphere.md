@@ -7,7 +7,10 @@
 
 ## How to use
 
-1. Make sure the mesh you want to add to is selected in the **Items list**.
+1. Select the mesh you want to add to in the **Items list**. With no
+   mesh selected, the shape goes into the mesh you selected last. If
+   there is none, a new **Mesh** item appears to hold it; drop the tool
+   without drawing and that empty mesh goes away again.
 2. Click **Sphere** in the **Primitives** section of the **Create** tool tab.
 3. Drag in the **3D view**. The drag draws the sphere's base flat on the
    **Work Plane**, from where you press to where you let go.
@@ -64,6 +67,9 @@ size.
 
 ## Tips
 
+- With the **Radius** link set to **Relative**, a radius can stay at zero
+  while the others keep changing. With **Proportional**, dragging past
+  zero grows the sphere again in its original proportions.
 - A **Quad Ball** is a cage for subdivision, so it's a little bigger
   than its **Radius**: subdivided, it comes out close to that size. At
   Level 0 it's a plain cube; higher levels sit closer to the **Radius**.
