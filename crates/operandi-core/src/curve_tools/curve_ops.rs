@@ -13,7 +13,7 @@
 //! offer the Sweep's and Clone's groups.
 use crate::curves::{CurveKind, bezier_points};
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, OpNote, Typed, TypedOp};
-use crate::meshops::meshop_clone_effector::{EffectorRows, SCALE_PIVOTS};
+use crate::meshops::meshop_clone_effector::{EffectorRows, PivotRow, SCALE_PIVOTS};
 use crate::path_tools::{PathKind, PathStretch, PathTool, Piece, ScalePivot};
 use crate::{Face, Mesh, PolygonRepresentation, Result};
 use glam::{DVec2, DVec3};
@@ -324,61 +324,20 @@ pub struct PathOp {
     pub curves: String,
     /// The clone effector's rows (Curve Clone, Pen Clone; clone-family
     /// settings list, research efb9744), as on the other clone ops
-    /// (`meshop_clone_effector`). Vertex Only and Scale Pivot work; the
-    /// rest are saved only (MFP-Q9d). Scenes saved before them read as
-    /// they were built: polygons, Bottom.
+    /// (`meshop_clone_effector`). Scenes saved before them read as they
+    /// were built: polygons, Bottom.
     #[serde(default, rename = "vertexOnly")]
     pub vertex_only: bool,
     /// Index into [`ScalePivot::ALL`].
     #[serde(default = "bottom_pivot", rename = "scalePivot")]
     pub scale_pivot: u32,
-    #[serde(default)]
-    pub source: u32,
-    #[serde(default = "every_source", rename = "sourceIndex")]
-    pub source_index: String,
-    /// The curve-source rows (every path op): saved only (MFP-Q9d).
-    #[serde(default = "curve_tolerance")]
-    pub tolerance: f64,
-    #[serde(default)]
-    pub offsetx: f64,
-    #[serde(default)]
-    pub offsety: f64,
-    #[serde(default)]
-    pub reversex: bool,
-    #[serde(default)]
-    pub reversey: bool,
-    /// Pen Clone's Corner Scale: saved only; what it does to copies is
-    /// unconfirmed (MFP-Q9e).
-    #[serde(default = "on")]
-    pub corner: bool,
-    /// Curve Extrude's Sweep UVs (0 None, 1 U, 2 V) and Angle (radians):
-    /// saved only; Operandi's path sweep writes no UVs yet and Angle's
-    /// meaning is unconfirmed (MFP-Q9f).
-    #[serde(default = "u_uvs")]
-    pub uvs: u32,
-    #[serde(default)]
-    pub angle: f64,
 }
 
 /// The reference's Scale Pivot for the path clone ops, and how they were
 /// built before it was a row: Bottom.
 const BOTTOM_PIVOT: u32 = 2;
-/// Sweep UVs: U, the reference's default.
-const SWEEP_UVS_U: u32 = 1;
 fn bottom_pivot() -> u32 {
     BOTTOM_PIVOT
-}
-fn u_uvs() -> u32 {
-    SWEEP_UVS_U
-}
-fn on() -> bool {
-    true
-}
-fn every_source() -> String {
-    EffectorRows::default().source_index
-}
-fn curve_tolerance() -> f64 {
-    EffectorRows::default().tolerance
 }
 
 /// End's value for the whole path (EC-21), for scenes saved before it.
@@ -420,40 +379,20 @@ impl PathOp {
             curves: String::new(),
             vertex_only: false,
             scale_pivot: BOTTOM_PIVOT,
-            source: 0,
-            source_index: every_source(),
-            tolerance: curve_tolerance(),
-            offsetx: 0.,
-            offsety: 0.,
-            reversex: false,
-            reversey: false,
-            corner: true,
-            uvs: SWEEP_UVS_U,
-            angle: 0.,
         }
     }
-    /// The clone effector rows, to check and apply as the other clone ops
-    /// do.
+    /// Vertex Only, applied as the other clone ops do.
     fn effector(&self) -> EffectorRows {
         EffectorRows {
             vertex_only: self.vertex_only,
-            scale_pivot: self.scale_pivot,
-            source: self.source,
-            source_index: self.source_index.clone(),
-            tolerance: self.tolerance,
-            offsetx: self.offsetx,
-            offsety: self.offsety,
-            reversex: self.reversex,
-            reversey: self.reversey,
         }
     }
-    /// Refuses values no row can hold.
+    /// Refuses a Scale Pivot no choice names.
     fn check(&self) -> Result<()> {
-        self.effector().check()?;
-        if self.uvs > 2 {
-            return Err("Sweep UVs must be 0 (None), 1 (U) or 2 (V)".into());
+        PivotRow {
+            scale_pivot: self.scale_pivot,
         }
-        crate::mesh_stack_builtin::finite(&[self.angle], "Angle")
+        .check()
     }
     /// The tool settings these values describe.
     pub fn tool(&self) -> PathTool {
@@ -496,7 +435,6 @@ impl PathOp {
             .get(self.scale_pivot as usize)
             .copied()
             .unwrap_or_default();
-        t.corner_scale = self.corner;
         t
     }
     /// The tool settings for each path to follow: the op's own path, or
@@ -790,8 +728,7 @@ fn path_fields(sweep: bool, pen: bool) -> Vec<Field> {
         shown(!sweep, field("merge", "Merge Vertices", FieldKind::Check)),
         shown(!sweep, field("dist", "Distance", FieldKind::Distance)),
         field("size", "Size", FieldKind::Percent),
-        // The clone effector's rows (MFP settings list): Vertex Only and
-        // Scale Pivot on the clone ops, the rest saved only (MFP-Q9).
+        // The clone effector's rows (MFP settings list), on the clone ops.
         shown(!sweep, field("vertexOnly", "Vertex Only", FieldKind::Check)),
         shown(
             !sweep,
@@ -801,20 +738,6 @@ fn path_fields(sweep: bool, pen: bool) -> Vec<Field> {
                 FieldKind::Choice(SCALE_PIVOTS.iter().map(|n| (*n).into()).collect()),
             ),
         ),
-        field("source", "Source", FieldKind::Hidden),
-        field("sourceIndex", "Source Index", FieldKind::Hidden),
-        field(
-            "tolerance",
-            "Curve Subdivision Tolerance",
-            FieldKind::Hidden,
-        ),
-        field("offsetx", "Offset X", FieldKind::Hidden),
-        field("offsety", "Offset Y", FieldKind::Hidden),
-        field("reversex", "Reverse X", FieldKind::Hidden),
-        field("reversey", "Reverse Y", FieldKind::Hidden),
-        field("corner", "Corner Scale", FieldKind::Hidden),
-        field("uvs", "Sweep UVs", FieldKind::Hidden),
-        field("angle", "Angle", FieldKind::Hidden),
     ]
 }
 

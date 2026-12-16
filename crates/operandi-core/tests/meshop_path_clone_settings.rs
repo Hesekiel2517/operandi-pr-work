@@ -1,8 +1,8 @@
-//! The path ops' and Radial Sweep's missing settings (clone-family
+//! The path ops' missing settings (clone-family
 //! settings list, research efb9744): Curve Clone and Pen Clone get the
 //! clone effector's rows, Curve Index and Align to Normal save under the
-//! reference's names (`index`, `orient`), and the rows Operandi doesn't
-//! use yet are saved only (MFP-Q9d..f).
+//! reference's names (`index`, `orient`). Rows nothing backs yet aren't
+//! kept (MFP-Q9d, Q9e).
 use crate::mesh_stack_tools::{add, cube, with_base};
 use operandi_core::curve_ops::{CurveCloneOp, PathOp};
 use operandi_core::mesh_stack::OpStatus;
@@ -48,26 +48,24 @@ fn path_ops_save_the_reference_names_and_defaults() {
         assert_eq!(d["index"], json!(0), "{id}");
         assert_eq!(d["orient"], json!(true), "{id}");
         assert!(d.get("curveIndex").is_none() && d.get("alignNormal").is_none());
-        assert_eq!(d["tolerance"], json!(0.001), "{id}");
-        for key in ["offsetx", "offsety", "reversex", "reversey"] {
-            assert!(d.get(key).is_some(), "{id} has {key}");
+        // Nothing backs these yet, so they aren't kept (MFP-Q9d, Q9e).
+        for key in [
+            "source",
+            "tolerance",
+            "offsetx",
+            "reversex",
+            "corner",
+            "uvs",
+            "angle",
+        ] {
+            assert!(d.get(key).is_none(), "{id}: no {key}");
         }
     }
     for id in ["curve.clone.item", "pen.clone.item"] {
         let d = op_def(id).unwrap().defaults();
         assert_eq!(d["vertexOnly"], json!(false), "{id}");
         assert_eq!(d["scalePivot"], json!(2), "{id}: Bottom");
-        assert_eq!(d["sourceIndex"], json!("..."), "{id}");
     }
-    assert_eq!(
-        op_def("pen.clone.item").unwrap().defaults()["corner"],
-        json!(true)
-    );
-    let extrude = op_def("curve.extrude.item").unwrap().defaults();
-    assert_eq!(
-        (&extrude["uvs"], &extrude["angle"]),
-        (&json!(1), &json!(0.0))
-    );
 }
 
 /// Scenes saved before: `curveIndex` and `alignNormal` still read, and
@@ -76,22 +74,7 @@ fn path_ops_save_the_reference_names_and_defaults() {
 fn old_path_op_values_read_as_before() {
     let mut saved = serde_json::to_value(CurveCloneOp::default().0).unwrap();
     let o = saved.as_object_mut().unwrap();
-    for key in [
-        "index",
-        "orient",
-        "vertexOnly",
-        "scalePivot",
-        "source",
-        "sourceIndex",
-        "tolerance",
-        "offsetx",
-        "offsety",
-        "reversex",
-        "reversey",
-        "corner",
-        "uvs",
-        "angle",
-    ] {
+    for key in ["index", "orient", "vertexOnly", "scalePivot"] {
         assert!(o.remove(key).is_some(), "{key} is saved");
     }
     o.insert("curveIndex".into(), json!(2));
@@ -99,7 +82,7 @@ fn old_path_op_values_read_as_before() {
     let back: PathOp = serde_json::from_value(saved).unwrap();
     assert_eq!((back.curve_index, back.align_normal), (2, true));
     assert_eq!(back.scale_pivot, 2);
-    assert!(!back.vertex_only && back.corner && back.uvs == 1);
+    assert!(!back.vertex_only);
 }
 
 #[test]
@@ -124,23 +107,7 @@ fn pen_clone_vertex_only_keeps_the_copied_points_only() {
 }
 
 #[test]
-fn saved_only_rows_change_nothing() {
-    let before = pen(json!({}));
-    let after = pen(json!({ "tolerance": 0.5, "offsetx": 1.0, "reversey": true, "corner": false }));
-    assert_eq!(before.vertices, after.vertices);
-    let (plain, _) = run("radial.sweep.item", json!({}));
-    let (rows, clean) = run(
-        "radial.sweep.item",
-        json!({ "tolerance": 0.2, "offsetx": 1.0, "offsety": 2.0, "reversex": true,
-                "reversey": true, "angle": 0.5 }),
-    );
-    assert!(clean);
-    assert_eq!(plain.vertices, rows.vertices);
-}
-
-#[test]
 fn bad_rows_are_refused() {
     let at = json!([[3.0, 0.0, 0.0], [6.0, 0.0, 0.0]]);
     assert!(!run("pen.clone.item", json!({ "points": at, "scalePivot": 9 })).1);
-    assert!(!run("curve.extrude.item", json!({ "points": at, "uvs": 3 })).1);
 }
