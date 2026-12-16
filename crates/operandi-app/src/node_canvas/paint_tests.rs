@@ -325,7 +325,8 @@ fn a_tail_stub_draws_a_line_out_of_its_port_to_its_ring() {
         _ => None,
     });
     assert_eq!(tail, Some([pos2(100., 30.), pos2(120., 30.)]));
-    assert_eq!(rings(&s)[0].0, pos2(120., 30.));
+    // One ring, at the tail's end and no longer at the port.
+    assert_eq!(rings(&s), [(pos2(120., 30.), 5., style.paint.stub)]);
 }
 
 #[test]
@@ -335,12 +336,14 @@ fn a_stub_on_a_hidden_box_is_not_drawn() {
     assert!(rings(&shapes(&model, &CanvasStyle::default(), 1.)).is_empty());
 }
 
-/// The radius of each filled port dot of colour `MARK`.
-fn dots(shapes: &[Shape]) -> Vec<f32> {
+/// The centre and radius of each filled port dot of colour `MARK`. The
+/// centre ties each radius to its port, so swapped ports can't pass on
+/// radii alone (independent review, 2026-12-16).
+fn dots(shapes: &[Shape]) -> Vec<(Pos2, f32)> {
     shapes
         .iter()
         .filter_map(|s| match s {
-            Shape::Circle(c) if c.fill == MARK => Some(c.radius),
+            Shape::Circle(c) if c.fill == MARK => Some((c.center, c.radius)),
             _ => None,
         })
         .collect()
@@ -359,13 +362,29 @@ fn output_dots_take_their_own_radius_and_every_dot_keeps_its_minimum() {
     for p in &mut model.boxes[0].ports {
         p.colour = MARK;
     }
+    // The input on the left edge at its offset, the output on the right.
+    let (input, output) = (pos2(0., 20.), pos2(100., 40.));
     let mut style = CanvasStyle::default();
-    assert_eq!(dots(&shapes(&model, &style, 1.)), [4., 4.]);
+    assert_eq!(
+        dots(&shapes(&model, &style, 1.)),
+        [(input, 4.), (output, 4.)]
+    );
     style.paint.output_radius = Some(6.);
-    assert_eq!(dots(&shapes(&model, &style, 1.)), [4., 6.]);
-    assert_eq!(dots(&shapes(&model, &style, 2.)), [8., 12.]);
+    assert_eq!(
+        dots(&shapes(&model, &style, 1.)),
+        [(input, 4.), (output, 6.)]
+    );
+    let twice = |p: Pos2| pos2(p.x * 2., p.y * 2.);
+    assert_eq!(
+        dots(&shapes(&model, &style, 2.)),
+        [(twice(input), 8.), (twice(output), 12.)]
+    );
     // At a tenth both fall to the 2-point floor.
-    assert_eq!(dots(&shapes(&model, &style, 0.1)), [2., 2.]);
+    let tenth = |p: Pos2| pos2(p.x * 0.1, p.y * 0.1);
+    assert_eq!(
+        dots(&shapes(&model, &style, 0.1)),
+        [(tenth(input), 2.), (tenth(output), 2.)]
+    );
 }
 
 #[test]
