@@ -185,53 +185,68 @@ With no curve to follow, the curve deformers pass the mesh through.
 ### Effector items
 
 A **Transform Effector**, **Rotation Effector**, **Bend**, **Twist**,
-**Magnet** or **Lattice** is driven by an item in the scene, its
-*effector*, not by numbers on its step. A Lattice's control points are
-locators of their own under its effector.
+**Magnet** or **Lattice** is two things: an *effector* item in the scene,
+and an *operator* in the mesh's stack. Every kind works the same way:
+
+- The **effector** holds everything that shapes the deformation: where it
+  is, which way it faces, and its own settings (a Bend's **Axis** and
+  **Angle**, a Twist's **Twist Per Unit** ...). Select it to see them in
+  **Properties**, under a section named after it ("Bend Effector").
+- The **operator** holds only which points it moves: its **Influence**
+  (see [Deformer steps](#deformer-steps)) and its eye.
+
+A Lattice's control points are locators of their own under its
+effector. Its **Divisions** stay on its operator for now.
 
 1. Select a mesh and add one of them with **Add Operator…**. A locator
-   named after it ("Bend Effector" ...) appears next to the mesh in the
-   Items list, already selected.
+   named after it ("Bend Effector" ...) appears beside the mesh in the
+   Items list, already selected, with its settings in **Properties**.
 2. Move, rotate or scale the effector with **W**, **E** and **R**, or type
    its **Item Transform**:
    - **Transform** and **Rotation Effector**, **Magnet**: the mesh follows
      by how far the effector has moved from where it was made, its *rest
      pose*.
    - **Bend** and **Twist**: the effector is where the bend or twist
-     starts, and turning it turns its **Axis**. Scaling it changes nothing.
-3. Key the effector like any item to animate the deformation.
+     starts, and turning it turns the whole effect. Scaling it changes
+     nothing. How much it bends or twists comes from its **Angle** or
+     **Twist Per Unit**, so set those first.
+3. Key the effector like any item to animate the deformation. Its
+   settings key too: click the dot beside a row.
 
-While the effector is selected, the **Mesh Stack** panel still shows its
-mesh's stack, with the step marked, and **Properties** shows the
-effector's own rows:
+The effector's own rows in **Properties**:
 
 | Row | What it does | Default |
 |---|---|---|
+| **Enable** | Whether the effector deforms its meshes. The operator's eye must be on too. | On |
+| Its settings | The settings that shape the deformation (see the table below). **Strength** shows only if a scene from an earlier version set it below 100%. | |
 | **Deformation Mode** | **World** reads the effector's move in the world. **Local** reads it against each mesh's setup placement, as if the mesh were still at rest wherever it has moved (for rigs). The three **Local … Rotation** modes apply only the effector's turn. | World |
 | **Set Rest Pose** | Makes where the effector is now its rest pose: the meshes it drives go back to their undeformed shape until it moves again. Greyed while it is at rest. | |
 | **Drives** | The meshes whose stack uses this effector. | |
 
-Click the step's row in the stack to go back to the mesh and the step's
-own rows (**Strength**, **Influence**); its **Select Effector** button
-selects the effector again (in Items mode).
+In the **Mesh Stack** list, the mesh is the top row, with its operators
+one level in (the newest on top, **Base Mesh** last). An effector's
+operator is named after it, with *(Full Mesh)* after the name while it
+moves the whole mesh, for example **Bend (Full Mesh)**. Open its arrow to
+see an **Effector** group holding the effector's row, and the
+**Falloffs** group. Click the effector's row to select it; click the
+operator's row to see its **Influence**. The mesh, operator and effector
+rows each have an eye.
 
-While an effector step is picked in the stack, **W**, **E** and **R** work
-on its effector, not on the mesh: they select the effector in Items mode
-and start Move, Rotate or Scale on it. For **Bend** and **Twist**, the
-effector says where the effect starts and which way it runs; how much it
-bends or twists comes from the step's own **Angle** or **Twist Per Unit**,
-so set those first.
+While an effector's operator is picked in the stack, **W**, **E** and
+**R** work on its effector, not on the mesh: they select the effector in
+Items mode and start Move, Rotate or Scale on it.
 
-One effector can drive several meshes: select the effector, then the other
-mesh, and add the same deformer to it. The new step uses the selected
-effector instead of making another one. Its **Effector** row picks a
-different one later. If an effector item is deleted, its steps move
-nothing and say so on their rows.
+One effector can drive several meshes, all with the same settings: select
+the effector, then the other mesh, and add the same deformer to it. The
+new operator uses the selected effector instead of making another one. If
+an effector item is deleted, its operators move nothing and say so on
+their rows.
 
 Scenes from earlier versions, whose Transform and Rotate Effector steps had
 their own **Center**, **Position**, **Rotation**, **Scale**, **Angle** and
 **Axis** numbers, open with an effector item placed so the mesh looks the
-same as before.
+same as before. Settings an earlier version kept on the operator move onto
+its effector when the scene opens; keys and links on them keep working.
 
 | Step | What it does |
 |---|---|

@@ -1971,7 +1971,8 @@ fn shader_tree_with_detached_mesh_stack() -> (Operandi, Context) {
     assert!(!a.upper_frame.contains(K::MeshStack));
     assert!(a.dock_tab_visible(K::MeshStack));
 
-    let op = a.mesh_stack_tree.rects[0].1.center();
+    // Row 0 is the mesh (MOL-01); the op is under it.
+    let op = a.mesh_stack_tree.rects[1].1.center();
     click(&mut a, &ctx, op);
     assert!(a.selected_mesh_op().is_some());
     assert_eq!(a.property_tabs(), [crate::mesh_stack_ui::MESH_OP_TAB]);

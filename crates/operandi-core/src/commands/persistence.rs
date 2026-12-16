@@ -21,7 +21,22 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = OCIO_CONFIG_VERSION;
+const CURRENT_VERSION: u32 = EFFECTOR_SETTINGS_VERSION;
+
+/// Version 139: an effector item's own Enable and settings
+/// (`Effector::kind`, `enabled`, `settings`; meshop_effector_settings.rs,
+/// EFX-01..03). Older builds refuse the unknown fields; a scene without
+/// any keeps its older number.
+const EFFECTOR_SETTINGS_VERSION: u32 = 139;
+
+fn has_effector_settings(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.common
+            .effector
+            .as_deref()
+            .is_some_and(|e| !e.kind.is_empty() || !e.enabled || !e.settings.is_empty())
+    })
+}
 
 /// Version 138: a scene's OCIO config other than Standard (RP-01,
 /// ocio_config.rs). Older builds refuse the unknown field; a Standard
@@ -1524,7 +1539,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 40] = [
+    let checks: [(VersionCheck, u32); 41] = [
+        (has_effector_settings, EFFECTOR_SETTINGS_VERSION),
         (has_ocio_config, OCIO_CONFIG_VERSION),
         (has_image_colorspaces, IMAGE_COLORSPACE_VERSION),
         (has_effector_items, EFFECTOR_ITEMS_VERSION),
@@ -2316,6 +2332,8 @@ fn settle_document(
     // MFP-05: effector steps saved with their own placement get their
     // effector item, placed to deform as they did.
     crate::meshops::meshop_effector::adopt_effector_items(&mut scene);
+    // EFX-01: settings saved on effector steps move onto their effector.
+    crate::meshops::meshop_effector_settings::flush_all(&mut scene);
     // MSS-01: an op's own selection rows (older versions) become items.
     crate::meshop_selection_items::adopt_legacy(&mut scene);
     // CHL-70: old item-extras user channels join the rig's user channels.
@@ -2369,6 +2387,11 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
     if doc.version < IMAGE_COLORSPACE_VERSION && has_image_colorspaces(&doc.scene) {
         return Err(format!(
             "An image's Colorspace requires native version {IMAGE_COLORSPACE_VERSION}"
+        ));
+    }
+    if doc.version < EFFECTOR_SETTINGS_VERSION && has_effector_settings(&doc.scene) {
+        return Err(format!(
+            "Effector settings require native version {EFFECTOR_SETTINGS_VERSION}"
         ));
     }
     if doc.version < EFFECTOR_ITEMS_VERSION && has_effector_items(&doc.scene) {

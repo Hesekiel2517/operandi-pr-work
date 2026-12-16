@@ -85,13 +85,10 @@ locators, groups) as a tree, with children under their parents. It is the
   ("Bolt (2)", "Bolt (3)", ...). Right-click a row that isn't selected
   to work on just that item.
 - **Mesh steps**: a mesh with [Mesh Stack](mesh-stack-tool-steps.md)
-  steps has a small gear on its row, and its steps show under it, the
-  last one on top. Click a step to see its values in **Properties**,
-  click its eye to turn it off or on, and press **Delete** to remove
-  that step (the mesh stays). Right-click it for the same choices.
-  Selecting another item, or nothing, lets go of the step: its handles
-  leave the view and its row is no longer marked. Selecting one of the
-  step's falloffs keeps it.
+  steps has a small gear on its row. The steps themselves are listed in
+  the **Mesh Stack** panel, not here. A deformer's
+  [effector](mesh-stack-tool-steps.md#effector-items) is an item of its
+  own, listed here beside its mesh like any other item.
 - **Stack Helpers**: when a mesh's steps use
   [selections](mesh-stack-selections.md) or
   [falloffs](mesh-stack-falloffs.md), a **Stack Helpers** row follows

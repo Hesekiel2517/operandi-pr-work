@@ -1315,7 +1315,7 @@ impl Operandi {
     }
 
     /// The Mesh Stack list rows, top = last evaluated, Base Mesh last.
-    fn mesh_stack_rows(
+    pub(crate) fn mesh_stack_rows(
         &self,
         item: &operandi_core::scene::Item,
         evaluated: Option<&operandi_core::mesh_stack::Evaluated>,
@@ -1480,7 +1480,8 @@ impl Operandi {
         } else {
             Selected::No
         };
-        row.tip = Some("Click to select the effector; W, E and R then move, rotate, scale it".into());
+        row.tip =
+            Some("Click to select the effector; W, E and R then move, rotate, scale it".into());
         rows.push(row);
     }
 
@@ -1515,7 +1516,7 @@ impl Operandi {
     }
 
     /// One event of the Mesh Stack list.
-    fn mesh_stack_event(
+    pub(crate) fn mesh_stack_event(
         &mut self,
         ui: &Ui,
         event: TreeEvent<OpKey>,
@@ -1793,18 +1794,6 @@ impl Operandi {
         let item = self.editor.stack_owner()?;
         let row = self.editor.meshop_row.filter(|r| r.item == item.id)?;
         Some((item.clone(), row.op?))
-    }
-
-    /// The mesh operation picked in the Items list, when it is also the
-    /// op selected in the mesh stack (#162: Delete then removes that
-    /// operation, not its mesh).
-    pub(crate) fn picked_mesh_op_row(&self) -> Option<OpRef> {
-        let Some(crate::items_tree::ItemKey::MeshOp(_, item, op)) = self.rig_row else {
-            return None;
-        };
-        self.selected_mesh_op()
-            .is_some_and(|(i, o)| i.id == item && o == op)
-            .then_some(OpRef { item, op })
     }
 
     /// The Properties panel body for the selected op: its own tab, or
@@ -2121,13 +2110,6 @@ impl Operandi {
                 ui, item.id, op_id, values, status, changes, &light,
             );
         }
-        // MFP-16: Select Effector, to move the step's effector item.
-        if operandi_core::meshop_effector::takes_effector(def_id)
-            && let Some(id) =
-                crate::items::effector_ui::step_section(ui, &self.editor.scene, values)
-        {
-            self.select_effector(id);
-        }
         // DI-02: a deformer's Influence picks the points it moves.
         if operandi_core::meshop_types::op_def(def_id).is_some_and(|d| d.has_influence()) {
             let result = self.editor.stack_result(item.id);
@@ -2242,12 +2224,12 @@ impl Operandi {
 }
 
 /// One form row's identity and values (the op's field, as read).
-struct FieldRow<'a> {
-    key: &'a str,
-    label: &'a str,
-    value: &'a serde_json::Value,
-    default: &'a serde_json::Value,
-    tip: &'a str,
+pub(crate) struct FieldRow<'a> {
+    pub(crate) key: &'a str,
+    pub(crate) label: &'a str,
+    pub(crate) value: &'a serde_json::Value,
+    pub(crate) default: &'a serde_json::Value,
+    pub(crate) tip: &'a str,
 }
 
 /// The scene lists a form's link and font rows choose from.
@@ -2264,7 +2246,7 @@ struct FieldLists {
 
 /// A field drawn as a number row (a count, a distance, an angle, a
 /// percentage or a plain number): the rows that take a haul cell.
-fn is_number_field(kind: &FieldKind) -> bool {
+pub(crate) fn is_number_field(kind: &FieldKind) -> bool {
     matches!(
         kind,
         FieldKind::Count { .. }
@@ -2298,7 +2280,7 @@ fn op_field_row(
 }
 
 /// Check, choice, count, text and number rows.
-fn plain_field_row(
+pub(crate) fn plain_field_row(
     ui: &mut Ui,
     kind: &FieldKind,
     row: &FieldRow,

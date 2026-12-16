@@ -364,6 +364,8 @@ mod effector_items;
 mod effector_lattice;
 #[path = "effector_procedural.rs"]
 mod effector_procedural;
+#[path = "effector_settings.rs"]
+mod effector_settings;
 #[path = "ellipsoid_clean_spec.rs"]
 mod ellipsoid_clean_spec;
 #[path = "ellipsoid_numeric.rs"]
