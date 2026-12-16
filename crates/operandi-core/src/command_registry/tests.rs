@@ -266,7 +266,8 @@ fn headless_entries_carry_their_arguments() {
     // Includes Auto Rig Root Motion, schemes and four operandi.acs.clay* commands (Rig Clay).
     // operandi.graph.map (node graph 2.2a, item nodes' channel maps).
     // Ten operandi.graph.ngPort* commands (node graph 1.4, nodegraph ports).
-    assert_eq!(crate::command_exec::specs().count(), 600);
+    // Five operandi.graph.group* commands (node graph 1.3, groups).
+    assert_eq!(crate::command_exec::specs().count(), 605);
 }
 
 #[test]

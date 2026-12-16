@@ -154,6 +154,7 @@ pub(crate) fn layout(input: &DotInput) -> Vec<Dot> {
             Display::Expanded => expanded_dots(b, r, input.zoom, &wired, &mut dots),
             Display::Compact => compact_dots(input, i, &wired, &mut dots),
             Display::Pin => pin_dots(input, b, r, &wired, &mut dots),
+            Display::Frame => frame_dots(input, b, r, &wired, &mut dots),
         }
     }
     for (i, b) in input.model.boxes.iter().enumerate() {
@@ -239,6 +240,45 @@ fn pin_dots(
             port: at,
             pos,
             edge,
+            fan: false,
+            button: false,
+        });
+    }
+}
+
+/// A group frame's dots (NG-127): `in:` ports on the upstream edge,
+/// `out:` ports on the downstream one, at their `y` along it. The side
+/// that faces the members leaves the edge inward, so their wires curve
+/// into the frame.
+fn frame_dots(
+    input: &DotInput,
+    b: &CanvasBox,
+    r: Rect,
+    wired: &BTreeSet<PortRef>,
+    dots: &mut Vec<Dot>,
+) {
+    for port in &b.ports {
+        let at = PortRef::new(b.id.0.clone(), port.name.clone(), port.side);
+        let upstream = port.name.starts_with("in:");
+        let outer = if upstream { Side::Input } else { Side::Output };
+        let edge = Edge::default_for(outer, input.orientation);
+        let along = port.y * input.zoom;
+        let pos = match edge {
+            Edge::Left => pos2(r.left(), r.top() + along),
+            Edge::Right => pos2(r.right(), r.top() + along),
+            Edge::Top => pos2(r.left() + along, r.top()),
+            Edge::Bottom => pos2(r.left() + along, r.bottom()),
+        };
+        let other = PortRef::new(b.id.0.clone(), port.name.clone(), port.side.other());
+        dots.push(Dot {
+            wired: wired.contains(&at) || wired.contains(&other),
+            port: at,
+            pos,
+            edge: if port.side == outer {
+                edge
+            } else {
+                edge.opposite()
+            },
             fan: false,
             button: false,
         });
