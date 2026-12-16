@@ -67,9 +67,10 @@ size.
 
 ## Tips
 
-- With the **Radius** link set to **Relative**, a radius can stay at zero
-  while the others keep changing. With **Proportional**, dragging past
-  zero grows the sphere again in its original proportions.
+- A **Radius** can go to 0 and below. At 0 that side is flat; below 0
+  the sphere is mirrored on that axis. With every **Radius** at 0 there
+  is nothing to make. Linked radii (any link mode) drag through 0 the
+  same way.
 - A **Quad Ball** is a cage for subdivision, so it's a little bigger
   than its **Radius**: subdivided, it comes out close to that size. At
   Level 0 it's a plain cube; higher levels sit closer to the **Radius**.

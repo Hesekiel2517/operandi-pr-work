@@ -11593,7 +11593,10 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   Spiral Amount = Angle at Spiral Radius = Radius (its fade ran the other
   way, so the look changes).
 - DI-10: Bend uses the Bend tool's arc, leaning as the tool starts for that
-  spine (Axis Y curls toward +X); points behind Center stay. With Use
+  spine (Axis Y curls toward +X); points behind Center stay. Superseded
+  2026-12-16 by EFX-10/11 (measured): X curls to +Y, Y to +Z, Z to +X, on a
+  circle of Length / Angle, the rest carrying on straight; behind the
+  effector nothing moves (EFX-Q2 still open). With Use
   Length off the arc radius is Radius and it builds up over Radius x Angle;
   with it on, Radius is greyed and unused (not shown as following Length).
   Old Bend: Axis = the Spine's longest direction, Length = its length; the
@@ -12331,3 +12334,16 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
 - **Smoothing Angle "default differs"** on Curve Clone/Extrude: 0.087 rad
   is the list rounding 5° (0.0873); no change.
 - **Curve Sweep's 21 rows** were not done in this lane.
+
+## Bug batch 2026-12-16-b
+
+- **SL-Q-1564 (provisional, #1564):** an Edge Slice point slides to 0% and
+  100% of its edge (it used to stop one Snap step, or 0.1%, short). There it
+  welds: the cut goes through the existing end point, with no new point.
+  From the tester's description of the reference; not measured.
+
+## Shift+click starts a new step (geometry creation tools, 2026-12-16)
+
+Source: the reference's published mouse standards: for geometry creation tools, Shift+click resets the tool and starts a new application of it, hauling the new one (Polygon Bevel is its example). Jason asked for Extrude to match Bevel (2026-12-16). Built for Bevel, Twist Bevel, Extrude, Inset, Shift, Smart Inset, Edge Extrude, Vertex Bevel and Vertex Extrude (the MR-01 creation tools); the drag in the same press shapes the new step (`viewport/shift_new_step.rs`).
+- **SSN-Q1 Edge Bevel / Edge Chamfer.** Not changed yet. Resetting Width to 0 means a lone Shift+click (no drag) would leave a zero-width strip, because our Edge Bevel still builds one at Width 0. Research: what does a Shift+click with no drag do with Edge Bevel and Edge Chamfer, and does the new step start at Width 0?
+- **SSN-Q2 Which tools.** The page names no list; we used the middle-click repeat's measured set (MR-01). Research: confirm each by hand, especially Inset, Shift, Smart Inset and the Vertex tools.

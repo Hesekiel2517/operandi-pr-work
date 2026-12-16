@@ -191,7 +191,10 @@ pub(super) const PEWTER: ViewportScheme = ViewportScheme(
         (FalloffCool, [0.49, 0.49, 0.49]),
         (FalloffWarm, [1.0, 1.0, 1.0]),
     ],
-    &[],
+    // The reference scheme sets view colours only (spec
+    // pewter-ui-2026-12-16); Jason picked the classic v16 interface for
+    // it (PW-Q1, 2026-12-16).
+    UI_V16,
 );
 
 /// How many colours each scheme sets (tests).

@@ -297,6 +297,13 @@ fn haul_controls(ui: &mut Ui, row_rect: Rect, row: &AnimRow) {
     }
 }
 
+/// CC-22 (Jason 2026-12-16): Ctrl-click toggles a channel on every system,
+/// and so does Cmd-click on a Mac (egui's `command`), so a Mac user's Ctrl
+/// habit from other apps also works.
+fn toggles(m: &egui::Modifiers) -> bool {
+    m.command || m.ctrl
+}
+
 /// TK-20/24, UIC-119: a keyable row's light, label and right-click menu.
 fn anim_controls(ui: &mut Ui, label: &Response, circle: Pos2, row: &AnimRow) {
     if row.channels.is_empty() {
@@ -321,7 +328,7 @@ fn anim_controls(ui: &mut Ui, label: &Response, circle: Pos2, row: &AnimRow) {
         // #133: a drag over the labels selects the rows from here to the
         // one under the pointer, down or up; Cmd adds them to the
         // selection there was.
-        let add = ui.input(|i| i.modifiers.command);
+        let add = ui.input(|i| toggles(&i.modifiers));
         let current = if row.selected {
             // #54: a selected label carries the selection into the
             // Schematic, until the pointer reaches another row and makes
@@ -357,7 +364,7 @@ fn anim_controls(ui: &mut Ui, label: &Response, circle: Pos2, row: &AnimRow) {
     if label.clicked() {
         // #133: Cmd/Ctrl-click toggles one row, Shift-click selects the
         // rows from the last one clicked (Cmd+Shift adds them).
-        let (shift, command) = ui.input(|i| (i.modifiers.shift, i.modifiers.command));
+        let (shift, command) = ui.input(|i| (i.modifiers.shift, toggles(&i.modifiers)));
         match range_to(first).filter(|_| shift) {
             Some(range) => request(format!(
                 "operandi.channel.select channels:{} add:{command}",
