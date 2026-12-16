@@ -1713,55 +1713,7 @@ impl Operandi {
         let has = !sel.is_empty();
         let mut lines: Vec<String> = Vec::new();
         ui.horizontal_wrapped(|ui| {
-            // GE-03: Frame and Value of the selected keys, "(mixed)".
-            let values: Vec<f64> = sel
-                .iter()
-                .filter_map(|(k, t)| {
-                    let c = &self.editor.scene.animation.channels.get(k)?.curve;
-                    c.key_at(*t).map(|i| c.keys[i].value)
-                })
-                .collect();
-            let frames: Vec<f64> = sel
-                .iter()
-                .map(|(_, t)| animation::frames(rate, *t))
-                .collect();
-            let shown = |v: &[f64]| match v.first() {
-                None => String::new(),
-                Some(a) if v.iter().all(|b| (a - b).abs() < 1e-9) => fmt(*a),
-                Some(_) => crate::form::rows::MIXED.to_owned(),
-            };
-            for (label, list, cmd, text) in [
-                ("Frame", &frames, "operandi.key.setFrame frame:", 0),
-                ("Value", &values, "operandi.key.setValue value:", 1),
-            ] {
-                ui.label(label);
-                let slot = if text == 0 {
-                    &mut self.graph.frame_text
-                } else {
-                    &mut self.graph.value_text
-                };
-                let mut t = slot.clone().unwrap_or_else(|| shown(list));
-                let r = ui.gated(
-                    crate::unavailable::unless(has, "Select keys first"),
-                    egui::TextEdit::singleline(&mut t).desired_width(64.),
-                );
-                self.text_editors.insert(r.id);
-                crate::numeric_tab::register(ui, &r, Some(&t));
-                let slot = if text == 0 {
-                    &mut self.graph.frame_text
-                } else {
-                    &mut self.graph.value_text
-                };
-                if r.has_focus() {
-                    *slot = Some(t.clone());
-                }
-                if r.lost_focus() {
-                    *slot = None;
-                    if ui.input(|i| i.key_pressed(Key::Enter)) && t.trim().parse::<f64>().is_ok() {
-                        lines.push(format!("{cmd}{}", t.trim()));
-                    }
-                }
-            }
+            self.graph_key_fields(ui, &sel, rate, has, &mut lines);
             ui.separator();
             let shown_channels: Vec<String> =
                 self.graph.shown_keys.clone();
@@ -1786,53 +1738,7 @@ impl Operandi {
                 ));
             }
             ui.separator();
-            // GE-52 presets.
-            for (text, line, tip) in [
-                ("Auto", "operandi.key.slope type:auto", "Slopes Auto"),
-                (
-                    "Manual",
-                    "operandi.key.slope type:manual",
-                    "Slopes Manual (keeps today's shape)",
-                ),
-                (
-                    "Smooth Flat",
-                    "operandi.key.slope type:smoothFlat",
-                    "Smooth Flat (TK-12)",
-                ),
-                (
-                    "Auto Flat",
-                    "operandi.key.slope type:autoFlat",
-                    "Auto, flat next to equal values",
-                ),
-                ("Flat", "operandi.key.slope type:flat", "Flat"),
-                (
-                    "Linear",
-                    "operandi.key.slope type:linear",
-                    "Linear (right-click: In / Out)",
-                ),
-                ("Stepped", "operandi.key.slope type:stepped", "Stepped"),
-            ] {
-                let r = ui
-                    .gated(
-                        crate::unavailable::unless(has, "Select keys first"),
-                        egui::Button::new(text),
-                    )
-                    .on_hover_text(tip);
-                if r.clicked() {
-                    lines.push(line.into());
-                }
-                if text == "Linear" {
-                    r.context_menu(|ui| {
-                        for (t, l) in [("Linear In", "linearIn"), ("Linear Out", "linearOut")] {
-                            if ui.button(t).clicked() {
-                                lines.push(format!("operandi.key.slope type:{l}"));
-                                ui.close();
-                            }
-                        }
-                    });
-                }
-            }
-            ui.separator();
+            self.graph_slope_presets(ui, has, &mut lines);
             for (icon, tip, line) in [
                 (Icon::BreakTangents, "Break Handles: each side moves alone (GE-51)", "operandi.key.break"),
                 (Icon::UnifyTangents, "Unify Handles: one straight line (GE-51)", "operandi.key.unify"),
@@ -1891,34 +1797,7 @@ impl Operandi {
                     lines.push(line.into());
                 }
             }
-            // GE-83: envelope presets.
-            let presets = ui.add(crate::icons::button(ui, Icon::CurvePresets, "")).on_hover_text("Envelope presets: save the shown channels' curves, or put one on them (GE-83)");
-            let folder = self.envelope_folder();
-            egui::Popup::menu(&presets).show(|ui| {
-                if ui.button("Save Envelope…").clicked() {
-                    lines.push("@save-envelope".into());
-                    ui.close();
-                }
-                ui.separator();
-                let mut files: Vec<PathBuf> = std::fs::read_dir(&folder)
-                    .map(|d| {
-                        d.filter_map(|e| e.ok().map(|e| e.path()))
-                            .filter(|p| p.extension().is_some_and(|x| x == operandi_core::anim_graph::ENVELOPE_EXTENSION))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                files.sort();
-                if files.is_empty() {
-                    ui.weak("No envelopes saved yet");
-                }
-                for f in files {
-                    let name = f.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-                    if ui.button(&name).clicked() {
-                        lines.push(format!("operandi.curve.applyEnvelope path:{{{}}}", f.display()));
-                        ui.close();
-                    }
-                }
-            });
+            self.graph_envelope_menu(ui, &mut lines);
             ui.separator();
             if ui.button("Set Frame…").clicked() && has {
                 self.timeline_value_dialog("Set Frame", "Frame", "operandi.key.setFrame frame:{}");
@@ -1954,6 +1833,163 @@ impl Operandi {
             }
             self.execute(&line);
         }
+    }
+
+    /// GE-03: the Frame and Value fields of the selected keys, "(mixed)"
+    /// when they differ.
+    fn graph_key_fields(
+        &mut self,
+        ui: &mut Ui,
+        sel: &[(ChannelKey, Tick)],
+        rate: operandi_core::time_tick::FrameRate,
+        has: bool,
+        lines: &mut Vec<String>,
+    ) {
+        // GE-03: Frame and Value of the selected keys, "(mixed)".
+        let values: Vec<f64> = sel
+            .iter()
+            .filter_map(|(k, t)| {
+                let c = &self.editor.scene.animation.channels.get(k)?.curve;
+                c.key_at(*t).map(|i| c.keys[i].value)
+            })
+            .collect();
+        let frames: Vec<f64> = sel
+            .iter()
+            .map(|(_, t)| animation::frames(rate, *t))
+            .collect();
+        let shown = |v: &[f64]| match v.first() {
+            None => String::new(),
+            Some(a) if v.iter().all(|b| (a - b).abs() < 1e-9) => fmt(*a),
+            Some(_) => crate::form::rows::MIXED.to_owned(),
+        };
+        for (label, list, cmd, text) in [
+            ("Frame", &frames, "operandi.key.setFrame frame:", 0),
+            ("Value", &values, "operandi.key.setValue value:", 1),
+        ] {
+            ui.label(label);
+            let slot = if text == 0 {
+                &mut self.graph.frame_text
+            } else {
+                &mut self.graph.value_text
+            };
+            let mut t = slot.clone().unwrap_or_else(|| shown(list));
+            let r = ui.gated(
+                crate::unavailable::unless(has, "Select keys first"),
+                egui::TextEdit::singleline(&mut t).desired_width(64.),
+            );
+            self.text_editors.insert(r.id);
+            crate::numeric_tab::register(ui, &r, Some(&t));
+            let slot = if text == 0 {
+                &mut self.graph.frame_text
+            } else {
+                &mut self.graph.value_text
+            };
+            if r.has_focus() {
+                *slot = Some(t.clone());
+            }
+            if r.lost_focus() {
+                *slot = None;
+                if ui.input(|i| i.key_pressed(Key::Enter)) && t.trim().parse::<f64>().is_ok() {
+                    lines.push(format!("{cmd}{}", t.trim()));
+                }
+            }
+        }
+    }
+
+    /// GE-52: the slope preset buttons (Linear's right-click: In / Out).
+    fn graph_slope_presets(&mut self, ui: &mut Ui, has: bool, lines: &mut Vec<String>) {
+        // GE-52 presets.
+        for (text, line, tip) in [
+            ("Auto", "operandi.key.slope type:auto", "Slopes Auto"),
+            (
+                "Manual",
+                "operandi.key.slope type:manual",
+                "Slopes Manual (keeps today's shape)",
+            ),
+            (
+                "Smooth Flat",
+                "operandi.key.slope type:smoothFlat",
+                "Smooth Flat (TK-12)",
+            ),
+            (
+                "Auto Flat",
+                "operandi.key.slope type:autoFlat",
+                "Auto, flat next to equal values",
+            ),
+            ("Flat", "operandi.key.slope type:flat", "Flat"),
+            (
+                "Linear",
+                "operandi.key.slope type:linear",
+                "Linear (right-click: In / Out)",
+            ),
+            ("Stepped", "operandi.key.slope type:stepped", "Stepped"),
+        ] {
+            let r = ui
+                .gated(
+                    crate::unavailable::unless(has, "Select keys first"),
+                    egui::Button::new(text),
+                )
+                .on_hover_text(tip);
+            if r.clicked() {
+                lines.push(line.into());
+            }
+            if text == "Linear" {
+                r.context_menu(|ui| {
+                    for (t, l) in [("Linear In", "linearIn"), ("Linear Out", "linearOut")] {
+                        if ui.button(t).clicked() {
+                            lines.push(format!("operandi.key.slope type:{l}"));
+                            ui.close();
+                        }
+                    }
+                });
+            }
+        }
+        ui.separator();
+    }
+
+    /// GE-83: the envelope presets menu (save the shown curves, or put a
+    /// saved one on them).
+    fn graph_envelope_menu(&mut self, ui: &mut Ui, lines: &mut Vec<String>) {
+        // GE-83: envelope presets.
+        let presets = ui
+            .add(crate::icons::button(ui, Icon::CurvePresets, ""))
+            .on_hover_text(
+                "Envelope presets: save the shown channels' curves, or put one on them (GE-83)",
+            );
+        let folder = self.envelope_folder();
+        egui::Popup::menu(&presets).show(|ui| {
+            if ui.button("Save Envelope…").clicked() {
+                lines.push("@save-envelope".into());
+                ui.close();
+            }
+            ui.separator();
+            let mut files: Vec<PathBuf> = std::fs::read_dir(&folder)
+                .map(|d| {
+                    d.filter_map(|e| e.ok().map(|e| e.path()))
+                        .filter(|p| {
+                            p.extension()
+                                .is_some_and(|x| x == operandi_core::anim_graph::ENVELOPE_EXTENSION)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            files.sort();
+            if files.is_empty() {
+                ui.weak("No envelopes saved yet");
+            }
+            for f in files {
+                let name = f
+                    .file_stem()
+                    .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+                if ui.button(&name).clicked() {
+                    lines.push(format!(
+                        "operandi.curve.applyEnvelope path:{{{}}}",
+                        f.display()
+                    ));
+                    ui.close();
+                }
+            }
+        });
     }
 
     /// GE-83: where envelope presets are kept: "Envelopes" in the presets

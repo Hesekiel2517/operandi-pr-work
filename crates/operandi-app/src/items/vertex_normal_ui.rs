@@ -281,6 +281,15 @@ impl Operandi {
                 });
             }
         });
+        Self::normal_options_section(ui, options);
+        if let Some(line) = line {
+            self.execute(&line);
+        }
+    }
+
+    /// The Options section: the normal map name and how Recalculate weighs
+    /// polygons.
+    fn normal_options_section(ui: &mut Ui, options: &mut NormalOptions) {
         crate::form::rows::section(ui, "Options", false, |ui| {
             crate::option_row::check(
                 ui,
@@ -343,9 +352,6 @@ impl Operandi {
             )
             .on_hover_text("Kept for scripts; no effect yet (VN-Q1)");
         });
-        if let Some(line) = line {
-            self.execute(&line);
-        }
     }
 
     fn tools_tab(&mut self, ui: &mut Ui, options: &NormalOptions) {
