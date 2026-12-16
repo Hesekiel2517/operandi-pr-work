@@ -11716,6 +11716,30 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   tool on. A section's hauls are shared by every tool. Sculpt brushes
   share one owner. Paint brushes and the Constrain popover still have no
   icons.
+- OH-01 / OH-31 Mesh Stack ops (provisional, Jason 2026-12-16 "hauling
+  needs to be added to all of the numeric properties for mesh ops"):
+  every number row of an op's Properties (counts, distances, angles,
+  percentages, plain numbers, and a Python op's number channels, each
+  part of a vector) takes the key light and haul cell of channel
+  `op<id>.<name>`; switches and choices don't (they key through the
+  Channels panel). Op channels read in their field's units in the
+  Channels panel, Channel Haul and its rates.
+- Channel Haul panel (provisional, Jason 2026-12-16, wording for UIC-66
+  pending his OK): the Channel Haul command (C) opens Mini Properties
+  centred just above the 3D view's bottom, listing each hauled channel's
+  name and value (drag or type; one undo step); it closes when Channel
+  Haul turns off. A Mini Properties opened with Space stays. The status
+  line reads "Channel Haul [Snap: ON/OFF]" while the tool is on.
+- Channel circle spec v0.4 (CC-xx, 2026-12-16; Jason's hands-on check):
+  the row's name label picks channels (ours already did, UIC-119); the
+  circle doesn't. Built provisional: Properties haul button only on picked
+  rows or rows with their own assignment (CC-30, UIC-326 change pending
+  Jason's OK); the Channel Haul panel reopens where it was left (CC-41),
+  rows show a yellow dot once edited, click puts the value back (CC-42);
+  one channel reads by its own name, several as "Item: Channel" (CC-Q8).
+  Not built: the 6-channel limit (CC-40), the view's "Channels: N" info
+  (CC-46), op-haul on selecting a mesh op (CC-47), the orange box around a
+  picked circle (CC-24; ours draws the #133 orange bar).
 - UIC-326 amendment (Jason 12-13 card "Icons on Properties panel rows",
   provisional details): the Properties panel's keyable number rows (any
   channel whose value is a number) show the Channels panel's Haul cell at
@@ -12033,7 +12057,8 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **TLM-04 action centre per tool.** AC-3 says Rotate's action centre doesn't change Move's. Operandi keeps one action centre for all tools (AC rules; its Last Selected default is already remembered across restarts), so only each tool's own options are per tool. Starting state: Rotate with Origin, then pick Move. Unclear: is the action centre really kept per toolbar entry, or is AC-3 a reading of the stored tool records?
 - **TLM-04 toolbar preset rows.** A preset row (Soft Move, Scale Absolute, the Duplicate rows ...) starts from the row's values every time and its drop isn't kept as the tool's memory. Unclear: does each row keep its own last values?
 - **TLM2-Q2 typing into a fresh primitive (provisional, 2026-12-15).** Spec tool-memory-2026-12-15 (TLM2-02) says picking shows and changes nothing. Operandi: a value typed into a picked Cube, Sphere or Cylinder before the first drag only changes the panel; Apply or a drag makes it (until now a typed value drew it at once at the remembered place). Unclear: does the reference's UI panel create it at once? (Scripted value changes didn't.)
-- **TLM-06 / TLM-Q1 amounts.** (TLM2-04 says the reference keeps the amount in the panel but never applies it on pick; Operandi still shows it at rest, which the spec allows.) Move, Rotate, Scale, Transform, Tweak, Push, Edge and Vertex Slide, Edge Weight and Edge Relax start each use with no amount; every other tool (Bevel, Inset, Extrude, Bend ...) keeps its amounts as AC-1 shows. Confirm the list.
+- **TLM3 amounts vs counts (spec tool-memory-2026-12-16, supersedes TLM-01/02/06 and TLM2-01/04).** Primitives keep every value (TLM3-01). Every other live tool keeps its counts and options and starts its amounts at factory values (TLM3-02..05). The amounts are the ones each tool's own drag sets (`tool_memory::PARAMETER_AMOUNTS`, following the app's OWN_DRAGS list, plus transform deltas and Extrude's extent); counts, switches, choices, profiles and panel-only numbers (Smooth Shift's max angle, Vertex Merge's distance) are kept. Same for the tool preset keys in `tool_memory::TOOL_PRESET_AMOUNTS`. Smooth Shift and Thicken still keep their Offset (TLM3-Q5, provisional): their saved Tool States are built on retained values, so resetting it needs that spec revisited. Provisional: which drag-set values count as amounts for tools research didn't drive (Jitter, Quantize, Symmetry threshold, Smooth strength, Bend angle, Edge Bevel mitering). Command dialogs (Freeze, Subdivide, Remesh, UV) still keep their values. Jason chose 2026-12-16 "amounts reset, counts stay": D-1 (counts kept), D-2 (Move/Rotate keep Slip UVs; the reference resets it), D-3 (Extrude's extent resets; the reference shows it). Open: TLM3-Q1..Q4.
+- (Superseded by TLM3 above.) **TLM-06 / TLM-Q1 amounts.** (TLM2-04 says the reference keeps the amount in the panel but never applies it on pick; Operandi still shows it at rest, which the spec allows.) Move, Rotate, Scale, Transform, Tweak, Push, Edge and Vertex Slide, Edge Weight and Edge Relax start each use with no amount. Polygon Extrude also starts each use with zero Extent (#1462). Every other tool (Bevel, Inset, Bend ...) keeps its amounts as AC-1 shows. Confirm the list.
 - **Not built yet:** Lock (TLM-12, TLM-Q2), the shared Lock UVs / Update Morphs switches (TLM-05: Operandi has no such shared switches yet), falloff settings per falloff type beyond Linear and Radial, and sculpt brush values (TLM-Q3; the sculpt panel keeps its own settings file).
 
 ### Edge Bevel Square corners (EBQ-01..09, 2026-12-14, provisional)
@@ -12064,6 +12089,12 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **Create Polygons (`pmodel.createPolygons`)** is not built: it makes polygons from Positions arrays fed in through the node graph (WPB-CP-01..04), and Operandi has no array input yet. Its catalogue rows Point Mode, Rotation, shape size and Deform Behavior don't exist.
 - **Curve To Bezier (`curveToBezier`)** follows WPB-CB-01..07 (end handles per v1.1 CB-05). Open: **CB-Q2** the Tangent Normals input (not built); **CB-Q3** Bezier and B-Spline inputs (not measured; not counted by Curve Index or converted).
 
+### Transform Effector handles (deformers-vs-meshops DVM-01..03, 2026-12-16, provisional)
+
+- **TEH-01 (built).** With a Transform Effector step picked and no tool on, the view shows the effector's place (Center + Position). W, E and R (and the Move, Rotate and Scale buttons and menu entries) show Move, Rotate or Scale handles there instead of starting the tool on the mesh; dragging one edits Position, Rotation or Scale live, one undo step per drag. Space, Q or Esc put the handles away. Move arrows and rings follow the mesh's axes; Scale follows the effector's turn (its Scale is applied before its Rotation).
+- **TEH-Q1 (not built).** In the reference the effector is its own item (DVM-01, DVM-14): listed in the Items list, keyable, moved with the ordinary item tools, and the step only names it. Operandi keeps the effector's placement on the step. Making it an item changes the Mesh Stack's selection rules (the stack follows the selected mesh) and saved scenes; it waits for the maintainer's call.
+- **TEH-Q2.** Rotate Effector has no handles yet (its Angle and Axis don't map onto rings one to one).
+
 ## Bug batch 2026-12-15-d (#1502, #1505, #1506)
 
 - **#1502 Delete with nothing selected:** in Vertex, Edge or Polygon mode
@@ -12082,3 +12113,34 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **DX-43-Q1/Q2** (hidden or locked polygons in a selection; other axes and
   offsets) stay open as the addendum lists them.
 
+
+## Mesh op inputs (meshops full pass 2026-12-16, GAPS G4/G5, MFP-11/12)
+
+- **G4.** Thicken and Primitive Slice have a Falloffs slot. Thicken weighs
+  its shift as Smooth Shift does; Primitive Slice adds points, so its row
+  says it isn't shaped yet, like the other slices (MSF-10).
+- **G5.** Symmetrize (polygons, DX-43a region) and Hard Edge Convert
+  (edges) gained a Selection input. Curve Sweep, Curve Fill, Curve Rebuild,
+  Transform UV Map and Set Vertex Normals lost theirs and work on the whole
+  mesh; a Selection link left in an older file is kept but unused, and the
+  row says so (results of such files change).
+- **MFP-Q6 Hard Edge Convert with a Selection** (provisional): only the
+  chosen edges become hard; Remove Normal Map and Remove Smoothing Groups
+  still act on the whole mesh. Not measured.
+- **MFP-Q7 Geodesic Weight's start points** (kept, provisional): the
+  reference forms no Selection link on it, but the spec doesn't say which
+  points it measures from. Operandi's mesh carries no selection down the
+  stack, so without its Selection input the op would do nothing; it keeps
+  the input until Research answers.
+
+## Mesh ops full pass, lane C-high (meshops-full-pass 2026-12-16, provisional)
+
+- **MFP-Q8 Select Loop / Select Ring rows.** Built under the measured ids `loop.selop.item` and `ring.selop.item` (no settings beyond Enable / Invert / Blend; Override by default as measured). The catalogue gives no meaning, so they reuse the Loop and Ring commands' walks on the selection below and keep what was below: polygons → polygon loops; edges → edge loops / rings; points → the loops or rings of edges whose two points are picked, as points. Provisional: Ring on polygons passes the selection through unchanged (no measured meaning); a walk that can't start adds nothing instead of failing the op; meshes with lines or curves pass through. Which of these does the reference do?
+- **MFP-Q9 Freeze op.** Built as `freeze.meshop.item` running the direct Freeze at the item's own subdivision settings; the kind checks (Subdivs, Catmull-Clark, Curves, Bezier, B-Spline, Spline Patch) pick what freezes. Provisional: **Polyline**, **Text** and **Curve Fill** are stored but greyed (Operandi's lines are straight already; its Text and Curve Fill ops already output polygons); `face` offers the two measured choices (Faces, Polylines); **Fixed Spans** defaults off and **Curve Refinement Angle** to 5° as measured (the direct dialog defaults Fixed Spans on); the unlabelled `drill` and `axis` values are not kept (an LXO or script that sets them is refused). Nothing to freeze passes the mesh on rather than erroring. What do `drill` and `axis` do, and does the reference freeze polylines into faces when Polyline is on?
+- **MFP-Q10 Type Filter and the Selection Operators (not built).** CATALOGUE gives `typefilter.selop` only "passes on vertex/edge/polygon parts of a selection separately" and the three Selection Operators are "meaning not confirmed"; none has a setting beyond Enable / Invert / Blend (the operators' index/pos/normal rows have no labels). In Operandi every row already picks in its op's kind and **Convert From** changes kind per row, so there is no reading that would do anything a user could see. Needs Research: what a Type Filter row changes in a stack (a before/after on a mixed selection), and what the operators combine.
+
+## Primitive step saved names (mesh-op gap lane 4, 2026-12-16)
+
+- **PRIM-OP-Q05 Sphere Mode order** (answered, measured 2026-12-16): the
+  reference saves 0 Globe, 1 Quad Ball, 2 Tessellated. The steps now do;
+  version 1 values (1 and 2 swapped) are swapped on read.
