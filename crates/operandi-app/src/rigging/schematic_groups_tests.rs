@@ -203,7 +203,11 @@ fn ng218_cmd_drag_takes_a_node_into_a_frame_and_back_out() {
     let (a, piece, c) = (rig.item(0), rig.piece_key(), rig.item(2));
     rig.group(&[a.clone(), piece.clone()]);
     rig.s.a.schematic.selected_nodes.clear();
-    let members = |rig: &Rig| rig.s.a.editor.scene.animation.rig.graph_groups[0].members.clone();
+    let members = |rig: &Rig| {
+        rig.s.a.editor.scene.animation.rig.graph_groups[0]
+            .members
+            .clone()
+    };
     // A plain drag over the frame only moves the node.
     let frame = rig.frame_rect(&a, &piece);
     let from = rig.on_node(&c);
@@ -225,7 +229,11 @@ fn ng218_cmd_drag_takes_a_node_into_a_frame_and_back_out() {
     let out = pos2(rig.canvas().right() - 40., rig.canvas().bottom() - 40.);
     rig.drag_with(from, out, Modifiers::COMMAND);
     assert!(!members(&rig).contains(&c));
-    rig.s.a.editor.dispatch(operandi_core::Command::Undo).unwrap();
+    rig.s
+        .a
+        .editor
+        .dispatch(operandi_core::Command::Undo)
+        .unwrap();
     assert!(members(&rig).contains(&c), "undo puts it back in one step");
 }
 
@@ -264,7 +272,10 @@ fn ng55_a_wire_that_skips_a_groups_ports_is_refused_and_one_through_them_works()
         .schematic_group_wire(page, &view, &group_out, &c_in)
         .expect("a group port")
         .expect("allowed");
-    assert!(lines.iter().any(|l| l.starts_with("operandi.rig.")), "{lines:?}");
+    assert!(
+        lines.iter().any(|l| l.starts_with("operandi.rig.")),
+        "{lines:?}"
+    );
     // From the input slot, inside, to a member's input: a new port.
     let slot = PortRef::new(format!("group:{g}"), "in:+", Side::Output);
     let a_in = PortRef::new(a.clone(), "pos.Y", Side::Input);
@@ -276,10 +287,107 @@ fn ng55_a_wire_that_skips_a_groups_ports_is_refused_and_one_through_them_works()
         .expect("allowed");
     assert_eq!(
         lines,
-        [format!("operandi.graph.groupPortAdd group:{g} side:input feeds:{{{a}|pos.Y}}")]
+        [format!(
+            "operandi.graph.groupPortAdd group:{g} side:input feeds:{{{a}|pos.Y}}"
+        )]
     );
     rig.s.a.schematic_run(lines);
     let ports = &rig.s.a.editor.scene.animation.rig.graph_groups[0].ports;
     assert_eq!(ports.len(), 1);
     assert_eq!(ports[0].feeds, [format!("{a}|pos.Y")]);
+}
+
+#[test]
+fn ng217_a_selected_groups_box_lists_its_ports_and_removes_one() {
+    let mut rig = Rig::new();
+    let (a, piece) = (rig.item(0), rig.piece_key());
+    rig.group(&[a.clone(), piece.clone()]);
+    let g = rig.s.a.editor.scene.animation.rig.graph_groups[0].id;
+    rig.s.a.schematic_run(vec![format!(
+        "operandi.graph.groupPortAdd group:{g} name:Spare feeds:{{{a}|pos.Z}}"
+    )]);
+    rig.s.a.schematic.selected_nodes = [format!("group:{g}")].into_iter().collect();
+    rig.frame(vec![]);
+    assert!(rig.drawn("Inputs").is_some() && rig.drawn("Outputs").is_some());
+    assert!(rig.drawn("Spare").is_some(), "the kept port is listed");
+    // The first ✕ is the input's (inputs come first).
+    let x = rig
+        .texts()
+        .into_iter()
+        .filter(|(t, _)| t == "✕")
+        .map(|(_, r)| r.center())
+        .min_by(|p, q| p.y.total_cmp(&q.y))
+        .expect("a ✕");
+    for events in [
+        vec![Event::PointerMoved(x)],
+        vec![button(x, LEFT, true, Modifiers::NONE)],
+        vec![button(x, LEFT, false, Modifiers::NONE)],
+        vec![],
+    ] {
+        rig.frame(events);
+    }
+    assert!(
+        rig.s.a.editor.scene.animation.rig.graph_groups[0]
+            .ports
+            .is_empty()
+    );
+    let note = rig.s.a.schematic.note.clone().unwrap_or_default();
+    assert!(note.contains("Removed the port"), "{note}");
+}
+
+#[test]
+fn ng56_an_unwired_group_input_shows_the_value_its_members_share() {
+    let mut rig = Rig::new();
+    let (a, piece, c) = (rig.item(0), rig.piece_key(), rig.item(2));
+    rig.group(&[a.clone(), piece.clone()]);
+    let port = |feeds: &str| operandi_core::rigging::graph_groups::PortView {
+        input: true,
+        feeds: feeds.split(',').map(str::to_owned).collect(),
+        ..Default::default()
+    };
+    let id = |k: &str| k.trim_start_matches("item:").to_owned();
+    rig.s.a.schematic_run(vec![format!(
+        "operandi.channel.setValues channels:{}:pos.Z,{}:pos.Z values:2,2",
+        id(&a),
+        id(&c)
+    )]);
+    let scene = &rig.s.a.editor.scene;
+    let both = port(&format!("{a}|pos.Z,{c}|pos.Z"));
+    assert_eq!(
+        super::schematic_group_props::shared_value(scene, &both),
+        (Some(2.), false)
+    );
+    rig.s.a.schematic_run(vec![format!(
+        "operandi.channel.setValues channels:{}:pos.Z values:3",
+        id(&c)
+    )]);
+    let scene = &rig.s.a.editor.scene;
+    assert!(
+        super::schematic_group_props::shared_value(scene, &both).1,
+        "mixed"
+    );
+}
+
+#[test]
+fn ng127a_the_title_mark_closes_a_group_and_the_closed_mark_opens_it() {
+    let mut rig = Rig::new();
+    let (a, piece) = (rig.item(0), rig.piece_key());
+    rig.group(&[a.clone(), piece.clone()]);
+    rig.on_title(&a, &piece);
+    let close = rig.drawn("▾").expect("an open frame's ▾");
+    rig.click_at(close);
+    let closed = |rig: &Rig| {
+        !rig.s.a.editor.scene.animation.rig.graph_groups[0]
+            .closed
+            .is_empty()
+    };
+    assert!(closed(&rig));
+    // Past the double-click time (each frame is about 1/60 s), so the
+    // next click isn't a double-click.
+    for _ in 0..30 {
+        rig.frame(vec![]);
+    }
+    let open = rig.drawn("▸").expect("a closed group's ▸");
+    rig.click_at(open);
+    assert!(!closed(&rig));
 }

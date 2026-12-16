@@ -32,11 +32,7 @@ enum End {
     /// A rig node's port: `node|channel`.
     Node(String),
     /// A port of group `g` seen from inside (`inner`) or outside.
-    Port {
-        g: u64,
-        port: PortView,
-        inner: bool,
-    },
+    Port { g: u64, port: PortView, inner: bool },
     /// Group `g`'s empty slot, inward (`input`) or outward.
     Slot { g: u64, input: bool, inner: bool },
 }
@@ -100,9 +96,13 @@ fn end_key(e: &End) -> String {
 /// NG-55's reason, naming the end that sits deeper.
 fn scope_reason(scene: &Scene, model: &Schematic, a: &End, b: &End) -> String {
     let (sa, sb) = (a.scope(scene), b.scope(scene));
-    let deeper_b = sb.is_some_and(|g| sa.is_none_or(|s| graph_groups::inside(scene, &graph_groups::group_key(g), s)));
+    let deeper_b = sb.is_some_and(|g| {
+        sa.is_none_or(|s| graph_groups::inside(scene, &graph_groups::group_key(g), s))
+    });
     let (end, group) = if deeper_b { (b, sb) } else { (a, sa) };
-    let group = group.map_or("the level".to_owned(), |g| name_of(scene, model, &graph_groups::group_key(g)));
+    let group = group.map_or("the level".to_owned(), |g| {
+        name_of(scene, model, &graph_groups::group_key(g))
+    });
     format!(
         "Wire through the group's ports: {} is inside {group}",
         name_of(scene, model, &end_key(end))
@@ -146,7 +146,7 @@ fn connect(model: &Schematic, source: &str, target: &str) -> std::result::Result
 }
 
 /// The rig lines removing every wire from `source` into `targets`.
-fn unwire(model: &Schematic, source: &str, targets: &[String]) -> Vec<String> {
+pub(super) fn unwire(model: &Schematic, source: &str, targets: &[String]) -> Vec<String> {
     model
         .wires
         .iter()
@@ -164,7 +164,12 @@ fn unwire(model: &Schematic, source: &str, targets: &[String]) -> Vec<String> {
 }
 
 /// The outside inputs output port `port` of group `g` feeds.
-fn fed_outside(scene: &Scene, model: &Schematic, g: u64, port: &PortView) -> Vec<String> {
+pub(super) fn fed_outside(
+    scene: &Scene,
+    model: &Schematic,
+    g: u64,
+    port: &PortView,
+) -> Vec<String> {
     let Some(source) = &port.source else {
         return vec![];
     };
@@ -197,23 +202,49 @@ fn source_of(a: &End) -> std::result::Result<String, String> {
     }
 }
 
-fn lines(scene: &Scene, model: &Schematic, a: &End, b: &End) -> std::result::Result<Vec<String>, String> {
+fn lines(
+    scene: &Scene,
+    model: &Schematic,
+    a: &End,
+    b: &End,
+) -> std::result::Result<Vec<String>, String> {
     let mut out = vec![];
     // A new input port from a member's input (the wire is drawn from the
     // input, so the slot is the output end), NG-217.
-    if let (End::Slot { g, input: true, inner: true }, End::Node(target)) = (a, b) {
-        out.push(format!("operandi.graph.groupPortAdd group:{g} side:input feeds:{{{target}}}"));
+    if let (
+        End::Slot {
+            g,
+            input: true,
+            inner: true,
+        },
+        End::Node(target),
+    ) = (a, b)
+    {
+        out.push(format!(
+            "operandi.graph.groupPortAdd group:{g} side:input feeds:{{{target}}}"
+        ));
         return Ok(out);
     }
     // An input port with nothing wired to it feeds one more member with
     // its own value (NG-56).
-    if let (End::Port { g, port, inner: true }, End::Node(target)) = (a, b)
+    if let (
+        End::Port {
+            g,
+            port,
+            inner: true,
+        },
+        End::Node(target),
+    ) = (a, b)
         && port.input
         && port.source.is_none()
     {
         let mut feeds = port.feeds.clone();
         feeds.push(target.clone());
-        out.push(set_line(*g, port, &format!("feeds:{{{}}}", feeds.join(","))));
+        out.push(set_line(
+            *g,
+            port,
+            &format!("feeds:{{{}}}", feeds.join(",")),
+        ));
         return Ok(out);
     }
     let source = source_of(a)?;
@@ -221,7 +252,11 @@ fn lines(scene: &Scene, model: &Schematic, a: &End, b: &End) -> std::result::Res
         End::Node(target) => out.push(connect(model, &source, target)?),
         // Into an input port from outside: its source becomes `source`,
         // for every member it feeds.
-        End::Port { g, port, inner: false } if port.input => {
+        End::Port {
+            g,
+            port,
+            inner: false,
+        } if port.input => {
             if let Some(old) = &port.source {
                 out.extend(unwire(model, old, &port.feeds));
             }
@@ -234,7 +269,11 @@ fn lines(scene: &Scene, model: &Schematic, a: &End, b: &End) -> std::result::Res
         }
         // Into an output port from inside: it now carries `source` to
         // every outside input it fed.
-        End::Port { g, port, inner: true } if !port.input => {
+        End::Port {
+            g,
+            port,
+            inner: true,
+        } if !port.input => {
             let targets = fed_outside(scene, model, *g, port);
             if let Some(old) = &port.source {
                 out.extend(unwire(model, old, &targets));
@@ -248,11 +287,23 @@ fn lines(scene: &Scene, model: &Schematic, a: &End, b: &End) -> std::result::Res
         }
         // A new output port from a member's output, or a new input port
         // from outside onto a closed group (NG-217).
-        End::Slot { g, input: false, inner: true } => {
-            out.push(format!("operandi.graph.groupPortAdd group:{g} side:output source:{{{source}}}"));
+        End::Slot {
+            g,
+            input: false,
+            inner: true,
+        } => {
+            out.push(format!(
+                "operandi.graph.groupPortAdd group:{g} side:output source:{{{source}}}"
+            ));
         }
-        End::Slot { g, input: true, inner: false } => {
-            out.push(format!("operandi.graph.groupPortAdd group:{g} side:input source:{{{source}}}"));
+        End::Slot {
+            g,
+            input: true,
+            inner: false,
+        } => {
+            out.push(format!(
+                "operandi.graph.groupPortAdd group:{g} side:input source:{{{source}}}"
+            ));
         }
         _ => return Err("Those two ports can't be wired".into()),
     }

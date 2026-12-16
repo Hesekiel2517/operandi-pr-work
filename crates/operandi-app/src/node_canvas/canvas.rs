@@ -140,8 +140,7 @@ pub(crate) fn show_with_box_extras(
     };
     // NG-127b: a Cmd (Ctrl) drag moves a node in or out of a group, so
     // the frames stay put for it to cross their edge (and on the drop).
-    let held =
-        input.style.group_moves && ui.input(|i| i.modifiers.command && !i.modifiers.shift);
+    let held = input.style.group_moves && ui.input(|i| i.modifiers.command && !i.modifiers.shift);
     let mut geo = ScreenGeometry::new(input.model, input.style, &transform)
         .with_fan(fan)
         .with_frames_held(held);

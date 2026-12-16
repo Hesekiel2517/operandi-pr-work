@@ -183,27 +183,45 @@ fn ng127a_a_group_opens_and_closes_per_workspace_and_renames() {
 fn ng218_group_move_takes_nodes_in_out_and_across_and_removes_empty_groups() {
     let mut e = Editor::default();
     let [a, b, c, l1, l2] = chain(&mut e);
-    ok(&mut e, &format!("operandi.graph.group nodes:{a},{l1} name:A"));
-    ok(&mut e, &format!("operandi.graph.group nodes:{c},{l2} name:C"));
+    ok(
+        &mut e,
+        &format!("operandi.graph.group nodes:{a},{l1} name:A"),
+    );
+    ok(
+        &mut e,
+        &format!("operandi.graph.group nodes:{c},{l2} name:C"),
+    );
     let [ga, gc] = [0, 1].map(|i| e.scene.animation.rig.graph_groups[i].id);
     let wires = e.scene.animation.rig.pieces.clone();
     // In: b joins A; its wire from l1 is now inside, so A's output
     // carries b's pos.Z (NG-59b).
-    ok(&mut e, &format!("operandi.graph.groupMove nodes:{b} group:{ga}"));
+    ok(
+        &mut e,
+        &format!("operandi.graph.groupMove nodes:{b} group:{ga}"),
+    );
     assert!(e.scene.animation.rig.graph_groups[0].members.contains(&b));
     assert_eq!(sources(&groups(&e), 0, "outputs"), [format!("{b}|pos.Z")]);
     // Straight across, A to C, in one step (Q47).
-    ok(&mut e, &format!("operandi.graph.groupMove nodes:{b} group:group:{gc}"));
+    ok(
+        &mut e,
+        &format!("operandi.graph.groupMove nodes:{b} group:group:{gc}"),
+    );
     assert!(e.scene.animation.rig.graph_groups[1].members.contains(&b));
     assert!(!e.scene.animation.rig.graph_groups[0].members.contains(&b));
     // Out to the level; the wires never changed (NG-57).
-    ok(&mut e, &format!("operandi.graph.groupMove nodes:{b},{a},{l1} group:level"));
+    ok(
+        &mut e,
+        &format!("operandi.graph.groupMove nodes:{b},{a},{l1} group:level"),
+    );
     assert_eq!(e.scene.animation.rig.pieces, wires);
     // A is empty now, so it's gone.
     let g = &e.scene.animation.rig.graph_groups;
     assert_eq!(g.len(), 1);
     assert_eq!(g[0].id, gc);
-    let err = refused(&mut e, &format!("operandi.graph.groupMove nodes:group:{gc} group:{gc}"));
+    let err = refused(
+        &mut e,
+        &format!("operandi.graph.groupMove nodes:group:{gc} group:{gc}"),
+    );
     assert!(err.contains("inside itself"), "{err}");
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(e.scene.animation.rig.graph_groups.len(), 2);
@@ -213,7 +231,10 @@ fn ng218_group_move_takes_nodes_in_out_and_across_and_removes_empty_groups() {
 fn ng217_kept_ports_are_made_named_reordered_and_removed() {
     let mut e = Editor::default();
     let [a, b, c, l1, l2] = chain(&mut e);
-    ok(&mut e, &format!("operandi.graph.group nodes:{b},{c},{l2} name:Arm"));
+    ok(
+        &mut e,
+        &format!("operandi.graph.group nodes:{b},{c},{l2} name:Arm"),
+    );
     let id = e.scene.animation.rig.graph_groups[0].id;
     // A worked-out port becomes kept when renamed, and keeps its source.
     ok(
@@ -225,7 +246,10 @@ fn ng217_kept_ports_are_made_named_reordered_and_removed() {
     assert_eq!(list[0]["inputs"][0]["key"], "#1");
     assert_eq!(sources(&list, 0, "inputs"), [format!("{l1}|out")]);
     // An input made with no wire: unused until it feeds a member (NG-128a).
-    ok(&mut e, &format!("operandi.graph.groupPortAdd group:{id} name:Spare"));
+    ok(
+        &mut e,
+        &format!("operandi.graph.groupPortAdd group:{id} name:Spare"),
+    );
     let list = groups(&e);
     assert_eq!(list[0]["inputs"][1]["used"], false);
     ok(
@@ -236,7 +260,10 @@ fn ng217_kept_ports_are_made_named_reordered_and_removed() {
     assert_eq!(list[0]["inputs"][2]["name"], "pos.X");
     assert_eq!(list[0]["inputs"][2]["used"], true);
     // Reordered to the front.
-    ok(&mut e, &format!("operandi.graph.groupPortSet group:{id} port:#3 index:0"));
+    ok(
+        &mut e,
+        &format!("operandi.graph.groupPortSet group:{id} port:#3 index:0"),
+    );
     assert_eq!(groups(&e)[0]["inputs"][0]["key"], "#3");
     // Refused: an outside node as a feed, or a member as an input's source.
     let err = refused(
@@ -249,7 +276,10 @@ fn ng217_kept_ports_are_made_named_reordered_and_removed() {
         &format!("operandi.graph.groupPortSet group:{id} port:#2 source:{b}|pos.Z"),
     );
     assert!(err.contains("inside the group"), "{err}");
-    ok(&mut e, &format!("operandi.graph.groupPortRemove group:{id} port:#2"));
+    ok(
+        &mut e,
+        &format!("operandi.graph.groupPortRemove group:{id} port:#2"),
+    );
     assert_eq!(e.scene.animation.rig.graph_groups[0].ports.len(), 2);
     // Saved and reopened.
     let back = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();

@@ -38,6 +38,8 @@ const PORT_STEP: f32 = 20.;
 /// least size, in page units.
 const CLOSED_STEP: f32 = 14.;
 const CLOSED_MIN: [f32; 2] = [90., 28.];
+/// The ▾ / ▸ mark's text size, in page units (NG-127a).
+const MARK_SIZE: f32 = 14.;
 /// How strongly a frame's fill shows, over the canvas.
 const FRAME_FILL: f32 = 0.35;
 
@@ -47,7 +49,7 @@ fn port_name(input: bool, source: &str) -> String {
 }
 
 /// A group port's label: its name, or its source's.
-fn port_label(view: &PageView, p: &graph_groups::PortView) -> String {
+pub(super) fn port_label(view: &PageView, p: &graph_groups::PortView) -> String {
     match (&p.name, &p.source) {
         (Some(n), _) => n.clone(),
         (None, Some(src)) => label(view, src),
@@ -241,7 +243,10 @@ fn group_box(
         s.drag = PortDrag::None;
         list.push(s);
     } else {
-        for (input, side, text) in [(true, Side::Output, "+ input"), (false, Side::Input, "+ output")] {
+        for (input, side, text) in [
+            (true, Side::Output, "+ input"),
+            (false, Side::Input, "+ output"),
+        ] {
             let mut s = group_port(slot(input), side, 0., Some(text.into()), colour);
             s.label_colour = Some(visuals.weak_text_color());
             list.push(s);
@@ -534,4 +539,44 @@ impl Operandi {
         places.retain(|(k, _)| graph_groups::parse_key(k).is_none());
         places.extend(extra);
     }
+}
+
+/// NG-127a's mark on a group's box (screen rect `r`): the square at the
+/// right end of an open frame's title band, or of a closed group's node.
+fn mark_rect(r: Rect, zoom: f32) -> Rect {
+    let side = (HEADER_H * zoom).min(r.height());
+    Rect::from_min_size(pos2(r.right() - side, r.top()), vec2(side, side))
+}
+
+/// Draws ▾ on an open group's title band, ▸ on a closed group.
+pub(super) fn paint_mark(f: &crate::node_canvas::canvas::BoxFrame) {
+    if graph_groups::parse_key(&f.canvas_box.id.0).is_none() {
+        return;
+    }
+    let zoom = f.transform.zoom;
+    let open = f.canvas_box.display == Display::Frame;
+    let m = mark_rect(f.rect, zoom);
+    f.painter.text(
+        m.center(),
+        egui::Align2::CENTER_CENTER,
+        if open { "▾" } else { "▸" },
+        egui::FontId::proportional(MARK_SIZE * zoom),
+        f.canvas_box.look.text,
+    );
+}
+
+/// Whether screen point `at` is on group box `node`'s ▾ / ▸ mark.
+pub(super) fn on_mark(
+    built: &RigModel,
+    node: &BoxId,
+    t: crate::node_canvas::view::Transform,
+    at: Pos2,
+) -> bool {
+    if graph_groups::parse_key(&node.0).is_none() {
+        return false;
+    }
+    let Some(b) = built.model.boxes.iter().find(|b| &b.id == node) else {
+        return false;
+    };
+    mark_rect(t.rect_to_screen(b.page_rect()), t.zoom).contains(at)
 }

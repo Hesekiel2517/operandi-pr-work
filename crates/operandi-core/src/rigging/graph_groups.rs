@@ -151,7 +151,10 @@ impl Ports {
     }
 
     pub fn by_key(&self, key: &str) -> Option<&PortView> {
-        self.inputs.iter().chain(&self.outputs).find(|p| p.key == key)
+        self.inputs
+            .iter()
+            .chain(&self.outputs)
+            .find(|p| p.key == key)
     }
 }
 
@@ -189,7 +192,10 @@ pub fn ports(scene: &Scene, model: &rig_schematic::Schematic, id: u64) -> Ports 
             (true, false) => (&mut out.outputs, false),
             _ => continue,
         };
-        let i = match list.iter().position(|p| p.source.as_deref() == Some(&source)) {
+        let i = match list
+            .iter()
+            .position(|p| p.source.as_deref() == Some(&source))
+        {
             Some(i) => i,
             None => {
                 list.push(PortView {

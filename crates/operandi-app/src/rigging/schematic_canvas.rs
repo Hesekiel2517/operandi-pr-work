@@ -538,6 +538,7 @@ impl Operandi {
                     super::schematic_group_drag::paint_drop(ui, &f, false);
                 }
             }
+            super::schematic_groups::paint_mark(&f);
             paint_detail(&f, &details, &metrics, weak);
             if let Some(ring) = rings.get(f.canvas_box.id.0.as_str()) {
                 super::schematic_ng_ports::paint_ring(&f, *ring, vertical);
@@ -564,6 +565,7 @@ impl Operandi {
             .and_then(|b| operandi_core::rigging::graph_ports::parse_key(&b.0))
             .map(|(id, _)| id);
         self.schematic_port_properties(ui, shown.response.rect, view, lines);
+        self.schematic_group_properties(ui, shown.response.rect, view, lines);
         if shown.response.hovered() {
             self.schematic_group_keys(ui, lines);
         }
@@ -795,11 +797,19 @@ impl Operandi {
                     {
                         continue;
                     }
+                    // NG-127a: a group's ▾ / ▸ mark closes or opens it.
+                    if let (Some(node), Some(at)) = (&hits.node, at)
+                        && super::schematic_groups::on_mark(built, node, shown.transform, at)
+                        && self.schematic_group_toggle(page, node, lines)
+                    {
+                        continue;
+                    }
                     self.schematic_clicked(hits, built, mods, lines);
                 }
                 // NG-128b: the ✕ beside an unwired mapped channel unmaps it.
                 CanvasEvent::RemovePort(port)
-                    if let Some(g) = operandi_core::rigging::graph_groups::parse_key(&port.node.0) =>
+                    if let Some(g) =
+                        operandi_core::rigging::graph_groups::parse_key(&port.node.0) =>
                 {
                     // NG-128a: an unused group port.
                     let key = port.port.split_once(':').map_or("", |(_, k)| k);

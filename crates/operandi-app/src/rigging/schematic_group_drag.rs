@@ -93,9 +93,14 @@ pub(super) fn drop_line(
     }
     let name = |g: u64| graph_groups::group(scene, g).map_or(String::new(), |g| g.name.clone());
     let (arg, status) = match target {
-        Some(g) => (graph_groups::group_key(g), format!("Moved into {}", name(g))),
+        Some(g) => (
+            graph_groups::group_key(g),
+            format!("Moved into {}", name(g)),
+        ),
         None => {
-            let from = graph_groups::parent_of(scene, key).map(name).unwrap_or_default();
+            let from = graph_groups::parent_of(scene, key)
+                .map(name)
+                .unwrap_or_default();
             ("level".to_owned(), format!("Moved out of {from}"))
         }
     };
@@ -140,7 +145,13 @@ pub(super) fn paint_drop(ui: &Ui, f: &BoxFrame, enter: bool) {
         f.painter
             .rect_stroke(r, 0., Stroke::new(ENTER_WIDTH, colour), StrokeKind::Middle);
     } else {
-        let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+        let corners = [
+            r.left_top(),
+            r.right_top(),
+            r.right_bottom(),
+            r.left_bottom(),
+            r.left_top(),
+        ];
         f.painter.extend(egui::Shape::dashed_line(
             &corners,
             Stroke::new(LEAVE_WIDTH, colour),
