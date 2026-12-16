@@ -1006,6 +1006,8 @@ mod primitive_falloff;
 mod primitive_falloff_numeric;
 #[path = "primitive_moved_mesh.rs"]
 mod primitive_moved_mesh;
+#[path = "primitive_no_mesh.rs"]
+mod primitive_no_mesh;
 #[path = "primitive_parity_options.rs"]
 mod primitive_parity_options;
 #[path = "primitive_settings.rs"]
