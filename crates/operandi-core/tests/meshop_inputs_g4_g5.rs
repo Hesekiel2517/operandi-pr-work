@@ -85,8 +85,8 @@ fn g5_selection_inputs_match_the_reference() {
     ] {
         assert!(!op_def(id).unwrap().takes_selection(), "{id} takes none");
     }
-    // MFP-Q7 (provisional): kept, it has no other start points.
-    assert!(op_def("pmodel.geodesic.mOp").unwrap().takes_selection());
+    // MFP-Q7: its Start Locators give the start points.
+    assert!(!op_def("pmodel.geodesic.mOp").unwrap().takes_selection());
 }
 
 #[test]
