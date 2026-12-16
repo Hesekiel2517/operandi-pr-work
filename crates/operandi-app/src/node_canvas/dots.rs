@@ -247,14 +247,17 @@ fn pin_dots(
     }
 }
 
-/// The step between two ports along a group frame's edge, in page units.
+/// The step between two ports along a group frame's edge when the box
+/// sets no banks, in page units.
 const FRAME_PORT_STEP: f32 = 20.;
 
-/// A group frame's dots (NG-127): `in:` ports on the upstream edge,
-/// `out:` ports on the downstream one, centred on the middle of that edge
-/// (below the title band on a side edge) in the order the box lists them
-/// (Sylvain's QA, 2026-12-16). The side that faces the members leaves the
-/// edge inward, so their wires curve into the frame.
+/// A group frame's dots (NG-127, NG-127e): `in:` ports in the upstream
+/// bank, `out:` ports in the downstream one, centred along it in the
+/// order the box lists them. Each port has two dots: the outside half on
+/// the frame's edge, the members' half on the bank's inner edge, facing
+/// in, so their wires curve into the frame. The "+" buttons sit under
+/// the frame: IN at its left corner, OUT at its right, whatever the flow
+/// (Sylvain, 2026-12-16).
 fn frame_dots(
     input: &DotInput,
     b: &CanvasBox,
@@ -262,41 +265,65 @@ fn frame_dots(
     wired: &BTreeSet<PortRef>,
     dots: &mut Vec<Dot>,
 ) {
-    // Each edge's port names, once each (a port has two halves).
+    let zoom = input.zoom;
+    let banks = b.banks.unwrap_or_default();
+    let step = if banks.step > 0. {
+        banks.step
+    } else {
+        FRAME_PORT_STEP
+    };
+    // Each bank's port names, once each (a port has two halves).
     let mut names: [Vec<&str>; 2] = [vec![], vec![]];
-    for port in &b.ports {
+    for port in b.ports.iter().filter(|p| !p.button) {
         let list = &mut names[usize::from(!port.name.starts_with("in:"))];
         if !list.contains(&port.name.as_str()) {
             list.push(&port.name);
         }
     }
-    let body_top = r.top() + (b.header_h * input.zoom).min(r.height());
+    let body_top = r.top() + (b.header_h * zoom).min(r.height());
     for port in &b.ports {
         let at = PortRef::new(b.id.0.clone(), port.name.clone(), port.side);
         let upstream = port.name.starts_with("in:");
+        if port.button {
+            let inset = (BUTTON_IN + BUTTON_RADIUS) * zoom;
+            let x = if upstream {
+                r.left() + inset
+            } else {
+                r.right() - inset
+            };
+            dots.push(Dot {
+                wired: false,
+                port: at,
+                pos: pos2(x, r.bottom() + BUTTON_OUT * zoom),
+                edge: Edge::Bottom,
+                fan: true,
+                button: true,
+            });
+            continue;
+        }
         let outer = if upstream { Side::Input } else { Side::Output };
         let edge = Edge::default_for(outer, input.orientation);
         let list = &names[usize::from(!upstream)];
         let k = list.iter().position(|n| *n == port.name).unwrap_or(0) as f32;
-        let off = (k - (list.len() as f32 - 1.) / 2.) * FRAME_PORT_STEP * input.zoom;
+        let off = (k - (list.len() as f32 - 1.) / 2.) * step * zoom;
+        let depth = banks.depth[usize::from(!upstream)] * zoom;
+        let inside = port.side != outer;
+        // How far in from the frame's edge this half sits.
+        let d = if inside { depth } else { 0. };
         let mid_y = (body_top + r.bottom()) / 2. + off;
         let mid_x = r.center().x + off;
         let pos = match edge {
-            Edge::Left => pos2(r.left(), mid_y),
-            Edge::Right => pos2(r.right(), mid_y),
-            Edge::Top => pos2(mid_x, r.top()),
-            Edge::Bottom => pos2(mid_x, r.bottom()),
+            Edge::Left => pos2(r.left() + d, mid_y),
+            Edge::Right => pos2(r.right() - d, mid_y),
+            Edge::Top => pos2(mid_x, if inside { body_top + d } else { r.top() }),
+            Edge::Bottom => pos2(mid_x, r.bottom() - d),
         };
         let other = PortRef::new(b.id.0.clone(), port.name.clone(), port.side.other());
         dots.push(Dot {
             wired: wired.contains(&at) || wired.contains(&other),
             port: at,
             pos,
-            edge: if port.side == outer {
-                edge
-            } else {
-                edge.opposite()
-            },
+            edge: if inside { edge.opposite() } else { edge },
             fan: false,
             button: false,
         });

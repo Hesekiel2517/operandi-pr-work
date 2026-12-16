@@ -397,6 +397,20 @@ sizes are *provisional* and belong to the theme, not to this page.
   toggle in the toolbar shows or hides them for the whole canvas
   (`graph.portLinks`, a view setting: never saved in the scene, never an
   undo step); shown by default.
+- **NG-127e** **Port banks** (Sylvain, 2026-12-16; replaces the label
+  margin and the "+ input" / "+ output" slots of NG-127). On each side of
+  an open frame that has ports, a **darker column** (a row when the flow
+  runs downward) holds the ports, centred along it. Each port's name sits
+  in the bank with a dot on each side of it: the outer dot on the frame's
+  edge takes the wires outside, the inner dot on the bank's inner edge
+  takes the members' wires. A port nothing uses has a faded name. The
+  bank is as deep as the longest name plus room for its two dots, and
+  members never sit in it. Under the frame, **IN** (left) and **OUT**
+  (right) "+" buttons work like a node's (NG-178a): drag a member's port
+  onto one to make a group port. A closed group shows the same two
+  buttons under it while the pointer is over it; drop a wire from
+  outside on its IN to make an input port (its OUT asks to open the
+  group, since what an output carries comes from inside).
 - **NG-128a** **Removing an unused port** (Sylvain, 2026-12-13). On an
   open group, a port that **nothing inside uses any more** (an input that
   feeds no member, an output that no member feeds) shows a small round

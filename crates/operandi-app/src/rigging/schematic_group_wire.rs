@@ -247,6 +247,15 @@ fn lines(
         ));
         return Ok(out);
     }
+    // A closed group's OUT "+": what it carries comes from inside.
+    if let End::Slot {
+        input: false,
+        inner: false,
+        ..
+    } = a
+    {
+        return Err("Open the group to pick what this output carries".into());
+    }
     let source = source_of(a)?;
     match b {
         End::Node(target) => out.push(connect(model, &source, target)?),

@@ -391,3 +391,35 @@ fn ng127a_the_title_mark_closes_a_group_and_the_closed_mark_opens_it() {
     rig.click_at(open);
     assert!(!closed(&rig));
 }
+
+#[test]
+fn ng127c_a_frames_ports_sit_in_banks_with_in_and_out_buttons_under_it() {
+    let mut rig = Rig::new();
+    let (a, piece) = (rig.item(0), rig.piece_key());
+    rig.group(&[a.clone(), piece.clone()]);
+    let frame = rig.frame_rect(&a, &piece);
+    // The piece feeds an item outside: an output port, named inside the
+    // frame, in its right-hand bank.
+    let name = format!("{} out", rig.label_of(&piece));
+    let at = rig.drawn(&name).expect("the port's name is drawn");
+    assert!(frame.contains(at), "{at:?} inside {frame:?}");
+    assert!(at.x > frame.center().x, "in the downstream bank");
+    // The bank is a darker column on the frame's right edge.
+    let (shapes, _) = rig.frame(vec![]);
+    let bank = shapes.iter().any(|s| match s {
+        Shape::Rect(r) => {
+            (r.rect.right() - frame.right()).abs() < 1.
+                && r.rect.width() < frame.width() / 2.
+                && r.rect.contains(at)
+        }
+        _ => false,
+    });
+    assert!(bank, "a bank behind the name");
+    // IN and OUT "+" buttons under the frame, IN on the left.
+    let (i, o) = (rig.drawn("IN").expect("IN"), rig.drawn("OUT").expect("OUT"));
+    assert!(
+        i.y > frame.bottom() && o.y > frame.bottom(),
+        "under the frame"
+    );
+    assert!(i.x < o.x);
+}

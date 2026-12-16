@@ -15,7 +15,7 @@
 
 use super::schematic_canvas::RigModel;
 use crate::node_canvas::model::{
-    BoxId, BoxLook, CanvasBox, Display, Port, PortDrag, PortRef, Side, Wire,
+    Banks, BoxId, BoxLook, CanvasBox, Display, Port, PortDrag, PortRef, Side, Wire,
 };
 use crate::*;
 use operandi_core::rigging::graph_groups::{self, GraphGroup};
@@ -26,14 +26,18 @@ use std::collections::{BTreeMap, BTreeSet};
 const HEADER_H: f32 = 22.;
 /// The room round the members on the sides without ports, in page units.
 const MARGIN: f32 = 14.;
-/// The room for the ports' labels on the sides with ports: the dot, the
-/// gap to the label and an average character's width, in page units
-/// (NG-127, room for the ports).
-const PORT_GAP: f32 = 10.;
+/// A port bank's room (NG-127e): beside the name, on each side, for its
+/// dot; an average character's width; in a downward flow the bank's
+/// height and the gap between two names. In page units.
+const BANK_PAD: f32 = 14.;
 const CHAR_W: f32 = 6.5;
-/// The step between two ports along an edge, in page units (the canvas
-/// centres them on the edge, `dots::frame_dots`).
+const BANK_ROW: f32 = 34.;
+const BANK_GAP: f32 = 12.;
+/// The step between two ports along a side bank, in page units (the
+/// canvas centres them along it, `dots::frame_dots`).
 const PORT_STEP: f32 = 20.;
+/// The room under a frame for its IN and OUT "+" buttons, in page units.
+const BUTTON_ROOM: f32 = 10.;
 /// A closed group's height for each port on its busier side, and its
 /// least size, in page units.
 const CLOSED_STEP: f32 = 14.;
@@ -73,6 +77,8 @@ fn label(view: &PageView, source: &str) -> String {
 struct Shown<'a> {
     scene: &'a operandi_core::Scene,
     ws: u64,
+    /// The flow runs downward: banks are rows.
+    vertical: bool,
     /// Each group's ports.
     ports: BTreeMap<u64, graph_groups::Ports>,
 }
@@ -111,7 +117,6 @@ fn rects(
     s: &Shown,
     view: &PageView,
     built: &RigModel,
-    vertical: bool,
     ports: &BTreeMap<u64, graph_groups::Ports>,
 ) -> BTreeMap<u64, Rect> {
     let mut order: Vec<&GraphGroup> = graph_groups::groups(s.scene).iter().collect();
@@ -146,33 +151,57 @@ fn rects(
             let h = ((busy + 1.) * CLOSED_STEP).max(CLOSED_MIN[1]);
             Rect::from_min_size(content.min, vec2(w, h))
         } else {
-            let room = |set: &[graph_groups::PortView]| {
-                set.iter()
-                    .map(|p| port_label(view, p).chars().count() as f32 * CHAR_W)
-                    .fold(0., f32::max)
-                    + PORT_GAP
-                    + MARGIN
-            };
-            // Long enough for the busier edge's ports, centred on it.
-            let need = p.inputs.len().max(p.outputs.len()) as f32 * PORT_STEP;
-            if vertical {
-                let r = Rect::from_min_max(
-                    content.min - vec2(MARGIN, HEADER_H + PORT_STEP + MARGIN),
-                    content.max + vec2(MARGIN, PORT_STEP + MARGIN),
-                );
-                r.expand2(vec2(((need - r.width()) / 2.).max(0.), 0.))
-            } else {
-                let mut r = Rect::from_min_max(
-                    content.min - vec2(room(&p.inputs), HEADER_H + MARGIN),
-                    content.max + vec2(room(&p.outputs), MARGIN),
-                );
-                r.max.y = r.max.y.max(r.min.y + HEADER_H + need + MARGIN);
-                r
-            }
+            frame_rect(content, &banks(view, &p, s.vertical), &p, s.vertical)
         };
         out.insert(g.id, rect);
     }
     out
+}
+
+/// A frame's banks (NG-127e): deep enough for the longest name with a dot
+/// on each side of it (a row high enough for a name in a downward flow),
+/// none on a side without ports.
+fn banks(view: &PageView, p: &graph_groups::Ports, vertical: bool) -> Banks {
+    let widest = |set: &[graph_groups::PortView]| {
+        set.iter()
+            .map(|q| port_label(view, q).chars().count() as f32 * CHAR_W)
+            .fold(0., f32::max)
+    };
+    let depth = |set: &[graph_groups::PortView]| match (set.is_empty(), vertical) {
+        (true, _) => 0.,
+        (false, false) => widest(set) + 2. * BANK_PAD,
+        (false, true) => BANK_ROW,
+    };
+    Banks {
+        depth: [depth(&p.inputs), depth(&p.outputs)],
+        step: if vertical {
+            widest(&p.inputs).max(widest(&p.outputs)) + BANK_GAP
+        } else {
+            PORT_STEP
+        },
+    }
+}
+
+/// An open group's frame round its members' `content`: the title band,
+/// a bank on each side with ports, long enough for the busier bank's
+/// ports, and room under it for the "+" buttons.
+fn frame_rect(content: Rect, banks: &Banks, p: &graph_groups::Ports, vertical: bool) -> Rect {
+    let [din, dout] = banks.depth;
+    let need = p.inputs.len().max(p.outputs.len()) as f32 * banks.step;
+    if vertical {
+        let r = Rect::from_min_max(
+            content.min - vec2(MARGIN, HEADER_H + din + MARGIN),
+            content.max + vec2(MARGIN, dout + MARGIN + BUTTON_ROOM),
+        );
+        r.expand2(vec2(((need - r.width()) / 2.).max(0.), 0.))
+    } else {
+        let mut r = Rect::from_min_max(
+            content.min - vec2(din + MARGIN, HEADER_H + MARGIN),
+            content.max + vec2(dout + MARGIN, MARGIN + BUTTON_ROOM),
+        );
+        r.max.y = r.max.y.max(r.min.y + HEADER_H + need + 2. * MARGIN);
+        r
+    }
 }
 
 /// A port of a group's box: on a frame, its outside half (`outer`) or the
@@ -237,20 +266,19 @@ fn group_box(
     // NG-217: each edge's empty slot makes a new port. On a frame it's
     // the inside half (wired from members); a closed group takes a new
     // input from outside.
+    // Both are "+" buttons under the box, IN and OUT, as on a node
+    // (Sylvain, 2026-12-16): on a closed group, under it while its fan is
+    // up; on a frame, always. A frame's are its members' halves.
     let slot = |input: bool| super::schematic_group_wire::slot_name(input);
-    if closed {
-        let mut s = group_port(slot(true), Side::Input, 0., None, colour);
-        s.drag = PortDrag::None;
+    for (input, word) in [(true, "IN"), (false, "OUT")] {
+        let side = match (input, closed) {
+            (true, true) | (false, false) => Side::Input,
+            (true, false) | (false, true) => Side::Output,
+        };
+        let mut s = group_port(slot(input), side, 0., Some(word.into()), colour);
+        s.button = true;
+        s.declared = false;
         list.push(s);
-    } else {
-        for (input, side, text) in [
-            (true, Side::Output, "+ input"),
-            (false, Side::Input, "+ output"),
-        ] {
-            let mut s = group_port(slot(input), side, 0., Some(text.into()), colour);
-            s.label_colour = Some(visuals.weak_text_color());
-            list.push(s);
-        }
     }
     let fill = visuals.widgets.noninteractive.bg_fill;
     CanvasBox {
@@ -281,6 +309,7 @@ fn group_box(
         selected,
         movable: true,
         opens: false,
+        banks: (!closed).then(|| banks(view, ports, s.vertical)),
     }
 }
 
@@ -346,9 +375,14 @@ pub(super) fn add_groups(
         .iter()
         .map(|g| (g.id, graph_groups::ports(scene, &view.schematic, g.id)))
         .collect();
-    let s = Shown { scene, ws, ports };
+    let s = Shown {
+        scene,
+        ws,
+        vertical,
+        ports,
+    };
     let ports = &s.ports;
-    let rects = rects(&s, view, built, vertical, ports);
+    let rects = rects(&s, view, built, ports);
     // Members of closed groups aren't drawn.
     for b in &mut built.model.boxes {
         if s.hidden(&b.id.0) {

@@ -392,6 +392,7 @@ fn rig_box(
             Display::Expanded
         },
         raised: place.raised,
+        banks: None,
         id: BoxId::new(&n.key),
         rect: place.rect,
         ports,
