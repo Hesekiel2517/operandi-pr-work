@@ -664,44 +664,49 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>, Stri
                 Ok(w.nodes.len() != before)
             })?;
         }
-        "operandi.rig.schematicArrange" => {
-            let ws = workspace_arg(e, a)?;
-            let view = page(&e.scene, PageId::Saved(ws), &m);
-            let w = e
-                .scene
-                .animation
-                .rig
-                .workspaces
-                .iter()
-                .find(|w| w.id == ws)
-                .expect("checked");
-            // Named nodes, or every node not moved by hand (SC-60).
-            let chosen: BTreeSet<String> = match node_keys(e, a)? {
-                Some(keys) => keys
-                    .into_iter()
-                    .filter(|k| view.positions.contains_key(k))
-                    .collect(),
-                None => view
-                    .positions
-                    .keys()
-                    .filter(|k| !w.nodes.iter().any(|n| &n.key == *k && n.pinned))
-                    .cloned()
-                    .collect(),
-            };
-            let keep: BTreeMap<String, [f32; 2]> = view
-                .positions
-                .iter()
-                .filter(|(k, _)| !chosen.contains(*k) && view.saved.contains(*k))
-                .map(|(k, p)| (k.clone(), *p))
-                .collect();
-            let arranged = block(&e.scene, &chosen, &keep, &m);
-            e.anim_step("Arrange", |e| {
-                Ok(put(workspace_mut(&mut e.scene, ws), &arranged, false))
-            })?;
-        }
+        "operandi.rig.schematicArrange" => schematic_arrange(e, a, &m)?,
         _ => return Err(format!("Unknown command {name}")),
     }
     Ok(None)
+}
+
+/// `operandi.rig.schematicArrange` (SC-60): the named nodes, or every node
+/// not moved by hand, laid out again.
+fn schematic_arrange(e: &mut Editor, a: &Args, m: &Metrics) -> Result<(), String> {
+    let ws = workspace_arg(e, a)?;
+    let view = page(&e.scene, PageId::Saved(ws), m);
+    let w = e
+        .scene
+        .animation
+        .rig
+        .workspaces
+        .iter()
+        .find(|w| w.id == ws)
+        .expect("checked");
+    // Named nodes, or every node not moved by hand (SC-60).
+    let chosen: BTreeSet<String> = match node_keys(e, a)? {
+        Some(keys) => keys
+            .into_iter()
+            .filter(|k| view.positions.contains_key(k))
+            .collect(),
+        None => view
+            .positions
+            .keys()
+            .filter(|k| !w.nodes.iter().any(|n| &n.key == *k && n.pinned))
+            .cloned()
+            .collect(),
+    };
+    let keep: BTreeMap<String, [f32; 2]> = view
+        .positions
+        .iter()
+        .filter(|(k, _)| !chosen.contains(*k) && view.saved.contains(*k))
+        .map(|(k, p)| (k.clone(), *p))
+        .collect();
+    let arranged = block(&e.scene, &chosen, &keep, m);
+    e.anim_step("Arrange", |e| {
+        Ok(put(workspace_mut(&mut e.scene, ws), &arranged, false))
+    })?;
+    Ok(())
 }
 
 /// `operandi.rig.workspaces`: the saved workspaces and their nodes as
