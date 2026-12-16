@@ -13,8 +13,11 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// The longest any one answer, hang-up or exit may take before the test
-/// fails instead of hanging; generous for a busy CI machine.
-const WAIT: Duration = Duration::from_secs(10);
+/// fails instead of hanging; generous for a busy CI machine. The first
+/// answer through `--attach` includes launching the bridge binary, which
+/// on the maintainer's Mac (Cycles linked in, first-launch security scan
+/// of a fresh build) took over 10 s in the merge check, 2026-12-16.
+const WAIT: Duration = Duration::from_secs(60);
 /// How long a quiet connection must stay quiet to count as "no answer".
 const QUIET: Duration = Duration::from_millis(300);
 
