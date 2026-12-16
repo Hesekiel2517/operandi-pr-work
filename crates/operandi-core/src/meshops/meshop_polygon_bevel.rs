@@ -1,12 +1,15 @@
 //! Polygon Bevel as a Mesh Stack operation (#872).
-use super::mesh_stack_builtin::{FRONT_SIDES, check, choice, count, distance, front_and_sides};
+use super::mesh_stack_builtin::{FRONT_SIDES, check, choice, distance, front_and_sides};
 use super::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
 use crate::{Mesh, Result};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 /// Polygon Bevel's values. Every option of the Bevel tool has a value
-/// here (MFP lane 4, 2026-12-16), saved under the reference's names
+/// here (MFP lane 4, 2026-12-16) except the profile-only ones (Reverse
+/// Direction, Reverse Inset, Keep Aspect, Profile Start Index): a step
+/// can't use a profile yet, and nothing stores an unbacked setting
+/// (Jason 2026-12-12). Saved under the reference's names
 /// (`srand`, `edgeRail`, ...) so `item.channel` scripts port. Values
 /// added later are read as their defaults from older files.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -31,21 +34,11 @@ pub struct BevelOp {
     /// 0 Connected, 1 U, 2 V (the reference's none, u, v).
     pub uvs: u32,
     pub segments: u32,
-    /// Reverse Direction, Reverse Inset and Keep Aspect shape a bevel
-    /// profile; a step has no profile yet, so they are stored only.
-    #[serde(rename = "reversex")]
-    pub reverse_direction: bool,
-    #[serde(rename = "reversey")]
-    pub reverse_inset: bool,
-    #[serde(rename = "aspect")]
-    pub keep_aspect: bool,
     pub auto_weld: bool,
     pub thicken: bool,
     pub square: bool,
     pub edge_rail: bool,
     pub offset_even: bool,
-    /// Profile Start Index: stored only, like the profile rows above.
-    pub prof_rotate: u32,
     /// Radians (the tool keeps degrees).
     pub max_angle: f64,
     pub use_vertex_normal_map: bool,
@@ -72,8 +65,6 @@ const FALLOFF_WEIGHTS: [crate::BevelFalloff; 3] = [
     crate::BevelFalloff::Polygon,
     crate::BevelFalloff::Averaged,
 ];
-/// Largest Profile Start Index accepted; a profile never has more points.
-const MAX_PROFILE_START: u32 = 4096;
 
 fn index_of<T: PartialEq>(all: &[T], value: &T) -> u32 {
     all.iter().position(|v| v == value).unwrap_or(0) as u32
@@ -98,15 +89,11 @@ impl Default for BevelOp {
             group: true,
             uvs: index_of(&UVS, &o.uvs),
             segments: o.segments,
-            reverse_direction: o.reverse_direction,
-            reverse_inset: o.reverse_inset,
-            keep_aspect: o.keep_aspect,
             auto_weld: o.auto_weld,
             thicken: o.thicken,
             square: o.square,
             edge_rail: o.edge_rail,
             offset_even: o.offset_even,
-            prof_rotate: 0,
             max_angle: o.max_angle.to_radians(),
             use_vertex_normal_map: o.use_normal_map,
             open_boundary: o.open_boundary,
@@ -126,11 +113,6 @@ impl BevelOp {
             &[self.shift_range, self.inset_range, self.max_angle],
             "Polygon Bevel",
         )?;
-        if self.prof_rotate > MAX_PROFILE_START {
-            return Err(format!(
-                "Profile Start Index must be 0 to {MAX_PROFILE_START}"
-            ));
-        }
         Ok(crate::BevelOptions {
             shift_range: self.shift_range,
             inset_range: self.inset_range,
@@ -151,9 +133,6 @@ impl BevelOp {
             falloff_shift: self.falloff_shift,
             falloff_inset: self.falloff_inset,
             uvs: pick(&UVS, self.uvs, "Make UVs")?,
-            reverse_direction: self.reverse_direction,
-            reverse_inset: self.reverse_inset,
-            keep_aspect: self.keep_aspect,
             ..Default::default()
         })
     }
@@ -207,10 +186,6 @@ fn fields() -> Vec<Field> {
         ),
         check("falloffShift", "Falloff Shift"),
         check("falloffInset", "Falloff Inset"),
-        check("reversex", "Reverse Direction"),
-        check("reversey", "Reverse Inset"),
-        check("aspect", "Keep Aspect"),
-        count("profRotate", "Profile Start Index", 0, MAX_PROFILE_START),
         choice("uvs", "Make UVs", &["Connected", "U", "V"]),
     ]
 }
@@ -223,9 +198,6 @@ fn unavailable(key: &str, values: &serde_json::Value) -> Option<&'static str> {
         "matName" if values["useMat"] != true => Some("Turn on Use Material first"),
         "edgeRail" if values["group"] == false => Some("Turn on Group Polygons first"),
         "falloffAveraged" if values["group"] != false => Some("Turn off Group Polygons first"),
-        "reversex" | "reversey" | "aspect" | "profRotate" => {
-            Some("Only a bevel profile uses this; Polygon Bevel steps have no profile yet")
-        }
         _ => None,
     }
 }
@@ -410,16 +382,15 @@ mod tests {
     #[test]
     fn rows_grey_like_the_tool_panel() {
         let values = serde_json::to_value(BevelOp::default()).unwrap();
-        for key in [
-            "weldRange",
-            "matName",
-            "falloffAveraged",
-            "reversex",
-            "profRotate",
-        ] {
+        for key in ["weldRange", "matName", "falloffAveraged"] {
             assert!(unavailable(key, &values).is_some(), "{key}");
         }
         assert!(unavailable("edgeRail", &values).is_none());
+        // No unbacked settings (Jason 2026-12-12): the profile-only rows
+        // wait until a step can have a profile.
+        for key in ["reversex", "reversey", "aspect", "profRotate"] {
+            assert!(values.get(key).is_none(), "{key}");
+        }
         let every: Vec<String> = values.as_object().unwrap().keys().cloned().collect();
         let shown: Vec<String> = fields().iter().map(|f| f.key.to_string()).collect();
         for key in every {
