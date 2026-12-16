@@ -53,9 +53,9 @@ fn mesh_stack_ops_take_the_new_options() {
     for (op, values) in [
         (
             "prim.ellipsoid.item",
-            json!({ "flipPlane": true, "holeSize": 4.0 }),
+            json!({ "flip": true, "hole": 4.0 }),
         ),
-        ("prim.cone.item", json!({ "flipPlane": true })),
+        ("prim.cone.item", json!({ "flip": true })),
     ] {
         let (mut e, id) = with_base(Mesh::default());
         add(&mut e, id, op, values);

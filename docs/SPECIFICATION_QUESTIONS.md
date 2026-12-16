@@ -12077,3 +12077,12 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 - **DX-43-Q1/Q2** (hidden or locked polygons in a selection; other axes and
   offsets) stay open as the addendum lists them.
 
+
+## Primitive step saved names (mesh-op gap lane 4, 2026-12-16)
+
+- **PRIM-OP-Q05 Sphere Mode order** (open): the primitive steps now save
+  under the reference's names (version 2; version 1 names still read).
+  Sphere Mode (`method`) keeps Operandi's order (0 Globe, 1 Tessellated,
+  2 Quad Ball); the reference's list is globe, qball, tess. Reordering
+  needs a version-aware read, so it waits for an LXO import of sphere
+  steps to need it.
