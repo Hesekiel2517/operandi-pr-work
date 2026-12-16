@@ -204,7 +204,8 @@ swaps in a whole set at once: **Steel** (the default), **Slate Blue**,
 background with a black grid, plus its own wire, selection, handle,
 rollover and topology colors, and pairs it with a classic interface:
 mid-grey panels and light blue-grey lists with black names. **Pewter**
-gives the views a neutral grey background and keeps the default panels. **Save to Scheme…**,
+gives the views a neutral grey background with the same classic
+interface. **Save to Scheme…**,
 **Export…** and **Import…** keep and share your own sets.
 
 To find one color quickly, type in the **Filter colors** field above the
