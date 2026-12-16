@@ -12080,9 +12080,6 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 
 ## Primitive step saved names (mesh-op gap lane 4, 2026-12-16)
 
-- **PRIM-OP-Q05 Sphere Mode order** (open): the primitive steps now save
-  under the reference's names (version 2; version 1 names still read).
-  Sphere Mode (`method`) keeps Operandi's order (0 Globe, 1 Tessellated,
-  2 Quad Ball); the reference's list is globe, qball, tess. Reordering
-  needs a version-aware read, so it waits for an LXO import of sphere
-  steps to need it.
+- **PRIM-OP-Q05 Sphere Mode order** (answered, measured 2026-12-16): the
+  reference saves 0 Globe, 1 Quad Ball, 2 Tessellated. The steps now do;
+  version 1 values (1 and 2 swapped) are swapped on read.
