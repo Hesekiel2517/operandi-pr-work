@@ -13,9 +13,10 @@
 //!   A closed curve wraps round for every knot (CB-06).
 //! - A Line becomes a Bezier with every handle on its knot (CB-07).
 //!
-//! Provisional: the end handles of an open curve point straight along
-//! the end chord, which is only right for a straight row; the measured
-//! rule is open (CB-Q1). The Tangent Normals input is not built (CB-Q2).
+//! - The end knots of an open curve use the same rule with a made-up chord
+//!   before the end (CB-05 v1.1, see `end_dir`).
+//!
+//! Not built: the Tangent Normals input (CB-Q2).
 //! Bezier and B-Spline curves are not counted or converted (not
 //! measured, CB-Q3).
 use crate::curves::{CurveKind, bezier_points};
@@ -52,13 +53,25 @@ impl Default for CurveToBezierOp {
     }
 }
 
-/// The handle direction at a knot with neighbours `prev` and `next`: the
-/// sum of the two unit chords (WPB-CB-03). With one neighbour, along that
-/// chord (provisional, CB-Q1).
-fn handle_dir(at: DVec3, prev: Option<DVec3>, next: Option<DVec3>) -> DVec3 {
-    let into = prev.map_or(DVec3::ZERO, |p| (at - p).normalize_or_zero());
-    let out_of = next.map_or(DVec3::ZERO, |q| (q - at).normalize_or_zero());
-    (into + out_of).normalize_or_zero()
+/// The handle direction at an inner knot `at` (or any knot of a closed
+/// curve) between `prev` and `next`: the sum of the two unit chords
+/// (WPB-CB-03).
+fn handle_dir(at: DVec3, prev: DVec3, next: DVec3) -> DVec3 {
+    ((at - prev).normalize_or_zero() + (next - at).normalize_or_zero()).normalize_or_zero()
+}
+
+/// The direction from end knot `k0` towards its handle, with `k1` its
+/// neighbour and `k2` the next one in (WPB-CB-05 v1.1): the inner rule
+/// with a made-up chord `w = (L0 + max(L0, L1)) unit(c0) - c1` before the
+/// end. With no `k2` (a 2-point curve), along the chord.
+fn end_dir(k0: DVec3, k1: DVec3, k2: Option<DVec3>) -> DVec3 {
+    let c0 = k1 - k0;
+    let along = c0.normalize_or_zero();
+    let Some(k2) = k2 else { return along };
+    let c1 = k2 - k1;
+    let (l0, l1) = (c0.length(), c1.length());
+    let w = along * (l0 + l0.max(l1)) - c1;
+    (along + w.normalize_or_zero()).normalize_or_zero()
 }
 
 /// The Bezier anchors (in handle, knot, out handle) for knots `knots`.
@@ -67,19 +80,16 @@ pub(crate) fn anchors(knots: &[DVec3], closed: bool, inn: f64, out: f64) -> Vec<
     (0..n)
         .map(|i| {
             let a = knots[i];
-            let prev = match i {
-                0 if closed => Some(knots[n - 1]),
-                0 => None,
-                _ => Some(knots[i - 1]),
-            };
-            let next = if i + 1 < n {
-                Some(knots[i + 1])
-            } else if closed {
-                Some(knots[0])
+            let dir = if closed {
+                handle_dir(a, knots[(i + n - 1) % n], knots[(i + 1) % n])
+            } else if i == 0 {
+                end_dir(a, knots[1], knots.get(2).copied())
+            } else if i + 1 == n {
+                // Mirrored: end_dir points at the in handle.
+                -end_dir(a, knots[n - 2], (n > 2).then(|| knots[n - 3]))
             } else {
-                None
+                handle_dir(a, knots[i - 1], knots[i + 1])
             };
-            let dir = handle_dir(a, prev, next);
             [a - dir * inn, a, a + dir * out]
         })
         .collect()

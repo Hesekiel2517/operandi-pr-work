@@ -191,3 +191,41 @@ fn curve_to_bezier_index_counts_curves_and_the_bezier_goes_last() {
     // Out of range: nothing changes.
     assert_eq!(convert(base.clone(), json!({ "index": 3 })), base);
 }
+
+#[test]
+fn curve_to_bezier_open_end_handles_match_the_measured_table() {
+    // WPB-CB-05: start knot (0,0,0), out handle at length 0.1.
+    for (pts, want) in [
+        (
+            [p(0., 0.), p(1., 1.), p(2., 0.), p(3., 1.)],
+            p(0.0526, 0.0851),
+        ),
+        (
+            [p(0., 0.), p(1., 1.), p(2., 1.), p(3., 1.)],
+            p(0.0585, 0.0811),
+        ),
+        (
+            [p(0., 0.), p(2., 0.), p(2., 2.), p(4., 2.)],
+            p(0.0973, -0.023),
+        ),
+        (
+            [p(0., 0.), p(1., 0.), p(1., 1.), p(3., 1.)],
+            p(0.0973, -0.023),
+        ),
+    ] {
+        let m = convert(
+            mesh_of(&[(pts.to_vec(), curve_rep(false, smooth_curve()))]),
+            json!({}),
+        );
+        let a = anchors(&m, 0, false);
+        assert!(near(a[0][2], want), "{:?} vs {want:?}", a[0][2]);
+        // The last knot mirrors it: reverse the curve and compare.
+        let back: Vec<DVec3> = pts.iter().rev().copied().collect();
+        let r = convert(
+            mesh_of(&[(back, curve_rep(false, smooth_curve()))]),
+            json!({}),
+        );
+        let ra = anchors(&r, 0, false);
+        assert!(near(a[3][0] - a[3][1], ra[0][2] - ra[0][1]), "mirror");
+    }
+}

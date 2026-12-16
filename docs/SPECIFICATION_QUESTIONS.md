@@ -12062,7 +12062,7 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 ### Create Polygons and Curve To Bezier (meshops-full-pass-2026-12-16; measured spec meshops-weight-poly-bezier-2026-12-16)
 
 - **Create Polygons (`pmodel.createPolygons`)** is not built: it makes polygons from Positions arrays fed in through the node graph (WPB-CP-01..04), and Operandi has no array input yet. Its catalogue rows Point Mode, Rotation, shape size and Deform Behavior don't exist.
-- **Curve To Bezier (`curveToBezier`)** follows WPB-CB-01..07. Open: **CB-Q1** open-curve end handle direction (built along the end chord, right only for a straight row); **CB-Q2** the Tangent Normals input (not built); **CB-Q3** Bezier and B-Spline inputs (not measured; not counted by Curve Index or converted).
+- **Curve To Bezier (`curveToBezier`)** follows WPB-CB-01..07 (end handles per v1.1 CB-05). Open: **CB-Q2** the Tangent Normals input (not built); **CB-Q3** Bezier and B-Spline inputs (not measured; not counted by Curve Index or converted).
 
 ## Bug batch 2026-12-15-d (#1502, #1505, #1506)
 
