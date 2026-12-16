@@ -70,7 +70,7 @@ map in **UV Map** or **Map Name**; a map that doesn't exist yet is made.
 | **Set Weight** | Points | Gives the chosen points **Map Value** in a weight map, or adds it with **Additive**. |
 | **Flood Weight** | Points | Sets every chosen point to 100% (**High**) or 0% (**Low**). |
 | **Set RGB** | Points | Gives the chosen points a colour in a colour map; **Map Type: RGBA** uses **Value A** too. |
-| **Geodesic Weight** | Points | Makes a weight map of each point's distance from the chosen points, measured along the edges. **Normalize** makes the farthest point 100%; **Invert** turns it round. |
+| **Geodesic Weight** | Whole mesh | Makes a weight map of each point's distance over the surface from its start points. Link one or more Locator items in **Start Locator**: each starts at the mesh point nearest it (on, beside or off the surface alike), and every point takes its distance to the nearest start. **Normalize** divides by the farthest distance (0 at a start, 1 at the farthest); off, the map holds metres. **Invert** turns it round. Moving a locator updates the map. With no locator, or **Triangulate Mesh** off, no map is made. It has no **Selection**. |
 | **Set Seam** | Edges | Adds the chosen edges to a UV seam map, so a UV Unwrap above can cut there. |
 | **Set Vertex Normals** | Whole mesh | Rebuilds the vertex normal map, splitting at hard edges. It has no **Selection**. |
 

@@ -58,6 +58,10 @@ pub enum FieldKind {
     Item,
     /// Links to several mesh items, as a list of ids.
     Items,
+    /// Links to several plain Locator items, as a list of ids: their
+    /// places, read like an item link's (Geodesic Weight's start
+    /// locators, MFP-Q7). Moving one re-runs the op.
+    Locators,
     /// An item of any kind, by its id; 0 = none. Its place is read, not
     /// its mesh, so it is not an item link (muscle.rs).
     AnyItem,
@@ -372,14 +376,14 @@ pub trait OpDef: Send + Sync {
     fn run(&self, ctx: &OpContext, values: &serde_json::Value) -> Result<Mesh>;
 }
 
-/// The item ids held by a form's `Item` and `Items` fields.
+/// The item ids held by a form's `Item`, `Items` and `Locators` fields.
 pub fn field_links(fields: &[Field], values: &serde_json::Value) -> Vec<u64> {
     let mut out = Vec::new();
     for f in fields {
         let v = &values[f.key.as_ref()];
         match f.kind {
             FieldKind::Item => out.extend(v.as_u64().filter(|&id| id != 0)),
-            FieldKind::Items => out.extend(
+            FieldKind::Items | FieldKind::Locators => out.extend(
                 v.as_array()
                     .into_iter()
                     .flatten()
