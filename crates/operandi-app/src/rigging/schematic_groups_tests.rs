@@ -5,6 +5,7 @@ use eframe::egui::epaint::Shape;
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
 
 const LEFT: PointerButton = PointerButton::Primary;
+const RIGHT: PointerButton = PointerButton::Secondary;
 
 impl Rig {
     /// Picks nodes the way a click or box select would, then presses
@@ -20,21 +21,49 @@ impl Rig {
         lines
     }
 
-    /// A point in a group frame's bottom margin: the smallest drawn
-    /// rectangle holding both nodes' names.
+    /// A point on a group frame's title band (only that picks a frame;
+    /// its inside is canvas). Pans the view down first when the band is
+    /// above the canvas.
+    fn on_title(&mut self, a: &str, b: &str) -> Pos2 {
+        let frame = self.frame_rect(a, b);
+        let top = self.canvas().top();
+        if frame.min.y < top + 4. {
+            let from = self.canvas().left_bottom() + vec2(10., -10.);
+            let to = from + vec2(0., top - frame.min.y + 40.);
+            for events in [
+                vec![Event::PointerMoved(from)],
+                vec![button(from, RIGHT, true, Modifiers::NONE)],
+                vec![Event::PointerMoved(from + vec2(0., 10.))],
+                vec![Event::PointerMoved(to)],
+                vec![button(to, RIGHT, false, Modifiers::NONE)],
+                vec![],
+            ] {
+                self.frame(events);
+            }
+        }
+        let frame = self.frame_rect(a, b);
+        pos2(frame.center().x, frame.min.y + 6.)
+    }
+
+    /// A point inside a frame, below its members: canvas, not the frame.
     fn in_frame(&mut self, a: &str, b: &str) -> Pos2 {
+        let frame = self.frame_rect(a, b);
+        pos2(frame.center().x, frame.max.y - 4.)
+    }
+
+    /// The smallest drawn rectangle holding both nodes' names.
+    fn frame_rect(&mut self, a: &str, b: &str) -> eframe::egui::Rect {
         let (la, lb) = (self.label_of(a), self.label_of(b));
         let (pa, pb) = (self.drawn(&la).expect(a), self.drawn(&lb).expect(b));
         let (shapes, _) = self.frame(vec![]);
-        let frame = shapes
+        shapes
             .iter()
             .filter_map(|s| match s {
                 Shape::Rect(r) if r.rect.contains(pa) && r.rect.contains(pb) => Some(r.rect),
                 _ => None,
             })
             .min_by(|x, y| x.area().total_cmp(&y.area()))
-            .expect("the frame");
-        pos2(frame.center().x, frame.max.y - 4.)
+            .expect("the frame")
     }
 
     fn drawn(&mut self, text: &str) -> Option<Pos2> {
@@ -80,7 +109,7 @@ fn ng127a_double_click_closes_a_group_into_one_node_and_opens_it_again() {
     let (a, piece) = (rig.item(0), rig.piece_key());
     rig.group(&[a.clone(), piece.clone()]);
     let label = rig.label_of(&a);
-    let at = rig.in_frame(&a, &piece);
+    let at = rig.on_title(&a, &piece);
     let lines = rig.double_click(at);
     assert!(
         lines.iter().any(|l| l.contains("operandi.graph.groupOpen")),
@@ -111,8 +140,8 @@ fn ng215_dragging_a_frame_moves_its_members() {
     let (a, piece) = (rig.item(0), rig.piece_key());
     rig.group(&[a.clone(), piece.clone()]);
     rig.s.a.schematic.selected_nodes.clear();
+    let from = rig.on_title(&a, &piece);
     let before = rig.node_screen(&a).expect("a");
-    let from = rig.in_frame(&a, &piece);
     let to = from + vec2(60., 40.);
     for events in [
         vec![Event::PointerMoved(from)],
@@ -129,4 +158,21 @@ fn ng215_dragging_a_frame_moves_its_members() {
         (after - before - vec2(60., 40.)).length() < 1.5,
         "{before:?} -> {after:?}"
     );
+}
+
+#[test]
+fn a_click_inside_a_frame_is_canvas_not_the_group() {
+    let mut rig = Rig::new();
+    let (a, piece) = (rig.item(0), rig.piece_key());
+    rig.group(&[a.clone(), piece.clone()]);
+    rig.s.a.schematic.selected_nodes.clear();
+    let at = rig.in_frame(&a, &piece);
+    let lines = rig.double_click(at);
+    assert!(!lines.iter().any(|l| l.contains("groupOpen")), "{lines:?}");
+    assert!(
+        rig.s.a.editor.scene.animation.rig.graph_groups[0]
+            .closed
+            .is_empty()
+    );
+    assert!(rig.s.a.schematic.selected_nodes.is_empty());
 }

@@ -31,9 +31,8 @@ const MARGIN: f32 = 14.;
 /// (NG-127, room for the ports).
 const PORT_GAP: f32 = 10.;
 const CHAR_W: f32 = 6.5;
-/// The first port's place below the title band, and the step between two
-/// ports along an edge, in page units.
-const PORT_FIRST: f32 = 16.;
+/// The step between two ports along an edge, in page units (the canvas
+/// centres them on the edge, `dots::frame_dots`).
 const PORT_STEP: f32 = 20.;
 /// A closed group's height for each port on its busier side, and its
 /// least size, in page units.
@@ -130,16 +129,21 @@ fn rects(
                     + PORT_GAP
                     + MARGIN
             };
+            // Long enough for the busier edge's ports, centred on it.
+            let need = p.inputs.len().max(p.outputs.len()) as f32 * PORT_STEP;
             if vertical {
-                Rect::from_min_max(
+                let r = Rect::from_min_max(
                     content.min - vec2(MARGIN, HEADER_H + PORT_STEP + MARGIN),
                     content.max + vec2(MARGIN, PORT_STEP + MARGIN),
-                )
+                );
+                r.expand2(vec2(((need - r.width()) / 2.).max(0.), 0.))
             } else {
-                Rect::from_min_max(
+                let mut r = Rect::from_min_max(
                     content.min - vec2(room(&p.inputs), HEADER_H + MARGIN),
                     content.max + vec2(room(&p.outputs), MARGIN),
-                )
+                );
+                r.max.y = r.max.y.max(r.min.y + HEADER_H + need + MARGIN);
+                r
             }
         };
         out.insert(g.id, rect);
@@ -174,7 +178,7 @@ fn group_box(
     view: &PageView,
     g: &GraphGroup,
     rect: Rect,
-    (ports, selected, vertical): (&graph_groups::Ports, bool, bool),
+    (ports, selected): (&graph_groups::Ports, bool),
 ) -> CanvasBox {
     let visuals = ui.visuals();
     let colour = visuals.text_color();
@@ -190,13 +194,8 @@ fn group_box(
                 list.push(group_port(name, side, y, None, colour));
                 continue;
             }
-            let along = if vertical {
-                // Spread along the top or bottom edge.
-                let n = set.len() as f32 + 1.;
-                rect.width() * (k as f32 + 1.) / n
-            } else {
-                HEADER_H + PORT_FIRST + k as f32 * PORT_STEP
-            };
+            // The canvas places a frame's ports (centred on their edge).
+            let along = 0.;
             // The inside half carries the label, so it reads inside the
             // frame.
             let (outer, inner) = if input {
@@ -327,7 +326,7 @@ pub(super) fn add_groups(
             view,
             g,
             rects[&g.id],
-            (&ports[&g.id], selected.contains(&key), vertical),
+            (&ports[&g.id], selected.contains(&key)),
         );
         built
             .model
