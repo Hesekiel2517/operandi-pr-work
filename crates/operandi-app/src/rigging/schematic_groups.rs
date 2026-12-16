@@ -46,6 +46,15 @@ fn port_name(input: bool, source: &str) -> String {
     format!("{}{source}", if input { "in:" } else { "out:" })
 }
 
+/// A group port's label: its name, or its source's.
+fn port_label(view: &PageView, p: &graph_groups::PortView) -> String {
+    match (&p.name, &p.source) {
+        (Some(n), _) => n.clone(),
+        (None, Some(src)) => label(view, src),
+        (None, None) => p.key.clone(),
+    }
+}
+
 /// A port's label: its source node's name and channel.
 fn label(view: &PageView, source: &str) -> String {
     let (node, channel) = source.split_once('|').unwrap_or((source, ""));
@@ -62,9 +71,22 @@ fn label(view: &PageView, source: &str) -> String {
 struct Shown<'a> {
     scene: &'a operandi_core::Scene,
     ws: u64,
+    /// Each group's ports.
+    ports: BTreeMap<u64, graph_groups::Ports>,
 }
 
 impl Shown<'_> {
+    /// The canvas name of group `g`'s port carrying `source` inward or
+    /// out: the port's key, or the source itself when no port shows it.
+    fn port_name(&self, g: u64, input: bool, source: &str) -> String {
+        let key = self
+            .ports
+            .get(&g)
+            .and_then(|p| p.carrying(input, source))
+            .map_or(source, |p| p.key.as_str());
+        port_name(input, key)
+    }
+
     fn group(&self, id: u64) -> Option<&GraphGroup> {
         graph_groups::group(self.scene, id)
     }
@@ -122,9 +144,9 @@ fn rects(
             let h = ((busy + 1.) * CLOSED_STEP).max(CLOSED_MIN[1]);
             Rect::from_min_size(content.min, vec2(w, h))
         } else {
-            let room = |set: &BTreeSet<String>| {
+            let room = |set: &[graph_groups::PortView]| {
                 set.iter()
-                    .map(|src| label(view, src).chars().count() as f32 * CHAR_W)
+                    .map(|p| port_label(view, p).chars().count() as f32 * CHAR_W)
                     .fold(0., f32::max)
                     + PORT_GAP
                     + MARGIN
@@ -185,9 +207,9 @@ fn group_box(
     let closed = s.closed(g.id);
     let mut list = vec![];
     for (input, set) in [(true, &ports.inputs), (false, &ports.outputs)] {
-        for (k, src) in set.iter().enumerate() {
-            let name = port_name(input, src);
-            let text = label(view, src);
+        for (k, p) in set.iter().enumerate() {
+            let name = port_name(input, &p.key);
+            let text = port_label(view, p);
             if closed {
                 let side = if input { Side::Input } else { Side::Output };
                 let y = (k as f32 + 1.) * CLOSED_STEP;
@@ -245,12 +267,13 @@ fn group_box(
 /// a closed group).
 fn route(s: &Shown, from: &PortRef, to: &PortRef) -> Vec<Option<PortRef>> {
     let source = format!("{}|{}", from.node.0, from.port);
+    let source = source.as_str();
     let up = graph_groups::ancestors(s.scene, &from.node.0);
     let down = graph_groups::ancestors(s.scene, &to.node.0);
     let key = |id: u64| graph_groups::group_key(id);
     let mut ends = vec![(!s.hidden(&from.node.0)).then(|| from.clone())];
     for g in up.iter().filter(|g| !down.contains(g)) {
-        let name = port_name(false, &source);
+        let name = s.port_name(*g, false, source);
         if s.hidden(&key(*g)) {
             continue;
         }
@@ -262,7 +285,7 @@ fn route(s: &Shown, from: &PortRef, to: &PortRef) -> Vec<Option<PortRef>> {
         }
     }
     for g in down.iter().rev().filter(|g| !up.contains(g)) {
-        let name = port_name(true, &source);
+        let name = s.port_name(*g, true, source);
         if s.hidden(&key(*g)) {
             return ends;
         }
@@ -296,12 +319,13 @@ pub(super) fn add_groups(
     if graph_groups::groups(scene).is_empty() {
         return;
     }
-    let s = Shown { scene, ws };
     let ports: BTreeMap<u64, graph_groups::Ports> = graph_groups::groups(scene)
         .iter()
         .map(|g| (g.id, graph_groups::ports(scene, &view.schematic, g.id)))
         .collect();
-    let rects = rects(&s, view, built, vertical, &ports);
+    let s = Shown { scene, ws, ports };
+    let ports = &s.ports;
+    let rects = rects(&s, view, built, vertical, ports);
     // Members of closed groups aren't drawn.
     for b in &mut built.model.boxes {
         if s.hidden(&b.id.0) {
