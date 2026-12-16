@@ -360,6 +360,8 @@ mod edge_zip_spec;
 mod editor_color;
 #[path = "effector_items.rs"]
 mod effector_items;
+#[path = "effector_lattice.rs"]
+mod effector_lattice;
 #[path = "effector_procedural.rs"]
 mod effector_procedural;
 #[path = "ellipsoid_clean_spec.rs"]
@@ -765,6 +767,10 @@ mod meshop_option_order;
 mod meshop_part_tag;
 #[path = "meshop_polygon_type.rs"]
 mod meshop_polygon_type;
+#[path = "meshop_primitive_bounds.rs"]
+mod meshop_primitive_bounds;
+#[path = "meshop_primitive_polygon_type.rs"]
+mod meshop_primitive_polygon_type;
 #[path = "meshop_python.rs"]
 mod meshop_python;
 #[path = "meshop_radial_sweep.rs"]

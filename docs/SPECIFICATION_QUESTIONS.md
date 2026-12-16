@@ -12158,6 +12158,17 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
   "pulls points within a range towards the effector's movement".
   Repulsive, Shape (plane/sphere/cylinder), Axis and Solid Core (MFP
   catalogue) are not built yet.
+- Lattice (step 3, MFP-05 / G2): a Lattice Effector item is the cage (the
+  unit box around it at rest; its scale sizes the box) and each control
+  point is a plain "Lattice Point" locator under it. Old steps' Min/Max
+  become the effector's place and scale; their offsets place the points.
+  Its old drag handles on the step are gone (the points are items).
+- EFI-Q7: Divisions stay Operandi's own (control points per axis, 3 x 3 x 3
+  default; the reference's Division X/Y/Z default 2/4/2 and made 3 x 5 x 3
+  = 45 locators, so it likely counts cells). Changing them deletes the
+  old points and makes new ones at rest. A deleted point acts as if at
+  rest. A new Lattice Effector sits at the mesh's origin with a 1 m box,
+  as the old default box, not fitted to the mesh.
 
 ## Mesh op inputs (meshops full pass 2026-12-16, GAPS G4/G5, MFP-11/12)
 
@@ -12193,6 +12204,22 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
 - **PRIM-OP-Q05 Sphere Mode order** (answered, measured 2026-12-16): the
   reference saves 0 Globe, 1 Quad Ball, 2 Tessellated. The steps now do;
   version 1 values (1 and 2 swapped) are swapped on read.
+- **PRIM-OP-Q06 Torus Radius X/Y/Z, Min/Max and Hole Size** (answered,
+  measured 2026-12-16; not built yet): each overrides a Torus size only
+  when Ring Radius, Cross Section or Height sits at its default. Open: with
+  Cross Section changed, Hole seems to scale a fixed 0.25 instead of Radius.
+- **PRIM-OP-Q07 Ellipsoid Ring Radius, Cross Section, Height** (answered,
+  measured 2026-12-16; not built yet): Cross Section and Height replace the
+  radii when away from their defaults; Ring Radius and Hole do nothing, so
+  they stay out (no unbacked settings).
+- **PRIM-OP-Q08 Handle Mode and Show Corner Handles on steps** (open): the
+  tools build Handle Mode only on the Cube and no Show Corner at all, so
+  the steps leave both out until the tools have them.
+- **PRIM-OP-Q09 Min and Max on primitive steps** (answered, measured
+  2026-12-16): nothing writes back between Min/Max and Position/Size. Per
+  axis and side, a Min (Max) away from its default places that side;
+  one at its default leaves the side at Position − Size (+ Size; half Size
+  on the Cube). Built on Cube, Sphere, Cylinder, Cone, Capsule, Ellipsoid.
 
 ## Bug batch 2026-12-16-a
 
@@ -12219,15 +12246,24 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
 - Our calls: Linux has no system dialog (the swatch's tooltip says so);
   Save Preset names the colour "Color N" with no dialog (rename from the
   strip); presets always load their exact (HDR) value, so there is no
-  Load Presets as HDR option (CS-19). Not built yet: dragging the swatch
-  onto the strip (CS-15), harmony Save as Presets (CS-16), folders and
-  extra paths (CS-12, CS-22).
+  Load Presets as HDR option (CS-19). Not built yet: harmony Save as
+  Presets (CS-16), folders and extra paths (CS-12, CS-22).
 - **Approved departure (Jason 2026-12-16):** Use OS Color Picker is on by
   default (was off, PREF-Q17) on macOS and now Windows too, so a colour
   field opens the system picker. Files saved under the old default pick
   it up once. Operandi's picker stays for Linux, for colours above 1
   (the system pickers clip them), and with the preference off. Bible
   UIC-58 amended.
+- **Backup picker redesign (Jason approved the mockup 2026-12-16):**
+  Operandi's own picker gets a bigger wheel (200 pt) with the strip
+  standing beside it, Old/New swatches (Old = the colour at opening,
+  click restores), an eyedropper inside the window (window capture;
+  studio-rendered eyedropper icon), HSV/RGB/Kelvin
+  tabs with one number row plus Hex, Stops only on HDR fields (non-HDR
+  fields pick with Stops 1), and a System Picker… button. Hue as Wheel
+  and Axis moved to Options. CS-15 built: drag New onto the "+" slot to
+  save, onto a user preset to replace its colour (onto a starter swatch:
+  saves a new one, our call).
 
 ## Clone family settings and falloffs (meshops full pass MFP-12/12a, GAPS D, 2026-12-16)
 

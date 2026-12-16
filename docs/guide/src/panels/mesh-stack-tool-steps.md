@@ -181,9 +181,10 @@ With no curve to follow, the curve deformers pass the mesh through.
 
 ### Effector items
 
-A **Transform Effector**, **Rotation Effector**, **Bend**, **Twist** or
-**Magnet** is driven by an item in the scene, its *effector*, not by
-numbers on its step.
+A **Transform Effector**, **Rotation Effector**, **Bend**, **Twist**,
+**Magnet** or **Lattice** is driven by an item in the scene, its
+*effector*, not by numbers on its step. A Lattice's control points are
+locators of their own under its effector.
 
 1. Select a mesh and add one of them with **Add Operator…**. A locator
    named after it ("Bend Effector" ...) appears next to the mesh in the
@@ -231,7 +232,7 @@ same as before.
 | **Magnet** | The points near where its effector item rests follow the effector's move: fully at the rest position, fading smoothly to nothing at **Range**. An effector still at rest changes nothing. |
 | **Push Influence** | Pushes each point out along its normal by **Distance**. With a **Map Name**, each point is pushed by its share of that weight map. |
 | **Morph Influence** | Moves each point by its offset in the morph map named in **Map Name**, times **Strength**, so you can dial a morph in partway, or past 100%. |
-| **Lattice** | A box cage from **Min** to **Max** with **Divisions X/Y/Z** control points. Select the step and drag a control point in the view: the points inside the box bend smoothly with it. Points outside the box don't move. Changing **Divisions** starts the control points over. |
+| **Lattice** | A box cage, its **Lattice Effector** item, with **Divisions X/Y/Z** control points. Each control point is a **Lattice Point** locator under the effector: select one and move it with **W** (or several at once) and the points inside the box bend smoothly with it. Scale the effector to size the box; moving it carries the points and the mesh inside with it. Points outside the box don't move. Changing **Divisions** makes the control points over, back at rest. |
 | **Spline Deformer** | Bends the mesh along one of its own curves (**Curve Index** counts them from 0), or one of another item's curves picked in **Curve Item** (see [Curve Item](../rigging/curve-items.md)). The distance along **Axis**, from **Start** and times **Length Scale**, becomes the distance along the curve, so a straight column follows the curve. Past the curve's ends the mesh carries on straight. The curve itself doesn't move. |
 | **Bezier Deformer** | The same bend as **Spline Deformer**, along one of the mesh's Bezier curves (**Curve Index** counts only those), or the **Curve Item**'s. |
 | **Curve Constraint** | Pulls each point onto the nearest spot of one of the mesh's curves (or the **Curve Item**'s), by **Strength**. With a **Radius**, only points that close to the curve are pulled; 0 pulls every point. |
