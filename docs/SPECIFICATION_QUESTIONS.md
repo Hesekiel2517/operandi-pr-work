@@ -11714,6 +11714,20 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   tool on. A section's hauls are shared by every tool. Sculpt brushes
   share one owner. Paint brushes and the Constrain popover still have no
   icons.
+- OH-01 / OH-31 Mesh Stack ops (provisional, Jason 2026-12-16 "hauling
+  needs to be added to all of the numeric properties for mesh ops"):
+  every number row of an op's Properties (counts, distances, angles,
+  percentages, plain numbers, and a Python op's number channels, each
+  part of a vector) takes the key light and haul cell of channel
+  `op<id>.<name>`; switches and choices don't (they key through the
+  Channels panel). Op channels read in their field's units in the
+  Channels panel, Channel Haul and its rates.
+- Channel Haul panel (provisional, Jason 2026-12-16, wording for UIC-66
+  pending his OK): the Channel Haul command (C) opens Mini Properties
+  centred just above the 3D view's bottom, listing each hauled channel's
+  name and value (drag or type; one undo step); it closes when Channel
+  Haul turns off. A Mini Properties opened with Space stays. The status
+  line reads "Channel Haul [Snap: ON/OFF]" while the tool is on.
 - UIC-326 amendment (Jason 12-13 card "Icons on Properties panel rows",
   provisional details): the Properties panel's keyable number rows (any
   channel whose value is a number) show the Channels panel's Haul cell at

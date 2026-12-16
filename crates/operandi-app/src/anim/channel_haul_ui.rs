@@ -8,8 +8,9 @@
 //! Tool Properties lists the channels a drag would change now, which core
 //! works out (`haul_assign::haul_targets`): the explicit assignments of the
 //! selected items plus the selected channels (the implicit left / sideways
-//! for those without one). The rows are read-only; assignments are made in
-//! the Channels panel's Haul column.
+//! for those without one). Each row's value drags and types like the
+//! Channels panel's; assignments are made with the haul cells (the
+//! Channels panel's Haul column, the Properties rows).
 use crate::anim::channels_list_haul::button_index;
 use crate::anim::channels_list_icons::paint_haul;
 use crate::anim::channels_list_ui::display_name;
@@ -27,6 +28,8 @@ pub(crate) const KEY: &str = "C";
 
 /// Width of a row's haul mark (the mouse and the direction arrow), points.
 const MARK_WIDTH: f32 = 36.;
+/// Least width of a row's value cell, points (room for "-1234.567 mm").
+const VALUE_WIDTH: f32 = 80.;
 
 /// One channel Channel Haul would change now.
 #[derive(Clone, Debug, PartialEq)]
@@ -56,6 +59,7 @@ pub(crate) fn slot_text(slot: Slot) -> String {
 pub(crate) fn register(r: &mut Commands) {
     on(r, &["channel haul"], |a, _| {
         a.run(Command::ArmChannelHaul);
+        a.open_channel_haul_panel();
     });
     r.answer(ACTION, |a, _| {
         CommandState::lit(a.editor.session.channel_haul.is_some())
@@ -83,8 +87,11 @@ impl Operandi {
         .collect()
     }
 
-    /// Tool Properties while Channel Haul is on: the list of channels it
-    /// would haul now (read-only).
+    /// Tool Properties (and Mini Properties, which C opens at the pointer)
+    /// while Channel Haul is on: each channel it would haul now, with its
+    /// haul mark, its name and its value. The value drags like the
+    /// Channels panel's (one undo step per drag), and a click types a new
+    /// one (OH-33: the tool's value slots; Jason 2026-12-16).
     pub(crate) fn channel_haul_properties(&mut self, ui: &mut Ui) {
         let rows = self.channel_haul_rows();
         if rows.is_empty() {
@@ -94,6 +101,7 @@ impl Operandi {
             );
             return;
         }
+        let mut lines = Vec::new();
         for row in rows {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(
@@ -107,9 +115,53 @@ impl Operandi {
                     Some(row.slot.axis == Axis::Up),
                     false,
                 );
-                ui.label(&row.name);
-                ui.weak(slot_text(row.slot));
+                ui.label(&row.name).on_hover_text(slot_text(row.slot));
+                let size = vec2(
+                    ui.available_width().max(VALUE_WIDTH),
+                    ui.spacing().interact_size.y,
+                );
+                ui.allocate_ui(size, |ui| {
+                    lines.extend(self.channel_haul_value(ui, &row.key))
+                });
             });
+        }
+        if !lines.is_empty() {
+            self.channels_list_run(lines);
+        }
+    }
+
+    /// One row's value cell: the command lines a drag's end or a typed
+    /// value asks for.
+    fn channel_haul_value(&mut self, ui: &mut Ui, key: &ChannelKey) -> Vec<String> {
+        use crate::anim::channel_value_editors::DragPhase;
+        use crate::anim::channels_list_values::{Flat, number_text, parse_number};
+        let scene = &self.editor.scene;
+        let Some(shown) = number_text(scene, key) else {
+            ui.weak("—");
+            return Vec::new();
+        };
+        let why = operandi_core::channel_set_values::refusal(scene, key);
+        let id = ui.id().with(("channel-haul-value", key));
+        let colour = ui.visuals().text_color();
+        let keys = std::slice::from_ref(key);
+        match self.flat_value(ui, id, &shown, colour, why.as_deref(), (true, true)) {
+            Flat::Drag {
+                dx,
+                started,
+                stopped,
+                cancel,
+            } => {
+                let phase = DragPhase::of(started, stopped, cancel);
+                self.channel_value_drag(id, keys, true, (dx, phase))
+            }
+            Flat::Commit(text) => parse_number(&self.editor.scene, key, &text)
+                .map(|v| {
+                    let time = self.editor.key_time();
+                    operandi_core::channel_set_values::line(&[(key.clone(), v)], time)
+                })
+                .into_iter()
+                .collect(),
+            Flat::Select | Flat::None => Vec::new(),
         }
     }
 }
