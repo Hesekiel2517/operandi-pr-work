@@ -416,53 +416,8 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<crate::Command
                 Ok(*p != before)
             })?;
         }
-        "operandi.graph.ngPortUnbind" => {
-            let id = port_arg(e, a)?;
-            e.anim_step("Unbind Nodegraph Port", |e| {
-                let p = port_mut(&mut e.scene, id);
-                let before = p.clone();
-                p.node.clear();
-                p.channel.clear();
-                p.instances.retain(|i| !i.receiving);
-                Ok(*p != before)
-            })?;
-        }
-        "operandi.graph.ngPortBind" => {
-            let id = port_arg(e, a)?;
-            let model = rig_schematic::build_with_drivers(&e.scene, &e.eval.driver_catalog());
-            if port_ref(&e.scene, id).is_bound(&model) {
-                return Err(format!(
-                    "\"{}\" already has a source: unbind it first",
-                    port_ref(&e.scene, id).name
-                ));
-            }
-            let ws = workspace_arg(e, a)?;
-            let (node, channel) = source_args(e, a)?;
-            if port_ref(&e.scene, id).instances.iter().any(|i| {
-                i.feeds
-                    .iter()
-                    .any(|f| f.split('|').next() == Some(node.as_str()))
-            }) {
-                return Err("A port can't feed the node it comes from".into());
-            }
-            let [x, y] = at_arg(a)?;
-            e.anim_step("Bind Nodegraph Port", |e| {
-                let p = port_mut(&mut e.scene, id);
-                (p.node, p.channel) = (node, channel);
-                p.instances.retain(|i| !i.receiving);
-                p.instances.insert(
-                    0,
-                    PortInstance {
-                        workspace: ws,
-                        x,
-                        y,
-                        receiving: true,
-                        feeds: Vec::new(),
-                    },
-                );
-                Ok(true)
-            })?;
-        }
+        "operandi.graph.ngPortUnbind" => unbind(e, a)?,
+        "operandi.graph.ngPortBind" => bind(e, a)?,
         "operandi.graph.ngPortRemove" => {
             let id = port_arg(e, a)?;
             e.anim_step("Delete Nodegraph Port", |e| {
@@ -473,6 +428,61 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<crate::Command
         _ => return Err(format!("Unknown command {name}")),
     }
     Ok(None)
+}
+
+/// `operandi.graph.ngPortUnbind` (NG-69): the source and the receiving
+/// instance go; the giving instances stay with their inputs.
+fn unbind(e: &mut Editor, a: &Args) -> Result<(), String> {
+    let id = port_arg(e, a)?;
+    e.anim_step("Unbind Nodegraph Port", |e| {
+        let p = port_mut(&mut e.scene, id);
+        let before = p.clone();
+        p.node.clear();
+        p.channel.clear();
+        p.instances.retain(|i| !i.receiving);
+        Ok(*p != before)
+    })?;
+    Ok(())
+}
+
+/// `operandi.graph.ngPortBind` (NG-69): an unbound port takes a new source
+/// and its receiving instance is placed.
+fn bind(e: &mut Editor, a: &Args) -> Result<(), String> {
+    let id = port_arg(e, a)?;
+    let model = rig_schematic::build_with_drivers(&e.scene, &e.eval.driver_catalog());
+    if port_ref(&e.scene, id).is_bound(&model) {
+        return Err(format!(
+            "\"{}\" already has a source: unbind it first",
+            port_ref(&e.scene, id).name
+        ));
+    }
+    let ws = workspace_arg(e, a)?;
+    let (node, channel) = source_args(e, a)?;
+    if port_ref(&e.scene, id).instances.iter().any(|i| {
+        i.feeds
+            .iter()
+            .any(|f| f.split('|').next() == Some(node.as_str()))
+    }) {
+        return Err("A port can't feed the node it comes from".into());
+    }
+    let [x, y] = at_arg(a)?;
+    e.anim_step("Bind Nodegraph Port", |e| {
+        let p = port_mut(&mut e.scene, id);
+        (p.node, p.channel) = (node, channel);
+        p.instances.retain(|i| !i.receiving);
+        p.instances.insert(
+            0,
+            PortInstance {
+                workspace: ws,
+                x,
+                y,
+                receiving: true,
+                feeds: Vec::new(),
+            },
+        );
+        Ok(true)
+    })?;
+    Ok(())
 }
 
 /// `operandi.graph.ngPorts`: the level's nodegraph ports as JSON.
