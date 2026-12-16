@@ -140,10 +140,10 @@ fn precise_midpoint() -> f64 {
 #[test]
 fn weighted_solver_is_optional_versioned_and_checked_for_hidden_curves() {
     let mut scene = read_scene(&weighted());
-    assert_eq!(version(&scene), 135);
+    assert_eq!(version(&scene), 141);
     let mut doc: serde_json::Value =
         serde_json::from_slice(&persistence::encode(&scene).unwrap()).unwrap();
-    doc["version"] = 134.into();
+    doc["version"] = 140.into();
     let error = persistence::decode(&serde_json::to_vec(&doc).unwrap()).unwrap_err();
     assert!(error.contains("Weighted time interpolation"));
     let channel = channel(&scene);
@@ -159,7 +159,7 @@ fn weighted_solver_is_optional_versioned_and_checked_for_hidden_curves() {
         key.bezier_time_in = BezierTime::Precise;
     }
     let native = persistence::encode(&scene).unwrap();
-    assert!(version(&scene) < 135);
+    assert!(version(&scene) < 141);
     assert!(
         !std::str::from_utf8(&native)
             .unwrap()
@@ -168,7 +168,7 @@ fn weighted_solver_is_optional_versioned_and_checked_for_hidden_curves() {
     let reopened = persistence::decode(&native).unwrap();
     assert_eq!(reopened.animation.channels, scene.animation.channels);
     scene.animation.shadows.insert(channel, weighted);
-    assert_eq!(version(&scene), 135);
+    assert_eq!(version(&scene), 141);
 }
 
 #[test]
@@ -179,7 +179,7 @@ fn layout_repeat_preserves_both_authored_keys_and_versions_only_the_affected_fil
     let id = channel(&scene);
     let period = Tick::from_seconds(0.5);
     let imported = scene.animation.channels[&id].curve.clone();
-    assert_eq!(version(&scene), 136);
+    assert_eq!(version(&scene), 142);
     let bytes = persistence::encode(&scene).unwrap();
     let reopened = persistence::decode(&bytes).unwrap();
     assert_eq!(reopened.animation.channels[&id].curve, imported);
@@ -190,7 +190,7 @@ fn layout_repeat_preserves_both_authored_keys_and_versions_only_the_affected_fil
     assert!(imported.value_at(period - Tick(1)) > 3.999);
     assert_eq!(imported.value_at(Tick(period.0 / 2)), 3.);
     let mut doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    doc["version"] = 135.into();
+    doc["version"] = 141.into();
     let error = persistence::decode(&serde_json::to_vec(&doc).unwrap()).unwrap_err();
     assert!(error.contains("Layout endpoint timing"));
 
@@ -204,22 +204,22 @@ fn layout_repeat_preserves_both_authored_keys_and_versions_only_the_affected_fil
         .curve
         .layout_boundary = None;
     let legacy = persistence::encode(&scene).unwrap();
-    assert!(version(&scene) < 136);
+    assert!(version(&scene) < 142);
     assert!(
         !std::str::from_utf8(&legacy)
             .unwrap()
             .contains("layout_boundary")
     );
     let mut older: serde_json::Value = serde_json::from_slice(&legacy).unwrap();
-    older["version"] = 135.into();
+    older["version"] = 141.into();
     let reopened = persistence::decode(&serde_json::to_vec(&older).unwrap()).unwrap();
     let curve = &reopened.animation.channels[&id].curve;
     assert_eq!(curve.value_at(period), 4.);
     assert_eq!(curve.value_at(Tick(-period.0)), 4.);
-    assert!(version(&reopened) < 136);
+    assert!(version(&reopened) < 142);
 
     scene.animation.shadows.insert(id.clone(), imported);
-    assert_eq!(version(&scene), 136);
+    assert_eq!(version(&scene), 142);
     scene
         .animation
         .shadows
@@ -230,7 +230,7 @@ fn layout_repeat_preserves_both_authored_keys_and_versions_only_the_affected_fil
         .unwrap()
         .reset_value = f64::NAN;
     assert!(persistence::encode(&scene).is_err());
-    assert!(version(&read_scene(&raw.replace("Behaviors 2 2", "Behaviors 1 1"))) < 136);
+    assert!(version(&read_scene(&raw.replace("Behaviors 2 2", "Behaviors 1 1"))) < 142);
 }
 
 #[test]
