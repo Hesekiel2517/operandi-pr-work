@@ -769,16 +769,7 @@ impl Operandi {
                     {
                         continue;
                     }
-                    // NG-127e: a group's IN or OUT makes a port with
-                    // nothing wired, named `none` until it is.
-                    if let Some(line) = super::schematic_group_wire::slot_click(hits) {
-                        lines.push(line);
-                        continue;
-                    }
-                    // NG-127a: a group's ▾ / ▸ mark closes or opens it.
-                    if let (Some(node), Some(at)) = (&hits.node, at)
-                        && super::schematic_groups::on_mark(built, node, shown.transform, at)
-                        && self.schematic_group_toggle(page, node, lines)
+                    if self.schematic_group_clicked(hits, built, (page, shown.transform, at), lines)
                     {
                         continue;
                     }
@@ -839,6 +830,25 @@ impl Operandi {
                 _ => {}
             }
         }
+    }
+
+    /// A click on a group's own controls: IN or OUT makes a port with
+    /// nothing wired, `none` until it is (NG-127e); the ▾ / ▸ mark closes
+    /// or opens it (NG-127a). True when it was one.
+    fn schematic_group_clicked(
+        &mut self,
+        hits: &Hits,
+        built: &RigModel,
+        (page, transform, at): (PageId, crate::node_canvas::view::Transform, Option<Pos2>),
+        lines: &mut Vec<String>,
+    ) -> bool {
+        if let Some(line) = super::schematic_group_wire::slot_click(hits) {
+            lines.push(line);
+            return true;
+        }
+        matches!((&hits.node, at), (Some(node), Some(at))
+            if super::schematic_groups::on_mark(built, node, transform, at)
+                && self.schematic_group_toggle(page, node, lines))
     }
 
     /// SC-14: a double-clicked stub brings the other end onto the page
