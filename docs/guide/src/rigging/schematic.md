@@ -87,7 +87,7 @@ A small map in the bottom right corner of the canvas shows the whole page: each 
 
 - Click in the map to centre the view on that spot, or drag in it to slide the view (`operandi.graph.centerView`). Like panning, this is never an undo step.
 - Drag the map's title strip to move it, or its bottom-right corner to resize it. It stays inside the canvas.
-- The **✕** in its corner hides it; **Minimap** in the toolbar shows or hides it (`operandi.graph.minimap`).
+- The **✕** in its corner hides it; **Show ▾ > Minimap** in the toolbar shows or hides it (`operandi.graph.minimap`).
 
 Whether the map shows, where it sits and its size are your preferences, kept for next time and never saved in the scene.
 
@@ -95,7 +95,7 @@ Whether the map shows, where it sits and its size are your preferences, kept for
 
 Hover a port's dot or a wire to see the value it carries at the current frame. A rig piece's port shows the item channel at the other end of its wire: what feeds an input, or what an output drives.
 
-**Values** in the toolbar writes that value beside every connected port of the page's compact nodes, as a small label next to the dot. It's kept with the page, so each page can show values or not, and it's saved with the scene; turning it on or off is one undo step (`operandi.graph.showValues`).
+**Show ▾ > Values** in the toolbar writes that value beside every connected port of the page's compact nodes, as a small label next to the dot. It's kept with the page, so each page can show values or not, and it's saved with the scene; turning it on or off is one undo step (`operandi.graph.showValues`).
 
 ## Work with nodes and wires
 
@@ -108,7 +108,7 @@ A nodegraph port carries the value of one output across the page, so other nodes
 
 - Drag a wire from an output (or from a channel's dot in a node's **OUT** menu) and let go on empty background. A small window asks for the port's **name** (it starts as the node and channel, such as "Camera 1 pos.X") and whether it is **Local** (used on this level only) or **Global** (also inside the groups on this level). **Create** (or Enter) makes it where you let go, in one undo step; **Cancel** or Esc changes nothing.
 - The port is drawn as its dot ringed with a dashed circle (wider for a global port) and its name. When the flow runs left to right, the name sits beside the ring, level with the dot. When it runs top to bottom, the name sits under the ring of the instance wired from the output, and over the ring of an instance that feeds inputs.
-- A thick dashed link, a little lighter than the background and curved like a wire, joins the first instance to each other instance on the page, under the wires, so you can see which belong together. It isn't a wire and can't be selected. **Port links** in the toolbar shows or hides these links (`operandi.graph.portLinks`); they are shown by default.
+- A thick dashed link, a little lighter than the background and curved like a wire, joins the first instance to each other instance on the page, under the wires, so you can see which belong together. It isn't a wire and can't be selected. **Show ▾ > Port links** in the toolbar shows or hides these links (`operandi.graph.portLinks`); they are shown by default.
 - To use a port, open a node's **IN** menu, drag a channel's dot and let go on empty background: a list of the level's ports opens (type to search). Pick one and a second instance of the port appears there, wired to that input, in one undo step. Ports that come from the same node are greyed (it would read itself back).
 - Drag from that instance's dot to other inputs to feed them too.
 - The rig keeps an ordinary wire from the port's source to each input; the page draws it through the instance instead.

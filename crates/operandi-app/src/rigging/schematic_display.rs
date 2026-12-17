@@ -289,23 +289,5 @@ impl Operandi {
                 lines.push(format!("operandi.graph.orientation value:{value}"));
             }
         }
-        let map = self.ui_preferences.graph_minimap;
-        let tip = "Show the minimap: the whole page and the visible area (NG-135a)\noperandi.graph.minimap on:toggle";
-        if ui
-            .selectable_label(map, "Minimap")
-            .on_hover_text(tip)
-            .clicked()
-        {
-            lines.push("operandi.graph.minimap on:toggle".into());
-        }
-        let links = self.ui_preferences.graph_port_links;
-        let tip = "Show the dashed links between a nodegraph port's instances\noperandi.graph.portLinks value:toggle";
-        if ui
-            .selectable_label(links, "Port links")
-            .on_hover_text(tip)
-            .clicked()
-        {
-            lines.push("operandi.graph.portLinks value:toggle".into());
-        }
     }
 }

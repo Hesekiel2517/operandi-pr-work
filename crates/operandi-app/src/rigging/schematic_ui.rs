@@ -734,7 +734,6 @@ impl Operandi {
             }
             if let Some(p) = page {
                 self.schematic_pin_buttons(ui, p, view, lines);
-                self.schematic_values_button(ui, p, view, lines);
             }
             if ui
                 .button("Fit")
@@ -750,6 +749,7 @@ impl Operandi {
             }
             self.schematic_select_buttons(ui, lines);
             self.schematic_display_buttons(ui, lines);
+            self.schematic_show_menu(ui, page, view, lines);
         });
     }
 

@@ -2,10 +2,11 @@
 //! tooltip on a port or a wire, the Values toggle in the toolbar, and the
 //! labels it writes beside compact nodes' connected ports.
 
-use eframe::egui::Ui;
+use eframe::egui::{self, Ui};
 use operandi_core::rigging::schematic_pages::{PageId, PageView};
 use operandi_core::rigging::schematic_values::{format_value, port_value, shows_values};
 
+use crate::controls::unavailable::Gate;
 use crate::node_canvas::geometry::Hits;
 use crate::node_canvas::model::{CanvasModel, PortRef, Side};
 use crate::*;
@@ -74,23 +75,59 @@ impl Operandi {
         Some(format!("{} = {value}", port.port))
     }
 
-    /// The toolbar's Values toggle for this page (NG-137).
-    pub(super) fn schematic_values_button(
+    /// The toolbar's Show menu: what the canvas draws besides the nodes
+    /// (the minimap NG-135a, port links NG-127d, live values NG-137).
+    /// Each item runs its command (NG-350).
+    pub(super) fn schematic_show_menu(
         &mut self,
         ui: &mut Ui,
-        page: PageId,
+        page: Option<PageId>,
         view: &PageView,
         lines: &mut Vec<String>,
     ) {
-        let on = matches!(page, PageId::Saved(ws) if shows_values(&self.editor.scene, ws));
-        let tip = "Write each connected port's live value beside it on this page's compact nodes (NG-137)\noperandi.graph.showValues on:toggle";
-        if ui
-            .selectable_label(on, "Values")
-            .on_hover_text(tip)
-            .clicked()
-        {
-            let line = "operandi.graph.showValues workspace:{ws} on:toggle".to_owned();
-            self.schematic_on_page(page, view, line, lines);
+        let values =
+            matches!(page, Some(PageId::Saved(ws)) if shows_values(&self.editor.scene, ws));
+        let toggles = [
+            (
+                self.ui_preferences.graph_minimap,
+                "Minimap",
+                "The whole page and the visible area in a corner (NG-135a)\noperandi.graph.minimap on:toggle",
+                "operandi.graph.minimap on:toggle",
+            ),
+            (
+                self.ui_preferences.graph_port_links,
+                "Port links",
+                "The dashed links between a nodegraph port's instances (NG-127d)\noperandi.graph.portLinks value:toggle",
+                "operandi.graph.portLinks value:toggle",
+            ),
+        ];
+        let mut picked: Vec<Option<&str>> = vec![];
+        ui.menu_button("Show ▾", |ui| {
+            for (mut on, name, tip, line) in toggles {
+                if ui.checkbox(&mut on, name).on_hover_text(tip).changed() {
+                    picked.push(Some(line));
+                }
+            }
+            let why = page.is_none().then_some("Open a page to show its values");
+            let mut on = values;
+            let tip = "Write each connected port's live value beside it on this page's compact nodes (NG-137)\noperandi.graph.showValues on:toggle";
+            if ui
+                .gated(why, egui::Checkbox::new(&mut on, "Values"))
+                .on_hover_text(tip)
+                .changed()
+            {
+                picked.push(None);
+            }
+        });
+        for line in picked {
+            match (line, page) {
+                (Some(line), _) => lines.push(line.to_owned()),
+                (None, Some(p)) => {
+                    let line = "operandi.graph.showValues workspace:{ws} on:toggle".to_owned();
+                    self.schematic_on_page(p, view, line, lines);
+                }
+                (None, None) => {}
+            }
         }
     }
 }
