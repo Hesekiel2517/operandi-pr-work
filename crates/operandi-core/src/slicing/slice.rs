@@ -326,6 +326,16 @@ impl Default for EdgeSlice {
 /// (the cut itself refuses points closer than this, slice_cut.rs).
 const END_WELD: f64 = 1e-9;
 
+impl SlicePoint {
+    pub(super) fn with_end_welded(self) -> Self {
+        match self {
+            Self::Edge { a, t, .. } if t <= END_WELD => Self::Vertex { v: a },
+            Self::Edge { b, t, .. } if t >= 1. - END_WELD => Self::Vertex { v: b },
+            point => point,
+        }
+    }
+}
+
 impl EdgeSlice {
     /// A placement `t` on an edge with Snap Value applied. It slides all
     /// the way to either end (#1564): a point at an end welds onto that
@@ -346,13 +356,7 @@ impl EdgeSlice {
     pub fn with_ends_welded(&self) -> Self {
         let mut o = self.clone();
         for p in &mut o.points {
-            if let SlicePoint::Edge { a, b, t } = *p {
-                if t <= END_WELD {
-                    *p = SlicePoint::Vertex { v: a };
-                } else if t >= 1. - END_WELD {
-                    *p = SlicePoint::Vertex { v: b };
-                }
-            }
+            *p = p.with_end_welded();
         }
         o
     }
