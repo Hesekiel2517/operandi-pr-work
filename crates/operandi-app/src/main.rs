@@ -888,6 +888,7 @@ operandi_state! {
     /// (kit_import_ui.rs).
     kit_import_ask: Option<kit_import_ui::KitImportAsk>,
     kit_import_job: Option<kit_import_ui::KitImportJob>,
+    lwo_bake_job: Option<files::lw_files::BakeJob>,
     /// The Import Structure panel: a file's parts to pick before a kit
     /// imports it (kit_structure_ui.rs).
     import_structure: Box<kit_structure_ui::ImportStructure>,
@@ -939,6 +940,8 @@ operandi_state! {
     /// The Mesh Stack tab's list state and its drag gesture (mesh_stack_ui.rs).
     mesh_stack_tree: Box<tree_list::TreeState<mesh_stack_ui::OpKey>>,
     mesh_stack_gesture: Option<u64>,
+    /// The undo step an effector settings drag folds into (effector_ui.rs).
+    effector_gesture: Option<u64>,
     /// The Tool Chain falloff picked in the Mesh Stack list, with its op
     /// (mesh_stack_falloff_ui.rs): its handles show in the view.
     mesh_stack_falloff: Option<(operandi_core::mesh_stack_editor::OpRef, u64)>,
@@ -2028,6 +2031,11 @@ impl Operandi {
     /// when it was refused or failed. Use this instead of reading the status
     /// text to find out what happened.
     fn run_ok(&mut self, c: Command) -> bool {
+        // W, E and R with an effector step picked act on its effector
+        // item (items/effector_ui.rs).
+        if let Some(ok) = self.effector_step_tool(&c) {
+            return ok;
+        }
         self.cancel_mesh_curve_preview();
         let starting_uv_bend = match &c {
             Command::Activate(Tool::Bend) => true,
@@ -3058,6 +3066,7 @@ impl Operandi {
             (self.remesh_job.is_some(), "Remesh progress"),
             (self.kit_import_ask.is_some(), "kit import options dialog"),
             (self.kit_import_job.is_some(), "kit import progress"),
+            (self.lwo_bake_job.is_some(), "LWO material bake progress"),
             (self.uv_dialog.is_some(), "UV dialog"),
             (self.bake_dialog.is_some(), "bake dialog"),
             (self.painting_dialog_open(), "painting dialog"),
@@ -3804,6 +3813,7 @@ impl Operandi {
         self.environment_drop_menu(ctx);
         self.remesh_dialogs(ctx);
         self.kit_import_dialogs(ctx);
+        self.lwo_bake_progress(ctx);
         self.uv_dialogs(ctx);
         self.bake_dialogs(ctx);
         self.painting_frame(ctx);

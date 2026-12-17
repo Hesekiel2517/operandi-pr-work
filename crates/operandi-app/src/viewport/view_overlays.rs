@@ -534,7 +534,11 @@ impl Operandi {
         {
             response.clone().on_hover_text(text);
         }
-        self.draw_slice(painter, r);
+        self.draw_slice(
+            painter,
+            r,
+            response.hover_pos().filter(|_| self.navigation.is_none()),
+        );
         self.draw_detriangulate_preview(painter, r);
         self.draw_duplicate(painter, r);
         // G9 GD-1: guide lines draw with any tool.

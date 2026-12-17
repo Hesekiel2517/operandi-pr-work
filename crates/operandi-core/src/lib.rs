@@ -110,6 +110,7 @@ pub use meshops::meshop_cable_geometry;
 pub(crate) use meshops::meshop_cable_grow;
 #[allow(unused_imports)]
 pub use meshops::meshop_cable_sim;
+pub use meshops::meshop_mdd;
 #[allow(unused_imports)]
 pub use meshops::meshop_python;
 #[allow(unused_imports)]
@@ -123,9 +124,10 @@ pub use meshops::{
     eval_build, eval_graph, eval_state, evaluate, generator_ops, mesh_stack, mesh_stack_deform,
     mesh_stack_editor, mesh_stack_items, mesh_stack_selection, mesh_stack_tools, meshop_cage,
     meshop_cage_commands, meshop_channels, meshop_conditional_loop, meshop_curve_source,
-    meshop_deformer_influence, meshop_effector, meshop_lattice, meshop_screw, meshop_selection,
-    meshop_selection_items, meshop_tool_chain, meshop_tool_pipe, meshop_types, meshop_uv_transform,
-    meshop_wrap, procedural, screw_parts, script_mesh, splat_stack,
+    meshop_deformer_influence, meshop_effector, meshop_effector_controls, meshop_effector_settings,
+    meshop_lattice, meshop_screw, meshop_selection, meshop_selection_items, meshop_tool_chain,
+    meshop_tool_pipe, meshop_types, meshop_uv_transform, meshop_wrap, procedural, screw_parts,
+    script_mesh, splat_stack,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{
@@ -153,8 +155,8 @@ pub use scene_items::{
     item_reference, item_shear, item_target, item_transform_ops, kept_records, kit_item, last_mesh,
     polygon_groups, profile, profile_preset, project, project_paths, scene, scene_index,
     scene_time, splat_bake_sequence, splat_item, static_mesh, statistics, statistics_edit,
-    transform_stack, transform_stack_commands, usd_origin, vdb_write, volume, volume_bricks,
-    volume_sequence,
+    transform_stack, transform_stack_commands, usd_origin, vdb_write, vertex_map_order, volume,
+    volume_bricks, volume_sequence,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};

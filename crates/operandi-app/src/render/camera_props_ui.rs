@@ -560,8 +560,10 @@ impl Operandi {
             let mut keep = true;
             ui.horizontal(|ui| {
                 crate::option_row::label(ui, "Preset Name");
-                let r = ui
-                    .add(TextEdit::singleline(&mut name).desired_width(ui.available_width() - 90.));
+                let r = ui.add(
+                    crate::controls::field_edit::singleline(&mut name)
+                        .desired_width(ui.available_width() - 90.),
+                );
                 self.text_editors.insert(r.id);
                 crate::numeric_tab::register(ui, &r, Some(&name));
                 let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));

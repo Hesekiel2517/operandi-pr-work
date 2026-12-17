@@ -25,7 +25,8 @@ locators, groups) as a tree, with children under their parents. It is the
 - **Rename**: double-click the name and type. The current scene's row renames
   the same way, and so does its **Rename…** in the right-click menu; both
   work while a tool is on, as does an Instancer's **Freeze Instancer**.
-  After clicking in the list, **Enter** renames the selected item too.
+  Press **Enter** to rename the selected item while the Items list has
+  focus or while your pointer is over it.
 - **Parent an item**: drag it onto another item; drag it to the top level
   to unparent it. Hold the pointer near the top or bottom of the list
   while dragging and the list scrolls, faster the nearer the edge.
@@ -85,13 +86,10 @@ locators, groups) as a tree, with children under their parents. It is the
   ("Bolt (2)", "Bolt (3)", ...). Right-click a row that isn't selected
   to work on just that item.
 - **Mesh steps**: a mesh with [Mesh Stack](mesh-stack-tool-steps.md)
-  steps has a small gear on its row, and its steps show under it, the
-  last one on top. Click a step to see its values in **Properties**,
-  click its eye to turn it off or on, and press **Delete** to remove
-  that step (the mesh stays). Right-click it for the same choices.
-  Selecting another item, or nothing, lets go of the step: its handles
-  leave the view and its row is no longer marked. Selecting one of the
-  step's falloffs keeps it.
+  steps has a small gear on its row. The steps themselves are listed in
+  the **Mesh Stack** panel, not here. A deformer's
+  [effector](mesh-stack-tool-steps.md#effector-items) is an item of its
+  own, listed here beside its mesh like any other item.
 - **Stack Helpers**: when a mesh's steps use
   [selections](mesh-stack-selections.md) or
   [falloffs](mesh-stack-falloffs.md), a **Stack Helpers** row follows
@@ -108,9 +106,11 @@ whole items.
 the view, where it sits in the scene, children of a group included. A
 camera, light or locator is framed by its position.
 
-With the pointer over the **Items list** instead, **Shift+A** finds the
-selected item in the list: it opens the rows above it and scrolls to it,
-and the 3D view stays where it is.
+With the pointer over the **Items list**, press **F** or **Shift+A** to
+find the selected item in the list. Its parent rows open and the list
+scrolls to the item. The 3D view stays where it is. To change the list's
+**F** shortcut, edit the extra key under **Frame Selection** in the
+**Input Map**.
 
 ## Related
 

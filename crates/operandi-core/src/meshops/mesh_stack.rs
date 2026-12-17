@@ -329,8 +329,15 @@ impl OpKind {
         let map = values
             .as_object_mut()
             .ok_or("This operation has no values")?;
+        // EFX-01: an effector deformer takes its settings by name too;
+        // they wait on the step for its effector (meshop_effector_settings.rs).
+        let def = kind.def();
+        let moved = |k: &str| {
+            def.as_ref()
+                .is_some_and(|d| d.effector_settings().iter().any(|f| f.key == k))
+        };
         for (k, v) in changes {
-            if !map.contains_key(k) {
+            if !map.contains_key(k) && !moved(k) {
                 let names: Vec<_> = map.keys().cloned().collect();
                 return Err(format!(
                     "{} has no value “{k}” (it has {})",
@@ -631,6 +638,7 @@ fn run_op(
     reads: &[f64],
     time: Tick,
     input: &Mesh,
+    shared_input: Option<&Shared<Mesh>>,
     pipe: &crate::meshop_tool_pipe::Pipe,
     chain: &crate::meshop_tool_chain::ToolChain,
     selection_world: DMat4,
@@ -716,7 +724,8 @@ fn run_op(
             problem: true,
         });
     }
-    let mut out = def.run(&ctx, values)?;
+    let shared_input = shared_input.filter(|_| matches!(clean, Cow::Borrowed(_)));
+    let mut out = def.run_on_shared(&ctx, values, shared_input)?;
     // A Set Work Plane step below places new primitives and shapes.
     pipe.place(def.id(), clean.vertices.len(), &mut out);
     // Its Tool Chain's falloffs shape how far the points move.
@@ -809,6 +818,7 @@ pub fn guarded_point_op(
 #[allow(clippy::too_many_arguments)]
 fn run_guarded(
     input: &Mesh,
+    shared_input: Option<&Shared<Mesh>>,
     op: &MeshOp,
     links: &[Linked],
     reads: &[f64],
@@ -826,6 +836,7 @@ fn run_guarded(
             reads,
             time,
             input,
+            shared_input,
             pipe,
             chain,
             selection_world,
@@ -865,6 +876,7 @@ pub fn guarded_op(
 ) -> std::result::Result<(Mesh, Vec<crate::meshop_types::OpNote>), String> {
     let (out, notes) = run_guarded(
         input,
+        None,
         op,
         links,
         reads,
@@ -903,6 +915,7 @@ fn guarded_shared_op(
 ) -> std::result::Result<(Shared<Mesh>, Vec<crate::meshop_types::OpNote>), String> {
     let (out, notes) = run_guarded(
         input,
+        Some(input),
         op,
         links,
         reads,

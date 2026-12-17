@@ -29,6 +29,12 @@ pub(crate) mod schematic_channel_pick_tests;
 pub(crate) mod schematic_display;
 #[cfg(test)]
 pub(crate) mod schematic_display_tests;
+pub(crate) mod schematic_group_drag;
+pub(crate) mod schematic_group_props;
+pub(crate) mod schematic_group_wire;
+pub(crate) mod schematic_groups;
+#[cfg(test)]
+pub(crate) mod schematic_groups_tests;
 #[cfg(test)]
 pub(crate) mod schematic_helpers_tests;
 pub(crate) mod schematic_item_drop;

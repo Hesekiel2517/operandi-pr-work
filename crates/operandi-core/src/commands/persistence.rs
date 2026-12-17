@@ -21,7 +21,93 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = OCIO_CONFIG_VERSION;
+const CURRENT_VERSION: u32 = MAP_ORDER_VERSION;
+
+/// Version 144: meshes keep their vertex maps' order
+/// (`MeshAttributes::map_order`, vertex_map_order.rs). Older builds refuse
+/// the unknown field; a scene whose maps are all in name order keeps its
+/// older number.
+const MAP_ORDER_VERSION: u32 = 144;
+
+fn has_map_order(scene: &Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .any(|i| !i.mesh.attributes.map_order.is_empty())
+}
+
+/// Version 143: Layout Repeat and Reset can take effect at the last
+/// authored key. Earlier native documents retain their original timing.
+const LAYOUT_BOUNDARY_VERSION: u32 = 143;
+
+/// Version 142: optional incoming weighted time solver. Ordinary curves
+/// omit the key field and keep their older native version.
+const BEZIER_TIME_VERSION: u32 = 142;
+
+fn native_curves(scene: &Scene) -> impl Iterator<Item = &crate::anim_curve::Curve> {
+    let anim = &scene.animation;
+    anim.channels
+        .values()
+        .map(|channel| &channel.curve)
+        .chain(anim.shadows.values())
+        .chain(
+            anim.rig
+                .pieces
+                .iter()
+                .filter_map(|piece| piece.curve.as_ref()),
+        )
+}
+
+fn has_layout_boundary(scene: &Scene) -> bool {
+    native_curves(scene).any(|curve| curve.layout_boundary.is_some())
+}
+
+fn has_bezier_time(scene: &Scene) -> bool {
+    native_curves(scene).any(|curve| {
+        curve
+            .keys
+            .iter()
+            .any(|key| key.bezier_time_in != crate::anim_curve::BezierTime::Precise)
+    })
+}
+
+/// Version 141: an effector item's own Enable and settings
+/// (`Effector::kind`, `enabled`, `settings`; meshop_effector_settings.rs,
+/// EFX-01..03). Older builds refuse the unknown fields; a scene without
+/// any keeps its older number.
+const EFFECTOR_SETTINGS_VERSION: u32 = 141;
+
+fn has_effector_settings(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.common
+            .effector
+            .as_deref()
+            .is_some_and(|e| !e.kind.is_empty() || !e.enabled || !e.settings.is_empty())
+    })
+}
+
+/// Version 140: kept group ports (`GraphGroup::ports`,
+/// graph_group_ports.rs, NG-217). Older builds refuse the unknown field;
+/// a scene without any keeps its older number.
+const GROUP_PORTS_VERSION: u32 = 140;
+
+fn has_group_ports(scene: &Scene) -> bool {
+    scene
+        .animation
+        .rig
+        .graph_groups
+        .iter()
+        .any(|g| !g.ports.is_empty())
+}
+
+/// Version 139: groups on the rig (`Rig::graph_groups`, graph_groups.rs,
+/// NG-53). Older builds refuse the unknown field; a scene without any
+/// keeps its older number.
+const GRAPH_GROUPS_VERSION: u32 = 139;
+
+fn has_graph_groups(scene: &Scene) -> bool {
+    !scene.animation.rig.graph_groups.is_empty()
+}
 
 /// Version 138: a scene's OCIO config other than Standard (RP-01,
 /// ocio_config.rs). Older builds refuse the unknown field; a Standard
@@ -1524,7 +1610,13 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 40] = [
+    let checks: [(VersionCheck, u32); 46] = [
+        (has_map_order, MAP_ORDER_VERSION),
+        (has_layout_boundary, LAYOUT_BOUNDARY_VERSION),
+        (has_bezier_time, BEZIER_TIME_VERSION),
+        (has_effector_settings, EFFECTOR_SETTINGS_VERSION),
+        (has_group_ports, GROUP_PORTS_VERSION),
+        (has_graph_groups, GRAPH_GROUPS_VERSION),
         (has_ocio_config, OCIO_CONFIG_VERSION),
         (has_image_colorspaces, IMAGE_COLORSPACE_VERSION),
         (has_effector_items, EFFECTOR_ITEMS_VERSION),
@@ -1682,6 +1774,13 @@ enum Layout {
 pub(super) fn check_for_save(scene: &Scene) -> Result<()> {
     scene.validate()?;
     scene.render.validate()?;
+    if native_curves(scene).any(|curve| {
+        curve
+            .layout_boundary
+            .is_some_and(|b| !b.reset_value.is_finite())
+    }) {
+        return Err("Layout reset value must be finite".into());
+    }
     for item in &scene.items {
         item.elements.validate_locked(&item.mesh)?;
     }
@@ -1821,18 +1920,15 @@ impl<W: Write, F: Fn() -> bool> Write for CalledOff<W, F> {
     }
 }
 
-/// Runs `write` into the file at `temp` through a buffer; `Ok(false)`
-/// when `go_on` called it off part way (the caller removes the file).
+/// Runs `write` into the open temporary `file` through a buffer;
+/// `Ok(false)` when `go_on` called it off part way (the caller removes
+/// the file). The file is the handle that created it: opening it again
+/// can be refused on Windows while a scanner reads it (#1586).
 fn stream_into(
-    temp: &Path,
+    file: &mut std::fs::File,
     go_on: impl Fn() -> bool,
     write: impl FnOnce(&mut dyn Write) -> Result<()>,
 ) -> Result<bool> {
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .truncate(true)
-        .open(temp)
-        .map_err(|e| e.to_string())?;
     let guarded = CalledOff {
         file,
         go_on,
@@ -1858,7 +1954,7 @@ pub(super) fn stream_atomic(
 }
 
 /// [`stream_atomic`] without waiting for the disk
-/// (`operandi_files::write_atomic_unsynced_with`): for the many mesh
+/// (`operandi_files::write_atomic_unsynced_into`): for the many mesh
 /// files of a journal, which are synced together afterwards.
 pub(super) fn stream_atomic_unsynced(
     path: &Path,
@@ -1877,14 +1973,14 @@ fn stream_replacing(
     if !go_on() {
         return Ok(false);
     }
-    let fill = |temp: &Path| match stream_into(temp, &go_on, write)? {
+    let fill = |file: &mut std::fs::File| match stream_into(file, &go_on, write)? {
         true => Ok(()),
         false => Err(CALLED_OFF.into()),
     };
     let written = if synced {
-        operandi_files::write_atomic_with(path, fill)
+        operandi_files::write_atomic_into(path, fill)
     } else {
-        operandi_files::write_atomic_unsynced_with(path, fill)
+        operandi_files::write_atomic_unsynced_into(path, fill)
     };
     match written {
         Ok(()) => Ok(true),
@@ -2316,6 +2412,8 @@ fn settle_document(
     // MFP-05: effector steps saved with their own placement get their
     // effector item, placed to deform as they did.
     crate::meshops::meshop_effector::adopt_effector_items(&mut scene);
+    // EFX-01: settings saved on effector steps move onto their effector.
+    crate::meshops::meshop_effector_settings::flush_all(&mut scene);
     // MSS-01: an op's own selection rows (older versions) become items.
     crate::meshop_selection_items::adopt_legacy(&mut scene);
     // CHL-70: old item-extras user channels join the rig's user channels.
@@ -2361,6 +2459,31 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < MAP_ORDER_VERSION && has_map_order(&doc.scene) {
+        return Err(format!(
+            "Vertex map order requires native version {MAP_ORDER_VERSION}"
+        ));
+    }
+    if doc.version < LAYOUT_BOUNDARY_VERSION && has_layout_boundary(&doc.scene) {
+        return Err(format!(
+            "Layout endpoint timing requires native version {LAYOUT_BOUNDARY_VERSION}"
+        ));
+    }
+    if doc.version < BEZIER_TIME_VERSION && has_bezier_time(&doc.scene) {
+        return Err(format!(
+            "Weighted time interpolation requires native version {BEZIER_TIME_VERSION}"
+        ));
+    }
+    if doc.version < GROUP_PORTS_VERSION && has_group_ports(&doc.scene) {
+        return Err(format!(
+            "Group ports require native version {GROUP_PORTS_VERSION}"
+        ));
+    }
+    if doc.version < GRAPH_GROUPS_VERSION && has_graph_groups(&doc.scene) {
+        return Err(format!(
+            "Groups require native version {GRAPH_GROUPS_VERSION}"
+        ));
+    }
     if doc.version < OCIO_CONFIG_VERSION && has_ocio_config(&doc.scene) {
         return Err(format!(
             "A scene's OCIO config requires native version {OCIO_CONFIG_VERSION}"
@@ -2369,6 +2492,11 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
     if doc.version < IMAGE_COLORSPACE_VERSION && has_image_colorspaces(&doc.scene) {
         return Err(format!(
             "An image's Colorspace requires native version {IMAGE_COLORSPACE_VERSION}"
+        ));
+    }
+    if doc.version < EFFECTOR_SETTINGS_VERSION && has_effector_settings(&doc.scene) {
+        return Err(format!(
+            "Effector settings require native version {EFFECTOR_SETTINGS_VERSION}"
         ));
     }
     if doc.version < EFFECTOR_ITEMS_VERSION && has_effector_items(&doc.scene) {

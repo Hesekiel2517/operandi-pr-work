@@ -5,7 +5,8 @@
 //! its wires use, on the edge facing the node at the other end (free
 //! sides, NG-77): inputs on the upstream edges (left or top), outputs on
 //! the downstream ones (right or bottom), so the flow never reads
-//! backwards. A declared port with no wire still shows, hollow, on its
+//! backwards. On each edge, dots are ordered by where their wires go, so
+//! they don't cross (NG-78, 1). A declared port with no wire still shows, hollow, on its
 //! default edge (Sylvain, 2026-12-15). The port fan (NG-78) of a hovered
 //! compact box (and while a wire is dragged, of every box, for the ports
 //! that can take it) labels the box's own dots, and shows its other ports
@@ -14,9 +15,9 @@
 //!
 //! Sides are chosen from the boxes' places in the model, not where a drag
 //! shows them, so a dot never changes side during a drag (NG-79).
-use super::model::{BoxId, CanvasBox, CanvasModel, Display, PortRef, Side};
+use super::model::{BoxId, CanvasBox, CanvasModel, Display, ModelIndex, PortRef, Side};
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Which way data flows on a canvas (NG-44, NG-71).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -26,6 +27,17 @@ pub(crate) enum Orientation {
     Horizontal,
     /// Top to bottom.
     Vertical,
+}
+
+impl Orientation {
+    /// Convert between layout (along, across) and canvas (x, y) axes.
+    /// Swapping twice restores the original coordinates (NG-40a).
+    pub(crate) fn orient_position(self, [a, b]: [f32; 2]) -> [f32; 2] {
+        match self {
+            Self::Horizontal => [a, b],
+            Self::Vertical => [b, a],
+        }
+    }
 }
 
 /// The edge of a box a dot sits on.
@@ -98,6 +110,70 @@ pub(crate) struct Dot {
     pub wired: bool,
 }
 
+#[derive(Default)]
+pub(super) struct DotLayout {
+    dots: Vec<Dot>,
+    by_port: HashMap<PortRef, PortDots>,
+    own_by_box: HashMap<BoxId, Vec<usize>>,
+}
+
+struct PortDots {
+    first: usize,
+    own: [Option<usize>; 4],
+}
+
+impl PortDots {
+    fn first_own(&self) -> Option<usize> {
+        self.own.into_iter().flatten().min()
+    }
+}
+
+impl DotLayout {
+    fn push(&mut self, dot: Dot) {
+        let i = self.dots.len();
+        let port = self.by_port.entry(dot.port.clone()).or_insert(PortDots {
+            first: i,
+            own: [None; 4],
+        });
+        if !dot.fan {
+            port.own[dot.edge as usize].get_or_insert(i);
+            self.own_by_box
+                .entry(dot.port.node.clone())
+                .or_default()
+                .push(i);
+        }
+        self.dots.push(dot);
+    }
+
+    pub(super) fn all(&self) -> &[Dot] {
+        &self.dots
+    }
+
+    pub(super) fn own_for_box(&self, id: &BoxId) -> impl Iterator<Item = &Dot> + '_ {
+        self.own_by_box
+            .get(id)
+            .into_iter()
+            .flatten()
+            .map(|&i| &self.dots[i])
+    }
+
+    fn first_own(&self, port: &PortRef) -> Option<&Dot> {
+        self.by_port.get(port)?.first_own().map(|i| &self.dots[i])
+    }
+
+    pub(super) fn first_for_port(&self, port: &PortRef) -> Option<&Dot> {
+        let port = self.by_port.get(port)?;
+        Some(&self.dots[port.first_own().unwrap_or(port.first)])
+    }
+
+    pub(super) fn wire_end(&self, port: &PortRef, edge: Edge) -> Option<&Dot> {
+        let port = self.by_port.get(port)?;
+        port.own[edge as usize]
+            .or_else(|| port.first_own())
+            .map(|i| &self.dots[i])
+    }
+}
+
 /// A fan button's centre: how far out from the box's bottom (or right)
 /// edge, how far in from its corner, and the step between two buttons on
 /// the same side, in page units (Sylvain's sketch, 2026-12-15).
@@ -130,8 +206,9 @@ pub(crate) fn facing(side: Side, from: Pos2, to: Pos2, o: Orientation) -> Edge {
 }
 
 /// What the dot layout reads besides the model.
-pub(crate) struct DotInput<'a> {
+pub(super) struct DotInput<'a> {
     pub model: &'a CanvasModel,
+    pub index: &'a ModelIndex<'a>,
     /// Each box on screen, index-aligned with `model.boxes`.
     pub rects: &'a [Rect],
     pub zoom: f32,
@@ -142,46 +219,30 @@ pub(crate) struct DotInput<'a> {
 
 /// Every dot of every shown box: the boxes' own dots first, then fan
 /// dots, so a fan dot wins a hit over the dot it covers.
-pub(crate) fn layout(input: &DotInput) -> Vec<Dot> {
-    let wired = wired_ports(input.model);
-    let mut dots = Vec::new();
+pub(super) fn layout(input: &DotInput) -> DotLayout {
+    let mut dots = DotLayout::default();
     for (i, b) in input.model.boxes.iter().enumerate() {
         if b.hidden {
             continue;
         }
         let r = input.rects[i];
         match b.display {
-            Display::Expanded => expanded_dots(b, r, input.zoom, &wired, &mut dots),
-            Display::Compact => compact_dots(input, i, &wired, &mut dots),
-            Display::Pin => pin_dots(input, b, r, &wired, &mut dots),
+            Display::Expanded => expanded_dots(input, b, r, &mut dots),
+            Display::Compact => compact_dots(input, i, &mut dots),
+            Display::Pin => pin_dots(input, b, r, &mut dots),
+            Display::Frame => frame_dots(input, b, r, &mut dots),
         }
     }
     for (i, b) in input.model.boxes.iter().enumerate() {
         if let (false, Some(ports)) = (b.hidden, input.fan.get(&b.id)) {
-            fan_dots(input, b, input.rects[i], ports, &wired, &mut dots);
+            fan_dots(input, b, input.rects[i], ports, &mut dots);
         }
     }
     dots
 }
 
-/// Ports with a wire or a stub.
-fn wired_ports(model: &CanvasModel) -> BTreeSet<PortRef> {
-    let wires = model
-        .wires
-        .iter()
-        .flat_map(|w| [w.from.clone(), w.to.clone()]);
-    wires
-        .chain(model.stubs.iter().map(|s| s.at.clone()))
-        .collect()
-}
-
-fn expanded_dots(
-    b: &CanvasBox,
-    r: Rect,
-    zoom: f32,
-    wired: &BTreeSet<PortRef>,
-    dots: &mut Vec<Dot>,
-) {
+fn expanded_dots(input: &DotInput, b: &CanvasBox, r: Rect, dots: &mut DotLayout) {
+    let zoom = input.zoom;
     for port in &b.ports {
         let at = PortRef::new(b.id.0.clone(), port.name.clone(), port.side);
         let y = r.top() + port.y * zoom;
@@ -207,7 +268,7 @@ fn expanded_dots(
             Side::Output => (r.right(), Edge::Right),
         };
         dots.push(Dot {
-            wired: wired.contains(&at),
+            wired: input.index.wired(&at),
             port: at,
             pos: pos2(x, y),
             edge,
@@ -218,13 +279,7 @@ fn expanded_dots(
 }
 
 /// A pin's dots: each centred on the edge the flow gives its side.
-fn pin_dots(
-    input: &DotInput,
-    b: &CanvasBox,
-    r: Rect,
-    wired: &BTreeSet<PortRef>,
-    dots: &mut Vec<Dot>,
-) {
+fn pin_dots(input: &DotInput, b: &CanvasBox, r: Rect, dots: &mut DotLayout) {
     for port in &b.ports {
         let at = PortRef::new(b.id.0.clone(), port.name.clone(), port.side);
         let edge = Edge::default_for(port.side, input.orientation);
@@ -235,10 +290,59 @@ fn pin_dots(
             Edge::Bottom => r.center_bottom(),
         };
         dots.push(Dot {
-            wired: wired.contains(&at),
+            wired: input.index.wired(&at),
             port: at,
             pos,
             edge,
+            fan: false,
+            button: false,
+        });
+    }
+}
+
+/// The step between two ports along a group frame's edge, in page units.
+const FRAME_PORT_STEP: f32 = 20.;
+
+/// A group frame's dots (NG-127): `in:` ports on the upstream edge,
+/// `out:` ports on the downstream one, centred on the middle of that edge
+/// (below the title band on a side edge) in the order the box lists them
+/// (Sylvain's QA, 2026-12-16). The side that faces the members leaves the
+/// edge inward, so their wires curve into the frame.
+fn frame_dots(input: &DotInput, b: &CanvasBox, r: Rect, dots: &mut DotLayout) {
+    // Each edge's port names, once each (a port has two halves).
+    let mut names = [HashMap::new(), HashMap::new()];
+    for port in &b.ports {
+        let list = &mut names[usize::from(!port.name.starts_with("in:"))];
+        let next = list.len();
+        list.entry(port.name.as_str()).or_insert(next);
+    }
+    let body_top = r.top() + (b.header_h * input.zoom).min(r.height());
+    for port in &b.ports {
+        let at = PortRef::new(b.id.0.clone(), port.name.clone(), port.side);
+        let upstream = port.name.starts_with("in:");
+        let outer = if upstream { Side::Input } else { Side::Output };
+        let edge = Edge::default_for(outer, input.orientation);
+        let list = &names[usize::from(!upstream)];
+        let k = list[port.name.as_str()] as f32;
+        let off = (k - (list.len() as f32 - 1.) / 2.) * FRAME_PORT_STEP * input.zoom;
+        let mid_y = (body_top + r.bottom()) / 2. + off;
+        let mid_x = r.center().x + off;
+        let pos = match edge {
+            Edge::Left => pos2(r.left(), mid_y),
+            Edge::Right => pos2(r.right(), mid_y),
+            Edge::Top => pos2(mid_x, r.top()),
+            Edge::Bottom => pos2(mid_x, r.bottom()),
+        };
+        let other = PortRef::new(b.id.0.clone(), port.name.clone(), port.side.other());
+        dots.push(Dot {
+            wired: input.index.wired(&at) || input.index.wired(&other),
+            port: at,
+            pos,
+            edge: if port.side == outer {
+                edge
+            } else {
+                edge.opposite()
+            },
             fan: false,
             button: false,
         });
@@ -254,15 +358,12 @@ fn page_centre(model: &CanvasModel, i: usize) -> Pos2 {
 fn port_edges(input: &DotInput, i: usize, at: &PortRef) -> BTreeSet<Edge> {
     let m = input.model;
     let mut edges = BTreeSet::new();
-    for w in &m.wires {
-        let other = if &w.from == at {
-            &w.to.node
-        } else if &w.to == at {
-            &w.from.node
-        } else {
-            continue;
-        };
-        let edge = match m.index_of(other).filter(|&j| !m.boxes[j].hidden) {
+    for other in input.index.peers(at) {
+        let edge = match input
+            .index
+            .box_index(&other.node)
+            .filter(|&j| !m.boxes[j].hidden)
+        {
             Some(j) => facing(
                 at.side,
                 page_centre(m, i),
@@ -274,15 +375,45 @@ fn port_edges(input: &DotInput, i: usize, at: &PortRef) -> BTreeSet<Edge> {
         };
         edges.insert(edge);
     }
-    if m.stubs.iter().any(|s| &s.at == at) {
+    if input.index.stub(at).is_some() {
         edges.insert(Edge::default_for(at.side, input.orientation));
     }
     edges
 }
 
-fn compact_dots(input: &DotInput, i: usize, wired: &BTreeSet<PortRef>, dots: &mut Vec<Dot>) {
+/// Where port `at`'s wires go along `edge`, on average (the other ends' y
+/// on a side edge, x on a top or bottom one); `None` without a shown wire.
+/// A wire to a frame ends at the frame's dot, which is already laid out
+/// (frames come first); any other box counts by its centre.
+fn reach(input: &DotInput, at: &PortRef, edge: Edge, dots: &DotLayout) -> Option<f32> {
+    let m = input.model;
+    let mut sum = 0.;
+    let mut n = 0.;
+    for other in input.index.peers(at) {
+        let Some(j) = input
+            .index
+            .box_index(&other.node)
+            .filter(|&j| !m.boxes[j].hidden)
+        else {
+            continue;
+        };
+        let p = dots
+            .first_own(other)
+            .map_or(input.rects[j].center(), |d| d.pos);
+        sum += match edge {
+            Edge::Left | Edge::Right => p.y,
+            Edge::Top | Edge::Bottom => p.x,
+        };
+        n += 1.;
+    }
+    (n > 0.).then(|| sum / n)
+}
+
+fn compact_dots(input: &DotInput, i: usize, dots: &mut DotLayout) {
     let b = &input.model.boxes[i];
-    // Per edge, its ports in the port map's order (NG-78, 1).
+    // Per edge, its ports in the port map's order (NG-78, 1), then sorted
+    // by where their wires go so they don't cross (Sylvain's QA,
+    // 2026-12-16); ports without a shown wire keep their place after.
     let mut per_edge: BTreeMap<Edge, Vec<PortRef>> = BTreeMap::new();
     for port in &b.ports {
         let at = PortRef::new(b.id.0.clone(), port.name.clone(), port.side);
@@ -295,7 +426,18 @@ fn compact_dots(input: &DotInput, i: usize, wired: &BTreeSet<PortRef>, dots: &mu
         }
     }
     let r = input.rects[i];
-    for (edge, ports) in per_edge {
+    for (edge, mut ports) in per_edge {
+        let mut keyed: Vec<(Option<f32>, PortRef)> = ports
+            .drain(..)
+            .map(|at| (reach(input, &at, edge, dots), at))
+            .collect();
+        keyed.sort_by(|a, b| match (a.0, b.0) {
+            (Some(x), Some(y)) => x.total_cmp(&y),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        });
+        let ports: Vec<PortRef> = keyed.into_iter().map(|(_, at)| at).collect();
         let n = ports.len();
         for (k, at) in ports.into_iter().enumerate() {
             let t = (k + 1) as f32 / (n + 1) as f32;
@@ -306,7 +448,7 @@ fn compact_dots(input: &DotInput, i: usize, wired: &BTreeSet<PortRef>, dots: &mu
                 Edge::Bottom => pos2(r.left() + r.width() * t, r.bottom()),
             };
             dots.push(Dot {
-                wired: wired.contains(&at),
+                wired: input.index.wired(&at),
                 port: at,
                 pos,
                 edge,
@@ -321,18 +463,11 @@ fn compact_dots(input: &DotInput, i: usize, wired: &BTreeSet<PortRef>, dots: &mu
 /// fan dot on top of it (the painter labels it); the others become
 /// buttons, inputs at the box's upstream corner and outputs at its
 /// downstream one, under the box (on its right in a downward flow).
-fn fan_dots(
-    input: &DotInput,
-    b: &CanvasBox,
-    r: Rect,
-    ports: &[PortRef],
-    wired: &BTreeSet<PortRef>,
-    dots: &mut Vec<Dot>,
-) {
+fn fan_dots(input: &DotInput, b: &CanvasBox, r: Rect, ports: &[PortRef], dots: &mut DotLayout) {
     let zoom = input.zoom;
     let mut buttons = [0usize; 2];
     for at in ports {
-        if let Some(own) = dots.iter().find(|d| &d.port == at && !d.fan).cloned() {
+        if let Some(own) = dots.first_own(at).cloned() {
             dots.push(Dot {
                 fan: true,
                 button: false,
@@ -363,7 +498,7 @@ fn fan_dots(
         };
         debug_assert_eq!(at.node, b.id);
         dots.push(Dot {
-            wired: wired.contains(at),
+            wired: input.index.wired(at),
             port: at.clone(),
             pos,
             edge,

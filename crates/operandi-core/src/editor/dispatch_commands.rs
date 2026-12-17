@@ -197,9 +197,10 @@ impl Editor {
                         if self.action_context.axis == crate::AxisOrientation::Selection
                             && live.params.uv.is_none() =>
                     {
+                        let base = self.component_pivot_scene(&live.base, live.tool);
                         crate::pivot_service::PivotRequest {
                             placed: Some(point),
-                            ..self.pivot_request(&live.base, live.tool)
+                            ..self.pivot_request(&base, live.tool)
                         }
                         .frame()
                         .map_or(frame.basis, |f| f.basis)
@@ -682,6 +683,14 @@ impl Editor {
                 }
             }
             Command::SelectUvCopy(click) => self.select_uv_copy(click)?,
+            Command::RememberUvEdgePicks {
+                map,
+                previous,
+                remove,
+                hits,
+            } => {
+                self.remember_uv_edge_picks(map, previous, remove, hits)?;
+            }
             Command::ToggleSymmetry => self.toggle_symmetry()?,
             Command::Symmetry(symmetry) => self.set_symmetry(symmetry)?,
             Command::SelectSymmetrical => {

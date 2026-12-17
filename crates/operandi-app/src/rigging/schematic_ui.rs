@@ -58,12 +58,13 @@ pub(crate) struct SchematicView {
     pub(crate) open: bool,
     /// The page shown; `None` until one is picked (then the first, SC-75).
     pub(crate) page: Option<PageId>,
-    /// Pan (points) and zoom per page, for the session (SC-68).
+    /// Pan (points, along and across the flow) and zoom per page (SC-68).
     views: BTreeMap<PageId, (Vec2, f32)>,
     /// The shown page and the scene state it was worked out for (a hash).
     cache: Option<(u64, PageId, PageView)>,
     /// The canvas's gesture in progress (a node or wire drag, a pan).
     pub(super) canvas: crate::node_canvas::gesture::CanvasState,
+    pub(super) canvas_orientation: crate::node_canvas::dots::Orientation,
     /// The nodes and wires selected on the canvas, for the session
     /// (NG-160..165; Delete takes the nodes off the page, SC-41).
     pub(super) selected_nodes: BTreeSet<String>,
@@ -88,6 +89,13 @@ pub(crate) struct SchematicView {
     /// The nodegraph port under the pointer last frame: its instances
     /// and source are lit (NG-127c).
     pub(super) port_hover: Option<u64>,
+    /// NG-127b: while a node is Cmd-dragged, the group it would enter
+    /// and the one it would leave (none for the top of the level).
+    pub(super) group_drop: Option<(Option<u64>, Option<u64>)>,
+    /// A group's or group port's name being typed (NG-217).
+    pub(super) group_typing: Option<super::schematic_group_props::Typing>,
+    /// A group input's own value while it's dragged or typed (NG-56).
+    pub(super) group_value: Option<f64>,
     /// A selected port's name being typed in its properties (NG-189).
     pub(super) port_name: Option<(u64, String)>,
     pub(super) transform: Option<crate::node_canvas::view::Transform>,
@@ -103,7 +111,7 @@ pub(crate) struct SchematicView {
     /// Fit on the next frame: all nodes, or only the selected (SC-66).
     pub(crate) fit: Option<bool>,
     pub(crate) frame_target: bool,
-    /// The middle of the view last frame, in page units: where added
+    /// The middle of the view last frame, in layout units: where added
     /// nodes land (SC-13).
     pub(super) centre: [f32; 2],
     /// What the last Add did, shown on the page (Jason, 2026-11-25: the
@@ -626,23 +634,21 @@ impl Operandi {
                 self.schematic.naming = Some((None, "Workspace".into()));
             }
             use crate::unavailable::{Gate, unless};
-            let item = self.editor.scene.selection.item;
+            let item = self.editor.scene.selection.item
+                .unwrap_or(operandi_core::rig::UNBOUND_MODIFIER_ITEM);
+            // UIC-04, UIC-160: explain how to wire the new node and record
+            // its owner explicitly, even when there is no selected item.
             let r = ui
-                .gated(
-                    unless(item.is_some(), "Select the item the modifier will belong to first"),
-                    egui::Button::new("Add ▾"),
-                )
-                .on_hover_text("Add a modifier to the selected item and put it in the middle of this page; then wire it by dragging from port to port (RG-71)\noperandi.rig.modifierAdd");
+                .button("Add ▾")
+                .on_hover_text("Add a modifier to this page. Wire it by dragging from port to port (RG-71)\noperandi.rig.modifierAdd");
             egui::Popup::menu(&r).show(|ui| {
                 for kind in operandi_core::rig::MODIFIERS {
                     if ui.button(operandi_core::rig::label(kind)).clicked() {
-                        if let Some(i) = item {
-                            lines.push(format!(
-                                "operandi.rig.modifierAdd kind:{} item:{i}",
-                                &kind[4..]
-                            ));
-                            self.schematic.place_new_piece = true;
-                        }
+                        lines.push(format!(
+                            "operandi.rig.modifierAdd kind:{} item:{item}",
+                            &kind[4..]
+                        ));
+                        self.schematic.place_new_piece = true;
                         ui.close();
                     }
                 }
@@ -1059,7 +1065,7 @@ impl Operandi {
                 egui::Frame::menu(ui.style()).show(ui, |ui| {
                     ui.label("Edit Expression");
                     let field = ui.add(
-                        egui::TextEdit::singleline(&mut edit.text)
+                        crate::controls::field_edit::singleline(&mut edit.text)
                             .font(egui::TextStyle::Monospace)
                             .desired_width(EXPRESSION_FIELD_WIDTH)
                             .hint_text("a * 2 + sin(time)"),
@@ -1103,7 +1109,7 @@ impl Operandi {
                         } else {
                             "New Workspace"
                         });
-                        let edit = ui.text_edit_singleline(&mut name);
+                        let edit = crate::controls::field_edit::add_singleline(ui, &mut name);
                         edit.request_focus();
                         let enter =
                             edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));

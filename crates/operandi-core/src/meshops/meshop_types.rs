@@ -282,6 +282,25 @@ pub trait OpDef: Send + Sync {
     fn has_influence(&self) -> bool {
         false
     }
+    /// The settings an effector deformer keeps on its effector item, not
+    /// on its step (EFX-01..03, meshop_effector_settings.rs); none for
+    /// other op types.
+    fn effector_settings(&self) -> &[Field] {
+        &[]
+    }
+    /// The defaults of [`Self::effector_settings`].
+    fn effector_defaults(&self) -> serde_json::Value {
+        serde_json::Value::Null
+    }
+    /// Effector settings `settings` checked as this type checks its
+    /// values; returns them as kept.
+    fn check_effector_settings(
+        &self,
+        settings: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<serde_json::Map<String, serde_json::Value>> {
+        let _ = settings;
+        Err("This operation has no effector settings".into())
+    }
     /// Whether the op has a Falloffs input slot (MSF-06/07): the slot's
     /// one declaration per op type. Built-in ops are listed in
     /// `meshop_tool_chain::FALLOFF_OPS`; a kit's op says so itself.
@@ -377,6 +396,17 @@ pub trait OpDef: Send + Sync {
     /// The op on `ctx.input`. Values were read by [`OpDef::read`]; still
     /// re-check anything a script could have set out of range (SAFE-10).
     fn run(&self, ctx: &OpContext, values: &serde_json::Value) -> Result<Mesh>;
+    /// Like `run`, with the same input's shared allocation when available.
+    /// This lets a time-dependent operation memoize data from fixed input.
+    fn run_on_shared(
+        &self,
+        ctx: &OpContext,
+        values: &serde_json::Value,
+        input: Option<&Shared<Mesh>>,
+    ) -> Result<Mesh> {
+        let _ = input;
+        self.run(ctx, values)
+    }
 }
 
 /// The item ids held by a form's `Item`, `Items` and `Locators` fields.
@@ -415,7 +445,14 @@ pub trait TypedOp: Serialize + DeserializeOwned + Default + Send + Sync + 'stati
     fn upgrade(version: u32, values: &mut serde_json::Value) {
         let _ = (version, values);
     }
+    fn scene_reads(_values: &serde_json::Value, _scene: &crate::Scene, _item: u64) -> Vec<f64> {
+        Vec::new()
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh>;
+    fn run_on_shared(&self, ctx: &OpContext, input: Option<&Shared<Mesh>>) -> Result<Mesh> {
+        let _ = input;
+        self.run(ctx)
+    }
 }
 
 /// The table entry for a [`TypedOp`].
@@ -517,8 +554,19 @@ impl<T: TypedOp> OpDef for Typed<T> {
     fn field_unavailable(&self, key: &str, values: &serde_json::Value) -> Option<String> {
         T::field_unavailable(key, values)
     }
+    fn scene_reads(&self, values: &serde_json::Value, scene: &crate::Scene, item: u64) -> Vec<f64> {
+        T::scene_reads(values, scene, item)
+    }
     fn run(&self, ctx: &OpContext, values: &serde_json::Value) -> Result<Mesh> {
         Self::parse(values)?.run(ctx)
+    }
+    fn run_on_shared(
+        &self,
+        ctx: &OpContext,
+        values: &serde_json::Value,
+        input: Option<&Shared<Mesh>>,
+    ) -> Result<Mesh> {
+        Self::parse(values)?.run_on_shared(ctx, input)
     }
 }
 
@@ -603,6 +651,14 @@ impl OpDef for WithElement {
     }
     fn run(&self, ctx: &OpContext, values: &serde_json::Value) -> Result<Mesh> {
         self.inner.run(ctx, values)
+    }
+    fn run_on_shared(
+        &self,
+        ctx: &OpContext,
+        values: &serde_json::Value,
+        input: Option<&Shared<Mesh>>,
+    ) -> Result<Mesh> {
+        self.inner.run_on_shared(ctx, values, input)
     }
 }
 

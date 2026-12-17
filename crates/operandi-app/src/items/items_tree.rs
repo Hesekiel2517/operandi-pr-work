@@ -29,8 +29,6 @@ pub(crate) enum ItemKey {
     Skin(u64, u64, u64),
     /// One joint influence under a skin, by scene, mesh and joint.
     Influence(u64, u64, u64),
-    /// A mesh operation under its mesh (#162), by scene, mesh and op id.
-    MeshOp(u64, u64, u64),
     /// A mesh's Stack Helpers row (MSS-51), by scene and mesh.
     Helpers(u64, u64),
     /// One selection item under Stack Helpers, by scene, mesh and
@@ -87,7 +85,7 @@ type ParkedRow = (u64, Option<u64>, String, bool, usize, bool, bool);
 
 impl Operandi {
     /// The Items panel: tool row, then the tree (UIC-131).
-    pub(crate) fn items_body(&mut self, ui: &mut Ui, _area: Rect) {
+    pub(crate) fn items_body(&mut self, ui: &mut Ui, area: Rect) {
         // The core's IL-07 filter holds the search; the list's search row
         // edits it.
         // A popover copy beside the docked list (panel_popover.rs) keeps
@@ -124,7 +122,16 @@ impl Operandi {
             self.items_tree.start_rename(ItemKey::Item(here, id), &name);
         }
         let focused = self.scene_list_focused(ui, crate::panel_registry::PanelKind::Items);
-        self.items_tree.enter_renames(ui, &rows, focused);
+        // UIC-39 (#1581): the pointer also routes Enter to the Items list.
+        // Text fields, menus and dialogs keep their own Enter handling.
+        let hover_shortcut = ui.rect_contains_pointer(area)
+            && !self.editor_owned_input
+            && !self.layout_owned_input
+            && self.layouts.switcher.is_none()
+            && !self.text_editor_focused(ui.ctx())
+            && self.editor_input_allowed(ui.ctx());
+        self.items_tree
+            .enter_renames(ui, &rows, focused || hover_shortcut);
         let mut state = std::mem::take(&mut self.items_tree);
         let mut editors = std::mem::take(&mut self.text_editors);
         let mut hooks = ItemsHooks {
@@ -297,8 +304,10 @@ impl Operandi {
             let rig = operandi_core::rig_list::rows(&self.editor.scene, id);
             let ops = listed_ops(item);
             let mut row = TreeRow::new(ItemKey::Item(scene, id), depth, name, 3);
-            row.disclosure = (has_children || !rig.is_empty() || !ops.is_empty())
-                .then_some(!self.collapsed_items.contains(&id));
+            // EFX-04, MOL-11: operators aren't listed here (the Mesh Ops
+            // list shows them); the gear still marks a mesh with a stack.
+            row.disclosure =
+                (has_children || !rig.is_empty()).then_some(!self.collapsed_items.contains(&id));
             row.icon = match camera_light_ui::LocatorGlyph::of(item) {
                 Some(glyph) => RowIcon::Locator(glyph),
                 None => RowIcon::Icon(item_type_icon(item)),
@@ -386,52 +395,8 @@ impl Operandi {
             rows.push(row);
             if !self.collapsed_items.contains(&id) {
                 self.rig_rows(scene, id, depth + 1, rig, rows);
-                self.mesh_op_rows(scene, item, depth + 1, &ops, rows);
                 self.stack_helper_rows(scene, item, depth + 1, rows);
             }
-        }
-    }
-
-    /// The mesh operations under mesh `item` (#162), in the Mesh Stack's
-    /// order (top = last evaluated). A click selects the mesh and the op
-    /// and shows the op's Properties; the eye turns it on and off.
-    fn mesh_op_rows(
-        &self,
-        scene: u64,
-        item: &operandi_core::Item,
-        depth: usize,
-        ops: &[(u64, String, bool)],
-        rows: &mut Vec<TreeRow<ItemKey>>,
-    ) {
-        for (op, label, enabled) in ops.iter().rev() {
-            let key = ItemKey::MeshOp(scene, item.id, *op);
-            let mut row = TreeRow::new(key, depth, label.clone(), 3);
-            row.icon = RowIcon::Icon(icons::Icon::TreeMesh);
-            row.style.dimmed = !enabled;
-            row.cells[EYE] = Cell::Toggle {
-                on: *enabled,
-                tip: format!(
-                    "{} this operation",
-                    if *enabled { "Disable" } else { "Enable" }
-                ),
-                dimmed: false,
-            };
-            row.selected = if self.rig_row == Some(key)
-                && self.editor.meshop_row
-                    == Some(operandi_core::mesh_stack_editor::OpRow {
-                        item: item.id,
-                        op: Some(*op),
-                    }) {
-                Selected::Primary
-            } else {
-                Selected::No
-            };
-            row.fixed = true;
-            row.renamable =
-                scene == self.scenes.active_tab().id && self.editor.session.live.is_none();
-            row.double_click_renames = true;
-            row.tip = Some("A mesh operation: its values show in Properties".into());
-            rows.push(row);
         }
     }
 
@@ -586,12 +551,6 @@ impl Operandi {
                 key: ItemKey::Scene(s),
                 name,
             } if s == here => self.rename_scene(&name),
-            TreeEvent::Rename {
-                key: ItemKey::MeshOp(s, item, op),
-                name,
-            } if s == here => {
-                self.rename_operation(&format!("op:{item}:{op}"), &name);
-            }
             TreeEvent::Rename { key, name } => {
                 if let ItemKey::Item(s, id) = key
                     && s == here
@@ -662,18 +621,6 @@ impl Operandi {
             ItemKey::Skin(_, item, _) => {
                 self.run(Command::SelectItem(Some(item)));
                 self.rig_row = Some(key);
-            }
-            ItemKey::MeshOp(_, item, op) => {
-                if !self.confirm_fields() {
-                    return None;
-                }
-                self.run(Command::SelectItem(Some(item)));
-                self.mesh_stack_falloff = None;
-                self.run(Command::MeshOpSelect(Some(
-                    operandi_core::mesh_stack_editor::OpRow { item, op: Some(op) },
-                )));
-                self.rig_row = Some(key);
-                self.focus_scene_list(ui, crate::panel_registry::PanelKind::Items);
             }
             ItemKey::Helpers(..) | ItemKey::Helper(..) | ItemKey::HelperFalloff(..) => {
                 if !self.confirm_fields() {
@@ -789,7 +736,7 @@ impl Operandi {
                 }
             }
             TreeEvent::Toggle {
-                key: ItemKey::Skin(_, item, op) | ItemKey::MeshOp(_, item, op),
+                key: ItemKey::Skin(_, item, op),
                 ..
             } => {
                 let on = self
@@ -889,7 +836,6 @@ impl Operandi {
             ItemKey::NewScene
             | ItemKey::Rig(..)
             | ItemKey::Influence(..)
-            | ItemKey::MeshOp(..)
             | ItemKey::Helper(..)
             | ItemKey::HelperFalloff(..) => {}
         }
@@ -1061,7 +1007,6 @@ impl Operandi {
                 ItemKey::Rig(..)
                 | ItemKey::Skin(..)
                 | ItemKey::Influence(..)
-                | ItemKey::MeshOp(..)
                 | ItemKey::Helpers(..)
                 | ItemKey::Helper(..)
                 | ItemKey::HelperFalloff(..),
@@ -1070,7 +1015,6 @@ impl Operandi {
                 ItemKey::Rig(..)
                 | ItemKey::Skin(..)
                 | ItemKey::Influence(..)
-                | ItemKey::MeshOp(..)
                 | ItemKey::Helpers(..)
                 | ItemKey::Helper(..)
                 | ItemKey::HelperFalloff(..),
@@ -1079,7 +1023,6 @@ impl Operandi {
                 ItemKey::Rig(..)
                 | ItemKey::Skin(..)
                 | ItemKey::Influence(..)
-                | ItemKey::MeshOp(..)
                 | ItemKey::Helpers(..)
                 | ItemKey::Helper(..)
                 | ItemKey::HelperFalloff(..),
@@ -1556,13 +1499,6 @@ impl TreeHooks<ItemKey> for ItemsHooks<'_> {
             ItemKey::Rig(_, piece) => self.app.rig_piece_menu(ui, piece, _rename),
             ItemKey::Skin(_, item, op) => self.app.skin_row_menu(ui, item, op),
             ItemKey::Influence(_, item, joint) => self.app.influence_menu(ui, item, joint),
-            ItemKey::MeshOp(s, item, op) => {
-                if s == here && ui.button("Rename…").clicked() {
-                    _rename();
-                    ui.close();
-                }
-                self.app.mesh_op_row_menu(ui, item, op);
-            }
             ItemKey::Helpers(..) | ItemKey::Helper(..) | ItemKey::HelperFalloff(..) => {
                 ui.label("Pick a selection or falloff to see its values in Properties");
             }
@@ -1693,39 +1629,6 @@ impl Operandi {
                 item: item.id,
                 on: !on,
             });
-            ui.close();
-        }
-    }
-
-    /// A mesh operation row's menu (#162): on or off, and delete.
-    fn mesh_op_row_menu(&mut self, ui: &mut Ui, item: u64, op: u64) {
-        self.menu_owned_input = true;
-        let enabled = self
-            .editor
-            .scene
-            .item(item)
-            .and_then(|i| i.mesh_stack.as_ref())
-            .and_then(|st| st.ops.iter().find(|o| o.id == op))
-            .map(|o| o.enabled);
-        let Some(enabled) = enabled else {
-            ui.label("This operation is gone");
-            return;
-        };
-        let mut line = None;
-        if ui
-            .button(if enabled { "Disable" } else { "Enable" })
-            .clicked()
-        {
-            line = Some(format!(
-                "deformer.enable deformer:op:{item}:{op} enable:{}",
-                !enabled
-            ));
-        }
-        if ui.button("Delete").clicked() {
-            line = Some(format!("item.delete item:op:{item}:{op}"));
-        }
-        if let Some(l) = line {
-            self.execute(&l);
             ui.close();
         }
     }

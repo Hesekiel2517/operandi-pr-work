@@ -106,11 +106,9 @@ pub(crate) fn show_with_box_extras(
     } else {
         frame.pos.filter(|_| frame.hovered)
     };
-    let fan = {
-        let t = view.transform(panel, input.style.anchor);
-        let base = ScreenGeometry::new(input.model, input.style, &t);
-        fan_now(state, &base, fan_pointer, input)
-    };
+    let initial_transform = view.transform(panel, input.style.anchor);
+    let base = ScreenGeometry::new(input.model, input.style, &initial_transform);
+    let fan = fan_now(state, &base, fan_pointer, input);
     let cx = StepInput {
         model: input.model,
         style: input.style,
@@ -134,17 +132,21 @@ pub(crate) fn show_with_box_extras(
     let transform = view.transform(panel, input.style.anchor);
     // A gesture that started this frame takes the fan down (a move) or
     // swaps it for the boxes that can take its wire.
-    let fan = {
-        let base = ScreenGeometry::new(input.model, input.style, &transform);
-        fan_now(state, &base, fan_pointer, input)
+    let base = if transform == initial_transform {
+        base
+    } else {
+        ScreenGeometry::new(input.model, input.style, &transform)
     };
-    let mut geo = ScreenGeometry::new(input.model, input.style, &transform).with_fan(fan);
+    let fan = fan_now(state, &base, fan_pointer, input);
+    // NG-127b: a Cmd (Ctrl) drag moves a node in or out of a group, so
+    // the frames stay put for it to cross their edge (and on the drop).
+    let held = input.style.group_moves && ui.input(|i| i.modifiers.command && !i.modifiers.shift);
+    let mut geo = base.with_fan(fan).with_frames_held(held);
     let preview = state.preview();
     if let (Preview::Move { id, to }, true) = (&preview, input.style.preview_move) {
-        geo = geo.with_moved(id, *to);
-        for (other, at) in state.followers() {
-            geo = geo.with_moved(&other, at);
-        }
+        let followers = state.followers();
+        let moves = std::iter::once((id, *to)).chain(followers.iter().map(|(id, to)| (id, *to)));
+        geo = geo.with_moves(moves);
     }
     if input.style.preview_move {
         geo = with_dropped(geo, &events);
@@ -274,9 +276,10 @@ fn overlay(geo: &ScreenGeometry, input: &CanvasInput, preview: &Preview, hover: 
 /// painted, so drawing the model as it is would show them back at their
 /// old places for one frame before they jump (Sylvain's QA of #1441).
 pub(super) fn with_dropped<'a>(
-    mut geo: ScreenGeometry<'a>,
+    geo: ScreenGeometry<'a>,
     events: &[CanvasEvent],
 ) -> ScreenGeometry<'a> {
+    let mut moves = Vec::new();
     for event in events {
         match event {
             CanvasEvent::MoveEnded {
@@ -284,17 +287,15 @@ pub(super) fn with_dropped<'a>(
                 to,
                 end: MoveEnd::Finished,
                 ..
-            } => geo = geo.with_moved(id, *to),
+            } => moves.push((id, *to)),
             CanvasEvent::MovedWith {
                 boxes,
                 end: MoveEnd::Finished,
             } => {
-                for (id, _, to) in boxes {
-                    geo = geo.with_moved(id, *to);
-                }
+                moves.extend(boxes.iter().map(|(id, _, to)| (id, *to)));
             }
             _ => {}
         }
     }
-    geo
+    geo.with_moves(moves)
 }

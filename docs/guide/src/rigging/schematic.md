@@ -1,7 +1,9 @@
 <!-- help-ids: Schematic, operandi.rig.schematicView, operandi.rig.workspaceAdd, operandi.rig.workspaceRename, operandi.rig.workspaceClear, operandi.rig.workspaceRemove, operandi.rig.workspaces, operandi.rig.schematicPlace, operandi.rig.schematicRemove, operandi.rig.schematicArrange, operandi.rig.schematicFit, operandi.rig.schematic, operandi.graph.openLevel, operandi.graph.levelUp, operandi.graph.followSelection, operandi.graph.newWindow, operandi.graph.panels, operandi.graph.tool ; template: panel ; since: 0.1.0 -->
 # Schematic
 
-The Schematic shows your rig as boxes and wires: items and rig pieces (constraints, links, modifiers) as nodes, and the channels they pass between them as wires. Open it with Animate > Schematic, or show it in a viewport zone (see [Viewport zones](../interface/windows-pie.md)).
+The Schematic shows your rig as boxes and wires: items and rig pieces (constraints, relationship links, modifiers) as nodes, and the channels they pass between them as wires. A plain link, where one channel simply copies another, is just a wire from one item to the other; delete the wire to remove the link. Open it with Animate > Schematic, or show it in a viewport zone (see [Viewport zones](../interface/windows-pie.md)).
+
+When a link moves or turns a mesh, its origin follows in the viewport. In **Vertices**, **Edges** and **Polygons** modes, **Move**, **Rotate**, **Scale** and **Transform** use the mesh's linked placement with the current [Action Center](../interface/action-centers.md).
 
 ## Levels and the bar at the top
 
@@ -41,7 +43,7 @@ A scene with a rig but no workspace yet shows everything on one page called **Wo
 - **Add Rig** puts the selected items' rig pieces on the page, with the items those pieces use.
 - Drag items from the **Items** list onto the page: each one not on the page yet comes in where you let go. Several items line up evenly across the flow: one below another when the flow runs left to right, side by side when it runs downward.
 - Drag a channel's label from the **Properties** panel onto the page: its item comes onto the page where you let go (or stays where it is), with that channel as an **output**, ready to wire. Let go on the left half of the item's own node (the top half when the flow runs downward) to add it as an **input** instead. Drag one of several selected labels to bring them all. A channel an item node shows is the same on every page.
-- **Add ▾** adds a modifier (Expression, Blend, Math and so on) to the selected item and puts it on the page. Wire it by dragging from port to port.
+- **Add ▾** puts a modifier (Expression, Linear Blend, Math and so on) on the page. You can add it with nothing selected. Drag between ports to wire it when you're ready.
 - A new rig piece that touches an item on the page shows up beside that item.
 
 Added nodes land in the middle of the view, laid out together, and a line at the bottom of the page says what was added. Nodes already on the page aren't added twice.
@@ -56,11 +58,11 @@ The port under the pointer lights up with a ring, so you can see what a press wi
 
 - Hover a compact node to see each port's name beside its dot (outputs on the right, inputs on the left), and two buttons under the node: **(+) IN** and **OUT (+)** (on the node's right when the flow runs downward). An expanded node always shows the same two buttons in its bottom row, IN on the left and OUT on the right, whichever way the flow runs. Drag from a port to wire it. While you drag a wire, every node labels the ports that can take it and shows its **+** buttons.
 - Double-click a node to **expand** it and see every port with its value; double-click it again to shrink it back. One node is expanded at a time: expanding another shrinks the first. An expanded node grows from its middle and sits on top of the others, with a shadow.
-- **Nodes: Compact / Expanded** in the toolbar switches every page between the two looks. **Flow: → / ↓** switches between left-to-right and top-to-bottom. Both are kept for next time.
+- **Nodes: Compact / Expanded** in the toolbar switches every page between the two looks. **Flow: → / ↓** turns the layout so it reads left to right or top to bottom. Both choices are kept for next time.
 
 ## Arrange
 
-**Arrange** lays nodes out by data flow: what drives sits on the left, what is driven on the right, each modifier between its inputs and the item it drives, ordered to cross as few wires as it can. With two or more nodes selected it lays out only those, centred where they were; with nothing selected it lays out the whole page. With one node selected it does nothing and the status bar says why. Arrange is one undo step.
+**Arrange** lays nodes out by data flow. Sources sit on the left in horizontal flow and at the top in vertical flow. Each modifier sits between its inputs and the item it drives, ordered to cross as few wires as it can. With two or more nodes selected it lays out only those, centred where they were; with nothing selected it lays out the whole page. With one node selected it does nothing and the status bar says why. Arrange is one undo step.
 
 ## Move around
 
@@ -92,6 +94,22 @@ A nodegraph port carries the value of one output across the page, so other nodes
 - An output that already feeds a port can't make a second one: letting its wire go on empty background offers **Place another instance of "name"** instead (or press Enter).
 - Hover an instance to light every instance of the same port and its source node; its tooltip gives the port's name, scope, type, source and the number of inputs it feeds.
 - Select one instance to show its port in a box at the top right of the page: its name (type a new one and press Enter), **Local** or **Global**, its type, source, instances and inputs fed, and **Delete port**, which deletes the port, all its instances and the wires they stand for, in one undo step.
+
+## Groups
+
+A group gathers several nodes in a frame so a big rig reads in parts. Grouping only changes how the page looks: the rig itself and its wires stay exactly as they were.
+
+- Select two or more nodes and press **Cmd+G** (Ctrl+G on Windows and Linux) to group them, in one undo step. With fewer than two nodes selected, the status bar says why. Groups can hold other groups.
+- An open group is drawn as a frame around its members, with its name in a title band at the top. Each wire that comes in from outside gets one port on the frame's upstream edge, and each value a member sends out gets one port on its downstream edge; the ports sit in the middle of their edge. The wires run through those ports.
+- Only the title band picks the group: click it to select the group. Inside the frame is ordinary canvas, so a box or lasso drag can start there to pick members. A box or lasso picks the group itself only when it takes in the whole frame.
+- Drag the title band to move the group with everything inside. Moving a member resizes the frame around it as you drag.
+- Double-click the title band to close the group: it becomes one compact node with its ports, and its members are hidden on this workspace. Double-click it again to open it. Each workspace remembers which groups are closed.
+- Select a group and press **Cmd+Shift+G** to ungroup it: its members stay where they are.
+- The **▾** at the right of a frame's title band closes the group; the **▸** on a closed group opens it again.
+- **Moving nodes in and out:** a plain drag only moves a node, and its frame grows to keep it. Hold **Cmd** (Ctrl on Windows and Linux) while you drag to change its group: let go with the node over an open frame and it joins that group, let go outside its frame and it leaves, and it can go straight from one group into another. While Cmd is held the frames stay put; the frame it would enter gets an accent outline and "drop to move in", the one it would leave a dashed outline and "drop to move out". Moving changes no result: the wires stay, and the group ports follow them. A group left empty is removed.
+- **Wiring a group:** a wire never goes straight from outside a group to a node inside it (or the other way); that is refused, and the status bar says why. Wire to the group's port instead: from outside onto an input port feeds every member that port feeds; from inside, drag from an input port to more members, or from a member's output to an output port. Each frame has a **+ input** and a **+ output** slot at the end of its edges: drag a member's input to "+ input" (or its output to "+ output") to make a new port for it, or drop a wire from outside on a closed group's slot.
+- **A group's properties:** select a group (click its title band) and a box at the canvas's top right shows its name and its ports. Click a name to rename it; ▲ and ▼ reorder the ports; ✕ removes a port and every wire through it, and the canvas says how many went. An input nothing outside is wired to shows a value: it gives that value to every member input it feeds (if the members differ, it's "mixed"). A port you made that nothing uses any more also shows a small ✕ on the frame.
+- Scripts use `operandi.graph.group`, `ungroup`, `groupRename`, `groupOpen`, `groupMove`, `groupPortAdd`, `groupPortSet`, `groupPortRemove` and `operandi.graph.groups`.
 
 ## Select, move and cut
 

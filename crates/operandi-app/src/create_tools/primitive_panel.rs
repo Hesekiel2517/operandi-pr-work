@@ -515,8 +515,8 @@ fn radial_form(f: &mut ToolForm<Parameters>, tool: Tool, p: &Parameters) {
         ));
     }
     f.separator()
-        .note(if radial.radius.min_element() == 0. {
-            "Flat draft · drag an axis handle for depth, or enter a positive Radius. Drop discards a flat draft."
+        .note(if radial.radius.abs().min_element() == 0. {
+            "Flat draft · drag an axis handle for depth, or enter a Radius other than 0. Drop discards a flat draft."
         } else if tool == Tool::Cylinder {
             "Radius Y = half height. Numeric edits create/update one solid."
         } else {
@@ -558,7 +558,7 @@ pub(crate) fn uv_map<P>(
         .editor
         .scene
         .active()
-        .map(|item| item.mesh.uv_maps.keys().cloned().collect())
+        .map(|item| operandi_core::vertex_map_order::ordered_uv_maps(&item.mesh))
         .unwrap_or_default();
     let mut options: Vec<(Option<String>, &str)> = vec![(None, "Texture (no map selected)")];
     options.extend(names.iter().map(|n| (Some(n.clone()), n.as_str())));

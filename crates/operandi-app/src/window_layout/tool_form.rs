@@ -1269,7 +1269,7 @@ impl Operandi {
         let response = option_row::row(ui, label, |ui| {
             ui.add_sized(
                 [ui.available_width().max(52.), option_row::ROW_HEIGHT],
-                TextEdit::singleline(text).id_salt(key),
+                crate::controls::field_edit::singleline(text).id_salt(key),
             )
         })
         .inner;

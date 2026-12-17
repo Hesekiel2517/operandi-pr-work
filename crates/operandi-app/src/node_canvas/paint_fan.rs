@@ -74,9 +74,11 @@ pub(crate) fn paint_fans(
     let zoom = geo.transform().zoom;
     let radius = (p.port_radius * zoom).max(p.port_min);
     let mut marks = FanMarks::default();
-    let model = geo.model();
     for dot in geo.dots().iter() {
-        let Some(b) = model.index_of(&dot.port.node).map(|i| &model.boxes[i]) else {
+        if !dot.fan && (!removes || dot.wired) {
+            continue;
+        }
+        let Some(b) = geo.box_by_id(&dot.port.node) else {
             continue;
         };
         let Some(port) = b.port(&dot.port.port, dot.port.side) else {
@@ -85,7 +87,9 @@ pub(crate) fn paint_fans(
         let away = dot.edge.out();
         let mark = removes && port.removable && !dot.wired;
         if !dot.fan {
-            if mark && b.display == Display::Expanded {
+            // A frame's labels sit outside it, so its ✕ goes inside, by
+            // the dot (NG-128a).
+            if mark && matches!(b.display, Display::Expanded | Display::Frame) {
                 let c = dot.pos + away * (radius + REMOVE_GAP + REMOVE_RADIUS);
                 marks
                     .removes

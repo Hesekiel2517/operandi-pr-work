@@ -79,10 +79,14 @@ claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
 - **Toggle:** Window > MCP Bridge (checkmark). While on, the window title ends
   in `· MCP` (`· MCP 2` and so on for a later copy, below) and the status
   bar names the socket.
-- **Socket:** a Unix domain socket, owner-only (0600), at
-  `$TMPDIR/operandi-mcp.sock` or `OPERANDI_MCP_SOCKET`. Not a network port:
-  nothing off the machine, and no other user on it, can connect. A stale
-  socket from a crash is replaced. macOS and Linux only for now.
+- **Socket:** a Unix domain socket at `$TMPDIR/operandi-mcp.sock` (Windows:
+  `%TEMP%\operandi-mcp.sock`) or `OPERANDI_MCP_SOCKET`. Not a network port:
+  nothing off the machine, and no other user on it, can connect. On macOS
+  and Linux the file is owner-only (0600). On Windows (10 version 1803 or
+  later, which have AF_UNIX sockets) it gets a protected access list with
+  one entry, full control for the user running the app, and nothing
+  inherited from its folder; Windows checks that list on every connect
+  (`socket_access.rs`). A stale socket from a crash is replaced.
 - **Several copies at once** (2026-12-04): a copy that finds the default
   socket live takes the next free one, `operandi-mcp-2.sock`, `-3` and so on
   (up to 16), and its title says `· MCP 2`. A copy launched with
@@ -90,7 +94,8 @@ claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
   `--attach` with no argument connects to the lowest-numbered running copy
   (and says so on stderr when there are several); `--attach 2` picks the
   second; `--list` shows them all. A socket is "running" while its
-  `<socket>.lock` is locked; the lock also holds the serving process id.
+  `<socket>.lock` is locked; the lock also holds the serving process id
+  (on Windows, where a locked file can't be read, `<socket>.pid` does).
   Copies share one data folder: the Render window's Recent Frames are
   safe to share (each render claims its own slot id, and saving the list
   keeps the other copies' renders), but preferences are still written
@@ -1079,7 +1084,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `inputs` (string): Inputs, name=item:channel, comma separated.
   - `expr` (string): Expression text.
   - `op` (string): Math operation.
-  - `item` (integer): Item it belongs to when it has no output yet.
+  - `item` (integer): Item it belongs to before its output is wired. Defaults to the selected item. Use 0 to add it without an item.
 - **`operandi.rig.modifierSet`** — Edit a modifier, one undo step: output item:channel, inputs name=item:channel,... (name= unwires), expr, op. Loops are refused.
   - `piece` (integer, required): The modifier id.
   - `output` (string): The driven channel, item:name.
@@ -1104,6 +1109,38 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `node` (string, required): The item node: item:<id>.
   - `channel` (string, required): The channel: pos, pos.X, world, or a user channel's name.
   - `as` (string, required): input, output or none.
+- **`operandi.graph.group`** — Group the nodes, one undo step: nodes (and groups) that sit in the same group, or at the top, go into a new group there. The group's ports follow from the wires that cross its edge (NG-59), so the result never changes. Refused with fewer than two nodes or nodes from different groups.
+  - `nodes` (string, required): Node or group keys, comma-separated: item:3,piece:7,group:12.
+  - `name` (string): The group's name (Group, Group 2... by default).
+- **`operandi.graph.ungroup`** — Ungroup, one undo step: the group's nodes and groups go back where the group was. The wires never change (NG-57).
+  - `group` (string, required): The group: group:<id> or its id.
+- **`operandi.graph.groupPortAdd`** — Add a kept group port, one undo step: an input (with the member inputs it feeds, and the outside output wired to it, if any) or an output (with the member output that feeds it, if any). Graph data only: the rig's wires are added by their own commands.
+  - `group` (string, required): The group: group:<id> or its id.
+  - `side` (string): input (the default) or output.
+  - `name` (string): The port's name (its channel by default).
+  - `source` (string): The output it carries: node|channel (outside for an input, a member's for an output).
+  - `feeds` (string): An input's member inputs, node|channel, comma-separated.
+- **`operandi.graph.groupPortRemove`** — Remove the kept port, one undo step. Graph data only: the rig wires through it are removed by their own commands.
+  - `group` (string, required): The group: group:<id> or its id.
+  - `port` (string, required): The port: #<id>.
+- **`operandi.graph.groupPortSet`** — Change the port, one undo step: a worked-out port (named by its source) becomes a kept one the first time. Graph data only.
+  - `group` (string, required): The group: group:<id> or its id.
+  - `port` (string, required): The port: #<id>, or a worked-out port's source node|channel.
+  - `name` (string): A new name.
+  - `source` (string): The output it carries, node|channel; empty clears it.
+  - `feeds` (string): An input's member inputs, node|channel, comma-separated (replaces the list).
+  - `index` (integer): Its new place among the ports on its side, from 0.
+- **`operandi.graph.groupRename`** — Rename the group, one undo step. Refused when the name is empty.
+  - `group` (string, required): The group: group:<id> or its id.
+  - `name` (string, required): The new name.
+- **`operandi.graph.groupMove`** — Move the nodes, one undo step: they leave their groups and go into the given group (or the top with group:level). The wires never change (NG-57); the group ports follow them, and a group left empty is removed. Refused when a group would go inside itself.
+  - `nodes` (string, required): Node or group keys, comma-separated: item:3,piece:7,group:12.
+  - `group` (string): The group to move into: group:<id>, or level (the default) for the top.
+- **`operandi.graph.groupOpen`** — Open or close the group on the workspace, one undo step. Page layout only: wires inside a closed group are hidden, never removed.
+  - `group` (string, required): The group: group:<id> or its id.
+  - `workspace` (integer, required): The workspace id.
+  - `open` (string): true, false or toggle (the default).
+- **`operandi.graph.groups`** — Read the groups: key, name, parent, members, the workspaces where each is closed, and the sources of its input and output ports (node|channel). No arguments.
 - **`operandi.graph.ngPortAdd`** — Make a nodegraph port, one undo step: it carries the value of node's output channel and is drawn at at on the workspace. The name defaults to the source's node and channel; scope is local (the default) or global. Refused when the output already feeds a port, the name is taken, or the output doesn't exist.
   - `workspace` (integer, required): The workspace id.
   - `node` (string, required): The source node: item:<id> or piece:<id>.
@@ -2252,6 +2289,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `name` (string, required): The new name.
 - **`operandi.statistics.delete`** — Delete a named Statistics panel row's tag, set or map (elements stay), one undo step.
   - `row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.
+- **`operandi.statistics.move`** — Move a vertex map row to place index: (0 = first) among its kind's maps, one undo step.
+  - `row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.
+  - `index` (integer, required): The vertex map's new place among its kind's maps, 0 = first.
 - **`operandi.statistics.paste`** — Paste row from: onto row: (sets add members, maps overwrite values), one undo step.
   - `row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.
   - `from` (string, required): The copied row.
@@ -2285,6 +2325,23 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `format` (string): obj, stl, stlAscii, gltf, glb, geo, svg, lxo, ply, plyAscii, abc, usd, usda, usdc, usdz, fbx, 3mf, step, iges, lwo or lws; default from the file's extension (.stl and .ply mean binary, .stp and .igs are STEP and IGES). USD needs the running app's exporter (operandi-mcp --attach).
   - `export` (boolean): Accepted; here scene.saveAs always exports.
   - `animation` (string): USD: on (default; time samples once a frame over the scene range), off, or current (the current frame only).
+- **`operandi.mdd.attach`** — Attach standard MDD in pivot-relative or absolute LWO coordinates, or explicitly attach a Layout MDDE world cache. The cache rest points must match the editable mesh in order.
+  - `filename` (string): The existing MDD cache. Omit in the app to choose a file.
+  - `item` (integer): The mesh item. Defaults to the active item.
+  - `offset` (number): Delay playback by this many seconds. Defaults to zero.
+  - `space` (string): local (default), layout-object for absolute LWO coordinates, or layout-world for the Layout 2025.0.5 MD Multi-Baker Y-up MDDE variant.
+  - `pivot` ([x, y, z]): Source LWO layer pivot in XYZ file metres for layout-object or layout-world. Defaults to zero.
+- **`operandi.mdd.relink`** — Relink the first Mesh Stack row to a byte-identical MDD cache. Use replace:true to bind a different cache that matches the original rest points in order.
+  - `filename` (string): The existing MDD cache. Omit in the app to choose a file.
+  - `item` (integer): The mesh item. Defaults to the active item.
+  - `replace` (boolean): Allow a new cache revision. Defaults to false.
+- **`operandi.mdd.export`** — Bake the specified mesh at each scene frame. The destination must be a new MDD filename.
+  - `filename` (string): The new MDD cache. Omit in the app to choose a file.
+  - `item` (integer): The mesh item. Defaults to the active item.
+  - `first` (signed integer): First frame, inclusive. Defaults to the frame containing the scene start.
+  - `last` (signed integer): Last frame, inclusive. Defaults to the frame containing the scene end.
+  - `space` (string): local (default) or layout-object for absolute LWO coordinates.
+  - `pivot` ([x, y, z]): Source LWO layer pivot in XYZ file metres for layout-object. Defaults to zero.
 - **`operandi.scene.import`** — Add the meshes of an interchange file (OBJ, STL, glTF/GLB, GEO, PLY, FBX, Alembic, 3MF, USD ...) to the open scene as one undo step "Import <file>", with the same reader as File > Import. The added items keep the file's hierarchy and become the item selection. A missing, unreadable or unsupported file is an error and nothing changes; .opscene files open with scene.open and .lxo needs File > Open.
   - `filename` (string, required): The file to import.
 - **`reference.add`** — Add a Reference item linking a file (USD, an Operandi scene, or any file Import reads): its items show and render under it, read-only, and the scene saves only the path. It goes at the top of the scene, or under parent; the new item becomes the selection. One undo step.

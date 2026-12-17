@@ -302,6 +302,9 @@ pub(crate) struct TreeRow<K> {
     pub attributes: Option<bool>,
     pub icon: RowIcon,
     pub name: String,
+    /// A dimmed note after the name, not part of it (renaming edits only
+    /// the name): the Mesh Ops list's "(Full Mesh)" (MOL-03, UIC-141).
+    pub suffix: Option<String>,
     pub style: NameStyle,
     pub selected: Selected,
     /// Highlight a selected row's ancestor without including it in a drag.
@@ -345,6 +348,7 @@ impl<K> TreeRow<K> {
             attributes: None,
             icon: RowIcon::None,
             name: name.into(),
+            suffix: None,
             style: NameStyle::default(),
             selected: Selected::No,
             ancestor_highlight: false,
@@ -1095,7 +1099,7 @@ fn search_row<K>(ui: &mut Ui, id: &str, state: &mut TreeState<K>) -> Response {
                 .on_hover_text("* matches any run of characters, ? one character");
         });
     let search = row.add(
-        TextEdit::singleline(&mut s.text)
+        crate::controls::field_edit::singleline(&mut s.text)
             .hint_text("Search")
             .id_salt((id, "search"))
             .desired_width(row.available_width()),
@@ -1771,7 +1775,7 @@ fn row_name<K: Copy + Eq + Hash + Debug + 'static>(
         let key = *key;
         let edit = ui.put(
             text_rect.shrink2(vec2(0., 0.5)),
-            TextEdit::singleline(text)
+            crate::controls::field_edit::singleline(text)
                 .id_salt((spec.id, "rename"))
                 .font(crate::typography::standard_font())
                 .margin(Margin::symmetric(2, 0)),
@@ -2315,16 +2319,36 @@ fn paint_name<K>(painter: &Painter, rect: Rect, row: &TreeRow<K>) -> (Rect, bool
     if row.style.unsaved {
         text.push_str(" *");
     }
+    // UIC-141 bold names use the font's real Bold face when it has one.
+    let bold_face = row
+        .style
+        .bold
+        .then(|| crate::typography::bold_font(painter.ctx()))
+        .flatten();
+    let fake_bold = row.style.bold && bold_face.is_none();
     // Names cut off with "…" (UIC-137).
     let mut job = egui::text::LayoutJob::single_section(
         text,
         TextFormat {
-            font_id: crate::typography::standard_font(),
+            font_id: bold_face.unwrap_or_else(crate::typography::standard_font),
             color,
             italics: row.style.italic,
             ..Default::default()
         },
     );
+    // MOL-03: a dimmed note after the name, e.g. "(Full Mesh)".
+    if let Some(suffix) = &row.suffix {
+        job.append(
+            &format!(" {suffix}"),
+            0.,
+            TextFormat {
+                font_id: crate::typography::standard_font(),
+                color: theme::weak_text(),
+                italics: row.style.italic,
+                ..Default::default()
+            },
+        );
+    }
     job.wrap = egui::text::TextWrapping {
         max_width: rect.width().max(1.),
         max_rows: 1,
@@ -2335,9 +2359,10 @@ fn paint_name<K>(painter: &Painter, rect: Rect, row: &TreeRow<K>) -> (Rect, bool
     let cut = galley.elided;
     let at = pos2(rect.left(), rect.center().y - galley.size().y / 2.);
     let drawn = Rect::from_min_size(at, galley.size());
-    if row.style.bold {
-        // The UI font has no bold face: draw it twice, a hair apart.
-        painter.galley(at + vec2(0.6, 0.), galley.clone(), color);
+    if fake_bold {
+        // No Bold face installed: draw it twice, one screen pixel apart.
+        let pixel = 1. / painter.ctx().pixels_per_point();
+        painter.galley(at + vec2(pixel, 0.), galley.clone(), color);
     }
     painter.galley(at, galley, color);
     (drawn, cut)

@@ -1111,8 +1111,8 @@ all-off defaults is upgraded once.
 Spec: specifications/backdrop-2026-11-04 (BD-01..BD-52). The spec's own open
 questions BD-Q01..Q17 are built with these defaults, each easy to change:
 
-- BD-Q01: clicking a picture in a viewport never selects it and passes
-  through to meshes; select Backdrops in the Items list.
+- BD-Q01 (updated for #1455): in Item mode, a viewport click that misses
+  the other items can select a visible Backdrop.
 - BD-Q03 (answered v2): Auto Fit for Back, Bottom and Left uses the smallest Z, Y, X face.
 - BD-Q04: Auto Fit resets the out-of-plane scale to 1 (answered v2,
   BD-33). Box (BD-61, 2026-11-09, provisional): the combined box of the
@@ -10962,18 +10962,27 @@ Built from the public LWO2/LWOB format documents; nothing here claims Modo parit
 - LWO-Q02 **Surface values to the material.** Base colour = COLR × DIFF; SPEC → Specular weight; GLOS → roughness 1 − GLOS; REFL → metalness; TRAN → transmission with RIND as IOR; LUMI → emission (colour × LUMI). Export inverts this (DIFF 1, so a round trip folds diffuse into the colour). *Provisional: approximate, not a renderer match.*
 - LWO-Q03 **Image layer order.** BLOKs are stacked by ordinal with the lowest at the bottom; only UV-projected IMAP layers on COLR, LUMI, SPEC, GLOS, REFL, TRAN come in. *Provisional.*
 - LWO-Q04 **Pivots.** A layer's pivot becomes the item position and points are stored relative to it (world places kept); a child's position is its pivot less its parent's. Export writes the item's world position as the pivot and bakes rotation and scale into the points. *Provisional.*
-- LWO-Q05 **LWO3.** Geometry chunks are read as LWO2's; surfaces come in by name with default settings and clips by their first still name. *Provisional: no public LWO3 document was used.*
+- LWO-Q05 **LWO3.** Layout 2025 FORM SURF imports the connected Standard or Principled node and static Scalar links. Layout 2025.0.5 saved both surface NSTA states as 1. Its renderer followed a Scalar wired to Luminous with either flag, including after saving. Follow these connections for both values. Other editors remain untested. Are all authored colours linear across project colour settings? *Provisional* — use linear values and approximate shading through OpenPBR. Keep source records as material group tags.
+- LWO-Q06 **Image nodes.** Layout 2025.0.5 prioritizes the numbered clip over inline RGB and alpha settings. How should project defaults and custom profiles transfer? *Provisional.* Support linear and sRGB overrides with approximate gamma. Assume ordinary colour stills use sRGB and data uses linear.
+- LWO-Q07 **Surface detail.** Do slopes and tangents match across renderers? *Provisional.* Keep static strengths, scale bump from native default height and use tangent-space normals.
+- LWO-Q08 **UV space.** Layout 2025.0.5 ignored spatial position and rotation under UV projection. Is there a portable editable UV transform? *Provisional.* Preserve dormant controls and bake rotation after repeat into a separate UV map.
+- LWO-Q09 **Linked edits.** How can saved instance identities be verified after a topology change or a scene rebuild? *Provisional.* Require ordered point connectivity, layer pivots, surface assignment and shot item IDs to match. Publish new files. Leave the originals and live shot alone.
 
 ## LightWave LWS scene export and import (no spec; 2026-11-30, branch lws-scenes, provisional)
 
-Built from the public LWSC version 3 scene document; nothing here claims Modo parity.
+Based on the public LWSC version 3 scene document and measurements of generated LWSC 8 scenes in Layout 2025.0.5. Ordinary export uses LWSC 8. On generated LWSC 3 exports, Layout's conversion multiplied intensity by 3.14, treated colour values as linear and reset the measured point and spot falloff to zero.
 
 - LWS-Q01 **Object path.** Export writes the object file's absolute path in `LoadObjectLayer`; import tries that path, then beside the scene, then `Objects` beside it or one level up. *Provisional.*
-- LWS-Q02 **Zoom Factor.** Read as 2 × focal length / film width (1 / tan of half the horizontal field of view); import sets Film Fit to Horizontal. *Provisional.*
-- LWS-Q03 **Light intensity.** 100 % (1.0) means a new Operandi light of that kind's default intensity. *Provisional: no physical unit match.*
-- LWS-Q04 **Light colour.** Written and read as sRGB 0..1 (version 3); older files' 0..255 are divided by 255. *Provisional.*
-- LWS-Q05 **Spotlight cone.** `ConeAngle` is the half angle and `EdgeAngle` the soft edge, both degrees. Linear falloff (1) comes in as inverse distance. *Provisional.*
-- LWS-Q06 **Animation.** Export keys every frame of the scene range with linear spans; import keeps only the first key of each channel, with a note. *Provisional.*
+- LWS-Q02 **Zoom Factor.** Layout 2025 uses 2 × focal length / aperture height. For horizontal fit, export divides film width by display aspect. Without aperture height, assume the legacy horizontal convention. SDK field angles and lens settings agree at 24 fps on square and non-square pixel shots, including a 35 mm lens and animated focus, zoom and f-stop. A 1440 × 1080 half-size shot with 4:3 pixel aspect has a 960 × 540 square-pixel equivalent. SDK resolution reports the original dimensions. Check final render size and fractional rounding separately. *Provisional.*
+- LWS-Q03 **Light intensity.** 100 % (1.0) means a new Operandi light of that kind's default intensity. Measured point and spot falloff codes 1 to 3 become SDK code 1 on LWSC 8 resave. Inverse distance is an approximation. *Provisional.* Physical attenuation and rendered brightness remain unverified.
+- LWS-Q04 **Light colour.** Explicit Linear and sRGB profiles on LWSC 8 lights match the 2025 SDK colour after multiplying linear RGB by relative intensity. Unknown profiles use an assumed sRGB transfer. Legacy files use the earlier sRGB approximation.
+- LWS-Q05 **Spotlight cone.** On Layout 2025.0.5 the static cone half-angle and edge are degrees. Keyed channels use radians in both spellings. At 24 fps the reported half-cone stops at pi and the soft edge stops at the evaluated half-cone. Preserve a linear crossing with an additional native key. *Provisional.* Check nonlinear overshoot and renderer behavior.
+- LWS-Q06 **Animation.** Layout 2025.0.5 recomputes full TCB handles. For full LWSC 8 Hermite and shape 2 spans, divide incoming and outgoing parameter slots four and five by the elapsed seconds between the two neighboring keys. The missing endpoint neighbor contributes 1/3600 s. Layout normalizes shape 2 to 1. On measured 24 and 30 fps motion the linear tails agree with a secant 1/1800 s inside the span. Full weighted time inversion matches a 1 microsecond stopping tolerance. The optional native key field is versioned separately from ordinary curves. A measured 15-frame weighted slide at 30 fps reproduced all 11 positions in Layout, including frames 31, 33 and 37 beyond the shot range. The 33 samples on the other three tracks stayed unchanged. *Provisional.* Check subframes, other rates and extrapolation opposite a repeating boundary before broadening the measured cases.
+- LWS-Q07 **Pivots.** At explicit RotationOrder 3, Layout 2025.0.5 object placement agrees with Position + PivotHPB(degrees) times MotionHPB(radians) times Scale times (point minus PivotPosition). Two nonzero turns and two scales match child origins. All eight independently transformed mesh points on the large-turn pair agree within 0.00000028 m. A scene copy translating the nonuniformly scaled parent by 0.5 m on X reproduced the measured shift at all four transformed vertices. Combine a static source pivot turn with static item orientation and retain the pivot position. Scene copies keep the raw turn and refuse item rotation changes on these items. *Provisional.* Retain guards on animated item rotation with a turned pivot, legacy and camera or light turns, and other explicit orders. Verify those cases separately.
+- LWS-Q08 **Mixed curves.** At 24 fps, 432 SDK positions on the 36 neighboring shape pairs and 36 additional controls match using slot five as the outgoing delta into weighted Bézier, or the two-neighbor secant and zero slope from linear and stepped keys into ordinary cubics. From weighted to ordinary cubic, the outgoing delta is the slope from the key to the absolute outgoing control point times 1/3600 s. Refuse source-copy shifts across that join. *Provisional.* Check near-coincident control times, first-key joins and other rates separately.
+- LWS-Q09 **Rest pose and skin.** Layout 2025.0.5 writes standard bone rest directions in degrees and motion rotations in radians. Keep separate local setup and motion values. With order 3, static mesh space and unit-strength map-only normalised bones, linear skinning matches the transformed points in six samples of each of three controls. The largest point difference was below 0.00000023 m, including a single weight of 0.5 and a nonzero rest turn. On a fourth control, applying the relative object morph before skinning matched within 0.00000017 m when replaying the measured joint rotations. A single relative Morph Mixer after Bones displaced the same weighted point after skinning. That order agreed within 0.00000015 m in the native comparison. Applying the named offset earlier missed by 0.389 m at the peak. *Provisional.* Verify animated mesh space, other weight modes, plugin-driven motion and other deformer orders separately.
+- LWS-Q10 **Endpoint timing.** On Layout 2025.0.5 at 24 fps, multi-key channels with Repeat and Reset apply the post behavior at the exact final time. Negative whole Repeat periods use the first value. A single linear key holds through Reset. For linear pre-extrapolation from shape 3 into shape 4, the slope is Δvalue × Δseconds / (Δseconds + 1/3600 s). With first shape 0 or 4 the measured pre-extrapolation was flat. These conventions travel only on affected Layout curves in native version 136. *Provisional.* Check other single-key shapes, nonzero TCB settings and other frame rates.
+- LWS-Q11 **Goals, targets and sampling.** Layout 2025.0.5 on the generated straight chain with two HController 3 links and a FullTimeIK position goal bends towards negative X when the goal stays in front, in the heading plane on the positive X side. The native analytic solver's maximum measured point discrepancy was below 0.000019 m, including a translated goal. An Upper bone with TargetItem and both HController and PController 1 aimed correctly. Code 2 left rotation zero on the same shot. These observations cover the measured static owner and default control settings only. Capture other solved skeletons explicitly at whole frames. *Provisional.* Check other controller options, roll, limits and intermediate motion independently.
 
 ## Hydra kit, Storm shadows (2026-11-29, branch hydra-h2, provisional)
 
@@ -11593,7 +11602,10 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   Spiral Amount = Angle at Spiral Radius = Radius (its fade ran the other
   way, so the look changes).
 - DI-10: Bend uses the Bend tool's arc, leaning as the tool starts for that
-  spine (Axis Y curls toward +X); points behind Center stay. With Use
+  spine (Axis Y curls toward +X); points behind Center stay. Superseded
+  2026-12-16 by EFX-10/11 (measured): X curls to +Y, Y to +Z, Z to +X, on a
+  circle of Length / Angle, the rest carrying on straight; behind the
+  effector nothing moves (EFX-Q2 still open). With Use
   Length off the arc radius is Radius and it builds up over Radius x Angle;
   with it on, Radius is greyed and unused (not shown as following Length).
   Old Bend: Axis = the Spine's longest direction, Length = its length; the
@@ -12158,6 +12170,52 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
   "pulls points within a range towards the effector's movement".
   Repulsive, Shape (plane/sphere/cylinder), Axis and Solid Core (MFP
   catalogue) are not built yet.
+- Lattice (step 3, MFP-05 / G2): a Lattice Effector item is the cage (the
+  unit box around it at rest; its scale sizes the box) and each control
+  point is a plain "Lattice Point" locator under it. Old steps' Min/Max
+  become the effector's place and scale; their offsets place the points.
+  Its old drag handles on the step are gone (the points are items).
+- EFI-Q7: Divisions stay Operandi's own (control points per axis, 3 x 3 x 3
+  default; the reference's Division X/Y/Z default 2/4/2 and made 3 x 5 x 3
+  = 45 locators, so it likely counts cells). Changing them deletes the
+  old points and makes new ones at rest. A deleted point acts as if at
+  rest. A new Lattice Effector sits at the mesh's origin with a 1 m box,
+  as the old default box, not fitted to the mesh.
+- EFI-Q8 (provisional, Jason's 2026-12-16 test build): with an effector
+  step picked in the Mesh Stack (which selects its mesh), W, E and R
+  select the step's effector in Items mode and start Move, Rotate or
+  Scale on it, instead of transforming the mesh item or refusing in a
+  component mode ("The selected mesh is empty"). Select Effector also
+  switches to Items mode. What the reference's transform keys do with a
+  deformer row picked is not measured.
+
+## Effectors, one pattern for every kind (EFX spec 2026-12-16, MOL)
+
+- EFX-01..03 built for Transform, Rotation, Bend, Twist and Magnet: the
+  effector item holds its kind, its own Enable and every shaping setting
+  (native version 141); the operator's form is its Influence only (no
+  effector picker, no Select Effector button: its Mesh Ops row selects it).
+  Settings given to a step by name (older files, `meshop.set`) wait in
+  its `effectorSettings` value and move onto the effector at open and
+  after each edit. Settings are effector channels (`effector.angle`); a
+  mesh's old `op<id>.angle` channel reads and writes the effector's, so
+  older keys and links keep working.
+- EFX-L1 (provisional): Lattice keeps Divisions and Strength on its
+  operator (EFX-Q1 open; its control locators are remade from them).
+- EFX-L2 (provisional): Strength (Operandi's own, no row in EFX-03) moves
+  to the effector and shows there only while it isn't 100%.
+- EFX-L3 (provisional): two steps that linked one effector with different
+  settings (only possible on 2026-12-16 builds) open with the later
+  step's.
+- Not built: the operator's Interpolation (EFX-Q5 open) and Use World
+  Transform (its effect isn't measured); Deformation Mode stays in the
+  effector's own section rather than in its Transform section.
+- MOL-01..06, MOL-10/11: the Mesh Ops list has the mesh row on top, ops
+  one level in; an effector's operator reads "Bend (Full Mesh)" (the
+  suffix dimmed, while Influence is Entire Mesh); opened, an Effector
+  group row holds the effector's row (eye, selected when it is).
+  Operators are no longer listed in the Items list (#162 is undone);
+  the mesh keeps its gear. MOL-Q1..Q5 not built.
 
 ## Mesh op inputs (meshops full pass 2026-12-16, GAPS G4/G5, MFP-11/12)
 
@@ -12193,6 +12251,22 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
 - **PRIM-OP-Q05 Sphere Mode order** (answered, measured 2026-12-16): the
   reference saves 0 Globe, 1 Quad Ball, 2 Tessellated. The steps now do;
   version 1 values (1 and 2 swapped) are swapped on read.
+- **PRIM-OP-Q06 Torus Radius X/Y/Z, Min/Max and Hole Size** (answered,
+  measured 2026-12-16; not built yet): each overrides a Torus size only
+  when Ring Radius, Cross Section or Height sits at its default. Open: with
+  Cross Section changed, Hole seems to scale a fixed 0.25 instead of Radius.
+- **PRIM-OP-Q07 Ellipsoid Ring Radius, Cross Section, Height** (answered,
+  measured 2026-12-16; not built yet): Cross Section and Height replace the
+  radii when away from their defaults; Ring Radius and Hole do nothing, so
+  they stay out (no unbacked settings).
+- **PRIM-OP-Q08 Handle Mode and Show Corner Handles on steps** (open): the
+  tools build Handle Mode only on the Cube and no Show Corner at all, so
+  the steps leave both out until the tools have them.
+- **PRIM-OP-Q09 Min and Max on primitive steps** (answered, measured
+  2026-12-16): nothing writes back between Min/Max and Position/Size. Per
+  axis and side, a Min (Max) away from its default places that side;
+  one at its default leaves the side at Position − Size (+ Size; half Size
+  on the Cube). Built on Cube, Sphere, Cylinder, Cone, Capsule, Ellipsoid.
 
 ## Bug batch 2026-12-16-a
 
@@ -12238,3 +12312,47 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
   save, onto a user preset to replace its colour (onto a starter swatch:
   saves a new one, our call).
 
+## Clone family settings and falloffs (meshops full pass MFP-12/12a, GAPS D, 2026-12-16)
+
+- **MFP-12a (measured):** a falloff on a clone op is linked and saved but
+  changes nothing. Clone, Radial Array, Radial Sweep, Curve/Pen Clone and
+  Curve Extrude were not measured; treated the same (provisional).
+- **MFP-Q9a Scale Pivot** (measured, research cf_scalepivot_all.json):
+  Front = −Z, Back = +Z of the source's bounding box. Old saves read Center (how they were built); new
+  steps start at Bottom (the reference's default).
+- **MFP-Q9b Array Rotate** (measured, research cf_rot_mirror_all.json):
+  Rotate Y/Z turn every copy alike about the Scale Pivot point, the source
+  not at all. Rotate X (`angP`) not measured, not built.
+- **MFP-Q9c Mirror** (measured): Three Points = the plane through
+  Center, Left and Up as points; Free Rotation = normal Left × Up through
+  Center, Angle ignored; Axis + Angle turns the plane (Axis X measured).
+  Angle with Three Points not measured: ignored, as in Free Rotation.
+- **MFP-Q9d not kept:** Source, Source Index and the curve-source rows
+  (Curve Subdivision Tolerance, Offset X/Y, Reverse X/Y): nothing in
+  Operandi backs them (no unbacked settings, 2026-12-12). Scale Pivot is
+  only on the ops that scale copies (no greyed rows).
+- **Path ops** (same list): Curve Clone and Pen Clone take Vertex Only
+  and Scale Pivot (old saves read Bottom, how path copies were always
+  held). Curve Index and Align to Normal now save as `index` and `orient`;
+  old `curveIndex` and `alignNormal` still read.
+- **MFP-Q9e Corner Scale, Sweep UVs, Angle** (measured, research
+  path_penextrude_corner_*, path_penclone_corner_*, path_curveextrude_*,
+  ce_rect_*): built. Sweep UVs with Angle measured as "most UVs drop",
+  not a rule: Operandi writes none while Angle is set (Sweep UVs greyed),
+  for Jason to confirm. Radial Sweep's rows still not kept.
+- **Smoothing Angle "default differs"** on Curve Clone/Extrude: 0.087 rad
+  is the list rounding 5° (0.0873); no change.
+- **Curve Sweep's 21 rows** were not done in this lane.
+
+## Bug batch 2026-12-16-b
+
+- **SL-Q-1564 (provisional, #1564):** an Edge Slice point slides to 0% and
+  100% of its edge (it used to stop one Snap step, or 0.1%, short). There it
+  welds: the cut goes through the existing end point, with no new point.
+  From the tester's description of the reference; not measured.
+
+## Shift+click starts a new step (geometry creation tools, 2026-12-16)
+
+Source: the reference's published mouse standards: for geometry creation tools, Shift+click resets the tool and starts a new application of it, hauling the new one (Polygon Bevel is its example). Jason asked for Extrude to match Bevel (2026-12-16). Built for Bevel, Twist Bevel, Extrude, Inset, Shift, Smart Inset, Edge Extrude, Vertex Bevel and Vertex Extrude (the MR-01 creation tools); the drag in the same press shapes the new step (`viewport/shift_new_step.rs`).
+- **SSN-Q1 Edge Bevel / Edge Chamfer.** Not changed yet. Resetting Width to 0 means a lone Shift+click (no drag) would leave a zero-width strip, because our Edge Bevel still builds one at Width 0. Research: what does a Shift+click with no drag do with Edge Bevel and Edge Chamfer, and does the new step start at Width 0?
+- **SSN-Q2 Which tools.** The page names no list; we used the middle-click repeat's measured set (MR-01). Research: confirm each by hand, especially Inset, Shift, Smart Inset and the Vertex tools.

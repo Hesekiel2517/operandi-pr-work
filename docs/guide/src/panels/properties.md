@@ -66,8 +66,9 @@ You can use either effect on its own or both together. Press **F9** to render.
 
 ## Common tasks
 
-- **Load a Backdrop image**. Select the **Backdrop** in **Items** and
-  click its **Image** field. Open **Add Clip** and choose **(load image)…**.
+- **Load a Backdrop image**. Select the **Backdrop** in **Items**, or press
+  **5** and click an exposed part of the backdrop in the 3D view. Click its
+  **Image** field, open **Add Clip** and choose **(load image)…**.
   The picker accepts PNG, JPEG, TIFF, OpenEXR, HDR, TGA and BMP.
 - **Trace a Backdrop in front of the model**. Press **O** over a 3D view
   to open its **Viewport Properties**, and on the **Visibility** tab turn
@@ -100,7 +101,8 @@ You can use either effect on its own or both together. Press **F9** to render.
   direction then change the channel when you drag in a 3D view, and
   [Channel Haul](../animation/channel-haul.md) turns on. Click the mouse
   to clear it.
-- **Select channels**: click a row's label to select that value; its
+- **Select channels**: click anywhere in a row's label area (not just on
+  the letters, so a short "Y" or "Z" row is easy to hit) to select that value; its
   status light gets an orange bar. **Shift**-click another label to
   select every row in between, **Cmd**-click (**Ctrl** on Windows and
   Linux) to add or remove one row, or press a label and drag up or down
