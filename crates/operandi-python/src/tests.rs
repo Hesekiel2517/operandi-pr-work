@@ -626,3 +626,18 @@ print(len(r['meshes']), len(m['points']), m['polygons'])",
     assert_eq!(e.scene, before);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_json_tag_value_reads_back_whole() {
+    let (mut e, id) = triangle();
+    let out = ok(
+        &mut e,
+        &format!(
+            r#"import operandi, json
+value = json.dumps({{"a": [1, 2], "b": "x y"}}, separators=(",", ":"))
+operandi.set_tag({id}, "KIT.JSON", value)
+print(operandi.tag({id}, "KIT.JSON") == value, operandi.tags({id})["KIT.JSON"] == value)"#
+        ),
+    );
+    assert_eq!(out.trim(), "True True");
+}

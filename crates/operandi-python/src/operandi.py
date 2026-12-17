@@ -31,7 +31,10 @@ def _line(command, args):
         elif isinstance(value, (list, dict)):
             value = _json.dumps(value, separators=(",", ":"))
         value = str(value)
-        if any(c.isspace() for c in value) or value == "":
+        # Braces quote a value. A value that itself starts with a brace or
+        # holds a double quote (JSON, say) is wrapped too, or the command
+        # line would strip its braces or read its quotes.
+        if value == "" or value[0] == "{" or '"' in value or any(c.isspace() for c in value):
             value = "{" + value + "}"
         parts.append(f"{key}:{value}")
     return " ".join(parts)
@@ -323,9 +326,13 @@ def items(tag=None, value=None):
 
 
 def tag(item, kind):
-    """The item's tag of type kind ("" when it has none)."""
-    answer = query("item.channel", item=item, name="tag:" + kind, value="?")
-    return "" if answer is None else str(answer)
+    """The item's tag of type kind ("" when it has none), as the text
+    stored: a JSON value comes back as its text, not decoded."""
+    ok, text = _operandi.call(
+        "query", _line("item.channel", {"item": item, "name": "tag:" + kind, "value": "?"}))
+    if not ok:
+        raise CommandError(text)
+    return "" if text in (None, "null") else str(text)
 
 
 def tags(item):

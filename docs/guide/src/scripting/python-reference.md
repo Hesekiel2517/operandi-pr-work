@@ -26,9 +26,15 @@ Runs a query (it changes nothing) and returns its answer: a Python value for a J
 
 Every undo step the block makes becomes one, named name. Groups nest: only the outermost one makes the step.
 
-### `operandi.mesh_get(item=None, flat=False)`
+### `operandi.mesh_get(item=None, flat=False, data=False)`
 
 A mesh item's points and polygons (item space, metres) as {"item", "points", "polygons"}. points is a list of (x, y, z), or with flat=True one memoryview of doubles x0, y0, z0, x1, ...
+
+data=True adds the rest of the mesh in the shapes mesh_set takes: materials (a tag per polygon), parts, kinds, uvs ({map name: per polygon a list of (u, v) per corner, or None}), weights / colors / morphs ({map name: {point index: value}}) and creases. So a script can read a mesh, change part of it and write it back.
+
+### `operandi.file_meshes(path)`
+
+Reads the meshes of an interchange file without importing it: the scene, its materials and the undo history stay as they are. Returns {"meshes": [...], "notes": [...]}: per mesh, in the order File > Import would add them, its name, position (the item's world position; an LWO layer's pivot), points, polygons and the data mesh_get(data=True) gives. notes are what an import would report.
 
 ### `operandi.mesh_set(points, polygons=None, item=None, materials=None, parts=None, kinds=None, uvs=None, weights=None, colors=None, morphs=None, creases=None)`
 
@@ -48,9 +54,9 @@ Makes mesh item `item` (default the active item) a points-only cloud for Replica
 
 Adds the meshes of an interchange file (OBJ, STL, glTF/GLB, PLY, FBX, Alembic, 3MF, USD ...) to the open scene as one undo step, as File > Import does but without a dialog, and returns the new items' ids. The new items become the item selection.
 
-### `operandi.export_file(path, format=None)`
+### `operandi.export_file(path, format=None, items=None, local=False)`
 
-Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state.
+Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state. With items (a list of item ids) only those items are written, in that order; local=True writes each in its own coordinates (no parent, no placement).
 
 ### `operandi.select_items(ids, mode="set")`
 
@@ -86,7 +92,7 @@ Every item as a dict: id, name, kind, parent, visible, selected, tags. With tag,
 
 ### `operandi.tag(item, kind)`
 
-The item's tag of type kind ("" when it has none).
+The item's tag of type kind ("" when it has none), as the text stored: a JSON value comes back as its text, not decoded.
 
 ### `operandi.tags(item)`
 
