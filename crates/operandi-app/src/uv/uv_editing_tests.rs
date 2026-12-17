@@ -1307,8 +1307,18 @@ fn uv_tear_off_bend_drags_in_uv_space() {
     a.run(Command::Activate(Tool::Bend));
     draw(&mut a, &ctx, SIZE, vec![]);
     let v = view(&a);
-    let from = v.to_screen(v.rect, DVec2::new(0.1, 0.2));
-    drag(&mut a, &ctx, from, from + vec2(80., 0.), Modifiers::NONE);
+    // Bend's handles are flattened into UV (uv_bend.rs): turn its ring a
+    // quarter round the centre.
+    let base = a.editor.session.live.as_ref().unwrap().params.bend.base;
+    let c = v.to_screen(v.rect, base.truncate());
+    let radius = crate::uv_view::RING;
+    drag(
+        &mut a,
+        &ctx,
+        c + vec2(radius, 0.),
+        c + vec2(0., -radius),
+        Modifiers::NONE,
+    );
     assert_ne!(uvs(&a)[0], before[0], "{}", a.status);
     assert_eq!(uvs(&a)[1], before[1]);
     assert_eq!(a.editor.scene.active().unwrap().mesh.vertices, points);

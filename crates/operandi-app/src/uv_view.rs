@@ -34,6 +34,7 @@ mod seam_tests;
 #[cfg(test)]
 pub(crate) mod speed_tests;
 mod tools;
+mod uv_bend;
 mod uv_cache;
 mod uv_context_menu;
 mod uv_copy_pick;
@@ -209,6 +210,13 @@ enum Drag {
         start: operandi_core::Falloff,
         from: Pos2,
     },
+    /// Bend's ring, spine end or centre in UV (uv_bend.rs): the part, the
+    /// tool's values at the press and where the press was.
+    Bend {
+        part: uv_bend::UvBendPart,
+        base: Box<operandi_core::Parameters>,
+        start: Pos2,
+    },
     /// A press that does nothing (Element Move over empty space, TWK-23).
     Nothing,
 }
@@ -238,7 +246,7 @@ pub(super) enum Handle {
 
 /// Handle lengths in screen points.
 const ARROW: f32 = 80.;
-const RING: f32 = 58.;
+pub(crate) const RING: f32 = 58.;
 const SCALE_BOX: f32 = 44.;
 const GRAB: f32 = 7.;
 
@@ -962,6 +970,8 @@ impl Operandi {
             self.uv_begin_falloff_drag(kind, start, at)
         } else if !self.uv_start_armed_tool(r, uv, at) {
             Drag::Nothing
+        } else if self.uv_tool_is(Tool::Bend) {
+            self.uv_begin_bend(r, uv, at)
         } else if self.uv_tool_is(Tool::Tweak) {
             // UVT-131: press on a UV element and drag it; a press on a
             // clicked element's handles drags that one (UVT-Q13).
@@ -1195,6 +1205,10 @@ impl Operandi {
             Some(Drag::FalloffHandle { kind, start, from }) => {
                 self.uv_falloff_drag(r, uv, kind, start, from, p)
             }
+            Some(Drag::Bend { part, base, start }) => {
+                let ctrl = ui.input(|i| i.modifiers.command || i.modifiers.ctrl);
+                self.uv_bend_drag(r, uv, part, &base, start, p, ctrl)
+            }
             Some(Drag::Nothing) | None => {}
         }
     }
@@ -1219,9 +1233,12 @@ impl Operandi {
                 }
                 self.release_pointer()
             }
-            Some(Drag::Haul { .. } | Drag::Pin { .. } | Drag::FalloffHandle { .. }) => {
-                self.release_pointer()
-            }
+            Some(
+                Drag::Haul { .. }
+                | Drag::Pin { .. }
+                | Drag::FalloffHandle { .. }
+                | Drag::Bend { .. },
+            ) => self.release_pointer(),
             Some(Drag::Brush { points, flip }) => {
                 self.uv_brush_stroke(points.into_iter().collect(), flip)
             }
@@ -2103,6 +2120,7 @@ impl Operandi {
             );
         }
         self.paint_uv_handles(painter, r, uv);
+        self.paint_uv_bend(painter, r, uv);
         self.paint_uv_tweak(painter, r, uv);
         self.paint_uv_falloff(painter, r, uv);
         self.paint_uv_soft_drag(painter, r);

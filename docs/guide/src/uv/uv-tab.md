@@ -29,6 +29,14 @@ handles sit in the UV view: drag **Linear**'s Start and End dots, or
 falloff's options fits the selected UVs. Press **Esc** during a handle
 drag to put the falloff back.
 
+## Bend in the UV view
+
+**Bend** shows the same handles in the UV view as in a 3D view, lying
+flat: drag the blue ring to bend (hold **Ctrl** for angle steps), drag the
+cross at the end of the spine to change its length and direction (**Ctrl**
+keeps it on U or V), or press anywhere else to move the bend's center
+there.
+
 ## Move and Sew
 
 Click a seam edge in the UV view to choose its side. **Move and Sew** brings both islands together halfway. Hold **Shift** while clicking **Move and Sew** to move the island on the side you picked, or hold **Alt** to bring the other island to it. In the options dialog, **Connect To** names the destination. Choose **Selected** to join the islands on the side you picked, or **Unselected** to join them on the opposite side.
