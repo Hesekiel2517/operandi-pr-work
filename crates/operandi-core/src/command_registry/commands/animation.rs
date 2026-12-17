@@ -740,6 +740,18 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.graph.pin workspace:40 nodes:item:3 on:true"),
+    script("operandi.graph.showValues", Items, "Shows or hides live values on a Schematic workspace: compact nodes label every connected port with its value at the current frame (node graph, NG-137).")
+        .on_editor(
+            "Show or hide the values, one undo step: a layout flag on the page, never a change to the rig.",
+            &[
+            jreq("workspace", "integer", "The workspace id (operandi.rig.workspaces)."),
+            jopt("on", "string", "true, false or toggle (the default)."),
+        ],
+            crate::rigging::schematic_values::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.showValues workspace:40 on:true"),
     script("operandi.graph.ngPortAdd", Items, "Makes a nodegraph port from an output and places its receiving instance on a Schematic workspace (node graph, NG-64, NG-188; rig level for now).")
         .on_editor(
             "Make a nodegraph port, one undo step: it carries the value of node's output channel and is drawn at at on the workspace. The name defaults to the source's node and channel; scope is local (the default) or global. Refused when the output already feeds a port, the name is taken, or the output doesn't exist.",

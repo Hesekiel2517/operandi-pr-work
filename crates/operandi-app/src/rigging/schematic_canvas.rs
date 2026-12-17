@@ -399,6 +399,7 @@ fn rig_box(
                 removable: mapped(port, output),
                 declared: port != ADD,
                 button: port == ADD,
+                value: None,
             });
         }
     }
@@ -485,11 +486,7 @@ impl Operandi {
             metrics: &metrics,
         };
         let mut built = rig_model(ui, &look, view, &lit);
-        // Pinned nodes show a pin (NG-212e).
-        let pins = super::schematic_pin_ui::pinned_keys(&self.editor.scene, page);
-        for b in &mut built.model.boxes {
-            b.look.pinned = pins.contains(&b.id.0);
-        }
+        self.schematic_box_marks(page, view, &mut built.model);
         super::schematic_ng_ports::add_instances(
             ui,
             &look,
@@ -603,7 +600,7 @@ impl Operandi {
                 super::schematic_menu_wire::wire_target(w, shown.hover.port.as_ref())
             });
         self.schematic_events(&shown, &built, page, view, &metrics, lines);
-        self.schematic_hover(&shown, view);
+        self.schematic_hover(&shown, view, &built.model);
         self.schematic.port_hover = shown
             .hover
             .node
@@ -965,11 +962,16 @@ impl Operandi {
 
     /// Hovering a piece says what it is and what it drives; hovering a
     /// stub says where its wire goes. Not while a node or wire is dragged.
-    fn schematic_hover(&self, shown: &CanvasOutput, view: &PageView) {
+    fn schematic_hover(&self, shown: &CanvasOutput, view: &PageView, model: &CanvasModel) {
         if matches!(
             self.schematic.canvas.preview(),
             Preview::Move { .. } | Preview::Wire { .. }
         ) {
+            return;
+        }
+        // A port's or a wire's live value (NG-137).
+        if let Some(tip) = self.schematic_value_tip(&shown.hover, view, model) {
+            shown.response.clone().on_hover_text_at_pointer(tip);
             return;
         }
         let model = &view.schematic;

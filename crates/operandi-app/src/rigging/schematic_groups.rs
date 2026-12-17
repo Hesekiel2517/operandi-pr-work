@@ -198,6 +198,7 @@ fn group_port(name: String, side: Side, y: f32, label: Option<String>, colour: C
         removable: false,
         declared: true,
         button: false,
+        value: None,
     }
 }
 

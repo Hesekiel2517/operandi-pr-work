@@ -109,6 +109,7 @@ fn instance_box(
             removable: false,
             declared: true,
             button: false,
+            value: None,
         }],
         hidden: false,
         title: p.name.clone(),

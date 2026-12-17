@@ -195,6 +195,7 @@ pub fn apply(
             id,
             name: items[&ws].label(),
             nodes,
+            ..Default::default()
         });
     }
     report.notes.push(format!(

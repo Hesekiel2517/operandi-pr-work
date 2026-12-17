@@ -64,5 +64,8 @@ pub(crate) mod schematic_ui;
 #[cfg(test)]
 pub(crate) mod schematic_unmap_tests;
 #[cfg(test)]
+pub(crate) mod schematic_values_tests;
+pub(crate) mod schematic_values_ui;
+#[cfg(test)]
 pub(crate) mod skeleton_tool_tests;
 pub(crate) mod skeleton_tool_ui;

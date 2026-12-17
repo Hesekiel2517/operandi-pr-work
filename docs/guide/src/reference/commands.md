@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1534 of them: 1098 script commands (dotted names such as `poly.flip`) and 436 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1535 of them: 1099 script commands (dotted names such as `poly.flip`) and 436 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -1182,6 +1182,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.graph.pin workspace:integer nodes:string [on:string]` | Pins or unpins nodes on a Schematic workspace, so Arrange leaves them where they are (node graph, NG-212e). Undoable.<br>`workspace` (integer, required): The workspace id (operandi.rig.workspaces).<br>`nodes` (string, required): Node keys, comma-separated (item:&lt;id>, piece:&lt;id>).<br>`on` (string): true, false or toggle (the default). | `operandi.graph.pin workspace:40 nodes:item:3 on:true` |
 | `operandi.graph.pinSelection` | Pins or unpins the nodes selected on the Schematic panel last used, so Arrange leaves them where they are (NG-212e): P over a Schematic. Runs operandi.graph.pin for them. Needs the window. | `operandi.graph.pinSelection` |
 | `operandi.graph.portLinks value:on\|off\|toggle` | Shows or hides the dashed links between a nodegraph port's instances on the Schematic (NG-127d). A view setting: never saved in the scene, never an undo step. Needs the window. | `operandi.graph.portLinks value:off` |
+| `operandi.graph.showValues workspace:integer [on:string]` | Shows or hides live values on a Schematic workspace: compact nodes label every connected port with its value at the current frame (node graph, NG-137). Undoable.<br>`workspace` (integer, required): The workspace id (operandi.rig.workspaces).<br>`on` (string): true, false or toggle (the default). | `operandi.graph.showValues workspace:40 on:true` |
 | `operandi.graph.tool value:box\|lasso\|cut` | What a left-drag on empty Schematic space does (NG-162, NG-184a): box or lasso selects (a user preference), cut arms the cut line for the next drag, which cuts every wire it crosses; cut again, or Esc, cancels it. X over a Schematic is cut. Needs the window. | `operandi.graph.tool value:lasso` |
 | `operandi.graph.ungroup group:string` | Puts a group's members back in its parent and removes the group (node graph, NG-215). Undoable.<br>`group` (string, required): The group: group:&lt;id> or its id. | `operandi.graph.ungroup group:12` |
 | `operandi.ik.addGoal [joint:integer] [mode:string]` | Add Goal: a box goal at the joint with a position and an orientation task wired to it. Undoable.<br>`joint` (integer): The joint (default the selected item).<br>`mode` (string): position, rotation or both (default). | `operandi.ik.addGoal joint:7` |

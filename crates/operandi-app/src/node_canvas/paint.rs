@@ -1,7 +1,7 @@
 //! Draws a frame: background, wires, stubs, boxes with their ports, then
 //! whatever the gesture in progress shows. Colours come from the model
 //! (each box, port and wire) and from `PaintStyle` (the canvas's own).
-use super::dots::Edge;
+use super::dots::{Dot, Edge};
 use super::geometry::ScreenGeometry;
 use super::model::{CanvasBox, Display, DotShape, PortRef, Side};
 use super::style::{
@@ -397,7 +397,34 @@ fn paint_compact(
             fade(port.colour),
             dot.wired,
         );
+        if let Some(value) = port.value.as_deref().filter(|_| dot.wired && !dot.fan) {
+            paint_value(painter, dot, radius, zoom, value, fade(b.look.text));
+        }
     }
+}
+
+/// Room between a dot and its value label, in page units (NG-137).
+const VALUE_GAP: f32 = 3.;
+/// A value label's text size, in page units.
+const VALUE_SIZE: f32 = 9.;
+/// Below this text size on screen, value labels aren't drawn.
+const VALUE_MIN: f32 = 6.;
+
+/// A port's live value beside its dot, outside the box and clear of the
+/// wire: above it on a side edge, beside it on the top or bottom.
+fn paint_value(painter: &Painter, dot: &Dot, radius: f32, zoom: f32, value: &str, colour: Color32) {
+    let size = VALUE_SIZE * zoom;
+    if size < VALUE_MIN {
+        return;
+    }
+    let gap = radius + VALUE_GAP * zoom;
+    let (at, align) = match dot.edge {
+        Edge::Left => (dot.pos + vec2(-gap, -gap), Align2::RIGHT_BOTTOM),
+        Edge::Right => (dot.pos + vec2(gap, -gap), Align2::LEFT_BOTTOM),
+        Edge::Top => (dot.pos + vec2(gap, -gap), Align2::LEFT_BOTTOM),
+        Edge::Bottom => (dot.pos + vec2(gap, gap), Align2::LEFT_TOP),
+    };
+    painter.text(at, align, value, FontId::proportional(size), colour);
 }
 
 /// Outline width of a hollow (unconnected) dot, in points (NG-111).

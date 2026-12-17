@@ -1133,6 +1133,8 @@ mod schematic_layout;
 mod schematic_pages;
 #[path = "schematic_pins.rs"]
 mod schematic_pins;
+#[path = "schematic_values.rs"]
+mod schematic_values;
 #[path = "script_item_targets.rs"]
 mod script_item_targets;
 #[path = "script_visibility_and_text_channels.rs"]

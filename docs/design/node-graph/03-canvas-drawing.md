@@ -544,8 +544,11 @@ sizes are *provisional* and belong to the theme, not to this page.
   for rig levels) in the tooltip. A per-page **Show values** toggle in
   the toolbar writes the value as a small label beside **every
   connected port** of compact nodes (expanded nodes always show values
-  in their rows). The toggle is saved with the page layout and isn't an
-  undo step (`graph.showValues`). Not on material levels, whose outputs
+  in their rows). The toggle is saved with the page layout
+  (`graph.showValues`). *Provisional (2026-12-17, node graph 1.8):* it
+  is one undo step, like pins and opening a group, so undo, save and
+  reopen agree. A piece's port shows the item channel at the far end of
+  its wire. Not on material levels, whose outputs
   are shaders and textures.
 
 ## 7. Theme and accessibility

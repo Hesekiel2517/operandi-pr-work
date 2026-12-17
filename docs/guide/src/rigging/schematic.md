@@ -91,6 +91,12 @@ A small map in the bottom right corner of the canvas shows the whole page: each 
 
 Whether the map shows, where it sits and its size are your preferences, kept for next time and never saved in the scene.
 
+## Live values
+
+Hover a port's dot or a wire to see the value it carries at the current frame. A rig piece's port shows the item channel at the other end of its wire: what feeds an input, or what an output drives.
+
+**Values** in the toolbar writes that value beside every connected port of the page's compact nodes, as a small label next to the dot. It's kept with the page, so each page can show values or not, and it's saved with the scene; turning it on or off is one undo step (`operandi.graph.showValues`).
+
 ## Work with nodes and wires
 
 - Drag a node to move it. Its new place is saved with the scene, and the move is one undo step.

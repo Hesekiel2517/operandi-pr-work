@@ -155,6 +155,9 @@ pub(crate) struct Port {
     /// fan is up, and always at the bottom of an expanded box, in its own
     /// row, whatever the flow.
     pub button: bool,
+    /// Its live value, written beside a compact box's wired dot (Show
+    /// values, NG-137); `None` writes nothing.
+    pub value: Option<String>,
 }
 
 /// How a box is painted.

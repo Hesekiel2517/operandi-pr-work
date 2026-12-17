@@ -32,6 +32,10 @@ pub struct Workspace {
     pub name: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nodes: Vec<Placement>,
+    /// Show values: compact nodes label every connected port with its
+    /// live value (NG-137, `operandi.graph.showValues`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub show_values: bool,
 }
 
 /// A node on a page (SC-91): which item or piece, and where.
@@ -658,7 +662,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>, Stri
                 let mut w = Workspace {
                     id,
                     name: label,
-                    nodes: Vec::new(),
+                    ..Default::default()
                 };
                 put(&mut w, &places, false);
                 e.scene.animation.rig.workspaces.push(w);
