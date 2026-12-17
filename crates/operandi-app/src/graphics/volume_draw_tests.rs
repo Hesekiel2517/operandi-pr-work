@@ -42,7 +42,8 @@ fn deformed_picture(
 }
 
 /// The move and scale in `values` (`posX`.., `sclX`..), which now belong
-/// to the step's effector item (MFP-05), and the step's own values.
+/// to the step's effector item (MFP-05), and the step's other values
+/// (shaping settings are flushed onto the effector after, EFX-01).
 fn effector_moves(
     values: &serde_json::Value,
 ) -> (
@@ -110,7 +111,11 @@ fn op_picture(
             let step = &mut item.mesh_stack.as_mut().unwrap().ops[0];
             step.kind = step.kind.with_values(&own).unwrap();
             step.enabled = *on;
-            if let Some(fx) = operandi_core::meshop_effector::effector_of(&step.kind) {
+            let fx = operandi_core::meshop_effector::effector_of(&step.kind);
+            // Shaping settings (a Bend's angle) live on the effector item
+            // (EFX-01): move them there as opening or MeshOpSet would.
+            operandi_core::meshop_effector_settings::flush_all(&mut a.editor.scene);
+            if let Some(fx) = fx {
                 place_effector(&mut a, fx, moves);
             }
         }

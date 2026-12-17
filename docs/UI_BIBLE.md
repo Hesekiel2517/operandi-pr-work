@@ -186,6 +186,8 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   time are a double-click (UIC-38), never a rename. [OP]
   Also (the maintainer, 2026-12-12, #1167): with the list focused, Enter opens
   the selected row's rename (the primary row when several are selected).
+  In the Items list, hovering over the list also enables Enter for rename
+  when no text field, menu or dialog owns input (#1581).
   Exception (the maintainer, 2026-12-09): Mesh Stack and selection operation rows also open rename on double-click.
 - **UIC-40** List search: a small "F" toggle at the list's top right shows
   a filter field. Typing filters the list live. Toggling F off restores the
@@ -893,7 +895,9 @@ type icons and names; the selected rows darker with names in accent.
   - top-level scene/root row: **bold**, with "*" after the name when it
     has unsaved changes;
   - instances: *italic* (with a tinted icon);
-  - disabled/hidden rows: dimmed name [OP].
+  - disabled/hidden rows: dimmed name [OP];
+  - a short note after the name in dimmed text, e.g. "(Full Mesh)" on a
+    deformer operator that moves the whole mesh (MOL-03, 2026-12-16).
 - **UIC-142** A row can carry a user-chosen **editor colour**, drawn as a
   tint behind the row (12 colours to choose from). [ref]
 - **UIC-143** Drag rows to reorder or reparent them. Dropping **on** a row

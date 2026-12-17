@@ -110,9 +110,11 @@ pub enum ExportFormat {
     /// LightWave scene (`lws.rs`): items, hierarchy, lights and cameras,
     /// with the meshes in an .lwo beside it.
     Lws,
+    /// LightWave 2025 object with node surfaces and corner normals.
+    Lwo3,
 }
 impl ExportFormat {
-    pub const ALL: [ExportFormat; 21] = [
+    pub const ALL: [ExportFormat; 22] = [
         Self::Obj,
         Self::StlBinary,
         Self::StlAscii,
@@ -133,6 +135,7 @@ impl ExportFormat {
         Self::Step,
         Self::Iges,
         Self::Lwo,
+        Self::Lwo3,
         Self::Lws,
     ];
     /// Menu and panel title.
@@ -158,6 +161,7 @@ impl ExportFormat {
             Self::Step => "STEP (.step)",
             Self::Iges => "IGES (.iges)",
             Self::Lwo => "LWO (.lwo)",
+            Self::Lwo3 => "LWO3 (.lwo)",
             Self::Lws => "LWS Scene (.lws)",
         }
     }
@@ -180,7 +184,7 @@ impl ExportFormat {
             Self::ThreeMf => "3mf",
             Self::Step => "step",
             Self::Iges => "iges",
-            Self::Lwo => "lwo",
+            Self::Lwo | Self::Lwo3 => "lwo",
             Self::Lws => "lws",
         }
     }
@@ -206,7 +210,7 @@ pub fn has_usd_exporter() -> bool {
 
 /// scene.saveAs `format:` values, in `command_registry::EXPORT_FORMATS`
 /// order.
-pub const SCRIPT_EXPORT_FORMATS: [ExportFormat; 21] = [
+pub const SCRIPT_EXPORT_FORMATS: [ExportFormat; 22] = [
     ExportFormat::Obj,
     ExportFormat::StlBinary,
     ExportFormat::StlAscii,
@@ -228,6 +232,7 @@ pub const SCRIPT_EXPORT_FORMATS: [ExportFormat; 21] = [
     ExportFormat::Iges,
     ExportFormat::Lwo,
     ExportFormat::Lws,
+    ExportFormat::Lwo3,
 ];
 
 /// The export format a file name's extension names: the first in
@@ -821,9 +826,14 @@ pub fn export(path: &Path, scene: &Scene, format: ExportFormat) -> Result<Export
     }
     // LightWave keeps layers, pivots and hierarchy: items aren't flattened
     // and hidden items are written as hidden layers.
-    if format == ExportFormat::Lwo {
+    if matches!(format, ExportFormat::Lwo | ExportFormat::Lwo3) {
         let mut report = ExportReport::default();
-        let data = lwo_write::write(scene, &mut report, lwo_write::Places::World)?;
+        let data = lwo_write::write(
+            scene,
+            &mut report,
+            lwo_write::Places::World,
+            format == ExportFormat::Lwo3,
+        )?;
         write_atomic(path, &data)?;
         return Ok(report);
     }
@@ -933,7 +943,9 @@ pub fn export(path: &Path, scene: &Scene, format: ExportFormat) -> Result<Export
             return Ok(report);
         }
         ExportFormat::Lxo => unreachable!("LXO returns through export_lxo above"),
-        ExportFormat::Lwo => unreachable!("LWO returns through lwo_write above"),
+        ExportFormat::Lwo | ExportFormat::Lwo3 => {
+            unreachable!("LWO returns through lwo_write above")
+        }
         ExportFormat::Lws => unreachable!("LWS returns through lws::export above"),
         ExportFormat::Step | ExportFormat::Iges => {
             unreachable!("STEP and IGES return through cad::export above")

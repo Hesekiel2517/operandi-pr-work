@@ -939,6 +939,8 @@ operandi_state! {
     /// The Mesh Stack tab's list state and its drag gesture (mesh_stack_ui.rs).
     mesh_stack_tree: Box<tree_list::TreeState<mesh_stack_ui::OpKey>>,
     mesh_stack_gesture: Option<u64>,
+    /// The undo step an effector settings drag folds into (effector_ui.rs).
+    effector_gesture: Option<u64>,
     /// The Tool Chain falloff picked in the Mesh Stack list, with its op
     /// (mesh_stack_falloff_ui.rs): its handles show in the view.
     mesh_stack_falloff: Option<(operandi_core::mesh_stack_editor::OpRef, u64)>,

@@ -397,7 +397,12 @@ impl Editor {
         let label = format!("{} Values", next.label());
         let was = std::mem::replace(&mut stack.ops[i].kind, next);
         // MFP-05: new Lattice Divisions make its control locators over.
-        if let Err(e) = crate::meshop_lattice::refit_controls(&mut self.scene, r.item, r.op, &was) {
+        if let Err(e) = crate::meshop_lattice::refit_controls(&mut self.scene, r.item, r.op, &was)
+            .and_then(|_| {
+                // EFX-01: settings set by their names move to the effector.
+                crate::meshops::meshop_effector_settings::flush(&mut self.scene, r.item, r.op)
+            })
+        {
             self.scene = before;
             return Err(e);
         }

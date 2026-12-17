@@ -1,6 +1,5 @@
 //! LightWave object (.lwo) import: LWO2 (LightWave 6 and later), the
-//! older LWOB/LWLO (LightWave 5) and the geometry of LWO3 (LightWave 2015
-//! and later).
+//! older LWOB/LWLO (LightWave 5) and LWO3 (including Standard and Principled surfaces).
 //!
 //! The reading follows the public LightWave object file format
 //! documents (an IFF `FORM` of big-endian chunks). It is a general
@@ -38,8 +37,10 @@
 //! Provisional (no spec; recorded in docs/SPECIFICATION_QUESTIONS.md,
 //! LWO-Q01..Q05): LightWave colours are read as sRGB; the surface values'
 //! mapping to the physically based material is approximate; image
-//! layers are stacked in ordinal order with the first at the bottom; an
-//! LWO3 file's surfaces come in as names only.
+//! layers are stacked in ordinal order with the first at the bottom; LWO3
+//! static node values are read in linear space (see lwo/lwo3.rs).
+
+pub(super) mod lwo3;
 use super::{UV_MAP, finish_mesh, gltf_io};
 use crate::materialx::import::{Img, Src, gltf_surface, surface_preset};
 use crate::shader_tree::BlendMode;
@@ -317,9 +318,12 @@ impl Default for Surf {
 struct File {
     layers: Vec<Layer>,
     surfaces: BTreeMap<String, Surf>,
+    /// Unmodified FORM SURF bodies, keyed like the smoothing settings.
+    modern: BTreeMap<String, Vec<u8>>,
     /// Surface names in file order.
     surface_order: Vec<String>,
     clips: BTreeMap<u32, String>,
+    colors: lwo3::ClipColors,
     notes: BTreeSet<String>,
 }
 impl File {
@@ -395,50 +399,7 @@ fn parse_lwo2(body: &[u8], kind: Flavour, file: &mut File) -> Result<()> {
                     layer.points.push(p);
                 }
             }
-            b"POLS" => {
-                let kind = r.id()?;
-                let representation = match &kind {
-                    b"FACE" => Some(PolygonRepresentation::Face),
-                    b"PTCH" => Some(PolygonRepresentation::Subdivs),
-                    b"SUBD" => Some(PolygonRepresentation::CatmullClark),
-                    _ => None,
-                };
-                let layer = file.layer();
-                layer.latest.clear();
-                let Some(representation) = representation else {
-                    file.notes.insert(format!(
-                        "{} polygons (curves, bones, metaballs or text) left out",
-                        id_text(&kind)
-                    ));
-                    continue;
-                };
-                let count = layer.points.len();
-                let mut bad = false;
-                while !r.done() {
-                    let n = usize::from(r.u16()? & 0x03FF);
-                    let mut vertices = Vec::with_capacity(n);
-                    for _ in 0..n {
-                        let v = r.vx()?;
-                        bad |= v as usize >= count;
-                        vertices.push(v);
-                    }
-                    if bad {
-                        return Err(
-                            "A polygon in the LightWave object refers to a missing point".into(),
-                        );
-                    }
-                    if vertices.len() > 1 {
-                        vertices[1..].reverse();
-                    }
-                    layer.latest.push(Some(layer.faces.len()));
-                    layer.faces.push(LFace {
-                        vertices,
-                        kind: representation,
-                        surface: None,
-                        part: None,
-                    });
-                }
-            }
+            b"POLS" => read_polygons(file, &mut r)?,
             b"PTAG" => {
                 let kind = r.id()?;
                 let layer = file.layer();
@@ -468,82 +429,21 @@ fn parse_lwo2(body: &[u8], kind: Flavour, file: &mut File) -> Result<()> {
                     }
                 }
             }
-            b"VMAP" | b"VMAD" => {
-                let kind = r.id()?;
-                let dim = usize::from(r.u16()?);
-                let name = r.s0()?;
-                if dim > 16 {
-                    return Err(format!(
-                        "The LightWave map '{name}' has {dim} values per point"
-                    ));
-                }
-                let corner = &id == b"VMAD";
-                let layer = file.layer();
-                let points = layer.points.len();
-                let latest = layer.latest.clone();
-                let map = layer.map(kind, name, dim);
-                while !r.done() {
-                    let v = r.vx()?;
-                    let poly = if corner { Some(r.vx()? as usize) } else { None };
-                    let mut values = Vec::with_capacity(dim);
-                    for _ in 0..dim {
-                        values.push(r.f32()?);
-                    }
-                    if v as usize >= points {
-                        continue;
-                    }
-                    match poly {
-                        None => {
-                            map.points.insert(v, values);
-                        }
-                        Some(p) => {
-                            if let Some(&Some(face)) = latest.get(p) {
-                                map.corners.insert((v, face), values);
-                            }
-                        }
+            b"VMAP" | b"VMAD" => read_map(file, &mut r, &id == b"VMAD")?,
+            b"FORM" if kind == Flavour::Lwo3 => match &r.id()? {
+                b"CLIP" => {
+                    if let Err(reason) = lwo3::read_color(&data[4..], file) {
+                        file.notes
+                            .insert(format!("LWO3 clip colour settings ignored: {reason}"));
                     }
                 }
-            }
-            b"CLIP" => {
-                let index = r.u32()?;
-                if kind == Flavour::Lwo3 {
-                    // LWO3 sub-chunk sizes aren't the LWO2 ones.
-                    if let Some(name) = find_still_lwo3(r.d.get(r.p..).unwrap_or_default()) {
-                        file.clips.insert(index, name);
-                    }
-                    continue;
+                b"SURF" => lwo3::read(&data[4..], file)?,
+                other => {
+                    file.notes
+                        .insert(format!("LWO3 {} form left out", id_text(other)));
                 }
-                let rest = &data[r.p..];
-                for (sub, d) in chunks(rest, false)? {
-                    let mut s = Rd::new(d);
-                    match &sub {
-                        b"STIL" => {
-                            file.clips.insert(index, s.s0()?);
-                        }
-                        b"ISEQ" => {
-                            let _digits = s.u8()?;
-                            let _flags = s.u8()?;
-                            let _offset = s.i16()?;
-                            let _reserved = s.u16()?;
-                            let start = s.i16()?;
-                            let _end = s.i16()?;
-                            let prefix = s.s0()?;
-                            let suffix = s.s0()?;
-                            file.clips
-                                .insert(index, format!("{prefix}{start:03}{suffix}"));
-                            file.notes
-                                .insert("Image sequences come in as their first picture".into());
-                        }
-                        b"XREF" => {
-                            let other = s.u32()?;
-                            if let Some(name) = file.clips.get(&other).cloned() {
-                                file.clips.insert(index, name);
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
+            },
+            b"CLIP" => read_clip(file, &mut r, kind)?,
             b"SURF" => {
                 let name = r.s0()?;
                 if kind == Flavour::Lwo3 {
@@ -586,6 +486,133 @@ fn parse_lwo2(body: &[u8], kind: Flavour, file: &mut File) -> Result<()> {
                 file.surfaces.insert(s.clone(), Surf::default());
                 file.surface_order.push(s.clone());
             }
+        }
+    }
+    Ok(())
+}
+
+fn read_polygons(file: &mut File, r: &mut Rd<'_>) -> Result<()> {
+    let kind = r.id()?;
+    let representation = match &kind {
+        b"FACE" => Some(PolygonRepresentation::Face),
+        b"PTCH" => Some(PolygonRepresentation::Subdivs),
+        b"SUBD" => Some(PolygonRepresentation::CatmullClark),
+        _ => None,
+    };
+    let layer = file.layer();
+    layer.latest.clear();
+    let Some(representation) = representation else {
+        file.notes.insert(format!(
+            "{} polygons (curves, bones, metaballs or text) left out",
+            id_text(&kind)
+        ));
+        return Ok(());
+    };
+    let count = layer.points.len();
+    let mut bad = false;
+    while !r.done() {
+        let n = usize::from(r.u16()? & 0x03FF);
+        let mut vertices = Vec::with_capacity(n);
+        for _ in 0..n {
+            let v = r.vx()?;
+            bad |= v as usize >= count;
+            vertices.push(v);
+        }
+        if bad {
+            return Err("A polygon in the LightWave object refers to a missing point".into());
+        }
+        if vertices.len() > 1 {
+            vertices[1..].reverse();
+        }
+        layer.latest.push(Some(layer.faces.len()));
+        layer.faces.push(LFace {
+            vertices,
+            kind: representation,
+            surface: None,
+            part: None,
+        });
+    }
+    Ok(())
+}
+
+fn read_map(file: &mut File, r: &mut Rd<'_>, corner: bool) -> Result<()> {
+    let kind = r.id()?;
+    let dim = usize::from(r.u16()?);
+    let name = r.s0()?;
+    if dim > 16 {
+        return Err(format!(
+            "The LightWave map '{name}' has {dim} values per point"
+        ));
+    }
+
+    let layer = file.layer();
+    let points = layer.points.len();
+    let latest = layer.latest.clone();
+    let map = layer.map(kind, name, dim);
+    if map.dim != dim {
+        return Err("Inconsistent LightWave vertex map dimensions".into());
+    }
+    while !r.done() {
+        let v = r.vx()?;
+        let poly = if corner { Some(r.vx()? as usize) } else { None };
+        let mut values = Vec::with_capacity(dim);
+        for _ in 0..dim {
+            values.push(r.f32()?);
+        }
+        if v as usize >= points {
+            continue;
+        }
+        match poly {
+            None => {
+                map.points.insert(v, values);
+            }
+            Some(p) => {
+                if let Some(&Some(face)) = latest.get(p) {
+                    map.corners.insert((v, face), values);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn read_clip(file: &mut File, r: &mut Rd<'_>, kind: Flavour) -> Result<()> {
+    let index = r.u32()?;
+    if kind == Flavour::Lwo3 {
+        // LWO3 sub-chunk sizes aren't the LWO2 ones.
+        if let Some(name) = find_still_lwo3(r.d.get(r.p..).unwrap_or_default()) {
+            file.clips.insert(index, name);
+        }
+        return Ok(());
+    }
+    let rest = &r.d[r.p..];
+    for (sub, d) in chunks(rest, false)? {
+        let mut s = Rd::new(d);
+        match &sub {
+            b"STIL" => {
+                file.clips.insert(index, s.s0()?);
+            }
+            b"ISEQ" => {
+                let _digits = s.u8()?;
+                let _flags = s.u8()?;
+                let _offset = s.i16()?;
+                let _reserved = s.u16()?;
+                let start = s.i16()?;
+                let _end = s.i16()?;
+                let prefix = s.s0()?;
+                let suffix = s.s0()?;
+                file.clips
+                    .insert(index, format!("{prefix}{start:03}{suffix}"));
+                file.notes
+                    .insert("Image sequences come in as their first picture".into());
+            }
+            b"XREF" => {
+                let other = s.u32()?;
+                if let Some(name) = file.clips.get(&other).cloned() {
+                    file.clips.insert(index, name);
+                }
+            }
+            _ => {}
         }
     }
     Ok(())
@@ -907,6 +934,10 @@ pub(super) fn add_object(
     let mut found_pictures: BTreeMap<u32, Option<PathBuf>> = BTreeMap::new();
     // Material groups, in the file's surface order.
     for name in file.surface_order.clone() {
+        if let Some(data) = file.modern.get(&name) {
+            lwo3::install(scene, &name, data, &folder, &file.colors, &mut file.notes)?;
+            continue;
+        }
         let surf = file.surfaces[&name].clone();
         surface(
             scene,
@@ -1135,6 +1166,28 @@ impl Maps<'_> {
             .collect()
     }
 
+    // A VMAD seam overrides only this polygon's corner. The same handedness
+    // change as the positions applies, without translating by the layer pivot.
+    fn add_normals(&self, mesh: &mut Mesh, map: &VMap, label: String) {
+        let rows: Vec<crate::NormalRow> = self
+            .corner_rows(map)
+            .into_iter()
+            .map(|row| {
+                row.into_iter()
+                    .map(|value| {
+                        value.and_then(|v| point(DVec3::from_slice(&v), self.turn).try_normalize())
+                    })
+                    .collect()
+            })
+            .collect();
+        if rows.iter().any(|r| r.iter().any(|v| v.is_some())) {
+            if !mesh.attributes.corner_normals.contains_key(&label) {
+                mesh.attributes.normal_map_order.push(label.clone());
+            }
+            mesh.attributes.corner_normals.insert(label, rows);
+        }
+    }
+
     /// Adds the layer's UV, weight, selection, morph and colour maps to
     /// `mesh`, with a note for everything left out.
     fn add(&self, mesh: &mut Mesh, notes: &mut BTreeSet<String>) {
@@ -1251,11 +1304,7 @@ impl Maps<'_> {
                         mesh.attributes.corner_colors.insert(label, rows);
                     }
                 }
-                b"NORM" => {
-                    notes.insert(format!(
-                        "{name}: vertex normal map '{label}' left out (normals come from smoothing)"
-                    ));
-                }
+                b"NORM" if map.dim == 3 => self.add_normals(mesh, map, label),
                 _ => {
                     notes.insert(format!("{name}: {} map '{label}' left out", id_text(kind)));
                 }
@@ -1361,7 +1410,50 @@ fn surface(
             "{name}: its vertex colour map is kept on the mesh (not yet multiplied into the material)"
         ));
     }
-    for b in s.blocks.iter().filter(|b| b.enabled) {
+    image_layers(&mut inputs, name, &s.blocks, clips, folder, found, notes);
+    let made = gltf_surface(inputs).and_then(|surface| {
+        let size = |p: &Path| {
+            crate::node_graph::picture_size(p)
+                .ok()
+                .or_else(|| (!p.is_file()).then_some((1, 1)))
+        };
+        surface_preset(name, &surface, &size)
+    });
+    match made {
+        Ok((preset, more)) => {
+            crate::preset::add_material_group(scene, &preset.scene, name)?;
+            for n in more {
+                notes.insert(format!("{name}: {n}"));
+            }
+        }
+        Err(e) => {
+            notes.insert(format!("{name}: {e}; kept its colour only"));
+            scene.materials.insert(
+                gltf_io::material_key(name).to_owned(),
+                crate::Material {
+                    color: colour,
+                    diffuse,
+                    specular: unit(s.specular),
+                    smoothing: s.smoothing > 0.,
+                    ..Default::default()
+                },
+            );
+        }
+    }
+    Ok(())
+}
+
+fn image_layers(
+    inputs: &mut BTreeMap<String, Src>,
+    name: &str,
+    blocks: &[Block],
+    clips: &BTreeMap<u32, String>,
+    folder: &Path,
+    found: &mut BTreeMap<u32, Option<PathBuf>>,
+    notes: &mut BTreeSet<String>,
+) {
+    let unit = |v: f64| v.clamp(0., 1.);
+    for b in blocks.iter().filter(|b| b.enabled) {
         let (input, scalar, invert) = match &b.channel {
             b"COLR" => ("base_color", false, false),
             b"LUMI" => ("emissive", false, false),
@@ -1453,36 +1545,6 @@ fn surface(
         };
         inputs.insert(input.into(), next);
     }
-    let made = gltf_surface(inputs).and_then(|surface| {
-        let size = |p: &Path| {
-            crate::node_graph::picture_size(p)
-                .ok()
-                .or_else(|| (!p.is_file()).then_some((1, 1)))
-        };
-        surface_preset(name, &surface, &size)
-    });
-    match made {
-        Ok((preset, more)) => {
-            crate::preset::add_material_group(scene, &preset.scene, name)?;
-            for n in more {
-                notes.insert(format!("{name}: {n}"));
-            }
-        }
-        Err(e) => {
-            notes.insert(format!("{name}: {e}; kept its colour only"));
-            scene.materials.insert(
-                gltf_io::material_key(name).to_owned(),
-                crate::Material {
-                    color: colour,
-                    diffuse,
-                    specular: unit(s.specular),
-                    smoothing: s.smoothing > 0.,
-                    ..Default::default()
-                },
-            );
-        }
-    }
-    Ok(())
 }
 
 /// Where a clip's picture is: as written, beside the object, in the

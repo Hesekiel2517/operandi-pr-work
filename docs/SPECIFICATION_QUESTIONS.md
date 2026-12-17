@@ -10962,7 +10962,10 @@ Built from the public LWO2/LWOB format documents; nothing here claims Modo parit
 - LWO-Q02 **Surface values to the material.** Base colour = COLR × DIFF; SPEC → Specular weight; GLOS → roughness 1 − GLOS; REFL → metalness; TRAN → transmission with RIND as IOR; LUMI → emission (colour × LUMI). Export inverts this (DIFF 1, so a round trip folds diffuse into the colour). *Provisional: approximate, not a renderer match.*
 - LWO-Q03 **Image layer order.** BLOKs are stacked by ordinal with the lowest at the bottom; only UV-projected IMAP layers on COLR, LUMI, SPEC, GLOS, REFL, TRAN come in. *Provisional.*
 - LWO-Q04 **Pivots.** A layer's pivot becomes the item position and points are stored relative to it (world places kept); a child's position is its pivot less its parent's. Export writes the item's world position as the pivot and bakes rotation and scale into the points. *Provisional.*
-- LWO-Q05 **LWO3.** Geometry chunks are read as LWO2's; surfaces come in by name with default settings and clips by their first still name. *Provisional: no public LWO3 document was used.*
+- LWO-Q05 **LWO3.** Layout 2025 FORM SURF imports the connected Standard or Principled node and static Scalar links. Layout 2025.0.5 saved both surface NSTA states as 1. Its renderer followed a Scalar wired to Luminous with either flag, including after saving. Follow these connections for both values. Other editors remain untested. Are all authored colours linear across project colour settings? *Provisional* — use linear values and approximate shading through OpenPBR. Keep source records as material group tags.
+- LWO-Q06 **Image nodes.** Layout 2025.0.5 prioritizes the numbered clip over inline RGB and alpha settings. How should project defaults and custom profiles transfer? *Provisional.* Support linear and sRGB overrides with approximate gamma. Assume ordinary colour stills use sRGB and data uses linear.
+- LWO-Q07 **Surface detail.** Do slopes and tangents match across renderers? *Provisional.* Keep static strengths, scale bump from native default height and use tangent-space normals.
+- LWO-Q08 **UV space.** Layout 2025.0.5 ignored spatial position and rotation under UV projection. Is there a portable editable UV transform? *Provisional.* Preserve dormant controls and bake rotation after repeat into a separate UV map.
 
 ## LightWave LWS scene export and import (no spec; 2026-11-30, branch lws-scenes, provisional)
 
@@ -12179,6 +12182,34 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
   component mode ("The selected mesh is empty"). Select Effector also
   switches to Items mode. What the reference's transform keys do with a
   deformer row picked is not measured.
+
+## Effectors, one pattern for every kind (EFX spec 2026-12-16, MOL)
+
+- EFX-01..03 built for Transform, Rotation, Bend, Twist and Magnet: the
+  effector item holds its kind, its own Enable and every shaping setting
+  (native version 141); the operator's form is its Influence only (no
+  effector picker, no Select Effector button: its Mesh Ops row selects it).
+  Settings given to a step by name (older files, `meshop.set`) wait in
+  its `effectorSettings` value and move onto the effector at open and
+  after each edit. Settings are effector channels (`effector.angle`); a
+  mesh's old `op<id>.angle` channel reads and writes the effector's, so
+  older keys and links keep working.
+- EFX-L1 (provisional): Lattice keeps Divisions and Strength on its
+  operator (EFX-Q1 open; its control locators are remade from them).
+- EFX-L2 (provisional): Strength (Operandi's own, no row in EFX-03) moves
+  to the effector and shows there only while it isn't 100%.
+- EFX-L3 (provisional): two steps that linked one effector with different
+  settings (only possible on 2026-12-16 builds) open with the later
+  step's.
+- Not built: the operator's Interpolation (EFX-Q5 open) and Use World
+  Transform (its effect isn't measured); Deformation Mode stays in the
+  effector's own section rather than in its Transform section.
+- MOL-01..06, MOL-10/11: the Mesh Ops list has the mesh row on top, ops
+  one level in; an effector's operator reads "Bend (Full Mesh)" (the
+  suffix dimmed, while Influence is Entire Mesh); opened, an Effector
+  group row holds the effector's row (eye, selected when it is).
+  Operators are no longer listed in the Items list (#162 is undone);
+  the mesh keeps its gear. MOL-Q1..Q5 not built.
 
 ## Mesh op inputs (meshops full pass 2026-12-16, GAPS G4/G5, MFP-11/12)
 
