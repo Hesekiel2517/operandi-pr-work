@@ -568,8 +568,15 @@ fn paint_ports(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canv
         if let (Some(colour), StubRing::AroundPort { extra }) = (ring_at(geo, p, &r), p.stub_ring) {
             painter.circle_stroke(at, radius + extra, Stroke::new(STUB_WIDTH, colour));
         }
-        let filled = !p.hollow_unwired || geo.port_dot(&r).is_some_and(|d| d.wired);
-        paint_dot(painter, at, radius, port.shape, port.colour, filled);
+        let wired = geo.port_dot(&r).is_some_and(|d| d.wired);
+        let filled = !p.hollow_unwired || wired;
+        // A wired input is drawn taken, as on compact boxes.
+        let taken = wired && port.side == Side::Input;
+        let fill = if taken { b.look.text } else { port.colour };
+        paint_dot(painter, at, radius, port.shape, fill, filled);
+        if taken {
+            paint_dot(painter, at, radius, port.shape, port.colour, false);
+        }
         // A frame's names sit in its banks (paint_banks).
         let (Some(label), Some(size), false) =
             (port.label.as_ref(), label_size, b.display == Display::Frame)

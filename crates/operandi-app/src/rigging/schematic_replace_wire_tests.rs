@@ -122,3 +122,40 @@ fn a_drop_on_a_taken_input_waits_for_the_answer() {
     assert!(rig.s.a.schematic.replace.is_some());
     assert_eq!(into(&rig, &piece, "A"), [(a, "pos.X".into())]);
 }
+
+#[test]
+fn an_input_wired_from_another_page_is_taken_here_too() {
+    let mut rig = Rig::new();
+    let (a, c) = (rig.item(0), rig.item(2));
+    // A second page with only the driven item: its scl.Z wire (a link
+    // from an item on no page here) shows as a stub.
+    rig.s.a.execute(&format!(
+        "operandi.rig.workspaceAdd name:Second place:{c}@0/0"
+    ));
+    let scene = &rig.s.a.editor.scene;
+    let second = scene.animation.rig.workspaces[1].id;
+    let mut view = schematic_pages::page(scene, PageId::Saved(second), &Default::default());
+    assert!(view.stubs.iter().any(|s| s.node == c && s.port == "scl.Z"));
+    // Let a wire from the first item (placed on this page) go on it.
+    let a_node = schematic_pages::page(
+        scene,
+        PageId::Saved(scene.animation.rig.workspaces[0].id),
+        &Default::default(),
+    )
+    .schematic
+    .nodes
+    .into_iter()
+    .find(|n| n.key == a)
+    .unwrap();
+    view.schematic.nodes.push(a_node);
+    let mut lines = vec![];
+    rig.s
+        .a
+        .schematic_drop(&view.schematic, &a, "pos.X", &c, "scl.Z", None, &mut lines);
+    assert!(
+        lines.is_empty(),
+        "nothing runs before the answer: {lines:?}"
+    );
+    let ask = rig.s.a.schematic.replace.clone().expect("asks first");
+    assert!(ask.message.contains("scl.Z"), "{}", ask.message);
+}

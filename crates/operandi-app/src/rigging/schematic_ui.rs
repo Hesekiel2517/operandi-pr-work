@@ -1230,7 +1230,7 @@ impl Operandi {
         }
         match connect_line(model, from, from_port, to, to_port) {
             Ok(line) => {
-                self.schematic_connect_checked(model, (from, from_port), (to, to_port), line, lines)
+                self.schematic_connect_checked((from, from_port), (to, to_port), line, lines)
             }
             Err(e) => self.status = e,
         }

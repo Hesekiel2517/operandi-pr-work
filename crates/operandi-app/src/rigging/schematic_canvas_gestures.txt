@@ -46,8 +46,7 @@
   piece at Some(("320.00", "46.00")), zoom Some("1.0000")
   the channel picker is open
 ## drag from an output onto a node's input wires a link
-  frame 4: operandi.rig.linkAdd driven:3:scl.Z driver:1:pos.X (refused)
-  status "scl.Z is already driven", item Some(3), lit nodes 1, lit wires 0, Delete Wire false
+  status "Ready", item Some(3), lit nodes 1, lit wires 0, Delete Wire false
   piece at Some(("320.00", "46.00")), zoom Some("1.0000")
 ## drag from an output onto another output does nothing
   status "Ready", item Some(3), lit nodes 1, lit wires 0, Delete Wire false

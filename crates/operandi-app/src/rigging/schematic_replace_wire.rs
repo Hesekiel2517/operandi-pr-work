@@ -2,7 +2,7 @@
 //! input that already has one asks first: OK replaces the old wire with
 //! the new one in one undo step, Cancel keeps the old one (UIC-97).
 
-use operandi_core::rig_schematic::{Schematic, Wire};
+use operandi_core::rig_schematic::{self, Schematic, Wire};
 
 use super::schematic_delete::wire_selection;
 use super::schematic_select::{folded, unwire_line};
@@ -68,16 +68,18 @@ pub(crate) fn check(
 }
 
 impl Operandi {
-    /// Runs `line` unless the input is taken; then asks first.
+    /// Runs `line` unless the input is taken; then asks first. The whole
+    /// rig is checked, not only this page: an input wired from a node on
+    /// another page (drawn as a stub here) is taken too.
     pub(super) fn schematic_connect_checked(
         &mut self,
-        model: &Schematic,
         from: (&str, &str),
         to: (&str, &str),
         line: String,
         lines: &mut Vec<String>,
     ) {
-        match check(model, from, to, line) {
+        let rig = rig_schematic::build(&self.editor.scene);
+        match check(&rig, from, to, line) {
             None => self.status = "Those ports are already wired".into(),
             Some(Ok(line)) => lines.push(line),
             Some(Err(ask)) => self.schematic.replace = Some(ask),
