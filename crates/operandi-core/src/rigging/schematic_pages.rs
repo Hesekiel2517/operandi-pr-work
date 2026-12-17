@@ -829,13 +829,13 @@ fn schematic_arrange(e: &mut Editor, a: &Args, m: &Metrics) -> Result<(), String
     if !pins.is_empty() {
         let compact = matches!(a.get("compact"), Some(Value::Bool(true)))
             || matches!(a.get("compact"), Some(Value::String(v)) if v == "true");
+        let vertical = matches!(a.get("vertical"), Some(Value::Bool(true)))
+            || matches!(a.get("vertical"), Some(Value::String(v)) if v == "true");
         let size = |k: &str| match view.schematic.nodes.iter().find(|n| n.key == k) {
-            Some(n) if compact => schematic_layout::compact_size(n),
+            Some(n) if compact => schematic_layout::compact_size(n, vertical),
             Some(n) => [m.node_w, m.height(n)],
             None => [m.node_w, m.head_h + m.row_h],
         };
-        let vertical = matches!(a.get("vertical"), Some(Value::Bool(true)))
-            || matches!(a.get("vertical"), Some(Value::String(v)) if v == "true");
         let gap = a
             .get("safeZone")
             .and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))

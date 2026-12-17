@@ -479,6 +479,7 @@ impl Operandi {
             compact: self.ui_preferences.graph_compact,
             expanded: self.schematic.expanded.as_deref(),
             metrics: &metrics,
+            vertical: self.ui_preferences.rig_vertical,
         };
         let mut built = rig_model(ui, &look, view, &lit);
         self.schematic_box_marks(page, view, &mut built.model);

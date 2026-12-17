@@ -168,7 +168,11 @@ sizes are *provisional* and belong to the theme, not to this page.
 - **NG-91** All **expanded** nodes share one **width**, wide enough for a
   label and a value cell; a node grows taller, never wider, as it gains
   rows (in vertical orientation, it's their height that's shared). Compact
-  nodes are as wide as their name, within a minimum and maximum.
+  nodes are as wide as their name, within a minimum and maximum, and only
+  the side across the flow grows with their ports (Sylvain, 2026-12-17):
+  flowing right, every compact node is as wide as its name and grows
+  taller with its ports; flowing down, every compact node has the same
+  height and grows wider with its ports.
   *Provisional:* 180 canvas units (today 170 on the rig, 190 on the board),
   header 22 (+14 with a detail line), rows 18.
 - **NG-92** **Header tint by family.** The header carries a thin strip in
