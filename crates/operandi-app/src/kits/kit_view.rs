@@ -349,9 +349,13 @@ impl Operandi {
         if area.is_positive() && view.decl.stack.is_some() {
             self.kit_stack(ui, key, view, area, &mut run);
         } else if area.is_positive() {
-            let (texture, problem) = match &image_path {
-                Some(path) => crate::kit_ui::picture(ui.ctx(), path),
-                None => (
+            // A shared frame when there is one; the picture file otherwise
+            // (not even loaded meanwhile).
+            let shared = shared_picture(ui, view, area, &state);
+            let (texture, problem) = match (&shared, &image_path) {
+                (Some(_), _) => (None, None),
+                (None, Some(path)) => crate::kit_ui::picture(ui.ctx(), path),
+                (None, None) => (
                     None,
                     Some(format!(
                         "{} isn't a folder on this computer",
@@ -364,9 +368,16 @@ impl Operandi {
                 egui::Id::new(("kit-view", key)),
                 egui::Sense::click_and_drag(),
             );
-            if let Some(tex) = texture {
+            let picture = shared.or_else(|| {
+                texture.map(|tex| Picture {
+                    size: tex.size(),
+                    tex,
+                    part: WHOLE,
+                })
+            });
+            if let Some(picture) = picture {
                 let steps = self.kit_view_navigation(ui, &response, view, &mut state);
-                interact_with_picture(ui, response, area, &tex, view, &mut state, &mut run);
+                interact_with_picture(ui, response, area, &picture, view, &mut state, &mut run);
                 self.kit_view_navigate(&steps, area);
             } else {
                 ui.painter_at(area).text(
@@ -629,17 +640,68 @@ impl Operandi {
     }
 }
 
+/// The whole picture, in fractions of it.
+const WHOLE: egui::Rect = egui::Rect::from_min_max(egui::pos2(0., 0.), egui::pos2(1., 1.));
+
+/// What the view draws: a texture holding `part` (fractions, from the top
+/// left) of a picture of `size` pixels. A picture file's texture holds all
+/// of it; a shared frame's only the part on screen, at screen resolution.
+pub(crate) struct Picture {
+    pub tex: egui::TextureHandle,
+    pub size: [usize; 2],
+    pub part: egui::Rect,
+}
+
+/// The view's shared frame (`shared`), when it has one to show: sampled
+/// to the part of it the view shows, at the screen's pixels.
+fn shared_picture(
+    ui: &egui::Ui,
+    view: &KitView,
+    area: egui::Rect,
+    state: &ViewState,
+) -> Option<Picture> {
+    let path = operandi_core::kit_manifest::expand_folder(view.decl.shared.as_deref()?)?;
+    if let Some(key) = &view.decl.shared_on
+        && !info_true(info_doc(view).as_ref(), key)
+    {
+        return None;
+    }
+    let ppp = ui.ctx().pixels_per_point();
+    let max_side = ui.ctx().input(|i| i.max_texture_side);
+    let (tex, size, part) = crate::kits::kit_shared_frame::picture(ui.ctx(), &path, |size| {
+        let pic = picture_rect(area, size, state);
+        let seen = pic.intersect(area);
+        if !seen.is_positive() || !pic.is_positive() {
+            return (WHOLE, [1, 1]);
+        }
+        let part = egui::Rect::from_min_max(
+            egui::pos2(
+                (seen.left() - pic.left()) / pic.width(),
+                (seen.top() - pic.top()) / pic.height(),
+            ),
+            egui::pos2(
+                (seen.right() - pic.left()) / pic.width(),
+                (seen.bottom() - pic.top()) / pic.height(),
+            ),
+        );
+        let out =
+            crate::kits::kit_shared_frame::sample_size(size, part, seen.size() * ppp, max_side);
+        (part, out)
+    })?;
+    Some(Picture { tex, size, part })
+}
+
 /// Pan, zoom, pick and draw the region within the picture area.
 fn interact_with_picture(
     ui: &egui::Ui,
     response: egui::Response,
     area: egui::Rect,
-    tex: &egui::TextureHandle,
+    picture: &Picture,
     view: &KitView,
     state: &mut ViewState,
     run: &mut Vec<String>,
 ) {
-    let size = tex.size();
+    let size = picture.size;
     // A navigation drag (`navigate`) moves the 3D view, not the picture.
     let navigating = state.nav.is_some();
     // Zoom about the pointer with the wheel; pan with the middle
@@ -728,18 +790,18 @@ fn interact_with_picture(
         }
     }
     let painter = ui.painter_at(area);
-    painter.image(
-        tex.id(),
-        pic,
-        egui::Rect::from_min_max(egui::pos2(0., 0.), egui::pos2(1., 1.)),
-        egui::Color32::WHITE,
-    );
     let to_screen = |f: egui::Pos2| {
         egui::pos2(
             pic.left() + f.x * pic.width(),
             pic.top() + f.y * pic.height(),
         )
     };
+    painter.image(
+        picture.tex.id(),
+        egui::Rect::from_min_max(to_screen(picture.part.min), to_screen(picture.part.max)),
+        WHOLE,
+        egui::Color32::WHITE,
+    );
     let outline = |r: egui::Rect| {
         painter.rect_stroke(
             egui::Rect::from_min_max(to_screen(r.min), to_screen(r.max)),

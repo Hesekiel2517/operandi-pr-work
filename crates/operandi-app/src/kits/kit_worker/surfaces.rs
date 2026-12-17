@@ -298,6 +298,8 @@ fn register_widget(
             choices: Vec::new(),
             settings_below: false,
             navigate: false,
+            shared: None,
+            shared_on: None,
         }],
     );
     Ok(())
