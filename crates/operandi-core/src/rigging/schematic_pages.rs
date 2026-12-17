@@ -311,7 +311,7 @@ pub fn page_with_drivers(scene: &Scene, id: PageId, m: &Metrics, catalog: &Catal
 /// (`before`, NG-212d). `page` is every node on the page.
 fn block(
     scene: &Scene,
-    (keys, page): (&BTreeSet<String>, &BTreeSet<String>),
+    (keys, page, vertical): (&BTreeSet<String>, &BTreeSet<String>, bool),
     keep: &BTreeMap<String, [f32; 2]>,
     m: &Metrics,
     (before, centre): (&Places, Option<&Places>),
@@ -335,7 +335,7 @@ fn block(
         (left, bottom + m.group_gap)
     };
     let mut out = Vec::new();
-    for lot in graph_group_arrange::lots(scene, &s, page, keys, m) {
+    for lot in graph_group_arrange::lots((scene, &s), page, keys, m, vertical) {
         let mut placed: Vec<(String, [f32; 2])> = lot.places.into_iter().collect();
         if lot.group.is_some() {
             recentre(&mut placed, before);
@@ -378,7 +378,10 @@ fn laid_out(
 ) -> Vec<(String, [f32; 2])> {
     let page: BTreeSet<String> = before.keys().cloned().collect();
     let centre = a.contains_key("nodes").then_some(before);
-    block(scene, (keys, &page), keep, m, (before, centre))
+    // Down the page when the flow runs down (NG-212, NG-71).
+    let vertical = matches!(a.get("vertical"), Some(Value::Bool(true)))
+        || matches!(a.get("vertical"), Some(Value::String(v)) if v == "true");
+    block(scene, (keys, &page, vertical), keep, m, (before, centre))
 }
 
 /// Shifts `arranged` so its middle sits where those nodes' middle was.
@@ -399,7 +402,7 @@ pub fn arranged(scene: &Scene, keys: &[String], m: &Metrics) -> Vec<(String, [f3
     let keys: BTreeSet<String> = keys.iter().cloned().collect();
     block(
         scene,
-        (&keys, &keys),
+        (&keys, &keys, false),
         &BTreeMap::new(),
         m,
         (&BTreeMap::new(), None),
@@ -580,7 +583,13 @@ fn schematic_channels(e: &mut Editor, a: &Args, m: &Metrics) -> Result<(), Strin
                 .map(|n| (n.key.clone(), [n.x, n.y]))
                 .collect();
             let set: BTreeSet<String> = new.iter().cloned().collect();
-            block(&e.scene, (&set, &set), &keep, m, (&BTreeMap::new(), None))
+            block(
+                &e.scene,
+                (&set, &set, false),
+                &keep,
+                m,
+                (&BTreeMap::new(), None),
+            )
         }
     };
     // NG-177: a dropped channel is mapped on its item's node, as an output
@@ -696,7 +705,13 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>, Stri
                     .map(|n| (n.key.clone(), [n.x, n.y]))
                     .chain(placed.iter().cloned())
                     .collect();
-                let arranged = block(&e.scene, (&new, &new), &keep, &m, (&BTreeMap::new(), None));
+                let arranged = block(
+                    &e.scene,
+                    (&new, &new, false),
+                    &keep,
+                    &m,
+                    (&BTreeMap::new(), None),
+                );
                 e.anim_step("Add to Workspace", |e| {
                     let w = workspace_mut(&mut e.scene, ws);
                     let a = put(w, &placed, pinned);

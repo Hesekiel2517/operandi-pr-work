@@ -438,7 +438,7 @@ fn ng212c_arrange_lays_a_group_out_as_one_block_its_frame_size() {
     );
     let r = rects(&e, ws);
     let model = rig_schematic::build(&e.scene);
-    let room = room(&e.scene, &model, id);
+    let room = room(&e.scene, &model, id, false);
     let (mb, ml) = (r[&b], r[&l2]);
     let frame = [
         mb[0].min(ml[0]) - room.left,
@@ -501,4 +501,54 @@ fn ng212d_chosen_members_of_a_group_not_wholly_chosen_stay_inside_it() {
         "in place: {m0:?} {m1:?}"
     );
     assert!(after[&b][2] <= after[&l2][0], "laid out by flow");
+}
+
+#[test]
+fn ng212_arrange_with_vertical_lays_the_flow_top_to_bottom_groups_as_blocks() {
+    use operandi_core::rigging::graph_group_arrange::room;
+    let mut e = Editor::default();
+    let [a, b, c, l1, l2] = chain(&mut e);
+    ok(
+        &mut e,
+        &format!(
+            "operandi.rig.workspaceAdd name:Main place:{{{a}@0/0,{b}@0/0,{c}@0/0,{l1}@0/0,{l2}@0/0}}"
+        ),
+    );
+    let ws = e.scene.animation.rig.workspaces[0].id;
+    ok(
+        &mut e,
+        &format!("operandi.graph.group nodes:{b},{l2} name:Mid"),
+    );
+    let id = e.scene.animation.rig.graph_groups[0].id;
+    ok(
+        &mut e,
+        &format!(
+            "operandi.rig.schematicArrange workspace:{ws} nodes:{{{a},{b},{c},{l1},{l2}}} vertical:true"
+        ),
+    );
+    let r = rects(&e, ws);
+    let model = rig_schematic::build(&e.scene);
+    // Along the flow (down the page): above the members the title band
+    // and the input bank, below them the output bank.
+    let room = room(&e.scene, &model, id, true);
+    let (mb, ml) = (r[&b], r[&l2]);
+    let frame = [
+        mb[0].min(ml[0]) - room.top,
+        mb[1].min(ml[1]) - room.left,
+        mb[2].max(ml[2]) + room.bottom,
+        mb[3].max(ml[3]) + room.right,
+    ];
+    let overlaps =
+        |p: [f32; 4], q: [f32; 4]| p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3];
+    for k in [&a, &l1, &c] {
+        assert!(
+            !overlaps(r[k], frame),
+            "{k} {:?} clear of the frame {frame:?}",
+            r[k]
+        );
+    }
+    assert!(r[&a][3] <= r[&l1][1], "a above l1");
+    assert!(r[&l1][3] <= frame[1], "l1 above the block");
+    assert!(mb[3] <= ml[1], "b above l2 inside");
+    assert!(frame[3] <= r[&c][1], "c below the block");
 }

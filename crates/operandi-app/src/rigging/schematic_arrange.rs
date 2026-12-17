@@ -55,8 +55,14 @@ impl Operandi {
     pub(super) fn schematic_arrange_line(&mut self, view: &PageView) -> Option<String> {
         match self.schematic_arrange_keys(view) {
             Ok(keys) if keys.len() > 1 => Some(format!(
-                "operandi.rig.schematicArrange workspace:{{ws}} nodes:{{{}}}",
-                keys.join(",")
+                "operandi.rig.schematicArrange workspace:{{ws}} nodes:{{{}}}{}",
+                keys.join(","),
+                // Down the page when the flow runs down (NG-212).
+                if self.ui_preferences.rig_vertical {
+                    " vertical:true"
+                } else {
+                    ""
+                }
             )),
             Ok(_) => {
                 self.schematic.note = Some("Nothing to arrange on this page".into());

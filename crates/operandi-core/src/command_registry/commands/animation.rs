@@ -573,10 +573,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.rig.schematic"),
     script("operandi.rig.schematicArrange", Items, "Arranges a Schematic workspace's nodes by data flow (SC-60): nodes moved by hand stay put unless named.")
         .on_editor(
-            "Lay out a workspace's nodes left to right by data flow, ordered to cut wire crossings, one undo step. With nodes, just those (even hand-placed ones); without, every node not moved by hand since the last Arrange, placed below the hand-placed ones.",
+            "Lay out a workspace's nodes left to right (or top to bottom with vertical:true) by data flow, ordered to cut wire crossings, one undo step. With nodes, just those (even hand-placed ones); without, every node not moved by hand since the last Arrange, placed below the hand-placed ones.",
             &[
             jreq("workspace", "integer", "The workspace id (operandi.rig.workspaces)."),
             jopt("nodes", "string", "Node keys to arrange, comma-separated (item:<id>, piece:<id>)."),
+            jopt("vertical", "boolean", "Lay the nodes out top to bottom, for a Schematic whose flow runs down (NG-212); groups go as blocks either way (NG-212c)."),
         ],
             crate::schematic_pages::run,
         )

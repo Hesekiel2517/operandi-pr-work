@@ -35,14 +35,18 @@ pub const PORT_STEP: f32 = 20.;
 /// one to drop a wire on (Sylvain, 2026-12-16), in page units.
 pub const BANK_MIN: f32 = 20.;
 
-/// The room an open frame takes round its members' box, in page units.
+/// The room an open frame takes round its members' box, in page units,
+/// laid along the flow: `left` and `right` upstream and downstream,
+/// `top` and `bottom` across it (on the page when the flow runs down,
+/// `left` is the room above the members).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Room {
     pub left: f32,
     pub top: f32,
     pub right: f32,
     pub bottom: f32,
-    /// The frame's least height, for the busier bank's ports.
+    /// The frame's least size across the flow, for the busier bank's
+    /// ports.
     pub min_h: f32,
 }
 
@@ -76,17 +80,31 @@ pub fn bank_room(set: &[PortView]) -> f32 {
     if set.is_empty() { MARGIN } else { BANK_ROOM }
 }
 
-/// Group `id`'s open frame room, with data flowing left to right (the
-/// way Arrange lays nodes out).
-pub fn room(scene: &Scene, model: &Schematic, id: u64) -> Room {
+/// Group `id`'s open frame room along the flow (NG-127e): left to right,
+/// or top to bottom when `vertical` (the title band then sits upstream).
+pub fn room(scene: &Scene, model: &Schematic, id: u64, vertical: bool) -> Room {
     let p = graph_groups::ports(scene, model, id);
-    let need = p.inputs.len().max(p.outputs.len()) as f32 * bank_step(&p, false);
-    Room {
-        left: bank_depth(&p.inputs, false) + bank_room(&p.inputs),
-        top: HEADER_H + MARGIN,
-        right: bank_depth(&p.outputs, false) + bank_room(&p.outputs),
-        bottom: MARGIN,
-        min_h: HEADER_H + need + 2. * MARGIN,
+    let need = p.inputs.len().max(p.outputs.len()) as f32 * bank_step(&p, vertical);
+    let (din, dout) = (
+        bank_depth(&p.inputs, vertical) + bank_room(&p.inputs),
+        bank_depth(&p.outputs, vertical) + bank_room(&p.outputs),
+    );
+    if vertical {
+        Room {
+            left: HEADER_H + din,
+            top: MARGIN,
+            right: dout,
+            bottom: MARGIN,
+            min_h: need,
+        }
+    } else {
+        Room {
+            left: din,
+            top: HEADER_H + MARGIN,
+            right: dout,
+            bottom: MARGIN,
+            min_h: HEADER_H + need + 2. * MARGIN,
+        }
     }
 }
 
@@ -97,6 +115,25 @@ struct Ctx<'a> {
     m: &'a Metrics,
     /// Every node on the page being arranged.
     keys: &'a BTreeSet<String>,
+    /// The flow runs down the page: laid out along it, then turned.
+    vertical: bool,
+}
+
+impl Ctx<'_> {
+    /// Node `key`'s size along the flow and across it.
+    fn node_size(&self, key: &str) -> [f32; 2] {
+        let h = self
+            .model
+            .nodes
+            .iter()
+            .find(|n| n.key == key)
+            .map_or(self.m.head_h + self.m.row_h + 6., |n| self.m.height(n));
+        if self.vertical {
+            [h, self.m.node_w]
+        } else {
+            [self.m.node_w, h]
+        }
+    }
 }
 
 /// A laid-out inside: each node's place from the box's top-left, and the
@@ -185,16 +222,23 @@ fn lay_out(c: &Ctx, units: &BTreeSet<String>, edges: bool) -> Inside {
             Some(id) => {
                 let inner: BTreeSet<String> = direct_units(c, id);
                 let inside = lay_out(c, &inner, true);
-                let r = room(c.scene, c.model, id);
+                let r = room(c.scene, c.model, id, c.vertical);
                 let h = (inside.size[1] + r.top + r.bottom).max(r.min_h);
                 sizes.insert(u.clone(), [inside.size[0] + r.left + r.right, h]);
                 s.nodes.push(stand_in(u.clone()));
                 insides.insert(u.clone(), (inside, r));
             }
-            None => match c.model.nodes.iter().find(|n| &n.key == u) {
-                Some(n) => s.nodes.push(n.clone()),
-                None => s.nodes.push(stand_in(u.clone())),
-            },
+            None => {
+                match c.model.nodes.iter().find(|n| &n.key == u) {
+                    Some(n) => s.nodes.push(n.clone()),
+                    None => s.nodes.push(stand_in(u.clone())),
+                }
+                // Down the page a node's length along the flow is its
+                // height, and its wires leave its middle.
+                if c.vertical {
+                    sizes.insert(u.clone(), c.node_size(u));
+                }
+            }
         }
     }
     let way = |key: &str, s: &mut Schematic, sizes: &mut BTreeMap<String, [f32; 2]>| {
@@ -248,18 +292,7 @@ fn normalise(
     places: &mut BTreeMap<String, [f32; 2]>,
     sizes: &BTreeMap<String, [f32; 2]>,
 ) -> [f32; 2] {
-    let size_of = |k: &str| match sizes.get(k) {
-        Some(s) => *s,
-        None => {
-            let h = c
-                .model
-                .nodes
-                .iter()
-                .find(|n| n.key == k)
-                .map_or(c.m.head_h + c.m.row_h + 6., |n| c.m.height(n));
-            [c.m.node_w, h]
-        }
-    };
+    let size_of = |k: &str| sizes.get(k).copied().unwrap_or_else(|| c.node_size(k));
     let mut lo = [f32::MAX; 2];
     let mut hi = [f32::MIN; 2];
     for (k, p) in places.iter() {
@@ -304,19 +337,21 @@ pub struct Lot {
 /// `chosen` laid out with their groups as blocks (NG-212c). Groups whose
 /// nodes on the page are all chosen go as blocks; chosen members of a
 /// group that isn't are laid out inside it, as their own lot (NG-212d).
-/// `page` is every node on the page.
+/// `page` is every node on the page. With `vertical` the flow runs down
+/// the page.
 pub fn lots(
-    scene: &Scene,
-    model: &Schematic,
+    (scene, model): (&Scene, &Schematic),
     page: &BTreeSet<String>,
     chosen: &BTreeSet<String>,
     m: &Metrics,
+    vertical: bool,
 ) -> Vec<Lot> {
     let c = Ctx {
         scene,
         model,
         m,
         keys: page,
+        vertical,
     };
     let mut by_group: BTreeMap<Option<u64>, BTreeSet<String>> = BTreeMap::new();
     for k in chosen {
@@ -325,9 +360,14 @@ pub fn lots(
     }
     by_group
         .into_iter()
-        .map(|(group, units)| Lot {
-            group,
-            places: lay_out(&c, &units, group.is_some()).places,
+        .map(|(group, units)| {
+            let mut places = lay_out(&c, &units, group.is_some()).places;
+            if vertical {
+                for p in places.values_mut() {
+                    *p = [p[1], p[0]];
+                }
+            }
+            Lot { group, places }
         })
         .collect()
 }

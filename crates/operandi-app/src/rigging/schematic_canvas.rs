@@ -648,9 +648,20 @@ impl Operandi {
         }
         // Room for the port bars along the edges (NG-126).
         if let Some(g) = inside {
-            let r = operandi_core::rigging::graph_group_arrange::room(scene, &view.schematic, g);
-            bounds.min.x -= r.left;
-            bounds.max.x += r.right;
+            let vertical = self.ui_preferences.rig_vertical;
+            let r = operandi_core::rigging::graph_group_arrange::room(
+                scene,
+                &view.schematic,
+                g,
+                vertical,
+            );
+            if vertical {
+                bounds.min.y -= r.left;
+                bounds.max.y += r.right;
+            } else {
+                bounds.min.x -= r.left;
+                bounds.max.x += r.right;
+            }
         }
         bounds
     }
