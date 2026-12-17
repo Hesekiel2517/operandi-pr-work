@@ -225,7 +225,15 @@
               "ctrl": "operandi.uv.preset uv.alignDown options"
             },
             "icon": "uv-align-down"
-          },
+          }
+        ],
+        "icons": "both"
+      }
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "controls": [
           {
             "command": "operandi.uv.preset uv.alignLeft",
             "label": "Align Left",
@@ -251,7 +259,7 @@
             "icon": "uv-align-right"
           }
         ],
-        "icons": "icon"
+        "icons": "both"
       }
     },
     {
@@ -272,7 +280,15 @@
             "label": "Quick U",
             "tooltip": "Quick Align Horizontal · the first selected edge along U",
             "icon": "uv-quick-u"
-          },
+          }
+        ],
+        "icons": "both"
+      }
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "controls": [
           {
             "command": "operandi.uv.quickAlign mode:vertical",
             "label": "Quick V",
@@ -280,7 +296,7 @@
             "icon": "uv-quick-v"
           }
         ],
-        "icons": "icon"
+        "icons": "both"
       }
     },
     {
@@ -493,7 +509,15 @@
               "ctrl": "operandi.uv.dialog sew"
             },
             "icon": "uv-sew"
-          },
+          }
+        ],
+        "icons": "both"
+      }
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "controls": [
           {
             "command": "operandi.uv.moveSew",
             "label": "Move and Sew",
@@ -506,7 +530,7 @@
             "icon": "uv-move-sew"
           }
         ],
-        "icons": "icon"
+        "icons": "both"
       }
     },
     {
@@ -528,7 +552,15 @@
             "label": "Sym U",
             "tooltip": "UV Symmetry U · edits in the UV view mirror across the U line at Center",
             "icon": "uv-sym-u"
-          },
+          }
+        ],
+        "icons": "both"
+      }
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "controls": [
           {
             "command": "operandi.uv.symmetry axis:v",
             "label": "Sym V",
@@ -536,7 +568,7 @@
             "icon": "uv-sym-v"
           }
         ],
-        "icons": "icon"
+        "icons": "both"
       }
     },
     {
@@ -556,7 +588,7 @@
             "icon": "uv-sym-center"
           }
         ],
-        "icons": "icon"
+        "icons": "both"
       }
     },
     {
