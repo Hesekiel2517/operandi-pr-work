@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1531 of them: 1095 script commands (dotted names such as `poly.flip`) and 436 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1532 of them: 1096 script commands (dotted names such as `poly.flip`) and 436 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -1691,6 +1691,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.bench.orbit [frames:int=360]` | Viewport speed benchmark: orbits for some frames. Needs the window. | `operandi.bench.orbit` |
 | `operandi.debug.memory` | Memory readout: where this process's memory goes, by category. Needs the window. | `operandi.debug.memory` |
 | `operandi.mcp.bridge [on:bool]` | Turns the MCP bridge (scripting from outside the app) on or off; bare toggles. macOS, Linux and Windows. Needs the window. | `operandi.mcp.bridge` |
+| `operandi.mcp.copySetup` | Turns the MCP bridge on, points the MCP helper launcher in your home folder (.operandi/bin) at this copy of Operandi, and copies the setup an AI app needs to the clipboard. macOS, Linux and Windows. Needs the window. | `operandi.mcp.copySetup` |
 | `operandi.python.console [open:toggle\|true\|false]` | Shows or hides the Script Console. Needs the window. | `operandi.python.console` |
 | `operandi.python.run [code:text] [file:path]` | Runs Python: code:{...} or file:&lt;path.py>. The script is one undo step; its output goes to the Script Console. Needs the window. | `operandi.python.run code:{print(1 + 1)}` |
 | `operandi.python.runScript` | Run Script…: chooses a .py file (starting in the Scripts folder) and runs it. Needs the window. | `operandi.python.runScript` |

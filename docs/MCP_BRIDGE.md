@@ -71,9 +71,37 @@ The app answers the same messages against the scene on screen. Two ways in:
 claude mcp add operandi-live -- /path/to/target/debug/operandi-mcp --attach
 ```
 
+**Without building anything** (2026-12-17): the app is its own helper.
+`Operandi --mcp-attach [N | SOCKET]` and `Operandi --mcp-list` do what
+`operandi-mcp --attach` / `--list` do (`operandi_mcp::client`), and open no
+window. Release and test builds ship no `operandi-mcp`, so this is the way
+in for testers. Because a test build's folder is named after its commit,
+the app keeps one launcher at a fixed path, `~/.operandi/bin/operandi-mcp`
+(Windows: `%USERPROFILE%\.operandi\bin\operandi-mcp.cmd`, started as
+`cmd /c <path>`; `OPERANDI_MCP_LAUNCHER_DIR` moves it), that runs the app
+that wrote it last with `--mcp-attach`. Every copy rewrites it when its
+bridge turns on, so an AI app set up once keeps working with each new
+build. On Linux the launcher names the AppImage file (`$APPIMAGE`), not
+its per-launch mount. A macOS app running translocated (opened from
+Downloads without being moved) is refused, since its path vanishes.
+
+**Window > Copy MCP Setup** (`operandi.mcp.copySetup`) turns the bridge on,
+refreshes the launcher, and copies the `mcpServers` JSON for it
+(`operandi_mcp::client_setup`). Guide: docs/guide/src/scripting/ai-apps.md.
+
+```bash
+# What Copy MCP Setup points at; for a terminal client:
+claude mcp add operandi -- ~/.operandi/bin/operandi-mcp
+codex mcp add operandi -- ~/.operandi/bin/operandi-mcp
+```
+
 - **Default:** on in development/QA builds (including `scripts/bundle-dev.sh`
   bundles), off in packaged release builds (`OPERANDI_MILESTONE1_PACKAGE=1`).
-  `OPERANDI_MCP=1` or `OPERANDI_MCP=0` at launch overrides either. An
+  Once the person switches it on or off in the menu (or with Copy MCP
+  Setup), that choice is kept in `mcp-bridge.txt` in the data folder and
+  wins over the build's default at every later launch, in any build
+  (Jason, 2026-12-17). `OPERANDI_MCP=1` or `OPERANDI_MCP=0` at launch
+  overrides all of these. An
   always-open control socket is fine on a dev machine and not something to
   ship switched on.
 - **Toggle:** Window > MCP Bridge (checkmark). While on, the window title ends
