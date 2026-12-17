@@ -154,8 +154,23 @@ pub fn popup_fill() -> Color32 {
     let t = POPUP_TRANSPARENCY.with(std::cell::Cell::get).min(90);
     window().gamma_multiply(1. - f32::from(t) / 100.)
 }
+/// How text edges are drawn: egui's dark-mode curve thickens anti-aliased
+/// edges, which reads well for light text on dark panels but makes dark text
+/// on light lists and fields look fuzzy (Jason, 2026-12-17, Hazy Gray). One
+/// curve serves all text, so the Items list decides: dark names on a light
+/// list take egui's own light-mode curve.
+fn text_edge_curve(list_text: Color32, list: Color32) -> epaint::AlphaFromCoverage {
+    use epaint::AlphaFromCoverage;
+    let brightness = |c: Color32| u32::from(c.r()) + u32::from(c.g()) + u32::from(c.b());
+    if brightness(list_text) < brightness(list) {
+        AlphaFromCoverage::LIGHT_MODE_DEFAULT
+    } else {
+        AlphaFromCoverage::DARK_MODE_DEFAULT
+    }
+}
 fn apply_visuals(visuals: &mut Visuals) {
     *visuals = Visuals::dark();
+    visuals.text_alpha_from_coverage = text_edge_curve(workspace::field_text(), workspace::list());
     visuals.weak_text_color = Some(weak_text());
     visuals.override_text_color = Some(text());
     visuals.panel_fill = panel();
@@ -1255,6 +1270,21 @@ pub fn generation() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    /// Dark names on a light list (Hazy Gray, Pewter) take the light-mode
+    /// text edges; light names on a dark list (Steel) keep the dark-mode ones.
+    #[test]
+    fn text_edges_follow_the_items_list() {
+        use eframe::egui::{Color32, epaint::AlphaFromCoverage};
+        let light_list = Color32::from_rgb(0x90, 0x98, 0xA0);
+        assert_eq!(
+            super::text_edge_curve(Color32::BLACK, light_list),
+            AlphaFromCoverage::LIGHT_MODE_DEFAULT
+        );
+        assert_eq!(
+            super::text_edge_curve(Color32::from_gray(0xDE), Color32::from_gray(0x3E)),
+            AlphaFromCoverage::DARK_MODE_DEFAULT
+        );
+    }
     /// Selection Fill Opacity: a change invalidates baked colours, worker
     /// threads take it along, and the fill mixes over the polygon colour.
     #[test]

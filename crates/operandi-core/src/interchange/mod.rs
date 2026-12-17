@@ -35,13 +35,17 @@ mod gltf_write_tests;
 mod iges;
 pub mod import_into;
 mod import_steps;
+pub mod lw_files;
+pub mod lw_material;
 mod lwo;
+pub use lwo::lwo3::lwo3_source_materialx;
 #[cfg(test)]
 mod lwo_tests;
 mod lwo_write;
-mod lws;
+pub mod lws;
 #[cfg(test)]
 mod lws_tests;
+pub mod mdd;
 mod obj;
 mod obj_mtl;
 #[cfg(test)]
@@ -52,6 +56,7 @@ mod obj_read_tests;
 #[cfg(test)]
 mod obj_static_tests;
 mod ply;
+mod publish;
 mod step;
 mod stl;
 mod svg;
@@ -827,11 +832,12 @@ pub fn export(path: &Path, scene: &Scene, format: ExportFormat) -> Result<Export
     // and hidden items are written as hidden layers.
     if matches!(format, ExportFormat::Lwo | ExportFormat::Lwo3) {
         let mut report = ExportReport::default();
-        let data = lwo_write::write(
+        let data = lwo_write::write_in(
             scene,
             &mut report,
             lwo_write::Places::World,
             format == ExportFormat::Lwo3,
+            path.parent(),
         )?;
         write_atomic(path, &data)?;
         return Ok(report);

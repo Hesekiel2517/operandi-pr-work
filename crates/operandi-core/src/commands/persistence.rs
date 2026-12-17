@@ -23,10 +23,10 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // main's 97 (stack rows), 99 (generators) and 100.
 const CURRENT_VERSION: u32 = PINNED_NODES_VERSION;
 
-/// Version 143: nodes pinned on a Schematic page (`Placement::pin`,
+/// Version 145: nodes pinned on a Schematic page (`Placement::pin`,
 /// schematic_pin.rs, NG-212e). Older builds refuse the unknown field; a
 /// scene without any keeps its older number.
-const PINNED_NODES_VERSION: u32 = 143;
+const PINNED_NODES_VERSION: u32 = 145;
 
 fn has_pinned_nodes(scene: &Scene) -> bool {
     scene
@@ -38,11 +38,11 @@ fn has_pinned_nodes(scene: &Scene) -> bool {
         .any(|n| n.pin)
 }
 
-/// Version 142: group ports wired on one side and named after their
+/// Version 144: group ports wired on one side and named after their
 /// wires (`GroupPort::targets`, an empty `GroupPort::name`;
 /// graph_group_ports.rs, NG-127e). Older builds refuse the unknown field
 /// and the missing name; a scene without any keeps its older number.
-const GROUP_PORT_SIDES_VERSION: u32 = 142;
+const GROUP_PORT_SIDES_VERSION: u32 = 144;
 
 fn has_group_port_sides(scene: &Scene) -> bool {
     scene
@@ -52,6 +52,41 @@ fn has_group_port_sides(scene: &Scene) -> bool {
         .iter()
         .flat_map(|g| &g.ports)
         .any(|p| p.name.is_empty() || !p.targets.is_empty())
+}
+
+/// Version 143: Layout Repeat and Reset can take effect at the last
+/// authored key. Earlier native documents retain their original timing.
+const LAYOUT_BOUNDARY_VERSION: u32 = 143;
+
+/// Version 142: optional incoming weighted time solver. Ordinary curves
+/// omit the key field and keep their older native version.
+const BEZIER_TIME_VERSION: u32 = 142;
+
+fn native_curves(scene: &Scene) -> impl Iterator<Item = &crate::anim_curve::Curve> {
+    let anim = &scene.animation;
+    anim.channels
+        .values()
+        .map(|channel| &channel.curve)
+        .chain(anim.shadows.values())
+        .chain(
+            anim.rig
+                .pieces
+                .iter()
+                .filter_map(|piece| piece.curve.as_ref()),
+        )
+}
+
+fn has_layout_boundary(scene: &Scene) -> bool {
+    native_curves(scene).any(|curve| curve.layout_boundary.is_some())
+}
+
+fn has_bezier_time(scene: &Scene) -> bool {
+    native_curves(scene).any(|curve| {
+        curve
+            .keys
+            .iter()
+            .any(|key| key.bezier_time_in != crate::anim_curve::BezierTime::Precise)
+    })
 }
 
 /// Version 141: an effector item's own Enable and settings
@@ -1593,9 +1628,11 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 45] = [
+    let checks: [(VersionCheck, u32); 47] = [
         (has_pinned_nodes, PINNED_NODES_VERSION),
         (has_group_port_sides, GROUP_PORT_SIDES_VERSION),
+        (has_layout_boundary, LAYOUT_BOUNDARY_VERSION),
+        (has_bezier_time, BEZIER_TIME_VERSION),
         (has_effector_settings, EFFECTOR_SETTINGS_VERSION),
         (has_group_ports, GROUP_PORTS_VERSION),
         (has_graph_groups, GRAPH_GROUPS_VERSION),
@@ -1756,6 +1793,13 @@ enum Layout {
 pub(super) fn check_for_save(scene: &Scene) -> Result<()> {
     scene.validate()?;
     scene.render.validate()?;
+    if native_curves(scene).any(|curve| {
+        curve
+            .layout_boundary
+            .is_some_and(|b| !b.reset_value.is_finite())
+    }) {
+        return Err("Layout reset value must be finite".into());
+    }
     for item in &scene.items {
         item.elements.validate_locked(&item.mesh)?;
     }
@@ -1895,18 +1939,15 @@ impl<W: Write, F: Fn() -> bool> Write for CalledOff<W, F> {
     }
 }
 
-/// Runs `write` into the file at `temp` through a buffer; `Ok(false)`
-/// when `go_on` called it off part way (the caller removes the file).
+/// Runs `write` into the open temporary `file` through a buffer;
+/// `Ok(false)` when `go_on` called it off part way (the caller removes
+/// the file). The file is the handle that created it: opening it again
+/// can be refused on Windows while a scanner reads it (#1586).
 fn stream_into(
-    temp: &Path,
+    file: &mut std::fs::File,
     go_on: impl Fn() -> bool,
     write: impl FnOnce(&mut dyn Write) -> Result<()>,
 ) -> Result<bool> {
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .truncate(true)
-        .open(temp)
-        .map_err(|e| e.to_string())?;
     let guarded = CalledOff {
         file,
         go_on,
@@ -1932,7 +1973,7 @@ pub(super) fn stream_atomic(
 }
 
 /// [`stream_atomic`] without waiting for the disk
-/// (`operandi_files::write_atomic_unsynced_with`): for the many mesh
+/// (`operandi_files::write_atomic_unsynced_into`): for the many mesh
 /// files of a journal, which are synced together afterwards.
 pub(super) fn stream_atomic_unsynced(
     path: &Path,
@@ -1951,14 +1992,14 @@ fn stream_replacing(
     if !go_on() {
         return Ok(false);
     }
-    let fill = |temp: &Path| match stream_into(temp, &go_on, write)? {
+    let fill = |file: &mut std::fs::File| match stream_into(file, &go_on, write)? {
         true => Ok(()),
         false => Err(CALLED_OFF.into()),
     };
     let written = if synced {
-        operandi_files::write_atomic_with(path, fill)
+        operandi_files::write_atomic_into(path, fill)
     } else {
-        operandi_files::write_atomic_unsynced_with(path, fill)
+        operandi_files::write_atomic_unsynced_into(path, fill)
     };
     match written {
         Ok(()) => Ok(true),
@@ -2445,6 +2486,16 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
     if doc.version < GROUP_PORT_SIDES_VERSION && has_group_port_sides(&doc.scene) {
         return Err(format!(
             "Group ports wired on one side require native version {GROUP_PORT_SIDES_VERSION}"
+        ));
+    }
+    if doc.version < LAYOUT_BOUNDARY_VERSION && has_layout_boundary(&doc.scene) {
+        return Err(format!(
+            "Layout endpoint timing requires native version {LAYOUT_BOUNDARY_VERSION}"
+        ));
+    }
+    if doc.version < BEZIER_TIME_VERSION && has_bezier_time(&doc.scene) {
+        return Err(format!(
+            "Weighted time interpolation requires native version {BEZIER_TIME_VERSION}"
         ));
     }
     if doc.version < GROUP_PORTS_VERSION && has_group_ports(&doc.scene) {

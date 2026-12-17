@@ -18,6 +18,7 @@ mod items;
 mod kit_drivers;
 mod kits;
 mod libraries;
+mod lw_files;
 mod material_rename;
 mod nodes;
 mod phrases;

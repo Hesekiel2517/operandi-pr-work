@@ -200,11 +200,11 @@ instead.
 swaps in a whole set at once: **Steel** (the default), **Slate Blue**,
 **Fog**, **Classic Grey**, **Gradient Sky**, **Charcoal**, **Midnight** and
 **None More Black** recolor the whole interface. **Hazy Gray** gives every
-3D view (Perspective, Top/Front/Side and UV alike) a light blue-grey
+3D view (Perspective, Top/Front/Side and UV alike) a dark neutral grey
 background with a black grid, plus its own wire, selection, handle,
 rollover and topology colors, and pairs it with a classic interface:
 mid-grey panels and light blue-grey lists with black names. **Pewter**
-gives the views a neutral grey background with the same classic
+gives the views a lighter neutral grey background with the same classic
 interface. **Save to Scheme…**,
 **Export…** and **Import…** keep and share your own sets.
 

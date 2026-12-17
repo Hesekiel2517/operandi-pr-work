@@ -100,7 +100,7 @@ fn version(e: &Editor) -> serde_json::Value {
 }
 
 #[test]
-fn ng212e_pin_toggles_saves_as_143_and_refuses_nodes_off_the_page() {
+fn ng212e_pin_toggles_saves_as_145_and_refuses_nodes_off_the_page() {
     let mut e = Editor::default();
     let keys = chain(&mut e);
     let [a, b, ..] = keys.clone();
@@ -111,7 +111,7 @@ fn ng212e_pin_toggles_saves_as_143_and_refuses_nodes_off_the_page() {
         &format!("operandi.graph.pin workspace:{ws} nodes:{b}"),
     );
     assert!(pinned(&e, &b));
-    assert_eq!(version(&e), 143);
+    assert_eq!(version(&e), 145);
     let back = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
     assert_eq!(back.animation.rig, e.scene.animation.rig);
     // Toggle pins both unless both are pinned; then it unpins both.
