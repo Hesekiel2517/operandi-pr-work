@@ -633,23 +633,21 @@ impl Operandi {
                 self.schematic.naming = Some((None, "Workspace".into()));
             }
             use crate::unavailable::{Gate, unless};
-            let item = self.editor.scene.selection.item;
+            let item = self.editor.scene.selection.item
+                .unwrap_or(operandi_core::rig::UNBOUND_MODIFIER_ITEM);
+            // UIC-04, UIC-160: explain how to wire the new node and record
+            // its owner explicitly, even when there is no selected item.
             let r = ui
-                .gated(
-                    unless(item.is_some(), "Select the item the modifier will belong to first"),
-                    egui::Button::new("Add ▾"),
-                )
-                .on_hover_text("Add a modifier to the selected item and put it in the middle of this page; then wire it by dragging from port to port (RG-71)\noperandi.rig.modifierAdd");
+                .button("Add ▾")
+                .on_hover_text("Add a modifier to this page. Wire it by dragging from port to port (RG-71)\noperandi.rig.modifierAdd");
             egui::Popup::menu(&r).show(|ui| {
                 for kind in operandi_core::rig::MODIFIERS {
                     if ui.button(operandi_core::rig::label(kind)).clicked() {
-                        if let Some(i) = item {
-                            lines.push(format!(
-                                "operandi.rig.modifierAdd kind:{} item:{i}",
-                                &kind[4..]
-                            ));
-                            self.schematic.place_new_piece = true;
-                        }
+                        lines.push(format!(
+                            "operandi.rig.modifierAdd kind:{} item:{item}",
+                            &kind[4..]
+                        ));
+                        self.schematic.place_new_piece = true;
                         ui.close();
                     }
                 }

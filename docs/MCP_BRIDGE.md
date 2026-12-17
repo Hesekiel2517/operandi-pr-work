@@ -1084,7 +1084,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `inputs` (string): Inputs, name=item:channel, comma separated.
   - `expr` (string): Expression text.
   - `op` (string): Math operation.
-  - `item` (integer): Item it belongs to when it has no output yet.
+  - `item` (integer): Item it belongs to before its output is wired. Defaults to the selected item. Use 0 to add it without an item.
 - **`operandi.rig.modifierSet`** — Edit a modifier, one undo step: output item:channel, inputs name=item:channel,... (name= unwires), expr, op. Loops are refused.
   - `piece` (integer, required): The modifier id.
   - `output` (string): The driven channel, item:name.
