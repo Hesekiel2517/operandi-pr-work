@@ -638,3 +638,42 @@ fn ng127e_no_line_is_drawn_under_a_bank_name() {
     });
     assert!(!under, "a wire runs under the name at {at:?}");
 }
+
+#[test]
+fn ng216_the_go_in_mark_shows_only_the_groups_nodes_and_going_out_brings_the_rest_back() {
+    let mut rig = Rig::new();
+    let (a, piece, b) = (rig.item(0), rig.piece_key(), rig.item(2));
+    rig.group(&[a.clone(), piece.clone()]);
+    let id = rig.s.a.editor.scene.animation.rig.graph_groups[0].id;
+    let name = rig.s.a.editor.scene.animation.rig.graph_groups[0]
+        .name
+        .clone();
+    let outside = rig.label_of(&b);
+    assert!(rig.drawn(&outside).is_some(), "{b} on the page");
+    rig.on_title(&a, &piece);
+    let close = rig.drawn("▾").expect("an open frame's ▾");
+    let zoom = rig.s.a.schematic.transform.expect("drawn").zoom;
+    // The go-in mark sits left of the ▾, one title band's height along.
+    rig.click_at(close - vec2(22. * zoom, 0.));
+    assert_eq!(rig.s.a.schematic.inside, Some(id), "gone in");
+    for _ in 0..3 {
+        rig.frame(vec![]);
+    }
+    assert!(rig.drawn(&outside).is_none(), "{b} is outside the group");
+    let la = rig.label_of(&a);
+    assert!(rig.drawn(&la).is_some(), "{a} is inside");
+    assert!(rig.drawn("▾").is_none(), "no title band of its own inside");
+    let path = rig.s.a.schematic_path();
+    let labels: Vec<&str> = path.0.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(labels, ["Scene", name.as_str()], "the breadcrumb");
+    // The go-out key's command comes back to the top of the level.
+    rig.s.a.schematic_level_up();
+    assert_eq!(rig.s.a.schematic.inside, None);
+    rig.frame(vec![]);
+    assert!(rig.drawn(&outside).is_some(), "{b} back");
+    // And openLevel goes straight in.
+    rig.s
+        .a
+        .schematic_open_level_command(&format!("level:group:{id}"));
+    assert_eq!(rig.s.a.schematic.inside, Some(id));
+}

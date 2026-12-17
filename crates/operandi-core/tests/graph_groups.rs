@@ -388,3 +388,117 @@ fn ng217_kept_ports_are_made_named_reordered_and_removed() {
     let back = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
     assert_eq!(back.animation.rig, e.scene.animation.rig);
 }
+
+/// Each node's rect on workspace `ws`: [left, top, right, bottom].
+fn rects(e: &Editor, ws: u64) -> std::collections::BTreeMap<String, [f32; 4]> {
+    let m = schematic_layout::Metrics::default();
+    let model = rig_schematic::build(&e.scene);
+    let w = e
+        .scene
+        .animation
+        .rig
+        .workspaces
+        .iter()
+        .find(|w| w.id == ws)
+        .unwrap();
+    w.nodes
+        .iter()
+        .map(|n| {
+            let h = model
+                .nodes
+                .iter()
+                .find(|x| x.key == n.key)
+                .map_or(m.head_h + m.row_h + 6., |x| m.height(x));
+            (n.key.clone(), [n.x, n.y, n.x + m.node_w, n.y + h])
+        })
+        .collect()
+}
+
+#[test]
+fn ng212c_arrange_lays_a_group_out_as_one_block_its_frame_size() {
+    use operandi_core::rigging::graph_group_arrange::room;
+    let mut e = Editor::default();
+    let [a, b, c, l1, l2] = chain(&mut e);
+    // Everything piled on one spot, so only Arrange can pull them apart.
+    ok(
+        &mut e,
+        &format!(
+            "operandi.rig.workspaceAdd name:Main place:{{{a}@0/0,{b}@0/0,{c}@0/0,{l1}@0/0,{l2}@0/0}}"
+        ),
+    );
+    let ws = e.scene.animation.rig.workspaces[0].id;
+    ok(
+        &mut e,
+        &format!("operandi.graph.group nodes:{b},{l2} name:Mid"),
+    );
+    let id = e.scene.animation.rig.graph_groups[0].id;
+    ok(
+        &mut e,
+        &format!("operandi.rig.schematicArrange workspace:{ws} nodes:{{{a},{b},{c},{l1},{l2}}}"),
+    );
+    let r = rects(&e, ws);
+    let model = rig_schematic::build(&e.scene);
+    let room = room(&e.scene, &model, id);
+    let (mb, ml) = (r[&b], r[&l2]);
+    let frame = [
+        mb[0].min(ml[0]) - room.left,
+        mb[1].min(ml[1]) - room.top,
+        mb[2].max(ml[2]) + room.right,
+        (mb[3].max(ml[3]) + room.bottom).max(mb[1].min(ml[1]) - room.top + room.min_h),
+    ];
+    let overlaps =
+        |p: [f32; 4], q: [f32; 4]| p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3];
+    for k in [&a, &l1, &c] {
+        assert!(
+            !overlaps(r[k], frame),
+            "{k} {:?} clear of the frame {frame:?}",
+            r[k]
+        );
+    }
+    // Inside: the member fed from outside upstream, the one feeding out
+    // downstream; outside: the flow runs a, l1, the block, c.
+    assert!(mb[0] < ml[0], "b before l2 inside");
+    assert!(r[&l1][2] <= frame[0], "l1 upstream of the block");
+    assert!(frame[2] <= r[&c][0], "c downstream of the block");
+    // Arranging again changes nothing.
+    let before = e.scene.animation.rig.workspaces.clone();
+    ok(
+        &mut e,
+        &format!("operandi.rig.schematicArrange workspace:{ws} nodes:{{{a},{b},{c},{l1},{l2}}}"),
+    );
+    assert_eq!(e.scene.animation.rig.workspaces, before);
+}
+
+#[test]
+fn ng212d_chosen_members_of_a_group_not_wholly_chosen_stay_inside_it() {
+    let mut e = Editor::default();
+    let [a, b, c, l1, l2] = chain(&mut e);
+    ok(
+        &mut e,
+        &format!(
+            "operandi.rig.workspaceAdd name:Main place:{{{a}@0/0,{b}@600/300,{l2}@620/310,{c}@900/0,{l1}@300/0}}"
+        ),
+    );
+    let ws = e.scene.animation.rig.workspaces[0].id;
+    ok(
+        &mut e,
+        &format!("operandi.graph.group nodes:{b},{l2},{c} name:Mid"),
+    );
+    let before = rects(&e, ws);
+    let mid = |r: &std::collections::BTreeMap<String, [f32; 4]>| {
+        [(r[&b][0] + r[&l2][0]) / 2., (r[&b][1] + r[&l2][1]) / 2.]
+    };
+    ok(
+        &mut e,
+        &format!("operandi.rig.schematicArrange workspace:{ws} nodes:{{{b},{l2}}}"),
+    );
+    let after = rects(&e, ws);
+    assert_eq!(after[&c], before[&c], "c isn't chosen");
+    assert_eq!(after[&a], before[&a]);
+    let (m0, m1) = (mid(&before), mid(&after));
+    assert!(
+        (m0[0] - m1[0]).abs() < 0.5 && (m0[1] - m1[1]).abs() < 0.5,
+        "in place: {m0:?} {m1:?}"
+    );
+    assert!(after[&b][2] <= after[&l2][0], "laid out by flow");
+}

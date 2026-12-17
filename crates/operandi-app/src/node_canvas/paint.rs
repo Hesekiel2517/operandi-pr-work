@@ -589,7 +589,7 @@ fn paint_overlay(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, overla
 
 /// The go-in mark (NG-81): a small open square with an arrow pointing
 /// into it, "this box holds a level".
-fn paint_go_in(painter: &Painter, mark: Rect, colour: Color32) {
+pub(crate) fn paint_go_in(painter: &Painter, mark: Rect, colour: Color32) {
     let stroke = Stroke::new(GO_IN_STROKE, colour);
     painter.rect_stroke(mark, 1., stroke, StrokeKind::Inside);
     let inner = mark.shrink(mark.width() * 0.25);

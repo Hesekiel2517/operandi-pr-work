@@ -22,27 +22,11 @@ use operandi_core::rigging::graph_groups::{self, GraphGroup};
 use operandi_core::schematic_pages::{PageId, PageView};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A frame's title band, in page units.
-const HEADER_H: f32 = 22.;
-/// The room round the members on the sides without ports, in page units.
-const MARGIN: f32 = 14.;
-/// The room between a bank and the members (Sylvain, 2026-12-16): twice
-/// a wire's least reach out of a port, so a wire from a bank to a member
-/// beside it bends once instead of folding into a Z (`curve_between`).
-const BANK_ROOM: f32 = 2. * super::schematic_canvas::WIRE_SPREAD;
-/// A port bank's room (NG-127e): beside the name, on each side, for its
-/// dot; an average character's width; in a downward flow the bank's
-/// height and the gap between two names. In page units.
-const BANK_PAD: f32 = 14.;
-const CHAR_W: f32 = 6.5;
-const BANK_ROW: f32 = 34.;
-const BANK_GAP: f32 = 12.;
-/// The step between two ports along a side bank, in page units (the
-/// canvas centres them along it, `dots::frame_dots`).
-const PORT_STEP: f32 = 20.;
-/// A bank's least depth, so a frame with no ports on a side still has
-/// one to drop a wire on (Sylvain, 2026-12-16), in page units.
-const BANK_MIN: f32 = 20.;
+// A frame's sizes come from core, so Arrange's blocks are as big as the
+// frames drawn round them (NG-212c).
+use operandi_core::rigging::graph_group_arrange::{
+    CHAR_W, HEADER_H, MARGIN, bank_depth, bank_room, bank_step,
+};
 /// A closed group's height for each port on its busier side, and its
 /// least size, in page units.
 const CLOSED_STEP: f32 = 14.;
@@ -71,6 +55,8 @@ struct Shown<'a> {
     vertical: bool,
     /// Each group's ports.
     ports: BTreeMap<u64, graph_groups::Ports>,
+    /// The group the canvas is inside (NG-216).
+    inside: Option<u64>,
 }
 
 impl Shown<'_> {
@@ -90,14 +76,26 @@ impl Shown<'_> {
     }
 
     fn closed(&self, id: u64) -> bool {
-        self.group(id).is_some_and(|g| g.closed.contains(&self.ws))
+        self.inside != Some(id) && self.group(id).is_some_and(|g| g.closed.contains(&self.ws))
     }
 
-    /// Inside a closed group (so not drawn).
+    /// Inside a closed group, or outside the group gone into (so not
+    /// drawn).
     fn hidden(&self, key: &str) -> bool {
-        graph_groups::ancestors(self.scene, key)
-            .iter()
-            .any(|g| self.closed(*g))
+        let outside = self.inside.is_some_and(|g| {
+            key != graph_groups::group_key(g) && !graph_groups::inside(self.scene, key, g)
+        });
+        outside
+            || graph_groups::ancestors(self.scene, key)
+                .iter()
+                .any(|g| self.closed(*g))
+    }
+
+    /// Group `g` holds the group gone into, so its ports aren't on the
+    /// way of a wire drawn inside (NG-216).
+    fn above(&self, g: u64) -> bool {
+        self.inside
+            .is_some_and(|i| graph_groups::inside(self.scene, &graph_groups::group_key(i), g))
     }
 }
 
@@ -152,23 +150,12 @@ fn rects(
 /// on each side of it (a row high enough for a name in a downward flow),
 /// none on a side without ports.
 fn banks(p: &graph_groups::Ports, vertical: bool) -> Banks {
-    let widest = |set: &[graph_groups::PortView]| {
-        set.iter()
-            .map(|q| port_label(q).chars().count() as f32 * CHAR_W)
-            .fold(0., f32::max)
-    };
-    let depth = |set: &[graph_groups::PortView]| match (set.is_empty(), vertical) {
-        (true, _) => BANK_MIN,
-        (false, false) => widest(set) + 2. * BANK_PAD,
-        (false, true) => BANK_ROW,
-    };
     Banks {
-        depth: [depth(&p.inputs), depth(&p.outputs)],
-        step: if vertical {
-            widest(&p.inputs).max(widest(&p.outputs)) + BANK_GAP
-        } else {
-            PORT_STEP
-        },
+        depth: [
+            bank_depth(&p.inputs, vertical),
+            bank_depth(&p.outputs, vertical),
+        ],
+        step: bank_step(p, vertical),
     }
 }
 
@@ -177,10 +164,7 @@ fn banks(p: &graph_groups::Ports, vertical: bool) -> Banks {
 fn frame_rect(content: Rect, banks: &Banks, p: &graph_groups::Ports, vertical: bool) -> Rect {
     let [din, dout] = banks.depth;
     // A bank with ports keeps the members a wire's bend away from it.
-    let room = |set: &[graph_groups::PortView]| {
-        if set.is_empty() { MARGIN } else { BANK_ROOM }
-    };
-    let (rin, rout) = (room(&p.inputs), room(&p.outputs));
+    let (rin, rout) = (bank_room(&p.inputs), bank_room(&p.outputs));
     let need = p.inputs.len().max(p.outputs.len()) as f32 * banks.step;
     if vertical {
         let r = Rect::from_min_max(
@@ -329,6 +313,9 @@ fn route(s: &Shown, from: &PortRef, to: &PortRef) -> Vec<Option<PortRef>> {
     }
     for g in down.iter().rev().filter(|g| !up.contains(g)) {
         let name = s.port_name(*g, true, source);
+        if s.above(*g) {
+            continue;
+        }
         if s.hidden(&key(*g)) {
             return ends;
         }
@@ -353,7 +340,7 @@ pub(super) fn add_groups(
     scene: &operandi_core::Scene,
     view: &PageView,
     page: PageId,
-    (selected, vertical): (&BTreeSet<String>, bool),
+    (selected, vertical, inside): (&BTreeSet<String>, bool, Option<(u64, Rect)>),
     built: &mut RigModel,
 ) {
     let PageId::Saved(ws) = page else {
@@ -371,9 +358,15 @@ pub(super) fn add_groups(
         ws,
         vertical,
         ports,
+        inside: inside.map(|(id, _)| id),
     };
     let ports = &s.ports;
-    let rects = rects(&s, view, built, ports);
+    let mut rects = rects(&s, view, built, ports);
+    // Inside a group, its frame is the visible canvas: its banks are the
+    // port bars along the edges (NG-126).
+    if let Some((id, area)) = inside {
+        rects.insert(id, area);
+    }
     // Members of closed groups aren't drawn.
     for b in &mut built.model.boxes {
         if s.hidden(&b.id.0) {
@@ -392,17 +385,21 @@ pub(super) fn add_groups(
     let mut frames = vec![];
     for g in shown {
         let key = graph_groups::group_key(g.id);
-        let b = group_box(
+        let mut b = group_box(
             ui,
             &s,
             g,
             rects[&g.id],
             (&ports[&g.id], selected.contains(&key)),
         );
-        built
-            .model
-            .carries
-            .insert(b.id.clone(), carried(&s, view, g));
+        if s.inside == Some(g.id) {
+            bars(&mut b);
+        } else {
+            built
+                .model
+                .carries
+                .insert(b.id.clone(), carried(&s, view, g));
+        }
         if b.display == Display::Frame {
             frames.push(b);
         } else {
@@ -423,6 +420,23 @@ pub(super) fn add_groups(
         .collect();
     let colour = ui.visuals().weak_text_color();
     super::schematic_group_cuts::port_wires(built, &shown, colour);
+    // Nothing reaches a node that isn't drawn.
+    built
+        .model
+        .wires
+        .retain(|w| !s.hidden(&w.from.node.0) && !s.hidden(&w.to.node.0));
+}
+
+/// The group gone into as its inside's port bars (NG-126): no title,
+/// fill or outline of its own, and it can't be picked or moved.
+fn bars(b: &mut CanvasBox) {
+    b.title.clear();
+    b.header_h = 0.;
+    b.look.fill = Color32::TRANSPARENT;
+    b.look.header = None;
+    b.look.outline = Color32::TRANSPARENT;
+    b.selected = false;
+    b.movable = false;
 }
 
 /// What a group's box moves along with it: its members on the page and
@@ -603,9 +617,18 @@ fn mark_rect(r: Rect, zoom: f32) -> Rect {
     Rect::from_min_size(pos2(r.right() - side, r.top()), vec2(side, side))
 }
 
-/// Draws ▾ on an open group's title band, ▸ on a closed group.
+/// NG-81's go-in mark on a group's box (screen rect `r`): left of its
+/// ▾ / ▸ mark, a little smaller.
+fn go_in_rect(r: Rect, zoom: f32) -> Rect {
+    let m = mark_rect(r, zoom);
+    Rect::from_center_size(m.center() - vec2(m.width(), 0.), m.size() * 0.6)
+}
+
+/// Draws ▾ on an open group's title band, ▸ on a closed group, and the
+/// go-in mark beside it (NG-216).
 pub(super) fn paint_mark(f: &crate::node_canvas::canvas::BoxFrame) {
-    if graph_groups::parse_key(&f.canvas_box.id.0).is_none() {
+    // The port bars inside a group have no marks (NG-126).
+    if graph_groups::parse_key(&f.canvas_box.id.0).is_none() || !f.canvas_box.movable {
         return;
     }
     let zoom = f.transform.zoom;
@@ -618,6 +641,30 @@ pub(super) fn paint_mark(f: &crate::node_canvas::canvas::BoxFrame) {
         egui::FontId::proportional(MARK_SIZE * zoom),
         f.canvas_box.look.text,
     );
+    crate::node_canvas::paint::paint_go_in(
+        f.painter,
+        go_in_rect(f.rect, zoom),
+        f.canvas_box.look.text,
+    );
+}
+
+/// The group whose go-in mark is at screen point `at`, if any (NG-216).
+pub(super) fn on_go_in(
+    built: &RigModel,
+    node: &BoxId,
+    t: crate::node_canvas::view::Transform,
+    at: Pos2,
+) -> Option<u64> {
+    let id = graph_groups::parse_key(&node.0)?;
+    let b = built
+        .model
+        .boxes
+        .iter()
+        .find(|b| &b.id == node && b.movable)?;
+    go_in_rect(t.rect_to_screen(b.page_rect()), t.zoom)
+        .expand(2.)
+        .contains(at)
+        .then_some(id)
 }
 
 /// Whether screen point `at` is on group box `node`'s ▾ / ▸ mark.

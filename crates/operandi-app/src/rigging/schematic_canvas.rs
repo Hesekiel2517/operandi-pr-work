@@ -497,6 +497,18 @@ impl Operandi {
             ),
             &mut built,
         );
+        self.schematic_inside_check();
+        // The port bars inside a group frame the canvas as it was last
+        // drawn, at this frame's pan and zoom (NG-126).
+        let inside = self.schematic.transform.and_then(|last| {
+            let (pan, zoom) = self.schematic.view(page);
+            let t = crate::node_canvas::view::Transform { pan, zoom, ..last };
+            super::schematic_group_level::inside_frame(
+                self.schematic.inside,
+                ui.available_rect_before_wrap(),
+                t,
+            )
+        });
         super::schematic_groups::add_groups(
             ui,
             &self.editor.scene,
@@ -505,6 +517,7 @@ impl Operandi {
             (
                 &self.schematic.selected_nodes,
                 self.ui_preferences.rig_vertical,
+                inside,
             ),
             &mut built,
         );
@@ -599,7 +612,13 @@ impl Operandi {
     fn schematic_fit_bounds(&self, view: &PageView, metrics: &Metrics, only: bool) -> Rect {
         let selected_items = self.editor.scene.selected_items();
         let mut bounds = Rect::NOTHING;
+        let scene = &self.editor.scene;
+        let inside = self.schematic.inside;
         for (k, p) in &view.positions {
+            // Inside a group, only its nodes (NG-216).
+            if inside.is_some_and(|g| !operandi_core::rigging::graph_groups::inside(scene, k, g)) {
+                continue;
+            }
             let keep = !only
                 || self.schematic.selected_nodes.contains(k)
                 || k.strip_prefix("item:")
@@ -618,6 +637,12 @@ impl Operandi {
                 pos2(p[0], p[1]),
                 vec2(metrics.node_w, h),
             ));
+        }
+        // Room for the port bars along the edges (NG-126).
+        if let Some(g) = inside {
+            let r = operandi_core::rigging::graph_group_arrange::room(scene, &view.schematic, g);
+            bounds.min.x -= r.left;
+            bounds.max.x += r.right;
         }
         bounds
     }
@@ -884,6 +909,12 @@ impl Operandi {
     ) -> bool {
         if let Some(line) = super::schematic_group_wire::slot_click(hits) {
             lines.push(line);
+            return true;
+        }
+        if let (Some(node), Some(at)) = (&hits.node, at)
+            && let Some(id) = super::schematic_groups::on_go_in(built, node, transform, at)
+        {
+            self.schematic_go_to_group(Some(id));
             return true;
         }
         matches!((&hits.node, at), (Some(node), Some(at))

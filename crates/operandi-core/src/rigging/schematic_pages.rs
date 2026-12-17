@@ -17,6 +17,7 @@
 //! is never re-arranged under the user once they touch it.
 use crate::eval_state::{driver_records::Catalog, drivers::BatchId};
 use crate::rig_schematic::{self, Node, Schematic, driver_projection};
+use crate::rigging::graph_group_arrange;
 use crate::schematic_layout::{self, Metrics};
 use crate::{Command, Editor, Scene};
 use serde::{Deserialize, Serialize};
@@ -305,17 +306,20 @@ pub fn page_with_drivers(scene: &Scene, id: PageId, m: &Metrics, catalog: &Catal
 
 /// Places for `keys` laid out together as a block (SC-60): below the
 /// nodes in `keep`, lined up with their left edge, or at the origin.
+/// Groups go as blocks (NG-212c); chosen members of a group that isn't
+/// wholly chosen are laid out inside it, centred where they were
+/// (`before`, NG-212d). `page` is every node on the page.
 fn block(
     scene: &Scene,
-    keys: &BTreeSet<String>,
+    (keys, page): (&BTreeSet<String>, &BTreeSet<String>),
     keep: &BTreeMap<String, [f32; 2]>,
     m: &Metrics,
+    (before, centre): (&Places, Option<&Places>),
 ) -> Vec<(String, [f32; 2])> {
     let full = rig_schematic::build(scene);
-    let (s, _) = subset(&full, scene, keys);
-    let l = schematic_layout::layout(&s, m);
+    let (s, _) = subset(&full, scene, page);
     let height = |k: &str| {
-        full.nodes
+        s.nodes
             .iter()
             .find(|n| n.key == k)
             .map_or(m.head_h + m.row_h + 6., |n| m.height(n))
@@ -330,10 +334,21 @@ fn block(
             .fold(f32::MIN, f32::max);
         (left, bottom + m.group_gap)
     };
-    l.positions
-        .into_iter()
-        .map(|(k, p)| (k, [p[0] + left, p[1] + top]))
-        .collect()
+    let mut out = Vec::new();
+    for lot in graph_group_arrange::lots(scene, &s, page, keys, m) {
+        let mut placed: Vec<(String, [f32; 2])> = lot.places.into_iter().collect();
+        if lot.group.is_some() {
+            recentre(&mut placed, before);
+        } else if let Some(at) = centre {
+            recentre(&mut placed, at);
+        } else {
+            for (_, p) in placed.iter_mut() {
+                *p = [p[0] + left, p[1] + top];
+            }
+        }
+        out.extend(placed);
+    }
+    out
 }
 
 /// The middle of `places`' top-left corners.
@@ -351,8 +366,8 @@ fn middle<'a>(places: impl Iterator<Item = &'a [f32; 2]>) -> Option<[f32; 2]> {
     any.then(|| [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.])
 }
 
-/// `block`; when the line names its nodes (`nodes:`), shifted so the
-/// block's middle sits where those nodes' middle was (`before`).
+/// `block`; when the line names its nodes (`nodes:`), the top lot is
+/// shifted so its middle sits where those nodes' middle was (`before`).
 fn laid_out(
     scene: &Scene,
     keys: &BTreeSet<String>,
@@ -361,11 +376,9 @@ fn laid_out(
     a: &Args,
     before: &BTreeMap<String, [f32; 2]>,
 ) -> Vec<(String, [f32; 2])> {
-    let mut out = block(scene, keys, keep, m);
-    if a.contains_key("nodes") {
-        recentre(&mut out, before);
-    }
-    out
+    let page: BTreeSet<String> = before.keys().cloned().collect();
+    let centre = a.contains_key("nodes").then_some(before);
+    block(scene, (keys, &page), keep, m, (before, centre))
 }
 
 /// Shifts `arranged` so its middle sits where those nodes' middle was.
@@ -384,10 +397,18 @@ fn recentre(arranged: &mut [(String, [f32; 2])], before: &BTreeMap<String, [f32;
 /// origin: places for nodes arriving where the user is looking (SC-13).
 pub fn arranged(scene: &Scene, keys: &[String], m: &Metrics) -> Vec<(String, [f32; 2])> {
     let keys: BTreeSet<String> = keys.iter().cloned().collect();
-    block(scene, &keys, &BTreeMap::new(), m)
+    block(
+        scene,
+        (&keys, &keys),
+        &BTreeMap::new(),
+        m,
+        (&BTreeMap::new(), None),
+    )
 }
 
 type Args = Map<String, Value>;
+/// Nodes' top-left corners, by key.
+type Places = BTreeMap<String, [f32; 2]>;
 
 fn text<'a>(a: &'a Args, name: &str) -> Result<Option<&'a str>, String> {
     match a.get(name) {
@@ -559,7 +580,7 @@ fn schematic_channels(e: &mut Editor, a: &Args, m: &Metrics) -> Result<(), Strin
                 .map(|n| (n.key.clone(), [n.x, n.y]))
                 .collect();
             let set: BTreeSet<String> = new.iter().cloned().collect();
-            block(&e.scene, &set, &keep, m)
+            block(&e.scene, (&set, &set), &keep, m, (&BTreeMap::new(), None))
         }
     };
     // NG-177: a dropped channel is mapped on its item's node, as an output
@@ -675,7 +696,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>, Stri
                     .map(|n| (n.key.clone(), [n.x, n.y]))
                     .chain(placed.iter().cloned())
                     .collect();
-                let arranged = block(&e.scene, &new, &keep, &m);
+                let arranged = block(&e.scene, (&new, &new), &keep, &m, (&BTreeMap::new(), None));
                 e.anim_step("Add to Workspace", |e| {
                     let w = workspace_mut(&mut e.scene, ws);
                     let a = put(w, &placed, pinned);
