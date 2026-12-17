@@ -28,6 +28,28 @@ pub(crate) struct ViewState {
     pub region: Option<egui::Rect>,
     /// The pick button held down: a click on the picture runs its command.
     pub pick: Option<usize>,
+    /// A navigation drag on the picture (`navigate`): what it does, the
+    /// button that started it, where it started and where it was last.
+    pub nav: Option<NavDrag>,
+}
+
+/// A navigation drag on a `navigate` view's picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct NavDrag {
+    pub kind: crate::input::NavigationKind,
+    pub button: egui::PointerButton,
+    pub start: egui::Pos2,
+    pub last: egui::Pos2,
+}
+
+/// One step of a navigation drag for the 3D view to take: the drag from
+/// `last` to `pos` (started at `start`); `released` on the button's
+/// release.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct NavStep {
+    pub drag: NavDrag,
+    pub pos: egui::Pos2,
+    pub released: bool,
 }
 
 impl Default for ViewState {
@@ -39,6 +61,7 @@ impl Default for ViewState {
             drag_from: None,
             region: None,
             pick: None,
+            nav: None,
         }
     }
 }
@@ -342,7 +365,9 @@ impl Operandi {
                 egui::Sense::click_and_drag(),
             );
             if let Some(tex) = texture {
+                let steps = self.kit_view_navigation(ui, &response, view, &mut state);
                 interact_with_picture(ui, response, area, &tex, view, &mut state, &mut run);
+                self.kit_view_navigate(&steps, area);
             } else {
                 ui.painter_at(area).text(
                     area.center(),
@@ -531,6 +556,79 @@ fn toolbar_bottom(
         .min(toolbar.bottom())
 }
 
+impl Operandi {
+    /// A `navigate` view: a drag the 3D view's navigation preset claims
+    /// (Alt+drag orbits in the Modo preset) becomes steps for the 3D view;
+    /// the picture's own pan, region and pick leave it alone.
+    fn kit_view_navigation(
+        &self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        view: &KitView,
+        state: &mut ViewState,
+    ) -> Vec<NavStep> {
+        let mut steps = Vec::new();
+        if !view.decl.navigate {
+            state.nav = None;
+            return steps;
+        }
+        let mods = ui.input(|i| i.modifiers);
+        for button in [
+            egui::PointerButton::Primary,
+            egui::PointerButton::Middle,
+            egui::PointerButton::Secondary,
+        ] {
+            if state.nav.is_none()
+                && response.drag_started_by(button)
+                && let Some(kind) = self.input_preferences.navigation.navigation(button, mods)
+                && let Some(p) = response.interact_pointer_pos()
+            {
+                // where the press was, not where the drag was noticed
+                let start = ui.input(|i| i.pointer.press_origin()).unwrap_or(p);
+                state.nav = Some(NavDrag {
+                    kind,
+                    button,
+                    start,
+                    last: start,
+                });
+            }
+        }
+        let Some(mut drag) = state.nav else {
+            return steps;
+        };
+        let pos = response
+            .interact_pointer_pos()
+            .or_else(|| ui.input(|i| i.pointer.latest_pos()))
+            .unwrap_or(drag.last);
+        let released = !ui.input(|i| i.pointer.button_down(drag.button));
+        if pos != drag.last || released {
+            steps.push(NavStep {
+                drag,
+                pos,
+                released,
+            });
+        }
+        drag.last = pos;
+        state.nav = (!released).then_some(drag);
+        steps
+    }
+
+    /// The 3D view takes the steps of a `navigate` view's drag, as if it
+    /// had been dragged itself (Camera view writes the camera item back
+    /// once the drag ends, as there).
+    fn kit_view_navigate(&mut self, steps: &[NavStep], area: egui::Rect) {
+        for step in steps {
+            let d = step.drag;
+            if step.pos != d.last {
+                self.navigate_gesture(d.kind, d.start, d.last, step.pos, area);
+            }
+            if step.released {
+                self.navigation_release(d.kind, d.start, step.pos, area);
+            }
+        }
+    }
+}
+
 /// Pan, zoom, pick and draw the region within the picture area.
 fn interact_with_picture(
     ui: &egui::Ui,
@@ -542,6 +640,8 @@ fn interact_with_picture(
     run: &mut Vec<String>,
 ) {
     let size = tex.size();
+    // A navigation drag (`navigate`) moves the 3D view, not the picture.
+    let navigating = state.nav.is_some();
     // Zoom about the pointer with the wheel; pan with the middle
     // button, or the primary one outside Region mode.
     if response.hovered() {
@@ -605,12 +705,13 @@ fn interact_with_picture(
             run.push(line);
         }
     }
-    if response.dragged_by(egui::PointerButton::Middle)
-        || (!region_drag && response.dragged_by(egui::PointerButton::Primary))
+    if !navigating
+        && (response.dragged_by(egui::PointerButton::Middle)
+            || (!region_drag && response.dragged_by(egui::PointerButton::Primary)))
     {
         state.pan += response.drag_delta();
     }
-    if region_drag {
+    if region_drag && !navigating {
         if response.drag_started_by(egui::PointerButton::Primary) {
             state.drag_from = response.interact_pointer_pos().map(to_fraction);
         }

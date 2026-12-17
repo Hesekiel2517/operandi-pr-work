@@ -252,6 +252,13 @@ pub struct ViewDecl {
     /// buttons (Leo, 2026-12-10: the Octane view's top row was too long).
     #[serde(default)]
     pub settings_below: bool,
+    /// The picture shows what the active 3D view sees (a renderer that
+    /// follows the view, such as the Octane bridge): the 3D view's own
+    /// navigation drags (Alt+drag and the rest of the user's preset)
+    /// orbit, pan and zoom that view from the picture too, and the
+    /// renderer follows.
+    #[serde(default)]
+    pub navigate: bool,
 }
 
 /// The top-level menu kit entries go in. A `[[menu]]` path starting with

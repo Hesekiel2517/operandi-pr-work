@@ -493,7 +493,15 @@ changes (once the pointer is let go), so the panel applies itself.
   and the top row keeps only the buttons. The key `click` of `info`, when
   it holds one of the kit's own command lines (`<kit>.…`), makes the
   picture a button: a click on it runs that line (a renderer's stopped
-  picture: click to start).
+  picture: click to start). With `navigate = true` the picture is taken
+  to show what the active 3D view sees (a renderer that follows the
+  view, as the Octane bridge's Camera Follows 3D View does): the 3D
+  view's own navigation drags, by the user's navigation preset (Alt+drag
+  orbits, Alt+Shift+drag pans, Alt+Ctrl+drag zooms in the default one),
+  turn, move and zoom the active 3D view from the picture, and the
+  renderer follows; the picture itself doesn't pan for them. Camera
+  view moves its camera item when the drag ends, as in the 3D view.
+  Code: `operandi-app/src/kits/kit_view.rs` (`kit_view_navigation`).
 - **Stack views.** A `[[view]]` with `stack` (a JSON file in the kit's
   folders; `image` may then be left out) draws a layer stack in place of
   the picture, like a compositor's: `tabs` (`id`, `label`, and a `menu`
