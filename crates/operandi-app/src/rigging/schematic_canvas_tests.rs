@@ -22,7 +22,11 @@ use eframe::egui::{
 use operandi_core::schematic_layout::{ADD, Metrics};
 use operandi_core::schematic_pages::PageId;
 
-const SIZE: Vec2 = vec2(1000., 640.);
+/// The test window. Wide enough that the Schematic's toolbar fits on one
+/// row on every system: its buttons' widths follow the theme's text sizes,
+/// which differ per system, and a toolbar wider than the window widens the
+/// canvas with it, so Fit would land differently on macOS and Linux.
+const SIZE: Vec2 = vec2(1300., 640.);
 
 const SHAPES: &str = include_str!("schematic_canvas_shapes.txt");
 const GESTURES: &str = include_str!("schematic_canvas_gestures.txt");
