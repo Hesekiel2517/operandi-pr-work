@@ -13,7 +13,7 @@ use egui::containers::PopupCloseBehavior;
 /// The mode bar's parts, left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ModeBarPart {
-    /// Vertices, Edges, Polygons (MB-01..15).
+    /// Vertices, Edges, Polygons (MB-01..15), then Items.
     Components,
     /// Materials (polygon tag) mode and its tag type (Note 04), then the
     /// nested Center / Pivot button to its right (Jason, 2026-12-14).
@@ -202,7 +202,12 @@ impl Operandi {
                 use crate::window_layout::button_variants::ButtonId;
                 // MB-01..15: each mode button swaps to its variants while
                 // Shift, Ctrl or Alt is held (button_variants.rs).
-                for button in [ButtonId::Vertices, ButtonId::Edges, ButtonId::Polygons] {
+                for button in [
+                    ButtonId::Vertices,
+                    ButtonId::Edges,
+                    ButtonId::Polygons,
+                    ButtonId::Items,
+                ] {
                     let response = self.component_button(ui, button);
                     self.variant_click(ui, button, &response);
                 }

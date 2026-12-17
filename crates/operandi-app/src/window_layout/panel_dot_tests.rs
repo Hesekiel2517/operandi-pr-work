@@ -7,10 +7,6 @@ use crate::*;
 use operandi_layout::{Pane, Side};
 
 const SIZE: Vec2 = vec2(1440., 900.);
-/// Distance from the mode bar's left edge to a spot (around Falloff and
-/// Symmetry in the default layout at `SIZE`) whose button has no right-click
-/// menu of its own, so only the bar's dock menu opens there.
-const MODE_BAR_PLAIN_X: f32 = 560.;
 
 /// One frame with these events and modifiers held.
 fn frame(
@@ -360,10 +356,30 @@ fn panel_header_menu_floats_and_docks_at_existing_work_area_edges() {
 fn mode_bar_menu_only_offers_top_and_bottom() {
     let (mut a, ctx) = one_view();
     let row = a.layouts.mode_bar_rect.unwrap();
-    // Not the row's centre: since the mode buttons lost their key hints,
-    // Mesh Constraint sits there, and its own right-click pop-up covers the
-    // bar's dock menu.
-    let at = pos2(row.left() + MODE_BAR_PLAIN_X, row.center().y);
+    // On the bar's plain stretch, between its last part (or its "»"
+    // button) and the zone toggles: a button's own right-click pop-up
+    // would cover the bar's dock menu.
+    let last = a
+        .layouts
+        .mode_bar_overflow_rect
+        .into_iter()
+        .chain(
+            crate::window_layout::mode_bar_overflow::ModeBarPart::ALL
+                .iter()
+                .filter(|part| !a.layouts.mode_bar_hidden.contains(part))
+                .filter_map(|part| {
+                    let key = format!("part:{}", part.name());
+                    a.layouts.mode_bar_rects.get(&key).copied()
+                }),
+        )
+        .map(|r| r.right())
+        .fold(row.left(), f32::max);
+    let zones = crate::window_layout::zone_toggles::ORDER
+        .iter()
+        .map(|z| a.window_pie.toggles[z].left())
+        .fold(row.right(), f32::min);
+    assert!(zones - last > 8., "no plain stretch: {last} .. {zones}");
+    let at = pos2((last + zones) / 2., row.center().y);
     let out = right_click_panel(&mut a, &ctx, at);
     for label in ["Float Panel", "Float Tab", "Dock at Left", "Dock at Right"] {
         assert!(menu_label(&out, label).is_none(), "unexpected {label}");
