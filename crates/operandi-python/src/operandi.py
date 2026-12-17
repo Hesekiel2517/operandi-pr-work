@@ -255,7 +255,8 @@ def export_file(path, format=None, items=None, local=False):
     file's extension). The document keeps its own file name and saved
     state. With items (a list of item ids) only those items are written,
     in that order; local=True writes each in its own coordinates (no
-    parent, no placement)."""
+    parent, no placement). Returns the export's notes: a list of what it
+    left out or approximated (empty when nothing was)."""
     args = {"filename": str(path)}
     if format is not None:
         args["format"] = format
@@ -263,8 +264,10 @@ def export_file(path, format=None, items=None, local=False):
         args["items"] = ",".join(str(int(i)) for i in items)
     if local:
         args["local"] = True
-    run("scene.saveAs", **args)
-
+    ok, text = _operandi.export(_json.dumps(args))
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
 
 def select_items(ids, mode="set"):
     """Selects items by id for Merge Meshes, Parent to Group Locator or

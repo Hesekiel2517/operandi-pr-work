@@ -68,7 +68,7 @@ Adds the meshes of an interchange file (OBJ, STL, glTF/GLB, PLY, FBX, Alembic, 3
 
 ### `operandi.export_file(path, format=None, items=None, local=False)`
 
-Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state. With items (a list of item ids) only those items are written, in that order; local=True writes each in its own coordinates (no parent, no placement).
+Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state. With items (a list of item ids) only those items are written, in that order; local=True writes each in its own coordinates (no parent, no placement). Returns the export's notes: a list of what it left out or approximated (empty when nothing was).
 
 ### `operandi.select_items(ids, mode="set")`
 

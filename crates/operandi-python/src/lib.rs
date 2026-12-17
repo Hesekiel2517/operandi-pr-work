@@ -104,6 +104,8 @@ pub enum Request {
     MeshExtra(Option<u64>),
     /// A file's meshes, read without importing (interchange/file_meshes.rs).
     FileMeshes(String),
+    /// An export of the scene (scene.saveAs's arguments as JSON); its notes.
+    Export(String),
     /// A file's materials, read without importing (script_mesh/material.rs).
     FileMaterials(String),
     /// One material's Shader Tree layers, by tag.
@@ -551,6 +553,13 @@ impl Script {
                 .and_then(|data| host.editor().set_material_data(&tag, &data))
             {
                 Ok(()) => Reply::Text(None),
+                Err(e) => Reply::Failed(e),
+            },
+            Request::Export(args) => match serde_json::from_str(&args)
+                .map_err(|e| e.to_string())
+                .and_then(|a| operandi_core::command_exec::export_notes(host.editor(), &a))
+            {
+                Ok(notes) => Reply::Text(Some(serde_json::json!(notes).to_string())),
                 Err(e) => Reply::Failed(e),
             },
             Request::FileMeshes(path) => {

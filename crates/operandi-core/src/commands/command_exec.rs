@@ -1860,6 +1860,13 @@ fn absolute_args(a: &Map<String, Value>) -> Result<crate::AbsoluteScale> {
 /// Mesh Stacks evaluate it. Changes nothing in the editor (no history step);
 /// the document's own file name and saved state are the caller's and stay.
 /// A plain .opscene save, or no filename (the save panel), is refused.
+/// `scene.saveAs`'s export (filename, format, items, local, animation)
+/// without touching the document, giving the export's notes: what it
+/// left out or approximated. Kit Python's `export_file` uses it.
+pub fn export_notes(e: &Editor, a: &Map<String, Value>) -> Result<Vec<String>> {
+    export_scene(e, a).map(|report| report.notes)
+}
+
 fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange::ExportReport> {
     use crate::interchange;
     let path = opt_str(a, "filename")?

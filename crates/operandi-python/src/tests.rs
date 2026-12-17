@@ -584,10 +584,10 @@ fn export_file_writes_only_the_chosen_items() {
         "import operandi
 second = operandi.create_item('mesh', name='Second', position=(5, 0, 0))
 operandi.mesh_set([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [[0, 1, 2, 3]], item=second)
-operandi.export_file(r'{}', items=[second], local=True)",
+print(type(operandi.export_file(r'{}', items=[second], local=True)).__name__)",
         path.display()
     );
-    ok(&mut e, &code);
+    assert_eq!(ok(&mut e, &code).trim(), "list");
     let obj = std::fs::read_to_string(&path).unwrap();
     // Only the quad, at its own origin: the triangle and the move are left out.
     assert_eq!(

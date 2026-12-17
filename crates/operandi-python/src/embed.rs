@@ -377,6 +377,7 @@ fn _operandi(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(write, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_get, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_extra, m)?)?;
+    m.add_function(wrap_pyfunction!(export, m)?)?;
     m.add_function(wrap_pyfunction!(file_materials, m)?)?;
     m.add_function(wrap_pyfunction!(file_meshes, m)?)?;
     m.add_function(wrap_pyfunction!(material_get, m)?)?;
@@ -500,6 +501,12 @@ fn json_reply(py: Python<'_>, request: Request, none: &str) -> PyResult<(bool, S
         Reply::Failed(e) => (false, e),
         _ => (false, none.into()),
     })
+}
+
+/// Exports with scene.saveAs's arguments (JSON text); the notes as JSON.
+#[pyfunction]
+fn export(py: Python<'_>, args: String) -> PyResult<(bool, String)> {
+    json_reply(py, Request::Export(args), "Couldn't export")
 }
 
 /// A file's materials as JSON text (read, not imported), or the refusal.
