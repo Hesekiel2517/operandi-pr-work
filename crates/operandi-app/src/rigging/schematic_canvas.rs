@@ -588,9 +588,7 @@ impl Operandi {
         let shown = show_with_box_extras(ui, state, &mut canvas_view, &input, fit, &mut extras);
         self.schematic
             .set_view(page, canvas_view.pan, canvas_view.zoom);
-        self.schematic.transform = Some(shown.transform);
-        self.schematic_apply_view_center(ui, &shown, page);
-        self.schematic_minimap(ui, &shown, &built.model, lines);
+        self.schematic_after_view(ui, &shown, &built.model, page, lines);
         // The port bars were placed with the view as it stood; when the
         // canvas ended on another one (a fit, a zoom), draw again now
         // rather than at the next pointer move (NG-126).

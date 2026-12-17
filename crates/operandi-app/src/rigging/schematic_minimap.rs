@@ -260,9 +260,24 @@ impl Operandi {
         }
     }
 
+    /// Once the canvas is drawn: keeps its transform, centres the view
+    /// where `graph.centerView` asked, and draws the minimap over it.
+    pub(super) fn schematic_after_view(
+        &mut self,
+        ui: &Ui,
+        shown: &CanvasOutput,
+        model: &CanvasModel,
+        page: PageId,
+        lines: &mut Vec<String>,
+    ) {
+        self.schematic.transform = Some(shown.transform);
+        self.schematic_apply_view_center(ui, shown, page);
+        self.schematic_minimap(ui, shown, model, lines);
+    }
+
     /// Centres the view on the point `graph.centerView` asked for, now that the
     /// canvas's size is known.
-    pub(super) fn schematic_apply_view_center(
+    fn schematic_apply_view_center(
         &mut self,
         ui: &Ui,
         shown: &CanvasOutput,
@@ -278,7 +293,7 @@ impl Operandi {
     }
 
     /// The minimap over the canvas (NG-135a), and its gestures (NG-152a).
-    pub(super) fn schematic_minimap(
+    fn schematic_minimap(
         &mut self,
         ui: &Ui,
         shown: &CanvasOutput,
