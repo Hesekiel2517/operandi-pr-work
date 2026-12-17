@@ -928,15 +928,17 @@ impl Operandi {
         at: Pos2,
         mods: Modifiers,
     ) -> Drag {
-        // UVS-1 §4: preserve the native UV chords, including Cmd zoom and
-        // the live UV tool's priority over Alt+left.
+        // UVS-1 §4 Navigation: Alt+drag pans and Ctrl/Cmd+Alt+drag zooms,
+        // with or without a tool on, as navigation comes first in the 3D
+        // views. A live UV tool used to take Alt+left, so the view couldn't
+        // move while Move, Slide, Bend ... were on (Greg, 2026-12-17).
         let native_navigation = self.uv_uses_native_navigation()
             && self
                 .input_preferences
                 .navigation
                 .navigation(PointerButton::Primary, mods)
                 .is_some();
-        if native_navigation && !self.uv_tool_live() {
+        if native_navigation {
             if mods.command || mods.ctrl {
                 uv_drag_zoom(r, uv, at)
             } else {
@@ -1036,8 +1038,6 @@ impl Operandi {
                 constrain: (mods.command || mods.ctrl) && !tear,
                 step: mods.command || mods.ctrl,
             }
-        } else if native_navigation {
-            Drag::Pan { last: at }
         } else {
             // Paint selection: plain starts over, Shift adds, Ctrl removes.
             self.run(Command::BeginSelection);
