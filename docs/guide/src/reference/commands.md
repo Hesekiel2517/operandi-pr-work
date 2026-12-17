@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1529 of them: 1093 script commands (dotted names such as `poly.flip`) and 436 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1530 of them: 1094 script commands (dotted names such as `poly.flip`) and 436 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -135,6 +135,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.uv.setValue [u:number] [v:number]` | Set UV Value: sets U or V of the selected points. Undoable.<br>`u` (number): The U value.<br>`v` (number): The V value. | `operandi.uv.setValue u:0.5` |
 | `operandi.uv.sew [connect:average\|selected\|unselected=average] [selectedOnly:bool=false]` | Sew UVs: joins UV seams at the selected edges or points. Undoable.<br>`connect` (string): average (default), selected or unselected.<br>`selectedOnly` (boolean): Keep the unselected side still (Move Selected Only). | `operandi.uv.sew connect:selected` |
 | `operandi.uv.split [size:plain\|medium\|large=plain] [distance:number]` | Split UVs: splits the selected UVs from the rest. Undoable.<br>`size` (string): plain (default, invisibly apart), medium or large.<br>`distance` (number): A custom distance in UV units instead. | `operandi.uv.split size:large` |
+| `operandi.uv.straighten [align:bool=true] [keepLength:bool=false] [equal:bool=false]` | Straighten UVs: lays each selected edge chain onto the straight line between its ends. Undoable.<br>`align` (boolean): Auto Align: the line runs along U or V (default true).<br>`keepLength` (boolean): Keep Length: the chain keeps its UV length (default false).<br>`equal` (boolean): Equidistant Distribution: equal spacing (default false). | `operandi.uv.straighten keepLength:true` |
 | `operandi.uv.symmetrize [axis:x\|y\|z=x] [positiveToNegative:bool=true] [mirror:u\|v=u]` | Symmetrize UVs: copies UVs from 3D mirror polygons, mirrored across the UV line. Undoable.<br>`axis` (string): The 3D mirror axis: x (default), y or z.<br>`positiveToNegative` (boolean): Copy from the + side to the - side (default true).<br>`mirror` (string): The UV axis mirrored: u (default) or v. | `operandi.uv.symmetrize axis:x mirror:u` |
 | `operandi.uv.symmetry [axis:off\|u\|v=off] [center:number]` | UV Symmetry: off, or mirror UV edits across a U or V line.<br>`axis` (string): off (default), u or v.<br>`center` (number): The line's position (default 0.5, the last used). | `operandi.uv.symmetry axis:u center:0.5` |
 | `operandi.uv.symmetryCenter` | UV Symmetry Center: welds the UVs lying on the symmetry line. Undoable. | `operandi.uv.symmetryCenter` |

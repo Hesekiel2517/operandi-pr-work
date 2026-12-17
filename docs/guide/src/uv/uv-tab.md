@@ -24,3 +24,12 @@ To stop brushing with **Split and Sew Tool**, press **Q** or press **Esc** with 
 ## Move and Sew
 
 Click a seam edge in the UV view to choose its side. **Move and Sew** brings both islands together halfway. Hold **Shift** while clicking **Move and Sew** to move the island on the side you picked, or hold **Alt** to bring the other island to it. In the options dialog, **Connect To** names the destination. Choose **Selected** to join the islands on the side you picked, or **Unselected** to join them on the opposite side.
+
+## Straighten
+
+Select one or more chains of edges in the UV view and click **Straighten** in the **Align** section. Each chain is laid onto a straight line between its two ends, running exactly along U or V, whichever is closer. Only the chain's own UVs move; run **Relax** afterwards to smooth the polygons beside it.
+
+- **Shift**-click keeps each chain's length, so it's laid out at its full length, centred where it was.
+- **Alt**-click keeps the line at any angle, straight from one end to the other.
+
+A closed loop of edges, or a point where three selected edges meet, is left as it is.

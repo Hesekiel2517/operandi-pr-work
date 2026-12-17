@@ -12356,3 +12356,10 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
 Source: the reference's published mouse standards: for geometry creation tools, Shift+click resets the tool and starts a new application of it, hauling the new one (Polygon Bevel is its example). Jason asked for Extrude to match Bevel (2026-12-16). Built for Bevel, Twist Bevel, Extrude, Inset, Shift, Smart Inset, Edge Extrude, Vertex Bevel and Vertex Extrude (the MR-01 creation tools); the drag in the same press shapes the new step (`viewport/shift_new_step.rs`).
 - **SSN-Q1 Edge Bevel / Edge Chamfer.** Not changed yet. Resetting Width to 0 means a lone Shift+click (no drag) would leave a zero-width strip, because our Edge Bevel still builds one at Width 0. Research: what does a Shift+click with no drag do with Edge Bevel and Edge Chamfer, and does the new step start at Width 0?
 - **SSN-Q2 Which tools.** The page names no list; we used the middle-click repeat's measured set (MR-01). Research: confirm each by hand, especially Inset, Shift, Smart Inset and the Vertex tools.
+
+## Straighten UV edges (2026-12-17)
+
+Sources: Maxon's Cinema 4D help (UV Straighten and its settings: Auto Align, Keep Length, Equidistant Distribution) and Blender's manual (UV Align > Straighten: each UV moves to the closest point on the segment between the ends). Operandi calls where they say nothing (Jason 2026-12-17: UV work may improve on the reference):
+- **STR-D1** Each UV-space chain is straightened on its own; loops and branches are skipped. Only the chain's UVs move, not the rest of the island.
+- **STR-D2** Defaults: Auto Align on, Keep Length off, Equidistant off. An aligned line runs through the ends' midpoint, and a kept length is centred there.
+- **STR-D3** The button is plain, with Shift for Keep Length and Alt for Auto Align off. Equidistant is on the command line only for now.

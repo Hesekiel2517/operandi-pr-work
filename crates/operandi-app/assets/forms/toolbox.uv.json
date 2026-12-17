@@ -284,6 +284,31 @@
       }
     },
     {
+      "form": {
+        "style": "horizontal",
+        "controls": [
+          {
+            "command": "operandi.uv.straighten",
+            "label": "Straighten",
+            "tooltip": "Straighten · each chain of selected edges goes onto a straight line along U or V between its ends · Shift: keep the chain's length · Alt: along the line between its ends, at any angle",
+            "variants": {
+              "shift": {
+                "line": "operandi.uv.straighten keepLength:true",
+                "label": "Straighten Keep Length",
+                "tag": "Len"
+              },
+              "alt": {
+                "line": "operandi.uv.straighten align:false",
+                "label": "Straighten Free",
+                "tag": "Free"
+              }
+            }
+          }
+        ],
+        "icons": "text"
+      }
+    },
+    {
       "label": "Island Align",
       "icon": "uv-island-align",
       "form": {

@@ -403,6 +403,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `u` (number): The U value.
   - `v` (number): The V value.
 - **`operandi.uv.rotatePolygons`** — Rotate Polygon UVs (UVT-95): each selected polygon's corners take the next corner's UV, one undo step. No arguments.
+- **`operandi.uv.straighten`** — Straighten UV edges (STR-01..08): each open chain of selected edges in UV space goes onto the line between its ends, one undo step; loops and branches stay.
+  - `align` (boolean): Auto Align: the line runs along U or V (default true).
+  - `keepLength` (boolean): Keep Length: the chain keeps its UV length (default false).
+  - `equal` (boolean): Equidistant Distribution: equal spacing (default false).
 - **`operandi.uv.mergeMaps`** — Merge UV Maps (UVT-96): fill the first map from the others where it has no UVs, then delete the others, one undo step.
   - `names` (string): The maps, comma separated, the target first.
 - **`operandi.uv.seam`** — UV seam maps (UVT-100/101, UVS-1 §1.6): add the selected edges (all with none selected), clear them, select the map's edges, delete the map, or mark the Conditional Loop from the selected edges, one undo step.

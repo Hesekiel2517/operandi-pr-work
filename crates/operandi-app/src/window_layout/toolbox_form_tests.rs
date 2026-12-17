@@ -157,6 +157,7 @@ fn uv_tab_layout_uses_spec_order_and_registered_commands() {
             "[Align]",
             "Align Up | Align Down | Align Left | Align Right",
             "Quick Auto | Quick U | Quick V",
+            "Straighten",
             "Island Align: U Min, U Center, U Max, V Min, V Center, V Max",
             "[Align and Pack]",
             "Orient Pieces",
