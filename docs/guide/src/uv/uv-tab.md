@@ -24,3 +24,8 @@ To stop brushing with **Split and Sew Tool**, press **Q** or press **Esc** with 
 ## Move and Sew
 
 Click a seam edge in the UV view to choose its side. **Move and Sew** brings both islands together halfway. Hold **Shift** while clicking **Move and Sew** to move the island on the side you picked, or hold **Alt** to bring the other island to it. In the options dialog, **Connect To** names the destination. Choose **Selected** to join the islands on the side you picked, or **Unselected** to join them on the opposite side.
+
+## Telling islands apart
+
+Each island's outline is drawn a little wider than the lines inside it, so a torn-off piece stands out. Turn on **Islands** in the UV view's header to give each island its own soft colour. It's off to start.
+

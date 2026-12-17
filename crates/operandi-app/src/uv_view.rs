@@ -38,6 +38,7 @@ mod uv_cache;
 mod uv_context_menu;
 mod uv_copy_pick;
 mod uv_gpu;
+mod uv_islands;
 #[cfg(test)]
 pub(crate) use uv_gpu::UPLOAD_BYTES;
 mod uv_layers;
@@ -101,6 +102,9 @@ pub(super) struct UvView {
     pub zoom: f64,
     pub show_overlap: bool,
     pub show_distortion: bool,
+    /// Tint each island its own soft colour (Jason 2026-12-17: a view
+    /// option, off by default).
+    pub show_islands: bool,
     /// UVT-114 Checker (approved Operandi extra, 2026-11-16): off by
     /// default.
     pub show_checker: bool,
@@ -241,6 +245,7 @@ impl Default for UvView {
             zoom: START_ZOOM,
             show_overlap: false,
             show_distortion: false,
+            show_islands: false,
             show_checker: false,
             show_flipped: false,
             coverage: std::cell::Cell::new(None),
@@ -288,6 +293,9 @@ pub(super) struct UvGeometry {
     pub polygons: Vec<(u32, Vec<u32>, Vec<DVec2>)>,
     /// Discontinuous edges, as UV segments.
     pub seams: Vec<(DVec2, DVec2)>,
+    /// Open edges (one polygon side): the islands' outer outline, drawn a
+    /// little wider than the wire (uv_islands.rs).
+    pub borders: Vec<(DVec2, DVec2)>,
     /// Every edge of the map once, as UV segments: a side two polygons
     /// share with the same UVs once, a seam side once per polygon. It
     /// draws the same wireframe as every polygon's outline, with half the
@@ -297,6 +305,8 @@ pub(super) struct UvGeometry {
     wire_starts: Vec<((u32, u32), usize)>,
     /// First segment of each discontinuous edge in the seam layer.
     seam_starts: Vec<((u32, u32), usize)>,
+    /// Each open edge's segment in `borders`.
+    border_starts: Vec<((u32, u32), usize)>,
 }
 
 fn uv_positions_match(a: DVec2, b: DVec2) -> bool {
@@ -367,9 +377,14 @@ pub(super) fn uv_geometry(mesh: &operandi_core::Mesh, map: &str) -> UvGeometry {
     let (mut seams, mut wire) = (Vec::new(), Vec::with_capacity(sides.len() / 2 + 1));
     let mut wire_starts = Vec::with_capacity(wire.capacity());
     let mut seam_starts = Vec::new();
+    let (mut borders, mut border_starts) = (Vec::new(), Vec::new());
     for uses in sides.chunk_by(|x, y| x.0 == y.0) {
         let first = uses[0];
         wire_starts.push((first.0, wire.len()));
+        if uses.len() == 1 {
+            border_starts.push((first.0, borders.len()));
+            borders.push((first.1, first.2));
+        }
         let seam = uses.len() >= 2
             && uses
                 .iter()
@@ -385,9 +400,11 @@ pub(super) fn uv_geometry(mesh: &operandi_core::Mesh, map: &str) -> UvGeometry {
     UvGeometry {
         polygons,
         seams,
+        borders,
         wire,
         wire_starts,
         seam_starts,
+        border_starts,
     }
 }
 
@@ -1955,6 +1972,10 @@ impl Operandi {
             let colours = data.distortion(mesh);
             tint(&|k| Some(colours[k]));
         }
+        if uv.show_islands {
+            let islands = data.islands();
+            tint(&|k| Some(uv_islands::island_tint(islands[k])));
+        }
         if sel.mode == Mode::Polygon {
             tint(&|k| faces.contains(&polygons[k].0).then(palette::selection_fill));
         }
@@ -1972,6 +1993,15 @@ impl Operandi {
         let wire = Stroke::new(1.0_f32, palette::wireframe());
         for &(a, b) in data.geometry.wire.iter().filter(|(a, b)| in_view(*a, *b)) {
             painter.line_segment([uv.to_screen(r, a), uv.to_screen(r, b)], wire);
+        }
+        let border = Stroke::new(uv_islands::BORDER_WIDTH, palette::wireframe());
+        for &(a, b) in data
+            .geometry
+            .borders
+            .iter()
+            .filter(|(a, b)| in_view(*a, *b))
+        {
+            painter.line_segment([uv.to_screen(r, a), uv.to_screen(r, b)], border);
         }
         let seam = Stroke::new(uv_layers::SEAM_WIDTH, palette::uv_discontinuity());
         for &(a, b) in data.geometry.seams.iter().filter(|(a, b)| in_view(*a, *b)) {
@@ -2309,6 +2339,8 @@ impl Operandi {
                 }
                 ui.toggle_value(&mut uv.show_overlap, "Overlap")
                     .on_hover_text("Tint polygons whose UVs overlap another's red");
+                ui.toggle_value(&mut uv.show_islands, "Islands")
+                    .on_hover_text("Tint each UV island its own soft colour");
                 ui.toggle_value(&mut uv.show_flipped, "Flipped")
                     .on_hover_text("Tint UV polygons that face away (wound clockwise) yellow");
                 // UVT-70: the UV Symmetry layer.
