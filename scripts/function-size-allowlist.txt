@@ -117,7 +117,6 @@
 194 crates/operandi-core/src/materialx/tree_standard.rs document_with
 155 crates/operandi-core/src/meshblend/corpus/mod.rs all
 173 crates/operandi-core/src/meshblend/evaluate.rs evaluate
-203 crates/operandi-core/src/meshops/generator_ops.rs uv_rectangle
 346 crates/operandi-core/src/meshops/meshop_cable_geometry.rs run
 235 crates/operandi-core/src/meshops/meshop_cable_grow.rs run
 172 crates/operandi-core/src/meshops/meshop_lace.rs run
@@ -138,8 +137,6 @@
 214 crates/operandi-core/src/polygons/bevel_weld.rs plan
 162 crates/operandi-core/src/polygons/polygon.rs edit_polygons
 168 crates/operandi-core/src/polygons/polygon_merge.rs hole_free_pieces
-155 crates/operandi-core/src/polygons/polygon_merge.rs remap_mesh
-157 crates/operandi-core/src/polygons/polygon_triple.rs remap_mesh
 192 crates/operandi-core/src/polygons/reduction.rs reduce_planar_disk
 179 crates/operandi-core/src/polygons/smart_inset.rs smart_inset_geometry
 200 crates/operandi-core/src/polygons/smooth_shift.rs transfer
@@ -175,7 +172,6 @@
 161 crates/operandi-core/src/slicing/slice.rs loop_slice_cut
 154 crates/operandi-core/src/subdivision/patches.rs new
 194 crates/operandi-core/src/uv/uv_charts.rs charts
-189 crates/operandi-core/src/uv/uv_ops.rs script_command
 163 crates/operandi-core/src/uv/uv_peel.rs peel_mesh
 204 crates/operandi-core/src/uv/uv_relax.rs relax_mesh
 379 crates/operandi-cycles/src/lib.rs emit

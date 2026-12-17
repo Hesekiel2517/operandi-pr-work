@@ -339,15 +339,25 @@ fn draw_button() -> tf::Button<FalloffP> {
     .tip("The next press in the view sets the falloff's origin; drag to size it")
 }
 
-fn auto_size_layer(app: &mut Operandi, i: usize, axis: Option<usize>) {
+pub(crate) fn auto_size_layer(app: &mut Operandi, i: usize, axis: Option<usize>) {
     let Some(mut stack) = FalloffP::of(&app.editor) else {
         return;
     };
     let Some(field) = layer_mut(&mut stack, i) else {
         return;
     };
-    let scene = &app.editor.scene;
-    let symmetry = app.editor.active_symmetry();
+    // UVT-132: with a tool working in a UV view, Linear and Radial are
+    // placed in U and V, so Auto Size fits the UV proxy (its points are
+    // the UVs, its selection the tool's) rather than the 3D mesh. UV
+    // symmetry isn't built (UVT-136), so it fits without symmetry.
+    let uv_proxy = app
+        .uv_tool_live()
+        .then(|| app.editor.uv_tool_proxy())
+        .flatten();
+    let (scene, symmetry) = match uv_proxy.as_deref() {
+        Some(proxy) => (&proxy.scene, operandi_core::Symmetry::OFF),
+        None => (&app.editor.scene, app.editor.active_symmetry()),
+    };
     let fitted = match (*field, axis) {
         (Falloff::Linear(l), Some(a)) => l
             .auto_size_with_symmetry(scene, a, symmetry)

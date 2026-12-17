@@ -176,6 +176,8 @@ upload_build() {
         say
         say "**Linux** (x86_64): make it runnable (\`chmod +x Operandi-Test-Linux-x86_64.AppImage\`) and open it. Rendering uses an NVIDIA or AMD GPU when there is one (AMD also needs the HIP runtime from ROCm), otherwise the CPU."
         say
+        say "**AI apps (MCP)**: in Operandi choose Window > Copy MCP Setup and paste it into your AI app (or its chat). Nothing to install, and it keeps working with new builds. Guide: https://operandi3d.org/guide/test/scripting/ai-apps.html"
+        say
         say "Found a bug? Use Help > Report Bug or Idea… in the app."
         say
         say "Operandi is free software under the GNU GPL v3; each file's source is the commit linked above. Not affiliated with or endorsed by Foundry."

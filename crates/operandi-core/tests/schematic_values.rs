@@ -52,7 +52,7 @@ fn ng137_show_values_toggles_per_page_saves_as_146_and_is_one_undo_step() {
     ok(&mut e, &format!("operandi.graph.showValues workspace:{ws}"));
     assert!(shows_values(&e.scene, ws));
     assert_eq!(e.history.undo.len(), undo + 1, "one undo step");
-    assert_eq!(version(&e), 146);
+    assert_eq!(version(&e), 147);
     let back = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
     assert_eq!(back.animation.rig, e.scene.animation.rig);
     ok(

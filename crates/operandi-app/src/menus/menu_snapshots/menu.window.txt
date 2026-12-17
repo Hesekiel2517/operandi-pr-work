@@ -27,6 +27,7 @@
 Diagnostics
 Frame Time
 MCP Bridge
+Copy MCP Setup
 ---
 Compact
 Standard
@@ -59,6 +60,7 @@ Standard
 Diagnostics
 Frame Time
 MCP Bridge
+Copy MCP Setup
 ---
 Compact
 Standard
@@ -91,6 +93,7 @@ Standard
 Diagnostics
 Frame Time
 MCP Bridge
+Copy MCP Setup
 ---
 Compact
 Standard
@@ -123,6 +126,7 @@ Standard
 Diagnostics
 Frame Time
 MCP Bridge
+Copy MCP Setup
 ---
 Compact
 Standard
@@ -155,6 +159,7 @@ Standard
 Diagnostics
 Frame Time
 MCP Bridge
+Copy MCP Setup
 ---
 Compact
 Standard
@@ -187,6 +192,7 @@ Standard
 Diagnostics
 Frame Time
 MCP Bridge
+Copy MCP Setup
 ---
 Compact
 Standard
@@ -219,6 +225,7 @@ Standard
 Diagnostics (greyed: Finish the open dialog, menu or drag first)
 Frame Time (greyed: Finish the open dialog, menu or drag first)
 MCP Bridge (greyed: Finish the open dialog, menu or drag first)
+Copy MCP Setup (greyed: Finish the open dialog, menu or drag first)
 ---
 Compact (greyed: Finish the open dialog, menu or drag first)
 Standard (greyed: Finish the open dialog, menu or drag first)
@@ -251,6 +258,7 @@ Standard (greyed: Finish the open dialog, menu or drag first)
 Diagnostics
 Frame Time
 MCP Bridge
+Copy MCP Setup
 ---
 Compact
 Standard

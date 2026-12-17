@@ -81,7 +81,8 @@ holds in **Compact** for a moment, so it's easy to stop there. **Layout
 
 Dragging outward stops once every button shows whole, with its full
 name and key and each row on one line: any wider would only add empty
-space. Resizing the window doesn't change the tool bar's width: the
+space. The limit is the same in every tool set (the one with the longest
+names sets it), so **UV** opens as wide as **Model**. Resizing the window doesn't change the tool bar's width: the
 views take the difference.
 
 Switching keeps the tool you are using and the tab you are on. Each layout

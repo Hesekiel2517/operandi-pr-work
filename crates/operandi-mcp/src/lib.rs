@@ -6,6 +6,8 @@
 //! lets the running app answer the same messages over a local socket, and
 //! `operandi-mcp --attach` forwards stdio to it.
 pub mod bridge;
+pub mod client;
+pub mod client_setup;
 pub mod commands;
 pub mod environment;
 pub mod import;

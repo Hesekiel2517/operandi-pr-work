@@ -3,7 +3,7 @@
 use super::*;
 use crate::interchange::lw_files::{ACTIONS, CHANNELS};
 
-pub(super) const ENTRY:Entry=script("operandi.lwFile",Files,"Write a new LightWave file from the open document. sceneCopy saves the selected original items' transform edits into a new LWSC 8 sibling of their shot; rigCopy does the same for bone and morph edits. sourceMaterialX exports an imported LWO3 material's archived network to a new .mtlx. bake writes one channel of the selected mesh's current material to a new PNG, in the background with background:true.")
+pub(super) const ENTRY:Entry=script("operandi.lwFile",Files,"Write a new LWO or LWS file from the open document. sceneCopy saves the selected original items' transform edits into a new LWSC 8 sibling of their shot; rigCopy does the same for bone and morph edits. sourceMaterialX exports an imported LWO3 material's archived network to a new .mtlx. bake writes one channel of the selected mesh's current material to a new PNG, in the background with background:true.")
 .operandi().args(&[
     arg("action",ArgType::Choice(ACTIONS),N),
     arg("file",ArgType::Path,N),

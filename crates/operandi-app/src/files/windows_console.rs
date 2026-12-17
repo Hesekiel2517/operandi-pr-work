@@ -24,6 +24,7 @@ pub(crate) const CONSOLE_ARG: &str = "--console";
 /// terminal that started them without needing `--console`.
 const PRINTING_MODES: &[&str] = &[
     "--check-bundled-python",
+    "--mcp-list",
     "--render-matcap",
     "--rerender-thumbnails",
     "--write-starter-meshes",

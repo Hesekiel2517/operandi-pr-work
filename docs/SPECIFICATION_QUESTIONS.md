@@ -11386,6 +11386,10 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **UVT-310, Bend.** With joined UV polygons, activate Bend in the UV view
   and drag. Confirm the initial spine, centre and gesture. *Provisional:*
   fit the existing Bend spine in the UV plane and drag horizontally to turn.
+  **Answered (Jason 2026-12-17, after Greg's report that Bend had no
+  handles in UV):** the 3D Bend handles flattened into UV (uv_bend.rs):
+  ring turns Angle, spine-end marker moves the spine, any other press
+  moves the centre. The horizontal drag-to-turn is gone.
 ## UV view context menu — 2026-12-07 (provisional)
 
 UVT-340. With UV polygons selected, right-click and choose Flip, Rotate or
@@ -12356,3 +12360,16 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
 Source: the reference's published mouse standards: for geometry creation tools, Shift+click resets the tool and starts a new application of it, hauling the new one (Polygon Bevel is its example). Jason asked for Extrude to match Bevel (2026-12-16). Built for Bevel, Twist Bevel, Extrude, Inset, Shift, Smart Inset, Edge Extrude, Vertex Bevel and Vertex Extrude (the MR-01 creation tools); the drag in the same press shapes the new step (`viewport/shift_new_step.rs`).
 - **SSN-Q1 Edge Bevel / Edge Chamfer.** Not changed yet. Resetting Width to 0 means a lone Shift+click (no drag) would leave a zero-width strip, because our Edge Bevel still builds one at Width 0. Research: what does a Shift+click with no drag do with Edge Bevel and Edge Chamfer, and does the new step start at Width 0?
 - **SSN-Q2 Which tools.** The page names no list; we used the middle-click repeat's measured set (MR-01). Research: confirm each by hand, especially Inset, Shift, Smart Inset and the Vertex tools.
+
+## UV Unwrap panel (Greg's UV feedback, 2026-12-17)
+
+Approved departures (Jason 2026-12-17: UV work may improve on the reference):
+- **UVU-D1 Apply.** UVS-1 §1 shows the result as soon as the tool is live. Ours solves only on **Apply** (or an Iterations drag in a view), and the panel says when the settings changed since the last Apply. `Parameters::uv_unwrap_applied`.
+- **UVU-D2 Method first, named by algorithm.** The Method row moves to the top and reads Conformal (LSCM), Angle Based (ABF++), and the new Minimum Stretch (SLIM, `mode:slim`, Iterations = solver steps).
+
+## Straighten UV edges (2026-12-17)
+
+Sources: Maxon's Cinema 4D help (UV Straighten and its settings: Auto Align, Keep Length, Equidistant Distribution) and Blender's manual (UV Align > Straighten: each UV moves to the closest point on the segment between the ends). Operandi calls where they say nothing (Jason 2026-12-17: UV work may improve on the reference):
+- **STR-D1** Each UV-space chain is straightened on its own; loops and branches are skipped. Only the chain's UVs move, not the rest of the island.
+- **STR-D2** Defaults: Auto Align on, Keep Length off, Equidistant off. An aligned line runs through the ends' midpoint, and a kept length is centred there.
+- **STR-D3** The button is plain, with Shift for Keep Length and Alt for Auto Align off. Equidistant is on the command line only for now.
