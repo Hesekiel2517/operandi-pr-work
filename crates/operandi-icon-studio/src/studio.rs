@@ -1083,7 +1083,7 @@ pub enum Sample {
     UvUnwrap,
     /// Relax: two smooth waves.
     UvRelax,
-    /// Pelt: the unfolded net with a Relax wave.
+    /// Unwrap & Relax: an unfolded cross with an even grid.
     UvPelt,
     /// Island Align: islands against one edge.
     UvIslandAlign,
@@ -1155,7 +1155,7 @@ pub enum Sample {
     UvDeleteMap,
     /// Unwrap Tool: a cube net with the seam highlighted.
     UvUnwrapTool,
-    /// Unwrap and Relax: the highlighted net and a wave.
+    /// Cut Map's Unwrap & Relax: the same grid with a dashed seam.
     UvUnwrapRelax,
     /// Quick U: an island laid along U.
     UvQuickU,

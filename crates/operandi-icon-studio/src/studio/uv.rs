@@ -361,7 +361,8 @@ pub(super) fn mapping(sample: Sample) -> Result<Option<Mesh>> {
     Ok(Some(picture(match sample {
         UvProject => projection()?,
         UvProjectView => view_projection()?,
-        UvUnwrap | UvPelt | UvUnwrapTool | UvUnwrapRelax => unfolded(sample)?,
+        UvUnwrap | UvUnwrapTool => unfolded(sample == UvUnwrapTool)?,
+        UvPelt | UvUnwrapRelax => relaxed_net(sample == UvUnwrapRelax)?,
         UvRelax => merge(vec![wave(2.6, 1.55)?, wave(-2.6, 1.55)?])?,
         UvPeeler => peeler()?,
         UvRectangle => rectangle()?,
@@ -405,7 +406,7 @@ fn view_projection() -> Result<Mesh> {
     ])
 }
 
-/// A continuous ribbon shared by Relax and the two Unwrap & Relax tools.
+/// One of the two continuous ribbons on Relax.
 fn wave(y: f64, amplitude: f64) -> Result<Mesh> {
     let edge = |k: u32, s: f64| {
         let t = f64::from(k) / f64::from(SIDES);
@@ -418,22 +419,44 @@ fn wave(y: f64, amplitude: f64) -> Result<Mesh> {
     piece(&points, 0., NEW)
 }
 
-/// The cube net is common to both ways into Unwrap. The highlighted cut
-/// marks the seam-map commands. Pelt is Unwrap followed by Relax.
-fn unfolded(sample: Sample) -> Result<Mesh> {
-    use Sample::*;
-    let relax = matches!(sample, UvPelt | UvUnwrapRelax);
-    let seam = matches!(sample, UvUnwrapTool | UvUnwrapRelax);
+/// The cube net is common to both ways into Unwrap.
+fn unfolded(seam: bool) -> Result<Mesh> {
     let mut parts = Vec::new();
     for (u, v) in [(0., 1.), (-1., 0.), (0., 0.), (1., 0.), (2., 0.), (0., -1.)] {
-        let y = if relax { v * 2.8 + 2.65 } else { v * 4. };
-        let h = if relax { 2.4 } else { 3.55 };
         let tag = if seam && u == 0. { SELECTED } else { NEW };
-        parts.push(rect(((u - 0.5) * 3.45, y), (3.06, h), 0., tag)?);
+        parts.push(rect(((u - 0.5) * 3.45, v * 4.), (3.06, 3.55), 0., tag)?);
     }
-    if relax {
-        // The trough leaves the lower flap of the net visible.
-        parts.push(wave(-4.3, -1.25)?);
+    merge(parts)
+}
+
+/// Unwrap & Relax (uv.pelt). Widen the flaps so the even grid reads at
+/// 16 px. Cut Map adds just the seam over the grid's long vertical edge.
+fn relaxed_net(seam: bool) -> Result<Mesh> {
+    // Five columns fill the width. Centre the two long grid lines on
+    // pixels so the crossing stays sharp even in the smallest render.
+    const CELL: f64 = 2.7;
+    const LINE: f64 = 0.75;
+    let (x, y) = (-1.5, 0.5);
+    let middle = (x + CELL / 2., y);
+    let mut parts = vec![
+        rect(middle, (5. * CELL, 2. * CELL), 0., NEW)?,
+        rect(middle, (5. * CELL, LINE), 0.2, INK)?,
+        rect((x, y), (LINE, 4. * CELL), 0.3, INK)?,
+    ];
+    for side in [-1., 1.] {
+        parts.push(rect(
+            (x, y + side * 1.5 * CELL),
+            (2. * CELL, CELL),
+            0.,
+            NEW,
+        )?);
+        parts.push(rect((x, y + side * CELL), (2. * CELL, LINE), 0.2, INK)?);
+    }
+    for column in [-1., 1., 2.] {
+        parts.push(rect((x + column * CELL, y), (LINE, 2. * CELL), 0.3, INK)?);
+    }
+    if seam {
+        parts.push(seam_line((x, y), 0.4)?);
     }
     merge(parts)
 }
@@ -508,8 +531,16 @@ pub(super) fn seams(sample: Sample) -> Result<Option<Mesh>> {
     })))
 }
 
-/// A cut down a folded map. The three broad dashes stay in the same place
-/// across the menu, leaving the lower right free for the action.
+/// Three broad orange dashes on a dark line, shared by the Cut Map icons.
+fn seam_line((x, y): Point, z: f64) -> Result<Mesh> {
+    let mut parts = vec![rect((x, y), (2.6, 10.6), z, INK)?];
+    for center in [y - 3.9, y, y + 3.9] {
+        parts.push(rect((x, center), (2.4, 2.8), z + 0.5, SELECTED)?);
+    }
+    merge(parts)
+}
+
+/// A cut down a folded map, leaving the lower right free for the action.
 fn seam_map(sample: Sample) -> Result<Mesh> {
     use Sample::*;
     let mut parts = vec![
@@ -523,11 +554,8 @@ fn seam_map(sample: Sample) -> Result<Mesh> {
             BEHIND,
             CLAY,
         )?,
-        rect((-2., 1.4), (2.6, 10.6), 0.1, INK)?,
+        seam_line((-2., 1.4), 0.1)?,
     ];
-    for y in [-2.5, 1.4, 5.3] {
-        parts.push(rect((-2., y), (2.4, 2.8), 0.6, SELECTED)?);
-    }
     match sample {
         UvSeamDialog => parts.push(piece(
             &[(2.4, -5.7), (6.6, -3.6), (6.6, 6.7), (2.4, 4.5)],
