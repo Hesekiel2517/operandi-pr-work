@@ -151,7 +151,12 @@ A group gathers several nodes in a frame so a big rig reads in parts. Grouping o
 - Every item node has a **+** button for each side (on a compact node, hover it to see them). Drop a wire on **+** and a menu asks which channel to use: type to search, and pick one to wire it, in one undo step. Channels already on that side are greyed, and so are channels whose type doesn't fit the wire; hovering one says why. Esc or a click outside closes the menu without changing anything.
 - Press **+** without a wire and the same menu opens beside it (to the right of **OUT**, to the left of **IN**), to add a channel to that side of the node, ready to wire later. Each channel in it has its own port dot (on the right in the OUT menu, on the left in the IN menu): drag from that dot to a port on another node to link the channel straight away, in one undo step. Let go on another node's **+** and that node's menu opens to pick the other end. Keep the button down, move onto a channel (it lights up) and let go to pick it; or let go where you pressed and the menu stays open, to type a search or click a channel. Enter takes the first channel in the list. When there are more channels than fit, a small arrow above or below the list shows it; rest the pointer on the arrow, or use the scroll wheel, to scroll.
 - A channel you added that has no wire shows a small round **✕** beside its name while the node's ports fan out, or while the node is expanded. Click it to take the channel off the node (one undo step). Channels with a wire have no ✕: delete the wire first.
-- Press Delete (or **Delete** in the toolbar) to delete the selected wires and take the selected nodes off the page, as one undo step. The scene keeps the nodes. To delete a rig piece from the scene, right-click it and choose **Delete Piece**.
+- Press Delete (or **Delete** in the toolbar) to delete the selected wires and nodes, as one undo step:
+  - a rig piece node (a constraint, modifier or relationship link) is deleted from the rig, with its wires;
+  - an item's node is deleted from every page, but the item itself stays in the scene;
+  - a group is deleted with everything inside it: its pieces are deleted, its items' nodes go, and groups inside it go too.
+
+  To take a node off the current page only and keep it on other pages, right-click it and choose **Remove from Page**.
 
 ## Scenes from other apps
 

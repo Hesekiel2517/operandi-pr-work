@@ -17,9 +17,9 @@
   status "Ready", item Some(3), lit nodes 1, lit wires 0, Delete Wire false
   piece at Some(("320.00", "46.00")), zoom Some("1.0000")
 ## Backspace takes the selected node off the page (SC-41)
-  frame 3: operandi.rig.schematicRemove workspace:6 nodes:piece:4
+  frame 3: operandi.rig.remove piece:4
   status "Ready", item Some(3), lit nodes 1, lit wires 0, Delete Wire false
-  piece at Some(("245.00", "46.00")), zoom Some("1.0000")
+  piece at None, zoom None
 ## Delete with the pointer off the canvas does nothing
   status "Ready", item Some(3), lit nodes 2, lit wires 0, Delete Wire true
   piece at Some(("320.00", "46.00")), zoom Some("1.0000")

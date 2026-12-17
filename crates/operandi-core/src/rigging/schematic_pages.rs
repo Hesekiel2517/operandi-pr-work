@@ -116,7 +116,8 @@ pub fn pages(scene: &Scene) -> Vec<(PageId, String)> {
     out
 }
 
-/// Piece keys on no saved workspace.
+/// Piece keys on no saved workspace. Plain links don't count: they're
+/// drawn as wires, with no node to place (rig_schematic.rs).
 fn unplaced_pieces(scene: &Scene) -> Vec<String> {
     let placed: BTreeSet<&str> = scene
         .animation
@@ -125,11 +126,19 @@ fn unplaced_pieces(scene: &Scene) -> Vec<String> {
         .iter()
         .flat_map(|w| w.nodes.iter().map(|p| p.key.as_str()))
         .collect();
-    scene
-        .animation
-        .rig
-        .pieces
+    let pieces = &scene.animation.rig.pieces;
+    // Loops are looked for only when some link could be a plain wire.
+    let broken = if pieces
         .iter()
+        .any(|p| rig_schematic::drawn_as_wire(p, &BTreeSet::new()))
+    {
+        crate::rig_eval::broken_pieces(scene)
+    } else {
+        BTreeSet::new()
+    };
+    pieces
+        .iter()
+        .filter(|p| !rig_schematic::drawn_as_wire(p, &broken))
         .map(|p| format!("piece:{}", p.id))
         .chain(scene.items.iter().flat_map(|item| {
             (0..item.common.kit_drivers.records().len()).map(|slot| {

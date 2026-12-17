@@ -26,6 +26,9 @@ pub(crate) mod schematic_canvas_tests;
 pub(crate) mod schematic_channel_pick;
 #[cfg(test)]
 pub(crate) mod schematic_channel_pick_tests;
+pub(crate) mod schematic_delete;
+#[cfg(test)]
+pub(crate) mod schematic_delete_tests;
 pub(crate) mod schematic_display;
 #[cfg(test)]
 pub(crate) mod schematic_display_tests;

@@ -65,7 +65,7 @@ pub(crate) struct SchematicView {
     /// The canvas's gesture in progress (a node or wire drag, a pan).
     pub(super) canvas: crate::node_canvas::gesture::CanvasState,
     /// The nodes and wires selected on the canvas, for the session
-    /// (NG-160..165; Delete takes the nodes off the page, SC-41).
+    /// (NG-160..165; Delete deletes the nodes, NG-200).
     pub(super) selected_nodes: BTreeSet<String>,
     pub(super) selected_wires: BTreeSet<WireSelection>,
     /// X was pressed: the next left-drag draws the cut line (NG-184a).
@@ -938,7 +938,7 @@ impl Operandi {
                             && let Some(p) = page
                             && ui
                                 .button("Remove from Page")
-                                .on_hover_text("Take the node off this page; the scene keeps it (Delete, SC-41)\noperandi.rig.schematicRemove")
+                                .on_hover_text("Take the node off this page only; the scene keeps it (NG-201)\noperandi.rig.schematicRemove")
                                 .clicked()
                         {
                             self.schematic_on_page(

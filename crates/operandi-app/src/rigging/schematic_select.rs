@@ -208,9 +208,10 @@ impl Operandi {
         self.status = format!("Cut {n} wire{}", if n == 1 { "" } else { "s" });
     }
 
-    /// Delete or Backspace (NG-200, today's SC-41 meaning kept): the
-    /// selected wires are disconnected and the selected nodes leave this
-    /// page (the scene keeps them), all as one undo step.
+    /// Delete or Backspace (NG-200): the selected wires are disconnected;
+    /// selected item nodes leave this page (the items stay) and every
+    /// other selected node is deleted for good with all it holds
+    /// (`schematic_delete.rs`), all as one undo step.
     pub(super) fn schematic_delete(
         &mut self,
         page: PageId,
@@ -242,16 +243,26 @@ impl Operandi {
         if !wires.is_empty() {
             status.push(format!("deleted {} wire(s)", wires.len()));
         }
-        if !nodes.is_empty() {
+        let plan = super::schematic_delete::plan(&self.editor.scene, page, &nodes);
+        if !plan.off_page.is_empty() {
             let remove = format!(
                 "operandi.rig.schematicRemove workspace:{{ws}} nodes:{{{}}}",
-                nodes.join(",")
+                plan.off_page.join(",")
             );
             self.schematic_on_page(page, view, remove, &mut out);
+        }
+        let items = plan.item_nodes();
+        if items > 0 {
             status.push(format!(
-                "took {} node(s) off this page (the scene keeps them)",
-                nodes.len()
+                "deleted {items} item node(s); the items stay in the scene"
             ));
+        }
+        out.extend(plan.lines());
+        if !plan.pieces.is_empty() {
+            status.push(format!("deleted {} rig piece(s)", plan.pieces.len()));
+        }
+        if !plan.groups.is_empty() {
+            status.push(format!("deleted {} group(s)", plan.groups.len()));
         }
         if status.is_empty() {
             return;
