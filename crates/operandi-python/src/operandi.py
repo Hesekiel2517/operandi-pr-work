@@ -108,6 +108,24 @@ def mesh_get(item=None, flat=False, data=False):
     return out
 
 
+def file_meshes(path):
+    """Reads the meshes of an interchange file without importing it: the
+    scene, its materials and the undo history stay as they are. Returns
+    {"meshes": [...], "notes": [...]}: per mesh, in the order File > Import
+    would add them, its name, position (the item's world position; an LWO
+    layer's pivot), points, polygons and the data mesh_get(data=True)
+    gives. notes are what an import would report."""
+    ok, text = _operandi.file_meshes(str(path))
+    if not ok:
+        raise CommandError(text)
+    out = _json.loads(text)
+    for mesh in out["meshes"]:
+        for key in ("weights", "colors", "morphs"):
+            mesh[key] = {m: {int(p): v for p, v in d.items()}
+                         for m, d in mesh.get(key, {}).items()}
+    return out
+
+
 def mesh_set(points, polygons=None, item=None, materials=None, parts=None, kinds=None, uvs=None, weights=None, colors=None, morphs=None, creases=None):
     """Sets a mesh item's points, and its polygons when given, as one undo
     step. points: a list of (x, y, z), or any buffer of doubles (array("d"),

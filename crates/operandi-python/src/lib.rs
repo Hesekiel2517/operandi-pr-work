@@ -102,6 +102,8 @@ pub enum Request {
     /// `operandi.mesh_get(data=True)`: the mesh's maps and per-polygon
     /// data as JSON (`script_mesh::mesh_extra`).
     MeshExtra(Option<u64>),
+    /// A file's meshes, read without importing (interchange/file_meshes.rs).
+    FileMeshes(String),
     MeshSet {
         item: Option<u64>,
         points: Vec<[f64; 3]>,
@@ -518,6 +520,12 @@ impl Script {
             Request::MeshExtra(item) => {
                 match operandi_core::script_mesh::mesh_extra(host.editor(), item) {
                     Ok(map) => Reply::Text(Some(serde_json::Value::Object(map).to_string())),
+                    Err(e) => Reply::Failed(e),
+                }
+            }
+            Request::FileMeshes(path) => {
+                match operandi_core::script_mesh::file_meshes(std::path::Path::new(&path)) {
+                    Ok(v) => Reply::Text(Some(v.to_string())),
                     Err(e) => Reply::Failed(e),
                 }
             }

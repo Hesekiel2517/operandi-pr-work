@@ -599,3 +599,30 @@ operandi.export_file(r'{}', items=[second], local=True)",
     assert!(e.scene.item(first).is_some());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn file_meshes_reads_without_touching_the_scene() {
+    let (mut e, _) = triangle();
+    let dir = std::env::temp_dir().join(format!("operandi-file-meshes-py-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("quad.obj");
+    std::fs::write(
+        &path,
+        "o Quad\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n",
+    )
+    .unwrap();
+    let before = e.scene.clone();
+    let out = ok(
+        &mut e,
+        &format!(
+            "import operandi
+r = operandi.file_meshes(r'{}')
+m = r['meshes'][0]
+print(len(r['meshes']), len(m['points']), m['polygons'])",
+            path.display()
+        ),
+    );
+    assert_eq!(out.trim(), "1 4 [[0, 1, 2, 3]]");
+    assert_eq!(e.scene, before);
+    std::fs::remove_dir_all(dir).unwrap();
+}

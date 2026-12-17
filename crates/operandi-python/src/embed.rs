@@ -377,6 +377,7 @@ fn _operandi(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(write, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_get, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_extra, m)?)?;
+    m.add_function(wrap_pyfunction!(file_meshes, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_set, m)?)?;
     m.add_function(wrap_pyfunction!(put_items, m)?)?;
     m.add_function(wrap_pyfunction!(kit_post, m)?)?;
@@ -475,6 +476,16 @@ fn mesh_extra(py: Python<'_>, item: Option<u64>) -> PyResult<(bool, String)> {
         Reply::Text(Some(json)) => (true, json),
         Reply::Failed(e) => (false, e),
         _ => (false, "No mesh".into()),
+    })
+}
+
+/// A file's meshes as JSON text (read, not imported), or the refusal.
+#[pyfunction]
+fn file_meshes(py: Python<'_>, path: String) -> PyResult<(bool, String)> {
+    Ok(match call_host(py, Request::FileMeshes(path))? {
+        Reply::Text(Some(json)) => (true, json),
+        Reply::Failed(e) => (false, e),
+        _ => (false, "Couldn't read the file".into()),
     })
 }
 
