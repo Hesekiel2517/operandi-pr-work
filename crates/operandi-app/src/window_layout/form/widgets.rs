@@ -793,10 +793,15 @@ fn text_field(
                 text,
                 &mut fields.select_on_focus,
             );
+            // A dialog's first frame can draw its fields disabled; keep the
+            // request until the field could take it, or nothing is selected.
+            if !fields.select_on_focus {
+                fields.focus = None;
+            }
         } else {
             response.request_focus();
+            fields.focus = None;
         }
-        fields.focus = None;
     }
     if has_list {
         let arrow = ui
