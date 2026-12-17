@@ -317,3 +317,82 @@ fn uv_alt_drag_navigates_with_a_tool_on() {
         );
     }
 }
+
+/// UVT-132: a Linear falloff's Start and End drag in U and V in a UV view,
+/// as one falloff undo step, and Auto Size fits the UV selection, not the
+/// 3D mesh (Greg, 2026-12-17: falloffs couldn't be placed in UV).
+#[test]
+fn uv_linear_falloff_handles_drag_and_fit_in_uv() {
+    let mut input = UvInput::new();
+    input.app.editor.scene.selection.faces = vec![1].into();
+    input.app.run(Command::Activate(Tool::Move));
+    input.app.execute("Falloff Linear");
+    input.frame(Modifiers::NONE, vec![]);
+    let Some(Falloff::Linear(before)) = input.app.editor.spatial_falloff else {
+        panic!("no Linear falloff: {}", input.app.status);
+    };
+
+    // Drag End from its spot by (+0.1, +0.05) in UV.
+    let end = input.screen(before.end.x, before.end.y);
+    let to = input.screen(before.end.x + 0.1, before.end.y + 0.05);
+    let uvs = input.app.editor.scene.active().unwrap().mesh.uv_maps["Texture"].clone();
+    input.press(end, PointerButton::Primary, Modifiers::NONE);
+    input.frame(Modifiers::NONE, vec![Event::PointerMoved(to)]);
+    assert!(matches!(input.uv.drag, Some(Drag::FalloffHandle { .. })));
+    input.release(to, PointerButton::Primary, Modifiers::NONE);
+    let Some(Falloff::Linear(after)) = input.app.editor.spatial_falloff else {
+        panic!("falloff lost");
+    };
+    assert_eq!(after.start, before.start);
+    assert!((after.end - before.end - glam::DVec3::new(0.1, 0.05, 0.)).length() < 1e-9);
+    // The handle drag moved no UVs.
+    let mesh = &input.app.editor.scene.active().unwrap().mesh;
+    assert_eq!(mesh.uv_maps["Texture"], uvs);
+    input.app.run(Command::Undo);
+    assert_eq!(
+        input.app.editor.spatial_falloff,
+        Some(Falloff::Linear(before))
+    );
+
+    // Auto Size U: polygon 1's UVs span U 0.25..0.5, V 0..0.25.
+    crate::deformers::falloff_panel::auto_size_layer(&mut input.app, 0, Some(0));
+    let Some(Falloff::Linear(fit)) = input.app.editor.spatial_falloff else {
+        panic!("falloff lost: {}", input.app.status);
+    };
+    assert!(
+        (fit.start.truncate() - DVec2::new(0.25, 0.125)).length() < 1e-9,
+        "{fit:?}"
+    );
+    assert!(
+        (fit.end.truncate() - DVec2::new(0.5, 0.125)).length() < 1e-9,
+        "{fit:?}"
+    );
+}
+
+/// UVT-132: Radial's U Size handle widens it in U only.
+#[test]
+fn uv_radial_falloff_size_handle_drags_in_u() {
+    let mut input = UvInput::new();
+    input.app.run(Command::Activate(Tool::Move));
+    input.app.run(Command::SpatialFalloff(Some(Falloff::Radial(
+        operandi_core::RadialFalloff {
+            center: glam::DVec3::new(0.25, 0.25, 0.),
+            size: glam::DVec3::new(0.1, 0.1, 0.1),
+            ..Default::default()
+        },
+    ))));
+    input.frame(Modifiers::NONE, vec![]);
+    let from = input.screen(0.35, 0.25);
+    let to = input.screen(0.45, 0.3);
+    input.press(from, PointerButton::Primary, Modifiers::NONE);
+    input.frame(Modifiers::NONE, vec![Event::PointerMoved(to)]);
+    input.release(to, PointerButton::Primary, Modifiers::NONE);
+    let Some(Falloff::Radial(f)) = input.app.editor.spatial_falloff else {
+        panic!("falloff lost");
+    };
+    assert!(
+        (f.size - glam::DVec3::new(0.2, 0.1, 0.1)).length() < 1e-9,
+        "{f:?}"
+    );
+    assert_eq!(f.center, glam::DVec3::new(0.25, 0.25, 0.));
+}

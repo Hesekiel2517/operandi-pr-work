@@ -21,6 +21,14 @@ When you move selected polygons with **UV Symmetry** on, the editor matches thei
 
 To stop brushing with **Split and Sew Tool**, press **Q** or press **Esc** with the pointer over a viewport. Starting another tool also turns off the brush.
 
+## Falloffs in the UV view
+
+A **Linear** or **Radial** falloff on a UV tool works in U and V. Its
+handles sit in the UV view: drag **Linear**'s Start and End dots, or
+**Radial**'s center dot and its U and V size boxes. **Auto Size** in the
+falloff's options fits the selected UVs. Press **Esc** during a handle
+drag to put the falloff back.
+
 ## Move and Sew
 
 Click a seam edge in the UV view to choose its side. **Move and Sew** brings both islands together halfway. Hold **Shift** while clicking **Move and Sew** to move the island on the side you picked, or hold **Alt** to bring the other island to it. In the options dialog, **Connect To** names the destination. Choose **Selected** to join the islands on the side you picked, or **Unselected** to join them on the opposite side.

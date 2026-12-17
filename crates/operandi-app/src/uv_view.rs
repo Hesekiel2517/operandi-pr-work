@@ -37,6 +37,7 @@ mod tools;
 mod uv_cache;
 mod uv_context_menu;
 mod uv_copy_pick;
+mod uv_falloff;
 mod uv_gpu;
 #[cfg(test)]
 pub(crate) use uv_gpu::UPLOAD_BYTES;
@@ -199,6 +200,13 @@ enum Drag {
     /// Soft Drag's right-drag sizing its screen circle.
     SoftSize {
         start: f64,
+        from: Pos2,
+    },
+    /// A falloff handle in UV (UVT-132): what it moves, the falloff at
+    /// the press and where the press was.
+    FalloffHandle {
+        kind: crate::handle_ids::FalloffHandle,
+        start: operandi_core::Falloff,
         from: Pos2,
     },
     /// A press that does nothing (Element Move over empty space, TWK-23).
@@ -796,7 +804,12 @@ impl Operandi {
         r: Rect,
         uv: &mut UvView,
     ) {
-        let sizing = matches!(uv.drag, Some(Drag::SoftSize { .. }));
+        // Soft Drag's circle and the falloff handles are falloff edits:
+        // one undo step each, and Escape puts the falloff back.
+        let sizing = matches!(
+            uv.drag,
+            Some(Drag::SoftSize { .. } | Drag::FalloffHandle { .. })
+        );
         if sizing && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             uv.drag = None;
             if let Err(error) = self.editor.cancel_falloff_edit() {
@@ -944,6 +957,9 @@ impl Operandi {
             } else {
                 Drag::Pan { last: at }
             }
+        } else if let Some((kind, start)) = self.uv_falloff_hit(r, uv, at) {
+            // UVT-132: the falloff's handles before the tool's.
+            self.uv_begin_falloff_drag(kind, start, at)
         } else if !self.uv_start_armed_tool(r, uv, at) {
             Drag::Nothing
         } else if self.uv_tool_is(Tool::Tweak) {
@@ -1176,6 +1192,9 @@ impl Operandi {
                 }
                 uv.drag = Some(Drag::Lasso { path });
             }
+            Some(Drag::FalloffHandle { kind, start, from }) => {
+                self.uv_falloff_drag(r, uv, kind, start, from, p)
+            }
             Some(Drag::Nothing) | None => {}
         }
     }
@@ -1200,7 +1219,9 @@ impl Operandi {
                 }
                 self.release_pointer()
             }
-            Some(Drag::Haul { .. }) | Some(Drag::Pin { .. }) => self.release_pointer(),
+            Some(Drag::Haul { .. } | Drag::Pin { .. } | Drag::FalloffHandle { .. }) => {
+                self.release_pointer()
+            }
             Some(Drag::Brush { points, flip }) => {
                 self.uv_brush_stroke(points.into_iter().collect(), flip)
             }
@@ -1259,7 +1280,7 @@ impl Operandi {
     }
 
     /// Whether a transform tool is open in UV space.
-    pub(super) fn uv_tool_live(&self) -> bool {
+    pub(crate) fn uv_tool_live(&self) -> bool {
         self.editor
             .session
             .live
