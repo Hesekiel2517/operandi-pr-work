@@ -479,6 +479,7 @@ impl Operandi {
 
     /// Show exactly the zones in `want` (zone, content), as one change.
     fn set_zones(&mut self, want: &BTreeMap<Zone, Content>) -> Result<()> {
+        let maximized = self.views.maximized_in(None);
         // Side-column panels a zone shows leave their group (and any dock
         // of their own) first.
         for content in want.values() {
@@ -552,6 +553,10 @@ impl Operandi {
             }
             None => self.install_dock_tree(next),
         }
+        // UIC-70: zone docking clears Maximise and the saved tree may hold
+        // an older value. Keep the current view if it still has a group.
+        self.views.maximized = maximized;
+        self.views.maximized = self.views.maximized_in(None);
         if placed.is_empty() {
             self.window_pie.before = None;
         }
