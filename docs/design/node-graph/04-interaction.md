@@ -417,8 +417,9 @@ the material board; this section makes them one.
   - **NG-212e Pinned nodes stay put** (Sylvain, 2026-12-13). **Pin**
     (P, the node menu, or the Pin button in its panel) marks the
     selected nodes as pinned on the current page (a layout flag, NG-40);
-    pressing it again unpins them. A pinned node shows a small pin in
-    its header and can still be dragged by hand. Arrange never moves a
+    pressing it again unpins them. A pinned node has a second, dashed
+    border just outside its own (Sylvain, 2026-12-17) and can still be
+    dragged by hand. Arrange never moves a
     pinned node: it lays everything out as usual, shifts the result so
     it lines up with the pins on average, then slides the other nodes in
     each column across the flow past any pin in their way. A group with

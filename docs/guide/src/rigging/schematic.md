@@ -67,7 +67,7 @@ Groups are laid out as blocks: each group's inside is arranged first, with the n
 
 After Arrange, the status bar says how many wires crossed before and after.
 
-**Pin** (or **P** with the pointer over the Schematic) pins the selected nodes; press it again to unpin them. A pinned node shows a small pin at its top-right corner. You can still drag it, but Arrange never moves it: the rest of the layout lines up with the pins, and nodes that would land on a pin slide past it. A group with a pinned member is laid out around that member. The status bar says how many pinned nodes stayed. Pin and Unpin are one undo step each.
+**Pin** (or **P** with the pointer over the Schematic) pins the selected nodes; press it again to unpin them. A pinned node has a second, dashed border just outside its own. You can still drag it, but Arrange never moves it: the rest of the layout lines up with the pins, and nodes that would land on a pin slide past it. A group with a pinned member is laid out around that member. The status bar says how many pinned nodes stayed. Pin and Unpin are one undo step each.
 
 **Gap**, next to Pin, is the safe zone: the smallest space Arrange leaves between two nodes (24 by default). Columns sit two gaps apart, plus a little room for the wires, and lining nodes up with their neighbours never leaves more than two gaps between them. It's your preference, kept for next time and never saved in the scene; the next Arrange uses it.
 

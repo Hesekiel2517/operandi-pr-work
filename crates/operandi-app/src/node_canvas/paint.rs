@@ -317,7 +317,7 @@ fn paint_box(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canvas
         );
     }
     if b.look.pinned {
-        paint_pin(painter, pin_at(r, b.header_h * zoom, zoom), b.look.text);
+        paint_pin_outline(painter, r, zoom, b.look.text);
     }
     if b.look.locked {
         paint_lock(
@@ -371,7 +371,7 @@ fn paint_compact(
     };
     painter.rect_stroke(r, corner, outline, StrokeKind::Inside);
     if b.look.pinned {
-        paint_pin(painter, pin_at(r, r.height(), zoom), b.look.text);
+        paint_pin_outline(painter, r, zoom, b.look.text);
     }
     if let Some(size) = p.title.at(zoom) {
         let font = FontId::proportional(size);
@@ -466,28 +466,30 @@ pub(crate) fn paint_dot(
 
 /// A small padlock ending at `at`: a body and its shackle, drawn in
 /// proportion to `LOCK_SIZE`.
-/// A pin's size and how far in from a box's top-right corner it sits, in
-/// page units (NG-212e).
-const PIN_SIZE: f32 = 7.;
-const PIN_INSET: f32 = 7.;
+/// A pinned box's second, dashed border: how far outside the box it
+/// runs, and its dash and gap, in page units (NG-212e; Sylvain,
+/// 2026-12-17: a dashed outline rather than a pin icon).
+const PIN_OUTSET: f32 = 4.;
+const PIN_DASH: f32 = 4.;
+const PIN_GAP: f32 = 3.;
+const PIN_STROKE: f32 = 1.;
 
-/// Where a box's pin goes: near the top-right corner, in the header
-/// (`header` high on screen).
-fn pin_at(r: Rect, header: f32, zoom: f32) -> Pos2 {
-    pos2(
-        r.right() - PIN_INSET * zoom,
-        r.top() + (header / 2.).min(PIN_INSET * zoom),
-    )
-}
-
-/// A push pin: a round head over a short point (NG-212e).
-fn paint_pin(painter: &Painter, at: Pos2, colour: Color32) {
-    let head = PIN_SIZE * 0.35;
-    painter.circle_filled(at - vec2(0., head * 0.4), head, colour);
-    painter.line_segment(
-        [at, at + vec2(-head, head * 1.6)],
-        Stroke::new(LOCK_STROKE, colour),
-    );
+/// A pinned box's dashed border, just outside its own (NG-212e).
+fn paint_pin_outline(painter: &Painter, r: Rect, zoom: f32, colour: Color32) {
+    let o = r.expand(PIN_OUTSET * zoom);
+    let corners = [
+        o.left_top(),
+        o.right_top(),
+        o.right_bottom(),
+        o.left_bottom(),
+        o.left_top(),
+    ];
+    painter.extend(eframe::egui::Shape::dashed_line(
+        &corners,
+        Stroke::new(PIN_STROKE, colour),
+        (PIN_DASH * zoom).max(1.),
+        (PIN_GAP * zoom).max(1.),
+    ));
 }
 
 fn paint_lock(painter: &Painter, at: Pos2, colour: Color32) {
