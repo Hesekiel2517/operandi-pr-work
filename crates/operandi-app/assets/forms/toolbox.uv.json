@@ -201,6 +201,7 @@
               "ctrl": {
                 "line": "operandi.uv.preset uv.alignUp options",
                 "label": "Align Up…",
+                "icon": "uv-align-up-options",
                 "tooltip": "Align Up options · choose how the selected UVs line up before they move",
                 "tag": "Opt"
               }
@@ -218,6 +219,7 @@
               "ctrl": {
                 "line": "operandi.uv.preset uv.alignDown options",
                 "label": "Align Down…",
+                "icon": "uv-align-down-options",
                 "tooltip": "Align Down options · choose how the selected UVs line up before they move",
                 "tag": "Opt"
               }
@@ -243,6 +245,7 @@
               "ctrl": {
                 "line": "operandi.uv.preset uv.alignLeft options",
                 "label": "Align Left…",
+                "icon": "uv-align-left-options",
                 "tooltip": "Align Left options · choose how the selected UVs line up before they move",
                 "tag": "Opt"
               }
@@ -260,6 +263,7 @@
               "ctrl": {
                 "line": "operandi.uv.preset uv.alignRight options",
                 "label": "Align Right…",
+                "icon": "uv-align-right-options",
                 "tooltip": "Align Right options · choose how the selected UVs line up before they move",
                 "tag": "Opt"
               }
@@ -314,6 +318,7 @@
           {
             "command": "operandi.uv.straighten",
             "label": "Straighten",
+            "icon": "uv-straighten",
             "tooltip": "Straighten · each chain of selected edges goes onto a straight line along U or V between its ends · Shift: keep the chain's length · Alt: along the line between its ends, at any angle",
             "variants": {
               "shift": {
@@ -329,7 +334,7 @@
             }
           }
         ],
-        "icons": "text"
+        "icons": "both"
       }
     },
     {
