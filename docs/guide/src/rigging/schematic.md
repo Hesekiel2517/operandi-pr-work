@@ -3,6 +3,8 @@
 
 The Schematic shows your rig as boxes and wires: items and rig pieces (constraints, relationship links, modifiers) as nodes, and the channels they pass between them as wires. A plain link, where one channel simply copies another, is just a wire from one item to the other; delete the wire to remove the link. Open it with Animate > Schematic, or show it in a viewport zone (see [Viewport zones](../interface/windows-pie.md)).
 
+When a link moves or turns a mesh, its origin follows in the viewport. In **Vertices**, **Edges** and **Polygons** modes, **Move**, **Rotate**, **Scale** and **Transform** use the mesh's linked placement with the current [Action Center](../interface/action-centers.md).
+
 ## Levels and the bar at the top
 
 The Schematic is one editor for every kind of box and wire in a scene. It shows one **level** at a time:
