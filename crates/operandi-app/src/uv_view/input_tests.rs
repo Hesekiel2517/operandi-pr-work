@@ -271,3 +271,64 @@ fn uv_input_drags_a_clicked_element_move_handle() {
     assert_eq!(input.uv.tweak_clicked, Some(grab));
     assert_uv(input.corner(0, 0), DVec2::new(0.1, 0.05));
 }
+
+/// Bend in a UV view has the 3D view's handles, flattened (uv_bend.rs):
+/// the ring turns Angle, the marker moves the spine's end, and a press off
+/// both moves the centre (BN-10..31; Jason, 2026-12-17).
+#[test]
+fn uv_bend_ring_spine_and_centre_drag_in_uv() {
+    let bend = |input: &UvInput| input.app.editor.session.live.as_ref().unwrap().params.bend;
+    let mut input = UvInput::new();
+    input.app.editor.scene.selection.faces = vec![0, 1].into();
+    input.app.run(Command::Activate(Tool::Bend));
+    input.frame(Modifiers::NONE, vec![]);
+    let start = bend(&input);
+    let c = input.screen(start.base.x, start.base.y);
+    let uvs = input.app.editor.scene.active().unwrap().mesh.uv_maps["Texture"].clone();
+
+    // A clockwise quarter turn on screen (right to below) adds Angle.
+    let from = c + vec2(RING, 0.);
+    let to = c + vec2(0., RING);
+    input.press(from, PointerButton::Primary, Modifiers::NONE);
+    input.frame(
+        Modifiers::NONE,
+        vec![Event::PointerMoved(from + vec2(-5., 20.))],
+    );
+    assert!(matches!(input.uv.drag, Some(Drag::Bend { .. })));
+    input.frame(Modifiers::NONE, vec![Event::PointerMoved(to)]);
+    input.release(to, PointerButton::Primary, Modifiers::NONE);
+    assert!(
+        (bend(&input).angle - 90.).abs() < 1e-4,
+        "{:?}",
+        bend(&input)
+    );
+    assert_eq!(bend(&input).base, start.base);
+    let mesh = &input.app.editor.scene.active().unwrap().mesh;
+    assert_ne!(mesh.uv_maps["Texture"], uvs);
+
+    // The spine's end moves by the drag in UV.
+    let spine = bend(&input).spine;
+    let end = bend(&input).base + spine;
+    let from = input.screen(end.x, end.y);
+    let to = input.screen(end.x, end.y + 0.1);
+    input.press(from, PointerButton::Primary, Modifiers::NONE);
+    input.frame(Modifiers::NONE, vec![Event::PointerMoved(to)]);
+    input.release(to, PointerButton::Primary, Modifiers::NONE);
+    assert!((bend(&input).spine - spine - glam::DVec3::new(0., 0.1, 0.)).length() < 1e-9);
+
+    // A press off the handles moves the centre there.
+    let at = input.screen(0.4, 0.4);
+    input.press(at, PointerButton::Primary, Modifiers::NONE);
+    input.frame(
+        Modifiers::NONE,
+        vec![Event::PointerMoved(at + vec2(20., 0.))],
+    );
+    input.frame(Modifiers::NONE, vec![Event::PointerMoved(at)]);
+    input.release(at, PointerButton::Primary, Modifiers::NONE);
+    assert!(
+        (bend(&input).base.truncate() - DVec2::new(0.4, 0.4)).length() < 1e-9,
+        "{:?} {}",
+        bend(&input),
+        input.app.status
+    );
+}

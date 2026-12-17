@@ -11386,6 +11386,10 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **UVT-310, Bend.** With joined UV polygons, activate Bend in the UV view
   and drag. Confirm the initial spine, centre and gesture. *Provisional:*
   fit the existing Bend spine in the UV plane and drag horizontally to turn.
+  **Answered (Jason 2026-12-17, after Greg's report that Bend had no
+  handles in UV):** the 3D Bend handles flattened into UV (uv_bend.rs):
+  ring turns Angle, spine-end marker moves the spine, any other press
+  moves the centre. The horizontal drag-to-turn is gone.
 ## UV view context menu — 2026-12-07 (provisional)
 
 UVT-340. With UV polygons selected, right-click and choose Flip, Rotate or
