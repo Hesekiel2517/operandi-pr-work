@@ -270,9 +270,10 @@ fn headless_entries_carry_their_arguments() {
     // Nine operandi.graph.group* commands (node graph 1.3, groups).
     // MDD playback adds operandi.mdd.attach, .relink and .export.
     // operandi.graph.pin (node graph 1.7, pinned nodes).
+    // operandi.graph.noteAdd / noteSet / noteRemove (node graph 1.8, notes).
     // operandi.statistics.move (vertex map order).
     // operandi.uv.straighten (Straighten UV edges).
-    assert_eq!(crate::command_exec::specs().count(), 618);
+    assert_eq!(crate::command_exec::specs().count(), 621);
 }
 
 #[test]

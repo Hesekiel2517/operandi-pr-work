@@ -98,6 +98,9 @@ pub(crate) enum Display {
     /// name on both sides is one dot, the outside wire on one side and
     /// the members' on the other.
     Frame,
+    /// A note (NG-135b): free text in a muted box, drawn under the wires
+    /// with the frames; it has no ports. Its title is the text.
+    Note,
 }
 
 /// What a drag that starts on a port does (in `Interaction::Edit`).
@@ -204,6 +207,10 @@ pub(crate) struct CanvasBox {
     pub raised: bool,
     /// A frame's port banks (NG-127e); `None` on other boxes.
     pub banks: Option<Banks>,
+    /// The smallest `[width, height]` a drag on its bottom-right corner
+    /// can make it, in page units; `None` when it can't be resized
+    /// (NG-184c, notes).
+    pub resize_min: Option<[f32; 2]>,
 }
 
 /// A group frame's port banks (Sylvain, 2026-12-16): a darker column on

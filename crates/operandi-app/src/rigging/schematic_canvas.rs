@@ -406,6 +406,7 @@ fn rig_box(
         },
         raised: place.raised,
         banks: None,
+        resize_min: None,
         id: BoxId::new(&n.key),
         rect: place.rect,
         ports,
@@ -483,6 +484,7 @@ impl Operandi {
         };
         let mut built = rig_model(ui, &look, view, &lit);
         self.schematic_box_marks(page, view, &mut built.model);
+        self.schematic_note_boxes(ui, page, &mut built.model);
         super::schematic_ng_ports::add_instances(
             ui,
             &look,
@@ -598,6 +600,7 @@ impl Operandi {
             self.schematic_group_keys(ui, lines);
         }
         self.schematic_note(ui, &shown);
+        self.schematic_note_editor(ui, shown.transform, lines);
         let mid = shown.transform.to_page(shown.response.rect.center());
         self.schematic.centre = [mid.x, mid.y];
     }
@@ -856,8 +859,13 @@ impl Operandi {
                         port.node.0, port.port
                     ));
                 }
+                CanvasEvent::Resized { id, size } => {
+                    Self::schematic_note_resized(&id.0, *size, lines);
+                }
                 CanvasEvent::DoubleClicked(hits) => {
-                    if self.schematic_bank_rename_start(hits, view) {
+                    if self.schematic_note_edit_start(hits.node.as_ref()) {
+                        // NG-184c: a note's text is typed in place.
+                    } else if self.schematic_bank_rename_start(hits, view) {
                         // NG-127e: a port's name in its bank is typed in.
                     } else if let Some(line) =
                         self.schematic_bring_beside(view, metrics, page, hits)
@@ -1083,6 +1091,8 @@ impl Operandi {
         self.schematic_group_moves(built, view, &mut places);
         // Nodegraph port instances move by their own command.
         Self::schematic_port_moves(page, &mut places, lines);
+        // Notes too (NG-184c).
+        Self::schematic_note_moves(&mut places, lines);
         let mut step = vec![];
         if !places.is_empty() {
             step.push(self.schematic_save_line(page, view, &places));

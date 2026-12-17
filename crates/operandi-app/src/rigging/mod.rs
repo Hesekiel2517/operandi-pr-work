@@ -56,6 +56,9 @@ pub(crate) mod schematic_minimap;
 #[cfg(test)]
 pub(crate) mod schematic_minimap_tests;
 pub(crate) mod schematic_ng_ports;
+#[cfg(test)]
+pub(crate) mod schematic_notes_tests;
+pub(crate) mod schematic_notes_ui;
 pub(crate) mod schematic_pin_ui;
 #[cfg(test)]
 pub(crate) mod schematic_pin_ui_tests;

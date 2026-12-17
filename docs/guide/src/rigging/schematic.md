@@ -99,6 +99,18 @@ Hover a port's dot or a wire to see the value it carries at the current frame. A
 
 **Show ▾ > Values** in the toolbar writes that value beside every connected port of the page's compact nodes, as a small label next to the dot. It's kept with the page, so each page can show values or not, and it's saved with the scene; turning it on or off is one undo step (`operandi.graph.showValues`).
 
+## Notes
+
+A note is a block of text on the page that explains part of the rig. It only changes the page's layout, never the rig, and it's saved with the page.
+
+- Right-click empty space on a saved page and choose **Add Note**: a note appears at the pointer, ready to type in. A click elsewhere keeps the text; Esc puts back what was there.
+- Double-click a note to type in it again. Its text wraps inside it.
+- Drag a note to move it. Drag its bottom-right corner (the pointer changes) to resize it.
+- Click a note to select it, or catch it in a box or lasso with the nodes; Delete removes the selected notes.
+- Notes sit under the wires and nodes. Arrange leaves them where they are, and switching the flow turns them with the rest of the page.
+
+Each of these is one undo step (`operandi.graph.noteAdd`, `noteSet`, `noteRemove`). The Unplaced page has no notes: save it as a page first.
+
 ## Work with nodes and wires
 
 - Drag a node to move it. Its new place is saved with the scene, and the move is one undo step.

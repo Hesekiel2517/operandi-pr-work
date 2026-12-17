@@ -1182,6 +1182,18 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `nodes` (string, required): Node keys, comma-separated (item:<id>, piece:<id>).
   - `on` (string): true, false or toggle (the default).
+- **`operandi.graph.noteAdd`** — Place a note, one undo step: layout only, saved with the page, never a change to the rig. text is percent-escaped: %0A a line break, %22 a quote, %25 a percent sign.
+  - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
+  - `at` (string, required): Its top-left corner: x/y in page units.
+  - `size` (string): w/h in page units (200/100 by default; at least 60/30).
+  - `text` (string): Its text, percent-escaped.
+- **`operandi.graph.noteRemove`** — Delete the note, one undo step.
+  - `note` (integer, required): The note id.
+- **`operandi.graph.noteSet`** — Change the note, one undo step; give at least one of text, at and size.
+  - `note` (integer, required): The note id.
+  - `text` (string): New text, percent-escaped (%0A a line break).
+  - `at` (string): New top-left corner: x/y.
+  - `size` (string): New size: w/h (at least 60/30).
 - **`operandi.graph.showValues`** — Show or hide the values, one undo step: a layout flag on the page, never a change to the rig.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `on` (string): true, false or toggle (the default).

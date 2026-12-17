@@ -9,7 +9,7 @@ use super::model::{BoxId, CanvasModel, Interaction, PortDrag, PortRef};
 use super::nav::{CanvasNav, NavKind};
 use super::style::{CanvasStyle, DragHit, FitMargin, FitStyle};
 use super::view::CanvasView;
-use eframe::egui::{Modifiers, PointerButton, Pos2, Rect, Vec2, pos2};
+use eframe::egui::{Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
 use std::collections::BTreeMap;
 
 /// A box-zoom rectangle smaller than this many points either way is a
@@ -136,6 +136,15 @@ enum Gesture {
     /// A press on a port the level handles itself (`PortDrag::Hold`):
     /// nothing happens until it is let go.
     Hold,
+    /// A drag on a resizable box's corner (NG-184c): its size at the
+    /// start, the pointer's page point then, and the size now.
+    Resize {
+        id: BoxId,
+        from: [f32; 2],
+        anchor: Pos2,
+        now: [f32; 2],
+        min: [f32; 2],
+    },
     /// `at` is the loose end on screen.
     DrawWire {
         from: PortRef,
@@ -165,6 +174,11 @@ pub(crate) enum Preview {
     Cut {
         from: Pos2,
         at: Pos2,
+    },
+    /// A box being resized: its `[width, height]` now, in page units.
+    Resize {
+        id: BoxId,
+        size: [f32; 2],
     },
 }
 
@@ -241,6 +255,10 @@ impl CanvasState {
                 from: *from,
                 at: *at,
             },
+            Gesture::Resize { id, now, .. } => Preview::Resize {
+                id: id.clone(),
+                size: *now,
+            },
             _ => Preview::None,
         }
     }
@@ -290,7 +308,7 @@ impl CanvasState {
             // nothing (a cut still reports, so the level's tool resets).
             Gesture::Mark { .. } => vec![],
             Gesture::Cut { .. } => vec![CanvasEvent::Cut { wires: vec![] }],
-            Gesture::Hold => vec![],
+            Gesture::Hold | Gesture::Resize { .. } => vec![],
         }
     }
 
@@ -427,6 +445,10 @@ impl CanvasState {
                 }
             }
         }
+        if let Some(resize) = resize_start(cx, &t, origin, hits.node.as_ref()) {
+            self.gesture = resize;
+            return vec![];
+        }
         let movable = hits
             .node
             .as_ref()
@@ -499,6 +521,18 @@ impl CanvasState {
                 }
             }
             Gesture::Cut { at, .. } => *at = f.pos.unwrap_or(*at),
+            Gesture::Resize {
+                from,
+                anchor,
+                now,
+                min,
+                ..
+            } => {
+                if let Some(p) = f.pos {
+                    let d = t.to_page(p) - *anchor;
+                    *now = [(from[0] + d.x).max(min[0]), (from[1] + d.y).max(min[1])];
+                }
+            }
             Gesture::Hold => {}
         }
         vec![]
@@ -542,9 +576,34 @@ impl CanvasState {
                 let drop = wire_drop(cx, &from, lifted.as_ref(), target);
                 vec![CanvasEvent::WireDropped { from, lifted, drop }]
             }
+            Gesture::Resize { id, from, now, .. } if now != from => {
+                vec![CanvasEvent::Resized { id, size: now }]
+            }
             _ => vec![],
         }
     }
+}
+
+/// A press on a resizable box's grip starts a resize (NG-184c).
+fn resize_start(
+    cx: &StepInput,
+    t: &super::view::Transform,
+    origin: Pos2,
+    hit: Option<&BoxId>,
+) -> Option<Gesture> {
+    let b = &cx.model.boxes[cx.model.index_of(hit?)?];
+    let min = b.resize_min?;
+    let [x, y, w, h] = b.rect;
+    let r = t.rect_to_screen(Rect::from_min_size(pos2(x, y), vec2(w, h)));
+    super::paint_note::grip_rect(r)
+        .contains(origin)
+        .then(|| Gesture::Resize {
+            id: b.id.clone(),
+            from: [w, h],
+            anchor: t.to_page(origin),
+            now: [w, h],
+            min,
+        })
 }
 
 /// Wheel and pinch zoom about the pointer while it is over the canvas.

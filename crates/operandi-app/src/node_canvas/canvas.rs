@@ -148,8 +148,17 @@ pub(crate) fn show_with_box_extras(
         let moves = std::iter::once((id, *to)).chain(followers.iter().map(|(id, to)| (id, *to)));
         geo = geo.with_moves(moves);
     }
+    if let Preview::Resize { id, size } = &preview {
+        geo = geo.with_size(id, *size);
+    }
     if input.style.preview_move {
         geo = with_dropped(geo, &events);
+    }
+    // The size just let go stays drawn until the level saves it.
+    for e in &events {
+        if let CanvasEvent::Resized { id, size } = e {
+            geo = geo.with_size(id, *size);
+        }
     }
     let over = |p: &Pos2| frame.hovered || (input.outside_wire.is_some() && panel.contains(*p));
     let hover = frame
@@ -157,6 +166,16 @@ pub(crate) fn show_with_box_extras(
         .filter(over)
         .map(|p| geo.hits(p))
         .unwrap_or_default();
+    // A note's resize grip shows the resize pointer (NG-184c).
+    let on_grip = |p: Pos2| {
+        geo.boxes().any(|(b, r)| {
+            !b.hidden && b.resize_min.is_some() && super::paint_note::grip_rect(r).contains(p)
+        })
+    };
+    if matches!(preview, Preview::Resize { .. }) || frame.pos.filter(over).is_some_and(on_grip) {
+        ui.ctx()
+            .set_cursor_icon(eframe::egui::CursorIcon::ResizeNwSe);
+    }
     let overlay = overlay(&geo, input, &preview, &hover);
     let painter = ui.painter_at(panel);
     state.marks = paint(&painter, &geo, input.style, &overlay, &mut |b, r| {
@@ -267,7 +286,7 @@ fn overlay(geo: &ScreenGeometry, input: &CanvasInput, preview: &Preview, hover: 
             from: *from,
             to: *at,
         },
-        Preview::Move { .. } | Preview::None => Overlay::None,
+        Preview::Move { .. } | Preview::Resize { .. } | Preview::None => Overlay::None,
     }
 }
 

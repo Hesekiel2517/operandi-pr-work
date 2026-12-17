@@ -220,6 +220,7 @@ pub(super) fn layout(input: &DotInput) -> DotLayout {
             Display::Compact => compact_dots(input, i, &mut dots),
             Display::Pin => pin_dots(input, b, r, &mut dots),
             Display::Frame => frame_dots(input, b, r, &mut dots),
+            Display::Note => {}
         }
     }
     for (i, b) in input.model.boxes.iter().enumerate() {

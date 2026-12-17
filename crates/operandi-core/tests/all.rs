@@ -1129,6 +1129,8 @@ mod scene_transfer;
 mod schematic_channels;
 #[path = "schematic_layout.rs"]
 mod schematic_layout;
+#[path = "schematic_notes.rs"]
+mod schematic_notes;
 #[path = "schematic_pages.rs"]
 mod schematic_pages;
 #[path = "schematic_pins.rs"]

@@ -343,6 +343,7 @@ fn board_box(board: &Board, b: &NodeBox, at: Pos2, selected: bool) -> CanvasBox 
         display: Default::default(),
         raised: false,
         banks: None,
+        resize_min: None,
         id: BoxId::new(b.name.clone()),
         rect: [at.x, at.y, NODE_W, box_height(b)],
         ports: inputs.chain(outputs).collect(),
@@ -555,6 +556,8 @@ fn act_on_events(
             | CanvasEvent::MovedWith { .. } => {}
             // The board's ports aren't removable (NG-128b is the rig's).
             CanvasEvent::RemovePort(_) => {}
+            // The board has no resizable boxes (notes are the rig's, NG-184c).
+            CanvasEvent::Resized { .. } => {}
         }
     }
 }

@@ -126,6 +126,10 @@ pub(crate) struct SchematicView {
     pub(super) transform: Option<crate::node_canvas::view::Transform>,
     /// What the right-click menu is for (a node key, or "" for the page).
     pub(super) menu: Option<(String, Pos2)>,
+    /// A note's text being typed in place (NG-184c).
+    pub(super) note_edit: Option<super::schematic_notes_ui::NoteEdit>,
+    /// The note Add Note just made, to type in next frame.
+    pub(super) note_new: Option<u64>,
     /// A workspace name being typed: (renaming which, the text).
     naming: Option<(Option<u64>, String)>,
     /// An Expression modifier's formula being typed (#1194).
@@ -965,6 +969,12 @@ impl Operandi {
                         if key.is_empty()
                             && let Some(ws) = saved
                         {
+                            let at = self.schematic.transform.map(|t| t.to_page(at_pos));
+                            if let Some(at) = at
+                                && self.schematic_note_menu(ui, (ws, at), lines)
+                            {
+                                close = true;
+                            }
                             if ui
                                 .button("Rename Workspace…")
                                 .on_hover_text("operandi.rig.workspaceRename")

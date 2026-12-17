@@ -230,7 +230,11 @@ impl Operandi {
         let ports = self.schematic_port_delete_lines(view, &port_keys);
         let nodes: Vec<String> = picked
             .into_iter()
-            .filter(|k| view.positions.contains_key(k))
+            // Nodes on the page, and notes (NG-184c).
+            .filter(|k| {
+                view.positions.contains_key(k)
+                    || operandi_core::rigging::schematic_notes::parse_key(k).is_some()
+            })
             .collect();
         let plan = super::schematic_delete::plan(&self.editor.scene, page, &nodes);
         wires.extend(super::schematic_delete::item_wires(
@@ -268,6 +272,9 @@ impl Operandi {
         }
         if !plan.groups.is_empty() {
             status.push(format!("deleted {} group(s)", plan.groups.len()));
+        }
+        if !plan.notes.is_empty() {
+            status.push(format!("deleted {} note(s)", plan.notes.len()));
         }
         if status.is_empty() {
             return;

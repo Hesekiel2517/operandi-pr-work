@@ -740,6 +740,43 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.graph.pin workspace:40 nodes:item:3 on:true"),
+    script("operandi.graph.noteAdd", Items, "Places a note on a Schematic workspace: free text that explains part of the graph (node graph, NG-135b, NG-184c).")
+        .on_editor(
+            "Place a note, one undo step: layout only, saved with the page, never a change to the rig. text is percent-escaped: %0A a line break, %22 a quote, %25 a percent sign.",
+            &[
+            jreq("workspace", "integer", "The workspace id (operandi.rig.workspaces)."),
+            jreq("at", "string", "Its top-left corner: x/y in page units."),
+            jopt("size", "string", "w/h in page units (200/100 by default; at least 60/30)."),
+            jopt("text", "string", "Its text, percent-escaped."),
+        ],
+            crate::rigging::schematic_notes::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.noteAdd workspace:40 at:0/-120 text:\"Arm IK%0Aleft side\""),
+    script("operandi.graph.noteRemove", Items, "Deletes a note from its Schematic workspace (node graph, NG-184c).")
+        .on_editor(
+            "Delete the note, one undo step.",
+            &[jreq("note", "integer", "The note id.")],
+            crate::rigging::schematic_notes::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.noteRemove note:57"),
+    script("operandi.graph.noteSet", Items, "Changes a Schematic note's text, place or size (node graph, NG-184c).")
+        .on_editor(
+            "Change the note, one undo step; give at least one of text, at and size.",
+            &[
+            jreq("note", "integer", "The note id."),
+            jopt("text", "string", "New text, percent-escaped (%0A a line break)."),
+            jopt("at", "string", "New top-left corner: x/y."),
+            jopt("size", "string", "New size: w/h (at least 60/30)."),
+        ],
+            crate::rigging::schematic_notes::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.noteSet note:57 size:240/120"),
     script("operandi.graph.showValues", Items, "Shows or hides live values on a Schematic workspace: compact nodes label every connected port with its value at the current frame (node graph, NG-137).")
         .on_editor(
             "Show or hide the values, one undo step: a layout flag on the page, never a change to the rig.",

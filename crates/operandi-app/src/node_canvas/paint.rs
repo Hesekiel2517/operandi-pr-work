@@ -132,8 +132,9 @@ pub(crate) fn paint(
     if p.drag_under {
         paint_overlay(painter, geo, p, overlay);
     }
-    // Group frames (NG-127) go under the wires and their members.
-    let frame = |b: &CanvasBox| b.display == Display::Frame;
+    // Group frames (NG-127) and notes (NG-135b) go under the wires and
+    // the nodes.
+    let frame = |b: &CanvasBox| matches!(b.display, Display::Frame | Display::Note);
     for (b, r) in geo.boxes().filter(|(b, _)| !b.hidden && frame(b)) {
         paint_box(painter, geo, p, b, r);
         after_box(b, r);
@@ -260,6 +261,10 @@ fn paint_box(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canvas
     // The fan labels the box's own dots, so the box no longer dims behind
     // it (Sylvain, 2026-12-15, replacing NG-78, 4).
     let fade = |c: Color32| c;
+    if b.display == Display::Note {
+        super::paint_note::paint_note(painter, zoom, p, b, r);
+        return;
+    }
     if b.display == Display::Pin {
         // Only its dot and the level's label; selected, a faint outline.
         if b.selected {

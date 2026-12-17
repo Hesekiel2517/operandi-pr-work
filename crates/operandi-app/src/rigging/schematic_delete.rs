@@ -26,6 +26,8 @@ pub(crate) struct NodeDelete {
     pub groups: Vec<u64>,
     /// Rig pieces to delete.
     pub pieces: Vec<u64>,
+    /// Notes to delete (NG-184c).
+    pub notes: Vec<u64>,
 }
 
 /// The groups `id` holds at any depth, and itself, innermost first.
@@ -66,6 +68,10 @@ pub(crate) fn plan(scene: &Scene, page: PageId, nodes: &[String]) -> NodeDelete 
     for k in keys.into_iter().filter(|k| seen.insert(k.clone())) {
         if let Some(id) = k.strip_prefix("piece:").and_then(|id| id.parse().ok()) {
             out.pieces.push(id);
+            continue;
+        }
+        if let Some(id) = operandi_core::rigging::schematic_notes::parse_key(&k) {
+            out.notes.push(id);
             continue;
         }
         out.items.push(k.clone());
@@ -123,6 +129,11 @@ impl NodeDelete {
             self.pieces
                 .iter()
                 .map(|p| format!("operandi.rig.remove piece:{p}")),
+        );
+        out.extend(
+            self.notes
+                .iter()
+                .map(|n| format!("operandi.graph.noteRemove note:{n}")),
         );
         out
     }

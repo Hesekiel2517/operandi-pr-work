@@ -36,6 +36,10 @@ pub struct Workspace {
     /// live value (NG-137, `operandi.graph.showValues`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub show_values: bool,
+    /// Notes: free text on the page, layout only (NG-135b,
+    /// schematic_notes.rs; native v148).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<crate::rigging::schematic_notes::Note>,
 }
 
 /// A node on a page (SC-91): which item or piece, and where.

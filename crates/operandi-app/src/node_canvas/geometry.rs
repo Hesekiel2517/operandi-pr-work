@@ -239,6 +239,18 @@ impl<'a> ScreenGeometry<'a> {
         self
     }
 
+    /// The same, with box `id` drawn at `size` (`[width, height]`, page
+    /// units): a resize in progress or just let go (NG-184c).
+    pub(super) fn with_size(mut self, id: &BoxId, size: [f32; 2]) -> Self {
+        if let Some(i) = self.index.box_index(id) {
+            let min = self.rects[i].min;
+            let page = self.t.to_page(min);
+            let r = Rect::from_min_size(page, vec2(size[0], size[1]));
+            self.rects[i] = self.t.rect_to_screen(r);
+        }
+        self
+    }
+
     /// The union of what frame `i` carries on screen, when it's a frame
     /// that carries shown boxes.
     fn carried_rect(&self, i: usize) -> Option<Rect> {

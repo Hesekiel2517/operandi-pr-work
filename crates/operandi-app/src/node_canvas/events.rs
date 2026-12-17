@@ -116,4 +116,10 @@ pub(crate) enum CanvasEvent {
         boxes: Vec<(BoxId, [f32; 2], [f32; 2])>,
         end: MoveEnd,
     },
+    /// A drag on a resizable box's corner ended with a new `[width,
+    /// height]` in page units (NG-184c); sent only when it changed.
+    Resized {
+        id: BoxId,
+        size: [f32; 2],
+    },
 }

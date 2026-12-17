@@ -29,6 +29,15 @@ pub(super) fn turn_lines(scene: &Scene) -> Vec<String> {
                 ));
             }
         }
+        // Notes turn with the nodes (NG-135b).
+        for n in &w.notes {
+            lines.push(format!(
+                "operandi.graph.noteSet note:{} at:{}/{}",
+                n.id,
+                n.y.round(),
+                n.x.round()
+            ));
+        }
     }
     for p in &rig.graph_ports {
         for (n, i) in p.instances.iter().enumerate() {
