@@ -271,3 +271,49 @@ fn uv_input_drags_a_clicked_element_move_handle() {
     assert_eq!(input.uv.tweak_clicked, Some(grab));
     assert_uv(input.corner(0, 0), DVec2::new(0.1, 0.05));
 }
+
+/// UVS-1 §4 Navigation: Alt+drag pans and Ctrl/Cmd+Alt+drag zooms with a
+/// tool on too; the tool leaves the UVs alone (Greg, 2026-12-17: the view
+/// couldn't move while a tool was on).
+#[test]
+fn uv_alt_drag_navigates_with_a_tool_on() {
+    for tool in [
+        Tool::Move,
+        Tool::Rotate,
+        Tool::EdgeSlide,
+        Tool::Bend,
+        Tool::Smooth,
+    ] {
+        let mut input = UvInput::new();
+        input.app.editor.scene.selection.faces = vec![0].into();
+        input.app.run(Command::Activate(tool));
+        // Smooth previews as it starts; compare against that.
+        input.frame(Modifiers::NONE, vec![]);
+        let uvs = input.app.editor.scene.active().unwrap().mesh.uv_maps["Texture"].clone();
+        let start = input.screen(0.3, 0.3);
+        let end = start + vec2(60., 30.);
+        input.press(start, PointerButton::Primary, Modifiers::ALT);
+        input.frame(Modifiers::ALT, vec![Event::PointerMoved(end)]);
+        assert!(
+            matches!(input.uv.drag, Some(Drag::Pan { .. })),
+            "{tool:?}: {:?}",
+            input.uv.drag.as_ref().map(std::mem::discriminant)
+        );
+        input.release(end, PointerButton::Primary, Modifiers::ALT);
+        assert_uv(input.uv.center, DVec2::new(0.3, 0.6));
+
+        let zoom = input.uv.zoom;
+        let zoom_mods = Modifiers::ALT | PLATFORM_CMD;
+        input.press(start, PointerButton::Primary, zoom_mods);
+        input.frame(zoom_mods, vec![Event::PointerMoved(end)]);
+        input.release(end, PointerButton::Primary, zoom_mods);
+        assert!(input.uv.zoom > zoom, "{tool:?}");
+
+        let mesh = &input.app.editor.scene.active().unwrap().mesh;
+        assert_eq!(mesh.uv_maps["Texture"], uvs, "{tool:?}");
+        assert_eq!(
+            input.app.editor.session.live.as_ref().map(|l| l.tool),
+            Some(tool)
+        );
+    }
+}
