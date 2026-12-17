@@ -1004,8 +1004,13 @@ impl Operandi {
     /// How much of the bar's width its own tab strip takes: none for a set
     /// with one tab, or while the tabs are a panel of their own.
     pub(crate) fn inner_strip_width(&self) -> f32 {
-        let strip =
-            self.layouts.tool_tabs_horizontal.is_none() && self.layouts.tool_set.tabs().len() > 1;
+        self.set_strip_width(self.layouts.tool_set)
+    }
+
+    /// The inner tab strip's width `set` would draw: none for one tab or
+    /// with the tabs along the top.
+    pub(crate) fn set_strip_width(&self, set: crate::toolbox::ToolSet) -> f32 {
+        let strip = self.layouts.tool_tabs_horizontal.is_none() && set.tabs().len() > 1;
         if strip { INNER_STRIP_WIDTH } else { 0. }
     }
 

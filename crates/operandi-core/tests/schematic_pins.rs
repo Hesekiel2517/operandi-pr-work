@@ -111,7 +111,7 @@ fn ng212e_pin_toggles_saves_as_145_and_refuses_nodes_off_the_page() {
         &format!("operandi.graph.pin workspace:{ws} nodes:{b}"),
     );
     assert!(pinned(&e, &b));
-    assert_eq!(version(&e), 145);
+    assert_eq!(version(&e), 146);
     let back = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
     assert_eq!(back.animation.rig, e.scene.animation.rig);
     // Toggle pins both unless both are pinned; then it unpins both.

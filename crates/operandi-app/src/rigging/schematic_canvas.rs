@@ -497,19 +497,7 @@ impl Operandi {
             &mut built,
         );
         self.schematic_inside_check();
-        // The port bars inside a group frame the canvas as it was last
-        // drawn, at this frame's pan and zoom (NG-126).
-        let bars_view = self.schematic.transform.map(|last| {
-            let (pan, zoom) = self.schematic.view(page);
-            crate::node_canvas::view::Transform { pan, zoom, ..last }
-        });
-        let inside = bars_view.and_then(|t| {
-            super::schematic_group_level::inside_frame(
-                self.schematic.inside,
-                ui.available_rect_before_wrap(),
-                t,
-            )
-        });
+        let (bars_view, inside) = self.schematic_bars_view(ui, page);
         super::schematic_groups::add_groups(
             ui,
             &self.editor.scene,
@@ -614,6 +602,31 @@ impl Operandi {
         self.schematic.centre = [mid.x, mid.y];
     }
 
+    /// The port bars inside a group frame the canvas as it was last
+    /// drawn, at this frame's pan and zoom (NG-126): that view, and the
+    /// group's frame in it.
+    fn schematic_bars_view(
+        &self,
+        ui: &Ui,
+        page: PageId,
+    ) -> (
+        Option<crate::node_canvas::view::Transform>,
+        Option<(u64, Rect)>,
+    ) {
+        let bars_view = self.schematic.transform.map(|last| {
+            let (pan, zoom) = self.schematic.view(page);
+            crate::node_canvas::view::Transform { pan, zoom, ..last }
+        });
+        let inside = bars_view.and_then(|t| {
+            super::schematic_group_level::inside_frame(
+                self.schematic.inside,
+                ui.available_rect_before_wrap(),
+                t,
+            )
+        });
+        (bars_view, inside)
+    }
+
     /// Fit (SC-66): the page area of every placed node, or with `only` the
     /// picked node and the selected items' nodes.
     fn schematic_fit_bounds(&self, view: &PageView, metrics: &Metrics, only: bool) -> Rect {
@@ -640,10 +653,8 @@ impl Operandi {
                 .iter()
                 .find(|n| &n.key == k)
                 .map_or(40., |n| metrics.height(n));
-            bounds = bounds.union(Rect::from_min_size(
-                pos2(p[0], p[1]),
-                vec2(metrics.node_w, h),
-            ));
+            let [x, y] = *p;
+            bounds = bounds.union(Rect::from_min_size(pos2(x, y), vec2(metrics.node_w, h)));
         }
         // Room for the port bars along the edges (NG-126).
         if let Some(g) = inside {

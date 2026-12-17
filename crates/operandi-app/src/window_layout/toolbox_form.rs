@@ -651,12 +651,23 @@ impl Operandi {
             .max(crate::toolbar_mode::compact_width())
     }
 
-    /// The widest the Open bar needs to be for every button of the set's
-    /// tabs to show whole: names and keys in full, each row on one line,
-    /// group labels unshortened (Sylvain, 2026-12-02: dragging the bar
-    /// wider than this only adds empty space). Its insets and tab strip
-    /// included.
+    /// The widest the Open bar can be dragged: the widest any tool set
+    /// needs for every button of its tabs to show whole (Sylvain,
+    /// 2026-12-02: wider only adds empty space), so every set's bar
+    /// stops at the same width. Measured per set alone, a set of short
+    /// names (UV) stopped far narrower than Model and squeezed Tool
+    /// Properties under it (Greg, via the maintainer, 2026-12-17; TMB-13).
     pub(crate) fn open_full_width(&self, ctx: &egui::Context) -> f32 {
+        crate::toolbox::ToolSet::ALL
+            .iter()
+            .map(|&set| self.set_full_width(ctx, set))
+            .fold(0f32, f32::max)
+    }
+
+    /// The width `set`'s Open bar needs for every button of its tabs to
+    /// show whole: names and keys in full, each row on one line, group
+    /// labels unshortened. Its insets and tab strip included.
+    fn set_full_width(&self, ctx: &egui::Context, set: crate::toolbox::ToolSet) -> f32 {
         let font = FontId::proportional(crate::typography::STANDARD_SIZE);
         let measure = |text: &str| {
             ctx.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font.clone(), Color32::WHITE))
@@ -696,7 +707,7 @@ impl Operandi {
                 .fold(0f32, f32::max)
         };
         let mut widest = 0f32;
-        for tab in self.layouts.tool_set.tabs() {
+        for tab in set.tabs() {
             let items = cf::plan(
                 &self.forms,
                 crate::toolbox::form_for(tab),
@@ -724,7 +735,7 @@ impl Operandi {
                 widest = widest.max(width);
             }
         }
-        widest.ceil() + 3. * crate::toolbox::DOCK_PANEL_INSET + self.inner_strip_width()
+        widest.ceil() + 3. * crate::toolbox::DOCK_PANEL_INSET + self.set_strip_width(set)
     }
 
     /// The escape hatch's custom widgets (`command_form::WIDGETS`).

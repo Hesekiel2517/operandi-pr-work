@@ -31,6 +31,7 @@ The entries of the **Window** menu, in order. A **▸** opens a submenu. Keys in
 - **Diagnostics** · `operandi.window.diagnostics`
 - **Frame Time** · `operandi.window.frameTime`
 - **MCP Bridge** · `operandi.mcp.bridge`
+- **Copy MCP Setup** · `operandi.mcp.copySetup`
 - **Compact** · `operandi.window.size size:compact`
 - **Standard** · `operandi.window.size size:standard`
 

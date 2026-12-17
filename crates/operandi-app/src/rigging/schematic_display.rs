@@ -224,6 +224,12 @@ impl Operandi {
                 ));
             }
         };
+        if vertical != self.ui_preferences.rig_vertical {
+            // Turn every page once, so positions stay as drawn (NG-44).
+            let lines = super::schematic_flow_turn::turn_lines(&self.editor.scene);
+            self.schematic_run(lines);
+            self.schematic.turn_views();
+        }
         self.ui_preferences.rig_vertical = vertical;
         self.save_ui_preferences();
         self.status = format!(

@@ -1293,7 +1293,9 @@ TMB-32, TMB-43..45.
   and hides under two cells, and under 150 pt (grip-set) Tool
   Properties is Compact's popover. Dragging outward stops at the width
   where every button of the set's tabs shows whole (full name and key,
-  each row on one line; the maintainer's OK 2026-12-02). Resizing the window never changes the bar's
+  each row on one line; the maintainer's OK 2026-12-02), measured over
+  the widest tool set, so every set stops at the same width (UV's short
+  names had capped it far narrower; the maintainer, 2026-12-17). Resizing the window never changes the bar's
   width. No side tab, arrows, pin dot or double-click toggle
   (removed 2026-11-29, the maintainer). Mode commands stay for scripts
   and keys. One drag passes every mode and can turn back without a

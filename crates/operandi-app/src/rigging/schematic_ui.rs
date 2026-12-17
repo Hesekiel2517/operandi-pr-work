@@ -220,6 +220,17 @@ impl SchematicView {
     pub(super) fn set_view(&mut self, page: PageId, pan: Vec2, zoom: f32) {
         self.views.insert(page, (pan, zoom));
     }
+
+    /// Turns each page's pan with its layout when the flow switches, so
+    /// the view keeps looking at the same nodes (NG-44).
+    pub(super) fn turn_views(&mut self) {
+        let turn = |pan: &mut Vec2| *pan = Vec2::new(pan.y, pan.x);
+        self.views.values_mut().for_each(|(pan, _)| turn(pan));
+        self.outer_views.iter_mut().for_each(|(pan, _)| turn(pan));
+        self.centre = [self.centre[1], self.centre[0]];
+        // A drag started in the old axes can't commit in the new ones.
+        self.canvas = Default::default();
+    }
 }
 
 /// The line that joins an output port to an input port, or why not.
@@ -665,23 +676,21 @@ impl Operandi {
                 self.schematic.naming = Some((None, "Workspace".into()));
             }
             use crate::unavailable::{Gate, unless};
-            let item = self.editor.scene.selection.item;
+            let item = self.editor.scene.selection.item
+                .unwrap_or(operandi_core::rig::UNBOUND_MODIFIER_ITEM);
+            // UIC-04, UIC-160: explain how to wire the new node and record
+            // its owner explicitly, even when there is no selected item.
             let r = ui
-                .gated(
-                    unless(item.is_some(), "Select the item the modifier will belong to first"),
-                    egui::Button::new("Add ▾"),
-                )
-                .on_hover_text("Add a modifier to the selected item and put it in the middle of this page; then wire it by dragging from port to port (RG-71)\noperandi.rig.modifierAdd");
+                .button("Add ▾")
+                .on_hover_text("Add a modifier to this page. Wire it by dragging from port to port (RG-71)\noperandi.rig.modifierAdd");
             egui::Popup::menu(&r).show(|ui| {
                 for kind in operandi_core::rig::MODIFIERS {
                     if ui.button(operandi_core::rig::label(kind)).clicked() {
-                        if let Some(i) = item {
-                            lines.push(format!(
-                                "operandi.rig.modifierAdd kind:{} item:{i}",
-                                &kind[4..]
-                            ));
-                            self.schematic.place_new_piece = true;
-                        }
+                        lines.push(format!(
+                            "operandi.rig.modifierAdd kind:{} item:{item}",
+                            &kind[4..]
+                        ));
+                        self.schematic.place_new_piece = true;
                         ui.close();
                     }
                 }

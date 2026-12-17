@@ -145,7 +145,9 @@ fn pin_size(name: &str, vertical: bool) -> [f32; 2] {
     let text = CHAR_W * name.chars().count() as f32;
     let ring = RING_RADIUS + RING_GLOBAL;
     if vertical {
-        [text.max(2. * ring), ring + LABEL_GAP + LABEL_SIZE]
+        // The dashed link starts at the label end of the box. Leave room
+        // for the font's line height and a gap before that edge.
+        [text.max(2. * ring), ring + LABEL_SIZE + 2. * LABEL_GAP]
     } else {
         [ring + LABEL_GAP + text, BOX_H]
     }
