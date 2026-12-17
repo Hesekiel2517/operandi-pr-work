@@ -1,5 +1,7 @@
 Operandi
-Copyright the Operandi contributors. Licensed under the GNU GPL v3 (LICENSE).
+Copyright the Operandi contributors. Licensed under the GNU GPL v3 (LICENSE),
+with the Operandi Kit Exception (KIT-EXCEPTION). The kit SDK paths listed in
+LICENSE-SDK are under the MIT licence.
 
 This product includes code and knowledge adapted from third-party projects.
 Full details, versions and licences: docs/DEPENDENCIES.md.
