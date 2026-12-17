@@ -78,6 +78,18 @@ Selects items by id for Merge Meshes, Parent to Group Locator or Delete: mode "s
 
 Adds an item of `type` (a key from command_help item.create, e.g. "mesh", "locator", "camera", "light.area") and returns its id, as one undo step: named `name`, under `parent` (an item id; None: the scene root) and with its local position (m), rotation (radians, XYZ) and scale given as (x, y, z). The new item is selected, as Add Item leaves it.
 
+### `operandi.anim_get(item)`
+
+An item's animation, as the scene file saves it: {"item", "joint", "transform", "pivot", "channels", "rig", "time"}. channels maps a channel name (pos.X ... scl.Z, or another animated channel) to {"curve": {"keys": [...]}, "rest"}; each key has a "time" in whole ticks and a "value" (angles in radians), plus its slopes when they aren't the default. rig lists the constraint pieces that drive the item. time gives the scene's "rate" ([num, den] frames per second), "start", "end", "current" and "ticks_per_second".
+
+### `operandi.anim_set(item, channels=None, remove_rig=None)`
+
+Replaces whole channels of an item as one undo step and poses the scene at the current time: channels maps a channel name to {"curve", "rest"} in the shape anim_get gives, or None to remove that channel's keys. remove_rig lists ids of rig pieces (from anim_get's "rig") that drive this item, to remove. Keys must be in time order, one per time.
+
+### `operandi.file_axes()`
+
+How Import turns a Y-up file into the scene (File Import's up axis preference): the three columns of the turn, each [x, y, z].
+
 ### `operandi.history()`
 
 The undo history: {"mark", "undo", "redo"}. undo lists the steps Edit > Undo would take back, oldest first, and redo the steps Edit > Redo would bring back, next first; each is {"label", "mark"}. mark goes up by one every time a step is recorded (undo and redo leave it alone), and a step's mark is the history's mark when it was recorded, so comparing marks tells whether anything was recorded since. A script's or kit command's steps become one when it ends; that step keeps the mark of the first of them.

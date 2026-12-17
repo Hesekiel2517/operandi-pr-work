@@ -679,3 +679,23 @@ print(operandi.history()['redo'][0]['mark'] == before['mark'] + 1)"#,
     );
     assert_eq!(out.trim(), "True True\nTrue");
 }
+
+#[test]
+fn anim_get_and_set_round_trip() {
+    let (mut e, first) = triangle();
+    let out = ok(
+        &mut e,
+        &format!(
+            r#"import operandi
+a = operandi.anim_get({first})
+t = a['time']['ticks_per_second']
+operandi.anim_set({first}, {{'pos.X': {{'rest': 0.0, 'curve': {{'keys': [
+    {{'time': 0, 'value': 0.0}}, {{'time': t, 'value': 3.0}}]}}}}}})
+b = operandi.anim_get({first})
+print(b['channels']['pos.X']['curve']['keys'][1]['value'], operandi.file_axes()[1])
+operandi.anim_set({first}, {{'pos.X': None}})
+print(len(operandi.anim_get({first})['channels']))"#
+        ),
+    );
+    assert_eq!(out.trim(), "3.0 [0.0, 1.0, 0.0]\n0");
+}

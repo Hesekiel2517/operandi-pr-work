@@ -315,6 +315,47 @@ def create_item(type, name=None, parent=None, position=None, rotation=None, scal
     return item
 
 
+def anim_get(item):
+    """An item's animation, as the scene file saves it:
+    {"item", "joint", "transform", "pivot", "channels", "rig", "time"}.
+    channels maps a channel name (pos.X ... scl.Z, or another animated
+    channel) to {"curve": {"keys": [...]}, "rest"}; each key has a "time"
+    in whole ticks and a "value" (angles in radians), plus its slopes when
+    they aren't the default. rig lists the constraint pieces that drive
+    the item. time gives the scene's "rate" ([num, den] frames per
+    second), "start", "end", "current" and "ticks_per_second"."""
+    ok, text = _operandi.anim_get(int(item))
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
+
+
+def anim_set(item, channels=None, remove_rig=None):
+    """Replaces whole channels of an item as one undo step and poses the
+    scene at the current time: channels maps a channel name to
+    {"curve", "rest"} in the shape anim_get gives, or None to remove that
+    channel's keys. remove_rig lists ids of rig pieces (from anim_get's
+    "rig") that drive this item, to remove. Keys must be in time order,
+    one per time."""
+    data = {}
+    if channels is not None:
+        data["channels"] = channels
+    if remove_rig is not None:
+        data["remove_rig"] = [int(i) for i in remove_rig]
+    ok, text = _operandi.anim_set(int(item), _json.dumps(data))
+    if not ok:
+        raise CommandError(text)
+
+
+def file_axes():
+    """How Import turns a Y-up file into the scene (File Import's up axis
+    preference): the three columns of the turn, each [x, y, z]."""
+    ok, text = _operandi.file_axes()
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
+
+
 def history():
     """The undo history: {"mark", "undo", "redo"}. undo lists the steps
     Edit > Undo would take back, oldest first, and redo the steps Edit >

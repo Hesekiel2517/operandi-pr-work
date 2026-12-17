@@ -377,7 +377,10 @@ fn _operandi(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(write, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_get, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_extra, m)?)?;
+    m.add_function(wrap_pyfunction!(anim_get, m)?)?;
+    m.add_function(wrap_pyfunction!(anim_set, m)?)?;
     m.add_function(wrap_pyfunction!(export, m)?)?;
+    m.add_function(wrap_pyfunction!(file_axes, m)?)?;
     m.add_function(wrap_pyfunction!(file_materials, m)?)?;
     m.add_function(wrap_pyfunction!(history, m)?)?;
     m.add_function(wrap_pyfunction!(file_meshes, m)?)?;
@@ -508,6 +511,28 @@ fn json_reply(py: Python<'_>, request: Request, none: &str) -> PyResult<(bool, S
 #[pyfunction]
 fn export(py: Python<'_>, args: String) -> PyResult<(bool, String)> {
     json_reply(py, Request::Export(args), "Couldn't export")
+}
+
+/// One item's animation as JSON text, or the refusal.
+#[pyfunction]
+fn anim_get(py: Python<'_>, item: u64) -> PyResult<(bool, String)> {
+    json_reply(py, Request::AnimGet(item), "No such item")
+}
+
+/// Writes an item's animation (JSON text); "" or the refusal.
+#[pyfunction]
+fn anim_set(py: Python<'_>, item: u64, data: String) -> PyResult<(bool, String)> {
+    json_reply(
+        py,
+        Request::AnimSet(item, data),
+        "Couldn't set the animation",
+    )
+}
+
+/// Import's turn from a Y-up file to the scene, as JSON columns.
+#[pyfunction]
+fn file_axes(py: Python<'_>) -> PyResult<(bool, String)> {
+    json_reply(py, Request::FileAxes, "No file axes")
 }
 
 /// The undo history as JSON text.

@@ -31,6 +31,9 @@ use crate::{Result, Scene};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Kit Python's read and write of one item's animation.
+pub mod script_anim;
+
 /// One animated scalar channel: an item and a channel name.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ChannelKey {

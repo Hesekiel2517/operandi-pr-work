@@ -104,6 +104,12 @@ pub enum Request {
     MeshExtra(Option<u64>),
     /// A file's meshes, read without importing (interchange/file_meshes.rs).
     FileMeshes(String),
+    /// One item's animation (animation/script_anim.rs).
+    AnimGet(u64),
+    /// Writes an item's channels or removes its rig pieces: id and JSON.
+    AnimSet(u64, String),
+    /// How files are turned when read: Import's up axis.
+    FileAxes,
     /// The undo history's labels and marks.
     History,
     /// An export of the scene (scene.saveAs's arguments as JSON); its notes.
@@ -564,6 +570,24 @@ impl Script {
                 Ok(notes) => Reply::Text(Some(serde_json::json!(notes).to_string())),
                 Err(e) => Reply::Failed(e),
             },
+            Request::AnimGet(id) => {
+                match operandi_core::animation::script_anim::anim_data(&host.editor().scene, id) {
+                    Ok(v) => Reply::Text(Some(v.to_string())),
+                    Err(e) => Reply::Failed(e),
+                }
+            }
+            Request::AnimSet(id, json) => match serde_json::from_str(&json)
+                .map_err(|e| e.to_string())
+                .and_then(|data| host.editor().set_anim_data(id, &data))
+            {
+                Ok(()) => Reply::Text(None),
+                Err(e) => Reply::Failed(e),
+            },
+            Request::FileAxes => {
+                let m = operandi_core::interchange::io_options().file_to_scene();
+                let cols = [m.x_axis, m.y_axis, m.z_axis].map(|c| [c.x, c.y, c.z]);
+                Reply::Text(Some(serde_json::json!(cols).to_string()))
+            }
             Request::History => {
                 let e = host.editor();
                 let step = |s: &std::sync::Arc<operandi_core::Checkpoint>| serde_json::json!({"label": s.label, "mark": s.mark});
