@@ -540,6 +540,11 @@ impl Operandi {
             self.schematic_empty(ui, &canvas, &mut lines);
         }
         self.schematic_popups(ui, &view, page, &mut lines);
+        // The lines run after the panel was drawn: draw it again with
+        // what they changed, not at the next pointer move.
+        if !lines.is_empty() {
+            ui.ctx().request_repaint();
+        }
         self.schematic_run(lines);
     }
 

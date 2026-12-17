@@ -500,9 +500,11 @@ impl Operandi {
         self.schematic_inside_check();
         // The port bars inside a group frame the canvas as it was last
         // drawn, at this frame's pan and zoom (NG-126).
-        let inside = self.schematic.transform.and_then(|last| {
+        let bars_view = self.schematic.transform.map(|last| {
             let (pan, zoom) = self.schematic.view(page);
-            let t = crate::node_canvas::view::Transform { pan, zoom, ..last };
+            crate::node_canvas::view::Transform { pan, zoom, ..last }
+        });
+        let inside = bars_view.and_then(|t| {
             super::schematic_group_level::inside_frame(
                 self.schematic.inside,
                 ui.available_rect_before_wrap(),
@@ -581,6 +583,12 @@ impl Operandi {
         self.schematic
             .set_view(page, canvas_view.pan, canvas_view.zoom);
         self.schematic.transform = Some(shown.transform);
+        // The port bars were placed with the view as it stood; when the
+        // canvas ended on another one (a fit, a zoom), draw again now
+        // rather than at the next pointer move (NG-126).
+        if self.schematic.inside.is_some() && bars_view != Some(shown.transform) {
+            ui.ctx().request_repaint();
+        }
         self.schematic_dropped_channels(ui, &shown, &built, page, view, lines);
         self.schematic_dropped_items(ui, &shown, page, view, lines);
         self.schematic_add_pressed(&shown, &view.schematic);
