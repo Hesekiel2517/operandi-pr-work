@@ -1862,18 +1862,15 @@ impl<W: Write, F: Fn() -> bool> Write for CalledOff<W, F> {
     }
 }
 
-/// Runs `write` into the file at `temp` through a buffer; `Ok(false)`
-/// when `go_on` called it off part way (the caller removes the file).
+/// Runs `write` into the open temporary `file` through a buffer;
+/// `Ok(false)` when `go_on` called it off part way (the caller removes
+/// the file). The file is the handle that created it: opening it again
+/// can be refused on Windows while a scanner reads it (#1586).
 fn stream_into(
-    temp: &Path,
+    file: &mut std::fs::File,
     go_on: impl Fn() -> bool,
     write: impl FnOnce(&mut dyn Write) -> Result<()>,
 ) -> Result<bool> {
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .truncate(true)
-        .open(temp)
-        .map_err(|e| e.to_string())?;
     let guarded = CalledOff {
         file,
         go_on,
@@ -1899,7 +1896,7 @@ pub(super) fn stream_atomic(
 }
 
 /// [`stream_atomic`] without waiting for the disk
-/// (`operandi_files::write_atomic_unsynced_with`): for the many mesh
+/// (`operandi_files::write_atomic_unsynced_into`): for the many mesh
 /// files of a journal, which are synced together afterwards.
 pub(super) fn stream_atomic_unsynced(
     path: &Path,
@@ -1918,14 +1915,14 @@ fn stream_replacing(
     if !go_on() {
         return Ok(false);
     }
-    let fill = |temp: &Path| match stream_into(temp, &go_on, write)? {
+    let fill = |file: &mut std::fs::File| match stream_into(file, &go_on, write)? {
         true => Ok(()),
         false => Err(CALLED_OFF.into()),
     };
     let written = if synced {
-        operandi_files::write_atomic_with(path, fill)
+        operandi_files::write_atomic_into(path, fill)
     } else {
-        operandi_files::write_atomic_unsynced_with(path, fill)
+        operandi_files::write_atomic_unsynced_into(path, fill)
     };
     match written {
         Ok(()) => Ok(true),
