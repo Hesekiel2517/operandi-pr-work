@@ -37,6 +37,14 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("value", ArgType::Choice(&["horizontal", "vertical", "toggle"]), N)])
         .example("operandi.graph.orientation value:vertical")
         .ui(),
+    script("operandi.graph.arrangeSafeZone", Items, "Sets the smallest gap Arrange leaves between Schematic nodes, in page units (NG-212f; default 24). A user preference: never saved in the scene, never an undo step.")
+        .operandi()
+        .args(&[arg("value", ArgType::Int, N)])
+        .example("operandi.graph.arrangeSafeZone value:32")
+        .ui(),
+    script("operandi.graph.pinSelection", Items, "Pins or unpins the nodes selected on the Schematic panel last used, so Arrange leaves them where they are (NG-212e): P over a Schematic. Runs operandi.graph.pin for them.")
+        .operandi()
+        .ui(),
     script("operandi.graph.portLinks", Items, "Shows or hides the dashed links between a nodegraph port's instances on the Schematic (NG-127d). A view setting: never saved in the scene, never an undo step.")
         .operandi()
         .args(&[arg("value", ArgType::Choice(&["on", "off", "toggle"]), N)])

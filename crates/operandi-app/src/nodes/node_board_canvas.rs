@@ -357,6 +357,7 @@ fn board_box(board: &Board, b: &NodeBox, at: Pos2, selected: bool) -> CanvasBox 
             text: theme::text().gamma_multiply(fade),
             // The board draws its own padlock (`paint_extras`).
             locked: false,
+            pinned: false,
         },
         selected,
         movable: true,

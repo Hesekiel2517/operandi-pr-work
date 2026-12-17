@@ -46,6 +46,10 @@ pub struct Placement {
     /// unless asked for it by name (SC-60).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
+    /// Pinned by the user (P, `operandi.graph.pin`, NG-212e): Arrange
+    /// never moves it, even when it's named. A layout flag (NG-40).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pin: bool,
     /// Read from older files only: channels dragged onto the page (#54).
     /// They become the item node's mapped outputs when the file is read
     /// (`rig_node_maps::adopt_page_channels`); nothing writes new ones.
@@ -391,6 +395,10 @@ fn laid_out(
     let shape = graph_group_arrange::Shape {
         vertical: on("vertical"),
         compact: on("compact"),
+        safe: a
+            .get("safeZone")
+            .and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))
+            .map(|v| (v as f32).max(0.)),
     };
     block(scene, (keys, &page, shape), keep, m, (before, centre))
 }
@@ -432,7 +440,7 @@ fn text<'a>(a: &'a Args, name: &str) -> Result<Option<&'a str>, String> {
     }
 }
 
-fn workspace_arg(e: &Editor, a: &Args) -> Result<u64, String> {
+pub(crate) fn workspace_arg(e: &Editor, a: &Args) -> Result<u64, String> {
     let id = match a.get("workspace") {
         Some(Value::Number(n)) => n.as_u64(),
         Some(Value::String(s)) => s.trim().parse().ok(),
@@ -447,7 +455,7 @@ fn workspace_arg(e: &Editor, a: &Args) -> Result<u64, String> {
 }
 
 /// `nodes:item:3,piece:7`: node keys that exist.
-fn node_keys(e: &Editor, a: &Args) -> Result<Option<Vec<String>>, String> {
+pub(crate) fn node_keys(e: &Editor, a: &Args) -> Result<Option<Vec<String>>, String> {
     let Some(list) = text(a, "nodes")? else {
         return Ok(None);
     };
@@ -498,12 +506,15 @@ fn put(w: &mut Workspace, places: &[(String, [f32; 2])], pinned: bool) -> bool {
             x: *x,
             y: *y,
             pinned,
+            pin: false,
             channels: Vec::new(),
         };
         let old = w.nodes.iter_mut().find(|n| &n.key == key);
-        // Moving a node keeps the channels shown on it (#54).
+        // Moving a node keeps the channels shown on it (#54) and its pin
+        // (NG-212e).
         if let Some(old) = &old {
             p.channels = old.channels.clone();
+            p.pin = old.pin;
         }
         match old {
             Some(old) if *old == p => {}
@@ -520,7 +531,7 @@ fn put(w: &mut Workspace, places: &[(String, [f32; 2])], pinned: bool) -> bool {
     changed
 }
 
-fn workspace_mut(scene: &mut Scene, id: u64) -> &mut Workspace {
+pub(crate) fn workspace_mut(scene: &mut Scene, id: u64) -> &mut Workspace {
     scene
         .animation
         .rig
@@ -795,7 +806,36 @@ fn schematic_arrange(e: &mut Editor, a: &Args, m: &Metrics) -> Result<(), String
         .collect();
     // Named nodes (the selection, or the whole page from the toolbar) stay
     // centred where they were (NG-212d).
-    let arranged = laid_out(&e.scene, &chosen, &keep, m, a, &view.positions);
+    let mut arranged = laid_out(&e.scene, &chosen, &keep, m, a, &view.positions);
+    // Pinned nodes stay where they are (NG-212e).
+    let pins: Places = chosen
+        .iter()
+        .filter(|k| w.nodes.iter().any(|n| &n.key == *k && n.pin))
+        .filter_map(|k| Some((k.clone(), *view.positions.get(k)?)))
+        .collect();
+    if !pins.is_empty() {
+        let compact = matches!(a.get("compact"), Some(Value::Bool(true)))
+            || matches!(a.get("compact"), Some(Value::String(v)) if v == "true");
+        let size = |k: &str| match view.schematic.nodes.iter().find(|n| n.key == k) {
+            Some(n) if compact => schematic_layout::compact_size(n),
+            Some(n) => [m.node_w, m.height(n)],
+            None => [m.node_w, m.head_h + m.row_h],
+        };
+        let vertical = matches!(a.get("vertical"), Some(Value::Bool(true)))
+            || matches!(a.get("vertical"), Some(Value::String(v)) if v == "true");
+        let gap = a
+            .get("safeZone")
+            .and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))
+            .map_or(graph_group_arrange::SAFE_ZONE, |v| v as f32);
+        let hold = crate::rigging::schematic_pin::Hold {
+            scene: &e.scene,
+            pins: &pins,
+            size: &size,
+            vertical,
+            gap,
+        };
+        crate::rigging::schematic_pin::hold(&hold, &mut arranged);
+    }
     e.anim_step("Arrange", |e| {
         Ok(put(workspace_mut(&mut e.scene, ws), &arranged, false))
     })?;

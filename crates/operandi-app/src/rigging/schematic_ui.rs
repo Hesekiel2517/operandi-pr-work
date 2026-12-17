@@ -73,6 +73,9 @@ pub(crate) struct SchematicView {
     /// The toolbar's Delete was pressed: the canvas deletes the selection
     /// on its next frame, where it knows the page.
     pub(super) delete_requested: bool,
+    /// P was pressed over a Schematic: the toolbar pins or unpins the
+    /// selected nodes on its next frame, where it knows the page (NG-212e).
+    pub(super) pin_requested: bool,
     /// The channel menu of an item's "+" (NG-178), open until a pick or
     /// a cancel.
     pub(super) pick: Option<super::schematic_channel_pick::ChannelPick>,
@@ -716,6 +719,9 @@ impl Operandi {
             {
                 self.schematic_on_page(p, view, line, lines);
             }
+            if let Some(p) = page {
+                self.schematic_pin_buttons(ui, p, view, lines);
+            }
             if ui
                 .button("Fit")
                 .on_hover_text(format!(
@@ -826,7 +832,7 @@ impl Operandi {
         }
         let before = self.editor.scene.animation.rig.workspaces.len();
         let pieces = self.editor.scene.animation.rig.pieces.len();
-        self.execute(l);
+        self.schematic_execute_counted(l);
         // A modifier from Add ▾: onto this page, mid-view.
         if l.starts_with("operandi.rig.modifierAdd")
             && std::mem::take(&mut self.schematic.place_new_piece)

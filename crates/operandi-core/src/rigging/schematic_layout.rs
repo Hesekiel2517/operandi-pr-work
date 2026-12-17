@@ -64,6 +64,9 @@ pub struct Metrics {
     pub gap_y: f32,
     /// Between separate groups.
     pub group_gap: f32,
+    /// The widest gap left between two nodes in a column once they're
+    /// lined up with their neighbours (NG-212f); `None` leaves it open.
+    pub max_gap: Option<f32>,
 }
 
 impl Default for Metrics {
@@ -76,6 +79,7 @@ impl Default for Metrics {
             gap_x: 110.,
             gap_y: 14.,
             group_gap: 40.,
+            max_gap: None,
         }
     }
 }
@@ -270,7 +274,10 @@ fn layout_group(
             .map_or_else(|| m.height(&s.nodes[i]), |size| size[1]),
         Slot::Bend { .. } => m.row_h,
     };
-    let y = settle(&order, &lanes, m, &height);
+    let mut y = settle(&order, &lanes, m, &height);
+    if let Some(cap) = m.max_gap {
+        close_gaps(&order, &mut y, &height, cap);
+    }
 
     // Write out, the group's top at `top`.
     let min_y = y.iter().copied().fold(f32::MAX, f32::min);
@@ -415,6 +422,24 @@ fn column_starts(
         })
         .collect();
     (widths, starts)
+}
+
+/// Pulls nodes in each column up so no gap is wider than `cap` (NG-212f:
+/// lining nodes up never spreads them far apart).
+fn close_gaps(order: &[Vec<usize>], y: &mut [f32], height: &dyn Fn(usize) -> f32, cap: f32) {
+    for col in order {
+        let mut ks = col.clone();
+        ks.sort_by(|a, b| y[*a].total_cmp(&y[*b]));
+        for w in 1..ks.len() {
+            let (above, k) = (ks[w - 1], ks[w]);
+            let excess = y[k] - (y[above] + height(above)) - cap;
+            if excess > 0. {
+                for &later in &ks[w..] {
+                    y[later] -= excess;
+                }
+            }
+        }
+    }
 }
 
 /// Each slot's top within its column: stacked in `order`, then nudged

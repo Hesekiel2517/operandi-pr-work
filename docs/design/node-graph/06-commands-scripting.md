@@ -134,6 +134,7 @@ has an entry (AGENTS.md, COMMAND_NAMES.md).
 |---|---|---|
 | `graph.place` | `level`, `page`, `nodes`, `along`, `across` (one pair per node) | NG-210, NG-174, NG-40a |
 | `graph.pin` | `level`, `page`, `nodes`, `on` (true, false, toggle) | NG-212e: pinned nodes stay where they are when you Arrange. |
+| `graph.pinSelection` | none | NG-212e: P over a Schematic; runs `graph.pin on:toggle` for the selected nodes on the panel last used (built, 2026-12-17). |
 | `graph.arrange` | `level`, `page`, optional `nodes` | NG-212..212d: columns by depth, fewer crossings, groups as blocks; `nodes` (the selection) arranges only those, centred where they were. Returns the crossings before and after. |
 | `graph.removeFromPage` | `level`, `page`, `nodes` | NG-201 |
 | `graph.hide` | `level`, `page`, `nodes`, `hidden` | NG-202 |

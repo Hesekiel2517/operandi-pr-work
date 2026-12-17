@@ -73,6 +73,7 @@ pub mod rig_user_adopt;
 pub mod rig_user_set;
 pub mod schematic_layout;
 pub mod schematic_pages;
+pub mod schematic_pin;
 pub mod skeleton;
 pub mod skin;
 pub mod skin_bind;

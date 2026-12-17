@@ -180,6 +180,7 @@ pub fn apply(
                 x,
                 y,
                 pinned: true,
+                pin: false,
                 channels: Vec::new(),
             });
         }

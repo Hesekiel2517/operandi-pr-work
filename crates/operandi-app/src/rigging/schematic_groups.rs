@@ -280,6 +280,7 @@ fn group_box(
             outline: visuals.widgets.noninteractive.bg_stroke.color,
             text: colour,
             locked: false,
+            pinned: false,
         },
         selected,
         movable: true,

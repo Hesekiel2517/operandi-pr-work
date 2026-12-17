@@ -125,6 +125,7 @@ fn instance_box(
                 visuals.weak_text_color()
             },
             locked: false,
+            pinned: false,
         },
         selected,
         movable: true,

@@ -316,6 +316,9 @@ fn paint_box(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canvas
             b.look.text,
         );
     }
+    if b.look.pinned {
+        paint_pin(painter, pin_at(r, b.header_h * zoom, zoom), b.look.text);
+    }
     if b.look.locked {
         paint_lock(
             painter,
@@ -367,6 +370,9 @@ fn paint_compact(
         Stroke::new(OUTLINE, fade(b.look.outline))
     };
     painter.rect_stroke(r, corner, outline, StrokeKind::Inside);
+    if b.look.pinned {
+        paint_pin(painter, pin_at(r, r.height(), zoom), b.look.text);
+    }
     if let Some(size) = p.title.at(zoom) {
         let font = FontId::proportional(size);
         let galley = painter.layout(
@@ -460,6 +466,30 @@ pub(crate) fn paint_dot(
 
 /// A small padlock ending at `at`: a body and its shackle, drawn in
 /// proportion to `LOCK_SIZE`.
+/// A pin's size and how far in from a box's top-right corner it sits, in
+/// page units (NG-212e).
+const PIN_SIZE: f32 = 7.;
+const PIN_INSET: f32 = 7.;
+
+/// Where a box's pin goes: near the top-right corner, in the header
+/// (`header` high on screen).
+fn pin_at(r: Rect, header: f32, zoom: f32) -> Pos2 {
+    pos2(
+        r.right() - PIN_INSET * zoom,
+        r.top() + (header / 2.).min(PIN_INSET * zoom),
+    )
+}
+
+/// A push pin: a round head over a short point (NG-212e).
+fn paint_pin(painter: &Painter, at: Pos2, colour: Color32) {
+    let head = PIN_SIZE * 0.35;
+    painter.circle_filled(at - vec2(0., head * 0.4), head, colour);
+    painter.line_segment(
+        [at, at + vec2(-head, head * 1.6)],
+        Stroke::new(LOCK_STROKE, colour),
+    );
+}
+
 fn paint_lock(painter: &Painter, at: Pos2, colour: Color32) {
     let body = Rect::from_center_size(
         at - vec2(LOCK_SIZE / 2., -LOCK_SIZE / 4.),

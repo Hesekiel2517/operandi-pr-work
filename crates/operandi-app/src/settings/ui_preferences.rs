@@ -135,6 +135,9 @@ pub struct UiPreferences {
     /// Schematic pages draw nodegraph port links (NG-127d,
     /// `operandi.graph.portLinks`). On by default.
     pub graph_port_links: bool,
+    /// The smallest gap Arrange leaves between nodes, in page units
+    /// (NG-212f, `operandi.graph.arrangeSafeZone`).
+    pub arrange_safe_zone: u16,
 }
 
 /// A Never delay saved by test builds before Auto-Hide Tool Tabs: read as
@@ -164,6 +167,7 @@ impl Default for UiPreferences {
             graph_compact: true,
             rig_vertical: false,
             graph_port_links: true,
+            arrange_safe_zone: crate::rigging::schematic_pin_ui::DEFAULT_SAFE_ZONE,
         }
     }
 }

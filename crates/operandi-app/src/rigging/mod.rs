@@ -49,6 +49,9 @@ pub(crate) mod schematic_lost_drag_tests;
 pub(crate) mod schematic_menu_list;
 pub(crate) mod schematic_menu_wire;
 pub(crate) mod schematic_ng_ports;
+pub(crate) mod schematic_pin_ui;
+#[cfg(test)]
+pub(crate) mod schematic_pin_ui_tests;
 #[cfg(test)]
 pub(crate) mod schematic_port_hover_tests;
 pub(crate) mod schematic_select;

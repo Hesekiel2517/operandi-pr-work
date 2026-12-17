@@ -167,6 +167,8 @@ pub(crate) struct BoxLook {
     pub text: Color32,
     /// A padlock on the header (NE-05).
     pub locked: bool,
+    /// A pin on the header: Arrange leaves the node where it is (NG-212e).
+    pub pinned: bool,
     /// A thin strip along the header's top in the node family's colour
     /// (NG-92); `None` draws none.
     pub strip: Option<Color32>,

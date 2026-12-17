@@ -423,6 +423,7 @@ fn rig_box(
             outline: visuals.widgets.noninteractive.bg_stroke.color,
             text: visuals.text_color(),
             locked: false,
+            pinned: false,
         },
         // Its item selected (SC-70) or the node picked: accent outline
         // (UIC-01).
@@ -484,6 +485,11 @@ impl Operandi {
             metrics: &metrics,
         };
         let mut built = rig_model(ui, &look, view, &lit);
+        // Pinned nodes show a pin (NG-212e).
+        let pins = super::schematic_pin_ui::pinned_keys(&self.editor.scene, page);
+        for b in &mut built.model.boxes {
+            b.look.pinned = pins.contains(&b.id.0);
+        }
         super::schematic_ng_ports::add_instances(
             ui,
             &look,
