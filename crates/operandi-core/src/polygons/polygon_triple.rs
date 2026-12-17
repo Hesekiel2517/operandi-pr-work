@@ -371,6 +371,7 @@ pub(crate) fn remap_mesh(
         degenerate_faces,
         solid_sketch,
         current_uv_map,
+        map_order,
     } = &**attributes;
     let out_faces: Vec<Face> = origins
         .iter()
@@ -464,6 +465,7 @@ pub(crate) fn remap_mesh(
         attributes: (MeshAttributes {
             solid_sketch: solid_sketch.clone(),
             current_uv_map: current_uv_map.clone(),
+            map_order: map_order.clone(),
             typed_maps,
             vertex_sets: vertex_sets.clone(),
             // Points keep their numbers; edges the edit removed leave their
