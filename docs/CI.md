@@ -84,6 +84,19 @@ extra alone, a Cycles+USD and a Python test build) and run every test
 twice; now it's two builds and one test run. A docs-only branch
 (Markdown, `docs/guide/`, `.github/`) skips the Mac half.
 
+**Quick UI check** (2026-12-17). `OPERANDI_MERGE_CHECK_QUICK=1
+scripts/merge-check.sh` is the Mac half for small UI-only branches
+(colours, labels, layout tweaks): fmt, area dependencies, then clippy and
+tests for `operandi-app` alone, plain build (no Cycles or USD). That is
+safe because no other crate depends on the app, so an app-only change
+can't break another crate's tests. It runs once cloud CI is green. Use it
+only when the change touches no rendering, file format, geometry or core
+logic; when unsure, run the full check. The script falls back to the full
+check, and says why, when a changed file is outside `crates/operandi-app`
+(docs aside), is the app's `Cargo.toml` or `build.rs`, or is in its
+`render`, `graphics`, `viewport`, `files`, `materials` or `painting_ui`
+folders. The nightly still runs everything.
+
 **Merge trains.** `scripts/merge-train.sh [--push] <branch or PR number> ...`
 merges approved branches together onto `origin/main` (without touching any
 checkout), saves the result as `merge-train/<time>`, optionally pushes it so

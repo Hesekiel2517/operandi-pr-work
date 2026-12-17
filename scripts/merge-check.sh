@@ -25,6 +25,18 @@
 # 2026-11-29). OPERANDI_MERGE_CHECK_FORCE=1 runs it anyway. To check
 # several branches as one merge, see scripts/merge-train.sh.
 #
+# Quick UI check (Jason, 2026-12-17): OPERANDI_MERGE_CHECK_QUICK=1 runs
+# only fmt, area dependencies, the app's clippy and the app's own tests
+# (`-p operandi-app`, plain build: no Cycles or USD), instead of the
+# workspace with both extras. It's for small UI-only changes: colours,
+# labels, layout tweaks. A thread asks for it only when the change touches
+# no rendering, file format, geometry or core logic; when unsure, run the
+# full check. The script also checks the changed files itself: anything
+# outside crates/operandi-app (docs aside), or in the app's rendering,
+# viewport, graphics, files, materials or painting folders, or its
+# Cargo.toml / build.rs, turns the quick check back into the full one
+# (and says so). Merge trains with any non-UI branch get the full check.
+#
 # OPERANDI_MERGE_CHECK_COMMIT=<commit> checks that commit instead of this
 # checkout's HEAD (and no uncommitted changes); merge-train.sh uses it.
 #
@@ -83,7 +95,19 @@ if [ -z "${OPERANDI_MERGE_CHECK_LOCKED:-}" ]; then
         echo "merge-check: green cloud CI is enough for this merge (OPERANDI_MERGE_CHECK_FORCE=1 runs it anyway)."
         exit 0
     fi
+    if [ "${OPERANDI_MERGE_CHECK_QUICK:-0}" = 1 ]; then
+        NOT_UI=$(printf '%s\n' "$NOT_DOCS" | grep -v -E '^crates/operandi-app/(src|assets|tests)/' || true)
+        HEAVY=$(printf '%s\n' "$NOT_DOCS" | grep -E '^crates/operandi-app/src/(render|graphics|viewport|files|materials|painting_ui)(/|\.rs$)' || true)
+        if [ -n "$NOT_UI$HEAVY" ]; then
+            echo "merge-check: quick UI check refused; these files need the full check:"
+            printf '%s\n' $NOT_UI $HEAVY | sed 's/^/  /' | head -20
+            echo "merge-check: running the full check instead."
+            OPERANDI_MERGE_CHECK_QUICK=0
+        fi
+    fi
+    export OPERANDI_MERGE_CHECK_QUICK="${OPERANDI_MERGE_CHECK_QUICK:-0}"
 fi
+QUICK="${OPERANDI_MERGE_CHECK_QUICK:-0}"
 
 # The spec-backed tests (oracles, cases) build only when the private specs
 # checkout is found (crates/operandi-core/build_specs.rs). A merge must run
@@ -198,12 +222,16 @@ RUN_START=$(date +%s)
 # both; without them it's only a plain build, which CI already covers.
 FEATURES=""
 add_feature() { FEATURES="${FEATURES:+$FEATURES,}operandi-app/$1"; }
-if [ -d development/cycles/install/lib ]; then
+if [ "$QUICK" = 1 ]; then
+    : # the quick UI check builds without the extras
+elif [ -d development/cycles/install/lib ]; then
     add_feature cycles
 else
     echo "merge-check: WARNING, no development/cycles (scripts/build-cycles.sh): Cycles isn't checked."
 fi
-if [ -d development/usd/install/lib ]; then
+if [ "$QUICK" = 1 ]; then
+    :
+elif [ -d development/usd/install/lib ]; then
     add_feature usd
 else
     echo "merge-check: WARNING, no development/usd (scripts/build-usd.sh): USD isn't checked."
@@ -225,6 +253,19 @@ step "fmt"
 step "area dependencies"
 python3 scripts/area-deps.py --self-test
 python3 scripts/area-deps.py --check --strict --no-report
+if [ "$QUICK" = 1 ]; then
+    # Quick UI check: the app alone, plain build (`-p operandi-app` is the
+    # one crate AGENTS.md allows narrowing to). Its tests are the UI ones:
+    # panels, forms, theme, input map, guide pages.
+    step "clippy (operandi-app, quick UI check)"
+    "$CARGO_BIN" clippy --locked -p operandi-app --all-targets -- -D warnings
+    step "tests (operandi-app, quick UI check)"
+    "$CARGO_BIN" test --locked -p operandi-app
+    end_step
+    echo
+    echo "merge-check: quick UI check passed in $(($(date +%s) - RUN_START)) s:"
+    printf '%s' "$TIMES"
+else
 # Clippy with Cycles and USD on, warnings as errors: compiles their code
 # (tests and examples too) and lints it. The plain build's clippy is CI's.
 step "clippy (${FEATURES:-no extras})"
@@ -242,6 +283,7 @@ end_step
 echo
 echo "merge-check: Mac half passed in $(($(date +%s) - RUN_START)) s:"
 printf '%s' "$TIMES"
+fi
 
 # Cloud CI's result for this commit (the other half). Needs gh; best effort.
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
@@ -278,4 +320,8 @@ else
         echo "merge-check: cloud CI gates green for this commit (macOS, Linux and Windows are advisory)."
     fi
 fi
-echo "merge-check: all passed (Mac half)."
+if [ "$QUICK" = 1 ]; then
+    echo "merge-check: all passed (Mac half, quick UI check)."
+else
+    echo "merge-check: all passed (Mac half)."
+fi
