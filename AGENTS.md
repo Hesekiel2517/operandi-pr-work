@@ -336,13 +336,19 @@ main merged in, and main moves only when both halves pass (2026-11-29):
   strict area dependency check, clippy and every test of the default
   build (Python included, with the bundled CPython) on GitHub's Mac and
   Linux, and the Windows release build's features on GitHub's Windows.
-  Those three jobs are advisory; see docs/CI.md.
+  Those three jobs are advisory; see docs/CI.md. **On a pull request only
+  Linux runs, and only for the crates the change can break**
+  (`scripts/test-scope.py`); macOS and Windows run on main and nightly
+  (the maintainer, 2026-12-17).
 - **The Mac half**, `scripts/merge-check.sh` on the maintainer's Mac: only
   what the cloud can't run. That's the Cycles and USD extras (they only
   build with `--features cycles` / `usd`, and their libraries are only
   built there), the private spec tests and the real Apple GPU: one clippy
   build and one test run with Cycles and USD on. Its last line says
-  whether cloud CI is green for the same commit.
+  whether cloud CI is green for the same commit. A single branch checks
+  only the crates its change can break (`scripts/test-scope.py`);
+  merge trains (`merge-train.sh`) and `OPERANDI_MERGE_CHECK_ALL=1` check
+  the whole workspace.
 Each extra on its own (Cycles alone, USD alone) is the nightly's job
 (`scripts/nightly.sh`). A docs-only branch (Markdown, `docs/guide/`,
 `.github/`) needs only green cloud CI; `merge-check.sh` says so and stops.
