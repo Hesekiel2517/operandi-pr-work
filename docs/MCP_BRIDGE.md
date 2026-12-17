@@ -2322,6 +2322,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `format` (string): obj, stl, stlAscii, gltf, glb, geo, svg, lxo, ply, plyAscii, abc, usd, usda, usdc, usdz, fbx, 3mf, step, iges, lwo or lws; default from the file's extension (.stl and .ply mean binary, .stp and .igs are STEP and IGES). USD needs the running app's exporter (operandi-mcp --attach).
   - `export` (boolean): Accepted; here scene.saveAs always exports.
   - `animation` (string): USD: on (default; time samples once a frame over the scene range), off, or current (the current frame only).
+  - `items` (string): Export only these item ids (comma-separated), in this order. An item whose parent is left out keeps its world place.
+  - `local` (boolean): With items: write each item in its own coordinates (no parent, no placement). Default false.
 - **`operandi.scene.import`** — Add the meshes of an interchange file (OBJ, STL, glTF/GLB, GEO, PLY, FBX, Alembic, 3MF, USD ...) to the open scene as one undo step "Import <file>", with the same reader as File > Import. The added items keep the file's hierarchy and become the item selection. A missing, unreadable or unsupported file is an error and nothing changes; .opscene files open with scene.open and .lxo needs File > Open.
   - `filename` (string, required): The file to import.
 - **`reference.add`** — Add a Reference item linking a file (USD, an Operandi scene, or any file Import reads): its items show and render under it, read-only, and the scene saves only the path. It goes at the top of the scene, or under parent; the new item becomes the selection. One undo step.
