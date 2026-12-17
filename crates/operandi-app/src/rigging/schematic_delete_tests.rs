@@ -103,7 +103,7 @@ fn ng200_an_item_node_is_deleted_from_every_page_and_the_item_stays() {
     let scene = &rig.s.a.editor.scene;
     let second = scene.animation.rig.workspaces[1].id;
     let p = plan(scene, PageId::Saved(first), std::slice::from_ref(&a));
-    assert_eq!(p.off_page, [a.clone()]);
+    assert_eq!(p.off_page, std::slice::from_ref(&a));
     assert_eq!(p.other_pages, [(second, vec![a.clone()])]);
     assert_eq!(p.item_nodes(), 1);
     // From the Unplaced page, the item still leaves every saved page.
