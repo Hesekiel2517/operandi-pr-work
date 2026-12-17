@@ -311,7 +311,11 @@ pub fn page_with_drivers(scene: &Scene, id: PageId, m: &Metrics, catalog: &Catal
 /// (`before`, NG-212d). `page` is every node on the page.
 fn block(
     scene: &Scene,
-    (keys, page, vertical): (&BTreeSet<String>, &BTreeSet<String>, bool),
+    (keys, page, shape): (
+        &BTreeSet<String>,
+        &BTreeSet<String>,
+        graph_group_arrange::Shape,
+    ),
     keep: &BTreeMap<String, [f32; 2]>,
     m: &Metrics,
     (before, centre): (&Places, Option<&Places>),
@@ -335,7 +339,7 @@ fn block(
         (left, bottom + m.group_gap)
     };
     let mut out = Vec::new();
-    for lot in graph_group_arrange::lots((scene, &s), page, keys, m, vertical) {
+    for lot in graph_group_arrange::lots((scene, &s), page, keys, m, shape) {
         let mut placed: Vec<(String, [f32; 2])> = lot.places.into_iter().collect();
         if lot.group.is_some() {
             recentre(&mut placed, before);
@@ -378,10 +382,17 @@ fn laid_out(
 ) -> Vec<(String, [f32; 2])> {
     let page: BTreeSet<String> = before.keys().cloned().collect();
     let centre = a.contains_key("nodes").then_some(before);
-    // Down the page when the flow runs down (NG-212, NG-71).
-    let vertical = matches!(a.get("vertical"), Some(Value::Bool(true)))
-        || matches!(a.get("vertical"), Some(Value::String(v)) if v == "true");
-    block(scene, (keys, &page, vertical), keep, m, (before, centre))
+    // Down the page when the flow runs down (NG-212, NG-71), at the
+    // nodes' drawn size (NG-212a).
+    let on = |name: &str| {
+        matches!(a.get(name), Some(Value::Bool(true)))
+            || matches!(a.get(name), Some(Value::String(v)) if v == "true")
+    };
+    let shape = graph_group_arrange::Shape {
+        vertical: on("vertical"),
+        compact: on("compact"),
+    };
+    block(scene, (keys, &page, shape), keep, m, (before, centre))
 }
 
 /// Shifts `arranged` so its middle sits where those nodes' middle was.
@@ -402,7 +413,7 @@ pub fn arranged(scene: &Scene, keys: &[String], m: &Metrics) -> Vec<(String, [f3
     let keys: BTreeSet<String> = keys.iter().cloned().collect();
     block(
         scene,
-        (&keys, &keys, false),
+        (&keys, &keys, Default::default()),
         &BTreeMap::new(),
         m,
         (&BTreeMap::new(), None),
@@ -585,7 +596,7 @@ fn schematic_channels(e: &mut Editor, a: &Args, m: &Metrics) -> Result<(), Strin
             let set: BTreeSet<String> = new.iter().cloned().collect();
             block(
                 &e.scene,
-                (&set, &set, false),
+                (&set, &set, Default::default()),
                 &keep,
                 m,
                 (&BTreeMap::new(), None),
@@ -707,7 +718,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>, Stri
                     .collect();
                 let arranged = block(
                     &e.scene,
-                    (&new, &new, false),
+                    (&new, &new, Default::default()),
                     &keep,
                     &m,
                     (&BTreeMap::new(), None),

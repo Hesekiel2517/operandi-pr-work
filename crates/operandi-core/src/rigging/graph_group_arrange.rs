@@ -115,23 +115,39 @@ struct Ctx<'a> {
     m: &'a Metrics,
     /// Every node on the page being arranged.
     keys: &'a BTreeSet<String>,
-    /// The flow runs down the page: laid out along it, then turned.
-    vertical: bool,
+    /// How the page draws its nodes.
+    shape: Shape,
 }
+
+/// How the page being arranged draws its nodes (NG-212a: Arrange follows
+/// their real sizes).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shape {
+    /// The flow runs down the page: laid out along it, then turned.
+    pub vertical: bool,
+    /// Nodes are drawn compact (NG-75).
+    pub compact: bool,
+}
+
+/// The room between two columns along the flow when arranging, in page
+/// units: a little more than twice a wire's least reach out of a port
+/// (the Schematic's wire spread, 40... halved by the curve), so wires stay
+/// short without folding (Sylvain, 2026-12-17: fewer, shorter links).
+pub const ARRANGE_GAP: f32 = 56.;
 
 impl Ctx<'_> {
     /// Node `key`'s size along the flow and across it.
     fn node_size(&self, key: &str) -> [f32; 2] {
-        let h = self
-            .model
-            .nodes
-            .iter()
-            .find(|n| n.key == key)
-            .map_or(self.m.head_h + self.m.row_h + 6., |n| self.m.height(n));
-        if self.vertical {
-            [h, self.m.node_w]
+        let node = self.model.nodes.iter().find(|n| n.key == key);
+        let size = match node {
+            Some(n) if self.shape.compact => schematic_layout::compact_size(n),
+            Some(n) => [self.m.node_w, self.m.height(n)],
+            None => [self.m.node_w, self.m.head_h + self.m.row_h + 6.],
+        };
+        if self.shape.vertical {
+            [size[1], size[0]]
         } else {
-            [self.m.node_w, h]
+            size
         }
     }
 }
@@ -222,7 +238,7 @@ fn lay_out(c: &Ctx, units: &BTreeSet<String>, edges: bool) -> Inside {
             Some(id) => {
                 let inner: BTreeSet<String> = direct_units(c, id);
                 let inside = lay_out(c, &inner, true);
-                let r = room(c.scene, c.model, id, c.vertical);
+                let r = room(c.scene, c.model, id, c.shape.vertical);
                 let h = (inside.size[1] + r.top + r.bottom).max(r.min_h);
                 sizes.insert(u.clone(), [inside.size[0] + r.left + r.right, h]);
                 s.nodes.push(stand_in(u.clone()));
@@ -233,9 +249,9 @@ fn lay_out(c: &Ctx, units: &BTreeSet<String>, edges: bool) -> Inside {
                     Some(n) => s.nodes.push(n.clone()),
                     None => s.nodes.push(stand_in(u.clone())),
                 }
-                // Down the page a node's length along the flow is its
-                // height, and its wires leave its middle.
-                if c.vertical {
+                // Its real size, turned along the flow; its wires leave
+                // its middle.
+                if c.shape.vertical || c.shape.compact {
                     sizes.insert(u.clone(), c.node_size(u));
                 }
             }
@@ -337,21 +353,24 @@ pub struct Lot {
 /// `chosen` laid out with their groups as blocks (NG-212c). Groups whose
 /// nodes on the page are all chosen go as blocks; chosen members of a
 /// group that isn't are laid out inside it, as their own lot (NG-212d).
-/// `page` is every node on the page. With `vertical` the flow runs down
-/// the page.
+/// `page` is every node on the page, drawn as `shape` says.
 pub fn lots(
     (scene, model): (&Scene, &Schematic),
     page: &BTreeSet<String>,
     chosen: &BTreeSet<String>,
     m: &Metrics,
-    vertical: bool,
+    shape: Shape,
 ) -> Vec<Lot> {
+    let m = &Metrics {
+        gap_x: ARRANGE_GAP,
+        ..*m
+    };
     let c = Ctx {
         scene,
         model,
         m,
         keys: page,
-        vertical,
+        shape,
     };
     let mut by_group: BTreeMap<Option<u64>, BTreeSet<String>> = BTreeMap::new();
     for k in chosen {
@@ -362,7 +381,7 @@ pub fn lots(
         .into_iter()
         .map(|(group, units)| {
             let mut places = lay_out(&c, &units, group.is_some()).places;
-            if vertical {
+            if shape.vertical {
                 for p in places.values_mut() {
                     *p = [p[1], p[0]];
                 }

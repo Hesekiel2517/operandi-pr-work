@@ -14,7 +14,6 @@ impl Operandi {
         &self,
         view: &PageView,
     ) -> std::result::Result<Vec<String>, String> {
-        let items = self.editor.scene.selected_items();
         let scene = &self.editor.scene;
         // A selected group stands for every node in it (NG-212d).
         let groups: Vec<u64> = self
@@ -34,10 +33,9 @@ impl Operandi {
         let selected: Vec<String> = here
             .iter()
             .filter(|k| {
+                // Only nodes picked on the canvas: items selected elsewhere
+                // don't count (Sylvain, 2026-12-17).
                 self.schematic.selected_nodes.contains(*k)
-                    || k.strip_prefix("item:")
-                        .and_then(|id| id.parse().ok())
-                        .is_some_and(|id| items.contains(&id))
                     || groups.iter().any(|g| graph_groups::inside(scene, k, *g))
             })
             .cloned()
@@ -55,11 +53,17 @@ impl Operandi {
     pub(super) fn schematic_arrange_line(&mut self, view: &PageView) -> Option<String> {
         match self.schematic_arrange_keys(view) {
             Ok(keys) if keys.len() > 1 => Some(format!(
-                "operandi.rig.schematicArrange workspace:{{ws}} nodes:{{{}}}{}",
+                "operandi.rig.schematicArrange workspace:{{ws}} nodes:{{{}}}{}{}",
                 keys.join(","),
-                // Down the page when the flow runs down (NG-212).
+                // Down the page when the flow runs down (NG-212), at the
+                // nodes' drawn size (NG-212a).
                 if self.ui_preferences.rig_vertical {
                     " vertical:true"
+                } else {
+                    ""
+                },
+                if self.ui_preferences.graph_compact {
+                    " compact:true"
                 } else {
                     ""
                 }

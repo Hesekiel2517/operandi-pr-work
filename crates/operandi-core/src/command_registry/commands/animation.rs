@@ -578,6 +578,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jreq("workspace", "integer", "The workspace id (operandi.rig.workspaces)."),
             jopt("nodes", "string", "Node keys to arrange, comma-separated (item:<id>, piece:<id>)."),
             jopt("vertical", "boolean", "Lay the nodes out top to bottom, for a Schematic whose flow runs down (NG-212); groups go as blocks either way (NG-212c)."),
+            jopt("compact", "boolean", "Space the nodes for their compact size, for a Schematic that draws them compact (NG-212a)."),
         ],
             crate::schematic_pages::run,
         )

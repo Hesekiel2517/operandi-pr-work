@@ -25,6 +25,30 @@ use std::collections::BTreeMap;
 /// The "add channel" port every item node has, both sides (RG-70).
 pub const ADD: &str = "+";
 
+/// A compact node's least height, in page units (NG-75: a header only).
+pub const COMPACT_H: f32 = 28.;
+/// A compact node is as wide as its name, within these, in page units
+/// (NG-91).
+const COMPACT_MIN_W: f32 = 80.;
+const COMPACT_MAX_W: f32 = 170.;
+/// About how wide a title character is at 13 units, and the room either
+/// side of the name, in page units.
+const TITLE_CHAR_W: f32 = 7.;
+const COMPACT_PAD: f32 = 14.;
+/// Space between a compact node's declared ports along its edge, in page
+/// units: room for a dot and a little air, so every port shows and can be
+/// grabbed (Sylvain, 2026-12-15).
+const COMPACT_PORT_STEP: f32 = 14.;
+
+/// A compact node's `[width, height]` (NG-75, NG-91): as wide as its
+/// name, tall enough for its busier side's ports, one step apart.
+pub fn compact_size(n: &Node) -> [f32; 2] {
+    let w = n.label.chars().count() as f32 * TITLE_CHAR_W + 2. * COMPACT_PAD;
+    let ports = n.inputs.len().max(n.outputs.len()) as f32;
+    let h = ((ports + 1.) * COMPACT_PORT_STEP).max(COMPACT_H);
+    [w.clamp(COMPACT_MIN_W, COMPACT_MAX_W), h]
+}
+
 /// Node sizes and spacing, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
