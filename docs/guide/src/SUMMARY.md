@@ -226,6 +226,7 @@
     - [Schematic](rigging/schematic.md)
     - [Skin influences](rigging/skin-influences.md)
 - [Scripting and the test bridge](scripting/README.md)
+    - [Connect an AI app](scripting/ai-apps.md)
     - [For developers](scripting/developers.md)
     - [Python scripting](scripting/python.md)
     - [Python reference](scripting/python-reference.md)

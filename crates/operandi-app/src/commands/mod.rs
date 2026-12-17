@@ -40,6 +40,7 @@ pub(crate) mod mcp;
 pub(crate) mod mcp_pointer;
 #[cfg(test)]
 pub(crate) mod mcp_pointer_tests;
+pub(crate) mod mcp_setup;
 #[cfg(test)]
 pub(crate) mod monkey_found_bugs_tests;
 #[cfg(test)]

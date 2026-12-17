@@ -98,12 +98,14 @@ pub(crate) enum McpAnswer {
     Later(Value, Wait),
 }
 
-/// Whether the bridge starts switched on.
-pub(crate) fn on_at_launch() -> bool {
+/// Whether the bridge starts switched on: `OPERANDI_MCP` when set, else
+/// what the person last chose in the menu (`remembered`, kept across
+/// launches and builds; Jason 2026-12-17), else the build's default.
+pub(crate) fn on_at_launch(remembered: Option<bool>) -> bool {
     match std::env::var("OPERANDI_MCP").ok().as_deref() {
         Some("1" | "on" | "true") => true,
         Some("0" | "off" | "false") => false,
-        _ => !packaged_release(),
+        _ => remembered.unwrap_or(!packaged_release()),
     }
 }
 
@@ -126,8 +128,17 @@ impl McpState {
 }
 
 impl Operandi {
-    /// Switch the bridge on or off and say so in the status bar.
+    /// Switch the bridge on or off from the menu (or Copy MCP Setup), and
+    /// remember the choice for the next launch.
     pub(crate) fn set_mcp(&mut self, ctx: &Context, on: bool) {
+        self.switch_mcp(ctx, on);
+        if self.mcp.is_on() == on {
+            crate::commands::mcp_setup::remember(self.environment.paths().data_root(), on);
+        }
+    }
+
+    /// Switch the bridge on or off and say so in the status bar.
+    pub(crate) fn switch_mcp(&mut self, ctx: &Context, on: bool) {
         #[cfg(any(unix, windows))]
         {
             if on == self.mcp.is_on() {
@@ -154,6 +165,8 @@ impl Operandi {
                     self.status = format!("MCP bridge on · {}", server.path().display());
                     self.mcp.server = Some(server);
                     self.mcp.error = None;
+                    // A new build takes the AI apps' launcher over.
+                    crate::commands::mcp_setup::refresh_launcher_quietly();
                 }
                 Err(e) => {
                     self.status = format!("MCP bridge could not start: {e}");
@@ -2162,7 +2175,10 @@ mod tests {
         // This test binary is a dev build; packaged builds flip the default.
         assert!(!packaged_release());
         if std::env::var_os("OPERANDI_MCP").is_none() {
-            assert!(on_at_launch());
+            assert!(on_at_launch(None));
+            // The person's last menu choice wins over the build's default.
+            assert!(!on_at_launch(Some(false)));
+            assert!(on_at_launch(Some(true)));
         }
     }
 

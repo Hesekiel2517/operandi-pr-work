@@ -1504,9 +1504,7 @@ impl Operandi {
         app.bindings = keys.actions.clone();
         app.global_keys = keys;
         app.viewport_gpu = cc.wgpu_render_state.clone().map(gpu::ViewportGpu::new);
-        if mcp::on_at_launch() {
-            app.set_mcp(&cc.egui_ctx, true);
-        }
+        app.start_mcp_at_launch(&cc.egui_ctx);
         prepare_data_folder(app.environment.paths());
         app.first_run_tip();
         app.viewport_preferences = viewport_preferences::ViewportPreferences::load(
@@ -4184,6 +4182,11 @@ fn main() -> eframe::Result {
     let args = command_line_words(std::env::args_os().skip(1));
     files::windows_console::prepare(&args);
     crate::kits::kit_worker::run_child_if_requested(&args);
+    // The app is its own MCP helper (Window > Copy MCP Setup): an AI app
+    // starts it with --mcp-attach, and no window opens.
+    if let Some(code) = crate::commands::mcp_setup::helper_mode(&args) {
+        std::process::exit(code);
+    }
     if args.first().map(String::as_str) == Some("--check-bundled-python") {
         match operandi_python::check_bundled() {
             Ok(output) => print!("{output}"),

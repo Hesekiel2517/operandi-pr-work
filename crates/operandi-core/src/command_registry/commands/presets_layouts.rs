@@ -519,6 +519,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .args(&[opt("on", BOOL, N, None)])
         .ui().side_effect(),
+    script("operandi.mcp.copySetup", Debug, "Turns the MCP bridge on, points the MCP helper launcher in your home folder (.operandi/bin) at this copy of Operandi, and copies the setup an AI app needs to the clipboard. macOS, Linux and Windows.")
+        .operandi()
+        .ui().side_effect(),
     script("operandi.window.size", View, "Sets the main window to a standard size: compact (1100 x 720) or standard (1440 x 900).")
         .operandi()
         .args(&[arg("size", ArgType::Choice(&["compact", "standard"]), N)])
