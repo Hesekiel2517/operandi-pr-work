@@ -499,16 +499,20 @@ pub struct RectangleResult {
     pub skipped: usize,
 }
 
-/// Grid coordinates for each point of a quad island, or `None` when it
-/// isn't one full rectangular grid.
-fn grid_of(mesh: &Mesh, faces: &[usize]) -> Option<BTreeMap<u32, (i64, i64)>> {
-    if faces.iter().any(|&f| mesh.faces[f].vertices.len() != 4) {
+/// Grid coordinates for each UV point of a quad island, or `None` when it
+/// isn't one full rectangular grid. `polys[k]` lists island polygon k's
+/// corners as UV point ids: a mesh point that a seam splits is two UV
+/// points, so an island cut open along a seam (a cylinder wall) is one
+/// flat grid, not a ring (Greg, 2026-12-17: Rectangle did nothing there).
+fn grid_of(polys: &[Vec<u32>]) -> Option<BTreeMap<u32, (i64, i64)>> {
+    if polys.iter().any(|p| p.len() != 4) {
         return None;
     }
+    let faces: Vec<usize> = (0..polys.len()).collect();
     let set: BTreeSet<usize> = faces.iter().copied().collect();
     let mut by_edge: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
-    for &f in faces {
-        let v = &mesh.faces[f].vertices;
+    for &f in &faces {
+        let v = &polys[f];
         for i in 0..4 {
             let (a, b) = (v[i], v[(i + 1) % 4]);
             by_edge.entry((a.min(b), a.max(b))).or_default().push(f);
@@ -516,14 +520,14 @@ fn grid_of(mesh: &Mesh, faces: &[usize]) -> Option<BTreeMap<u32, (i64, i64)>> {
     }
     let mut at: BTreeMap<u32, (i64, i64)> = BTreeMap::new();
     let first = faces[0];
-    let v = &mesh.faces[first].vertices;
+    let v = &polys[first];
     for (k, c) in [(0, 0), (1, 0), (1, 1), (0, 1)].into_iter().enumerate() {
         at.insert(v[k], c);
     }
     let mut done = BTreeSet::from([first]);
     let mut queue = vec![first];
     while let Some(f) = queue.pop() {
-        let v = mesh.faces[f].vertices.clone();
+        let v = polys[f].clone();
         for i in 0..4 {
             let (a, b) = (v[i], v[(i + 1) % 4]);
             // The points before `a` and after `b` in this polygon.
@@ -532,7 +536,7 @@ fn grid_of(mesh: &Mesh, faces: &[usize]) -> Option<BTreeMap<u32, (i64, i64)>> {
                 if g == f || !set.contains(&g) || done.contains(&g) {
                     continue;
                 }
-                let w = &mesh.faces[g].vertices;
+                let w = &polys[g];
                 // Across the edge, each end's other neighbour sits one step
                 // further on, away from this polygon.
                 for (end, inner) in [(a, pa), (b, pb)] {
@@ -600,7 +604,8 @@ pub fn uv_rectangle(mesh: &Mesh, faces: &[u32], o: &RectangleOptions) -> Result<
     let mut new_rows = rows.clone();
     let (mut straightened, mut skipped) = (0, 0);
     for island in &islands {
-        let Some(grid) = grid_of(mesh, island) else {
+        let (polys, point_of) = uv_points(mesh, island, &uv);
+        let Some(grid) = grid_of(&polys) else {
             skipped += 1;
             continue;
         };
@@ -614,7 +619,7 @@ pub fn uv_rectangle(mesh: &Mesh, faces: &[u32], o: &RectangleOptions) -> Result<
             grid.values().map(|c| c.1).max().unwrap(),
         );
         let spot: HashMap<(i64, i64), u32> = grid.iter().map(|(&v, &c)| (c, v)).collect();
-        let p = |c: (i64, i64)| mesh.vertices[spot[&c] as usize];
+        let p = |c: (i64, i64)| mesh.vertices[point_of[spot[&c] as usize] as usize];
         let mut widths: Vec<f64> = (lo_i..hi_i)
             .map(|i| {
                 (lo_j..=hi_j)
@@ -658,13 +663,12 @@ pub fn uv_rectangle(mesh: &Mesh, faces: &[u32], o: &RectangleOptions) -> Result<
         // Corners of the island: (point, target grid spot, old UV).
         let corners: Vec<(usize, usize, DVec2, DVec2)> = island
             .iter()
-            .flat_map(|&f| {
+            .zip(&polys)
+            .flat_map(|(&f, ids)| {
                 let grid = &grid;
-                mesh.faces[f]
-                    .vertices
-                    .iter()
+                ids.iter()
                     .enumerate()
-                    .map(move |(c, v)| (f, c, target(grid[v]), uv(f, c)))
+                    .map(move |(c, id)| (f, c, target(grid[id]), uv(f, c)))
             })
             .collect();
         place_island(mesh, island, &corners, o, &mut new_rows);
@@ -684,6 +688,33 @@ pub fn uv_rectangle(mesh: &Mesh, faces: &[u32], o: &RectangleOptions) -> Result<
         straightened,
         skipped,
     })
+}
+
+/// An island's corners as UV point ids (a mesh point plus its UV, so the
+/// two sides of a seam are different points), and each id's mesh point.
+fn uv_points(
+    mesh: &Mesh,
+    island: &[usize],
+    uv: &dyn Fn(usize, usize) -> DVec2,
+) -> (Vec<Vec<u32>>, Vec<u32>) {
+    let key = |p: DVec2| ((p.x * 1e6).round() as i64, (p.y * 1e6).round() as i64);
+    let mut ids: HashMap<(u32, (i64, i64)), u32> = HashMap::new();
+    let mut point_of: Vec<u32> = Vec::new();
+    let polys = island
+        .iter()
+        .map(|&f| {
+            let v = &mesh.faces[f].vertices;
+            (0..v.len())
+                .map(|c| {
+                    *ids.entry((v[c], key(uv(f, c)))).or_insert_with(|| {
+                        point_of.push(v[c]);
+                        point_of.len() as u32 - 1
+                    })
+                })
+                .collect()
+        })
+        .collect();
+    (polys, point_of)
 }
 
 /// GO-20: the UV islands among `wanted`: polygons joined by an edge whose

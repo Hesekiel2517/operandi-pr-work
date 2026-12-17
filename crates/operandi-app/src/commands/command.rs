@@ -48,6 +48,14 @@ pub(crate) const UV_VIEW_LINES_DURING_TOOL: [&str; 10] = [
     "operandi.uv.sew",
 ];
 
+/// UIC-307: the UV toolbox's seam and Rectangle buttons run beside any
+/// open tool (the Unwrap tool included, which isn't a UV-space tool);
+/// core settles the tool around them the same way. Greg, 2026-12-17:
+/// Delete Map and Rectangle "did nothing" (the refusal only showed in
+/// the status line).
+pub(crate) const UV_TOOLBOX_LINES_DURING_ANY_TOOL: [&str; 2] =
+    ["operandi.uv.rectangle", "operandi.uv.seam"];
+
 /// UIC-161 / UIC-224: record the copy before recording transform values.
 pub(crate) const DUPLICATE_SELECTION_ATTR: &str = "duplicateSelection";
 
@@ -404,7 +412,9 @@ impl Operandi {
                 .session
                 .live
                 .as_ref()
-                .is_some_and(|l| l.params.uv.is_some());
+                .is_some_and(|l| l.params.uv.is_some())
+            || UV_TOOLBOX_LINES_DURING_ANY_TOOL.contains(&entry.name)
+                && self.editor.session.live.is_some();
         // An open dialog or a mouse drag still refuses them.
         let only_the_tool = (joins_tool || keys_through_tool || picks_keys || uv_through_tool)
             && self.open_dialog().is_none()

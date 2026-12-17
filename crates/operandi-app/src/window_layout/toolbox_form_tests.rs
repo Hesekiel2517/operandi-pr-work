@@ -149,7 +149,7 @@ fn uv_tab_layout_uses_spec_order_and_registered_commands() {
             "Project",
             "Project from View",
             "Unwrap",
-            "Cut Map…: UV Seam..., Add Seam, Clear Seam, Select Seam, Delete Map, Unwrap Tool, Unwrap & Relax, Seam Marker",
+            "Seams…: UV Seam..., Add Seam, Clear Seam, Select Seam, Delete Seam Map, Seam Marker",
             "Relax | Rectangle | Peeler",
             "[Tools]",
             "Box Transform | Move / Rotate / Scale | Smooth / Jitter / Shear / Taper / Pole",
@@ -594,11 +594,11 @@ fn uv_cut_map_popover_lists_seam_actions_and_closes_on_leave() {
     let mut a = uv_app(&ctx);
     let seam = "operandi.uv.seam action:add";
     assert!(!a.form_rects.contains_key(seam));
-    click_line(&mut a, &ctx, "menu:Cut Map…", Modifiers::NONE);
+    click_line(&mut a, &ctx, "menu:Seams…", Modifiers::NONE);
     draw(&mut a, &ctx, SIZE, vec![]);
     assert!(a.form_rects.contains_key(seam));
 
-    let far = button_by_line(&a, "menu:Cut Map…").center() + vec2(500., 300.);
+    let far = button_by_line(&a, "menu:Seams…").center() + vec2(500., 300.);
     draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(far)]);
     draw(&mut a, &ctx, SIZE, vec![]);
     assert!(!a.form_rects.contains_key(seam));
