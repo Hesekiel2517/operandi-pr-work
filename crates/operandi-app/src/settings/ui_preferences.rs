@@ -167,7 +167,7 @@ impl Default for UiPreferences {
             graph_compact: true,
             rig_vertical: false,
             graph_port_links: true,
-            arrange_safe_zone: crate::rigging::schematic_pin_ui::DEFAULT_SAFE_ZONE,
+            arrange_safe_zone: operandi_core::rigging::graph_group_arrange::SAFE_ZONE as u16,
         }
     }
 }

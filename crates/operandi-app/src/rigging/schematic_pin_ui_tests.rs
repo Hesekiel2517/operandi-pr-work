@@ -89,5 +89,9 @@ fn ng212f_the_safe_zone_is_a_preference_arrange_passes_on() {
     assert!(line.contains(" safeZone:40"), "{line}");
     rig.s.a.execute("operandi.graph.arrangeSafeZone value:-3");
     assert_eq!(rig.s.a.ui_preferences.arrange_safe_zone, 40, "refused");
-    assert!(rig.s.a.status.contains("value is a number"), "{}", rig.s.a.status);
+    assert!(
+        rig.s.a.status.contains("value is a number"),
+        "{}",
+        rig.s.a.status
+    );
 }

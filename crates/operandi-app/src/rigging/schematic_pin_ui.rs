@@ -11,6 +11,7 @@ use operandi_core::rigging::schematic_layout::{self, Metrics};
 use operandi_core::rigging::schematic_pages::{self, PageId, PageView};
 use operandi_core::rigging::schematic_pin;
 
+use crate::controls::unavailable::Gate;
 use crate::*;
 
 /// The safe zone's range in the toolbar, in page units (NG-212f).
@@ -84,10 +85,12 @@ impl Operandi {
             .cloned()
             .collect();
         let requested = std::mem::take(&mut self.schematic.pin_requested);
+        let why = selected
+            .is_empty()
+            .then_some("Select nodes to pin them (NG-212e)");
         let clicked = ui
-            .add_enabled(!selected.is_empty(), egui::Button::new("Pin"))
+            .gated(why, egui::Button::new("Pin"))
             .on_hover_text("Pin or unpin the selected nodes: Arrange leaves pinned nodes where they are (P, NG-212e)\noperandi.graph.pin")
-            .on_disabled_hover_text("Select nodes to pin them (NG-212e)")
             .clicked();
         if requested || clicked {
             if selected.is_empty() {
