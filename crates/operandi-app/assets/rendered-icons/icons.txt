@@ -515,9 +515,13 @@ unparent Unparent
 unsubdivide Unsubdivide
 update-rest-pose UpdateRestPose
 uv-align-down UvAlignDown
+uv-align-down-options UvAlignDownOptions
 uv-align-left UvAlignLeft
+uv-align-left-options UvAlignLeftOptions
 uv-align-right UvAlignRight
+uv-align-right-options UvAlignRightOptions
 uv-align-up UvAlignUp
+uv-align-up-options UvAlignUpOptions
 uv-atlas UvAtlas
 uv-box-transform UvBoxTransform
 uv-brush UvBrush
@@ -562,6 +566,7 @@ uv-select-tile UvSelectTile
 uv-set-value UvSetValue
 uv-sew UvSew
 uv-split UvSplit
+uv-straighten UvStraighten
 uv-sym-center UvSymCenter
 uv-sym-off UvSymOff
 uv-sym-u UvSymU
