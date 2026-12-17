@@ -327,3 +327,42 @@ fn a_right_click_on_a_toggle_lists_what_its_zone_shows_and_a_pick_opens_it() {
     let line = format!("{ZONE} zone:lower show:{{Mesh Stack}}");
     assert!(a.line_state(&line).unwrap().on, "{}", a.status);
 }
+
+#[test]
+fn holding_a_zone_toggle_opens_its_panel_list() {
+    let (mut a, ctx) = app();
+    let zone = Zone::Lower;
+    let was = open(&a, zone);
+    let at = a.window_pie.toggles[&zone].center();
+    let popup = Id::new(("zone-toggle-list", zone.word()));
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+    let start = ctx.input(|i| i.time) + 0.1;
+    let mut frame = |time, events| {
+        ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
+                time: Some(time),
+                events,
+                focused: true,
+                ..Default::default()
+            },
+            |ctx| {
+                a.begin_input(ctx);
+                a.compose(ctx);
+                a.finish_keyboard_input(ctx);
+            },
+        )
+    };
+
+    frame(start, vec![pointer(at, true)]);
+    assert!(!egui::Popup::is_id_open(&ctx, popup));
+    frame(start + 1., vec![]);
+    assert!(egui::Popup::is_id_open(&ctx, popup), "hold opens the list");
+    let out = frame(start + 1.1, vec![pointer(at, false)]);
+    assert!(
+        egui::Popup::is_id_open(&ctx, popup),
+        "release keeps the list open"
+    );
+    assert!(entry_at(&out, "All Panels").is_some());
+    assert_eq!(open(&a, zone), was);
+}
