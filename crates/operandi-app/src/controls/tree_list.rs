@@ -2319,11 +2319,18 @@ fn paint_name<K>(painter: &Painter, rect: Rect, row: &TreeRow<K>) -> (Rect, bool
     if row.style.unsaved {
         text.push_str(" *");
     }
+    // UIC-141 bold names use the font's real Bold face when it has one.
+    let bold_face = row
+        .style
+        .bold
+        .then(|| crate::typography::bold_font(painter.ctx()))
+        .flatten();
+    let fake_bold = row.style.bold && bold_face.is_none();
     // Names cut off with "…" (UIC-137).
     let mut job = egui::text::LayoutJob::single_section(
         text,
         TextFormat {
-            font_id: crate::typography::standard_font(),
+            font_id: bold_face.unwrap_or_else(crate::typography::standard_font),
             color,
             italics: row.style.italic,
             ..Default::default()
@@ -2352,9 +2359,10 @@ fn paint_name<K>(painter: &Painter, rect: Rect, row: &TreeRow<K>) -> (Rect, bool
     let cut = galley.elided;
     let at = pos2(rect.left(), rect.center().y - galley.size().y / 2.);
     let drawn = Rect::from_min_size(at, galley.size());
-    if row.style.bold {
-        // The UI font has no bold face: draw it twice, a hair apart.
-        painter.galley(at + vec2(0.6, 0.), galley.clone(), color);
+    if fake_bold {
+        // No Bold face installed: draw it twice, one screen pixel apart.
+        let pixel = 1. / painter.ctx().pixels_per_point();
+        painter.galley(at + vec2(pixel, 0.), galley.clone(), color);
     }
     painter.galley(at, galley, color);
     (drawn, cut)

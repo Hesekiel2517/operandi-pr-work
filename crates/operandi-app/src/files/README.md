@@ -10,6 +10,9 @@ crash reports.
 
 - `file_commands.rs`: `scene.*` File commands (New, Save, Save As,
   Export, Close, Import).
+- `lw_files.rs` runs `operandi.lwFile` (core `interchange::lw_files`).
+  `lw_files/progress.rs` runs a `background:true` material bake on an
+  immutable snapshot. Cancel and final publication share one lock.
 - `scenes.rs`: several open scenes as root rows of the Items list.
 - `import.rs`, `import_into.rs`, `interchange_ui.rs`,
   `usd_import_dialog.rs`, `kit_import_ui.rs`, `kit_structure_ui.rs`:

@@ -7,6 +7,7 @@
 //! Sizes and port rows are in page units and come from the level, since
 //! each editor has its own (the Schematic from core's `Metrics`).
 use eframe::egui::{Color32, Rect, pos2, vec2};
+use std::collections::HashMap;
 
 /// A box's name as its level knows it ("item:3", a board view name, a
 /// graph node's index).
@@ -277,6 +278,75 @@ pub(crate) struct CanvasModel {
     /// Boxes that move along with another (a group's frame carries its
     /// members, NG-127): dragging the first moves the others too.
     pub carries: std::collections::BTreeMap<BoxId, Vec<BoxId>>,
+}
+
+/// Lookups for one immutable canvas model. The model's vectors still
+/// determine drawing order and which duplicate entry wins.
+pub(super) struct ModelIndex<'a> {
+    boxes: HashMap<&'a BoxId, usize>,
+    peers: HashMap<&'a PortRef, Vec<&'a PortRef>>,
+    stubs: HashMap<&'a PortRef, &'a Stub>,
+    stub_colours: HashMap<(&'a PortRef, &'a str), Option<Color32>>,
+}
+
+impl<'a> ModelIndex<'a> {
+    pub(super) fn new(model: &'a CanvasModel) -> Self {
+        let mut boxes = HashMap::with_capacity(model.boxes.len());
+        for (i, b) in model.boxes.iter().enumerate() {
+            boxes.entry(&b.id).or_insert(i);
+        }
+        let mut stubs = HashMap::new();
+        let mut stub_colours = HashMap::new();
+        for s in &model.stubs {
+            stubs.entry(&s.at).or_insert(s);
+            stub_colours.insert((&s.at, s.id.as_str()), None);
+        }
+        let mut peers: HashMap<_, Vec<_>> = HashMap::new();
+        for w in &model.wires {
+            peers.entry(&w.from).or_default().push(&w.to);
+            // A wire with identical endpoints counted once in port layout.
+            if w.from != w.to {
+                peers.entry(&w.to).or_default().push(&w.from);
+            }
+            if !stub_colours.is_empty() {
+                for (at, other) in [(&w.from, &w.to), (&w.to, &w.from)] {
+                    if let Some(colour) = stub_colours.get_mut(&(at, other.node.0.as_str())) {
+                        colour.get_or_insert(w.colour);
+                    }
+                }
+            }
+        }
+        Self {
+            boxes,
+            peers,
+            stubs,
+            stub_colours,
+        }
+    }
+
+    pub(super) fn box_index(&self, id: &BoxId) -> Option<usize> {
+        self.boxes.get(id).copied()
+    }
+
+    /// The far ends of a port's wires, in model order.
+    pub(super) fn peers(&self, at: &PortRef) -> &[&'a PortRef] {
+        self.peers.get(at).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn stub(&self, at: &PortRef) -> Option<&'a Stub> {
+        self.stubs.get(at).copied()
+    }
+
+    pub(super) fn stub_colour(&self, s: &Stub) -> Option<Color32> {
+        self.stub_colours
+            .get(&(&s.at, s.id.as_str()))
+            .copied()
+            .flatten()
+    }
+
+    pub(super) fn wired(&self, at: &PortRef) -> bool {
+        self.peers.contains_key(at) || self.stubs.contains_key(at)
+    }
 }
 
 impl CanvasModel {

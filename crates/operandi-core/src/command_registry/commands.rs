@@ -18,6 +18,7 @@ mod items;
 mod kit_drivers;
 mod kits;
 mod libraries;
+mod lw_files;
 mod material_rename;
 mod nodes;
 mod phrases;
@@ -48,7 +49,7 @@ mod workplane_match;
 /// format strings).
 pub const EXPORT_FORMATS: ArgType = ArgType::Choice(&[
     "obj", "stl", "stlAscii", "gltf", "glb", "geo", "svg", "lxo", "ply", "plyAscii", "abc", "usd",
-    "usda", "usdc", "usdz", "fbx", "3mf", "step", "iges", "lwo", "lws",
+    "usda", "usdc", "usdz", "fbx", "3mf", "step", "iges", "lwo", "lws", "lwo3",
 ]);
 const ON_OFF_QUERY: ArgType = ArgType::Choice(&["on", "off", "?"]);
 const AXES: ArgType = ArgType::Choice(&["x", "y", "z", "xy", "yz", "zx", "all"]);

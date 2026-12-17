@@ -888,6 +888,7 @@ operandi_state! {
     /// (kit_import_ui.rs).
     kit_import_ask: Option<kit_import_ui::KitImportAsk>,
     kit_import_job: Option<kit_import_ui::KitImportJob>,
+    lwo_bake_job: Option<files::lw_files::BakeJob>,
     /// The Import Structure panel: a file's parts to pick before a kit
     /// imports it (kit_structure_ui.rs).
     import_structure: Box<kit_structure_ui::ImportStructure>,
@@ -3065,6 +3066,7 @@ impl Operandi {
             (self.remesh_job.is_some(), "Remesh progress"),
             (self.kit_import_ask.is_some(), "kit import options dialog"),
             (self.kit_import_job.is_some(), "kit import progress"),
+            (self.lwo_bake_job.is_some(), "LWO material bake progress"),
             (self.uv_dialog.is_some(), "UV dialog"),
             (self.bake_dialog.is_some(), "bake dialog"),
             (self.painting_dialog_open(), "painting dialog"),
@@ -3811,6 +3813,7 @@ impl Operandi {
         self.environment_drop_menu(ctx);
         self.remesh_dialogs(ctx);
         self.kit_import_dialogs(ctx);
+        self.lwo_bake_progress(ctx);
         self.uv_dialogs(ctx);
         self.bake_dialogs(ctx);
         self.painting_frame(ctx);
