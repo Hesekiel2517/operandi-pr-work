@@ -866,6 +866,11 @@ fn empty_pen_in_delete_mode_drops_with_q_and_escape() {
         click(&mut a, &ctx, inside);
         assert_eq!(pen_points(&a), vec![], "{}", a.status);
         assert_eq!(faces(&a), 1, "the polygon is still there");
+        // PDS-04: nothing outside the Pen's own points pre-highlights.
+        assert!(!a.rollovers_on());
+        a.point_modes.pen = DrawMode::Add;
+        assert!(a.rollovers_on(), "PDS-05: Add mode keeps its highlights");
+        a.point_modes.pen = DrawMode::Delete;
         frame(&mut a, &ctx, vec![key(drop_key)]);
         frame(&mut a, &ctx, vec![]);
         assert!(
