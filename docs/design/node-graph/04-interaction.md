@@ -313,9 +313,9 @@ the material board; this section makes them one.
   - selected **wires** are disconnected (NG-184);
   - selected **stored nodes** (rig pieces, free material nodes) are
     deleted, with their wires;
-  - selected **reference nodes** (items, material layers) are deleted
-    as nodes: the reference, its mapped channels and its wires go, on
-    every page. The **target is never deleted**: the item or layer stays
+  - selected **reference nodes** (items, material layers) leave the
+    **current page only**, and their wires are deleted (Sylvain,
+    2026-12-17). The **target is never deleted**: the item or layer stays
     in the scene, and channels the node drove go back to their own
     values (NG-12). The status bar says so ("Camera 3: node deleted; the
     item stays in the scene"). Sylvain, 2026-12-13 (Q15);

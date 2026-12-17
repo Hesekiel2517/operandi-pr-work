@@ -209,7 +209,8 @@ impl Operandi {
     }
 
     /// Delete or Backspace (NG-200): the selected wires are disconnected;
-    /// selected item nodes leave this page (the items stay) and every
+    /// selected item nodes leave this page with their wires (the items
+    /// stay) and every
     /// other selected node is deleted for good with all it holds
     /// (`schematic_delete.rs`), all as one undo step.
     pub(super) fn schematic_delete(
@@ -218,7 +219,7 @@ impl Operandi {
         view: &PageView,
         lines: &mut Vec<String>,
     ) {
-        let wires = std::mem::take(&mut self.schematic.selected_wires);
+        let mut wires = std::mem::take(&mut self.schematic.selected_wires);
         let picked = std::mem::take(&mut self.schematic.selected_nodes);
         // Selected nodegraph port instances (NG-69, NG-189).
         let port_keys: Vec<String> = picked
@@ -231,6 +232,11 @@ impl Operandi {
             .into_iter()
             .filter(|k| view.positions.contains_key(k))
             .collect();
+        let plan = super::schematic_delete::plan(&self.editor.scene, page, &nodes);
+        wires.extend(super::schematic_delete::item_wires(
+            &plan,
+            &view.schematic.wires,
+        ));
         let mut out: Vec<String> = wires.iter().map(unwire_line).collect();
         let mut status = vec![];
         if !ports.is_empty() {
@@ -243,7 +249,6 @@ impl Operandi {
         if !wires.is_empty() {
             status.push(format!("deleted {} wire(s)", wires.len()));
         }
-        let plan = super::schematic_delete::plan(&self.editor.scene, page, &nodes);
         if !plan.off_page.is_empty() {
             let remove = format!(
                 "operandi.rig.schematicRemove workspace:{{ws}} nodes:{{{}}}",
@@ -251,10 +256,10 @@ impl Operandi {
             );
             self.schematic_on_page(page, view, remove, &mut out);
         }
-        let items = plan.item_nodes();
-        if items > 0 {
+        if !plan.off_page.is_empty() {
             status.push(format!(
-                "deleted {items} item node(s); the items stay in the scene"
+                "took {} item node(s) off this page; the items stay in the scene",
+                plan.off_page.len()
             ));
         }
         out.extend(plan.lines());

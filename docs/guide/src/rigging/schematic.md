@@ -153,10 +153,10 @@ A group gathers several nodes in a frame so a big rig reads in parts. Grouping o
 - A channel you added that has no wire shows a small round **✕** beside its name while the node's ports fan out, or while the node is expanded. Click it to take the channel off the node (one undo step). Channels with a wire have no ✕: delete the wire first.
 - Press Delete (or **Delete** in the toolbar) to delete the selected wires and nodes, as one undo step:
   - a rig piece node (a constraint, modifier or relationship link) is deleted from the rig, with its wires;
-  - an item's node is deleted from every page, but the item itself stays in the scene;
-  - a group is deleted with everything inside it: its pieces are deleted, its items' nodes go, and groups inside it go too.
+  - an item's node leaves the current page only, and the wires to and from it are deleted. The item itself stays in the scene, and its node stays on other pages;
+  - a group is deleted with everything inside it: its pieces are deleted, its items' nodes leave the page, and groups inside it go too.
 
-  To take a node off the current page only and keep it on other pages, right-click it and choose **Remove from Page**.
+  To take a node off the page but keep its wires, right-click it and choose **Remove from Page**.
 
 ## Scenes from other apps
 

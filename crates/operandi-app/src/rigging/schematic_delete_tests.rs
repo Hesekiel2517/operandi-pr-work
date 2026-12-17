@@ -4,7 +4,7 @@ use operandi_core::rigging::graph_groups;
 use operandi_core::schematic_pages::{self, PageId};
 
 use super::schematic_canvas_tests::Rig;
-use super::schematic_delete::plan;
+use super::schematic_delete::{item_wires, plan};
 
 fn run(rig: &mut Rig, line: &str) {
     rig.s.a.execute(line);
@@ -92,7 +92,7 @@ fn a_plain_link_on_no_page_makes_no_unplaced_page() {
 }
 
 #[test]
-fn ng200_an_item_node_is_deleted_from_every_page_and_the_item_stays() {
+fn an_item_node_leaves_this_page_only_and_takes_its_wires() {
     let mut rig = Rig::new();
     let a = rig.item(0);
     let first = rig.s.a.editor.scene.animation.rig.workspaces[0].id;
@@ -102,30 +102,40 @@ fn ng200_an_item_node_is_deleted_from_every_page_and_the_item_stays() {
     );
     let scene = &rig.s.a.editor.scene;
     let second = scene.animation.rig.workspaces[1].id;
+    let view = schematic_pages::page(scene, PageId::Saved(first), &Default::default());
     let p = plan(scene, PageId::Saved(first), std::slice::from_ref(&a));
     assert_eq!(p.off_page, std::slice::from_ref(&a));
-    assert_eq!(p.other_pages, [(second, vec![a.clone()])]);
-    assert_eq!(p.item_nodes(), 1);
-    // From the Unplaced page, the item still leaves every saved page.
-    let p = plan(scene, PageId::Unplaced, std::slice::from_ref(&a));
-    assert!(p.off_page.is_empty());
-    assert_eq!(p.other_pages.len(), 2, "{p:?}");
-    let p = plan(scene, PageId::Saved(first), std::slice::from_ref(&a));
+    let wires = item_wires(&p, &view.schematic.wires);
+    assert!(!wires.is_empty(), "the scene wires item 0");
     run(
         &mut rig,
         &format!("operandi.rig.schematicRemove workspace:{first} nodes:{{{a}}}"),
     );
-    for line in p.lines() {
-        run(&mut rig, &line);
+    for (piece, port) in &wires {
+        run(
+            &mut rig,
+            &format!("operandi.rig.unwire piece:{piece} port:{{{port}}}"),
+        );
     }
     let scene = &rig.s.a.editor.scene;
-    assert!(
+    let on = |ws: u64| {
         scene
             .animation
             .rig
             .workspaces
             .iter()
-            .all(|w| w.nodes.iter().all(|n| n.key != a))
+            .find(|w| w.id == ws)
+            .is_some_and(|w| w.nodes.iter().any(|n| n.key == a))
+    };
+    assert!(!on(first), "gone from this page");
+    assert!(on(second), "still on the other page");
+    let view = schematic_pages::page(scene, PageId::Saved(second), &Default::default());
+    assert!(
+        view.schematic
+            .wires
+            .iter()
+            .all(|w| w.from != a && w.to != a || w.locked),
+        "its wires are gone"
     );
     let id: u64 = a.trim_start_matches("item:").parse().unwrap();
     assert!(scene.items.iter().any(|i| i.id == id), "the item stays");
