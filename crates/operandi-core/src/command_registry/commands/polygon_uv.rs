@@ -498,6 +498,23 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless("Rotate Polygon UVs (UVT-95): each selected polygon's corners take the next corner's UV, one undo step.", &[])
         .undo()
         .example("operandi.uv.rotatePolygons"),
+    script("operandi.uv.straighten", Modeling, "Straighten UVs: lays each selected edge chain onto the straight line between its ends.")
+        .operandi()
+        .headless(
+            "Straighten UV edges (STR-01..08): each open chain of selected edges in UV space goes onto the line between its ends, one undo step; loops and branches stay.",
+            &[
+                jopt("align", "boolean", "Auto Align: the line runs along U or V (default true)."),
+                jopt("keepLength", "boolean", "Keep Length: the chain keeps its UV length (default false)."),
+                jopt("equal", "boolean", "Equidistant Distribution: equal spacing (default false)."),
+            ],
+        )
+        .args(&[
+            opt("align", BOOL, N, Some("true")),
+            opt("keepLength", BOOL, N, Some("false")),
+            opt("equal", BOOL, N, Some("false")),
+        ])
+        .undo()
+        .example("operandi.uv.straighten keepLength:true"),
     script("operandi.uv.mergeMaps", Modeling, "Merge UV Maps: merges maps into the first, deleting the others.")
         .operandi()
         .headless(

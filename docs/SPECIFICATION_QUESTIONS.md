@@ -12366,3 +12366,10 @@ Source: the reference's published mouse standards: for geometry creation tools, 
 Approved departures (Jason 2026-12-17: UV work may improve on the reference):
 - **UVU-D1 Apply.** UVS-1 §1 shows the result as soon as the tool is live. Ours solves only on **Apply** (or an Iterations drag in a view), and the panel says when the settings changed since the last Apply. `Parameters::uv_unwrap_applied`.
 - **UVU-D2 Method first, named by algorithm.** The Method row moves to the top and reads Conformal (LSCM), Angle Based (ABF++), and the new Minimum Stretch (SLIM, `mode:slim`, Iterations = solver steps).
+
+## Straighten UV edges (2026-12-17)
+
+Sources: Maxon's Cinema 4D help (UV Straighten and its settings: Auto Align, Keep Length, Equidistant Distribution) and Blender's manual (UV Align > Straighten: each UV moves to the closest point on the segment between the ends). Operandi calls where they say nothing (Jason 2026-12-17: UV work may improve on the reference):
+- **STR-D1** Each UV-space chain is straightened on its own; loops and branches are skipped. Only the chain's UVs move, not the rest of the island.
+- **STR-D2** Defaults: Auto Align on, Keep Length off, Equidistant off. An aligned line runs through the ends' midpoint, and a kept length is centred there.
+- **STR-D3** The button is plain, with Shift for Keep Length and Alt for Auto Align off. Equidistant is on the command line only for now.

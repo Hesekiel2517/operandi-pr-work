@@ -176,6 +176,8 @@ pub enum UvOp {
         v: Option<f64>,
     },
     RotatePolygons,
+    /// Straighten UV edges (uv_straighten.rs, STR-01..08).
+    Straighten(crate::uv::uv_straighten::StraightenOptions),
     /// Into the first map; the others are deleted.
     MergeMaps(Vec<String>),
     /// UDIM Indicator's Select UVs in the Region (UVT-113): the polygons
@@ -222,6 +224,7 @@ impl UvOp {
             Self::Delete => "Delete UVs",
             Self::SetValue { .. } => "Set UV Value",
             Self::RotatePolygons => "Rotate Polygon UVs",
+            Self::Straighten(_) => "Straighten UVs",
             Self::MergeMaps(_) => "Merge UV Maps",
             Self::SelectTile { .. } => "Select UVs in Tile",
             Self::NudgeTile { .. } => "Move UVs a Tile",
@@ -1004,6 +1007,11 @@ impl crate::Editor {
             }
             UvOp::SetValue { u: nu, v: nv } => uv_set_value(&j, &mut out, nu, nv)?,
             UvOp::RotatePolygons => uv_rotate_polygons(&j, &mut out),
+            UvOp::Straighten(o) => {
+                crate::uv::uv_straighten::straighten(
+                    &mesh, &rows, &mut out, &selection, &hidden, o,
+                )?;
+            }
             UvOp::MergeMaps(_) => unreachable!("handled above"),
             UvOp::Brush { connect, .. } => uv_sew_brush(&j, &mut out, connect)?,
             UvOp::SelectTile { udim } => new_selection = Some(uv_select_tile(&j, udim)?),
@@ -1897,6 +1905,14 @@ pub fn script_command(e: &crate::Editor, name: &str, a: &Args) -> Result<Option<
             v: number(a, "v")?,
         },
         "operandi.uv.rotatePolygons" => UvOp::RotatePolygons,
+        "operandi.uv.straighten" => {
+            let d = crate::uv::uv_straighten::StraightenOptions::default();
+            UvOp::Straighten(crate::uv::uv_straighten::StraightenOptions {
+                align: opt_bool(a, "align")?.unwrap_or(d.align),
+                keep_length: opt_bool(a, "keepLength")?.unwrap_or(d.keep_length),
+                equal: opt_bool(a, "equal")?.unwrap_or(d.equal),
+            })
+        }
         "operandi.uv.selectTile" => UvOp::SelectTile {
             udim: a
                 .get("udim")

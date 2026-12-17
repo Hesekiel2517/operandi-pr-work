@@ -1355,6 +1355,8 @@ mod uv_ops;
 mod uv_project_relax;
 #[path = "uv_seams_symmetry.rs"]
 mod uv_seams_symmetry;
+#[path = "uv_straighten.rs"]
+mod uv_straighten;
 #[path = "uv_tools_spec.rs"]
 mod uv_tools_spec;
 #[path = "uv_transform_pipe.rs"]

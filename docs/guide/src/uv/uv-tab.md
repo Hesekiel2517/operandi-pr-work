@@ -63,3 +63,11 @@ Set the options, then press **Apply**. If you change a setting afterwards, the p
 
 Each island's outline is drawn a little wider than the lines inside it, so a torn-off piece stands out. Turn on **Islands** in the UV view's header to give each island its own soft colour. It's off to start.
 
+## Straighten
+
+Select one or more chains of edges in the UV view and click **Straighten** in the **Align** section. Each chain is laid onto a straight line between its two ends, running exactly along U or V, whichever is closer. Only the chain's own UVs move; run **Relax** afterwards to smooth the polygons beside it.
+
+- **Shift**-click keeps each chain's length, so it's laid out at its full length, centred where it was.
+- **Alt**-click keeps the line at any angle, straight from one end to the other.
+
+A closed loop of edges, or a point where three selected edges meet, is left as it is.
