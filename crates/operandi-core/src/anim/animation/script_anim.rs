@@ -75,7 +75,7 @@ fn checked(c: &AnimChannel) -> Result<()> {
 }
 
 /// What `set_anim_data` writes: whole channels (`null` removes one) and
-/// rig pieces of this item to remove.
+/// rig pieces of this item to remove, with their own channels.
 struct Change {
     channels: Vec<(String, Option<AnimChannel>)>,
     remove_rig: Vec<u64>,
@@ -160,6 +160,9 @@ impl Editor {
             anim.rig
                 .pieces
                 .retain(|p| !change.remove_rig.contains(&p.id));
+            // A piece's own settings are channels keyed by its id.
+            anim.channels
+                .retain(|key, _| !change.remove_rig.contains(&key.item));
             animation::repose(&mut e.scene);
             Ok(true)
         })

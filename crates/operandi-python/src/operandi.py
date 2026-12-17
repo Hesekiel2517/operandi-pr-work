@@ -335,7 +335,7 @@ def anim_set(item, channels=None, remove_rig=None):
     scene at the current time: channels maps a channel name to
     {"curve", "rest"} in the shape anim_get gives, or None to remove that
     channel's keys. remove_rig lists ids of rig pieces (from anim_get's
-    "rig") that drive this item, to remove. Keys must be in time order,
+    "rig") that drive this item, to remove with their settings. Keys must be in time order,
     one per time."""
     data = {}
     if channels is not None:
