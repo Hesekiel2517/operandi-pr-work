@@ -104,6 +104,40 @@ fn uv_button_label(a: &Operandi, control: &cf::Control) -> String {
     control.label.clone()
 }
 
+/// Greg, 2026-12-17: Ctrl-click on the Align buttons opens their options,
+/// but nothing hinted at it. Held Ctrl now shows "Align Up…" and an "Opt"
+/// corner tag, like the primitives' Ctrl "Unit" (MB-Q8).
+#[test]
+fn uv_align_buttons_show_their_ctrl_options() {
+    let a = Operandi::empty();
+    let items = cf::plan(
+        &a.forms,
+        toolbox_form::UV_FORM,
+        Proficiency::Advanced,
+        &|_| true,
+    );
+    let mut seen = 0;
+    for item in items {
+        let Item::Row(controls, _, _) = item else {
+            continue;
+        };
+        for c in controls.iter().filter(|c| c.label.starts_with("Align ")) {
+            match c.variants.ctrl.as_ref() {
+                Some(cf::Variant::Shown {
+                    line, label, tag, ..
+                }) => {
+                    assert!(line.ends_with(" options"), "{line}");
+                    assert_eq!(label, &format!("{}…", c.label));
+                    assert_eq!(tag, "Opt");
+                    seen += 1;
+                }
+                other => panic!("{}: {other:?}", c.label),
+            }
+        }
+    }
+    assert_eq!(seen, 4);
+}
+
 #[test]
 fn uv_tab_layout_uses_spec_order_and_registered_commands() {
     // UVT-300 / UIC-210: exercise the form plan used to draw the toolbox.
@@ -149,14 +183,17 @@ fn uv_tab_layout_uses_spec_order_and_registered_commands() {
             "Project",
             "Project from View",
             "Unwrap",
-            "Cut Map…: UV Seam..., Add Seam, Clear Seam, Select Seam, Delete Map, Unwrap Tool, Unwrap & Relax, Seam Marker",
+            "Seams…: UV Seam..., Add Seam, Clear Seam, Select Seam, Delete Seam Map, Seam Marker",
             "Relax | Rectangle | Peeler",
             "[Tools]",
             "Box Transform | Move / Rotate / Scale | Smooth / Jitter / Shear / Taper / Pole",
             "Element Move",
             "[Align]",
-            "Align Up | Align Down | Align Left | Align Right",
-            "Quick Auto | Quick U | Quick V",
+            "Align Up | Align Down",
+            "Align Left | Align Right",
+            "Quick Auto | Quick U",
+            "Quick V",
+            "Straighten",
             "Island Align: U Min, U Center, U Max, V Min, V Center, V Max",
             "[Align and Pack]",
             "Orient Pieces",
@@ -167,9 +204,11 @@ fn uv_tab_layout_uses_spec_order_and_registered_commands() {
             "Align: Radial, Linear",
             "[Split and Sew]",
             "Split and Sew Tool",
-            "Split | Sew | Move and Sew",
+            "Split | Sew",
+            "Move and Sew",
             "[Symmetry]",
-            "Sym Off | Sym U | Sym V",
+            "Sym Off | Sym U",
+            "Sym V",
             "Symmetrize... | Center",
             "[Utilities]",
             "Select Error UVs…",
@@ -594,11 +633,11 @@ fn uv_cut_map_popover_lists_seam_actions_and_closes_on_leave() {
     let mut a = uv_app(&ctx);
     let seam = "operandi.uv.seam action:add";
     assert!(!a.form_rects.contains_key(seam));
-    click_line(&mut a, &ctx, "menu:Cut Map…", Modifiers::NONE);
+    click_line(&mut a, &ctx, "menu:Seams…", Modifiers::NONE);
     draw(&mut a, &ctx, SIZE, vec![]);
     assert!(a.form_rects.contains_key(seam));
 
-    let far = button_by_line(&a, "menu:Cut Map…").center() + vec2(500., 300.);
+    let far = button_by_line(&a, "menu:Seams…").center() + vec2(500., 300.);
     draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(far)]);
     draw(&mut a, &ctx, SIZE, vec![]);
     assert!(!a.form_rects.contains_key(seam));

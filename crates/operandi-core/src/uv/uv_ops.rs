@@ -176,6 +176,8 @@ pub enum UvOp {
         v: Option<f64>,
     },
     RotatePolygons,
+    /// Straighten UV edges (uv_straighten.rs, STR-01..08).
+    Straighten(crate::uv::uv_straighten::StraightenOptions),
     /// Into the first map; the others are deleted.
     MergeMaps(Vec<String>),
     /// UDIM Indicator's Select UVs in the Region (UVT-113): the polygons
@@ -222,6 +224,7 @@ impl UvOp {
             Self::Delete => "Delete UVs",
             Self::SetValue { .. } => "Set UV Value",
             Self::RotatePolygons => "Rotate Polygon UVs",
+            Self::Straighten(_) => "Straighten UVs",
             Self::MergeMaps(_) => "Merge UV Maps",
             Self::SelectTile { .. } => "Select UVs in Tile",
             Self::NudgeTile { .. } => "Move UVs a Tile",
@@ -1004,6 +1007,11 @@ impl crate::Editor {
             }
             UvOp::SetValue { u: nu, v: nv } => uv_set_value(&j, &mut out, nu, nv)?,
             UvOp::RotatePolygons => uv_rotate_polygons(&j, &mut out),
+            UvOp::Straighten(o) => {
+                crate::uv::uv_straighten::straighten(
+                    &mesh, &rows, &mut out, &selection, &hidden, o,
+                )?;
+            }
             UvOp::MergeMaps(_) => unreachable!("handled above"),
             UvOp::Brush { connect, .. } => uv_sew_brush(&j, &mut out, connect)?,
             UvOp::SelectTile { udim } => new_selection = Some(uv_select_tile(&j, udim)?),
@@ -1737,6 +1745,8 @@ pub fn merge_maps(mesh: &mut Mesh, names: &[String]) -> Result<()> {
         mesh.uv_maps.remove(name);
         mesh.attributes.point_uvs.remove(name);
         mesh.attributes.uv_records.remove(name);
+        let uv = crate::statistics::MapKind::Uv;
+        crate::scene_items::vertex_map_order::forget(&mut mesh.attributes, uv, name);
     }
     mesh.attributes.point_uvs.remove(&names[0]);
     mesh.attributes.uv_records.remove(&names[0]);
@@ -1804,6 +1814,9 @@ fn connect(a: &Args) -> Result<ConnectTo> {
 /// isn't one of these.
 pub fn script_command(e: &crate::Editor, name: &str, a: &Args) -> Result<Option<crate::Command>> {
     use crate::command_exec::opt_bool;
+    if let Some(done) = direct_script_command(e, name, a)? {
+        return Ok(done);
+    }
     let op = match name {
         "operandi.uv.quickAlign" => UvOp::QuickAlign(axis_choice(a)?),
         "operandi.uv.islandAlign" => UvOp::IslandAlign {
@@ -1892,6 +1905,52 @@ pub fn script_command(e: &crate::Editor, name: &str, a: &Args) -> Result<Option<
             v: number(a, "v")?,
         },
         "operandi.uv.rotatePolygons" => UvOp::RotatePolygons,
+        "operandi.uv.straighten" => {
+            let d = crate::uv::uv_straighten::StraightenOptions::default();
+            UvOp::Straighten(crate::uv::uv_straighten::StraightenOptions {
+                align: opt_bool(a, "align")?.unwrap_or(d.align),
+                keep_length: opt_bool(a, "keepLength")?.unwrap_or(d.keep_length),
+                equal: opt_bool(a, "equal")?.unwrap_or(d.equal),
+            })
+        }
+        "operandi.uv.selectTile" => UvOp::SelectTile {
+            udim: a
+                .get("udim")
+                .map(crate::command_exec::as_u32)
+                .transpose()?
+                .unwrap_or(1001),
+        },
+        "operandi.uv.nudgeTile" => {
+            let n = |k: &str| -> Result<i32> {
+                Ok(number(a, k)?.unwrap_or(0.).round().clamp(-99., 99.) as i32)
+            };
+            UvOp::NudgeTile {
+                du: n("u")?,
+                dv: n("v")?,
+            }
+        }
+        "operandi.uv.mergeMaps" => UvOp::MergeMaps(
+            crate::command_exec::req_str(a, "names")?
+                .split(',')
+                .map(|n| n.trim().to_owned())
+                .filter(|n| !n.is_empty())
+                .collect(),
+        ),
+        _ => return Ok(None),
+    };
+    Ok(Some(crate::Command::UvOp(op)))
+}
+
+/// The `operandi.uv.*` lines that aren't a `UvOp`: seams, UV symmetry, To
+/// Mesh, Transfer and Export. `Some(done)` when `name` is one of them
+/// (`done` is the command to run, `None` when it already ran).
+fn direct_script_command(
+    e: &crate::Editor,
+    name: &str,
+    a: &Args,
+) -> Result<Option<Option<crate::Command>>> {
+    use crate::command_exec::opt_bool;
+    let command = match name {
         "operandi.uv.seam" => {
             use crate::uv_seams::SeamEdit;
             let name = crate::command_exec::opt_str(a, "name")?
@@ -1910,7 +1969,7 @@ pub fn script_command(e: &crate::Editor, name: &str, a: &Args) -> Result<Option<
                     ));
                 }
             };
-            return Ok(Some(crate::Command::UvSeam(edit)));
+            crate::Command::UvSeam(edit)
         }
         "operandi.uv.symmetry" => {
             let axis = match word(a, "axis")?.as_deref() {
@@ -1919,14 +1978,12 @@ pub fn script_command(e: &crate::Editor, name: &str, a: &Args) -> Result<Option<
                 Some("v") => Some(crate::uv_edit::UvAxis::V),
                 Some(w) => return Err(format!("axis is off, u or v, not {w}")),
             };
-            return Ok(Some(crate::Command::UvSymmetry(
-                crate::uv_symmetry::UvSymmetry {
-                    axis,
-                    center: number(a, "center")?.unwrap_or(e.uv_symmetry.center),
-                },
-            )));
+            crate::Command::UvSymmetry(crate::uv_symmetry::UvSymmetry {
+                axis,
+                center: number(a, "center")?.unwrap_or(e.uv_symmetry.center),
+            })
         }
-        "operandi.uv.symmetryCenter" => return Ok(Some(crate::Command::UvSymmetryCenter)),
+        "operandi.uv.symmetryCenter" => crate::Command::UvSymmetryCenter,
         "operandi.uv.symmetrize" => {
             let axis = match word(a, "axis")?.as_deref() {
                 None | Some("x") | Some("0") => 0,
@@ -1939,32 +1996,14 @@ pub fn script_command(e: &crate::Editor, name: &str, a: &Args) -> Result<Option<
                 Some("v") => crate::uv_edit::UvAxis::V,
                 Some(w) => return Err(format!("mirror is u or v, not {w}")),
             };
-            return Ok(Some(crate::Command::UvSymmetrize(
-                crate::uv_symmetry::SymmetrizeOptions {
-                    axis,
-                    positive_to_negative: opt_bool(a, "positiveToNegative")?.unwrap_or(true),
-                    mirror_axis: mirror,
-                },
-            )));
+            crate::Command::UvSymmetrize(crate::uv_symmetry::SymmetrizeOptions {
+                axis,
+                positive_to_negative: opt_bool(a, "positiveToNegative")?.unwrap_or(true),
+                mirror_axis: mirror,
+            })
         }
-        "operandi.uv.selectTile" => UvOp::SelectTile {
-            udim: a
-                .get("udim")
-                .map(crate::command_exec::as_u32)
-                .transpose()?
-                .unwrap_or(1001),
-        },
-        "operandi.uv.nudgeTile" => {
-            let n = |k: &str| -> Result<i32> {
-                Ok(number(a, k)?.unwrap_or(0.).round().clamp(-99., 99.) as i32)
-            };
-            UvOp::NudgeTile {
-                du: n("u")?,
-                dv: n("v")?,
-            }
-        }
-        "operandi.uv.toMesh" => return Ok(Some(crate::Command::UvToMesh)),
-        "operandi.uv.transfer" => return Ok(Some(crate::Command::UvTransfer)),
+        "operandi.uv.toMesh" => crate::Command::UvToMesh,
+        "operandi.uv.transfer" => crate::Command::UvTransfer,
         "operandi.uv.export" => {
             let format = match word(a, "format")?.as_deref() {
                 None | Some("svg") => crate::uv_export::LayoutFormat::Svg,
@@ -1978,16 +2017,9 @@ pub fn script_command(e: &crate::Editor, name: &str, a: &Args) -> Result<Option<
                 crate::uv_maps::current_map(&item.mesh).ok_or("The mesh has no UV map yet")?;
             let text = crate::uv_export::uv_layout(&item.mesh, &map, format, size)?;
             std::fs::write(path, text).map_err(|err| format!("Couldn't write {path}: {err}"))?;
-            return Ok(None);
+            return Ok(Some(None));
         }
-        "operandi.uv.mergeMaps" => UvOp::MergeMaps(
-            crate::command_exec::req_str(a, "names")?
-                .split(',')
-                .map(|n| n.trim().to_owned())
-                .filter(|n| !n.is_empty())
-                .collect(),
-        ),
         _ => return Ok(None),
     };
-    Ok(Some(crate::Command::UvOp(op)))
+    Ok(Some(Some(command)))
 }

@@ -291,7 +291,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `angle` (number): Offset Angle in radians.
   - `seal` (boolean): Seal Holes.
   - `layout` (boolean): Update Layout.
-  - `mode` (integer|string): 0 conformal, 1 angleBased.
+  - `mode` (integer|string): 0 conformal (LSCM), 1 angleBased (ABF++), 2 slim (SLIM).
   - `symmetrize` (boolean): Symmetrize (not built yet; must be false).
   - `symmAxis` (integer|string): 0 x, 1 y, 2 z.
   - `symmComp` (integer|string): Mirror Axis: 0 u, 1 v.
@@ -403,6 +403,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `u` (number): The U value.
   - `v` (number): The V value.
 - **`operandi.uv.rotatePolygons`** — Rotate Polygon UVs (UVT-95): each selected polygon's corners take the next corner's UV, one undo step. No arguments.
+- **`operandi.uv.straighten`** — Straighten UV edges (STR-01..08): each open chain of selected edges in UV space goes onto the line between its ends, one undo step; loops and branches stay.
+  - `align` (boolean): Auto Align: the line runs along U or V (default true).
+  - `keepLength` (boolean): Keep Length: the chain keeps its UV length (default false).
+  - `equal` (boolean): Equidistant Distribution: equal spacing (default false).
 - **`operandi.uv.mergeMaps`** — Merge UV Maps (UVT-96): fill the first map from the others where it has no UVs, then delete the others, one undo step.
   - `names` (string): The maps, comma separated, the target first.
 - **`operandi.uv.seam`** — UV seam maps (UVT-100/101, UVS-1 §1.6): add the selected edges (all with none selected), clear them, select the map's edges, delete the map, or mark the Conditional Loop from the selected edges, one undo step.
@@ -1084,7 +1088,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `inputs` (string): Inputs, name=item:channel, comma separated.
   - `expr` (string): Expression text.
   - `op` (string): Math operation.
-  - `item` (integer): Item it belongs to when it has no output yet.
+  - `item` (integer): Item it belongs to before its output is wired. Defaults to the selected item. Use 0 to add it without an item.
 - **`operandi.rig.modifierSet`** — Edit a modifier, one undo step: output item:channel, inputs name=item:channel,... (name= unwires), expr, op. Loops are refused.
   - `piece` (integer, required): The modifier id.
   - `output` (string): The driven channel, item:name.
@@ -2293,6 +2297,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `name` (string, required): The new name.
 - **`operandi.statistics.delete`** — Delete a named Statistics panel row's tag, set or map (elements stay), one undo step.
   - `row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.
+- **`operandi.statistics.move`** — Move a vertex map row to place index: (0 = first) among its kind's maps, one undo step.
+  - `row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.
+  - `index` (integer, required): The vertex map's new place among its kind's maps, 0 = first.
 - **`operandi.statistics.paste`** — Paste row from: onto row: (sets add members, maps overwrite values), one undo step.
   - `row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.
   - `from` (string, required): The copied row.

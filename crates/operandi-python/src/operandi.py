@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 the Operandi contributors. Part of the kit SDK; see
+# LICENSE-SDK at the repository root.
 """Operandi scripting.
 
 Every call goes through the same commands as the command line, menus and

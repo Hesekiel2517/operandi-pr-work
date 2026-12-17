@@ -166,6 +166,13 @@ pub struct Parameters {
     pub uv_project: crate::uv_project::ProjectOptions,
     pub uv_view_project: crate::uv_project::ViewProjectOptions,
     pub uv_unwrap: crate::uv_tools::UnwrapOptions,
+    /// The Unwrap tool's settings as last applied: it solves only on Apply
+    /// or an Iterations drag, so a click on a big mesh never hangs and a
+    /// changed setting waits for Apply (Greg 2026-12-17, Jason OK'd the
+    /// departure). `None` until the first Apply.
+    /// One use only: not kept in tool memory (tool_memory.rs).
+    #[serde(skip)]
+    pub uv_unwrap_applied: Option<crate::uv_tools::UnwrapOptions>,
     pub uv_relax: crate::uv_relax::RelaxOptions,
     pub uv_pelt: crate::uv_relax::PeltOptions,
     pub uv_peel: crate::uv_peel::PeelOptions,
@@ -255,6 +262,7 @@ impl Default for Parameters {
             uv_project: Default::default(),
             uv_view_project: Default::default(),
             uv_unwrap: Default::default(),
+            uv_unwrap_applied: None,
             uv_relax: Default::default(),
             uv_pelt: Default::default(),
             uv_peel: Default::default(),
