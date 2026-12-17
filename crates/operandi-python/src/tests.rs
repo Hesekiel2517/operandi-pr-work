@@ -641,3 +641,25 @@ print(operandi.tag({id}, "KIT.JSON") == value, operandi.tags({id})["KIT.JSON"] =
     );
     assert_eq!(out.trim(), "True True");
 }
+
+#[test]
+fn material_get_and_set_round_trip() {
+    let (mut e, _) = triangle();
+    e.scene
+        .shader_tree
+        .ensure_material("Red", &operandi_core::Material::default())
+        .unwrap();
+    let out = ok(
+        &mut e,
+        r#"import operandi
+m = operandi.material_get("Red")
+m["group"]["name"] = "Red Paint"
+operandi.material_set("Red", {"group": m["group"]})
+print(operandi.material_get("Red")["group"]["name"])
+try:
+    operandi.material_set("Red", {"group": dict(m["group"], parent=12345)})
+except operandi.CommandError as e:
+    print("refused")"#,
+    );
+    assert_eq!(out.trim(), "Red Paint\nrefused");
+}

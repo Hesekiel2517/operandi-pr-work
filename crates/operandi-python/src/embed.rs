@@ -377,7 +377,10 @@ fn _operandi(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(write, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_get, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_extra, m)?)?;
+    m.add_function(wrap_pyfunction!(file_materials, m)?)?;
     m.add_function(wrap_pyfunction!(file_meshes, m)?)?;
+    m.add_function(wrap_pyfunction!(material_get, m)?)?;
+    m.add_function(wrap_pyfunction!(material_set, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_set, m)?)?;
     m.add_function(wrap_pyfunction!(put_items, m)?)?;
     m.add_function(wrap_pyfunction!(kit_post, m)?)?;
@@ -487,6 +490,38 @@ fn file_meshes(py: Python<'_>, path: String) -> PyResult<(bool, String)> {
         Reply::Failed(e) => (false, e),
         _ => (false, "Couldn't read the file".into()),
     })
+}
+
+/// JSON text from the host, or its refusal.
+fn json_reply(py: Python<'_>, request: Request, none: &str) -> PyResult<(bool, String)> {
+    Ok(match call_host(py, request)? {
+        Reply::Text(Some(json)) => (true, json),
+        Reply::Text(None) => (true, String::new()),
+        Reply::Failed(e) => (false, e),
+        _ => (false, none.into()),
+    })
+}
+
+/// A file's materials as JSON text (read, not imported), or the refusal.
+#[pyfunction]
+fn file_materials(py: Python<'_>, path: String) -> PyResult<(bool, String)> {
+    json_reply(py, Request::FileMaterials(path), "Couldn't read the file")
+}
+
+/// One material's layers as JSON text, or the refusal.
+#[pyfunction]
+fn material_get(py: Python<'_>, tag: String) -> PyResult<(bool, String)> {
+    json_reply(py, Request::MaterialGet(tag), "No material")
+}
+
+/// Writes a material's layers (JSON text); "" or the refusal.
+#[pyfunction]
+fn material_set(py: Python<'_>, tag: String, data: String) -> PyResult<(bool, String)> {
+    json_reply(
+        py,
+        Request::MaterialSet(tag, data),
+        "Couldn't set the material",
+    )
 }
 
 /// Points from a list of (x, y, z) or a flat buffer of doubles.

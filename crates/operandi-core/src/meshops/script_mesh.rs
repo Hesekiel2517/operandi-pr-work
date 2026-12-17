@@ -19,6 +19,8 @@
 //! `colors`, `morphs` and `creases`. Given, each replaces what the mesh
 //! had of that kind, so a script builds a finished mesh in one step
 //! instead of a round-trip through an OBJ file.
+pub mod material;
+
 use crate::{Editor, Face, Mesh, MeshSlot, Result};
 use glam::DVec3;
 use serde_json::{Map, Value, json};

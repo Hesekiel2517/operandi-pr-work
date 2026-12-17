@@ -104,6 +104,12 @@ pub enum Request {
     MeshExtra(Option<u64>),
     /// A file's meshes, read without importing (interchange/file_meshes.rs).
     FileMeshes(String),
+    /// A file's materials, read without importing (script_mesh/material.rs).
+    FileMaterials(String),
+    /// One material's Shader Tree layers, by tag.
+    MaterialGet(String),
+    /// Writes a material's layers back: tag and JSON data.
+    MaterialSet(String, String),
     MeshSet {
         item: Option<u64>,
         points: Vec<[f64; 3]>,
@@ -523,6 +529,30 @@ impl Script {
                     Err(e) => Reply::Failed(e),
                 }
             }
+            Request::FileMaterials(path) => {
+                match operandi_core::script_mesh::material::file_materials(std::path::Path::new(
+                    &path,
+                )) {
+                    Ok(v) => Reply::Text(Some(v.to_string())),
+                    Err(e) => Reply::Failed(e),
+                }
+            }
+            Request::MaterialGet(tag) => {
+                match operandi_core::script_mesh::material::material_data(
+                    &host.editor().scene,
+                    &tag,
+                ) {
+                    Ok(v) => Reply::Text(Some(v.to_string())),
+                    Err(e) => Reply::Failed(e),
+                }
+            }
+            Request::MaterialSet(tag, json) => match serde_json::from_str(&json)
+                .map_err(|e| e.to_string())
+                .and_then(|data| host.editor().set_material_data(&tag, &data))
+            {
+                Ok(()) => Reply::Text(None),
+                Err(e) => Reply::Failed(e),
+            },
             Request::FileMeshes(path) => {
                 match operandi_core::script_mesh::file_meshes(std::path::Path::new(&path)) {
                     Ok(v) => Reply::Text(Some(v.to_string())),
