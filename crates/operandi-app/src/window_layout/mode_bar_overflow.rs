@@ -139,6 +139,10 @@ impl Operandi {
                 self.mode_bar_part(ui, part);
             });
             widths[k] = drawn.response.rect.width();
+            #[cfg(test)]
+            self.layouts
+                .mode_bar_rects
+                .insert(format!("part:{}", part.name()), drawn.response.rect);
         }
         ui.data_mut(|d| d.insert_temp(widths_id(), widths));
         let hidden = &ModeBarPart::ALL[count..];

@@ -66,6 +66,7 @@ pub(crate) mod tool_form_haul;
 pub(crate) mod tool_set_cycle;
 #[cfg(test)]
 pub(crate) mod tool_set_cycle_tests;
+pub(crate) mod tool_set_segment;
 pub(crate) mod tool_split;
 pub(crate) mod tool_tab_cycle;
 #[cfg(test)]

@@ -1,4 +1,5 @@
-//! The zone toggles at the top bar's right end (#809): one button each for
+//! The zone toggles at the mode bar's right end (#809; on the old top bar
+//! until 2026-12-17): one button each for
 //! the Left, Lower and Right Viewport (window_pie.rs), always there while
 //! the bar shows, also with every zone hidden, so a zone comes back with
 //! one click.

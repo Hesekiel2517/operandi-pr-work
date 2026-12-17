@@ -2419,60 +2419,29 @@ fn docking_double_click_collapse_and_reopen_keep_the_column_width() {
     }
 }
 
-/// Jason, 2026-11-19: with the logo clicked, the top bar collapses to the
-/// same thin line as the side columns (no wider empty band), and the line
-/// brings it back.
+/// Jason, 2026-12-17: with the mode bar at the bottom nothing is left
+/// above the views (the logo and tool set row is gone; the tool sets go
+/// with the mode bar).
 #[test]
-fn top_bar_collapses_to_a_thin_line() {
+fn nothing_sits_above_the_views_with_the_mode_bar_at_the_bottom() {
     use crate::layouts_tests::{data_root, launch};
 
     let root = data_root();
     let ctx = Context::default();
     let mut a = launch(&root, &ctx);
-    // With the mode bar at the bottom (it ships at the top since Jason,
-    // 2026-12-14).
     a.dock_mode_bar(true);
     idle(&mut a, &ctx);
     assert!(a.layouts.mode_bar_bottom);
-    let logo = a.layouts.logo_rect.unwrap();
-    frame(
-        &mut a,
-        &ctx,
-        vec![Event::PointerMoved(logo.center())],
-        Modifiers::NONE,
-    );
-    for pressed in [true, false] {
-        frame(
-            &mut a,
-            &ctx,
-            vec![Event::PointerButton {
-                pos: logo.center(),
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: Modifiers::NONE,
-            }],
-            Modifiers::NONE,
-        );
-    }
-    idle(&mut a, &ctx);
-    assert!(a.layouts.top_collapsed, "{}", a.status);
-    let strip = a.layouts.strip_rect.expect("the collapsed line");
-    // On Windows and Linux the menu bar keeps its own row above the line
-    // (Jason, 2026-11-22); on macOS the line is the window's top edge.
+    // On Windows and Linux the menu bar keeps its own row at the top;
+    // on macOS the views start at the window's top edge.
     let menu = a.layouts.menu_bar_rect.map_or(0., |r| r.bottom());
-    assert!(
-        strip.height() <= crate::collapse_line::TOP_AREA + 0.5 && strip.top() <= menu + 1.,
-        "a thin line at the top, under the menu row ({menu}): {strip:?}"
-    );
-    // TMB-02: no Tool Tabs row; the side column starts under the line.
+    // TMB-02: no Tool Tabs row; the side column starts under the menu.
     let tools = dock_leaf(&a, Pane::Toolbox);
     assert!(
-        tools.top() <= strip.bottom() + 2.,
-        "the toolbox sits right under the line: {tools:?}"
+        tools.top() <= menu + 2.,
+        "the toolbox sits right under the menu ({menu}): {tools:?}"
     );
-    a.execute("operandi.bar.collapse bar:top on:false");
-    idle(&mut a, &ctx);
-    assert!(!a.layouts.top_collapsed);
+    assert!(!a.layouts.tool_set_rects.is_empty());
 }
 
 #[test]
