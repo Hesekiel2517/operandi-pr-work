@@ -92,6 +92,9 @@ pub(crate) struct SchematicView {
     /// The channel menu of an item's "+" (NG-178), open until a pick or
     /// a cancel.
     pub(super) pick: Option<super::schematic_channel_pick::ChannelPick>,
+    /// A wire let go on an input that already has one, waiting for the
+    /// Replace Wire answer (Sylvain, 2026-12-17).
+    pub(super) replace: Option<super::schematic_replace_wire::ReplaceWire>,
     /// A wire dragged out of the channel menu, and the port under it on
     /// the canvas last frame.
     pub(super) menu_wire: Option<super::schematic_menu_wire::MenuWire>,
@@ -556,6 +559,7 @@ impl Operandi {
             self.schematic_empty(ui, &canvas, &mut lines);
         }
         self.schematic_popups(ui, &view, page, &mut lines);
+        self.schematic_replace_dialog(&ui.ctx().clone(), &mut lines);
         // The lines run after the panel was drawn: draw it again with
         // what they changed, not at the next pointer move.
         if !lines.is_empty() {
@@ -1225,7 +1229,9 @@ impl Operandi {
             return;
         }
         match connect_line(model, from, from_port, to, to_port) {
-            Ok(line) => lines.push(line),
+            Ok(line) => {
+                self.schematic_connect_checked(model, (from, from_port), (to, to_port), line, lines)
+            }
             Err(e) => self.status = e,
         }
     }

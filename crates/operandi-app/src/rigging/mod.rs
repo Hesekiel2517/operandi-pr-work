@@ -60,6 +60,9 @@ pub(crate) mod schematic_pin_ui;
 pub(crate) mod schematic_pin_ui_tests;
 #[cfg(test)]
 pub(crate) mod schematic_port_hover_tests;
+pub(crate) mod schematic_replace_wire;
+#[cfg(test)]
+pub(crate) mod schematic_replace_wire_tests;
 pub(crate) mod schematic_select;
 #[cfg(test)]
 pub(crate) mod schematic_select_tests;

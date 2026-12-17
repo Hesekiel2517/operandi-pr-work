@@ -305,7 +305,7 @@ impl Operandi {
     }
 }
 
-fn unwire_line((piece, port): &WireSelection) -> String {
+pub(super) fn unwire_line((piece, port): &WireSelection) -> String {
     format!("operandi.rig.unwire piece:{piece} port:{{{port}}}")
 }
 

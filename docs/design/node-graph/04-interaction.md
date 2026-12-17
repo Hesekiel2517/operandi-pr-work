@@ -210,9 +210,12 @@ Default keys are *provisional*: every one lives in the editable Input Map.
 - **NG-181** **Drop on a node's body** connects to its **first free
   compatible input**, top to bottom; if none is free, to the first
   compatible one, replacing its wire (NG-31).
-- **NG-182** **Replace.** Connecting into an input that already has a
-  wire replaces it (NG-31), in one undo step. The status bar names the
-  wire that was replaced.
+- **NG-182** **Replace.** An input takes one wire (NG-31). Connecting
+  into an input that already has a wire **asks first** (Sylvain,
+  2026-12-17): a Replace Wire confirmation names the input, the wire it
+  has and the new one; OK replaces it in one undo step, Cancel keeps the
+  wire that was there. Letting the same wire go on the same input again
+  does nothing.
 - **NG-183** **Lift a wire.** Dragging from a **connected input** picks
   up its wire: drop it on another input to move it, or on empty space to
   disconnect it. Dragging from an output always starts a **new** wire

@@ -389,14 +389,22 @@ fn paint_compact(
         let Some(port) = b.port(&dot.port.port, dot.port.side) else {
             continue;
         };
-        paint_dot(
-            painter,
-            dot.pos,
-            radius,
-            port.shape,
-            fade(port.colour),
-            dot.wired,
-        );
+        // An input takes one wire (Sylvain, 2026-12-17): once it has one
+        // it shows as taken, filled in the text colour inside its type's
+        // outline.
+        let taken = dot.wired && dot.port.side == Side::Input;
+        let fill = if taken { b.look.text } else { port.colour };
+        paint_dot(painter, dot.pos, radius, port.shape, fade(fill), dot.wired);
+        if taken {
+            paint_dot(
+                painter,
+                dot.pos,
+                radius,
+                port.shape,
+                fade(port.colour),
+                false,
+            );
+        }
         if let Some(value) = port.value.as_deref().filter(|_| dot.wired && !dot.fan) {
             paint_value(painter, dot, radius, zoom, value, fade(b.look.text));
         }

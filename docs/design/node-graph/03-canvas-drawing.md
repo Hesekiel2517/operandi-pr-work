@@ -288,7 +288,10 @@ sizes are *provisional* and belong to the theme, not to this page.
   - Hovering a slot shows its place and source ("[2] ← Camera 1 ·
     pos.x"). An empty array shows a pill of one empty slot.
 - **NG-111** A **connected** port has a filled dot; an **unconnected**
-  port a hollow ring of the same colour and shape. An input that's driven
+  port a hollow ring of the same colour and shape. A connected **input**
+  is drawn **taken** (Sylvain, 2026-12-17): filled in the text colour
+  inside an outline of its type's colour, since it can take no other
+  wire (NG-182). An input that's driven
   part by part (NG-29a) shown composed has a **half-filled** dot.
 - **NG-112** A port that **leads to a stub** (NG-52) gets an extra outer
   ring. *(SC-14 does this on the rig today.)*
