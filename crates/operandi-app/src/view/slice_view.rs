@@ -53,6 +53,13 @@ pub enum SliceDrag {
         index: usize,
         ends: [(Pos2, f64); 2],
     },
+    /// A new Multi Slice point is still being placed. Only a movable
+    /// edge point has projected ends.
+    MultiSlicePoint {
+        point: SlicePoint,
+        start: Pos2,
+        ends: Option<[(Pos2, f64); 2]>,
+    },
     /// Polygon Slice: the current cut's start, end, or the whole line (from
     /// its place at the press, moved by the drag on the work plane).
     PlaneStart,
@@ -494,8 +501,19 @@ impl Operandi {
                 },
                 point => point,
             };
-            if !self.multi_slice_join(&mut p, point, r) {
-                return None;
+            if o.multi_slice {
+                // UIC-161: the held gesture previews a line. The release
+                // publishes its final points as one tool change.
+                let ends = match point {
+                    SlicePoint::Edge { a, b, .. } if !middle => self.slice_edge_ends(a, b, r),
+                    _ => None,
+                };
+                self.show_slice_point(o.show, point, r);
+                return Some(SliceDrag::MultiSlicePoint {
+                    point,
+                    start: pos,
+                    ends,
+                });
             }
             p.slice.edge_slice.points.push(point);
             let index = p.slice.edge_slice.points.len() - 1;
@@ -631,7 +649,13 @@ impl Operandi {
             return;
         };
         let o = &p.slice.edge_slice;
-        let Some(&SlicePoint::Edge { a, b, t }) = o.points.get(index) else {
+        if let Some(&point) = o.points.get(index) {
+            self.show_slice_point(o.show, point, r);
+        }
+    }
+
+    fn show_slice_point(&mut self, show: SliceShow, point: SlicePoint, r: Rect) {
+        let SlicePoint::Edge { a, b, t } = point else {
             return;
         };
         let length = self.slice_base().map_or(0., |(mesh, matrix)| {
@@ -639,15 +663,43 @@ impl Operandi {
                 .transform_point3(mesh.vertices[a as usize])
                 .distance(matrix.transform_point3(mesh.vertices[b as usize]))
         });
-        let text = match o.show {
+        let text = match show {
             SliceShow::None => return,
             SliceShow::Position => format!("{:.1}%", t * 100.),
             SliceShow::Distance => format!("{:.3} m · {:.3} m", t * length, (1. - t) * length),
         };
         self.status = format!("Edge Slice: {text}");
-        if let Some(at) = self.slice_point_screen(&o.points[index], r) {
+        if let Some(at) = self.slice_point_screen(&point, r) {
             self.edge_insert_label = Some((at, text));
         }
+    }
+
+    fn slice_edge_drag_t(&self, pos: Pos2, ends: [(Pos2, f64); 2], o: &EdgeSlice) -> f64 {
+        let [(qa, za), (qb, zb)] = ends;
+        let d = qb - qa;
+        let s = ((pos - qa).dot(d) / d.length_sq().max(1e-8)).clamp(0., 1.);
+        o.snapped(picking::span_world_parameter(&self.camera, s, za, zb))
+    }
+
+    fn multi_slice_endpoint(
+        &self,
+        drag: &SliceDrag,
+        pos: Pos2,
+        o: &EdgeSlice,
+    ) -> Option<SlicePoint> {
+        let SliceDrag::MultiSlicePoint { point, start, ends } = *drag else {
+            return None;
+        };
+        if pos != start
+            && let (SlicePoint::Edge { a, b, .. }, Some(ends)) = (point, ends)
+        {
+            return Some(SlicePoint::Edge {
+                a,
+                b,
+                t: self.slice_edge_drag_t(pos, ends, o),
+            });
+        }
+        Some(point)
     }
 
     /// Angle Snap: with snapping on (or Ctrl), the line from `start` to
@@ -784,14 +836,10 @@ impl Operandi {
             }
             SliceDrag::EdgePoint { index, ends } => {
                 let o = &mut p.slice.edge_slice;
-                let [(qa, za), (qb, zb)] = *ends;
-                let d = qb - qa;
-                let s = ((pos - qa).dot(d) / d.length_sq().max(1e-8)).clamp(0., 1.);
-                let t = picking::span_world_parameter(&self.camera, s, za, zb);
                 let t = if mods.ctrl || o.split_middle {
                     0.5
                 } else {
-                    o.snapped(t)
+                    self.slice_edge_drag_t(pos, *ends, o)
                 };
                 if let Some(SlicePoint::Edge { t: placed, .. }) = o.points.get_mut(*index) {
                     if *placed == t {
@@ -799,6 +847,13 @@ impl Operandi {
                     }
                     *placed = t;
                 }
+            }
+            SliceDrag::MultiSlicePoint { .. } => {
+                let o = &p.slice.edge_slice;
+                if let Some(point) = self.multi_slice_endpoint(drag, pos, o) {
+                    self.show_slice_point(o.show, point, r);
+                }
+                return;
             }
             SliceDrag::PlaneStart | SliceDrag::PlaneEnd | SliceDrag::PlaneLine { .. } => {
                 let o = &p.slice.polygon_slice;
@@ -839,8 +894,8 @@ impl Operandi {
         }
     }
 
-    /// The Slice drag ended: Fast Slice makes its cut now.
-    pub(crate) fn slice_release(&mut self, drag: &SliceDrag) {
+    /// The Slice drag ended: deferred cuts use the final pointer position.
+    pub(crate) fn slice_release(&mut self, drag: &SliceDrag, pos: Pos2, r: Rect) {
         if let SliceDrag::Contour { .. } = drag {
             self.contour_release();
             return;
@@ -848,6 +903,15 @@ impl Operandi {
         if let SliceDrag::Path(d) = drag {
             self.path_slice_release(d);
             return;
+        }
+        if let SliceDrag::MultiSlicePoint { .. } = drag
+            && self.slice_tool() == Some(Tool::EdgeSlice)
+            && let Some(mut p) = self.slice_params()
+            && let Some(point) = self.multi_slice_endpoint(drag, pos, &p.slice.edge_slice)
+            && self.multi_slice_join(&mut p, point, r)
+        {
+            p.slice.edge_slice.points.push(point);
+            self.slice_publish(p);
         }
         if matches!(
             drag,
@@ -944,6 +1008,41 @@ impl Operandi {
         }
     }
 
+    fn draw_multi_slice_guide(
+        &self,
+        painter: &egui::Painter,
+        r: Rect,
+        o: &EdgeSlice,
+        last: Option<Pos2>,
+        hover: Option<Pos2>,
+    ) {
+        if !o.multi_slice || o.closed {
+            return;
+        }
+        let color = theme::viewport::slice_point();
+        let target = if let Some(g) = &self.navigation
+            && let input::GestureKind::Slice(drag @ SliceDrag::MultiSlicePoint { .. }) = &g.kind
+        {
+            let at = self
+                .multi_slice_endpoint(drag, g.last, o)
+                .and_then(|p| self.slice_point_screen(&p, r));
+            if let Some(at) = at {
+                painter.circle_filled(at, 4., color);
+            }
+            at
+        } else {
+            hover.filter(|&h| r.contains(h))
+        };
+        if let (Some(last), Some(target)) = (last, target) {
+            painter.extend(egui::Shape::dashed_line(
+                &[last, target],
+                Stroke::new(1.0f32, color),
+                4.,
+                3.,
+            ));
+        }
+    }
+
     pub(crate) fn draw_slice(
         &self,
         painter: &egui::Painter,
@@ -1032,18 +1131,7 @@ impl Operandi {
                         painter.circle_filled(*q, if i == 0 && closing { 6. } else { 4. }, color);
                     }
                 }
-                if o.multi_slice
-                    && !o.closed
-                    && let (Some(Some(last)), Some(h)) = (screen.last(), hover)
-                    && r.contains(h)
-                {
-                    painter.extend(egui::Shape::dashed_line(
-                        &[*last, h],
-                        Stroke::new(1.0f32, point),
-                        4.,
-                        3.,
-                    ));
-                }
+                self.draw_multi_slice_guide(painter, r, o, screen.last().copied().flatten(), hover);
                 if let Some((at, text)) = &self.edge_insert_label {
                     painter.text(
                         *at + vec2(12., -14.),

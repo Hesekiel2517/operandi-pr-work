@@ -168,7 +168,7 @@ impl Operandi {
             self.utility_release(drag, pos, r);
         }
         if let input::GestureKind::Slice(drag) = &g.kind {
-            self.slice_release(drag);
+            self.slice_release(drag, pos, r);
         }
         if let input::GestureKind::Duplicate(drag) = &g.kind {
             self.path_tool_release(drag, r);
