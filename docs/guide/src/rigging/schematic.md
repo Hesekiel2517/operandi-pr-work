@@ -56,11 +56,11 @@ The port under the pointer lights up with a ring, so you can see what a press wi
 
 - Hover a compact node to see each port's name beside its dot (outputs on the right, inputs on the left), and two buttons under the node: **(+) IN** and **OUT (+)** (on the node's right when the flow runs downward). An expanded node always shows the same two buttons in its bottom row, IN on the left and OUT on the right, whichever way the flow runs. Drag from a port to wire it. While you drag a wire, every node labels the ports that can take it and shows its **+** buttons.
 - Double-click a node to **expand** it and see every port with its value; double-click it again to shrink it back. One node is expanded at a time: expanding another shrinks the first. An expanded node grows from its middle and sits on top of the others, with a shadow.
-- **Nodes: Compact / Expanded** in the toolbar switches every page between the two looks. **Flow: → / ↓** switches between left-to-right and top-to-bottom. Both are kept for next time.
+- **Nodes: Compact / Expanded** in the toolbar switches every page between the two looks. **Flow: → / ↓** turns the layout so it reads left to right or top to bottom. Both choices are kept for next time.
 
 ## Arrange
 
-**Arrange** lays nodes out by data flow: what drives sits on the left, what is driven on the right, each modifier between its inputs and the item it drives, ordered to cross as few wires as it can. With two or more nodes selected it lays out only those, centred where they were; with nothing selected it lays out the whole page. With one node selected it does nothing and the status bar says why. Arrange is one undo step.
+**Arrange** lays nodes out by data flow. Sources sit on the left in horizontal flow and at the top in vertical flow. Each modifier sits between its inputs and the item it drives, ordered to cross as few wires as it can. With two or more nodes selected it lays out only those, centred where they were; with nothing selected it lays out the whole page. With one node selected it does nothing and the status bar says why. Arrange is one undo step.
 
 ## Move around
 

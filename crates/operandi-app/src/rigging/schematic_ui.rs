@@ -58,12 +58,13 @@ pub(crate) struct SchematicView {
     pub(crate) open: bool,
     /// The page shown; `None` until one is picked (then the first, SC-75).
     pub(crate) page: Option<PageId>,
-    /// Pan (points) and zoom per page, for the session (SC-68).
+    /// Pan (points, along and across the flow) and zoom per page (SC-68).
     views: BTreeMap<PageId, (Vec2, f32)>,
     /// The shown page and the scene state it was worked out for (a hash).
     cache: Option<(u64, PageId, PageView)>,
     /// The canvas's gesture in progress (a node or wire drag, a pan).
     pub(super) canvas: crate::node_canvas::gesture::CanvasState,
+    pub(super) canvas_orientation: crate::node_canvas::dots::Orientation,
     /// The nodes and wires selected on the canvas, for the session
     /// (NG-160..165; Delete takes the nodes off the page, SC-41).
     pub(super) selected_nodes: BTreeSet<String>,
@@ -110,7 +111,7 @@ pub(crate) struct SchematicView {
     /// Fit on the next frame: all nodes, or only the selected (SC-66).
     pub(crate) fit: Option<bool>,
     pub(crate) frame_target: bool,
-    /// The middle of the view last frame, in page units: where added
+    /// The middle of the view last frame, in layout units: where added
     /// nodes land (SC-13).
     pub(super) centre: [f32; 2],
     /// What the last Add did, shown on the page (Jason, 2026-11-25: the
