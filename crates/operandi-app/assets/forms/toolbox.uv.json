@@ -198,7 +198,12 @@
             "variants": {
               "shift": "operandi.uv.preset uv.alignUp shift",
               "alt": "operandi.uv.preset uv.alignUp alt",
-              "ctrl": "operandi.uv.preset uv.alignUp options"
+              "ctrl": {
+                "line": "operandi.uv.preset uv.alignUp options",
+                "label": "Align Up…",
+                "tooltip": "Align Up options · choose how the selected UVs line up before they move",
+                "tag": "Opt"
+              }
             },
             "icon": "uv-align-up"
           },
@@ -210,7 +215,12 @@
             "variants": {
               "shift": "operandi.uv.preset uv.alignDown shift",
               "alt": "operandi.uv.preset uv.alignDown alt",
-              "ctrl": "operandi.uv.preset uv.alignDown options"
+              "ctrl": {
+                "line": "operandi.uv.preset uv.alignDown options",
+                "label": "Align Down…",
+                "tooltip": "Align Down options · choose how the selected UVs line up before they move",
+                "tag": "Opt"
+              }
             },
             "icon": "uv-align-down"
           }
@@ -230,7 +240,12 @@
             "variants": {
               "shift": "operandi.uv.preset uv.alignLeft shift",
               "alt": "operandi.uv.preset uv.alignLeft alt",
-              "ctrl": "operandi.uv.preset uv.alignLeft options"
+              "ctrl": {
+                "line": "operandi.uv.preset uv.alignLeft options",
+                "label": "Align Left…",
+                "tooltip": "Align Left options · choose how the selected UVs line up before they move",
+                "tag": "Opt"
+              }
             },
             "icon": "uv-align-left"
           },
@@ -242,7 +257,12 @@
             "variants": {
               "shift": "operandi.uv.preset uv.alignRight shift",
               "alt": "operandi.uv.preset uv.alignRight alt",
-              "ctrl": "operandi.uv.preset uv.alignRight options"
+              "ctrl": {
+                "line": "operandi.uv.preset uv.alignRight options",
+                "label": "Align Right…",
+                "tooltip": "Align Right options · choose how the selected UVs line up before they move",
+                "tag": "Opt"
+              }
             },
             "icon": "uv-align-right"
           }
