@@ -57,6 +57,17 @@ the file says how to do the work.
   code, build or test change) skip the Mac merge check: green cloud CI is
   enough. They still need "merge it" and still wait their turn in the
   queue so `main` doesn't move under a running check.
+- **Small UI-only pull requests** (colours, labels, layout tweaks; no
+  rendering, file format, geometry or core logic change; only files in
+  `crates/operandi-app` plus docs) get the **quick Mac check** once cloud
+  CI is green: `OPERANDI_MERGE_CHECK_QUICK=1 scripts/merge-check.sh` (or
+  in front of `scripts/merge-train.sh`) runs fmt, area dependencies, and
+  the app's clippy and tests only, without Cycles or USD (the maintainer,
+  2026-12-17). When unsure, run the full check. The script turns a quick
+  check back into the full one by itself when the changed files reach
+  outside the app or into its rendering, viewport, graphics, files,
+  materials or painting folders. A train qualifies only if every branch
+  in it does.
 - **Issues: first come, first served.** Before working a GitHub issue,
   assign it and comment that it is claimed. Skip issues assigned to
   someone else. Fix bugs in batches of about five (a fresh regression can
@@ -335,6 +346,8 @@ main merged in, and main moves only when both halves pass (2026-11-29):
 Each extra on its own (Cycles alone, USD alone) is the nightly's job
 (`scripts/nightly.sh`). A docs-only branch (Markdown, `docs/guide/`,
 `.github/`) needs only green cloud CI; `merge-check.sh` says so and stops.
+A small UI-only branch can use the quick Mac check
+(`OPERANDI_MERGE_CHECK_QUICK=1`; see "Small UI-only pull requests" above).
 Several approved branches can be checked as one merge train with
 `scripts/merge-train.sh <branch> ...`. 3D
 painting is always built in, with no feature switch (the maintainer,
