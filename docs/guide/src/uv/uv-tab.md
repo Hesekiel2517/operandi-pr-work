@@ -58,3 +58,8 @@ Click **Unwrap** to open the tool. Nothing changes until you press **Apply**, so
 - **Minimum Stretch (SLIM)**: spreads stretch evenly and never flips a polygon. **Iterations** sets how many solver steps it takes.
 
 Set the options, then press **Apply**. If you change a setting afterwards, the panel says so until you press **Apply** again. Dragging left or right in a view sets **Iterations** and applies it straight away.
+
+## Telling islands apart
+
+Each island's outline is drawn a little wider than the lines inside it, so a torn-off piece stands out. Turn on **Islands** in the UV view's header to give each island its own soft colour. It's off to start.
+
