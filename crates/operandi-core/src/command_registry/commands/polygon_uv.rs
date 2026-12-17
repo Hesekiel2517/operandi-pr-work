@@ -42,7 +42,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt("angle", "number", "Offset Angle in radians."),
             jopt("seal", "boolean", "Seal Holes."),
             jopt("layout", "boolean", "Update Layout."),
-            jopt("mode", "integer|string", "0 conformal, 1 angleBased."),
+            jopt("mode", "integer|string", "0 conformal (LSCM), 1 angleBased (ABF++), 2 slim (SLIM)."),
             jopt(
                 "symmetrize",
                 "boolean",
@@ -75,7 +75,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("angle", FLOAT, N, Some("0")),
             opt("seal", BOOL, N, Some("true")),
             opt("layout", BOOL, N, Some("true")),
-            opt("mode", ArgType::Choice(&["conformal", "angleBased"]), N, Some("conformal")),
+            opt("mode", ArgType::Choice(&["conformal", "angleBased", "slim"]), N, Some("conformal")),
             opt("symmetrize", BOOL, N, Some("false")),
             opt("symmAxis", ArgType::Choice(&["x", "y", "z"]), N, Some("x")),
             opt("symmComp", ArgType::Choice(&["u", "v"]), N, Some("u")),

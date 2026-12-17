@@ -291,7 +291,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `angle` (number): Offset Angle in radians.
   - `seal` (boolean): Seal Holes.
   - `layout` (boolean): Update Layout.
-  - `mode` (integer|string): 0 conformal, 1 angleBased.
+  - `mode` (integer|string): 0 conformal (LSCM), 1 angleBased (ABF++), 2 slim (SLIM).
   - `symmetrize` (boolean): Symmetrize (not built yet; must be false).
   - `symmAxis` (integer|string): 0 x, 1 y, 2 z.
   - `symmComp` (integer|string): Mirror Axis: 0 u, 1 v.

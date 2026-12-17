@@ -818,6 +818,8 @@ fn unwrap_tool_drag_in_a_uv_view_changes_iterations() {
     let mut a = uv_app(&ctx);
     a.run(Command::Activate(Tool::UvUnwrap));
     draw(&mut a, &ctx, SIZE, vec![]);
+    let live = a.editor.session.live.as_ref().unwrap();
+    assert!(live.params.uv_unwrap_applied.is_none());
     let start = a
         .editor
         .session
@@ -843,6 +845,9 @@ fn unwrap_tool_drag_in_a_uv_view_changes_iterations() {
         now as f64,
         start as f64 - 40. / crate::uv_tool_forms::PIXELS_PER_ITERATION
     );
+    // The drag applies what it set (Apply-gated Unwrap, Greg 2026-12-17).
+    let p = &a.editor.session.live.as_ref().unwrap().params;
+    assert_eq!(p.uv_unwrap_applied.as_ref(), Some(&p.uv_unwrap));
 }
 
 #[test]

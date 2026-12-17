@@ -59,6 +59,8 @@ pub enum UnwrapSolver {
     #[default]
     Conformal,
     AngleBased,
+    /// SLIM: least stretch, never flips; Iterations are its solver steps.
+    MinimumStretch,
 }
 
 /// Where seams come from (UV Seam Type).
@@ -518,10 +520,14 @@ pub fn unwrap_mesh(
                 method: match options.method {
                     UnwrapSolver::Conformal => uv::UnwrapMethod::Conformal,
                     UnwrapSolver::AngleBased => uv::UnwrapMethod::AngleBased,
+                    UnwrapSolver::MinimumStretch => uv::UnwrapMethod::MinimumStretch,
+                },
+                slim: uv::SlimOptions {
+                    iterations: options.iterations as usize,
+                    ..Default::default()
                 },
                 construct,
                 average_scale: true,
-                ..Default::default()
             };
             let r = uv::unwrap(&input, &o).map_err(|e| e.to_string())?;
             (r.uvs, r.islands, r.island_count)
@@ -1439,8 +1445,12 @@ pub fn unwrap_args(a: &Args, base: &UnwrapOptions) -> Result<UnwrapOptions> {
     o.offset_angle = angle.to_degrees();
     arg_bool(a, "seal", &mut o.seal_holes)?;
     arg_bool(a, "layout", &mut o.update_layout)?;
-    if let Some(i) = arg_choice(a, "mode", &["conformal", "angleBased"])? {
-        o.method = [UnwrapSolver::Conformal, UnwrapSolver::AngleBased][i];
+    if let Some(i) = arg_choice(a, "mode", &["conformal", "angleBased", "slim"])? {
+        o.method = [
+            UnwrapSolver::Conformal,
+            UnwrapSolver::AngleBased,
+            UnwrapSolver::MinimumStretch,
+        ][i];
     }
     refuse_on(a, "symmetrize", "Symmetrize")?;
     if let Some(i) = arg_choice(a, "symmAxis", &["x", "y", "z"])? {
