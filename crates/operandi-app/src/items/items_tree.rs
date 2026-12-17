@@ -85,7 +85,7 @@ type ParkedRow = (u64, Option<u64>, String, bool, usize, bool, bool);
 
 impl Operandi {
     /// The Items panel: tool row, then the tree (UIC-131).
-    pub(crate) fn items_body(&mut self, ui: &mut Ui, _area: Rect) {
+    pub(crate) fn items_body(&mut self, ui: &mut Ui, area: Rect) {
         // The core's IL-07 filter holds the search; the list's search row
         // edits it.
         // A popover copy beside the docked list (panel_popover.rs) keeps
@@ -122,7 +122,16 @@ impl Operandi {
             self.items_tree.start_rename(ItemKey::Item(here, id), &name);
         }
         let focused = self.scene_list_focused(ui, crate::panel_registry::PanelKind::Items);
-        self.items_tree.enter_renames(ui, &rows, focused);
+        // UIC-39 (#1581): the pointer also routes Enter to the Items list.
+        // Text fields, menus and dialogs keep their own Enter handling.
+        let hover_shortcut = ui.rect_contains_pointer(area)
+            && !self.editor_owned_input
+            && !self.layout_owned_input
+            && self.layouts.switcher.is_none()
+            && !self.text_editor_focused(ui.ctx())
+            && self.editor_input_allowed(ui.ctx());
+        self.items_tree
+            .enter_renames(ui, &rows, focused || hover_shortcut);
         let mut state = std::mem::take(&mut self.items_tree);
         let mut editors = std::mem::take(&mut self.text_editors);
         let mut hooks = ItemsHooks {
