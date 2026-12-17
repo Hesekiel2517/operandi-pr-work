@@ -37,6 +37,14 @@
 # Cargo.toml / build.rs, turns the quick check back into the full one
 # (and says so). Merge trains with any non-UI branch get the full check.
 #
+# Changed crates only (Jason, 2026-12-17): a single branch's full check
+# builds and tests only the crates its change can break
+# (scripts/test-scope.py: the changed crates and every crate that uses
+# them; anything reaching operandi-core, or outside the crates, is the
+# whole workspace). Merge trains (OPERANDI_MERGE_CHECK_TRAIN=1, set by
+# merge-train.sh) and OPERANDI_MERGE_CHECK_ALL=1 test the whole workspace;
+# the nightly always does.
+#
 # OPERANDI_MERGE_CHECK_COMMIT=<commit> checks that commit instead of this
 # checkout's HEAD (and no uncommitted changes); merge-train.sh uses it.
 #
@@ -106,6 +114,16 @@ if [ -z "${OPERANDI_MERGE_CHECK_LOCKED:-}" ]; then
         fi
     fi
     export OPERANDI_MERGE_CHECK_QUICK="${OPERANDI_MERGE_CHECK_QUICK:-0}"
+SCOPE="${OPERANDI_MERGE_CHECK_SCOPE:---workspace}"
+    OPERANDI_MERGE_CHECK_SCOPE=--workspace
+    if [ -z "${OPERANDI_MERGE_CHECK_TRAIN:-}" ] && [ -z "${OPERANDI_MERGE_CHECK_ALL:-}" ]; then
+        SCOPE_LIST=$(mktemp)
+        printf '%s\n' "$CHANGED" >"$SCOPE_LIST"
+        OPERANDI_MERGE_CHECK_SCOPE=$(python3 scripts/test-scope.py --changed "$SCOPE_LIST") ||
+            OPERANDI_MERGE_CHECK_SCOPE=--workspace
+        rm -f "$SCOPE_LIST"
+    fi
+    export OPERANDI_MERGE_CHECK_SCOPE
 fi
 QUICK="${OPERANDI_MERGE_CHECK_QUICK:-0}"
 
@@ -224,12 +242,16 @@ FEATURES=""
 add_feature() { FEATURES="${FEATURES:+$FEATURES,}operandi-app/$1"; }
 if [ "$QUICK" = 1 ]; then
     : # the quick UI check builds without the extras
+elif [ "$SCOPE" != --workspace ] && ! printf '%s' "$SCOPE" | grep -q -E -- '-p operandi-app( |$)'; then
+    : # Cycles and USD are the app's features; the app isn't in this scope
 elif [ -d development/cycles/install/lib ]; then
     add_feature cycles
 else
     echo "merge-check: WARNING, no development/cycles (scripts/build-cycles.sh): Cycles isn't checked."
 fi
 if [ "$QUICK" = 1 ]; then
+    :
+elif [ "$SCOPE" != --workspace ] && ! printf '%s' "$SCOPE" | grep -q -E -- '-p operandi-app( |$)'; then
     :
 elif [ -d development/usd/install/lib ]; then
     add_feature usd
@@ -268,16 +290,17 @@ if [ "$QUICK" = 1 ]; then
 else
 # Clippy with Cycles and USD on, warnings as errors: compiles their code
 # (tests and examples too) and lints it. The plain build's clippy is CI's.
-step "clippy (${FEATURES:-no extras})"
-"$CARGO_BIN" clippy --locked --workspace --all-targets ${FEATURES:+--features "$FEATURES"} -- -D warnings
+step "clippy ($SCOPE, ${FEATURES:-no extras})"
+# shellcheck disable=SC2086
+"$CARGO_BIN" clippy --locked $SCOPE --all-targets ${FEATURES:+--features "$FEATURES"} -- -D warnings
 # Every test, once, with Cycles and USD on (and Python, a default
 # feature): the spec-backed tests, the GPU tests and the Cycles, USD and
 # Python tests among them. All three together used to stop Python
 # starting (2026-11-26: the app's Python calls bound to the USD bridge's
 # static Python); operandi-usd/build.rs now always links our libpython
 # first.
-step "tests (${FEATURES:-no extras})"
-OPERANDI_TEST_FEATURES="$FEATURES" scripts/test-all.sh
+step "tests ($SCOPE, ${FEATURES:-no extras})"
+OPERANDI_TEST_SCOPE="$SCOPE" OPERANDI_TEST_FEATURES="$FEATURES" scripts/test-all.sh
 end_step
 
 echo
