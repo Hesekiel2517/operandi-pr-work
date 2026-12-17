@@ -108,6 +108,8 @@ pub enum Request {
     AnimGet(u64),
     /// Writes an item's channels or removes its rig pieces: id and JSON.
     AnimSet(u64, String),
+    /// Every item a file would import, with its animation, unimported.
+    FileItems(String),
     /// How files are turned when read: Import's up axis.
     FileAxes,
     /// The undo history's labels and marks.
@@ -583,6 +585,13 @@ impl Script {
                 Ok(()) => Reply::Text(None),
                 Err(e) => Reply::Failed(e),
             },
+            Request::FileItems(path) => {
+                match operandi_core::animation::script_anim::file_items(std::path::Path::new(&path))
+                {
+                    Ok(v) => Reply::Text(Some(v.to_string())),
+                    Err(e) => Reply::Failed(e),
+                }
+            }
             Request::FileAxes => {
                 let m = operandi_core::interchange::io_options().file_to_scene();
                 let cols = [m.x_axis, m.y_axis, m.z_axis].map(|c| [c.x, c.y, c.z]);

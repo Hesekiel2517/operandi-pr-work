@@ -699,3 +699,19 @@ print(len(operandi.anim_get({first})['channels']))"#
     );
     assert_eq!(out.trim(), "3.0 [0.0, 1.0, 0.0]\n0");
 }
+
+#[test]
+fn file_items_reads_a_file_without_importing_it() {
+    let path = std::env::temp_dir().join(format!("file-items-{}.obj", std::process::id()));
+    std::fs::write(&path, "o Tri\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+    let mut e = Editor::default();
+    let out = ok(
+        &mut e,
+        &format!(
+            "import operandi\nf = operandi.file_items(r'{}')\nprint([(i['name'], i['kind'], sorted(i['channels'])) for i in f['items']], len(operandi.items()))",
+            path.display()
+        ),
+    );
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(out.trim(), "[('Tri', 'mesh', [])] 0");
+}

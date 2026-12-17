@@ -356,6 +356,17 @@ def file_axes():
     return _json.loads(text)
 
 
+def file_items(path):
+    """Every item a file would import, read without importing anything:
+    {"items": [...], "notes": [...]}. Each item has the id, name, kind,
+    parent and tags items() gives and the fields anim_get gives. The ids
+    are the file's own and name no item in the scene."""
+    ok, text = _operandi.file_items(str(path))
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
+
+
 def history():
     """The undo history: {"mark", "undo", "redo"}. undo lists the steps
     Edit > Undo would take back, oldest first, and redo the steps Edit >

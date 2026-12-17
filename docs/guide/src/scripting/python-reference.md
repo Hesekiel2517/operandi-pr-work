@@ -90,6 +90,10 @@ Replaces whole channels of an item as one undo step and poses the scene at the c
 
 How Import turns a Y-up file into the scene (File Import's up axis preference): the three columns of the turn, each [x, y, z].
 
+### `operandi.file_items(path)`
+
+Every item a file would import, read without importing anything: {"items": [...], "notes": [...]}. Each item has the id, name, kind, parent and tags items() gives and the fields anim_get gives. The ids are the file's own and name no item in the scene.
+
 ### `operandi.history()`
 
 The undo history: {"mark", "undo", "redo"}. undo lists the steps Edit > Undo would take back, oldest first, and redo the steps Edit > Redo would bring back, next first; each is {"label", "mark"}. mark goes up by one every time a step is recorded (undo and redo leave it alone), and a step's mark is the history's mark when it was recorded, so comparing marks tells whether anything was recorded since. A script's or kit command's steps become one when it ends; that step keeps the mark of the first of them.

@@ -381,6 +381,7 @@ fn _operandi(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(anim_set, m)?)?;
     m.add_function(wrap_pyfunction!(export, m)?)?;
     m.add_function(wrap_pyfunction!(file_axes, m)?)?;
+    m.add_function(wrap_pyfunction!(file_items, m)?)?;
     m.add_function(wrap_pyfunction!(file_materials, m)?)?;
     m.add_function(wrap_pyfunction!(history, m)?)?;
     m.add_function(wrap_pyfunction!(file_meshes, m)?)?;
@@ -527,6 +528,12 @@ fn anim_set(py: Python<'_>, item: u64, data: String) -> PyResult<(bool, String)>
         Request::AnimSet(item, data),
         "Couldn't set the animation",
     )
+}
+
+/// A file's items and their animation as JSON text, read unimported.
+#[pyfunction]
+fn file_items(py: Python<'_>, path: String) -> PyResult<(bool, String)> {
+    json_reply(py, Request::FileItems(path), "Couldn't read the file")
 }
 
 /// Import's turn from a Y-up file to the scene, as JSON columns.
