@@ -95,6 +95,7 @@ fn instance_box(
     CanvasBox {
         display: Display::Pin,
         raised: false,
+        banks: None,
         id: BoxId::new(graph_ports::instance_key(p.id, n)),
         rect: [x, y, w, h],
         ports: vec![Port {
