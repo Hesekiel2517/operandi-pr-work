@@ -2,6 +2,8 @@
 //! column of unlabelled buttons (UIC-22, TMB-03). Dimensions below are in
 //! pixels of the smallest picture, measured from its centre, positive Y up.
 //! All sizes use the same geometry, including the high-density renders.
+//! Keep clear corners on wide shapes. The outline and the app's filter
+//! both need room when a 16 px render is displayed at 12 px.
 
 use super::*;
 use glam::DVec2;
@@ -456,9 +458,9 @@ fn peeler() -> Result<Mesh> {
 }
 
 fn rectangle() -> Result<Mesh> {
-    let mut parts = vec![rect((0., 0.), (13.2, 10.), 0., NEW)?];
+    let mut parts = vec![rect((0., 0.), (13.2, 8.8), 0., NEW)?];
     for x in [-2., 2.] {
-        parts.push(rect((x, 0.), (0.9, 10.), 0.3, INK)?);
+        parts.push(rect((x, 0.), (0.9, 8.8), 0.3, INK)?);
     }
     parts.push(rect((0., 0.), (13.2, 1.), 0.4, INK)?);
     merge(parts)
@@ -470,8 +472,8 @@ fn atlas() -> Result<Mesh> {
     merge(vec![
         piece(
             &[
-                (-6.6, 3.8),
-                (-3.8, 6.5),
+                (-6.6, 2.2),
+                (-2.4, 6.5),
                 (1.6, 6.5),
                 (-1.6, 0.9),
                 (-6.6, -0.6),
@@ -615,7 +617,8 @@ fn split() -> Result<Mesh> {
                 (-0.8, -0.5),
                 (-3., 0.5),
                 (-0.4, 5.7),
-                (-6.7, 5.7),
+                (-2.6, 5.7),
+                (-6.7, 1.6),
             ],
             0.,
             NEW,
@@ -627,7 +630,8 @@ fn split() -> Result<Mesh> {
                 (0.8, 0.5),
                 (3., -0.5),
                 (0.4, -5.7),
-                (6.7, -5.7),
+                (2.6, -5.7),
+                (6.7, -1.6),
             ],
             0.,
             NEW,
@@ -636,10 +640,11 @@ fn split() -> Result<Mesh> {
 }
 
 fn sew(moving: bool) -> Result<Mesh> {
-    let mut parts = vec![
-        rect((-3.9, 0.), (5.4, 11.4), 0., NEW)?,
-        rect((3.9, 0.), (5.4, 11.4), 0., NEW)?,
-    ];
+    let mut parts = Vec::new();
+    for side in [-1., 1.] {
+        let outline = [(1.2, -5.7), (6.6, -5.7), (6.6, 2.), (2.9, 5.7), (1.2, 5.7)];
+        parts.push(piece(&outline.map(|(x, y)| (side * x, y)), 0., NEW)?);
+    }
     if moving {
         // Keep a full arrow above the join, clear of the stitch.
         parts.push(pointer_arrow(
@@ -676,7 +681,7 @@ pub(super) fn editing(sample: Sample) -> Result<Option<Mesh>> {
         UvPaste => clipboard()?,
         UvDelete => merge(vec![
             patch((0., 0.), 12., 0., SELECTED)?,
-            cross((0., 0.), 5.2, 2.6, FRONT)?,
+            cross((0., 0.), 4.6, 2.6, FRONT)?,
         ])?,
         UvSetValue => number_sign()?,
         UvRotate => rotate_corner()?,
@@ -744,7 +749,18 @@ fn scissors() -> Result<Mesh> {
 
 fn clipboard() -> Result<Mesh> {
     merge(vec![
-        rect((0., -0.6), (11., 12.), 0., CLAY)?,
+        piece(
+            &[
+                (-5.5, -6.6),
+                (5.5, -6.6),
+                (5.5, 3.),
+                (3.2, 5.4),
+                (-3.2, 5.4),
+                (-5.5, 3.),
+            ],
+            0.,
+            CLAY,
+        )?,
         rect((0., 5.2), (6.8, 2.8), FRONT, INK)?,
         patch((0., -1.3), 7.8, 0.6, NEW)?,
     ])
@@ -820,13 +836,19 @@ pub(super) fn layout(sample: Sample) -> Result<Option<Mesh>> {
 /// The UDIM picker and the four nudges share a four-tile grid.
 fn tiles(select: bool) -> Result<Mesh> {
     let mut parts = Vec::new();
-    for x in [-3.5, 3.5] {
-        for y in [-3.5, 3.5] {
+    for x in [-1., 1.] {
+        for y in [-1., 1.] {
             let picked = select && x > 0. && y > 0.;
             let tag = if picked { SELECTED } else { CLAY };
+            // Give the selected tile more space than its neighbours.
+            let (pitch, size) = if select && !picked {
+                (2.7, 4.)
+            } else {
+                (3.5, 5.6)
+            };
             parts.push(rect(
-                (x, y),
-                (5.6, 5.6),
+                (pitch * x, pitch * y),
+                (size, size),
                 if picked { 0. } else { BEHIND },
                 tag,
             )?);
@@ -859,7 +881,9 @@ fn checker() -> Result<Mesh> {
             )?);
         }
     }
-    merge(parts)
+    // Turn the checker on its point, so the pattern fills the frame
+    // without the outer checks running into the outline at each corner.
+    Ok(turn(merge(parts)?, FRAC_PI_2 * 0.5))
 }
 
 fn origin() -> Result<Mesh> {
@@ -884,7 +908,8 @@ fn pack() -> Result<Mesh> {
     merge(vec![
         piece(
             &[
-                (-6.5, 6.5),
+                (-6.5, 2.5),
+                (-2.5, 6.5),
                 (-2., 6.5),
                 (-2., -1.7),
                 (1.8, -1.7),
@@ -913,7 +938,7 @@ fn fit() -> Result<Mesh> {
         0.,
         CLAY,
     )?;
-    let end = pointer_arrow((-0.2, -0.2), (5.9, 5.9), 2.5, 7., 0., NEW)?;
+    let end = pointer_arrow((-0.2, -0.2), (4.85, 4.85), 2.5, 6.5, 0., NEW)?;
     merge(vec![
         turn(corner.clone(), PI),
         corner,
