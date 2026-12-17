@@ -529,12 +529,13 @@ impl Operandi {
             }
             Some(Falloff::Linear(f)) => {
                 let (a, b) = (at(f.start), at(f.end));
+                // The Start and End dots are its handles
+                // (`paint_uv_falloff_handles`).
                 painter.line_segment([a, b], Stroke::new(1.5_f32, colour));
-                painter.circle_filled(a, 4., colour);
-                painter.circle_stroke(b, 4., Stroke::new(1.5_f32, colour));
             }
             _ => {}
         }
+        self.paint_uv_falloff_handles(painter, r, uv);
     }
 }
 
