@@ -507,7 +507,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[opt("names", TEXT, N, None)])
         .undo()
         .example("operandi.uv.mergeMaps names:Texture,Texture 2"),
-    script("operandi.uv.seam", Modeling, "Cut Map: adds, clears, selects or deletes a UV seam map's edges; marker grows a Conditional Loop into it.")
+    script("operandi.uv.seam", Modeling, "Seams menu: adds, clears, selects or deletes a UV seam map's edges; marker grows a Conditional Loop into it.")
         .operandi()
         .headless(
             "UV seam maps (UVT-100/101, UVS-1 §1.6): add the selected edges (all with none selected), clear them, select the map's edges, delete the map, or mark the Conditional Loop from the selected edges, one undo step.",
@@ -650,7 +650,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("kind", ArgType::Choice(&["toOrigin", "texel", "split", "sew", "moveSew", "errors", "setValue", "paste", "quickAlign", "orient", "seamMap", "symmetrize", "selectTile", "mergeMaps", "realWorldSize"]), N)])
         .ui()
         .example("operandi.uv.dialog texel"),
-    script("operandi.uv.unwrapSeams", Modeling, "Cut Map's Unwrap Tool (or tool:pelt, Unwrap & Relax) with the seam map in use as its seams.")
+    script("operandi.uv.unwrapSeams", Modeling, "The Unwrap tool (or tool:pelt, Unwrap & Relax) with the seam map in use as its seams.")
         .operandi()
         .args(&[opt("tool", ArgType::Choice(&["unwrap", "pelt"]), N, Some("unwrap"))])
         .ui()

@@ -457,3 +457,54 @@ fn uv_bend_ring_spine_and_centre_drag_in_uv() {
         input.app.status
     );
 }
+
+/// UIC-307: the UV toolbox's Delete Map and Rectangle run beside an open
+/// tool, the Unwrap tool included (Greg, 2026-12-17: both "did nothing";
+/// the refusal only showed in the status line).
+#[test]
+fn uv_seam_delete_and_rectangle_run_with_a_tool_on() {
+    let seams = |input: &UvInput| {
+        input
+            .app
+            .editor
+            .scene
+            .active()
+            .unwrap()
+            .mesh
+            .attributes
+            .edge_sets
+            .len()
+    };
+    for tool in [Tool::UvUnwrap, Tool::Move] {
+        let mut input = UvInput::new();
+        input.app.run(Command::Mode(Mode::Edge));
+        input.app.editor.scene.selection.edges = vec![(0, 1)].into();
+        input.app.execute("operandi.uv.seam action:add");
+        assert_eq!(seams(&input), 1, "{tool:?}");
+        input.app.run(Command::Activate(tool));
+        input.frame(Modifiers::NONE, vec![]);
+        input.app.execute("operandi.uv.seam action:delete");
+        assert_eq!(seams(&input), 0, "{tool:?}: {}", input.app.status);
+        assert_eq!(
+            input.app.editor.session.live.as_ref().map(|l| l.tool),
+            Some(tool)
+        );
+
+        let mut input = UvInput::new();
+        input.app.run(Command::Mode(Mode::Polygon));
+        input.app.editor.scene.selection.faces = vec![0].into();
+        {
+            let mesh = &mut input.app.editor.scene.active_mut().unwrap().mesh;
+            let rows = mesh.uv_maps.get_mut("Texture").unwrap();
+            for p in rows.iter_mut().flatten().flatten() {
+                p.x += p.y * 0.3;
+            }
+        }
+        let before = input.app.editor.scene.active().unwrap().mesh.uv_maps["Texture"].clone();
+        input.app.run(Command::Activate(tool));
+        input.frame(Modifiers::NONE, vec![]);
+        input.app.execute("operandi.uv.rectangle");
+        let after = &input.app.editor.scene.active().unwrap().mesh.uv_maps["Texture"];
+        assert_ne!(after, &before, "{tool:?}: {}", input.app.status);
+    }
+}

@@ -5,7 +5,7 @@ Use the **UV** tab to create and edit the UV coordinates that place textures on 
 
 | Section | What you can do |
 | --- | --- |
-| **Create** | Start **Project**, **Project from View**, or the live **Unwrap** tool. Open **Cut Map…** for seam controls. **Relax**, **Rectangle**, and **Peeler** share the next row. |
+| **Create** | Start **Project**, **Project from View**, or the live **Unwrap** tool. Open **Seams…** to pick a seam map and add, clear, select or delete its edges (**Delete Seam Map** removes the seam map, not the UV map). In the **Unwrap** tool, **Seams** chooses where the surface is cut: **Selected Edges**, a **Seam Map** or a **Selection Set**. **Relax**, **Rectangle**, and **Peeler** share the next row. |
 | **Tools** | Use **Box Transform** or **Element Move**. Right-click or hold **Move** to choose **Rotate** or **Scale**. Right-click or hold **Smooth** for **Jitter**, **Shear**, **Taper**, and **Pole**. |
 | **Align** | Use the four directional buttons, Quick Align, or **Island Align**. Alt-click a directional button to align each selected edge row separately. |
 | **Align and Pack** | Use **Orient Pieces**, **Pack UVs…**, or **Fit UVs**. Open **Flip**, **Mirror**, or **Align** for more choices. |
@@ -40,3 +40,10 @@ there.
 ## Move and Sew
 
 Click a seam edge in the UV view to choose its side. **Move and Sew** brings both islands together halfway. Hold **Shift** while clicking **Move and Sew** to move the island on the side you picked, or hold **Alt** to bring the other island to it. In the options dialog, **Connect To** names the destination. Choose **Selected** to join the islands on the side you picked, or **Unselected** to join them on the opposite side.
+
+## Rectangle
+
+**Rectangle** turns each selected island (every island with no polygons selected) that is a full grid of four-sided polygons into an exact grid of rectangles. An island cut open along a seam, like the wall of a cylinder, counts as one grid. Islands that aren't a grid stay as they are, and the status line says how many.
+
+**Rectangle** and the **Seams…** buttons work with a tool on, the **Unwrap** tool included.
+

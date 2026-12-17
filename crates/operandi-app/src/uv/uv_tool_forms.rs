@@ -455,7 +455,7 @@ fn unwrap_fields(
     seam_options.extend(sources.iter().cloned());
     if !seam_options.iter().any(|(v, _)| *v == o.seams) {
         let missing = match &o.seams {
-            SeamSource::SeamMap(n) => format!("UV Seam Map: {n}"),
+            SeamSource::SeamMap(n) => format!("Seam Map: {n}"),
             SeamSource::SelectionSet(n) => format!("Selection Set: {n}"),
             SeamSource::SelectedEdges => "Selected Edges".into(),
         };
@@ -468,7 +468,7 @@ fn unwrap_fields(
     f.field(
         pick(
             "seam",
-            "UV Seam Type",
+            "Seams",
             &refs,
             move |p| get(p).seams.clone(),
             move |p, v| put(p).seams = v,
@@ -488,7 +488,7 @@ fn seam_sources(app: &Operandi) -> Vec<(SeamSource, String)> {
     let mesh = &item.mesh;
     operandi_core::uv_seams::seam_maps(mesh)
         .into_iter()
-        .map(|n| (SeamSource::SeamMap(n.clone()), format!("UV Seam Map: {n}")))
+        .map(|n| (SeamSource::SeamMap(n.clone()), format!("Seam Map: {n}")))
         .chain(
             operandi_core::selection_sets::set_names(mesh, operandi_core::SetKind::Edge)
                 .into_iter()
