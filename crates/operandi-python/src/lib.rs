@@ -104,6 +104,8 @@ pub enum Request {
     MeshExtra(Option<u64>),
     /// A file's meshes, read without importing (interchange/file_meshes.rs).
     FileMeshes(String),
+    /// The undo history's labels and marks.
+    History,
     /// An export of the scene (scene.saveAs's arguments as JSON); its notes.
     Export(String),
     /// A file's materials, read without importing (script_mesh/material.rs).
@@ -562,6 +564,16 @@ impl Script {
                 Ok(notes) => Reply::Text(Some(serde_json::json!(notes).to_string())),
                 Err(e) => Reply::Failed(e),
             },
+            Request::History => {
+                let e = host.editor();
+                let step = |s: &std::sync::Arc<operandi_core::Checkpoint>| serde_json::json!({"label": s.label, "mark": s.mark});
+                let v = serde_json::json!({
+                    "mark": e.history_mark(),
+                    "undo": e.history.undo.iter().map(step).collect::<Vec<_>>(),
+                    "redo": e.history.redo.iter().rev().map(step).collect::<Vec<_>>(),
+                });
+                Reply::Text(Some(v.to_string()))
+            }
             Request::FileMeshes(path) => {
                 match operandi_core::script_mesh::file_meshes(std::path::Path::new(&path)) {
                     Ok(v) => Reply::Text(Some(v.to_string())),

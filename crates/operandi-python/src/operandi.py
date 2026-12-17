@@ -315,6 +315,21 @@ def create_item(type, name=None, parent=None, position=None, rotation=None, scal
     return item
 
 
+def history():
+    """The undo history: {"mark", "undo", "redo"}. undo lists the steps
+    Edit > Undo would take back, oldest first, and redo the steps Edit >
+    Redo would bring back, next first; each is {"label", "mark"}. mark
+    goes up by one every time a step is recorded (undo and redo leave it
+    alone), and a step's mark is the history's mark when it was recorded,
+    so comparing marks tells whether anything was recorded since.
+    A script's or kit command's steps become one when it ends; that step
+    keeps the mark of the first of them."""
+    ok, text = _operandi.history()
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
+
+
 def undo(steps=1):
     """Undoes the last step (or `steps` steps), as Edit > Undo does.
     Returns True; raises CommandError when there is nothing to undo."""

@@ -663,3 +663,19 @@ except operandi.CommandError as e:
     );
     assert_eq!(out.trim(), "Red Paint\nrefused");
 }
+
+#[test]
+fn history_lists_the_steps_and_their_marks() {
+    let (mut e, _) = triangle();
+    let out = ok(
+        &mut e,
+        r#"import operandi
+before = operandi.history()
+operandi.create_item('locator', name='A')
+after = operandi.history()
+print(after['mark'] > before['mark'], after['undo'][-1]['mark'] == before['mark'] + 1)
+operandi.undo()
+print(operandi.history()['redo'][0]['mark'] == before['mark'] + 1)"#,
+    );
+    assert_eq!(out.trim(), "True True\nTrue");
+}

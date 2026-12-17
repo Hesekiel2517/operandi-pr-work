@@ -379,6 +379,7 @@ fn _operandi(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(mesh_extra, m)?)?;
     m.add_function(wrap_pyfunction!(export, m)?)?;
     m.add_function(wrap_pyfunction!(file_materials, m)?)?;
+    m.add_function(wrap_pyfunction!(history, m)?)?;
     m.add_function(wrap_pyfunction!(file_meshes, m)?)?;
     m.add_function(wrap_pyfunction!(material_get, m)?)?;
     m.add_function(wrap_pyfunction!(material_set, m)?)?;
@@ -507,6 +508,12 @@ fn json_reply(py: Python<'_>, request: Request, none: &str) -> PyResult<(bool, S
 #[pyfunction]
 fn export(py: Python<'_>, args: String) -> PyResult<(bool, String)> {
     json_reply(py, Request::Export(args), "Couldn't export")
+}
+
+/// The undo history as JSON text.
+#[pyfunction]
+fn history(py: Python<'_>) -> PyResult<(bool, String)> {
+    json_reply(py, Request::History, "No history")
 }
 
 /// A file's materials as JSON text (read, not imported), or the refusal.
