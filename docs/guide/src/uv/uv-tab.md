@@ -24,3 +24,13 @@ To stop brushing with **Split and Sew Tool**, press **Q** or press **Esc** with 
 ## Move and Sew
 
 Click a seam edge in the UV view to choose its side. **Move and Sew** brings both islands together halfway. Hold **Shift** while clicking **Move and Sew** to move the island on the side you picked, or hold **Alt** to bring the other island to it. In the options dialog, **Connect To** names the destination. Choose **Selected** to join the islands on the side you picked, or **Unselected** to join them on the opposite side.
+
+## Unwrap
+
+Click **Unwrap** to open the tool. Nothing changes until you press **Apply**, so a heavy mesh never stalls on the click. Pick the **Method** at the top of the panel:
+
+- **Conformal (LSCM)**: the fastest. Good for most pieces.
+- **Angle Based (ABF++)**: keeps the angles truer, so there is less distortion on curved pieces.
+- **Minimum Stretch (SLIM)**: spreads stretch evenly and never flips a polygon. **Iterations** sets how many solver steps it takes.
+
+Set the options, then press **Apply**. If you change a setting afterwards, the panel says so until you press **Apply** again. Dragging left or right in a view sets **Iterations** and applies it straight away.

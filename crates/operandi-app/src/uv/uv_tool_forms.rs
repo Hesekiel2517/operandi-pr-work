@@ -355,6 +355,22 @@ fn unwrap_fields(
         (InitialProjection::UseCurrentMap, "Use Current Map"),
         (InitialProjection::GroupNormal, "Group Normal"),
     ];
+    // The method leads: it decides the result most (Greg, 2026-12-17).
+    // Labels name the algorithm (Jason OK'd the departure).
+    f.field(
+        pick(
+            "mode",
+            "Method",
+            &[
+                (UnwrapSolver::Conformal, "Conformal (LSCM)"),
+                (UnwrapSolver::AngleBased, "Angle Based (ABF++)"),
+                (UnwrapSolver::MinimumStretch, "Minimum Stretch (SLIM)"),
+            ],
+            move |p| get(p).method,
+            move |p, v| put(p).method = v,
+        )
+        .tip("LSCM is fastest; ABF++ keeps angles truer; SLIM spreads stretch evenly and never flips, and runs Iterations steps"),
+    );
     f.field(
         whole(
             "iter",
@@ -439,16 +455,6 @@ fn unwrap_fields(
         move |p| get(p).update_layout,
         move |p, on| put(p).update_layout = on,
     ))
-    .field(pick(
-        "mode",
-        "Method",
-        &[
-            (UnwrapSolver::Conformal, "Conformal"),
-            (UnwrapSolver::AngleBased, "Angle Based"),
-        ],
-        move |p| get(p).method,
-        move |p, v| put(p).method = v,
-    ))
     .unbuilt("Symmetrize", "off", "Comes with UV Symmetry (UV stage 4)");
     let mut seam_options: Vec<(SeamSource, String)> =
         vec![(SeamSource::SelectedEdges, "Selected Edges".into())];
@@ -517,7 +523,29 @@ pub(crate) fn unwrap_form(app: &Operandi, p: &Parameters, f: &mut Form) {
         |p| &mut p.uv_unwrap,
         &seam_sources(app),
     );
-    f.note("Unwraps every visible polygon (hide polygons to keep their UVs); the selected edges are the seams. Drag left or right in a view for fewer or more Iterations.");
+    unwrap_apply_button(p, f);
+    f.note("Unwraps every visible polygon (hide polygons to keep their UVs); the selected edges are the seams. Set the options, then press Apply; dragging left or right in a view sets Iterations and applies them.");
+}
+
+/// The Unwrap tool solves only on Apply (Parameters::uv_unwrap_applied),
+/// so a click on a heavy mesh never hangs; the panel says when the
+/// settings differ from the last Apply (Greg, 2026-12-17).
+fn unwrap_apply_button(p: &Parameters, f: &mut Form) {
+    f.wide(
+        tf::Button::change("Apply", |p: &mut Parameters| {
+            p.uv_unwrap_applied = Some(p.uv_unwrap.clone());
+        })
+        .tip("Unwrap with these settings"),
+    );
+    match &p.uv_unwrap_applied {
+        None => {
+            f.note("Not unwrapped yet: press Apply.");
+        }
+        Some(done) if *done != p.uv_unwrap => {
+            f.note("Settings changed since the last Apply: press Apply to unwrap again.");
+        }
+        Some(_) => {}
+    }
 }
 
 /// UV Relax's fields (UVS-1 §3 table).
@@ -819,7 +847,10 @@ impl Operandi {
         let step = |n: u32| (n as f64 + dx / PIXELS_PER_ITERATION).round().max(0.) as u32;
         let mut p = base.clone();
         match tool {
-            Tool::UvUnwrap => p.uv_unwrap.iterations = step(base.uv_unwrap.iterations),
+            Tool::UvUnwrap => {
+                p.uv_unwrap.iterations = step(base.uv_unwrap.iterations);
+                p.uv_unwrap_applied = Some(p.uv_unwrap.clone());
+            }
             Tool::UvRelax => p.uv_relax.iterations = step(base.uv_relax.iterations),
             Tool::UvPelt => p.uv_pelt.relax.iterations = step(base.uv_pelt.relax.iterations),
             _ => return None,

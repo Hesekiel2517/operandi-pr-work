@@ -12356,3 +12356,9 @@ GWO-Q1..Q6 were answered by measurement (WPB-GW/JW/RW/SW); the ops follow those 
 Source: the reference's published mouse standards: for geometry creation tools, Shift+click resets the tool and starts a new application of it, hauling the new one (Polygon Bevel is its example). Jason asked for Extrude to match Bevel (2026-12-16). Built for Bevel, Twist Bevel, Extrude, Inset, Shift, Smart Inset, Edge Extrude, Vertex Bevel and Vertex Extrude (the MR-01 creation tools); the drag in the same press shapes the new step (`viewport/shift_new_step.rs`).
 - **SSN-Q1 Edge Bevel / Edge Chamfer.** Not changed yet. Resetting Width to 0 means a lone Shift+click (no drag) would leave a zero-width strip, because our Edge Bevel still builds one at Width 0. Research: what does a Shift+click with no drag do with Edge Bevel and Edge Chamfer, and does the new step start at Width 0?
 - **SSN-Q2 Which tools.** The page names no list; we used the middle-click repeat's measured set (MR-01). Research: confirm each by hand, especially Inset, Shift, Smart Inset and the Vertex tools.
+
+## UV Unwrap panel (Greg's UV feedback, 2026-12-17)
+
+Approved departures (Jason 2026-12-17: UV work may improve on the reference):
+- **UVU-D1 Apply.** UVS-1 §1 shows the result as soon as the tool is live. Ours solves only on **Apply** (or an Iterations drag in a view), and the panel says when the settings changed since the last Apply. `Parameters::uv_unwrap_applied`.
+- **UVU-D2 Method first, named by algorithm.** The Method row moves to the top and reads Conformal (LSCM), Angle Based (ABF++), and the new Minimum Stretch (SLIM, `mode:slim`, Iterations = solver steps).
