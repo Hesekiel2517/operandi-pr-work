@@ -114,7 +114,6 @@ if [ -z "${OPERANDI_MERGE_CHECK_LOCKED:-}" ]; then
         fi
     fi
     export OPERANDI_MERGE_CHECK_QUICK="${OPERANDI_MERGE_CHECK_QUICK:-0}"
-SCOPE="${OPERANDI_MERGE_CHECK_SCOPE:---workspace}"
     OPERANDI_MERGE_CHECK_SCOPE=--workspace
     if [ -z "${OPERANDI_MERGE_CHECK_TRAIN:-}" ] && [ -z "${OPERANDI_MERGE_CHECK_ALL:-}" ]; then
         SCOPE_LIST=$(mktemp)
@@ -125,7 +124,10 @@ SCOPE="${OPERANDI_MERGE_CHECK_SCOPE:---workspace}"
     fi
     export OPERANDI_MERGE_CHECK_SCOPE
 fi
+# Read after the block above: the locked re-run (exec below) skips it and
+# gets both from the environment the first run exported.
 QUICK="${OPERANDI_MERGE_CHECK_QUICK:-0}"
+SCOPE="${OPERANDI_MERGE_CHECK_SCOPE:---workspace}"
 
 # The spec-backed tests (oracles, cases) build only when the private specs
 # checkout is found (crates/operandi-core/build_specs.rs). A merge must run
@@ -257,6 +259,13 @@ elif [ -d development/usd/install/lib ]; then
     add_feature usd
 else
     echo "merge-check: WARNING, no development/usd (scripts/build-usd.sh): USD isn't checked."
+fi
+
+# OPERANDI_MERGE_CHECK_PLAN=1 prints what would run and stops, for the
+# script's own tests (scripts_gate.rs).
+if [ -n "${OPERANDI_MERGE_CHECK_PLAN:-}" ]; then
+    echo "merge-check: plan: quick=$QUICK scope=$SCOPE features=${FEATURES:-none}"
+    exit 0
 fi
 
 # Python scripting is a default feature (always on, Jason 2026-11-30):
