@@ -3971,6 +3971,7 @@ impl eframe::App for Operandi {
         }
         // Interface Scale (ui_preferences.rs) before anything is laid out.
         ui_preferences::sync_zoom(ctx);
+        crate::settings::scale_change::forget_area_sizes_on_scale_change(ctx);
         let zoom = ctx.zoom_factor();
         ctx.input(|i| self.main_window.observe_zoomed(i.viewport(), zoom));
         colour_field::begin_frame();

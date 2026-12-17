@@ -48,6 +48,7 @@ pub(crate) mod prefs_checkbox_tests;
 pub(crate) mod prefs_commands;
 pub(crate) mod prefs_file;
 pub(crate) mod render_preferences;
+pub(crate) mod scale_change;
 pub(crate) mod selection_preferences;
 pub(crate) mod ui_preferences;
 pub(crate) mod undo_autosave;
