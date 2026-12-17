@@ -116,6 +116,8 @@ struct Map {
     rect: Rect,
     parts: Parts,
     fit: MapFit,
+    /// The visible area, in page units.
+    visible: Rect,
 }
 
 /// The parts of the map, in points.
@@ -277,12 +279,7 @@ impl Operandi {
 
     /// Centres the view on the point `graph.centerView` asked for, now that the
     /// canvas's size is known.
-    fn schematic_apply_view_center(
-        &mut self,
-        ui: &Ui,
-        shown: &CanvasOutput,
-        page: PageId,
-    ) {
+    fn schematic_apply_view_center(&mut self, ui: &Ui, shown: &CanvasOutput, page: PageId) {
         let Some([x, y]) = self.schematic.view_center.take() else {
             return;
         };
@@ -310,7 +307,12 @@ impl Operandi {
         let t = shown.transform;
         let visible = Rect::from_min_max(t.to_page(canvas.min), t.to_page(canvas.max));
         let p = parts(rect);
-        let fit = MapFit::new(map_region(model, visible), p.body);
+        // While a press is held the map keeps its fit (NG-152a): fitting
+        // again as the view moves would slide the page under the pointer.
+        let fit = match self.schematic.minimap_hold {
+            Some((held, _)) => held,
+            None => MapFit::new(map_region(model, visible), p.body),
+        };
         let id = ui.id().with("schematic_minimap");
         egui::Area::new(id)
             .fixed_pos(rect.min)
@@ -325,6 +327,7 @@ impl Operandi {
                     rect,
                     parts: p,
                     fit,
+                    visible,
                 };
                 self.minimap_gestures(ui, &map, lines);
             });
@@ -338,6 +341,7 @@ impl Operandi {
             rect,
             parts: p,
             fit,
+            ..
         } = map;
         let (id, canvas, rect, fit) = (*id, *canvas, *rect, *fit);
         // Added last wins: the body under the corner, the strip and the ✕.
@@ -389,17 +393,34 @@ impl Operandi {
                 lines.push(format!("operandi.graph.minimap at:{x},{y}"));
             }
         }
-        let pointer = body
-            .interact_pointer_pos()
-            .filter(|_| body.is_pointer_button_down_on());
+        let held = body.is_pointer_button_down_on();
+        let released = body.clicked() || body.drag_stopped();
+        let pointer = body.interact_pointer_pos().filter(|_| held || released);
         if let Some(pos) = pointer {
-            let page = fit.to_page(pos);
+            // Grabbing the visible area moves it by the grabbed point;
+            // a press elsewhere centres the view on the pointer.
+            let (fit, grab) = *self.schematic.minimap_hold.get_or_insert_with(|| {
+                let at = fit.to_page(pos);
+                let grab = if map.visible.contains(at) {
+                    at - map.visible.center()
+                } else {
+                    Vec2::ZERO
+                };
+                (fit, grab)
+            });
+            let page = fit.to_page(pos) - grab;
             self.schematic.view_center = Some([page.x, page.y]);
             ui.ctx().request_repaint();
         }
-        let released = body.clicked() || body.drag_stopped();
-        if let Some(pos) = body.interact_pointer_pos().filter(|_| released) {
-            let page = fit.to_page(pos);
+        if !held {
+            self.schematic.minimap_hold = None;
+        }
+        if let Some([x, y]) = self
+            .schematic
+            .view_center
+            .filter(|_| pointer.is_some() && released)
+        {
+            let page = pos2(x, y);
             lines.push(format!(
                 "operandi.graph.centerView center:{:.1},{:.1}",
                 page.x, page.y

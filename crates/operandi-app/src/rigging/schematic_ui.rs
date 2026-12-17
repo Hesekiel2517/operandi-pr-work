@@ -84,6 +84,11 @@ pub(crate) struct SchematicView {
     /// The minimap's saved place when a move or resize started, to tell
     /// a real move from a click.
     pub(super) minimap_start: Option<Option<[i32; 4]>>,
+    /// While a press in the minimap is held: the map's fit when it
+    /// started (kept, so the map doesn't rescale under the pointer as the
+    /// view moves) and where the pointer grabbed the visible area,
+    /// relative to its centre, in page units.
+    pub(super) minimap_hold: Option<(super::schematic_minimap::MapFit, eframe::egui::Vec2)>,
     /// The channel menu of an item's "+" (NG-178), open until a pick or
     /// a cancel.
     pub(super) pick: Option<super::schematic_channel_pick::ChannelPick>,

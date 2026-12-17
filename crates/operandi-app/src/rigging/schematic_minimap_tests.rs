@@ -177,3 +177,62 @@ fn ng135a_dragging_the_strip_moves_the_map_and_the_corner_resizes_it() {
     let [_, _, w2, h2] = rig.s.a.ui_preferences.graph_minimap_rect.unwrap();
     assert_eq!((w2, h2), (w + 60, h + 40));
 }
+
+/// The visible area's frame on the map: the unfilled rectangle inside
+/// the map's border.
+fn seen_frame(rig: &mut Rig) -> Rect {
+    let map = rig.s.a.schematic.minimap_rect.expect("the minimap shows");
+    let (shapes, _) = rig.frame(vec![]);
+    shapes
+        .iter()
+        .find_map(|s| match s {
+            eframe::egui::Shape::Rect(r)
+                if r.fill.a() == 0 && r.rect != map && map.contains_rect(r.rect) =>
+            {
+                Some(r.rect)
+            }
+            _ => None,
+        })
+        .expect("the visible area's frame")
+}
+
+#[test]
+fn ng152a_grabbing_the_frame_moves_the_view_without_drift() {
+    let mut rig = map_rig();
+    let start = rig.s.a.schematic.centre;
+    let frame = seen_frame(&mut rig);
+    // Grabbed off its centre and let go without moving: the view stays.
+    let grab = frame.center() + vec2(frame.width() * 0.25, 0.);
+    click(&mut rig, grab);
+    let now = rig.s.a.schematic.centre;
+    assert!(
+        (pos2(now[0], now[1]) - pos2(start[0], start[1])).length() < 1.0,
+        "{start:?} -> {now:?}"
+    );
+    // Out and back in one press: the view comes back where it was, even
+    // though the map would fit differently once the view moved.
+    let mut lines = vec![];
+    for e in [
+        Event::PointerMoved(grab),
+        button(grab, PointerButton::Primary, true, Modifiers::NONE),
+        Event::PointerMoved(grab + vec2(40., 25.)),
+        Event::PointerMoved(grab + vec2(80., 50.)),
+        Event::PointerMoved(grab + vec2(40., 25.)),
+        Event::PointerMoved(grab),
+        button(grab, PointerButton::Primary, false, Modifiers::NONE),
+    ] {
+        lines.extend(rig.frame(vec![e]).1);
+    }
+    lines.extend(rig.frame(vec![]).1);
+    let end = rig.s.a.schematic.centre;
+    assert!(
+        (pos2(end[0], end[1]) - pos2(start[0], start[1])).length() < 1.0,
+        "{start:?} -> {end:?} {lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("operandi.graph.centerView")),
+        "{lines:?}"
+    );
+}
