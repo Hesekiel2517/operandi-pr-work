@@ -136,7 +136,8 @@ impl Operandi {
             }
             return;
         };
-        let field = ui.add(egui::TextEdit::singleline(&mut t.text).desired_width(NAME_W));
+        let field =
+            ui.add(crate::controls::field_edit::singleline(&mut t.text).desired_width(NAME_W));
         crate::controls::numeric_tab::register(ui, &field, Some(t.text.as_str()));
         field.request_focus();
         if field.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {

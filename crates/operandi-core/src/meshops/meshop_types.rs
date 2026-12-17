@@ -282,6 +282,25 @@ pub trait OpDef: Send + Sync {
     fn has_influence(&self) -> bool {
         false
     }
+    /// The settings an effector deformer keeps on its effector item, not
+    /// on its step (EFX-01..03, meshop_effector_settings.rs); none for
+    /// other op types.
+    fn effector_settings(&self) -> &[Field] {
+        &[]
+    }
+    /// The defaults of [`Self::effector_settings`].
+    fn effector_defaults(&self) -> serde_json::Value {
+        serde_json::Value::Null
+    }
+    /// Effector settings `settings` checked as this type checks its
+    /// values; returns them as kept.
+    fn check_effector_settings(
+        &self,
+        settings: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<serde_json::Map<String, serde_json::Value>> {
+        let _ = settings;
+        Err("This operation has no effector settings".into())
+    }
     /// Whether the op has a Falloffs input slot (MSF-06/07): the slot's
     /// one declaration per op type. Built-in ops are listed in
     /// `meshop_tool_chain::FALLOFF_OPS`; a kit's op says so itself.

@@ -329,8 +329,15 @@ impl OpKind {
         let map = values
             .as_object_mut()
             .ok_or("This operation has no values")?;
+        // EFX-01: an effector deformer takes its settings by name too;
+        // they wait on the step for its effector (meshop_effector_settings.rs).
+        let def = kind.def();
+        let moved = |k: &str| {
+            def.as_ref()
+                .is_some_and(|d| d.effector_settings().iter().any(|f| f.key == k))
+        };
         for (k, v) in changes {
-            if !map.contains_key(k) {
+            if !map.contains_key(k) && !moved(k) {
                 let names: Vec<_> = map.keys().cloned().collect();
                 return Err(format!(
                     "{} has no value “{k}” (it has {})",

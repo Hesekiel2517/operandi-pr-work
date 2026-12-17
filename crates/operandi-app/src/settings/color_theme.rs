@@ -430,10 +430,10 @@ mod tests {
         for preset in Preset::ALL {
             let scheme = Scheme::BuiltIn(preset);
             theme::set_overrides(&scheme.colors(Path::new("")).unwrap());
-            // Hazy Gray copies the reference's version-16 interface as
+            // Hazy Gray and Pewter copy the reference's version-16 interface as
             // measured (spec hazy-gray-ui-2026-12-16, section 5), which is
             // fainter than our own schemes' targets.
-            let hazy = preset == Preset::HazyGray;
+            let hazy = matches!(preset, Preset::HazyGray | Preset::Pewter);
             let pick = |ours: f64, reference: f64| if hazy { reference } else { ours };
             for (text, ground, minimum) in [
                 (Text, Panel, pick(7., 5.6)),

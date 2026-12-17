@@ -23,13 +23,13 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // main's 97 (stack rows), 99 (generators) and 100.
 const CURRENT_VERSION: u32 = LAYOUT_BOUNDARY_VERSION;
 
-/// Version 142: Layout Repeat and Reset can take effect at the last
+/// Version 143: Layout Repeat and Reset can take effect at the last
 /// authored key. Earlier native documents retain their original timing.
-const LAYOUT_BOUNDARY_VERSION: u32 = 142;
+const LAYOUT_BOUNDARY_VERSION: u32 = 143;
 
-/// Version 141: optional incoming weighted time solver. Ordinary curves
+/// Version 142: optional incoming weighted time solver. Ordinary curves
 /// omit the key field and keep their older native version.
-const BEZIER_TIME_VERSION: u32 = 141;
+const BEZIER_TIME_VERSION: u32 = 142;
 
 fn native_curves(scene: &Scene) -> impl Iterator<Item = &crate::anim_curve::Curve> {
     let anim = &scene.animation;
@@ -55,6 +55,21 @@ fn has_bezier_time(scene: &Scene) -> bool {
             .keys
             .iter()
             .any(|key| key.bezier_time_in != crate::anim_curve::BezierTime::Precise)
+    })
+}
+
+/// Version 141: an effector item's own Enable and settings
+/// (`Effector::kind`, `enabled`, `settings`; meshop_effector_settings.rs,
+/// EFX-01..03). Older builds refuse the unknown fields; a scene without
+/// any keeps its older number.
+const EFFECTOR_SETTINGS_VERSION: u32 = 141;
+
+fn has_effector_settings(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.common
+            .effector
+            .as_deref()
+            .is_some_and(|e| !e.kind.is_empty() || !e.enabled || !e.settings.is_empty())
     })
 }
 
@@ -1582,9 +1597,10 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 44] = [
+    let checks: [(VersionCheck, u32); 45] = [
         (has_layout_boundary, LAYOUT_BOUNDARY_VERSION),
         (has_bezier_time, BEZIER_TIME_VERSION),
+        (has_effector_settings, EFFECTOR_SETTINGS_VERSION),
         (has_group_ports, GROUP_PORTS_VERSION),
         (has_graph_groups, GRAPH_GROUPS_VERSION),
         (has_ocio_config, OCIO_CONFIG_VERSION),
@@ -2385,6 +2401,8 @@ fn settle_document(
     // MFP-05: effector steps saved with their own placement get their
     // effector item, placed to deform as they did.
     crate::meshops::meshop_effector::adopt_effector_items(&mut scene);
+    // EFX-01: settings saved on effector steps move onto their effector.
+    crate::meshops::meshop_effector_settings::flush_all(&mut scene);
     // MSS-01: an op's own selection rows (older versions) become items.
     crate::meshop_selection_items::adopt_legacy(&mut scene);
     // CHL-70: old item-extras user channels join the rig's user channels.
@@ -2458,6 +2476,11 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
     if doc.version < IMAGE_COLORSPACE_VERSION && has_image_colorspaces(&doc.scene) {
         return Err(format!(
             "An image's Colorspace requires native version {IMAGE_COLORSPACE_VERSION}"
+        ));
+    }
+    if doc.version < EFFECTOR_SETTINGS_VERSION && has_effector_settings(&doc.scene) {
+        return Err(format!(
+            "Effector settings require native version {EFFECTOR_SETTINGS_VERSION}"
         ));
     }
     if doc.version < EFFECTOR_ITEMS_VERSION && has_effector_items(&doc.scene) {

@@ -188,15 +188,12 @@ impl Operandi {
         if self.editor.scene.active().is_some_and(|i| i.is_effector()) {
             return false;
         }
-        let Some((item, op)) = self.selected_mesh_op() else {
+        if self.selected_mesh_op().is_none() {
             // MSS-95: a selection row picked on its own shows its tab.
             return self.picked_row_alone().is_some()
                 && self.front_panel(panel_registry::PanelKind::MeshStack);
-        };
-        // #162: an op picked in the Item List shows its values too.
+        }
         self.front_panel(panel_registry::PanelKind::MeshStack)
-            || matches!(self.rig_row, Some(crate::items_tree::ItemKey::MeshOp(_, i, o))
-                if i == item.id && o == op)
     }
     /// Is `kind` the front tab of either panel group?
     pub(crate) fn front_panel(&self, kind: panel_registry::PanelKind) -> bool {

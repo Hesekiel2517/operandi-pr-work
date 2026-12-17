@@ -59,6 +59,7 @@ pub(crate) mod meshop_edges_to_curves;
 pub mod meshop_effector;
 pub mod meshop_effector_commands;
 pub mod meshop_effector_controls;
+pub mod meshop_effector_settings;
 pub(crate) mod meshop_falloff_groups;
 pub(crate) mod meshop_falloff_helpers;
 pub(crate) mod meshop_falloff_item_space;
