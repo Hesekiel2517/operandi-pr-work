@@ -8,6 +8,7 @@ use super::style::{
     CanvasStyle, HeaderCorners, PaintStyle, StubColour, StubRing, StubStyle, TitleAt,
 };
 use eframe::egui::epaint::{CornerRadius, CubicBezierShape};
+use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 
 /// Space between a box's edge and its title, in page units.
@@ -374,13 +375,15 @@ fn paint_compact(
         paint_pin_outline(painter, r, zoom, b.look.text);
     }
     if let Some(size) = p.title.at(zoom) {
-        let font = FontId::proportional(size);
-        let galley = painter.layout(
+        // One line, cut with "…" when the box is narrower than the name
+        // (its size follows the ports, NG-91).
+        let mut job = LayoutJob::simple_singleline(
             b.title.clone(),
-            font,
+            FontId::proportional(size),
             fade(b.look.text),
-            (r.width() - 2. * TEXT_PAD * zoom).max(1.),
         );
+        job.wrap = TextWrapping::truncate_at_width((r.width() - 2. * TEXT_PAD * zoom).max(1.));
+        let galley = painter.layout_job(job);
         let at = r.center() - galley.size() / 2.;
         painter.galley(at, galley, b.look.text);
     }

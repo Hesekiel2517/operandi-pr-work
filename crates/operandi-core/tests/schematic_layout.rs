@@ -259,4 +259,9 @@ fn compact_nodes_grow_across_the_flow_only() {
     let (a, b) = (compact_size(&few, true), compact_size(&many, true));
     assert_eq!((a[1], b[1]), (COMPACT_H, COMPACT_H));
     assert!(b[0] > a[0], "{a:?} {b:?}");
+    // That side depends only on the ports, never below the minimum: a
+    // long name doesn't widen a downward node.
+    let long = compact_node("A very long item name indeed", 1);
+    assert_eq!(compact_size(&long, true)[0], a[0]);
+    assert_eq!(compact_size(&compact_node("S", 0), false)[1], COMPACT_H);
 }
