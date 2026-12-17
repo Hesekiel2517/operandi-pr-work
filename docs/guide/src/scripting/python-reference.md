@@ -82,9 +82,9 @@ Adds an item of `type` (a key from command_help item.create, e.g. "mesh", "locat
 
 An item's animation, as the scene file saves it: {"item", "joint", "transform", "pivot", "channels", "rig", "time"}. channels maps a channel name (pos.X ... scl.Z, or another animated channel) to {"curve": {"keys": [...]}, "rest"}; each key has a "time" in whole ticks and a "value" (angles in radians), plus its slopes when they aren't the default. rig lists the constraint pieces that drive the item. time gives the scene's "rate" ([num, den] frames per second), "start", "end", "current" and "ticks_per_second".
 
-### `operandi.anim_set(item, channels=None, remove_rig=None)`
+### `operandi.anim_set(item, channels=None, remove_rig=None, transform=None, pivot=None)`
 
-Replaces whole channels of an item as one undo step and poses the scene at the current time: channels maps a channel name to {"curve", "rest"} in the shape anim_get gives, or None to remove that channel's keys. remove_rig lists ids of rig pieces (from anim_get's "rig") that drive this item, to remove with their settings. Keys must be in time order, one per time.
+Replaces whole channels of an item as one undo step and poses the scene at the current time: channels maps a channel name to {"curve", "rest"} in the shape anim_get gives, or None to remove that channel's keys. remove_rig lists ids of rig pieces (from anim_get's "rig") that drive this item, to remove with their settings. Keys must be in time order, one per time. transform and pivot replace the item's own values, in the shapes anim_get gives; animated channels still pose it.
 
 ### `operandi.file_axes()`
 

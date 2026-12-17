@@ -694,10 +694,13 @@ operandi.anim_set({first}, {{'pos.X': {{'rest': 0.0, 'curve': {{'keys': [
 b = operandi.anim_get({first})
 print(b['channels']['pos.X']['curve']['keys'][1]['value'], operandi.file_axes()[1])
 operandi.anim_set({first}, {{'pos.X': None}})
-print(len(operandi.anim_get({first})['channels']))"#
+t = a['transform']; t['translation'] = [0.0, 2.0, 0.0]
+operandi.anim_set({first}, transform=t, pivot={{'position': [0.0, 1.0, 0.0]}})
+b = operandi.anim_get({first})
+print(len(b['channels']), b['transform']['translation'][1], b['pivot']['position'][1])"#
         ),
     );
-    assert_eq!(out.trim(), "3.0 [0.0, 1.0, 0.0]\n0");
+    assert_eq!(out.trim(), "3.0 [0.0, 1.0, 0.0]\n0 2.0 1.0");
 }
 
 #[test]

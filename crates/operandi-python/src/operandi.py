@@ -330,14 +330,19 @@ def anim_get(item):
     return _json.loads(text)
 
 
-def anim_set(item, channels=None, remove_rig=None):
+def anim_set(item, channels=None, remove_rig=None, transform=None, pivot=None):
     """Replaces whole channels of an item as one undo step and poses the
     scene at the current time: channels maps a channel name to
     {"curve", "rest"} in the shape anim_get gives, or None to remove that
     channel's keys. remove_rig lists ids of rig pieces (from anim_get's
     "rig") that drive this item, to remove with their settings. Keys must be in time order,
-    one per time."""
+    one per time. transform and pivot replace the item's own values, in
+    the shapes anim_get gives; animated channels still pose it."""
     data = {}
+    if transform is not None:
+        data["transform"] = transform
+    if pivot is not None:
+        data["pivot"] = pivot
     if channels is not None:
         data["channels"] = channels
     if remove_rig is not None:

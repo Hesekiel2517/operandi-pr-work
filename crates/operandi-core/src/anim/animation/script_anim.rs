@@ -106,19 +106,34 @@ fn checked(c: &AnimChannel) -> Result<()> {
     Ok(())
 }
 
-/// What `set_anim_data` writes: whole channels (`null` removes one) and
-/// rig pieces of this item to remove, with their own channels.
+/// What `set_anim_data` writes: whole channels (`null` removes one), rig
+/// pieces of this item to remove (with their own channels), and the
+/// item's static transform and pivot in `anim_data`'s shapes. Animated
+/// channels still pose the item afterwards.
 struct Change {
     channels: Vec<(String, Option<AnimChannel>)>,
     remove_rig: Vec<u64>,
+    transform: Option<crate::Transform>,
+    pivot: Option<crate::rigging::rig::Pivot>,
+}
+
+fn parsed<T: serde::de::DeserializeOwned>(
+    map: &serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<Option<T>> {
+    map.get(key)
+        .map(|v| serde_json::from_value(v.clone()).map_err(|e| format!("{key}: {e}")))
+        .transpose()
 }
 
 fn change(scene: &Scene, id: u64, data: &Value) -> Result<Change> {
     let map = data.as_object().ok_or("Animation data is an object")?;
-    if let Some(key) = map
-        .keys()
-        .find(|k| !matches!(k.as_str(), "channels" | "remove_rig"))
-    {
+    if let Some(key) = map.keys().find(|k| {
+        !matches!(
+            k.as_str(),
+            "channels" | "remove_rig" | "transform" | "pivot"
+        )
+    }) {
         return Err(format!("Unknown animation field \"{key}\""));
     }
     let mut channels = Vec::new();
@@ -163,9 +178,20 @@ fn change(scene: &Scene, id: u64, data: &Value) -> Result<Change> {
             remove_rig.push(piece);
         }
     }
+    let transform: Option<crate::Transform> = parsed(map, "transform")?;
+    let pivot: Option<crate::rigging::rig::Pivot> = parsed(map, "pivot")?;
+    let finite = |v: glam::DVec3| v.is_finite();
+    if transform.as_ref().is_some_and(|t| {
+        !(finite(t.translation) && finite(t.rotation) && finite(t.scale) && finite(t.shear))
+    }) || pivot.is_some_and(|p| !(finite(p.position) && finite(p.rotation)))
+    {
+        return Err("Transform and pivot values must be finite".into());
+    }
     Ok(Change {
         channels,
         remove_rig,
+        transform,
+        pivot,
     })
 }
 
@@ -189,12 +215,22 @@ impl Editor {
                     }
                 }
             }
+            if let Some(p) = change.pivot {
+                if p == Default::default() {
+                    anim.rig.pivots.remove(&id);
+                } else {
+                    anim.rig.pivots.insert(id, p);
+                }
+            }
             anim.rig
                 .pieces
                 .retain(|p| !change.remove_rig.contains(&p.id));
             // A piece's own settings are channels keyed by its id.
             anim.channels
                 .retain(|key, _| !change.remove_rig.contains(&key.item));
+            if let Some(t) = change.transform {
+                e.scene.item_mut(id).expect("checked").transform = t;
+            }
             animation::repose(&mut e.scene);
             Ok(true)
         })
