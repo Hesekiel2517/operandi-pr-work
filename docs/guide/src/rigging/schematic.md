@@ -81,6 +81,16 @@ The Schematic moves like an orthographic 3D view, with the same keys from your n
 - With the pointer over the Schematic, **A** runs **Frame All** and **Shift+A** runs **Frame Selection**. These are the same editable Input Map actions as in the 3D views.
 - **Fit** frames every node on the page. Shift-click it to frame the selected nodes.
 
+### The minimap
+
+A small map in the bottom right corner of the canvas shows the whole page: each node is a small block (selected ones in orange), an open group is a dashed outline and a closed group a filled block. The orange rectangle is the part of the page you can see. The map always fits both the page and that rectangle, so it zooms out when you move away from the nodes.
+
+- Click in the map to centre the view on that spot, or drag in it to slide the view (`operandi.graph.centerView`). Like panning, this is never an undo step.
+- Drag the map's title strip to move it, or its bottom-right corner to resize it. It stays inside the canvas.
+- The **✕** in its corner hides it; **Minimap** in the toolbar shows or hides it (`operandi.graph.minimap`).
+
+Whether the map shows, where it sits and its size are your preferences, kept for next time and never saved in the scene.
+
 ## Work with nodes and wires
 
 - Drag a node to move it. Its new place is saved with the scene, and the move is one undo step.

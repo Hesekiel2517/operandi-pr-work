@@ -180,7 +180,7 @@ input sets its own value (NG-56).
 | `graph.noteAdd` / `graph.noteEdit` / `graph.noteRemove` | `level`, `page`, `at`, `text`, `size` | NG-135b, NG-184c: layout only, one undo step each |
 | `graph.elbowAdd` / `graph.elbowMove` / `graph.elbowRemove` | `level`, `page`, `wire`, `index`, `at` | NG-135c, NG-184b: layout only, one undo step each |
 | `graph.zoom` | `value` (10%..300%), optional `at` (a canvas point) | NG-151: what the wheel, Alt+Shift+drag and the zoom readout record. View, never an undo step. |
-| `graph.view` | `center` (along, across) | NG-150, NG-152a: what panning and a minimap click record. |
+| `graph.centerView` | `center` (x, y on the page) | NG-150, NG-152a: what panning and a minimap click record. (`graph.view` already belongs to the Graph Editor.) |
 | `graph.select` | `level`, `nodes`, `groups`, `wires`, `mode` (set, add, remove) | NG-160..163: a group in `groups` brings all its members; nodegraph port instances are given in `nodes` |
 | `graph.copy` | `level`, `nodes` | NG-213: returns the text `graph.paste` takes |
 | `graph.find` | `level`, `text` | NG-155 |
@@ -214,7 +214,7 @@ mockup, with the command each runs.
 | Safe zone menu (next to Arrange) | `graph.arrangeSafeZone value:…` |
 | Orientation: Use domain default | `graph.orientation value:default` |
 | Drag the minimap's title strip / corner | `graph.minimap at:…` / `size:…` |
-| Click or drag in the minimap | `graph.view center:…` |
+| Click or drag in the minimap | `graph.centerView center:…` |
 | Mouse wheel, Alt+Shift+drag | `graph.zoom value:… at:…` |
 | Zoom readout (click for 100%) | `graph.zoom value:100%` |
 | Undo / Redo | the app's Undo / Redo (NG-359) |

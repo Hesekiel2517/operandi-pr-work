@@ -888,11 +888,17 @@ fn schematic_panels(r: &mut Commands) {
     on_words(r, &["operandi.graph.arrangeSafeZone"], |a, c| {
         a.graph_arrange_safe_zone_command(c.rest)
     });
+    on_words(r, &["operandi.graph.centerView"], |a, c| {
+        a.graph_center_view_command(c.rest)
+    });
     on_words(r, &["operandi.graph.followSelection"], |a, c| {
         a.schematic_follow_command(c.rest)
     });
     on(r, &["operandi.graph.levelUp"], |a, _| {
         a.schematic_level_up()
+    });
+    on_words(r, &["operandi.graph.minimap"], |a, c| {
+        a.graph_minimap_command(c.rest)
     });
     on(r, &["operandi.graph.newWindow"], |a, _| {
         a.schematic_new_window()

@@ -76,6 +76,14 @@ pub(crate) struct SchematicView {
     /// P was pressed over a Schematic: the toolbar pins or unpins the
     /// selected nodes on its next frame, where it knows the page (NG-212e).
     pub(super) pin_requested: bool,
+    /// `operandi.graph.view` or a minimap click (NG-152a): the page
+    /// point the canvas centres on its next frame, where it knows its size.
+    pub(crate) view_center: Option<[f32; 2]>,
+    /// Where the minimap was drawn last frame, in points (NG-135a).
+    pub(crate) minimap_rect: Option<eframe::egui::Rect>,
+    /// The minimap's saved place when a move or resize started, to tell
+    /// a real move from a click.
+    pub(super) minimap_start: Option<Option<[i32; 4]>>,
     /// The channel menu of an item's "+" (NG-178), open until a pick or
     /// a cancel.
     pub(super) pick: Option<super::schematic_channel_pick::ChannelPick>,
