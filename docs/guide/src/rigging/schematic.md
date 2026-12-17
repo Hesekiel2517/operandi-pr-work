@@ -111,6 +111,18 @@ A note is a block of text on the page that explains part of the rig. It only cha
 
 Each of these is one undo step (`operandi.graph.noteAdd`, `noteSet`, `noteRemove`). The Unplaced page has no notes: save it as a page first.
 
+## Wire elbows
+
+An elbow is a point a wire passes through, so you can lead a wire around nodes instead of across them. Like notes, elbows only change the page's layout, never the rig.
+
+- Double-click a wire to add an elbow there. Hover a wire, or select it, to see its elbows as small dots.
+- Drag an elbow to move it. Double-click an elbow to remove it, or click it (it turns the highlight colour) and press Delete.
+- When you move both nodes a wire joins together, its elbows move with them. Moving only one end leaves the elbows where they are.
+- **Arrange** clears the elbows of the wires it lays out again, and leads a wire around a node in its way with two elbows on a free lane.
+- Deleting or cutting a wire removes its elbows, and switching the flow turns them with the rest of the page.
+
+Each change is one undo step (`operandi.graph.wireElbows`). The Unplaced page has no elbows: save it as a page first.
+
 ## Work with nodes and wires
 
 - Drag a node to move it. Its new place is saved with the scene, and the move is one undo step.

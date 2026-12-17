@@ -473,6 +473,8 @@ fn board_wires(board: &Board) -> (Vec<Wire>, Vec<Stub>) {
             colour,
             selected: false,
             ignores_pointer: false,
+            elbows: vec![],
+            selected_elbow: None,
         });
     }
     (wires, stubs)
@@ -557,7 +559,7 @@ fn act_on_events(
             // The board's ports aren't removable (NG-128b is the rig's).
             CanvasEvent::RemovePort(_) => {}
             // The board has no resizable boxes (notes are the rig's, NG-184c).
-            CanvasEvent::Resized { .. } => {}
+            CanvasEvent::Resized { .. } | CanvasEvent::ElbowMoved { .. } => {}
         }
     }
 }

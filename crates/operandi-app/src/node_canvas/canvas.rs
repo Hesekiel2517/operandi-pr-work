@@ -151,6 +151,9 @@ pub(crate) fn show_with_box_extras(
     if let Preview::Resize { id, size } = &preview {
         geo = geo.with_size(id, *size);
     }
+    if let Preview::Elbow { wire, index, at } = &preview {
+        geo = geo.with_elbow(wire, *index, *at);
+    }
     if input.style.preview_move {
         geo = with_dropped(geo, &events);
     }
@@ -158,6 +161,9 @@ pub(crate) fn show_with_box_extras(
     for e in &events {
         if let CanvasEvent::Resized { id, size } = e {
             geo = geo.with_size(id, *size);
+        }
+        if let CanvasEvent::ElbowMoved { wire, index, to } = e {
+            geo = geo.with_elbow(wire, *index, *to);
         }
     }
     let over = |p: &Pos2| frame.hovered || (input.outside_wire.is_some() && panel.contains(*p));
@@ -191,6 +197,7 @@ pub(crate) fn show_with_box_extras(
     if let Some(port) = &hover.port {
         super::paint_fan::paint_port_hover(&painter, &geo, &input.style.paint, port);
     }
+    super::paint::paint_elbows(&painter, &geo, &input.style.paint, hover.wire.as_deref());
     CanvasOutput {
         response,
         events,
@@ -286,7 +293,9 @@ fn overlay(geo: &ScreenGeometry, input: &CanvasInput, preview: &Preview, hover: 
             from: *from,
             to: *at,
         },
-        Preview::Move { .. } | Preview::Resize { .. } | Preview::None => Overlay::None,
+        Preview::Move { .. } | Preview::Resize { .. } | Preview::Elbow { .. } | Preview::None => {
+            Overlay::None
+        }
     }
 }
 

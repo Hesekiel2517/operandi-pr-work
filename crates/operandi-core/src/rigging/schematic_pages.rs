@@ -40,6 +40,10 @@ pub struct Workspace {
     /// schematic_notes.rs; native v148).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<crate::rigging::schematic_notes::Note>,
+    /// Wire elbows: points wires pass through, layout only (NG-135c,
+    /// schematic_elbows.rs; native v149).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elbows: Vec<crate::rigging::schematic_elbows::WireElbows>,
 }
 
 /// A node on a page (SC-91): which item or piece, and where.
@@ -830,16 +834,16 @@ fn schematic_arrange(e: &mut Editor, a: &Args, m: &Metrics) -> Result<(), String
         .filter(|k| w.nodes.iter().any(|n| &n.key == *k && n.pin))
         .filter_map(|k| Some((k.clone(), *view.positions.get(k)?)))
         .collect();
+    let compact = matches!(a.get("compact"), Some(Value::Bool(true)))
+        || matches!(a.get("compact"), Some(Value::String(v)) if v == "true");
+    let vertical = matches!(a.get("vertical"), Some(Value::Bool(true)))
+        || matches!(a.get("vertical"), Some(Value::String(v)) if v == "true");
+    let size = |k: &str| match view.schematic.nodes.iter().find(|n| n.key == k) {
+        Some(n) if compact => schematic_layout::compact_size(n, vertical),
+        Some(n) => [m.node_w, m.height(n)],
+        None => [m.node_w, m.head_h + m.row_h],
+    };
     if !pins.is_empty() {
-        let compact = matches!(a.get("compact"), Some(Value::Bool(true)))
-            || matches!(a.get("compact"), Some(Value::String(v)) if v == "true");
-        let vertical = matches!(a.get("vertical"), Some(Value::Bool(true)))
-            || matches!(a.get("vertical"), Some(Value::String(v)) if v == "true");
-        let size = |k: &str| match view.schematic.nodes.iter().find(|n| n.key == k) {
-            Some(n) if compact => schematic_layout::compact_size(n, vertical),
-            Some(n) => [m.node_w, m.height(n)],
-            None => [m.node_w, m.head_h + m.row_h],
-        };
         let gap = a
             .get("safeZone")
             .and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))
@@ -853,10 +857,55 @@ fn schematic_arrange(e: &mut Editor, a: &Args, m: &Metrics) -> Result<(), String
         };
         crate::rigging::schematic_pin::hold(&hold, &mut arranged);
     }
+    let routes = arrange_routes(&view, &arranged, &chosen, &size, vertical);
     e.anim_step("Arrange", |e| {
-        Ok(put(workspace_mut(&mut e.scene, ws), &arranged, false))
+        let w = workspace_mut(&mut e.scene, ws);
+        let mut changed = put(w, &arranged, false);
+        for (wire, points) in routes {
+            changed |= crate::rigging::schematic_elbows::set(w, &wire, points);
+        }
+        Ok(changed)
     })?;
     Ok(())
+}
+
+/// Arrange's wire elbows (NG-135c): every wire touching a node laid out
+/// again loses its elbows, and gets two on a free lane when its straight
+/// way passes over another node.
+fn arrange_routes(
+    view: &PageView,
+    arranged: &[(String, [f32; 2])],
+    chosen: &BTreeSet<String>,
+    size: &dyn Fn(&str) -> [f32; 2],
+    vertical: bool,
+) -> Vec<(String, Vec<[f32; 2]>)> {
+    use crate::rigging::schematic_elbows::{Placed, route, wire_key};
+    let mut at = view.positions.clone();
+    at.extend(arranged.iter().cloned());
+    let nodes: Vec<Placed> = at
+        .iter()
+        .map(|(k, p)| {
+            let [w, h] = size(k);
+            Placed {
+                key: k,
+                rect: [p[0], p[1], w, h],
+            }
+        })
+        .collect();
+    let find = |k: &str| nodes.iter().find(|n| n.key == k);
+    view.schematic
+        .wires
+        .iter()
+        .filter(|w| chosen.contains(&w.from) || chosen.contains(&w.to))
+        .map(|w| {
+            let key = wire_key(&w.from, &w.from_port, &w.to, &w.to_port);
+            let points = match (find(&w.from), find(&w.to)) {
+                (Some(a), Some(b)) => route(a, b, &nodes, vertical),
+                _ => vec![],
+            };
+            (key, points)
+        })
+        .collect()
 }
 
 /// `operandi.rig.workspaces`: the saved workspaces and their nodes as

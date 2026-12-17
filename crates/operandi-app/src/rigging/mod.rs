@@ -32,6 +32,9 @@ pub(crate) mod schematic_delete_tests;
 pub(crate) mod schematic_display;
 #[cfg(test)]
 pub(crate) mod schematic_display_tests;
+#[cfg(test)]
+pub(crate) mod schematic_elbows_tests;
+pub(crate) mod schematic_elbows_ui;
 pub(crate) mod schematic_flow_turn;
 pub(crate) mod schematic_group_cuts;
 pub(crate) mod schematic_group_drag;

@@ -1127,6 +1127,8 @@ mod scene_building_scripts;
 mod scene_transfer;
 #[path = "schematic_channels.rs"]
 mod schematic_channels;
+#[path = "schematic_elbows.rs"]
+mod schematic_elbows;
 #[path = "schematic_layout.rs"]
 mod schematic_layout;
 #[path = "schematic_notes.rs"]

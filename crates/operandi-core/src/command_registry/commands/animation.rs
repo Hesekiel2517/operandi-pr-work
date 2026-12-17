@@ -740,6 +740,19 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.graph.pin workspace:40 nodes:item:3 on:true"),
+    script("operandi.graph.wireElbows", Items, "Sets the elbows a wire passes through on a Schematic workspace, so it can be routed around nodes (node graph, NG-135c, NG-184b).")
+        .on_editor(
+            "Set the wire's elbows on the workspace, one undo step: layout only, never a change to the rig. No points clears them.",
+            &[
+            jreq("workspace", "integer", "The workspace id (operandi.rig.workspaces)."),
+            jreq("wire", "string", "The wire, by its ends: from|port>to|port, such as item:3|pos.X>piece:7|A."),
+            jopt("points", "string", "The elbows from the output end: x/y,x/y in page units; none clears them."),
+        ],
+            crate::rigging::schematic_elbows::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.wireElbows workspace:40 wire:{item:3|pos.X>piece:7|A} points:{120/-60,260/-60}"),
     script("operandi.graph.noteAdd", Items, "Places a note on a Schematic workspace: free text that explains part of the graph (node graph, NG-135b, NG-184c).")
         .on_editor(
             "Place a note, one undo step: layout only, saved with the page, never a change to the rig. text is percent-escaped: %0A a line break, %22 a quote, %25 a percent sign.",

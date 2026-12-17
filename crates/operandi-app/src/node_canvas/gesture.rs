@@ -136,6 +136,13 @@ enum Gesture {
     /// A press on a port the level handles itself (`PortDrag::Hold`):
     /// nothing happens until it is let go.
     Hold,
+    /// A wire's elbow being dragged (NG-184b): its page point now.
+    MoveElbow {
+        wire: String,
+        index: usize,
+        from: [f32; 2],
+        now: [f32; 2],
+    },
     /// A drag on a resizable box's corner (NG-184c): its size at the
     /// start, the pointer's page point then, and the size now.
     Resize {
@@ -179,6 +186,12 @@ pub(crate) enum Preview {
     Resize {
         id: BoxId,
         size: [f32; 2],
+    },
+    /// A wire's elbow being dragged, at `at` in page units.
+    Elbow {
+        wire: String,
+        index: usize,
+        at: [f32; 2],
     },
 }
 
@@ -259,6 +272,13 @@ impl CanvasState {
                 id: id.clone(),
                 size: *now,
             },
+            Gesture::MoveElbow {
+                wire, index, now, ..
+            } => Preview::Elbow {
+                wire: wire.clone(),
+                index: *index,
+                at: *now,
+            },
             _ => Preview::None,
         }
     }
@@ -308,7 +328,7 @@ impl CanvasState {
             // nothing (a cut still reports, so the level's tool resets).
             Gesture::Mark { .. } => vec![],
             Gesture::Cut { .. } => vec![CanvasEvent::Cut { wires: vec![] }],
-            Gesture::Hold | Gesture::Resize { .. } => vec![],
+            Gesture::Hold | Gesture::Resize { .. } | Gesture::MoveElbow { .. } => vec![],
         }
     }
 
@@ -412,6 +432,19 @@ impl CanvasState {
         let t = view.transform(cx.panel, cx.style.anchor);
         let geo = cx.geometry(&t);
         let hits = geo.hits(origin);
+        // An elbow under the press moves (NG-184b).
+        if let (Some(wire), Some(index)) = (&hits.wire, hits.elbow)
+            && let Some(w) = cx.model.wires.iter().find(|w| &w.id == wire)
+        {
+            let from = w.elbows[index];
+            self.gesture = Gesture::MoveElbow {
+                wire: wire.clone(),
+                index,
+                from,
+                now: from,
+            };
+            return vec![];
+        }
         if let Some(port) = &hits.port {
             match port_drag(cx.model, port) {
                 PortDrag::None => {}
@@ -521,6 +554,12 @@ impl CanvasState {
                 }
             }
             Gesture::Cut { at, .. } => *at = f.pos.unwrap_or(*at),
+            Gesture::MoveElbow { now, .. } => {
+                if let Some(p) = f.pos {
+                    let at = t.to_page(p);
+                    *now = [at.x, at.y];
+                }
+            }
             Gesture::Resize {
                 from,
                 anchor,
@@ -579,6 +618,16 @@ impl CanvasState {
             Gesture::Resize { id, from, now, .. } if now != from => {
                 vec![CanvasEvent::Resized { id, size: now }]
             }
+            Gesture::MoveElbow {
+                wire,
+                index,
+                from,
+                now,
+            } if now != from => vec![CanvasEvent::ElbowMoved {
+                wire,
+                index,
+                to: now,
+            }],
             _ => vec![],
         }
     }

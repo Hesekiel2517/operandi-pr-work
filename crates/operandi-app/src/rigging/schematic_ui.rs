@@ -130,6 +130,8 @@ pub(crate) struct SchematicView {
     pub(super) note_edit: Option<super::schematic_notes_ui::NoteEdit>,
     /// The note Add Note just made, to type in next frame.
     pub(super) note_new: Option<u64>,
+    /// The clicked wire elbow (NG-184b): its wire's key and index.
+    pub(super) selected_elbow: Option<(String, usize)>,
     /// A workspace name being typed: (renaming which, the text).
     naming: Option<(Option<u64>, String)>,
     /// An Expression modifier's formula being typed (#1194).

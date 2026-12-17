@@ -223,6 +223,8 @@ fn graph_wires(g: &StoredGraph) -> Vec<Wire> {
                 colour,
                 selected: false,
                 ignores_pointer: false,
+                elbows: vec![],
+                selected_elbow: None,
             })
         })
         .collect()

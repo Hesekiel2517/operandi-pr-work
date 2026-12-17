@@ -252,6 +252,11 @@ pub(crate) struct Wire {
     /// Clicks and hovers pass through it: the Schematic's kit driver
     /// wires can't be picked (step 4, G4).
     pub ignores_pointer: bool,
+    /// Points it passes through, in page units, from its output end
+    /// (NG-135c). Layout only.
+    pub elbows: Vec<[f32; 2]>,
+    /// Its selected elbow, drawn in the accent (NG-184b).
+    pub selected_elbow: Option<usize>,
 }
 
 /// A mark at a port for a wire whose other end isn't shown: off the page

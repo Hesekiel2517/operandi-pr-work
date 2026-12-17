@@ -257,6 +257,8 @@ pub(super) fn add_instances(
                     colour,
                     selected: false,
                     ignores_pointer: true,
+                    elbows: vec![],
+                    selected_elbow: None,
                 });
             }
         }

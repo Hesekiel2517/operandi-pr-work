@@ -158,20 +158,50 @@ pub(crate) fn paint(
 fn paint_wires(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle) {
     let zoom = geo.transform().zoom;
     let width = p.wire_width.at(zoom);
-    for (w, pts) in geo.wire_curves() {
+    for (w, pieces) in geo.wire_curves() {
         let stroke = if w.selected {
             Stroke::new(width + SELECTED_EXTRA, p.accent)
         } else {
             Stroke::new(width, w.colour)
         };
-        painter.add(CubicBezierShape::from_points_stroke(
-            pts,
-            false,
-            Color32::TRANSPARENT,
-            stroke,
-        ));
+        for pts in &pieces {
+            painter.add(CubicBezierShape::from_points_stroke(
+                *pts,
+                false,
+                Color32::TRANSPARENT,
+                stroke,
+            ));
+        }
+        // One arrow, on the middle piece (NG-130a).
         if p.wire_arrows {
-            paint_arrow(painter, pts, zoom, stroke.color);
+            paint_arrow(painter, pieces[pieces.len() / 2], zoom, stroke.color);
+        }
+    }
+}
+
+/// An elbow's dot radius, in points (NG-135c).
+const ELBOW_RADIUS: f32 = 3.5;
+
+/// The elbows of the hovered wire and of selected wires, as small dots
+/// on them; a selected elbow in the accent (NG-135c, NG-184b).
+pub(crate) fn paint_elbows(
+    painter: &Painter,
+    geo: &ScreenGeometry,
+    p: &PaintStyle,
+    hovered: Option<&str>,
+) {
+    for (w, _) in geo.wire_curves() {
+        let shown = w.selected || w.selected_elbow.is_some() || hovered == Some(w.id.as_str());
+        if !shown || w.elbows.is_empty() {
+            continue;
+        }
+        for (i, at) in geo.elbow_points(w).into_iter().enumerate() {
+            let fill = if w.selected_elbow == Some(i) {
+                p.accent
+            } else {
+                w.colour
+            };
+            painter.circle(at, ELBOW_RADIUS, fill, Stroke::new(OUTLINE, p.pill_border));
         }
     }
 }
