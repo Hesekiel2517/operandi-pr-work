@@ -125,7 +125,7 @@ fn write_object_file(path: &Path, scene: &Scene, report: &mut ExportReport) -> R
         .any(|i| i.is_mesh() && !i.mesh.faces.is_empty());
     if has_polygons {
         let mut object_report = ExportReport::default();
-        let data = lwo_write::write(scene, &mut object_report, Places::Local)?;
+        let data = lwo_write::write(scene, &mut object_report, Places::Local, false)?;
         write_atomic(&object_path, &data)?;
         report.polygons = object_report.polygons;
         report.notes.extend(object_report.notes);

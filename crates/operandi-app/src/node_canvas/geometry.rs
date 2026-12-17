@@ -1,7 +1,9 @@
 //! Where a frame's boxes, ports, wires and stubs land on screen, and what
 //! is under a point. Pure: no egui context, so all of it is unit-tested.
-use super::dots::{self, Dot, DotInput, Edge};
-use super::model::{BoxId, CanvasBox, CanvasModel, Display, Port, PortRef, Side, Wire};
+use super::dots::{self, Dot, DotInput, DotLayout, Edge};
+use super::model::{
+    BoxId, CanvasBox, CanvasModel, Display, ModelIndex, Port, PortRef, Side, Stub, Wire,
+};
 use super::style::{CanvasStyle, PortPick, StubStyle, WirePick};
 use super::view::Transform;
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
@@ -14,6 +16,7 @@ const WIRE_SAMPLES: usize = 16;
 /// One frame's screen positions, for hit tests now and drawing later.
 pub(crate) struct ScreenGeometry<'a> {
     model: &'a CanvasModel,
+    index: ModelIndex<'a>,
     style: &'a CanvasStyle,
     t: Transform,
     zoom: f32,
@@ -23,11 +26,11 @@ pub(crate) struct ScreenGeometry<'a> {
     fan: BTreeMap<BoxId, Vec<PortRef>>,
     /// Every dot on screen (`dots::layout`), redone when a box moves or
     /// the fan changes.
-    dots: Vec<Dot>,
+    dots: DotLayout,
     /// Each frame's room round what it carries (left, top, right,
     /// bottom, on screen), so it refits round them live while they move
-    /// (NG-127, Sylvain's QA 2026-12-16). Index-aligned with `rects`.
-    insets: Vec<Option<[f32; 4]>>,
+    /// (NG-127, Sylvain's QA 2026-12-16). Stored with its rectangle index.
+    insets: Vec<(usize, [f32; 4])>,
     /// Frames stay where the model has them (NG-127b: while a node is
     /// dragged in or out of a group).
     frames_held: bool,
@@ -146,24 +149,28 @@ impl<'a> ScreenGeometry<'a> {
             .collect();
         let mut geo = Self {
             model,
+            index: ModelIndex::new(model),
             style,
             t: *t,
             zoom: t.zoom,
             rects,
             fan: BTreeMap::new(),
-            dots: Vec::new(),
+            dots: DotLayout::default(),
             insets: Vec::new(),
             frames_held: false,
         };
         geo.insets = (0..model.boxes.len())
-            .map(|i| {
+            .filter_map(|i| {
                 let (r, c) = (geo.rects[i], geo.carried_rect(i)?);
-                Some([
-                    c.left() - r.left(),
-                    c.top() - r.top(),
-                    r.right() - c.right(),
-                    r.bottom() - c.bottom(),
-                ])
+                Some((
+                    i,
+                    [
+                        c.left() - r.left(),
+                        c.top() - r.top(),
+                        r.right() - c.right(),
+                        r.bottom() - c.bottom(),
+                    ],
+                ))
             })
             .collect();
         geo.lay_out_dots();
@@ -172,14 +179,17 @@ impl<'a> ScreenGeometry<'a> {
 
     /// Shows the port fan of these boxes (`dots::fan_ports`).
     pub(crate) fn with_fan(mut self, fan: BTreeMap<BoxId, Vec<PortRef>>) -> Self {
-        self.fan = fan;
-        self.lay_out_dots();
+        if self.fan != fan {
+            self.fan = fan;
+            self.lay_out_dots();
+        }
         self
     }
 
     fn lay_out_dots(&mut self) {
         self.dots = dots::layout(&DotInput {
             model: self.model,
+            index: &self.index,
             rects: &self.rects,
             zoom: self.zoom,
             orientation: self.style.orientation,
@@ -189,7 +199,11 @@ impl<'a> ScreenGeometry<'a> {
 
     /// Every dot, the boxes' own first, then fan dots.
     pub(crate) fn dots(&self) -> &[Dot] {
-        &self.dots
+        self.dots.all()
+    }
+
+    pub(super) fn own_dots(&self, id: &BoxId) -> impl Iterator<Item = &Dot> + '_ {
+        self.dots.own_for_box(id)
     }
 
     /// Whether box `id`'s port fan is up.
@@ -199,12 +213,27 @@ impl<'a> ScreenGeometry<'a> {
 
     /// Places box `id` with its top-left at the page point `to` instead of
     /// where the model has it: a box being dragged (style `preview_move`).
-    pub(crate) fn with_moved(mut self, id: &BoxId, to: [f32; 2]) -> Self {
-        if let Some(i) = self.model.index_of(id) {
+    #[cfg(test)]
+    pub(crate) fn with_moved(self, id: &BoxId, to: [f32; 2]) -> Self {
+        self.with_moves([(id, to)])
+    }
+
+    pub(super) fn with_moves<'b>(
+        mut self,
+        moves: impl IntoIterator<Item = (&'b BoxId, [f32; 2])>,
+    ) -> Self {
+        let mut changed = false;
+        for (id, to) in moves {
+            let Some(i) = self.index.box_index(id) else {
+                continue;
+            };
             let [_, _, w, h] = self.model.boxes[i].rect;
             let page = Rect::from_min_size(pos2(to[0], to[1]), vec2(w, h));
             self.rects[i] = self.t.rect_to_screen(page);
             self.fit_frames();
+            changed = true;
+        }
+        if changed {
             self.lay_out_dots();
         }
         self
@@ -220,8 +249,8 @@ impl<'a> ScreenGeometry<'a> {
         let mut u = Rect::NOTHING;
         for c in self.model.carries.get(&b.id)? {
             if let Some(j) = self
-                .model
-                .index_of(c)
+                .index
+                .box_index(c)
                 .filter(|&j| !self.model.boxes[j].hidden)
             {
                 u = u.union(self.rects[j]);
@@ -236,10 +265,8 @@ impl<'a> ScreenGeometry<'a> {
         if self.frames_held {
             return;
         }
-        for i in (0..self.rects.len()).rev() {
-            let (Some(inset), Some(c)) =
-                (self.insets.get(i).copied().flatten(), self.carried_rect(i))
-            else {
+        for &(i, inset) in self.insets.iter().rev() {
+            let Some(c) = self.carried_rect(i) else {
                 continue;
             };
             self.rects[i] = Rect::from_min_max(
@@ -282,7 +309,11 @@ impl<'a> ScreenGeometry<'a> {
 
     /// A box's rectangle on screen.
     pub(crate) fn rect(&self, id: &BoxId) -> Option<Rect> {
-        self.model.index_of(id).map(|i| self.rects[i])
+        self.index.box_index(id).map(|i| self.rects[i])
+    }
+
+    pub(super) fn box_by_id(&self, id: &BoxId) -> Option<&'a CanvasBox> {
+        self.index.box_index(id).map(|i| &self.model.boxes[i])
     }
 
     /// Where a port sits on screen: on an expanded box, its fixed side at
@@ -295,37 +326,23 @@ impl<'a> ScreenGeometry<'a> {
 
     /// A port's dot: its box's own first, else its fan dot.
     pub(crate) fn port_dot(&self, port: &PortRef) -> Option<&Dot> {
-        let mine = || self.dots.iter().filter(|d| &d.port == port);
-        mine().find(|d| !d.fan).or_else(|| mine().next())
+        self.dots.first_for_port(port)
     }
 
     /// The dot a wire from `port` to box `other` ends on: on a compact
     /// box, the one on the edge facing `other` (NG-77).
-    fn end_dot(&self, port: &PortRef, other: &BoxId) -> Option<&Dot> {
-        let mut own = self.dots.iter().filter(|d| &d.port == port && !d.fan);
-        let first = own.next()?;
-        let (Some(i), Some(j)) = (self.model.index_of(&port.node), self.model.index_of(other))
-        else {
-            return Some(first);
-        };
+    fn end_dot(&self, port: &PortRef, from: &CanvasBox, other: &CanvasBox) -> Option<&Dot> {
         let want = dots::facing(
             port.side,
-            self.model.boxes[i].page_rect().center(),
-            self.model.boxes[j].page_rect().center(),
+            from.page_rect().center(),
+            other.page_rect().center(),
             self.style.orientation,
         );
-        Some(
-            std::iter::once(first)
-                .chain(own)
-                .find(|d| d.edge == want)
-                .unwrap_or(first),
-        )
+        self.dots.wire_end(port, want)
     }
 
     fn visible(&self, id: &BoxId) -> bool {
-        self.model
-            .index_of(id)
-            .is_some_and(|i| !self.model.boxes[i].hidden)
+        self.box_by_id(id).is_some_and(|b| !b.hidden)
     }
 
     /// The four control points of a wire's curve from `from` to `to`,
@@ -368,11 +385,10 @@ impl<'a> ScreenGeometry<'a> {
     /// A wire's curve, when both ends exist and are shown (a wire to a
     /// hidden box is drawn as a stub instead, NE-07).
     fn curve_of(&self, w: &Wire) -> Option<[Pos2; 4]> {
-        if !self.visible(&w.from.node) || !self.visible(&w.to.node) {
-            return None;
-        }
-        let from = self.end_dot(&w.from, &w.to.node)?;
-        let to = self.end_dot(&w.to, &w.from.node)?;
+        let from_box = self.box_by_id(&w.from.node).filter(|b| !b.hidden)?;
+        let to_box = self.box_by_id(&w.to.node).filter(|b| !b.hidden)?;
+        let from = self.end_dot(&w.from, from_box, to_box)?;
+        let to = self.end_dot(&w.to, to_box, from_box)?;
         Some(self.curve_between(from.pos, from.edge, to.pos, to.edge))
     }
 
@@ -389,6 +405,14 @@ impl<'a> ScreenGeometry<'a> {
                 p + vec2(dir * length * self.zoom, 0.)
             }
         })
+    }
+
+    pub(super) fn stub(&self, at: &PortRef) -> Option<&'a Stub> {
+        self.index.stub(at)
+    }
+
+    pub(super) fn stub_colour(&self, s: &Stub) -> Option<eframe::egui::Color32> {
+        self.index.stub_colour(s)
     }
 
     /// Everything under `p`.
@@ -451,7 +475,7 @@ impl<'a> ScreenGeometry<'a> {
     /// there opens a level.
     pub(crate) fn go_in_at(&self, p: Pos2) -> Option<BoxId> {
         let id = self.box_at(p)?;
-        let i = self.model.index_of(&id)?;
+        let i = self.index.box_index(&id)?;
         let b = &self.model.boxes[i];
         (b.opens && go_in_mark(self.rects[i], b.header_h * self.zoom).contains(p)).then_some(id)
     }
@@ -515,16 +539,21 @@ impl<'a> ScreenGeometry<'a> {
     /// with its distance: the boxes' own dots in box and port order, then
     /// fan dots (which win a `LastInReach` pick over a dot they cover).
     fn ports_near(&self, p: Pos2) -> impl Iterator<Item = (f32, PortRef, &'a Port)> + '_ {
-        self.dots.iter().filter_map(move |dot| {
-            let b = &self.model.boxes[self.model.index_of(&dot.port.node)?];
-            let port = b.port(&dot.port.port, dot.port.side)?;
-            let radius = match port.side {
+        self.dots().iter().filter_map(move |dot| {
+            let radius = match dot.port.side {
                 Side::Input => self.style.input_hit,
                 Side::Output => self.style.output_hit,
             }
             .at(self.zoom);
             let d = dot.pos.distance(p);
-            (d < radius).then(|| (d, dot.port.clone(), port))
+            if d < radius {
+                let port = self
+                    .box_by_id(&dot.port.node)?
+                    .port(&dot.port.port, dot.port.side)?;
+                Some((d, dot.port.clone(), port))
+            } else {
+                None
+            }
         })
     }
 
@@ -532,12 +561,7 @@ impl<'a> ScreenGeometry<'a> {
     fn stub_at(&self, p: Pos2, port: Option<&PortRef>) -> Option<String> {
         if self.style.stub == StubStyle::Ring {
             let port = port?;
-            return self
-                .model
-                .stubs
-                .iter()
-                .find(|stub| &stub.at == port)
-                .map(|stub| stub.id.clone());
+            return self.stub(port).map(|stub| stub.id.clone());
         }
         let radius = self.style.stub_hit.at(self.zoom);
         self.model

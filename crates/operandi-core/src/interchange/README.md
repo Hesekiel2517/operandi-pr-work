@@ -20,6 +20,26 @@ separate [`operandi-usd`](../../../operandi-usd/README.md) crate.
   builds packed meshes directly), `stl.rs`, `ply.rs`, `gltf_*.rs`,
   `fbx.rs` / `fbx_write.rs`, `abc.rs`, `threemf.rs` + `zip.rs`,
   `lwo.rs` / `lwo_write.rs`, `lws.rs`, `geo.rs`, `svg.rs`.
+- `lwo/lwo3.rs` reads nested FORM SURF records. Follow NNME references from
+  the Surface input, since unused nodes can precede the active material.
+  `lwo/lwo3/channels.rs` maps static values to OpenPBR. Material group tags
+  `LWO3.SURF.v1.<part>` hold the original SURF body after its type ID in
+  zero-based numeric order, each part base64-encoded separately. Treat the
+  bytes as untrusted. Only `lwo/lwo3/preserve.rs` can return the original
+  NODS after checking all nodes. `lwo/lwo3/edit.rs` changes the active
+  inputs on a copy and checks the result against the combined shader by
+  importing it again. `lwo_write/image.rs` writes a numbered CLIP and an
+  independent unnumbered clip inside Image. Its canonical encoding limits
+  reuse to validated static UV stills. Numbered clip overrides that differ
+  from inline profiles survive separately as LWO3.CLIP.v1.<part> tags.
+  `lwo_write/rotation.rs` adds transformed UV sets on the export copy.
+  `lwo/lwo3/procedural.rs` checks static node layouts and dependencies.
+  These branches use stored defaults in the preview. `lwo/lwo3/routing.rs` rewires the active
+  material and collects paths even for unused nodes. Bump temporarily
+  uses the preset builder’s height slot, then becomes a Bump layer before
+  installation. Explicit format lwo3 otherwise uses
+  `lwo_write/modern.rs` for static node surfaces and per-corner normals.
+  Extension-only .lwo and LWS companions still use LWO2.
 - CAD export: `cad.rs` (shared exact surfaces), `step.rs`, `iges.rs`.
 
 ## Adding a format

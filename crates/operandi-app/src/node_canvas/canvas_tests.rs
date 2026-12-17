@@ -2,9 +2,10 @@
 //! `canvas::show`, and drawing models that have odd or missing parts.
 use super::canvas::{CanvasInput, CanvasOutput, show};
 use super::events::{CancelReason, CanvasEvent, MoveEnd, WireDrop};
+use super::geometry_tests::{node, port, wire};
 use super::gesture::CanvasState;
 use super::gesture_tests::{A_OUT, B_IN, EMPTY, accepts, editable};
-use super::model::{BoxId, BoxLook, CanvasModel, Interaction, PortRef, Side, Stub};
+use super::model::{BoxId, BoxLook, CanvasModel, Display, Interaction, PortRef, Side, Stub};
 use super::nav::SimpleNav;
 use super::style::{CanvasStyle, KeyFocus, StubStyle, WireWidth};
 use super::view::CanvasView;
@@ -12,8 +13,63 @@ use crate::tests::pointer;
 use eframe::egui::{
     self, CentralPanel, Color32, Context, Event, Frame, Modifiers, Pos2, Rect, pos2, vec2,
 };
+use std::time::{Duration, Instant};
 
 const SIZE: egui::Vec2 = egui::vec2(800., 600.);
+
+fn wired_grid(count: usize, display: Display) -> CanvasModel {
+    let mut model = CanvasModel::default();
+    for i in 0..count {
+        let id = i.to_string();
+        let mut b = node(
+            &id,
+            [(i % 32) as f32 * 120., (i / 32) as f32 * 80., 80., 40.],
+            vec![port("in", Side::Input, 30.), port("out", Side::Output, 30.)],
+        );
+        b.display = display;
+        model.boxes.push(b);
+        for offset in [1, 2, 3, 32] {
+            if let Some(from) = i.checked_sub(offset) {
+                model.wires.push(wire(
+                    &format!("{from}-{i}"),
+                    (&from.to_string(), "out"),
+                    (&id, "in"),
+                ));
+            }
+        }
+    }
+    model
+}
+
+#[test]
+fn large_wired_canvas_frames_scale_below_quadratic() {
+    // Eight times as many boxes and wires takes about 64 times the work
+    // when each port or wire scans the entire graph. Leave room for
+    // allocator/cache effects and take the best of interleaved samples.
+    const SIZES: [usize; 2] = [256, 2048];
+    const MAX_GROWTH: f64 = 24.;
+    for display in [Display::Compact, Display::Expanded] {
+        let mut levels = SIZES.map(|size| Level::new(wired_grid(size, display)));
+        let contexts = SIZES.map(|_| Context::default());
+        let pointer = pos2(790., 590.);
+        for (level, ctx) in levels.iter_mut().zip(&contexts) {
+            level.move_to(ctx, pointer).unwrap();
+        }
+        let mut best = [Duration::MAX; 2];
+        for _ in 0..3 {
+            for ((level, ctx), best) in levels.iter_mut().zip(&contexts).zip(&mut best) {
+                let start = Instant::now();
+                std::hint::black_box(level.move_to(ctx, pointer).unwrap());
+                *best = (*best).min(start.elapsed());
+            }
+        }
+        eprintln!("{display:?} frame times for {SIZES:?} boxes: {best:?}");
+        assert!(
+            best[1].as_secs_f64() <= best[0].as_secs_f64() * MAX_GROWTH,
+            "{display:?} frame times for {SIZES:?} boxes: {best:?}"
+        );
+    }
+}
 
 /// A level that keeps one canvas and every event it reported.
 struct Level {

@@ -3,7 +3,7 @@
 //! (each box, port and wire) and from `PaintStyle` (the canvas's own).
 use super::dots::Edge;
 use super::geometry::ScreenGeometry;
-use super::model::{BoxId, CanvasBox, Display, DotShape, PortRef, Side, Stub};
+use super::model::{CanvasBox, Display, DotShape, PortRef, Side};
 use super::style::{
     CanvasStyle, HeaderCorners, PaintStyle, StubColour, StubRing, StubStyle, TitleAt,
 };
@@ -90,14 +90,13 @@ fn curve_points(c: [Pos2; 4], steps: usize) -> Vec<Pos2> {
 /// downstream edge to the second's upstream edge, so they follow drags.
 fn paint_links(painter: &Painter, geo: &ScreenGeometry, style: &CanvasStyle) {
     let zoom = geo.transform().zoom;
-    let rect = |id: &BoxId| geo.boxes().find(|(b, _)| &b.id == id).map(|(_, r)| r);
     let vertical = style.orientation == super::dots::Orientation::Vertical;
     let Some(bg) = style.paint.background else {
         return;
     };
     let stroke = Stroke::new(LINK_WIDTH * zoom, lighter(bg, LINK_LIGHTER));
     for (from, to) in &geo.model().links {
-        let (Some(a), Some(b)) = (rect(from), rect(to)) else {
+        let (Some(a), Some(b)) = (geo.rect(from), geo.rect(to)) else {
             continue;
         };
         // The same curve as a wire between the two (NG-130).
@@ -212,13 +211,13 @@ fn paint_stubs(painter: &Painter, geo: &ScreenGeometry, style: &CanvasStyle) {
     for s in &geo.model().stubs {
         let colour = match style.paint.stub_colour {
             StubColour::Style => style.paint.stub,
-            StubColour::Wire => stub_wire_colour(geo, s).unwrap_or(style.paint.stub),
+            StubColour::Wire => geo.stub_colour(s).unwrap_or(style.paint.stub),
         };
         let stroke = Stroke::new(STUB_WIDTH, colour);
         let (Some(port), Some(end)) = (geo.port_pos(&s.at), geo.stub_pos(&s.at)) else {
             continue;
         };
-        if hidden(geo, &s.at.node) {
+        if geo.box_by_id(&s.at.node).is_none_or(|b| b.hidden) {
             continue;
         }
         if let StubStyle::Tail { .. } = style.stub {
@@ -244,28 +243,11 @@ fn ring_at(geo: &ScreenGeometry, style: &PaintStyle, at: &PortRef) -> Option<Col
     let StubRing::AroundPort { .. } = style.stub_ring else {
         return None;
     };
-    let s = geo.model().stubs.iter().find(|s| &s.at == at)?;
+    let s = geo.stub(at)?;
     Some(match style.stub_colour {
         StubColour::Style => style.stub,
-        StubColour::Wire => stub_wire_colour(geo, s).unwrap_or(style.stub),
+        StubColour::Wire => geo.stub_colour(s).unwrap_or(style.stub),
     })
-}
-
-/// The colour of the wire stub `s` stands for: the first wire between
-/// its port and the box it names.
-fn stub_wire_colour(geo: &ScreenGeometry, s: &Stub) -> Option<Color32> {
-    geo.model()
-        .wires
-        .iter()
-        .find(|w| {
-            (w.from == s.at && w.to.node.0 == s.id) || (w.to == s.at && w.from.node.0 == s.id)
-        })
-        .map(|w| w.colour)
-}
-
-fn hidden(geo: &ScreenGeometry, id: &BoxId) -> bool {
-    let m = geo.model();
-    m.index_of(id).is_none_or(|i| m.boxes[i].hidden)
 }
 
 fn paint_box(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &CanvasBox, r: Rect) {
@@ -397,7 +379,7 @@ fn paint_compact(
         painter.galley(at, galley, b.look.text);
     }
     let radius = (p.port_radius * zoom).max(p.port_min);
-    for dot in geo.dots().iter().filter(|d| d.port.node == b.id && !d.fan) {
+    for dot in geo.own_dots(&b.id) {
         let Some(port) = b.port(&dot.port.port, dot.port.side) else {
             continue;
         };

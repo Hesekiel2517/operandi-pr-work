@@ -34,7 +34,7 @@ pub(crate) fn field(ui: &mut egui::Ui, text: &mut String) -> egui::Response {
     let mut margin = egui::Margin::symmetric(4, 2);
     margin.right += CLEAR_WIDTH;
     let field = ui.add(
-        egui::TextEdit::singleline(text)
+        crate::controls::field_edit::singleline(text)
             .id_salt("preferences-colors-filter")
             .hint_text("Filter colors")
             .margin(margin)
