@@ -104,6 +104,40 @@ fn uv_button_label(a: &Operandi, control: &cf::Control) -> String {
     control.label.clone()
 }
 
+/// Greg, 2026-12-17: Ctrl-click on the Align buttons opens their options,
+/// but nothing hinted at it. Held Ctrl now shows "Align Up…" and an "Opt"
+/// corner tag, like the primitives' Ctrl "Unit" (MB-Q8).
+#[test]
+fn uv_align_buttons_show_their_ctrl_options() {
+    let a = Operandi::empty();
+    let items = cf::plan(
+        &a.forms,
+        toolbox_form::UV_FORM,
+        Proficiency::Advanced,
+        &|_| true,
+    );
+    let mut seen = 0;
+    for item in items {
+        let Item::Row(controls, _, _) = item else {
+            continue;
+        };
+        for c in controls.iter().filter(|c| c.label.starts_with("Align ")) {
+            match c.variants.ctrl.as_ref() {
+                Some(cf::Variant::Shown {
+                    line, label, tag, ..
+                }) => {
+                    assert!(line.ends_with(" options"), "{line}");
+                    assert_eq!(label, &format!("{}…", c.label));
+                    assert_eq!(tag, "Opt");
+                    seen += 1;
+                }
+                other => panic!("{}: {other:?}", c.label),
+            }
+        }
+    }
+    assert_eq!(seen, 4);
+}
+
 #[test]
 fn uv_tab_layout_uses_spec_order_and_registered_commands() {
     // UVT-300 / UIC-210: exercise the form plan used to draw the toolbox.
