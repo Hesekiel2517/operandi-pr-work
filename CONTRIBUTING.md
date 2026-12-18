@@ -263,7 +263,7 @@ A few things that trip up a first pull request from Windows:
    Cycles, so the set keeps one look (same camera, lights and materials).
    Final icons are never hand-drawn, hand-edited or imported. The old flat generator in
    `tools/operandi-icons` is deprecated; don't add icons to it. The "Icons"
-   section of [AGENTS.md](AGENTS.md) has the steps; Jason approves the
+   section of [docs/agents/CODE.md](docs/agents/CODE.md) has the steps; Jason approves the
    contact sheet before an icon goes into the app.
    **Any icon you make yourself is a placeholder.** That's fine to include
    so your feature has a button, but say so in the pull request ("placeholder

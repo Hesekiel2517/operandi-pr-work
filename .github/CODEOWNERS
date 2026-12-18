@@ -9,6 +9,7 @@
 /docs/CLEAN_ROOM.md     @manfriday
 /docs/DEPENDENCIES.md   @manfriday
 /AGENTS.md              @manfriday
+/docs/agents/           @manfriday
 /CLAUDE.md              @manfriday
 /.claude/               @manfriday
 /.github/               @manfriday
