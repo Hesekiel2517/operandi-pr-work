@@ -210,6 +210,11 @@ impl Operandi {
         if let Some(current) = self.history.current.take() {
             record = current;
         }
+        // Lines a core command ran as its parts (NG-353, UIC-227).
+        let cap = self.editor.history.settings.max_sub_commands;
+        for line in std::mem::take(&mut self.editor.history.ran_lines) {
+            record.push_sub(canonical_line(&line), cap);
+        }
         let failure = self.last_failure.take();
         match &failure {
             Some(message) => {

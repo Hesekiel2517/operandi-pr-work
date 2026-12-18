@@ -916,6 +916,169 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.graph.ngPortUnbind port:52"),
+    script("operandi.graph.add", Items, "Adds a node to a level: a new rig piece of a kind, or an item's reference node on a page (node graph 1.9, NG-170..175).")
+        .on_editor(
+            "Add a node, one undo step: kind makes a new piece (its key is the scene's next id, piece:<id>); target:item:<id> puts that item's node on page. along/across place it on page (x and y). Runs operandi.rig.modifierAdd and operandi.rig.schematicPlace as sub-commands.",
+            &[
+            jopt("level", "string", "The level: rig (the only one so far)."),
+            jopt("kind", "string", "A node kind (graph.kinds): math, expression, blend, clamp, switch."),
+            jopt("target", "string", "The item a reference node shows: item:<id>."),
+            jopt("page", "string", "The page to put it on: its name, rig/<name> or its id."),
+            jopt("along", "number", "Its x on the page."),
+            jopt("across", "number", "Its y on the page."),
+            jopt("name", "string", "Not supported on rig nodes yet."),
+            ],
+            crate::rigging::graph_edit::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.add kind:math page:Arms along:320 across:80"),
+    script("operandi.graph.arrange", Items, "Arranges a page's nodes by data flow (node graph 1.9, NG-212).")
+        .on_editor(
+            "Arrange a page, or only nodes, one undo step (runs operandi.rig.schematicArrange). How the page is drawn comes as arguments: vertical, compact, safeZone.",
+            &[
+            jopt("level", "string", "The level: rig (the only one so far)."),
+            jreq("page", "string", "The page: its name, rig/<name> or its id."),
+            jopt("nodes", "string", "Only these nodes: {item:3,piece:7}."),
+            jopt("vertical", "boolean", "The flow runs top to bottom."),
+            jopt("compact", "boolean", "Space the nodes for their compact size."),
+            jopt("safeZone", "number", "The smallest gap between two nodes (default 24)."),
+            ],
+            crate::rigging::graph_edit::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.arrange page:Arms"),
+    script("operandi.graph.connect", Items, "Wires an output port to an input port, replacing the wire already in that input (node graph 1.9, NG-180..187).")
+        .on_editor(
+            "Wire from to to, one undo step, with the canvas's rules and refusals (graph.canConnect says the same). A wire already in the input is replaced. Runs the rig command the wire stands for as a sub-command.",
+            &[
+            jopt("level", "string", "The level: rig (the only one so far)."),
+            jreq("from", "string", "The output port, <node>.<port>: item:3.pos.X, piece:7.out."),
+            jreq("to", "string", "The input port, <node>.<port>: piece:7.a, item:12.rot.Y."),
+            ],
+            crate::rigging::graph_edit::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.connect from:item:3.pos.X to:piece:7.a"),
+    script("operandi.graph.delete", Items, "Deletes nodes as Delete does on the canvas: an item's node leaves the page, a piece, group or note is deleted (node graph 1.9, NG-200).")
+        .on_editor(
+            "Delete nodes, one undo step: an item's node leaves page with its wires and the item stays (give page); a rig piece is deleted with its wires; a group goes with what it holds; a note is deleted.",
+            &[
+            jopt("level", "string", "The level: rig (the only one so far)."),
+            jreq("nodes", "string", "Node keys: {item:3,piece:7}."),
+            jopt("page", "string", "The page the item nodes leave: its name, rig/<name> or its id."),
+            ],
+            crate::rigging::graph_edit::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.delete nodes:{piece:7} page:Arms"),
+    script("operandi.graph.disconnect", Items, "Removes the wire into an input port (node graph 1.9, NG-184).")
+        .on_editor(
+            "Remove the wire into to, one undo step (runs operandi.rig.unwire). A piece's own wires and kit drivers' wires are refused with the reason.",
+            &[
+            jopt("level", "string", "The level: rig (the only one so far)."),
+            jreq("to", "string", "The input port, <node>.<port>."),
+            ],
+            crate::rigging::graph_edit::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.disconnect to:piece:7.a"),
+    script("operandi.graph.pageAdd", Items, "Adds a page to a level (node graph 1.9, NG-154).")
+        .on_editor(
+            "Add an empty page, one undo step (runs operandi.rig.workspaceAdd).",
+            &[
+            jopt("level", "string", "The level: rig (the only one so far)."),
+            jopt("name", "string", "The name (default Workspace)."),
+            ],
+            crate::rigging::graph_edit::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.pageAdd name:Arms"),
+    script("operandi.graph.pageRemove", Items, "Removes a page; the scene keeps its items and pieces (node graph 1.9, NG-154).")
+        .on_editor(
+            "Remove a page, one undo step (runs operandi.rig.workspaceRemove).",
+            &[
+            jopt("level", "string", "The level: rig (the only one so far)."),
+            jreq("page", "string", "The page: its name, rig/<name> or its id."),
+            ],
+            crate::rigging::graph_edit::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.pageRemove page:Arms"),
+    script("operandi.graph.pageRename", Items, "Renames a page (node graph 1.9, NG-154).")
+        .on_editor(
+            "Rename a page, one undo step (runs operandi.rig.workspaceRename).",
+            &[
+            jopt("level", "string", "The level: rig (the only one so far)."),
+            jreq("page", "string", "The page: its name, rig/<name> or its id."),
+            jreq("name", "string", "The new name."),
+            ],
+            crate::rigging::graph_edit::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.pageRename page:Arms name:Legs"),
+    script("operandi.graph.place", Items, "Puts nodes at places on a page (node graph 1.9, NG-210).")
+        .on_editor(
+            "Place nodes on page, one undo step (runs operandi.rig.schematicPlace): one along (x) and one across (y) per node, in order; nodes not on the page come onto it.",
+            &[
+            jopt("level", "string", "The level: rig (the only one so far)."),
+            jreq("page", "string", "The page: its name, rig/<name> or its id."),
+            jreq("nodes", "string", "Node keys: {item:3,piece:7}."),
+            jreq("along", "string", "One x per node: {320,480}."),
+            jreq("across", "string", "One y per node: {80,80}."),
+            ],
+            crate::rigging::graph_edit::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.place page:Arms nodes:{item:3,piece:7} along:{0,240} across:{0,0}"),
+    script("operandi.graph.removeFromPage", Items, "Takes nodes off a page; the scene keeps them (node graph 1.9, NG-201).")
+        .on_editor(
+            "Take nodes off page, one undo step (runs operandi.rig.schematicRemove).",
+            &[
+            jopt("level", "string", "The level: rig (the only one so far)."),
+            jreq("page", "string", "The page: its name, rig/<name> or its id."),
+            jreq("nodes", "string", "Node keys: {item:3,piece:7}."),
+            ],
+            crate::rigging::graph_edit::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.removeFromPage page:Arms nodes:{item:3}"),
+    script("operandi.graph.set", Items, "Sets an input port's own value: an item channel, as Properties does (node graph 1.9, NG-24, NG-220).")
+        .on_editor(
+            "Set the own value of port, one undo step (runs operandi.channel.setValues, the same channel edit as Properties). Rig pieces' inputs have no own value.",
+            &[
+            jopt("level", "string", "The level: rig (the only one so far)."),
+            jreq("port", "string", "The port, <node>.<port>: item:3.pos.X."),
+            jreq("value", "number", "The value."),
+            ],
+            crate::rigging::graph_edit::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.set port:item:3.pos.X value:0.5"),
+    script("operandi.graph.setting", Items, "Changes a node setting: a Math node's operation, an Expression node's formula (node graph 1.9, NG-221).")
+        .on_editor(
+            "Change a node setting, one undo step (runs operandi.rig.modifierSet): name operation on a Math node, expression on an Expression node.",
+            &[
+            jopt("level", "string", "The level: rig (the only one so far)."),
+            jreq("node", "string", "The node, piece:<id>."),
+            jreq("name", "string", "operation or expression."),
+            jreq("value", "string", "The operation (add, multiply...) or the formula."),
+            ],
+            crate::rigging::graph_edit::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.setting node:piece:7 name:operation value:multiply"),
     script("operandi.graph.canConnect", Items, "Says whether an output port can be wired to an input port, and why not (node graph 1.9, NG-22, NG-34).")
         .on_editor(
             "Check a wire without making it: ok, the line the wire would run and the wire it would replace, or the reason, in the Schematic's own words (NG-403).",

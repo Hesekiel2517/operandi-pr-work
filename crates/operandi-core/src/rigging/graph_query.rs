@@ -27,7 +27,7 @@ pub const RIG: &str = "rig";
 const DEFAULT_PAGE: &str = "Workspace";
 
 /// The level argument: only `rig` so far. Absent means the rig.
-fn level_arg(a: &Args) -> Result<(), String> {
+pub(crate) fn level_arg(a: &Args) -> Result<(), String> {
     match a.get("level").and_then(Value::as_str).map(str::trim) {
         None | Some(RIG) => Ok(()),
         Some(other) => Err(format!(
@@ -43,7 +43,7 @@ fn page_address(name: &str) -> String {
 
 /// The page argument: a workspace id, its name, or `rig/<name>`; `None`
 /// when absent (the whole level, no layout).
-fn page_arg(e: &Editor, a: &Args) -> Result<Option<(PageId, String)>, String> {
+pub(crate) fn page_arg(e: &Editor, a: &Args) -> Result<Option<(PageId, String)>, String> {
     let text = match a.get("page") {
         None | Some(Value::Null) => return Ok(None),
         Some(Value::Number(n)) => n.to_string(),
@@ -74,7 +74,7 @@ fn port_address(node: &str, port: &str) -> String {
 }
 
 /// Splits `<node>.<port>` at the first dot after the key (NG-363).
-fn split_port(text: &str) -> Result<(&str, &str), String> {
+pub(crate) fn split_port(text: &str) -> Result<(&str, &str), String> {
     text.split_once('.')
         .filter(|(n, p)| !n.is_empty() && !p.is_empty())
         .ok_or_else(|| format!("A port is <node>.<port>, such as item:3.pos.X, not {text}"))
@@ -170,7 +170,7 @@ fn wires_json(model: &Schematic, keys: Option<&[String]>) -> Vec<Value> {
 }
 
 /// `nodes:` as a list of keys (NG-372).
-fn nodes_arg(a: &Args) -> Option<Vec<String>> {
+pub(crate) fn nodes_arg(a: &Args) -> Option<Vec<String>> {
     let text = a.get("nodes")?.as_str()?;
     let keys: Vec<String> = text
         .trim_matches(|c| c == '{' || c == '}')

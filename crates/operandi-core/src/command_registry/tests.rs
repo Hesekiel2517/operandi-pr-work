@@ -273,9 +273,10 @@ fn headless_entries_carry_their_arguments() {
     // operandi.graph.noteAdd / noteSet / noteRemove (node graph 1.8, notes).
     // operandi.graph.wireElbows (node graph 1.8, wire elbows).
     // operandi.graph.levels / query / kinds / types / canConnect (node graph 1.9a).
+    // Twelve operandi.graph.* edits: add, delete, connect... (node graph 1.9b).
     // operandi.statistics.move (vertex map order).
     // operandi.uv.straighten (Straighten UV edges).
-    assert_eq!(crate::command_exec::specs().count(), 627);
+    assert_eq!(crate::command_exec::specs().count(), 639);
 }
 
 #[test]

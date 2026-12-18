@@ -48,6 +48,8 @@ pub mod acs3_twist;
 pub mod character_rig;
 pub mod character_rig_commands;
 pub mod graph_connect;
+pub mod graph_delete;
+pub mod graph_edit;
 pub mod graph_group_arrange;
 pub mod graph_group_ports;
 pub mod graph_groups;

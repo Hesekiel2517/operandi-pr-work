@@ -1238,6 +1238,61 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `scope` (string): local or global.
 - **`operandi.graph.ngPortUnbind`** — Unbind the port, one undo step: its source and receiving instance go, and its giving instances stay with the inputs they fed, ready for ngPortBind. The source's wires to those inputs are removed separately.
   - `port` (integer, required): The port id.
+- **`operandi.graph.add`** — Add a node, one undo step: kind makes a new piece (its key is the scene's next id, piece:<id>); target:item:<id> puts that item's node on page. along/across place it on page (x and y). Runs operandi.rig.modifierAdd and operandi.rig.schematicPlace as sub-commands.
+  - `level` (string): The level: rig (the only one so far).
+  - `kind` (string): A node kind (graph.kinds): math, expression, blend, clamp, switch.
+  - `target` (string): The item a reference node shows: item:<id>.
+  - `page` (string): The page to put it on: its name, rig/<name> or its id.
+  - `along` (number): Its x on the page.
+  - `across` (number): Its y on the page.
+  - `name` (string): Not supported on rig nodes yet.
+- **`operandi.graph.arrange`** — Arrange a page, or only nodes, one undo step (runs operandi.rig.schematicArrange). How the page is drawn comes as arguments: vertical, compact, safeZone.
+  - `level` (string): The level: rig (the only one so far).
+  - `page` (string, required): The page: its name, rig/<name> or its id.
+  - `nodes` (string): Only these nodes: {item:3,piece:7}.
+  - `vertical` (boolean): The flow runs top to bottom.
+  - `compact` (boolean): Space the nodes for their compact size.
+  - `safeZone` (number): The smallest gap between two nodes (default 24).
+- **`operandi.graph.connect`** — Wire from to to, one undo step, with the canvas's rules and refusals (graph.canConnect says the same). A wire already in the input is replaced. Runs the rig command the wire stands for as a sub-command.
+  - `level` (string): The level: rig (the only one so far).
+  - `from` (string, required): The output port, <node>.<port>: item:3.pos.X, piece:7.out.
+  - `to` (string, required): The input port, <node>.<port>: piece:7.a, item:12.rot.Y.
+- **`operandi.graph.delete`** — Delete nodes, one undo step: an item's node leaves page with its wires and the item stays (give page); a rig piece is deleted with its wires; a group goes with what it holds; a note is deleted.
+  - `level` (string): The level: rig (the only one so far).
+  - `nodes` (string, required): Node keys: {item:3,piece:7}.
+  - `page` (string): The page the item nodes leave: its name, rig/<name> or its id.
+- **`operandi.graph.disconnect`** — Remove the wire into to, one undo step (runs operandi.rig.unwire). A piece's own wires and kit drivers' wires are refused with the reason.
+  - `level` (string): The level: rig (the only one so far).
+  - `to` (string, required): The input port, <node>.<port>.
+- **`operandi.graph.pageAdd`** — Add an empty page, one undo step (runs operandi.rig.workspaceAdd).
+  - `level` (string): The level: rig (the only one so far).
+  - `name` (string): The name (default Workspace).
+- **`operandi.graph.pageRemove`** — Remove a page, one undo step (runs operandi.rig.workspaceRemove).
+  - `level` (string): The level: rig (the only one so far).
+  - `page` (string, required): The page: its name, rig/<name> or its id.
+- **`operandi.graph.pageRename`** — Rename a page, one undo step (runs operandi.rig.workspaceRename).
+  - `level` (string): The level: rig (the only one so far).
+  - `page` (string, required): The page: its name, rig/<name> or its id.
+  - `name` (string, required): The new name.
+- **`operandi.graph.place`** — Place nodes on page, one undo step (runs operandi.rig.schematicPlace): one along (x) and one across (y) per node, in order; nodes not on the page come onto it.
+  - `level` (string): The level: rig (the only one so far).
+  - `page` (string, required): The page: its name, rig/<name> or its id.
+  - `nodes` (string, required): Node keys: {item:3,piece:7}.
+  - `along` (string, required): One x per node: {320,480}.
+  - `across` (string, required): One y per node: {80,80}.
+- **`operandi.graph.removeFromPage`** — Take nodes off page, one undo step (runs operandi.rig.schematicRemove).
+  - `level` (string): The level: rig (the only one so far).
+  - `page` (string, required): The page: its name, rig/<name> or its id.
+  - `nodes` (string, required): Node keys: {item:3,piece:7}.
+- **`operandi.graph.set`** — Set the own value of port, one undo step (runs operandi.channel.setValues, the same channel edit as Properties). Rig pieces' inputs have no own value.
+  - `level` (string): The level: rig (the only one so far).
+  - `port` (string, required): The port, <node>.<port>: item:3.pos.X.
+  - `value` (number, required): The value.
+- **`operandi.graph.setting`** — Change a node setting, one undo step (runs operandi.rig.modifierSet): name operation on a Math node, expression on an Expression node.
+  - `level` (string): The level: rig (the only one so far).
+  - `node` (string, required): The node, piece:<id>.
+  - `name` (string, required): operation or expression.
+  - `value` (string, required): The operation (add, multiply...) or the formula.
 - **`operandi.graph.canConnect`** — Check a wire without making it: ok, the line the wire would run and the wire it would replace, or the reason, in the Schematic's own words (NG-403).
   - `level` (string): The level: rig (the only one so far).
   - `from` (string, required): The output port, <node>.<port>: item:3.pos.X, piece:7.out.

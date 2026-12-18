@@ -196,6 +196,20 @@ Scripts, macros and the MCP bridge can read the node graph without opening it. T
 
 A port is written `<node>.<port>`, such as `item:3.pos.X`.
 
+## Edit the graph from a script
+
+The same scripts can change the graph. Each of these commands is one undo step, named after it, and the Command History shows the rig commands it ran under it. A command that can't do what it's asked changes nothing and says why, in the same words the Schematic uses.
+
+- `operandi.graph.add kind:math page:Main along:320 across:80` adds a node: a new Math, Expression, Linear Blend, Clamp or Switch node (`kind:`), or an item's node on a page (`target:item:3`). `along` and `across` are its place on the page, left to right and top to bottom. A new node's key is `piece:` followed by the scene's next id.
+- `operandi.graph.connect from:item:3.pos.X to:piece:7.A` draws a wire. A wire already in that input is replaced, as when you drop a wire there. `operandi.graph.disconnect to:piece:7.A` removes the wire into an input.
+- `operandi.graph.set port:item:3.pos.Z value:0.5` gives an item's channel its value, the same edit as typing it in Properties.
+- `operandi.graph.setting node:piece:7 name:operation value:multiply` changes a Math node's operation; `name:expression` changes an Expression node's formula.
+- `operandi.graph.delete nodes:{item:3,piece:7} page:Main` does what Delete does on the canvas: an item's node leaves the page with its wires and the item stays in the scene; a rig node, group or note is deleted.
+- `operandi.graph.place page:Main nodes:{item:3,piece:7} along:{0,240} across:{0,0}` puts nodes at places; `operandi.graph.removeFromPage` takes nodes off a page; `operandi.graph.arrange page:Main` arranges it (add `vertical:true` or `compact:true` to arrange it as the Schematic shows it).
+- `operandi.graph.pageAdd name:Arms`, `operandi.graph.pageRename page:Arms name:Legs` and `operandi.graph.pageRemove page:Legs` manage pages.
+
+The older `operandi.rig.*` commands keep working.
+
 ## Scenes from other apps
 
 Opening an LXO scene brings its schematic pages along: each workspace with its name and order, and each node at its place. Backdrops, notes and elbows aren't shown yet; the import report counts them.
