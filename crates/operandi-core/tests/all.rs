@@ -441,6 +441,8 @@ mod gradient;
 mod graph_groups;
 #[path = "graph_ports.rs"]
 mod graph_ports;
+#[path = "graph_query.rs"]
+mod graph_query;
 #[path = "group_locators.rs"]
 mod group_locators;
 #[path = "group_material_extras.rs"]

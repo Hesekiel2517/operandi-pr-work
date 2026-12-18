@@ -1986,6 +1986,9 @@ pub fn answer(e: &Editor, given: &str, given_args: &Map<String, Value>) -> Optio
     if let Some(answer) = crate::rigging::graph_ports::answer(e, &name, &a) {
         return Some(answer);
     }
+    if let Some(answer) = crate::rigging::graph_query::answer(e, &name, &a) {
+        return Some(answer);
+    }
     if let Some(answer) = crate::schematic_pages::answer(e, &name, &a) {
         return Some(answer);
     }

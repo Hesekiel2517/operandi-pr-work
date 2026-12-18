@@ -916,6 +916,64 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.graph.ngPortUnbind port:52"),
+    script("operandi.graph.canConnect", Items, "Says whether an output port can be wired to an input port, and why not (node graph 1.9, NG-22, NG-34).")
+        .on_editor(
+            "Check a wire without making it: ok, the line the wire would run and the wire it would replace, or the reason, in the Schematic's own words (NG-403).",
+            &[
+            jopt("level", "string", "The level: rig (the only one so far)."),
+            jreq("from", "string", "The output port, <node>.<port>: item:3.pos.X, piece:7.out."),
+            jreq("to", "string", "The input port, <node>.<port>: piece:7.a, item:12.rot.Y."),
+            ],
+            crate::rigging::graph_query::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.graph.canConnect from:item:3.pos.X to:piece:7.a"),
+    script("operandi.graph.kinds", Items, "Reads the kinds of node a level's Add menu makes, with their ports and types, as JSON (node graph 1.9, NG-170).")
+        .on_editor(
+            "Read the kinds of node the Add menu makes on the level: kind, name, and the inputs and outputs a new one has, with their types.",
+            &[jopt("level", "string", "The level: rig (the only one so far).")],
+            crate::rigging::graph_query::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.graph.kinds level:rig"),
+    script("operandi.graph.levels", Items, "Reads the node graph levels and their pages as JSON (node graph 1.9, NG-50).")
+        .on_editor(
+            "Read the levels on the node graph model (rig so far) with their pages, as rig/<page name>.",
+            &[],
+            crate::rigging::graph_query::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.graph.levels"),
+    script("operandi.graph.query", Items, "Reads a level's nodes, ports, wires, groups and stubs as JSON, built from what the canvas draws (node graph 1.9, NG-370..373).")
+        .on_editor(
+            "Read the level: nodes (key, kind, name, target, state, inputs and outputs with type and channel, parent group, and with a page its layout), wires (from and to ports, locked), groups, nodegraph ports, and with a page its stubs. Without a page, every node of the level and no layout.",
+            &[
+            jopt("level", "string", "The level: rig (the only one so far)."),
+            jopt("page", "string", "The page: a workspace id, its name, or rig/<name>."),
+            jopt("nodes", "string", "Only these nodes and their wires: keys, comma-separated."),
+            ],
+            crate::rigging::graph_query::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.graph.query level:rig page:rig/Workspace"),
+    script("operandi.graph.types", Items, "Reads the node graph's port types, their components and what each connects to, as JSON (node graph 1.9, NG-21).")
+        .on_editor(
+            "Read every port type: its name, whether it carries data, its components, and the types it connects to.",
+            &[jopt("level", "string", "The level: rig (the only one so far).")],
+            crate::rigging::graph_query::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.graph.types"),
     script("operandi.graph.ngPorts", Items, "Reads the rig level's nodegraph ports as JSON (node graph, NG-64).")
         .on_editor(
             "Read the nodegraph ports: id, name, global, source node and channel, and instances (workspace, x, y, receiving).",

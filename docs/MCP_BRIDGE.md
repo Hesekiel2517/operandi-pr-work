@@ -1238,6 +1238,19 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `scope` (string): local or global.
 - **`operandi.graph.ngPortUnbind`** — Unbind the port, one undo step: its source and receiving instance go, and its giving instances stay with the inputs they fed, ready for ngPortBind. The source's wires to those inputs are removed separately.
   - `port` (integer, required): The port id.
+- **`operandi.graph.canConnect`** — Check a wire without making it: ok, the line the wire would run and the wire it would replace, or the reason, in the Schematic's own words (NG-403).
+  - `level` (string): The level: rig (the only one so far).
+  - `from` (string, required): The output port, <node>.<port>: item:3.pos.X, piece:7.out.
+  - `to` (string, required): The input port, <node>.<port>: piece:7.a, item:12.rot.Y.
+- **`operandi.graph.kinds`** — Read the kinds of node the Add menu makes on the level: kind, name, and the inputs and outputs a new one has, with their types.
+  - `level` (string): The level: rig (the only one so far).
+- **`operandi.graph.levels`** — Read the levels on the node graph model (rig so far) with their pages, as rig/<page name>. No arguments.
+- **`operandi.graph.query`** — Read the level: nodes (key, kind, name, target, state, inputs and outputs with type and channel, parent group, and with a page its layout), wires (from and to ports, locked), groups, nodegraph ports, and with a page its stubs. Without a page, every node of the level and no layout.
+  - `level` (string): The level: rig (the only one so far).
+  - `page` (string): The page: a workspace id, its name, or rig/<name>.
+  - `nodes` (string): Only these nodes and their wires: keys, comma-separated.
+- **`operandi.graph.types`** — Read every port type: its name, whether it carries data, its components, and the types it connects to.
+  - `level` (string): The level: rig (the only one so far).
 - **`operandi.graph.ngPorts`** — Read the nodegraph ports: id, name, global, source node and channel, and instances (workspace, x, y, receiving). No arguments.
 - **`operandi.rig.schematicPlace`** — Place nodes on a workspace, one undo step: place puts each key at x/y (moving it if it is there already, marked as moved by hand unless pinned:false); nodes adds keys not on the page yet, arranged together below what is there (SC-60). Never changes the items or pieces.
   - `workspace` (integer, required): The workspace id.

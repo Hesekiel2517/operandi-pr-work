@@ -184,6 +184,18 @@ A group gathers several nodes in a frame so a big rig reads in parts. Grouping o
 
   To take a node off the page but keep its wires, right-click it and choose **Remove from Page**.
 
+## Read the graph from a script
+
+Scripts, macros and the MCP bridge can read the node graph without opening it. These commands only read: they change nothing and add no undo step.
+
+- `operandi.graph.levels` lists the node graph levels and their pages, written `rig/<page name>`. The rig is the only level for now; materials, mesh stacks and tool presets join later.
+- `operandi.graph.query` returns the level's nodes, their ports with each port's type and channel, the wires and the groups. Give `page:` (an id, a name or `rig/<name>`) to also get where each node sits and which ports lead to other pages, and `nodes:` to read only some nodes and their wires.
+- `operandi.graph.kinds` lists what the Add menu makes, with the ports a new one has.
+- `operandi.graph.types` lists the port types, their parts and what each connects to.
+- `operandi.graph.canConnect from:item:3.pos.X to:piece:7.A` says whether that wire can be made: the command it would run and any wire it would replace, or the same reason the Schematic gives when you drop it there.
+
+A port is written `<node>.<port>`, such as `item:3.pos.X`.
+
 ## Scenes from other apps
 
 Opening an LXO scene brings its schematic pages along: each workspace with its name and order, and each node at its place. Backdrops, notes and elbows aren't shown yet; the import report counts them.
