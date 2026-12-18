@@ -3,8 +3,9 @@
 //! `kinds`, `types` and `canConnect`. All quiet: they read the scene and
 //! change nothing.
 //!
-//! The rig level (`rig`) is the only level on the graph model so far; the
-//! material, mesh and tool levels join in steps 3 to 5 and are refused
+//! The rig level (`rig`) and the material levels (`material:<group id>`,
+//! answered by `nodes::material_graph_query`, #1398) are on the graph
+//! model; the mesh and tool levels join in steps 4 and 5 and are refused
 //! with that reason until then. The query is built from the same page
 //! view the Schematic draws from (`schematic_pages::page_with_drivers`),
 //! so a script sees what the user sees (NG-370).
@@ -34,7 +35,7 @@ pub(crate) fn level_arg(a: &Args) -> Result<(), String> {
     match a.get("level").and_then(Value::as_str).map(str::trim) {
         None | Some(RIG) => Ok(()),
         Some(other) => Err(format!(
-            "Level {other} isn't on the node graph model yet: only rig is (materials, mesh stacks and tool presets join later)"
+            "Level {other} isn't on the node graph model yet: only rig and material:<group id> are (mesh stacks and tool presets join later)"
         )),
     }
 }
@@ -308,6 +309,7 @@ fn levels(e: &Editor) -> Value {
         pages.push(page_address(DEFAULT_PAGE));
     }
     let mut out = vec![json!({ "level": RIG, "domain": "rigging", "name": "Rig", "pages": pages })];
+    out.extend(crate::nodes::material_graph_query::levels(e));
     // Plan 4.1: one level per mesh item with a Mesh Stack (NG-360).
     for (item, name) in stack_level::levels(e) {
         let level = stack_level::address(item);
@@ -492,13 +494,23 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String, String>
                 .and_then(|v| serde_json::to_string(&v).map_err(|e| e.to_string())),
         );
     }
-    let value = match name {
-        "operandi.graph.levels" => Ok(levels(e)),
-        "operandi.graph.query" => by_key(e, a, query),
-        "operandi.graph.kinds" => kinds(a),
-        "operandi.graph.types" => types(a),
-        "operandi.graph.canConnect" => by_key(e, a, can_connect),
-        _ => return None,
+    let material = crate::nodes::material_graph_query::answer(e, name, a);
+    let value = match (name, material) {
+        (_, Some(value)) => value,
+        // Port types are the same on every level (NG-21).
+        ("operandi.graph.types", None)
+            if crate::nodes::material_graph_query::level_group(e, a).is_some() =>
+        {
+            types(&Args::new())
+        }
+        _ => match name {
+            "operandi.graph.levels" => Ok(levels(e)),
+            "operandi.graph.query" => by_key(e, a, query),
+            "operandi.graph.kinds" => kinds(a),
+            "operandi.graph.types" => types(a),
+            "operandi.graph.canConnect" => by_key(e, a, can_connect),
+            _ => return None,
+        },
     };
     Some(value.and_then(|v| serde_json::to_string(&v).map_err(|e| e.to_string())))
 }

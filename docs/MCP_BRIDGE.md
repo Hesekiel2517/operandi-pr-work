@@ -2363,6 +2363,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `type` (string): Its output type, e.g. color3 (the default) or float.
   - `x` (number): Canvas x.
   - `y` (number): Canvas y.
+- **`operandi.nodes.addToPage`** — Put boxes taken off a Material Group's board back on its page.
+  - `group` (integer, required): The Material Group's layer id.
+  - `node` (string, required): Box names or node graph keys (free:Noise), comma-separated.
 - **`operandi.nodes.connect`** — Wire a free node into <node>.<input> or layer:<id>.<channel>; the input's own value is kept but stops applying.
   - `group` (integer, required): The Material Group's layer id.
   - `from` (string, required): The free node.
@@ -2382,6 +2385,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `node` (string, required): The box.
   - `x` (number, required): Canvas x.
   - `y` (number, required): Canvas y.
+- **`operandi.nodes.removeFromPage`** — Take boxes off a Material Group's board page; renders don't change.
+  - `group` (integer, required): The Material Group's layer id.
+  - `node` (string, required): Box names or node graph keys (free:Noise), comma-separated.
 - **`operandi.nodes.setValue`** — Set a free node's input value (a number, or comma-separated numbers).
   - `group` (integer, required): The Material Group's layer id.
   - `node` (string, required): The free node.
