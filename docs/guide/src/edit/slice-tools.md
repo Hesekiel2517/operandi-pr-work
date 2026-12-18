@@ -82,6 +82,8 @@ With **Multi Slice** on, press and drag along the edge to place a new
 endpoint. The dashed line follows the endpoint as you drag. Release to
 add the point and cut the edges the line crosses. If you release at a
 corner, you can continue the cut across any polygon that meets there.
+Hold **Shift** while placing the first point of another cut. This keeps
+the previous cut and starts a new path with the same tool settings.
 
 ### Edge Slice properties
 

@@ -462,6 +462,14 @@ impl Operandi {
         r: Rect,
         mods: Modifiers,
     ) -> Option<SliceDrag> {
+        if mods.shift && p.slice.edge_slice.multi_slice && !p.slice.edge_slice.points.is_empty() {
+            // Keep the completed path and start from its resulting mesh.
+            // UIC-161: use the normal tool commands and remembered options.
+            if !self.run_ok(Command::Drop) || !self.run_ok(Command::Activate(Tool::EdgeSlice)) {
+                return None;
+            }
+            p = self.slice_params()?;
+        }
         let o = &p.slice.edge_slice;
         // A press on a placed point: the first one closes the loop; any
         // point can be dragged along its edge.
@@ -1031,7 +1039,7 @@ impl Operandi {
             }
             at
         } else {
-            hover.filter(|&h| r.contains(h))
+            hover.filter(|&h| r.contains(h) && !painter.ctx().input(|i| i.modifiers.shift))
         };
         if let (Some(last), Some(target)) = (last, target) {
             painter.extend(egui::Shape::dashed_line(

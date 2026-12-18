@@ -421,6 +421,47 @@ fn edge_slice_multi_slice_cuts_across_polygons() {
 }
 
 #[test]
+fn edge_slice_multi_slice_shift_starts_a_new_cut() {
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = grid_app(&ctx);
+    a.activate(Tool::EdgeSlice);
+    let mut p = a.slice_params().unwrap();
+    p.slice.edge_slice.multi_slice = true;
+    assert!(a.slice_publish(p));
+    draw(&mut a, &ctx, size, vec![]);
+
+    let first = screen(&a, DVec3::new(0.5, 0., 0.));
+    let second = screen(&a, DVec3::new(0.5, 0., 1.));
+    click(&mut a, &ctx, size, first, Modifiers::NONE);
+    click(&mut a, &ctx, size, second, Modifiers::NONE);
+    assert_eq!(faces(&a), 5, "{}", a.status);
+    let first_cut = a.editor.scene.active().unwrap().mesh.clone();
+
+    let start = screen(&a, DVec3::new(1.5, 0., 0.));
+    click(&mut a, &ctx, size, start, Modifiers::SHIFT);
+    // Placing the new start splits its edge, but joins it to nothing yet.
+    assert_eq!(faces(&a), 5, "{}", a.status);
+    assert_eq!(
+        a.editor.scene.active().unwrap().mesh.vertices.len(),
+        first_cut.vertices.len() + 1
+    );
+    let p = a.slice_params().unwrap();
+    assert!(p.slice.edge_slice.multi_slice);
+    assert_eq!(p.slice.edge_slice.points.len(), 1);
+
+    let end = screen(&a, DVec3::new(1.5, 0., 1.));
+    click(&mut a, &ctx, size, end, Modifiers::NONE);
+    assert_eq!(faces(&a), 6, "{}", a.status);
+    assert_eq!(live_tool(&a), Some(Tool::EdgeSlice));
+    a.run(Command::Drop);
+    a.run(Command::Undo);
+    assert_eq!(a.editor.scene.active().unwrap().mesh, first_cut);
+    a.run(Command::Undo);
+    assert_eq!(faces(&a), 4);
+}
+
+#[test]
 fn edge_slice_multi_slice_continues_from_a_welded_corner() {
     let ctx = Context::default();
     let size = vec2(1440., 900.);
