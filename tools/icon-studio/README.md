@@ -143,6 +143,12 @@ operandi-icon-studio render <icon.opscene | folder>... --out <folder>
 The Polygon icons use the same transparent renders in both theme folders.
 The button fill shows activation. Gold marks the selected source, ice blue
 marks generated geometry and ivory picks out points and direction arrows.
+The medium wireframe is geometry in the icon scenes. At 32 px, each of
+two adjoining faces contributes a 0.425 px strip of Ink for a 0.85 px edge.
+Use silver for exposed edges between points on a dark panel. Keep arrows
+and point markers clear. Leave out hidden edges and triangulation used
+only to render curved surfaces.
+
 Polygon Pen and Smart Inset have dedicated art. The other shared icons also
 appear on controls using the same icon elsewhere.
 
