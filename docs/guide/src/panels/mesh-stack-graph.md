@@ -85,6 +85,25 @@ joins two ports of the same type:
 - **Go into another mesh:** double-click a linked mesh's node (or the
   go-in mark) to show that mesh's own stack.
 
+## Baking steps into the Base Mesh
+
+Right-click a step for its menu:
+
+- **Freeze** bakes that step and every step below it into the Base
+  Mesh: they become plain geometry and leave the stack. The steps above
+  it stay live and now start from the baked mesh. It's one undo step,
+  and the same as **Freeze** in the Mesh Stack panel's row menu.
+- **Duplicate and Freeze** makes a new mesh item with those steps
+  baked, and leaves this one as it is.
+- **Delete** deletes the step.
+
+Right-click **Result** and pick **Freeze All** to bake the whole stack:
+the mesh keeps its shape with no steps left. A step that failed can't be
+frozen; the status line says why.
+
+Right-clicking a linked mesh offers **Go In** and **Unlink**; a
+selection or falloff node offers **Unlink**.
+
 A step can't read another step of its own stack: the list couldn't show
 that branch, so the wire is refused. Wire in another mesh item instead.
 A wire between two different types is refused too, and the status line

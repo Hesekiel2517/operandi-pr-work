@@ -13,7 +13,9 @@
 //!   step, as in the list (NG-287); click Base Mesh for its row;
 //! - Delete deletes the selected steps, or unlinks the selected items;
 //! - double-click a linked item that has a stack to go into its level
-//!   (NG-153); the breadcrumb or the go-out key comes back.
+//!   (NG-153); the breadcrumb or the go-out key comes back;
+//! - right-click a step to Freeze it into the Base Mesh (NG-288,
+//!   `stack_menu.rs`).
 //!
 //! Layout is worked out, not saved (*provisional*: page 05 keeps the stack
 //! order as the only order; saved places come with the layout work).
@@ -62,7 +64,10 @@ pub(crate) struct StackLevel {
     canvas: CanvasState,
     view: CanvasView,
     /// Selected nodes, by key (`op:5`, `item:9`).
-    selected: BTreeSet<String>,
+    pub(super) selected: BTreeSet<String>,
+    /// The open right-click menu: the node under it (None on the
+    /// background) and where it opened, on screen (NG-288).
+    pub(super) menu: Option<(Option<String>, Pos2)>,
 }
 
 impl StackLevel {
@@ -358,6 +363,8 @@ impl Operandi {
             self.stack_event(&g, &level, item, event, &mut lines);
             self.stack_run(lines);
         }
+        let lines = self.stack_menu(ui, &g, &level, item);
+        self.stack_run(lines);
     }
 
     /// Runs one gesture's lines as one undo step (a linked wire moved to
@@ -452,6 +459,9 @@ impl Operandi {
                     ));
                     self.schematic.stack.selected.clear();
                 }
+            }
+            CanvasEvent::ContextMenu { hits, screen, .. } => {
+                self.schematic.stack.menu = Some((hits.node.map(|n| n.0), screen));
             }
             _ => {}
         }

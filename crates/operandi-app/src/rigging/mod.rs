@@ -87,3 +87,4 @@ pub(crate) mod skeleton_tool_ui;
 pub(crate) mod stack_canvas;
 #[cfg(test)]
 pub(crate) mod stack_canvas_tests;
+mod stack_menu;

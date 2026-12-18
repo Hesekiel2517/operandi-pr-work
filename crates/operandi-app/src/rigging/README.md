@@ -18,6 +18,9 @@ tab and the Schematic window. Core is
   on the Schematic panel, drawn on the shared node canvas from core's
   `stack_level` (node graph plan 4.1) with the Schematic's style; edits
   run `operandi.graph.*` lines.
+- `stack_menu.rs`: the stack level's right-click menu (Freeze into the
+  Base Mesh, NG-288; Go In, Unlink, Delete), running the Mesh Stack
+  list's own lines.
 - `character_rig_ui.rs`: Auto Rig in the view.
 - `bind_dialog_ui.rs`, `influence_dialog_ui.rs`,
   `rig_user_channels_ui.rs`, `muscle_live_ui.rs`.
