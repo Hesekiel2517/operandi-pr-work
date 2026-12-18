@@ -5,6 +5,12 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Live play keeps up with a running simulation: the playhead moves on
+  as soon as each frame is simulated instead of holding until the whole
+  range is done. The simulation worker now lets the window read between
+  frames.
+- Playblast records particles and material points; it left them out
+  with the view's overlays.
 - MCP `scene_info` now gives each item's world bounds (`bounds`: min,
   max and size in metres, a Reference item's whole file included), so an
   agent can check where a part is without reading every point. It also
