@@ -14,6 +14,9 @@
 //!   be shaped a `falloff` input, each an array (NG-31a) wired from
 //!   **selection item** (`sel:<id>`) and **falloff item** (`falloff:<id>`)
 //!   nodes, bottom row first (NG-283, NG-284; plan 4.2, #1404);
+//! - a tool pipe step (Symmetry, Set Work Plane) stays on the chain and
+//!   has a **reach band** up to the next step of its kind, naming the
+//!   steps that use what it sets (NG-285; plan 4.3, #1405);
 //! - a step turned off is a disabled node; a failed one is broken, with
 //!   its reason (NG-286, page 05's Failure row).
 //!
@@ -184,6 +187,18 @@ pub struct StackWire {
     pub to_port: String,
 }
 
+/// A tool pipe step's reach (NG-285): from its node along the chain up
+/// to `until`, the next step of its kind (or Result), which replaces it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StackBand {
+    /// `symmetry` or `workPlane`.
+    pub kind: &'static str,
+    pub from: String,
+    pub until: String,
+    /// The steps in between that use what it sets.
+    pub reaches: Vec<String>,
+}
+
 /// A stack level: nodes in chain order (Base Mesh, steps, Result), then
 /// the linked items, selection items and falloff items.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -191,6 +206,7 @@ pub struct StackGraph {
     pub item: u64,
     pub nodes: Vec<StackNode>,
     pub wires: Vec<StackWire>,
+    pub bands: Vec<StackBand>,
 }
 
 /// The items mesh items with a Mesh Stack: the stack levels.
@@ -314,7 +330,42 @@ pub fn build(e: &Editor, item: u64) -> Result<StackGraph, String> {
         .push(chain_node(RESULT, "Result", "result", true, false));
     g.wires.push(chain_wire(&previous, RESULT));
     refs.add_nodes(e, &mut g);
+    g.bands = bands(&stack.ops);
     Ok(g)
+}
+
+/// The reach bands of the tool pipe steps in `ops` (NG-285). A step
+/// turned off sets nothing, so it has no band and replaces nothing.
+fn bands(ops: &[MeshOp]) -> Vec<StackBand> {
+    use crate::meshops::meshop_tool_pipe::{SYMMETRY_ID, WORK_PLANE_ID, reaches};
+    let mut out = Vec::new();
+    for (i, op) in ops.iter().enumerate() {
+        let pipe = op.kind.type_id();
+        let kind = match pipe {
+            SYMMETRY_ID => "symmetry",
+            WORK_PLANE_ID => "workPlane",
+            _ => continue,
+        };
+        if !op.enabled {
+            continue;
+        }
+        let later = &ops[i + 1..];
+        let end = later
+            .iter()
+            .position(|o| o.enabled && o.kind.type_id() == pipe)
+            .unwrap_or(later.len());
+        out.push(StackBand {
+            kind,
+            from: op_key(op.id),
+            until: later.get(end).map_or(RESULT.to_owned(), |o| op_key(o.id)),
+            reaches: later[..end]
+                .iter()
+                .filter(|o| o.enabled && reaches(pipe, &o.kind))
+                .map(|o| op_key(o.id))
+                .collect(),
+        });
+    }
+    out
 }
 
 /// The reference nodes a level needs, in first-use order.
@@ -510,7 +561,12 @@ impl StackGraph {
             .iter()
             .map(|w| json!({ "from": format!("{}.{}", w.from, w.from_port), "to": format!("{}.{}", w.to, w.to_port) }))
             .collect();
-        json!({ "level": address(self.item), "nodes": nodes, "wires": wires })
+        let bands: Vec<Value> = self
+            .bands
+            .iter()
+            .map(|b| json!({ "kind": b.kind, "from": b.from, "until": b.until, "reaches": b.reaches }))
+            .collect();
+        json!({ "level": address(self.item), "nodes": nodes, "wires": wires, "bands": bands })
     }
 }
 

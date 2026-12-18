@@ -31,6 +31,13 @@ back to the rig.
 - A step that reads other meshes (a Boolean's driver surface, the meshes
   Merge Meshes takes in) has an input for each, wired from that mesh's
   node above it.
+- **Symmetry** and **Set Work Plane** steps don't change the mesh: they
+  set something for the steps after them. They stay on the chain, with a
+  thin **reach band** under it running to the next step of the same kind
+  (or to Result), which takes over from there. A dot on the band marks
+  each step that uses the setting: steps with a selection for Symmetry,
+  shapes and primitives for Set Work Plane. A Symmetry or Work Plane step
+  that's turned off has no band.
 - A step that works on part of the mesh has a **selection** input, and a
   step that can be shaped has a **falloff** input. They're wired from the
   step's selection and falloff items, drawn below it, bottom row first.

@@ -463,3 +463,65 @@ fn ng283_ng284_a_selection_and_a_falloff_are_shared_by_wiring_them() {
     assert!(e.scene.selection_items.get(sel).is_some());
     assert!(e.scene.item(falloff).is_some());
 }
+
+// Node graph 4.3 (#1405): Symmetry and Work Plane keep their place on the
+// chain and show their reach (NG-285).
+
+const SYMMETRY: &str = "symmetry.tool.item";
+const WORK_PLANE: &str = "pmodel.workplane.item";
+
+fn bands(q: &Value) -> Vec<(String, String, String, Vec<String>)> {
+    q["bands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| {
+            (
+                b["kind"].as_str().unwrap().to_owned(),
+                b["from"].as_str().unwrap().to_owned(),
+                b["until"].as_str().unwrap().to_owned(),
+                b["reaches"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|s| s.as_str().unwrap().to_owned())
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn ng285_a_pipe_step_reaches_up_to_the_next_of_its_kind() {
+    // Cube, Symmetry, Bevel, Work Plane, Cube, Symmetry, Bevel.
+    let (mut e, id, ops) = stack(&[CUBE, SYMMETRY, BEVEL, WORK_PLANE, CUBE, SYMMETRY, BEVEL]);
+    let k = |i: usize| format!("op:{}", ops[i]);
+    let q = read(&mut e, &format!("operandi.graph.query level:stack:{id}"));
+    assert_eq!(
+        bands(&q),
+        vec![
+            // The first Symmetry reaches the Bevel until the next Symmetry.
+            ("symmetry".into(), k(1), k(5), vec![k(2)]),
+            // Work Plane reaches the Cube it places, up to the Result.
+            ("workPlane".into(), k(3), "result".into(), vec![k(4)]),
+            ("symmetry".into(), k(5), "result".into(), vec![k(6)]),
+        ]
+    );
+    // The pipe steps stay on the chain (NG-285).
+    assert!(wires(&q).contains(&(format!("{}.mesh", k(1)), format!("{}.mesh", k(2)))));
+}
+
+#[test]
+fn ng285_a_pipe_step_turned_off_has_no_band_and_replaces_nothing() {
+    let (mut e, id, ops) = stack(&[CUBE, SYMMETRY, BEVEL, SYMMETRY, BEVEL]);
+    ok(
+        &mut e,
+        &format!("deformer.enable deformer:op:{id}:{} enable:false", ops[3]),
+    );
+    let q = read(&mut e, &format!("operandi.graph.query level:stack:{id}"));
+    let k = |i: usize| format!("op:{}", ops[i]);
+    assert_eq!(
+        bands(&q),
+        vec![("symmetry".into(), k(1), "result".into(), vec![k(2), k(4)])]
+    );
+}

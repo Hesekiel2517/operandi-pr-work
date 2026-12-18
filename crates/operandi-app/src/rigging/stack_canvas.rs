@@ -19,7 +19,8 @@
 //! order as the only order; saved places come with the layout work).
 
 use super::schematic_canvas::{PresetNav, rig_style};
-use crate::node_canvas::canvas::{CanvasInput, show_fitting};
+use super::stack_bands::{BANDS_ROOM, chain_bottom, paint_bands};
+use crate::node_canvas::canvas::{CanvasInput, show_with_box_extras};
 use crate::node_canvas::events::{CanvasEvent, WireDrop};
 use crate::node_canvas::gesture::CanvasState;
 use crate::node_canvas::model::{
@@ -35,7 +36,7 @@ use operandi_core::stack_level::{self, MESH, StackGraph, StackNode, StackPort, S
 use std::collections::BTreeSet;
 
 /// A box's width, in page units.
-const BOX_W: f32 = 150.;
+pub(super) const BOX_W: f32 = 150.;
 /// The header's height, and each port row's, in page units.
 const HEADER_H: f32 = 24.;
 const ROW_H: f32 = 18.;
@@ -71,8 +72,10 @@ impl StackLevel {
 }
 
 /// Where each node sits: chain nodes along a row, linked meshes above the
-/// first step that reads them, selection and falloff items below it.
+/// first step that reads them, selection and falloff items below it,
+/// under the reach bands (NG-285).
 fn places(g: &StackGraph) -> Vec<Pos2> {
+    let below_top = chain_bottom(g) + BANDS_ROOM;
     let mut chain_x = 0.;
     let mut above: Vec<(f32, u32)> = Vec::new();
     let mut below: Vec<(f32, u32)> = Vec::new();
@@ -80,11 +83,8 @@ fn places(g: &StackGraph) -> Vec<Pos2> {
         .iter()
         .map(|n| {
             if matches!(n.role, "item" | "selection" | "falloff") {
-                let (rows, sign) = if n.role == "item" {
-                    (&mut above, -1.)
-                } else {
-                    (&mut below, 1.)
-                };
+                let item = n.role == "item";
+                let rows = if item { &mut above } else { &mut below };
                 let reader = g
                     .wires
                     .iter()
@@ -94,7 +94,12 @@ fn places(g: &StackGraph) -> Vec<Pos2> {
                 let x = reader as f32 * STEP_X - STEP_X * 0.5;
                 let row = rows.iter().filter(|(ax, _)| (*ax - x).abs() < 1.).count() as u32;
                 rows.push((x, row));
-                Pos2::new(x, sign * LINK_Y * (row + 1) as f32)
+                let y = if item {
+                    -LINK_Y * (row + 1) as f32
+                } else {
+                    below_top + LINK_Y * row as f32
+                };
+                Pos2::new(x, y)
             } else {
                 let at = Pos2::new(chain_x, 0.);
                 chain_x += STEP_X;
@@ -121,6 +126,11 @@ fn port(p: &StackPort, side: Side, row: usize, drag: PortDrag) -> Port {
         declared: true,
         ..Port::default()
     }
+}
+
+/// A node's box height, in page units: its header and a row per port.
+pub(super) fn box_height(n: &StackNode) -> f32 {
+    HEADER_H + ROW_H * n.inputs.len().max(n.outputs.len()).max(1) as f32
 }
 
 fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -> CanvasBox {
@@ -155,7 +165,6 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
             .enumerate()
             .map(|(i, p)| port(p, Side::Output, i, PortDrag::StartWire)),
     );
-    let rows = n.inputs.len().max(n.outputs.len()).max(1);
     let mut fill = visuals.widgets.noninteractive.bg_fill;
     let mut text = visuals.text_color();
     if n.broken.is_some() {
@@ -173,7 +182,7 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
     let opens = n.role == "item";
     CanvasBox {
         id: BoxId::new(&n.key),
-        rect: [at.x, at.y, BOX_W, HEADER_H + ROW_H * rows as f32],
+        rect: [at.x, at.y, BOX_W, box_height(n)],
         ports,
         hidden: false,
         title,
@@ -290,7 +299,15 @@ impl Operandi {
         };
         let state = &mut self.schematic.stack;
         let fit = (!state.view.fitted).then(|| fit_bounds(&model));
-        let out = show_fitting(ui, &mut state.canvas, &mut state.view, &input, fit);
+        let at = places(&g);
+        let out = show_with_box_extras(
+            ui,
+            &mut state.canvas,
+            &mut state.view,
+            &input,
+            fit,
+            &mut |_, frame| paint_bands(&frame, &g, &at),
+        );
         state.view.fitted = true;
         if let Some(key) = out.hover.node.as_ref()
             && let Some(n) = g.node(&key.0)
