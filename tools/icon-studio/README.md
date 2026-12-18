@@ -33,6 +33,12 @@ strokes `Curve Ice`, and control points `Ivory`. Both ice materials share a
 color but can be edited independently. Use the same artwork on normal and
 active buttons. The theme supplies the active background (UIC-23).
 
+Create → Edit, Merge, Align and Measure also use the satin studio.
+The two clipboard icons share a silhouette. Paste uses a down arrow and
+Paste Tool uses a pointer beside the new mesh. Merge and Unmerge reverse
+the arrows and change the gap between the cubes to stay distinct in grayscale.
+The sidebar uses the same artwork wherever these commands share an icon.
+
 `scripts/render-icons.sh` selects this rig for the filenames in its SATIN
 group. Add matching new icons there. It renders them without outlines and
 installs the same PNGs in both theme folders. A mixed run produces
