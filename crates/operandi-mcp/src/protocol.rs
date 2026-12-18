@@ -166,7 +166,7 @@ fn initialize(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": {"tools": {"listChanged": false}},
         "serverInfo": {"name": "operandi-mcp", "version": env!("CARGO_PKG_VERSION")},
-        "instructions": "Operandi modeling session (headless, or the running app when attached). Read state with scene_info and mesh_get; edit with select, selection_op, tool_run and command_run; every edit is one undo step."
+        "instructions": "Operandi modeling session (headless, or the running app when attached). Read state with scene_info and mesh_get; edit with select, selection_op, tool_run and command_run; every edit is one undo step. For work on many items (building, moving or checking dozens of parts), prefer one python_run script over many single calls: it reaches the same commands, is one undo step, and costs one round trip. In a big scene, read scene_info in parts (under, name, kind, within, brief, offset and limit)."
     })
 }
 
