@@ -135,10 +135,12 @@ impl Corners {
         self.list.extend_from_slice(list);
     }
 }
+#[derive(Clone)]
 enum Children {
     Leaf(std::ops::Range<usize>),
     Branch(usize, usize),
 }
+#[derive(Clone)]
 struct Node {
     bounds: Bounds,
     children: Children,
@@ -216,14 +218,32 @@ impl Place {
     }
 }
 /// One item's part of a surface.
+#[derive(Clone)]
 struct Placed {
     item: u64,
     part: std::sync::Arc<Part>,
     mesh_stamp: u64,
     /// `None`: the part is in world space.
     place: Option<Place>,
+    /// Where the part is without `step` (`None`: in world space).
+    kept: Option<glam::DMat4>,
+    /// What a moved Instancer carries it by (`Scene::carried`).
+    step: Option<glam::DMat4>,
 }
 impl Placed {
+    /// Carried by `step` instead; whether that is another place.
+    fn carry(&mut self, step: Option<glam::DMat4>) -> bool {
+        if self.step == step {
+            return false;
+        }
+        self.step = step;
+        let at = match (step, self.kept) {
+            (Some(step), kept) => Some(step * kept.unwrap_or(glam::DMat4::IDENTITY)),
+            (None, kept) => kept,
+        };
+        self.place = at.map(Place::at);
+        true
+    }
     /// A world ray as the part's triangles see it, and the least
     /// determinant a hit on them needs.
     fn ray(&self, o: DVec3, d: DVec3) -> (DVec3, DVec3, f64) {
@@ -313,12 +333,12 @@ impl SharedKey {
 /// last used it.
 type SharedPart = (SharedKey, std::sync::Arc<Part>, u64);
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Surface {
     /// Visible items' parts in scene order.
     parts: Vec<Placed>,
     /// Item id -> index in `parts`.
-    index: std::collections::HashMap<u64, usize>,
+    index: std::sync::Arc<std::collections::HashMap<u64, usize>>,
     /// A bounds tree over the parts (indices into `order`).
     nodes: Vec<Node>,
     /// Part indices, arranged for `nodes`' leaves.
@@ -426,7 +446,7 @@ impl SurfaceCache {
             .entry
             .borrow_mut()
             .iter_mut()
-            .any(|(picked, _)| picked.matches(scene));
+            .any(|(picked, _)| picked.same_items(scene));
         let mut seen = self.rollover_seen.borrow_mut();
         let still = seen.as_mut().is_some_and(|picked| picked.matches(scene));
         if !still {
@@ -457,6 +477,19 @@ impl SurfaceCache {
                 let hit = entry.remove(k);
                 let surface = hit.1.clone();
                 entry.insert(0, hit);
+                return surface;
+            }
+            // The same items with an Instancer moved: its copies' parts
+            // go along. Building them all again made the first pointer
+            // move after every drag wait (Leo, 2026-12-18).
+            if let Some(k) = entry
+                .iter_mut()
+                .position(|(picked, _)| picked.same_items(scene))
+            {
+                let (mut picked, mut surface) = entry.remove(k);
+                std::sync::Arc::make_mut(&mut surface).carry(&scene.carried);
+                picked.carried = scene.carried.clone();
+                entry.insert(0, (picked, surface.clone()));
                 return surface;
             }
         }
@@ -528,7 +561,7 @@ fn small_waiting<'a>(
         .iter()
         .filter(|item| item.visible && !display_hidden.contains(&item.id))
         .filter(|item| !operandi_core::subdivision::slot_has_smooth(&item.mesh))
-        .filter_map(|item| Some((item, scene.world_matrix(item.id).ok()?)))
+        .filter_map(|item| Some((item, scene.kept_world_matrix(item.id).ok()?)))
         .filter(|(item, matrix)| {
             !own_space(item, *matrix)
                 && !parts.get(&item.id).is_some_and(|had| {
@@ -907,15 +940,16 @@ impl Picked {
             carried: scene.carried.clone(),
         }
     }
-    /// Whether `scene` still shows these items. The same stamp answers
+    /// Whether `scene` still shows these items where they were.
+    fn matches(&mut self, scene: &Scene) -> bool {
+        self.carried.same_snapshot(&scene.carried) && self.same_items(scene)
+    }
+    /// `matches`, wherever a moved Instancer carries its copies. The same stamp answers
     /// at once (huge-scene B4: with 100,000 items, rebuilding the id map
     /// and comparing every item took milliseconds on each pointer move).
     /// Another stamp only says the items were reachable for a change:
     /// they are compared, and a match keeps the new stamp.
-    fn matches(&mut self, scene: &Scene) -> bool {
-        if !self.carried.same_snapshot(&scene.carried) {
-            return false;
-        }
+    fn same_items(&mut self, scene: &Scene) -> bool {
         if self.stamp == scene.items.stamp() {
             // Until workstream D's counters are trusted everywhere.
             debug_assert!(
@@ -1405,6 +1439,7 @@ impl Surface {
         mut part: impl FnMut(&operandi_core::Item, glam::DMat4) -> (std::sync::Arc<Part>, Option<Place>),
     ) -> Self {
         let mut out = Self::default();
+        let mut index = std::collections::HashMap::new();
         // CP-D01: items Display Visible hides aren't drawn, so they neither
         // pick nor hide what's behind them.
         let display_hidden = scene.display_hidden();
@@ -1413,7 +1448,7 @@ impl Surface {
             .iter()
             .filter(|item| item.visible && !display_hidden.contains(&item.id))
         {
-            let Ok(matrix) = scene.world_matrix(item.id) else {
+            let Ok(matrix) = scene.kept_world_matrix(item.id) else {
                 continue;
             };
             let (part, place) = part(item, matrix);
@@ -1424,9 +1459,11 @@ impl Surface {
                 item: item.id,
                 part,
                 mesh_stamp: item.mesh.stamp(),
+                kept: place.as_ref().map(|at| at.to_world),
                 place,
+                step: None,
             };
-            out.index.insert(item.id, out.parts.len());
+            index.insert(item.id, out.parts.len());
             out.bounds.push(placed.bounds());
             out.parts.push(placed);
         }
@@ -1438,7 +1475,33 @@ impl Surface {
         if !out.order.is_empty() {
             out.build_tree(0, out.order.len());
         }
+        out.index = std::sync::Arc::new(index);
+        out.carry(&scene.carried);
         out
+    }
+    /// Puts the parts of items a moved Instancer carries where `carried`
+    /// says. The tree keeps its shape and only its boxes are fitted again.
+    fn carry(&mut self, carried: &operandi_core::replica_carry::Carried) {
+        let mut moved = false;
+        for (placed, bounds) in self.parts.iter_mut().zip(&mut self.bounds) {
+            if placed.carry(carried.of(placed.item)) {
+                *bounds = placed.bounds();
+                moved = true;
+            }
+        }
+        if !moved {
+            return;
+        }
+        // Children come after their parents.
+        for k in (0..self.nodes.len()).rev() {
+            let bounds = match &self.nodes[k].children {
+                Children::Leaf(range) => self.order[range.clone()]
+                    .iter()
+                    .fold(Bounds::empty(), |b, &part| b.include(self.bounds[part])),
+                Children::Branch(a, b) => self.nodes[*a].bounds.include(self.nodes[*b].bounds),
+            };
+            self.nodes[k].bounds = bounds;
+        }
     }
     fn build_tree(&mut self, start: usize, end: usize) -> usize {
         let bounds = self.order[start..end]

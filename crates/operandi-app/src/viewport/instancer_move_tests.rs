@@ -247,3 +247,33 @@ fn a_hovered_copy_marks_its_instancer() {
         assert!(marked.len() > 150, "{copies:?}: {}", marked.len());
     }
 }
+
+/// The first pointer move after the Instancer moved builds no picking
+/// part again: the copies' kept ones go along, and a click finds each copy
+/// where it is now (Leo, 2026-12-18: navigating right after a move hung).
+#[test]
+fn picking_after_a_move_keeps_the_copies_parts() {
+    let Some(mut view) = View::new(ReplicatorDisplay::None) else {
+        return;
+    };
+    let _ = view.picture();
+    let r = view.app.viewport_rect;
+    let up = DVec3::new(0., 2.5, 0.);
+    let [old, new] = [DVec3::ZERO, up].map(|p| view.app.camera.project(p, r).unwrap().0);
+    let under = |view: &View, at| view.app.pick_replica_copy(at, r).map(|p| p.0);
+    // (The kept copies are one per process: a test beside this one can
+    // make them anew, so it gets a few tries.)
+    let quiet = (0..8).any(|_| {
+        view.transform().translation = DVec3::ZERO;
+        assert_eq!(under(&view, old), Some(view.rep));
+        assert_eq!(under(&view, new), None);
+        let before = view.app.surface_cache.part_builds();
+        view.transform().translation = up;
+        assert_eq!(under(&view, new), Some(view.rep), "where it is now");
+        assert_eq!(under(&view, old), None, "not where it was");
+        // A pointer move, then an orbit starts with no search at all.
+        let _ = view.picture_with(vec![egui::Event::PointerMoved(new)]);
+        view.app.surface_cache.part_builds() == before
+    });
+    assert!(quiet, "each move built the copies' picking parts again");
+}
