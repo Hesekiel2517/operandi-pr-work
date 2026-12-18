@@ -64,6 +64,10 @@ const MAX_LIQUID_J: f32 = 5.0;
 /// Principal stretches stay in here once a substep is folded in, so no
 /// point is crushed flat or pulled without bound.
 const STRETCH_RANGE: (f32, f32) = (0.1, 1.0e4);
+/// Grains squeezed further than this forget the rest. What a substep keeps,
+/// the next one pushes back out at once, so grains caught between a moving
+/// body and a wall would shoot away at many times the body's speed.
+const GRAIN_MIN_STRETCH: f32 = 0.6;
 /// Snow's plastic volume ratio stays in here, as with MLS-MPM.
 const SNOW_JP_RANGE: (f32, f32) = (0.6, 20.0);
 /// The reference's (λ + 2μ)/2μ stand-in in the cone test (its elasticity
@@ -162,10 +166,11 @@ pub(crate) fn settle(law: &Law, f: Matrix, plastic: f32, d: Matrix) -> (Matrix, 
         return (Matrix::IDENTITY, j);
     }
     let (u, s, v) = svd3((Matrix::IDENTITY + d) * f);
-    let s = s.clamp(
-        Vector::splat(STRETCH_RANGE.0),
-        Vector::splat(STRETCH_RANGE.1),
-    );
+    let smallest = match law {
+        Law::DruckerPrager { .. } => GRAIN_MIN_STRETCH,
+        _ => STRETCH_RANGE.0,
+    };
+    let s = s.clamp(Vector::splat(smallest), Vector::splat(STRETCH_RANGE.1));
     let (s, plastic) = match *law {
         Law::Snow {
             compression,

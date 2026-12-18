@@ -73,6 +73,8 @@ const GRAIN_DAMPING: f32 = 0.01;
 const MIN_LIQUID_J: f32 = 0.05;
 const MAX_LIQUID_J: f32 = 5.0;
 const MIN_SIGMA: f32 = 0.1;
+// Grains squeezed further forget the rest (GRAIN_MIN_STRETCH in mpm_pb.rs).
+const GRAIN_MIN_SIGMA: f32 = 0.6;
 const MAX_SIGMA: f32 = 1.0e4;
 const SNOW_JP_MIN: f32 = 0.6;
 const SNOW_JP_MAX: f32 = 20.0;
@@ -271,7 +273,8 @@ fn settle(f: mat3x3<f32>, plastic: f32, d: mat3x3<f32>) -> Settled {
         return res;
     }
     let svd = svd3((ident() + d) * f);
-    var s = clamp(svd.s, vec3<f32>(MIN_SIGMA), vec3<f32>(MAX_SIGMA));
+    let smallest = select(MIN_SIGMA, GRAIN_MIN_SIGMA, params.law == 2u);
+    var s = clamp(svd.s, vec3<f32>(smallest), vec3<f32>(MAX_SIGMA));
     var p = plastic;
     if (params.law == 1u) {
         let clamped = clamp(s, vec3<f32>(1.0 - params.law_a), vec3<f32>(1.0 + params.law_b));

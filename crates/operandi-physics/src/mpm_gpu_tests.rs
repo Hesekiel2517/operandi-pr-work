@@ -207,3 +207,90 @@ fn mpm_gpu_speed_probe() {
         }
     }
 }
+
+/// A 1 m cube driven at 1.2 m/s through a 1 m block of `material` (points
+/// `spacing` apart) and out through the domain's wall 1 m beyond it.
+fn cube_through(material: MpmMaterial, spacing: f32, solver: MpmSolver, on: Compute) -> SimSetup {
+    const FRAMES: i32 = 72;
+    let side = (1.0 / spacing).round() as usize;
+    let points = (0..side.pow(3))
+        .map(|i| {
+            let at = [i % side, i / side % side, i / (side * side)];
+            let lo = [-0.5, 0.0, -0.5];
+            std::array::from_fn(|a| lo[a] + (at[a] as f32 + 0.5) * spacing)
+        })
+        .collect();
+    let mut d = slab(material, points);
+    d.spacing = spacing;
+    d.cell_size = 2.0 * spacing;
+    d.domain_min = [-1.5, -0.4, -1.5];
+    d.domain_max = [1.5, 2.0, 1.5];
+    d.solver = solver;
+    let mut s = scene(d, FRAMES);
+    s.settings.compute = on;
+    let at = |f: i32| [-1.6 + 1.2 * (f - 1) as f32 / SECOND as f32, 0.5, 0.0];
+    s.bodies
+        .push(crate::test_scenes::body(2, BodyKind::Kinematic, at(1)));
+    s.colliders.push(crate::test_scenes::collider(
+        BodyId(2),
+        ColliderShape::Box {
+            half_extents: [0.5; 3],
+        },
+    ));
+    s.kinematic_tracks.push(KinematicTrack {
+        body: BodyId(2),
+        first_frame: 1,
+        poses: (1..=FRAMES).map(|f| Pose::at(at(f))).collect(),
+    });
+    s
+}
+
+/// The fastest point and the highest one while the cube squeezes the
+/// material against the wall (frames 40 to 72).
+fn worst_squeeze(sim: &Simulation) -> (f32, f32) {
+    (40..=72).fold((0.0, 0.0), |(fast, high): (f32, f32), f| {
+        let p = points(sim, f);
+        assert_finite(&p);
+        let speed = |v: &Vec3| v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        let frame = p.velocities.iter().map(speed).fold(0.0, f32::max);
+        (fast.max(frame), high.max(top(&p)))
+    })
+}
+
+#[test]
+fn sand_squeezed_against_the_domain_wall_does_not_explode() {
+    for on in [Compute::Cpu, Compute::Gpu] {
+        let setup = cube_through(MpmMaterial::sand(), 0.05, MpmSolver::POSITION_BASED, on);
+        let (fast, high) = worst_squeeze(&run(setup, 72));
+        eprintln!("squeezed on {on:?}: fastest {fast} m/s, highest {high} m");
+        assert!(fast < 4.0, "no grain shoots away ({fast} m/s on {on:?})");
+        assert!(high < 1.2, "nor over the cube ({high} m on {on:?})");
+    }
+}
+
+/// The squeeze for every material at two sizes. Opt-in:
+/// `cargo test --release -p operandi-physics --features gpu squeeze_probe -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn squeeze_probe() {
+    for material in [
+        MpmMaterial::sand(),
+        MpmMaterial::soil(),
+        MpmMaterial::snow(),
+        MpmMaterial::liquid(),
+    ] {
+        for spacing in [0.05, 0.03] {
+            for (solver, on) in [
+                (MpmSolver::Mls, Compute::Cpu),
+                (MpmSolver::POSITION_BASED, Compute::Cpu),
+                (MpmSolver::POSITION_BASED, Compute::Gpu),
+            ] {
+                let sim = run(cube_through(material, spacing, solver, on), 72);
+                let (fast, high) = worst_squeeze(&sim);
+                eprintln!(
+                    "{material:?} {spacing} {solver:?} {on:?}: {fast:.1} m/s, {high:.2} m high"
+                );
+            }
+        }
+    }
+}
