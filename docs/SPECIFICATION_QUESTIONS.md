@@ -12373,3 +12373,13 @@ Sources: Maxon's Cinema 4D help (UV Straighten and its settings: Auto Align, Kee
 - **STR-D1** Each UV-space chain is straightened on its own; loops and branches are skipped. Only the chain's UVs move, not the rest of the island.
 - **STR-D2** Defaults: Auto Align on, Keep Length off, Equidistant off. An aligned line runs through the ends' midpoint, and a kept length is centred there.
 - **STR-D3** The button is plain, with Shift for Keep Length and Alt for Auto Align off. Equidistant is on the command line only for now.
+
+## Kit nodes on the material board (#1412, 2026-12-18)
+
+Sylvain's model (#1283): every board node is a scene item, so a kit's node is a Shader Tree layer, not a kit node kind of its own.
+
+- **KN-D1 (provisional) Node kinds are Folders.** A `[[material]]` with `output` adds a Folder layer carrying the kit's values, so it never shades in Cycles or the 3D view and is never a material's `kit_layer`. Research: should Operandi show it with a kit icon or a node type of its own in the Shader Tree?
+- **KN-D2 (provisional) Kit port types are the kit's own** (`<kit id>.<name>`) and connect only to themselves (NG-21b). A kit can't yet declare how its types convert or what they look like (NG-110). Shared types (`color3`, `float`) on kit ports are not offered, because only the kit's renderer reads these wires.
+- **KN-D3 (provisional) Ports keep their value.** A `port` field keeps its own value, used when nothing is wired. A link-only pin (no value) has no field kind yet; a kit uses a `text` field for now.
+- **KN-D4 (provisional) Wires stay in one Material Group**, and kit nodes in Folders inside the group are on its board. Nodes in a nested Material Group belong to that group's board.
+- **KN-D5 Native version 151** holds wires from a layer.

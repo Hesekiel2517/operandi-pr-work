@@ -68,15 +68,10 @@ pub fn port_type(mtlx: &str) -> PortType {
 /// The node graph of Material Group `group`, `None` when it isn't one.
 pub fn build(tree: &ShaderTree, group: NodeId) -> Option<Graph> {
     let board = tree.board(group)?;
-    let free = tree.group_nodes(group);
-    // A free node's output is its MaterialX type; everything else gives a
-    // shader (a layer, its mixing node, the stack).
-    let out_type = |b: &NodeBox| match b.role {
-        Role::Free => free
-            .and_then(|g| g.node(&b.name))
-            .map_or(PortType::Shader, |n| port_type(&n.ty)),
-        _ => PortType::Shader,
-    };
+    // A free node's output is its MaterialX type, a kit node's its kit
+    // port type (#1412); everything else gives a shader (a layer, its
+    // mixing node, the stack).
+    let out_type = |b: &NodeBox| b.output_type.as_deref().map_or(PortType::Shader, port_type);
     let nodes = board.boxes.iter().map(|b| node(b, out_type(b))).collect();
     let wires = board
         .links

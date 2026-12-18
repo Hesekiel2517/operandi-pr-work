@@ -887,6 +887,7 @@ fn ng201_a_box_off_the_page_leaves_a_stub() {
         role: Role::Layer(4),
         inputs: Vec::new(),
         outputs: vec!["out".into()],
+        output_type: None,
         locked: false,
         dimmed: false,
         hidden: false,
@@ -906,4 +907,31 @@ fn ng201_a_box_off_the_page_leaves_a_stub() {
     assert!(wires.is_empty());
     assert_eq!(stubs.len(), 1);
     assert_eq!(stubs[0].id, "Noise");
+}
+
+/// #1412: a kit node's output starts wires like a free node's; a layer
+/// that stacks refuses, as before.
+#[test]
+fn a_kit_nodes_output_starts_a_wire() {
+    use crate::node_canvas::model::PortDrag;
+    use crate::nodes::node_board_canvas::output_port;
+    use operandi_core::node_view_board::{NodeBox, Role};
+    let mut kit_node = NodeBox {
+        name: "layer:7".into(),
+        title: "Checker".into(),
+        role: Role::Layer(7),
+        inputs: Vec::new(),
+        outputs: vec!["out".into()],
+        output_type: Some("matkit.texture".into()),
+        locked: false,
+        dimmed: false,
+        hidden: false,
+        at: None,
+    };
+    assert_eq!(output_port(&kit_node, 0, "out").drag, PortDrag::StartWire);
+    kit_node.output_type = None;
+    assert!(matches!(
+        output_port(&kit_node, 0, "out").drag,
+        PortDrag::Refuse(_)
+    ));
 }

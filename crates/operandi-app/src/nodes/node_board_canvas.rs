@@ -21,6 +21,7 @@ use crate::nodes::node_edit_ui::{BoardAction, BoardState, board_menu, box_value}
 use crate::nodes::node_material_ui::GraphWindow;
 use crate::theme;
 use eframe::egui::{Align2, FontId, Key, Modifiers, Painter, Pos2, Rect, Stroke, Ui, pos2, vec2};
+use operandi_core::kit_links;
 use operandi_core::node_view::{self, NodeEdit, Target};
 use operandi_core::node_view_board::{Board, NodeBox, Role, Socket, Value};
 use operandi_core::shader_tree::{NodeId, NodeKind, ShaderTree};
@@ -111,7 +112,7 @@ const PADLOCK_STROKE: f32 = 1.2;
 const PADLOCK_ROUND: f32 = 1.;
 /// What the board says when a gesture can't do what was asked.
 const ONLY_FREE_OUTPUTS: &str =
-    "Only free nodes' outputs take new wires; the layers stack in the Shader Tree";
+    "Only free nodes' and kit nodes' outputs take new wires; the layers stack in the Shader Tree";
 const MIXING_LOCKED: &str = "Mixing nodes are locked: reorder layers in the Shader Tree";
 const TYPES_DONT_FIT: &str = "Those types don't fit: nothing was wired";
 /// The one output a free node's wires leave from.
@@ -413,12 +414,12 @@ fn input_port(board: &Board, b: &NodeBox, k: usize, s: &Socket) -> Port {
 }
 
 /// An output row: named only on a box with no inputs. Only a free node's
-/// `out` starts wires; a layer's refuses. Wires are never let go on an
-/// output (D2).
-fn output_port(b: &NodeBox, k: usize, name: &str) -> Port {
-    let drag = match (name, &b.role) {
-        (OUT, Role::Free) => PortDrag::StartWire,
-        (OUT, _) => PortDrag::Refuse(ONLY_FREE_OUTPUTS.into()),
+/// or a kit node's `out` starts wires (#1412); a layer's refuses. Wires
+/// are never let go on an output (D2).
+pub(crate) fn output_port(b: &NodeBox, k: usize, name: &str) -> Port {
+    let drag = match (name, &b.output_type) {
+        (OUT, Some(_)) => PortDrag::StartWire,
+        (OUT, None) => PortDrag::Refuse(ONLY_FREE_OUTPUTS.into()),
         _ => PortDrag::None,
     };
     Port {
@@ -493,11 +494,6 @@ pub(crate) fn board_wires(board: &Board) -> (Vec<Wire>, Vec<Stub>) {
     (wires, stubs)
 }
 
-/// The type a box's output carries (`color3`, `float`), for NE-08.
-fn output_type(tree: &ShaderTree, group: NodeId, name: &str) -> Option<String> {
-    tree.group_nodes(group)?.node(name).map(|n| n.ty.clone())
-}
-
 /// The input row a port names.
 fn socket<'b>(board: &'b Board, r: &PortRef) -> Option<&'b Socket> {
     board.get(&r.node.0)?.input(&r.port)
@@ -509,18 +505,22 @@ fn accepts(board: &Board, tree: &ShaderTree, group: NodeId, from: &PortRef, to: 
     let Some(target) = socket(board, to).and_then(|s| s.target.as_ref()) else {
         return false;
     };
-    let ty = output_type(tree, group, &from.node.0).unwrap_or_default();
+    let ty = board
+        .get(&from.node.0)
+        .and_then(|b| b.output_type.clone())
+        .unwrap_or_default();
     let want = match target {
         Target::Free { node, input } => tree
             .group_nodes(group)
             .and_then(|g| g.node(node))
             .and_then(|n| n.input_type(input)),
-        Target::Layer { channel, .. } => {
-            node_view::channel(channel).map(|c| node_view::channel_type(c).to_string())
-        }
+        Target::Layer { channel, layer } => match kit_links::kit_field(channel) {
+            Some(field) => tree.kit_port(*layer, field),
+            None => node_view::channel(channel).map(|c| node_view::channel_type(c).to_string()),
+        },
     };
     want.is_some_and(|want| node_view::compatible(&ty, &want))
-        && !matches!(target, Target::Free { node, .. } if *node == from.node.0)
+        && kit_links::target_box(target) != from.node.0
 }
 
 /// The board's actions for this frame's canvas events.

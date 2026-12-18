@@ -21,7 +21,12 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = BOARD_PAGE_VERSION;
+const CURRENT_VERSION: u32 = KIT_LAYER_WIRES_VERSION;
+
+/// Version 151: wires from a kit node layer into a kit layer's port on a
+/// material board (`nodes/kit_links.rs`, #1412). Older builds refuse a
+/// wire from a layer; a scene without any keeps its older number.
+const KIT_LAYER_WIRES_VERSION: u32 = 151;
 
 /// Version 150: boxes taken off a material board's page
 /// (`GroupNodes::removed`, node_view.rs, NG-201). Older builds refuse the
@@ -1673,7 +1678,11 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 52] = [
+    let checks: [(VersionCheck, u32); 53] = [
+        (
+            |s: &Scene| crate::kit_links::has_layer_wires(&s.shader_tree),
+            KIT_LAYER_WIRES_VERSION,
+        ),
         (has_board_page_removals, BOARD_PAGE_VERSION),
         (crate::rigging::schematic_elbows::has_elbows, ELBOWS_VERSION),
         (crate::rigging::schematic_notes::has_notes, NOTES_VERSION),
@@ -2528,6 +2537,13 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < KIT_LAYER_WIRES_VERSION
+        && crate::kit_links::has_layer_wires(&doc.scene.shader_tree)
+    {
+        return Err(format!(
+            "Wires between kit layers on a material board require native version {KIT_LAYER_WIRES_VERSION}"
+        ));
+    }
     if doc.version < BOARD_PAGE_VERSION && has_board_page_removals(&doc.scene) {
         return Err(format!(
             "Nodes taken off a material board's page require native version {BOARD_PAGE_VERSION}"

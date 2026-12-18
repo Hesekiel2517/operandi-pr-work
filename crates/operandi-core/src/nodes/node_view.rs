@@ -540,6 +540,10 @@ impl ShaderTree {
                     // NE-08: no wires between materials.
                     return Err("Wires stay inside one material".into());
                 }
+                // A kit layer's ports (#1412, kit_links.rs).
+                if let Some(field) = crate::kit_links::kit_field(key) {
+                    return self.kit_target_type(*layer, field);
+                }
                 // A texture layer's plain colour or value settings take
                 // wires too (NE-03, node_view_settings.rs).
                 if let Some(ty) = crate::node_view_settings::setting_type(&node.kind, key) {
@@ -659,19 +663,14 @@ impl ShaderTree {
         output: String,
         to: Target,
     ) -> crate::Result<String> {
-        let src = g
-            .node(&from)
-            .ok_or_else(|| format!("Only free nodes' outputs take wires yet ({from})"))?;
-        if output != "out" {
-            return Err(format!("{from} has no output {output}"));
-        }
+        // A free node, or a kit node layer's output (#1412, kit_links.rs).
+        let src = self.source_type(group, g, &from, &output)?;
         let want = self.target_type(group, g, &to)?;
-        if !compatible(&src.ty, &want) {
-            return Err(format!("A {} output can't drive a {want} input", src.ty));
+        if !compatible(&src, &want) {
+            return Err(format!("A {src} output can't drive a {want} input"));
         }
-        if let Target::Free { node, .. } = &to
-            && (node == &from || reaches(g, node, &from))
-        {
+        let into = crate::kit_links::target_box(&to);
+        if into == from || reaches(g, &into, &from) {
             return Err("That wire would make a loop".into());
         }
         let label = format!("Connect {from} > {}", Self::target_label(&to));
@@ -772,7 +771,16 @@ impl ShaderTree {
                 |id: NodeId| matches!(self.get(id).map(|n| &n.kind), Some(NodeKind::Material(_)));
             let g = self.node_views.get(&group).expect("listed").clone();
             let mut next = g.clone();
+            let source_inside = |from: &str| match layer_of(from) {
+                Some((id, _)) => inside(id),
+                None => true,
+            };
             next.wires.retain(|w| match &w.to {
+                Target::Layer { layer, channel }
+                    if crate::kit_links::kit_field(channel).is_some() =>
+                {
+                    inside(*layer) && source_inside(&w.from) && self.keeps_kit_wire(*layer, channel)
+                }
                 Target::Layer { layer, channel } => {
                     inside(*layer)
                         && (material(*layer)
@@ -814,7 +822,7 @@ impl ShaderTree {
                 }
             }
             for w in &g.wires {
-                if g.node(&w.from).is_none() {
+                if !crate::kit_links::valid_source(self, g, &w.from) {
                     return Err(format!("A wire from a missing node '{}'", w.from));
                 }
                 if let Target::Free { node, .. } = &w.to
@@ -940,7 +948,8 @@ fn add_to_page(g: &mut GroupNodes, names: Vec<String>) -> crate::Result<String> 
     Ok("Add to Page".into())
 }
 
-/// Whether free node `from` feeds `to`, directly or through others.
+/// Whether box `from` feeds box `to`, directly or through others (free
+/// nodes, and kit nodes wired into kit layers, #1412).
 fn reaches(g: &GroupNodes, from: &str, to: &str) -> bool {
     let mut seen = BTreeSet::new();
     let mut stack = vec![from.to_string()];
@@ -949,12 +958,11 @@ fn reaches(g: &GroupNodes, from: &str, to: &str) -> bool {
             continue;
         }
         for w in g.wires.iter().filter(|w| w.from == n) {
-            if let Target::Free { node, .. } = &w.to {
-                if node == to {
-                    return true;
-                }
-                stack.push(node.clone());
+            let next = crate::kit_links::target_box(&w.to);
+            if next == to {
+                return true;
             }
+            stack.push(next);
         }
     }
     false

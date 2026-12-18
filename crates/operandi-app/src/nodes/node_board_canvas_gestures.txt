@@ -143,7 +143,7 @@
 ## drag a layer's output refuses and pans
   frame 0: -
   frame 1: -
-  frame 2: Refused("Only free nodes' outputs take new wires; the layers stack in the Shader Tree")
+  frame 2: Refused("Only free nodes' and kit nodes' outputs take new wires; the layers stack in the Shader Tree")
   frame 3: -
   frame 4: -
   frame 5: -

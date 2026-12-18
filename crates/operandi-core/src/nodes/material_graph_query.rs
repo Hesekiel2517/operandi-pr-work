@@ -196,7 +196,40 @@ pub fn kinds() -> Value {
             "outputs": [{ "name": "out", "type": material_graph::port_type(k.ty).name() }],
         }));
     }
+    list.extend(kit_kinds());
     Value::Array(list)
+}
+
+/// The turned-on kits' material kinds (#1412): layers added with
+/// `operandi.shader.create <kit>.<name>`, whose kit ports and, for a node
+/// kind, output show on the board.
+fn kit_kinds() -> Vec<Value> {
+    crate::kits::kit_materials::kit_material_kinds()
+        .into_iter()
+        .map(|k| {
+            let inputs: Vec<Value> = k
+                .fields
+                .iter()
+                .filter_map(|f| {
+                    let ty = f.port.as_deref()?;
+                    Some(json!({ "name": crate::kit_links::kit_channel(&f.key), "type": ty }))
+                })
+                .collect();
+            let outputs: Vec<Value> = k
+                .output
+                .iter()
+                .map(|ty| json!({ "name": "out", "type": ty }))
+                .collect();
+            json!({
+                "kind": "layer",
+                "name": k.label,
+                "create": format!("operandi.shader.create {}", k.id),
+                "node": k.output.is_some(),
+                "inputs": inputs,
+                "outputs": outputs,
+            })
+        })
+        .collect()
 }
 
 /// A port address `<node>.<port>` as a board name and port.

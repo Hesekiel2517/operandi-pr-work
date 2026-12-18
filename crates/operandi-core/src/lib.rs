@@ -261,7 +261,7 @@ pub use polygon::*;
 pub mod nodes;
 #[allow(unused_imports)]
 pub use nodes::{
-    graph_view, material_graph, node_graph, node_graph_reader, node_material, node_view,
+    graph_view, kit_links, material_graph, node_graph, node_graph_reader, node_material, node_view,
     node_view_board, node_view_commands, node_view_settings,
 };
 mod anim;

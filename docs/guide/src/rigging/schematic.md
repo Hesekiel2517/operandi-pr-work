@@ -194,6 +194,12 @@ On a Material Group's board, three keys do three different things to the selecte
 
 Each is one undo step, and none of them changes the render except Delete.
 
+## Kit nodes (Material Groups)
+
+A renderer kit can add **node kinds**, such as a texture its renderer draws. Each one is a layer in the Material Group's Shader Tree (add it from the kit's menu), and on the board it is a box with an output and no mixing node. Drag from its output onto a row of another kit layer that takes that type, such as a kit material's **Base**: the kit's renderer then reads the node there. Rows only take wires of their own type, and the board refuses a wire that would make a loop. Each wire is one undo step.
+
+Kit nodes don't change what Cycles and the 3D view show. You can sort them into Folders inside the Material Group in the Shader Tree; they stay on the board. See [Kit materials](../kits/materials.md#kit-nodes-and-ports) for how a kit declares them.
+
 ## Read the graph from a script
 
 Scripts, macros and the MCP bridge can read the node graph without opening it. These commands only read: they change nothing and add no undo step.
@@ -204,7 +210,7 @@ Scripts, macros and the MCP bridge can read the node graph without opening it. T
 - `operandi.graph.types` lists the port types, their parts and what each connects to.
 - `operandi.graph.canConnect from:item:3.pos.X to:piece:7.A` says whether that wire can be made: the command it would run and any wire it would replace, or the same reason the Schematic gives when you drop it there.
 
-A port is written `<node>.<port>`, such as `item:3.pos.X`. On a Material Group's level (`level:material:<id>`), nodes are written `layer:<id>` for a layer, `mix:<id>` for its mixing node, `level:output` for the Material Output and `free:<name>` for a free node, such as `free:Noise.out`. The `operandi.nodes.*` commands take these names too, or a free node's plain name.
+A port is written `<node>.<port>`, such as `item:3.pos.X`. On a Material Group's level (`level:material:<id>`), nodes are written `layer:<id>` for a layer, `mix:<id>` for its mixing node, `level:output` for the Material Output and `free:<name>` for a free node, such as `free:Noise.out`. A kit layer's port is `layer:<id>.kit:<key>`. The `operandi.nodes.*` commands take these names too, or a free node's plain name.
 
 ## Scenes from other apps
 

@@ -24,6 +24,8 @@ Material Group drawn as boxes and wires that can be edited.
   (keys `layer:`, `mix:`, `level:output`, `free:<name>`; typed ports), and
   `material_graph_query.rs`: the `operandi.graph.*` reading commands on a
   material level (#1398).
+- `kit_links.rs`: kit node layers and the wires between kit layers'
+  ports on the material board (#1412).
 
 ## Testing
 
