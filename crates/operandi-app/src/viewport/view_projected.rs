@@ -129,8 +129,6 @@ fn picked_polygons(selection: &operandi_core::Selection, item: &operandi_core::I
 
 /// MSS-103: the Mesh Stack ghost draws at most this many edges.
 const GHOST_EDGE_BUDGET: usize = 200_000;
-/// The sides of a flat Ellipsoid's or Cylinder's preview disc.
-const FLAT_RADIAL_SIDES: usize = 64;
 /// Sampled curves' outline keys start here, so they never merge with real
 /// edges (point numbers).
 const FIRST_SYNTHETIC_KEY: u32 = 0x8000_0000;
@@ -351,7 +349,6 @@ impl Operandi {
         self.smooth_faces(items, marks, &mut triangles, &mut outlines);
         self.line_elements(items, marks, &mut outlines);
         self.projected_memory_boxes(items, &mut outlines);
-        self.flat_radial_preview(items.r, &mut triangles);
         self.base_mesh_ghost(items.display_scene, items.r, &mut outlines);
         if crate::view::advanced_view::display_override(&self.display.settings)
             != crate::view::advanced_view::DisplayOverride::None
@@ -843,41 +840,6 @@ impl Operandi {
                                 priority: outline_priority(selected, pre),
                             },
                         );
-                    }
-                }
-            }
-        }
-    }
-
-    /// A flat Ellipsoid or Cylinder being drawn shows as a filled disc.
-    fn flat_radial_preview(&self, r: Rect, triangles: &mut Vec<crate::gpu::Vertex>) {
-        // Approved temporary flat drawing display, separate from scene
-        // topology/history/persistence. Exact reference flat mesh is open.
-        if let Some(live) = &self.editor.session.live
-            && let Some(radial) = live.params.radial
-            && let Some(normal) = (0..3).find(|&axis| radial.radius[axis] == 0.)
-        {
-            let u = (normal + 1) % 3;
-            let v = (normal + 2) % 3;
-            let ring: Option<Vec<_>> = (0..FLAT_RADIAL_SIDES)
-                .map(|i| {
-                    let angle = std::f64::consts::TAU * i as f64 / FLAT_RADIAL_SIDES as f64;
-                    let mut point = live.params.position;
-                    point[u] += radial.radius[u] * angle.cos();
-                    point[v] += radial.radius[v] * angle.sin();
-                    self.camera.project(point, r)
-                })
-                .collect();
-            if let (Some(ring), Some(center)) = (ring, self.camera.project(live.params.position, r))
-            {
-                for i in 0..ring.len() {
-                    for point in [center, ring[i], ring[(i + 1) % ring.len()]] {
-                        triangles.push(outline::vertex(
-                            &self.camera,
-                            r,
-                            point,
-                            palette::selection(),
-                        ));
                     }
                 }
             }
