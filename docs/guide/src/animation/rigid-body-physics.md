@@ -148,6 +148,13 @@ The force's tab in **Properties** has its settings:
 | **Falloff**, **Size**, **Curve**, **Invert** | Where the force reaches: everywhere (None), inside a sphere, box or cylinder, or along Y. It fades towards the edge along the **Curve**; **Invert** pushes outside instead. The shape is drawn dotted, and scaling the item scales it. |
 | **All Dynamic Bodies** | Off, only the bodies switched on below are pushed. |
 
+## Animate and wire the settings
+
+The Dynamics Solver's and a force's settings are channels, so they can be keyed like any other value, set from a script with `item.channel` (for example `item.channel name:forceStrength value:20`), and mapped on the item's node in the **Schematic** to drive them from other items.
+
+- A keyed force **Strength** changes during the simulation: key it at 0 and later at 20, and the force switches on part way through.
+- Every other force setting and every solver setting is read at the solver's **Start Frame**: a key changes the whole simulation, not part of it.
+
 ## Pull a body towards a goal
 
 A **goal** makes a dynamic body follow another item, as if a spring tied it there: a ball that chases an animated locator, a piece that settles back into place after a hit.

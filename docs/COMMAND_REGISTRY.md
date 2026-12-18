@@ -432,6 +432,30 @@ that row's own setting. Rows it can't change that way (dropdowns, text)
 are counted, not driven; rows that change the layer without a command and
 aren't claimed (Ignore Scale Group) stay gaps.
 
+### Physics: Dynamics Solver and Dynamics Force
+
+`physics/physics_channels.rs` (pilot; provisional names, PHYS-Q01). Each
+set runs the edit the item's Properties row makes
+(`operandi.physics.solver.set`, `operandi.physics.force.set`), so the same
+ranges are refused, and every one of them holds keys.
+
+- **Dynamics Solver:** `solverEnable` (bool), `solverSubsteps`,
+  `solverIterations`, `solverSeed`, `solverCheckpoint` (int),
+  `solverGravityX`, `solverGravityY`, `solverGravityZ` (float, m/s²),
+  `solverMethod` (enum rapier | avbd), `solverCompute` (enum cpu | gpu).
+  Keyed values are read at the solver's start frame. Start and End Frame
+  aren't channels yet (they can follow the scene's range).
+- **Dynamics Force:** `forceType` (enum directional | wind | radial |
+  newton | drag | vortex | turbulence), `forceStrength`, `forceSpeed`,
+  `forceSpinDrag`, `forceFrequency` (float), `forceSoftening`,
+  `forceFalloffSizeX`, `forceFalloffSizeY`, `forceFalloffSizeZ`
+  (distance), `forceInward` (percent), `forceOctaves`, `forceSeed` (int),
+  `forceFalloff` (enum none | sphere | box | cylinder | linear),
+  `forceCurve` (enum linear | easeIn | easeOut | smooth), `forceIgnoreMass`,
+  `forceInvert`, `forceEnable` (bool). A keyed `forceStrength` is read on
+  every frame of the solver's range; the other force settings at its
+  start frame. The body list isn't a channel.
+
 ### Every item: Display, Assembly, targeting
 
 `item_common_channels.rs`: visible, label, showLabel, labelOffsetX/Y,
