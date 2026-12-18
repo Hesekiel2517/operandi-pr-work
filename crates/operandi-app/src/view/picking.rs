@@ -289,7 +289,10 @@ impl Placed {
 /// move (forum report, 2026-12-02). Mirrored items keep parts at their
 /// places, as they keep their drawing.
 fn own_space(item: &operandi_core::Item, matrix: glam::DMat4) -> bool {
-    item.mesh.polygon_count() >= crate::gpu_scene::OWN_SPACE_POLYGONS
+    // An Instancer's copies share theirs whatever the mesh's size: a part
+    // for each of 88,000 took 0.3 s to build.
+    (item.mesh.polygon_count() >= crate::gpu_scene::OWN_SPACE_POLYGONS
+        || operandi_core::replicator::copy_replicator(item.id).is_some())
         && matrix.is_finite()
         && matrix.determinant() > OWN_SPACE_FLAT
 }
@@ -344,6 +347,8 @@ pub(crate) struct Surface {
     /// Part indices, arranged for `nodes`' leaves.
     order: Vec<usize>,
     bounds: Vec<Bounds>,
+    /// The parts with polylines, which `pick_in` tries one by one.
+    lined: Vec<usize>,
 }
 /// What one item's part was built from: the item itself (mesh, hidden
 /// polygons, subdivision) and its world placement, which also carries its
@@ -435,6 +440,20 @@ impl SurfaceCache {
     pub fn part_builds(&self) -> u64 {
         self.part_builds.get()
     }
+    /// The kept surface of `scene`'s items, wherever its Instancers have
+    /// moved their copies since. Stamps first: comparing the items with the
+    /// other scene's surface goes over all of them, on every pointer move.
+    fn kept(entry: &mut [(Picked, std::sync::Arc<Surface>)], scene: &Scene) -> Option<usize> {
+        let stamp = scene.items.stamp();
+        entry
+            .iter()
+            .position(|(picked, _)| picked.stamp == stamp)
+            .or_else(|| {
+                entry
+                    .iter_mut()
+                    .position(|(picked, _)| picked.same_items(scene))
+            })
+    }
     /// Whether the rollover may pick this frame: the surface is current,
     /// or the scene's items are the same as on the rollover's last frame.
     /// While something changes the scene every frame without a pointer
@@ -442,13 +461,16 @@ impl SurfaceCache {
     /// waits instead of rebuilding the surface each frame; it picks
     /// again on the first frame the scene holds still.
     pub fn settled(&self, scene: &Scene) -> bool {
-        let current = self
-            .entry
-            .borrow_mut()
-            .iter_mut()
-            .any(|(picked, _)| picked.same_items(scene));
         let mut seen = self.rollover_seen.borrow_mut();
-        let still = seen.as_mut().is_some_and(|picked| picked.matches(scene));
+        // The view can show other items than the kept surfaces' (copies at
+        // a lower level of detail), so its own stamp is asked before they
+        // are compared: that went over every copy on each pointer move.
+        let stamp = scene.items.stamp();
+        if seen.as_ref().is_some_and(|picked| picked.stamp == stamp) {
+            return true;
+        }
+        let current = Self::kept(&mut self.entry.borrow_mut(), scene).is_some();
+        let still = seen.as_mut().is_some_and(|picked| picked.same_items(scene));
         if !still {
             *seen = Some(Picked::of(scene));
         }
@@ -470,25 +492,15 @@ impl SurfaceCache {
         }
         {
             let mut entry = self.entry.borrow_mut();
-            if let Some(k) = entry
-                .iter_mut()
-                .position(|(picked, _)| picked.matches(scene))
-            {
-                let hit = entry.remove(k);
-                let surface = hit.1.clone();
-                entry.insert(0, hit);
-                return surface;
-            }
-            // The same items with an Instancer moved: its copies' parts
-            // go along. Building them all again made the first pointer
-            // move after every drag wait (Leo, 2026-12-18).
-            if let Some(k) = entry
-                .iter_mut()
-                .position(|(picked, _)| picked.same_items(scene))
-            {
+            if let Some(k) = Self::kept(&mut entry, scene) {
                 let (mut picked, mut surface) = entry.remove(k);
-                std::sync::Arc::make_mut(&mut surface).carry(&scene.carried);
-                picked.carried = scene.carried.clone();
+                // An Instancer moved: its copies' parts go along. Building
+                // them all again made the first pointer move after every
+                // drag wait (Leo, 2026-12-18).
+                if !picked.carried.same_snapshot(&scene.carried) {
+                    std::sync::Arc::make_mut(&mut surface).carry(&scene.carried);
+                    picked.carried = scene.carried.clone();
+                }
                 entry.insert(0, (picked, surface.clone()));
                 return surface;
             }
@@ -940,13 +952,10 @@ impl Picked {
             carried: scene.carried.clone(),
         }
     }
-    /// Whether `scene` still shows these items where they were.
-    fn matches(&mut self, scene: &Scene) -> bool {
-        self.carried.same_snapshot(&scene.carried) && self.same_items(scene)
-    }
-    /// `matches`, wherever a moved Instancer carries its copies. The same stamp answers
-    /// at once (huge-scene B4: with 100,000 items, rebuilding the id map
-    /// and comparing every item took milliseconds on each pointer move).
+    /// Whether `scene` still shows these items, wherever a moved Instancer
+    /// carries its copies. The same stamp answers at once (huge-scene B4:
+    /// with 100,000 items, rebuilding the id map and comparing every item
+    /// took milliseconds on each pointer move).
     /// Another stamp only says the items were reachable for a change:
     /// they are compared, and a match keeps the new stamp.
     fn same_items(&mut self, scene: &Scene) -> bool {
@@ -958,6 +967,7 @@ impl Picked {
             );
             return true;
         }
+        crate::viewport::copy_walks::note(scene.items.len());
         let same = same_picked(&self.items, scene);
         if same {
             self.stamp = scene.items.stamp();
@@ -1438,6 +1448,7 @@ impl Surface {
         scene: &Scene,
         mut part: impl FnMut(&operandi_core::Item, glam::DMat4) -> (std::sync::Arc<Part>, Option<Place>),
     ) -> Self {
+        crate::viewport::copy_walks::note(scene.items.len());
         let mut out = Self::default();
         let mut index = std::collections::HashMap::new();
         // CP-D01: items Display Visible hides aren't drawn, so they neither
@@ -1465,6 +1476,9 @@ impl Surface {
             };
             index.insert(item.id, out.parts.len());
             out.bounds.push(placed.bounds());
+            if !placed.part.lines.is_empty() {
+                out.lined.push(out.parts.len());
+            }
             out.parts.push(placed);
         }
         // Only parts with triangles go in the tree; lines are read by
@@ -1482,6 +1496,7 @@ impl Surface {
     /// Puts the parts of items a moved Instancer carries where `carried`
     /// says. The tree keeps its shape and only its boxes are fitted again.
     fn carry(&mut self, carried: &operandi_core::replica_carry::Carried) {
+        crate::viewport::copy_walks::note(self.parts.len());
         let mut moved = false;
         for (placed, bounds) in self.parts.iter_mut().zip(&mut self.bounds) {
             if placed.carry(carried.of(placed.item)) {
@@ -1767,11 +1782,12 @@ impl Surface {
         // The view basis once, not per line end.
         let projector = camera.projector(r);
         let (_, _, _, forward) = camera.basis();
-        for (placed, bounds) in self.parts.iter().zip(&self.bounds) {
+        crate::viewport::copy_walks::note(self.lined.len());
+        for &k in &self.lined {
+            let (placed, bounds) = (&self.parts[k], &self.bounds[k]);
             let item = placed.item;
             let part = &placed.part;
-            if part.lines.is_empty()
-                || only.is_some_and(|only| !only.contains(&item))
+            if only.is_some_and(|only| !only.contains(&item))
                 || bounds.misses(o, d, |far| camera.metres_per_pixel(far, r), forward)
             {
                 continue;

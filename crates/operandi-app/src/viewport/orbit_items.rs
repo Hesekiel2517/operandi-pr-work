@@ -111,6 +111,7 @@ impl OrbitItems {
         if only_moved {
             return;
         }
+        super::copy_walks::note(scene.items.len());
         self.generation = next_generation();
         self.matrices.get_mut().clear();
         self.active = document.active_item_set();

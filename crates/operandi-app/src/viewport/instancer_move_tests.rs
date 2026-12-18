@@ -241,10 +241,14 @@ fn a_hovered_copy_marks_its_instancer() {
             view.app.pick_replica_copy(at, r).map(|p| p.0),
             Some(view.rep)
         );
-        let over = view.picture_with(vec![egui::Event::PointerMoved(at)]);
-        let marked = differing(&plain, &over);
         // More than the copy under the pointer: the others light up too.
-        assert!(marked.len() > 150, "{copies:?}: {}", marked.len());
+        // (Hovering waits while the copies, kept once per process, are made
+        // anew for a test beside this one.)
+        let marked = (0..20).any(|_| {
+            let over = view.picture_with(vec![egui::Event::PointerMoved(at)]);
+            differing(&plain, &over).len() > 150
+        });
+        assert!(marked, "{copies:?}");
     }
 }
 

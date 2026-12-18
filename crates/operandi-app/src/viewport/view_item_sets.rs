@@ -150,6 +150,7 @@ impl ViewSets {
         if key.is_some() && key == self.key {
             return;
         }
+        super::copy_walks::note(scene.items.len());
         self.key = key;
         self.id = orbit_items::next_generation();
         #[cfg(test)]
