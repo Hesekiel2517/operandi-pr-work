@@ -5,6 +5,13 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Smoke and fire in a small domain no longer blow up: air drawn in
+  through an open side came in at the edge's own speed and fed the flow.
+- Liquid: lone drops fall instead of hanging in the air, a spreading
+  puddle keeps its volume instead of gaining particles as long as it
+  runs, and a step costs what the liquid costs, not its whole domain.
+- MCP `scene_info` gives particles, sand, snow and liquid the bounds of
+  their simulated points at the current frame, not of the starting mesh.
 - Live play keeps up with a running simulation: the playhead moves on
   as soon as each frame is simulated instead of holding until the whole
   range is done. The simulation worker now lets the window read between
