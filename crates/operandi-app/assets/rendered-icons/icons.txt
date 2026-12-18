@@ -619,8 +619,11 @@ vertex-drop-weld VertexDropWeld
 vertex-extrude VertexExtrude
 vertex-join VertexJoin
 vertex-join-averaged VertexJoinAveraged
+vertex-make-face VertexMakeFace
 vertex-make-polygon VertexMakePolygon
 vertex-merge VertexMerge
+vertex-merge-tool VertexMergeTool
+vertex-new VertexNew
 vertex-normal-tools VertexNormalTools
 vertex-remove VertexRemove
 vertex-remove-edge VertexRemoveEdge
@@ -630,6 +633,7 @@ vertex-show VertexShow
 vertex-slide VertexSlide
 vertex-split VertexSplit
 vertex-split-edge VertexSplitEdge
+vertex-split-polygon VertexSplitPolygon
 vertex-sync-index VertexSyncIndex
 vertex-tear VertexTear
 vertex-weld VertexWeld

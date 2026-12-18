@@ -170,7 +170,26 @@ solid models (`polygon`), diagrams (`polygon-flat`) and the tilted gold face
 of Sketch Extrude (`polygon-sweep`). These groups use no exterior outline.
 Each gets its own `contact-sheet-<studio>.png` in the output folder.
 Create and transform icons are listed in `satin-studios.txt`. Icons absent
-from both lists use the default studio.
+from all three lists use the default studio.
+
+## Vertex toolbox
+
+[Approved Vertex contact sheet](vertex-contact-sheet.png) · UIC-22, UIC-23
+
+The 24 scenes in `vertex-studios.txt` use the Polygon flat studio. Their
+0.85 px charcoal lines at 32 px are part of the geometry. Keep the outline
+behind the subject, clear of its shadow, and leave the renderer’s extra
+outline off. Both themes use the same PNGs.
+
+Create and New Vertex have separate icons, as do Merge Tool and Merge.
+Make Polygon and Split Polygon use `vertex-make-face` and
+`vertex-split-polygon` here so the Polygon tab keeps its own artwork.
+
+To render just the Vertex set, run the following from the repository root.
+
+```sh
+scripts/render-icons.sh --install --samples 512 $(awk '{print "tools/icon-studio/icons/" $1 ".opscene"}' tools/icon-studio/vertex-studios.txt)
+```
 
 ## Not done yet
 
