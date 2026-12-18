@@ -59,18 +59,29 @@ impl Operandi {
             button_variants::ButtonAction::Mode(mode) => mode,
             _ => Mode::Polygon,
         };
-        icons::paint(
-            ui,
-            Rect::from_min_size(rect.min + vec2(2., 1.), vec2(20., 20.)),
-            match mode {
-                Mode::Vertex => icons::Icon::Vertex,
-                Mode::Edge => icons::Icon::Edge,
-                _ => icons::Icon::Polygon,
-            },
-        );
+        // Items has no icon yet (none in the studio set; Jason, 2026-12-17:
+        // the icon thread renders one), so its label stands alone.
+        let icon = match mode {
+            Mode::Vertex => Some(icons::Icon::Vertex),
+            Mode::Edge => Some(icons::Icon::Edge),
+            Mode::Item => None,
+            _ => Some(icons::Icon::Polygon),
+        };
+        if let Some(icon) = icon {
+            icons::paint(
+                ui,
+                Rect::from_min_size(rect.min + vec2(2., 1.), vec2(20., 20.)),
+                icon,
+            );
+        }
+        let (at, align) = if icon.is_some() {
+            (rect.left_center() + vec2(25., 0.), Align2::LEFT_CENTER)
+        } else {
+            (rect.center(), Align2::CENTER_CENTER)
+        };
         ui.painter().text(
-            rect.left_center() + vec2(25., 0.),
-            Align2::LEFT_CENTER,
+            at,
+            align,
             &text,
             font,
             if !enabled {

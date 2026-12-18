@@ -315,19 +315,21 @@ pub(super) struct Layouts {
     pub message_line_rect: Option<Rect>,
     /// This frame's answer to `message_line_in_tool_properties`.
     pub(crate) message_line_here: bool,
-    /// The logo's rect last frame (tests): the top bar's collapse control;
-    /// `None` while the bar is collapsed.
-    pub logo_rect: Option<Rect>,
-    /// The collapsed top bar's line, last frame (tests); `None` while the
-    /// bar is open.
-    pub strip_rect: Option<Rect>,
+    /// The mode bar's tool set segment last frame (tests).
+    #[cfg(test)]
+    pub(crate) tool_set_segment_rect: Option<Rect>,
+    /// The tool set segment's "▾" button last frame, when some sets
+    /// didn't fit (tests).
+    #[cfg(test)]
+    pub(crate) tool_set_overflow_rect: Option<Rect>,
     // ---- stage 2 (layouts_edit.rs) ----
     /// Starred layouts (UIC-14), by name.
     pub stars: BTreeSet<String>,
     /// The Layouts pie filters to starred layouts and the current layout.
     pub starred_only: bool,
-    /// The top bar (logo, menus, file state, tool sets) is collapsed to a
-    /// thin line (UIC-16; the logo is the control, Jason 2026-11-18).
+    /// The old top bar (logo and tool sets) was collapsed to a thin line
+    /// (UIC-16). That row is gone (Jason, 2026-12-17); the flag is still
+    /// read and saved so older state files load, but nothing draws it.
     pub top_collapsed: bool,
     /// The docked side bars are collapsed to a line at their window edge
     /// (Jason 2026-11-18: a double-click on the resize line). Their width
@@ -560,8 +562,10 @@ impl Layouts {
             menu_bar_rect: None,
             message_line_rect: None,
             message_line_here: false,
-            logo_rect: None,
-            strip_rect: None,
+            #[cfg(test)]
+            tool_set_segment_rect: None,
+            #[cfg(test)]
+            tool_set_overflow_rect: None,
             stars,
             starred_only: false,
             top_collapsed: false,

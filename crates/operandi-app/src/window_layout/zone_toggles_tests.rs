@@ -39,20 +39,19 @@ fn open(a: &Operandi, zone: Zone) -> bool {
 }
 
 #[test]
-fn the_toggles_sit_at_the_top_bars_right_end_in_zone_order() {
+fn the_toggles_sit_at_the_mode_bars_right_end_in_zone_order() {
     let (a, _ctx) = app();
-    let logo = a.layouts.logo_rect.expect("the top bar drew");
+    // Jason, 2026-12-17: the top bar is gone; the toggles end the mode bar.
+    let bar = a.layouts.mode_bar_rect.expect("the mode bar drew");
+    let (_, first) = a.layouts.tool_set_rects[0];
     let rects: Vec<Rect> = ORDER.iter().map(|z| a.window_pie.toggles[z]).collect();
     for pair in rects.windows(2) {
         assert!(pair[0].right() <= pair[1].left(), "{rects:?}");
     }
     for r in &rects {
-        assert!(r.left() > logo.right());
+        assert!(r.left() > first.right());
         assert!(r.right() <= SIZE.x);
-        assert!(
-            (r.center().y - logo.center().y).abs() < 2.,
-            "{r:?} {logo:?}"
-        );
+        assert!(bar.y_range().contains(r.center().y), "{r:?} {bar:?}");
     }
     // The last one ends near the window's right edge.
     assert!(SIZE.x - rects[2].right() < 24., "{rects:?}");

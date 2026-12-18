@@ -92,6 +92,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   layout to its shipped default. Never reset without asking. [ref]
 - **UIC-16** A collapse control at the bar's left end hides the bar,
   leaving a thin strip; clicking the strip brings it back. [ref]
+  Update (the maintainer, 2026-12-17, "centred modes" mock-up): retired
+  for the old top row: that row (logo and tool set buttons) is gone, and
+  its logo collapse with it. The tool sets moved into the mode bar
+  (UIC-197).
 - **UIC-17** A selector on the bar chooses between layout sets (e.g. the
   current set and an older one). [ref]
 - **UIC-18** Quick layout switcher: a popup lists layouts in
@@ -358,6 +362,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   widening the window puts them back. Nothing in the bar is ever clipped
   out of reach (#445; same idea as the tab row's ▾, UIC-155).
   [The maintainer's OK, 2026-12-03]
+  Update (2026-12-17): the zone buttons at the bar's right end reserve
+  their room first and never move into the **»** menu; the tool set
+  segment at the left end has its own ▾ (UIC-197).
 - **UIC-73** Floating windows (where they are, what's in them) survive
   restarts. [ref]
 - **UIC-74** Dropping files onto the app [ref]:
@@ -1179,6 +1186,12 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   set with no tools shows an empty toolbox with a short note (UIC-209).
   Update (2026-11-28, TMB-02): the tabs are a vertical strip beside the
   toolbox, never a row along the top.
+  Update (the maintainer, 2026-12-17, "centred modes" mock-up): the set
+  buttons sit at the mode bar's left end, in a segment as wide as the
+  toolbox column right under it, so the selection modes start at the 3D
+  view's left edge. Sets that don't fit the column go into a ▾ menu at
+  the segment's end (as UIC-155). The zone buttons end the mode bar,
+  always shown.
 - **UIC-198** Every way of switching runs one command, `layout.restore`.
   Switching back shows a layout exactly as it was left. [ref]
 - **UIC-199** Changes are remembered automatically. Save Layout, Save
