@@ -19,7 +19,8 @@ const RECORDING: &str = include_str!("../../../fixtures/kit-api/v1/exchanges.jso
 const WAIT: Duration = Duration::from_secs(10);
 // The full suite may launch a newly linked debug app cold while other test
 // programs start. Production uses the already-running host executable.
-const COLD_APP_START: Duration = Duration::from_secs(30);
+// 30 s timed out in Mac merge checks (2026-12-17: 7 tests at once).
+const COLD_APP_START: Duration = Duration::from_secs(90);
 
 struct Scratch(PathBuf);
 
