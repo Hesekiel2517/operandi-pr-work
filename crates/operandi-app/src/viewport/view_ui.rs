@@ -398,6 +398,7 @@ impl Operandi {
                 hover_pos: response.hover_pos(),
                 // TL-71: a playblast records the view without its overlays.
                 hud: !self.playblasting(),
+                points_drawn: resident_on && self.viewport_gpu.is_some(),
             },
         );
         self.resident_cache.orbit_items = orbit_items;
@@ -416,7 +417,9 @@ impl Operandi {
         let painter = components.painter;
         let display_scene = components.display_scene;
         let hud = components.hud;
-        self.draw_view_particles(painter, r);
+        if !components.points_drawn {
+            self.draw_view_particles(painter, r);
+        }
         if hud {
             self.draw_view_hud(ui, ctx, painter, r);
         }

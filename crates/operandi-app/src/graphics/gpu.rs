@@ -3226,14 +3226,21 @@ impl ViewportGpu {
             }
             pass = Self::surface_pass(encoder, views, refract, false);
         }
-        if world.is_some() {
-            // Item kinds draw after the SSAO composite, but before Cycles colour.
+        // Item kinds draw after the SSAO composite and before the grid, but
+        // over Cycles' colour, which would cover them.
+        let opaque_kinds = |pass: &mut wgpu::RenderPass<'_>| {
             for kind in self.raster.kinds.iter() {
-                kind.draw_opaque(&mut pass, view);
+                kind.draw_opaque(pass, view);
             }
+        };
+        if world.is_some() && !cycles_colour {
+            opaque_kinds(&mut pass);
         }
         self.draw_colour_and_grid(&mut pass, under, grid_after);
         let Some(world) = world else { return };
+        if cycles_colour {
+            opaque_kinds(&mut pass);
+        }
         self.draw_storm_marks(&mut pass, world, view);
         self.bind_world_fills(&mut pass, view);
         // UIC-170: Cycles supplies surface colour, including transparency.

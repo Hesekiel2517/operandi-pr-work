@@ -32,6 +32,8 @@ The simulated points carry the same maps as [particles](particles.md), so a **Re
 
 Material moves inside a box called the **domain**. The box's sides are walls, so a liquid sloshes against them like the sides of a tank. With **Automatic** on, the box is the mesh's bounds grown by **Margin** on every side (1 m by default), and it reaches down to the highest Collider or Kinematic body under the material, so the material falls onto the ground rather than stopping on the box's floor. A flat ground plane made a Collider works. Turn Automatic off to type the box's corners. A bigger box costs memory and time even where it is empty, so keep it close to where the material goes.
 
+While the material body is selected, the view shows its domain as a box: the one it is simulated in, down to the ground. A dashed box means nothing is simulated, for example because the domain is too big; the tab says why. **Show Locators** off hides it.
+
 ## The Material Body tab
 
 **Material**
