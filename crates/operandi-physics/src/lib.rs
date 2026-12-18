@@ -26,6 +26,7 @@ mod flip;
 mod flip_apic;
 mod flip_band;
 mod flip_grid;
+mod flip_islands;
 mod flip_level;
 mod flip_pressure;
 mod flip_reseed;
@@ -111,6 +112,8 @@ mod cloth_tests;
 mod constraint_tests;
 #[cfg(test)]
 mod flip_apic_tests;
+#[cfg(test)]
+mod flip_island_tests;
 #[cfg(test)]
 mod flip_quality_tests;
 #[cfg(test)]

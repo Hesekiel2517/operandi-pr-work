@@ -492,7 +492,7 @@ fn windows(run: &SmokeRun, boxes: &[SmokeGrid], frame: i32, t: f32) -> Vec<Windo
     if run.desc.cfl <= 0.0 {
         return vec![Window::whole(d)];
     }
-    let mut busy = Busy::default();
+    let mut busy = Busy::new(d);
     for grid in boxes {
         busy.add_grid(grid);
     }
@@ -969,7 +969,7 @@ pub(crate) fn for_cells(
 /// over it.
 fn frame_of(run: &SmokeRun, boxes: &[SmokeGrid]) -> SmokeFrame {
     let d = &run.d;
-    let mut busy = Busy::default();
+    let mut busy = Busy::new(d);
     for grid in boxes {
         busy.add_grid(grid);
     }

@@ -13,10 +13,10 @@
 //! pressure is zero, as at any box edge inside the domain: plumes further
 //! apart than two margins don't feel each other.
 //!
-//! The result depends only on the smoke, never on threads: tiles are kept
-//! sorted and the boxes are ordered by their near corner.
-
-use std::collections::BTreeMap;
+//! The result depends only on the smoke, never on threads: tiles are read
+//! in voxel order and the boxes are ordered by their near corner.
+//!
+//! The liquid uses the same boxes (`flip_islands.rs`).
 
 use crate::smoke_advect::Dims;
 use crate::smoke_window::{Window, copy_grid};
@@ -30,19 +30,28 @@ type Range = ([usize; 3], [usize; 3]);
 
 /// The busy voxels of a domain, gathered in tiles: each tile keeps the
 /// tight range of what is in it.
-#[derive(Default)]
 pub(crate) struct Busy {
-    tiles: BTreeMap<[usize; 3], Range>,
+    /// Tiles along x, y and z.
+    n: [usize; 3],
+    tiles: Vec<Option<Range>>,
 }
 
 impl Busy {
+    /// Nothing marked yet in domain `d`.
+    pub fn new(d: &Dims) -> Busy {
+        let n = d.n.map(|v| v.div_ceil(TILE));
+        Busy {
+            n,
+            tiles: vec![None; n[0] * n[1] * n[2]],
+        }
+    }
+
     /// Marks the domain's voxel `at`.
     pub fn add(&mut self, at: [usize; 3]) {
         let one = (at, at.map(|v| v + 1));
-        self.tiles
-            .entry(at.map(|v| v / TILE))
-            .and_modify(|r| *r = join(*r, one))
-            .or_insert(one);
+        let [i, j, k] = at.map(|v| v / TILE);
+        let tile = &mut self.tiles[i + self.n[0] * (j + self.n[1] * k)];
+        *tile = Some(tile.map_or(one, |r| join(r, one)));
     }
 
     /// Marks every voxel of a box's grid with anything in it.
@@ -58,14 +67,14 @@ impl Busy {
 
     /// The range around everything marked; `None` when nothing is.
     pub fn range(&self) -> Option<Range> {
-        self.tiles.values().copied().reduce(join)
+        self.tiles.iter().flatten().copied().reduce(join)
     }
 
     /// One box per island, grown by `grow` voxels each way and cut to the
     /// domain. No two overlap or touch.
     pub fn windows(&self, d: &Dims, grow: usize) -> Vec<Window> {
         let mut islands: Vec<(Range, Window)> = Vec::new();
-        for &tile in self.tiles.values() {
+        for &tile in self.tiles.iter().flatten() {
             add_island(&mut islands, d, tile, grow);
         }
         let mut windows: Vec<Window> = islands.into_iter().map(|i| i.1).collect();

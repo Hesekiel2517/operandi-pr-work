@@ -77,6 +77,11 @@ impl Window {
         }
     }
 
+    /// Whether the box holds the domain's voxel `at`.
+    pub fn holds(&self, at: [usize; 3]) -> bool {
+        (0..3).all(|a| at[a] >= self.lo[a] && at[a] < self.lo[a] + self.n[a])
+    }
+
     /// The domain's number for the box's voxel `c`.
     pub fn domain_cell(&self, d: &Dims, c: usize) -> usize {
         let at = self.dims(d).ijk(c);

@@ -32,7 +32,7 @@ fn wide(at: &[f32]) -> SmokeDesc {
 
 #[test]
 fn far_voxels_get_boxes_of_their_own_and_near_ones_share() {
-    let mut busy = Busy::default();
+    let mut busy = Busy::new(&GRID);
     busy.add([10, 20, 20]);
     busy.add([80, 20, 20]);
     let apart = busy.windows(&GRID, 8);
@@ -40,14 +40,14 @@ fn far_voxels_get_boxes_of_their_own_and_near_ones_share() {
     assert_eq!(apart[0].lo, [2, 12, 12]);
     assert_eq!(apart[0].n, [17, 17, 17]);
     // A chain whose boxes just touch is one island, in any order.
-    let mut joined = Busy::default();
+    let mut joined = Busy::new(&GRID);
     for x in [10, 78, 27, 61, 44] {
         joined.add([x, 20, 20]);
     }
     let one = joined.windows(&GRID, 8);
     assert_eq!(one.len(), 1, "{one:?}");
     assert_eq!((one[0].lo[0], one[0].n[0]), (2, 85));
-    assert!(Busy::default().windows(&GRID, 8).is_empty());
+    assert!(Busy::new(&GRID).windows(&GRID, 8).is_empty());
 }
 
 #[test]
@@ -58,7 +58,7 @@ fn boxes_never_touch_whatever_is_busy() {
         (seed >> 8) as usize % n
     };
     for count in [2, 5, 12] {
-        let mut busy = Busy::default();
+        let mut busy = Busy::new(&GRID);
         let marks: Vec<[usize; 3]> = (0..count)
             .map(|_| [next(100), next(40), next(40)])
             .collect();
