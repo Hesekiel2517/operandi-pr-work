@@ -54,6 +54,10 @@ pub struct History {
     /// sub-commands (UIC-227). The app takes them after every line;
     /// nothing else reads them and they are never saved.
     pub ran_lines: Vec<String>,
+    /// The line a command asks to be recorded as instead of the one typed
+    /// (a `graph.*` edit that named nodes is recorded with their keys,
+    /// NG-362a). The app takes it after every line; never saved.
+    pub recorded_as: Option<String>,
 }
 
 impl History {

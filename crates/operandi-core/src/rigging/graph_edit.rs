@@ -23,7 +23,7 @@ use serde_json::Value;
 use crate::Editor;
 use crate::rig_schematic::{self, Schematic};
 use crate::rigging::graph_query::{level_arg, nodes_arg, page_arg, split_port};
-use crate::rigging::{graph_connect, graph_delete, rig, schematic_elbows};
+use crate::rigging::{graph_connect, graph_delete, graph_names, rig, schematic_elbows};
 use crate::schematic_layout::Metrics;
 use crate::schematic_pages::{self, PageId};
 
@@ -134,6 +134,12 @@ pub fn plan(e: &Editor, name: &str, a: &Args) -> Option<Result<Plan, String>> {
     if let Err(reason) = level_arg(a) {
         return Some(Err(reason));
     }
+    // NG-362a: nodes written by name become their keys first.
+    let resolved = match graph_names::resolve(e, a) {
+        Ok(r) => r,
+        Err(reason) => return Some(Err(reason)),
+    };
+    let a = resolved.as_ref().unwrap_or(a);
     Some(match name {
         "operandi.graph.add" => add(e, a),
         "operandi.graph.delete" => delete(e, a),
@@ -303,7 +309,7 @@ fn delete(e: &Editor, a: &Args) -> Result<Plan, String> {
 fn connect(e: &Editor, a: &Args) -> Result<Plan, String> {
     let (from, from_port) = split_port(need(a, "from", "<node>.<port>")?)?;
     let (to, to_port) = split_port(need(a, "to", "<node>.<port>")?)?;
-    let model = level(e);
+    let model = graph_connect::with_item_ends(level(e), &e.scene, &[from, to]);
     let line = graph_connect::connect_line(&model, from, from_port, to, to_port)?;
     let old = model
         .wires
@@ -519,6 +525,7 @@ pub fn roll_back(e: &mut Editor, start: Start) {
 pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<crate::Command>, String> {
     let plan = plan(e, name, a).ok_or_else(|| format!("Unknown graph edit {name}"))??;
     e.history.ran_lines.clear();
+    e.history.recorded_as = None;
     let start = Start::of(e);
     for line in &plan.lines {
         let ran = crate::command_line::run_line(e, line)
@@ -532,5 +539,9 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<crate::Command
         crate::command_exec::fold_steps(e, start.mark, &plan.label);
     }
     e.history.ran_lines.extend(plan.lines);
+    // NG-362a: a line that named nodes is recorded with their keys.
+    if let Ok(Some(keys)) = graph_names::resolve(e, a) {
+        e.history.recorded_as = Some(graph_names::recorded_line(name, &keys));
+    }
     Ok(None)
 }

@@ -194,7 +194,11 @@ Scripts, macros and the MCP bridge can read the node graph without opening it. T
 - `operandi.graph.types` lists the port types, their parts and what each connects to.
 - `operandi.graph.canConnect from:item:3.pos.X to:piece:7.A` says whether that wire can be made: the command it would run and any wire it would replace, or the same reason the Schematic gives when you drop it there.
 
-A port is written `<node>.<port>`, such as `item:3.pos.X`.
+A port is written `<node>.<port>`, such as `item:3.pos.X`. Each port in the query says its own value under `value` (an item's channel as it is stored; rig nodes' ports have none). Add `live:true` to also get `live`, what the port carries at the current frame, as the Schematic's Values labels show it.
+
+Wherever a command takes a node, you can give its name instead of its key, in braces: `nodes:{name:Upper Arm}`, `from:{name:Upper Arm.pos.X}`. A name that matches no node, or several, is refused with the keys that match. The command is recorded with keys, so replaying it doesn't depend on names.
+
+Agents connected through the MCP bridge have the same reads as tools: `graph_query`, `graph_kinds`, `graph_types` and `graph_can_connect`.
 
 ## Edit the graph from a script
 

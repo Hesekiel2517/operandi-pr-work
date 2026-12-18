@@ -54,3 +54,28 @@ fn a_refused_edit_records_no_step_and_says_why() {
     assert_eq!(a.editor.history.undo.len(), undo);
     assert_eq!(a.editor.scene.animation.rig, rig);
 }
+
+#[test]
+fn an_edit_by_name_is_recorded_with_keys() {
+    let (mut a, id) = app();
+    a.editor
+        .scene
+        .items
+        .iter_mut()
+        .find(|i| i.id == id)
+        .unwrap()
+        .name = "Upper Arm".into();
+    a.execute("operandi.graph.removeFromPage page:Main nodes:{name:Upper Arm}");
+    let record = a.history.log.records.back().unwrap().clone();
+    assert!(record.ok, "{}", a.status);
+    assert!(
+        record.line.contains(&format!("item:{id}")),
+        "{}",
+        record.line
+    );
+    assert!(!record.line.contains("Upper Arm"), "{}", record.line);
+    // The undo step keeps the same keyed line, once.
+    let step = a.editor.history.undo.last().unwrap();
+    let lines: Vec<&str> = step.records.0.iter().map(|r| r.line.as_str()).collect();
+    assert_eq!(lines, vec![record.line.as_str()]);
+}

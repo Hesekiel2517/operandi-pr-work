@@ -340,3 +340,44 @@ fn ng355_an_edit_refused_half_way_is_rolled_back() {
     assert!(e.history.redo.is_empty());
     assert_eq!(e.history.history_serial, serial);
 }
+
+#[test]
+fn ng362a_an_edit_by_name_runs_on_the_key_and_is_recorded_with_it() {
+    let mut e = Editor::default();
+    let [a, _, p] = rig(&mut e);
+    let id: u64 = a[5..].parse().unwrap();
+    e.scene.items.iter_mut().find(|i| i.id == id).unwrap().name = "Upper Arm".into();
+    step(
+        &mut e,
+        &format!("operandi.graph.connect from:{{name:Upper Arm.pos.Z}} to:{p}.A"),
+        "Connect",
+    );
+    assert_eq!(input_a(&e, &p), Some(format!("{a}.pos.Z")));
+    let recorded = e.history.recorded_as.clone().expect("a keyed line");
+    assert!(recorded.contains(&format!("from:{a}.pos.Z")), "{recorded}");
+    assert!(!recorded.contains("Upper Arm"), "{recorded}");
+    // A line by key needs no other spelling.
+    ok(&mut e, &format!("operandi.graph.disconnect to:{p}.A"));
+    assert_eq!(e.history.recorded_as, None);
+}
+
+#[test]
+fn ng180_connect_wires_an_item_no_rig_piece_uses_yet() {
+    let mut e = Editor::default();
+    let [_, _, p] = rig(&mut e);
+    e.scene.new_mesh().unwrap();
+    let c = format!("item:{}", e.scene.items.last().unwrap().id);
+    let check = line(
+        &mut e,
+        &format!("operandi.graph.canConnect from:{c}.pos.Y to:{p}.A"),
+    )
+    .unwrap()
+    .unwrap();
+    assert!(check.contains("\"ok\":true"), "{check}");
+    step(
+        &mut e,
+        &format!("operandi.graph.connect from:{c}.pos.Y to:{p}.A"),
+        "Connect",
+    );
+    assert_eq!(input_a(&e, &p), Some(format!("{c}.pos.Y")));
+}

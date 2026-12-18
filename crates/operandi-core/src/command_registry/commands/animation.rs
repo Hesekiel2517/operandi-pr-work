@@ -1120,6 +1120,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt("level", "string", "The level: rig (the only one so far)."),
             jopt("page", "string", "The page: a workspace id, its name, or rig/<name>."),
             jopt("nodes", "string", "Only these nodes and their wires: keys, comma-separated."),
+            jopt("live", "boolean", "Also give each port's live value, what it carries at the current frame (NG-371a)."),
             ],
             crate::rigging::graph_query::run,
         )
