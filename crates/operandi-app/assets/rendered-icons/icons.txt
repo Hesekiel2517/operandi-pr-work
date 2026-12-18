@@ -164,6 +164,7 @@ edge-subdivide EdgeSubdivide
 edge-unbevel EdgeUnbevel
 edge-zip EdgeZip
 edges-to-curves EdgesToCurves
+edit-topology-pen EditTopologyPen
 element-move ElementMove
 element-push ElementPush
 environment Environment

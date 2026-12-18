@@ -170,6 +170,7 @@ pub enum Icon {
     SolidSketch,
     // Topology Pen (TP-01)
     TopologyPen,
+    EditTopologyPen,
     RadialSweep,
     Clone,
     Array,
@@ -1013,6 +1014,7 @@ icon_files! {
     UvSelectBorder => "uv-select-border.svg",
     ; rendered only:
     BoundingBoxEye => "bounding-box-eye",
+    EditTopologyPen => "edit-topology-pen",
     ListAreaLight => "item-list-area-light",
     ListBackdrop => "item-list-backdrop",
     ListCamera => "item-list-camera",

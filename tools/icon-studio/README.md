@@ -46,6 +46,20 @@ installs the same PNGs in both theme folders. A mixed run produces
 pass `--studio tools/icon-studio/satin-silver.opscene --no-outline` to
 the studio binary. Check the result at 32 px on both toolbar backgrounds.
 
+### Edit toolbox
+
+[Approved Edit contact sheet](edit-contact-sheet.png) · UIC-22, UIC-23
+
+The 33 Edit icons use the satin studio without automatic outlines. Both
+themes use the same renders. The flat Slice grid keeps the knife, pen and
+edge crossings easy to compare. Charcoal mesh lines are part of the scenes,
+normally 0.85 px at 32 px and 0.5 px on Remesh. Faceted uses material bands
+on the cube faces so the cuts stop at the silhouette.
+
+Edit uses `edit-topology-pen` to keep Element Move in UV and Topology Tweak
+unchanged. The other tabs keep their existing `topology-pen` artwork.
+Other controls using the same icon as Edit share its new artwork.
+
 ### Item list icons
 
 The `item-list-*` scenes use the satin rig without outlines. Leaf marks
