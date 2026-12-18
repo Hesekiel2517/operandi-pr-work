@@ -566,11 +566,18 @@ impl Operandi {
         let Some((item, matrix)) = self.slice_base_item() else {
             return true;
         };
-        let project = |q: DVec3| -> Option<glam::DVec2> {
-            let (at, _) = self.camera.project(matrix.transform_point3(q), r)?;
-            Some(glam::DVec2::new(f64::from(at.x), f64::from(at.y)))
+        let project = |q: DVec3| -> Option<(glam::DVec2, f64)> {
+            let (at, depth) = self.camera.project(matrix.transform_point3(q), r)?;
+            Some((glam::DVec2::new(f64::from(at.x), f64::from(at.y)), depth))
         };
-        match operandi_core::multi_slice::multi_slice_route(&item.mesh, &project, &last, &new) {
+        let perspective = self.camera.view == View::Perspective;
+        match operandi_core::multi_slice::multi_slice_route(
+            &item.mesh,
+            &project,
+            perspective,
+            &last,
+            &new,
+        ) {
             Ok(route) => {
                 p.slice.edge_slice.points.extend(route);
                 true
