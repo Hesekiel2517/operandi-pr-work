@@ -20,7 +20,7 @@ poly-reduct polygon
 poly-remove polygon-flat
 poly-scale-offset polygon
 poly-scale-offset-detach polygon-flat
-poly-smart-inset polygon
+poly-smart-inset polygon-flat
 poly-smooth-shift polygon-flat
 poly-spike polygon
 poly-spin-quad polygon
