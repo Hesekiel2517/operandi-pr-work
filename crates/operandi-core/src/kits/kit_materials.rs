@@ -263,6 +263,23 @@ impl ShaderTree {
     pub fn kit_layers_snapshot(&self) -> Value {
         snapshot(self)
     }
+
+    /// Kit layer `id`'s loaded kind (#1412: the board asks the tree, so
+    /// `nodes` doesn't name the kits area). `Err` says why there is none.
+    pub fn kit_layer_kind(&self, id: NodeId) -> std::result::Result<KitMaterialKind, String> {
+        let node = self.get(id).ok_or("That layer no longer exists")?;
+        let data = node
+            .extras
+            .kit
+            .as_deref()
+            .ok_or_else(|| format!("{} isn't a kit layer", node.name))?;
+        kind(&data.kind).ok_or_else(|| data.needs_text())
+    }
+
+    /// Every turned-on kit's material kinds, for the board's Add list.
+    pub fn kit_kinds() -> Vec<KitMaterialKind> {
+        kit_material_kinds()
+    }
 }
 
 /// Whether every layer around `node` is switched on.

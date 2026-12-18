@@ -204,7 +204,7 @@ pub fn kinds() -> Value {
 /// `operandi.shader.create <kit>.<name>`, whose kit ports and, for a node
 /// kind, output show on the board.
 fn kit_kinds() -> Vec<Value> {
-    crate::kits::kit_materials::kit_material_kinds()
+    crate::shader_tree::ShaderTree::kit_kinds()
         .into_iter()
         .map(|k| {
             let inputs: Vec<Value> = k

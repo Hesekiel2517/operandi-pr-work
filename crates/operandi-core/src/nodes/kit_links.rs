@@ -52,18 +52,13 @@ impl ShaderTree {
         if !self.is_kit_node(id) {
             return None;
         }
-        let data = self.get(id)?.extras.kit.as_deref()?;
-        crate::kits::kit_materials::kind(&data.kind)?.output
+        self.kit_layer_kind(id).ok()?.output
     }
 
     /// The port type of kit field `key` on kit layer `id`, when its kit is
     /// loaded and the field takes wires.
     pub fn kit_port(&self, id: NodeId, key: &str) -> Option<String> {
-        let data = self.get(id)?.extras.kit.as_deref()?;
-        crate::kits::kit_materials::kind(&data.kind)?
-            .field(key)?
-            .port
-            .clone()
+        self.kit_layer_kind(id).ok()?.field(key)?.port.clone()
     }
 
     /// The type of the output a wire would leave from (NE-08): a free
@@ -104,13 +99,8 @@ impl ShaderTree {
 
     /// The port type kit field `key` of layer `id` takes wires of.
     pub(crate) fn kit_target_type(&self, id: NodeId, key: &str) -> crate::Result<String> {
+        let kind = self.kit_layer_kind(id)?;
         let node = self.get(id).ok_or("That layer no longer exists")?;
-        let data = node
-            .extras
-            .kit
-            .as_deref()
-            .ok_or_else(|| format!("{} isn't a kit layer", node.name))?;
-        let kind = crate::kits::kit_materials::kind(&data.kind).ok_or_else(|| data.needs_text())?;
         let field = kind
             .field(key)
             .ok_or_else(|| format!("{} has no value {key}", kind.label))?;
@@ -123,10 +113,7 @@ impl ShaderTree {
     /// A kit layer's board rows: one per field with a port. Its value is
     /// set in Properties; the row takes the wire (#1412).
     pub(crate) fn kit_rows(&self, g: &GroupNodes, id: NodeId) -> Vec<Socket> {
-        let Some(data) = self.get(id).and_then(|n| n.extras.kit.as_deref()) else {
-            return Vec::new();
-        };
-        let Some(kind) = crate::kits::kit_materials::kind(&data.kind) else {
+        let Ok(kind) = self.kit_layer_kind(id) else {
             return Vec::new();
         };
         kind.fields
