@@ -7,6 +7,22 @@
 use crate::rig_schematic::{self, Schematic, WORLD, driver_projection};
 use crate::schematic_layout::ADD;
 
+/// `model` with a node for each item end in `ends` it lacks. An item no
+/// rig piece touches yet still has a node on a page (SC-10), so a script
+/// can wire it as a drop on the canvas can.
+pub fn with_item_ends(mut model: Schematic, scene: &crate::Scene, ends: &[&str]) -> Schematic {
+    for end in ends {
+        let id = end.strip_prefix("item:").and_then(|i| i.parse().ok());
+        if let Some(id) = id
+            && !model.nodes.iter().any(|n| n.key == *end)
+            && let Some(node) = crate::schematic_pages::item_node(scene, id)
+        {
+            model.nodes.push(node);
+        }
+    }
+    model
+}
+
 /// The line that joins an output port to an input port, or why not.
 pub fn connect_line(
     s: &Schematic,

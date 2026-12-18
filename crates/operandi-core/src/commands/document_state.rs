@@ -220,6 +220,8 @@ fn every_history_field_is_sorted(h: crate::History) {
         undo_memory_budget: _,
         undo_fold: _,
         undo_trim_paused: _,
+        ran_lines: _,
+        recorded_as: _,
     } = h;
 }
 

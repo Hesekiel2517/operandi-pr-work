@@ -777,7 +777,7 @@ impl Operandi {
                 bottom,
             );
         }
-        panel_dot::grip_menu(ui, id.with("menu"), row, |ui| {
+        panel_dot::grip_menu_off_controls(ui, id.with("menu"), row, |ui| {
             self.menu_owned_input = true;
             for (bottom, label) in [(false, "Dock at Top"), (true, "Dock at Bottom")] {
                 let why = crate::unavailable::unless(

@@ -6,7 +6,6 @@
 //! step by `operandi.graph.wireElbows`, layout only.
 
 use operandi_core::Scene;
-use operandi_core::rig_schematic::Wire as RigWire;
 use operandi_core::rigging::schematic_elbows::{self, wire_key};
 use operandi_core::schematic_pages::{PageId, PageView};
 
@@ -26,18 +25,7 @@ fn key_of(w: &Wire) -> String {
     wire_key(&w.from.node.0, &w.from.port, &w.to.node.0, &w.to.port)
 }
 
-/// `operandi.graph.wireElbows` setting wire `key`'s elbows to `points`
-/// (none clears them).
-pub(super) fn elbows_line(ws: u64, key: &str, points: &[[f32; 2]]) -> String {
-    let points: Vec<String> = points
-        .iter()
-        .map(|p| format!("{}/{}", p[0].round(), p[1].round()))
-        .collect();
-    format!(
-        "operandi.graph.wireElbows workspace:{ws} wire:{{{key}}} points:{{{}}}",
-        points.join(",")
-    )
-}
+pub(super) use operandi_core::rigging::schematic_elbows::elbows_line;
 
 /// The page's saved workspace, where elbows live.
 fn saved(page: PageId) -> Option<u64> {
@@ -53,24 +41,9 @@ pub(super) fn delete_clears(
     scene: &Scene,
     page: PageId,
     view: &PageView,
-    (wires, nodes): (&[WireSelection], &[String]),
+    gone: (&[WireSelection], &[String]),
 ) -> Vec<String> {
-    let Some(ws) = saved(page) else {
-        return vec![];
-    };
-    let gone = |w: &RigWire| {
-        nodes.contains(&w.from)
-            || nodes.contains(&w.to)
-            || super::schematic_delete::wire_selection(w).is_some_and(|s| wires.contains(&s))
-    };
-    view.schematic
-        .wires
-        .iter()
-        .filter(|w| gone(w))
-        .map(|w| wire_key(&w.from, &w.from_port, &w.to, &w.to_port))
-        .filter(|k| !schematic_elbows::elbows(scene, ws, k).is_empty())
-        .map(|k| elbows_line(ws, &k, &[]))
-        .collect()
+    operandi_core::rigging::graph_delete::elbow_clears(scene, page, view, gone)
 }
 
 /// Lines clearing the elbows of canvas wires `ids` (a cut).

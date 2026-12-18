@@ -556,178 +556,31 @@ impl ShaderTree {
         let mut remove_layers = Vec::new();
         let mut continuing = false;
         let label = match edit {
-            NodeEdit::Add { category, ty, at } => {
-                let k = kind(&category, &ty)
-                    .ok_or_else(|| format!("No node {category} ({ty}) in the Add menu"))?;
-                if g.free.len() >= MAX_FREE_NODES {
-                    return Err("This material has too many nodes".into());
-                }
-                let def = crate::materialx::stdlib::standard_def(k.nodedef)
-                    .ok_or_else(|| format!("No MaterialX definition {}", k.nodedef))?;
-                let base: String = k
-                    .label
-                    .chars()
-                    .filter(char::is_ascii_alphanumeric)
-                    .collect();
-                let name = (1..)
-                    .map(|i| {
-                        if i == 1 {
-                            base.clone()
-                        } else {
-                            format!("{base}{i}")
-                        }
-                    })
-                    .find(|n| g.node(n).is_none())
-                    .expect("a free name");
-                let inputs = def
-                    .inputs
-                    .iter()
-                    .filter_map(|p| {
-                        Some(FreeInput {
-                            name: p.name.clone(),
-                            ty: p.ty.clone(),
-                            value: p.value.clone()?,
-                        })
-                    })
-                    .collect();
-                g.free.push(FreeNode {
-                    name: name.clone(),
-                    category,
-                    ty,
-                    inputs,
-                });
-                g.places.insert(name.clone(), at);
-                format!("Add Node {name}")
-            }
-            NodeEdit::Delete(names) => {
-                if names.is_empty() {
-                    return Err("Select nodes to delete".into());
-                }
-                let mut deleted = Vec::new();
-                for name in &names {
-                    if let Some((id, mix)) = layer_of(name) {
-                        let node = self.get(id).ok_or("That layer no longer exists")?;
-                        if mix {
-                            // NE-05: mixing nodes are the tree's to change.
-                            return Err(format!(
-                                "{}'s mixing node is locked: reorder or delete layers in the Shader Tree",
-                                node.name
-                            ));
-                        }
-                        remove_layers.push(id);
-                        deleted.push(node.name.clone());
-                    } else if name == OUTPUT {
-                        return Err("The Material Output can't be deleted".into());
-                    } else if g.node(name).is_some() {
-                        g.free.retain(|n| &n.name != name);
-                        g.wires.retain(|w| {
-                            &w.from != name
-                                && !matches!(&w.to, Target::Free { node, .. } if node == name)
-                        });
-                        g.places.remove(name);
-                        g.hidden.remove(name);
-                        deleted.push(name.clone());
-                    } else {
-                        return Err(format!("No node named {name}"));
-                    }
-                }
-                match deleted.as_slice() {
-                    [one] => format!("Delete Node {one}"),
-                    _ => "Delete Nodes".into(),
-                }
-            }
+            NodeEdit::Add { category, ty, at } => add_free_node(&mut g, category, ty, at)?,
+            NodeEdit::Delete(names) => self.delete_boxes(&mut g, &names, &mut remove_layers)?,
             NodeEdit::Connect { from, output, to } => {
-                let src = g
-                    .node(&from)
-                    .ok_or_else(|| format!("Only free nodes' outputs take wires yet ({from})"))?;
-                if output != "out" {
-                    return Err(format!("{from} has no output {output}"));
-                }
-                let want = self.target_type(group, &g, &to)?;
-                if !compatible(&src.ty, &want) {
-                    return Err(format!("A {} output can't drive a {want} input", src.ty));
-                }
-                if let Target::Free { node, .. } = &to
-                    && (node == &from || reaches(&g, node, &from))
-                {
-                    return Err("That wire would make a loop".into());
-                }
-                let label = format!("Connect {from} > {}", Self::target_label(&to));
-                g.wires.retain(|w| w.to != to);
-                g.wires.push(Wire { from, output, to });
-                label
+                self.connect_wire(group, &mut g, from, output, to)?
             }
-            NodeEdit::Disconnect(to) => {
-                if g.wire_into(&to).is_none() {
-                    return Err("Nothing is wired there".into());
-                }
-                g.wires.retain(|w| w.to != to);
-                format!("Disconnect {}", Self::target_label(&to))
-            }
+            NodeEdit::Disconnect(to) => disconnect_wire(&mut g, &to)?,
             NodeEdit::SetValue {
                 node,
                 input,
                 value,
                 continuing: c,
             } => {
-                let ty = g
-                    .node(&node)
-                    .ok_or_else(|| format!("No node named {node}"))?
-                    .input_type(&input)
-                    .ok_or_else(|| format!("{node} has no input {input}"))?;
-                let value = check_value(&ty, &value)?;
-                let n = g.free.iter_mut().find(|n| n.name == node).expect("checked");
-                match n.inputs.iter_mut().find(|i| i.name == input) {
-                    Some(i) => i.value = value,
-                    None => n.inputs.push(FreeInput {
-                        name: input.clone(),
-                        ty,
-                        value,
-                    }),
-                }
                 continuing = c;
-                format!("Edit {node} {input}")
+                set_free_value(&mut g, &node, &input, &value)?
             }
             NodeEdit::Move {
                 places,
                 continuing: c,
             } => {
-                if places.is_empty() {
-                    return Err("Nothing to move".into());
-                }
-                for (name, at) in places {
-                    if !at.iter().all(|v| v.is_finite()) {
-                        return Err("Node positions must be numbers".into());
-                    }
-                    self.check_view_name(group, &g, &name)?;
-                    g.places.insert(name, at);
-                }
                 continuing = c;
-                "Move Node".into()
+                self.move_boxes(group, &mut g, places)?
             }
-            NodeEdit::Hide(names) => {
-                if names.is_empty() {
-                    return Err("Select nodes to hide".into());
-                }
-                for name in names {
-                    self.check_view_name(group, &g, &name)?;
-                    g.hidden.insert(name);
-                }
-                "Hide Node".into()
-            }
-            NodeEdit::Show(names) => {
-                for name in names {
-                    g.hidden.remove(&name);
-                }
-                "Show Node".into()
-            }
-            NodeEdit::ShowAll => {
-                if g.hidden.is_empty() {
-                    return Err("No hidden nodes".into());
-                }
-                g.hidden.clear();
-                "Show All Nodes".into()
-            }
+            NodeEdit::Hide(names) => self.hide_boxes(group, &mut g, names)?,
+            NodeEdit::Show(names) => show_boxes(&mut g, names),
+            NodeEdit::ShowAll => show_all_boxes(&mut g)?,
         };
         if g.is_empty() {
             self.node_views.remove(&group);
@@ -739,6 +592,117 @@ impl ShaderTree {
             remove_layers,
             continuing,
         })
+    }
+
+    /// [`NodeEdit::Delete`]: free nodes go with their wires; a layer's own
+    /// box lists the layer for the caller to delete (NE-06).
+    fn delete_boxes(
+        &self,
+        g: &mut GroupNodes,
+        names: &[String],
+        remove_layers: &mut Vec<NodeId>,
+    ) -> crate::Result<String> {
+        if names.is_empty() {
+            return Err("Select nodes to delete".into());
+        }
+        let mut deleted = Vec::new();
+        for name in names {
+            if let Some((id, mix)) = layer_of(name) {
+                let node = self.get(id).ok_or("That layer no longer exists")?;
+                if mix {
+                    // NE-05: mixing nodes are the tree's to change.
+                    return Err(format!(
+                        "{}'s mixing node is locked: reorder or delete layers in the Shader Tree",
+                        node.name
+                    ));
+                }
+                remove_layers.push(id);
+                deleted.push(node.name.clone());
+            } else if name == OUTPUT {
+                return Err("The Material Output can't be deleted".into());
+            } else if g.node(name).is_some() {
+                g.free.retain(|n| &n.name != name);
+                g.wires.retain(|w| {
+                    &w.from != name && !matches!(&w.to, Target::Free { node, .. } if node == name)
+                });
+                g.places.remove(name);
+                g.hidden.remove(name);
+                deleted.push(name.clone());
+            } else {
+                return Err(format!("No node named {name}"));
+            }
+        }
+        Ok(match deleted.as_slice() {
+            [one] => format!("Delete Node {one}"),
+            _ => "Delete Nodes".into(),
+        })
+    }
+
+    /// [`NodeEdit::Connect`] (NE-03, NE-08).
+    fn connect_wire(
+        &self,
+        group: NodeId,
+        g: &mut GroupNodes,
+        from: String,
+        output: String,
+        to: Target,
+    ) -> crate::Result<String> {
+        let src = g
+            .node(&from)
+            .ok_or_else(|| format!("Only free nodes' outputs take wires yet ({from})"))?;
+        if output != "out" {
+            return Err(format!("{from} has no output {output}"));
+        }
+        let want = self.target_type(group, g, &to)?;
+        if !compatible(&src.ty, &want) {
+            return Err(format!("A {} output can't drive a {want} input", src.ty));
+        }
+        if let Target::Free { node, .. } = &to
+            && (node == &from || reaches(g, node, &from))
+        {
+            return Err("That wire would make a loop".into());
+        }
+        let label = format!("Connect {from} > {}", Self::target_label(&to));
+        g.wires.retain(|w| w.to != to);
+        g.wires.push(Wire { from, output, to });
+        Ok(label)
+    }
+
+    /// [`NodeEdit::Move`] (NE-16).
+    fn move_boxes(
+        &self,
+        group: NodeId,
+        g: &mut GroupNodes,
+        places: Vec<(String, [f64; 2])>,
+    ) -> crate::Result<String> {
+        if places.is_empty() {
+            return Err("Nothing to move".into());
+        }
+        for (name, at) in places {
+            if !at.iter().all(|v| v.is_finite()) {
+                return Err("Node positions must be numbers".into());
+            }
+            self.check_view_name(group, g, &name)?;
+            g.places.insert(name, at);
+        }
+        Ok("Move Node".into())
+    }
+
+    /// [`NodeEdit::Hide`] (NE-07).
+    fn hide_boxes(
+        &self,
+        group: NodeId,
+        g: &mut GroupNodes,
+        names: Vec<String>,
+    ) -> crate::Result<String> {
+        if names.is_empty() {
+            return Err("Select nodes to hide".into());
+        }
+        for name in names {
+            self.check_view_name(group, g, &name)?;
+            g.hidden.insert(name);
+        }
+        Ok("Hide Node".into())
     }
 
     fn check_view_name(&self, group: NodeId, g: &GroupNodes, name: &str) -> crate::Result<()> {
@@ -821,6 +785,107 @@ impl ShaderTree {
         }
         Ok(())
     }
+}
+
+/// [`NodeEdit::Add`] (NE-02): a free node from the Add menu.
+fn add_free_node(
+    g: &mut GroupNodes,
+    category: String,
+    ty: String,
+    at: [f64; 2],
+) -> crate::Result<String> {
+    let k =
+        kind(&category, &ty).ok_or_else(|| format!("No node {category} ({ty}) in the Add menu"))?;
+    if g.free.len() >= MAX_FREE_NODES {
+        return Err("This material has too many nodes".into());
+    }
+    let def = crate::materialx::stdlib::standard_def(k.nodedef)
+        .ok_or_else(|| format!("No MaterialX definition {}", k.nodedef))?;
+    let base: String = k
+        .label
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    let name = (1..)
+        .map(|i| {
+            if i == 1 {
+                base.clone()
+            } else {
+                format!("{base}{i}")
+            }
+        })
+        .find(|n| g.node(n).is_none())
+        .expect("a free name");
+    let inputs = def
+        .inputs
+        .iter()
+        .filter_map(|p| {
+            Some(FreeInput {
+                name: p.name.clone(),
+                ty: p.ty.clone(),
+                value: p.value.clone()?,
+            })
+        })
+        .collect();
+    g.free.push(FreeNode {
+        name: name.clone(),
+        category,
+        ty,
+        inputs,
+    });
+    g.places.insert(name.clone(), at);
+    Ok(format!("Add Node {name}"))
+}
+
+/// [`NodeEdit::Disconnect`]: the input's own value applies again.
+fn disconnect_wire(g: &mut GroupNodes, to: &Target) -> crate::Result<String> {
+    if g.wire_into(to).is_none() {
+        return Err("Nothing is wired there".into());
+    }
+    g.wires.retain(|w| w.to != *to);
+    Ok(format!("Disconnect {}", ShaderTree::target_label(to)))
+}
+
+/// [`NodeEdit::SetValue`]: a free node's input value.
+fn set_free_value(
+    g: &mut GroupNodes,
+    node: &str,
+    input: &str,
+    value: &str,
+) -> crate::Result<String> {
+    let ty = g
+        .node(node)
+        .ok_or_else(|| format!("No node named {node}"))?
+        .input_type(input)
+        .ok_or_else(|| format!("{node} has no input {input}"))?;
+    let value = check_value(&ty, value)?;
+    let n = g.free.iter_mut().find(|n| n.name == node).expect("checked");
+    match n.inputs.iter_mut().find(|i| i.name == input) {
+        Some(i) => i.value = value,
+        None => n.inputs.push(FreeInput {
+            name: input.to_string(),
+            ty,
+            value,
+        }),
+    }
+    Ok(format!("Edit {node} {input}"))
+}
+
+/// [`NodeEdit::Show`] (NE-07).
+fn show_boxes(g: &mut GroupNodes, names: Vec<String>) -> String {
+    for name in names {
+        g.hidden.remove(&name);
+    }
+    "Show Node".into()
+}
+
+/// [`NodeEdit::ShowAll`] (NE-07).
+fn show_all_boxes(g: &mut GroupNodes) -> crate::Result<String> {
+    if g.hidden.is_empty() {
+        return Err("No hidden nodes".into());
+    }
+    g.hidden.clear();
+    Ok("Show All Nodes".into())
 }
 
 /// Whether free node `from` feeds `to`, directly or through others.

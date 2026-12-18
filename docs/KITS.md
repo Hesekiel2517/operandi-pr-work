@@ -493,7 +493,32 @@ changes (once the pointer is let go), so the panel applies itself.
   and the top row keeps only the buttons. The key `click` of `info`, when
   it holds one of the kit's own command lines (`<kit>.…`), makes the
   picture a button: a click on it runs that line (a renderer's stopped
-  picture: click to start).
+  picture: click to start). With `navigate = true` the picture is taken
+  to show what the active 3D view sees (a renderer that follows the
+  view, as the Octane bridge's Camera Follows 3D View does): the 3D
+  view's own navigation drags, by the user's navigation preset (Alt+drag
+  orbits, Alt+Shift+drag pans, Alt+Ctrl+drag zooms in the default one),
+  turn, move and zoom the active 3D view from the picture, and the
+  renderer follows; the picture itself doesn't pan for them. Camera
+  view moves its camera item when the drag ends, as in the 3D view.
+  Code: `operandi-app/src/kits/kit_view.rs` (`kit_view_navigation`).
+- **Shared frames.** `shared` names a file in the kit's folders that a
+  renderer writes each frame into in place (`shared_on`, a dotted key of
+  `info`, shows it only while true; otherwise, and while the file has no
+  frame, the view shows `image`). The view maps the file and samples
+  only the part on screen at the screen's pixels, so an 8K frame (133 MB)
+  costs about what a 1600 x 900 picture does; it polls for a new frame
+  every 33 ms. The file, little-endian: a 64-byte header (`OPKF`, version
+  1 as u32, the frame count `seq` as u64 at 8, the slot holding it as u32
+  at 16, each slot's pixel capacity in bytes as u64 at 24), then two
+  slots, each a 32-byte header (width, height and flags as u32 at 0, 4 and
+  8, flags bit 0 for rows stored bottom first; the slot's own `seq` as
+  u64 at 16) and up to its capacity of 8-bit RGBA pixels. The writer fills
+  the slot the header doesn't name, pixels then slot header, then names it
+  and counts `seq` up; it never shortens the file in place (a bigger frame
+  goes into a new file renamed over it). Code:
+  `operandi-app/src/kits/kit_shared_frame.rs`,
+  `operandi-files/src/shared.rs`.
 - **Stack views.** A `[[view]]` with `stack` (a JSON file in the kit's
   folders; `image` may then be left out) draws a layer stack in place of
   the picture, like a compositor's: `tabs` (`id`, `label`, and a `menu`
