@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use crate::Editor;
 use crate::eval_state::driver_records::Catalog;
 use crate::nodes::graph_model::{Direction, PortType};
+use crate::nodes::value_nodes;
 use crate::rig_schematic::{self, Node, Schematic, driver_projection};
 use crate::rigging::{graph_connect, graph_groups, graph_ports};
 use crate::schematic_layout::Metrics;
@@ -305,14 +306,44 @@ fn kinds(a: &Args) -> Result<Value, String> {
             }
             _ => (vec![], vec![]),
         };
-        list.push(json!({
+        let mut entry = json!({
             "kind": kind,
             "name": crate::rig::label(kind),
             "inputs": inputs,
             "outputs": outputs,
-        }));
+        });
+        if let Some(node) = crate::rig::modifier(kind) {
+            entry
+                .as_object_mut()
+                .expect("an object")
+                .extend(value_node_json(node));
+        }
+        list.push(entry);
     }
     Ok(Value::Array(list))
+}
+
+/// What the shared value node set says about a kind (NG-253): its family,
+/// its id in every domain, its settings and what materials save it as.
+fn value_node_json(node: &value_nodes::ValueNode) -> serde_json::Map<String, Value> {
+    let settings: Vec<Value> = node
+        .settings
+        .iter()
+        .map(|s| json!({ "name": s.name, "default": s.default }))
+        .collect();
+    let mut out = serde_json::Map::new();
+    out.insert("family".into(), json!("value"));
+    out.insert("valueNode".into(), json!(node.id));
+    out.insert("settings".into(), Value::Array(settings));
+    out.insert("materialx".into(), json!(node.materialx));
+    if node.id == "math" {
+        let ops: Vec<Value> = value_nodes::MATH_OPS
+            .iter()
+            .map(|m| json!({ "op": m.name, "formula": m.formula, "materialx": m.materialx }))
+            .collect();
+        out.insert("ops".into(), Value::Array(ops));
+    }
+    out
 }
 
 /// `operandi.graph.types` (NG-21, NG-21a/b): every port type, its

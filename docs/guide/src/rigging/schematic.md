@@ -45,6 +45,12 @@ A scene with a rig but no workspace yet shows everything on one page called **Wo
 - Drag items from the **Items** list onto the page: each one not on the page yet comes in where you let go. Several items line up evenly across the flow: one below another when the flow runs left to right, side by side when it runs downward.
 - Drag a channel's label from the **Properties** panel onto the page: its item comes onto the page where you let go (or stays where it is), with that channel as an **output**, ready to wire. Let go on the left half of the item's own node (the top half when the flow runs downward) to add it as an **input** instead. Drag one of several selected labels to bring them all. A channel an item node shows is the same on every page.
 - **Add ▾** puts a modifier (Expression, Linear Blend, Math and so on) on the page. You can add it with nothing selected. Drag between ports to wire it when you're ready.
+- The modifiers are the **Value** nodes: Expression, Linear Blend, Math, Clamp and Switch. Point at one in the menu to see what it computes. They're one shared set: other node graphs offer the same nodes with the same names, inputs and settings, so a Math or Clamp works the same wherever you meet it.
+  - **Math** combines A and B by one operation (add, subtract, multiply, divide, min, max or power); right-click it to pick the operation.
+  - **Clamp** holds A between Min and Max (0 and 1 until you change them or wire them).
+  - **Linear Blend** goes from A to B as Blend goes from 0 to 1.
+  - **Switch** gives the input Index picks among its other wired inputs, in name order, counting from 0.
+  - **Expression** computes a formula of its inputs (see below).
 - A new rig piece that touches an item on the page shows up beside that item.
 
 Added nodes land in the middle of the view, laid out together, and a line at the bottom of the page says what was added. Nodes already on the page aren't added twice.

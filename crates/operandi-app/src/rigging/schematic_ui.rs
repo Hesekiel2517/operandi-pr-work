@@ -612,12 +612,17 @@ impl Operandi {
                 .button("Add ▾")
                 .on_hover_text("Add a modifier to this page. Wire it by dragging from port to port (RG-71)\noperandi.rig.modifierAdd");
             egui::Popup::menu(&r).show(|ui| {
+                // NG-170, NG-253: the shared value nodes, under their family.
+                ui.label(egui::RichText::new("Value").weak());
                 for kind in operandi_core::rig::MODIFIERS {
-                    if ui.button(operandi_core::rig::label(kind)).clicked() {
-                        lines.push(format!(
-                            "operandi.rig.modifierAdd kind:{} item:{item}",
-                            &kind[4..]
-                        ));
+                    let about = operandi_core::rig::modifier(kind).map_or("", |n| n.about);
+                    let line = format!("operandi.rig.modifierAdd kind:{} item:{item}", &kind[4..]);
+                    if ui
+                        .button(operandi_core::rig::label(kind))
+                        .on_hover_text(format!("{about}\n{line}"))
+                        .clicked()
+                    {
+                        lines.push(line);
                         self.schematic.place_new_piece = true;
                         ui.close();
                     }
@@ -966,7 +971,10 @@ impl Operandi {
         let current = operandi_core::rig::math_op(piece);
         let mut picked = false;
         ui.label(egui::RichText::new("Operation").weak());
-        for &op in operandi_core::rig::MATH_OPS {
+        for op in operandi_core::nodes::value_nodes::MATH_OPS
+            .iter()
+            .map(|m| m.name)
+        {
             // UIC-04: every entry has a tooltip (with its command line).
             if ui
                 .selectable_label(op == current, math_op_label(op))

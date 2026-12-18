@@ -388,7 +388,17 @@ pub const KINDS: &[&str] = &[
 /// its output is connected to an item.
 pub const UNBOUND_MODIFIER_ITEM: u64 = 0;
 
-/// Modifier kinds (RG-60..62), in menu order.
+/// What a modifier kind's name starts with: the rig stores the shared value
+/// node `math` as `mod.math` (NG-253).
+pub const MOD: &str = "mod.";
+
+/// The shared value node a modifier kind stores (NG-253).
+pub fn modifier(kind: &str) -> Option<&'static crate::nodes::value_nodes::ValueNode> {
+    crate::nodes::value_nodes::get(kind.strip_prefix(MOD)?)
+}
+
+/// Modifier kinds (RG-60..62), in menu order: the shared value nodes
+/// (`nodes::value_nodes::SET`), stored as `mod.<id>`.
 pub const MODIFIERS: &[&str] = &[
     "mod.expression",
     "mod.blend",
@@ -397,28 +407,16 @@ pub const MODIFIERS: &[&str] = &[
     "mod.switch",
 ];
 
-/// Math operations (RG-62).
-pub const MATH_OPS: &[&str] = &[
-    "add", "subtract", "multiply", "divide", "min", "max", "power",
-];
-
-/// A Math modifier's operation: its `op` name, `add` when it has none.
-pub fn math_op(p: &Piece) -> &str {
-    p.names.get("op").map(String::as_str).unwrap_or("add")
+/// A Math modifier's operation: its `op` name, `add` when it has none
+/// (NG-253: the shared value nodes' operations).
+pub fn math_op(p: &Piece) -> &'static str {
+    crate::nodes::value_nodes::math_op(p.names.get("op").map(String::as_str)).name
 }
 
 /// What a Math operation computes, written with its inputs (#1193): the
 /// Schematic shows it under the node's name and in its menu.
 pub fn math_formula(op: &str) -> &'static str {
-    match op {
-        "subtract" => "A − B",
-        "multiply" => "A × B",
-        "divide" => "A ÷ B",
-        "min" => "min(A, B)",
-        "max" => "max(A, B)",
-        "power" => "A ^ B",
-        _ => "A + B",
-    }
+    crate::nodes::value_nodes::math_op(Some(op)).formula
 }
 
 /// Constraint kinds (RG-26..46), in menu order.
@@ -448,11 +446,7 @@ pub fn label(kind: &str) -> String {
         "pathNormal" => "Path Normal Constraint".into(),
         "dynamicParent" => "Dynamic Parent".into(),
         "link" => "Channel Link".into(),
-        "mod.expression" => "Expression".into(),
-        "mod.blend" => "Linear Blend".into(),
-        "mod.math" => "Math".into(),
-        "mod.clamp" => "Clamp".into(),
-        "mod.switch" => "Switch".into(),
+        k if modifier(k).is_some() => modifier(k).map_or("", |n| n.name).into(),
         "orientSpace" => "Orientation Space".into(),
         "aimStretch" => "Aim Stretch".into(),
         "twist" => "Twist Constraint".into(),
@@ -537,10 +531,9 @@ pub fn default_value(kind: &str, name: &str) -> Option<f64> {
         ("path" | "pathPosition" | "pathNormal", "percent" | "pathOffset" | "wrap") => Some(0.),
         ("path" | "pathNormal", "localUp") => Some(0.),
         ("dynamicParent", "parent") => Some(0.),
-        ("mod.blend", "blend") => Some(0.),
-        ("mod.clamp", "min") => Some(0.),
-        ("mod.clamp", "max") => Some(1.),
-        ("mod.switch", "index") => Some(0.),
+        (k, n) if modifier(k).is_some() => {
+            crate::nodes::value_nodes::default_setting(&k[MOD.len()..], n)
+        }
         _ => None,
     }
 }
@@ -561,19 +554,11 @@ pub fn channel_names(piece: &Piece) -> Vec<String> {
             return out;
         }
         "link" => return out,
-        "mod.blend" => {
-            out.push("blend".into());
+        k if modifier(k).is_some() => {
+            let settings = modifier(k).map_or(&[][..], |node| node.settings);
+            out.extend(settings.iter().map(|s| s.name.to_owned()));
             return out;
         }
-        "mod.clamp" => {
-            out.extend(["min", "max"].map(String::from));
-            return out;
-        }
-        "mod.switch" => {
-            out.push("index".into());
-            return out;
-        }
-        "mod.expression" | "mod.math" => return out,
         "orientSpace" => {
             out.extend(crate::rigging::acs3_isolate::CHANNELS.map(String::from));
             return out;
@@ -965,47 +950,18 @@ pub fn modifier_value(
     value: &dyn Fn(&str) -> Option<f64>,
     scene: &crate::Scene,
 ) -> Option<f64> {
-    let v = |n: &str| value(n).unwrap_or(0.);
-    Some(match p.kind.as_str() {
-        "mod.blend" => {
-            let t = value("Blend")
-                .unwrap_or_else(|| p.num("blend"))
-                .clamp(0., 1.);
-            v("A") + (v("B") - v("A")) * t
-        }
-        "mod.math" => {
-            let (a, b) = (v("A"), v("B"));
-            match math_op(p) {
-                "subtract" => a - b,
-                "multiply" => a * b,
-                "divide" => a / b,
-                "min" => a.min(b),
-                "max" => a.max(b),
-                "power" => a.powf(b),
-                _ => a + b,
-            }
-        }
-        "mod.clamp" => {
-            let lo = value("Min").unwrap_or_else(|| p.num("min"));
-            let hi = value("Max").unwrap_or_else(|| p.num("max"));
-            v("A").max(lo.min(hi)).min(hi.max(lo))
-        }
-        "mod.switch" => {
-            let index = value("Index")
-                .unwrap_or_else(|| p.num("index"))
-                .round()
-                .max(0.) as usize;
-            let mut names: Vec<String> = modifier_inputs(p)
-                .into_iter()
-                .map(|(n, _)| n)
-                .filter(|n| n != "Index")
-                .collect();
-            names.sort();
-            names.get(index).map_or(0., |n| v(n))
-        }
-        "mod.expression" => expression_value(p, value, scene),
-        _ => return None,
-    })
+    let node = modifier(&p.kind)?;
+    let wired: Vec<String> = modifier_inputs(p).into_iter().map(|(n, _)| n).collect();
+    crate::nodes::value_nodes::evaluate(
+        node.id,
+        &crate::nodes::value_nodes::Eval {
+            input: value,
+            setting: &|n| p.num(n),
+            op: p.names.get("op").map(String::as_str),
+            wired: &wired,
+            expression: &|| expression_value(p, value, scene),
+        },
+    )
 }
 
 /// Names an expression reads without an input wire (RG-60).
