@@ -325,12 +325,14 @@ poly-flip-it-origin PolyFlipItOrigin
 poly-haul PolyHaul
 poly-inset Inset
 poly-merge PolyMerge
+poly-pen PolyPen
 poly-quadruple PolyQuadruple
 poly-reduct Reduction
 poly-remove PolyRemove
 poly-scale-offset ScaleOffset
 poly-scale-offset-detach ScaleOffsetDetach
 poly-shift Shift
+poly-smart-inset SmartInset
 poly-smooth-shift SmoothShift
 poly-spike Spike
 poly-spin-quad PolySpinQuad

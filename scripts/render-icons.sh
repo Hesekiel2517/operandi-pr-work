@@ -43,41 +43,40 @@ done
 "$CARGO_BIN" build --locked --profile qa -p operandi-icon-studio --features cycles
 BIN=target/qa/operandi-icon-studio
 rm -rf "$OUT"
-# Keep the approved satin lighting and silhouettes on a full reinstall.
-# The studio takes one lighting scene per invocation.
-STANDARD=""
-SATIN=""
+# Group the inputs once. Each studio invocation uses one material palette.
+# Keep the default studio last so mixed runs leave its sheet at the usual path.
+GROUPS_FILE="$OUT/studios.txt"
+mkdir -p "$OUT"
 for input in $INPUTS; do
     if [ -d "$input" ]; then
-        set -- "$input"/*.opscene
+        printf '%s\n' "$input"/*.opscene
     else
-        set -- "$input"
+        printf '%s\n' "$input"
     fi
-    for scene do
-        case "${scene##*/}" in
-            copy.opscene|cut.opscene|dimensions.opscene|ground-align.opscene|item-merge.opscene|\
-            item-unmerge.opscene|paste.opscene|paste-tool.opscene|protractor.opscene|quick-align.opscene|ruler.opscene|\
-            curve.opscene|curve-bezier.opscene|curve-bspline.opscene|draw-patch.opscene|\
-            pen.opscene|prim-arc.opscene|prim-tube.opscene|sketch.opscene|solid-sketch.opscene|topology-pen.opscene|\
-            move-tool.opscene|rotate-tool.opscene|scale-tool.opscene|transform-tool.opscene|\
-            prim-capsule.opscene|prim-cone.opscene|prim-cube.opscene|prim-cylinder.opscene|\
-            prim-ellipsoid.opscene|prim-plane.opscene|prim-sphere.opscene|prim-torus.opscene|text.opscene)
-                SATIN="$SATIN $scene" ;;
-            *) STANDARD="$STANDARD $scene" ;;
-        esac
-    done
+done | awk '
+    FILENAME != "-" { studio[$1] = $2; next }
+    {
+        slug = $0
+        sub(/^.*\//, "", slug)
+        sub(/\.opscene$/, "", slug)
+        print (slug in studio ? studio[slug] : "studio"), $0
+    }
+' tools/icon-studio/satin-studios.txt tools/icon-studio/polygon-studios.txt - > "$GROUPS_FILE"
+
+for group in $(cut -d " " -f 1 "$GROUPS_FILE" | sort -u); do
+    scenes=$(awk -v group="$group" '$1 == group { print $2 }' "$GROUPS_FILE")
+    if [ "$group" = studio ]; then
+        # shellcheck disable=SC2086
+        "$BIN" render $scenes --studio "$STUDIO" --out "$OUT" $OPTIONS
+    else
+        # shellcheck disable=SC2086
+        "$BIN" render $scenes --studio "tools/icon-studio/$group.opscene" --out "$OUT" --no-outline $OPTIONS
+        # Keep the existing Create sheet name on mixed runs.
+        sheet=$group
+        if [ "$group" = satin-silver ]; then sheet=satin; fi
+        cp "$OUT/contact-sheet.png" "$OUT/contact-sheet-$sheet.png"
+    fi
 done
-if [ -n "$SATIN" ]; then
-    # shellcheck disable=SC2086
-    "$BIN" render $SATIN --studio tools/icon-studio/satin-silver.opscene --out "$OUT" --no-outline $OPTIONS
-    if [ -n "$STANDARD" ]; then
-        mv "$OUT/contact-sheet.png" "$OUT/contact-sheet-satin.png"
-    fi
-fi
-if [ -n "$STANDARD" ]; then
-    # shellcheck disable=SC2086
-    "$BIN" render $STANDARD --studio "$STUDIO" --out "$OUT" $OPTIONS
-fi
 
 [ "$INSTALL" = 1 ] || exit 0
 ASSETS=crates/operandi-app/assets/rendered-icons
