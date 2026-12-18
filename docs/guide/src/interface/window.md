@@ -18,11 +18,18 @@ The window's title names the build you are running, as the version and a
 short code in brackets, then the scene's file. Quote that code when you
 report a problem.
 
-1. **Logo**: shows you are in Operandi. Click it to fold the top bar away.
-2. **Tool set bar**: the set buttons (**Model**, **UV**, **Brush**,
-   **Setup**, **Animation**, **Workbench**, **Game**). Click one to fill the
+1. **Zone buttons**: at the right end of the **Mode bar**, one button each
+   for the left, lower and right zones around the views. They are always
+   there, so a hidden zone comes back with one click. See
+   [Windows pie](windows-pie.md).
+2. **Tool sets**: the set buttons (**Model**, **UV**, **Brush**,
+   **Setup**, **Animation**, **Workbench**, **Game**) at the left end of
+   the **Mode bar**, right above the **Toolbox**. Click one to fill the
    **Tool Tabs** with that kind of work's tools. The rest of the window
-   stays as it is. To switch to the next set at once, press **Option+Tab**
+   stays as it is. When the toolbox column is too narrow for every set,
+   the ones that don't fit (at the default width, **Workbench** and
+   **Game**) move into a **▾** button at the end of the sets: click it to
+   pick one. To switch to the next set at once, press **Option+Tab**
    on a Mac or **Control+Page Down** on Windows and Linux. For the
    previous set, press **Option+Shift+Tab** or **Control+Page Up**. Both
    wrap round at the ends.
@@ -136,15 +143,18 @@ report a problem.
     same way scripts do.
 19. **Message line**: short messages from Operandi, such as what just
     happened.
-20. **Mode bar**: the bar along the top, under the tool set bar, that
-    holds parts 21 to 23. Drag its grip to dock it at the bottom of the
-    window instead. When the window
+20. **Mode bar**: the bar along the top of the window that holds the tool
+    sets (part 2), parts 21 to 23 and the zone buttons (part 1). The
+    selection modes start at the 3D view's left edge. Drag its grip to
+    dock it at the bottom of the window instead; the tool sets and zone
+    buttons go with it. When the window
     is too narrow for the whole bar, the buttons that don't fit move into
     a **»** button at its end: click it for a menu with the rest, one
     button per line, which work just as they do in the bar.
 21. **Selection modes**: choose what you click on in the 3D view: points
     (**Vertices**, key **1**), **Edges** (**2**) or **Polygons** (**3**).
-    The button to the right of **Materials** selects item frames: it shows
+    **Items**, right after **Polygons**, selects whole items, the same as
+    key **5**. The button to the right of **Materials** selects item frames: it shows
     **Center** or **Pivot**, whichever you used last. Right-click it, hold
     it down or click its **▾** to switch between them. See
     [Centers and Pivots](../modeling/center-pivot.md).
@@ -184,8 +194,8 @@ prefix when typing these commands.
 
 ## Windows and Linux
 
-On Windows and Linux, the top row also has the **menu bar**, which a Mac
-keeps elsewhere:
+On Windows and Linux, a row at the top of the window holds the **menu
+bar**, which a Mac keeps elsewhere:
 
 - **Menu bar**: every command in Operandi lives somewhere in these menus.
   On Windows and Linux, click a title to open its menu, then click an item.
