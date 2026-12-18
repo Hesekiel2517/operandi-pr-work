@@ -232,9 +232,13 @@ fn ng288_freeze_bakes_the_step_and_those_below_and_keeps_later_steps_live() {
 #[test]
 fn ng288_freezing_the_top_step_flattens_the_whole_stack() {
     let (mut app, id, ops) = stacked(2);
+    app.execute(&format!("operandi.graph.openLevel level:stack:{id}"));
+    assert_eq!(domain(&app), Domain::Stack, "{}", app.status);
     app.stack_run(vec![super::stack_menu::freeze_line(
         id,
         &format!("op:{}", ops[1]),
     )]);
     assert!(ops_now(&app, id).is_empty(), "{}", app.status);
+    // Nothing left to show: back out to the rig page.
+    assert_eq!(domain(&app), Domain::Rig);
 }

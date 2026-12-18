@@ -15,7 +15,7 @@
 //! - double-click a linked item that has a stack to go into its level
 //!   (NG-153); the breadcrumb or the go-out key comes back;
 //! - right-click a step to Freeze it into the Base Mesh (NG-288,
-//!   `stack_menu.rs`).
+//!   `stack_menu.rs`); a stack frozen or deleted away goes back out.
 //!
 //! Layout is worked out, not saved (*provisional*: page 05 keeps the stack
 //! order as the only order; saved places come with the layout work).
@@ -323,6 +323,7 @@ impl Operandi {
             Ok(g) => g,
             Err(reason) => {
                 ui.weak(reason);
+                self.stack_leave_if_gone();
                 return;
             }
         };
@@ -379,6 +380,25 @@ impl Operandi {
         }
         if self.editor.steps_since(mark) > 1 {
             operandi_core::command_exec::fold_steps(&mut self.editor, mark, "Move Mesh Link");
+        }
+        self.stack_leave_if_gone();
+    }
+
+    /// A level whose stack is gone (all of it frozen or deleted, here or
+    /// in the list, or the item deleted) goes back out to the page it
+    /// came from: there is nothing left to show (Sylvain, 2026-12-19).
+    fn stack_leave_if_gone(&mut self) {
+        let Some(item) = self.schematic.stack.item else {
+            return;
+        };
+        let current = self.schematics.current();
+        let on_level = self
+            .schematics
+            .get(current)
+            .is_some_and(|s| s.domain == crate::nodes::schematic_instances::Domain::Stack);
+        if on_level && stack_level::build(&self.editor, item).is_err() {
+            self.schematic.stack.menu = None;
+            self.execute(crate::nodes::schematic_editor::LEVEL_UP);
         }
     }
 

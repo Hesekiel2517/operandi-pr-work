@@ -98,7 +98,8 @@ Right-click a step for its menu:
 - **Delete** deletes the step.
 
 Right-click **Result** and pick **Freeze All** to bake the whole stack:
-the mesh keeps its shape with no steps left. A step that failed can't be
+the mesh keeps its shape with no steps left, and the Schematic goes
+back to the page you came from. A step that failed can't be
 frozen; the status line says why.
 
 Right-clicking a linked mesh offers **Go In** and **Unlink**; a
