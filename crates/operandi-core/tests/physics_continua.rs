@@ -313,8 +313,45 @@ fn materials_save_reopen_and_keep_their_cache() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[test]
+fn play_sees_frames_while_a_worker_simulates_the_rest() {
+    // The window asks every redraw while the worker steps frame after
+    // frame: play sees frame 3 before the worker reaches the end.
+    let mut e = Editor::default();
+    let block = add_block(&mut e, dvec3(0., 1., 0.));
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.make item:{block}"),
+    );
+    ok(
+        &mut e,
+        &format!(
+            "operandi.physics.continuum.set item:{block} attr:domain value:[-0.6,0,-0.6,0.6,1.4,0.6]"
+        ),
+    );
+    e.physics_sync();
+    let job = e.physics_job(Some(48)).unwrap();
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let worker_done = done.clone();
+    let worker = std::thread::spawn(move || {
+        job.run(&std::sync::atomic::AtomicBool::new(false), |_| {})
+            .unwrap();
+        worker_done.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+    let mut seen_early = false;
+    while !done.load(std::sync::atomic::Ordering::SeqCst) {
+        if e.physics_ready_at(3) {
+            seen_early = !e.physics_ready_at(48);
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(16));
+    }
+    worker.join().unwrap();
+    assert!(seen_early, "play saw frame 3 before the worker finished");
+}
+
 /// Method and Iterations: set by command, shown by the query, refused out
-/// of range, saved as version 150, undone in one step, and a
+/// of range, saved as version 152, undone in one step, and a
 /// position-based sand block falls like an MLS one.
 #[test]
 fn a_position_based_sand_block_falls_saves_and_undoes() {
@@ -345,7 +382,7 @@ fn a_position_based_sand_block_falls_saves_and_undoes() {
 
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 150);
+    assert_eq!(doc["version"], 152);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(
         back.item(block).unwrap().continuum(),
@@ -353,7 +390,7 @@ fn a_position_based_sand_block_falls_saves_and_undoes() {
     );
     doc["version"] = 125.into();
     let older = serde_json::to_vec(&doc).unwrap();
-    assert!(persistence::decode(&older).unwrap_err().contains("150"));
+    assert!(persistence::decode(&older).unwrap_err().contains("152"));
 
     for _ in 0..2 {
         e.dispatch(Command::Undo).unwrap();

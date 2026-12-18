@@ -410,10 +410,10 @@ fn a_vbd_sheet_drapes_over_a_collider() {
     );
     let q = answer(&mut e, "operandi.physics.query");
     assert_eq!(q["cloths"][0]["method"], "vbd");
-    // Saved as version 151; an older file holding it is refused.
+    // Saved as version 153; an older file holding it is refused.
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 151);
+    assert_eq!(doc["version"], 153);
     assert_eq!(
         persistence::decode(&bytes)
             .unwrap()
@@ -424,7 +424,7 @@ fn a_vbd_sheet_drapes_over_a_collider() {
     );
     doc["version"] = 125.into();
     let older = serde_json::to_vec(&doc).unwrap();
-    assert!(persistence::decode(&older).unwrap_err().contains("151"));
+    assert!(persistence::decode(&older).unwrap_err().contains("153"));
     assert_eq!(q["cloths"][0]["passes"], 6);
     ok(&mut e, "operandi.physics.simulate frame:36");
     for f in [12, 24, 36] {

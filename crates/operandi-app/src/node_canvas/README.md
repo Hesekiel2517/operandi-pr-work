@@ -11,8 +11,9 @@ its existing commands.
 This area is the base: it uses only egui. `nodes/` and `rigging/` use it,
 never the other way round. The read-only Node Material graph
 (`nodes/node_graph_canvas.rs`, handoff step 2) and the editable Node View
-board (`nodes/node_board_canvas.rs`, step 3) and the rig Schematic
-(`rigging/schematic_canvas.rs`, step 4) draw through it. Its `mod` line in
+board (`nodes/node_board_canvas.rs`, step 3), the rig Schematic
+(`rigging/schematic_canvas.rs`, step 4) and a mesh's Mesh Stack level
+(`rigging/stack_canvas.rs`, node graph plan 4.1) draw through it. Its `mod` line in
 `main.rs` carries an `expect(dead_code)` for the few general parts no
 editor uses yet, which fails the build once it is no longer needed.
 

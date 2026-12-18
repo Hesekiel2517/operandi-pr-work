@@ -80,10 +80,9 @@ pub(crate) const TOOLS: [ToolInfo; 64] = [
         command_id: "poly.shift",
         names: &["shift"],
     },
-    // Taz' Smart Inset kit. Placeholder icon: ScaleOffset (no studio icon yet).
     ToolInfo {
         tool: Tool::SmartInset,
-        icon: icons::Icon::ScaleOffset,
+        icon: icons::Icon::SmartInset,
         tooltip: "Inset that never crosses itself (Safe) or splits concave polygons into islands (Padding); from Taz' Smart Inset kit",
         command_id: "poly.smartInset",
         names: &["smart inset"],

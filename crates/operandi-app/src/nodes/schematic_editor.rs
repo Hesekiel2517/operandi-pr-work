@@ -20,7 +20,8 @@
 //! `panels`.
 use super::schematic_instances::{Domain, FIRST, Host, InstanceId};
 use super::schematic_path::{
-    Crumb, DEFAULT_PAGE, GROUP, LevelAddress, LevelPath, MATERIAL, MTLX, RIG, SCENE, word_arg,
+    Crumb, DEFAULT_PAGE, GROUP, LevelAddress, LevelPath, MATERIAL, MTLX, RIG, SCENE, STACK,
+    word_arg,
 };
 use crate::*;
 use operandi_core::shader_tree::{NodeId, NodeKind, ShaderTree};
@@ -101,6 +102,7 @@ impl Operandi {
         self.schematic_bar(ui, &path);
         match self.schematics.current_mut().domain {
             Domain::Rig => self.schematic_panel(ui),
+            Domain::Stack => self.stack_level_body(ui),
             Domain::Material => {
                 self.schematic_remember_view(&path);
                 let rect = ui.available_rect_before_wrap();
@@ -132,6 +134,20 @@ impl Operandi {
             .map_or(Domain::Rig, |i| i.domain);
         if domain == Domain::Rig {
             crumbs.extend(self.schematic_group_crumbs());
+            return LevelPath(crumbs);
+        }
+        if domain == Domain::Stack {
+            if let Some(item) = self.schematic.stack.item {
+                let name = self
+                    .editor
+                    .scene
+                    .item(item)
+                    .map_or(String::new(), |i| i.name.clone());
+                crumbs.push(Crumb {
+                    address: LevelAddress::of(STACK, item),
+                    label: format!("{name} Stack"),
+                });
+            }
             return LevelPath(crumbs);
         }
         let tree = &self.editor.scene.shader_tree;
@@ -281,6 +297,18 @@ impl Operandi {
             {
                 self.schematics.current_mut().domain = Domain::Material;
                 self.show_group_level(group);
+            }
+            (STACK, Some(item))
+                if self
+                    .editor
+                    .scene
+                    .item(item)
+                    .and_then(|i| i.mesh_stack.as_ref())
+                    .is_some_and(|s| !s.ops.is_empty()) =>
+            {
+                // Plan 4.1: a mesh item's Mesh Stack.
+                self.schematics.current_mut().domain = Domain::Stack;
+                self.schematic.stack.open(item);
             }
             (MTLX, Some(graph)) if tree.node_graphs.get(graph).is_some() => {
                 let within = self.graph_window.group;

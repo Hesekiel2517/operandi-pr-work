@@ -73,7 +73,9 @@ projected one, the other half and a second projection. It costs a second
 pressure solve and keeps far more of the swirl (a closed-box swirl keeps
 0.99 of its energy over a second, against 0.85). Each step works only in a box around the busy voxels and the
 sources that are on, grown by a margin (`smoke_window.rs`); outside it the
-air is still and empty, and the box's inner walls are open. Only the box
+air is still and empty, and the box's inner walls are open. Air drawn in
+through an open side comes in clean and still (carrying the edge's speed in
+made small domains blow up). Only the box
 is stored, so memory too follows the plume (`OPSMOKE2` checkpoints). Advection,
 forces and the pressure solve run on every core in fixed blocks, so
 reruns, resumes and thread counts give the same bits. The `.opsim` file
@@ -100,7 +102,11 @@ free surface, cut-cell wall fractions and volume correction
 (`flip_pressure.rs`, `flip_level.rs`). The resulting grid velocity advances
 the particles. Optional surface tension, reseeding and thin-sheet support
 shape the free surface. A narrow band can store only the surface particles
-and carry the deeper liquid on the grid. The `.opsim` file keeps the particle
+and carry the deeper liquid on the grid. Each step works only in a box
+around the liquid, so an empty part of the domain costs nothing (a dam
+break in a tank 16 times as tall: 48 ms a frame, 109 ms on the whole
+domain). Reseeding moves particles from crowded voxels to thin ones and
+never adds volume. The `.opsim` file keeps the particle
 state in the `FLIP` chunk, with deep cells added in format 4.
 Per frame on the dam-break probe (single run on a busy
 machine, `flip_tests::flip_speed_probe`): 24 voxels a metre (2.6k
@@ -123,7 +129,8 @@ layer jumping. Moving and turning are not distortion. They ride in
 `FlipFrame::rest` and `rest_distortion` (format 3 of the `FLIP` chunk).
 Operandi core can mesh the liquid points as a Particle Surface. The liquid
 solver still lacks spray, foam, bubbles, viscosity, two-way body coupling,
-sparse grids, graphics-card stepping and multigrid.
+tiles only where liquid is inside the box (OpenVDB-style sparse grids),
+graphics-card stepping and multigrid.
 
 ## Calls
 
