@@ -10,6 +10,7 @@ pub mod client;
 pub mod client_setup;
 pub mod commands;
 pub mod environment;
+pub mod graph;
 pub mod import;
 pub mod item_bounds;
 pub mod layout_check;

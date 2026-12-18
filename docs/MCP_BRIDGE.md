@@ -178,6 +178,7 @@ codex mcp add operandi -- ~/.operandi/bin/operandi-mcp
 | `primitive_add` | Cube, Sphere, Cylinder, Cone, Ellipsoid, Torus, Capsule, Arc or Tube (any case) on the active mesh from the tool's Reset values plus the given settings; `position` is the centre in **world space** (below), e.g. `{"shape": "torus", "params": {"ring_radius": 1, "sides": 32}}` or `{"shape": "tube", "params": {"points": [[0,0,0],[0,1,0]]}}`; one undo step | Cube/Sphere/Cylinder: `Activate` → `Preview` → `Apply` → `Drop`; others `ArmCone`/`ArmEllipsoid`/`ArmShape` → `Configure…` → `Apply` → `Drop` |
 | `item_get` | one item's kind, transform and own properties (camera lens, film, clipping, depth of field, resolution; light type, intensity, colour, shape; a mesh's subdivision levels and polygon kinds), each with its unit | reads `Scene` |
 | `shader_tree_get` | the shader tree top row first (id, parent, depth, name, type, effect, eye, group tag); with `layer`, one layer in full: Layer block, channels with units, Gradient input and keys, Vertex Map map, Image Map image | `Scene::render_shader_tree` |
+| `graph_query` / `graph_kinds` / `graph_types` / `graph_can_connect` | the node graph's read tools (NG-392): a level's nodes, typed ports (channel, own `value`, `live` with `live: true`), wires, groups and nodegraph ports; the kinds the Add menu makes; the port types; whether a wire can be made and what it would replace, or why not. Nodes may be given by name (`{name:Arm}`). Make the wire with `command_run operandi.graph.connect`. Read only | `rigging/graph_query.rs` |
 | `material_get` / `material_set` | one Material's channels by material tag (`poly.setMaterial` name, default "Default"), Material layer name or `layer` id, e.g. `{"material": "Red", "diffuse_color": [0.8, 0.05, 0.05], "roughness": 0.25, "metallic": 1}`; also shading_model, name, enable, opacity, blend; one undo step | `ShaderTreeEdit::Replace` (the Shading panel's edit) |
 | `shader_layer_add` / `shader_layer_set` | add a layer (material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, or a procedural) into `parent` or a `material`'s group, then set it; or change one layer: effect, Gradient `input` and `value_keys` / `color_keys`, Vertex Map `map`, Image Map `image` (PNG/JPEG path or scene image id), group `tag`, `channels` (a channel can also go at the top level, e.g. `"roughness": 0.3`, as in `material_set`); one undo step | `ShaderTreeEdit::Add`, `Replace`, `SetImage` |
 | `subdivision_set` | Shift+Tab / Tab (`toggle`: subdivision or catmull_clark) on the selected polygons (all when none, or outside Polygon mode) and the mesh's levels and boundary rules; one undo step | `ToggleSubdivision`, `SetSubdivision` |
@@ -1238,6 +1239,61 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `scope` (string): local or global.
 - **`operandi.graph.ngPortUnbind`** — Unbind the port, one undo step: its source and receiving instance go, and its giving instances stay with the inputs they fed, ready for ngPortBind. The source's wires to those inputs are removed separately.
   - `port` (integer, required): The port id.
+- **`operandi.graph.add`** — Add a node, one undo step: kind makes a new piece (its key is the scene's next id, piece:<id>); target:item:<id> puts that item's node on page. along/across place it on page (x and y). Runs operandi.rig.modifierAdd and operandi.rig.schematicPlace as sub-commands.
+  - `level` (string): The level: rig (the only one so far).
+  - `kind` (string): A node kind (graph.kinds): math, expression, blend, clamp, switch.
+  - `target` (string): The item a reference node shows: item:<id>.
+  - `page` (string): The page to put it on: its name, rig/<name> or its id.
+  - `along` (number): Its x on the page.
+  - `across` (number): Its y on the page.
+  - `name` (string): Not supported on rig nodes yet.
+- **`operandi.graph.arrange`** — Arrange a page, or only nodes, one undo step (runs operandi.rig.schematicArrange). How the page is drawn comes as arguments: vertical, compact, safeZone.
+  - `level` (string): The level: rig (the only one so far).
+  - `page` (string, required): The page: its name, rig/<name> or its id.
+  - `nodes` (string): Only these nodes: {item:3,piece:7}.
+  - `vertical` (boolean): The flow runs top to bottom.
+  - `compact` (boolean): Space the nodes for their compact size.
+  - `safeZone` (number): The smallest gap between two nodes (default 24).
+- **`operandi.graph.connect`** — Wire from to to, one undo step, with the canvas's rules and refusals (graph.canConnect says the same). A wire already in the input is replaced. Runs the rig command the wire stands for as a sub-command.
+  - `level` (string): The level: rig (the only one so far).
+  - `from` (string, required): The output port, <node>.<port>: item:3.pos.X, piece:7.out.
+  - `to` (string, required): The input port, <node>.<port>: piece:7.a, item:12.rot.Y.
+- **`operandi.graph.delete`** — Delete nodes, one undo step: an item's node leaves page with its wires and the item stays (give page); a rig piece is deleted with its wires; a group goes with what it holds; a note is deleted.
+  - `level` (string): The level: rig (the only one so far).
+  - `nodes` (string, required): Node keys: {item:3,piece:7}.
+  - `page` (string): The page the item nodes leave: its name, rig/<name> or its id.
+- **`operandi.graph.disconnect`** — Remove the wire into to, one undo step (runs operandi.rig.unwire). A piece's own wires and kit drivers' wires are refused with the reason.
+  - `level` (string): The level: rig (the only one so far).
+  - `to` (string, required): The input port, <node>.<port>.
+- **`operandi.graph.pageAdd`** — Add an empty page, one undo step (runs operandi.rig.workspaceAdd).
+  - `level` (string): The level: rig (the only one so far).
+  - `name` (string): The name (default Workspace).
+- **`operandi.graph.pageRemove`** — Remove a page, one undo step (runs operandi.rig.workspaceRemove).
+  - `level` (string): The level: rig (the only one so far).
+  - `page` (string, required): The page: its name, rig/<name> or its id.
+- **`operandi.graph.pageRename`** — Rename a page, one undo step (runs operandi.rig.workspaceRename).
+  - `level` (string): The level: rig (the only one so far).
+  - `page` (string, required): The page: its name, rig/<name> or its id.
+  - `name` (string, required): The new name.
+- **`operandi.graph.place`** — Place nodes on page, one undo step (runs operandi.rig.schematicPlace): one along (x) and one across (y) per node, in order; nodes not on the page come onto it.
+  - `level` (string): The level: rig (the only one so far).
+  - `page` (string, required): The page: its name, rig/<name> or its id.
+  - `nodes` (string, required): Node keys: {item:3,piece:7}.
+  - `along` (string, required): One x per node: {320,480}.
+  - `across` (string, required): One y per node: {80,80}.
+- **`operandi.graph.removeFromPage`** — Take nodes off page, one undo step (runs operandi.rig.schematicRemove).
+  - `level` (string): The level: rig (the only one so far).
+  - `page` (string, required): The page: its name, rig/<name> or its id.
+  - `nodes` (string, required): Node keys: {item:3,piece:7}.
+- **`operandi.graph.set`** — Set the own value of port, one undo step (runs operandi.channel.setValues, the same channel edit as Properties). Rig pieces' inputs have no own value.
+  - `level` (string): The level: rig (the only one so far).
+  - `port` (string, required): The port, <node>.<port>: item:3.pos.X.
+  - `value` (number, required): The value.
+- **`operandi.graph.setting`** — Change a node setting, one undo step (runs operandi.rig.modifierSet): name operation on a Math node, expression on an Expression node.
+  - `level` (string): The level: rig (the only one so far).
+  - `node` (string, required): The node, piece:<id>.
+  - `name` (string, required): operation or expression.
+  - `value` (string, required): The operation (add, multiply...) or the formula.
 - **`operandi.graph.canConnect`** — Check a wire without making it: ok, the line the wire would run and the wire it would replace, or the reason, in the Schematic's own words (NG-403).
   - `level` (string): The level: rig (the only one so far).
   - `from` (string, required): The output port, <node>.<port>: item:3.pos.X, piece:7.out.
@@ -1249,6 +1305,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `level` (string): The level: rig (the only one so far).
   - `page` (string): The page: a workspace id, its name, or rig/<name>.
   - `nodes` (string): Only these nodes and their wires: keys, comma-separated.
+  - `live` (boolean): Also give each port's live value, what it carries at the current frame (NG-371a).
 - **`operandi.graph.types`** — Read every port type: its name, whether it carries data, its components, and the types it connects to.
   - `level` (string): The level: rig (the only one so far).
 - **`operandi.graph.ngPorts`** — Read the nodegraph ports: id, name, global, source node and channel, and instances (workspace, x, y, receiving). No arguments.

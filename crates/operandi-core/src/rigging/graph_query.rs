@@ -12,10 +12,11 @@
 use serde_json::{Value, json};
 
 use crate::Editor;
+use crate::animation::ChannelKey;
 use crate::eval_state::driver_records::Catalog;
 use crate::nodes::graph_model::{Direction, PortType};
-use crate::rig_schematic::{self, Node, Schematic, driver_projection};
-use crate::rigging::{graph_connect, graph_groups, graph_ports};
+use crate::rig_schematic::{self, Node, Schematic, Wire, driver_projection};
+use crate::rigging::{graph_connect, graph_groups, graph_ports, schematic_values};
 use crate::schematic_layout::Metrics;
 use crate::schematic_pages::{self, PageId, PageView};
 
@@ -27,7 +28,7 @@ pub const RIG: &str = "rig";
 const DEFAULT_PAGE: &str = "Workspace";
 
 /// The level argument: only `rig` so far. Absent means the rig.
-fn level_arg(a: &Args) -> Result<(), String> {
+pub(crate) fn level_arg(a: &Args) -> Result<(), String> {
     match a.get("level").and_then(Value::as_str).map(str::trim) {
         None | Some(RIG) => Ok(()),
         Some(other) => Err(format!(
@@ -43,7 +44,7 @@ fn page_address(name: &str) -> String {
 
 /// The page argument: a workspace id, its name, or `rig/<name>`; `None`
 /// when absent (the whole level, no layout).
-fn page_arg(e: &Editor, a: &Args) -> Result<Option<(PageId, String)>, String> {
+pub(crate) fn page_arg(e: &Editor, a: &Args) -> Result<Option<(PageId, String)>, String> {
     let text = match a.get("page") {
         None | Some(Value::Null) => return Ok(None),
         Some(Value::Number(n)) => n.to_string(),
@@ -74,21 +75,54 @@ fn port_address(node: &str, port: &str) -> String {
 }
 
 /// Splits `<node>.<port>` at the first dot after the key (NG-363).
-fn split_port(text: &str) -> Result<(&str, &str), String> {
+pub(crate) fn split_port(text: &str) -> Result<(&str, &str), String> {
     text.split_once('.')
         .filter(|(n, p)| !n.is_empty() && !p.is_empty())
         .ok_or_else(|| format!("A port is <node>.<port>, such as item:3.pos.X, not {text}"))
 }
 
 /// One port of a node, as the query lists it (NG-371a).
-fn port_json(e: &Editor, catalog: &Catalog, n: &Node, port: &str, d: Direction) -> Value {
-    let ty = rig_schematic::port_type(&e.scene, catalog, n, port, d);
-    json!({
+/// What the query reads ports with: the driver catalog, the level's
+/// wires, and with `live:true` the scene posed at the current frame.
+struct Ports<'a> {
+    catalog: &'a Catalog,
+    wires: &'a [Wire],
+    posed: Option<std::borrow::Cow<'a, crate::Scene>>,
+}
+
+/// One port of a node, as the query lists it (NG-371a): its type, what
+/// it is bound to, its own `value` (an item channel's stored value; a rig
+/// piece's ports have none) and, when asked for, its `live` value (what
+/// it carries at the current frame, as the Schematic's Show values reads
+/// it, NG-137), never mixed with the own value (NG-18).
+fn port_json(e: &Editor, ports: &Ports<'_>, n: &Node, port: &str, d: Direction) -> Value {
+    let ty = rig_schematic::port_type(&e.scene, ports.catalog, n, port, d);
+    let mut v = json!({
         "name": port,
         "type": ty.name(),
         "bind": "channel",
         "channel": port_address(&n.key, port),
-    })
+    });
+    let own = n
+        .key
+        .strip_prefix("item:")
+        .and_then(|id| id.parse().ok())
+        .and_then(|id| crate::animation::read(&e.scene, &ChannelKey::new(id, port)))
+        .filter(|x| x.is_finite());
+    if let Some(own) = own {
+        v["value"] = json!(own);
+    }
+    if let Some(posed) = &ports.posed {
+        let output = d == Direction::Output;
+        v["live"] = json!(schematic_values::port_value(
+            posed,
+            ports.wires,
+            &n.key,
+            port,
+            output
+        ));
+    }
+    v
 }
 
 /// What a node stands for: the item or piece it references (NG-12).
@@ -126,11 +160,9 @@ fn layout_json(e: &Editor, page: PageId, view: &PageView, key: &str) -> Value {
     json!({ "along": at[0], "across": at[1], "pinned": pinned })
 }
 
-fn node_json(e: &Editor, catalog: &Catalog, n: &Node, layout: Option<Value>) -> Value {
+fn node_json(e: &Editor, ctx: &Ports<'_>, n: &Node, layout: Option<Value>) -> Value {
     let ports = |list: &[String], d: Direction| -> Vec<Value> {
-        list.iter()
-            .map(|p| port_json(e, catalog, n, p, d))
-            .collect()
+        list.iter().map(|p| port_json(e, ctx, n, p, d)).collect()
     };
     let mut v = json!({
         "key": n.key,
@@ -170,7 +202,7 @@ fn wires_json(model: &Schematic, keys: Option<&[String]>) -> Vec<Value> {
 }
 
 /// `nodes:` as a list of keys (NG-372).
-fn nodes_arg(a: &Args) -> Option<Vec<String>> {
+pub(crate) fn nodes_arg(a: &Args) -> Option<Vec<String>> {
     let text = a.get("nodes")?.as_str()?;
     let keys: Vec<String> = text
         .trim_matches(|c| c == '{' || c == '}')
@@ -199,6 +231,17 @@ fn query(e: &Editor, a: &Args) -> Result<Value, String> {
             (model, None)
         }
     };
+    let live = match a.get("live") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) if s == "true" || s == "false" => s == "true",
+        Some(_) => return Err("live is true or false".into()),
+    };
+    let reader = Ports {
+        catalog: &catalog,
+        wires: &model.wires,
+        posed: live.then(|| e.posed()),
+    };
     let only = nodes_arg(a);
     let wanted = |k: &str| only.as_ref().is_none_or(|ks| ks.iter().any(|x| x == k));
     let nodes: Vec<Value> = model
@@ -207,7 +250,7 @@ fn query(e: &Editor, a: &Args) -> Result<Value, String> {
         .filter(|n| wanted(&n.key))
         .map(|n| {
             let layout = view.as_ref().map(|(id, v)| layout_json(e, *id, v, &n.key));
-            node_json(e, &catalog, n, layout)
+            node_json(e, &reader, n, layout)
         })
         .collect();
     let groups: Vec<Value> = graph_groups::groups(&e.scene)
@@ -356,6 +399,7 @@ fn can_connect(e: &Editor, a: &Args) -> Result<Value, String> {
     let (from, from_port) = split_port(text("from")?)?;
     let (to, to_port) = split_port(text("to")?)?;
     let model = rig_schematic::build_with_drivers(&e.scene, &e.eval.driver_catalog());
+    let model = graph_connect::with_item_ends(model, &e.scene, &[from, to]);
     Ok(
         match graph_connect::connect_line(&model, from, from_port, to, to_port) {
             Ok(line) => {
@@ -378,14 +422,26 @@ fn can_connect(e: &Editor, a: &Args) -> Result<Value, String> {
     )
 }
 
+/// `read` with nodes written by name turned into keys (NG-362a).
+fn by_key(
+    e: &Editor,
+    a: &Args,
+    read: fn(&Editor, &Args) -> Result<Value, String>,
+) -> Result<Value, String> {
+    match crate::rigging::graph_names::resolve(e, a)? {
+        Some(keys) => read(e, &keys),
+        None => read(e, a),
+    }
+}
+
 /// The reading commands' answers.
 pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String, String>> {
     let value = match name {
         "operandi.graph.levels" => Ok(levels(e)),
-        "operandi.graph.query" => query(e, a),
+        "operandi.graph.query" => by_key(e, a, query),
         "operandi.graph.kinds" => kinds(a),
         "operandi.graph.types" => types(a),
-        "operandi.graph.canConnect" => can_connect(e, a),
+        "operandi.graph.canConnect" => by_key(e, a, can_connect),
         _ => return None,
     };
     Some(value.and_then(|v| serde_json::to_string(&v).map_err(|e| e.to_string())))

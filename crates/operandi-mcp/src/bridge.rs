@@ -269,6 +269,7 @@ impl Bridge {
             crate::layout_tags::definition(),
         ])
         .chain(crate::render_outputs::definitions())
+        .chain(crate::graph::definitions())
         .chain(crate::pymeshop::definitions())
         .collect()
     }
@@ -754,6 +755,7 @@ impl Bridge {
                 self.staged(|e| crate::properties::render_settings_set(e, args))
             }
             "shader_tree_get" => crate::shading::tree_get(&self.editor, args),
+            g if crate::graph::is_graph_tool(g) => crate::graph::call(&self.editor, g, args),
             "material_get" => crate::shading::material_get(&self.editor, args),
             "material_set" => self.staged(|e| crate::shading::material_set(e, args)),
             "shader_layer_set" => self.staged(|e| crate::shading::layer_set(e, args)),
