@@ -50,6 +50,8 @@ the studio binary. Check the result at 32 px on both toolbar backgrounds.
 
 Arc, Curve, Bézier, B-Spline and Sketch have a charcoal edge inside the
 blue stroke. It scales from 0.5 px at 32 px to 0.25 px at 16 px.
+Draw Patch uses the same scaled edge only on the outer perimeter, leaving
+the inner grid blue.
 Tube uses a 0.85 px wireframe, Pen has a 0.85 px inside edge connecting
 the points, and Solid Sketch has a 0.5 px inside edge with no interior wires.
 
