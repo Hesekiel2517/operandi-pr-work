@@ -39,8 +39,8 @@ Paste Tool uses a pointer beside the new mesh. Merge and Unmerge reverse
 the arrows and change the gap between the cubes to stay distinct in grayscale.
 The sidebar uses the same artwork wherever these commands share an icon.
 
-`scripts/render-icons.sh` selects this rig for the filenames in its SATIN
-group. Add matching new icons there. It renders them without outlines and
+`scripts/render-icons.sh` selects this rig for the filenames listed in
+`satin-studios.txt`. Add matching new icons there. It renders them without outlines and
 installs the same PNGs in both theme folders. A mixed run produces
 `contact-sheet-satin.png` alongside the standard sheet. For a new study,
 pass `--studio tools/icon-studio/satin-silver.opscene --no-outline` to
@@ -145,6 +145,26 @@ operandi-icon-studio render <icon.opscene | folder>... --out <folder>
 `studio.opscene` and the samples (`prim-cube`, `select-polygon`,
 `prim-sphere`, `prim-cylinder`, `edge-bevel`, `light-point`) were written by
 `template` and `sample`; rerun them only to start the studio over.
+
+## Polygon toolbox
+
+[Approved Polygon contact sheet](polygon-contact-sheet.png) · UIC-22, UIC-23
+
+The Polygon icons use the same transparent renders in both theme folders.
+The button fill shows activation. Gold marks the selected source, ice blue
+marks generated geometry and ivory picks out points and direction arrows.
+Polygon Pen and Smart Inset have dedicated art. The other shared icons also
+appear on controls using the same icon elsewhere.
+
+Run `scripts/render-icons.sh --install tools/icon-studio/icons/poly-bevel.opscene`
+to rebuild one. The script groups inputs using `polygon-studios.txt`.
+All three studios share the satin camera and lighting. The material settings
+compensate for the different angles of the surfaces facing the light in
+solid models (`polygon`), diagrams (`polygon-flat`) and the tilted gold face
+of Sketch Extrude (`polygon-sweep`). These groups use no exterior outline.
+Each gets its own `contact-sheet-<studio>.png` in the output folder.
+Create and transform icons are listed in `satin-studios.txt`. Icons absent
+from both lists use the default studio.
 
 ## Not done yet
 
