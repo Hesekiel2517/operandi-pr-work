@@ -11463,12 +11463,12 @@ pub fn render_scene(studio: &Scene, icon: &Scene) -> Result<Scene> {
 }
 
 /// The tags in `icon` that name no studio material.
-pub fn unknown_tags(icon: &Scene) -> Vec<String> {
+pub fn unknown_tags(studio: &Scene, icon: &Scene) -> Vec<String> {
     let mut unknown: Vec<String> = icon
         .items
         .iter()
         .flat_map(|i| i.mesh.faces.iter().map(|f| f.material.clone()))
-        .filter(|t| !t.is_empty() && !MATERIALS.iter().any(|m| m.tag == t))
+        .filter(|t| !t.is_empty() && t != CLAY && studio.shader_tree.material_for_tag(t).is_none())
         .collect();
     unknown.sort();
     unknown.dedup();

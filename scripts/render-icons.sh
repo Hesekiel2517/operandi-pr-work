@@ -54,14 +54,14 @@ for input in $INPUTS; do
         printf '%s\n' "$input"
     fi
 done | awk '
-    NR == FNR { studio[$1] = $2; next }
+    FILENAME != "-" { studio[$1] = $2; next }
     {
         slug = $0
         sub(/^.*\//, "", slug)
         sub(/\.opscene$/, "", slug)
         print (slug in studio ? studio[slug] : "studio"), $0
     }
-' tools/icon-studio/polygon-studios.txt - > "$GROUPS_FILE"
+' tools/icon-studio/satin-studios.txt tools/icon-studio/polygon-studios.txt - > "$GROUPS_FILE"
 
 for group in $(cut -d " " -f 1 "$GROUPS_FILE" | sort -u); do
     scenes=$(awk -v group="$group" '$1 == group { print $2 }' "$GROUPS_FILE")
@@ -71,7 +71,10 @@ for group in $(cut -d " " -f 1 "$GROUPS_FILE" | sort -u); do
     else
         # shellcheck disable=SC2086
         "$BIN" render $scenes --studio "tools/icon-studio/$group.opscene" --out "$OUT" --no-outline $OPTIONS
-        cp "$OUT/contact-sheet.png" "$OUT/contact-sheet-$group.png"
+        # Keep the existing Create sheet name on mixed runs.
+        sheet=$group
+        if [ "$group" = satin-silver ]; then sheet=satin; fi
+        cp "$OUT/contact-sheet.png" "$OUT/contact-sheet-$sheet.png"
     fi
 done
 

@@ -20,6 +20,32 @@ rendered through it) and `src/main.rs` (the `operandi-icon-studio` command:
 the Cycles renders, outline and contact sheet). The app ships only the
 finished PNGs.
 
+## Satin silver
+
+Use `satin-silver.opscene` as the starting scene for matching artwork.
+It preserves the approved camera, key, sky and satin material for the Create
+primitives and the shared Transform, Move, Rotate and Scale row. Transform
+uses the medium-weight ring with a square center. Keep the subject
+tagged Clay. The individual scenes in `icons/` store the framing.
+
+Create → Draw uses the same satin studio. Tag new faces `Mesh Ice`, curve
+strokes `Curve Ice`, and control points `Ivory`. Both ice materials share a
+color but can be edited independently. Use the same artwork on normal and
+active buttons. The theme supplies the active background (UIC-23).
+
+Create → Edit, Merge, Align and Measure also use the satin studio.
+The two clipboard icons share a silhouette. Paste uses a down arrow and
+Paste Tool uses a pointer beside the new mesh. Merge and Unmerge reverse
+the arrows and change the gap between the cubes to stay distinct in grayscale.
+The sidebar uses the same artwork wherever these commands share an icon.
+
+`scripts/render-icons.sh` selects this rig for the filenames listed in
+`satin-studios.txt`. Add matching new icons there. It renders them without outlines and
+installs the same PNGs in both theme folders. A mixed run produces
+`contact-sheet-satin.png` alongside the standard sheet. For a new study,
+pass `--studio tools/icon-studio/satin-silver.opscene --no-outline` to
+the studio binary. Check the result at 32 px on both toolbar backgrounds.
+
 ## The studio
 
 - **Camera:** orthographic, looking down the (1, 1, 1) diagonal at the
@@ -127,7 +153,8 @@ compensate for the different angles of the surfaces facing the light in
 solid models (`polygon`), diagrams (`polygon-flat`) and the tilted gold face
 of Sketch Extrude (`polygon-sweep`). These groups use no exterior outline.
 Each gets its own `contact-sheet-<studio>.png` in the output folder.
-Unlisted icons use the default studio.
+Create and transform icons are listed in `satin-studios.txt`. Icons absent
+from both lists use the default studio.
 
 ## Not done yet
 
