@@ -1375,6 +1375,8 @@ mod uv_straighten;
 mod uv_tools_spec;
 #[path = "uv_transform_pipe.rs"]
 mod uv_transform_pipe;
+#[path = "value_nodes.rs"]
+mod value_nodes;
 #[path = "vdb_deformers.rs"]
 mod vdb_deformers;
 #[path = "vdb_volumes.rs"]
