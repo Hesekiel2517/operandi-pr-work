@@ -144,6 +144,7 @@ duplicate-transform DuplicateTransform
 edge-add-loop AddLoop
 edge-add-point AddPoint
 edge-bevel EdgeBevel
+edge-bridge EdgeBridge
 edge-chamfer EdgeChamfer
 edge-collapse EdgeCollapse
 edge-crease EdgeCrease
@@ -153,6 +154,7 @@ edge-fill-quads EdgeFillQuads
 edge-grow-quads EdgeGrowQuads
 edge-join EdgeJoin
 edge-join-averaged EdgeJoinAveraged
+edge-position EdgePosition
 edge-relax EdgeRelax
 edge-remove EdgeRemove
 edge-set-position EdgeSetPosition

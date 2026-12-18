@@ -821,6 +821,45 @@ fn vertex_tab_weld_show_vertices_and_greyed_rows() {
     );
 }
 
+/// UIC-22, UIC-23. Compact commands and regular buttons use the same
+/// satin artwork on both themes, including the two Edge-specific variants.
+#[test]
+fn edge_tab_uses_its_studio_icons() {
+    use crate::controls::rendered_icons::{self, IconSet, PIXELS};
+
+    let forms = toolbox_form::shipped_store(None);
+    let form = forms.get(toolbox_form::EDGE_FORM).unwrap();
+    let mut expected: std::collections::BTreeSet<_> =
+        include_str!("../../../../tools/icon-studio/edge-studios.txt")
+            .lines()
+            .map(|row| row.strip_suffix(" satin-silver").unwrap())
+            .collect();
+    for control in &form.controls {
+        let Some(line) = control.command.as_deref() else {
+            continue;
+        };
+        let icon = toolbox_form::control_icon(control, line)
+            .or_else(|| {
+                control
+                    .compact_icon
+                    .as_deref()
+                    .and_then(icons::Icon::from_slug)
+            })
+            .unwrap_or_else(|| panic!("no icon for {line}"));
+        let slug = rendered_icons::slug(icon).unwrap();
+        assert!(expected.remove(slug), "{line} uses {slug}");
+        for px in PIXELS {
+            let image = |set| rendered_icons::rasterize(icon, set, px).unwrap().unwrap();
+            assert_eq!(
+                image(IconSet::DarkOutline).pixels,
+                image(IconSet::LightOutline).pixels,
+                "{slug} at {px}px"
+            );
+        }
+    }
+    assert!(expected.is_empty(), "unused Edge icons {expected:?}");
+}
+
 /// Batch 4: the Edge tab's Add Loop / Add Point rows run their commands,
 /// light while armed and disarm on a second click; Bridge lights while
 /// it is armed.

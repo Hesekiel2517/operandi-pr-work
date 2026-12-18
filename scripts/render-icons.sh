@@ -47,6 +47,7 @@ rm -rf "$OUT"
 # The studio takes one lighting scene per invocation.
 STANDARD=""
 SATIN=""
+EDGE_SCENES=$(awk '$2 == "satin-silver" { printf "%s.opscene ", $1 }' tools/icon-studio/edge-studios.txt)
 for input in $INPUTS; do
     if [ -d "$input" ]; then
         set -- "$input"/*.opscene
@@ -54,6 +55,9 @@ for input in $INPUTS; do
         set -- "$input"
     fi
     for scene do
+        case " $EDGE_SCENES " in
+            *" ${scene##*/} "*) SATIN="$SATIN $scene"; continue ;;
+        esac
         case "${scene##*/}" in
             copy.opscene|cut.opscene|dimensions.opscene|ground-align.opscene|item-merge.opscene|\
             item-unmerge.opscene|paste.opscene|paste-tool.opscene|protractor.opscene|quick-align.opscene|ruler.opscene|\

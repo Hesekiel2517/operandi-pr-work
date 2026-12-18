@@ -46,6 +46,19 @@ installs the same PNGs in both theme folders. A mixed run produces
 pass `--studio tools/icon-studio/satin-silver.opscene --no-outline` to
 the studio binary. Check the result at 32 px on both toolbar backgrounds.
 
+## Edge toolbox
+
+[Edge icons](edge-contact-sheet.png) use the satin studio. The renderer
+reads the 24 names from `edge-studios.txt`. Edge Bridge and Set Position
+have their own artwork (`edge-bridge` and `edge-position`) so Polygon can
+keep its versions. The form keeps compact icons on compact rows (UIC-22).
+
+At 32 px each adjoining face contributes a 0.425 px strip of Ink for a
+0.85 px shared edge. The strips are part of the scene. Keep exposed edges
+between points silver and omit hidden edges and rendering triangulation.
+Render at 512 samples without an exterior outline. Both themes use the
+same PNGs and the theme supplies the active button color (UIC-23).
+
 ## The studio
 
 - **Camera:** orthographic, looking down the (1, 1, 1) diagonal at the
