@@ -59,7 +59,8 @@ shape and kind enums are `#[non_exhaustive]`), and as new chunk kinds in
 left unset doesn't change `setup_hash()`.
 
 Stage 9, smoke and fire (`src/smoke_world.rs`, `smoke_advect.rs`,
-`smoke_pressure.rs`, `smoke_multigrid.rs`, `smoke_window.rs`): a MAC grid
+`smoke_pressure.rs`, `smoke_multigrid.rs`, `smoke_window.rs`,
+`smoke_islands.rs`): a MAC grid
 stepped after the cloth, after Stam 1999 and Fedkiw, Stam and Jensen
 2001. MacCormack advection (Selle et al. 2008, clamped), buoyancy,
 vorticity confinement, the setup's forces on each voxel's air, voxels
@@ -75,8 +76,12 @@ pressure solve and keeps far more of the swirl (a closed-box swirl keeps
 sources that are on, grown by a margin (`smoke_window.rs`); outside it the
 air is still and empty, and the box's inner walls are open. Air drawn in
 through an open side comes in clean and still (carrying the edge's speed in
-made small domains blow up). Only the box
-is stored, so memory too follows the plume (`OPSMOKE2` checkpoints). Advection,
+made small domains blow up). Smoke in
+separate places gets a box each (`smoke_islands.rs`): busy voxels are
+gathered in 8³ tiles, tiles whose boxes would meet share one, and boxes
+join or part as the smoke does. Plumes in separate boxes don't feel each
+other's air. Only the boxes are stored, so memory too follows the smoke
+(`OPSMOKE3` checkpoints). Advection,
 forces and the pressure solve run on every core in fixed blocks, so
 reruns, resumes and thread counts give the same bits. The `.opsim` file
 keeps the frames' voxels in a `SMOK` chunk; the dense state is appended
@@ -89,8 +94,15 @@ With the `gpu` feature and Compute = GPU, advection (`smoke_gpu.rs`) and
 the multigrid-preconditioned pressure solve (`smoke_gpu_pressure.rs`) run
 on the graphics card in f32; sources, burning, forces and the boundary
 setup stay on the CPU, and the fields go up and down each step.
-Not there yet: tiles only where smoke is inside the box (OpenVDB-style
-sparse grids), keeping the fields on the card between steps, upres or turbulence detail, smoke
+On `smoke_island_tests::smoke_islands_probe` (2 × 3 × 2 m at 64 voxels a
+metre, 48 frames, single runs on a busy M-series Mac), two fires in
+opposite corners took 249 s in one box and 85 s in two; one fire (about
+50 s) and a ring of eight whose boxes meet (about 340 s) cost the same as
+before.
+Not there yet: tiles only where smoke is inside a box (OpenVDB-style
+sparse grids; a single plume fills 70 to 90 % of its box's tiles, so they
+would mostly help rings and diagonals), frames that store only the boxes
+(a frame still holds one dense box around all the smoke), keeping the fields on the card between steps, upres or turbulence detail, smoke
 pushing bodies or particles, a moving domain, and writing VDB (core's
 job).
 
@@ -105,7 +117,13 @@ shape the free surface. A narrow band can store only the surface particles
 and carry the deeper liquid on the grid. Each step works only in a box
 around the liquid, so an empty part of the domain costs nothing (a dam
 break in a tank 16 times as tall: 48 ms a frame, 109 ms on the whole
-domain). Reseeding moves particles from crowded voxels to thin ones and
+domain). Pieces of liquid with enough air between them get a box each
+(`flip_islands.rs`, the smoke's boxes; not under a narrow band). On
+`flip_island_tests::flip_islands_probe` a pool with one drop falling in
+the far corner of a 4 m tank went from about 545 to about 102 ms a frame,
+and two dams in opposite corners from 165-201 to 134-159 ms; where little
+air is saved the liquid stays in one box, because splitting it costs time
+too. Reseeding moves particles from crowded voxels to thin ones and
 never adds volume. The `.opsim` file keeps the particle
 state in the `FLIP` chunk, with deep cells added in format 4.
 Per frame on the dam-break probe (single run on a busy
@@ -129,7 +147,7 @@ layer jumping. Moving and turning are not distortion. They ride in
 `FlipFrame::rest` and `rest_distortion` (format 3 of the `FLIP` chunk).
 Operandi core can mesh the liquid points as a Particle Surface. The liquid
 solver still lacks spray, foam, bubbles, viscosity, two-way body coupling,
-tiles only where liquid is inside the box (OpenVDB-style sparse grids),
+tiles only where liquid is inside a box (OpenVDB-style sparse grids),
 graphics-card stepping and multigrid.
 
 ## Calls

@@ -445,6 +445,44 @@ impl FlipFrame {
         }
     }
 
+    /// The particles at `picked`, as a liquid of their own: same settings,
+    /// next id and grid, without deep voxels.
+    pub(crate) fn part(&self, picked: &[usize]) -> FlipFrame {
+        let layers = self.rest_layers();
+        let wide = || picked.iter().flat_map(|&i| i * layers..(i + 1) * layers);
+        let affine = !self.affine.is_empty();
+        FlipFrame {
+            flip: self.flip,
+            ids: picked.iter().map(|&i| self.ids[i]).collect(),
+            positions: picked.iter().map(|&i| self.positions[i]).collect(),
+            velocities: picked.iter().map(|&i| self.velocities[i]).collect(),
+            affine: if affine {
+                picked.iter().map(|&i| self.affine[i]).collect()
+            } else {
+                Vec::new()
+            },
+            rest: wide().map(|i| self.rest[i]).collect(),
+            rest_distortion: wide().map(|i| self.rest_distortion[i]).collect(),
+            next_id: self.next_id,
+            particle_volume: self.particle_volume,
+            voxel_size: self.voxel_size,
+            interior: Vec::new(),
+            grid_origin: self.grid_origin,
+            grid_size: self.grid_size,
+            band_volume: self.band_volume,
+        }
+    }
+
+    /// Adds the particles of `other`.
+    pub(crate) fn append(&mut self, mut other: FlipFrame) {
+        self.ids.append(&mut other.ids);
+        self.positions.append(&mut other.positions);
+        self.velocities.append(&mut other.velocities);
+        self.affine.append(&mut other.affine);
+        self.rest.append(&mut other.rest);
+        self.rest_distortion.append(&mut other.rest_distortion);
+    }
+
     /// Rest layers per particle (0 without rest positions).
     pub fn rest_layers(&self) -> usize {
         self.rest.len() / self.ids.len().max(1)
