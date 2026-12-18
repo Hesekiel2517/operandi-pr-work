@@ -938,6 +938,8 @@ mod performance_invariants;
 mod physics_activation;
 #[path = "physics_bond_strength.rs"]
 mod physics_bond_strength;
+#[path = "physics_channels.rs"]
+mod physics_channels;
 #[path = "physics_cloth.rs"]
 mod physics_cloth;
 #[path = "physics_constraints.rs"]
