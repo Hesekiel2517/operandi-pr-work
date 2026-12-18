@@ -1,4 +1,4 @@
-<!-- help-ids: Schematic, operandi.rig.schematicView, operandi.rig.workspaceAdd, operandi.rig.workspaceRename, operandi.rig.workspaceClear, operandi.rig.workspaceRemove, operandi.rig.workspaces, operandi.rig.schematicPlace, operandi.rig.schematicRemove, operandi.rig.schematicArrange, operandi.rig.schematicFit, operandi.rig.schematic, operandi.graph.openLevel, operandi.graph.levelUp, operandi.graph.followSelection, operandi.graph.newWindow, operandi.graph.panels, operandi.graph.tool ; template: panel ; since: 0.1.0, operandi.graph.pin, operandi.graph.pinSelection, operandi.graph.arrangeSafeZone -->
+<!-- help-ids: Schematic, operandi.rig.schematicView, operandi.rig.workspaceAdd, operandi.rig.workspaceRename, operandi.rig.workspaceClear, operandi.rig.workspaceRemove, operandi.rig.workspaces, operandi.rig.schematicPlace, operandi.rig.schematicRemove, operandi.rig.schematicArrange, operandi.rig.schematicFit, operandi.rig.schematic, operandi.graph.openLevel, operandi.graph.levelUp, operandi.graph.followSelection, operandi.graph.newWindow, operandi.graph.panels, operandi.graph.tool ; template: panel ; since: 0.1.0, operandi.graph.pin, operandi.graph.pinSelection, operandi.graph.arrangeSafeZone, operandi.nodes.removeFromPage, operandi.nodes.addToPage -->
 # Schematic
 
 The Schematic shows your rig as boxes and wires: items and rig pieces (constraints, relationship links, modifiers) as nodes, and the channels they pass between them as wires. A plain link, where one channel simply copies another, is just a wire from one item to the other; delete the wire to remove the link. Open it with Animate > Schematic, or show it in a viewport zone (see [Viewport zones](../interface/windows-pie.md)).
@@ -45,6 +45,12 @@ A scene with a rig but no workspace yet shows everything on one page called **Wo
 - Drag items from the **Items** list onto the page: each one not on the page yet comes in where you let go. Several items line up evenly across the flow: one below another when the flow runs left to right, side by side when it runs downward.
 - Drag a channel's label from the **Properties** panel onto the page: its item comes onto the page where you let go (or stays where it is), with that channel as an **output**, ready to wire. Let go on the left half of the item's own node (the top half when the flow runs downward) to add it as an **input** instead. Drag one of several selected labels to bring them all. A channel an item node shows is the same on every page.
 - **Add ▾** puts a modifier (Expression, Linear Blend, Math and so on) on the page. You can add it with nothing selected. Drag between ports to wire it when you're ready.
+- The modifiers are the **Value** nodes: Expression, Linear Blend, Math, Clamp and Switch. Point at one in the menu to see what it computes. They're one shared set: other node graphs offer the same nodes with the same names, inputs and settings, so a Math or Clamp works the same wherever you meet it.
+  - **Math** combines A and B by one operation (add, subtract, multiply, divide, min, max or power); right-click it to pick the operation.
+  - **Clamp** holds A between Min and Max (0 and 1 until you change them or wire them).
+  - **Linear Blend** goes from A to B as Blend goes from 0 to 1.
+  - **Switch** gives the input Index picks among its other wired inputs, in name order, counting from 0.
+  - **Expression** computes a formula of its inputs (see below).
 - A new rig piece that touches an item on the page shows up beside that item.
 
 Added nodes land in the middle of the view, laid out together, and a line at the bottom of the page says what was added. Nodes already on the page aren't added twice.
@@ -184,17 +190,33 @@ A group gathers several nodes in a frame so a big rig reads in parts. Grouping o
 
   To take a node off the page but keep its wires, right-click it and choose **Remove from Page**.
 
+## Delete, take off the page, hide (Material Groups)
+
+On a Material Group's board, three keys do three different things to the selected box, with the pointer over the board:
+
+- **Delete** or **Backspace** deletes it: a free node goes with its wires; a layer's box deletes the layer, as in the Shader Tree. The mixing nodes and the **Material Output** belong to the material and can't be deleted.
+- **Shift+Delete** (or right-click > **Remove from Page**) takes it off the board. The layer or node stays in the material and keeps driving what it's wired to; its wires show as short stubs on the boxes left behind. To bring it back, double-click one of those stubs, or right-click empty space and pick it under **Add to Page**. The mixing nodes and the Output stay on the board.
+- **H** (or right-click > **Hide Node**) folds it out of sight but keeps it on the board: double-click a stub, or **Show All**, shows it again.
+
+Each is one undo step, and none of them changes the render except Delete.
+
+## Kit nodes (Material Groups)
+
+A renderer kit can add **node kinds**, such as a texture its renderer draws. Each one is a layer in the Material Group's Shader Tree (add it from the kit's menu), and on the board it is a box with an output and no mixing node. Drag from its output onto a row of another kit layer that takes that type, such as a kit material's **Base**: the kit's renderer then reads the node there. Rows only take wires of their own type, and the board refuses a wire that would make a loop. Each wire is one undo step.
+
+Kit nodes don't change what Cycles and the 3D view show. You can sort them into Folders inside the Material Group in the Shader Tree; they stay on the board. See [Kit materials](../kits/materials.md#kit-nodes-and-ports) for how a kit declares them.
+
 ## Read the graph from a script
 
 Scripts, macros and the MCP bridge can read the node graph without opening it. These commands only read: they change nothing and add no undo step.
 
-- `operandi.graph.levels` lists the node graph levels and their pages, written `rig/<page name>`. The rig is the only level for now; materials, mesh stacks and tool presets join later.
+- `operandi.graph.levels` lists the node graph levels and their pages: the rig (`rig/<page name>`) and each Material Group (`material:<group layer id>`). Mesh stacks and tool presets join later.
 - `operandi.graph.query` returns the level's nodes, their ports with each port's type and channel, the wires and the groups. Give `page:` (an id, a name or `rig/<name>`) to also get where each node sits and which ports lead to other pages, and `nodes:` to read only some nodes and their wires.
 - `operandi.graph.kinds` lists what the Add menu makes, with the ports a new one has.
 - `operandi.graph.types` lists the port types, their parts and what each connects to.
 - `operandi.graph.canConnect from:item:3.pos.X to:piece:7.A` says whether that wire can be made: the command it would run and any wire it would replace, or the same reason the Schematic gives when you drop it there.
 
-A port is written `<node>.<port>`, such as `item:3.pos.X`. Each port in the query says its own value under `value` (an item's channel as it is stored; rig nodes' ports have none). Add `live:true` to also get `live`, what the port carries at the current frame, as the Schematic's Values labels show it.
+A port is written `<node>.<port>`, such as `item:3.pos.X`. On a Material Group's level (`level:material:<id>`), nodes are written `layer:<id>` for a layer, `mix:<id>` for its mixing node, `level:output` for the Material Output and `free:<name>` for a free node, such as `free:Noise.out`. A kit layer's port is `layer:<id>.kit:<key>`. The `operandi.nodes.*` commands take these names too, or a free node's plain name.
 
 Wherever a command takes a node, you can give its name instead of its key, in braces: `nodes:{name:Upper Arm}`, `from:{name:Upper Arm.pos.X}`. A name that matches no node, or several, is refused with the keys that match. The command is recorded with keys, so replaying it doesn't depend on names.
 
@@ -213,6 +235,16 @@ The same scripts can change the graph. Each of these commands is one undo step, 
 - `operandi.graph.pageAdd name:Arms`, `operandi.graph.pageRename page:Arms name:Legs` and `operandi.graph.pageRemove page:Legs` manage pages.
 
 The older `operandi.rig.*` commands keep working.
+
+### A Mesh Stack as a level
+
+Each mesh item with a Mesh Stack is a level of its own too, `stack:<item id>` (`operandi.graph.levels` lists them), shown on the Schematic as [the Mesh Stack as a graph](../panels/mesh-stack-graph.md). It's another view of the stack, not something stored apart from it:
+
+- `operandi.graph.query level:stack:12` lists **Base Mesh** (`base`), then each step (`op:<id>`) in stack order, then **Result** (`result`). The `mesh` wires between them are the stack order. A step that's turned off says `enabled: false`; one that failed gives its reason under `broken`. Other mesh items a step reads (a Boolean's driver, Merge Meshes' sources) are linked item nodes (`item:<id>`) wired into that step's item inputs (`driver`, `sources`).
+- Rewiring the chain moves a step, in one undo step, as dragging its row in the Mesh Stack list does: `operandi.graph.connect level:stack:12 from:op:5.mesh to:op:2.mesh` puts step 5 right after step 2, `from:base.mesh to:op:5.mesh` makes step 5 the first, and `from:op:5.mesh to:result.mesh` the last.
+- `operandi.graph.connect level:stack:12 from:item:9.mesh to:op:5.driver` makes step 5 read item 9; `operandi.graph.disconnect level:stack:12 to:op:5.driver` stops it. Merge Meshes' `sources` take several items: add `from:item:9.mesh` to say which one to take away.
+- `operandi.graph.delete level:stack:12 nodes:{op:5}` deletes a step. Deleting a linked item's node stops every step reading it; the item stays in the scene. Base Mesh and Result can't be deleted.
+- A step can't read another step of its own stack: the list couldn't show that branch, so it's refused. Wire in another mesh item instead.
 
 ## Scenes from other apps
 

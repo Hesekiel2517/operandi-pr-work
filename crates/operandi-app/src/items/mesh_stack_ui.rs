@@ -1233,6 +1233,7 @@ impl Operandi {
         let mut add_open: Option<egui::Rect> = None;
         let editing_base = self.editor.base_edit == Some(item.id);
         let mut base_toggle = None;
+        let mut open_graph = false;
         let ghosted = self.editor.ghosted_view(item.id);
         let hidden =
             self.viewport_preferences.ghost_style == crate::viewport_preferences::GhostStyle::Hide;
@@ -1266,9 +1267,24 @@ impl Operandi {
                         base_toggle = Some(!editing_base);
                     }
                     ghost_toggles = ghost_buttons(ui, ghosted, hidden);
+                    // Plan 4.1: the stack as a graph, on the Schematic
+                    // (UIC-04: the tooltip names its command).
+                    if ui
+                        .button("Graph")
+                        .on_hover_text(format!(
+                            "Show this Mesh Stack as a graph on the Schematic\noperandi.graph.openLevel level:stack:{}",
+                            item.id
+                        ))
+                        .clicked()
+                    {
+                        open_graph = true;
+                    }
                 }
             }
         });
+        if open_graph {
+            self.stack_open_graph(item.id);
+        }
         let evaluated = self.editor.stack_result(item.id);
         let ops = item.mesh_stack.as_ref().map_or(&[][..], |s| &s.ops[..]);
         let mut rows = self.mesh_stack_rows(&item, evaluated.as_ref(), editing_base);
@@ -1384,7 +1400,7 @@ impl Operandi {
             }
         }
         let mut base = TreeRow::new(OpKey::Base(item.id), 0, "Base Mesh", 2);
-        base.icon = RowIcon::Icon(icons::Icon::Cube);
+        base.icon = RowIcon::Icon(icons::Icon::ListMesh);
         base.fixed = true;
         base.style.italic = editing_base;
         base.selected = if row_sel
@@ -1425,7 +1441,7 @@ impl Operandi {
         open: bool,
     ) -> TreeRow<OpKey> {
         let mut row = TreeRow::new(OpKey::Mesh(item.id), 0, item.name.clone(), 2);
-        row.icon = RowIcon::Icon(crate::icons::Icon::TreeMesh);
+        row.icon = crate::render::item_icons::row_icon(item);
         row.disclosure = Some(open);
         row.fixed = true;
         row.style.dimmed = !item.visible;
@@ -1465,10 +1481,7 @@ impl Operandi {
             return;
         };
         let mut row = TreeRow::new(OpKey::Effector(item, op.id, fx.id), 2, fx.name.clone(), 2);
-        row.icon = match crate::camera_light_ui::LocatorGlyph::of(fx) {
-            Some(glyph) => RowIcon::Locator(glyph),
-            None => RowIcon::Icon(crate::icons::item_type_icon(fx)),
-        };
+        row.icon = crate::render::item_icons::row_icon(fx);
         row.fixed = true;
         row.style.dimmed = !fx.visible;
         row.cells[0] = Cell::Toggle {
