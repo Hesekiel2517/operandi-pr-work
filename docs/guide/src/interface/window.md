@@ -147,7 +147,9 @@ report a problem.
     sets (part 2), parts 21 to 23 and the zone buttons (part 1). The
     selection modes start at the 3D view's left edge. Drag its grip to
     dock it at the bottom of the window instead; the tool sets and zone
-    buttons go with it. When the window
+    buttons go with it. You can also right-click an empty stretch of the
+    bar and choose **Dock at Top** or **Dock at Bottom**; a right-click on
+    one of its buttons opens only that button's own options. When the window
     is too narrow for the whole bar, the buttons that don't fit move into
     a **»** button at its end: click it for a menu with the rest, one
     button per line, which work just as they do in the bar.
