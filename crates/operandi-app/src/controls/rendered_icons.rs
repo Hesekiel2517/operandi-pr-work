@@ -3,7 +3,8 @@
 //! same file names: a dark outline for light interface colours and a
 //! light outline for dark ones. Automatic picks by the colour scheme's
 //! Panel brightness; Preferences > Display > Colors can force either
-//! (Jason, 2026-11-20).
+//! (Jason, 2026-11-20). Satin silver primitives share one outline-free
+//! image across both sets.
 use crate::icons::Icon;
 use eframe::egui::{Color32, ColorImage};
 use serde::{Deserialize, Serialize};
@@ -321,11 +322,32 @@ mod tests {
     }
 
     #[test]
+    fn satin_primitives_share_the_same_artwork_in_both_sets() {
+        for icon in [
+            Icon::Cube,
+            Icon::Sphere,
+            Icon::Ellipsoid,
+            Icon::Cone,
+            Icon::Cylinder,
+            Icon::Torus,
+            Icon::Capsule,
+            Icon::Text,
+            Icon::PrimPlane,
+        ] {
+            for px in PIXELS {
+                let dark = rasterize(icon, IconSet::DarkOutline, px).unwrap().unwrap();
+                let light = rasterize(icon, IconSet::LightOutline, px).unwrap().unwrap();
+                assert_eq!(dark.pixels, light.pixels, "{icon:?} at {px}px");
+            }
+        }
+    }
+
+    #[test]
     fn the_two_sets_differ_by_their_outline() {
-        let dark = rasterize(Icon::Cube, IconSet::DarkOutline, 32)
+        let dark = rasterize(Icon::EdgeBevel, IconSet::DarkOutline, 32)
             .unwrap()
             .unwrap();
-        let light = rasterize(Icon::Cube, IconSet::LightOutline, 32)
+        let light = rasterize(Icon::EdgeBevel, IconSet::LightOutline, 32)
             .unwrap()
             .unwrap();
         let luma = |c: Color32| u32::from(c.r()) + u32::from(c.g()) + u32::from(c.b());

@@ -43,8 +43,36 @@ done
 "$CARGO_BIN" build --locked --profile qa -p operandi-icon-studio --features cycles
 BIN=target/qa/operandi-icon-studio
 rm -rf "$OUT"
-# shellcheck disable=SC2086
-"$BIN" render $INPUTS --studio "$STUDIO" --out "$OUT" $OPTIONS
+# Keep the approved satin lighting and silhouettes on a full reinstall.
+# The studio takes one lighting scene per invocation.
+STANDARD=""
+SATIN=""
+for input in $INPUTS; do
+    if [ -d "$input" ]; then
+        set -- "$input"/*.opscene
+    else
+        set -- "$input"
+    fi
+    for scene do
+        case "${scene##*/}" in
+            prim-capsule.opscene|prim-cone.opscene|prim-cube.opscene|prim-cylinder.opscene|\
+            prim-ellipsoid.opscene|prim-plane.opscene|prim-sphere.opscene|prim-torus.opscene|text.opscene)
+                SATIN="$SATIN $scene" ;;
+            *) STANDARD="$STANDARD $scene" ;;
+        esac
+    done
+done
+if [ -n "$SATIN" ]; then
+    # shellcheck disable=SC2086
+    "$BIN" render $SATIN --studio tools/icon-studio/satin-silver.opscene --out "$OUT" --no-outline $OPTIONS
+    if [ -n "$STANDARD" ]; then
+        mv "$OUT/contact-sheet.png" "$OUT/contact-sheet-satin.png"
+    fi
+fi
+if [ -n "$STANDARD" ]; then
+    # shellcheck disable=SC2086
+    "$BIN" render $STANDARD --studio "$STUDIO" --out "$OUT" $OPTIONS
+fi
 
 [ "$INSTALL" = 1 ] || exit 0
 ASSETS=crates/operandi-app/assets/rendered-icons
@@ -53,6 +81,7 @@ for set in dark-outline light-outline; do
     mkdir -p "$ASSETS/$set"
     for slug in $SLUGS; do
         from="$OUT/$slug/$set"
+        if [ -d "$OUT/$slug/no-outline" ]; then from="$OUT/$slug/no-outline"; fi
         cp "$from/$slug-16.png" "$ASSETS/$set/$slug-16.png"
         cp "$from/$slug-20.png" "$ASSETS/$set/$slug-20.png"
         cp "$from/$slug-24.png" "$ASSETS/$set/$slug-24.png"

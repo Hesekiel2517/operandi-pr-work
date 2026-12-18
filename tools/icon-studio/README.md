@@ -20,6 +20,20 @@ rendered through it) and `src/main.rs` (the `operandi-icon-studio` command:
 the Cycles renders, outline and contact sheet). The app ships only the
 finished PNGs.
 
+## Satin silver
+
+Use `satin-silver.opscene` as the starting scene for matching artwork.
+It preserves the approved camera, key, sky and satin material for the Create
+primitives, including Text and its Shift variant Plane. Keep the subject
+tagged Clay. The individual scenes in `icons/` store the framing.
+
+`scripts/render-icons.sh` selects this rig for the filenames in its SATIN
+group. Add matching new icons there. It renders them without outlines and
+installs the same PNGs in both theme folders. A mixed run produces
+`contact-sheet-satin.png` alongside the standard sheet. For a new study,
+pass `--studio tools/icon-studio/satin-silver.opscene --no-outline` to
+the studio binary. Check the result at 32 px on both toolbar backgrounds.
+
 ## The studio
 
 - **Camera:** orthographic, looking down the (1, 1, 1) diagonal at the
