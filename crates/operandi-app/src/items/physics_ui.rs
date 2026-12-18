@@ -429,7 +429,7 @@ impl Operandi {
         crate::form::rows::section(ui, "Rigid Bodies", false, |ui| {
             rigid_solver_rows(ui, &mut next, uses);
         });
-        crate::form::rows::section(ui, "Particles and Smoke", false, |ui| {
+        crate::form::rows::section(ui, "Particles, Smoke and Materials", false, |ui| {
             compute_solver_rows(ui, &mut next, uses);
         });
         if uses.has_own_steps() {
@@ -723,7 +723,7 @@ fn solver_rows(ui: &mut Ui, next: &mut DynamicsSolver, (start, end): (i64, i64))
 
 const NO_RIGID: &str = "This solver has no Dynamic bodies";
 const NO_STEPPED: &str = "This solver has no Dynamic bodies or particles";
-const NO_GPU_SIMULATION: &str = "This solver has no particles or smoke";
+const NO_GPU_SIMULATION: &str = "This solver has no particles, smoke or material bodies";
 
 /// Method, Iterations and Substeps: the rigid-body solver's own, greyed
 /// while the solver has nothing they reach (UIC-92).
@@ -773,14 +773,14 @@ fn rigid_solver_rows(
     });
 }
 
-/// Compute: where particles and smoke run.
+/// Compute: where particles, smoke and material bodies run.
 fn compute_solver_rows(
     ui: &mut Ui,
     next: &mut DynamicsSolver,
     uses: operandi_core::physics_items::SolverUses,
 ) {
     ui.gated_ui(
-        (!uses.particles && !uses.smoke).then_some(NO_GPU_SIMULATION),
+        (!uses.particles && !uses.smoke && !uses.mpm).then_some(NO_GPU_SIMULATION),
         |ui| {
             let computes: Vec<(SolverCompute, &str)> = SolverCompute::ALL
                 .into_iter()
@@ -797,7 +797,9 @@ fn compute_solver_rows(
             .on_hover_text(
                 "The graphics card moves particles and smoke and solves air pressure. \
              Particles affected by forces or hull and mesh colliders stay on the CPU. \
-             Smoke sources, burning and forces stay on the CPU.",
+             Smoke sources, burning and forces stay on the CPU. \
+             Position Based material bodies run on the card unless a force \
+             reaches them or they have rest layers.",
             );
         },
     );

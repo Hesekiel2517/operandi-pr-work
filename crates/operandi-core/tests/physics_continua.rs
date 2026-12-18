@@ -312,3 +312,74 @@ fn materials_save_reopen_and_keep_their_cache() {
     assert_eq!(shown(&opened, block).0, simulated);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Method and Iterations: set by command, shown by the query, refused out
+/// of range, saved as version 150, undone in one step, and a
+/// position-based sand block falls like an MLS one.
+#[test]
+fn a_position_based_sand_block_falls_saves_and_undoes() {
+    let mut e = Editor::default();
+    let block = add_block(&mut e, dvec3(0., 1., 0.));
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.make item:{block} type:sand"),
+    );
+    ok(
+        &mut e,
+        &format!(
+            "operandi.physics.continuum.set item:{block} attr:domain value:[-0.6,0,-0.6,0.6,1.4,0.6]"
+        ),
+    );
+    let set = |what: &str| format!("operandi.physics.continuum.set item:{block} {what}");
+    ok(&mut e, &set("attr:method value:positionBased"));
+    ok(&mut e, &set("attr:iterations value:6"));
+    assert!(err(&mut e, &set("attr:iterations value:0")).contains("between 1 and 64"));
+    assert!(err(&mut e, &set("attr:iterations value:2.5")).contains("whole"));
+    assert!(err(&mut e, &set("attr:method value:fast")).contains("mls or positionBased"));
+    let q = answer(&mut e, "operandi.physics.query");
+    let c = &q["continua"][0];
+    assert_eq!(
+        (c["method"].as_str(), c["iterations"].as_u64()),
+        (Some("positionBased"), Some(6))
+    );
+
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["version"], 150);
+    let back = persistence::decode(&bytes).unwrap();
+    assert_eq!(
+        back.item(block).unwrap().continuum(),
+        e.scene.item(block).unwrap().continuum()
+    );
+    doc["version"] = 125.into();
+    let older = serde_json::to_vec(&doc).unwrap();
+    assert!(persistence::decode(&older).unwrap_err().contains("150"));
+
+    for _ in 0..2 {
+        e.dispatch(Command::Undo).unwrap();
+    }
+    let method = |e: &Editor| e.scene.item(block).unwrap().continuum().unwrap().method;
+    assert_eq!(
+        method(&e),
+        operandi_core::physics_continua::ContinuumMethod::Mls,
+        "two undos take Iterations and Method back"
+    );
+    for _ in 0..2 {
+        e.dispatch(Command::Redo).unwrap();
+    }
+    assert_eq!(
+        method(&e),
+        operandi_core::physics_continua::ContinuumMethod::PositionBased
+    );
+
+    ok(&mut e, "operandi.physics.simulate frame:12");
+    go_to(&mut e, 12);
+    let (points, _) = shown(&e, block);
+    assert!(points.len() > 300, "the inside is filled: {}", points.len());
+    assert!(
+        mean_height(&points) < 0.95,
+        "it fell: {}",
+        mean_height(&points)
+    );
+    assert!(points.iter().all(|p| p.is_finite() && p.y > -1.0e-3));
+}

@@ -173,6 +173,42 @@ pub struct MpmDesc {
     /// (`rest.rs`); none when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rest: Option<RestLayers>,
+    /// How each substep is solved.
+    #[serde(default, skip_serializing_if = "MpmSolver::is_default")]
+    pub solver: MpmSolver,
+}
+
+/// How a material body's substeps are solved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum MpmSolver {
+    /// MLS-MPM: stress from the material law, substeps short enough for
+    /// the material's sound speed.
+    #[default]
+    Mls,
+    /// Position-based MPM (Lewin 2024): the material's shape is a
+    /// constraint, relaxed `iterations` times a substep, so substeps only
+    /// need to be short enough for the material's motion. Stiffness and
+    /// bulk modulus are left aside: the material is as stiff as the
+    /// iterations make it.
+    PositionBased { iterations: u32 },
+}
+
+/// Grid solves per substep for position-based MPM unless set.
+pub const DEFAULT_PB_ITERATIONS: u32 = 4;
+/// At most this many grid solves per substep.
+pub const MAX_PB_ITERATIONS: u32 = 64;
+
+impl MpmSolver {
+    /// Position-based with the default iterations.
+    pub const POSITION_BASED: MpmSolver = MpmSolver::PositionBased {
+        iterations: DEFAULT_PB_ITERATIONS,
+    };
+
+    fn is_default(&self) -> bool {
+        *self == MpmSolver::Mls
+    }
 }
 
 impl MpmDesc {
@@ -212,6 +248,7 @@ impl MpmDesc {
                 0.5
             },
             rest: None,
+            solver: MpmSolver::Mls,
         }
     }
 
@@ -347,6 +384,14 @@ pub(crate) fn validate_mpm(m: &MpmDesc) -> Result<()> {
     }
     if !(0.0..=1.0).contains(&m.jitter) || !(m.cfl > 0.0 && m.cfl <= 1.0) {
         return bad(id, "jitter is 0 to 1, CFL above 0 up to 1");
+    }
+    if let MpmSolver::PositionBased { iterations } = m.solver
+        && !(1..=MAX_PB_ITERATIONS).contains(&iterations)
+    {
+        return bad(
+            id,
+            &format!("position-based iterations are 1 to {MAX_PB_ITERATIONS}"),
+        );
     }
     if m.substeps > MAX_MPM_SUBSTEPS {
         return bad(

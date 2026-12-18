@@ -48,6 +48,20 @@ Notable changes, newest first. The day-to-day build log is
   domain are read ahead while one is shown, instead of each frame being
   read only once it is due, which held the smoke on one frame now and
   then (#1078).
+- Sand, snow, soil and slurry: a new Method row on the Material Body tab.
+  Position Based solves the material with position-based MPM, which nudges
+  it back into shape a few times per step (Iterations) instead of working
+  from its stiffness, so it takes far longer steps: a sand column
+  simulates about 2.3 times as fast and snow about 1.4 times, a little
+  softer than before. MLS stays the default, and older scenes simulate as
+  they did. Scenes using it save as native version 150. With Compute
+  set to Graphics Card on the Dynamics Solver, Position Based material
+  runs whole frames on the graphics card (very close to the CPU's
+  result, the same every time on the same machine).
+- Cloth has a second Method, VBD (Vertex Block Descent): a few passes per
+  step keep stiff cloth stiff with fewer substeps. XPBD stays the
+  default. Pick it on the Cloth tab, or with
+  `operandi.physics.cloth.set attr:method value:vbd` and `attr:passes`.
 - Instancers on simulations: a 3D view now shows how many particles each
   shown simulation has at the current frame (a liquid's particles, a sand
   pile's grains), and warns in orange when it shows more than 100,000

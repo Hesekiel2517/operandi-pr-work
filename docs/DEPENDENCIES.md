@@ -1598,6 +1598,20 @@ from its `joint.cpp` and `spring.cpp`; hinge and slider rows, limits,
 motors, spring damping, joints to the world and break torque are
 Operandi's own.
 
+## Position-based MPM (2026-12-12, `crates/operandi-physics`, branch physics-pb-mpm)
+
+No new crate. **pbmpm** (github.com/electronicarts/pbmpm, commit
+`61749b6c2d2631ed243f86882752ba43196f2de7`; Copyright (c) 2024 Electronic
+Arts Inc.; BSD-3-Clause, GPL-compatible, text in
+`LICENSES/BSD-3-Clause-pbmpm.txt`, named in NOTICE and at the top of
+`mpm_pb.rs`): EA SEED's reference for Chris Lewin's "A Position-Based
+Material Point Method" (SIGGRAPH 2024 Talks). `mpm_pb.rs` adapts its 2D
+WGSL shader (`g2p2g.wgsl`: the liquid, elastic and sand constraints, the
+volume integration, the Drucker-Prager projection) to 3D and to this
+crate's materials; the substep loop in `mpm_world.rs` follows its
+iteration order and grid-volume correction. Snow's plasticity, soil's
+cohesion and the substep limits are Operandi's own.
+
 ## Physics stage 7, particles on the graphics card (2026-12-07, `crates/operandi-physics`, branch physics-gpu)
 
 No new crate. The physics crate's `gpu` feature (on with core's `physics`
