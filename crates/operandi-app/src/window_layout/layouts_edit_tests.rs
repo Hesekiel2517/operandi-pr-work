@@ -658,6 +658,42 @@ fn drag(a: &mut Operandi, ctx: &Context, from: Pos2, to: Pos2) {
     frames(a, ctx, 1);
 }
 
+/// A press on the tool set "▾" menu where it hangs over a 3D view runs
+/// the menu, and doesn't make that view the active one (the Linux CI
+/// caught it after #1649: its wider font put the Workbench row's centre
+/// over the left view).
+#[test]
+fn a_press_on_the_tool_set_menu_over_a_view_keeps_the_active_view() {
+    use crate::toolbox::ToolSet;
+    let root = data_root();
+    let (mut a, ctx) = app(&root);
+    a.split_view();
+    frames(&mut a, &ctx, 3);
+    let active = a.active_view;
+    let more = a
+        .layouts
+        .tool_set_overflow_rect
+        .expect("the shipped column has a ▾ menu");
+    click_at(&mut a, &ctx, more.center());
+    frames(&mut a, &ctx, 1);
+    let (_, workbench) = *a
+        .layouts
+        .tool_set_rects
+        .iter()
+        .find(|(set, _)| *set == ToolSet::Workbench)
+        .expect("Workbench in the ▾ menu");
+    // Just inside the 3D view, on the menu's Workbench row.
+    let at = pos2(toolbox_column(&a, &ctx).right() + 4., workbench.center().y);
+    assert!(
+        ctx.layer_id_at(at)
+            .is_some_and(|layer| layer.order == egui::Order::Foreground),
+        "the menu hangs over the view at {at:?}"
+    );
+    click_at(&mut a, &ctx, at);
+    frames(&mut a, &ctx, 2);
+    assert_eq!(a.active_view, active);
+}
+
 /// Jason, 2026-12-17 ("centred modes"): no row with a logo and the tool
 /// sets above the views. The tool sets sit at the mode bar's left end, in
 /// a segment as wide as the toolbox column; the selection modes start at
