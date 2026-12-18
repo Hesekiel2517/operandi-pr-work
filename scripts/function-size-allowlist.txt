@@ -129,7 +129,6 @@
 367 crates/operandi-core/src/nodes/graph_view.rs build
 224 crates/operandi-core/src/nodes/node_graph.rs flatten
 164 crates/operandi-core/src/nodes/node_graph.rs props
-184 crates/operandi-core/src/nodes/node_view_board.rs board
 158 crates/operandi-core/src/painting/paint.rs edit_paint
 152 crates/operandi-core/src/painting/paint_geometry_brush.rs geometry_to_brush
 202 crates/operandi-core/src/polygons/bevel_editor.rs dispatch_bevel
