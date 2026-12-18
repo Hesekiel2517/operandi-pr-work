@@ -12374,3 +12374,11 @@ Sources: Maxon's Cinema 4D help (UV Straighten and its settings: Auto Align, Kee
 - **STR-D1** Each UV-space chain is straightened on its own; loops and branches are skipped. Only the chain's UVs move, not the rest of the island.
 - **STR-D2** Defaults: Auto Align on, Keep Length off, Equidistant off. An aligned line runs through the ends' midpoint, and a kept length is centred there.
 - **STR-D3** The button is plain, with Shift for Keep Length and Alt for Auto Align off. Equidistant is on the command line only for now.
+
+## Edge Slice Shift new chain (#1671, 2026-12-18)
+
+- **ESS-Q1 (open):** Shift on a press-and-drag (placing a new chain's
+  first point by dragging along its edge) was not measured. Ours places
+  the point and lets the drag slide it, as a plain press does.
+- **ESS-Q2 (open):** whether undo after a Shift-click removes one chain or
+  one cut was not measured. Ours keeps the old chain as its own step.
