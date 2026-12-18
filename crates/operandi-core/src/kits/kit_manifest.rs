@@ -252,6 +252,23 @@ pub struct ViewDecl {
     /// buttons (Leo, 2026-12-10: the Octane view's top row was too long).
     #[serde(default)]
     pub settings_below: bool,
+    /// The picture shows what the active 3D view sees (a renderer that
+    /// follows the view, such as the Octane bridge): the 3D view's own
+    /// navigation drags (Alt+drag and the rest of the user's preset)
+    /// orbit, pan and zoom that view from the picture too, and the
+    /// renderer follows.
+    #[serde(default)]
+    pub navigate: bool,
+    /// A shared frame file (docs/KITS.md, "Shared frames"), as an `image`
+    /// path: a renderer writes each frame into it in place and the view
+    /// samples only what it shows, so even 8K frames stay smooth. The view
+    /// shows `image` while the file has no frame, or `shared_on` is false.
+    #[serde(default)]
+    pub shared: Option<String>,
+    /// A dotted key of `info`: the shared frame is shown only while it is
+    /// true (the kit says the frame belongs to the scene shown).
+    #[serde(default)]
+    pub shared_on: Option<String>,
 }
 
 /// The top-level menu kit entries go in. A `[[menu]]` path starting with
@@ -1265,12 +1282,18 @@ impl KitManifest {
                 .into_iter()
                 .chain(v.stack.iter().map(|p| ("stack", p)))
                 .chain(v.info.iter().map(|i| ("info", i)))
+                .chain(v.shared.iter().map(|p| ("shared", p)))
             {
                 if !self.in_declared_folder(path) {
                     return Err(format!(
                         "{owner}: {what} \"{path}\" must lie in a [permissions] folders entry, with / between folders and no .."
                     ));
                 }
+            }
+            if v.shared_on.is_some() && (v.shared.is_none() || v.info.is_none()) {
+                return Err(format!(
+                    "{owner}: shared_on needs a shared file and an info file"
+                ));
             }
             if !v.info_keys.is_empty() && v.info.is_none() {
                 return Err(format!("{owner}: info_keys needs an info file"));

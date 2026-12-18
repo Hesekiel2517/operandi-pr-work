@@ -3292,6 +3292,7 @@ dependencies = [
  "ocio",
  "operandi-core",
  "operandi-cycles",
+ "operandi-files",
  "operandi-kit-api",
  "operandi-kit-worker",
  "operandi-layout",

@@ -321,9 +321,7 @@ impl Operandi {
     }
 }
 
-pub(super) fn unwire_line((piece, port): &WireSelection) -> String {
-    format!("operandi.rig.unwire piece:{piece} port:{{{port}}}")
-}
+pub(super) use operandi_core::rigging::graph_delete::unwire_line;
 
 impl Operandi {
     /// The toolbar's selection controls (NG-162, NG-184a, NG-200): the

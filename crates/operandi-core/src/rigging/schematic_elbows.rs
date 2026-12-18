@@ -34,6 +34,19 @@ pub fn wire_key(from: &str, from_port: &str, to: &str, to_port: &str) -> String 
 }
 
 /// The ends a [`wire_key`] names: `(from, from_port, to, to_port)`.
+/// `operandi.graph.wireElbows` setting wire `key`'s elbows to `points`
+/// (none clears them).
+pub fn elbows_line(ws: u64, key: &str, points: &[[f32; 2]]) -> String {
+    let points: Vec<String> = points
+        .iter()
+        .map(|p| format!("{}/{}", p[0].round(), p[1].round()))
+        .collect();
+    format!(
+        "operandi.graph.wireElbows workspace:{ws} wire:{{{key}}} points:{{{}}}",
+        points.join(",")
+    )
+}
+
 pub fn parse_wire_key(key: &str) -> Option<(&str, &str, &str, &str)> {
     let (from, to) = key.split_once('>')?;
     let (a, ap) = from.split_once('|')?;

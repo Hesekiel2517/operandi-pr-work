@@ -208,6 +208,56 @@ def select_items(ids, mode="set"):
             run("select.item", item=item, mode=mode)
 
 
+def _bridge(name, args):
+    """Runs one of the MCP bridge's calls by name and returns its JSON
+    answer as a Python value (None when it answers nothing)."""
+    args = {k: v for k, v in args.items() if v is not None}
+    ok, text = _operandi.call("bridge", name + " " + _json.dumps(args))
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text) if text else None
+
+
+def item_get(item):
+    """One item as a dict: id, name, kind, parent, visible and its local
+    transform (translation m, rotation radians XYZ, scale, shear), plus a
+    mesh's counts and Mesh Operations, as the MCP bridge's item_get
+    answers. Changes nothing."""
+    return _bridge("item_get", {"item": int(item)})
+
+
+def select(mode, item=None, vertices=None, edges=None, faces=None, add=False):
+    """Sets the selection mode ("vertex", "edge", "polygon" or "item") and
+    selects components of `item` (default the active item) by index:
+    vertices [i, ...], edges [[a, b], ...], faces [i, ...]. Replaces the
+    selection unless add is True. One undo step. The item becomes the
+    active one, so tool_run() works on it."""
+    return _bridge("select", {"mode": mode, "item": item, "vertices": vertices,
+                              "edges": edges, "faces": faces, "add": add or None})
+
+
+def selection_op(op, **args):
+    """Grows, shrinks, loops ... the current component selection, as the
+    MCP bridge's selection_op does (op "grow", "shrink", "loop", ...)."""
+    return _bridge("selection_op", dict(args, op=op))
+
+
+def tool_run(tool, params=None, falloffs=None, action_center=None):
+    """Runs an interactive tool once on the current selection and drops it
+    (one undo step): activate, set params, apply. Parameters not given take
+    the tool's Reset values. Same tools and params as the MCP bridge's
+    tool_run, e.g. tool_run("edge.chamfer", {"chamfer": {"offset": 0.01}})
+    or tool_run("Bevel", {"inset": 0.02, "shift": 0.01})."""
+    return _bridge("tool_run", {"tool": tool, "params": params,
+                                "falloffs": falloffs, "action_center": action_center})
+
+
+def meshop_set(op, values):
+    """Sets options of one Mesh Operation (op is "op:<item>:<op>", as
+    item_get lists them) as its Properties do, one undo step."""
+    return _bridge("meshop_set", {"op": op, "values": values})
+
+
 def create_item(type, name=None, parent=None, position=None, rotation=None, scale=None):
     """Adds an item of `type` (a key from command_help item.create, e.g.
     "mesh", "locator", "camera", "light.area") and returns its id, as one
