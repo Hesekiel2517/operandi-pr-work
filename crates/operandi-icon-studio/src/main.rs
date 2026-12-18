@@ -332,7 +332,7 @@ pub(crate) fn file_name(slug: &str, size: u32, scale: u32) -> String {
 
 fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, String> {
     let icon = operandi_core::persistence::load(file).map_err(|e| e.to_string())?;
-    for tag in icon_studio::unknown_tags(&icon) {
+    for tag in icon_studio::unknown_tags(studio, &icon) {
         eprintln!(
             "{}: polygon tag {tag:?} names no studio material; it renders as Clay",
             file.display()

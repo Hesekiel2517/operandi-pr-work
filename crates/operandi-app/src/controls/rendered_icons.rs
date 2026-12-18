@@ -337,6 +337,16 @@ mod tests {
             Icon::Move,
             Icon::Rotate,
             Icon::Scale,
+            Icon::BezierCurve,
+            Icon::BSpline,
+            Icon::Curve,
+            Icon::DrawPatch,
+            Icon::Pen,
+            Icon::Arc,
+            Icon::Tube,
+            Icon::Sketch,
+            Icon::SolidSketch,
+            Icon::TopologyPen,
         ] {
             for px in PIXELS {
                 let dark = rasterize(icon, IconSet::DarkOutline, px).unwrap().unwrap();

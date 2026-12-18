@@ -55,6 +55,8 @@ for input in $INPUTS; do
     fi
     for scene do
         case "${scene##*/}" in
+            curve.opscene|curve-bezier.opscene|curve-bspline.opscene|draw-patch.opscene|\
+            pen.opscene|prim-arc.opscene|prim-tube.opscene|sketch.opscene|solid-sketch.opscene|topology-pen.opscene|\
             move-tool.opscene|rotate-tool.opscene|scale-tool.opscene|transform-tool.opscene|\
             prim-capsule.opscene|prim-cone.opscene|prim-cube.opscene|prim-cylinder.opscene|\
             prim-ellipsoid.opscene|prim-plane.opscene|prim-sphere.opscene|prim-torus.opscene|text.opscene)

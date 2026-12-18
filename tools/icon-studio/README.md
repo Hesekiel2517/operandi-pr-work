@@ -28,6 +28,11 @@ primitives and the shared Transform, Move, Rotate and Scale row. Transform
 uses the medium-weight ring with a square center. Keep the subject
 tagged Clay. The individual scenes in `icons/` store the framing.
 
+Create → Draw uses the same satin studio. Tag new faces `Mesh Ice`, curve
+strokes `Curve Ice`, and control points `Ivory`. Both ice materials share a
+color but can be edited independently. Use the same artwork on normal and
+active buttons. The theme supplies the active background (UIC-23).
+
 `scripts/render-icons.sh` selects this rig for the filenames in its SATIN
 group. Add matching new icons there. It renders them without outlines and
 installs the same PNGs in both theme folders. A mixed run produces
