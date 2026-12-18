@@ -920,7 +920,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Add a node, one undo step: kind makes a new piece (its key is the scene's next id, piece:<id>); target:item:<id> puts that item's node on page. along/across place it on page (x and y). Runs operandi.rig.modifierAdd and operandi.rig.schematicPlace as sub-commands.",
             &[
-            jopt("level", "string", "The level: rig (the only one so far)."),
+            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
             jopt("kind", "string", "A node kind (graph.kinds): math, expression, blend, clamp, switch."),
             jopt("target", "string", "The item a reference node shows: item:<id>."),
             jopt("page", "string", "The page to put it on: its name, rig/<name> or its id."),
@@ -937,7 +937,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Arrange a page, or only nodes, one undo step (runs operandi.rig.schematicArrange). How the page is drawn comes as arguments: vertical, compact, safeZone.",
             &[
-            jopt("level", "string", "The level: rig (the only one so far)."),
+            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
             jreq("page", "string", "The page: its name, rig/<name> or its id."),
             jopt("nodes", "string", "Only these nodes: {item:3,piece:7}."),
             jopt("vertical", "boolean", "The flow runs top to bottom."),
@@ -953,7 +953,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Wire from to to, one undo step, with the canvas's rules and refusals (graph.canConnect says the same). A wire already in the input is replaced. Runs the rig command the wire stands for as a sub-command.",
             &[
-            jopt("level", "string", "The level: rig (the only one so far)."),
+            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
             jreq("from", "string", "The output port, <node>.<port>: item:3.pos.X, piece:7.out."),
             jreq("to", "string", "The input port, <node>.<port>: piece:7.a, item:12.rot.Y."),
             ],
@@ -966,7 +966,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Delete nodes, one undo step: an item's node leaves page with its wires and the item stays (give page); a rig piece is deleted with its wires; a group goes with what it holds; a note is deleted.",
             &[
-            jopt("level", "string", "The level: rig (the only one so far)."),
+            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
             jreq("nodes", "string", "Node keys: {item:3,piece:7}."),
             jopt("page", "string", "The page the item nodes leave: its name, rig/<name> or its id."),
             ],
@@ -979,7 +979,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Remove the wire into to, one undo step (runs operandi.rig.unwire). A piece's own wires and kit drivers' wires are refused with the reason.",
             &[
-            jopt("level", "string", "The level: rig (the only one so far)."),
+            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
+            jopt("from", "string", "The output port the wire comes from, <node>.<port>: needed when the input takes several wires (a Mesh Stack's Merge Meshes sources)."),
             jreq("to", "string", "The input port, <node>.<port>."),
             ],
             crate::rigging::graph_edit::run,
@@ -991,7 +992,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Add an empty page, one undo step (runs operandi.rig.workspaceAdd).",
             &[
-            jopt("level", "string", "The level: rig (the only one so far)."),
+            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
             jopt("name", "string", "The name (default Workspace)."),
             ],
             crate::rigging::graph_edit::run,
@@ -1003,7 +1004,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Remove a page, one undo step (runs operandi.rig.workspaceRemove).",
             &[
-            jopt("level", "string", "The level: rig (the only one so far)."),
+            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
             jreq("page", "string", "The page: its name, rig/<name> or its id."),
             ],
             crate::rigging::graph_edit::run,
@@ -1015,7 +1016,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Rename a page, one undo step (runs operandi.rig.workspaceRename).",
             &[
-            jopt("level", "string", "The level: rig (the only one so far)."),
+            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
             jreq("page", "string", "The page: its name, rig/<name> or its id."),
             jreq("name", "string", "The new name."),
             ],
@@ -1028,7 +1029,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Place nodes on page, one undo step (runs operandi.rig.schematicPlace): one along (x) and one across (y) per node, in order; nodes not on the page come onto it.",
             &[
-            jopt("level", "string", "The level: rig (the only one so far)."),
+            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
             jreq("page", "string", "The page: its name, rig/<name> or its id."),
             jreq("nodes", "string", "Node keys: {item:3,piece:7}."),
             jreq("along", "string", "One x per node: {320,480}."),
@@ -1043,7 +1044,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Take nodes off page, one undo step (runs operandi.rig.schematicRemove).",
             &[
-            jopt("level", "string", "The level: rig (the only one so far)."),
+            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
             jreq("page", "string", "The page: its name, rig/<name> or its id."),
             jreq("nodes", "string", "Node keys: {item:3,piece:7}."),
             ],
@@ -1056,7 +1057,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Set the own value of port, one undo step (runs operandi.channel.setValues, the same channel edit as Properties). Rig pieces' inputs have no own value.",
             &[
-            jopt("level", "string", "The level: rig (the only one so far)."),
+            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
             jreq("port", "string", "The port, <node>.<port>: item:3.pos.X."),
             jreq("value", "number", "The value."),
             ],
@@ -1069,7 +1070,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Change a node setting, one undo step (runs operandi.rig.modifierSet): name operation on a Math node, expression on an Expression node.",
             &[
-            jopt("level", "string", "The level: rig (the only one so far)."),
+            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
             jreq("node", "string", "The node, piece:<id>."),
             jreq("name", "string", "operation or expression."),
             jreq("value", "string", "The operation (add, multiply...) or the formula."),
@@ -1083,7 +1084,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Check a wire without making it: ok, the line the wire would run and the wire it would replace, or the reason, in the Schematic's own words (NG-403).",
             &[
-            jopt("level", "string", "The level: rig (the only one so far)."),
+            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
             jreq("from", "string", "The output port, <node>.<port>: item:3.pos.X, piece:7.out."),
             jreq("to", "string", "The input port, <node>.<port>: piece:7.a, item:12.rot.Y."),
             ],
@@ -1117,7 +1118,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Read the level: nodes (key, kind, name, target, state, inputs and outputs with type and channel, parent group, and with a page its layout), wires (from and to ports, locked), groups, nodegraph ports, and with a page its stubs. Without a page, every node of the level and no layout.",
             &[
-            jopt("level", "string", "The level: rig (the only one so far)."),
+            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
             jopt("page", "string", "The page: a workspace id, its name, or rig/<name>."),
             jopt("nodes", "string", "Only these nodes and their wires: keys, comma-separated."),
             jopt("live", "boolean", "Also give each port's live value, what it carries at the current frame (NG-371a)."),

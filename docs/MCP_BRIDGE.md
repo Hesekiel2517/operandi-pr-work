@@ -760,7 +760,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`mesh.new`** — Add an empty mesh item and make it active.
   - `name` (string): Name for the new mesh; default "Mesh" (numbered when taken).
 - **`select.item`** — Make an item the active (selected) item (the map's Select Item; was item.select, still accepted). Doesn't change the component mode; the select tool's item argument does the same in any mode.
-  - `item` (integer): Item id; omit to clear the item selection.
+  - `item` (item reference): Item id; omit to clear the item selection. op:<item>:<op> selects a Mesh Stack row, op:<item>:base its Base Mesh row.
   - `mode` (string): set (default: the only selected item), add (to the item selection, as the primary item), remove (from it) or toggle; 0-3 name the same, in that order.
   - `mask` (string): Accepted, not used yet (the map's mask).
 - **`item.delete`** — Delete the active item; with `item`, that item whatever is selected (the rest of the selection stays); with only `children`, every selected item.
@@ -775,7 +775,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `visible` (boolean): true shows the item, false hides it; left out, the eye toggles.
   - `children` (boolean): When hiding: true (default, as the eye with Auto Hide Child Items on) hides its children with it; false hides only the item.
 - **`item.parent`** — Parent an item to another (or to the scene root).
-  - `item` (integer): Item id; default the active item.
+  - `item` (item reference): Item id (default the active item), or a mesh operation op:<item>:<op> to move it in its Mesh Stack (with position).
   - `parent` (integer): New parent's id; omit for the scene root.
   - `keep_position` (boolean): true (default, as dragging in the Items list): the item stays where it is in the world, so its local transform changes. false: its local transform is kept, so it moves with its new parent.
   - `position` (integer): With item:op:<item>:<op>, the op's new place in evaluation order (0 runs first).
@@ -905,7 +905,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `mode` (string): set (default), clear, add or remove; or 0 to 3.
   - `item` (string): The op, op:<item>:<op>; default the selected one.
 - **`selop.create`** — Add a selection operation (index.selop.item, selbyrange.selop.item, pattern.selop.item, previous.selop, operandi.selset.selop, or operandi.group.selop for a new, empty selection group) on top of a mesh operation's Selection input, or of a selection group's rows.
-  - `type` (string, required): The selection operation's type.
+  - `type` (string): The selection operation's type; required unless existing is given.
+  - `existing` (integer): Link this selection item, already in the scene, instead of making a new one.
   - `item` (string): The op, op:<item>:<op>; default the selected one.
   - `group` (integer): A selection group's item id: work on that group's rows instead of the op's own.
 - **`selop.edit`** — Change values of, or remove, a mesh operation's selection operation (0 = bottom).
@@ -1240,7 +1241,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.graph.ngPortUnbind`** — Unbind the port, one undo step: its source and receiving instance go, and its giving instances stay with the inputs they fed, ready for ngPortBind. The source's wires to those inputs are removed separately.
   - `port` (integer, required): The port id.
 - **`operandi.graph.add`** — Add a node, one undo step: kind makes a new piece (its key is the scene's next id, piece:<id>); target:item:<id> puts that item's node on page. along/across place it on page (x and y). Runs operandi.rig.modifierAdd and operandi.rig.schematicPlace as sub-commands.
-  - `level` (string): The level: rig (the only one so far).
+  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `kind` (string): A node kind (graph.kinds): math, expression, blend, clamp, switch.
   - `target` (string): The item a reference node shows: item:<id>.
   - `page` (string): The page to put it on: its name, rig/<name> or its id.
@@ -1248,61 +1249,62 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `across` (number): Its y on the page.
   - `name` (string): Not supported on rig nodes yet.
 - **`operandi.graph.arrange`** — Arrange a page, or only nodes, one undo step (runs operandi.rig.schematicArrange). How the page is drawn comes as arguments: vertical, compact, safeZone.
-  - `level` (string): The level: rig (the only one so far).
+  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `page` (string, required): The page: its name, rig/<name> or its id.
   - `nodes` (string): Only these nodes: {item:3,piece:7}.
   - `vertical` (boolean): The flow runs top to bottom.
   - `compact` (boolean): Space the nodes for their compact size.
   - `safeZone` (number): The smallest gap between two nodes (default 24).
 - **`operandi.graph.connect`** — Wire from to to, one undo step, with the canvas's rules and refusals (graph.canConnect says the same). A wire already in the input is replaced. Runs the rig command the wire stands for as a sub-command.
-  - `level` (string): The level: rig (the only one so far).
+  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `from` (string, required): The output port, <node>.<port>: item:3.pos.X, piece:7.out.
   - `to` (string, required): The input port, <node>.<port>: piece:7.a, item:12.rot.Y.
 - **`operandi.graph.delete`** — Delete nodes, one undo step: an item's node leaves page with its wires and the item stays (give page); a rig piece is deleted with its wires; a group goes with what it holds; a note is deleted.
-  - `level` (string): The level: rig (the only one so far).
+  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `nodes` (string, required): Node keys: {item:3,piece:7}.
   - `page` (string): The page the item nodes leave: its name, rig/<name> or its id.
 - **`operandi.graph.disconnect`** — Remove the wire into to, one undo step (runs operandi.rig.unwire). A piece's own wires and kit drivers' wires are refused with the reason.
-  - `level` (string): The level: rig (the only one so far).
+  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
+  - `from` (string): The output port the wire comes from, <node>.<port>: needed when the input takes several wires (a Mesh Stack's Merge Meshes sources).
   - `to` (string, required): The input port, <node>.<port>.
 - **`operandi.graph.pageAdd`** — Add an empty page, one undo step (runs operandi.rig.workspaceAdd).
-  - `level` (string): The level: rig (the only one so far).
+  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `name` (string): The name (default Workspace).
 - **`operandi.graph.pageRemove`** — Remove a page, one undo step (runs operandi.rig.workspaceRemove).
-  - `level` (string): The level: rig (the only one so far).
+  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `page` (string, required): The page: its name, rig/<name> or its id.
 - **`operandi.graph.pageRename`** — Rename a page, one undo step (runs operandi.rig.workspaceRename).
-  - `level` (string): The level: rig (the only one so far).
+  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `page` (string, required): The page: its name, rig/<name> or its id.
   - `name` (string, required): The new name.
 - **`operandi.graph.place`** — Place nodes on page, one undo step (runs operandi.rig.schematicPlace): one along (x) and one across (y) per node, in order; nodes not on the page come onto it.
-  - `level` (string): The level: rig (the only one so far).
+  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `page` (string, required): The page: its name, rig/<name> or its id.
   - `nodes` (string, required): Node keys: {item:3,piece:7}.
   - `along` (string, required): One x per node: {320,480}.
   - `across` (string, required): One y per node: {80,80}.
 - **`operandi.graph.removeFromPage`** — Take nodes off page, one undo step (runs operandi.rig.schematicRemove).
-  - `level` (string): The level: rig (the only one so far).
+  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `page` (string, required): The page: its name, rig/<name> or its id.
   - `nodes` (string, required): Node keys: {item:3,piece:7}.
 - **`operandi.graph.set`** — Set the own value of port, one undo step (runs operandi.channel.setValues, the same channel edit as Properties). Rig pieces' inputs have no own value.
-  - `level` (string): The level: rig (the only one so far).
+  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `port` (string, required): The port, <node>.<port>: item:3.pos.X.
   - `value` (number, required): The value.
 - **`operandi.graph.setting`** — Change a node setting, one undo step (runs operandi.rig.modifierSet): name operation on a Math node, expression on an Expression node.
-  - `level` (string): The level: rig (the only one so far).
+  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `node` (string, required): The node, piece:<id>.
   - `name` (string, required): operation or expression.
   - `value` (string, required): The operation (add, multiply...) or the formula.
 - **`operandi.graph.canConnect`** — Check a wire without making it: ok, the line the wire would run and the wire it would replace, or the reason, in the Schematic's own words (NG-403).
-  - `level` (string): The level: rig (the only one so far).
+  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `from` (string, required): The output port, <node>.<port>: item:3.pos.X, piece:7.out.
   - `to` (string, required): The input port, <node>.<port>: piece:7.a, item:12.rot.Y.
 - **`operandi.graph.kinds`** — Read the kinds of node the Add menu makes on the level: kind, name, and the inputs and outputs a new one has, with their types.
   - `level` (string): The level: rig (the only one so far).
 - **`operandi.graph.levels`** — Read the levels on the node graph model (rig so far) with their pages, as rig/<page name>. No arguments.
 - **`operandi.graph.query`** — Read the level: nodes (key, kind, name, target, state, inputs and outputs with type and channel, parent group, and with a page its layout), wires (from and to ports, locked), groups, nodegraph ports, and with a page its stubs. Without a page, every node of the level and no layout.
-  - `level` (string): The level: rig (the only one so far).
+  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `page` (string): The page: a workspace id, its name, or rig/<name>.
   - `nodes` (string): Only these nodes and their wires: keys, comma-separated.
   - `live` (boolean): Also give each port's live value, what it carries at the current frame (NG-371a).

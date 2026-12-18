@@ -220,6 +220,16 @@ The same scripts can change the graph. Each of these commands is one undo step, 
 
 The older `operandi.rig.*` commands keep working.
 
+### A Mesh Stack as a level
+
+Each mesh item with a Mesh Stack is a level of its own too, `stack:<item id>` (`operandi.graph.levels` lists them), shown on the Schematic as [the Mesh Stack as a graph](../panels/mesh-stack-graph.md). It's another view of the stack, not something stored apart from it:
+
+- `operandi.graph.query level:stack:12` lists **Base Mesh** (`base`), then each step (`op:<id>`) in stack order, then **Result** (`result`). The `mesh` wires between them are the stack order. A step that's turned off says `enabled: false`; one that failed gives its reason under `broken`. Other mesh items a step reads (a Boolean's driver, Merge Meshes' sources) are linked item nodes (`item:<id>`) wired into that step's item inputs (`driver`, `sources`).
+- Rewiring the chain moves a step, in one undo step, as dragging its row in the Mesh Stack list does: `operandi.graph.connect level:stack:12 from:op:5.mesh to:op:2.mesh` puts step 5 right after step 2, `from:base.mesh to:op:5.mesh` makes step 5 the first, and `from:op:5.mesh to:result.mesh` the last.
+- `operandi.graph.connect level:stack:12 from:item:9.mesh to:op:5.driver` makes step 5 read item 9; `operandi.graph.disconnect level:stack:12 to:op:5.driver` stops it. Merge Meshes' `sources` take several items: add `from:item:9.mesh` to say which one to take away.
+- `operandi.graph.delete level:stack:12 nodes:{op:5}` deletes a step. Deleting a linked item's node stops every step reading it; the item stays in the scene. Base Mesh and Result can't be deleted.
+- A step can't read another step of its own stack: the list couldn't show that branch, so it's refused. Wire in another mesh item instead.
+
 ## Scenes from other apps
 
 Opening an LXO scene brings its schematic pages along: each workspace with its name and order, and each node at its place. Backdrops, notes and elbows aren't shown yet; the import report counts them.

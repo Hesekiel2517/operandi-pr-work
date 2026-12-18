@@ -1233,6 +1233,7 @@ impl Operandi {
         let mut add_open: Option<egui::Rect> = None;
         let editing_base = self.editor.base_edit == Some(item.id);
         let mut base_toggle = None;
+        let mut open_graph = false;
         let ghosted = self.editor.ghosted_view(item.id);
         let hidden =
             self.viewport_preferences.ghost_style == crate::viewport_preferences::GhostStyle::Hide;
@@ -1266,9 +1267,24 @@ impl Operandi {
                         base_toggle = Some(!editing_base);
                     }
                     ghost_toggles = ghost_buttons(ui, ghosted, hidden);
+                    // Plan 4.1: the stack as a graph, on the Schematic
+                    // (UIC-04: the tooltip names its command).
+                    if ui
+                        .button("Graph")
+                        .on_hover_text(format!(
+                            "Show this Mesh Stack as a graph on the Schematic\noperandi.graph.openLevel level:stack:{}",
+                            item.id
+                        ))
+                        .clicked()
+                    {
+                        open_graph = true;
+                    }
                 }
             }
         });
+        if open_graph {
+            self.stack_open_graph(item.id);
+        }
         let evaluated = self.editor.stack_result(item.id);
         let ops = item.mesh_stack.as_ref().map_or(&[][..], |s| &s.ops[..]);
         let mut rows = self.mesh_stack_rows(&item, evaluated.as_ref(), editing_base);
