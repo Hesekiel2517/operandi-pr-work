@@ -91,7 +91,7 @@ The first preset of each type holds the type's own values. Changing the type alo
 
 ## Good to know
 
-- Sand, snow, soil and slurry run on a material-point solver (MLS-MPM, or position-based MPM with Method set to Position Based). Liquid runs on a FLIP solver. Both run on the CPU and give the same result every time.
+- Sand, snow, soil and slurry run on a material-point solver (MLS-MPM, or position-based MPM with Method set to Position Based). Liquid runs on a FLIP solver. Both run on the CPU, except Position Based material with Compute set to Graphics Card, and give the same result every time.
 - Material doesn't push rigid bodies, and it doesn't mix with cloth or with other material bodies yet.
 - To render liquid (or sand) as one smooth body instead of points, add a [Particle Surface](particle-surface.md).
 - Names, defaults and ranges are Operandi's own and may still change.
