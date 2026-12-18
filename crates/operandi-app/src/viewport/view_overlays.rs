@@ -433,8 +433,9 @@ impl Operandi {
         }
     }
 
-    /// Particles and material points: scene content, so a playblast
-    /// records them too (only the overlays around them stay out).
+    /// Particles and material points where the graphics card doesn't draw
+    /// them: scene content, so a playblast records them too (only the
+    /// overlays around them stay out).
     pub(super) fn draw_view_particles(&self, painter: &Painter, r: Rect) {
         if !self.advanced_widgets_hidden() && !self.cycles_hides_overlays() {
             self.draw_particles(painter, r);

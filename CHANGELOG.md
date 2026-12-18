@@ -5,6 +5,9 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Particles, sand, snow and liquid draw with the scene's depth: an item in
+  front of them hides them, where they always drew on top (#1690).
+- A selected material body shows the domain it is simulated in as a box.
 - Smoke and fire in a small domain no longer blow up: air drawn in
   through an open side came in at the edge's own speed and fed the flow.
 - Liquid: lone drops fall instead of hanging in the air, a spreading

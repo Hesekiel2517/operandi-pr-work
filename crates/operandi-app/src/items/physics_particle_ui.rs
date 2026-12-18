@@ -194,62 +194,107 @@ impl Operandi {
         Some(marks)
     }
 
-    /// The simulated particles of every shown Particles item as dots,
-    /// unless a Replicator already shows copies on them.
+    /// The simulated particles as balls on top of the view, far ones first:
+    /// only where the graphics card doesn't draw them with the scene's
+    /// depth (particle_gpu.rs), as without one or in a tool's preview.
     pub(crate) fn draw_particles(&self, painter: &egui::Painter, r: Rect) {
-        let scene = &self.editor.scene;
-        if scene.particle_points.is_empty() {
-            return;
-        }
         let projector = self.camera.projector(r);
-        for (id, shown) in scene.particle_points.iter() {
-            let Some(item) = scene.item(id) else {
-                continue;
-            };
-            if !scene.shows(item) || shown.data.is_empty() {
-                continue;
-            }
-            let replicated = scene.items.iter().any(|i| {
-                scene.shows(i)
-                    && i.replicator
-                        .as_deref()
-                        .is_some_and(|rep| rep.point_source == id)
-            });
-            if replicated {
-                continue;
-            }
-            let color = if scene.selection.has_item(id) {
-                theme::viewport::selection()
-            } else {
-                crate::item_extras_ui::draw_options_color(item)
-                    .unwrap_or_else(theme::viewport::locator)
-            };
-            // A grain is about one cell across; a particle its radius at
-            // its size.
-            let radius = match (item.continuum(), item.particles()) {
-                (Some(c), _) => c.resolution * 0.5,
-                (_, Some(p)) => p.radius,
-                _ => 0.0,
-            };
-            let step = shown.data.len().div_ceil(MAX_DOTS).max(1);
+        for shown in shown_points(&self.editor.scene) {
+            let data = &shown.data;
             let mut balls: Vec<(Pos2, f64, f32)> = Vec::new();
-            for (i, p) in shown.data.positions.iter().enumerate().step_by(step) {
+            for (i, p) in data.positions.iter().enumerate().step_by(shown.step) {
                 if let Some((c, z)) = projector.project(*p)
                     && r.contains(c)
                 {
-                    let size = shown.data.sizes.get(i).copied().unwrap_or(1.0);
-                    let px = (radius * size * projector.pixels_per_metre(z)) as f32;
+                    let size = data.sizes.get(i).copied().unwrap_or(1.0);
+                    let px = (shown.radius * size * projector.pixels_per_metre(z)) as f32;
                     balls.push((c, z, px.clamp(MIN_BALL, MAX_BALL)));
                 }
             }
             // Far ones first, so near balls cover them.
             balls.sort_by(|a, b| b.1.total_cmp(&a.1));
-            let shade = Ball::new(color);
             for (c, _, px) in balls {
-                shade.draw(painter, c, px);
+                shown.ball.draw(painter, c, px);
             }
         }
     }
+}
+
+/// One item's simulated points and how they draw.
+struct ShownBalls {
+    item: u64,
+    data: std::sync::Arc<operandi_core::physics_particles::PointData>,
+    /// Every how manyth point draws.
+    step: usize,
+    /// Metres, at size 1.
+    radius: f64,
+    ball: Ball,
+}
+
+/// The simulated points of every shown item, unless a Replicator already
+/// shows copies on them.
+fn shown_points(scene: &operandi_core::Scene) -> Vec<ShownBalls> {
+    let mut out = Vec::new();
+    for (id, shown) in scene.particle_points.iter() {
+        let Some(item) = scene.item(id) else {
+            continue;
+        };
+        if !scene.shows(item) || shown.data.is_empty() {
+            continue;
+        }
+        let replicated = scene.items.iter().any(|i| {
+            scene.shows(i)
+                && i.replicator
+                    .as_deref()
+                    .is_some_and(|rep| rep.point_source == id)
+        });
+        if replicated {
+            continue;
+        }
+        let color = if scene.selection.has_item(id) {
+            theme::viewport::selection()
+        } else {
+            crate::item_extras_ui::draw_options_color(item).unwrap_or_else(theme::viewport::locator)
+        };
+        // A grain is about one cell across; a particle its radius at its
+        // size.
+        let radius = match (item.continuum(), item.particles()) {
+            (Some(c), _) => c.resolution * 0.5,
+            (_, Some(p)) => p.radius,
+            _ => 0.0,
+        };
+        out.push(ShownBalls {
+            item: id,
+            data: shown.data.clone(),
+            step: shown.data.len().div_ceil(MAX_DOTS).max(1),
+            radius,
+            ball: Ball::new(color),
+        });
+    }
+    out
+}
+
+/// The simulated points for the graphics card (particle_gpu.rs), which
+/// draws them with the scene's depth.
+pub(crate) fn point_draws(
+    scene: &operandi_core::Scene,
+) -> impl Iterator<Item = crate::item_kinds_gpu::KindDraw> {
+    shown_points(scene)
+        .into_iter()
+        .map(|shown| crate::item_kinds_gpu::KindDraw {
+            kind: crate::particle_gpu::KIND,
+            item: shown.item,
+            // The points are in world space already.
+            world: glam::DMat4::IDENTITY,
+            selected: false,
+            payload: std::sync::Arc::new(crate::particle_gpu::Payload {
+                data: shown.data,
+                step: shown.step,
+                radius: shown.radius,
+                screen_radius: [MIN_BALL, MAX_BALL],
+                ball: shown.ball,
+            }),
+        })
 }
 
 /// Smallest and largest on-screen ball radius, points: far grains stay
