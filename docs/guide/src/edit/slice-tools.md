@@ -78,6 +78,11 @@ Drag a point on an edge to slide it along the edge. It slides all the way
 to either end; there the cut goes through the point already at that end,
 without adding a new one.
 
+With **Multi Slice** on, press and drag along the edge to place a new
+endpoint. The dashed line follows the endpoint as you drag. Release to
+add the point and cut the edges the line crosses. If you release at a
+corner, you can continue the cut across any polygon that meets there.
+
 ### Edge Slice properties
 
 | Name | What it does | Default |

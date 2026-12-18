@@ -24,6 +24,10 @@ pub fn multi_slice_route(
     from: &SlicePoint,
     to: &SlicePoint,
 ) -> Result<Vec<SlicePoint>> {
+    // Use the same welded endpoints as the cut so the walk can use every
+    // face at a corner, including faces that do not touch the picked edge.
+    let from = from.with_end_welded();
+    let to = to.with_end_welded();
     let point_faces = mesh.point_faces();
     let faces_of = |p: &SlicePoint| -> Vec<usize> {
         match *p {
@@ -50,15 +54,15 @@ pub fn multi_slice_route(
             SlicePoint::Vertex { v } => *mesh.vertices.get(v as usize)?,
         })
     };
-    let start_faces = faces_of(from);
-    let target_faces = faces_of(to);
+    let start_faces = faces_of(&from);
+    let target_faces = faces_of(&to);
     if start_faces.iter().any(|f| target_faces.contains(f)) {
         return Ok(Vec::new());
     }
     let off_screen = || "A slice point is off the screen".to_string();
-    let p = project(local(from).ok_or("A slice point is no longer in the mesh")?)
+    let p = project(local(&from).ok_or("A slice point is no longer in the mesh")?)
         .ok_or_else(off_screen)?;
-    let q = project(local(to).ok_or("A slice point is no longer in the mesh")?)
+    let q = project(local(&to).ok_or("A slice point is no longer in the mesh")?)
         .ok_or_else(off_screen)?;
     let line = q - p;
     let screen = |f: usize| -> Option<Vec<DVec2>> {
