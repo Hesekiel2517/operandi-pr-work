@@ -687,8 +687,10 @@ fn scripts() -> Vec<Script> {
             l.frame(
                 r,
                 vec![Event::MouseWheel {
-                    unit: MouseWheelUnit::Point,
-                    delta: vec2(0., 100.),
+                    // A mouse wheel: 2.5 lines of 40 points. A trackpad
+                    // swipe (points) pans instead (NG-150).
+                    unit: MouseWheelUnit::Line,
+                    delta: vec2(0., 2.5),
                     modifiers: Modifiers::NONE,
                 }],
             );
@@ -778,4 +780,31 @@ fn every_schematic_gesture_does_what_it_did() {
     }
     let now = out.join("\n") + "\n";
     check_recorded(&now, GESTURES, GESTURES_PATH, false);
+}
+
+/// NG-150 (plan 2.4): a trackpad's two-finger swipe pans the page and
+/// leaves the zoom alone; a mouse wheel zooms.
+#[test]
+fn ng150_a_trackpad_swipe_pans_and_the_mouse_wheel_zooms() {
+    let mut rig = Rig::new();
+    let page = rig.s.a.schematic.page.expect("a page");
+    let centre = rig.canvas().center();
+    rig.frame(vec![Event::PointerMoved(centre)]);
+    let wheel = |unit, delta| Event::MouseWheel {
+        unit,
+        delta,
+        modifiers: Modifiers::NONE,
+    };
+    let (pan, zoom) = rig.s.a.schematic.view(page);
+    rig.frame(vec![wheel(MouseWheelUnit::Point, vec2(30., -12.))]);
+    let (swiped, same) = rig.s.a.schematic.view(page);
+    assert_eq!(same, zoom, "a swipe doesn't zoom");
+    let moved = swiped - pan;
+    assert!(
+        moved.x > 0. && moved.y < 0.,
+        "the page follows the fingers: {moved:?}"
+    );
+    rig.frame(vec![wheel(MouseWheelUnit::Line, vec2(0., 1.))]);
+    let (_, zoomed) = rig.s.a.schematic.view(page);
+    assert_ne!(zoomed, zoom, "the wheel zooms");
 }

@@ -73,7 +73,7 @@
   piece at Some(("320.00", "46.00")), zoom Some("1.0000")
 ## wheel zooms about the pointer
   status "Ready", item Some(3), lit nodes 1, lit wires 0, Delete Wire false
-  piece at Some(("310.95", "45.10")), zoom Some("1.1131")
+  piece at Some(("302.29", "44.23")), zoom Some("1.2214")
 ## pinch zooms, held at 0.1
   status "Ready", item Some(3), lit nodes 1, lit wires 0, Delete Wire false
   piece at Some(("392.00", "53.20")), zoom Some("0.1000")
