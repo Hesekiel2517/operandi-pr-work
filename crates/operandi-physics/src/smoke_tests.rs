@@ -142,7 +142,7 @@ fn dissipation_reduces_density() {
 }
 
 /// Steps a world directly, so the test sees its face velocities.
-pub(crate) fn step_world(setup: &SimSetup, frames: i32) -> (SmokeWorld, Vec<SmokeGrid>) {
+pub(crate) fn step_world(setup: &SimSetup, frames: i32) -> (SmokeWorld, Vec<Vec<SmokeGrid>>) {
     let setup = setup.clone().normalized();
     let world = SmokeWorld::new(&setup, &mut ShapeCache::default())
         .unwrap()
@@ -186,7 +186,7 @@ fn projected_velocity_is_divergence_free() {
     desc.closed_walls = [true, true, true, false, true, true];
     let setup = with_block(scene(desc, 8), [0.0, 0.55, 0.0]);
     let (world, grids) = step_world(&setup, 8);
-    let g = &grids[0];
+    let g = &grids[0][0];
     // The last step worked in a box around the smoke (smoke_window.rs),
     // which is all that is kept: its air is divergence-free.
     let d: Dims = g.window.dims(&world.runs[0].d);
@@ -496,7 +496,7 @@ fn a_small_plume_in_a_big_domain_works_in_a_box_around_it() {
     let setup = small_fire_big_domain();
     let (world, grids) = step_world(&setup, 12);
     let d = world.runs[0].d;
-    let g = &grids[0];
+    let g = &grids[0][0];
     let window = g.window;
     assert!(
         window.cells() > 0 && window.cells() * 3 < d.cells(),
@@ -712,74 +712,4 @@ fn a_domain_barely_bigger_than_its_source_stays_calm() {
     let early = fastest(&sim, 24);
     let worst = (24..=144).map(|f| fastest(&sim, f)).fold(0.0, f32::max);
     assert!(worst < 2.0 * early, "{early} m/s grew to {worst}");
-}
-
-/// How much of the active box has smoke near it: the share 8³ tiles could
-/// save. Opt-in, like the probes above.
-#[test]
-#[ignore = "timing probe; run with --release --ignored"]
-fn smoke_tile_share_probe() {
-    let fire = |at: [f32; 3]| {
-        let mut s = hot_source();
-        s.fuel = 3.0;
-        s.frame = Pose::at(at);
-        s
-    };
-    let cases: [(&str, Vec<[f32; 3]>); 3] = [
-        ("one plume", vec![[0.0, 0.2, 0.0]]),
-        (
-            "two plumes in opposite corners",
-            vec![[-0.75, 0.2, -0.75], [0.75, 0.2, 0.75]],
-        ),
-        (
-            "a ring of eight",
-            (0..8)
-                .map(|i| {
-                    let a = i as f32 * std::f32::consts::FRAC_PI_4;
-                    [0.75 * a.cos(), 0.2, 0.75 * a.sin()]
-                })
-                .collect(),
-        ),
-    ];
-    for (name, at) in cases {
-        let mut desc = domain(fire(at[0]));
-        desc.sources = at.iter().map(|&p| fire(p)).collect();
-        desc.domain_min = [-1.0, 0.0, -1.0];
-        desc.domain_max = [1.0, 3.0, 1.0];
-        desc.voxel_size = 1.0 / 64.0;
-        desc.fire = Some(FireSettings::default());
-        let mut sim = Simulation::new(scene(desc, 48)).unwrap();
-        for frame in [12, 24, 48] {
-            let t = std::time::Instant::now();
-            sim.advance_to(frame, &AtomicBool::new(false), |_| {})
-                .unwrap();
-            let s = t.elapsed().as_secs_f64();
-            let f = smoke(&sim, frame);
-            let n = f.active_dims().map(|v| v as usize);
-            let grow = 8usize;
-            let tiles = n.map(|v| (v + 2 * grow).div_ceil(8));
-            let mut near = vec![false; tiles[0] * tiles[1] * tiles[2]];
-            for (c, &v) in f.density.iter().enumerate() {
-                if v == 0.0 && f.temperature[c] == 0.0 && f.fuel[c] == 0.0 {
-                    continue;
-                }
-                let p = [c % n[0], (c / n[0]) % n[1], c / (n[0] * n[1])];
-                let lo = p.map(|v| v / 8);
-                let hi = [0, 1, 2].map(|a| ((p[a] + 2 * grow) / 8).min(tiles[a] - 1));
-                for k in lo[2]..=hi[2] {
-                    for j in lo[1]..=hi[1] {
-                        for i in lo[0]..=hi[0] {
-                            near[i + tiles[0] * (j + tiles[1] * k)] = true;
-                        }
-                    }
-                }
-            }
-            let used = near.iter().filter(|v| **v).count();
-            println!(
-                "{name}, frame {frame}: box {n:?}, {used} of {} tiles ({:.0} %), {s:.1} s",
-                near.len(),
-                100.0 * used as f64 / near.len() as f64
-            );
-        }
-    }
 }
