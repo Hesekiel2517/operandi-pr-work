@@ -6,7 +6,7 @@
 //! operandi-icon-studio template <studio.opscene>
 //! operandi-icon-studio sample <slug> <icon.opscene>
 //! operandi-icon-studio render <icon.opscene | folder>... --out <folder>
-//!              [--studio <studio.opscene>] [--samples <n>] [--no-outline]
+//!              [--studio <studio.opscene>] [--samples <n>] [--no-outline] [--wires]
 //! ```
 //!
 //! `render` renders every icon straight at each size in
@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 const USAGE: &str = "usage: operandi-icon-studio template <studio.opscene>\n       \
 operandi-icon-studio sample <slug> <icon.opscene>\n       \
 operandi-icon-studio render <icon.opscene | folder>... --out <folder> \
-[--studio <studio.opscene>] [--samples <n>] [--no-outline]";
+[--studio <studio.opscene>] [--samples <n>] [--no-outline] [--wires]";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Job {
@@ -56,6 +56,10 @@ pub(crate) struct RenderJob {
     /// Outline each silhouette (the generator's edge stroke), in a dark and
     /// a light set; off writes one set with no outline.
     pub outline: bool,
+    /// Paint the saved wire masks (`wires/<slug>/`) onto satin renders.
+    /// Off by default: the shipped primitives have no wires (Jason,
+    /// 2026-12-18); the wired renders are kept in `wire-variants/`.
+    pub wires: bool,
 }
 
 /// Parses the command's arguments.
@@ -88,6 +92,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Job, String> {
                 studio: None,
                 samples: None,
                 outline: true,
+                wires: false,
             };
             let mut out = None;
             let mut it = rest.iter();
@@ -110,6 +115,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Job, String> {
                         );
                     }
                     "--no-outline" => job.outline = false,
+                    "--wires" => job.wires = true,
                     other if other.starts_with("--") => {
                         return Err(format!("unknown option {other}"));
                     }
@@ -345,7 +351,7 @@ fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, 
     let wire_folder = job
         .studio
         .as_deref()
-        .filter(|path| path.ends_with("satin-silver.opscene") && !job.outline)
+        .filter(|path| job.wires && path.ends_with("satin-silver.opscene") && !job.outline)
         .and_then(Path::parent)
         .map(|dir| dir.join("wires").join(&slug))
         .filter(|dir| dir.is_dir());
@@ -679,9 +685,12 @@ mod tests {
         };
         assert_eq!(r.inputs, vec![PathBuf::from("icons"), "a.opscene".into()]);
         assert_eq!(r.out, PathBuf::from("o"));
-        assert_eq!((r.studio, r.samples, r.outline), (None, None, true));
+        assert_eq!(
+            (r.studio, r.samples, r.outline, r.wires),
+            (None, None, true, false)
+        );
         let Job::Render(r) = parse(&args(
-            "render a.opscene --out o --studio s.opscene --samples 64 --no-outline",
+            "render a.opscene --out o --studio s.opscene --samples 64 --no-outline --wires",
         ))
         .unwrap() else {
             panic!("not a render");
@@ -689,6 +698,7 @@ mod tests {
         assert_eq!(r.studio, Some("s.opscene".into()));
         assert_eq!(r.samples, Some(64));
         assert!(!r.outline);
+        assert!(r.wires);
     }
 
     #[test]
