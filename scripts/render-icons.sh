@@ -43,8 +43,37 @@ done
 "$CARGO_BIN" build --locked --profile qa -p operandi-icon-studio --features cycles
 BIN=target/qa/operandi-icon-studio
 rm -rf "$OUT"
-# shellcheck disable=SC2086
-"$BIN" render $INPUTS --studio "$STUDIO" --out "$OUT" $OPTIONS
+# Group the inputs once. Each studio invocation uses one material palette.
+# Keep the default studio last so mixed runs leave its sheet at the usual path.
+GROUPS_FILE="$OUT/studios.txt"
+mkdir -p "$OUT"
+for input in $INPUTS; do
+    if [ -d "$input" ]; then
+        printf '%s\n' "$input"/*.opscene
+    else
+        printf '%s\n' "$input"
+    fi
+done | awk '
+    NR == FNR { studio[$1] = $2; next }
+    {
+        slug = $0
+        sub(/^.*\//, "", slug)
+        sub(/\.opscene$/, "", slug)
+        print (slug in studio ? studio[slug] : "studio"), $0
+    }
+' tools/icon-studio/polygon-studios.txt - > "$GROUPS_FILE"
+
+for group in $(cut -d " " -f 1 "$GROUPS_FILE" | sort -u); do
+    scenes=$(awk -v group="$group" '$1 == group { print $2 }' "$GROUPS_FILE")
+    if [ "$group" = studio ]; then
+        # shellcheck disable=SC2086
+        "$BIN" render $scenes --studio "$STUDIO" --out "$OUT" $OPTIONS
+    else
+        # shellcheck disable=SC2086
+        "$BIN" render $scenes --studio "tools/icon-studio/$group.opscene" --out "$OUT" --no-outline $OPTIONS
+        cp "$OUT/contact-sheet.png" "$OUT/contact-sheet-$group.png"
+    fi
+done
 
 [ "$INSTALL" = 1 ] || exit 0
 ASSETS=crates/operandi-app/assets/rendered-icons
@@ -53,6 +82,7 @@ for set in dark-outline light-outline; do
     mkdir -p "$ASSETS/$set"
     for slug in $SLUGS; do
         from="$OUT/$slug/$set"
+        if [ -d "$OUT/$slug/no-outline" ]; then from="$OUT/$slug/no-outline"; fi
         cp "$from/$slug-16.png" "$ASSETS/$set/$slug-16.png"
         cp "$from/$slug-20.png" "$ASSETS/$set/$slug-20.png"
         cp "$from/$slug-24.png" "$ASSETS/$set/$slug-24.png"

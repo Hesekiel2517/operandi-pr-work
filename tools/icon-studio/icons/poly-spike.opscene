@@ -126,7 +126,7 @@
           "kind": "Directional",
           "render": "Default",
           "dissolve": 0.0,
-          "intensity": 2.54,
+          "intensity": 3.0,
           "shadow": "RayTraced",
           "visible_to_camera": false,
           "spread_angle": 0.05235987755982989,
@@ -206,7 +206,7 @@
         "source_id": null,
         "source_display_name": null,
         "environment": {
-          "intensity": 1.0,
+          "intensity": 1.33,
           "visible_to_camera": true,
           "visible_to_indirect": true,
           "visible_to_reflection": true,
@@ -562,7 +562,7 @@
     ],
     "next_id": 5,
     "selection": {
-      "item": 4,
+      "item": null,
       "mode": "Polygon",
       "vertices": [],
       "edges": [],
@@ -821,11 +821,11 @@
               "shading_model": "Principled",
               "gl_display": true,
               "diffuse_color": [
-                1.0,
-                0.7758222183174236,
-                0.35153259950043936
+                0.7912979403326302,
+                0.7011018919329731,
+                0.6038273388553378
               ],
-              "diffuse_amount": 0.8,
+              "diffuse_amount": 0.18,
               "diffuse_roughness": 0.0,
               "specular_color": [
                 1.0,
@@ -870,11 +870,11 @@
               "subsurface_amount": 0.0,
               "subsurface_distance": 0.005,
               "luminous_color": [
-                1.0,
-                0.7758222183174236,
-                0.35153259950043936
+                0.7912979403326302,
+                0.7011018919329731,
+                0.6038273388553378
               ],
-              "luminous_intensity": 0.45,
+              "luminous_intensity": 0.39,
               "bump_amplitude": 0.0,
               "displacement_distance": 0.0,
               "smoothing": 1.0,
@@ -1353,11 +1353,11 @@
               "shading_model": "Principled",
               "gl_display": true,
               "diffuse_color": [
-                0.09305896284668745,
-                0.45641102318040466,
-                0.6514056374198242
+                0.1119324278369056,
+                0.4851499400560704,
+                0.7379104087727308
               ],
-              "diffuse_amount": 0.8,
+              "diffuse_amount": 0.35,
               "diffuse_roughness": 0.0,
               "specular_color": [
                 1.0,
@@ -1402,11 +1402,11 @@
               "subsurface_amount": 0.0,
               "subsurface_distance": 0.005,
               "luminous_color": [
-                1.0,
-                1.0,
-                1.0
+                0.1119324278369056,
+                0.4851499400560704,
+                0.7379104087727308
               ],
-              "luminous_intensity": 0.0,
+              "luminous_intensity": 0.27,
               "bump_amplitude": 0.0,
               "displacement_distance": 0.0,
               "smoothing": 1.0,
@@ -1486,11 +1486,11 @@
               "shading_model": "Principled",
               "gl_display": true,
               "diffuse_color": [
-                1.0,
-                0.6583748172794485,
-                0.162029375639111
+                0.8069522576692516,
+                0.4396571738409188,
+                0.08650046203654976
               ],
-              "diffuse_amount": 0.8,
+              "diffuse_amount": 0.32,
               "diffuse_roughness": 0.0,
               "specular_color": [
                 1.0,
@@ -1535,11 +1535,11 @@
               "subsurface_amount": 0.0,
               "subsurface_distance": 0.005,
               "luminous_color": [
-                1.0,
-                1.0,
-                1.0
+                0.8069522576692516,
+                0.4396571738409188,
+                0.08650046203654976
               ],
-              "luminous_intensity": 0.0,
+              "luminous_intensity": 0.32,
               "bump_amplitude": 0.0,
               "displacement_distance": 0.0,
               "smoothing": 1.0,
@@ -1596,20 +1596,20 @@
               "shading_model": "Principled",
               "gl_display": true,
               "diffuse_color": [
-                0.7758222183174236,
-                0.8148465722161012,
-                0.8549926081242338
+                0.45,
+                0.5,
+                0.565
               ],
-              "diffuse_amount": 0.8,
+              "diffuse_amount": 0.87,
               "diffuse_roughness": 0.0,
               "specular_color": [
                 1.0,
                 1.0,
                 1.0
               ],
-              "specular_amount": 0.5,
+              "specular_amount": 0.35,
               "fresnel": 1.0,
-              "roughness": 0.6,
+              "roughness": 0.46,
               "anisotropy": 0.0,
               "match_specular": true,
               "reflection_color": [
@@ -1622,7 +1622,7 @@
               "clearcoat_amount": 0.0,
               "clearcoat_roughness": 0.0,
               "clearcoat_bump": 1.0,
-              "metallic": 0.0,
+              "metallic": 0.08,
               "sheen": 0.0,
               "sheen_tint": 0.0,
               "specular_tint": 0.0,
