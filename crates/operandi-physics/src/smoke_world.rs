@@ -575,6 +575,7 @@ fn advect_grid(d: &Dims, closed: [bool; 6], grid: &mut SmokeGrid, faces: Option<
         }
         return;
     }
+    let ambient = Ambient::open(closed);
     let moved_faces = faces.map_or([&grid.u, &grid.v, &grid.w], |f| [&f[0], &f[1], &f[2]]);
     let faces: Vec<Vec<f32>> = moved_faces
         .iter()
@@ -582,7 +583,7 @@ fn advect_grid(d: &Dims, closed: [bool; 6], grid: &mut SmokeGrid, faces: Option<
         .map(|(a, field)| {
             let size = d.face_size(a);
             let offset = Dims::node_offset(Some(a));
-            advect(&[field.as_slice()], size, offset, &vel, h, None)
+            advect(&[field.as_slice()], size, offset, &vel, h, ambient)
                 .pop()
                 .unwrap_or_default()
         })
@@ -593,14 +594,7 @@ fn advect_grid(d: &Dims, closed: [bool; 6], grid: &mut SmokeGrid, faces: Option<
         .filter(|f| f.iter().any(|&v| v != 0.0))
         .collect();
     let sources: Vec<&[f32]> = moving.iter().map(|f| f.as_slice()).collect();
-    let moved = advect(
-        &sources,
-        d.n,
-        Dims::node_offset(None),
-        &vel,
-        h,
-        Some(Ambient::open(closed)),
-    );
+    let moved = advect(&sources, d.n, Dims::node_offset(None), &vel, h, ambient);
     for (field, values) in moving.iter_mut().zip(moved) {
         **field = values;
     }

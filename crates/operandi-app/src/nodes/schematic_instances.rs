@@ -57,6 +57,8 @@ pub(crate) enum Domain {
     #[default]
     Rig,
     Material,
+    /// A mesh item's Mesh Stack (`stack:<id>`, plan 4.1).
+    Stack,
 }
 
 /// One Schematic panel. `P` is its editor state while parked: the rig

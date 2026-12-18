@@ -12,6 +12,8 @@
 - **#884, Mesh Stack geometric selection space.** Open an older scene with a transformed host and a geometric selection row. The previous evaluator measured local points. **World (Legacy)** provisionally keeps those picks, while explicit **World** measures transformed points. Should older rows instead be labeled **Model**?
 - **#903, UIC-39.** Double-click a Mesh Stack or selection operation row to open inline rename, as requested. UIC-39 reserves double-click for a distinct action and uses a paused second click to rename. Both triggers work on these rows. *Decided (Jason, 2026-12-09): keep double-click rename on these rows; UIC-39 notes the exception.*
 - **#1301, SEL-017/018.** Select two vertices, switch to Edge mode, and select an edge. Should the remembered vertices highlight alongside the edge? Provisional: the viewport highlights only the current component mode's selection and restores each mode's highlight when you switch back. The tool inference highlight (SI-B01) still applies.
+- **Node graph 4.2 (#1404), curve item links.** The op table types an item link only as Item or Items, so the Mesh Stack level reads a field whose key starts with `curve` (the Spline deformer's and Curve Constraint's `curveItem`) as a `curve` input and every other one as `mesh`. Should op types declare the type of each item link? *Provisional.*
+- **Node graph 4.2 (#1404), NG-283/284 chains.** Selection and falloff items are drawn as nodes with one output, wired into a step's `selection` or `falloff` array input (NG-31a), bottom row first, instead of chaining through a `selection`/`falloff` input on each item node as NG-283 describes. The order and sharing are the same; the item nodes have no input yet. *Provisional.*
 
 Open questions and product decisions, oldest first. Entries from before
 2026-11-05 that quoted specs since removed were taken
@@ -12374,6 +12376,16 @@ Sources: Maxon's Cinema 4D help (UV Straighten and its settings: Auto Align, Kee
 - **STR-D1** Each UV-space chain is straightened on its own; loops and branches are skipped. Only the chain's UVs move, not the rest of the island.
 - **STR-D2** Defaults: Auto Align on, Keep Length off, Equidistant off. An aligned line runs through the ends' midpoint, and a kept length is centred there.
 - **STR-D3** The button is plain, with Shift for Keep Length and Alt for Auto Align off. Equidistant is on the command line only for now.
+
+## Kit nodes on the material board (#1412, 2026-12-18)
+
+Sylvain's model (#1283): every board node is a scene item, so a kit's node is a Shader Tree layer, not a kit node kind of its own.
+
+- **KN-D1 (provisional) Node kinds are Folders.** A `[[material]]` with `output` adds a Folder layer carrying the kit's values, so it never shades in Cycles or the 3D view and is never a material's `kit_layer`. Research: should Operandi show it with a kit icon or a node type of its own in the Shader Tree?
+- **KN-D2 (provisional) Kit port types are the kit's own** (`<kit id>.<name>`) and connect only to themselves (NG-21b). A kit can't yet declare how its types convert or what they look like (NG-110). Shared types (`color3`, `float`) on kit ports are not offered, because only the kit's renderer reads these wires.
+- **KN-D3 (provisional) Ports keep their value.** A `port` field keeps its own value, used when nothing is wired. A link-only pin (no value) has no field kind yet; a kit uses a `text` field for now.
+- **KN-D4 (provisional) Wires stay in one Material Group**, and kit nodes in Folders inside the group are on its board. Nodes in a nested Material Group belong to that group's board.
+- **KN-D5 Native version 151** holds wires from a layer.
 
 ## Edge Slice Shift new chain (#1671, 2026-12-18)
 

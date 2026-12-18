@@ -127,4 +127,5 @@ pub(crate) mod screw_marks;
 pub mod screw_parts;
 pub mod script_mesh;
 pub mod splat_stack;
+pub mod stack_level;
 pub mod volume_stack;

@@ -16,6 +16,7 @@
     - [Falloffs in the Mesh Stack](panels/mesh-stack-falloffs.md)
     - [Mesh Stack selections](panels/mesh-stack-selections.md)
     - [Tool steps in the Mesh Stack](panels/mesh-stack-tool-steps.md)
+    - [The Mesh Stack as a graph](panels/mesh-stack-graph.md)
     - [Shader Tree](panels/shader-tree.md)
     - [Vertex Maps](panels/vertex-maps.md)
     - [Preferences](panels/preferences.md)
