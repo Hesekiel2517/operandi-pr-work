@@ -12394,3 +12394,11 @@ Sylvain's model (#1283): every board node is a scene item, so a kit's node is a 
   drawing always matches what Drop keeps.
 - **AXR-Q3 (open):** values after quitting and relaunching the app were not
   measured; ours keeps the usual tool memory.
+
+## Edge Slice Shift new chain (#1671, 2026-12-18)
+
+- **ESS-Q1 (open):** Shift on a press-and-drag (placing a new chain's
+  first point by dragging along its edge) was not measured. Ours places
+  the point and lets the drag slide it, as a plain press does.
+- **ESS-Q2 (open):** whether undo after a Shift-click removes one chain or
+  one cut was not measured. Ours keeps the old chain as its own step.
