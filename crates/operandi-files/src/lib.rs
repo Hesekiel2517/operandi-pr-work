@@ -16,6 +16,7 @@
 //! 4. On any error only our own temporary is removed; the destination is
 //!    as it was.
 pub mod digest;
+pub mod shared;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;

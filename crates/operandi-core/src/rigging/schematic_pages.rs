@@ -161,7 +161,7 @@ fn unplaced_pieces(scene: &Scene) -> Vec<String> {
 }
 
 /// A node for an item no rig piece touches (placed by hand, SC-10).
-fn item_node(scene: &Scene, id: u64) -> Option<Node> {
+pub fn item_node(scene: &Scene, id: u64) -> Option<Node> {
     let item = scene.item(id)?;
     Some(Node {
         key: format!("item:{id}"),

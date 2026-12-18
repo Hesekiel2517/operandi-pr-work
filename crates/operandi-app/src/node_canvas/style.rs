@@ -336,6 +336,9 @@ pub(crate) struct CanvasStyle {
     /// A middle-button drag the navigation leaves free draws the cut line
     /// (NG-184a) instead of panning.
     pub middle_cuts: bool,
+    /// A trackpad's two-finger scroll pans and only a mouse wheel zooms
+    /// (NG-150). Off: any scroll zooms.
+    pub swipe_pans: bool,
     /// Which way data flows (NG-44, NG-71): the fixed sides of expanded
     /// boxes' fans and stubs, and which side wins near a diagonal.
     pub orientation: super::dots::Orientation,
@@ -423,6 +426,7 @@ impl Default for CanvasStyle {
             preview_move: false,
             group_moves: false,
             middle_cuts: false,
+            swipe_pans: false,
             orientation: super::dots::Orientation::Horizontal,
             port_fan: false,
             paint: PAINT,

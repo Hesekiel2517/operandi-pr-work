@@ -77,7 +77,7 @@ After Arrange, the status bar says how many wires crossed before and after.
 
 The Schematic moves like an orthographic 3D view, with the same keys from your navigation preset (Preferences > Input), so your 3D-view habits carry over:
 
-- The wheel or a pinch zooms about the pointer.
+- A mouse wheel or a pinch zooms about the pointer. On a trackpad, a two-finger swipe pans the page; hold Cmd (Ctrl on Windows and Linux) while swiping to zoom instead.
 - The preset's pan and zoom drags work here. With the Operandi preset, Alt+Shift+drag pans and Alt+Ctrl+drag zooms. The orbit drag pans too, since a page can't turn.
 - Right-dragging also pans. Dragging empty space selects instead (see below), and middle-dragging cuts wires, unless your preset uses those drags.
 - With the pointer over the Schematic, **A** runs **Frame All** and **Shift+A** runs **Frame Selection**. These are the same editable Input Map actions as in the 3D views.
@@ -194,7 +194,25 @@ Scripts, macros and the MCP bridge can read the node graph without opening it. T
 - `operandi.graph.types` lists the port types, their parts and what each connects to.
 - `operandi.graph.canConnect from:item:3.pos.X to:piece:7.A` says whether that wire can be made: the command it would run and any wire it would replace, or the same reason the Schematic gives when you drop it there.
 
-A port is written `<node>.<port>`, such as `item:3.pos.X`.
+A port is written `<node>.<port>`, such as `item:3.pos.X`. Each port in the query says its own value under `value` (an item's channel as it is stored; rig nodes' ports have none). Add `live:true` to also get `live`, what the port carries at the current frame, as the Schematic's Values labels show it.
+
+Wherever a command takes a node, you can give its name instead of its key, in braces: `nodes:{name:Upper Arm}`, `from:{name:Upper Arm.pos.X}`. A name that matches no node, or several, is refused with the keys that match. The command is recorded with keys, so replaying it doesn't depend on names.
+
+Agents connected through the MCP bridge have the same reads as tools: `graph_query`, `graph_kinds`, `graph_types` and `graph_can_connect`.
+
+## Edit the graph from a script
+
+The same scripts can change the graph. Each of these commands is one undo step, named after it, and the Command History shows the rig commands it ran under it. A command that can't do what it's asked changes nothing and says why, in the same words the Schematic uses.
+
+- `operandi.graph.add kind:math page:Main along:320 across:80` adds a node: a new Math, Expression, Linear Blend, Clamp or Switch node (`kind:`), or an item's node on a page (`target:item:3`). `along` and `across` are its place on the page, left to right and top to bottom. A new node's key is `piece:` followed by the scene's next id.
+- `operandi.graph.connect from:item:3.pos.X to:piece:7.A` draws a wire. A wire already in that input is replaced, as when you drop a wire there. `operandi.graph.disconnect to:piece:7.A` removes the wire into an input.
+- `operandi.graph.set port:item:3.pos.Z value:0.5` gives an item's channel its value, the same edit as typing it in Properties.
+- `operandi.graph.setting node:piece:7 name:operation value:multiply` changes a Math node's operation; `name:expression` changes an Expression node's formula.
+- `operandi.graph.delete nodes:{item:3,piece:7} page:Main` does what Delete does on the canvas: an item's node leaves the page with its wires and the item stays in the scene; a rig node, group or note is deleted.
+- `operandi.graph.place page:Main nodes:{item:3,piece:7} along:{0,240} across:{0,0}` puts nodes at places; `operandi.graph.removeFromPage` takes nodes off a page; `operandi.graph.arrange page:Main` arranges it (add `vertical:true` or `compact:true` to arrange it as the Schematic shows it).
+- `operandi.graph.pageAdd name:Arms`, `operandi.graph.pageRename page:Arms name:Legs` and `operandi.graph.pageRemove page:Legs` manage pages.
+
+The older `operandi.rig.*` commands keep working.
 
 ## Scenes from other apps
 

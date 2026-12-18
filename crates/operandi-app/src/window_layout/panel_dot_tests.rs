@@ -397,6 +397,21 @@ fn mode_bar_menu_only_offers_top_and_bottom() {
 }
 
 #[test]
+fn mode_bar_buttons_keep_their_right_click_to_themselves() {
+    // #1665: a right-click on a bar button opens that button's own
+    // options (or nothing), never the bar's Dock at Top/Bottom menu too.
+    // Parts that fit in the test window (the rest sit in the "»" menu).
+    for part in ["Snapping", "Mesh Constraint", "Symmetry", "Falloff"] {
+        let (mut a, ctx) = one_view();
+        let rect = a.layouts.mode_bar_rects[&format!("part:{part}")];
+        let out = right_click_panel(&mut a, &ctx, rect.center());
+        for label in ["Dock at Top", "Dock at Bottom"] {
+            assert!(menu_label(&out, label).is_none(), "{part} opened {label}");
+        }
+    }
+}
+
+#[test]
 fn mode_bar_docks_from_the_corner_or_middle_shortcut_and_escape_cancels() {
     let (mut a, ctx) = one_view();
     enter_build_mode(&mut a, &ctx);
