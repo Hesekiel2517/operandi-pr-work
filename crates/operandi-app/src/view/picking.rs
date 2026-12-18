@@ -7,6 +7,8 @@ use operandi_core::kit_tool::{FaceFilter, FaceHit, WorldRay};
 
 type Hit = (u64, u32, f64);
 
+/// A curve or wire picks within this many points of the pointer.
+const LINE_REACH: f32 = 12.;
 #[derive(Clone, Copy)]
 struct Bounds {
     min: DVec3,
@@ -48,6 +50,29 @@ impl Bounds {
             }
         }
         Some(near)
+    }
+}
+impl Bounds {
+    /// Whether nothing in the box can lie within `LINE_REACH` of the
+    /// pointer whose ray is `o`, `d`: a quick way past far-away curves and
+    /// wires. Measured on the ball round the box, with the size of a pixel
+    /// where the box is farthest; false where that size isn't known.
+    fn misses(
+        self,
+        o: DVec3,
+        d: DVec3,
+        pixel: impl Fn(DVec3) -> Option<f64>,
+        forward: DVec3,
+    ) -> bool {
+        let centre = (self.min + self.max) / 2.;
+        let radius = (self.max - self.min).length() / 2.;
+        let Some(pixel) = pixel(centre + forward * radius) else {
+            return false;
+        };
+        let off = centre - o;
+        // A hair over, for the screen position's rounding to f32.
+        let reach = (radius + f64::from(LINE_REACH) * pixel) * 1.001;
+        (off - d * off.dot(d)).length() > reach
     }
 }
 /// One triangle of a part: its corners as indices into `Part::points`.
@@ -1670,16 +1695,22 @@ impl Surface {
         let (o, d) = camera.ray(p, r);
         let hit = self.query_in(o, d, only).0;
         let mut line: Option<(f32, Hit)> = None;
-        for placed in &self.parts {
+        // The view basis once, not per line end.
+        let projector = camera.projector(r);
+        let (_, _, _, forward) = camera.basis();
+        for (placed, bounds) in self.parts.iter().zip(&self.bounds) {
             let item = placed.item;
             let part = &placed.part;
-            if part.lines.is_empty() || only.is_some_and(|only| !only.contains(&item)) {
+            if part.lines.is_empty()
+                || only.is_some_and(|only| !only.contains(&item))
+                || bounds.misses(o, d, |far| camera.metres_per_pixel(far, r), forward)
+            {
                 continue;
             }
             for &(element, ends) in &part.lines {
                 let [a, b] = ends.map(|p| placed.world(p));
                 if let (Some((qa, za)), Some((qb, zb))) =
-                    (camera.project(a, r), camera.project(b, r))
+                    (projector.project(a), projector.project(b))
                 {
                     let delta = qb - qa;
                     let t = ((p - qa).dot(delta) / delta.length_sq().max(1e-8)).clamp(0., 1.);
@@ -1689,7 +1720,7 @@ impl Surface {
                     let world = a.lerp(b, t);
                     let depth = (world - o).dot(d);
                     let distance = crate::input::segment_distance(p, qa, qb);
-                    if distance < 12.
+                    if distance < LINE_REACH
                         && depth > 0.
                         && self.visible_in(camera, world, r, only)
                         && hit.is_none_or(|h| depth <= h.2 + 1e-5)
@@ -2354,6 +2385,39 @@ mod tests {
         assert_cached_matches_fresh(&mut cache, &editor.scene);
         editor.dispatch(Command::Redo).unwrap();
         assert_cached_matches_fresh(&mut cache, &editor.scene);
+    }
+
+    /// A part passed over by its ball (`Bounds::misses`) has no line end or
+    /// span within reach, in perspective and flat views alike.
+    #[test]
+    fn a_missed_box_has_no_point_within_line_reach() {
+        let r = Rect::from_min_size(Pos2::ZERO, crate::egui::vec2(900., 600.));
+        let mut camera = Camera::default();
+        let (mut missed, mut near) = (0, 0);
+        for view in [crate::View::Perspective, crate::View::Front] {
+            camera.view = view;
+            let (_, _, _, forward) = camera.basis();
+            for k in 0..4000u32 {
+                let at = |n: u32| f64::from(k.wrapping_mul(n) % 997) / 997. - 0.5;
+                let a = DVec3::new(at(7), at(31), at(101)) * 6.;
+                let b = a + DVec3::new(at(13), at(53), at(211)) * 2.;
+                let bounds = Bounds {
+                    min: a.min(b),
+                    max: a.max(b),
+                };
+                let p = Pos2::new(450. + at(17) as f32 * 800., 300. + at(71) as f32 * 500.);
+                let (o, d) = camera.ray(p, r);
+                let misses = bounds.misses(o, d, |w| camera.metres_per_pixel(w, r), forward);
+                let (Some(qa), Some(qb)) = (camera.project(a, r), camera.project(b, r)) else {
+                    continue;
+                };
+                let within = crate::input::segment_distance(p, qa.0, qb.0) < LINE_REACH;
+                assert!(!(misses && within), "{view:?} {k}");
+                missed += usize::from(misses);
+                near += usize::from(within);
+            }
+        }
+        assert!(missed > 1000 && near > 20, "{missed} missed, {near} near");
     }
 
     #[test]

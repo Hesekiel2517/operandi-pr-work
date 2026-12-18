@@ -191,6 +191,9 @@ impl Operandi {
                             _ => false,
                         },
                     );
+                // A copy nearer than the mesh takes the click
+                // (`click_at`), so the mesh behind it doesn't light up.
+                let hit = hit.filter(|_| self.pick_replica_copy(p, r).is_none());
                 // Closest rollovers: the polygon pre-highlights only
                 // when no point or edge is nearer.
                 if self.closest_rollovers() {

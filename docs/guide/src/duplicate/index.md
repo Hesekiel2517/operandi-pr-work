@@ -95,8 +95,9 @@ More on the **Instancer** tab:
   Instancer's **Seed**) on the texture's gradient. An ordinary mesh reads
   0. The viewport shows every copy at the gradient's start; the render
   shows the variation.
-- Click a copy in the view to select its Instancer. With the extended
-  options on, that click also picks the copy (Shift+click adds more of
+- In Item mode, click a copy in the view to select its Instancer. The
+  nearest surface takes the click, so a copy wins over a mesh behind it.
+  With the extended options on, that click also picks the copy (Shift+click adds more of
   the same Instancer's copies) for the **Picked Copies** rows: with one
   copy picked, **Copy Offset**, **Copy Rotation**, **Copy Scale** and
   **Copy Variant** change only that copy; **Hide Copies** hides the picked
