@@ -67,6 +67,9 @@ pub(crate) struct SchematicView {
     /// The nodes and wires selected on the canvas, for the session
     /// (NG-160..165; Delete deletes the nodes, NG-200).
     pub(super) selected_nodes: BTreeSet<String>,
+    /// The Mesh Stack level this panel shows, when it shows one (plan
+    /// 4.1, `items/stack_canvas.rs`).
+    pub(crate) stack: super::stack_canvas::StackLevel,
     pub(super) selected_wires: BTreeSet<WireSelection>,
     /// X was pressed: the next left-drag draws the cut line (NG-184a).
     pub(crate) cut_armed: bool,

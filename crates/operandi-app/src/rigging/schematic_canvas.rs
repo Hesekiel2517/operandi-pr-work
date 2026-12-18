@@ -98,7 +98,7 @@ const WHEEL_DEAD: f32 = 1e-4;
 
 /// The Schematic's look and feel on the canvas. Built each frame, since
 /// the theme's colours are live.
-pub(super) fn rig_style(ui: &Ui) -> CanvasStyle {
+pub(crate) fn rig_style(ui: &Ui) -> CanvasStyle {
     let accent = crate::theme::orange();
     let mut style = CanvasStyle {
         zoom: ZOOM,
@@ -176,7 +176,7 @@ pub(super) fn rig_style(ui: &Ui) -> CanvasStyle {
 /// The user's navigation preset, as in the orthographic 3D views (SC-65;
 /// Jason, 2026-11-25): orbit and look pan, since a page can't turn, and
 /// roll takes the drag and does nothing.
-struct PresetNav<'a>(&'a crate::preferences::InputPreferences);
+pub(crate) struct PresetNav<'a>(pub(crate) &'a crate::preferences::InputPreferences);
 
 impl CanvasNav for PresetNav<'_> {
     fn drag_kind(&self, button: PointerButton, mods: Modifiers) -> Option<NavKind> {
@@ -438,7 +438,13 @@ fn rig_box(
         // (UIC-01).
         selected: (!n.piece && lit.items.contains(&n.id)) || lit.nodes.contains(&n.key),
         movable: true,
-        opens: false,
+        // Plan 4.1: an item with a Mesh Stack goes into its stack level.
+        opens: n.key.starts_with("item:")
+            && look
+                .scene
+                .item(n.id)
+                .and_then(|i| i.mesh_stack.as_ref())
+                .is_some_and(|s| !s.ops.is_empty()),
     }
 }
 
@@ -879,6 +885,13 @@ impl Operandi {
                 }
                 CanvasEvent::Resized { id, size } => {
                     Self::schematic_note_resized(&id.0, *size, lines);
+                }
+                CanvasEvent::OpenLevel(id) if id.0.starts_with("item:") => {
+                    // Plan 4.1: into the item's Mesh Stack (NG-153).
+                    lines.push(format!(
+                        "operandi.graph.openLevel level:stack:{}",
+                        &id.0[5..]
+                    ));
                 }
                 CanvasEvent::DoubleClicked(hits) => {
                     if self.schematic_note_edit_start(hits.node.as_ref()) {

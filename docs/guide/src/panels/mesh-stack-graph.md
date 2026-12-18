@@ -1,0 +1,56 @@
+<!-- help-ids: operandi.graph.openLevel ; template: panel ; since: 0.1.0 -->
+# The Mesh Stack as a graph
+
+A mesh's **Mesh Stack** can also be shown as boxes and wires on the
+**Schematic**. It's another view of the same stack: what you change in
+one shows in the other at once, and every change is an undo step, as in
+the list.
+
+## Opening it
+
+- In the Mesh Stack panel, click **Graph** (it shows once the mesh has a
+  step). The Schematic opens on the stack.
+- On the Schematic, a mesh item whose stack has steps has a go-in mark in
+  its header's corner: double-click the mark.
+
+The breadcrumb at the top of the Schematic reads **Scene › Cube Stack**.
+Click **Scene**, or press Cmd+Up (Ctrl+Up on Windows and Linux), to go
+back to the rig.
+
+## What it shows
+
+- **Base Mesh** on the left, then each step in stack order, then
+  **Result**: the mesh the 3D view, render and export show. Base Mesh and
+  Result can't be deleted.
+- The wires between them are the stack order: the mesh goes from the Base
+  Mesh through each step to the Result.
+- A step that's turned off (its eye in the list) is drawn faded with
+  "(off)"; it passes the mesh through.
+- A step that failed is drawn red with "(failed)"; point at it to read
+  why. It passes the mesh through and the rest keeps working.
+- A step that reads other meshes (a Boolean's driver surface, the meshes
+  Merge Meshes takes in) has an input for each, wired from that mesh's
+  node above it.
+
+## Changing it
+
+- **Move a step:** drag the wire coming into a step and let it go on
+  another step's mesh input, or drag from a step's output to where it
+  should go. The step moves in the list too.
+- **Link another mesh:** drag from that mesh's node to the step's input
+  (`driver`, `sources`). Drag the wire off into empty space to unlink it.
+- **Select a step:** click it. Its row is selected in the Mesh Stack
+  panel, and the 3D view shows the mesh at that step, as clicking the row
+  does. Click Base Mesh to select its row.
+- **Delete:** select a step and press Delete. Deleting a linked mesh's
+  node unlinks it from the steps; the mesh itself stays in the scene.
+- **Go into another mesh:** double-click a linked mesh's node (or the
+  go-in mark) to show that mesh's own stack.
+
+A step can't read another step of its own stack: the list couldn't show
+that branch, so the wire is refused. Wire in another mesh item instead.
+
+The places of the boxes follow the stack order and can't be moved yet.
+
+Scripts reach the same graph with the `operandi.graph.*` commands on the
+level `stack:<item id>`: see [the Schematic](../rigging/schematic.md).

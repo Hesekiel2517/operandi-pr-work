@@ -760,7 +760,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`mesh.new`** — Add an empty mesh item and make it active.
   - `name` (string): Name for the new mesh; default "Mesh" (numbered when taken).
 - **`select.item`** — Make an item the active (selected) item (the map's Select Item; was item.select, still accepted). Doesn't change the component mode; the select tool's item argument does the same in any mode.
-  - `item` (integer): Item id; omit to clear the item selection.
+  - `item` (item reference): Item id; omit to clear the item selection. op:<item>:<op> selects a Mesh Stack row, op:<item>:base its Base Mesh row.
   - `mode` (string): set (default: the only selected item), add (to the item selection, as the primary item), remove (from it) or toggle; 0-3 name the same, in that order.
   - `mask` (string): Accepted, not used yet (the map's mask).
 - **`item.delete`** — Delete the active item; with `item`, that item whatever is selected (the rest of the selection stays); with only `children`, every selected item.
