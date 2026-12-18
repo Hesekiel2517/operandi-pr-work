@@ -131,6 +131,8 @@ pub(super) fn rig_style(ui: &Ui) -> CanvasStyle {
         // preset leaves free cuts wires (NG-184a).
         group_moves: true,
         middle_cuts: true,
+        // Plan 2.4: two-finger scroll pans, the wheel zooms (NG-150).
+        swipe_pans: true,
         // Plan 1.5: compact nodes' port fan (NG-78).
         port_fan: true,
         ..CanvasStyle::default()

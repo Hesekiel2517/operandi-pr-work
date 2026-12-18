@@ -141,8 +141,17 @@ impl Bridge {
         vec![
             def(
                 "scene_info",
-                "Items (id, name, kind: mesh, camera, light, backdrop or groupLocator; parent, visibility, transform, element counts, world bounds),  the selection, the active tool, symmetry, and undo/redo history labels. Transforms: translation metres, rotation radians (Euler X, Y, Z), scale factors, shear (the lean XY, XZ, YZ; 0 = none). item_get gives one item's camera, light or backdrop properties. Visibility: visible is the item's eye (hides it everywhere, renders too), shown is whether it is shown after its parents' eyes, display_visible is the Display tab's Visible row (Default, Yes, No, No (Hide Children); the 3D view only, renders ignore it). bounds: the item's geometry in world space {min, max, size} in metres, as the view shows it (Mesh Stacks, deformers, a Reference item's whole file); null without geometry; exact for moved and scaled items, a little larger for rotated ones.",
-                json!({"type": "object", "properties": {}}),
+                "Items (id, name, kind: mesh, camera, light, backdrop or groupLocator; parent, visibility, transform, element counts, world bounds),  the selection, the active tool, symmetry, and undo/redo history labels. Transforms: translation metres, rotation radians (Euler X, Y, Z), scale factors, shear (the lean XY, XZ, YZ; 0 = none). item_get gives one item's camera, light or backdrop properties. Visibility: visible is the item's eye (hides it everywhere, renders too), shown is whether it is shown after its parents' eyes, display_visible is the Display tab's Visible row (Default, Yes, No, No (Hide Children); the 3D view only, renders ignore it). bounds: the item's geometry in world space {min, max, size} in metres, as the view shows it (Mesh Stacks, deformers, a Reference item's whole file); null without geometry; exact for moved and scaled items, a little larger for rotated ones. A big scene can be read in parts: under, name, kind and within filter the items, brief and history:false shrink them, offset and limit page them (the answer then has total, and next_offset while more remain).",
+                json!({"type": "object", "properties": {
+                    "under": {"type": "integer", "description": "Only this item and everything below it."},
+                    "name": {"type": "string", "description": "Only items whose name matches, case-blind: * stands for any run of characters (R3_Crate_*), without * any part of the name matches."},
+                    "kind": {"type": "string", "description": "Only items of this kind (mesh, groupLocator, camera, light, backdrop ...)."},
+                    "within": {"type": "object", "description": "Only items whose world bounds meet this box, {min: [x, y, z], max: [x, y, z]} in metres; items without geometry never do.", "properties": {"min": {"type": "array", "items": {"type": "number"}}, "max": {"type": "array", "items": {"type": "number"}}}},
+                    "brief": {"type": "boolean", "description": "Each item with only id, name, kind, parent and bounds (default false)."},
+                    "history": {"type": "boolean", "description": "Include the undo and redo labels (default true)."},
+                    "offset": {"type": "integer", "description": "Skip this many matching items (paging)."},
+                    "limit": {"type": "integer", "description": "At most this many items; the answer's total and next_offset say what is left."}
+                }, "additionalProperties": false}),
             ),
             def(
                 "mesh_get",
@@ -202,7 +211,7 @@ impl Bridge {
             ),
             def(
                 "python_run",
-                "Run a Python script (kits plan K3). It imports operandi: operandi.run(line) runs any command (raises operandi.CommandError with the command's own message on failure), operandi.query(line) answers a query (JSON answers as Python values), with operandi.undo_group(name): folds steps into one, operandi.mesh_get()/mesh_set(points, polygons) read and write a mesh in bulk. The whole script is one undo step (UIC-227). Returns what it printed; a Python exception is an error with its traceback and leaves the scene as it was.",
+                "Run a Python script (kits plan K3). It imports operandi: operandi.run(line) runs any command (raises operandi.CommandError with the command's own message on failure), operandi.query(line) answers a query (JSON answers as Python values), with operandi.undo_group(name): folds steps into one, operandi.mesh_get()/mesh_set(points, polygons) read and write a mesh in bulk, operandi.put_items(entries) makes many items at once, and operandi.item_get(id), select(mode, item, vertices/edges/faces), selection_op(op), tool_run(tool, params) and meshop_set(op, values) make this bridge's calls of the same names (transforms, component selection, interactive tools such as edge.chamfer). The whole script is one undo step (UIC-227). Returns what it printed; a Python exception is an error with its traceback and leaves the scene as it was.",
                 json!({"type": "object", "properties": {
                     "code": {"type": "string", "description": "The script's Python source."}
                 }, "required": ["code"], "additionalProperties": false}),
@@ -260,6 +269,7 @@ impl Bridge {
             crate::layout_tags::definition(),
         ])
         .chain(crate::render_outputs::definitions())
+        .chain(crate::graph::definitions())
         .chain(crate::pymeshop::definitions())
         .collect()
     }
@@ -588,7 +598,7 @@ impl Bridge {
         let mut printed = String::new();
         let mut out = self.staged(|e| {
             let outcome = operandi_python::run_blocking(
-                &mut operandi_python::EditorHost(e),
+                &mut crate::script_host::BridgeHost(e),
                 operandi_python::Source::file_text(code, "<bridge>"),
             );
             printed = outcome.output;
@@ -698,7 +708,11 @@ impl Bridge {
             _ => return Err("Arguments must be an object".into()),
         };
         match name {
-            "scene_info" => Ok(self.scene_info()),
+            "scene_info" => {
+                let mut info = self.scene_info();
+                crate::scene_info_filter::apply(&mut info, args)?;
+                Ok(info)
+            }
             "mesh_get" => self.mesh_get(args),
             "scene_new" => self.scene_new(args),
             "scene_load" => self.scene_load(args),
@@ -741,6 +755,7 @@ impl Bridge {
                 self.staged(|e| crate::properties::render_settings_set(e, args))
             }
             "shader_tree_get" => crate::shading::tree_get(&self.editor, args),
+            g if crate::graph::is_graph_tool(g) => crate::graph::call(&self.editor, g, args),
             "material_get" => crate::shading::material_get(&self.editor, args),
             "material_set" => self.staged(|e| crate::shading::material_set(e, args)),
             "shader_layer_set" => self.staged(|e| crate::shading::layer_set(e, args)),
@@ -1207,7 +1222,7 @@ fn def(name: &str, description: &str, schema: Value) -> Value {
 /// lists too (Make Polygon's new polygon, Edge Subdivide's and Edge
 /// Bevel's new points), as the spec oracles record them. The tools work
 /// on `mode`'s list.
-fn selection_json(e: &Editor) -> Value {
+pub(crate) fn selection_json(e: &Editor) -> Value {
     let s = &e.scene.selection;
     let edges: Vec<[u32; 2]> = s.edges.iter().map(|&(a, b)| [a, b]).collect();
     json!({
@@ -1253,7 +1268,7 @@ fn parse_mode(s: &str) -> Result<Mode> {
     })
 }
 
-fn select(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
+pub(crate) fn select(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
     crate::commands::check_keys(
         "select",
         args,
@@ -1324,7 +1339,7 @@ fn select(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
     picked
 }
 
-fn selection_op(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
+pub(crate) fn selection_op(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
     use SelectionOperation as S;
     let op = match req_str(args, "op")? {
         "grow" => S::Grow,
@@ -2171,7 +2186,7 @@ fn edge_slide_options(p: &mut operandi_core::Parameters, o: &Map<String, Value>)
 /// tool runs under that stack instead of the current falloff, and the
 /// falloff from before the call comes back afterwards, so one call never
 /// changes the next one's.
-fn tool_run(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
+pub(crate) fn tool_run(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
     crate::commands::check_keys(
         "tool_run",
         args,

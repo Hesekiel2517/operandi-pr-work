@@ -199,6 +199,31 @@ pub enum Icon {
     EyeMonoLight,
     EyeClosedMono,
     BoundingBoxEye,
+    ListAreaLight,
+    ListBackdrop,
+    ListCamera,
+    ListCurveGenerator,
+    ListCylinderLight,
+    ListDirectionalLight,
+    ListDomeLight,
+    ListEffector,
+    ListFalloff,
+    ListGaussianSplats,
+    ListGroupLocator,
+    ListInstancer,
+    ListLocator,
+    ListMesh,
+    ListMeshInstance,
+    ListMeshLight,
+    ListMeshStack,
+    ListMuscle,
+    ListPhotometricLight,
+    ListPointLight,
+    ListPortal,
+    ListPushApart,
+    ListSpotLight,
+    ListSurfaceGenerator,
+    ListVdbVolume,
     DisclosureMono,
     MeshEditMono,
     // 3D painting (batch 20, Jason approved 2026-11-18): painting builds.
@@ -605,6 +630,8 @@ pub enum Icon {
     PolyUnify,
     PolyQuadruple,
     PolyAlign,
+    PolyPen,
+    SmartInset,
     MergeInstance,
     TopologyMode,
     ConstrainBackground,
@@ -986,6 +1013,31 @@ icon_files! {
     UvSelectBorder => "uv-select-border.svg",
     ; rendered only:
     BoundingBoxEye => "bounding-box-eye",
+    ListAreaLight => "item-list-area-light",
+    ListBackdrop => "item-list-backdrop",
+    ListCamera => "item-list-camera",
+    ListCurveGenerator => "item-list-curve-generator",
+    ListCylinderLight => "item-list-cylinder-light",
+    ListDirectionalLight => "item-list-directional-light",
+    ListDomeLight => "item-list-dome-light",
+    ListEffector => "item-list-effector",
+    ListFalloff => "item-list-falloff",
+    ListGaussianSplats => "item-list-gaussian-splats",
+    ListGroupLocator => "item-list-group-locator",
+    ListInstancer => "item-list-instancer",
+    ListLocator => "item-list-locator",
+    ListMesh => "item-list-mesh",
+    ListMeshInstance => "item-list-mesh-instance",
+    ListMeshLight => "item-list-mesh-light",
+    ListMeshStack => "item-list-mesh-stack",
+    ListMuscle => "item-list-muscle",
+    ListPhotometricLight => "item-list-photometric-light",
+    ListPointLight => "item-list-point-light",
+    ListPortal => "item-list-portal",
+    ListPushApart => "item-list-push-apart",
+    ListSpotLight => "item-list-spot-light",
+    ListSurfaceGenerator => "item-list-surface-generator",
+    ListVdbVolume => "item-list-vdb-volume",
     LinkCopy => "link-copy",
     LinkIndependent => "link-independent",
     LinkProportional => "link-proportional",
@@ -1312,6 +1364,8 @@ icon_files! {
     PolyUnify => "poly-unify",
     PolyQuadruple => "poly-quadruple",
     PolyAlign => "poly-align",
+    PolyPen => "poly-pen",
+    SmartInset => "poly-smart-inset",
     MergeInstance => "merge-instance",
     TopologyMode => "topology-mode",
     ConstrainBackground => "constrain-background",
@@ -1537,22 +1591,6 @@ pub fn disclosure(ui: &Ui, rect: Rect, openness: f32) {
         Icon::Disclosure,
         (openness - 1.) * std::f32::consts::FRAC_PI_2,
     );
-}
-
-/// The Items list's type icon for a non-locator item (also the Channels
-/// panel's item rows).
-pub(crate) fn item_type_icon(item: &operandi_core::Item) -> Icon {
-    if item.backdrop.is_some() {
-        Icon::Polygon
-    } else if item.is_falloff() {
-        // MSF-03: falloff items are listed like any other item.
-        Icon::Falloff
-    } else if operandi_core::muscle::is_muscle(item) {
-        // MU-01: a muscle is a mesh, but it reads as a muscle in the list.
-        Icon::Muscle
-    } else {
-        Icon::Cube
-    }
 }
 
 #[cfg(test)]

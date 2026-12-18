@@ -139,6 +139,8 @@ pub static TABLES: &[&[Channel]] = &[
     crate::splat_channels::ITEM,
     crate::muscle::CHANNELS,
     crate::anim::falloff_channels::ITEM,
+    crate::physics::physics_channels::FORCE,
+    crate::physics::physics_channels::SOLVER,
 ];
 
 // ------------------------------------------------------------ lookup

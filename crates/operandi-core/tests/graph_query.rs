@@ -254,3 +254,61 @@ fn ng403_can_connect_answers_with_the_schematics_line_or_reason() {
     .unwrap_err();
     assert!(err.contains("<node>.<port>"), "{err}");
 }
+
+fn port<'a>(q: &'a Value, key: &str, side: &str, name: &str) -> &'a Value {
+    node(q, key)[side]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == name)
+        .unwrap_or_else(|| panic!("{key}.{name} in {q}"))
+}
+
+#[test]
+fn ng371a_ports_give_their_own_value_and_live_only_when_asked() {
+    let mut e = Editor::default();
+    let [a, b, p] = rig(&mut e);
+    ok(
+        &mut e,
+        &format!("operandi.graph.set port:{a}.pos.X value:2"),
+    );
+    let q = read(&mut e, "operandi.graph.query");
+    assert_eq!(port(&q, &a, "outputs", "pos.X")["value"], 2.0);
+    assert!(port(&q, &a, "outputs", "pos.X").get("live").is_none());
+    // A rig piece's ports have no own value.
+    assert!(port(&q, &p, "inputs", "A").get("value").is_none());
+    let live = read(&mut e, "operandi.graph.query live:true");
+    // The Math input carries what feeds it: a's pos.X.
+    assert_eq!(port(&live, &p, "inputs", "A")["live"], 2.0);
+    // b's rot.Y is driven: its live value comes from the rig (NG-18).
+    assert!(port(&live, &b, "inputs", "rot.Y")["live"].is_number());
+}
+
+#[test]
+fn ng362a_nodes_by_name_in_reading_commands() {
+    let mut e = Editor::default();
+    let [a, b, p] = rig(&mut e);
+    let ids: Vec<u64> = [&a, &b].iter().map(|k| k[5..].parse().unwrap()).collect();
+    for (id, name) in ids.iter().zip(["Arm", "Hand"]) {
+        e.scene.items.iter_mut().find(|i| i.id == *id).unwrap().name = name.into();
+    }
+    let q = read(&mut e, "operandi.graph.query nodes:{name:Arm}");
+    assert_eq!(q["nodes"].as_array().unwrap().len(), 1);
+    assert_eq!(node(&q, &a)["name"], "Arm");
+    let check = read(
+        &mut e,
+        &format!("operandi.graph.canConnect from:{{name:Arm.pos.Z}} to:{p}.A"),
+    );
+    assert_eq!(check["replaces"], format!("{a}.pos.X"), "{check}");
+    let err = line(&mut e, "operandi.graph.query nodes:{name:Leg}").unwrap_err();
+    assert!(err.contains("No node is named Leg"), "{err}");
+    e.scene
+        .items
+        .iter_mut()
+        .find(|i| i.id == ids[1])
+        .unwrap()
+        .name = "Arm".into();
+    let err = line(&mut e, "operandi.graph.query nodes:{name:Arm}").unwrap_err();
+    assert!(err.contains("Several nodes are named Arm"), "{err}");
+    assert!(err.contains(&a) && err.contains(&b), "{err}");
+}

@@ -3,7 +3,8 @@
 //! same file names: a dark outline for light interface colours and a
 //! light outline for dark ones. Automatic picks by the colour scheme's
 //! Panel brightness; Preferences > Display > Colors can force either
-//! (Jason, 2026-11-20).
+//! (Jason, 2026-11-20). Satin silver icons share one outline-free
+//! image across both sets.
 use crate::icons::Icon;
 use eframe::egui::{Color32, ColorImage};
 use serde::{Deserialize, Serialize};
@@ -133,7 +134,12 @@ pub fn source_pixels(pixels: u32) -> u32 {
 /// scaled from the next size up.
 pub fn rasterize(icon: Icon, set: IconSet, pixels: u32) -> Option<Result<ColorImage, String>> {
     let slug = slug(icon)?;
-    let from = source_pixels(pixels);
+    // UIC-139: avoid resampling compact list artwork on standard and Retina screens.
+    let from = if slug.starts_with("item-list-") && LIST_PIXELS.contains(&pixels) {
+        pixels
+    } else {
+        source_pixels(pixels)
+    };
     let bytes = FILES
         .iter()
         .find(|(s, n, p, _)| *s == set.folder() && *n == slug && *p == from)
@@ -253,7 +259,10 @@ mod tests {
         let mut want: Vec<String> = Vec::new();
         for (_, slug) in RENDERED {
             for set in ["dark-outline", "light-outline"] {
-                for px in PIXELS {
+                let list = LIST_PIXELS
+                    .into_iter()
+                    .filter(|_| slug.starts_with("item-list-"));
+                for px in PIXELS.into_iter().chain(list) {
                     want.push(format!("{set}/{slug}-{px}.png"));
                 }
             }
@@ -280,7 +289,7 @@ mod tests {
     fn rendered_icons_draw_at_every_size_from_either_set() {
         for &(icon, _) in RENDERED {
             for set in [IconSet::DarkOutline, IconSet::LightOutline] {
-                for pixels in [12, 16, 19, 24, 32, 36, 48, 64, 96] {
+                for pixels in [12, 14, 16, 19, 24, 28, 32, 36, 48, 64, 96] {
                     let image = rasterize(icon, set, pixels).unwrap().unwrap();
                     assert_eq!(image.size, [pixels as usize; 2]);
                     assert!(image.pixels.iter().any(|p| p.a() > 0), "{icon:?}");
@@ -321,11 +330,56 @@ mod tests {
     }
 
     #[test]
+    fn satin_icons_share_the_same_artwork_in_both_sets() {
+        for icon in [
+            Icon::Cube,
+            Icon::Sphere,
+            Icon::Ellipsoid,
+            Icon::Cone,
+            Icon::Cylinder,
+            Icon::Torus,
+            Icon::Capsule,
+            Icon::Text,
+            Icon::PrimPlane,
+            Icon::Transform,
+            Icon::Move,
+            Icon::Rotate,
+            Icon::Scale,
+            Icon::BezierCurve,
+            Icon::BSpline,
+            Icon::Curve,
+            Icon::DrawPatch,
+            Icon::Pen,
+            Icon::Arc,
+            Icon::Tube,
+            Icon::Sketch,
+            Icon::SolidSketch,
+            Icon::TopologyPen,
+        ]
+        .into_iter()
+        .chain(
+            RENDERED
+                .iter()
+                .filter(|(_, slug)| slug.starts_with("item-list-"))
+                .map(|(icon, _)| *icon),
+        ) {
+            let list = LIST_PIXELS
+                .into_iter()
+                .filter(|_| icon.slug().starts_with("item-list-"));
+            for px in PIXELS.into_iter().chain(list) {
+                let dark = rasterize(icon, IconSet::DarkOutline, px).unwrap().unwrap();
+                let light = rasterize(icon, IconSet::LightOutline, px).unwrap().unwrap();
+                assert_eq!(dark.pixels, light.pixels, "{icon:?} at {px}px");
+            }
+        }
+    }
+
+    #[test]
     fn the_two_sets_differ_by_their_outline() {
-        let dark = rasterize(Icon::Cube, IconSet::DarkOutline, 32)
+        let dark = rasterize(Icon::EdgeBevel, IconSet::DarkOutline, 32)
             .unwrap()
             .unwrap();
-        let light = rasterize(Icon::Cube, IconSet::LightOutline, 32)
+        let light = rasterize(Icon::EdgeBevel, IconSet::LightOutline, 32)
             .unwrap()
             .unwrap();
         let luma = |c: Color32| u32::from(c.r()) + u32::from(c.g()) + u32::from(c.b());

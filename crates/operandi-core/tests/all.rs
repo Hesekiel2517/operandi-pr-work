@@ -437,6 +437,8 @@ mod gaussian_splats;
 mod generator_ops;
 #[path = "gradient.rs"]
 mod gradient;
+#[path = "graph_edit.rs"]
+mod graph_edit;
 #[path = "graph_groups.rs"]
 mod graph_groups;
 #[path = "graph_ports.rs"]
@@ -942,6 +944,8 @@ mod performance_invariants;
 mod physics_activation;
 #[path = "physics_bond_strength.rs"]
 mod physics_bond_strength;
+#[path = "physics_channels.rs"]
+mod physics_channels;
 #[path = "physics_cloth.rs"]
 mod physics_cloth;
 #[path = "physics_constraints.rs"]

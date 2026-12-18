@@ -9,6 +9,8 @@ pub(crate) mod auto_rig_files_ui;
 pub(crate) mod bind_dialog_ui;
 pub(crate) mod bind_map_dialog_ui;
 pub(crate) mod character_rig_ui;
+#[cfg(test)]
+pub(crate) mod graph_edit_history_tests;
 pub(crate) mod influence_dialog_ui;
 pub(crate) mod muscle_live_ui;
 pub(crate) mod pose_tool_ui;

@@ -332,7 +332,7 @@ pub(crate) fn file_name(slug: &str, size: u32, scale: u32) -> String {
 
 fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, String> {
     let icon = operandi_core::persistence::load(file).map_err(|e| e.to_string())?;
-    for tag in icon_studio::unknown_tags(&icon) {
+    for tag in icon_studio::unknown_tags(studio, &icon) {
         eprintln!(
             "{}: polygon tag {tag:?} names no studio material; it renders as Clay",
             file.display()
@@ -346,7 +346,11 @@ fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, 
     } else {
         &[Outline::None]
     };
-    for (size, scale) in renders() {
+    // UIC-139: render the compact list at its native 1× and 2× sizes.
+    let list_sizes = [(14, 1), (14, 2)]
+        .into_iter()
+        .filter(|_| slug.starts_with("item-list-"));
+    for (size, scale) in renders().chain(list_sizes) {
         {
             // One render, outlined once per set.
             let rgba = render_picture(&scene, size * scale, job)?;

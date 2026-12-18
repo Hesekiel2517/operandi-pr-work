@@ -20,6 +20,42 @@ rendered through it) and `src/main.rs` (the `operandi-icon-studio` command:
 the Cycles renders, outline and contact sheet). The app ships only the
 finished PNGs.
 
+## Satin silver
+
+Use `satin-silver.opscene` as the starting scene for matching artwork.
+It preserves the approved camera, key, sky and satin material for the Create
+primitives and the shared Transform, Move, Rotate and Scale row. Transform
+uses the medium-weight ring with a square center. Keep the subject
+tagged Clay. The individual scenes in `icons/` store the framing.
+
+Create → Draw uses the same satin studio. Tag new faces `Mesh Ice`, curve
+strokes `Curve Ice`, and control points `Ivory`. Both ice materials share a
+color but can be edited independently. Use the same artwork on normal and
+active buttons. The theme supplies the active background (UIC-23).
+
+Create → Edit, Merge, Align and Measure also use the satin studio.
+The two clipboard icons share a silhouette. Paste uses a down arrow and
+Paste Tool uses a pointer beside the new mesh. Merge and Unmerge reverse
+the arrows and change the gap between the cubes to stay distinct in grayscale.
+The sidebar uses the same artwork wherever these commands share an icon.
+
+`scripts/render-icons.sh` selects this rig for the filenames listed in
+`satin-studios.txt`. Add matching new icons there. It renders them without outlines and
+installs the same PNGs in both theme folders. A mixed run produces
+`contact-sheet-satin.png` alongside the standard sheet. For a new study,
+pass `--studio tools/icon-studio/satin-silver.opscene --no-outline` to
+the studio binary. Check the result at 32 px on both toolbar backgrounds.
+
+### Item list icons
+
+The `item-list-*` scenes use the satin rig without outlines. Leaf marks
+effectors, Violet marks procedural items, Coral marks muscles and Warm
+marks light details. Blue and Grey / Mid support the folder and falloff.
+The render script also installs native 14 and 28 px renders for compact
+rows (UIC-139). To regenerate this set alone, run
+`scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/item-list-*.opscene`.
+See [the approved list preview](item-list-preview.png).
+
 ## The studio
 
 - **Camera:** orthographic, looking down the (1, 1, 1) diagonal at the
@@ -109,6 +145,32 @@ operandi-icon-studio render <icon.opscene | folder>... --out <folder>
 `studio.opscene` and the samples (`prim-cube`, `select-polygon`,
 `prim-sphere`, `prim-cylinder`, `edge-bevel`, `light-point`) were written by
 `template` and `sample`; rerun them only to start the studio over.
+
+## Polygon toolbox
+
+[Approved Polygon contact sheet](polygon-contact-sheet.png) · UIC-22, UIC-23
+
+The Polygon icons use the same transparent renders in both theme folders.
+The button fill shows activation. Gold marks the selected source, ice blue
+marks generated geometry and ivory picks out points and direction arrows.
+The medium wireframe is geometry in the icon scenes. At 32 px, each of
+two adjoining faces contributes a 0.425 px strip of Ink for a 0.85 px edge.
+Use silver for exposed edges between points on a dark panel. Keep arrows
+and point markers clear. Leave out hidden edges and triangulation used
+only to render curved surfaces.
+
+Polygon Pen and Smart Inset have dedicated art. The other shared icons also
+appear on controls using the same icon elsewhere.
+
+Run `scripts/render-icons.sh --install tools/icon-studio/icons/poly-bevel.opscene`
+to rebuild one. The script groups inputs using `polygon-studios.txt`.
+All three studios share the satin camera and lighting. The material settings
+compensate for the different angles of the surfaces facing the light in
+solid models (`polygon`), diagrams (`polygon-flat`) and the tilted gold face
+of Sketch Extrude (`polygon-sweep`). These groups use no exterior outline.
+Each gets its own `contact-sheet-<studio>.png` in the output folder.
+Create and transform icons are listed in `satin-studios.txt`. Icons absent
+from both lists use the default studio.
 
 ## Not done yet
 

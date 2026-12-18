@@ -37,6 +37,11 @@ pub(crate) struct PointerFrame {
     /// Modifiers held (when a drag starts, they pick its kind).
     pub mods: Modifiers,
     pub scroll_y: f32,
+    /// This frame's scroll split by where it came from: a mouse wheel's
+    /// (lines and pages, in points, up/down only) and a trackpad's
+    /// two-finger swipe (points, which way the content moves).
+    pub wheel_y: f32,
+    pub swipe: Vec2,
     /// The pinch's zoom factor; 1 when there is none.
     pub pinch: f32,
     pub hovered: bool,
@@ -63,6 +68,8 @@ impl Default for PointerFrame {
             secondary_clicked: false,
             mods: Modifiers::NONE,
             scroll_y: 0.,
+            wheel_y: 0.,
+            swipe: Vec2::ZERO,
             pinch: 1.,
             hovered: false,
             focused: false,
@@ -660,7 +667,17 @@ fn wheel_zoom(view: &mut CanvasView, cx: &StepInput, f: &PointerFrame) {
     let Some(p) = f.pos.filter(|_| f.hovered) else {
         return;
     };
-    let factor = cx.nav.wheel_factor(f.scroll_y, f.pinch);
+    // NG-150: a trackpad swipe pans the page, as dragging it would; with
+    // Cmd or Ctrl held it zooms, as egui makes it a pinch then.
+    let scroll = if cx.style.swipe_pans {
+        if !f.mods.command && !f.mods.ctrl {
+            view.pan += f.swipe;
+        }
+        f.wheel_y
+    } else {
+        f.scroll_y
+    };
+    let factor = cx.nav.wheel_factor(scroll, f.pinch);
     if factor != 1. {
         view.zoom_about(cx.panel, cx.style.anchor, p, factor, cx.style.zoom);
     }

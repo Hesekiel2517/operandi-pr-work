@@ -43,8 +43,40 @@ done
 "$CARGO_BIN" build --locked --profile qa -p operandi-icon-studio --features cycles
 BIN=target/qa/operandi-icon-studio
 rm -rf "$OUT"
-# shellcheck disable=SC2086
-"$BIN" render $INPUTS --studio "$STUDIO" --out "$OUT" $OPTIONS
+# Group the inputs once. Each studio invocation uses one material palette.
+# Keep the default studio last so mixed runs leave its sheet at the usual path.
+GROUPS_FILE="$OUT/studios.txt"
+mkdir -p "$OUT"
+for input in $INPUTS; do
+    if [ -d "$input" ]; then
+        printf '%s\n' "$input"/*.opscene
+    else
+        printf '%s\n' "$input"
+    fi
+done | awk '
+    FILENAME != "-" { studio[$1] = $2; next }
+    {
+        slug = $0
+        sub(/^.*\//, "", slug)
+        sub(/\.opscene$/, "", slug)
+        print (slug in studio ? studio[slug] : "studio"), $0
+    }
+' tools/icon-studio/satin-studios.txt tools/icon-studio/polygon-studios.txt - > "$GROUPS_FILE"
+
+for group in $(cut -d " " -f 1 "$GROUPS_FILE" | sort -u); do
+    scenes=$(awk -v group="$group" '$1 == group { print $2 }' "$GROUPS_FILE")
+    if [ "$group" = studio ]; then
+        # shellcheck disable=SC2086
+        "$BIN" render $scenes --studio "$STUDIO" --out "$OUT" $OPTIONS
+    else
+        # shellcheck disable=SC2086
+        "$BIN" render $scenes --studio "tools/icon-studio/$group.opscene" --out "$OUT" --no-outline $OPTIONS
+        # Keep the existing Create sheet name on mixed runs.
+        sheet=$group
+        if [ "$group" = satin-silver ]; then sheet=satin; fi
+        cp "$OUT/contact-sheet.png" "$OUT/contact-sheet-$sheet.png"
+    fi
+done
 
 [ "$INSTALL" = 1 ] || exit 0
 ASSETS=crates/operandi-app/assets/rendered-icons
@@ -53,6 +85,12 @@ for set in dark-outline light-outline; do
     mkdir -p "$ASSETS/$set"
     for slug in $SLUGS; do
         from="$OUT/$slug/$set"
+        if [ -d "$OUT/$slug/no-outline" ]; then from="$OUT/$slug/no-outline"; fi
+        case "$slug" in
+            item-list-*)
+                cp "$from/$slug-14.png" "$ASSETS/$set/$slug-14.png"
+                cp "$from/$slug-14@2x.png" "$ASSETS/$set/$slug-28.png" ;;
+        esac
         cp "$from/$slug-16.png" "$ASSETS/$set/$slug-16.png"
         cp "$from/$slug-20.png" "$ASSETS/$set/$slug-20.png"
         cp "$from/$slug-24.png" "$ASSETS/$set/$slug-24.png"
