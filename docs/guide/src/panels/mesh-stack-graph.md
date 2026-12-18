@@ -31,16 +31,23 @@ back to the rig.
 - A step that reads other meshes (a Boolean's driver surface, the meshes
   Merge Meshes takes in) has an input for each, wired from that mesh's
   node above it.
-- **Symmetry** and **Set Work Plane** steps don't change the mesh: they
-  set something for the steps after them. They stay on the chain, with a
-  thin **reach band** under it running to the next step of the same kind
-  (or to Result), which takes over from there. A dot on the band marks
-  each step that uses the setting: steps with a selection for Symmetry,
-  shapes and primitives for Set Work Plane. A Symmetry or Work Plane step
-  that's turned off has no band.
 - A step that works on part of the mesh has a **selection** input, and a
-  step that can be shaped has a **falloff** input. They're wired from the
-  step's selection and falloff items, drawn below it, bottom row first.
+  step that can be shaped has a **falloff** input. Its selection rows are
+  drawn below it as a **chain**: each row's node takes the selection made
+  by the rows below it and passes its result up, and the top row feeds
+  the step, as the rows add up in the list (bottom first). Falloffs chain
+  the same way.
+- **Symmetry** and **Set Work Plane** steps don't change the mesh: they
+  set something for the steps after them, until the next step of the
+  same kind. They stay on the chain, and the steps they act on say so in
+  their title: "· mirrored X" on a step whose selection Symmetry mirrors,
+  "· on Work Plane" on a shape or primitive Set Work Plane places.
+
+To mirror one step's selection only, add a **Symmetric** row to its
+selection, on top of the rows it should mirror (with Blend Mode Add to
+keep the original as well): on the graph it's a node in the chain that
+takes the selection below it and gives it back mirrored. To mirror the
+mesh itself, use a **Mirror** step.
 
 ### Port types
 
@@ -63,9 +70,12 @@ joins two ports of the same type:
 - **Link another mesh:** drag from that mesh's node to the step's input
   (`driver`, `sources`). Drag the wire off into empty space to unlink it.
 - **Share a selection or a falloff:** drag from its node to another
-  step's `selection` or `falloff` input. Both steps now use the same
-  item, as when you link an existing one in the list. Drag the wire off
-  into empty space to unlink it from that step.
+  step's `selection` or `falloff` input: it's added on top of that step's
+  rows. Drop it on a row's input instead to put it right below that row
+  (under a Symmetric row, say, to mirror it). Both steps now use the same
+  item, as when you link an existing one in the list. Drag a wire off
+  into empty space to unlink the row it comes from; the rows around it
+  join up.
 - **Select a step:** click it. Its row is selected in the Mesh Stack
   panel, and the 3D view shows the mesh at that step, as clicking the row
   does. Click Base Mesh to select its row.

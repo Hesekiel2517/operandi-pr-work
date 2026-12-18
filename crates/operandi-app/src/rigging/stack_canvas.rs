@@ -19,8 +19,7 @@
 //! order as the only order; saved places come with the layout work).
 
 use super::schematic_canvas::{PresetNav, rig_style};
-use super::stack_bands::{BANDS_ROOM, chain_bottom, paint_bands};
-use crate::node_canvas::canvas::{CanvasInput, show_with_box_extras};
+use crate::node_canvas::canvas::{CanvasInput, show_fitting};
 use crate::node_canvas::events::{CanvasEvent, WireDrop};
 use crate::node_canvas::gesture::CanvasState;
 use crate::node_canvas::model::{
@@ -36,15 +35,20 @@ use operandi_core::stack_level::{self, MESH, StackGraph, StackNode, StackPort, S
 use std::collections::BTreeSet;
 
 /// A box's width, in page units.
-pub(super) const BOX_W: f32 = 150.;
+const BOX_W: f32 = 150.;
 /// The header's height, and each port row's, in page units.
 const HEADER_H: f32 = 24.;
 const ROW_H: f32 = 18.;
 /// From one chain node's left edge to the next one's.
 const STEP_X: f32 = 210.;
-/// How far above the chain linked items sit (below it: selection and
-/// falloff items), one row each.
+/// How far above the chain linked items sit, one row each.
 const LINK_Y: f32 = 90.;
+/// Below the chain: the gap to the first selection or falloff row, and
+/// from one row to the next one down (NG-283).
+const CHAIN_GAP: f32 = 40.;
+const CHAIN_Y: f32 = 70.;
+/// How far left each lower row sits, so its wire climbs to the next.
+const CHAIN_X: f32 = 40.;
 /// How strongly a step turned off is drawn (NG-286).
 const OFF_TINT: f32 = 0.45;
 
@@ -72,39 +76,72 @@ impl StackLevel {
 }
 
 /// Where each node sits: chain nodes along a row, linked meshes above the
-/// first step that reads them, selection and falloff items below it,
-/// under the reach bands (NG-285).
+/// first step that reads them, and each step's selection and falloff
+/// chains below it, top row first, each lower row further down and left.
 fn places(g: &StackGraph) -> Vec<Pos2> {
-    let below_top = chain_bottom(g) + BANDS_ROOM;
-    let mut chain_x = 0.;
+    let chain_x = |key: &str| {
+        g.nodes
+            .iter()
+            .filter(|n| matches!(n.role, "base" | "step" | "result"))
+            .position(|n| n.key == key)
+            .unwrap_or(0) as f32
+            * STEP_X
+    };
+    let below = g
+        .nodes
+        .iter()
+        .filter(|n| matches!(n.role, "base" | "step" | "result"))
+        .map(box_height)
+        .fold(0., f32::max)
+        + CHAIN_GAP;
+    let mut taken: Vec<String> = Vec::new();
+    let mut chained: Vec<(String, Pos2)> = Vec::new();
+    // Falloffs sit under the step's selections.
+    let mut depth_at: Vec<(String, usize)> = Vec::new();
+    for c in &g.chains {
+        let start = depth_at
+            .iter()
+            .find(|(s, _)| *s == c.step)
+            .map_or(0, |(_, d)| *d);
+        for (k, id) in c.ids.iter().rev().enumerate() {
+            let key = stack_level::chain_key(c.port, *id);
+            if taken.contains(&key) {
+                continue;
+            }
+            let depth = start + k;
+            let at = Pos2::new(
+                chain_x(&c.step) - CHAIN_X * depth as f32,
+                below + CHAIN_Y * depth as f32,
+            );
+            taken.push(key.clone());
+            chained.push((key, at));
+        }
+        let end = start + c.ids.len();
+        match depth_at.iter_mut().find(|(s, _)| *s == c.step) {
+            Some((_, d)) => *d = end,
+            None => depth_at.push((c.step.clone(), end)),
+        }
+    }
     let mut above: Vec<(f32, u32)> = Vec::new();
-    let mut below: Vec<(f32, u32)> = Vec::new();
     g.nodes
         .iter()
-        .map(|n| {
-            if matches!(n.role, "item" | "selection" | "falloff") {
-                let item = n.role == "item";
-                let rows = if item { &mut above } else { &mut below };
+        .map(|n| match n.role {
+            "base" | "step" | "result" => Pos2::new(chain_x(&n.key), 0.),
+            "item" => {
                 let reader = g
                     .wires
                     .iter()
                     .find(|w| w.from == n.key)
-                    .and_then(|w| g.nodes.iter().position(|m| m.key == w.to))
-                    .unwrap_or(0);
-                let x = reader as f32 * STEP_X - STEP_X * 0.5;
-                let row = rows.iter().filter(|(ax, _)| (*ax - x).abs() < 1.).count() as u32;
-                rows.push((x, row));
-                let y = if item {
-                    -LINK_Y * (row + 1) as f32
-                } else {
-                    below_top + LINK_Y * row as f32
-                };
-                Pos2::new(x, y)
-            } else {
-                let at = Pos2::new(chain_x, 0.);
-                chain_x += STEP_X;
-                at
+                    .map_or(0., |w| chain_x(&w.to));
+                let x = reader - STEP_X * 0.5;
+                let row = above.iter().filter(|(ax, _)| (*ax - x).abs() < 1.).count() as u32;
+                above.push((x, row));
+                Pos2::new(x, -LINK_Y * (row + 1) as f32)
             }
+            _ => chained
+                .iter()
+                .find(|(k, _)| *k == n.key)
+                .map_or(Pos2::new(0., below), |(_, p)| *p),
         })
         .collect()
 }
@@ -129,7 +166,7 @@ fn port(p: &StackPort, side: Side, row: usize, drag: PortDrag) -> Port {
 }
 
 /// A node's box height, in page units: its header and a row per port.
-pub(super) fn box_height(n: &StackNode) -> f32 {
+fn box_height(n: &StackNode) -> f32 {
     HEADER_H + ROW_H * n.inputs.len().max(n.outputs.len()).max(1) as f32
 }
 
@@ -173,11 +210,15 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
     if !n.enabled {
         text = text.gamma_multiply(OFF_TINT);
     }
-    let title = match (&n.broken, n.enabled) {
+    let mut title = match (&n.broken, n.enabled) {
         (Some(_), _) => format!("{} (failed)", n.label),
         (None, false) => format!("{} (off)", n.label),
         _ => n.label.clone(),
     };
+    // What a Symmetry or Work Plane step below sets for it (NG-285).
+    for note in &n.notes {
+        title.push_str(&format!(" · {note}"));
+    }
     // A linked mesh opens its own stack (NG-153).
     let opens = n.role == "item";
     CanvasBox {
@@ -299,15 +340,7 @@ impl Operandi {
         };
         let state = &mut self.schematic.stack;
         let fit = (!state.view.fitted).then(|| fit_bounds(&model));
-        let at = places(&g);
-        let out = show_with_box_extras(
-            ui,
-            &mut state.canvas,
-            &mut state.view,
-            &input,
-            fit,
-            &mut |_, frame| paint_bands(&frame, &g, &at),
-        );
+        let out = show_fitting(ui, &mut state.canvas, &mut state.view, &input, fit);
         state.view.fitted = true;
         if let Some(key) = out.hover.node.as_ref()
             && let Some(n) = g.node(&key.0)

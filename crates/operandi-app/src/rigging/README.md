@@ -18,8 +18,6 @@ tab and the Schematic window. Core is
   on the Schematic panel, drawn on the shared node canvas from core's
   `stack_level` (node graph plan 4.1) with the Schematic's style; edits
   run `operandi.graph.*` lines.
-- `stack_bands.rs`: the reach bands of Symmetry and Set Work Plane under
-  a Mesh Stack level's chain (NG-285).
 - `character_rig_ui.rs`: Auto Rig in the view.
 - `bind_dialog_ui.rs`, `influence_dialog_ui.rs`,
   `rig_user_channels_ui.rs`, `muscle_live_ui.rs`.

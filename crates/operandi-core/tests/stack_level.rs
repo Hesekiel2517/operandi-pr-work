@@ -348,16 +348,20 @@ fn ng21a_steps_have_typed_selection_and_falloff_inputs() {
     assert_eq!(typed("mesh"), Some(("mesh".into(), "mesh".into(), false)));
     assert_eq!(
         typed("selection"),
-        Some(("selection".into(), "selection".into(), true))
+        Some(("selection".into(), "selection".into(), false))
     );
     assert_eq!(
         typed("falloff"),
-        Some(("falloff".into(), "falloff".into(), true))
+        Some(("falloff".into(), "falloff".into(), false))
     );
-    assert_eq!(
-        ports(&q, &format!("sel:{sel}"), "outputs"),
-        vec![("selection".into(), "selection".into(), false)]
-    );
+    // A selection item takes the rows below it and gives the result up
+    // (NG-283).
+    for side in ["inputs", "outputs"] {
+        assert_eq!(
+            ports(&q, &format!("sel:{sel}"), side),
+            vec![("selection".into(), "selection".into(), false)]
+        );
+    }
     assert_eq!(
         ports(&q, &format!("falloff:{falloff}"), "outputs"),
         vec![("falloff".into(), "falloff".into(), false)]
@@ -438,14 +442,14 @@ fn ng283_ng284_a_selection_and_a_falloff_are_shared_by_wiring_them() {
         ),
     );
     assert_eq!(sel_and_falloffs(&e, id, second), (vec![sel], vec![falloff]));
-    // Wiring it twice into the same array input is refused.
+    // Wiring it twice into the same chain is refused.
     let err = refused(
         &mut e,
         &format!(
             "operandi.graph.connect level:{level} from:sel:{sel}.selection to:op:{second}.selection"
         ),
     );
-    assert!(err.contains("already wired"), "{err}");
+    assert!(err.contains("already in this selection chain"), "{err}");
     // One undo takes one link back.
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(sel_and_falloffs(&e, id, second), (vec![sel], vec![]));
@@ -464,64 +468,151 @@ fn ng283_ng284_a_selection_and_a_falloff_are_shared_by_wiring_them() {
     assert!(e.scene.item(falloff).is_some());
 }
 
-// Node graph 4.3 (#1405): Symmetry and Work Plane keep their place on the
-// chain and show their reach (NG-285).
+// Node graph 4.3 (#1405): selections and falloffs chain (NG-283, NG-284);
+// Symmetry and Work Plane steps stay on the chain and the steps they act
+// on say so (NG-285).
 
 const SYMMETRY: &str = "symmetry.tool.item";
 const WORK_PLANE: &str = "pmodel.workplane.item";
 
-fn bands(q: &Value) -> Vec<(String, String, String, Vec<String>)> {
-    q["bands"]
+fn notes(q: &Value, key: &str) -> Vec<String> {
+    q["nodes"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|b| {
-            (
-                b["kind"].as_str().unwrap().to_owned(),
-                b["from"].as_str().unwrap().to_owned(),
-                b["until"].as_str().unwrap().to_owned(),
-                b["reaches"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|s| s.as_str().unwrap().to_owned())
-                    .collect(),
-            )
-        })
+        .find(|n| n["key"] == key)
+        .unwrap()["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s.as_str().unwrap().to_owned())
         .collect()
 }
 
-#[test]
-fn ng285_a_pipe_step_reaches_up_to_the_next_of_its_kind() {
-    // Cube, Symmetry, Bevel, Work Plane, Cube, Symmetry, Bevel.
-    let (mut e, id, ops) = stack(&[CUBE, SYMMETRY, BEVEL, WORK_PLANE, CUBE, SYMMETRY, BEVEL]);
-    let k = |i: usize| format!("op:{}", ops[i]);
-    let q = read(&mut e, &format!("operandi.graph.query level:stack:{id}"));
-    assert_eq!(
-        bands(&q),
-        vec![
-            // The first Symmetry reaches the Bevel until the next Symmetry.
-            ("symmetry".into(), k(1), k(5), vec![k(2)]),
-            // Work Plane reaches the Cube it places, up to the Result.
-            ("workPlane".into(), k(3), "result".into(), vec![k(4)]),
-            ("symmetry".into(), k(5), "result".into(), vec![k(6)]),
-        ]
-    );
-    // The pipe steps stay on the chain (NG-285).
-    assert!(wires(&q).contains(&(format!("{}.mesh", k(1)), format!("{}.mesh", k(2)))));
+fn selections(e: &Editor, id: u64, op: u64) -> Vec<u64> {
+    sel_and_falloffs(e, id, op).0
 }
 
 #[test]
-fn ng285_a_pipe_step_turned_off_has_no_band_and_replaces_nothing() {
-    let (mut e, id, ops) = stack(&[CUBE, SYMMETRY, BEVEL, SYMMETRY, BEVEL]);
+fn ng283_selection_rows_chain_bottom_first_into_the_step() {
+    let (mut e, id, [first, _], low, _) = bevels();
+    let at = format!("op:{id}:{first}");
     ok(
         &mut e,
-        &format!("deformer.enable deformer:op:{id}:{} enable:false", ops[3]),
+        &format!("selop.create type:operandi.symmetric.selop item:{at}"),
+    );
+    let high = *selections(&e, id, first).last().unwrap();
+    let q = read(&mut e, &format!("operandi.graph.query level:stack:{id}"));
+    let w = wires(&q);
+    // The bottom row feeds the one above it, which feeds the step.
+    assert!(
+        w.contains(&(
+            format!("sel:{low}.selection"),
+            format!("sel:{high}.selection")
+        )),
+        "{q}"
+    );
+    assert!(
+        w.contains(&(
+            format!("sel:{high}.selection"),
+            format!("op:{first}.selection")
+        )),
+        "{q}"
+    );
+    assert!(!w.contains(&(
+        format!("sel:{low}.selection"),
+        format!("op:{first}.selection")
+    )));
+}
+
+#[test]
+fn ng283_wiring_into_a_row_puts_it_below_that_row_and_unwiring_closes_up() {
+    let (mut e, id, [first, second], low, _) = bevels();
+    let level = format!("stack:{id}");
+    // A Symmetric row on the second bevel: wire the first bevel's
+    // selection under it, so it's mirrored there.
+    let at = format!("op:{id}:{second}");
+    ok(
+        &mut e,
+        &format!("selop.create type:operandi.symmetric.selop item:{at}"),
+    );
+    let sym = selections(&e, id, second)[0];
+    ok(
+        &mut e,
+        &format!(
+            "operandi.graph.connect level:{level} from:sel:{low}.selection to:sel:{sym}.selection"
+        ),
+    );
+    assert_eq!(selections(&e, id, second), vec![low, sym]);
+    // One undo step.
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(selections(&e, id, second), vec![sym]);
+    e.dispatch(Command::Redo).unwrap();
+    // Taking the wire into the Symmetric row away unlinks the row below.
+    ok(
+        &mut e,
+        &format!("operandi.graph.disconnect level:{level} to:sel:{sym}.selection"),
+    );
+    assert_eq!(selections(&e, id, second), vec![sym]);
+    assert_eq!(
+        selections(&e, id, first),
+        vec![low],
+        "the first bevel keeps it"
+    );
+}
+
+#[test]
+fn ng284_falloffs_chain_the_same_way() {
+    let (mut e, id, [first, _], _, low) = bevels();
+    let at = format!("op:{id}:{first}");
+    ok(&mut e, &format!("meshop.falloffAdd type:radial op:{at}"));
+    let high = *sel_and_falloffs(&e, id, first).1.last().unwrap();
+    let q = read(&mut e, &format!("operandi.graph.query level:stack:{id}"));
+    let w = wires(&q);
+    assert!(
+        w.contains(&(
+            format!("falloff:{low}.falloff"),
+            format!("falloff:{high}.falloff")
+        )),
+        "{q}"
+    );
+    assert!(
+        w.contains(&(
+            format!("falloff:{high}.falloff"),
+            format!("op:{first}.falloff")
+        )),
+        "{q}"
+    );
+}
+
+#[test]
+fn ng285_steps_say_what_symmetry_and_work_plane_set_for_them() {
+    let (mut e, id, ops) = stack(&[CUBE, SYMMETRY, BEVEL, WORK_PLANE, CUBE]);
+    let k = |i: usize| format!("op:{}", ops[i]);
+    ok(
+        &mut e,
+        &format!("selop.create type:index.selop.item item:op:{id}:{}", ops[2]),
+    );
+    ok(
+        &mut e,
+        &format!(
+            "item.channel name:offsety value:0.5 item:op:{id}:{}",
+            ops[3]
+        ),
     );
     let q = read(&mut e, &format!("operandi.graph.query level:stack:{id}"));
-    let k = |i: usize| format!("op:{}", ops[i]);
-    assert_eq!(
-        bands(&q),
-        vec![("symmetry".into(), k(1), "result".into(), vec![k(2), k(4)])]
+    // The Bevel has a selection, so Symmetry mirrors it; the Cube after
+    // Work Plane is placed on it; the first Cube has neither.
+    assert_eq!(notes(&q, &k(2)), vec!["mirrored X".to_owned()]);
+    assert_eq!(notes(&q, &k(4)), vec!["on Work Plane".to_owned()]);
+    assert!(notes(&q, &k(0)).is_empty());
+    // The pipe steps stay on the chain (NG-285).
+    assert!(wires(&q).contains(&(format!("{}.mesh", k(1)), format!("{}.mesh", k(2)))));
+    // Turned off, Symmetry sets nothing.
+    ok(
+        &mut e,
+        &format!("deformer.enable deformer:op:{id}:{} enable:false", ops[1]),
     );
+    let q = read(&mut e, &format!("operandi.graph.query level:stack:{id}"));
+    assert!(notes(&q, &k(2)).is_empty());
 }
