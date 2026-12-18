@@ -2,7 +2,6 @@
 //! its row, but its operators aren't listed (EFX-04, MOL-11, 2026-12-16;
 //! #162 listed them until then); effectors are top-level items.
 use super::*;
-use crate::tree_list::Badge;
 
 /// A mesh with a Cube op and a Rich Text op.
 fn stacked() -> (Operandi, u64, u64, u64) {
@@ -47,7 +46,8 @@ fn ops_are_not_listed_but_the_mesh_keeps_its_gear() {
         .iter()
         .position(|r| r.key == ItemKey::Item(s, item))
         .unwrap();
-    assert!(rows[at].badges.contains(&Badge::MeshStack));
+    assert_eq!(rows[at].icon, RowIcon::Icon(icons::Icon::ListMeshStack));
+    assert!(!rows[at].badges.contains(&Badge::MeshStack));
     assert!(
         !rows.iter().any(|r| r.name == "Rich Text"),
         "no operator rows"
@@ -64,6 +64,7 @@ fn an_effector_is_listed_once_as_a_top_level_item() {
     a.run(Command::MeshOpCreate("deform.bend.item".into()));
     let fx = a.editor.scene.active().unwrap().id;
     assert_ne!(fx, mesh);
+    a.editor.scene.item_mut(fx).unwrap().name = "Lamp arm".into();
     let s = a.scenes.active_tab().id;
     let rows = a.item_rows();
     let listed: Vec<_> = rows
@@ -71,6 +72,7 @@ fn an_effector_is_listed_once_as_a_top_level_item() {
         .filter(|r| r.key == ItemKey::Item(s, fx))
         .collect();
     assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].icon, RowIcon::Icon(icons::Icon::ListEffector));
     let mesh_row = rows
         .iter()
         .find(|r| r.key == ItemKey::Item(s, mesh))

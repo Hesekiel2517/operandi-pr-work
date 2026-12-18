@@ -55,7 +55,7 @@ for input in $INPUTS; do
     fi
     for scene do
         case "${scene##*/}" in
-            copy.opscene|cut.opscene|dimensions.opscene|ground-align.opscene|item-merge.opscene|\
+            item-list-*.opscene|copy.opscene|cut.opscene|dimensions.opscene|ground-align.opscene|item-merge.opscene|\
             item-unmerge.opscene|paste.opscene|paste-tool.opscene|protractor.opscene|quick-align.opscene|ruler.opscene|\
             curve.opscene|curve-bezier.opscene|curve-bspline.opscene|draw-patch.opscene|\
             pen.opscene|prim-arc.opscene|prim-tube.opscene|sketch.opscene|solid-sketch.opscene|topology-pen.opscene|\
@@ -87,6 +87,11 @@ for set in dark-outline light-outline; do
     for slug in $SLUGS; do
         from="$OUT/$slug/$set"
         if [ -d "$OUT/$slug/no-outline" ]; then from="$OUT/$slug/no-outline"; fi
+        case "$slug" in
+            item-list-*)
+                cp "$from/$slug-14.png" "$ASSETS/$set/$slug-14.png"
+                cp "$from/$slug-14@2x.png" "$ASSETS/$set/$slug-28.png" ;;
+        esac
         cp "$from/$slug-16.png" "$ASSETS/$set/$slug-16.png"
         cp "$from/$slug-20.png" "$ASSETS/$set/$slug-20.png"
         cp "$from/$slug-24.png" "$ASSETS/$set/$slug-24.png"
