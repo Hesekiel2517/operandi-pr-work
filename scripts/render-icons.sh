@@ -86,6 +86,11 @@ for set in dark-outline light-outline; do
     for slug in $SLUGS; do
         from="$OUT/$slug/$set"
         if [ -d "$OUT/$slug/no-outline" ]; then from="$OUT/$slug/no-outline"; fi
+        case "$slug" in
+            item-list-*)
+                cp "$from/$slug-14.png" "$ASSETS/$set/$slug-14.png"
+                cp "$from/$slug-14@2x.png" "$ASSETS/$set/$slug-28.png" ;;
+        esac
         cp "$from/$slug-16.png" "$ASSETS/$set/$slug-16.png"
         cp "$from/$slug-20.png" "$ASSETS/$set/$slug-20.png"
         cp "$from/$slug-24.png" "$ASSETS/$set/$slug-24.png"

@@ -46,6 +46,16 @@ installs the same PNGs in both theme folders. A mixed run produces
 pass `--studio tools/icon-studio/satin-silver.opscene --no-outline` to
 the studio binary. Check the result at 32 px on both toolbar backgrounds.
 
+### Item list icons
+
+The `item-list-*` scenes use the satin rig without outlines. Leaf marks
+effectors, Violet marks procedural items, Coral marks muscles and Warm
+marks light details. Blue and Grey / Mid support the folder and falloff.
+The render script also installs native 14 and 28 px renders for compact
+rows (UIC-139). To regenerate this set alone, run
+`scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/item-list-*.opscene`.
+See [the approved list preview](item-list-preview.png).
+
 ## The studio
 
 - **Camera:** orthographic, looking down the (1, 1, 1) diagonal at the
