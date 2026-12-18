@@ -312,3 +312,40 @@ fn materials_save_reopen_and_keep_their_cache() {
     assert_eq!(shown(&opened, block).0, simulated);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn play_sees_frames_while_a_worker_simulates_the_rest() {
+    // The window asks every redraw while the worker steps frame after
+    // frame: play sees frame 3 before the worker reaches the end.
+    let mut e = Editor::default();
+    let block = add_block(&mut e, dvec3(0., 1., 0.));
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.make item:{block}"),
+    );
+    ok(
+        &mut e,
+        &format!(
+            "operandi.physics.continuum.set item:{block} attr:domain value:[-0.6,0,-0.6,0.6,1.4,0.6]"
+        ),
+    );
+    e.physics_sync();
+    let job = e.physics_job(Some(48)).unwrap();
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let worker_done = done.clone();
+    let worker = std::thread::spawn(move || {
+        job.run(&std::sync::atomic::AtomicBool::new(false), |_| {})
+            .unwrap();
+        worker_done.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+    let mut seen_early = false;
+    while !done.load(std::sync::atomic::Ordering::SeqCst) {
+        if e.physics_ready_at(3) {
+            seen_early = !e.physics_ready_at(48);
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(16));
+    }
+    worker.join().unwrap();
+    assert!(seen_early, "play saw frame 3 before the worker finished");
+}

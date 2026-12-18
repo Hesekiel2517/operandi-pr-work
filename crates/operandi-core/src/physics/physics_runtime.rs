@@ -91,7 +91,16 @@ pub struct PhysicsRuntime {
     /// worker holds the state for a heavy frame, the timeline shows these
     /// instead of waiting for it (the window never freezes on a step).
     last_read: Arc<Mutex<LastRead>>,
+    /// The window found a worker holding the state. The worker lets it
+    /// in before its next frame: a std mutex isn't fair, and a worker
+    /// stepping frame after frame took it back before the window ever
+    /// got it, so live play held until the whole range was simulated.
+    window_waiting: Arc<AtomicBool>,
 }
+
+/// The longest a worker waits for the window between frames: about a
+/// redraw at 60 Hz. A hidden window that stops redrawing costs no more.
+const WINDOW_WAIT: std::time::Duration = std::time::Duration::from_millis(20);
 
 /// The cache bars and events last read, by `PhysicsRuntime::last_read`.
 #[derive(Default)]
@@ -134,10 +143,27 @@ impl PhysicsRuntime {
     /// The state, or `None` while a worker is stepping a frame: what the
     /// window reads every redraw, so a heavy step doesn't freeze it.
     fn try_lock(&self) -> Option<MutexGuard<'_, State>> {
-        match self.state.try_lock() {
-            Ok(state) => Some(state),
-            Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
-            Err(std::sync::TryLockError::WouldBlock) => None,
+        let state = match self.state.try_lock() {
+            Ok(state) => state,
+            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                self.window_waiting.store(true, Ordering::Relaxed);
+                return None;
+            }
+        };
+        self.window_waiting.store(false, Ordering::Relaxed);
+        Some(state)
+    }
+    /// Between a worker's frames: waits (a short while at most) for a
+    /// window that found the state busy to read it.
+    fn let_window_read(&self) {
+        let start = std::time::Instant::now();
+        while self.window_waiting.load(Ordering::Relaxed) {
+            if start.elapsed() >= WINDOW_WAIT {
+                self.window_waiting.store(false, Ordering::Relaxed);
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
     fn last_read(&self) -> MutexGuard<'_, LastRead> {
@@ -1045,6 +1071,7 @@ impl SimulateJob {
             }
             let mut stepped = 0;
             let mut smoke = Vec::new();
+            self.runtime.let_window_read();
             {
                 let mut state = self.runtime.lock();
                 for (&(solver, end), start) in self.targets.iter().zip(&starts) {

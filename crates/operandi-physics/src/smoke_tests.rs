@@ -676,15 +676,40 @@ fn air_drawn_in_through_an_open_side_is_clean() {
         .pop()
         .unwrap()
     };
-    // Closed (or clamped): the edge's smoke comes back in.
-    let held = step(None);
+    // Closed: the edge's smoke comes back in.
+    let held = step(crate::smoke_advect::Ambient::open([true; 6]));
     assert!(held.iter().all(|&x| (x - 1.0).abs() < 1e-6));
     // Open: the air moved 2 voxels, so the first two columns' came from
     // outside and are clean; the rest still full.
-    let open = step(Some(crate::smoke_advect::Ambient::open([false; 6])));
+    let open = step(crate::smoke_advect::Ambient::open([false; 6]));
     for (c, &x) in open.iter().enumerate() {
         let [i, ..] = d.ijk(c);
         let want = if i < 2 { 0.0 } else { 1.0 };
         assert!((x - want).abs() < 1e-6, "{i}: {x}");
     }
+}
+
+/// The fastest air of frame `frame`, m/s.
+fn fastest(sim: &Simulation, frame: i32) -> f32 {
+    let f = smoke(sim, frame);
+    f.velocity.iter().flatten().fold(0.0, |m, v| m.max(v.abs()))
+}
+
+#[test]
+fn a_domain_barely_bigger_than_its_source_stays_calm() {
+    // Air drawn in through the open sides used to carry the edge's own
+    // speed back in: in a small domain the flow fed itself and blew up
+    // after a few seconds.
+    let mut source = hot_source();
+    source.shape = SmokeShape::Sphere { radius: 0.25 };
+    source.frame = Pose::at([0.0, 0.3, 0.0]);
+    let mut desc = SmokeDesc::new(SmokeId(SMOKE), [-0.3, 0.0, -0.3], [0.3, 0.6, 0.3], 0.04);
+    desc.sources.push(source);
+    desc.closed_walls[2] = true;
+    desc.vorticity = 3.0;
+    desc.output_velocity = true;
+    let sim = run(scene(desc, 144), 144);
+    let early = fastest(&sim, 24);
+    let worst = (24..=144).map(|f| fastest(&sim, f)).fold(0.0, f32::max);
+    assert!(worst < 2.0 * early, "{early} m/s grew to {worst}");
 }
