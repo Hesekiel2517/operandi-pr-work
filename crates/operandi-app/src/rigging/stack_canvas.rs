@@ -47,7 +47,9 @@ const LINK_Y: f32 = 90.;
 /// from one row to the next one down (NG-283).
 const CHAIN_GAP: f32 = 40.;
 const CHAIN_Y: f32 = 70.;
-/// How far left each lower row sits, so its wire climbs to the next.
+/// The gap between a row's right edge and the input it feeds: each row
+/// sits one box plus this further left than the one above it, so every
+/// wire runs left to right into the next input.
 const CHAIN_X: f32 = 40.;
 /// How strongly a step turned off is drawn (NG-286).
 const OFF_TINT: f32 = 0.45;
@@ -77,7 +79,8 @@ impl StackLevel {
 
 /// Where each node sits: chain nodes along a row, linked meshes above the
 /// first step that reads them, and each step's selection and falloff
-/// chains below it, top row first, each lower row further down and left.
+/// chains below it, top row first, each lower row a box further down and
+/// left.
 fn places(g: &StackGraph) -> Vec<Pos2> {
     let chain_x = |key: &str| {
         g.nodes
@@ -110,7 +113,7 @@ fn places(g: &StackGraph) -> Vec<Pos2> {
             }
             let depth = start + k;
             let at = Pos2::new(
-                chain_x(&c.step) - CHAIN_X * depth as f32,
+                chain_x(&c.step) - (BOX_W + CHAIN_X) * (depth + 1) as f32,
                 below + CHAIN_Y * depth as f32,
             );
             taken.push(key.clone());
