@@ -420,6 +420,98 @@ fn edge_slice_multi_slice_cuts_across_polygons() {
     assert_eq!(faces(&a), 7, "{}", a.status);
 }
 
+#[test]
+fn edge_slice_multi_slice_continues_from_a_welded_corner() {
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = grid_app(&ctx);
+    let mesh = operandi_core::Mesh {
+        vertices: vec![DVec3::ZERO, DVec3::X, DVec3::Z, DVec3::X + DVec3::Z],
+        faces: vec![
+            crate::tests::face(vec![0, 2, 1]),
+            crate::tests::face(vec![1, 2, 3]),
+        ]
+        .into(),
+        ..Default::default()
+    };
+    a.editor.scene.active_mut().unwrap().mesh = mesh.into();
+    a.frame(false);
+    a.activate(Tool::EdgeSlice);
+    let mut p = a.slice_params().unwrap();
+    p.slice.edge_slice.multi_slice = true;
+    assert!(a.slice_publish(p));
+    draw(&mut a, &ctx, size, vec![]);
+
+    let first = screen(&a, DVec3::Z * 0.5);
+    click(&mut a, &ctx, size, first, Modifiers::NONE);
+    let edge = screen(&a, DVec3::X * 0.5);
+    let corner = screen(&a, DVec3::X);
+    drag(&mut a, &ctx, size, edge, corner);
+    assert_eq!(faces(&a), 3, "the first triangle was cut: {}", a.status);
+    assert_eq!(a.editor.scene.active().unwrap().mesh.vertices.len(), 5);
+
+    // The second triangle touches the welded corner, but not the dragged edge.
+    let far = screen(&a, DVec3::Z + DVec3::X * 0.5);
+    click(&mut a, &ctx, size, far, Modifiers::NONE);
+    assert_eq!(faces(&a), 4, "the second triangle was cut: {}", a.status);
+    assert_eq!(a.editor.scene.active().unwrap().mesh.vertices.len(), 6);
+}
+
+#[test]
+fn edge_slice_multi_slice_uses_the_released_endpoint() {
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = grid_app(&ctx);
+    let mut mesh = operandi_core::Mesh {
+        vertices: vec![DVec3::ZERO, DVec3::X, DVec3::Z, DVec3::X + DVec3::Z],
+        ..Default::default()
+    };
+    mesh.faces.push(crate::tests::face(vec![0, 2, 1]));
+    mesh.faces.push(crate::tests::face(vec![1, 2, 3]));
+    a.editor.scene.active_mut().unwrap().mesh = mesh.into();
+    a.frame(false);
+    a.activate(Tool::EdgeSlice);
+    let mut p = a.slice_params().unwrap();
+    p.slice.edge_slice.multi_slice = true;
+    assert!(a.slice_publish(p));
+    draw(&mut a, &ctx, size, vec![]);
+
+    let start = screen(&a, DVec3::ZERO);
+    click(&mut a, &ctx, size, start, Modifiers::NONE);
+    let pressed = screen(&a, DVec3::new(0.5, 0., 1.));
+    let released = screen(&a, DVec3::new(1., 0., 1.));
+    draw(&mut a, &ctx, size, vec![Event::PointerMoved(pressed)]);
+    draw(
+        &mut a,
+        &ctx,
+        size,
+        vec![pointer(pressed, true, Modifiers::NONE)],
+    );
+    let faces_on_press = faces(&a);
+    draw(&mut a, &ctx, size, vec![Event::PointerMoved(released)]);
+    let faces_during_drag = faces(&a);
+    draw(
+        &mut a,
+        &ctx,
+        size,
+        vec![pointer(released, false, Modifiers::NONE)],
+    );
+
+    let mesh = &a.editor.scene.active().unwrap().mesh;
+    assert_eq!(mesh.vertices.len(), 5, "{}", a.status);
+    assert!(
+        mesh.vertices[4].distance(DVec3::new(0.5, 0., 0.5)) < 1e-6,
+        "the diagonal must be split on the final straight cut, got {:?}",
+        mesh.vertices[4]
+    );
+    assert_eq!(mesh.faces.len(), 4);
+    assert_eq!(faces_on_press, 2);
+    assert_eq!(faces_during_drag, 2);
+    a.run(Command::Undo);
+    assert_eq!(faces(&a), 2);
+    assert_eq!(a.slice_params().unwrap().slice.edge_slice.points.len(), 1);
+}
+
 /// Loop Slice's Profile dropdown shows each profile's picture (the key
 /// `add_picker_thumbs` looks for is the field's real key).
 #[test]
