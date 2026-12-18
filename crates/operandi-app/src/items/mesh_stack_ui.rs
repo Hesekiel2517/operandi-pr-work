@@ -1425,7 +1425,7 @@ impl Operandi {
         open: bool,
     ) -> TreeRow<OpKey> {
         let mut row = TreeRow::new(OpKey::Mesh(item.id), 0, item.name.clone(), 2);
-        row.icon = crate::controls::item_icons::row_icon(item);
+        row.icon = crate::render::item_icons::row_icon(item);
         row.disclosure = Some(open);
         row.fixed = true;
         row.style.dimmed = !item.visible;
@@ -1465,7 +1465,7 @@ impl Operandi {
             return;
         };
         let mut row = TreeRow::new(OpKey::Effector(item, op.id, fx.id), 2, fx.name.clone(), 2);
-        row.icon = crate::controls::item_icons::row_icon(fx);
+        row.icon = crate::render::item_icons::row_icon(fx);
         row.fixed = true;
         row.style.dimmed = !fx.visible;
         row.cells[0] = Cell::Toggle {

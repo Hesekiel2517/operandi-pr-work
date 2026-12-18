@@ -25,7 +25,7 @@ pub(crate) fn item_catalog() -> crate::add_browser::Catalog {
         id: kind.key().into(),
         label: label.into(),
         folder: folder.to_vec(),
-        icon: Some(crate::controls::item_icons::add_icon(kind)),
+        icon: Some(crate::render::item_icons::add_icon(kind)),
     };
     let items = vec!["Items".to_string()];
     let mut entries: Vec<_> = TOP.iter().map(|e| entry(&items, e)).collect();
