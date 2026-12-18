@@ -158,6 +158,8 @@ fn record_wire(
         colour,
         selected: false,
         ignores_pointer: false,
+        elbows: vec![],
+        selected_elbow: None,
     };
     built.push_cut(wire, None, vec![cut]);
 }

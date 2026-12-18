@@ -142,6 +142,7 @@ fn graph_box(g: &StoredGraph, i: usize, n: &GraphNode, at: Pos2, selected: bool)
         display: Default::default(),
         raised: false,
         banks: None,
+        resize_min: None,
         id: BoxId::new(i.to_string()),
         rect: [at.x, at.y, NODE_W, ROWS_TOP + ROW_H * rows as f32],
         ports: ports.collect(),
@@ -222,6 +223,8 @@ fn graph_wires(g: &StoredGraph) -> Vec<Wire> {
                 colour,
                 selected: false,
                 ignores_pointer: false,
+                elbows: vec![],
+                selected_elbow: None,
             })
         })
         .collect()

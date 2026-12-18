@@ -1182,6 +1182,22 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `nodes` (string, required): Node keys, comma-separated (item:<id>, piece:<id>).
   - `on` (string): true, false or toggle (the default).
+- **`operandi.graph.wireElbows`** — Set the wire's elbows on the workspace, one undo step: layout only, never a change to the rig. No points clears them.
+  - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
+  - `wire` (string, required): The wire, by its ends: from|port>to|port, such as item:3|pos.X>piece:7|A.
+  - `points` (string): The elbows from the output end: x/y,x/y in page units; none clears them.
+- **`operandi.graph.noteAdd`** — Place a note, one undo step: layout only, saved with the page, never a change to the rig. text is percent-escaped: %0A a line break, %22 a quote, %25 a percent sign.
+  - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
+  - `at` (string, required): Its top-left corner: x/y in page units.
+  - `size` (string): w/h in page units (200/100 by default; at least 60/30).
+  - `text` (string): Its text, percent-escaped.
+- **`operandi.graph.noteRemove`** — Delete the note, one undo step.
+  - `note` (integer, required): The note id.
+- **`operandi.graph.noteSet`** — Change the note, one undo step; give at least one of text, at and size.
+  - `note` (integer, required): The note id.
+  - `text` (string): New text, percent-escaped (%0A a line break).
+  - `at` (string): New top-left corner: x/y.
+  - `size` (string): New size: w/h (at least 60/30).
 - **`operandi.graph.showValues`** — Show or hide the values, one undo step: a layout flag on the page, never a change to the rig.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `on` (string): true, false or toggle (the default).
@@ -1222,6 +1238,19 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `scope` (string): local or global.
 - **`operandi.graph.ngPortUnbind`** — Unbind the port, one undo step: its source and receiving instance go, and its giving instances stay with the inputs they fed, ready for ngPortBind. The source's wires to those inputs are removed separately.
   - `port` (integer, required): The port id.
+- **`operandi.graph.canConnect`** — Check a wire without making it: ok, the line the wire would run and the wire it would replace, or the reason, in the Schematic's own words (NG-403).
+  - `level` (string): The level: rig (the only one so far).
+  - `from` (string, required): The output port, <node>.<port>: item:3.pos.X, piece:7.out.
+  - `to` (string, required): The input port, <node>.<port>: piece:7.a, item:12.rot.Y.
+- **`operandi.graph.kinds`** — Read the kinds of node the Add menu makes on the level: kind, name, and the inputs and outputs a new one has, with their types.
+  - `level` (string): The level: rig (the only one so far).
+- **`operandi.graph.levels`** — Read the levels on the node graph model (rig so far) with their pages, as rig/<page name>. No arguments.
+- **`operandi.graph.query`** — Read the level: nodes (key, kind, name, target, state, inputs and outputs with type and channel, parent group, and with a page its layout), wires (from and to ports, locked), groups, nodegraph ports, and with a page its stubs. Without a page, every node of the level and no layout.
+  - `level` (string): The level: rig (the only one so far).
+  - `page` (string): The page: a workspace id, its name, or rig/<name>.
+  - `nodes` (string): Only these nodes and their wires: keys, comma-separated.
+- **`operandi.graph.types`** — Read every port type: its name, whether it carries data, its components, and the types it connects to.
+  - `level` (string): The level: rig (the only one so far).
 - **`operandi.graph.ngPorts`** — Read the nodegraph ports: id, name, global, source node and channel, and instances (workspace, x, y, receiving). No arguments.
 - **`operandi.rig.schematicPlace`** — Place nodes on a workspace, one undo step: place puts each key at x/y (moving it if it is there already, marked as moved by hand unless pinned:false); nodes adds keys not on the page yet, arranged together below what is there (SC-60). Never changes the items or pieces.
   - `workspace` (integer, required): The workspace id.

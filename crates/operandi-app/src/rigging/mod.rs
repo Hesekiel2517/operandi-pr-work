@@ -32,6 +32,9 @@ pub(crate) mod schematic_delete_tests;
 pub(crate) mod schematic_display;
 #[cfg(test)]
 pub(crate) mod schematic_display_tests;
+#[cfg(test)]
+pub(crate) mod schematic_elbows_tests;
+pub(crate) mod schematic_elbows_ui;
 pub(crate) mod schematic_flow_turn;
 pub(crate) mod schematic_group_cuts;
 pub(crate) mod schematic_group_drag;
@@ -56,6 +59,9 @@ pub(crate) mod schematic_minimap;
 #[cfg(test)]
 pub(crate) mod schematic_minimap_tests;
 pub(crate) mod schematic_ng_ports;
+#[cfg(test)]
+pub(crate) mod schematic_notes_tests;
+pub(crate) mod schematic_notes_ui;
 pub(crate) mod schematic_pin_ui;
 #[cfg(test)]
 pub(crate) mod schematic_pin_ui_tests;

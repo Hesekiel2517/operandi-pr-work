@@ -202,6 +202,7 @@ impl Operandi {
             self.schematic.selected_wires.remove(k);
         }
         out.extend(keys.iter().map(unwire_line));
+        out.extend(super::schematic_elbows_ui::cut_clears(built, &ids));
         let out = super::schematic_group_cuts::tidy(out);
         let n = keys.len() + ported;
         lines.extend(folded("Cut Wires", out));
@@ -230,7 +231,11 @@ impl Operandi {
         let ports = self.schematic_port_delete_lines(view, &port_keys);
         let nodes: Vec<String> = picked
             .into_iter()
-            .filter(|k| view.positions.contains_key(k))
+            // Nodes on the page, and notes (NG-184c).
+            .filter(|k| {
+                view.positions.contains_key(k)
+                    || operandi_core::rigging::schematic_notes::parse_key(k).is_some()
+            })
             .collect();
         let plan = super::schematic_delete::plan(&self.editor.scene, page, &nodes);
         wires.extend(super::schematic_delete::item_wires(
@@ -238,6 +243,14 @@ impl Operandi {
             &view.schematic.wires,
         ));
         let mut out: Vec<String> = wires.iter().map(unwire_line).collect();
+        let mut gone = plan.items.clone();
+        gone.extend(plan.pieces.iter().map(|p| format!("piece:{p}")));
+        out.extend(super::schematic_elbows_ui::delete_clears(
+            &self.editor.scene,
+            page,
+            view,
+            (&wires.iter().cloned().collect::<Vec<_>>(), &gone),
+        ));
         let mut status = vec![];
         if !ports.is_empty() {
             out.extend(ports);
@@ -268,6 +281,9 @@ impl Operandi {
         }
         if !plan.groups.is_empty() {
             status.push(format!("deleted {} group(s)", plan.groups.len()));
+        }
+        if !plan.notes.is_empty() {
+            status.push(format!("deleted {} note(s)", plan.notes.len()));
         }
         if status.is_empty() {
             return;

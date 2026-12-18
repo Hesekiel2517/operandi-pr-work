@@ -441,6 +441,8 @@ mod gradient;
 mod graph_groups;
 #[path = "graph_ports.rs"]
 mod graph_ports;
+#[path = "graph_query.rs"]
+mod graph_query;
 #[path = "group_locators.rs"]
 mod group_locators;
 #[path = "group_material_extras.rs"]
@@ -1127,8 +1129,12 @@ mod scene_building_scripts;
 mod scene_transfer;
 #[path = "schematic_channels.rs"]
 mod schematic_channels;
+#[path = "schematic_elbows.rs"]
+mod schematic_elbows;
 #[path = "schematic_layout.rs"]
 mod schematic_layout;
+#[path = "schematic_notes.rs"]
+mod schematic_notes;
 #[path = "schematic_pages.rs"]
 mod schematic_pages;
 #[path = "schematic_pins.rs"]

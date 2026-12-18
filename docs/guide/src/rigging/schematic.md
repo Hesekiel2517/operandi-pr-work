@@ -99,6 +99,30 @@ Hover a port's dot or a wire to see the value it carries at the current frame. A
 
 **Show ▾ > Values** in the toolbar writes that value beside every connected port of the page's compact nodes, as a small label next to the dot. It's kept with the page, so each page can show values or not, and it's saved with the scene; turning it on or off is one undo step (`operandi.graph.showValues`).
 
+## Notes
+
+A note is a block of text on the page that explains part of the rig. It only changes the page's layout, never the rig, and it's saved with the page.
+
+- Right-click empty space on a saved page and choose **Add Note**: a note appears at the pointer, ready to type in. A click elsewhere keeps the text; Esc puts back what was there.
+- Double-click a note to type in it again. Its text wraps inside it.
+- Drag a note to move it. Drag its bottom-right corner (the pointer changes) to resize it.
+- Click a note to select it, or catch it in a box or lasso with the nodes; Delete removes the selected notes.
+- Notes sit under the wires and nodes. Arrange leaves them where they are, and switching the flow turns them with the rest of the page.
+
+Each of these is one undo step (`operandi.graph.noteAdd`, `noteSet`, `noteRemove`). The Unplaced page has no notes: save it as a page first.
+
+## Wire elbows
+
+An elbow is a point a wire passes through, so you can lead a wire around nodes instead of across them. Like notes, elbows only change the page's layout, never the rig.
+
+- Double-click a wire to add an elbow there. Hover a wire, or select it, to see its elbows as small dots.
+- Drag an elbow to move it. Double-click an elbow to remove it, or click it (it turns the highlight colour) and press Delete.
+- When you move both nodes a wire joins together, its elbows move with them. Moving only one end leaves the elbows where they are.
+- **Arrange** clears the elbows of the wires it lays out again, and leads a wire around a node in its way with two elbows on a free lane.
+- Deleting or cutting a wire removes its elbows, and switching the flow turns them with the rest of the page.
+
+Each change is one undo step (`operandi.graph.wireElbows`). The Unplaced page has no elbows: save it as a page first.
+
 ## Work with nodes and wires
 
 - Drag a node to move it. Its new place is saved with the scene, and the move is one undo step.
@@ -159,6 +183,18 @@ A group gathers several nodes in a frame so a big rig reads in parts. Grouping o
   - a group is deleted with everything inside it: its pieces are deleted, its items' nodes leave the page, and groups inside it go too.
 
   To take a node off the page but keep its wires, right-click it and choose **Remove from Page**.
+
+## Read the graph from a script
+
+Scripts, macros and the MCP bridge can read the node graph without opening it. These commands only read: they change nothing and add no undo step.
+
+- `operandi.graph.levels` lists the node graph levels and their pages, written `rig/<page name>`. The rig is the only level for now; materials, mesh stacks and tool presets join later.
+- `operandi.graph.query` returns the level's nodes, their ports with each port's type and channel, the wires and the groups. Give `page:` (an id, a name or `rig/<name>`) to also get where each node sits and which ports lead to other pages, and `nodes:` to read only some nodes and their wires.
+- `operandi.graph.kinds` lists what the Add menu makes, with the ports a new one has.
+- `operandi.graph.types` lists the port types, their parts and what each connects to.
+- `operandi.graph.canConnect from:item:3.pos.X to:piece:7.A` says whether that wire can be made: the command it would run and any wire it would replace, or the same reason the Schematic gives when you drop it there.
+
+A port is written `<node>.<port>`, such as `item:3.pos.X`.
 
 ## Scenes from other apps
 

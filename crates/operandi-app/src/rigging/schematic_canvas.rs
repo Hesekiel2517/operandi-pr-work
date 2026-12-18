@@ -44,8 +44,9 @@ const ORIGIN_INSET: [f32; 2] = [20., 20.];
 /// 10 rather than the dot's few points, so a port is easy to grab and to
 /// drop a wire on (Sylvain's QA, step 5B).
 const PORT_HIT: f32 = 10.;
-/// How close (screen points) the pointer must be to a wire to pick it.
-const WIRE_HIT: f32 = 6.;
+/// How close (screen points) the pointer must be to a wire to pick it
+/// (widened after Sylvain's QA, 2026-12-18).
+const WIRE_HIT: f32 = 10.;
 /// A wire leaves its port horizontally by half the distance between its
 /// ends, but at least this many page units (SC-33).
 pub(super) const WIRE_SPREAD: f32 = 40.;
@@ -116,7 +117,10 @@ pub(super) fn rig_style(ui: &Ui) -> CanvasStyle {
         edit_any_button: false,
         wire_spread: WIRE_SPREAD,
         wire_hit: WIRE_HIT,
-        wire_pick: WirePick::Samples,
+        // To the line between samples, not only the samples: a long wire
+        // could only be caught near one of its 17 points (Sylvain's QA,
+        // 2026-12-18).
+        wire_pick: WirePick::Segments,
         stub: StubStyle::Ring,
         stub_hit: HitRadius::Screen(PORT_HIT),
         keys: KeyFocus::Hovered,
@@ -213,6 +217,9 @@ pub(super) struct RigModel {
     /// its rig wire (a stretch beside a group port keeps the port with
     /// its other side, NG-127e).
     cuts: BTreeMap<usize, Vec<String>>,
+    /// The saved workspace the page's elbows live on (NG-135c); `None`
+    /// on a page not saved yet.
+    pub(super) elbow_ws: Option<u64>,
 }
 
 impl RigModel {
@@ -305,6 +312,8 @@ pub(super) fn rig_model(ui: &Ui, look: &NodeLook, view: &PageView, lit: &Lit) ->
             colour,
             selected: key.as_ref().is_some_and(|k| lit.wires.contains(k)),
             ignores_pointer: kit,
+            elbows: vec![],
+            selected_elbow: None,
         });
         keys.push(key);
     }
@@ -327,6 +336,7 @@ pub(super) fn rig_model(ui: &Ui, look: &NodeLook, view: &PageView, lit: &Lit) ->
         wires: keys,
         offsets,
         cuts: BTreeMap::new(),
+        elbow_ws: None,
     }
 }
 
@@ -406,6 +416,7 @@ fn rig_box(
         },
         raised: place.raised,
         banks: None,
+        resize_min: None,
         id: BoxId::new(&n.key),
         rect: place.rect,
         ports,
@@ -483,6 +494,7 @@ impl Operandi {
         };
         let mut built = rig_model(ui, &look, view, &lit);
         self.schematic_box_marks(page, view, &mut built.model);
+        self.schematic_note_boxes(ui, page, &mut built.model);
         super::schematic_ng_ports::add_instances(
             ui,
             &look,
@@ -511,6 +523,8 @@ impl Operandi {
             &mut built,
         );
         self.schematic_bank_hide(&mut built);
+        // Elbows on the wires as finally drawn (NG-135c).
+        self.schematic_elbow_fill(page, &mut built);
         self.schematic_group_feedback(ui, &built);
         let fit = self
             .schematic
@@ -598,6 +612,7 @@ impl Operandi {
             self.schematic_group_keys(ui, lines);
         }
         self.schematic_note(ui, &shown);
+        self.schematic_note_editor(ui, shown.transform, lines);
         let mid = shown.transform.to_page(shown.response.rect.center());
         self.schematic.centre = [mid.x, mid.y];
     }
@@ -767,7 +782,11 @@ impl Operandi {
         // Boxes that moved along with the dragged one (NG-210): saved in
         // the same line as it, so the whole move is one undo step.
         let mut moved_with = Vec::new();
+        let at = (shown.transform, shown.response.hover_pos());
         for event in &shown.events {
+            if self.schematic_elbow_event(event, built, at, lines) {
+                continue;
+            }
             if self.schematic_select_event(event, built, &mut moved_with, lines) {
                 continue;
             }
@@ -856,8 +875,13 @@ impl Operandi {
                         port.node.0, port.port
                     ));
                 }
+                CanvasEvent::Resized { id, size } => {
+                    Self::schematic_note_resized(&id.0, *size, lines);
+                }
                 CanvasEvent::DoubleClicked(hits) => {
-                    if self.schematic_bank_rename_start(hits, view) {
+                    if self.schematic_note_edit_start(hits.node.as_ref()) {
+                        // NG-184c: a note's text is typed in place.
+                    } else if self.schematic_bank_rename_start(hits, view) {
                         // NG-127e: a port's name in its bank is typed in.
                     } else if let Some(line) =
                         self.schematic_bring_beside(view, metrics, page, hits)
@@ -1081,12 +1105,18 @@ impl Operandi {
             .flatten();
         // A group's members move with it (NG-127).
         self.schematic_group_moves(built, view, &mut places);
+        // Elbows of wires whose both ends moved go with them (NG-135c).
+        let elbows =
+            super::schematic_elbows_ui::move_lines(&self.editor.scene, page, view, &places);
         // Nodegraph port instances move by their own command.
         Self::schematic_port_moves(page, &mut places, lines);
+        // Notes too (NG-184c).
+        Self::schematic_note_moves(&mut places, lines);
         let mut step = vec![];
         if !places.is_empty() {
             step.push(self.schematic_save_line(page, view, &places));
         }
+        step.extend(elbows);
         if let Some((line, status)) = regroup {
             step.push(line);
             // The status bar is rewritten when the lines run; the canvas
@@ -1094,7 +1124,7 @@ impl Operandi {
             self.schematic.note = Some(status);
             lines.extend(super::schematic_select::folded("Move to Group", step));
         } else {
-            lines.extend(step);
+            lines.extend(super::schematic_select::folded("Move Nodes", step));
         }
     }
 }

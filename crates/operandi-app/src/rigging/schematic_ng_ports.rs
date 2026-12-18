@@ -94,6 +94,7 @@ fn instance_box(
         display: Display::Pin,
         raised: false,
         banks: None,
+        resize_min: None,
         id: BoxId::new(graph_ports::instance_key(p.id, n)),
         rect: [i.x, i.y, w, h],
         ports: vec![Port {
@@ -256,6 +257,8 @@ pub(super) fn add_instances(
                     colour,
                     selected: false,
                     ignores_pointer: true,
+                    elbows: vec![],
+                    selected_elbow: None,
                 });
             }
         }

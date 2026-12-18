@@ -148,8 +148,23 @@ pub(crate) fn show_with_box_extras(
         let moves = std::iter::once((id, *to)).chain(followers.iter().map(|(id, to)| (id, *to)));
         geo = geo.with_moves(moves);
     }
+    if let Preview::Resize { id, size } = &preview {
+        geo = geo.with_size(id, *size);
+    }
+    if let Preview::Elbow { wire, index, at } = &preview {
+        geo = geo.with_elbow(wire, *index, *at);
+    }
     if input.style.preview_move {
         geo = with_dropped(geo, &events);
+    }
+    // The size just let go stays drawn until the level saves it.
+    for e in &events {
+        if let CanvasEvent::Resized { id, size } = e {
+            geo = geo.with_size(id, *size);
+        }
+        if let CanvasEvent::ElbowMoved { wire, index, to } = e {
+            geo = geo.with_elbow(wire, *index, *to);
+        }
     }
     let over = |p: &Pos2| frame.hovered || (input.outside_wire.is_some() && panel.contains(*p));
     let hover = frame
@@ -157,6 +172,20 @@ pub(crate) fn show_with_box_extras(
         .filter(over)
         .map(|p| geo.hits(p))
         .unwrap_or_default();
+    // A note's resize grip shows the resize pointer (NG-184c).
+    let on_grip = |p: Pos2| {
+        geo.boxes().any(|(b, r)| {
+            !b.hidden && b.resize_min.is_some() && super::paint_note::grip_rect(r).contains(p)
+        })
+    };
+    if matches!(preview, Preview::Resize { .. }) || frame.pos.filter(over).is_some_and(on_grip) {
+        ui.ctx()
+            .set_cursor_icon(eframe::egui::CursorIcon::ResizeNwSe);
+    }
+    // The wire under the pointer is drawn highlighted, unless a node or
+    // port is there or a gesture is under way.
+    let free = hover.node.is_none() && hover.port.is_none() && matches!(preview, Preview::None);
+    let geo = geo.with_hovered_wire(hover.wire.clone().filter(|_| free));
     let overlay = overlay(&geo, input, &preview, &hover);
     let painter = ui.painter_at(panel);
     state.marks = paint(&painter, &geo, input.style, &overlay, &mut |b, r| {
@@ -172,6 +201,7 @@ pub(crate) fn show_with_box_extras(
     if let Some(port) = &hover.port {
         super::paint_fan::paint_port_hover(&painter, &geo, &input.style.paint, port);
     }
+    super::paint::paint_elbows(&painter, &geo, &input.style.paint);
     CanvasOutput {
         response,
         events,
@@ -267,7 +297,9 @@ fn overlay(geo: &ScreenGeometry, input: &CanvasInput, preview: &Preview, hover: 
             from: *from,
             to: *at,
         },
-        Preview::Move { .. } | Preview::None => Overlay::None,
+        Preview::Move { .. } | Preview::Resize { .. } | Preview::Elbow { .. } | Preview::None => {
+            Overlay::None
+        }
     }
 }
 

@@ -15,6 +15,10 @@ use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeK
 const TEXT_PAD: f32 = 6.;
 /// Extra width of a selected wire and a selected box's outline, in points.
 const SELECTED_EXTRA: f32 = 1.;
+/// How much wider the wire under the pointer is drawn, in points.
+const HOVER_EXTRA: f32 = 1.5;
+/// How far the wire under the pointer's colour goes toward white.
+const HOVER_LIGHTEN: f32 = 0.45;
 /// A box's outline width, in points.
 const OUTLINE: f32 = 1.;
 /// Stub stroke width, in points.
@@ -132,8 +136,9 @@ pub(crate) fn paint(
     if p.drag_under {
         paint_overlay(painter, geo, p, overlay);
     }
-    // Group frames (NG-127) go under the wires and their members.
-    let frame = |b: &CanvasBox| b.display == Display::Frame;
+    // Group frames (NG-127) and notes (NG-135b) go under the wires and
+    // the nodes.
+    let frame = |b: &CanvasBox| matches!(b.display, Display::Frame | Display::Note);
     for (b, r) in geo.boxes().filter(|(b, _)| !b.hidden && frame(b)) {
         paint_box(painter, geo, p, b, r);
         after_box(b, r);
@@ -157,20 +162,52 @@ pub(crate) fn paint(
 fn paint_wires(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle) {
     let zoom = geo.transform().zoom;
     let width = p.wire_width.at(zoom);
-    for (w, pts) in geo.wire_curves() {
-        let stroke = if w.selected {
-            Stroke::new(width + SELECTED_EXTRA, p.accent)
-        } else {
-            Stroke::new(width, w.colour)
+    for (w, pieces) in geo.wire_curves() {
+        let hovered = geo.hovered_wire() == Some(w.id.as_str());
+        let stroke = match (w.selected, hovered) {
+            (true, false) => Stroke::new(width + SELECTED_EXTRA, p.accent),
+            (true, true) => Stroke::new(width + HOVER_EXTRA, p.accent),
+            (false, true) => Stroke::new(
+                width + HOVER_EXTRA,
+                w.colour.lerp_to_gamma(Color32::WHITE, HOVER_LIGHTEN),
+            ),
+            (false, false) => Stroke::new(width, w.colour),
         };
-        painter.add(CubicBezierShape::from_points_stroke(
-            pts,
-            false,
-            Color32::TRANSPARENT,
-            stroke,
-        ));
+        for pts in &pieces {
+            painter.add(CubicBezierShape::from_points_stroke(
+                *pts,
+                false,
+                Color32::TRANSPARENT,
+                stroke,
+            ));
+        }
+        // One arrow, on the middle piece (NG-130a).
         if p.wire_arrows {
-            paint_arrow(painter, pts, zoom, stroke.color);
+            paint_arrow(painter, pieces[pieces.len() / 2], zoom, stroke.color);
+        }
+    }
+}
+
+/// An elbow's dot radius, in points (NG-135c; doubled after Sylvain's
+/// QA, 2026-12-18).
+const ELBOW_RADIUS: f32 = 7.;
+
+/// The elbows of the hovered wire and of selected wires, as small dots
+/// on them; a selected elbow in the accent (NG-135c, NG-184b).
+pub(crate) fn paint_elbows(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle) {
+    for (w, _) in geo.wire_curves() {
+        let shown =
+            w.selected || w.selected_elbow.is_some() || geo.hovered_wire() == Some(w.id.as_str());
+        if !shown || w.elbows.is_empty() {
+            continue;
+        }
+        for (i, at) in geo.elbow_points(w).into_iter().enumerate() {
+            let fill = if w.selected_elbow == Some(i) {
+                p.accent
+            } else {
+                w.colour
+            };
+            painter.circle(at, ELBOW_RADIUS, fill, Stroke::new(OUTLINE, p.pill_border));
         }
     }
 }
@@ -260,6 +297,10 @@ fn paint_box(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canvas
     // The fan labels the box's own dots, so the box no longer dims behind
     // it (Sylvain, 2026-12-15, replacing NG-78, 4).
     let fade = |c: Color32| c;
+    if b.display == Display::Note {
+        super::paint_note::paint_note(painter, zoom, p, b, r);
+        return;
+    }
     if b.display == Display::Pin {
         // Only its dot and the level's label; selected, a faint outline.
         if b.selected {

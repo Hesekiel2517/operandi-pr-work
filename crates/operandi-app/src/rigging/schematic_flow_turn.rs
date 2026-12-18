@@ -29,6 +29,22 @@ pub(super) fn turn_lines(scene: &Scene) -> Vec<String> {
                 ));
             }
         }
+        // Wire elbows too (NG-135c).
+        for e in &w.elbows {
+            let turned: Vec<[f32; 2]> = e.points.iter().map(|p| [p[1], p[0]]).collect();
+            lines.push(super::schematic_elbows_ui::elbows_line(
+                w.id, &e.wire, &turned,
+            ));
+        }
+        // Notes turn with the nodes (NG-135b).
+        for n in &w.notes {
+            lines.push(format!(
+                "operandi.graph.noteSet note:{} at:{}/{}",
+                n.id,
+                n.y.round(),
+                n.x.round()
+            ));
+        }
     }
     for p in &rig.graph_ports {
         for (n, i) in p.instances.iter().enumerate() {

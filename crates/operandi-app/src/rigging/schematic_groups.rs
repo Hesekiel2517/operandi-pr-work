@@ -287,6 +287,7 @@ fn group_box(
         movable: true,
         opens: false,
         banks: (!closed).then(|| banks(ports, s.vertical)),
+        resize_min: None,
     }
 }
 

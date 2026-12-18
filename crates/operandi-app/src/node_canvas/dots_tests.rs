@@ -115,14 +115,14 @@ fn ng130_wires_leave_and_arrive_straight_out_of_their_dots_edges() {
     let model = compact_trio();
     let style = CanvasStyle::default();
     let geo = ScreenGeometry::new(&model, &style, &at(1.));
-    let down = geo.wire_curve("b").unwrap();
+    let down = geo.wire_curve("b").unwrap()[0];
     assert_eq!(down[0], pos2(50., 30.));
     assert_eq!(down[3], pos2(50., 300.));
     assert_eq!(down[1].x, 50., "leaves downward from the bottom edge");
     assert!(down[1].y > 30.);
     assert_eq!(down[2].x, 50., "arrives downward into the top edge");
     assert!(down[2].y < 300.);
-    let across = geo.wire_curve("r").unwrap();
+    let across = geo.wire_curve("r").unwrap()[0];
     assert_eq!(across[0], pos2(100., 15.));
     assert_eq!(across[1].y, 15.);
 }

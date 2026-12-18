@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 /// Points sampled along a wire's curve when measuring how far the pointer
 /// is from it (the Schematic's wire hover).
 const WIRE_SAMPLES: usize = 16;
+/// How near an elbow's dot a press grabs it, in points (NG-184b).
+pub(crate) const ELBOW_HIT: f32 = 9.;
 
 /// One frame's screen positions, for hit tests now and drawing later.
 pub(crate) struct ScreenGeometry<'a> {
@@ -34,6 +36,11 @@ pub(crate) struct ScreenGeometry<'a> {
     /// Frames stay where the model has them (NG-127b: while a node is
     /// dragged in or out of a group).
     frames_held: bool,
+    /// An elbow being dragged: its wire, index and page point (NG-184b).
+    elbow_drag: Option<(String, usize, [f32; 2])>,
+    /// The wire under the pointer, drawn highlighted (Sylvain's QA,
+    /// 2026-12-18).
+    hovered_wire: Option<String>,
 }
 
 /// Everything under one point. A click reports all of it (the Schematic
@@ -53,6 +60,10 @@ pub(crate) struct Hits {
     /// A frame's bank (NG-127e): the frame, and whether it's its input
     /// bank.
     pub bank: Option<(BoxId, bool)>,
+    /// An elbow of `wire` (NG-184b): its index.
+    pub elbow: Option<usize>,
+    /// Which piece of `wire` is nearest: where a new elbow goes in.
+    pub segment: Option<usize>,
 }
 
 /// A bank name under the pointer (NG-127e): the half that carries it,
@@ -158,6 +169,8 @@ impl<'a> ScreenGeometry<'a> {
             dots: DotLayout::default(),
             insets: Vec::new(),
             frames_held: false,
+            elbow_drag: None,
+            hovered_wire: None,
         };
         geo.insets = (0..model.boxes.len())
             .filter_map(|i| {
@@ -239,6 +252,18 @@ impl<'a> ScreenGeometry<'a> {
         self
     }
 
+    /// The same, with box `id` drawn at `size` (`[width, height]`, page
+    /// units): a resize in progress or just let go (NG-184c).
+    pub(super) fn with_size(mut self, id: &BoxId, size: [f32; 2]) -> Self {
+        if let Some(i) = self.index.box_index(id) {
+            let min = self.rects[i].min;
+            let page = self.t.to_page(min);
+            let r = Rect::from_min_size(page, vec2(size[0], size[1]));
+            self.rects[i] = self.t.rect_to_screen(r);
+        }
+        self
+    }
+
     /// The union of what frame `i` carries on screen, when it's a frame
     /// that carries shown boxes.
     fn carried_rect(&self, i: usize) -> Option<Rect> {
@@ -299,12 +324,97 @@ impl<'a> ScreenGeometry<'a> {
         self.model.boxes.iter().zip(self.rects.iter().copied())
     }
 
-    /// Each shown wire with its curve.
-    pub(crate) fn wire_curves(&self) -> impl Iterator<Item = (&'a Wire, [Pos2; 4])> + '_ {
+    /// Each shown wire with its curve pieces: one, or one more than it
+    /// has elbows (NG-135c).
+    pub(crate) fn wire_curves(&self) -> impl Iterator<Item = (&'a Wire, Vec<[Pos2; 4]>)> + '_ {
         self.model
             .wires
             .iter()
-            .filter_map(|w| Some((w, self.curve_of(w)?)))
+            .filter_map(|w| Some((w, self.path_of(w)?)))
+    }
+
+    /// With wire `id`'s elbow `index` drawn at `at` (page units): an
+    /// elbow being dragged (NG-184b).
+    /// Highlights wire `id` (the one under the pointer).
+    pub(super) fn with_hovered_wire(mut self, id: Option<String>) -> Self {
+        self.hovered_wire = id;
+        self
+    }
+
+    /// The wire drawn highlighted.
+    pub(crate) fn hovered_wire(&self) -> Option<&str> {
+        self.hovered_wire.as_deref()
+    }
+
+    pub(super) fn with_elbow(mut self, id: &str, index: usize, at: [f32; 2]) -> Self {
+        self.elbow_drag = Some((id.to_owned(), index, at));
+        self
+    }
+
+    /// A wire's elbows on screen. When both its ends are being moved by
+    /// the same amount (a dragged selection), its elbows go with them.
+    pub(crate) fn elbow_points(&self, w: &Wire) -> Vec<Pos2> {
+        let shift = |id: &BoxId| {
+            let i = self.index.box_index(id)?;
+            let base = self.t.rect_to_screen(self.model.boxes[i].page_rect());
+            Some(self.rects[i].min - base.min)
+        };
+        let d = match (shift(&w.from.node), shift(&w.to.node)) {
+            (Some(a), Some(b)) if (a - b).length() < 0.5 => a,
+            _ => Vec2::ZERO,
+        };
+        w.elbows
+            .iter()
+            .enumerate()
+            .map(|(i, e)| match &self.elbow_drag {
+                Some((id, k, at)) if *id == w.id && *k == i => self.t.to_screen(pos2(at[0], at[1])),
+                _ => self.t.to_screen(pos2(e[0], e[1])) + d,
+            })
+            .collect()
+    }
+
+    /// A wire's curve pieces: straight out of its ports, and along the
+    /// flow through each elbow (NG-135c).
+    fn path_of(&self, w: &Wire) -> Option<Vec<[Pos2; 4]>> {
+        let from_box = self.box_by_id(&w.from.node).filter(|b| !b.hidden)?;
+        let to_box = self.box_by_id(&w.to.node).filter(|b| !b.hidden)?;
+        let from = self.end_dot(&w.from, from_box, to_box)?;
+        let to = self.end_dot(&w.to, to_box, from_box)?;
+        let mut points = vec![from.pos];
+        points.extend(self.elbow_points(w));
+        points.push(to.pos);
+        let (out, into) = match self.style.orientation {
+            super::dots::Orientation::Horizontal => (Edge::Right, Edge::Left),
+            super::dots::Orientation::Vertical => (Edge::Bottom, Edge::Top),
+        };
+        let last = points.len() - 2;
+        Some(
+            points
+                .windows(2)
+                .enumerate()
+                .map(|(k, ab)| {
+                    let a_edge = if k == 0 { from.edge } else { out };
+                    let b_edge = if k == last { to.edge } else { into };
+                    self.curve_between(ab[0], a_edge, ab[1], b_edge)
+                })
+                .collect(),
+        )
+    }
+
+    /// The elbow of a shown wire under `p` (NG-184b): the wire and index.
+    pub(crate) fn elbow_at(&self, p: Pos2) -> Option<(String, usize)> {
+        let radius = self.style.wire_hit.max(ELBOW_HIT);
+        self.model
+            .wires
+            .iter()
+            .filter(|w| !w.ignores_pointer && !w.elbows.is_empty())
+            .find_map(|w| {
+                let i = self
+                    .elbow_points(w)
+                    .iter()
+                    .position(|q| q.distance(p) < radius)?;
+                Some((w.id.clone(), i))
+            })
     }
 
     /// A box's rectangle on screen.
@@ -377,19 +487,27 @@ impl<'a> ScreenGeometry<'a> {
         ]
     }
 
-    /// The curve of the wire `id`, when both ends exist and are shown.
-    pub(crate) fn wire_curve(&self, id: &str) -> Option<[Pos2; 4]> {
-        self.curve_of(self.model.wires.iter().find(|w| w.id == id)?)
+    /// The curve pieces of the wire `id`, when both ends exist and are
+    /// shown (a wire to a hidden box is drawn as a stub instead, NE-07).
+    pub(crate) fn wire_curve(&self, id: &str) -> Option<Vec<[Pos2; 4]>> {
+        self.path_of(self.model.wires.iter().find(|w| w.id == id)?)
     }
 
-    /// A wire's curve, when both ends exist and are shown (a wire to a
-    /// hidden box is drawn as a stub instead, NE-07).
-    fn curve_of(&self, w: &Wire) -> Option<[Pos2; 4]> {
-        let from_box = self.box_by_id(&w.from.node).filter(|b| !b.hidden)?;
-        let to_box = self.box_by_id(&w.to.node).filter(|b| !b.hidden)?;
-        let from = self.end_dot(&w.from, from_box, to_box)?;
-        let to = self.end_dot(&w.to, to_box, from_box)?;
-        Some(self.curve_between(from.pos, from.edge, to.pos, to.edge))
+    fn piece_distance(&self, pts: [Pos2; 4], p: Pos2) -> f32 {
+        match self.style.wire_pick {
+            WirePick::Segments => wire_distance(pts, p),
+            WirePick::Samples => wire_distance_to_samples(pts, p),
+        }
+    }
+
+    /// Which curve piece of wire `id` is nearest `p`: a new elbow there
+    /// goes in at this index (NG-184b).
+    pub(crate) fn segment_at(&self, id: &str, p: Pos2) -> Option<usize> {
+        let pieces = self.wire_curve(id)?;
+        (0..pieces.len()).min_by(|a, b| {
+            self.piece_distance(pieces[*a], p)
+                .total_cmp(&self.piece_distance(pieces[*b], p))
+        })
     }
 
     /// Where a stub is drawn and hit.
@@ -418,13 +536,18 @@ impl<'a> ScreenGeometry<'a> {
     /// Everything under `p`.
     pub(crate) fn hits(&self, p: Pos2) -> Hits {
         let port = self.port_at(p);
+        let elbow = self.elbow_at(p);
+        let wire = self.wire_at(p);
+        let segment = wire.as_ref().and_then(|id| self.segment_at(id, p));
         Hits {
             stub: self.stub_at(p, port.as_ref()),
             port,
             node: self.box_at(p),
-            wire: self.wire_at(p),
+            wire: elbow.as_ref().map(|(w, _)| w.clone()).or(wire),
             label: self.bank_label_at(p),
             bank: self.bank_at(p),
+            elbow: elbow.map(|(_, i)| i),
+            segment,
         }
     }
 
@@ -577,13 +700,13 @@ impl<'a> ScreenGeometry<'a> {
     pub(crate) fn wire_at(&self, p: Pos2) -> Option<String> {
         let mut best: Option<(f32, &str)> = None;
         for w in self.model.wires.iter().filter(|w| !w.ignores_pointer) {
-            let Some(pts) = self.curve_of(w) else {
+            let Some(pieces) = self.path_of(w) else {
                 continue;
             };
-            let d = match self.style.wire_pick {
-                WirePick::Segments => wire_distance(pts, p),
-                WirePick::Samples => wire_distance_to_samples(pts, p),
-            };
+            let d = pieces
+                .iter()
+                .map(|pts| self.piece_distance(*pts, p))
+                .fold(f32::INFINITY, f32::min);
             if d < self.style.wire_hit && best.is_none_or(|(bd, _)| d < bd) {
                 best = Some((d, &w.id));
             }
