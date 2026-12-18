@@ -2899,7 +2899,7 @@ Polygon Slice (Shift+C).
   polygon to polygon. Provisional: the line is straight ON SCREEN and the
   points sit where it meets each edge (O1, O2); a line through a corner is
   not special-cased (O3); no preview of the middle points (O4); Shift+click
-  to start a separate chain is not built (one chain per cut); the walk
+  keeps the previous cut and starts a separate chain (#1671); the walk
   stops with a status if the line leaves the mesh (a sphere's far side).
   Always Raycast off lets wireframe views pick edges behind the surface.
   Snap Value also keeps a point one step off the edge ends. A Ctrl or Split
