@@ -81,6 +81,12 @@ pub(crate) fn type_name(scene: &Scene, id: u64) -> String {
     if item.environment.is_some() {
         return "Environment".into();
     }
+    if item.is_dynamics_solver() {
+        return "Dynamics Solver".into();
+    }
+    if item.physics_force().is_some() {
+        return "Dynamics Force".into();
+    }
     match LocatorGlyph::of(item) {
         Some(LocatorGlyph::Camera) => "Camera".into(),
         Some(LocatorGlyph::Light(kind)) => format!("{} Light", kind.label()),

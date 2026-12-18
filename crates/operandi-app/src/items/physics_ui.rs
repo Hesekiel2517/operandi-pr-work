@@ -13,6 +13,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::physics_force_ui::RowLights;
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
@@ -421,16 +422,19 @@ impl Operandi {
         let mut next = solver.clone();
         let (start, end) = solver_range(&self.editor.scene, &solver);
         let uses = self.editor.scene.solver_uses(item.id);
+        // UIC-112: each row but the frame range is a channel
+        // (physics_channels.rs).
+        let light = |names: &[&str], changed: bool| self.physics_row_light(names, changed);
         // Three parts, by what each setting reaches (Leo, 2026-12-09); the
         // channel names stay, so a later item per solver can take them.
         crate::form::rows::section(ui, "Solver", false, |ui| {
-            solver_rows(ui, &mut next, (start, end));
+            solver_rows(ui, &mut next, (start, end), &light);
         });
         crate::form::rows::section(ui, "Rigid Bodies", false, |ui| {
-            rigid_solver_rows(ui, &mut next, uses);
+            rigid_solver_rows(ui, &mut next, uses, &light);
         });
         crate::form::rows::section(ui, "Particles and Smoke", false, |ui| {
-            compute_solver_rows(ui, &mut next, uses);
+            compute_solver_rows(ui, &mut next, uses, &light);
         });
         if uses.has_own_steps() {
             ui.label(own_steps_note(uses))
@@ -680,7 +684,9 @@ fn motion_rows(ui: &mut Ui, next: &mut PhysicsBody, locator: bool) {
 
 /// Enable, Start/End Frame (Auto follows the scene), Gravity, Seed,
 /// Checkpoint Every: what every kind of simulation reads.
-fn solver_rows(ui: &mut Ui, next: &mut DynamicsSolver, (start, end): (i64, i64)) {
+fn solver_rows(ui: &mut Ui, next: &mut DynamicsSolver, (start, end): (i64, i64), light: RowLights) {
+    let new = DynamicsSolver::default();
+    light(&["solverEnable"], next.enabled != new.enabled);
     crate::option_row::check(ui, "Enable", &mut next.enabled)
         .on_hover_text("A disabled solver moves nothing");
     for (label, value, shown) in [
@@ -698,12 +704,17 @@ fn solver_rows(ui: &mut Ui, next: &mut DynamicsSolver, (start, end): (i64, i64))
         });
         *value = (!auto).then_some(frame);
     }
+    light(
+        &["solverGravityX", "solverGravityY", "solverGravityZ"],
+        next.gravity != new.gravity,
+    );
     vector(
         ui,
         "Gravity",
         &mut next.gravity,
         "m/s². Pulls on everything this solver simulates",
     );
+    light(&["solverSeed"], next.seed != new.seed);
     crate::option_row::field_row(ui, "Seed", |ui| {
         ui.add(crate::numeric_tab::DragValue::new(&mut next.seed).speed(1.0))
             .on_hover_text(
@@ -711,6 +722,10 @@ fn solver_rows(ui: &mut Ui, next: &mut DynamicsSolver, (start, end): (i64, i64))
                  fill their meshes",
             );
     });
+    light(
+        &["solverCheckpoint"],
+        next.checkpoint_interval != new.checkpoint_interval,
+    );
     crate::option_row::field_row(ui, "Checkpoint Every", |ui| {
         ui.add(
             crate::numeric_tab::DragValue::new(&mut next.checkpoint_interval)
@@ -731,12 +746,15 @@ fn rigid_solver_rows(
     ui: &mut Ui,
     next: &mut DynamicsSolver,
     uses: operandi_core::physics_items::SolverUses,
+    light: RowLights,
 ) {
+    let new = DynamicsSolver::default();
     ui.gated_ui((!uses.rigid).then_some(NO_RIGID), |ui| {
         let methods: Vec<(SolverMethod, &str)> = SolverMethod::ALL
             .into_iter()
             .map(|m| (m, m.label()))
             .collect();
+        light(&["solverMethod"], next.method != new.method);
         crate::option_row::choice(
             ui,
             "physics-solver-method",
@@ -749,6 +767,7 @@ fn rigid_solver_rows(
             "Rigid bodies only: Rapier, or AVBD for steadier tall stacks and heavy bodies on \
              light ones",
         );
+        light(&["solverIterations"], next.iterations != new.iterations);
         crate::option_row::field_row(ui, "Iterations", |ui| {
             ui.add(
                 crate::numeric_tab::DragValue::new(&mut next.iterations)
@@ -759,6 +778,7 @@ fn rigid_solver_rows(
         });
     });
     ui.gated_ui((!uses.steps_shared()).then_some(NO_STEPPED), |ui| {
+        light(&["solverSubsteps"], next.substeps != new.substeps);
         crate::option_row::field_row(ui, "Substeps", |ui| {
             ui.add(
                 crate::numeric_tab::DragValue::new(&mut next.substeps)
@@ -778,7 +798,9 @@ fn compute_solver_rows(
     ui: &mut Ui,
     next: &mut DynamicsSolver,
     uses: operandi_core::physics_items::SolverUses,
+    light: RowLights,
 ) {
+    let new = DynamicsSolver::default();
     ui.gated_ui(
         (!uses.particles && !uses.smoke).then_some(NO_GPU_SIMULATION),
         |ui| {
@@ -786,6 +808,7 @@ fn compute_solver_rows(
                 .into_iter()
                 .map(|c| (c, c.label()))
                 .collect();
+            light(&["solverCompute"], next.compute != new.compute);
             crate::option_row::choice(
                 ui,
                 "physics-solver-compute",
