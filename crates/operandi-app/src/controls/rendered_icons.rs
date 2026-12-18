@@ -134,7 +134,12 @@ pub fn source_pixels(pixels: u32) -> u32 {
 /// scaled from the next size up.
 pub fn rasterize(icon: Icon, set: IconSet, pixels: u32) -> Option<Result<ColorImage, String>> {
     let slug = slug(icon)?;
-    let from = source_pixels(pixels);
+    // UIC-139: avoid resampling compact list artwork on standard and Retina screens.
+    let from = if slug.starts_with("item-list-") && LIST_PIXELS.contains(&pixels) {
+        pixels
+    } else {
+        source_pixels(pixels)
+    };
     let bytes = FILES
         .iter()
         .find(|(s, n, p, _)| *s == set.folder() && *n == slug && *p == from)
@@ -254,7 +259,10 @@ mod tests {
         let mut want: Vec<String> = Vec::new();
         for (_, slug) in RENDERED {
             for set in ["dark-outline", "light-outline"] {
-                for px in PIXELS {
+                let list = LIST_PIXELS
+                    .into_iter()
+                    .filter(|_| slug.starts_with("item-list-"));
+                for px in PIXELS.into_iter().chain(list) {
                     want.push(format!("{set}/{slug}-{px}.png"));
                 }
             }
@@ -281,7 +289,7 @@ mod tests {
     fn rendered_icons_draw_at_every_size_from_either_set() {
         for &(icon, _) in RENDERED {
             for set in [IconSet::DarkOutline, IconSet::LightOutline] {
-                for pixels in [12, 16, 19, 24, 32, 36, 48, 64, 96] {
+                for pixels in [12, 14, 16, 19, 24, 28, 32, 36, 48, 64, 96] {
                     let image = rasterize(icon, set, pixels).unwrap().unwrap();
                     assert_eq!(image.size, [pixels as usize; 2]);
                     assert!(image.pixels.iter().any(|p| p.a() > 0), "{icon:?}");
@@ -348,8 +356,18 @@ mod tests {
             Icon::SolidSketch,
             Icon::TopologyPen,
             Icon::EdgeBevel,
-        ] {
-            for px in PIXELS {
+        ]
+        .into_iter()
+        .chain(
+            RENDERED
+                .iter()
+                .filter(|(_, slug)| slug.starts_with("item-list-"))
+                .map(|(icon, _)| *icon),
+        ) {
+            let list = LIST_PIXELS
+                .into_iter()
+                .filter(|_| icon.slug().starts_with("item-list-"));
+            for px in PIXELS.into_iter().chain(list) {
                 let dark = rasterize(icon, IconSet::DarkOutline, px).unwrap().unwrap();
                 let light = rasterize(icon, IconSet::LightOutline, px).unwrap().unwrap();
                 assert_eq!(dark.pixels, light.pixels, "{icon:?} at {px}px");

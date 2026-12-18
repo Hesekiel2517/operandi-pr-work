@@ -937,6 +937,36 @@ fn click_tall(a: &mut Operandi, ctx: &Context, line: &str, mods: Modifiers) {
     );
 }
 
+/// UIC-22: resolve the shipped form, including commands with compact-only art.
+/// Smart Inset used to borrow Scale Offset, and Pen also has a Create variant.
+#[test]
+fn polygon_tab_uses_its_studio_icons() {
+    let forms = toolbox_form::shipped_store(None);
+    let form = forms.get(toolbox_form::POLYGON_FORM).unwrap();
+    let mut icons_by_command = std::collections::BTreeMap::new();
+    for control in &form.controls {
+        let Some(line) = control.command.as_deref() else {
+            continue;
+        };
+        let icon = toolbox_form::control_icon(control, line).or_else(|| {
+            control
+                .compact_icon
+                .as_deref()
+                .and_then(icons::Icon::from_slug)
+        });
+        if let Some(slug) = icon.and_then(crate::controls::rendered_icons::slug) {
+            icons_by_command.insert(line, slug);
+        }
+    }
+    assert_eq!(icons_by_command["Polygon Pen"], "poly-pen");
+    assert_eq!(icons_by_command["Smart Inset"], "poly-smart-inset");
+    assert_eq!(icons_by_command["Sketch Extrude"], "curve-sketch-extrude");
+    for row in include_str!("../../../../tools/icon-studio/polygon-studios.txt").lines() {
+        let (slug, _) = row.split_once(' ').unwrap();
+        assert!(icons_by_command.values().any(|&s| s == slug), "{slug}");
+    }
+}
+
 /// Batch 5: the Polygon tab from its form. Each session and dialog row
 /// runs its command and lights from the command's answer while open;
 /// Scale Offset (Detach)... runs its script line.

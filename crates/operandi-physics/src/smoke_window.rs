@@ -77,6 +77,19 @@ impl Window {
         }
     }
 
+    /// The domain's number for the box's voxel `c`.
+    pub fn domain_cell(&self, d: &Dims, c: usize) -> usize {
+        let at = self.dims(d).ijk(c);
+        d.cell(at[0] + self.lo[0], at[1] + self.lo[1], at[2] + self.lo[2])
+    }
+
+    /// The box's number for the domain's voxel `c`, which it holds.
+    pub fn box_cell(&self, d: &Dims, c: usize) -> usize {
+        let at = d.ijk(c);
+        self.dims(d)
+            .cell(at[0] - self.lo[0], at[1] - self.lo[1], at[2] - self.lo[2])
+    }
+
     /// The face nodes across `axis` that the box holds: one more along
     /// that axis.
     pub fn faces(&self, axis: usize) -> Window {

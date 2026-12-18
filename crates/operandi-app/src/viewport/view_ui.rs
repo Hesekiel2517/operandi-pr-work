@@ -416,6 +416,7 @@ impl Operandi {
         let painter = components.painter;
         let display_scene = components.display_scene;
         let hud = components.hud;
+        self.draw_view_particles(painter, r);
         if hud {
             self.draw_view_hud(ui, ctx, painter, r);
         }
