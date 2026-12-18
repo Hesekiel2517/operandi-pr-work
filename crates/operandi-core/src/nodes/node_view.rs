@@ -839,7 +839,7 @@ fn add_free_node(
 
 /// [`NodeEdit::Disconnect`]: the input's own value applies again.
 fn disconnect_wire(g: &mut GroupNodes, to: &Target) -> crate::Result<String> {
-    if g.wire_into(&to).is_none() {
+    if g.wire_into(to).is_none() {
         return Err("Nothing is wired there".into());
     }
     g.wires.retain(|w| w.to != *to);
@@ -854,11 +854,11 @@ fn set_free_value(
     value: &str,
 ) -> crate::Result<String> {
     let ty = g
-        .node(&node)
+        .node(node)
         .ok_or_else(|| format!("No node named {node}"))?
-        .input_type(&input)
+        .input_type(input)
         .ok_or_else(|| format!("{node} has no input {input}"))?;
-    let value = check_value(&ty, &value)?;
+    let value = check_value(&ty, value)?;
     let n = g.free.iter_mut().find(|n| n.name == node).expect("checked");
     match n.inputs.iter_mut().find(|i| i.name == input) {
         Some(i) => i.value = value,
