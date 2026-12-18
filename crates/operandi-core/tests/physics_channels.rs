@@ -134,9 +134,15 @@ fn solver_and_force_settings_are_channels_with_one_undo_step() {
     assert_eq!(f.strength, 2.5);
     assert_eq!(f.falloff_size, [1., 3., 1.]);
     assert_eq!(read(&mut e, force, "forceFalloff"), "cylinder");
-    ok(&mut e, &format!("item.channel item:{force} name:forceSoftening value:50cm"));
+    ok(
+        &mut e,
+        &format!("item.channel item:{force} name:forceSoftening value:50cm"),
+    );
     assert_eq!(read(&mut e, force, "forceSoftening"), "0.5");
-    ok(&mut e, &format!("item.channel item:{force} name:forceInward value:25%"));
+    ok(
+        &mut e,
+        &format!("item.channel item:{force} name:forceInward value:25%"),
+    );
     assert_eq!(read(&mut e, force, "forceInward"), "0.25");
     let refused = err(
         &mut e,
