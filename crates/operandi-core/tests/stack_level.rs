@@ -280,3 +280,186 @@ fn ng279_deleting_steps_and_locked_nodes() {
         "{err}"
     );
 }
+
+// Node graph 4.2 (#1404): mesh port types (NG-21a, Q1d, Q1e).
+
+const BEVEL: &str = "poly.bevel.item";
+
+/// The step `op`'s selection item ids and falloff item ids, bottom first.
+fn sel_and_falloffs(e: &Editor, id: u64, op: u64) -> (Vec<u64>, Vec<u64>) {
+    let step = e
+        .scene
+        .item(id)
+        .unwrap()
+        .mesh_stack
+        .as_ref()
+        .unwrap()
+        .ops
+        .iter()
+        .find(|o| o.id == op)
+        .unwrap()
+        .clone();
+    (
+        step.selection.iter().map(|l| l.item).collect(),
+        step.falloffs.iter().map(|l| l.falloff).collect(),
+    )
+}
+
+/// The node `key`'s ports on `side` as (name, type, array).
+fn ports(q: &Value, key: &str, side: &str) -> Vec<(String, String, bool)> {
+    q["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["key"] == key)
+        .unwrap_or_else(|| panic!("no node {key}: {q}"))[side]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p["name"].as_str().unwrap().to_owned(),
+                p["type"].as_str().unwrap().to_owned(),
+                p["array"].as_bool().unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// A cube and two bevels; the first has a selection and a falloff.
+fn bevels() -> (Editor, u64, [u64; 2], u64, u64) {
+    let (mut e, id, ops) = stack(&[CUBE, BEVEL, BEVEL]);
+    let first = format!("op:{id}:{}", ops[1]);
+    ok(
+        &mut e,
+        &format!("selop.create type:index.selop.item item:{first}"),
+    );
+    ok(&mut e, &format!("meshop.falloffAdd type:linear op:{first}"));
+    let (sel, falloffs) = sel_and_falloffs(&e, id, ops[1]);
+    (e, id, [ops[1], ops[2]], sel[0], falloffs[0])
+}
+
+#[test]
+fn ng21a_steps_have_typed_selection_and_falloff_inputs() {
+    let (mut e, id, [first, _], sel, falloff) = bevels();
+    let q = read(&mut e, &format!("operandi.graph.query level:stack:{id}"));
+    let inputs = ports(&q, &format!("op:{first}"), "inputs");
+    let typed = |name: &str| inputs.iter().find(|p| p.0 == name).cloned();
+    assert_eq!(typed("mesh"), Some(("mesh".into(), "mesh".into(), false)));
+    assert_eq!(
+        typed("selection"),
+        Some(("selection".into(), "selection".into(), true))
+    );
+    assert_eq!(
+        typed("falloff"),
+        Some(("falloff".into(), "falloff".into(), true))
+    );
+    assert_eq!(
+        ports(&q, &format!("sel:{sel}"), "outputs"),
+        vec![("selection".into(), "selection".into(), false)]
+    );
+    assert_eq!(
+        ports(&q, &format!("falloff:{falloff}"), "outputs"),
+        vec![("falloff".into(), "falloff".into(), false)]
+    );
+    let w = wires(&q);
+    assert!(w.contains(&(
+        format!("sel:{sel}.selection"),
+        format!("op:{first}.selection")
+    )));
+    assert!(w.contains(&(
+        format!("falloff:{falloff}.falloff"),
+        format!("op:{first}.falloff")
+    )));
+}
+
+#[test]
+fn ng21a_only_the_same_type_connects() {
+    let (mut e, id, [_, second], sel, falloff) = bevels();
+    let level = format!("stack:{id}");
+    let err = refused(
+        &mut e,
+        &format!(
+            "operandi.graph.connect level:{level} from:falloff:{falloff}.falloff to:op:{second}.selection"
+        ),
+    );
+    assert!(err.contains("don't connect"), "{err}");
+    let err = refused(
+        &mut e,
+        &format!(
+            "operandi.graph.connect level:{level} from:sel:{sel}.selection to:op:{second}.mesh"
+        ),
+    );
+    assert!(err.contains("don't connect"), "{err}");
+}
+
+#[test]
+fn q1d_a_curve_input_takes_a_linked_item_s_curves_not_its_mesh() {
+    let (mut e, id, _) = stack(&[CUBE]);
+    e.scene.new_mesh().unwrap();
+    let path = e.scene.items.last().unwrap().id;
+    e.scene.selection.item = Some(id);
+    e.dispatch(Command::MeshOpSelect(None)).unwrap();
+    e.dispatch(Command::MeshOpCreate("deform.spline.item".into()))
+        .unwrap();
+    let spline = *op_ids(&e, id).last().unwrap();
+    let level = format!("stack:{id}");
+    let to = format!("op:{spline}.curveItem");
+    let err = refused(
+        &mut e,
+        &format!("operandi.graph.connect level:{level} from:item:{path}.mesh to:{to}"),
+    );
+    assert!(err.contains("don't connect"), "{err}");
+    ok(
+        &mut e,
+        &format!("operandi.graph.connect level:{level} from:item:{path}.curve to:{to}"),
+    );
+    let q = read(&mut e, &format!("operandi.graph.query level:{level}"));
+    assert!(
+        wires(&q).contains(&(format!("item:{path}.curve"), to)),
+        "{q}"
+    );
+}
+
+#[test]
+fn ng283_ng284_a_selection_and_a_falloff_are_shared_by_wiring_them() {
+    let (mut e, id, [first, second], sel, falloff) = bevels();
+    let level = format!("stack:{id}");
+    ok(
+        &mut e,
+        &format!(
+            "operandi.graph.connect level:{level} from:sel:{sel}.selection to:op:{second}.selection"
+        ),
+    );
+    ok(
+        &mut e,
+        &format!(
+            "operandi.graph.connect level:{level} from:falloff:{falloff}.falloff to:op:{second}.falloff"
+        ),
+    );
+    assert_eq!(sel_and_falloffs(&e, id, second), (vec![sel], vec![falloff]));
+    // Wiring it twice into the same array input is refused.
+    let err = refused(
+        &mut e,
+        &format!(
+            "operandi.graph.connect level:{level} from:sel:{sel}.selection to:op:{second}.selection"
+        ),
+    );
+    assert!(err.contains("already wired"), "{err}");
+    // One undo takes one link back.
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(sel_and_falloffs(&e, id, second), (vec![sel], vec![]));
+    ok(
+        &mut e,
+        &format!("operandi.graph.disconnect level:{level} to:op:{second}.selection"),
+    );
+    assert_eq!(sel_and_falloffs(&e, id, second), (vec![], vec![]));
+    // Deleting the reference nodes unlinks them; the items stay (NG-12).
+    ok(
+        &mut e,
+        &format!("operandi.graph.delete level:{level} nodes:{{sel:{sel},falloff:{falloff}}}"),
+    );
+    assert_eq!(sel_and_falloffs(&e, id, first), (vec![], vec![]));
+    assert!(e.scene.selection_items.get(sel).is_some());
+    assert!(e.scene.item(falloff).is_some());
+}

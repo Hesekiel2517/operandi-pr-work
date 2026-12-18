@@ -31,6 +31,22 @@ back to the rig.
 - A step that reads other meshes (a Boolean's driver surface, the meshes
   Merge Meshes takes in) has an input for each, wired from that mesh's
   node above it.
+- A step that works on part of the mesh has a **selection** input, and a
+  step that can be shaped has a **falloff** input. They're wired from the
+  step's selection and falloff items, drawn below it, bottom row first.
+
+### Port types
+
+Every port has a type, shown by its colour and shape, and a wire only
+joins two ports of the same type:
+
+- **mesh**: one mesh. An input marked `[]` (Merge Meshes' `sources`)
+  takes several wires, one mesh each, in order.
+- **curve**: the curves of a linked mesh, for steps that follow a curve
+  (a Spline deformer's `curveItem`). A linked mesh has a `mesh` and a
+  `curve` output.
+- **selection**: which points, edges or polygons a step works on.
+- **falloff**: how strongly a step acts across the mesh.
 
 ## Changing it
 
@@ -39,16 +55,26 @@ back to the rig.
   should go. The step moves in the list too.
 - **Link another mesh:** drag from that mesh's node to the step's input
   (`driver`, `sources`). Drag the wire off into empty space to unlink it.
+- **Share a selection or a falloff:** drag from its node to another
+  step's `selection` or `falloff` input. Both steps now use the same
+  item, as when you link an existing one in the list. Drag the wire off
+  into empty space to unlink it from that step.
 - **Select a step:** click it. Its row is selected in the Mesh Stack
   panel, and the 3D view shows the mesh at that step, as clicking the row
   does. Click Base Mesh to select its row.
-- **Delete:** select a step and press Delete. Deleting a linked mesh's
-  node unlinks it from the steps; the mesh itself stays in the scene.
+- **Delete:** select a step and press Delete. Deleting a linked mesh's,
+  selection's or falloff's node unlinks it from the steps; the item
+  itself stays in the scene.
 - **Go into another mesh:** double-click a linked mesh's node (or the
   go-in mark) to show that mesh's own stack.
 
 A step can't read another step of its own stack: the list couldn't show
 that branch, so the wire is refused. Wire in another mesh item instead.
+A wire between two different types is refused too, and the status line
+says which types they are.
+
+New selections and falloffs are added in the Mesh Stack panel; the graph
+shows them once a step uses them.
 
 The places of the boxes follow the stack order and can't be moved yet.
 

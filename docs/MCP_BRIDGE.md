@@ -905,7 +905,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `mode` (string): set (default), clear, add or remove; or 0 to 3.
   - `item` (string): The op, op:<item>:<op>; default the selected one.
 - **`selop.create`** — Add a selection operation (index.selop.item, selbyrange.selop.item, pattern.selop.item, previous.selop, operandi.selset.selop, or operandi.group.selop for a new, empty selection group) on top of a mesh operation's Selection input, or of a selection group's rows.
-  - `type` (string, required): The selection operation's type.
+  - `type` (string): The selection operation's type; required unless existing is given.
+  - `existing` (integer): Link this selection item, already in the scene, instead of making a new one.
   - `item` (string): The op, op:<item>:<op>; default the selected one.
   - `group` (integer): A selection group's item id: work on that group's rows instead of the op's own.
 - **`selop.edit`** — Change values of, or remove, a mesh operation's selection operation (0 = bottom).

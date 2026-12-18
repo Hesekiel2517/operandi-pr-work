@@ -31,7 +31,7 @@ use crate::node_canvas::view::CanvasView;
 use crate::*;
 use eframe::egui::{Pos2, Rect};
 use operandi_core::nodes::graph_model::PortType;
-use operandi_core::stack_level::{self, MESH, StackGraph, StackNode};
+use operandi_core::stack_level::{self, MESH, StackGraph, StackNode, StackPort, StackWire};
 use std::collections::BTreeSet;
 
 /// A box's width, in page units.
@@ -41,7 +41,8 @@ const HEADER_H: f32 = 24.;
 const ROW_H: f32 = 18.;
 /// From one chain node's left edge to the next one's.
 const STEP_X: f32 = 210.;
-/// How far above the chain linked items sit, one row each.
+/// How far above the chain linked items sit (below it: selection and
+/// falloff items), one row each.
 const LINK_Y: f32 = 90.;
 /// How strongly a step turned off is drawn (NG-286).
 const OFF_TINT: f32 = 0.45;
@@ -69,15 +70,21 @@ impl StackLevel {
     }
 }
 
-/// Where each node sits: chain nodes along a row, linked items above the
-/// first step that reads them.
+/// Where each node sits: chain nodes along a row, linked meshes above the
+/// first step that reads them, selection and falloff items below it.
 fn places(g: &StackGraph) -> Vec<Pos2> {
     let mut chain_x = 0.;
     let mut above: Vec<(f32, u32)> = Vec::new();
+    let mut below: Vec<(f32, u32)> = Vec::new();
     g.nodes
         .iter()
         .map(|n| {
-            if n.role == "item" {
+            if matches!(n.role, "item" | "selection" | "falloff") {
+                let (rows, sign) = if n.role == "item" {
+                    (&mut above, -1.)
+                } else {
+                    (&mut below, 1.)
+                };
                 let reader = g
                     .wires
                     .iter()
@@ -85,9 +92,9 @@ fn places(g: &StackGraph) -> Vec<Pos2> {
                     .and_then(|w| g.nodes.iter().position(|m| m.key == w.to))
                     .unwrap_or(0);
                 let x = reader as f32 * STEP_X - STEP_X * 0.5;
-                let row = above.iter().filter(|(ax, _)| (*ax - x).abs() < 1.).count() as u32;
-                above.push((x, row));
-                Pos2::new(x, -LINK_Y * (row + 1) as f32)
+                let row = rows.iter().filter(|(ax, _)| (*ax - x).abs() < 1.).count() as u32;
+                rows.push((x, row));
+                Pos2::new(x, sign * LINK_Y * (row + 1) as f32)
             } else {
                 let at = Pos2::new(chain_x, 0.);
                 chain_x += STEP_X;
@@ -97,13 +104,17 @@ fn places(g: &StackGraph) -> Vec<Pos2> {
         .collect()
 }
 
-fn port(name: &str, side: Side, row: usize, drag: PortDrag) -> Port {
-    let (colour, shape) = port_look(&PortType::Mesh);
+fn port(p: &StackPort, side: Side, row: usize, drag: PortDrag) -> Port {
+    let (colour, shape) = port_look(&p.ty);
     Port {
-        name: name.to_owned(),
+        name: p.name.clone(),
         side,
         y: HEADER_H + ROW_H * (row as f32 + 0.5),
-        label: Some(name.to_owned()),
+        label: Some(if p.array {
+            format!("{} []", p.name)
+        } else {
+            p.name.clone()
+        }),
         colour,
         shape,
         drag,
@@ -118,31 +129,31 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
         .inputs
         .iter()
         .enumerate()
-        .map(|(i, name)| {
-            // A wired input lifts its wire (to rewire or unlink it).
-            let drag = match g.wires.iter().find(|w| w.to == n.key && &w.to_port == name) {
-                Some(w)
-                    if name == MESH
-                        || g.wires
-                            .iter()
-                            .filter(|v| v.to == n.key && &v.to_port == name)
-                            .count()
-                            == 1 =>
-                {
-                    PortDrag::LiftWire {
-                        from: PortRef::new(&w.from, &w.from_port, Side::Output),
-                    }
-                }
+        .map(|(i, p)| {
+            // A wired input lifts its wire (to rewire or unlink it); an
+            // array input only while it holds one, else it adds a wire.
+            let into: Vec<_> = g
+                .wires
+                .iter()
+                .filter(|w| w.to == n.key && w.to_port == p.name)
+                .collect();
+            let drag = match into.as_slice() {
+                [w] => PortDrag::LiftWire {
+                    from: PortRef::new(&w.from, &w.from_port, Side::Output),
+                },
+                [w, ..] if !p.array => PortDrag::LiftWire {
+                    from: PortRef::new(&w.from, &w.from_port, Side::Output),
+                },
                 _ => PortDrag::StartWire,
             };
-            port(name, Side::Input, i, drag)
+            port(p, Side::Input, i, drag)
         })
         .collect();
     ports.extend(
         n.outputs
             .iter()
             .enumerate()
-            .map(|(i, name)| port(name, Side::Output, i, PortDrag::StartWire)),
+            .map(|(i, p)| port(p, Side::Output, i, PortDrag::StartWire)),
     );
     let rows = n.inputs.len().max(n.outputs.len()).max(1);
     let mut fill = visuals.widgets.noninteractive.bg_fill;
@@ -158,6 +169,7 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
         (None, false) => format!("{} (off)", n.label),
         _ => n.label.clone(),
     };
+    // A linked mesh opens its own stack (NG-153).
     let opens = n.role == "item";
     CanvasBox {
         id: BoxId::new(&n.key),
@@ -211,7 +223,6 @@ pub(crate) fn stack_model(
             )
         })
         .collect();
-    let colour = wire_colour(&PortType::Mesh);
     let wires = g
         .wires
         .iter()
@@ -220,7 +231,7 @@ pub(crate) fn stack_model(
             id: i.to_string(),
             from: PortRef::new(&w.from, &w.from_port, Side::Output),
             to: PortRef::new(&w.to, &w.to_port, Side::Input),
-            colour,
+            colour: wire_colour(&wire_type(g, w)),
             ..Wire::default()
         })
         .collect();
@@ -230,6 +241,13 @@ pub(crate) fn stack_model(
         wires,
         ..CanvasModel::default()
     }
+}
+
+/// The type a wire carries: its source port's.
+fn wire_type(g: &StackGraph, w: &StackWire) -> PortType {
+    g.node(&w.from)
+        .and_then(|n| n.output(&w.from_port))
+        .map_or(PortType::Mesh, |p| p.ty.clone())
 }
 
 /// `node.port`.

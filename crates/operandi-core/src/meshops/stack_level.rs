@@ -10,8 +10,17 @@
 //! - a step that reads other mesh items (Boolean's driver, Merge Meshes'
 //!   sources...) has one more `mesh` input per item field, wired from a
 //!   **linked item** node (`item:<id>`, NG-281);
+//! - a step that picks elements has a `selection` input, and one that can
+//!   be shaped a `falloff` input, each an array (NG-31a) wired from
+//!   **selection item** (`sel:<id>`) and **falloff item** (`falloff:<id>`)
+//!   nodes, bottom row first (NG-283, NG-284; plan 4.2, #1404);
 //! - a step turned off is a disabled node; a failed one is broken, with
 //!   its reason (NG-286, page 05's Failure row).
+//!
+//! Every port is typed (NG-21a): `mesh`, `curve` (its own type, Q1d),
+//! `selection` and `falloff` connect only to the same type. A `mesh` wire
+//! carries one mesh; an input that reads several meshes is a `mesh`
+//! array, one wire per mesh (Q1e, NG-31a).
 //!
 //! Edits become the Mesh Stack's own command lines, so undo, loop checks
 //! and saving work as they do in the list: rewiring the chain moves a
@@ -26,6 +35,7 @@
 use crate::Editor;
 use crate::meshops::mesh_stack::{MeshOp, OpStatus, op_labels};
 use crate::meshops::meshop_types::FieldKind;
+use crate::nodes::graph_model::PortType;
 use serde_json::{Value, json};
 
 type Args = serde_json::Map<String, Value>;
@@ -38,6 +48,15 @@ pub const BASE: &str = "base";
 pub const RESULT: &str = "result";
 /// The main chain's port on every node (NG-280).
 pub const MESH: &str = "mesh";
+/// A linked item's curves (Q1d).
+pub const CURVE: &str = "curve";
+/// A step's Selection input and a selection item's output (NG-283).
+pub const SELECTION: &str = "selection";
+/// A step's Falloffs input and a falloff item's output (NG-284).
+pub const FALLOFF: &str = "falloff";
+/// Item fields whose key starts with this read curves, not a mesh
+/// (*provisional*: the op table doesn't type its item links yet).
+const CURVE_FIELD: &str = "curve";
 
 /// Why a branch inside one stack is refused (NG-281, NG-251).
 const NO_BRANCH: &str = "A step can't read another step of the same Mesh Stack: the list can't show a branch (NG-281). Wire in another mesh item instead";
@@ -74,12 +93,48 @@ pub fn item_key(item: u64) -> String {
     format!("item:{item}")
 }
 
+/// A selection item node's key (selection items have their own ids).
+pub fn sel_key(id: u64) -> String {
+    format!("sel:{id}")
+}
+
+/// A falloff item node's key.
+pub fn falloff_key(id: u64) -> String {
+    format!("falloff:{id}")
+}
+
+/// One port of a stack node: its name, type, and whether it takes
+/// several wires in order (NG-31a).
+#[derive(Clone, Debug, PartialEq)]
+pub struct StackPort {
+    pub name: String,
+    pub ty: PortType,
+    pub array: bool,
+}
+
+impl StackPort {
+    fn one(name: &str, ty: PortType) -> Self {
+        Self {
+            name: name.into(),
+            ty,
+            array: false,
+        }
+    }
+
+    fn many(name: &str, ty: PortType) -> Self {
+        Self {
+            array: true,
+            ..Self::one(name, ty)
+        }
+    }
+}
+
 /// One node of a stack level.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StackNode {
     pub key: String,
     pub label: String,
-    /// `base`, `step`, `result` or `item`.
+    /// `base`, `step`, `result`, `item`, `selection` or `falloff`.
     pub role: &'static str,
     /// A step's op type (`boolean.meshop.item`).
     pub kind: Option<String>,
@@ -89,9 +144,35 @@ pub struct StackNode {
     pub enabled: bool,
     /// A failed step's reason (passed through).
     pub broken: Option<String>,
-    /// Input port names (`mesh`, then one per item field).
-    pub inputs: Vec<String>,
-    pub outputs: Vec<String>,
+    /// Inputs: `mesh`, one per item field, then `selection` and
+    /// `falloff` when the step takes them.
+    pub inputs: Vec<StackPort>,
+    pub outputs: Vec<StackPort>,
+}
+
+impl StackNode {
+    pub fn input(&self, name: &str) -> Option<&StackPort> {
+        self.inputs.iter().find(|p| p.name == name)
+    }
+
+    pub fn output(&self, name: &str) -> Option<&StackPort> {
+        self.outputs.iter().find(|p| p.name == name)
+    }
+
+    /// A reference node (linked mesh, selection or falloff item).
+    fn reference(key: String, label: String, role: &'static str, outputs: Vec<StackPort>) -> Self {
+        Self {
+            key,
+            label,
+            role,
+            kind: None,
+            locked: false,
+            enabled: true,
+            broken: None,
+            inputs: Vec::new(),
+            outputs,
+        }
+    }
 }
 
 /// One wire: `from` node's port into `to` node's port.
@@ -104,7 +185,7 @@ pub struct StackWire {
 }
 
 /// A stack level: nodes in chain order (Base Mesh, steps, Result), then
-/// the linked items.
+/// the linked items, selection items and falloff items.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StackGraph {
     pub item: u64,
@@ -122,8 +203,23 @@ pub fn levels(e: &Editor) -> Vec<(u64, String)> {
         .collect()
 }
 
+/// One item field of a step: its key, its port and the items wired in.
+struct ItemField {
+    port: StackPort,
+    ids: Vec<u64>,
+}
+
+/// The type an item field reads: `curve` for a curve link, else `mesh`.
+fn field_type(key: &str) -> PortType {
+    if key.to_ascii_lowercase().starts_with(CURVE_FIELD) {
+        PortType::Curve
+    } else {
+        PortType::Mesh
+    }
+}
+
 /// A step's item fields: the ones that read another mesh (Item, Items).
-fn item_fields(op: &MeshOp) -> Vec<(String, Vec<u64>)> {
+fn item_fields(op: &MeshOp) -> Vec<ItemField> {
     let Some(def) = op.kind.def() else {
         return Vec::new();
     };
@@ -132,26 +228,34 @@ fn item_fields(op: &MeshOp) -> Vec<(String, Vec<u64>)> {
         .iter()
         .filter_map(|f| {
             let v = &values[f.key.as_ref()];
-            let ids: Vec<u64> = match f.kind {
-                FieldKind::Item => v.as_u64().into_iter().collect(),
-                FieldKind::Items => v.as_array()?.iter().filter_map(Value::as_u64).collect(),
+            let key = f.key.as_ref();
+            let (ids, port): (Vec<u64>, _) = match f.kind {
+                FieldKind::Item => (
+                    v.as_u64().into_iter().collect(),
+                    StackPort::one(key, field_type(key)),
+                ),
+                FieldKind::Items => (
+                    v.as_array()
+                        .map(|a| a.iter().filter_map(Value::as_u64).collect())
+                        .unwrap_or_default(),
+                    StackPort::many(key, field_type(key)),
+                ),
                 _ => return None,
             };
-            Some((
-                f.key.as_ref().to_owned(),
-                ids.into_iter().filter(|&id| id != 0).collect(),
-            ))
+            Some(ItemField {
+                port,
+                ids: ids.into_iter().filter(|&id| id != 0).collect(),
+            })
         })
         .collect()
 }
 
-fn chain_node(
-    key: &str,
-    label: &str,
-    role: &'static str,
-    inputs: &[&str],
-    outputs: &[&str],
-) -> StackNode {
+fn chain_node(key: &str, label: &str, role: &'static str, input: bool, output: bool) -> StackNode {
+    let mesh = |on: bool| {
+        on.then(|| StackPort::one(MESH, PortType::Mesh))
+            .into_iter()
+            .collect()
+    };
     StackNode {
         key: key.into(),
         label: label.into(),
@@ -160,8 +264,8 @@ fn chain_node(
         locked: true,
         enabled: true,
         broken: None,
-        inputs: inputs.iter().map(|s| (*s).to_owned()).collect(),
-        outputs: outputs.iter().map(|s| (*s).to_owned()).collect(),
+        inputs: mesh(input),
+        outputs: mesh(output),
     }
 }
 
@@ -183,27 +287,12 @@ pub fn build(e: &Editor, item: u64) -> Result<StackGraph, String> {
         ..Default::default()
     };
     g.nodes
-        .push(chain_node(BASE, "Base Mesh", "base", &[], &[MESH]));
-    let mut linked: Vec<u64> = Vec::new();
+        .push(chain_node(BASE, "Base Mesh", "base", false, true));
+    let mut refs = Refs::default();
     let mut previous = BASE.to_owned();
     for (i, op) in stack.ops.iter().enumerate() {
         let key = op_key(op.id);
-        let fields = item_fields(op);
-        let mut inputs = vec![MESH.to_owned()];
-        for (field, ids) in &fields {
-            inputs.push(field.clone());
-            for id in ids {
-                if !linked.contains(id) {
-                    linked.push(*id);
-                }
-                g.wires.push(StackWire {
-                    from: item_key(*id),
-                    from_port: MESH.into(),
-                    to: key.clone(),
-                    to_port: field.clone(),
-                });
-            }
-        }
+        let inputs = step_inputs(&mut g, &mut refs, op, &key);
         g.nodes.push(StackNode {
             key: key.clone(),
             label: labels[i].clone(),
@@ -216,32 +305,130 @@ pub fn build(e: &Editor, item: u64) -> Result<StackGraph, String> {
                 _ => None,
             },
             inputs,
-            outputs: vec![MESH.into()],
+            outputs: vec![StackPort::one(MESH, PortType::Mesh)],
         });
         g.wires.push(chain_wire(&previous, &key));
         previous = key;
     }
     g.nodes
-        .push(chain_node(RESULT, "Result", "result", &[MESH], &[]));
+        .push(chain_node(RESULT, "Result", "result", true, false));
     g.wires.push(chain_wire(&previous, RESULT));
-    for id in linked {
-        let label = e
-            .scene
-            .item(id)
-            .map_or(format!("Item {id} (missing)"), |i| i.name.clone());
-        g.nodes.push(StackNode {
-            key: item_key(id),
-            label,
-            role: "item",
-            kind: None,
-            locked: false,
-            enabled: true,
-            broken: None,
-            inputs: Vec::new(),
-            outputs: vec![MESH.into()],
-        });
-    }
+    refs.add_nodes(e, &mut g);
     Ok(g)
+}
+
+/// The reference nodes a level needs, in first-use order.
+#[derive(Default)]
+struct Refs {
+    items: Vec<u64>,
+    selections: Vec<u64>,
+    falloffs: Vec<u64>,
+}
+
+fn note(list: &mut Vec<u64>, id: u64) {
+    if !list.contains(&id) {
+        list.push(id);
+    }
+}
+
+impl Refs {
+    fn add_nodes(self, e: &Editor, g: &mut StackGraph) {
+        for id in self.items {
+            g.nodes.push(item_node(e, id));
+        }
+        for id in self.selections {
+            g.nodes.push(selection_node(e, id));
+        }
+        for id in self.falloffs {
+            g.nodes.push(falloff_node(e, id));
+        }
+    }
+}
+
+/// A linked mesh item: its result as a `mesh`, its curves as a `curve`.
+fn item_node(e: &Editor, id: u64) -> StackNode {
+    let label = e
+        .scene
+        .item(id)
+        .map_or(format!("Item {id} (missing)"), |i| i.name.clone());
+    StackNode::reference(
+        item_key(id),
+        label,
+        "item",
+        vec![
+            StackPort::one(MESH, PortType::Mesh),
+            StackPort::one(CURVE, PortType::Curve),
+        ],
+    )
+}
+
+fn selection_node(e: &Editor, id: u64) -> StackNode {
+    let label = e
+        .scene
+        .selection_items
+        .get(id)
+        .map_or(format!("Selection {id} (missing)"), |s| s.name.clone());
+    StackNode::reference(
+        sel_key(id),
+        label,
+        "selection",
+        vec![StackPort::one(SELECTION, PortType::Selection)],
+    )
+}
+
+fn falloff_node(e: &Editor, id: u64) -> StackNode {
+    let label = e
+        .scene
+        .item(id)
+        .map_or(format!("Falloff {id} (missing)"), |i| i.name.clone());
+    StackNode::reference(
+        falloff_key(id),
+        label,
+        "falloff",
+        vec![StackPort::one(FALLOFF, PortType::Falloff)],
+    )
+}
+
+/// Step `op`'s inputs, with the wires into its item, selection and
+/// falloff inputs.
+fn step_inputs(g: &mut StackGraph, refs: &mut Refs, op: &MeshOp, key: &str) -> Vec<StackPort> {
+    let mut inputs = vec![StackPort::one(MESH, PortType::Mesh)];
+    let mut wire = |from: String, from_port: &str, to_port: &str| {
+        g.wires.push(StackWire {
+            from,
+            from_port: from_port.into(),
+            to: key.into(),
+            to_port: to_port.into(),
+        });
+    };
+    for field in item_fields(op) {
+        let from_port = if field.port.ty == PortType::Curve {
+            CURVE
+        } else {
+            MESH
+        };
+        for id in &field.ids {
+            note(&mut refs.items, *id);
+            wire(item_key(*id), from_port, &field.port.name);
+        }
+        inputs.push(field.port);
+    }
+    if op.kind.takes_selection() {
+        // Bottom row first, as the list keeps them (MSS-11).
+        for link in op.selection.iter().filter(|l| l.item != 0) {
+            note(&mut refs.selections, link.item);
+            wire(sel_key(link.item), SELECTION, SELECTION);
+        }
+        inputs.push(StackPort::many(SELECTION, PortType::Selection));
+    }
+    if op.kind.def().is_some_and(|d| d.takes_falloffs()) {
+        for link in &op.falloffs {
+            note(&mut refs.falloffs, link.falloff);
+            wire(falloff_key(link.falloff), FALLOFF, FALLOFF);
+        }
+        inputs.push(StackPort::many(FALLOFF, PortType::Falloff));
+    }
+    inputs
 }
 
 fn chain_wire(from: &str, to: &str) -> StackWire {
@@ -254,33 +441,30 @@ fn chain_wire(from: &str, to: &str) -> StackWire {
 }
 
 impl StackGraph {
-    /// With a linked item node for each `item:<id>` port in `ends` that
-    /// isn't linked yet, so a wire can bring that item in (NG-281).
+    /// With a reference node for each `item:<id>`, `sel:<id>` or
+    /// `falloff:<id>` end that isn't on the level yet, so a wire can bring
+    /// it in (NG-281, NG-283, NG-284).
     pub fn with_item_ends(mut self, e: &Editor, ends: &[&str]) -> Self {
         for end in ends {
             let node = end.rsplit_once('.').map_or(*end, |(n, _)| n);
-            let Some(id) = node
-                .strip_prefix("item:")
-                .and_then(|i| i.parse::<u64>().ok())
-            else {
-                continue;
-            };
             if self.node(node).is_some() {
                 continue;
             }
-            if let Some(it) = e.scene.item(id) {
-                self.nodes.push(StackNode {
-                    key: node.to_owned(),
-                    label: it.name.clone(),
-                    role: "item",
-                    kind: None,
-                    locked: false,
-                    enabled: true,
-                    broken: None,
-                    inputs: Vec::new(),
-                    outputs: vec![MESH.into()],
-                });
-            }
+            let Some((kind, id)) = node
+                .split_once(':')
+                .and_then(|(k, i)| Some((k, i.parse::<u64>().ok()?)))
+            else {
+                continue;
+            };
+            let added = match kind {
+                "item" if e.scene.item(id).is_some() => item_node(e, id),
+                "sel" if e.scene.selection_items.get(id).is_some() => selection_node(e, id),
+                "falloff" if e.scene.item(id).is_some_and(|i| i.is_falloff()) => {
+                    falloff_node(e, id)
+                }
+                _ => continue,
+            };
+            self.nodes.push(added);
         }
         self
     }
@@ -289,17 +473,25 @@ impl StackGraph {
         self.nodes.iter().find(|n| n.key == key)
     }
 
+    /// The wires into `node`'s input `port`, in order.
+    fn into(&self, node: &str, port: &str) -> Vec<&StackWire> {
+        self.wires
+            .iter()
+            .filter(|w| w.to == node && w.to_port == port)
+            .collect()
+    }
+
     /// The level as `operandi.graph.query` answers it.
     pub fn to_json(&self) -> Value {
+        let ports = |list: &[StackPort]| -> Vec<Value> {
+            list.iter()
+                .map(|p| json!({ "name": p.name, "type": p.ty.name(), "array": p.array }))
+                .collect()
+        };
         let nodes: Vec<Value> = self
             .nodes
             .iter()
             .map(|n| {
-                let ports = |list: &[String]| -> Vec<Value> {
-                    list.iter()
-                        .map(|p| json!({ "name": p, "type": MESH }))
-                        .collect()
-                };
                 json!({
                     "key": n.key,
                     "label": n.label,
@@ -330,9 +522,14 @@ fn port(text: &str) -> Result<(String, String), String> {
         .ok_or(format!("Write a port as node.port, not {text}"))
 }
 
+/// The id in `<prefix>:<id>`.
+fn key_id(key: &str, prefix: &str) -> Option<u64> {
+    key.strip_prefix(prefix)?.strip_prefix(':')?.parse().ok()
+}
+
 /// The step id in `op:<id>`.
 fn op_id(key: &str) -> Option<u64> {
-    key.strip_prefix("op:")?.parse().ok()
+    key_id(key, "op")
 }
 
 /// A step's line target, `op:<item>:<op>`.
@@ -340,9 +537,11 @@ fn op_ref(item: u64, op: u64) -> String {
     format!("op:{item}:{op}")
 }
 
+type Edit = Result<(String, Vec<String>), String>;
+
 /// What wiring `from` into `to` on the stack level does: the label and
 /// command lines of one undo step, or why it's refused.
-pub fn connect(g: &StackGraph, from: &str, to: &str) -> Result<(String, Vec<String>), String> {
+pub fn connect(g: &StackGraph, from: &str, to: &str) -> Edit {
     let (from_node, from_port) = port(from)?;
     let (to_node, to_port) = port(to)?;
     let source = g
@@ -351,34 +550,69 @@ pub fn connect(g: &StackGraph, from: &str, to: &str) -> Result<(String, Vec<Stri
     let target = g
         .node(&to_node)
         .ok_or(format!("No node {to_node} on {}", address(g.item)))?;
-    if !source.outputs.contains(&from_port) {
-        return Err(format!("{from_node} has no output {from_port}"));
-    }
-    if !target.inputs.contains(&to_port) {
-        return Err(format!("{to_node} has no input {to_port}"));
-    }
+    let out = source
+        .output(&from_port)
+        .ok_or(format!("{from_node} has no output {from_port}"))?;
+    let input = target
+        .input(&to_port)
+        .ok_or(format!("{to_node} has no input {to_port}"))?;
     if from_node == to_node {
         return Err("A node can't feed itself".into());
     }
-    if to_port == MESH {
-        return reorder(g, source, target);
+    // Data types connect only to the same type (NG-21a).
+    if out.ty != input.ty {
+        return Err(format!(
+            "{} gives a {} and {}'s {} takes a {}: they don't connect",
+            source.label,
+            out.ty.name(),
+            target.label,
+            input.name,
+            input.ty.name()
+        ));
     }
-    // An item field: only another mesh item may feed it (NG-281).
-    let Some(linked) = from_node
-        .strip_prefix("item:")
-        .and_then(|i| i.parse::<u64>().ok())
-    else {
-        return Err(NO_BRANCH.into());
-    };
-    link(g, linked, target, &to_port, true)
+    if input.array
+        && g.into(&to_node, &to_port)
+            .iter()
+            .any(|w| w.from == from_node)
+    {
+        return Err(format!(
+            "{} is already wired into {}'s {}",
+            source.label, target.label, input.name
+        ));
+    }
+    let op = op_id(&to_node);
+    match (to_port.as_str(), op) {
+        (MESH, _) => reorder(g, source, target),
+        (SELECTION, Some(op)) => {
+            let id = key_id(&from_node, "sel").ok_or(NO_BRANCH)?;
+            Ok((
+                "Link Selection".into(),
+                vec![format!(
+                    "selop.create existing:{id} item:{}",
+                    op_ref(g.item, op)
+                )],
+            ))
+        }
+        (FALLOFF, Some(op)) => {
+            let id = key_id(&from_node, "falloff").ok_or(NO_BRANCH)?;
+            Ok((
+                "Link Falloff".into(),
+                vec![format!(
+                    "meshop.falloffLink falloff:{id} op:{}",
+                    op_ref(g.item, op)
+                )],
+            ))
+        }
+        // An item field: only another mesh item may feed it (NG-281).
+        _ => {
+            let linked = key_id(&from_node, "item").ok_or(NO_BRANCH)?;
+            link(g, linked, target, &to_port)
+        }
+    }
 }
 
 /// Rewiring the main chain moves a step (NG-280).
-fn reorder(
-    g: &StackGraph,
-    source: &StackNode,
-    target: &StackNode,
-) -> Result<(String, Vec<String>), String> {
+fn reorder(g: &StackGraph, source: &StackNode, target: &StackNode) -> Edit {
     let steps: Vec<u64> = g.nodes.iter().filter_map(|n| op_id(&n.key)).collect();
     let line = |op: u64, position: usize| {
         format!(
@@ -423,24 +657,10 @@ fn wired(g: &StackGraph, target: &StackNode, field: &str) -> Vec<u64> {
         .collect()
 }
 
-/// Whether step `target`'s item field `field` keeps a list (Items) rather
-/// than one item (Item).
-fn field_is_list(target: &StackNode, field: &str) -> bool {
-    target
-        .kind
-        .as_deref()
-        .and_then(crate::meshops::meshop_types::op_def)
-        .is_some_and(|def| {
-            def.fields()
-                .iter()
-                .any(|f| f.key.as_ref() == field && f.kind == FieldKind::Items)
-        })
-}
-
 /// The line that sets step `target`'s item field to `ids`.
 fn field_line(g: &StackGraph, target: &StackNode, field: &str, ids: &[u64]) -> String {
     let op = op_id(&target.key).expect("a step");
-    let value = if field_is_list(target, field) {
+    let value = if target.input(field).is_some_and(|p| p.array) {
         // Quoted, so the line keeps the list as one JSON value.
         format!("\"{}\"", serde_json::to_string(ids).expect("ids"))
     } else {
@@ -452,40 +672,26 @@ fn field_line(g: &StackGraph, target: &StackNode, field: &str, ids: &[u64]) -> S
     )
 }
 
-/// Set (or clear) linked item `linked` on step `target`'s item field.
-fn link(
-    g: &StackGraph,
-    linked: u64,
-    target: &StackNode,
-    field: &str,
-    on: bool,
-) -> Result<(String, Vec<String>), String> {
+/// Add linked item `linked` to step `target`'s item field.
+fn link(g: &StackGraph, linked: u64, target: &StackNode, field: &str) -> Edit {
     if op_id(&target.key).is_none() {
         return Err(format!("{} has no item inputs", target.label));
     }
-    if linked == g.item && on {
+    if linked == g.item {
         return Err("A Mesh Stack can't read its own item".into());
     }
     let mut ids = wired(g, target, field);
     ids.retain(|&id| id != linked);
-    if on {
-        ids.push(linked);
-    }
-    let label = if on {
-        "Link Mesh Item"
-    } else {
-        "Unlink Mesh Item"
-    };
-    Ok((label.into(), vec![field_line(g, target, field, &ids)]))
+    ids.push(linked);
+    Ok((
+        "Link Mesh Item".into(),
+        vec![field_line(g, target, field, &ids)],
+    ))
 }
 
 /// What taking the wire into `to` away does; `from` picks one when the
-/// input takes several (Merge Meshes' sources).
-pub fn disconnect(
-    g: &StackGraph,
-    from: Option<&str>,
-    to: &str,
-) -> Result<(String, Vec<String>), String> {
+/// input takes several (Merge Meshes' sources, a step's selections).
+pub fn disconnect(g: &StackGraph, from: Option<&str>, to: &str) -> Edit {
     let (to_node, to_port) = port(to)?;
     let target = g
         .node(&to_node)
@@ -493,37 +699,64 @@ pub fn disconnect(
     if to_port == MESH {
         return Err(CHAIN_STAYS.into());
     }
-    let into: Vec<&StackWire> = g
-        .wires
-        .iter()
-        .filter(|w| w.to == to_node && w.to_port == to_port)
-        .collect();
+    let into = g.into(&to_node, &to_port);
     let from_node = match from {
         Some(f) => port(f)?.0,
         None if into.len() == 1 => into[0].from.clone(),
         None if into.is_empty() => return Err(format!("Nothing is wired into {to}")),
         None => return Err(format!("{to} takes several wires: give from to pick one")),
     };
-    let from = format!("{from_node}.{MESH}");
-    let linked = from_node
-        .strip_prefix("item:")
-        .and_then(|i| i.parse::<u64>().ok())
-        .filter(|_| {
-            g.wires
-                .iter()
-                .any(|w| w.from == from_node && w.to == to_node && w.to_port == to_port)
-        })
-        .ok_or(format!("No wire from {from} to {to}"))?;
-    link(g, linked, target, &to_port, false)
+    let index = into
+        .iter()
+        .position(|w| w.from == from_node)
+        .ok_or(format!("No wire from {from_node} to {to}"))?;
+    let line = unlink(g, target, &to_port, &from_node, index)?;
+    let label = match to_port.as_str() {
+        SELECTION => "Unlink Selection",
+        FALLOFF => "Unlink Falloff",
+        _ => "Unlink Mesh Item",
+    };
+    Ok((label.into(), vec![line]))
+}
+
+/// The line that takes the `index`th wire, from `from_node`, out of
+/// step `target`'s input `input` (bottom = 0).
+fn unlink(
+    g: &StackGraph,
+    target: &StackNode,
+    input: &str,
+    from_node: &str,
+    index: usize,
+) -> Result<String, String> {
+    let op = op_id(&target.key).ok_or(format!("{} has no inputs to unlink", target.label))?;
+    match input {
+        SELECTION => Ok(format!(
+            "selop.edit item:{} index:{index} remove:true",
+            op_ref(g.item, op)
+        )),
+        FALLOFF => {
+            let id = key_id(from_node, "falloff").ok_or(format!("{from_node} isn't a falloff"))?;
+            Ok(format!(
+                "meshop.falloffUnlink falloff:{id} op:{}",
+                op_ref(g.item, op)
+            ))
+        }
+        _ => {
+            let id = key_id(from_node, "item").ok_or(format!("{from_node} isn't an item"))?;
+            let mut ids = wired(g, target, input);
+            ids.retain(|&i| i != id);
+            Ok(field_line(g, target, input, &ids))
+        }
+    }
 }
 
 /// What deleting nodes `keys` does: steps are deleted from the stack;
-/// Base Mesh and Result are locked; a linked item is unlinked from every
-/// step that reads it (deleting a reference node never deletes the item,
-/// NG-12).
-pub fn delete(g: &StackGraph, keys: &[String]) -> Result<(String, Vec<String>), String> {
+/// Base Mesh and Result are locked; a reference node (linked mesh,
+/// selection or falloff item) is unlinked from every step that reads it,
+/// and the item itself stays (NG-12).
+pub fn delete(g: &StackGraph, keys: &[String]) -> Edit {
     let mut steps = Vec::new();
-    let mut items = Vec::new();
+    let mut refs: Vec<&str> = Vec::new();
     for key in keys {
         let node = g
             .node(key)
@@ -533,25 +766,17 @@ pub fn delete(g: &StackGraph, keys: &[String]) -> Result<(String, Vec<String>), 
                 return Err(format!("{} is locked: it's the stack's own", node.label));
             }
             "step" => steps.push(op_id(key).expect("a step")),
-            _ => items.push(key.as_str()),
+            _ => refs.push(key.as_str()),
         }
     }
     let mut lines = Vec::new();
-    // Unlinked first, from the steps that stay, one line per field.
+    // Unlinked first, from the steps that stay.
     for target in g.nodes.iter().filter(|n| n.role == "step") {
         if steps.contains(&op_id(&target.key).expect("a step")) {
             continue;
         }
-        for field in target.inputs.iter().filter(|p| *p != MESH) {
-            let before = wired(g, target, field);
-            let after: Vec<u64> = before
-                .iter()
-                .copied()
-                .filter(|id| !items.contains(&item_key(*id).as_str()))
-                .collect();
-            if after != before {
-                lines.push(field_line(g, target, field, &after));
-            }
+        for input in target.inputs.iter().filter(|p| p.name != MESH) {
+            lines.extend(unlink_refs(g, target, &input.name, &refs)?);
         }
     }
     lines.extend(
@@ -560,4 +785,34 @@ pub fn delete(g: &StackGraph, keys: &[String]) -> Result<(String, Vec<String>), 
             .map(|op| format!("item.delete item:{}", op_ref(g.item, *op))),
     );
     Ok(("Delete Mesh Operations".into(), lines))
+}
+
+/// The lines that take every wire from `refs` out of `target`'s input.
+fn unlink_refs(
+    g: &StackGraph,
+    target: &StackNode,
+    input: &str,
+    refs: &[&str],
+) -> Result<Vec<String>, String> {
+    let into = g.into(&target.key, input);
+    let gone: Vec<usize> = (0..into.len())
+        .filter(|&i| refs.contains(&into[i].from.as_str()))
+        .collect();
+    if gone.is_empty() {
+        return Ok(Vec::new());
+    }
+    if input != SELECTION && input != FALLOFF {
+        // One line for the whole item field.
+        let after: Vec<u64> = into
+            .iter()
+            .filter(|w| !refs.contains(&w.from.as_str()))
+            .filter_map(|w| key_id(&w.from, "item"))
+            .collect();
+        return Ok(vec![field_line(g, target, input, &after)]);
+    }
+    // Top row first, so the lower rows' indices still hold.
+    gone.iter()
+        .rev()
+        .map(|&i| unlink(g, target, input, &into[i].from, i))
+        .collect()
 }
