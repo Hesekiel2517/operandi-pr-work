@@ -5,7 +5,7 @@
 //! other scenes' items under theirs. This file only builds rows and turns
 //! the list's events into the same commands as before.
 use crate::app_menu::{Action, Entry, action_line, line_action};
-use crate::controls::item_icons::{has_stack, row_icon};
+use crate::render::item_icons::{has_stack, row_icon};
 use crate::tree_list::{
     self, Badge, Cell, ClickHow, Column, DropAt, Heading, NameStyle, RowIcon, Selected, TreeEvent,
     TreeHooks, TreeRow, TreeSpec,

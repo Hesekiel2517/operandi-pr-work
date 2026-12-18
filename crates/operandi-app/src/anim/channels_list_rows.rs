@@ -97,7 +97,7 @@ pub(crate) fn type_name(scene: &Scene, id: u64) -> String {
 /// The type icon for item `id`'s node and type group (CHL-142, ICONS.md).
 pub(crate) fn type_icon(scene: &Scene, id: u64) -> RowIcon {
     match scene.item(id) {
-        Some(item) => crate::controls::item_icons::row_icon(item),
+        Some(item) => crate::render::item_icons::row_icon(item),
         None => RowIcon::None,
     }
 }

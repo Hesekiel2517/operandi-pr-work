@@ -11,7 +11,6 @@ pub(crate) mod colour_presets;
 pub(crate) mod detents;
 pub(crate) mod field_edit;
 pub(crate) mod icons;
-pub(crate) mod item_icons;
 pub(crate) mod log_ring;
 #[cfg(test)]
 pub(crate) mod number_field_tests;
