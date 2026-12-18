@@ -292,7 +292,7 @@ pub(crate) fn point_draws(
                 step: shown.step,
                 radius: shown.radius,
                 screen_radius: [MIN_BALL, MAX_BALL],
-                ball: shown.ball,
+                colors: [shown.ball.rim, shown.ball.body, shown.ball.light],
             }),
         })
 }

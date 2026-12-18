@@ -30,7 +30,8 @@ pub struct Payload {
     pub radius: f64,
     /// The smallest and largest radius on screen, points.
     pub screen_radius: [f32; 2],
-    pub ball: crate::physics_particle_ui::Ball,
+    /// The ball's rim, body and highlight.
+    pub colors: [egui::Color32; 3],
 }
 
 /// One item's points on the graphics card.
@@ -166,11 +167,12 @@ fn params_bytes(p: &Payload) -> Vec<u8> {
             .to_vec()
     };
     let [smallest, largest] = p.screen_radius;
+    let [rim, body, light] = p.colors.map(color);
     [
         vec![p.radius as f32, smallest, largest, 0.0],
-        color(p.ball.rim),
-        color(p.ball.body),
-        color(p.ball.light),
+        rim,
+        body,
+        light,
     ]
     .concat()
     .iter()
