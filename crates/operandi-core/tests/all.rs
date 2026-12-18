@@ -635,6 +635,8 @@ mod make_polygon_symmetry;
 mod make_split_clean_spec;
 #[path = "material_distance_fields.rs"]
 mod material_distance_fields;
+#[path = "material_graph.rs"]
+mod material_graph;
 #[path = "material_graphs_saved.rs"]
 mod material_graphs_saved;
 #[path = "material_rename.rs"]

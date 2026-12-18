@@ -197,10 +197,18 @@
   frame 1: Delete(["Multiply"])
   keys left (false, false)
   selected Some("Multiply"), pan (40.000, 40.000), zoom 1.0000
-## Backspace hides the selected box
+## Backspace deletes the selected box too (NG-200)
+  frame 0: -
+  frame 1: Delete(["Multiply"])
+  keys left (false, false)
+  selected Some("Multiply"), pan (40.000, 40.000), zoom 1.0000
+## Shift+Delete takes the selected box off the page (NG-201)
+  frame 0: -
+  frame 1: RemoveFromPage(["Multiply"])
+  selected Some("Multiply"), pan (40.000, 40.000), zoom 1.0000
+## H hides the selected box (NG-202)
   frame 0: -
   frame 1: Hide(["Multiply"])
-  keys left (false, false)
   selected Some("Multiply"), pan (40.000, 40.000), zoom 1.0000
 ## Delete with nothing selected is still taken (D5)
   frame 0: -

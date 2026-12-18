@@ -166,7 +166,7 @@ pub(crate) fn board_canvas(
     }
     out.append(&mut cell_actions);
     keys(ui, &style, &shown, &w.board, out);
-    board_menu(&shown.response, board, tree, &w.board, out);
+    board_menu(&shown.response, board, tree, group, &w.board, out);
 }
 
 /// The layer a box goes into as a level (NG-81, One Schematic 5A): a Node
@@ -439,17 +439,30 @@ fn output_port(b: &NodeBox, k: usize, name: &str) -> Port {
 }
 
 /// A wire per link between boxes that exist, and a stub at the shown end
-/// of each link to a hidden box (named by the hidden box).
-fn board_wires(board: &Board) -> (Vec<Wire>, Vec<Stub>) {
+/// of each link to a hidden box or to a box taken off the page (named by
+/// that box; NE-07, NG-201).
+pub(crate) fn board_wires(board: &Board) -> (Vec<Wire>, Vec<Stub>) {
     let hidden = |name: &str| board.get(name).map(|b| b.hidden);
     let mut wires = Vec::new();
     let mut stubs = Vec::new();
     for (i, l) in board.links.iter().enumerate() {
-        let (Some(from_hidden), Some(to_hidden)) = (hidden(&l.from), hidden(&l.to)) else {
-            continue;
-        };
         let from = PortRef::new(l.from.clone(), l.output.clone(), Side::Output);
         let to = PortRef::new(l.to.clone(), l.input.clone(), Side::Input);
+        let (Some(from_hidden), Some(to_hidden)) = (hidden(&l.from), hidden(&l.to)) else {
+            // One end is off the page: a stub on the end that's shown.
+            match (hidden(&l.from), hidden(&l.to)) {
+                (None, Some(false)) => stubs.push(Stub {
+                    id: l.from.clone(),
+                    at: to,
+                }),
+                (Some(false), None) => stubs.push(Stub {
+                    id: l.to.clone(),
+                    at: from,
+                }),
+                _ => {}
+            }
+            continue;
+        };
         match (from_hidden, to_hidden) {
             (true, false) => stubs.push(Stub {
                 id: l.from.clone(),
@@ -529,7 +542,14 @@ fn act_on_events(
             CanvasEvent::Clicked(hits) => state.selected = hits.node.as_ref().map(|n| n.0.clone()),
             CanvasEvent::DoubleClicked(hits) => {
                 if let Some(name) = &hits.stub {
-                    out.push(BoardAction::Edit(NodeEdit::Show(vec![name.clone()])));
+                    // A hidden box shows again; one taken off the page
+                    // comes back onto it (NG-201, NG-202).
+                    let edit = if board.get(name).is_some() {
+                        NodeEdit::Show(vec![name.clone()])
+                    } else {
+                        NodeEdit::AddToPage(vec![name.clone()])
+                    };
+                    out.push(BoardAction::Edit(edit));
                 }
             }
             // The canvas reports this only for boxes that open a level.
@@ -585,7 +605,8 @@ fn wire_action(
     }
 }
 
-/// Delete deletes and Backspace hides the selected box (NE-12), taken
+/// Delete and Backspace delete the selected box, Shift+Delete takes it off
+/// the page and H hides it (NG-200..202, NG-240; NE-12), taken
 /// after the value cells so a field being typed in keeps its keys. The
 /// pointer picks who gets them (MN-08.2): over a 3D view they delete its
 /// selection, even while the board keeps keyboard focus.
@@ -603,14 +624,16 @@ fn keys(
     {
         return;
     }
-    let (delete, hide) = ui.input_mut(|i| {
-        (
-            i.consume_key(Modifiers::NONE, Key::Delete),
-            i.consume_key(Modifiers::NONE, Key::Backspace),
-        )
+    let (remove, delete, hide) = ui.input_mut(|i| {
+        let remove = i.consume_key(Modifiers::SHIFT, Key::Delete);
+        let delete = i.consume_key(Modifiers::NONE, Key::Delete)
+            | i.consume_key(Modifiers::NONE, Key::Backspace);
+        (remove, delete, i.consume_key(Modifiers::NONE, Key::H))
     });
     if let Some(name) = state.selected.clone() {
-        if delete {
+        if remove {
+            out.push(BoardAction::Edit(NodeEdit::RemoveFromPage(vec![name])));
+        } else if delete {
             out.push(BoardAction::Edit(NodeEdit::Delete(vec![name])));
         } else if hide {
             out.push(BoardAction::Edit(NodeEdit::Hide(vec![name])));

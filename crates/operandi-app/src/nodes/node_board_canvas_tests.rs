@@ -394,6 +394,16 @@ fn key(key: Key) -> Event {
     }
 }
 
+fn shift_key(key: Key) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::SHIFT,
+    }
+}
+
 /// What a script recorded: one line per frame that produced actions, then
 /// the end state.
 struct Log(Vec<String>);
@@ -650,11 +660,24 @@ fn scripts() -> Vec<(&'static str, Script)> {
                 l.0.push(format!("  keys left {:?}", r.keys_left));
             },
         ),
-        ("Backspace hides the selected box", |r, l| {
+        ("Backspace deletes the selected box too (NG-200)", |r, l| {
             r.w.board.selected = Some("Multiply".into());
             l.frame(r, vec![Event::PointerMoved(EMPTY)]);
             l.frame(r, vec![key(Key::Backspace)]);
             l.0.push(format!("  keys left {:?}", r.keys_left));
+        }),
+        (
+            "Shift+Delete takes the selected box off the page (NG-201)",
+            |r, l| {
+                r.w.board.selected = Some("Multiply".into());
+                l.frame(r, vec![Event::PointerMoved(EMPTY)]);
+                l.frame(r, vec![shift_key(Key::Delete)]);
+            },
+        ),
+        ("H hides the selected box (NG-202)", |r, l| {
+            r.w.board.selected = Some("Multiply".into());
+            l.frame(r, vec![Event::PointerMoved(EMPTY)]);
+            l.frame(r, vec![key(Key::H)]);
         }),
         (
             "Delete with nothing selected is still taken (D5)",
@@ -851,4 +874,36 @@ fn a_box_above_covers_the_value_cells_below() {
         cell < upper,
         "the layer's value cell (shape {cell}) is drawn after the box above it (shape {upper})"
     );
+}
+
+/// NG-201: a box taken off the page draws no wire; the box left behind
+/// shows a stub named after it, and double-clicking that stub puts it back.
+#[test]
+fn ng201_a_box_off_the_page_leaves_a_stub() {
+    use operandi_core::node_view_board::{Board, Link, NodeBox, Role};
+    let shown = NodeBox {
+        name: "layer:4".into(),
+        title: "Base Material".into(),
+        role: Role::Layer(4),
+        inputs: Vec::new(),
+        outputs: vec!["out".into()],
+        locked: false,
+        dimmed: false,
+        hidden: false,
+        at: None,
+    };
+    let board = Board {
+        boxes: vec![shown],
+        links: vec![Link {
+            from: "Noise".into(),
+            output: "out".into(),
+            to: "layer:4".into(),
+            input: "diffuse_color".into(),
+            locked: false,
+        }],
+    };
+    let (wires, stubs) = crate::nodes::node_board_canvas::board_wires(&board);
+    assert!(wires.is_empty());
+    assert_eq!(stubs.len(), 1);
+    assert_eq!(stubs[0].id, "Noise");
 }

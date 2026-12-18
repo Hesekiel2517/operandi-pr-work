@@ -58,6 +58,11 @@ pub struct GroupNodes {
     /// Boxes hidden in the view only (NE-07).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub hidden: BTreeSet<String>,
+    /// Boxes taken off the board's page (NG-201, #1398): not drawn, their
+    /// wires kept and shown as stubs; Add to Page brings them back. Native
+    /// version 150.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub removed: BTreeSet<String>,
 }
 impl GroupNodes {
     pub fn is_empty(&self) -> bool {
@@ -65,6 +70,7 @@ impl GroupNodes {
             && self.wires.is_empty()
             && self.places.is_empty()
             && self.hidden.is_empty()
+            && self.removed.is_empty()
     }
     pub fn node(&self, name: &str) -> Option<&FreeNode> {
         self.free.iter().find(|n| n.name == name)
@@ -431,6 +437,9 @@ pub enum NodeEdit {
     Hide(Vec<String>),
     Show(Vec<String>),
     ShowAll,
+    /// NG-201: take boxes off the page (their wires stay), or put them back.
+    RemoveFromPage(Vec<String>),
+    AddToPage(Vec<String>),
 }
 
 /// What [`ShaderTree::edit_nodes`] did, for the undo name and folding.
@@ -581,6 +590,8 @@ impl ShaderTree {
             NodeEdit::Hide(names) => self.hide_boxes(group, &mut g, names)?,
             NodeEdit::Show(names) => show_boxes(&mut g, names),
             NodeEdit::ShowAll => show_all_boxes(&mut g)?,
+            NodeEdit::RemoveFromPage(names) => self.remove_from_page(group, &mut g, names)?,
+            NodeEdit::AddToPage(names) => add_to_page(&mut g, names)?,
         };
         if g.is_empty() {
             self.node_views.remove(&group);
@@ -627,6 +638,7 @@ impl ShaderTree {
                 });
                 g.places.remove(name);
                 g.hidden.remove(name);
+                g.removed.remove(name);
                 deleted.push(name.clone());
             } else {
                 return Err(format!("No node named {name}"));
@@ -705,6 +717,34 @@ impl ShaderTree {
         Ok("Hide Node".into())
     }
 
+    /// [`NodeEdit::RemoveFromPage`] (NG-201): layers and free nodes leave
+    /// the page; their wires stay in the data. The mixing nodes and the
+    /// Output belong to the material and stay (NE-05, NG-203).
+    fn remove_from_page(
+        &self,
+        group: NodeId,
+        g: &mut GroupNodes,
+        names: Vec<String>,
+    ) -> crate::Result<String> {
+        if names.is_empty() {
+            return Err("Select nodes to remove from the page".into());
+        }
+        for name in &names {
+            self.check_view_name(group, g, name)?;
+            if name == OUTPUT || matches!(layer_of(name), Some((_, true))) {
+                return Err(format!(
+                    "{} belongs to the material and stays on the page",
+                    self.view_label(name)
+                ));
+            }
+        }
+        for name in names {
+            g.hidden.remove(&name);
+            g.removed.insert(name);
+        }
+        Ok("Remove from Page".into())
+    }
+
     fn check_view_name(&self, group: NodeId, g: &GroupNodes, name: &str) -> crate::Result<()> {
         let ok = match layer_of(name) {
             Some((id, _)) => self.material_group_of(id) == Some(group),
@@ -748,6 +788,7 @@ impl ShaderTree {
             };
             next.places.retain(|n, _| keep(n));
             next.hidden.retain(keep);
+            next.removed.retain(keep);
             if next != g {
                 if next.is_empty() {
                     self.node_views.remove(&group);
@@ -886,6 +927,17 @@ fn show_all_boxes(g: &mut GroupNodes) -> crate::Result<String> {
     }
     g.hidden.clear();
     Ok("Show All Nodes".into())
+}
+
+/// [`NodeEdit::AddToPage`] (NG-201): boxes taken off the page come back.
+fn add_to_page(g: &mut GroupNodes, names: Vec<String>) -> crate::Result<String> {
+    if !names.iter().any(|n| g.removed.contains(n)) {
+        return Err("Those nodes are on the page already".into());
+    }
+    for name in &names {
+        g.removed.remove(name);
+    }
+    Ok("Add to Page".into())
 }
 
 /// Whether free node `from` feeds `to`, directly or through others.

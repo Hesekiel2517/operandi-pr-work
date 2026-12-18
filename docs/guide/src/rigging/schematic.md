@@ -1,4 +1,4 @@
-<!-- help-ids: Schematic, operandi.rig.schematicView, operandi.rig.workspaceAdd, operandi.rig.workspaceRename, operandi.rig.workspaceClear, operandi.rig.workspaceRemove, operandi.rig.workspaces, operandi.rig.schematicPlace, operandi.rig.schematicRemove, operandi.rig.schematicArrange, operandi.rig.schematicFit, operandi.rig.schematic, operandi.graph.openLevel, operandi.graph.levelUp, operandi.graph.followSelection, operandi.graph.newWindow, operandi.graph.panels, operandi.graph.tool ; template: panel ; since: 0.1.0, operandi.graph.pin, operandi.graph.pinSelection, operandi.graph.arrangeSafeZone -->
+<!-- help-ids: Schematic, operandi.rig.schematicView, operandi.rig.workspaceAdd, operandi.rig.workspaceRename, operandi.rig.workspaceClear, operandi.rig.workspaceRemove, operandi.rig.workspaces, operandi.rig.schematicPlace, operandi.rig.schematicRemove, operandi.rig.schematicArrange, operandi.rig.schematicFit, operandi.rig.schematic, operandi.graph.openLevel, operandi.graph.levelUp, operandi.graph.followSelection, operandi.graph.newWindow, operandi.graph.panels, operandi.graph.tool ; template: panel ; since: 0.1.0, operandi.graph.pin, operandi.graph.pinSelection, operandi.graph.arrangeSafeZone, operandi.nodes.removeFromPage, operandi.nodes.addToPage -->
 # Schematic
 
 The Schematic shows your rig as boxes and wires: items and rig pieces (constraints, relationship links, modifiers) as nodes, and the channels they pass between them as wires. A plain link, where one channel simply copies another, is just a wire from one item to the other; delete the wire to remove the link. Open it with Animate > Schematic, or show it in a viewport zone (see [Viewport zones](../interface/windows-pie.md)).
@@ -184,17 +184,27 @@ A group gathers several nodes in a frame so a big rig reads in parts. Grouping o
 
   To take a node off the page but keep its wires, right-click it and choose **Remove from Page**.
 
+## Delete, take off the page, hide (Material Groups)
+
+On a Material Group's board, three keys do three different things to the selected box, with the pointer over the board:
+
+- **Delete** or **Backspace** deletes it: a free node goes with its wires; a layer's box deletes the layer, as in the Shader Tree. The mixing nodes and the **Material Output** belong to the material and can't be deleted.
+- **Shift+Delete** (or right-click > **Remove from Page**) takes it off the board. The layer or node stays in the material and keeps driving what it's wired to; its wires show as short stubs on the boxes left behind. To bring it back, double-click one of those stubs, or right-click empty space and pick it under **Add to Page**. The mixing nodes and the Output stay on the board.
+- **H** (or right-click > **Hide Node**) folds it out of sight but keeps it on the board: double-click a stub, or **Show All**, shows it again.
+
+Each is one undo step, and none of them changes the render except Delete.
+
 ## Read the graph from a script
 
 Scripts, macros and the MCP bridge can read the node graph without opening it. These commands only read: they change nothing and add no undo step.
 
-- `operandi.graph.levels` lists the node graph levels and their pages, written `rig/<page name>`. The rig is the only level for now; materials, mesh stacks and tool presets join later.
+- `operandi.graph.levels` lists the node graph levels and their pages: the rig (`rig/<page name>`) and each Material Group (`material:<group layer id>`). Mesh stacks and tool presets join later.
 - `operandi.graph.query` returns the level's nodes, their ports with each port's type and channel, the wires and the groups. Give `page:` (an id, a name or `rig/<name>`) to also get where each node sits and which ports lead to other pages, and `nodes:` to read only some nodes and their wires.
 - `operandi.graph.kinds` lists what the Add menu makes, with the ports a new one has.
 - `operandi.graph.types` lists the port types, their parts and what each connects to.
 - `operandi.graph.canConnect from:item:3.pos.X to:piece:7.A` says whether that wire can be made: the command it would run and any wire it would replace, or the same reason the Schematic gives when you drop it there.
 
-A port is written `<node>.<port>`, such as `item:3.pos.X`.
+A port is written `<node>.<port>`, such as `item:3.pos.X`. On a Material Group's level (`level:material:<id>`), nodes are written `layer:<id>` for a layer, `mix:<id>` for its mixing node, `level:output` for the Material Output and `free:<name>` for a free node, such as `free:Noise.out`. The `operandi.nodes.*` commands take these names too, or a free node's plain name.
 
 ## Scenes from other apps
 

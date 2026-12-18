@@ -146,6 +146,34 @@ fn numbers(text: &str) -> Vec<f64> {
 }
 
 impl ShaderTree {
+    /// What the board's page shows (NG-201): [`ShaderTree::board`] without
+    /// the boxes taken off the page. Their links stay, so the boxes left
+    /// behind show stubs for them.
+    pub fn page_board(&self, group: NodeId) -> Option<Board> {
+        let mut board = self.board(group)?;
+        if let Some(g) = self.group_nodes(group) {
+            board.boxes.retain(|b| !g.removed.contains(&b.name));
+        }
+        Some(board)
+    }
+
+    /// The boxes taken off the board's page, with their titles, for Add to
+    /// Page (NG-201).
+    pub fn removed_boxes(&self, group: NodeId) -> Vec<(String, String)> {
+        let Some(g) = self.group_nodes(group).filter(|g| !g.removed.is_empty()) else {
+            return Vec::new();
+        };
+        self.board(group)
+            .map(|b| {
+                b.boxes
+                    .into_iter()
+                    .filter(|b| g.removed.contains(&b.name))
+                    .map(|b| (b.name, b.title))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// Material Group `group`'s node view, `None` when it isn't one.
     pub fn board(&self, group: NodeId) -> Option<Board> {
         let gnode = self.get(group)?;
