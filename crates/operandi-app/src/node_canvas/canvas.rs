@@ -10,7 +10,9 @@ use super::nav::CanvasNav;
 use super::paint::{Overlay, paint};
 use super::style::{CanvasStyle, KeyFocus};
 use super::view::{CanvasView, Transform};
-use eframe::egui::{Key, Painter, PointerButton, Pos2, Rect, Response, Sense, Ui};
+use eframe::egui::{
+    self, Event, Key, MouseWheelUnit, Painter, PointerButton, Pos2, Rect, Response, Sense, Ui, Vec2,
+};
 
 /// What a level hands the canvas each frame.
 pub(crate) struct CanvasInput<'a> {
@@ -259,12 +261,54 @@ fn pointer_frame(ui: &Ui, response: &Response) -> PointerFrame {
         press_origin: i.pointer.press_origin(),
         mods: i.modifiers,
         scroll_y: i.smooth_scroll_delta.y,
+        wheel_y: wheel_y(i),
+        swipe: swipe(i),
         pinch: i.zoom_delta(),
         delete: i.key_pressed(Key::Delete),
         backspace: i.key_pressed(Key::Backspace),
         escape: i.key_pressed(Key::Escape),
         ..frame
     })
+}
+
+/// Points per wheel line: egui's own line scroll speed on the desktop.
+const LINE_POINTS: f32 = 40.;
+
+/// This frame's mouse-wheel scroll, up/down, in points.
+fn wheel_y(i: &egui::InputState) -> f32 {
+    i.raw
+        .events
+        .iter()
+        .map(|e| match e {
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Line,
+                delta,
+                ..
+            } => delta.y * LINE_POINTS,
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Page,
+                delta,
+                ..
+            } => delta.y * i.content_rect().height(),
+            _ => 0.,
+        })
+        .sum()
+}
+
+/// This frame's trackpad swipe, in points: which way the content moves.
+fn swipe(i: &egui::InputState) -> Vec2 {
+    i.raw
+        .events
+        .iter()
+        .map(|e| match e {
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta,
+                ..
+            } => *delta,
+            _ => Vec2::ZERO,
+        })
+        .fold(Vec2::ZERO, |a, b| a + b)
 }
 
 /// What the gesture in progress draws on top, in screen terms.

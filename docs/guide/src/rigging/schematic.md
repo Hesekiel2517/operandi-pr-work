@@ -77,7 +77,7 @@ After Arrange, the status bar says how many wires crossed before and after.
 
 The Schematic moves like an orthographic 3D view, with the same keys from your navigation preset (Preferences > Input), so your 3D-view habits carry over:
 
-- The wheel or a pinch zooms about the pointer.
+- A mouse wheel or a pinch zooms about the pointer. On a trackpad, a two-finger swipe pans the page; hold Cmd (Ctrl on Windows and Linux) while swiping to zoom instead.
 - The preset's pan and zoom drags work here. With the Operandi preset, Alt+Shift+drag pans and Alt+Ctrl+drag zooms. The orbit drag pans too, since a page can't turn.
 - Right-dragging also pans. Dragging empty space selects instead (see below), and middle-dragging cuts wires, unless your preset uses those drags.
 - With the pointer over the Schematic, **A** runs **Frame All** and **Shift+A** runs **Frame Selection**. These are the same editable Input Map actions as in the 3D views.
