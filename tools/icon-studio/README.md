@@ -53,8 +53,8 @@ the studio binary. Check the result at 32 px on both toolbar backgrounds.
 The 33 Edit icons use the satin studio without automatic outlines. Both
 themes use the same renders. The flat Slice grid keeps the knife, pen and
 edge crossings easy to compare. Charcoal mesh lines are part of the scenes,
-normally 0.85 px at 32 px and 0.5 px on Remesh. Faceted uses material bands
-on the cube faces so the cuts stop at the silhouette.
+normally 0.85 px at 32 px and 0.5 px on Remesh. Faceted and Smooth each show four
+faces with flush ice blue cuts on a flat or curved surface.
 
 Edit uses `edit-topology-pen` to keep Element Move in UV and Topology Tweak
 unchanged. The other tabs keep their existing `topology-pen` artwork.
