@@ -307,6 +307,8 @@ fn axis_slice_cuts_the_selection_box_and_drop_is_one_step() {
     // so nothing is split yet.
     let mut p = params(&e);
     p.slice.axis_slice.number = [3, 0, 1];
+    // The viewport press that starts the tool (AXR-02).
+    p.slice.axis_slice.started = true;
     gesture(&mut e, p.clone());
     // X cuts at 1.5, 2 (on points), 2.5; Z at 2 (on points).
     assert_eq!(mesh(&e).faces.len(), 16 + 4);
