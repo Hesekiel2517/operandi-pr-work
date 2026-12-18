@@ -57,6 +57,7 @@ app/commands -> app/settings
 app/commands -> app/tools
 app/commands -> app/view
 app/commands -> app/window_layout
+app/controls -> app/render
 app/controls -> app/theme
 app/create_tools -> app/(root)
 app/create_tools -> app/graphics
