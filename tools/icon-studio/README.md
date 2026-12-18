@@ -172,6 +172,18 @@ Each gets its own `contact-sheet-<studio>.png` in the output folder.
 Create and transform icons are listed in `satin-studios.txt`. Icons absent
 from both lists use the default studio.
 
+## Duplicate toolbox
+
+[Approved Duplicate contact sheet](duplicate-contact-sheet.png) · UIC-22, UIC-23
+
+The Duplicate tab uses the satin studio. Gold marks the source, ice blue
+marks copies, open frames show linked instances and violet faces with points
+show procedural copies. The seven Transform variants use silver and an
+ivory arrow because they move existing items. Keep `duplicate-transform`
+available for saved forms. Bridge, Patch Curves and Paste reuse their
+existing artwork. Keep existing mesh lines when present. On adjoining
+cube faces, two 0.425 px Ink strips make a 0.85 px edge at 32 px.
+
 ## Not done yet
 
 - In the app: the icons listed in
