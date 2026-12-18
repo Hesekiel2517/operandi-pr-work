@@ -56,6 +56,26 @@ Writes the scene to an interchange file as File > Export does (the format from f
 
 Selects items by id for Merge Meshes, Parent to Group Locator or Delete: mode "set" makes them the item selection (the first one primary), "add" adds them, "remove" takes them out, "toggle" flips each. One step for the whole list.
 
+### `operandi.item_get(item)`
+
+One item as a dict: id, name, kind, parent, visible and its local transform (translation m, rotation radians XYZ, scale, shear), plus a mesh's counts and Mesh Operations, as the MCP bridge's item_get answers. Changes nothing.
+
+### `operandi.select(mode, item=None, vertices=None, edges=None, faces=None, add=False)`
+
+Sets the selection mode ("vertex", "edge", "polygon" or "item") and selects components of `item` (default the active item) by index: vertices [i, ...], edges [[a, b], ...], faces [i, ...]. Replaces the selection unless add is True. One undo step. The item becomes the active one, so tool_run() works on it.
+
+### `operandi.selection_op(op, **args)`
+
+Grows, shrinks, loops ... the current component selection, as the MCP bridge's selection_op does (op "grow", "shrink", "loop", ...).
+
+### `operandi.tool_run(tool, params=None, falloffs=None, action_center=None)`
+
+Runs an interactive tool once on the current selection and drops it (one undo step): activate, set params, apply. Parameters not given take the tool's Reset values. Same tools and params as the MCP bridge's tool_run, e.g. tool_run("edge.chamfer", {"chamfer": {"offset": 0.01}}) or tool_run("Bevel", {"inset": 0.02, "shift": 0.01}).
+
+### `operandi.meshop_set(op, values)`
+
+Sets options of one Mesh Operation (op is "op:<item>:<op>", as item_get lists them) as its Properties do, one undo step.
+
 ### `operandi.create_item(type, name=None, parent=None, position=None, rotation=None, scale=None)`
 
 Adds an item of `type` (a key from command_help item.create, e.g. "mesh", "locator", "camera", "light.area") and returns its id, as one undo step: named `name`, under `parent` (an item id; None: the scene root) and with its local position (m), rotation (radians, XYZ) and scale given as (x, y, z). The new item is selected, as Add Item leaves it.

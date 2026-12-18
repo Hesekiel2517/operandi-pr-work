@@ -202,7 +202,7 @@ impl Bridge {
             ),
             def(
                 "python_run",
-                "Run a Python script (kits plan K3). It imports operandi: operandi.run(line) runs any command (raises operandi.CommandError with the command's own message on failure), operandi.query(line) answers a query (JSON answers as Python values), with operandi.undo_group(name): folds steps into one, operandi.mesh_get()/mesh_set(points, polygons) read and write a mesh in bulk. The whole script is one undo step (UIC-227). Returns what it printed; a Python exception is an error with its traceback and leaves the scene as it was.",
+                "Run a Python script (kits plan K3). It imports operandi: operandi.run(line) runs any command (raises operandi.CommandError with the command's own message on failure), operandi.query(line) answers a query (JSON answers as Python values), with operandi.undo_group(name): folds steps into one, operandi.mesh_get()/mesh_set(points, polygons) read and write a mesh in bulk, operandi.put_items(entries) makes many items at once, and operandi.item_get(id), select(mode, item, vertices/edges/faces), selection_op(op), tool_run(tool, params) and meshop_set(op, values) make this bridge's calls of the same names (transforms, component selection, interactive tools such as edge.chamfer). The whole script is one undo step (UIC-227). Returns what it printed; a Python exception is an error with its traceback and leaves the scene as it was.",
                 json!({"type": "object", "properties": {
                     "code": {"type": "string", "description": "The script's Python source."}
                 }, "required": ["code"], "additionalProperties": false}),
@@ -588,7 +588,7 @@ impl Bridge {
         let mut printed = String::new();
         let mut out = self.staged(|e| {
             let outcome = operandi_python::run_blocking(
-                &mut operandi_python::EditorHost(e),
+                &mut crate::script_host::BridgeHost(e),
                 operandi_python::Source::file_text(code, "<bridge>"),
             );
             printed = outcome.output;
@@ -1207,7 +1207,7 @@ fn def(name: &str, description: &str, schema: Value) -> Value {
 /// lists too (Make Polygon's new polygon, Edge Subdivide's and Edge
 /// Bevel's new points), as the spec oracles record them. The tools work
 /// on `mode`'s list.
-fn selection_json(e: &Editor) -> Value {
+pub(crate) fn selection_json(e: &Editor) -> Value {
     let s = &e.scene.selection;
     let edges: Vec<[u32; 2]> = s.edges.iter().map(|&(a, b)| [a, b]).collect();
     json!({
@@ -1253,7 +1253,7 @@ fn parse_mode(s: &str) -> Result<Mode> {
     })
 }
 
-fn select(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
+pub(crate) fn select(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
     crate::commands::check_keys(
         "select",
         args,
@@ -1324,7 +1324,7 @@ fn select(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
     picked
 }
 
-fn selection_op(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
+pub(crate) fn selection_op(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
     use SelectionOperation as S;
     let op = match req_str(args, "op")? {
         "grow" => S::Grow,
@@ -2171,7 +2171,7 @@ fn edge_slide_options(p: &mut operandi_core::Parameters, o: &Map<String, Value>)
 /// tool runs under that stack instead of the current falloff, and the
 /// falloff from before the call comes back afterwards, so one call never
 /// changes the next one's.
-fn tool_run(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
+pub(crate) fn tool_run(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
     crate::commands::check_keys(
         "tool_run",
         args,

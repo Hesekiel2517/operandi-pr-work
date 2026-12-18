@@ -106,6 +106,15 @@ impl Host for AppHost<'_> {
             None => operandi_python::query_editor(&self.0.editor, line),
         }
     }
+    /// `operandi.item_get`, `operandi.select`, `operandi.tool_run` ...: the
+    /// MCP bridge's own functions, on the app's editor.
+    fn bridge(
+        &mut self,
+        name: &str,
+        args: &serde_json::Map<String, serde_json::Value>,
+    ) -> std::result::Result<serde_json::Value, String> {
+        operandi_mcp::script_host::call(&mut self.0.editor, name, args)
+    }
 }
 
 const RUN_ARGS: &[table::Arg] = &[
