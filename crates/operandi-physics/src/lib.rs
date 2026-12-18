@@ -15,6 +15,7 @@ mod avbd_solver;
 pub mod bake;
 mod cache;
 mod cloth;
+mod cloth_vbd;
 mod cloth_world;
 mod collider_mesh;
 mod constraint;
@@ -36,7 +37,10 @@ mod forces;
 pub mod hooks;
 mod mpm;
 mod mpm_fill;
+#[cfg(feature = "gpu")]
+mod mpm_gpu;
 mod mpm_material;
+mod mpm_pb;
 mod mpm_world;
 pub mod opsim;
 #[cfg(feature = "gpu")]
@@ -65,7 +69,7 @@ mod smoke_world;
 pub mod solver;
 mod usd_samples;
 
-pub use cloth::{ClothDesc, ClothFrame, ClothId};
+pub use cloth::{ClothDesc, ClothFrame, ClothId, ClothSolver, DEFAULT_VBD_PASSES};
 pub use constraint::{ConstraintDesc, ConstraintId, ConstraintKind, Motor, touching_pairs};
 pub use error::{PhysicsError, Result};
 pub use events::{SimEvent, events_between};
@@ -77,7 +81,8 @@ pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceTrack, GoalDesc,
 };
 pub use mpm::{
-    MAX_MPM_GRID_NODES, MAX_MPM_POINTS, MpmDesc, MpmFrame, MpmId, MpmMaterial, MpmSource,
+    DEFAULT_PB_ITERATIONS, MAX_MPM_GRID_NODES, MAX_MPM_POINTS, MAX_PB_ITERATIONS, MpmDesc,
+    MpmFrame, MpmId, MpmMaterial, MpmSolver, MpmSource,
 };
 pub use particles::{
     EmitterDesc, EmitterId, EmitterSource, ParticleFrame, ParticleSystemDesc, ParticleSystemId,
@@ -107,6 +112,8 @@ mod cloth_contact_tests;
 #[cfg(test)]
 mod cloth_tests;
 #[cfg(test)]
+mod cloth_vbd_tests;
+#[cfg(test)]
 mod constraint_tests;
 #[cfg(test)]
 mod flip_apic_tests;
@@ -118,6 +125,10 @@ mod flip_rest_tests;
 mod flip_tests;
 #[cfg(test)]
 mod forces_tests;
+#[cfg(all(test, feature = "gpu"))]
+mod mpm_gpu_tests;
+#[cfg(test)]
+mod mpm_pb_tests;
 #[cfg(test)]
 mod mpm_rest_tests;
 #[cfg(test)]

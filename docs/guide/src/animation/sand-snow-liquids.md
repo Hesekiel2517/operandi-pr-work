@@ -44,10 +44,13 @@ While the material body is selected, the view shows its domain as a box: the one
 - **Resolution**: the distance between grains, or the voxel size for Liquid. Smaller is finer and much slower: half the distance makes eight times the points.
 - **Start Velocity**: how fast the material moves at the start, in m/s.
 - **Gravity Scale**.
+- **Method** (all but Liquid): how the material is solved. **MLS** (the default) works from the material's stiffness and takes many short steps per frame, more the stiffer the material. **Position Based** nudges the material back into shape a few times per step instead, so it can take far longer steps: sand and soil simulate about twice as fast or more, snow a little faster. It ignores Stiffness, Poisson's Ratio, Hardening and Bulk Modulus, and the material comes out a little softer: sand slumps more slowly and spreads a little less.
+- **Iterations** (Position Based): how often each step nudges the material back into shape, from 1 to 64 (4 by default). More is stiffer and slower.
+- With **Compute** set to **Graphics Card** on the Dynamics Solver, Position Based material runs on the graphics card. The result lands very close to the CPU's and is the same every time on the same machine. Material that a force pushes, or that has rest layers for textures, stays on the CPU.
 
 **Material Values**. Rows the type doesn't use are greyed, and hovering tells you why. Until you change a value, the row shows the type's own.
 - **Density** (all but Liquid): mass per cubic metre, in kg/m³.
-- **Stiffness** (sand, snow, soil): Young's modulus in Pa, how hard the material springs back. Stiffer material takes more small steps per frame, so it simulates more slowly.
+- **Stiffness** (sand, snow, soil, MLS): Young's modulus in Pa, how hard the material springs back. Stiffer material takes more small steps per frame, so it simulates more slowly.
 - **Poisson's Ratio** (sand, snow, soil): how much it bulges sideways when squeezed, from 0 to 0.49.
 - **Friction Angle** (sand and soil): how steep a pile can stand, in degrees.
 - **Cohesion** (soil): how much it holds together, in Pa.
@@ -86,11 +89,11 @@ The first preset of each type holds the type's own values. Changing the type alo
 
 ## Scripts
 
-`operandi.physics.continuum.make type:sand` (or snow, soil, slurry, liquid), `operandi.physics.continuum.set attr:<setting> value:<v>` and `operandi.physics.continuum.remove`. `attr:preset value:wetSnow` applies a preset; `poissonRatio`, `criticalCompression`, `criticalStretch`, `hardening` and `bulkModulus` take `value:own` to go back to the type's own value. `operandi.physics.query` lists the material bodies under `continua`.
+`operandi.physics.continuum.make type:sand` (or snow, soil, slurry, liquid), `operandi.physics.continuum.set attr:<setting> value:<v>` and `operandi.physics.continuum.remove`. `attr:preset value:wetSnow` applies a preset; `poissonRatio`, `criticalCompression`, `criticalStretch`, `hardening` and `bulkModulus` take `value:own` to go back to the type's own value. `attr:method value:positionBased` (or `mls`) and `attr:iterations value:6` set the method. `operandi.physics.query` lists the material bodies under `continua`.
 
 ## Good to know
 
-- Sand, snow, soil and slurry run on a material-point solver (MLS-MPM). Liquid runs on a FLIP solver. Both run on the CPU and give the same result every time.
+- Sand, snow, soil and slurry run on a material-point solver (MLS-MPM, or position-based MPM with Method set to Position Based). Liquid runs on a FLIP solver. Both run on the CPU, except Position Based material with Compute set to Graphics Card, and give the same result every time.
 - Material doesn't push rigid bodies, and it doesn't mix with cloth or with other material bodies yet.
 - To render liquid (or sand) as one smooth body instead of points, add a [Particle Surface](particle-surface.md).
 - Names, defaults and ranges are Operandi's own and may still change.

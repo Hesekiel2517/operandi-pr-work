@@ -21,7 +21,36 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = KIT_LAYER_WIRES_VERSION;
+const CURRENT_VERSION: u32 = CLOTH_METHOD_VERSION;
+
+/// Version 153: a cloth's Method and Passes (Vertex Block Descent,
+/// physics_cloth.rs). A v152 build would drop them and simulate XPBD.
+const CLOTH_METHOD_VERSION: u32 = 153;
+
+fn has_cloth_method(scene: &Scene) -> bool {
+    use crate::physics::physics_cloth::{ClothMethod, PASSES};
+    scene
+        .items
+        .iter()
+        .filter_map(|item| item.cloth())
+        .any(|c| c.method != ClothMethod::Xpbd || c.passes != PASSES)
+}
+
+/// Version 152: a Material Body's Method and Iterations (position-based
+/// MPM, physics_continua.rs). A v151 build would refuse the unknown
+/// fields.
+const MPM_METHOD_VERSION: u32 = 152;
+
+fn has_mpm_method(scene: &Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .filter_map(|item| item.continuum())
+        .any(|c| {
+            c.method != crate::physics_continua::ContinuumMethod::Mls
+                || c.iterations != crate::physics_continua::DEFAULT_ITERATIONS
+        })
+}
 
 /// Version 151: wires from a kit node layer into a kit layer's port on a
 /// material board (`nodes/kit_links.rs`, #1412). Older builds refuse a
@@ -1678,7 +1707,9 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 53] = [
+    let checks: [(VersionCheck, u32); 55] = [
+        (has_cloth_method, CLOTH_METHOD_VERSION),
+        (has_mpm_method, MPM_METHOD_VERSION),
         (
             |s: &Scene| crate::kit_links::has_layer_wires(&s.shader_tree),
             KIT_LAYER_WIRES_VERSION,
@@ -2535,8 +2566,24 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
     }
 }
 
+/// [`check_newer_features`] for the cloth and Material Body methods.
+fn check_simulation_methods(doc: &Document) -> Result<()> {
+    if doc.version < CLOTH_METHOD_VERSION && has_cloth_method(&doc.scene) {
+        return Err(format!(
+            "Cloth methods require native version {CLOTH_METHOD_VERSION}"
+        ));
+    }
+    if doc.version < MPM_METHOD_VERSION && has_mpm_method(&doc.scene) {
+        return Err(format!(
+            "Material Body methods require native version {MPM_METHOD_VERSION}"
+        ));
+    }
+    Ok(())
+}
+
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    check_simulation_methods(doc)?;
     if doc.version < KIT_LAYER_WIRES_VERSION
         && crate::kit_links::has_layer_wires(&doc.scene.shader_tree)
     {
