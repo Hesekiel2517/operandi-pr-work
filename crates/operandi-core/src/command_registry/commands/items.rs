@@ -300,7 +300,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless(
             "Parent an item to another (or to the scene root).",
             &[
-            JSON_ITEM,
+            jopt(
+                "item",
+                "item reference",
+                "Item id (default the active item), or a mesh operation op:<item>:<op> to move it in its Mesh Stack (with position).",
+            ),
             jopt(
                 "parent",
                 "integer",

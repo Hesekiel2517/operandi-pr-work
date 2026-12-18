@@ -19,6 +19,7 @@ use crate::rig_schematic::{self, Node, Schematic, Wire, driver_projection};
 use crate::rigging::{graph_connect, graph_groups, graph_ports, schematic_values};
 use crate::schematic_layout::Metrics;
 use crate::schematic_pages::{self, PageId, PageView};
+use crate::stack_level;
 
 type Args = serde_json::Map<String, Value>;
 
@@ -305,7 +306,18 @@ fn levels(e: &Editor) -> Value {
     if pages.is_empty() {
         pages.push(page_address(DEFAULT_PAGE));
     }
-    json!([{ "level": RIG, "domain": "rigging", "name": "Rig", "pages": pages }])
+    let mut out = vec![json!({ "level": RIG, "domain": "rigging", "name": "Rig", "pages": pages })];
+    // Plan 4.1: one level per mesh item with a Mesh Stack (NG-360).
+    for (item, name) in stack_level::levels(e) {
+        let level = stack_level::address(item);
+        out.push(json!({
+            "level": level,
+            "domain": "mesh",
+            "name": format!("{name} Stack"),
+            "pages": [format!("{level}/{DEFAULT_PAGE}")],
+        }));
+    }
+    Value::Array(out)
 }
 
 /// `operandi.graph.kinds` (NG-170): what the rig's Add menu makes, with
@@ -436,6 +448,19 @@ fn by_key(
 
 /// The reading commands' answers.
 pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String, String>> {
+    const READING: [&str; 5] = [
+        "operandi.graph.canConnect",
+        "operandi.graph.kinds",
+        "operandi.graph.levels",
+        "operandi.graph.query",
+        "operandi.graph.types",
+    ];
+    if let Some(item) = stack_level::level_of(a).filter(|_| READING.contains(&name)) {
+        return Some(
+            stack_answer(e, name, a, item)
+                .and_then(|v| serde_json::to_string(&v).map_err(|e| e.to_string())),
+        );
+    }
     let value = match name {
         "operandi.graph.levels" => Ok(levels(e)),
         "operandi.graph.query" => by_key(e, a, query),
@@ -445,6 +470,37 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String, String>
         _ => return None,
     };
     Some(value.and_then(|v| serde_json::to_string(&v).map_err(|e| e.to_string())))
+}
+
+/// A reading command on a Mesh Stack level (plan 4.1).
+fn stack_answer(
+    e: &Editor,
+    name: &str,
+    a: &Args,
+    item: Result<u64, String>,
+) -> Result<Value, String> {
+    let item = item?;
+    match name {
+        "operandi.graph.levels" => Ok(levels(e)),
+        "operandi.graph.query" => Ok(stack_level::build(e, item)?.to_json()),
+        "operandi.graph.types" => types(&Args::new()),
+        "operandi.graph.canConnect" => {
+            let text = |k: &str| {
+                a.get(k)
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| format!("Give {k} (<node>.<port>)"))
+            };
+            let g = stack_level::build(e, item)?.with_item_ends(e, &[text("from")?, text("to")?]);
+            Ok(match stack_level::connect(&g, text("from")?, text("to")?) {
+                Ok((_, lines)) => json!({ "ok": true, "lines": lines }),
+                Err(reason) => json!({ "ok": false, "reason": reason }),
+            })
+        }
+        _ => Err(format!(
+            "{} isn't available on a Mesh Stack level yet",
+            name.trim_start_matches("operandi.graph.")
+        )),
+    }
 }
 
 /// The reading commands change nothing: their answers come from
