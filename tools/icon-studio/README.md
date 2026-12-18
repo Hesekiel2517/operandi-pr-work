@@ -24,7 +24,8 @@ finished PNGs.
 
 Use `satin-silver.opscene` as the starting scene for matching artwork.
 It preserves the approved camera, key, sky and satin material for the Create
-primitives, including Text and its Shift variant Plane. Keep the subject
+primitives and the shared Transform, Move, Rotate and Scale row. Transform
+uses the medium-weight ring with a square center. Keep the subject
 tagged Clay. The individual scenes in `icons/` store the framing.
 
 `scripts/render-icons.sh` selects this rig for the filenames in its SATIN

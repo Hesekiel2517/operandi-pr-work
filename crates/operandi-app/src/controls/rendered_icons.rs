@@ -3,7 +3,7 @@
 //! same file names: a dark outline for light interface colours and a
 //! light outline for dark ones. Automatic picks by the colour scheme's
 //! Panel brightness; Preferences > Display > Colors can force either
-//! (Jason, 2026-11-20). Satin silver primitives share one outline-free
+//! (Jason, 2026-11-20). Satin silver icons share one outline-free
 //! image across both sets.
 use crate::icons::Icon;
 use eframe::egui::{Color32, ColorImage};
@@ -322,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn satin_primitives_share_the_same_artwork_in_both_sets() {
+    fn satin_icons_share_the_same_artwork_in_both_sets() {
         for icon in [
             Icon::Cube,
             Icon::Sphere,
@@ -333,6 +333,10 @@ mod tests {
             Icon::Capsule,
             Icon::Text,
             Icon::PrimPlane,
+            Icon::Transform,
+            Icon::Move,
+            Icon::Rotate,
+            Icon::Scale,
         ] {
             for px in PIXELS {
                 let dark = rasterize(icon, IconSet::DarkOutline, px).unwrap().unwrap();

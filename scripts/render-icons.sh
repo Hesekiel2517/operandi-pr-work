@@ -55,6 +55,7 @@ for input in $INPUTS; do
     fi
     for scene do
         case "${scene##*/}" in
+            move-tool.opscene|rotate-tool.opscene|scale-tool.opscene|transform-tool.opscene|\
             prim-capsule.opscene|prim-cone.opscene|prim-cube.opscene|prim-cylinder.opscene|\
             prim-ellipsoid.opscene|prim-plane.opscene|prim-sphere.opscene|prim-torus.opscene|text.opscene)
                 SATIN="$SATIN $scene" ;;
