@@ -117,7 +117,10 @@ pub(super) fn rig_style(ui: &Ui) -> CanvasStyle {
         edit_any_button: false,
         wire_spread: WIRE_SPREAD,
         wire_hit: WIRE_HIT,
-        wire_pick: WirePick::Samples,
+        // To the line between samples, not only the samples: a long wire
+        // could only be caught near one of its 17 points (Sylvain's QA,
+        // 2026-12-18).
+        wire_pick: WirePick::Segments,
         stub: StubStyle::Ring,
         stub_hit: HitRadius::Screen(PORT_HIT),
         keys: KeyFocus::Hovered,

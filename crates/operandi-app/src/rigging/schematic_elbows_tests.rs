@@ -219,3 +219,24 @@ fn ng44_the_flow_switch_turns_elbows_with_the_nodes() {
     rig.frame(vec![]);
     assert_eq!(rig.elbows_of(&k), before);
 }
+
+#[test]
+fn a_long_wire_is_caught_between_its_sample_points() {
+    // Sylvain's QA (2026-12-18): wires were hit only near 17 sample
+    // points along each curve piece, so a long one was mostly uncatchable.
+    let mut rig = Rig::new();
+    let k = rig.two_elbows();
+    let [a, b] = [rig.elbows_of(&k)[0], rig.elbows_of(&k)[1]];
+    let zoom = rig.s.a.schematic.transform.expect("drawn").zoom;
+    // Halfway between the first two samples of the straight piece, 7
+    // points off the line: far from every sample, near the line.
+    let x = a[0] + (b[0] - a[0]) / 32.;
+    let near = rig.screen([x, a[1] + 7. / zoom]);
+    let half_gap = (b[0] - a[0]) / 32. * zoom;
+    assert!(
+        half_gap.hypot(7.) > 10.,
+        "the point is clear of the samples"
+    );
+    rig.double_click(near);
+    assert_eq!(rig.elbows_of(&k).len(), 3, "the wire took the double-click");
+}
