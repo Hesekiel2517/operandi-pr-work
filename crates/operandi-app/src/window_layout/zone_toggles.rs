@@ -39,7 +39,10 @@ impl Operandi {
     fn zone_toggle(&mut self, ui: &mut Ui, zone: Zone) {
         let line = zone.line();
         let open = self.line_state(&line).is_some_and(|state| state.on);
-        let (rect, response) = ui.allocate_exact_size(vec2(BUTTON, BUTTON), Sense::click());
+        // UIC-25: keep the press captured past egui's click timeout so
+        // the hold can open the list.
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(BUTTON, BUTTON), Sense::click_and_drag());
         // UIC-06: F1 and a click open the viewport zones guide topic.
         self.help_region(response.interact_rect, ZONE);
         #[cfg(test)]

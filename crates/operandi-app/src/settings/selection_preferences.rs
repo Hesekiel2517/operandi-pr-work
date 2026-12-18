@@ -489,6 +489,15 @@ impl crate::Operandi {
             // With a sculpt brush a press sculpts; nothing pre-highlights
             // (and a stroke must not re-pick the changing mesh every frame).
             && self.sculpt.brush.is_none()
+            // PDS-04 (#1626): Pen Delete only removes the Pen's own points,
+            // so existing geometry doesn't pre-highlight as if a click
+            // would delete it. Its points still light up (DPM-12).
+            && !self.pen_deletes_points()
+    }
+    /// Pen is open in its Delete mode.
+    pub(crate) fn pen_deletes_points(&self) -> bool {
+        self.editor.session.pen_draft.is_some()
+            && self.point_modes.pen == crate::draw_tools::DrawMode::Delete
     }
     /// Show Selections as the views draw it now: the selected tint,
     /// outline, edges and points. Off while a brush hides it.

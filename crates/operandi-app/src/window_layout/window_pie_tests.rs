@@ -164,6 +164,36 @@ fn the_three_zones_take_their_places_around_the_views() {
 }
 
 #[test]
+fn left_viewport_and_quad_maximise_are_independent() {
+    let (mut a, ctx) = app();
+    let view = a.active_view;
+    a.make_quad(view);
+    frames(&mut a, &ctx, 2);
+    assert_eq!(a.corner.areas.len(), 4);
+    a.toggle_maximized(view);
+    frames(&mut a, &ctx, 2);
+    assert_eq!(a.corner.areas.len(), 1);
+
+    run(&mut a, &ctx, &Zone::Left.line());
+    let left = zone_rect(&a, Zone::Left);
+    assert_eq!(a.views.maximized_in(None), Some(view));
+    assert_eq!(a.corner.areas.len(), 1);
+    assert!(left.right() <= a.corner.areas[&view].left() + 1.);
+
+    for count in [4, 1] {
+        a.toggle_maximized(view);
+        frames(&mut a, &ctx, 2);
+        assert_eq!(a.corner.areas.len(), count);
+        assert!(close(zone_rect(&a, Zone::Left), left));
+    }
+
+    run(&mut a, &ctx, &Zone::Left.line());
+    assert!(!a.zone_open(Zone::Left));
+    assert_eq!(a.views.maximized_in(None), Some(view));
+    assert_eq!(a.corner.areas.len(), 1);
+}
+
+#[test]
 fn closing_one_zone_gives_back_just_its_room() {
     for (first, second) in [
         (Zone::Left, Zone::Lower),
