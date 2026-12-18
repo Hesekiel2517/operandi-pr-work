@@ -21,6 +21,7 @@ pub mod pymeshop;
 pub mod references;
 pub mod render;
 pub mod render_outputs;
+pub mod scene_info_filter;
 pub mod script_host;
 #[cfg(any(unix, windows))]
 pub mod server;
