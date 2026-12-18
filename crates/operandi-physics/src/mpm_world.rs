@@ -24,8 +24,8 @@
 //!
 //! The grid is dense over the domain box (at most
 //! [`crate::mpm::MAX_MPM_GRID_NODES`] nodes, 16 bytes each), allocated
-//! while a frame steps; each substep clears and visits only the box of
-//! nodes the points touch. Single threaded, every loop in a fixed order,
+//! while a frame steps; each substep clears and visits only the nodes
+//! the points reach ([`Reached`]). Single threaded, every loop in a fixed order,
 //! so a run is the same bit for bit every time, and a frame resumed from
 //! the cache (which holds every point's whole state) gives the same
 //! result as a straight run.
@@ -240,6 +240,7 @@ impl MpmWorld {
         let mls = d.solver == MpmSolver::Mls;
         let mut s = State::from_frame(points, &run.law, mls);
         let mut grid = Grid::new(d);
+        let mut reached = Reached::new(grid.dims);
         let mut posed = Vec::new();
         for k in 0..substeps {
             let t = (k + 1) as f32 / substeps as f32;
@@ -256,11 +257,19 @@ impl MpmWorld {
                     posed: &posed,
                     colliders: &self.colliders,
                 };
-                pb_substep(&mut grid, run, &mut s, iterations, dt, gravity * dt, &walls);
+                pb_substep(
+                    (&mut grid, &mut reached),
+                    run,
+                    &mut s,
+                    iterations,
+                    dt,
+                    gravity * dt,
+                    &walls,
+                );
             } else {
-                let area = grid.clear_around(&s.x);
+                grid.clear_around(&s.x, &mut reached);
                 grid.scatter(run, &s, dt);
-                grid.update(area, gravity * dt, d.friction, &posed, &self.colliders);
+                grid.update(&reached, gravity * dt, d.friction, &posed, &self.colliders);
                 grid.gather(run, &mut s, dt);
             }
             self.keep_out_of_bodies(run, &mut s, &posed);
@@ -404,8 +413,71 @@ struct Grid {
     nodes: Vec<[f32; 4]>,
 }
 
-/// A box of nodes, first and last (inclusive) along each axis.
-type Area = ([usize; 3], [usize; 3]);
+/// The nodes the points' stencils reach. Each row of nodes along x is cut
+/// into 64 blocks with a bit each (on a grid up to 64 nodes wide that is a
+/// bit per node), so a step neither clears nor visits the empty grid
+/// between pieces of material, wherever they are.
+struct Reached {
+    /// Nodes in a block.
+    block: usize,
+    /// The blocks reached in each row, rows along y first.
+    rows: Vec<u64>,
+}
+
+impl Reached {
+    fn new(dims: [usize; 3]) -> Reached {
+        Reached {
+            block: dims[0].div_ceil(u64::BITS as usize),
+            rows: vec![0; dims[1] * dims[2]],
+        }
+    }
+
+    /// Finds the nodes `x` reach on `grid`.
+    fn find(&mut self, grid: &Lattice, x: &[Vector]) {
+        let [_, ny, _] = grid.dims;
+        self.rows.fill(0);
+        for &p in x {
+            let (base, _, _) = stencil_in(grid, p);
+            let (first, last) = (base[0] / self.block, (base[0] + 2) / self.block);
+            self.rows[base[2] * ny + base[1]] |=
+                (1 << first) | (1 << ((first + last) / 2)) | (1 << last);
+        }
+        // A stencil covers three rows each way from the one it starts in.
+        // Going down, every row still reads the ones before as marked above.
+        for row in (0..self.rows.len()).rev() {
+            let y = row % ny;
+            for back in 1..=2.min(y) {
+                self.rows[row] |= self.rows[row - back];
+            }
+        }
+        for row in (ny..self.rows.len()).rev() {
+            self.rows[row] |= self.rows[row - ny];
+            if row >= 2 * ny {
+                self.rows[row] |= self.rows[row - 2 * ny];
+            }
+        }
+    }
+
+    /// The reached nodes of row `row`, as runs of one or more blocks.
+    fn runs(&self, row: usize, nx: usize) -> impl Iterator<Item = std::ops::Range<usize>> {
+        let (mut bits, block) = (self.rows[row], self.block);
+        std::iter::from_fn(move || {
+            if bits == 0 {
+                return None;
+            }
+            let first = bits.trailing_zeros();
+            let count = (bits >> first).trailing_ones();
+            // All blocks from `first` on are done once this run is.
+            let done = first + count;
+            bits = if done >= u64::BITS {
+                0
+            } else {
+                bits >> done << done
+            };
+            Some(first as usize * block..(done as usize * block).min(nx))
+        })
+    }
+}
 
 /// The node a point's stencil starts at and its quadratic B-spline weights
 /// per axis, with the point's place in cells from that node.
@@ -444,31 +516,18 @@ impl Grid {
         }
     }
 
-    fn index(&self, i: usize, j: usize, k: usize) -> usize {
-        (k * self.dims[1] + j) * self.dims[0] + i
+    /// Finds the nodes the points' stencils reach and clears them.
+    fn clear_around(&mut self, x: &[Vector], reached: &mut Reached) {
+        reached.find(&self.lattice(), x);
+        self.clear(reached);
     }
 
-    /// Clears the nodes the points' stencils reach and returns their box.
-    fn clear_around(&mut self, x: &[Vector]) -> Area {
-        let mut lo = [usize::MAX; 3];
-        let mut hi = [0usize; 3];
-        for &p in x {
-            let (base, _, _) = stencil(self, p);
-            for a in 0..3 {
-                lo[a] = lo[a].min(base[a]);
-                hi[a] = hi[a].max(base[a] + 2);
-            }
-        }
-        self.clear((lo, hi));
-        (lo, hi)
-    }
-
-    /// Clears the nodes in `area`.
-    fn clear(&mut self, (lo, hi): Area) {
-        for k in lo[2]..=hi[2] {
-            for j in lo[1]..=hi[1] {
-                let row = self.index(lo[0], j, k);
-                self.nodes[row..=row + hi[0] - lo[0]].fill([0.0; 4]);
+    /// Clears the reached nodes.
+    fn clear(&mut self, reached: &Reached) {
+        let nx = self.dims[0];
+        for row in 0..reached.rows.len() {
+            for run in reached.runs(row, nx) {
+                self.nodes[row * nx + run.start..row * nx + run.end].fill([0.0; 4]);
             }
         }
     }
@@ -552,22 +611,21 @@ impl Grid {
     /// Momentum to velocity, plus gravity, walls and bodies.
     fn update(
         &mut self,
-        (lo, hi): Area,
+        reached: &Reached,
         dv: Vector,
         friction: f32,
         posed: &[Posed],
         colliders: &[MpmCollider],
     ) {
         let lattice = self.lattice();
-        let nxy = self.dims[0] * self.dims[1];
+        let [nx, ny, _] = self.dims;
         // Each z layer on its own core: nodes don't read each other.
-        self.nodes[lo[2] * nxy..(hi[2] + 1) * nxy]
-            .par_chunks_mut(nxy)
+        self.nodes
+            .par_chunks_mut(nx * ny)
             .enumerate()
-            .for_each(|(dk, layer)| {
-                let k = lo[2] + dk;
-                for j in lo[1]..=hi[1] {
-                    for i in lo[0]..=hi[0] {
+            .for_each(|(k, layer)| {
+                for j in 0..ny {
+                    for i in reached.runs(k * ny + j, nx).flatten() {
                         let n = j * lattice.dims[0] + i;
                         let node = layer[n];
                         if node[3] <= 0.0 {
@@ -753,7 +811,7 @@ struct Walls<'a> {
 /// reference's displacements (`d = v·dt`, `D = C·dt`), so a frame's state
 /// is the same as MLS-MPM's.
 fn pb_substep(
-    grid: &mut Grid,
+    (grid, reached): (&mut Grid, &mut Reached),
     run: &MpmRun,
     s: &mut State,
     iterations: u32,
@@ -770,10 +828,10 @@ fn pb_substep(
     for v in &mut s.v {
         *v += dv;
     }
-    let area = grid.clear_around(&s.x);
+    grid.clear_around(&s.x, reached);
     for iteration in 0..iterations {
         if iteration > 0 {
-            grid.clear(area);
+            grid.clear(reached);
         }
         (&mut s.c[..], &s.f[..], &s.plastic[..])
             .into_par_iter()
@@ -782,7 +840,7 @@ fn pb_substep(
         let (v, c) = (&s.v, &s.c);
         grid.scatter_with(&s.x, share, |p| (v[p] * share, c[p] * share));
         grid.update(
-            area,
+            reached,
             Vector::ZERO,
             walls.friction,
             walls.posed,
@@ -1005,4 +1063,53 @@ pub(crate) fn substeps_for(desc: &MpmDesc, setup: &SimSetup) -> u32 {
         .unwrap();
     let run = &world.runs[0];
     world.substeps(run, &run.start, world.gravity * desc.gravity_scale)
+}
+
+#[cfg(test)]
+mod reached_tests {
+    use super::*;
+
+    /// The reached nodes hold every stencil node, and none further than a
+    /// block beside one, on narrow grids (a bit per node) and wide ones.
+    #[test]
+    fn reached_nodes_are_the_stencils_and_no_more() {
+        for nx in [20, 64, 65, 150, 400] {
+            let grid = Lattice {
+                dims: [nx, 12, 9],
+                origin: Vector::ZERO,
+                dx: 1.0,
+            };
+            let far = nx as f32 - 2.0;
+            let points = [
+                Vector::new(1.0, 1.0, 1.0),
+                Vector::new(far, 2.2, 1.4),
+                Vector::new(far, 10.0, 7.0),
+                Vector::new(0.4 * far, 5.6, 4.1),
+            ];
+            let mut reached = Reached::new(grid.dims);
+            // What an earlier step reached is forgotten.
+            reached.find(&grid, &[Vector::new(5.0, 8.0, 4.0)]);
+            reached.find(&grid, &points);
+            let touched = |i: usize, j: usize, k: usize, beside: usize| {
+                points.iter().any(|&p| {
+                    let b = stencil_in(&grid, p).0;
+                    i + beside >= b[0]
+                        && i <= b[0] + 2 + beside
+                        && (b[1]..b[1] + 3).contains(&j)
+                        && (b[2]..b[2] + 3).contains(&k)
+                })
+            };
+            for k in 0..9 {
+                for j in 0..12 {
+                    let row: Vec<usize> = reached.runs(k * 12 + j, nx).flatten().collect();
+                    for i in 0..nx {
+                        let held = row.contains(&i);
+                        assert!(held || !touched(i, j, k, 0), "{nx}: {i} {j} {k} missing");
+                        let near = touched(i, j, k, reached.block - 1);
+                        assert!(near || !held, "{nx}: {i} {j} {k} for nothing");
+                    }
+                }
+            }
+        }
+    }
 }

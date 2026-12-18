@@ -233,6 +233,14 @@ no rest layers runs whole frames on the card (`mpm_gpu.rs`,
 card gives the same frames every time; the CPU finds the grid nodes next
 to bodies each substep (with their distance from the surface, so points
 are kept out of bodies on the card too). `mpm_gpu_speed_probe` times it.
+A step on the CPU clears and visits only the grid nodes the points reach
+(`Reached` in `mpm_world.rs`: 64 blocks with a bit each per row of nodes),
+so piles far apart don't pay for the grid between them. On
+`mpm_tests::mpm_far_probe` two sand piles in opposite corners of a 105³
+grid took about 85 ms a frame in their common box and about 66 ms now
+(medians of five alternating runs on a busy machine); one pile costs the
+same as before and the results are the same. The grid's memory is still
+the whole domain's.
 
 ## Headless runner
 

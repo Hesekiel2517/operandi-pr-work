@@ -5,6 +5,8 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Sand, snow and the other materials skip the empty grid between pieces
+  that lie far apart.
 - Smoke and fire in a small domain no longer blow up: air drawn in
   through an open side came in at the edge's own speed and fed the flow.
 - Liquid: lone drops fall instead of hanging in the air, a spreading
