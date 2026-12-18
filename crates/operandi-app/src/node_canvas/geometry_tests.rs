@@ -112,7 +112,8 @@ fn a_point_on_a_wire_hits_it_and_one_off_it_does_not() {
     let middle = pos2(200., 80.);
     assert!(wire_distance(pts, middle) < 1.);
     assert_eq!(g.wire_at(middle).as_deref(), Some("w"));
-    assert_eq!(g.wire_at(middle + vec2(0., 10.)), None);
+    assert_eq!(g.wire_at(middle + vec2(0., 8.)).as_deref(), Some("w"));
+    assert_eq!(g.wire_at(middle + vec2(0., 20.)), None);
 }
 
 #[test]

@@ -182,6 +182,10 @@ pub(crate) fn show_with_box_extras(
         ui.ctx()
             .set_cursor_icon(eframe::egui::CursorIcon::ResizeNwSe);
     }
+    // The wire under the pointer is drawn highlighted, unless a node or
+    // port is there or a gesture is under way.
+    let free = hover.node.is_none() && hover.port.is_none() && matches!(preview, Preview::None);
+    let geo = geo.with_hovered_wire(hover.wire.clone().filter(|_| free));
     let overlay = overlay(&geo, input, &preview, &hover);
     let painter = ui.painter_at(panel);
     state.marks = paint(&painter, &geo, input.style, &overlay, &mut |b, r| {
@@ -197,7 +201,7 @@ pub(crate) fn show_with_box_extras(
     if let Some(port) = &hover.port {
         super::paint_fan::paint_port_hover(&painter, &geo, &input.style.paint, port);
     }
-    super::paint::paint_elbows(&painter, &geo, &input.style.paint, hover.wire.as_deref());
+    super::paint::paint_elbows(&painter, &geo, &input.style.paint);
     CanvasOutput {
         response,
         events,

@@ -44,8 +44,9 @@ const ORIGIN_INSET: [f32; 2] = [20., 20.];
 /// 10 rather than the dot's few points, so a port is easy to grab and to
 /// drop a wire on (Sylvain's QA, step 5B).
 const PORT_HIT: f32 = 10.;
-/// How close (screen points) the pointer must be to a wire to pick it.
-const WIRE_HIT: f32 = 6.;
+/// How close (screen points) the pointer must be to a wire to pick it
+/// (widened after Sylvain's QA, 2026-12-18).
+const WIRE_HIT: f32 = 10.;
 /// A wire leaves its port horizontally by half the distance between its
 /// ends, but at least this many page units (SC-33).
 pub(super) const WIRE_SPREAD: f32 = 40.;

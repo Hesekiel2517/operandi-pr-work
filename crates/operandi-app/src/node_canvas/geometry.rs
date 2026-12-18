@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 /// is from it (the Schematic's wire hover).
 const WIRE_SAMPLES: usize = 16;
 /// How near an elbow's dot a press grabs it, in points (NG-184b).
-pub(crate) const ELBOW_HIT: f32 = 6.;
+pub(crate) const ELBOW_HIT: f32 = 9.;
 
 /// One frame's screen positions, for hit tests now and drawing later.
 pub(crate) struct ScreenGeometry<'a> {
@@ -38,6 +38,9 @@ pub(crate) struct ScreenGeometry<'a> {
     frames_held: bool,
     /// An elbow being dragged: its wire, index and page point (NG-184b).
     elbow_drag: Option<(String, usize, [f32; 2])>,
+    /// The wire under the pointer, drawn highlighted (Sylvain's QA,
+    /// 2026-12-18).
+    hovered_wire: Option<String>,
 }
 
 /// Everything under one point. A click reports all of it (the Schematic
@@ -167,6 +170,7 @@ impl<'a> ScreenGeometry<'a> {
             insets: Vec::new(),
             frames_held: false,
             elbow_drag: None,
+            hovered_wire: None,
         };
         geo.insets = (0..model.boxes.len())
             .filter_map(|i| {
@@ -331,6 +335,17 @@ impl<'a> ScreenGeometry<'a> {
 
     /// With wire `id`'s elbow `index` drawn at `at` (page units): an
     /// elbow being dragged (NG-184b).
+    /// Highlights wire `id` (the one under the pointer).
+    pub(super) fn with_hovered_wire(mut self, id: Option<String>) -> Self {
+        self.hovered_wire = id;
+        self
+    }
+
+    /// The wire drawn highlighted.
+    pub(crate) fn hovered_wire(&self) -> Option<&str> {
+        self.hovered_wire.as_deref()
+    }
+
     pub(super) fn with_elbow(mut self, id: &str, index: usize, at: [f32; 2]) -> Self {
         self.elbow_drag = Some((id.to_owned(), index, at));
         self

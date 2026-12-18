@@ -15,6 +15,10 @@ use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeK
 const TEXT_PAD: f32 = 6.;
 /// Extra width of a selected wire and a selected box's outline, in points.
 const SELECTED_EXTRA: f32 = 1.;
+/// How much wider the wire under the pointer is drawn, in points.
+const HOVER_EXTRA: f32 = 1.5;
+/// How far the wire under the pointer's colour goes toward white.
+const HOVER_LIGHTEN: f32 = 0.45;
 /// A box's outline width, in points.
 const OUTLINE: f32 = 1.;
 /// Stub stroke width, in points.
@@ -159,10 +163,15 @@ fn paint_wires(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle) {
     let zoom = geo.transform().zoom;
     let width = p.wire_width.at(zoom);
     for (w, pieces) in geo.wire_curves() {
-        let stroke = if w.selected {
-            Stroke::new(width + SELECTED_EXTRA, p.accent)
-        } else {
-            Stroke::new(width, w.colour)
+        let hovered = geo.hovered_wire() == Some(w.id.as_str());
+        let stroke = match (w.selected, hovered) {
+            (true, false) => Stroke::new(width + SELECTED_EXTRA, p.accent),
+            (true, true) => Stroke::new(width + HOVER_EXTRA, p.accent),
+            (false, true) => Stroke::new(
+                width + HOVER_EXTRA,
+                w.colour.lerp_to_gamma(Color32::WHITE, HOVER_LIGHTEN),
+            ),
+            (false, false) => Stroke::new(width, w.colour),
         };
         for pts in &pieces {
             painter.add(CubicBezierShape::from_points_stroke(
@@ -179,19 +188,16 @@ fn paint_wires(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle) {
     }
 }
 
-/// An elbow's dot radius, in points (NG-135c).
-const ELBOW_RADIUS: f32 = 3.5;
+/// An elbow's dot radius, in points (NG-135c; doubled after Sylvain's
+/// QA, 2026-12-18).
+const ELBOW_RADIUS: f32 = 7.;
 
 /// The elbows of the hovered wire and of selected wires, as small dots
 /// on them; a selected elbow in the accent (NG-135c, NG-184b).
-pub(crate) fn paint_elbows(
-    painter: &Painter,
-    geo: &ScreenGeometry,
-    p: &PaintStyle,
-    hovered: Option<&str>,
-) {
+pub(crate) fn paint_elbows(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle) {
     for (w, _) in geo.wire_curves() {
-        let shown = w.selected || w.selected_elbow.is_some() || hovered == Some(w.id.as_str());
+        let shown =
+            w.selected || w.selected_elbow.is_some() || geo.hovered_wire() == Some(w.id.as_str());
         if !shown || w.elbows.is_empty() {
             continue;
         }

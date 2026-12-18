@@ -356,7 +356,7 @@ const PORT_HIT: f32 = 7.;
 /// The Node View's minimum curve spread, in page units.
 const WIRE_SPREAD: f32 = 30.;
 /// The Schematic's wire hover distance, in points.
-const WIRE_HIT: f32 = 6.;
+const WIRE_HIT: f32 = 10.;
 /// The Node View's stub hover radius, in points.
 const STUB_HIT: f32 = 8.;
 /// Stub ring radius for tests and new canvases, in points.
