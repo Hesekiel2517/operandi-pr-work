@@ -334,3 +334,55 @@ fn ng462_unplug_by_command_and_back_keeps_settings() {
     );
     assert_eq!(ops(&e, id)[1], before);
 }
+
+#[test]
+fn ng462_a_wire_that_skips_steps_leaves_them_unplugged_where_they_are() {
+    // Base → A → B → C → D → E → Result; wire B → D: C comes off.
+    let (mut e, id, o) = stack(&[CUBE, CUBE, CUBE, CUBE, CUBE]);
+    let key = format!("op:{}", o[2]);
+    ok(
+        &mut e,
+        &format!("operandi.graph.place level:stack:{id} nodes:{{{key}}} along:400 across:0"),
+    );
+    let undo = e.history.undo.len();
+    ok(
+        &mut e,
+        &format!(
+            "operandi.graph.connect level:stack:{id} from:op:{}.mesh to:op:{}.mesh",
+            o[1], o[3]
+        ),
+    );
+    let now = ops(&e, id);
+    assert_eq!(
+        now.iter().map(|op| op.id).collect::<Vec<_>>(),
+        [o[0], o[1], o[3], o[4], o[2]]
+    );
+    assert_eq!(
+        now.iter()
+            .filter(|op| op.unplugged)
+            .map(|op| op.id)
+            .collect::<Vec<_>>(),
+        [o[2]]
+    );
+    assert_eq!(layout(&e, id)[&key], [400., 0.], "left where it was");
+    assert_eq!(e.history.undo.len(), undo + 1, "one undo step");
+    let q = query(&mut e, id);
+    assert!(wired(&q, &format!("op:{}", o[1]), &format!("op:{}", o[3])));
+    // Base Mesh into a later step skips everything below it.
+    ok(
+        &mut e,
+        &format!(
+            "operandi.graph.connect level:stack:{id} from:base.mesh to:op:{}.mesh",
+            o[3]
+        ),
+    );
+    let live: Vec<u64> = ops(&e, id)
+        .iter()
+        .filter(|op| !op.unplugged)
+        .map(|op| op.id)
+        .collect();
+    assert_eq!(live, [o[3], o[4]]);
+    e.dispatch(Command::Undo).unwrap();
+    e.dispatch(Command::Undo).unwrap();
+    assert!(ops(&e, id).iter().all(|op| !op.unplugged));
+}

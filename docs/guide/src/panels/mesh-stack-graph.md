@@ -90,9 +90,12 @@ joins two ports of the same type:
   is an undo step, and doesn't change the stack order.
 - **Move a step in the stack:** drag its box onto a wire of the chain
   (the wire lights up) and let go: it goes into the chain there, and its
-  old neighbours join up. You can also drag the wire coming into a step
-  and let it go on another step's mesh input, or drag from a step's
-  output to where it should go. The step moves in the list too.
+  old neighbours join up. Wiring a step's output back into an earlier
+  step's input also moves it there. The step moves in the list too.
+- **Skip steps:** wire a step's (or the Base Mesh's) output into a later
+  step's input, or into Result. The steps in between come off the chain
+  and stay where they are, unplugged: with A → B → C → D, wiring B into
+  D leaves C unplugged and gives A → B → D.
 - **Unplug a step:** drag the wire coming into it off into empty space,
   or click that wire and press Delete. The steps on either side join up.
   To plug it back in, drag a wire from a step's (or the Base Mesh's)

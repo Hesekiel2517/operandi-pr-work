@@ -173,6 +173,9 @@ second view of that stack.
   an unplugged step plugs it in after that node. An unplugged step is not
   a branch (NG-281): it feeds nothing. Saved with the stack; one undo
   step per change.
+  A wire forward along the chain that skips steps leaves the skipped
+  steps unplugged where they are: A → B → C → D, wired B → D, gives
+  A → B → D with C unplugged (Sylvain, 2026-12-19).
 - **NG-463** **Delete joins** (Sylvain, 2026-12-19). Deleting a step joins
   the steps on either side; deleting a selection or falloff node joins
   the rows around it. Base Mesh and Result can't be deleted.

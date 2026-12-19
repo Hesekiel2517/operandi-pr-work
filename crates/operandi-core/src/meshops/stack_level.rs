@@ -761,46 +761,81 @@ fn plug(g: &StackGraph, source: &StackNode, target: &StackNode) -> Option<Edit> 
     )))
 }
 
-/// Rewiring the main chain moves a step (NG-280).
+/// A chain node's place along the chain: Base Mesh 0, the steps from 1,
+/// Result last; `None` off the chain.
+fn chain_place(g: &StackGraph, node: &StackNode) -> Option<usize> {
+    let steps = chain_steps(g);
+    match node.role {
+        "base" => Some(0),
+        "result" => Some(steps.len() + 1),
+        _ if node.unplugged => None,
+        _ => steps
+            .iter()
+            .position(|&s| Some(s) == op_id(&node.key))
+            .map(|i| i + 1),
+    }
+}
+
+/// Rewiring the main chain (NG-280, NG-462): a wire that skips steps
+/// leaves them unplugged where they are (A→B→C→D, wired B→D: C is
+/// unplugged, A→B→D); a wire back down the chain moves the source step
+/// right below the target.
 fn reorder(g: &StackGraph, source: &StackNode, target: &StackNode) -> Edit {
     if (source.unplugged || target.unplugged)
         && let Some(edit) = plug(g, source, target)
     {
         return edit;
     }
-    let steps = chain_steps(g);
-    let line = |op: u64, position: usize| {
-        format!(
-            "item.parent item:{} position:{position}",
-            op_ref(g.item, op)
-        )
-    };
-    let label = "Move Mesh Operation".to_owned();
-    match (source.role, target.role) {
-        // The Base Mesh into a step: that step goes first.
-        ("base", "step") => {
-            let op = op_id(&target.key).expect("a step");
-            Ok((label, vec![line(op, 0)]))
-        }
-        // A step into another step, or into Result: it goes right below.
-        ("step", "step" | "result") => {
-            let op = op_id(&source.key).expect("a step");
-            let rest: Vec<u64> = steps.iter().copied().filter(|&s| s != op).collect();
-            let position = match op_id(&target.key) {
-                Some(t) => rest.iter().position(|&s| s == t).expect("on the chain"),
-                None => rest.len(),
-            };
-            Ok((label, vec![line(op, position)]))
-        }
-        ("item", _) => Err(format!(
+    if source.role == "item" {
+        return Err(format!(
             "{} feeds a step's item input, not the chain: wire it into one of the step's other inputs",
             source.label
-        )),
-        ("base", "result") => Err(
-            "Base Mesh reaches Result through the steps: delete the steps to show it as is".into(),
-        ),
-        _ => Err(CHAIN_STAYS.into()),
+        ));
     }
+    let (Some(from), Some(to)) = (chain_place(g, source), chain_place(g, target)) else {
+        return Err(CHAIN_STAYS.into());
+    };
+    let steps = chain_steps(g);
+    if from < to {
+        // Skipped steps come off the chain; already next: nothing.
+        let lines = steps[from..to - 1]
+            .iter()
+            .map(|&op| unplug_line(g.item, op, true))
+            .collect();
+        return Ok(("Bypass Mesh Operations".into(), lines));
+    }
+    match op_id(&source.key) {
+        Some(_) => move_before(g, &source.key, &target.key),
+        None => Err(CHAIN_STAYS.into()),
+    }
+}
+
+/// Moving step `key` into the chain right below `before` (a step or
+/// Result), its old neighbours joining up; an unplugged step is plugged
+/// in there (NG-461).
+pub fn move_before(g: &StackGraph, key: &str, before: &str) -> Edit {
+    let node = g.node(key).ok_or(format!("No node {key}"))?;
+    let target = g.node(before).ok_or(format!("No node {before}"))?;
+    let op = op_id(key).ok_or(format!("Only a step moves along the chain, not {key}"))?;
+    if node.unplugged {
+        return plug(g, node, target).unwrap_or_else(|| Err(CHAIN_STAYS.into()));
+    }
+    let rest: Vec<u64> = chain_steps(g).into_iter().filter(|&s| s != op).collect();
+    let position = match op_id(before) {
+        Some(t) => rest
+            .iter()
+            .position(|&s| s == t)
+            .ok_or(format!("{before} isn't on the chain"))?,
+        None if target.role == "result" => rest.len(),
+        None => return Err(CHAIN_STAYS.into()),
+    };
+    Ok((
+        "Move Mesh Operation".into(),
+        vec![format!(
+            "item.parent item:{} position:{position}",
+            op_ref(g.item, op)
+        )],
+    ))
 }
 
 /// The ids wired into step `target`'s item field `field`.

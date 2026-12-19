@@ -205,12 +205,10 @@ pub(super) fn drop_lines(
         .and_then(|id| wire(g, id))
         .filter(|w| w.from != key && w.to != key && w.to_port == MESH)
         .filter(|_| g.node(key).is_some_and(|n| n.role == "step"));
-    if let Some(w) = into {
-        // Wired into the wire's far end, the step goes right below it.
-        lines.push(format!(
-            "operandi.graph.connect level:{level} from:{key}.{MESH} to:{}.{MESH}",
-            w.to
-        ));
+    if let Some(w) = into
+        && let Ok((_, more)) = operandi_core::stack_level::move_before(g, key, &w.to)
+    {
+        lines.extend(more);
     }
     lines
 }
