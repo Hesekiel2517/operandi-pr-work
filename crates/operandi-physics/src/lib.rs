@@ -70,6 +70,8 @@ mod smoke_world;
 pub mod solver;
 mod spill;
 mod usd_samples;
+mod whitewater;
+mod whitewater_field;
 
 pub use cache::{CacheMemory, DEFAULT_CACHE_BUDGET};
 pub use cloth::{ClothDesc, ClothFrame, ClothId, ClothSolver, DEFAULT_VBD_PASSES};
@@ -104,6 +106,9 @@ pub use simulation::{FrameView, Simulation};
 pub use smoke::{
     FireSettings, MAX_VOXELS, SmokeAdvection, SmokeChannel, SmokeDesc, SmokeFrame, SmokeId,
     SmokeShape, SmokeSource,
+};
+pub use whitewater::{
+    WhitewaterDesc, WhitewaterDomain, WhitewaterFrame, WhitewaterKind, whitewater_step,
 };
 
 #[cfg(test)]
@@ -166,3 +171,5 @@ mod speed_probe;
 mod stage1_tests;
 #[cfg(test)]
 mod test_scenes;
+#[cfg(test)]
+mod whitewater_tests;

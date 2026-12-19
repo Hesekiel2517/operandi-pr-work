@@ -127,8 +127,22 @@ anchored again where the particle is; the layers start spread over that
 limit, so a shader can blend them with `rest_weight` and never shows a
 layer jumping. Moving and turning are not distortion. They ride in
 `FlipFrame::rest` and `rest_distortion` (format 3 of the `FLIP` chunk).
+Whitewater (`whitewater.rs`, `whitewater_field.rs`, after Ihmsen et al.
+2012, written fresh on the liquid's voxels) makes spray, foam and bubbles
+from a liquid's frames: `whitewater_step` reads one `FlipFrame` and moves
+one `WhitewaterFrame` on by a frame. It never acts back on the liquid, so
+it can be run again over cached frames. A liquid voxel makes particles by
+how fast liquid runs into itself there (trapped air), by whether it is a
+crest moving outward, and by its speed; a particle is spray, foam or a
+bubble by how deep in the liquid it is, and changes as it moves. It is
+the solver's core only: nothing steps it in a `Simulation`, no cache or
+`.opsim` chunk holds it, and core and the app don't know it yet. It
+doesn't meet bodies, and its defaults were set by eye on one dam break.
+On that dam break at 64 voxels a metre (393k liquid particles, 44k of
+whitewater, single run, 4 cores) a frame of whitewater took 29-51 ms next
+to about 2.6 s for the liquid.
 Operandi core can mesh the liquid points as a Particle Surface. The liquid
-solver still lacks spray, foam, bubbles, viscosity, two-way body coupling,
+solver still lacks viscosity, two-way body coupling,
 tiles only where liquid is inside the box (OpenVDB-style sparse grids),
 graphics-card stepping and multigrid.
 
