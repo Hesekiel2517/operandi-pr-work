@@ -37,6 +37,7 @@ mod flip_world;
 mod forces;
 pub mod hooks;
 mod mpm;
+mod mpm_axes;
 mod mpm_fill;
 #[cfg(feature = "gpu")]
 mod mpm_gpu;
@@ -137,6 +138,8 @@ mod mpm_pb_tests;
 mod mpm_rest_tests;
 #[cfg(test)]
 mod mpm_tests;
+#[cfg(test)]
+mod open_domain_tests;
 #[cfg(test)]
 mod opsim_tests;
 #[cfg(test)]

@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize};
 use crate::error::{PhysicsError, Result};
 use crate::rest::RestLayers;
 use crate::setup::{Pose, Vec3};
+use crate::smoke::{GROW_REACH, reaching};
+use crate::smoke_advect::Dims;
 
 /// A FLIP domain's identity: core derives it from the item, in the same
 /// number space as bodies, particle systems, cloth and smoke.
@@ -180,8 +182,12 @@ pub struct FlipDesc {
     #[serde(default, skip_serializing_if = "is_false")]
     pub no_slip: bool,
     /// Which domain walls are closed, in the order −X, +X, −Y, +Y, −Z, +Z;
-    /// liquid leaving through an open wall is gone.
+    /// liquid leaving through an open wall is gone, unless the domain grows.
     pub closed_walls: [bool; 6],
+    /// Past its open walls the liquid goes on and the boxes the solver
+    /// works in follow it (`flip_islands.rs`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub grow: bool,
     /// The fewest steps per frame.
     pub substeps: u32,
     /// More steps when the liquid moves fast: a step moves nothing further
@@ -246,6 +252,7 @@ impl FlipDesc {
             collide: true,
             no_slip: false,
             closed_walls: [true; 6],
+            grow: false,
             substeps: 1,
             cfl: 2.0,
             pressure_iterations: 300,
@@ -255,6 +262,33 @@ impl FlipDesc {
             keep_sheets: false,
             surface_tension: 0.0,
             narrow_band: 0,
+        }
+    }
+
+    /// The domain's own grid.
+    pub(crate) fn grid(&self) -> Option<Dims> {
+        Some(Dims {
+            n: self.dims()?,
+            dx: self.voxel_size,
+            origin: self.domain_min,
+        })
+    }
+
+    /// The lattice the solver counts voxels on: [`FlipDesc::grid`], and for
+    /// a domain that grows more voxels past every open wall. A narrow band
+    /// reaches only as far as [`InteriorCell::cell`] can count.
+    pub(crate) fn lattice(&self) -> Option<Dims> {
+        let grid = self.grid()?;
+        if !self.grow {
+            return Some(grid);
+        }
+        let mut reach = GROW_REACH;
+        loop {
+            let d = reaching(grid, self.closed_walls, reach);
+            if reach == 0 || self.narrow_band == 0 || d.cells() <= u32::MAX as usize {
+                return Some(d);
+            }
+            reach /= 2;
         }
     }
 
@@ -443,6 +477,21 @@ impl FlipFrame {
             self.rest.clear();
             self.rest_distortion.clear();
         }
+    }
+
+    /// Takes away the liquid outside `keep`, a part of this frame's grid
+    /// `grid`. Returns the m³ taken.
+    pub(crate) fn leave_outside(&mut self, keep: &Dims, grid: &Dims) -> f64 {
+        let before = self.volume();
+        let inside: Vec<bool> = (self.positions.iter())
+            .map(|p| crate::flip_seed::in_domain(keep, *p))
+            .collect();
+        self.retain(&inside);
+        self.interior.retain(|c| {
+            let [i, j, k] = grid.ijk(c.cell as usize);
+            crate::flip_seed::in_domain(keep, grid.cell_centre(i, j, k))
+        });
+        before - self.volume()
     }
 
     /// The particles at `picked`, as a liquid of their own: same settings,

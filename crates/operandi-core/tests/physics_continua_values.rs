@@ -102,7 +102,12 @@ fn an_old_material_body_reads_unchanged() {
         "frictionAngle":30.0,"cohesion":2000.0,"stiffness":0.0,"density":0.0,
         "viscosity":1.0,"flipRatio":0.95,"noSlip":false,"openTop":false}"#;
     let c: ContinuumSettings = serde_json::from_str(old).unwrap();
-    assert_eq!(c, ContinuumSettings::of(ContinuumKind::Snow));
+    // It keeps its box: growing came later.
+    let held = ContinuumSettings {
+        grow: false,
+        ..ContinuumSettings::of(ContinuumKind::Snow)
+    };
+    assert_eq!(c, held);
     let v = c.material_values();
     assert_eq!(
         (v.youngs_modulus, v.density, v.critical_compression),

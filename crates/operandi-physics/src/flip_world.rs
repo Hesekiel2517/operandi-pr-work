@@ -33,7 +33,9 @@
 use rapier3d::math::Vector;
 
 use crate::error::{PhysicsError, Result};
-use crate::flip::{FlipDesc, FlipFrame, FlipTransfer, InteriorCell, MAX_FLIP_SUBSTEPS};
+use crate::flip::{
+    FlipDesc, FlipFrame, FlipTransfer, InteriorCell, MAX_FLIP_SUBSTEPS, MAX_FLIP_VOXELS,
+};
 use crate::flip_apic::{affine_at, to_grid_affine};
 use crate::flip_band::{BandStep, merge, unpack, update_band};
 use crate::flip_grid::{
@@ -66,6 +68,9 @@ const WATER_DENSITY: f32 = 1000.0;
 const SURFACE_MARGIN: f32 = 0.01;
 /// How far inside a closed wall, in voxels, particles are held.
 const WALL_MARGIN: f32 = 1.0e-3;
+
+/// The most voxels a step may work on.
+const MAX_VOXELS: usize = MAX_FLIP_VOXELS as usize;
 
 /// Voxels of air kept around the liquid's box past what a step reaches:
 /// the level set and the curvature look this far.
@@ -145,14 +150,9 @@ impl FlipWorld {
         let runs = descs
             .into_iter()
             .map(|desc| {
-                let n = desc.dims().ok_or_else(|| {
+                let d = desc.lattice().ok_or_else(|| {
                     PhysicsError::InvalidSetup(format!("liquid {} has a bad grid", desc.id.0))
                 })?;
-                let d = Dims {
-                    n,
-                    dx: desc.voxel_size,
-                    origin: desc.domain_min,
-                };
                 let gravity = s.gravity.map(|g| g * desc.gravity_scale);
                 let walls = Walls {
                     d,
@@ -191,7 +191,12 @@ impl FlipWorld {
                 } else {
                     Vec::new()
                 };
-                fill(&run.desc, &run.d, self.seed, &placed)
+                // The liquid starts inside the domain, grows or not.
+                let start = run.desc.grid().unwrap_or(run.d);
+                let mut liquid = fill(&run.desc, &start, self.seed, &placed);
+                liquid.grid_origin = run.d.origin;
+                liquid.grid_size = run.d.n.map(|n| n as u32);
+                liquid
             })
             .collect()
     }
@@ -272,7 +277,16 @@ impl FlipWorld {
     /// of air around it (`flip_islands.rs`).
     fn step_boxes(&self, run: &FlipRun, particles: &mut FlipFrame, reach: usize, m: &Moment) {
         let d = &run.d;
-        let windows = boxes(d, particles, run.desc.narrow_band > 0, reach);
+        let narrow = run.desc.narrow_band > 0;
+        let mut windows = boxes(d, particles, narrow, reach);
+        if run.desc.grow && windows.iter().map(Window::cells).sum::<usize>() > MAX_VOXELS {
+            // Too big to follow: what left the domain is gone, as through
+            // an open wall.
+            let start = run.desc.grid().unwrap_or(run.d);
+            let lost = particles.leave_outside(&start, d);
+            particles.band_volume = (particles.band_volume - lost).max(0.0);
+            windows = boxes(d, particles, narrow, reach);
+        }
         let mut boxed = run.clone();
         if let [window] = windows.as_slice() {
             boxed.cut_to(window);

@@ -85,6 +85,7 @@ fn domain_desc(scene: &Scene, item: &Item, d: &SmokeDomain) -> Result<op::SmokeD
     desc.collide = d.collide;
     // −X, +X, −Y, +Y, −Z, +Z.
     desc.closed_walls[2] = d.closed_floor;
+    desc.grow = d.grow;
     desc.substeps = d.substeps;
     Ok(desc)
 }

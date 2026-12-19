@@ -23,7 +23,8 @@
 //! particles, naming the material body's id.
 //!
 //! The grid is dense over the domain box (at most
-//! [`crate::mpm::MAX_MPM_GRID_NODES`] nodes, 16 bytes each), allocated
+//! [`crate::mpm::MAX_MPM_GRID_NODES`] nodes, 16 bytes each), or, when the
+//! box has open sides, over the planes the points reach (`mpm_axes.rs`),, allocated
 //! while a frame steps; each substep clears and visits only the nodes
 //! the points reach ([`Reached`]). Single threaded, every loop in a fixed order,
 //! so a run is the same bit for bit every time, and a frame resumed from
@@ -39,7 +40,10 @@ use rayon::prelude::*;
 
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceField, Probe};
-use crate::mpm::{MAX_MPM_POINTS, MAX_MPM_SUBSTEPS, MpmDesc, MpmFrame, MpmSolver, MpmSource};
+use crate::mpm::{
+    MAX_MPM_GRID_NODES, MAX_MPM_POINTS, MAX_MPM_SUBSTEPS, MpmDesc, MpmFrame, MpmSolver, MpmSource,
+};
+use crate::mpm_axes::Axis;
 use crate::mpm_fill::{fill_mesh, mix};
 use crate::mpm_material::Law;
 use crate::mpm_pb::{Constants, constrain, longest_step, settle};
@@ -49,6 +53,7 @@ use crate::rest;
 use crate::results::FrameState;
 use crate::setup::{BodyId, ColliderShape, IDENTITY_QUAT, SimSetup};
 use crate::shape_cache::ShapeCache;
+use crate::smoke::GROW_REACH;
 
 #[cfg(feature = "gpu")]
 #[path = "mpm_world_gpu.rs"]
@@ -240,7 +245,7 @@ impl MpmWorld {
         let mls = d.solver == MpmSolver::Mls;
         let mut s = State::from_frame(points, &run.law, mls);
         let mut grid = Grid::new(d);
-        let mut reached = Reached::new(grid.dims);
+        let mut reached = Reached::new(grid.size);
         let mut posed = Vec::new();
         for k in 0..substeps {
             let t = (k + 1) as f32 / substeps as f32;
@@ -251,6 +256,7 @@ impl MpmWorld {
             if d.collide {
                 self.pose_colliders(before, now, t, &mut posed);
             }
+            grid.follow(&mut s.x, &mut s.v);
             if let MpmSolver::PositionBased { iterations } = d.solver {
                 let walls = Walls {
                     friction: d.friction,
@@ -407,11 +413,24 @@ impl State {
 /// The background grid of one material body: per node momentum (then
 /// velocity) and mass.
 struct Grid {
+    /// Nodes along each axis of the lattice: the domain's, and
+    /// [`GROW_REACH`] more past each open side.
     dims: [usize; 3],
+    /// Lattice planes before the one at `origin`, the domain's corner.
+    lead: [usize; 3],
     origin: Vector,
     dx: f32,
+    open: [bool; 6],
+    /// The lattice planes the grid keeps, and how many along each axis.
+    axes: [Axis; 3],
+    size: [usize; 3],
+    /// The kept nodes, x fastest (there may be more than `size` needs).
     nodes: Vec<[f32; 4]>,
 }
+
+/// The most nodes a grid that follows its material may keep (512 MB).
+/// Past it the grid stops following and the material is held where it is.
+const MAX_FOLLOWING_NODES: usize = 4 * MAX_MPM_GRID_NODES;
 
 /// The nodes the points' stencils reach. Each row of nodes along x is cut
 /// into 64 blocks with a bit each (on a grid up to 64 nodes wide that is a
@@ -425,17 +444,26 @@ struct Reached {
 }
 
 impl Reached {
-    fn new(dims: [usize; 3]) -> Reached {
-        Reached {
-            block: dims[0].div_ceil(u64::BITS as usize),
-            rows: vec![0; dims[1] * dims[2]],
-        }
+    fn new(size: [usize; 3]) -> Reached {
+        let mut reached = Reached {
+            block: 1,
+            rows: Vec::new(),
+        };
+        reached.fit(size);
+        reached
+    }
+
+    /// Nothing reached on a grid of `size` nodes.
+    fn fit(&mut self, size: [usize; 3]) {
+        self.block = size[0].div_ceil(u64::BITS as usize);
+        self.rows.clear();
+        self.rows.resize(size[1] * size[2], 0);
     }
 
     /// Finds the nodes `x` reach on `grid`.
     fn find(&mut self, grid: &Lattice, x: &[Vector]) {
-        let [_, ny, _] = grid.dims;
-        self.rows.fill(0);
+        let ny = grid.size[1];
+        self.fit(grid.size);
         for &p in x {
             let (base, _, _) = stencil_in(grid, p);
             let (first, last) = (base[0] / self.block, (base[0] + 2) / self.block);
@@ -479,7 +507,7 @@ impl Reached {
     }
 }
 
-/// The node a point's stencil starts at and its quadratic B-spline weights
+/// The grid node a point's stencil starts at and its quadratic B-spline weights
 /// per axis, with the point's place in cells from that node.
 fn stencil(grid: &Grid, x: Vector) -> ([usize; 3], [[f32; 3]; 3], Vector) {
     stencil_in(&grid.lattice(), x)
@@ -488,13 +516,12 @@ fn stencil(grid: &Grid, x: Vector) -> ([usize; 3], [[f32; 3]; 3], Vector) {
 /// [`stencil`] on a grid's lattice.
 fn stencil_in(grid: &Lattice, x: Vector) -> ([usize; 3], [[f32; 3]; 3], Vector) {
     let cells = (x - grid.origin) / grid.dx;
-    let mut base = [0usize; 3];
+    let (start, at) = grid.start(cells);
+    let base = [0, 1, 2].map(|a| grid.axes[a].on_grid(start[a]));
     let mut w = [[0.0f32; 3]; 3];
     let mut fx = Vector::ZERO;
     for a in 0..3 {
-        let b = ((cells[a] - 0.5).floor().max(0.0) as usize).min(grid.dims[a] - 3);
-        let f = cells[a] - b as f32;
-        base[a] = b;
+        let f = cells[a] - at[a];
         fx[a] = f;
         w[a] = [
             0.5 * (1.5 - f) * (1.5 - f),
@@ -507,12 +534,61 @@ fn stencil_in(grid: &Lattice, x: Vector) -> ([usize; 3], [[f32; 3]; 3], Vector) 
 
 impl Grid {
     fn new(d: &MpmDesc) -> Grid {
-        let dims = d.grid_dims();
+        let n = d.grid_dims();
+        let (lead, dims) = lattice_of(d);
         Grid {
             dims,
+            lead,
             origin: vector(d.domain_min),
             dx: d.cell_size,
-            nodes: vec![[0.0; 4]; dims[0] * dims[1] * dims[2]],
+            open: d.open_sides,
+            axes: [0, 1, 2].map(|a| Axis::range(dims[a], lead[a], lead[a] + n[a])),
+            size: n,
+            nodes: vec![[0.0; 4]; n[0] * n[1] * n[2]],
+        }
+    }
+
+    /// Keeps the nodes the points' stencils reach, when the domain has an
+    /// open side. Where that would be too many, the grid stays as it was
+    /// and holds the points that were leaving it.
+    fn follow(&mut self, x: &mut [Vector], v: &mut [Vector]) {
+        if self.open.iter().all(|o| !o) {
+            return;
+        }
+        let mut marked = self.dims.map(|n| vec![false; n]);
+        for &p in x.iter() {
+            let (start, _) = self.lattice().start((p - self.origin) / self.dx);
+            for a in 0..3 {
+                marked[a][start[a]] = true;
+            }
+        }
+        let axes = marked.map(|m| Axis::stencils(&m));
+        let size = [0, 1, 2].map(|a| axes[a].len());
+        let nodes = size[0] * size[1] * size[2];
+        if nodes > MAX_FOLLOWING_NODES {
+            self.hold(x, v);
+            return;
+        }
+        (self.axes, self.size) = (axes, size);
+        if self.nodes.len() < nodes {
+            self.nodes.resize(nodes, [0.0; 4]);
+        }
+    }
+
+    /// Brings points whose stencil the grid doesn't keep back to the
+    /// nearest place it does, at rest across the edge.
+    fn hold(&self, x: &mut [Vector], v: &mut [Vector]) {
+        for (p, v) in x.iter_mut().zip(v) {
+            let (start, at) = self.lattice().start((*p - self.origin) / self.dx);
+            for a in 0..3 {
+                let Some(near) = self.axes[a].nearest(start[a]).filter(|&n| n != start[a]) else {
+                    continue;
+                };
+                // The middle of the places whose stencil starts there.
+                let cells = at[a] + (near as f32 - start[a] as f32) + 1.0;
+                p[a] = self.origin[a] + cells * self.dx;
+                v[a] = 0.0;
+            }
         }
     }
 
@@ -524,7 +600,7 @@ impl Grid {
 
     /// Clears the reached nodes.
     fn clear(&mut self, reached: &Reached) {
-        let nx = self.dims[0];
+        let nx = self.size[0];
         for row in 0..reached.rows.len() {
             for run in reached.runs(row, nx) {
                 self.nodes[row * nx + run.start..row * nx + run.end].fill([0.0; 4]);
@@ -553,23 +629,24 @@ impl Grid {
     where
         E: Fn(usize) -> (Vector, Matrix) + Sync,
     {
-        let (nx, nxy) = (self.dims[0], self.dims[0] * self.dims[1]);
+        let (nx, nxy) = (self.size[0], self.size[0] * self.size[1]);
+        let count = nxy * self.size[2];
         // Points by the z layer their stencil starts at. A stencil covers
         // three layers, so layers three apart never share a node: each of
         // three passes spreads the groups `pass`, `pass + 3`, … over the
         // cores. Every node sums its points in the same order however many
         // cores there are, so the result stays exactly the same.
-        let mut layers: Vec<Vec<u32>> = vec![Vec::new(); self.dims[2]];
+        let mut layers: Vec<Vec<u32>> = vec![Vec::new(); self.size[2]];
         for (p, &x) in x.iter().enumerate() {
             layers[stencil(self, x).0[2]].push(p as u32);
         }
-        let lattice = self.lattice();
+        let (lattice, nodes) = self.split();
         for pass in 0..STENCIL_LAYERS {
             let start = pass * nxy;
-            if start >= self.nodes.len() {
+            if start >= count {
                 break;
             }
-            self.nodes[start..]
+            nodes[start..count]
                 .par_chunks_mut(STENCIL_LAYERS * nxy)
                 .enumerate()
                 .for_each(|(m, slab)| {
@@ -617,25 +694,26 @@ impl Grid {
         posed: &[Posed],
         colliders: &[MpmCollider],
     ) {
-        let lattice = self.lattice();
-        let [nx, ny, _] = self.dims;
+        let [nx, ny, nz] = self.size;
+        let (lattice, nodes) = self.split();
         // Each z layer on its own core: nodes don't read each other.
-        self.nodes
+        nodes[..nx * ny * nz]
             .par_chunks_mut(nx * ny)
             .enumerate()
             .for_each(|(k, layer)| {
                 for j in 0..ny {
                     for i in reached.runs(k * ny + j, nx).flatten() {
-                        let n = j * lattice.dims[0] + i;
+                        let n = j * nx + i;
                         let node = layer[n];
                         if node[3] <= 0.0 {
                             continue;
                         }
                         let mut v = Vector::new(node[0], node[1], node[2]) / node[3] + dv;
-                        v = lattice.walls([i, j, k], v, friction);
+                        let at = lattice.on_lattice([i, j, k]);
+                        v = lattice.walls(at, v, friction);
                         if !posed.is_empty() {
                             v = lattice.collide_node(
-                                lattice.position(i, j, k),
+                                lattice.position(at),
                                 v,
                                 friction,
                                 posed,
@@ -648,39 +726,86 @@ impl Grid {
             });
     }
 
-    fn lattice(&self) -> Lattice {
+    fn lattice(&self) -> Lattice<'_> {
         Lattice {
             dims: self.dims,
+            lead: self.lead,
+            size: self.size,
             origin: self.origin,
             dx: self.dx,
+            open: self.open,
+            axes: &self.axes,
         }
+    }
+
+    /// Where the nodes are, and the nodes to write.
+    fn split(&mut self) -> (Lattice<'_>, &mut [[f32; 4]]) {
+        let lattice = Lattice {
+            dims: self.dims,
+            lead: self.lead,
+            size: self.size,
+            origin: self.origin,
+            dx: self.dx,
+            open: self.open,
+            axes: &self.axes,
+        };
+        (lattice, &mut self.nodes)
     }
 }
 
 /// Where a grid's nodes are: what the passes that run on several cores
 /// read while the nodes themselves are being written.
 #[derive(Clone, Copy)]
-struct Lattice {
+struct Lattice<'a> {
     dims: [usize; 3],
+    lead: [usize; 3],
+    size: [usize; 3],
     origin: Vector,
     dx: f32,
+    open: [bool; 6],
+    axes: &'a [Axis; 3],
 }
 
 /// How many z layers one point's stencil covers.
 const STENCIL_LAYERS: usize = 3;
 
-impl Lattice {
-    fn position(&self, i: usize, j: usize, k: usize) -> Vector {
-        self.origin + Vector::new(i as f32, j as f32, k as f32) * self.dx
+impl Lattice<'_> {
+    /// The lattice plane across each axis where the stencil of a point at
+    /// `cells` (counted from the domain's corner) starts, and the same
+    /// counted from the domain's corner: a domain that reaches further
+    /// rounds exactly as one that doesn't.
+    #[inline(always)]
+    fn start(&self, cells: Vector) -> ([usize; 3], [f32; 3]) {
+        let mut start = [0usize; 3];
+        let mut at = [0.0f32; 3];
+        for a in 0..3 {
+            let lead = self.lead[a] as i64;
+            let last = self.dims[a] as i64 - 3;
+            let b = ((cells[a] - 0.5).floor() as i64 + lead).clamp(0, last);
+            start[a] = b as usize;
+            at[a] = (b - lead) as f32;
+        }
+        (start, at)
+    }
+
+    /// The lattice planes of a grid node.
+    #[inline(always)]
+    fn on_lattice(&self, node: [usize; 3]) -> [usize; 3] {
+        [0, 1, 2].map(|a| self.axes[a].on_lattice(node[a]))
+    }
+
+    fn position(&self, at: [usize; 3]) -> Vector {
+        let cells = [0, 1, 2].map(|a| (at[a] as i64 - self.lead[a] as i64) as f32);
+        self.origin + Vector::from_array(cells) * self.dx
     }
 
     /// The domain's faces: a node near one may not move out through it.
     fn walls(&self, at: [usize; 3], mut v: Vector, friction: f32) -> Vector {
         for (a, &at) in at.iter().enumerate() {
             let mut normal = Vector::ZERO;
-            if at < WALL_CELLS && v[a] < 0.0 {
+            if at < WALL_CELLS && v[a] < 0.0 && !self.open[2 * a] {
                 normal[a] = 1.0;
-            } else if at + WALL_CELLS >= self.dims[a] && v[a] > 0.0 {
+            } else if at + WALL_CELLS >= self.dims[a] && v[a] > 0.0 && !self.open[2 * a + 1] {
                 normal[a] = -1.0;
             }
             if normal != Vector::ZERO {
@@ -754,7 +879,7 @@ impl Grid {
     /// from the grid at `x`.
     fn sample(&self, x: Vector) -> (Vector, Matrix, f32) {
         let scale = 4.0 / self.dx;
-        let (nx, nxy) = (self.dims[0], self.dims[0] * self.dims[1]);
+        let (nx, nxy) = (self.size[0], self.size[0] * self.size[1]);
         let (base, w, fx) = stencil(self, x);
         let first = base[2] * nxy + base[1] * nx + base[0];
         let mut v = [0.0f32; 3];
@@ -789,7 +914,8 @@ impl Grid {
     /// Keeps points a cell inside the domain, so their stencils stay on
     /// the grid whatever a step does.
     fn keep_inside(&self, x: &mut [Vector]) {
-        let (lo, hi) = safe_box(self.origin, self.dims, self.dx);
+        let first = self.origin - whole(self.lead) * self.dx;
+        let (lo, hi) = safe_box(first, self.dims, self.dx);
         for p in x {
             *p = p.clamp(lo, hi);
         }
@@ -891,6 +1017,20 @@ fn grid_volume(j: f32, fill: f32) -> f32 {
 /// grid's (the reference's 0.1).
 const GRID_VOLUME_MIX: f32 = 0.1;
 
+/// The lattice of a material body: its planes before the domain's corner
+/// and all its planes, along each axis.
+fn lattice_of(d: &MpmDesc) -> ([usize; 3], [usize; 3]) {
+    let n = d.grid_dims();
+    let reach = |side: usize| if d.open_sides[side] { GROW_REACH } else { 0 };
+    let lead = [0, 1, 2].map(|a| reach(2 * a));
+    let dims = [0, 1, 2].map(|a| n[a] + reach(2 * a) + reach(2 * a + 1));
+    (lead, dims)
+}
+
+fn whole(n: [usize; 3]) -> Vector {
+    Vector::from_array(n.map(|n| n as f32))
+}
+
 /// Where points may be: a cell inside the domain box.
 fn safe_box(origin: Vector, dims: [usize; 3], dx: f32) -> (Vector, Vector) {
     let last = Vector::new(
@@ -986,7 +1126,9 @@ fn prepare(desc: MpmDesc, seed: u64) -> Result<MpmRun> {
             "material body {id}: filling the mesh makes more than {MAX_MPM_POINTS} points"
         )));
     }
-    let (lo, hi) = safe_box(vector(desc.domain_min), desc.grid_dims(), desc.cell_size);
+    let (lead, dims) = lattice_of(&desc);
+    let first = vector(desc.domain_min) - whole(lead) * desc.cell_size;
+    let (lo, hi) = safe_box(first, dims, desc.cell_size);
     let positions: Vec<_> = positions
         .iter()
         .map(|&p| array(vector(p).clamp(lo, hi)))
@@ -1074,10 +1216,16 @@ mod reached_tests {
     #[test]
     fn reached_nodes_are_the_stencils_and_no_more() {
         for nx in [20, 64, 65, 150, 400] {
+            let dims = [nx, 12, 9];
+            let axes = dims.map(|n| Axis::range(n, 0, n));
             let grid = Lattice {
-                dims: [nx, 12, 9],
+                dims,
+                lead: [0; 3],
+                size: dims,
                 origin: Vector::ZERO,
                 dx: 1.0,
+                open: [false; 6],
+                axes: &axes,
             };
             let far = nx as f32 - 2.0;
             let points = [

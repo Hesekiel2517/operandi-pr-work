@@ -35,9 +35,9 @@ Setup, sent by core (`src/setup.rs`):
 | `ParticleSystemDesc` | stage 4: a particle system's radius, mass, drag, gravity scale, collisions (bounce, friction, roll, die on hit), most alive, seed (`src/particles.rs`) |
 | `EmitterDesc` | stage 4: where particles start (point, sphere, box, disc, surface triangles, body impacts, particle hits or deaths), its frame and track, rate and burst, speed, spread, lifetime, size, spin, random rotation |
 | `ClothDesc` | stage 6: a triangle mesh in world space (also its rest shape), pinned points riding on a frame and its track, mass per area, stretch and bend compliance, strain limit, tethers, pressure, air drag, damping, collisions with thickness and friction, self-collision, substeps, and the solver (`ClothSolver`: XPBD, or Vertex Block Descent after Chen et al. 2024 in `src/cloth_vbd.rs`, with contacts as penalty planes inside its sweeps); stage 6b: rope lines with a mass per length, and a keep-shape stiffness that makes a closed mesh a soft body (`src/cloth.rs`) |
-| `MpmDesc` | stage 8: sand, snow, soil or liquid (`MpmMaterial`, `#[non_exhaustive]`) as material points from given points or a filled closed mesh (`MpmSource`) at a spacing, in a grid of `cell_size` over a domain box (its faces are walls); stiffness, density, friction, substeps (fixed, or from a CFL number), initial velocity, MLS or position-based solving (`MpmSolver`); collides one way with the bodies (`src/mpm.rs`, solver `src/mpm_world.rs`) |
-| `SmokeDesc` | stage 9: a smoke and fire domain (an axis-aligned box of voxels, at most `MAX_VOXELS` = 256³), its sources (sphere, box, mesh surface shell or points, on a frame with a track; density and fuel per second, temperature, a push, frame range), buoyancy, fading, vorticity confinement, fire (ignition, burn rate, heat, smoke), closed or open walls, collisions with bodies, substeps and CFL, pressure iterations (`src/smoke.rs`) |
-| `FlipDesc` | stage 10: a FLIP liquid domain (an axis-aligned box of voxels, at most `MAX_FLIP_VOXELS` = 256³), particles per voxel (8, jittered from the seed), starting liquid (`FlipFill`: box, sphere, closed triangle mesh filled by ray parity, or points as given, with a velocity), emitters (`FlipEmitter`: sphere or box on a frame with a track, m³ per second, velocity, frame range), FLIP ratio (0.95), gravity scale, collide, no-slip, closed walls per side, substeps and CFL, pressure iterations and tolerance, a particle cap (at most `MAX_FLIP_PARTICLES` = 4 million) (`src/flip.rs`) |
+| `MpmDesc` | stage 8: sand, snow, soil or liquid (`MpmMaterial`, `#[non_exhaustive]`) as material points from given points or a filled closed mesh (`MpmSource`) at a spacing, in a grid of `cell_size` over a domain box (its faces are walls, or with `open_sides` the grid follows the points past them, `src/mpm_axes.rs`); stiffness, density, friction, substeps (fixed, or from a CFL number), initial velocity, MLS or position-based solving (`MpmSolver`); collides one way with the bodies (`src/mpm.rs`, solver `src/mpm_world.rs`) |
+| `SmokeDesc` | stage 9: a smoke and fire domain (an axis-aligned box of voxels, at most `MAX_VOXELS` = 256³), its sources (sphere, box, mesh surface shell or points, on a frame with a track; density and fuel per second, temperature, a push, frame range), buoyancy, fading, vorticity confinement, fire (ignition, burn rate, heat, smoke), closed or open walls, `grow` (the solver follows the smoke past the open ones), collisions with bodies, substeps and CFL, pressure iterations (`src/smoke.rs`) |
+| `FlipDesc` | stage 10: a FLIP liquid domain (an axis-aligned box of voxels, at most `MAX_FLIP_VOXELS` = 256³), particles per voxel (8, jittered from the seed), starting liquid (`FlipFill`: box, sphere, closed triangle mesh filled by ray parity, or points as given, with a velocity), emitters (`FlipEmitter`: sphere or box on a frame with a track, m³ per second, velocity, frame range), FLIP ratio (0.95), gravity scale, collide, no-slip, closed walls per side, `grow` (the solver follows the liquid past the open ones), substeps and CFL, pressure iterations and tolerance, a particle cap (at most `MAX_FLIP_PARTICLES` = 4 million) (`src/flip.rs`) |
 | `SimSetup` | all of the above, `validate()`, `setup_hash()`; `hook_key` names an attached `StepHook` |
 
 Results, handed back (`src/results.rs`):
@@ -103,7 +103,7 @@ Not there yet: tiles only where smoke is inside a box (OpenVDB-style
 sparse grids; a single plume fills 70 to 90 % of its box's tiles, so they
 would mostly help rings and diagonals), frames that store only the boxes
 (a frame still holds one dense box around all the smoke), keeping the fields on the card between steps, upres or turbulence detail, smoke
-pushing bodies or particles, a moving domain, and writing VDB (core's
+pushing bodies or particles, and writing VDB (core's
 job).
 
 Stage 10 uses a MAC grid for incompressible liquid (`src/flip_world.rs`,
@@ -226,7 +226,8 @@ each), including exact resume from a checkpoint and a pinned fingerprint of
 every pose (`avbd_tests.rs`), which CI checks on other machines.
 
 Stage 8: material bodies are MLS-MPM with APIC transfers (Hu et al.
-2018) on a dense grid over each body's domain box (at most
+2018) on a dense grid over each body's domain box, or with
+`MpmDesc::open_sides` over the planes its points reach (at most
 `MAX_MPM_GRID_NODES`, 128 MB, allocated while a frame steps; at most
 `MAX_MPM_POINTS` points). Snow is Stomakhin et al. 2013, sand Klár et al.
 2016's Drucker-Prager, soil the same with a cohesion, liquids weakly

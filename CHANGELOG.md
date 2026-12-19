@@ -5,6 +5,9 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Smoke, sand, snow, soil and liquids no longer need a domain that fits
+  them: with Grow (on for new ones) the simulation goes on past its box
+  and the solver follows it. Scenes saved before keep their boxes.
 - Sand, snow and the other materials skip the empty grid between pieces
   that lie far apart.
 - Fires that stand well apart simulate faster: each piece of smoke gets

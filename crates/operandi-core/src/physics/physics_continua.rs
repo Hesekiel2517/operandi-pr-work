@@ -160,6 +160,13 @@ pub struct ContinuumSettings {
     pub domain_min: Option<DVec3>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub domain_max: Option<DVec3>,
+    /// The domain has no walls: the material goes on past it and the grid
+    /// follows. Off in files from before it (native version 154).
+    #[serde(
+        default = "crate::physics_smoke::held",
+        skip_serializing_if = "crate::physics_smoke::is_held"
+    )]
+    pub grow: bool,
     /// m/s the material starts with, world space.
     pub velocity: DVec3,
     pub gravity_scale: f64,
@@ -259,6 +266,7 @@ impl Default for ContinuumSettings {
             domain_margin: 1.0,
             domain_min: None,
             domain_max: None,
+            grow: true,
             velocity: DVec3::ZERO,
             gravity_scale: 1.0,
             collide: true,
@@ -375,6 +383,8 @@ pub enum ContinuumEdit {
     DomainMargin(f64),
     /// Both corners, or `None` for the automatic box.
     Domain(Option<(DVec3, DVec3)>),
+    /// The domain has no walls.
+    Grow(bool),
     Velocity(DVec3),
     GravityScale(f64),
     Collide(bool),
@@ -434,6 +444,7 @@ impl ContinuumEdit {
             ContinuumEdit::Resolution(_) => "Resolution",
             ContinuumEdit::DomainMargin(_) => "Domain Margin",
             ContinuumEdit::Domain(_) => "Domain",
+            ContinuumEdit::Grow(_) => "Grow Domain",
             ContinuumEdit::Velocity(_) => "Start Velocity",
             ContinuumEdit::GravityScale(_) => "Gravity Scale",
             ContinuumEdit::Collide(_) => "Material Collisions",
@@ -514,9 +525,12 @@ impl ContinuumEdit {
             ContinuumEdit::Kind(v) => c.kind = *v,
             ContinuumEdit::Resolution(v) => c.resolution = *v,
             ContinuumEdit::DomainMargin(v) => c.domain_margin = *v,
+            ContinuumEdit::Grow(v) => c.grow = *v,
             ContinuumEdit::Domain(v) => {
                 c.domain_min = v.map(|d| d.0);
                 c.domain_max = v.map(|d| d.1);
+                // A box given by its corners is there to hold the material.
+                c.grow &= v.is_none();
             }
             ContinuumEdit::Velocity(v) => c.velocity = *v,
             ContinuumEdit::GravityScale(v) => c.gravity_scale = *v,
