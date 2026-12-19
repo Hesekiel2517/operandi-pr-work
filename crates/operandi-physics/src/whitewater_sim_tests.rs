@@ -1,8 +1,10 @@
 //! Whitewater in a simulation (whitewater_world.rs): a setup's whitewater
 //! is made with its liquid, a run that stopped and a file carry on to the
-//! same, a change to the whitewater alone steps no frame, the spill file
-//! and the cache file hold it, a body keeps it out, and a setup that
-//! can't be is refused.
+//! same, a change to the whitewater alone steps no frame (also frame by
+//! frame away from the simulation, and under a frame that is out), a
+//! frame given up is made again the same, the spill file and the cache
+//! file hold it, a body keeps it out, and a setup that can't be is
+//! refused.
 
 use std::ops::RangeInclusive;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -175,6 +177,94 @@ fn a_change_to_the_whitewater_alone_steps_no_frame() {
     assert_eq!(STEPPED.get(), stepped + (END - stop) as u32);
     assert_eq!(bytes(&sim, 1..=END), bytes(&fresh, 1..=END));
     assert_eq!(water(&sim, 1..=END), water(&fresh, 1..=END));
+}
+
+/// A frame that waits for its whitewater alone is made valid by a step
+/// like any other (`begin_frame`), away from the simulation: the cache
+/// reads meanwhile, nothing is stepped, the whitewater is the one
+/// `advance_to` makes, and told to give up it leaves the frame waiting.
+#[test]
+fn whitewater_is_made_again_away_from_the_simulation() {
+    let (yes, no) = (AtomicBool::new(true), AtomicBool::new(false));
+    let mut held = run(splash(lively(), END), END);
+    held.update_setup(splash(calmer(), END), 1).unwrap();
+    go(&mut held, END);
+    let mut sim = run(splash(lively(), END), END);
+    sim.update_setup(splash(calmer(), END), 1).unwrap();
+    let stepped = STEPPED.get();
+    let step = sim.begin_frame(END).unwrap().unwrap();
+    assert_eq!(step.frame(), 2);
+    let given_up = step.run(&no, &yes);
+    assert!(given_up.gave_up());
+    assert_eq!(sim.end_frame(given_up).unwrap(), FrameEnd::GaveUp);
+    assert!(are(&sim, 2..=END, FrameStatus::Stale));
+    while let Some(step) = sim.begin_frame(END).unwrap() {
+        let frame = step.frame();
+        assert!(sim.stepping() && sim.frame(frame).is_some());
+        assert!(
+            sim.begin_frame(END).unwrap().is_none(),
+            "one step at a time"
+        );
+        let made = step.run(&no, &no);
+        assert!(!made.gave_up());
+        assert_eq!(sim.end_frame(made).unwrap(), FrameEnd::Stepped(frame));
+        assert!(are(&sim, 1..=frame, FrameStatus::Valid));
+    }
+    assert_eq!(STEPPED.get(), stepped, "the liquid isn't stepped again");
+    assert_eq!(bytes(&sim, 1..=END), bytes(&held, 1..=END));
+    assert_eq!(water(&sim, 1..=END), water(&held, 1..=END));
+}
+
+/// The whitewater changed while a frame was out: that frame was stepped
+/// with the whitewater before and is thrown away. The run that goes on
+/// ends where a run of the new setup does.
+#[test]
+fn a_whitewater_changed_under_a_step_throws_that_frame_away() {
+    let no = AtomicBool::new(false);
+    let fresh = run(splash(calmer(), END), END);
+    let mut sim = run(splash(lively(), END), 8);
+    let step = sim.begin_frame(END).unwrap().unwrap();
+    assert_eq!(step.frame(), 9);
+    sim.update_setup(splash(calmer(), END), 1).unwrap();
+    assert!(!sim.stepping());
+    let late = step.run(&no, &no);
+    assert_eq!(sim.end_frame(late).unwrap(), FrameEnd::Outdated);
+    assert_eq!(sim.frame_status(9), FrameStatus::Missing);
+    assert!(are(&sim, 2..=8, FrameStatus::Stale));
+    go(&mut sim, END);
+    assert_eq!(bytes(&sim, 1..=END), bytes(&fresh, 1..=END));
+    assert_eq!(water(&sim, 1..=END), water(&fresh, 1..=END));
+}
+
+/// A frame with whitewater given up at any of its looks, the one before
+/// the whitewater's pass among them, is made again the same.
+#[test]
+fn a_frame_with_whitewater_is_made_again_the_same_wherever_it_is_given_up() {
+    let no = AtomicBool::new(false);
+    let (stop, end) = (9, 11);
+    let whole = run(splash(lively(), end), end);
+    assert!(
+        white(&whole, stop).len() > 10,
+        "the frame given up has whitewater"
+    );
+    let mut looks = 0;
+    loop {
+        let mut sim = run(splash(lively(), end), stop - 1);
+        let step = sim.begin_frame(end).unwrap().unwrap();
+        let stepped = step.run_until(&no, &crate::abort::Abort::after(looks));
+        if !stepped.gave_up() {
+            assert_eq!(sim.end_frame(stepped).unwrap(), FrameEnd::Stepped(stop));
+            break;
+        }
+        assert_eq!(sim.end_frame(stepped).unwrap(), FrameEnd::GaveUp);
+        assert_eq!(sim.frame_status(stop), FrameStatus::Missing);
+        go(&mut sim, end);
+        assert_eq!(bytes(&sim, 1..=end), bytes(&whole, 1..=end), "look {looks}");
+        assert_eq!(water(&sim, 1..=end), water(&whole, 1..=end), "look {looks}");
+        looks += 1;
+    }
+    // Before the liquid, between its substeps, before the whitewater.
+    assert!(looks >= 3, "only {looks} looks in a frame");
 }
 
 #[test]

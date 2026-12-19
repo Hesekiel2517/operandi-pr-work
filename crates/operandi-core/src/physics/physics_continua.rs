@@ -11,8 +11,9 @@
 //! replaces the mesh with one point per material point, carrying the maps
 //! a Replicator reads, so a Replicator can put a pebble on every grain.
 //!
-//! The material moves inside a box (its domain), the mesh's bounds grown
-//! by Domain Margin unless the box is given; the box's sides are walls.
+//! With Grow the material moves freely and the solver follows it. Without,
+//! it moves inside a box (its domain), the mesh's bounds grown by Domain
+//! Margin unless the box is given; the box's sides are walls.
 //!
 //! Scene data only, like `physics_cloth.rs`. Every name, default and range
 //! here is Operandi's own and *provisional* (PHYS-Q20 in
@@ -160,11 +161,25 @@ pub struct ContinuumSettings {
     pub domain_min: Option<DVec3>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub domain_max: Option<DVec3>,
+    /// The domain has no walls: the material goes on past it and the grid
+    /// follows. Off in files from before it (native version 155).
+    #[serde(
+        default = "crate::physics_smoke::held",
+        skip_serializing_if = "crate::physics_smoke::is_held"
+    )]
+    pub grow: bool,
     /// m/s the material starts with, world space.
     pub velocity: DVec3,
     pub gravity_scale: f64,
-    /// Collide with the rigid bodies (one way: it doesn't push them).
+    /// Collide with the rigid bodies: they push it aside.
     pub collide: bool,
+    /// And it pushes Dynamic bodies back (MPM). Off in files from before it
+    /// (native version 156).
+    #[serde(
+        default = "crate::physics_smoke::held",
+        skip_serializing_if = "crate::physics_smoke::is_held"
+    )]
+    pub push_bodies: bool,
     /// Friction against walls and bodies (MPM).
     pub friction: f64,
     /// Degrees: how steep sand and soil pile.
@@ -259,9 +274,11 @@ impl Default for ContinuumSettings {
             domain_margin: 1.0,
             domain_min: None,
             domain_max: None,
+            grow: true,
             velocity: DVec3::ZERO,
             gravity_scale: 1.0,
             collide: true,
+            push_bodies: true,
             friction: 0.5,
             friction_angle: 30.0,
             cohesion: 2000.0,
@@ -375,9 +392,13 @@ pub enum ContinuumEdit {
     DomainMargin(f64),
     /// Both corners, or `None` for the automatic box.
     Domain(Option<(DVec3, DVec3)>),
+    /// The domain has no walls.
+    Grow(bool),
     Velocity(DVec3),
     GravityScale(f64),
     Collide(bool),
+    /// It pushes the Dynamic bodies it touches.
+    PushBodies(bool),
     Friction(f64),
     FrictionAngle(f64),
     Cohesion(f64),
@@ -434,9 +455,11 @@ impl ContinuumEdit {
             ContinuumEdit::Resolution(_) => "Resolution",
             ContinuumEdit::DomainMargin(_) => "Domain Margin",
             ContinuumEdit::Domain(_) => "Domain",
+            ContinuumEdit::Grow(_) => "Grow Domain",
             ContinuumEdit::Velocity(_) => "Start Velocity",
             ContinuumEdit::GravityScale(_) => "Gravity Scale",
             ContinuumEdit::Collide(_) => "Material Collisions",
+            ContinuumEdit::PushBodies(_) => "Push Bodies",
             ContinuumEdit::Friction(_) => "Material Friction",
             ContinuumEdit::FrictionAngle(_) => "Friction Angle",
             ContinuumEdit::Cohesion(_) => "Cohesion",
@@ -514,13 +537,17 @@ impl ContinuumEdit {
             ContinuumEdit::Kind(v) => c.kind = *v,
             ContinuumEdit::Resolution(v) => c.resolution = *v,
             ContinuumEdit::DomainMargin(v) => c.domain_margin = *v,
+            ContinuumEdit::Grow(v) => c.grow = *v,
             ContinuumEdit::Domain(v) => {
                 c.domain_min = v.map(|d| d.0);
                 c.domain_max = v.map(|d| d.1);
+                // A box given by its corners is there to hold the material.
+                c.grow &= v.is_none();
             }
             ContinuumEdit::Velocity(v) => c.velocity = *v,
             ContinuumEdit::GravityScale(v) => c.gravity_scale = *v,
             ContinuumEdit::Collide(v) => c.collide = *v,
+            ContinuumEdit::PushBodies(v) => c.push_bodies = *v,
             ContinuumEdit::Friction(v) => c.friction = *v,
             ContinuumEdit::FrictionAngle(v) => c.friction_angle = *v,
             ContinuumEdit::Cohesion(v) => c.cohesion = *v,

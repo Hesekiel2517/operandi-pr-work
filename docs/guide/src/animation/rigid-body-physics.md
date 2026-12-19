@@ -23,11 +23,11 @@ The first body you make also adds a **Dynamics Solver** item to the scene. A bod
 
 ## Play and simulate
 
-Press play on the timeline: the solver works out each new frame as playback reaches it, in the background. When a frame takes long (a big smoke or sand domain), playback waits for it while the window stays usable. Dragging the current time only shows frames that are already worked out.
+Press play on the timeline: the solver works out each new frame as playback reaches it, in the background. When a frame takes long (a big smoke or sand domain), playback waits for it while the window stays usable. Stop playback and that simulation stops too; the frames done are kept. Dragging the current time only shows frames that are already worked out. Those play and scrub at the scene's rate, also while later frames are still being worked out.
 
 In a scene with heavy collision meshes, the simulation follows a change a moment later, and a large cache file is read after its scene has opened. The window stays usable meanwhile, and playback waits until the change is in.
 
-To work out the whole range at once, select the **Dynamics Solver** and click **Simulate**. The frames count up as they're done, with the time one frame takes and about how long the rest will take. **Cancel** stops after the frame being simulated and keeps the frames done.
+To work out the whole range at once, select the **Dynamics Solver** and click **Simulate**. The frames count up as they're done, with the time one frame takes and about how long the rest will take. **Cancel** stops it and keeps the frames done. A frame that would take longer than a moment to finish is given up, and worked out again when the simulation goes on. **Clear Cache** stops a running simulation too, and so does a change to a body or the solver for the frame being worked out: the simulation starts again from the first frame the change reaches.
 
 A thin bar under the timeline's ruler shows the cache: green frames are simulated, amber frames were simulated before your last change and are out of date, and an empty stretch has nothing yet.
 
@@ -171,7 +171,7 @@ Short marks just above the cache bar show what happened at each frame: a light m
 
 - **Saving** the scene also writes its cache next to it, as a file with the same name ending in `.opsim`. Opening the scene reads it back. Keep the two files together; to share a result, share both. A big cache takes a while to write. You can keep working meanwhile: **Cache File** on the Dynamics Solver shows how far it is, the status line says when it is saved, and quitting waits until it is written.
 - **Bake to Keys** turns the simulated motion of every dynamic body into position and rotation keys, as one undo step. The baked bodies become Kinematic, so they follow their keys and still push the others.
-- **Clear Cache** throws away every simulated frame.
+- **Clear Cache** throws away every simulated frame, and stops a simulation that is running.
 
 Simulated frames stay in memory up to a quarter of the computer's memory. Past that, the solver's kept states and the points, cloth and smoke of the frames you looked at longest ago move to a file in the system's temporary folder, so a long simulation of millions of points doesn't fill the memory. Going to such a frame reads it back, which takes a moment longer. The file has no name there, and its room is free again when you close the scene or Operandi ends, also after a crash. **Cache Size** on the Dynamics Solver shows how much is in memory and how much is in that file. Saving and opening a scene keep to the same limit: the cache is written and read one frame at a time, however big it is.
 

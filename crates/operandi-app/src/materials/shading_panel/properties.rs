@@ -258,16 +258,6 @@ impl Operandi {
                         load = true;
                     }
                 });
-            // The chosen image's picture at the closed field's left (the
-            // name reads from the right, UIC-90).
-            let rect = combo.response.rect;
-            let at = Rect::from_min_size(
-                pos2(rect.left() + 3., rect.center().y - THUMB / 2.),
-                vec2(THUMB, THUMB),
-            );
-            if let Some(t) = &current_thumb {
-                paint_thumb(ui.painter(), at, t);
-            }
             // Double-click: show the image in the Image Viewer.
             if combo.response.double_clicked() && current_path.is_some() {
                 view = true;
@@ -277,6 +267,12 @@ impl Operandi {
                 .response
                 .on_hover_text("Double-click to show the image in the Image Viewer");
         });
+        // #1743: the picture gets its own row under the field, big enough
+        // to read; drawn over the closed field it was squashed and hid
+        // the start of the name.
+        if current.is_some() && image_preview_row(ui, current_thumb.as_ref()).double_clicked() {
+            view = true;
+        }
         // UIC-116: the field's button on the row under it (#56: the only
         // way to a file panel was the last entry of the Image list).
         if crate::option_row::button(ui, "Browse…")

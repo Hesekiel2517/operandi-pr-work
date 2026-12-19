@@ -5,6 +5,17 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Sand, snow, soil and slurry push the Dynamic bodies they touch (Push
+  Bodies, on for new ones): a box lands on sand instead of falling
+  through it. Scenes saved before keep it off.
+- Smoke, sand, snow, soil and liquids no longer need a domain that fits
+  them: with Grow (on for new ones) the simulation goes on past its box
+  and the solver follows it. Scenes saved before keep their boxes.
+- Sand, snow and the other materials skip the empty grid between pieces
+  that lie far apart.
+- Fires that stand well apart simulate faster: each piece of smoke gets
+  a box of its own, so the empty space between them costs nothing.
+  Liquid does the same for drops and pools far from the rest.
 - Particles, sand, snow and liquid draw with the scene's depth: an item in
   front of them hides them, where they always drew on top (#1690).
 - A selected material body shows the domain it is simulated in as a box.

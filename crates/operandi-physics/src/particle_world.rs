@@ -11,6 +11,7 @@ use rapier3d::math::{Pose as RPose, Vector};
 use rapier3d::parry::bounding_volume::BoundingVolume;
 use rapier3d::prelude::SharedShape;
 
+use crate::abort::Abort;
 use crate::error::Result;
 use crate::forces::{ForceField, Probe};
 use crate::particles::{
@@ -181,14 +182,15 @@ impl ParticleWorld {
 
     /// Steps every system from the frame before into `frame`. `before` and
     /// `now` are the bodies at those frames; `impacts` the rigid impacts
-    /// of this step.
+    /// of this step. Told to give up by `abort`, it leaves between two
+    /// substeps with the state part-way.
     pub fn step(
         &self,
         state: &mut [ParticleFrame],
-        before: &FrameState,
-        now: &FrameState,
+        (before, now): (&FrameState, &FrameState),
         impacts: &[Impact],
         frame: i32,
+        abort: &Abort,
     ) {
         // Event emitters read the hits and deaths of the step before.
         let last_hits: Vec<(ParticleSystemId, Vec<Vec3>, Vec<Vec3>)> = state
@@ -215,6 +217,9 @@ impl ParticleWorld {
             }
             let cap = system.max_particles as usize;
             for k in 0..self.substeps {
+                if abort.asked() {
+                    return;
+                }
                 let t0 = k as f32 / self.substeps as f32;
                 let t1 = (k + 1) as f32 / self.substeps as f32;
                 if k == 0 {

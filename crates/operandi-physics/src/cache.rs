@@ -49,7 +49,7 @@ const SMALL_FRAME: usize = 64 << 10;
 const KEPT_FRAMES: usize = 2;
 /// Checkpoints may take this much per `checkpoint_interval` frames, or
 /// as much as those frames' points, cloth and voxels when that is more;
-/// bigger ones are written less often (`SimCache::checkpoint_due`).
+/// bigger ones are written less often (`checkpoint_due_after`).
 pub(crate) const CHECKPOINT_ROOM: usize = 32 << 20;
 
 /// Counts reads of frames, so the least recently read one is known.
@@ -240,8 +240,31 @@ fn put_lists(state: &mut FrameState, lists: Lists) {
     ) = lists;
 }
 
+/// Whether `frame`, stepped just now and `interval` frames after the last
+/// place for a checkpoint, gets one. `last` is the checkpoint before it
+/// (its frame and its size), `frame_bytes` the frame's points, cloth and
+/// voxels. A snapshot bigger than `CHECKPOINT_ROOM`, and bigger than the
+/// points, cloth and voxels of the frames since that place, waits until
+/// as many intervals have passed as it is times bigger. A world with a
+/// mesh collider of a million triangles is 160 MB each time, next to
+/// frames of a few kilobytes; a resume from further back steps more
+/// frames again instead. The size is the checkpoint before's.
+pub(crate) fn checkpoint_due_after(
+    last: Option<(i32, usize)>,
+    frame_bytes: usize,
+    frame: i32,
+    interval: u32,
+) -> bool {
+    let Some((last, size)) = last else {
+        return true;
+    };
+    let room = (frame_bytes.saturating_mul(interval as usize)).max(CHECKPOINT_ROOM);
+    let stride = size.div_ceil(room) as i64;
+    stride <= 1 || i64::from(frame) - i64::from(last) >= stride * i64::from(interval)
+}
+
 /// About how many bytes a frame's big lists take in memory.
-fn list_bytes(state: &FrameState) -> usize {
+pub(crate) fn list_bytes(state: &FrameState) -> usize {
     fn of<T>(list: &[T]) -> usize {
         std::mem::size_of_val(list)
     }
@@ -620,22 +643,12 @@ impl SimCache {
         Some((at, checkpoint))
     }
 
-    /// Whether `frame`, just stored and `interval` frames after the last
-    /// place for a checkpoint, gets one. A snapshot bigger than
-    /// `CHECKPOINT_ROOM`, and bigger than the points, cloth and voxels of
-    /// the frames since that place, waits until as many intervals have
-    /// passed as it is times bigger. A world with a mesh collider of a
-    /// million triangles is 160 MB each time, next to frames of a few
-    /// kilobytes; a resume from further back steps more frames again
-    /// instead. The size is the checkpoint before's.
+    /// `checkpoint_due_after` for `frame` as the cache holds it.
+    #[cfg(test)]
     pub fn checkpoint_due(&self, frame: i32, interval: u32) -> bool {
-        let Some((last, snapshot)) = self.nearest_checkpoint(frame - 1) else {
-            return true;
-        };
+        let last = (self.nearest_checkpoint(frame - 1)).map(|(at, snapshot)| (at, snapshot.len()));
         let frames = self.frames.get(&frame).map_or(0, |f| f.bytes);
-        let room = (frames.saturating_mul(interval as usize)).max(CHECKPOINT_ROOM);
-        let stride = snapshot.len().div_ceil(room) as i64;
-        stride <= 1 || i64::from(frame) - i64::from(last) >= stride * i64::from(interval)
+        checkpoint_due_after(last, frames, frame, interval)
     }
 
     pub fn is_valid(&self, frame: i32) -> bool {

@@ -7,6 +7,7 @@
 //!
 //! All names are provisional until the Dynamics behaviour spec lands.
 
+mod abort;
 mod avbd_contacts;
 mod avbd_joints;
 mod avbd_math;
@@ -27,6 +28,7 @@ mod flip;
 mod flip_apic;
 mod flip_band;
 mod flip_grid;
+mod flip_islands;
 mod flip_level;
 mod flip_pressure;
 mod flip_reseed;
@@ -36,6 +38,7 @@ mod flip_world;
 mod forces;
 pub mod hooks;
 mod mpm;
+mod mpm_axes;
 mod mpm_fill;
 #[cfg(feature = "gpu")]
 mod mpm_gpu;
@@ -63,12 +66,14 @@ mod smoke_advect;
 mod smoke_gpu;
 #[cfg(feature = "gpu")]
 mod smoke_gpu_pressure;
+mod smoke_islands;
 mod smoke_multigrid;
 mod smoke_pressure;
 mod smoke_window;
 mod smoke_world;
 pub mod solver;
 mod spill;
+mod stepper;
 mod usd_samples;
 mod whitewater;
 mod whitewater_field;
@@ -103,11 +108,12 @@ pub use setup::{
     IDENTITY_QUAT, KinematicTrack, MassSpec, Pose, Quat, SimSetup, SolverMethod, SolverSettings,
     Vec3, Velocity,
 };
-pub use simulation::{FrameView, Simulation};
+pub use simulation::{FrameEnd, FrameView, Simulation};
 pub use smoke::{
     FireSettings, MAX_VOXELS, SmokeAdvection, SmokeChannel, SmokeDesc, SmokeFrame, SmokeId,
     SmokeShape, SmokeSource,
 };
+pub use stepper::{FrameStep, Stepped};
 pub use whitewater::{
     MAX_WHITEWATER_PARTICLES, WhitewaterBodies, WhitewaterDesc, WhitewaterDomain, WhitewaterFrame,
     WhitewaterId, WhitewaterKind, WhitewaterWorld, whitewater_step,
@@ -130,6 +136,8 @@ mod constraint_tests;
 #[cfg(test)]
 mod flip_apic_tests;
 #[cfg(test)]
+mod flip_island_tests;
+#[cfg(test)]
 mod flip_quality_tests;
 #[cfg(test)]
 mod flip_rest_tests;
@@ -137,6 +145,10 @@ mod flip_rest_tests;
 mod flip_tests;
 #[cfg(test)]
 mod forces_tests;
+#[cfg(test)]
+mod frame_step_tests;
+#[cfg(test)]
+mod mpm_couple_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod mpm_gpu_tests;
 #[cfg(test)]
@@ -145,6 +157,8 @@ mod mpm_pb_tests;
 mod mpm_rest_tests;
 #[cfg(test)]
 mod mpm_tests;
+#[cfg(test)]
+mod open_domain_tests;
 #[cfg(test)]
 mod opsim_stream_tests;
 #[cfg(test)]
@@ -163,6 +177,8 @@ mod setup_tests;
 mod simulation_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod smoke_gpu_tests;
+#[cfg(test)]
+mod smoke_island_tests;
 #[cfg(test)]
 mod smoke_reflection_tests;
 #[cfg(test)]

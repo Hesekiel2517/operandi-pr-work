@@ -143,7 +143,7 @@ fn dissipation_reduces_density() {
 }
 
 /// Steps a world directly, so the test sees its face velocities.
-pub(crate) fn step_world(setup: &SimSetup, frames: i32) -> (SmokeWorld, Vec<SmokeGrid>) {
+pub(crate) fn step_world(setup: &SimSetup, frames: i32) -> (SmokeWorld, Vec<Vec<SmokeGrid>>) {
     let setup = setup.clone().normalized();
     let world = SmokeWorld::new(&setup, &mut ShapeCache::default())
         .unwrap()
@@ -151,7 +151,13 @@ pub(crate) fn step_world(setup: &SimSetup, frames: i32) -> (SmokeWorld, Vec<Smok
     let state = still_state(&setup);
     let mut grids = world.start();
     for frame in 2..=frames {
-        world.step(&mut grids, &state, &state, frame);
+        world.step(
+            &mut grids,
+            &state,
+            &state,
+            frame,
+            &crate::abort::Abort::never(),
+        );
     }
     (world, grids)
 }
@@ -188,7 +194,7 @@ fn projected_velocity_is_divergence_free() {
     desc.closed_walls = [true, true, true, false, true, true];
     let setup = with_block(scene(desc, 8), [0.0, 0.55, 0.0]);
     let (world, grids) = step_world(&setup, 8);
-    let g = &grids[0];
+    let g = &grids[0][0];
     // The last step worked in a box around the smoke (smoke_window.rs),
     // which is all that is kept: its air is divergence-free.
     let d: Dims = g.window.dims(&world.runs[0].d);
@@ -498,7 +504,7 @@ fn a_small_plume_in_a_big_domain_works_in_a_box_around_it() {
     let setup = small_fire_big_domain();
     let (world, grids) = step_world(&setup, 12);
     let d = world.runs[0].d;
-    let g = &grids[0];
+    let g = &grids[0][0];
     let window = g.window;
     assert!(
         window.cells() > 0 && window.cells() * 3 < d.cells(),

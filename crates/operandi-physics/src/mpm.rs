@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{PhysicsError, Result};
 use crate::rest::RestLayers;
 use crate::setup::Vec3;
+use crate::smoke::GROW_REACH;
 
 /// A material body's identity: core derives it from the item, in the same
 /// number space as bodies, particle systems and cloth (a force's body list
@@ -163,10 +164,18 @@ pub struct MpmDesc {
     /// about two cells inside them).
     pub domain_min: Vec3,
     pub domain_max: Vec3,
+    /// Which of the box's faces aren't walls, in the order −X, +X, −Y, +Y,
+    /// −Z, +Z: past an open one the material goes on and the grid follows
+    /// it (`mpm_axes.rs`).
+    #[serde(default, skip_serializing_if = "no_side")]
+    pub open_sides: [bool; 6],
     pub gravity_scale: f32,
-    /// Collide with the rigid bodies (one way: bodies push the material,
-    /// the material doesn't push bodies yet).
+    /// Collide with the rigid bodies: they push the material.
     pub collide: bool,
+    /// And the material pushes the dynamic ones back
+    /// (`mpm_couple.rs`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub push_bodies: bool,
     /// Coulomb friction against walls and bodies (`new` gives liquids 0).
     pub friction: f32,
     /// Rest positions for textures that stay on the material
@@ -239,8 +248,10 @@ impl MpmDesc {
             initial_velocity: [0.0; 3],
             domain_min,
             domain_max,
+            open_sides: [false; 6],
             gravity_scale: 1.0,
             collide: true,
+            push_bodies: false,
             // Liquids slip along walls and bodies.
             friction: if matches!(material, MpmMaterial::Liquid { .. }) {
                 0.0
@@ -258,6 +269,14 @@ impl MpmDesc {
             ((self.domain_max[a] - self.domain_min[a]) / self.cell_size).ceil() as usize + 1
         })
     }
+}
+
+fn is_false(v: &bool) -> bool {
+    !v
+}
+
+fn no_side(open: &[bool; 6]) -> bool {
+    open.iter().all(|o| !o)
 }
 
 fn default_jitter() -> f32 {
@@ -460,7 +479,16 @@ fn validate_material(m: &MpmDesc) -> Result<()> {
 
 fn validate_source(m: &MpmDesc) -> Result<()> {
     let id = m.id.0;
-    let inside = |p: &Vec3| (0..3).all(|a| p[a] >= m.domain_min[a] && p[a] <= m.domain_max[a]);
+    // Past an open side points may start too, as far as the solver follows.
+    let reach = |side: usize| match m.open_sides[side] {
+        true => GROW_REACH as f32 * m.cell_size,
+        false => 0.0,
+    };
+    let inside = |p: &Vec3| {
+        (0..3).all(|a| {
+            p[a] >= m.domain_min[a] - reach(2 * a) && p[a] <= m.domain_max[a] + reach(2 * a + 1)
+        })
+    };
     match &m.source {
         MpmSource::Points { points } => {
             if points.is_empty() {

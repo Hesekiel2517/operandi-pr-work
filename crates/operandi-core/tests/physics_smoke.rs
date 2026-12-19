@@ -264,7 +264,20 @@ fn fire_burns_and_exports_a_sequence() {
 
 #[test]
 fn smoke_saves_and_reopens() {
-    let (e, d, source) = simulated("fire");
+    let (mut e, d, source) = simulated("fire");
+    // A growing domain needs a newer file; one that holds its smoke doesn't.
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["version"], 155);
+    let back = persistence::decode(&bytes).unwrap();
+    assert!(back.item(d).unwrap().smoke_domain().unwrap().grow);
+    doc["version"] = 154.into();
+    let older = serde_json::to_vec(&doc).unwrap();
+    assert!(persistence::decode(&older).unwrap_err().contains("155"));
+    ok(
+        &mut e,
+        &format!("operandi.physics.smoke.set item:{d} attr:grow value:off"),
+    );
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(doc["version"], 107);
@@ -308,6 +321,28 @@ fn the_worker_writes_the_frames_and_play_knows_what_is_ready() {
 }
 
 #[test]
+fn smoke_rises_out_of_a_growing_domain_and_stays_in_a_held_one() {
+    let top = |grow: &str| {
+        let (mut e, d, _) = simulated("smoke");
+        for set in [
+            "size value:[1,0.6,1]".to_string(),
+            format!("grow value:{grow}"),
+        ] {
+            ok(
+                &mut e,
+                &format!("operandi.physics.smoke.set item:{d} attr:{set}"),
+            );
+        }
+        ok(&mut e, "operandi.physics.simulate frame:20");
+        go_to(&mut e, 20);
+        let file = e.scene.smoke_files.get(d).expect("frame 20").clone();
+        volume_bricks::file_bounds(&file, "").unwrap()[1].y
+    };
+    assert!(top("off") <= 0.6 + 1.0e-6);
+    assert!(top("on") > 0.8, "{}", top("on"));
+}
+
+#[test]
 fn scaling_the_domain_grows_its_box_and_keeps_the_smoke_unstretched() {
     let mut e = Editor::default();
     let source = add_box(&mut e, dvec3(0., 0.3, 0.), 0.3);
@@ -323,6 +358,10 @@ fn scaling_the_domain_grows_its_box_and_keeps_the_smoke_unstretched() {
     ok(
         &mut e,
         &format!("operandi.physics.smoke.set item:{d} attr:size value:[1,0.5,1]"),
+    );
+    ok(
+        &mut e,
+        &format!("operandi.physics.smoke.set item:{d} attr:grow value:off"),
     );
     e.scene.item_mut(d).unwrap().transform.scale = DVec3::new(2., 4., 2.);
     ok(&mut e, "operandi.physics.simulate frame:12");

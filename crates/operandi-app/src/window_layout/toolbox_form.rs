@@ -772,6 +772,9 @@ impl Operandi {
             .iter()
             .map(|&set| self.set_full_width(ctx, set))
             .fold(0f32, f32::max)
+            // Tool Bar Scroll Bars' bar takes its own room beside the
+            // buttons, so they still show whole.
+            + crate::window_layout::toolbar_scroll_bars::room()
     }
 
     /// The width `set`'s Open bar needs for every button of its tabs to

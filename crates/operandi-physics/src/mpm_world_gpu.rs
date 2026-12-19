@@ -6,8 +6,11 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 
-use super::{Lattice, MpmCollider, MpmRun, MpmWorld, Posed, TINY, array, surface_contact, vector};
-use crate::mpm::{MpmFrame, MpmSolver};
+use super::{
+    Lattice, MpmCollider, MpmRun, MpmWorld, Posed, TINY, WALL_CELLS, array, surface_contact, vector,
+};
+use crate::mpm::{MAX_MPM_GRID_NODES, MpmFrame, MpmSolver};
+use crate::mpm_axes::Axis;
 use crate::mpm_gpu::{GpuJob, GpuParams, NodeContact, POINT_WORDS};
 use crate::mpm_material::Law;
 use crate::mpm_pb::Constants;
@@ -39,10 +42,18 @@ impl MpmWorld {
         let substeps = self.substeps(run, points, gravity);
         let dt = self.frame_seconds / substeps as f32;
         let dx = d.cell_size;
+        let Some((origin, dims)) = card_grid(run, points, gravity, self.frame_seconds) else {
+            return false;
+        };
+        let axes = dims.map(|n| Axis::range(n, 0, n));
         let lattice = Lattice {
-            dims: d.grid_dims(),
-            origin: vector(d.domain_min),
+            dims,
+            lead: [0; 3],
+            size: dims,
+            origin,
             dx,
+            open: [false; 6],
+            axes: &axes,
         };
         let mut posed = Vec::new();
         let contacts: Vec<Vec<NodeContact>> = (0..substeps)
@@ -67,7 +78,7 @@ impl MpmWorld {
         let job = GpuJob {
             params: GpuParams {
                 dims: [dims[0], dims[1], dims[2]],
-                origin: d.domain_min,
+                origin: array(origin),
                 dx,
                 share: run.volume / (dx * dx * dx),
                 law,
@@ -85,6 +96,10 @@ impl MpmWorld {
         let Some(words) = gpu.step_frame(&job) else {
             return false;
         };
+        if reached_edge(&words, &lattice, d.open_sides) {
+            // Faster than foreseen: the card's grid ended in its way.
+            return false;
+        }
         unpack(&words, points, &run.law, dt, dx);
         self.used_gpu.store(true, Ordering::Relaxed);
         true
@@ -119,7 +134,7 @@ impl MpmWorld {
             for k in zs {
                 for j in ys.clone() {
                     for i in xs.clone() {
-                        let at = lattice.position(i, j, k);
+                        let at = lattice.position([i, j, k]);
                         let Some((normal, gap)) = node_gap(lattice, at, p, collider) else {
                             continue;
                         };
@@ -144,6 +159,67 @@ impl MpmWorld {
         }
         found.into_values().map(|(c, _)| c).collect()
     }
+}
+
+/// Cells of room a following grid leaves past what the points should move.
+const CARD_MARGIN_CELLS: usize = 6;
+
+/// The corner and nodes along each axis of the card's grid: the domain's,
+/// or past its open sides a box around the points with room for twice what
+/// the fastest moves this frame. `None` when that is too big for a grid.
+fn card_grid(
+    run: &MpmRun,
+    points: &MpmFrame,
+    gravity: Vector,
+    seconds: f32,
+) -> Option<(Vector, [usize; 3])> {
+    let d = &run.desc;
+    let (corner, n) = (vector(d.domain_min), d.grid_dims());
+    if d.open_sides.iter().all(|o| !o) {
+        return Some((corner, n));
+    }
+    let fastest = (points.velocities.iter())
+        .map(|v| vector(*v).length())
+        .fold(0.0f32, f32::max);
+    let moves = 2.0 * (fastest + gravity.length() * seconds) * seconds / d.cell_size;
+    let room = moves.ceil() as i64 + CARD_MARGIN_CELLS as i64;
+    let (mut lo, mut hi) = ([i64::MAX; 3], [i64::MIN; 3]);
+    for p in &points.positions {
+        let cells = (vector(*p) - corner) / d.cell_size;
+        for a in 0..3 {
+            lo[a] = lo[a].min(cells[a].floor() as i64 - room);
+            hi[a] = hi[a].max(cells[a].ceil() as i64 + room);
+        }
+    }
+    let mut nodes = 1i64;
+    for a in 0..3 {
+        if !d.open_sides[2 * a] {
+            lo[a] = 0;
+        }
+        if !d.open_sides[2 * a + 1] {
+            hi[a] = n[a] as i64 - 1;
+        }
+        nodes = nodes.checked_mul(hi[a] - lo[a] + 1)?;
+    }
+    if nodes > MAX_MPM_GRID_NODES as i64 {
+        return None;
+    }
+    let first = Vector::from_array(lo.map(|v| v as f32));
+    let size = [0, 1, 2].map(|a| (hi[a] - lo[a] + 1) as usize);
+    Some((corner + first * d.cell_size, size))
+}
+
+/// Whether a point came so near an end of the card's grid on an `open`
+/// side that the end may have held it.
+fn reached_edge(words: &[f32], grid: &Lattice, open: [bool; 6]) -> bool {
+    let near = WALL_CELLS as f32 + 1.0;
+    words.as_chunks::<POINT_WORDS>().0.iter().any(|row| {
+        (0..3).any(|a| {
+            let cells = (row[a] - grid.origin[a]) / grid.dx;
+            (open[2 * a] && cells < near)
+                || (open[2 * a + 1] && cells > (grid.dims[a] - 1) as f32 - near)
+        })
+    })
 }
 
 /// How far in front of a body (in cells) a node still counts as next to

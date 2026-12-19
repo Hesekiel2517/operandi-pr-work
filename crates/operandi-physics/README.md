@@ -35,9 +35,9 @@ Setup, sent by core (`src/setup.rs`):
 | `ParticleSystemDesc` | stage 4: a particle system's radius, mass, drag, gravity scale, collisions (bounce, friction, roll, die on hit), most alive, seed (`src/particles.rs`) |
 | `EmitterDesc` | stage 4: where particles start (point, sphere, box, disc, surface triangles, body impacts, particle hits or deaths), its frame and track, rate and burst, speed, spread, lifetime, size, spin, random rotation |
 | `ClothDesc` | stage 6: a triangle mesh in world space (also its rest shape), pinned points riding on a frame and its track, mass per area, stretch and bend compliance, strain limit, tethers, pressure, air drag, damping, collisions with thickness and friction, self-collision, substeps, and the solver (`ClothSolver`: XPBD, or Vertex Block Descent after Chen et al. 2024 in `src/cloth_vbd.rs`, with contacts as penalty planes inside its sweeps); stage 6b: rope lines with a mass per length, and a keep-shape stiffness that makes a closed mesh a soft body (`src/cloth.rs`) |
-| `MpmDesc` | stage 8: sand, snow, soil or liquid (`MpmMaterial`, `#[non_exhaustive]`) as material points from given points or a filled closed mesh (`MpmSource`) at a spacing, in a grid of `cell_size` over a domain box (its faces are walls); stiffness, density, friction, substeps (fixed, or from a CFL number), initial velocity, MLS or position-based solving (`MpmSolver`); collides one way with the bodies (`src/mpm.rs`, solver `src/mpm_world.rs`) |
-| `SmokeDesc` | stage 9: a smoke and fire domain (an axis-aligned box of voxels, at most `MAX_VOXELS` = 256³), its sources (sphere, box, mesh surface shell or points, on a frame with a track; density and fuel per second, temperature, a push, frame range), buoyancy, fading, vorticity confinement, fire (ignition, burn rate, heat, smoke), closed or open walls, collisions with bodies, substeps and CFL, pressure iterations (`src/smoke.rs`) |
-| `FlipDesc` | stage 10: a FLIP liquid domain (an axis-aligned box of voxels, at most `MAX_FLIP_VOXELS` = 256³), particles per voxel (8, jittered from the seed), starting liquid (`FlipFill`: box, sphere, closed triangle mesh filled by ray parity, or points as given, with a velocity), emitters (`FlipEmitter`: sphere or box on a frame with a track, m³ per second, velocity, frame range), FLIP ratio (0.95), gravity scale, collide, no-slip, closed walls per side, substeps and CFL, pressure iterations and tolerance, a particle cap (at most `MAX_FLIP_PARTICLES` = 4 million) (`src/flip.rs`) |
+| `MpmDesc` | stage 8: sand, snow, soil or liquid (`MpmMaterial`, `#[non_exhaustive]`) as material points from given points or a filled closed mesh (`MpmSource`) at a spacing, in a grid of `cell_size` over a domain box (its faces are walls, or with `open_sides` the grid follows the points past them, `src/mpm_axes.rs`); stiffness, density, friction, substeps (fixed, or from a CFL number), initial velocity, MLS or position-based solving (`MpmSolver`); collides with the bodies and, with `push_bodies`, pushes the dynamic ones back (`src/mpm.rs`, solver `src/mpm_world.rs`, coupling `src/mpm_couple.rs`) |
+| `SmokeDesc` | stage 9: a smoke and fire domain (an axis-aligned box of voxels, at most `MAX_VOXELS` = 256³), its sources (sphere, box, mesh surface shell or points, on a frame with a track; density and fuel per second, temperature, a push, frame range), buoyancy, fading, vorticity confinement, fire (ignition, burn rate, heat, smoke), closed or open walls, `grow` (the solver follows the smoke past the open ones), collisions with bodies, substeps and CFL, pressure iterations (`src/smoke.rs`) |
+| `FlipDesc` | stage 10: a FLIP liquid domain (an axis-aligned box of voxels, at most `MAX_FLIP_VOXELS` = 256³), particles per voxel (8, jittered from the seed), starting liquid (`FlipFill`: box, sphere, closed triangle mesh filled by ray parity, or points as given, with a velocity), emitters (`FlipEmitter`: sphere or box on a frame with a track, m³ per second, velocity, frame range), FLIP ratio (0.95), gravity scale, collide, no-slip, closed walls per side, `grow` (the solver follows the liquid past the open ones), substeps and CFL, pressure iterations and tolerance, a particle cap (at most `MAX_FLIP_PARTICLES` = 4 million) (`src/flip.rs`) |
 | `SimSetup` | all of the above, `validate()`, `setup_hash()`; `hook_key` names an attached `StepHook` |
 
 Results, handed back (`src/results.rs`):
@@ -59,7 +59,8 @@ shape and kind enums are `#[non_exhaustive]`), and as new chunk kinds in
 left unset doesn't change `setup_hash()`.
 
 Stage 9, smoke and fire (`src/smoke_world.rs`, `smoke_advect.rs`,
-`smoke_pressure.rs`, `smoke_multigrid.rs`, `smoke_window.rs`): a MAC grid
+`smoke_pressure.rs`, `smoke_multigrid.rs`, `smoke_window.rs`,
+`smoke_islands.rs`): a MAC grid
 stepped after the cloth, after Stam 1999 and Fedkiw, Stam and Jensen
 2001. MacCormack advection (Selle et al. 2008, clamped), buoyancy,
 vorticity confinement, the setup's forces on each voxel's air, voxels
@@ -75,8 +76,12 @@ pressure solve and keeps far more of the swirl (a closed-box swirl keeps
 sources that are on, grown by a margin (`smoke_window.rs`); outside it the
 air is still and empty, and the box's inner walls are open. Air drawn in
 through an open side comes in clean and still (carrying the edge's speed in
-made small domains blow up). Only the box
-is stored, so memory too follows the plume (`OPSMOKE2` checkpoints). Advection,
+made small domains blow up). Smoke in
+separate places gets a box each (`smoke_islands.rs`): busy voxels are
+gathered in 8³ tiles, tiles whose boxes would meet share one, and boxes
+join or part as the smoke does. Plumes in separate boxes don't feel each
+other's air. Only the boxes are stored, so memory too follows the smoke
+(`OPSMOKE3` checkpoints). Advection,
 forces and the pressure solve run on every core in fixed blocks, so
 reruns, resumes and thread counts give the same bits. The `.opsim` file
 keeps the frames' voxels in a `SMOK` chunk; the dense state is appended
@@ -89,9 +94,16 @@ With the `gpu` feature and Compute = GPU, advection (`smoke_gpu.rs`) and
 the multigrid-preconditioned pressure solve (`smoke_gpu_pressure.rs`) run
 on the graphics card in f32; sources, burning, forces and the boundary
 setup stay on the CPU, and the fields go up and down each step.
-Not there yet: tiles only where smoke is inside the box (OpenVDB-style
-sparse grids), keeping the fields on the card between steps, upres or turbulence detail, smoke
-pushing bodies or particles, a moving domain, and writing VDB (core's
+On `smoke_island_tests::smoke_islands_probe` (2 × 3 × 2 m at 64 voxels a
+metre, 48 frames, single runs on a busy M-series Mac), two fires in
+opposite corners took 249 s in one box and 85 s in two; one fire (about
+50 s) and a ring of eight whose boxes meet (about 340 s) cost the same as
+before.
+Not there yet: tiles only where smoke is inside a box (OpenVDB-style
+sparse grids; a single plume fills 70 to 90 % of its box's tiles, so they
+would mostly help rings and diagonals), frames that store only the boxes
+(a frame still holds one dense box around all the smoke), keeping the fields on the card between steps, upres or turbulence detail, smoke
+pushing bodies or particles, and writing VDB (core's
 job).
 
 Stage 10 uses a MAC grid for incompressible liquid (`src/flip_world.rs`,
@@ -105,7 +117,13 @@ shape the free surface. A narrow band can store only the surface particles
 and carry the deeper liquid on the grid. Each step works only in a box
 around the liquid, so an empty part of the domain costs nothing (a dam
 break in a tank 16 times as tall: 48 ms a frame, 109 ms on the whole
-domain). Reseeding moves particles from crowded voxels to thin ones and
+domain). Pieces of liquid with enough air between them get a box each
+(`flip_islands.rs`, the smoke's boxes; not under a narrow band). On
+`flip_island_tests::flip_islands_probe` a pool with one drop falling in
+the far corner of a 4 m tank went from about 545 to about 102 ms a frame,
+and two dams in opposite corners from 165-201 to 134-159 ms; where little
+air is saved the liquid stays in one box, because splitting it costs time
+too. Reseeding moves particles from crowded voxels to thin ones and
 never adds volume. The `.opsim` file keeps the particle
 state in the `FLIP` chunk, with deep cells added in format 4.
 Per frame on the dam-break probe (single run on a busy
@@ -144,7 +162,9 @@ whole state, so a resume needs nothing else. When only the whitewater of a
 setup changes (`SimSetup::hash_without_whitewater`), `update_setup` leaves
 every frame's bodies and liquid alone: the frames turn stale in their
 whitewater only, and the next `advance_to` makes it again from the liquid
-they hold, without a step.
+they hold, without a step of the solver. Each such frame is a `FrameStep`
+of its own (`begin_frame`), so it too is made away from the simulation
+and can be given up.
 `WhitewaterWorld::bodies` says where bodies are: none is made in one,
 liquid against one is not at a surface, spray that reaches one is gone,
 and foam and bubbles stay before it. A moving body doesn't push
@@ -155,7 +175,7 @@ whitewater, single run, 4 cores) a frame of whitewater took 29-51 ms next
 to about 2.6 s for the liquid.
 Operandi core can mesh the liquid points as a Particle Surface. The liquid
 solver still lacks viscosity, two-way body coupling,
-tiles only where liquid is inside the box (OpenVDB-style sparse grids),
+tiles only where liquid is inside a box (OpenVDB-style sparse grids),
 graphics-card stepping and multigrid.
 
 ## Calls
@@ -171,6 +191,33 @@ sim.save(&path, solver_key)?;                    // or opsim::write_all for seve
 Simulation::load(&path, solver_key, setup)?;     // another setup hash: all frames stale
 sim.to_usda();                                   // transform time samples
 ```
+
+A frame can also be stepped away from its simulation, so a host that
+keeps the simulation behind a lock holds it only to hand the frame out
+and to take it back, and reads the cache in between:
+
+```rust
+if let Some(step) = sim.begin_frame(48)? {       // the next missing frame up to 48
+    let stepped = step.run(&last, &abort);       // on any thread, without `sim`
+    match sim.end_frame(stepped)? {
+        FrameEnd::Stepped(frame) => {}           // in the cache, with its checkpoint if due
+        FrameEnd::GaveUp => {}                   // `abort` was set: nothing kept, made again later
+        FrameEnd::Outdated => {}                 // the setup changed meanwhile: thrown away
+    }
+}
+```
+
+`advance_to` is this loop. `last` asks for a checkpoint after this frame
+(a run that stops here resumes here); `abort` is looked at between the
+substeps of every solver that loops on the processor (particles, cloth,
+material points, smoke, liquid), so a heavy frame ends within one
+substep. The rigid solver's own step and a frame of material points on
+the graphics card are not interrupted. A frame that is given up goes back to the frame
+before when a small snapshot was taken for it (`stepper.rs`,
+`ROLLBACK_ROOM`), otherwise to the checkpoint before. One step is out at
+a time: `begin_frame` gives `None` and `advance_to` an error while one
+is. `update_setup`, `set_hook` and dropping the simulation tell a step
+that is out to give up, and what it brings back is `Outdated`.
 
 `update_setup` keeps frames before `from_frame` valid only when nothing
 but kinematic tracks (or the last frame) changed; any other change makes
@@ -234,7 +281,8 @@ each), including exact resume from a checkpoint and a pinned fingerprint of
 every pose (`avbd_tests.rs`), which CI checks on other machines.
 
 Stage 8: material bodies are MLS-MPM with APIC transfers (Hu et al.
-2018) on a dense grid over each body's domain box (at most
+2018) on a dense grid over each body's domain box, or with
+`MpmDesc::open_sides` over the planes its points reach (at most
 `MAX_MPM_GRID_NODES`, 128 MB, allocated while a frame steps; at most
 `MAX_MPM_POINTS` points). Snow is Stomakhin et al. 2013, sand Klár et al.
 2016's Drucker-Prager, soil the same with a cohesion, liquids weakly
@@ -259,6 +307,14 @@ no rest layers runs whole frames on the card (`mpm_gpu.rs`,
 card gives the same frames every time; the CPU finds the grid nodes next
 to bodies each substep (with their distance from the surface, so points
 are kept out of bodies on the card too). `mpm_gpu_speed_probe` times it.
+A step on the CPU clears and visits only the grid nodes the points reach
+(`Reached` in `mpm_world.rs`: 64 blocks with a bit each per row of nodes),
+so piles far apart don't pay for the grid between them. On
+`mpm_tests::mpm_far_probe` two sand piles in opposite corners of a 105³
+grid took about 85 ms a frame in their common box and about 66 ms now
+(medians of five alternating runs on a busy machine); one pile costs the
+same as before and the results are the same. The grid's memory is still
+the whole domain's.
 
 ## Headless runner
 
