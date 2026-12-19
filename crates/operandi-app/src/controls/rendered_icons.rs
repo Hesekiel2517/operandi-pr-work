@@ -361,7 +361,7 @@ mod tests {
         .chain(
             RENDERED
                 .iter()
-                .filter(|(_, slug)| slug.starts_with("item-list-"))
+                .filter(|(_, slug)| slug.starts_with("item-list-") || slug.starts_with("animate-"))
                 .map(|(icon, _)| *icon),
         ) {
             let list = LIST_PIXELS
