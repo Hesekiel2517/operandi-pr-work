@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1561 of them: 1125 script commands (dotted names such as `poly.flip`) and 436 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1562 of them: 1126 script commands (dotted names such as `poly.flip`) and 436 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -44,6 +44,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `deformer.freeze [duplicate:boolean] [deformer:string] [mesh:integer]` | Freezes a mesh operation and those below it into the Base Mesh; duplicate:true makes a new mesh item. Undoable.<br>`duplicate` (boolean): Freeze into a new mesh item; default false.<br>`deformer` (string): The op, op:&lt;item>:&lt;op>; default the selected one.<br>`mesh` (integer): Accepted, not used yet. | `deformer.freeze` |
 | `deformer.rebind [deformer:string]` | Rebinds a Wrap mesh operation to its Target, as things are now. Undoable.<br>`deformer` (string): The Wrap op, op:&lt;item>:&lt;op>; default the selected one. | `deformer.rebind deformer:op:2:5` |
 | `deformer.selectBaseMesh [item:integer] [select:boolean]` | Edit Base Mesh on or off for a mesh with a Mesh Stack. Undoable.<br>`item` (integer): Item id; default the active item.<br>`select` (boolean): Default true. | `deformer.selectBaseMesh` |
+| `deformer.stash [deformer:string] [clear:boolean]` | Stores the mesh coming into a Stash step now, so it passes that copy on; clear:true forgets it. Undoable.<br>`deformer` (string): The Stash step, op:&lt;item>:&lt;op>; default the selected one.<br>`clear` (boolean): Forget the stored mesh; default false. | `deformer.stash deformer:op:2:5` |
 | `delete` | Deletes the selection of the current mode: points take their polygons, edges dissolve, polygons go, leaving no unused points; items are deleted. Undoable. | `delete` |
 | `edge.addLoop [position:percent=0.5]` | Adds a loop across each selected edge's polygon band. Undoable.<br>`a` (integer, required): Edge start vertex index.<br>`b` (integer, required): Edge end vertex index.<br>`t` (number, required): Position along a→b, 0–1. | `edge.addLoop` |
 | `edge.addPoint [position:percent=0.5]` | Splits each selected edge with a new point. Undoable.<br>`a` (integer, required): Edge start vertex index.<br>`b` (integer, required): Edge end vertex index.<br>`t` (number, required): Position along a→b, 0–1. | `edge.addPoint` |
