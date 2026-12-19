@@ -641,6 +641,9 @@ Only bundled admitted SVG paths/gradients are rendered; no fonts, external
 images, runtime network loading or system-font scanning is needed. This keeps
 editable SVG artwork intact and avoids a bespoke, incomplete SVG interpreter.
 
+Icon Studio also uses tiny-skia 0.12.0 (BSD-3-Clause, listed below) directly
+to rasterize main edges over its Cycles renders.
+
 ## SVG import — 2026-12-01
 
 Core's SVG import (`interchange/svg_read.rs`, issue #267) reads files with
@@ -1597,6 +1600,20 @@ ramp, a ball joint's geometric stiffness, breaking on force) is ported
 from its `joint.cpp` and `spring.cpp`; hinge and slider rows, limits,
 motors, spring damping, joints to the world and break torque are
 Operandi's own.
+
+## Position-based MPM (2026-12-12, `crates/operandi-physics`, branch physics-pb-mpm)
+
+No new crate. **pbmpm** (github.com/electronicarts/pbmpm, commit
+`61749b6c2d2631ed243f86882752ba43196f2de7`; Copyright (c) 2024 Electronic
+Arts Inc.; BSD-3-Clause, GPL-compatible, text in
+`LICENSES/BSD-3-Clause-pbmpm.txt`, named in NOTICE and at the top of
+`mpm_pb.rs`): EA SEED's reference for Chris Lewin's "A Position-Based
+Material Point Method" (SIGGRAPH 2024 Talks). `mpm_pb.rs` adapts its 2D
+WGSL shader (`g2p2g.wgsl`: the liquid, elastic and sand constraints, the
+volume integration, the Drucker-Prager projection) to 3D and to this
+crate's materials; the substep loop in `mpm_world.rs` follows its
+iteration order and grid-volume correction. Snow's plasticity, soil's
+cohesion and the substep limits are Operandi's own.
 
 ## Physics stage 7, particles on the graphics card (2026-12-07, `crates/operandi-physics`, branch physics-gpu)
 

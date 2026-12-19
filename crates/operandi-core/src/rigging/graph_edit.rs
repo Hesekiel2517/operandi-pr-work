@@ -26,6 +26,7 @@ use crate::rigging::graph_query::{level_arg, nodes_arg, page_arg, split_port};
 use crate::rigging::{graph_connect, graph_delete, graph_names, rig, schematic_elbows};
 use crate::schematic_layout::Metrics;
 use crate::schematic_pages::{self, PageId};
+use crate::stack_level;
 
 type Args = serde_json::Map<String, Value>;
 
@@ -131,6 +132,10 @@ pub fn plan(e: &Editor, name: &str, a: &Args) -> Option<Result<Plan, String>> {
     if !NAMES.contains(&name) {
         return None;
     }
+    // Plan 4.1: a mesh item's Mesh Stack level.
+    if let Some(item) = stack_level::level_of(a) {
+        return Some(item.and_then(|item| stack_plan(e, name, a, item)));
+    }
     if let Err(reason) = level_arg(a) {
         return Some(Err(reason));
     }
@@ -149,6 +154,34 @@ pub fn plan(e: &Editor, name: &str, a: &Args) -> Option<Result<Plan, String>> {
         "operandi.graph.setting" => setting(e, a),
         _ => layout(e, name, a),
     })
+}
+
+/// An edit on a Mesh Stack level (`stack:<item>`): the stack's own lines.
+fn stack_plan(e: &Editor, name: &str, a: &Args, item: u64) -> Result<Plan, String> {
+    let port = |k: &str| text(a, k)?.ok_or_else(|| format!("Give {k} (<node>.<port>)"));
+    let ends: Vec<&str> = ["from", "to", "nodes"]
+        .iter()
+        .filter_map(|k| a.get(*k).and_then(Value::as_str))
+        .collect();
+    let g = stack_level::build(e, item)?.with_item_ends(e, &ends);
+    let (label, lines) = match name {
+        "operandi.graph.connect" => stack_level::connect(&g, port("from")?, port("to")?)?,
+        "operandi.graph.disconnect" => stack_level::disconnect(&g, text(a, "from")?, port("to")?)?,
+        "operandi.graph.delete" => {
+            let keys = nodes_arg(a).ok_or("Give nodes:{<key>,...}")?;
+            stack_level::delete(&g, &keys)?
+        }
+        _ => {
+            return Err(format!(
+                "{} isn't available on a Mesh Stack level yet: use the Mesh Stack list or meshop.* there",
+                name.trim_start_matches("operandi.graph.")
+            ));
+        }
+    };
+    if lines.is_empty() {
+        return Err("That changes nothing".into());
+    }
+    Ok(Plan::new(&label, lines))
 }
 
 /// The page edits: place, arrange, removeFromPage and the page commands.

@@ -1,7 +1,7 @@
 //! Sand, snow, soil and liquids in the app (physics stages 8 and 10, app
 //! side): the Material tab of a material body. The simulated grains show
-//! through the evaluated scene as points, like a Particles item's, so
-//! there is nothing extra to draw.
+//! through the evaluated scene as points, like a Particles item's; a
+//! selected material body also shows its domain as a box.
 //!
 //! Every edit goes through `Command::Physics(PhysicsCommand::Continuum)`,
 //! the same operations `operandi.physics.continuum.*` run (UIC-225).
@@ -10,8 +10,8 @@ use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
 use operandi_core::physics_continua::{
-    CONTINUUM_PRESETS, ContinuumEdit, ContinuumKind, ContinuumPreset, ContinuumSettings,
-    MAX_NARROW_BAND, MAX_POISSON_RATIO, MAX_SURFACE_TENSION,
+    CONTINUUM_PRESETS, ContinuumEdit, ContinuumKind, ContinuumMethod, ContinuumPreset,
+    ContinuumSettings, MAX_ITERATIONS, MAX_NARROW_BAND, MAX_POISSON_RATIO, MAX_SURFACE_TENSION,
 };
 use operandi_core::physics_continua_commands::ContinuumCommand;
 
@@ -27,6 +27,9 @@ const NOT_LIQUID: &str = "Only Liquid (FLIP) has these";
 const KEEPS_SWIRLS: &str = "Switch Keep Swirls off first";
 const NOT_SNOW: &str = "Only snow has these";
 const NOT_MPM: &str = "Liquid (FLIP) has no material values yet";
+const FLIP_HAS_NO_METHOD: &str = "Liquid (FLIP) has its own solver";
+const MLS_HAS_NO_ITERATIONS: &str = "Only Position Based relaxes in iterations";
+const PB_HAS_NO_STIFFNESS: &str = "Position Based leaves stiffness aside";
 /// The Preset row's text when the values match no preset.
 const CUSTOM: &str = "Custom";
 
@@ -55,6 +58,7 @@ impl Operandi {
         let mut preset = None;
         crate::form::rows::section(ui, "Material", false, |ui| {
             material_rows(ui, item.id, &mut next, &solvers);
+            method_rows(ui, item.id, &mut next);
             preset = preset_row(ui, item.id, &old);
         });
         crate::form::rows::section(ui, "Material Values", false, |ui| {
@@ -98,6 +102,41 @@ impl Operandi {
                 }
             }
         }
+    }
+
+    /// The box `item`'s material is simulated in, while it is selected, as a
+    /// Smoke Domain shows its own (Leo, 2026-12-18). Without a simulation
+    /// (the solver refused it, say a domain too big) the box its Domain
+    /// rows ask for, dashed.
+    pub(crate) fn draw_material_domain(
+        &self,
+        painter: &egui::Painter,
+        r: Rect,
+        item: &operandi_core::Item,
+    ) {
+        let scene = &self.editor.scene;
+        if !scene.selection.has_item(item.id)
+            || !scene.drawn_in_viewport(item.id, self.display.settings.drawing.locators)
+        {
+            return;
+        }
+        let Some((corners, simulated)) = self.material_domain(item) else {
+            return;
+        };
+        let stroke = Stroke::new(1.0f32, theme::viewport::selection());
+        let world = glam::DMat4::IDENTITY;
+        self.draw_box_edges(painter, r, corners, world, stroke, !simulated);
+    }
+
+    /// `item`'s domain in world space, and whether it is the simulated one.
+    pub(crate) fn material_domain(&self, item: &operandi_core::Item) -> Option<([DVec3; 2], bool)> {
+        let settings = item.continuum()?;
+        if let Some(corners) = self.editor.physics_material_domains().get(&item.id) {
+            return Some((*corners, true));
+        }
+        let (lo, hi) = world_bounds(&self.editor.scene, item);
+        let (lo, hi) = settings.domain(lo, hi);
+        (lo.is_finite() && hi.is_finite()).then_some(([lo, hi], false))
     }
 }
 
@@ -202,6 +241,45 @@ fn material_rows(
     );
 }
 
+/// Method and Iterations: how the material-point solver solves the body
+/// (greyed for Liquid, which runs on FLIP; Iterations greyed with MLS,
+/// UIC-92).
+fn method_rows(ui: &mut Ui, id: u64, next: &mut ContinuumSettings) {
+    ui.gated_ui(next.kind.is_flip().then_some(FLIP_HAS_NO_METHOD), |ui| {
+        let methods: Vec<(ContinuumMethod, &str)> = ContinuumMethod::ALL
+            .iter()
+            .map(|m| (*m, m.label()))
+            .collect();
+        crate::option_row::choice(
+            ui,
+            &format!("continuum-method-{id}"),
+            "Method",
+            &mut next.method,
+            &methods,
+        )
+        .response
+        .on_hover_text(
+            "MLS: stiffness-based, many short steps. Position Based: relaxes the \
+             material's shape a few times a step, so steps can be far longer; \
+             faster for sand and soil, a little softer",
+        );
+        let pb = next.method == ContinuumMethod::PositionBased;
+        ui.gated_ui((!pb).then_some(MLS_HAS_NO_ITERATIONS), |ui| {
+            crate::option_row::field_row(ui, "Iterations", |ui| {
+                let mut n = f64::from(next.iterations);
+                ui.add(
+                    crate::numeric_tab::DragValue::new(&mut n)
+                        .speed(0.1)
+                        .range(1.0..=f64::from(MAX_ITERATIONS))
+                        .max_decimals(0),
+                )
+                .on_hover_text("Relaxations a step: more is stiffer and slower");
+                next.iterations = n.round() as u32;
+            });
+        });
+    });
+}
+
 /// Density, Stiffness, Poisson's Ratio, Friction Angle, Cohesion, snow's
 /// Critical Compression, Critical Stretch and Hardening, Bulk Modulus and
 /// Viscosity: the material law's numbers, each greyed where the type's law
@@ -221,7 +299,13 @@ fn material_value_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
             .on_hover_text("Mass per cubic metre; heavier material hits harder");
         });
     });
-    ui.gated_ui((!solid).then_some(NOT_SOLID), |ui| {
+    let pb = next.method == ContinuumMethod::PositionBased;
+    let stiffness = if !solid {
+        Some(NOT_SOLID)
+    } else {
+        pb.then_some(PB_HAS_NO_STIFFNESS)
+    };
+    ui.gated_ui(stiffness, |ui| {
         crate::option_row::field_row(ui, "Stiffness", |ui| {
             ui.add(
                 crate::numeric_tab::DragValue::new(&mut next.stiffness)
@@ -529,6 +613,8 @@ pub(crate) fn continuum_change(
         (old.surface_tension != new.surface_tension)
             .then_some(ContinuumEdit::SurfaceTension(new.surface_tension)),
         (old.narrow_band != new.narrow_band).then_some(ContinuumEdit::NarrowBand(new.narrow_band)),
+        (old.method != new.method).then_some(ContinuumEdit::Method(new.method)),
+        (old.iterations != new.iterations).then_some(ContinuumEdit::Iterations(new.iterations)),
     ];
     edits.into_iter().flatten().next()
 }

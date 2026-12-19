@@ -433,6 +433,15 @@ impl Operandi {
         }
     }
 
+    /// Particles and material points where the graphics card doesn't draw
+    /// them: scene content, so a playblast records them too (only the
+    /// overlays around them stay out).
+    pub(super) fn draw_view_particles(&self, painter: &Painter, r: Rect) {
+        if !self.advanced_widgets_hidden() && !self.cycles_hides_overlays() {
+            self.draw_particles(painter, r);
+        }
+    }
+
     /// What a view draws over the scene that a playblast leaves out
     /// (TL-71): locators, labels, item handles, the camera and render
     /// frames, and the frame time.
@@ -460,7 +469,6 @@ impl Operandi {
 
     fn draw_scene_hud(&self, ctx: &Context, painter: &Painter, r: Rect) {
         self.draw_backdrop_outline(painter, r);
-        self.draw_particles(painter, r);
         self.draw_locators(painter, r);
         self.draw_selection_normals(painter, r);
         self.draw_item_labels(painter, r);

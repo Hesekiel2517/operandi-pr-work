@@ -16,6 +16,8 @@ pub(crate) const GROUP: &str = "group";
 pub(crate) const MATERIAL: &str = "material";
 /// An imported node graph, read only (NG-360).
 pub(crate) const MTLX: &str = "mtlx";
+/// A mesh item's Mesh Stack (NG-360, plan 4.1).
+pub(crate) const STACK: &str = "stack";
 /// The breadcrumb's first part on every level (NG-81).
 pub(crate) const SCENE: &str = "Scene";
 /// The default page's name on every level (Jason, 2026-12-13, spec Q31).

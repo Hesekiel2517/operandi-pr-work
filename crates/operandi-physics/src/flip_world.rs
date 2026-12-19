@@ -22,6 +22,10 @@
 //!    velocity into it (and along it, for no-slip); closed walls hold them
 //!    and open walls let them go.
 //!
+//! A step works only on the box of voxels around the liquid
+//! ([`FlipRun::around_liquid`]), so a big domain costs no more than the
+//! liquid in it.
+//!
 //! The particles are the whole state, so a frame's particles are all a
 //! resume needs. One thread where order matters, fixed blocks elsewhere:
 //! the same input gives the same bits.
@@ -29,7 +33,7 @@
 use rapier3d::math::Vector;
 
 use crate::error::{PhysicsError, Result};
-use crate::flip::{FlipDesc, FlipFrame, FlipTransfer, MAX_FLIP_SUBSTEPS};
+use crate::flip::{FlipDesc, FlipFrame, FlipTransfer, InteriorCell, MAX_FLIP_SUBSTEPS};
 use crate::flip_apic::{affine_at, to_grid_affine};
 use crate::flip_band::{BandStep, merge, unpack, update_band};
 use crate::flip_grid::{
@@ -52,6 +56,7 @@ use crate::setup::{BodyId, IDENTITY_QUAT, SimSetup};
 use crate::shape_cache::ShapeCache;
 use crate::smoke_advect::{Dims, par_map};
 use crate::smoke_pressure::for_each_face;
+use crate::smoke_window::Window;
 use crate::smoke_world::{SmokeCollider, Solids, array, body_colliders, mark_solids, vector};
 
 /// kg/m³: a force in newtons acts on a voxel's worth of water.
@@ -60,6 +65,10 @@ const WATER_DENSITY: f32 = 1000.0;
 const SURFACE_MARGIN: f32 = 0.01;
 /// How far inside a closed wall, in voxels, particles are held.
 const WALL_MARGIN: f32 = 1.0e-3;
+
+/// Voxels of air kept around the liquid's box past what a step reaches:
+/// the level set and the curvature look this far.
+const BOX_MARGIN: usize = 4;
 
 /// What one step leaves for the tests: the projected grid velocity, the
 /// liquid voxels, and (in tests only) each liquid voxel's weighted outflow
@@ -72,11 +81,55 @@ pub(crate) struct StepReport {
 }
 
 /// A domain and its grid.
+#[derive(Clone)]
 pub(crate) struct FlipRun {
     pub desc: FlipDesc,
+    /// The voxels a step works on: the whole domain, or the box around
+    /// its liquid ([`FlipRun::around_liquid`]).
     pub d: Dims,
+    /// The domain's walls: what holds the particles or lets them go.
+    walls: Walls,
     /// m/s², the setup's gravity times the domain's scale.
     gravity: [f32; 3],
+}
+
+/// A domain's box and which of its walls are closed.
+#[derive(Clone, Copy)]
+struct Walls {
+    d: Dims,
+    closed: [bool; 6],
+}
+
+impl FlipRun {
+    /// This domain cut down to the box of voxels around its liquid, so a
+    /// step costs what the liquid costs and not what the domain does, with
+    /// `reach` voxels of air around it; `None` without any liquid. Where
+    /// the box ends inside the domain its walls are open, which is what
+    /// the air beyond them is to the liquid.
+    fn around_liquid(&self, particles: &FlipFrame, reach: usize) -> Option<(FlipRun, Window)> {
+        let d = &self.walls.d;
+        let mut lo = [usize::MAX; 3];
+        let mut hi = [0usize; 3];
+        let cells = particles
+            .positions
+            .iter()
+            .map(|p| cell_of(d, *p))
+            .chain(particles.interior.iter().map(|c| c.cell as usize));
+        for c in cells {
+            for (a, v) in d.ijk(c).into_iter().enumerate() {
+                lo[a] = lo[a].min(v);
+                hi[a] = hi[a].max(v + 1);
+            }
+        }
+        if hi[0] == 0 {
+            return None;
+        }
+        let window = Window::around(d, lo, hi, reach);
+        let mut run = self.clone();
+        run.d = window.dims(d);
+        run.desc.closed_walls = window.closed(d, self.walls.closed);
+        Some((run, window))
+    }
 }
 
 pub(crate) struct FlipWorld {
@@ -121,7 +174,16 @@ impl FlipWorld {
                     origin: desc.domain_min,
                 };
                 let gravity = s.gravity.map(|g| g * desc.gravity_scale);
-                Ok(FlipRun { desc, d, gravity })
+                let walls = Walls {
+                    d,
+                    closed: desc.closed_walls,
+                };
+                Ok(FlipRun {
+                    desc,
+                    d,
+                    walls,
+                    gravity,
+                })
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Some(FlipWorld {
@@ -196,13 +258,8 @@ impl FlipWorld {
         now: &FrameState,
         frame: i32,
     ) {
-        let d = &run.d;
         let steps = self.steps_for(run, particles);
         let h = self.frame_seconds / steps as f32;
-        let mut solids = Solids {
-            solid: vec![false; d.cells()],
-            velocity: vec![[0.0; 3]; d.cells()],
-        };
         let collide = run.desc.collide && !self.colliders.is_empty();
         for k in 0..steps {
             let t = (k + 1) as f32 / steps as f32;
@@ -219,6 +276,15 @@ impl FlipWorld {
                 let added = (particles.len() - had) as f64;
                 particles.band_volume += added * f64::from(particles.particle_volume);
             }
+            let reach = self.layers_for(run, particles, h) as usize + BOX_MARGIN;
+            let Some((boxed, window)) = run.around_liquid(particles, reach) else {
+                continue;
+            };
+            let d = &boxed.d;
+            let mut solids = Solids {
+                solid: vec![false; d.cells()],
+                velocity: vec![[0.0; 3]; d.cells()],
+            };
             if collide {
                 mark_solids(&self.colliders, d, before, now, t, &mut solids);
             }
@@ -230,7 +296,9 @@ impl FlipWorld {
                 h,
                 step: k,
             };
-            self.substep(run, particles, &solids, &moment);
+            renumber(&mut particles.interior, |c| window.box_cell(&run.d, c));
+            self.substep(&boxed, particles, &solids, &moment);
+            renumber(&mut particles.interior, |c| window.domain_cell(&run.d, c));
         }
     }
 
@@ -257,6 +325,21 @@ impl FlipWorld {
         (needed.max(capillary) as u32).clamp(desc.substeps, MAX_FLIP_SUBSTEPS)
     }
 
+    /// How many voxels into the air a step of `h` seconds needs the
+    /// velocity: as far as the fastest particle moves, and two more.
+    fn layers_for(&self, run: &FlipRun, particles: &FlipFrame, h: f32) -> u32 {
+        let fastest = particles
+            .velocities
+            .iter()
+            .fold(0.0f32, |s, v| s.max(length(*v)));
+        let reach = fastest * h / run.d.dx;
+        if reach.is_finite() {
+            (reach.ceil() as u32).clamp(1, 2 * MAX_FLIP_SUBSTEPS) + 2
+        } else {
+            2
+        }
+    }
+
     /// One step of `m.h` seconds. Returns what the tests look at.
     pub(crate) fn substep(
         &self,
@@ -270,16 +353,7 @@ impl FlipWorld {
         // the band or bridging a sheet): they take their rest layers from
         // their neighbours.
         let first_new = particles.next_id;
-        let fastest = particles
-            .velocities
-            .iter()
-            .fold(0.0f32, |s, v| s.max(length(*v)));
-        let reach = fastest * m.h / d.dx;
-        let layers = if reach.is_finite() {
-            (reach.ceil() as u32).clamp(1, 2 * MAX_FLIP_SUBSTEPS) + 2
-        } else {
-            2
-        };
+        let layers = self.layers_for(run, particles, m.h);
         let apic = run.desc.transfer == FlipTransfer::Apic;
         // Liquid seeded or emitted since starts without a gradient.
         if apic {
@@ -340,7 +414,9 @@ impl FlipWorld {
             m.h,
         );
         let mut known = liquid_faces(d, &wet);
+        let free = vel.clone();
         extrapolate(d, &mut vel, &mut known, layers);
+        fall_freely(&mut vel, &known, &free, &old_known);
         enforce_shut(&mut vel, &faces.open, &faces.velocity);
         self.move_particles(run, particles, &vel, &old, &placed, m.h);
         if run.desc.reseed {
@@ -491,7 +567,7 @@ impl FlipWorld {
             for body in placed {
                 push_out(body, desc.no_slip, d.dx, &mut p, &mut v);
             }
-            let keep = hold_in(d, desc.closed_walls, &mut p, &mut v)
+            let keep = hold_in(&run.walls.d, run.walls.closed, &mut p, &mut v)
                 && p.iter().chain(&v).chain(&affine).all(|x| x.is_finite());
             if v != pic {
                 // A body or wall changed the velocity: its gradient no
@@ -565,6 +641,27 @@ impl FlipWorld {
                 }
             });
         }
+    }
+}
+
+/// A lone drop too small to count as liquid (`flip_level.rs`), out of the
+/// liquid's reach, keeps the velocity it had with gravity added (`free`,
+/// on the faces `had` it reached): nothing presses on it. With the zero of
+/// an unknown face it stopped dead in the air and hung there for good.
+fn fall_freely(vel: &mut Faces, known: &[Vec<bool>; 3], free: &Faces, had: &[Vec<bool>; 3]) {
+    for a in 0..3 {
+        for (f, v) in vel[a].iter_mut().enumerate() {
+            if !known[a][f] && had[a][f] {
+                *v = free[a][f];
+            }
+        }
+    }
+}
+
+/// Gives the deep liquid's voxels their numbers in another box.
+fn renumber(cells: &mut [InteriorCell], number: impl Fn(usize) -> usize) {
+    for c in cells {
+        c.cell = number(c.cell as usize) as u32;
     }
 }
 

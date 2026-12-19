@@ -6,7 +6,7 @@ use glam::DVec3;
 use operandi_physics as op;
 
 use crate::physics_adapter::SolverSetup;
-use crate::physics_continua::{ContinuumKind, ContinuumSettings};
+use crate::physics_continua::{ContinuumKind, ContinuumMethod, ContinuumSettings};
 use crate::physics_items::BodyRole;
 use crate::{Item, Result, Scene};
 
@@ -196,8 +196,20 @@ fn mpm_desc(
     d.gravity_scale = c.gravity_scale as f32;
     d.collide = c.collide;
     d.friction = c.friction as f32;
+    d.solver = match c.method {
+        ContinuumMethod::Mls => op::MpmSolver::Mls,
+        ContinuumMethod::PositionBased => op::MpmSolver::PositionBased {
+            iterations: c.iterations,
+        },
+    };
     d
 }
+
+const _: () = assert!(
+    crate::physics_continua::MAX_ITERATIONS == op::MAX_PB_ITERATIONS
+        && crate::physics_continua::DEFAULT_ITERATIONS == op::DEFAULT_PB_ITERATIONS,
+    "the settings' iteration limits are the solver's"
+);
 
 const _: () = assert!(
     crate::physics_continua::MAX_NARROW_BAND == op::MAX_NARROW_BAND,
