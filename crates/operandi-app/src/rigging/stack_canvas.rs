@@ -11,6 +11,9 @@
 //!   mesh into a step's item input; drag a linked wire off to unlink;
 //! - click a step to select its row: the 3D view shows the mesh at that
 //!   step, as in the list (NG-287); click Base Mesh for its row;
+//! - Tab, right-click > Add Step…, or a chain wire let go on empty space
+//!   adds a step from the Add Operator list; drag a step box along the
+//!   chain to move it (plan 4.6, `stack_add.rs`);
 //! - Delete deletes the selected steps, or unlinks the selected items;
 //! - double-click a linked item that has a stack to go into its level
 //!   (NG-153); the breadcrumb or the go-out key comes back;
@@ -68,6 +71,14 @@ pub(crate) struct StackLevel {
     /// The open right-click menu: the node under it (None on the
     /// background) and where it opened, on screen (NG-288).
     pub(super) menu: Option<(Option<String>, Pos2)>,
+    /// The step box being dragged and its top-left corner, in page units
+    /// (plan 4.6: drag along the chain to reorder, NG-280).
+    pub(super) drag: Option<(String, Pos2)>,
+    /// The open Add browser: the node the picked step goes after (None:
+    /// the top of the stack; NG-170, NG-173).
+    pub(super) add_after: Option<Option<String>>,
+    /// The pointer on screen this frame: where a menu opens.
+    pub(super) pointer: Pos2,
 }
 
 impl StackLevel {
@@ -250,7 +261,8 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
             })),
         },
         selected,
-        movable: false,
+        // Plan 4.6: a step moves along the chain to reorder (NG-280).
+        movable: n.role == "step",
         opens,
         display: Display::Expanded,
         raised: false,
@@ -265,8 +277,15 @@ pub(crate) fn stack_model(
     g: &StackGraph,
     selected: &BTreeSet<String>,
     row: Option<&str>,
+    drag: Option<&(String, Pos2)>,
 ) -> CanvasModel {
-    let at = places(g);
+    let mut at = places(g);
+    // The dragged step follows the pointer until it's let go.
+    if let Some((key, to)) = drag
+        && let Some(i) = g.nodes.iter().position(|n| n.key == *key)
+    {
+        at[i] = *to;
+    }
     let boxes = g
         .nodes
         .iter()
@@ -329,7 +348,13 @@ impl Operandi {
         };
         let level = stack_level::address(item);
         let row = self.stack_selected_row(item);
-        let model = stack_model(ui, &g, &self.schematic.stack.selected, row.as_deref());
+        let model = stack_model(
+            ui,
+            &g,
+            &self.schematic.stack.selected,
+            row.as_deref(),
+            self.schematic.stack.drag.as_ref(),
+        );
         let style = rig_style(ui);
         let accepts = |from: &PortRef, to: &PortRef| {
             let (a, b) = if from.side == Side::Input {
@@ -359,12 +384,25 @@ impl Operandi {
                 .clone()
                 .on_hover_text(format!("Failed, passed through: {reason}"));
         }
+        if let Some(p) = ui.ctx().pointer_latest_pos() {
+            self.schematic.stack.pointer = p;
+        }
         for event in out.events {
             let mut lines = Vec::new();
             self.stack_event(&g, &level, item, event, &mut lines);
             self.stack_run(lines);
         }
+        // NG-170: Tab over the canvas opens the Add browser.
+        if out.response.hovered()
+            && self.schematic.stack.add_after.is_none()
+            && ui.input(|i| i.key_pressed(egui::Key::Tab))
+        {
+            let after = self.schematic.stack.add_after_selection(&g);
+            self.stack_add_open(after, self.schematic.stack.pointer);
+        }
         let lines = self.stack_menu(ui, &g, &level, item);
+        self.stack_run(lines);
+        let lines = self.stack_add_browser(ui.ctx(), &level);
         self.stack_run(lines);
     }
 
@@ -439,8 +477,30 @@ impl Operandi {
                     address(&from),
                     address(&at)
                 )),
+                // NG-173: a chain wire let go on empty space adds a step
+                // there.
+                (WireDrop::Empty, None) => {
+                    if let Some(after) = super::stack_add::after_for_wire(g, &from) {
+                        self.stack_add_open(after, self.schematic.stack.pointer);
+                    }
+                }
                 _ => {}
             },
+            CanvasEvent::BoxMoved { id, to } => {
+                self.schematic.stack.drag = Some((id.0, Pos2::new(to[0], to[1])));
+            }
+            CanvasEvent::MoveEnded { id, to, end, .. } => {
+                self.schematic.stack.drag = None;
+                if end == crate::node_canvas::events::MoveEnd::Finished {
+                    let chain = super::stack_add::chain_middles(g, &places(g), BOX_W);
+                    lines.extend(super::stack_add::move_lines(
+                        g,
+                        &chain,
+                        &id.0,
+                        to[0] + BOX_W * 0.5,
+                    ));
+                }
+            }
             CanvasEvent::Clicked(hits) => {
                 let selected = &mut self.schematic.stack.selected;
                 selected.clear();

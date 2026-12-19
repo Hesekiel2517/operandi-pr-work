@@ -1245,7 +1245,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `port` (integer, required): The port id.
 - **`operandi.graph.add`** — Add a node, one undo step: kind makes a new piece (its key is the scene's next id, piece:<id>); target:item:<id> puts that item's node on page. along/across place it on page (x and y). Runs operandi.rig.modifierAdd and operandi.rig.schematicPlace as sub-commands.
   - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
-  - `kind` (string): A node kind (graph.kinds): math, expression, blend, clamp, switch.
+  - `kind` (string): A node kind (graph.kinds): math, expression, blend, clamp, switch; on a Mesh Stack level, an op type (poly.bevel.item).
+  - `after` (string): On a Mesh Stack level: the node the new step goes right after (base or op:<id>); the top of the stack if left out.
   - `target` (string): The item a reference node shows: item:<id>.
   - `page` (string): The page to put it on: its name, rig/<name> or its id.
   - `along` (number): Its x on the page.
@@ -1304,7 +1305,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `from` (string, required): The output port, <node>.<port>: item:3.pos.X, piece:7.out.
   - `to` (string, required): The input port, <node>.<port>: piece:7.a, item:12.rot.Y.
 - **`operandi.graph.kinds`** — Read the kinds of node the Add menu makes on the level: kind, name, and the inputs and outputs a new one has, with their types.
-  - `level` (string): The level: rig (the only one so far).
+  - `level` (string): The level: rig, or stack:<mesh item id> (its op types, with label and folder).
 - **`operandi.graph.levels`** — Read the levels on the node graph model (rig so far) with their pages, as rig/<page name>. No arguments.
 - **`operandi.graph.query`** — Read the level: nodes (key, kind, name, target, state, inputs and outputs with type and channel, parent group, and with a page its layout), wires (from and to ports, locked), groups, nodegraph ports, and with a page its stubs. Without a page, every node of the level and no layout.
   - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.

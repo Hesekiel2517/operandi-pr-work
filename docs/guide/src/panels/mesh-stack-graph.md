@@ -64,9 +64,23 @@ joins two ports of the same type:
 
 ## Changing it
 
-- **Move a step:** drag the wire coming into a step and let it go on
-  another step's mesh input, or drag from a step's output to where it
-  should go. The step moves in the list too.
+- **Add a step:** press **Tab** with the pointer over the graph, or
+  right-click empty space and choose **Add Step…**. The **Add Mesh
+  Operation** browser opens, the same list as the Mesh Stack's **Add
+  Operator**, with its search field ready: type part of a name and pick
+  one. The new step goes right after the selected step, or at the top of
+  the stack if no step is selected. Right-click a step or the Base Mesh
+  and choose **Add Step After…** to put it right after that one.
+- **Add a step from a wire:** drag from a step's mesh output (or the Base
+  Mesh's) and let go on empty space: the browser opens, and the step you
+  pick goes right after that one. Dragging from a step's mesh input puts
+  the new step right before it; from Result's input, at the top.
+- **Move a step:** drag its box left or right along the chain and let go
+  where it should be: it takes the place between the steps on either
+  side. Let it go back where it was to leave it there. You can also drag the
+  wire coming into a step and let it go on another step's mesh input, or
+  drag from a step's output to where it should go. The step moves in the
+  list too.
 - **Link another mesh:** drag from that mesh's node to the step's input
   (`driver`, `sources`). Drag the wire off into empty space to unlink it.
 - **Share a selection or a falloff:** drag from its node to another

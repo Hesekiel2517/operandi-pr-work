@@ -171,6 +171,11 @@ fn stack_plan(e: &Editor, name: &str, a: &Args, item: u64) -> Result<Plan, Strin
             let keys = nodes_arg(a).ok_or("Give nodes:{<key>,...}")?;
             stack_level::delete(&g, &keys)?
         }
+        // Plan 4.6: a new step of an op type (NG-170).
+        "operandi.graph.add" => {
+            let kind = text(a, "kind")?.ok_or("Give kind:<op type> (graph.kinds lists them)")?;
+            crate::stack_steps::add(&g, kind, text(a, "after")?)?
+        }
         _ => {
             return Err(format!(
                 "{} isn't available on a Mesh Stack level yet: use the Mesh Stack list or meshop.* there",
