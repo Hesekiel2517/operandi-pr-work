@@ -311,6 +311,7 @@ fn an_old_falloff_step_opens_as_a_linked_falloff_item() {
             },
             selection: Vec::new(),
             falloffs: Vec::new(),
+            stash: None,
         },
     );
     let bytes = persistence::encode(&e.scene).unwrap();

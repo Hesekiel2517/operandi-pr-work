@@ -125,9 +125,9 @@ pub use meshops::{
     mesh_stack_editor, mesh_stack_items, mesh_stack_selection, mesh_stack_tools, meshop_cage,
     meshop_cage_commands, meshop_channels, meshop_conditional_loop, meshop_curve_source,
     meshop_deformer_influence, meshop_effector, meshop_effector_controls, meshop_effector_settings,
-    meshop_lattice, meshop_screw, meshop_selection, meshop_selection_items, meshop_tool_chain,
-    meshop_tool_pipe, meshop_types, meshop_uv_transform, meshop_wrap, procedural, screw_parts,
-    script_mesh, splat_stack, stack_level,
+    meshop_lattice, meshop_screw, meshop_selection, meshop_selection_items, meshop_stash,
+    meshop_tool_chain, meshop_tool_pipe, meshop_types, meshop_uv_transform, meshop_wrap,
+    procedural, screw_parts, script_mesh, splat_stack, stack_level,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{
