@@ -272,6 +272,17 @@ available for saved forms. Bridge, Patch Curves and Paste reuse their
 existing artwork. Keep existing mesh lines when present. On adjoining
 cube faces, two 0.425 px Ink strips make a 0.85 px edge at 32 px.
 
+## Brush → Paint Tools
+
+[Approved Paint Tools contact sheet](paint-contact-sheet.png) · UIC-22, UIC-23
+
+The 13 Paint Tools entries in `satin-studios.txt` use `paint-charcoal.opscene`.
+It adds a neutral gradient ramp and an unlit charcoal material to the satin
+studio. The exterior contour is part of the scene, 0.85 px at 32 px.
+Keep automatic outlines off and use the same renders on both themes.
+The 16 px variants leave extra space at the edge of the button. The tips,
+Save Brush Preset, Nozzle and inks share Sculpt artwork and stay separate.
+
 ## Not done yet
 
 - In the app: the icons listed in
