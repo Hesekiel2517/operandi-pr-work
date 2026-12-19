@@ -201,6 +201,9 @@ pub use crate::physics::physics_save::{
     take_cache_saves_ended,
 };
 
+/// Clears out the smoke frames written for showing, as the app quits.
+pub use crate::physics::physics_smoke_output::remove_shown_smoke;
+
 /// One solver's cache for the timeline's cache bar.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CacheBar {

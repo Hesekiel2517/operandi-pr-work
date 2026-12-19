@@ -102,6 +102,7 @@ pub fn take_cache_saves_ended() -> Vec<CacheSaveEnded> {
     Vec::new()
 }
 pub fn finish_cache_saves() {}
+pub fn remove_shown_smoke() {}
 
 impl Editor {
     pub fn physics_sync(&mut self) {}

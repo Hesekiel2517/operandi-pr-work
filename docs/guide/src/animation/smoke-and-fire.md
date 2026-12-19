@@ -47,7 +47,7 @@ The **Smoke Source** tab of a source sets:
 
 ## VDB files
 
-While you play or scrub, each simulated frame is written into a temporary folder the first time it is shown. The viewport keeps the last loaded frame visible while it reads a new one from the same simulation. Nothing is saved in the scene.
+While you play or scrub, each simulated frame is written into a temporary folder the first time it is shown. Operandi removes the folder when it quits; what a crash leaves there is removed two days later, the next time smoke is shown. The viewport keeps the last loaded frame visible while it reads a new one from the same simulation. Nothing is saved in the scene.
 
 With **Temperature Grid** set to **(automatic)**, the simulation uses its `flame` grid, so only burning fuel emits light. To make hot smoke glow too, select the domain and run `item.channel name:vdbTemperatureGrid value:temperature`.
 
