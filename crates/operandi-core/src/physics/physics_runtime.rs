@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use glam::{DMat4, DVec3};
 use operandi_physics as op;
 
+use crate::physics::physics_shown::{PhysicsShown, ShownKey};
 use crate::physics_adapter::{self, BodyScales};
 use crate::physics_forces::{EventKind, PhysicsEvent};
 use crate::physics_items::{BodyRole, PhysicsPoses};
@@ -66,6 +67,17 @@ struct State {
     /// The last events read from the caches: for (impulse floor,
     /// revision), so the timeline doesn't scan every frame each redraw.
     events: Option<(f64, u64, Vec<PhysicsEvent>)>,
+    /// Names the runs as they are (`ShownKey::epoch`): a new number
+    /// whenever a run's setup, its items or its whole cache is replaced.
+    /// 0 with no runs yet.
+    epoch: u64,
+}
+
+/// A number no runtime has used for its runs yet (`State::epoch`): a
+/// scene's shown simulation never passes for another runtime's.
+fn new_epoch() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// What tells a document change: the undo history's counters and the
@@ -242,17 +254,25 @@ fn sync_solver(state: &mut State, scene: &Scene, solver: u64) {
     let hash = built.setup.setup_hash();
     match state.runs.get_mut(&solver) {
         Some(run) if run.sim.setup_hash() == hash => {
+            let shows_the_same = run.scales == built.scales
+                && run.moved == moved
+                && run.followers == built.followers
+                && run.systems == systems;
             run.scales = built.scales;
             run.moved = moved;
             run.followers = built.followers;
             run.systems = systems;
             run.problems = built.problems;
             state.failed.remove(&solver);
+            if !shows_the_same {
+                state.epoch = new_epoch();
+            }
         }
         Some(run) => {
             let old = run.sim.setup().clone();
             let from = physics_adapter::first_track_change(&old, &built.setup)
                 .unwrap_or(built.setup.settings.frame_start);
+            state.epoch = new_epoch();
             match run.sim.update_setup(built.setup, from) {
                 Ok(()) => {
                     run.scales = built.scales;
@@ -277,6 +297,7 @@ fn sync_solver(state: &mut State, scene: &Scene, solver: u64) {
             };
             match sim {
                 Ok(sim) => {
+                    state.epoch = new_epoch();
                     state.runs.insert(
                         solver,
                         SolverRun {
@@ -298,10 +319,10 @@ fn sync_solver(state: &mut State, scene: &Scene, solver: u64) {
     }
 }
 
-/// The poses `state`'s caches show at `frame`; steps a solver to it first
-/// when `step` and it is missing or stale.
-fn poses_at(state: &mut State, frame: i64, step: bool) -> BTreeMap<u64, DMat4> {
-    let mut out = BTreeMap::new();
+/// Live play: steps every solver whose `frame` is missing or stale to
+/// it. Tells whether any stepped.
+fn step_to(state: &mut State, frame: i64) -> bool {
+    let mut stepped = false;
     let order = state.order.clone();
     for id in &order {
         let Some(run) = state.runs.get_mut(id) else {
@@ -313,16 +334,69 @@ fn poses_at(state: &mut State, frame: i64, step: bool) -> BTreeMap<u64, DMat4> {
             continue;
         }
         let frame = frame.min(end) as i32;
-        if step
-            && run
-                .sim
-                .frame(frame)
-                .is_none_or(|f| f.status != FrameStatus::Valid)
-        {
+        if (run.sim.frame(frame)).is_none_or(|f| f.status != FrameStatus::Valid) {
             // A failed step leaves the frame missing; it shows its setup.
             let _ = run.sim.advance_to(frame, &AtomicBool::new(false), |_| {});
+            stepped = true;
         }
-        let Some(view) = run.sim.frame(frame) else {
+    }
+    stepped
+}
+
+/// What the shown simulation at `frame` is built from, but for the
+/// world matrices (`shown_worlds` reads them for the items returned).
+fn shown_key(state: &State, frame: i64) -> (ShownKey, Vec<u64>) {
+    let mut key = ShownKey {
+        epoch: state.epoch,
+        ..ShownKey::default()
+    };
+    let mut items = Vec::new();
+    for id in &state.order {
+        let Some(run) = state.runs.get(id) else {
+            continue;
+        };
+        let setup = run.sim.setup();
+        let s = &setup.settings;
+        let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
+        let at = frame.min(end);
+        let status = |f: op::FrameView<'_>| f.status;
+        let shown = (frame > start).then(|| {
+            let status = run
+                .sim
+                .frame(at as i32)
+                .map_or(FrameStatus::Missing, status);
+            (at, status)
+        });
+        key.frames.push((*id, shown));
+        items.extend(&run.systems);
+        items.extend(setup.mpms.iter().map(|m| m.id.0));
+        items.extend(setup.flips.iter().map(|f| f.id.0));
+        items.extend(setup.smokes.iter().map(|s| s.id.0));
+    }
+    (key, items)
+}
+
+/// Where each of `items` stands in `scene` now (`ShownKey::worlds`).
+fn shown_worlds(scene: &Scene, items: &[u64]) -> Vec<(u64, DMat4)> {
+    items
+        .iter()
+        .filter_map(|&id| Some((id, scene.world_matrix(id).ok()?)))
+        .collect()
+}
+
+/// The poses `state`'s caches show at `frame`.
+fn poses_at(state: &State, frame: i64) -> BTreeMap<u64, DMat4> {
+    let mut out = BTreeMap::new();
+    for id in &state.order {
+        let Some(run) = state.runs.get(id) else {
+            continue;
+        };
+        let s = &run.sim.setup().settings;
+        let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
+        if frame <= start {
+            continue;
+        }
+        let Some(view) = run.sim.frame(frame.min(end) as i32) else {
             continue;
         };
         for &id in &run.moved {
@@ -570,7 +644,9 @@ impl Editor {
 
     /// Shows the simulated poses of the current frame (`Scene::physics_poses`).
     /// With `step` (live play), a frame not simulated yet is simulated
-    /// first; otherwise only the cache is read.
+    /// first; otherwise only the cache is read. What is shown is built
+    /// again only when what it is made from changed (physics_shown.rs):
+    /// a Simulate's worker calls for this after every frame it steps.
     pub fn physics_show_current(&mut self, step: bool) {
         self.physics_sync();
         let frame = self.scene.time.current_frame();
@@ -588,15 +664,20 @@ impl Editor {
         {
             return;
         }
-        let poses = poses_at(&mut state, frame, step);
+        if step && step_to(&mut state, frame) {
+            runtime.bump();
+        }
+        let (mut key, items) = shown_key(&state, frame);
+        key.worlds = shown_worlds(&self.scene, &items);
+        if self.scene.physics_shown.shows(&key, &self.scene) {
+            return;
+        }
+        let poses = poses_at(&state, frame);
         let mut points = points_at(&state, frame);
         continua_at(&state, frame, &mut points);
         let cloth = cloth_at(&state, frame);
         let smoke = smoke_at(&mut state, &self.scene, frame);
         drop(state);
-        if step {
-            runtime.bump();
-        }
         self.scene.physics_poses = PhysicsPoses::new(poses);
         // Each system's points in its item's space, for the world matrix
         // it has now (bodies already in their simulated place).
@@ -607,6 +688,9 @@ impl Editor {
         self.scene.particle_points = ParticlePoints::new(points);
         self.scene.cloth_points = crate::physics_cloth::ClothPoints::new(cloth);
         self.scene.smoke_files = crate::physics_smoke::SmokeFiles::new(smoke);
+        // The items' places with the bodies where they were just put.
+        key.worlds = shown_worlds(&self.scene, &items);
+        self.scene.physics_shown = PhysicsShown::of(key, &self.scene);
         self.revision = self.revision.wrapping_add(1);
     }
 
@@ -904,6 +988,7 @@ impl Editor {
         self.physics_sync();
         let runtime = self.physics.clone();
         let mut state = runtime.lock();
+        state.epoch = new_epoch();
         for run in state.runs.values_mut() {
             run.sim = op::Simulation::new(run.sim.setup().clone()).map_err(|e| e.to_string())?;
         }

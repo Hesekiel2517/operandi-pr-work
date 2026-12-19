@@ -45,6 +45,7 @@ pub mod physics_shatter_hit;
 pub mod physics_shatter_levels;
 pub mod physics_shatter_look;
 pub mod physics_shatter_presets;
+pub mod physics_shown;
 pub mod physics_simulated_now;
 pub mod physics_smoke;
 #[cfg(feature = "physics")]

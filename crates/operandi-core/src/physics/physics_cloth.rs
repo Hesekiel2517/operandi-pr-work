@@ -400,6 +400,10 @@ impl ClothPoints {
     pub fn new(points: BTreeMap<u64, Arc<Vec<DVec3>>>) -> Self {
         Self(Arc::new(points))
     }
+    /// Cache identity, as `PhysicsPoses::same_snapshot`.
+    pub(crate) fn same_snapshot(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || (self.is_empty() && other.is_empty())
+    }
     pub fn get(&self, id: u64) -> Option<&Arc<Vec<DVec3>>> {
         self.0.get(&id)
     }
