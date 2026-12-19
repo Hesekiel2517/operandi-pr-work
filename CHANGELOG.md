@@ -13,7 +13,7 @@ Notable changes, newest first. The day-to-day build log is
 - Smoke, fire and liquid simulate faster: a frame takes at most Max
   Substeps steps (4 for new ones) at a CFL Number of 4, where fast
   smoke and liquid took 6 to 8. A capped dam break runs more than twice
-  as fast, fire about 1.6 times. Scenes saved before keep their steps
+  as fast, fire about 1.5 times. Scenes saved before keep their steps
   and their look. Liquid also spreads its particles onto the grid on
   all cores, and smoke its forces.
 - Sand, snow, soil and slurry push the Dynamic bodies they touch (Push
