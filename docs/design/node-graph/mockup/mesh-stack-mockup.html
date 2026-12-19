@@ -1192,20 +1192,50 @@ function arrange(cmd) {
   begin();
   const { V } = vset(); const safe = S.prefs.safe, gapA = safe * 2 + 16, gapX = safe;
   const rig = g === S.rig;
-  const pos = rig ? rigLayout(gapA, gapX) : stackLayout(g, gapA, gapX);
-  const items = rig ? RIG.map(([k]) => { const r = rigRect(k); return [k, { x: r.x, y: r.y }, false]; }) : g.nodes.map((n) => [n.key, n, !!n.pin]);
-  const moving = items.filter(([k, , pinned]) => !pinned && (rig || S.selected.length < 2 || S.selected.includes(k)));
+  const pos = rig ? rigLayout(gapA, gapX) : stackLayout(g, gapA, gapX); // [along, across]
+  // Work along / across the flow: x and y swap when the flow runs down.
+  const toAA = (x, y) => V ? [y, x] : [x, y];
+  const items = rig ? RIG.map(([k]) => { const r = rigRect(k); return { k, at: toAA(r.x, r.y), size: toAA(r.w, r.h), pin: false }; })
+    : g.nodes.map((n) => { const q = geo(n); return { k: n.key, n, at: toAA(n.x, n.y), size: toAA(q.w, q.h), pin: !!n.pin }; });
+  const pins = items.filter((it) => it.pin);
+  const moving = items.filter((it) => !it.pin && (rig || S.selected.length < 2 || S.selected.includes(it.k)));
   if (!moving.length) { ui.before = null; say(cmd, 'Nothing to arrange: every node is pinned.', true); render(); return; }
-  // Keep the moved nodes where they were as a group: same top-left corner.
-  const old = [Math.min(...moving.map(([, n]) => n.x)), Math.min(...moving.map(([, n]) => n.y))];
-  const at = moving.map(([k]) => V ? [pos[k][1], pos[k][0]] : pos[k]);
-  const nw = [Math.min(...at.map((q) => q[0])), Math.min(...at.map((q) => q[1]))];
-  moving.forEach(([k, n], i) => {
-    const x = Math.round(at[i][0] - nw[0] + old[0]), y = Math.round(at[i][1] - nw[1] + old[1]);
-    if (rig) setRigPos(k, x, y); else { n.x = x; n.y = y; }
-  });
-  const pinned = items.length - moving.length;
-  commit('Arrange', cmd, 'Arranged ' + moving.length + (rig ? ' rig items (unfolded stacks move as one)' : ' nodes') + ' along the flow' + (pinned ? '; ' + pinned + ' left in place (pinned or not selected)' : '') + '. One undo step.');
+  // NG-212e: line the layout up with the pins on average; with no pin, keep
+  // the arranged nodes' top-left corner where it was.
+  let off;
+  if (pins.length && moving.length + pins.length === items.length) {
+    off = [0, 1].map((d) => pins.reduce((t, it) => t + it.at[d] - pos[it.k][d], 0) / pins.length);
+  } else {
+    off = [0, 1].map((d) => Math.min(...moving.map((it) => it.at[d])) - Math.min(...moving.map((it) => pos[it.k][d])));
+  }
+  for (const it of moving) it.to = [pos[it.k][0] + off[0], pos[it.k][1] + off[1]];
+  // Then, column by column, slide nodes across the flow past any pin (or
+  // node already placed) in their way, keeping the safe zone.
+  const cols = {};
+  for (const it of moving) (cols[Math.round(pos[it.k][0])] = cols[Math.round(pos[it.k][0])] || []).push(it);
+  let slid = 0;
+  const fixed = pins.map((it) => ({ a0: it.at[0], a1: it.at[0] + it.size[0], c0: it.at[1], c1: it.at[1] + it.size[1] }));
+  for (const key of Object.keys(cols).sort((x, y) => x - y)) {
+    for (const it of cols[key].sort((x, y) => x.to[1] - y.to[1])) {
+      const a0 = it.to[0], a1 = a0 + it.size[0]; let moved = false;
+      for (let guard = 0; guard < 50; guard++) {
+        const c0 = it.to[1], c1 = c0 + it.size[1];
+        const hit = fixed.find((f) => a0 < f.a1 + gapX && a1 > f.a0 - gapX && c0 < f.c1 + gapX && c1 > f.c0 - gapX);
+        if (!hit) break;
+        it.to[1] = hit.c1 + gapX; moved = true;
+      }
+      if (moved) slid++;
+      fixed.push({ a0, a1, c0: it.to[1], c1: it.to[1] + it.size[1] });
+    }
+  }
+  for (const it of moving) {
+    const [x, y] = V ? [it.to[1], it.to[0]] : it.to;
+    if (rig) setRigPos(it.k, Math.round(x), Math.round(y)); else { it.n.x = Math.round(x); it.n.y = Math.round(y); }
+  }
+  const left = items.length - moving.length - pins.length;
+  commit('Arrange', cmd, 'Arranged ' + moving.length + (rig ? ' rig items (unfolded stacks move as one)' : ' nodes') + ' along the flow'
+    + (pins.length ? '; ' + pins.length + ' pinned stayed put' + (moving.length + pins.length === items.length ? ' and the layout lines up with them' : '') : '')
+    + (slid ? ', ' + slid + ' slid past a pin' : '') + (left > 0 ? '; ' + left + ' not selected left alone' : '') + ' (NG-212e). One undo step.');
   render();
 }
 // Positions as [along the flow, across it].
