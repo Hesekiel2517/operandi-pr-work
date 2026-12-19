@@ -28,6 +28,17 @@ primitives and the shared Transform, Move, Rotate and Scale row. Transform
 uses the medium-weight ring with a square center. Keep the subject
 tagged Clay. The individual scenes in `icons/` store the framing.
 
+Create → Primitives ships without wires (Jason, 2026-12-18). A sparse
+wire-grid version, 0.5 px wide at 32 px, is kept for later: its finished
+renders are in `wire-variants/<slug>-wire-<px>.png` (one set; both themes
+use the same art) and are not used by the app. The projected edges are
+grayscale coverage masks in `wires/<slug>/<physical size>.png`. Black
+leaves the render alone and white applies charcoal at 82% opacity.
+`--wires` makes the studio apply these masks to the outline-free satin
+renders before saving the PNGs and contact sheet; without it the masks
+are ignored. If the framing or geometry changes, update the masks to
+match. The 32 px mask serves both 32 px and 16 px at 2×.
+
 Create → Draw uses the same satin studio. Tag new faces `Mesh Ice`, curve
 strokes `Curve Ice`, and control points `Ivory`. Both ice materials share a
 color but can be edited independently. Use the same artwork on normal and
