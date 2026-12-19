@@ -6,13 +6,17 @@
 //! - **add** a step of an op type, right after a node of the chain (the
 //!   Base Mesh or a step), or at the top of the stack: the mesh becomes
 //!   the active item, the row it goes after is picked, then
-//!   `meshop.create` adds it there, as the list's Add Operator does;
+//!   `meshop.create` adds it there, as the list's Add Operator does.
+//!   Added at a point on empty canvas, it stays unplugged there (NG-457);
+//!   added into a chain wire, it goes after the wire's source and the
+//!   nodes the canvas moved to make room keep their new places (NG-458),
+//!   all in the same undo step;
 //! - **move** a step to a place in the stack (`item.parent ...
 //!   position:`), as dragging it in the list does.
 //!
 //! The level's `graph.kinds` lists the op types Add Operator lists.
 
-use super::stack_level::{BASE, StackGraph};
+use super::stack_level::{BASE, StackGraph, chain_steps, unplug_line};
 use crate::meshblend::MESHBLEND_OP;
 use crate::meshops::meshop_tool_pipe::FALLOFF_ID;
 use crate::meshops::meshop_types::{op_def, op_defs};
@@ -46,14 +50,45 @@ fn op_id(key: &str) -> Option<u64> {
     key.strip_prefix("op:")?.parse().ok()
 }
 
-/// The steps' ids, bottom first (the chain's order).
+/// The steps on the chain, bottom first.
 fn steps(g: &StackGraph) -> Vec<u64> {
-    g.nodes.iter().filter_map(|n| op_id(&n.key)).collect()
+    chain_steps(g)
 }
 
-/// Adding a step of op type `kind` right after `after` (`base` or
-/// `op:<id>`); `None` puts it at the top of the stack.
-pub fn add(g: &StackGraph, kind: &str, after: Option<&str>) -> Edit {
+/// Where a new step goes: after which chain node, at which point, and
+/// the other nodes' new places (`key@x/y`).
+#[derive(Default)]
+pub struct AddAt<'a> {
+    pub after: Option<&'a str>,
+    pub at: Option<[f32; 2]>,
+    pub places: Vec<String>,
+}
+
+/// Adding a step of op type `kind` (NG-170, NG-457, NG-458): right after
+/// `after` (`base` or `op:<id>`); unplugged at `at` when no `after` is
+/// given; at the top of the stack when neither is.
+pub fn add(g: &StackGraph, kind: &str, to: AddAt) -> Edit {
+    let (label, mut lines) = add_on_chain(g, kind, to.after)?;
+    let op = g.next_id;
+    if to.after.is_none() && to.at.is_some() {
+        lines.push(unplug_line(g.item, op, true));
+    }
+    let mut places = to.places;
+    if let Some([x, y]) = to.at {
+        places.push(format!("op:{op}@{x}/{y}"));
+    }
+    if !places.is_empty() {
+        lines.push(format!(
+            "operandi.meshStack.place item:{} place:{{{}}}",
+            g.item,
+            places.join(",")
+        ));
+    }
+    Ok((label, lines))
+}
+
+/// The lines adding a step of op type `kind` right after `after`.
+fn add_on_chain(g: &StackGraph, kind: &str, after: Option<&str>) -> Edit {
     if kind == MESHBLEND_OP {
         return Err(MESHBLEND_OWN_ITEM.into());
     }

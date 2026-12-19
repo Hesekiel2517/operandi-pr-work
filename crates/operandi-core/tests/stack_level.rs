@@ -146,13 +146,10 @@ fn ng280_rewiring_the_chain_reorders_the_stack_in_one_undo_step() {
     assert_eq!(op_ids(&e, id), [ops[2], ops[0], ops[1]]);
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(op_ids(&e, id), [ops[1], ops[2], ops[0]]);
-    // The chain can't just be cut.
+    // Result's chain wire can't just be cut (a step's unplugs it, NG-462).
     let err = refused(
         &mut e,
-        &format!(
-            "operandi.graph.disconnect level:{level} from:base.mesh to:op:{}.mesh",
-            ops[1]
-        ),
+        &format!("operandi.graph.disconnect level:{level} to:result.mesh"),
     );
     assert!(err.contains("stack order"), "{err}");
 }

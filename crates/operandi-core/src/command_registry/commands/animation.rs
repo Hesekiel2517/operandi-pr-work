@@ -922,7 +922,8 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
             jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
             jopt("kind", "string", "A node kind (graph.kinds): math, expression, blend, clamp, switch; on a Mesh Stack level, an op type (poly.bevel.item)."),
-            jopt("after", "string", "On a Mesh Stack level: the node the new step goes right after (base or op:<id>); the top of the stack if left out."),
+            jopt("after", "string", "On a Mesh Stack level: the node the new step goes right after (base or op:<id>); left out, the step stays unplugged at along/across, or goes on top of the stack without them."),
+            jopt("place", "string", "On a Mesh Stack level: other nodes' new places in the same step, key@x/y,... (the room an insert makes)."),
             jopt("target", "string", "The item a reference node shows: item:<id>."),
             jopt("page", "string", "The page to put it on: its name, rig/<name> or its id."),
             jopt("along", "number", "Its x on the page."),
@@ -1028,10 +1029,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.graph.pageRename page:Arms name:Legs"),
     script("operandi.graph.place", Items, "Puts nodes at places on a page (node graph 1.9, NG-210).")
         .on_editor(
-            "Place nodes on page, one undo step (runs operandi.rig.schematicPlace): one along (x) and one across (y) per node, in order; nodes not on the page come onto it.",
+            "Place nodes on page, one undo step (runs operandi.rig.schematicPlace): one along (x) and one across (y) per node, in order; nodes not on the page come onto it. On a Mesh Stack level the places are saved with the stack (operandi.meshStack.place) and no page is given.",
             &[
             jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
-            jreq("page", "string", "The page: its name, rig/<name> or its id."),
+            jopt("page", "string", "On the rig: the page, its name, rig/<name> or its id."),
             jreq("nodes", "string", "Node keys: {item:3,piece:7}."),
             jreq("along", "string", "One x per node: {320,480}."),
             jreq("across", "string", "One y per node: {80,80}."),

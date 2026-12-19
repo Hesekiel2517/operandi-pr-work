@@ -622,6 +622,8 @@ impl Editor {
             | Command::MeshOpFreeze { .. }
             | Command::MeshOpFreezeAll
             | Command::MeshOpStash { .. }
+            | Command::MeshStackPlace { .. }
+            | Command::MeshStackUnplug { .. }
             | Command::MeshOpEditBase { .. }
             | Command::SolidDrill(_)
             | Command::AxisDrill(_)
