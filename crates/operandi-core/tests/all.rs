@@ -980,6 +980,8 @@ mod physics_particles;
 mod physics_replicas;
 #[path = "physics_rope.rs"]
 mod physics_rope;
+#[path = "physics_save.rs"]
+mod physics_save;
 #[path = "physics_shatter.rs"]
 mod physics_shatter;
 #[path = "physics_shatter_crumbs.rs"]

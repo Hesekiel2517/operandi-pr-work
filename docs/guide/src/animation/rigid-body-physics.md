@@ -169,7 +169,7 @@ Short marks just above the cache bar show what happened at each frame: a light m
 
 ## Keep the result
 
-- **Saving** the scene also writes its cache next to it, as a file with the same name ending in `.opsim`. Opening the scene reads it back. Keep the two files together; to share a result, share both.
+- **Saving** the scene also writes its cache next to it, as a file with the same name ending in `.opsim`. Opening the scene reads it back. Keep the two files together; to share a result, share both. A big cache takes a while to write. You can keep working meanwhile: **Cache File** on the Dynamics Solver shows how far it is, the status line says when it is saved, and quitting waits until it is written.
 - **Bake to Keys** turns the simulated motion of every dynamic body into position and rotation keys, as one undo step. The baked bodies become Kinematic, so they follow their keys and still push the others.
 - **Clear Cache** throws away every simulated frame.
 

@@ -22,6 +22,7 @@ impl PhysicsRuntime {
     pub fn set_cache_budget(&self, _bytes: u64) {}
     pub fn default_cache_budget(&self, _bytes: u64) {}
     pub fn build_in_background(&self, _slower_than: Option<std::time::Duration>) {}
+    pub fn save_in_background(&self, _on: bool) {}
     pub fn building(&self) -> bool {
         false
     }
@@ -76,6 +77,31 @@ impl SimulateJob {
 pub fn cache_path(scene_path: &Path) -> PathBuf {
     scene_path.with_extension(CACHE_EXTENSION)
 }
+
+/// How a save of a cache file in the background ended (never here).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CacheSaveEnded {
+    pub path: PathBuf,
+    pub seconds: f64,
+    pub result: std::result::Result<Option<String>, String>,
+}
+
+/// How far a cache file's save in the background is (never here).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CacheSaveProgress {
+    pub path: PathBuf,
+    pub done: usize,
+    pub total: usize,
+    pub seconds: f64,
+}
+
+pub fn cache_save_progress() -> Option<CacheSaveProgress> {
+    None
+}
+pub fn take_cache_saves_ended() -> Vec<CacheSaveEnded> {
+    Vec::new()
+}
+pub fn finish_cache_saves() {}
 
 impl Editor {
     pub fn physics_sync(&mut self) {}

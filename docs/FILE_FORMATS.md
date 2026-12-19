@@ -352,7 +352,10 @@ cache, which puts what is past its budget into the spill file as it comes
 alone, without unpacking the other solvers' blocks.
 
 A save writes a temporary file and renames it over the old one, and says
-when the file passes 2 GB. Size: 61 bytes per body and frame before
+when the file passes 2 GB. The app writes it on a thread of its own, from
+copies of the caches taken at the save (core `physics_save.rs`): a newer
+save of the same scene stops the one being written, opening the scene waits
+for it, and so does quitting. Size: 61 bytes per body and frame before
 compression (1000 bodies × 250 frames ≈ 15 MB, resting bodies shrink a lot),
 plus about 2.3 kB per body for each checkpoint (400 cubes: 0.9 MB).
 

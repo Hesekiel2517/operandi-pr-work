@@ -3885,6 +3885,10 @@ impl eframe::App for Operandi {
         self.sync_tool_memory();
         self.save_tool_memory();
         self.autosave_quit();
+        // A simulation cache still being written beside its scene is
+        // finished: cut short, the file of before would stay, which no
+        // longer fits the saved scene (core physics_save.rs).
+        operandi_core::physics_runtime::finish_cache_saves();
         // Last, with everything saved: the scenes need not be freed one
         // polygon at a time (background_drop.rs, review B5).
         self.forget_scenes_on_quit();

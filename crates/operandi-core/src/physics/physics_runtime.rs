@@ -155,6 +155,8 @@ pub struct PhysicsRuntime {
     /// solver its own default.
     cache_budget: Arc<AtomicU64>,
     building: Arc<Building>,
+    /// `save_in_background`.
+    saves_in_background: Arc<AtomicBool>,
 }
 
 /// The longest a worker waits for the window between frames: about a
@@ -192,6 +194,12 @@ pub use op::FrameStatus;
 
 /// How fast a Simulate goes, for its progress row.
 pub use crate::physics::physics_pace::JobPace;
+use crate::physics::physics_save;
+/// The cache files being written in the background.
+pub use crate::physics::physics_save::{
+    CacheSaveEnded, CacheSaveProgress, cache_save_progress, finish_cache_saves,
+    take_cache_saves_ended,
+};
 
 /// One solver's cache for the timeline's cache bar.
 #[derive(Clone, Debug, PartialEq)]
@@ -287,6 +295,16 @@ impl PhysicsRuntime {
     pub fn build_in_background(&self, slower_than: Option<std::time::Duration>) {
         let micros = slower_than.map_or(NEVER, |d| d.as_micros().min(u128::from(NEVER - 1)) as u64);
         self.building.slow_micros.store(micros, Ordering::Relaxed);
+    }
+    /// Lets `Editor::physics_save_cache` hand the cache file to a thread
+    /// of its own (physics_save.rs) and return at once: the window
+    /// doesn't stand still while a big cache is packed. How the save
+    /// goes is read with `cache_save_progress` and
+    /// `take_cache_saves_ended`, and the app calls `finish_cache_saves`
+    /// before it ends. Off unless the app turns it on: scripts and
+    /// tests find the file written in their next line.
+    pub fn save_in_background(&self, on: bool) {
+        self.saves_in_background.store(on, Ordering::Relaxed);
     }
     /// Whether setups are being built on the build thread now: what the
     /// caches show is of the document before its last change until it
@@ -538,6 +556,9 @@ fn apply_solver(state: &mut State, solver: u64, built: BuiltSolver, budget: u64)
             }
         }
         None => {
+            if let Some(path) = &state.loaded_from {
+                physics_save::wait_for(path);
+            }
             let sim = match &state.loaded_from {
                 Some(path) if path.exists() => {
                     op::Simulation::load_within(path, solver, built.setup.clone(), budget)
@@ -1305,7 +1326,8 @@ impl Editor {
 
     /// Writes every solver's cache to `<scene>.opsim` beside `scene_path`
     /// (or removes a stale file when nothing is cached). Returns a warning
-    /// when the file is very large.
+    /// when the file is very large. With `save_in_background` the file
+    /// is written on the save thread and this returns `None` at once.
     pub fn physics_save_cache(&self, scene_path: &Path) -> Result<Option<String>> {
         let path = cache_path(scene_path);
         let state = self.physics.lock();
@@ -1319,26 +1341,22 @@ impl Editor {
                 .skip(1)
                 .any(|&f| f != FrameStatus::Missing)
         });
-        if !has_frames {
-            if path.exists() {
-                let _ = std::fs::remove_file(&path);
-            }
-            return Ok(None);
-        }
         // Written from copies of the caches, a frame at a time, with the
         // state free: a worker steps on and the window reads meanwhile.
-        let blocks: Vec<op::opsim::SolverBlock> =
-            (state.runs.iter().map(|(&id, run)| run.sim.block(id))).collect();
+        // Without frames the file of an earlier save goes instead.
+        let blocks: Vec<op::opsim::SolverBlock> = match has_frames {
+            true => (state.runs.iter().map(|(&id, run)| run.sim.block(id))).collect(),
+            false => Vec::new(),
+        };
         drop(state);
-        let report = op::opsim::write_blocks(&path, blocks, &mut |_| true);
-        let report = (report.map_err(|e| e.to_string())?).expect("nothing stops this save");
-        Ok(report.size_warning.then(|| {
-            format!(
-                "The simulation cache {} is {} MB",
-                path.display(),
-                report.bytes / (1 << 20)
-            )
-        }))
+        if self.physics.saves_in_background.load(Ordering::Relaxed) {
+            physics_save::write_in_background(path, blocks);
+            return Ok(None);
+        }
+        // An older save of this file still on its way must not write
+        // into the same temporary file, or over this one afterwards.
+        physics_save::call_off(&path);
+        physics_save::write(&path, blocks, &mut |_| true).expect("nothing stops this save")
     }
 
     /// After opening `scene_path`: its `<scene>.opsim`, when there is one,
@@ -1350,7 +1368,10 @@ impl Editor {
             let mut state = runtime.lock();
             *state = State::default();
             let path = cache_path(scene_path);
-            state.loaded_from = path.exists().then_some(path);
+            // A save of it still on its way counts: the file is there
+            // by the time it is read (`apply_solver` waits).
+            let there = path.exists() || physics_save::pending(&path);
+            state.loaded_from = there.then_some(path);
             if state.loaded_from.is_some() {
                 // Reading it can take long: on the build thread, if any.
                 let slow = &runtime.building.last_micros;

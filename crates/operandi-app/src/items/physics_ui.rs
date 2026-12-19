@@ -21,7 +21,7 @@ use operandi_core::physics_items::{
     BodyEdit, BodyRole, ColliderChoice, DynamicsSolver, MassMode, PhysicsBody, SolverCompute,
     SolverEdit, SolverMethod, solver_range,
 };
-use operandi_core::physics_runtime::{FrameStatus, JobPace, JobProgress};
+use operandi_core::physics_runtime::{self, FrameStatus, JobPace, JobProgress};
 
 /// The Properties tab of a mesh or locator for its physics body.
 pub(crate) const PHYSICS_TAB: &str = "Physics";
@@ -37,6 +37,9 @@ const JOB_REPAINT: std::time::Duration = std::time::Duration::from_millis(100);
 const SLOW_BUILD: std::time::Duration = std::time::Duration::from_millis(4);
 /// How soon the app looks again while that thread builds.
 const BUILD_REPAINT: std::time::Duration = std::time::Duration::from_millis(30);
+/// A cache file written in less than this says nothing in the status
+/// line: every save of a small scene would.
+const SAVE_TOLD: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Why a body row is greyed.
 const MASS_MODE_ONLY: &str = "Only used when Mass Mode says so";
@@ -304,6 +307,7 @@ impl Operandi {
     pub(crate) fn physics_tick(&mut self, ctx: &Context) {
         self.editor.physics.default_cache_budget(cache_budget());
         self.physics_build_on_a_thread();
+        self.physics_saves_tick(ctx);
         if let Some(job) = running_job(ctx) {
             let done = job.finished.lock().ok().and_then(|mut f| f.take());
             match done {
@@ -355,12 +359,39 @@ impl Operandi {
         }
     }
 
-    /// After a save to `path`: the cache beside it (`<scene>.opsim`).
+    /// After a save to `path`: the cache beside it (`<scene>.opsim`). It
+    /// is written on a thread of its own (core physics_save.rs), so the
+    /// window doesn't stand still while a big cache is packed;
+    /// `physics_saves_tick` tells how it went. The app's own tests find
+    /// the file written in their next line, so they write it here.
     pub(crate) fn physics_after_save(&mut self, path: &std::path::Path) {
+        self.editor.physics.save_in_background(!cfg!(test));
         match self.editor.physics_save_cache(path) {
             Ok(Some(warning)) => self.status = warning,
             Ok(None) => {}
             Err(e) => self.status = format!("Scene saved; the simulation cache was not: {e}"),
+        }
+    }
+
+    /// Each frame: tells of the cache files written in the background.
+    /// One that took a while says when it is through, a failed or very
+    /// large one always does; while one is written the window looks
+    /// again soon, for the Dynamics Solver's Cache File row.
+    fn physics_saves_tick(&mut self, ctx: &Context) {
+        for ended in physics_runtime::take_cache_saves_ended() {
+            match ended.result {
+                Ok(Some(warning)) => self.status = warning,
+                Ok(None) if ended.seconds >= SAVE_TOLD.as_secs_f64() => {
+                    self.status = "Simulation cache saved".into();
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    self.status = format!("Scene saved; the simulation cache was not: {e}");
+                }
+            }
+        }
+        if physics_runtime::cache_save_progress().is_some() {
+            ctx.request_repaint_after(JOB_REPAINT);
         }
     }
 
@@ -534,6 +565,15 @@ impl Operandi {
             crate::option_row::value(ui, "Cache Size", &size).on_hover_text(
                 "Past a quarter of the computer's memory, the frames looked at longest ago \
                  move to a file in the system's temporary folder",
+            );
+        }
+        if let Some(save) = physics_runtime::cache_save_progress() {
+            let percent = save.done * 100 / save.total.max(1);
+            let file = save.path.file_name().unwrap_or_default().to_string_lossy();
+            let text = format!("Saving {file}, {percent} %");
+            crate::option_row::value(ui, "Cache File", &text).on_hover_text(
+                "The simulation cache is being written beside the scene. You can keep \
+                 working; quitting waits until it is written",
             );
         }
         if let Some(job) = running_job(ui.ctx()) {
