@@ -36,11 +36,7 @@
 173 crates/operandi-app/src/menus/pie_forms.rs pie_run
 313 crates/operandi-app/src/painting_ui/mesh_paint_ui.rs mesh_paint_form
 171 crates/operandi-app/src/painting_ui/painting.rs commands
-172 crates/operandi-app/src/painting_ui/painting.rs images_window
 158 crates/operandi-app/src/painting_ui/painting_brush.rs draw_paint_cursor
-186 crates/operandi-app/src/painting_ui/painting_brush.rs tip_rows_for
-207 crates/operandi-app/src/painting_ui/painting_brush.rs tool_rows
-256 crates/operandi-app/src/painting_ui/painting_inks.rs ink_rows
 296 crates/operandi-app/src/polygons/edit_panel.rs loop_slice_form
 257 crates/operandi-app/src/presets/preset_browser.rs browser_load
 196 crates/operandi-app/src/presets/preset_browser.rs preset_browser_canonical
