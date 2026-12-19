@@ -845,8 +845,8 @@ mod tests {
         rows.sort_by_key(|r| r.0);
         const MASS: f64 = 5.0; // the liquid is 36 kg
         let mut light = [[0.0f64; 6]; 6];
-        for a in 0..3 {
-            light[a][a] = 1.0 / MASS;
+        for (a, row) in light.iter_mut().enumerate().take(3) {
+            row[a] = 1.0 / MASS;
         }
         let floaters = [Floater { rows, light }];
         let mut vel = zero.clone();
