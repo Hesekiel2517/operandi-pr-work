@@ -60,6 +60,22 @@ installs the same PNGs in both theme folders. A mixed run produces
 pass `--studio tools/icon-studio/satin-silver.opscene --no-outline` to
 the studio binary. Check the result at 32 px on both toolbar backgrounds.
 
+### Brush → Sculpt Tools
+
+[Approved Sculpt contact sheet](sculpt-contact-sheet.png) · UIC-22, UIC-23
+
+The 15 sculpt brushes use the satin studio and a 0.85 px inset charcoal
+border at 32 px. Clay, Smooth, Emboss and Attenuate keep their surfaces
+clear. Both Pinch choices have their own artwork. The internal mesh lines
+are in the scenes. Border masks in `borders/<slug>/` follow each silhouette
+and use the studio wire compositor automatically. The smaller scenes have
+their own masks under `16/` so the edge stays inside the extra margin.
+Update the matching masks if the shape or framing changes.
+
+```sh
+scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/sculpt-*.opscene
+```
+
 ### Edge toolbox
 
 [Edge icons](edge-contact-sheet.png) use the satin studio. The renderer

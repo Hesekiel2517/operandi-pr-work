@@ -375,6 +375,14 @@ fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, 
         .and_then(Path::parent)
         .map(|dir| dir.join("wires").join(&slug))
         .filter(|dir| dir.is_dir());
+    // Approved inset borders are part of the artwork, independent of optional wires.
+    let border_folder = job
+        .studio
+        .as_deref()
+        .filter(|path| path.ends_with("satin-silver.opscene") && !job.outline)
+        .and_then(Path::parent)
+        .map(|dir| dir.join("borders").join(&slug))
+        .filter(|dir| dir.is_dir());
     let mut pictures = Vec::new();
     let sets: &[Outline] = if job.outline {
         &[Outline::Dark, Outline::Light]
@@ -394,6 +402,15 @@ fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, 
                 let mut picture = outlined(&rgba, size * scale, kind);
                 if let Some(folder) = &wire_folder {
                     wires::apply(folder, &mut picture)?;
+                }
+                if let Some(folder) = &border_folder {
+                    // At 2×, the small scene and the default scene share a pixel size
+                    // but have different margins. Match the mask to the scene.
+                    if variants.contains_key(&size) {
+                        wires::apply(&folder.join(size.to_string()), &mut picture)?;
+                    } else {
+                        wires::apply(folder, &mut picture)?;
+                    }
                 }
                 if !job.outline && main_edges::enabled(&slug) {
                     main_edges::apply(scene, &mut picture, scale)?;
