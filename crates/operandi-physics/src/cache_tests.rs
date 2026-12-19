@@ -10,14 +10,14 @@ use crate::test_scenes::*;
 use crate::*;
 
 const SYSTEM: u64 = 100;
-const FRAMES: i32 = 30;
+pub(crate) const FRAMES: i32 = 30;
 /// Under one frame of this scene, so every frame but the last read
 /// leaves memory.
 const TIGHT: u64 = 1;
 
 /// A ground and a burst of 2000 particles falling on it: each frame's
 /// points are well past the size that stays in memory regardless.
-fn burst() -> SimSetup {
+pub(crate) fn burst() -> SimSetup {
     let (ground_body, ground_collider) = ground();
     let mut emitter = EmitterDesc::new(EmitterId(200), Pose::at([0.0, 2.0, 0.0]), 2, FRAMES);
     emitter.rate = 0.0;

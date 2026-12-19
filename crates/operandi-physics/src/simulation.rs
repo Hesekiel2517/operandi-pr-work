@@ -580,7 +580,7 @@ impl Simulation {
     }
 }
 
-fn spill_lost() -> PhysicsError {
+pub(crate) fn spill_lost() -> PhysicsError {
     PhysicsError::Solver(
         "frames of the cache couldn't be read back from its spill file; \
          clear the cache and simulate again"

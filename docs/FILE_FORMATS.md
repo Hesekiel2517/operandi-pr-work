@@ -274,7 +274,8 @@ release builds (stage 7). Subdivision levels aren't written (USD has none).
 
 ## Simulation cache (.opsim, physics stage 0, 2026-12-05)
 
-Written by `crates/operandi-physics/src/opsim.rs` beside the scene: every
+Written by `crates/operandi-physics/src/opsim.rs` (read by
+`opsim_read.rs`) beside the scene: every
 simulated frame and the solver checkpoints of every solver of the scene,
 no undo. Core writes it as `<scene>.opsim` when the scene is saved (branch
 physics-core, behind the `physics` feature). Little-endian throughout.
@@ -289,6 +290,13 @@ physics-core, behind the `physics` feature). Little-endian throughout.
 - **Chunk**: tag (4 ASCII bytes), codec `u8` (0 stored, 1 zstd) and 3 zero
   bytes, stored length `u64`, raw length `u64`, payload. Readers skip tags
   they don't know: later domains (points, meshes, volumes) add their own.
+  The chunks that grow with the scene (`FRMS`, the lists of points, cloth
+  and voxels, `CHKP`) are packed while they are written, one frame at a
+  time, and the two lengths are filled in afterwards: such a payload is one
+  zstd frame that doesn't state its content size, so a reader unpacks it as
+  a stream and takes raw length bytes. The writer before (until 2026-12-19)
+  packed each chunk in one go and stored it unpacked when that was no
+  bigger; the bytes inside are the same, and each reads the other's files.
 - `FRMS` (one per block): frame count `u32`; per frame: frame `i32`,
   flags `u8` (1 = stale), body count `u32`, per body id `u64`, position
   3×`f32`, rotation 4×`f32` (x, y, z, w), linear and angular velocity
@@ -310,7 +318,10 @@ physics-core, behind the `physics` feature). Little-endian throughout.
   position, velocity, orientation, spin, scale, age, lifetime and
   prototype, plus the emitters' carry-over and the frame's hit and death
   points. A reader skips a format it doesn't know (the frames then come
-  in without particles).
+  in without particles). The pairs are one postcard list (their count,
+  then pair after pair), which is how they are written and read: one
+  frame at a time. The same holds for the other lists of points, cloth
+  and voxels.
 - `CLTH` (stage 6, only when the solver has cloth): format `u8` (1), then
   in postcard form every frame that has cloth as `(frame i32,
   [ClothFrame])`: per cloth its id and per point its world position and
@@ -333,7 +344,12 @@ is not a document format: each frame's lists are one postcard piece and each
 checkpoint is one piece as it is, a piece is reused once its frame is
 simulated again, the file is removed with the simulation, and files left by
 a crash are removed after two days. A save still writes every frame and
-checkpoint into the `.opsim`.
+checkpoint into the `.opsim`: frame by frame, each read from the spill file
+for its turn where it is there, so a save holds one frame's lists next to
+what the cache holds. A load goes the other way, frame by frame into the
+cache, which puts what is past its budget into the spill file as it comes
+(`Simulation::load_within`); a solver's block is found by the chunk headers
+alone, without unpacking the other solvers' blocks.
 
 A save writes a temporary file and renames it over the old one, and says
 when the file passes 2 GB. Size: 61 bytes per body and frame before

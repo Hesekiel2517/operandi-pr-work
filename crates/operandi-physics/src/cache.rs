@@ -12,6 +12,10 @@
 //! mesh collider is as large as that mesh every time, so the biggest are
 //! also written less often.
 //!
+//! A copy of the cache shares the frames and checkpoints with it (they
+//! are counted references), so a save can write from a copy while the
+//! simulation goes on.
+//!
 //! Ported from aisPhysics (`cache.py`, SimCache) under the MIT licence;
 //! its copyright and permission notice is in
 //! LICENSES/MIT-aisPhysics.txt (see also NOTICE and docs/DEPENDENCIES.md).
@@ -19,6 +23,7 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -49,8 +54,49 @@ pub(crate) const CHECKPOINT_ROOM: usize = 32 << 20;
 /// Counts reads of frames, so the least recently read one is known.
 static CLOCK: AtomicU64 = AtomicU64::new(1);
 
+#[cfg(test)]
+thread_local! {
+    /// How many frames this thread brought back into memory from a
+    /// spill file: how a test sees that a save brings none.
+    pub(crate) static BROUGHT_BACK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 fn now() -> u64 {
     CLOCK.fetch_add(1, Ordering::Relaxed)
+}
+
+/// One of a frame's big lists, in the order a cache file holds them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Particles,
+    Cloths,
+    Flips,
+    Mpms,
+    Smokes,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 5] = [
+        Kind::Particles,
+        Kind::Cloths,
+        Kind::Flips,
+        Kind::Mpms,
+        Kind::Smokes,
+    ];
+
+    fn bit(self) -> u8 {
+        1 << self as u8
+    }
+}
+
+/// Which of a frame's big lists hold something, a bit each.
+fn kinds_of(state: &FrameState) -> u8 {
+    let bit = |kind: Kind, empty: bool| if empty { 0 } else { kind.bit() };
+    bit(Kind::Particles, state.particles.is_empty())
+        | bit(Kind::Cloths, state.cloths.is_empty())
+        | bit(Kind::Flips, state.flips.is_empty())
+        | bit(Kind::Mpms, state.mpms.is_empty())
+        | bit(Kind::Smokes, state.smokes.is_empty())
 }
 
 /// One frame in the cache.
@@ -58,12 +104,14 @@ pub(crate) struct CachedFrame {
     /// Simulated with an older setup.
     pub stale: bool,
     /// The whole frame, while it is in memory.
-    full: OnceLock<Box<SolvedFrame>>,
+    full: OnceLock<Arc<SolvedFrame>>,
     /// Once written to the spill file: where its big lists are, and the
     /// rest of it.
     spilled: Option<Spilled>,
     /// About how much memory its big lists take.
     bytes: usize,
+    /// Which of them hold something, known without reading them back.
+    kinds: u8,
     /// When it was last read, on `CLOCK`.
     used: AtomicU64,
 }
@@ -84,14 +132,80 @@ type Lists = (
     Vec<SmokeFrame>,
 );
 
-fn take_lists(state: &mut FrameState) -> Lists {
+/// The same lists, borrowed: they serialise to the same bytes.
+type ListsRef<'a> = (
+    &'a Vec<FlipFrame>,
+    &'a Vec<ParticleFrame>,
+    &'a Vec<ClothFrame>,
+    &'a Vec<MpmFrame>,
+    &'a Vec<SmokeFrame>,
+);
+
+fn lists_of(state: &FrameState) -> ListsRef<'_> {
     (
-        std::mem::take(&mut state.flips),
-        std::mem::take(&mut state.particles),
-        std::mem::take(&mut state.cloths),
-        std::mem::take(&mut state.mpms),
-        std::mem::take(&mut state.smokes),
+        &state.flips,
+        &state.particles,
+        &state.cloths,
+        &state.mpms,
+        &state.smokes,
     )
+}
+
+/// A frame without its big lists.
+fn small_copy(solved: &SolvedFrame) -> SolvedFrame {
+    SolvedFrame {
+        state: FrameState {
+            frame: solved.state.frame,
+            bodies: solved.state.bodies.clone(),
+            broken: solved.state.broken.clone(),
+            flips: Vec::new(),
+            particles: Vec::new(),
+            cloths: Vec::new(),
+            mpms: Vec::new(),
+            smokes: Vec::new(),
+        },
+        contacts: solved.contacts.clone(),
+    }
+}
+
+/// A frame's big lists, as a save reads them: borrowed while the frame
+/// is in memory, else read from the spill file for this once.
+pub(crate) enum Peeked<'a> {
+    Held(&'a FrameState),
+    Read(Box<Lists>),
+}
+
+impl Peeked<'_> {
+    pub fn flips(&self) -> &Vec<FlipFrame> {
+        match self {
+            Peeked::Held(state) => &state.flips,
+            Peeked::Read(lists) => &lists.0,
+        }
+    }
+    pub fn particles(&self) -> &Vec<ParticleFrame> {
+        match self {
+            Peeked::Held(state) => &state.particles,
+            Peeked::Read(lists) => &lists.1,
+        }
+    }
+    pub fn cloths(&self) -> &Vec<ClothFrame> {
+        match self {
+            Peeked::Held(state) => &state.cloths,
+            Peeked::Read(lists) => &lists.2,
+        }
+    }
+    pub fn mpms(&self) -> &Vec<MpmFrame> {
+        match self {
+            Peeked::Held(state) => &state.mpms,
+            Peeked::Read(lists) => &lists.3,
+        }
+    }
+    pub fn smokes(&self) -> &Vec<SmokeFrame> {
+        match self {
+            Peeked::Held(state) => &state.smokes,
+            Peeked::Read(lists) => &lists.4,
+        }
+    }
 }
 
 fn put_lists(state: &mut FrameState, lists: Lists) {
@@ -160,7 +274,8 @@ impl CachedFrame {
         CachedFrame {
             stale,
             bytes: list_bytes(&solved.state),
-            full: OnceLock::from(Box::new(solved)),
+            kinds: kinds_of(&solved.state),
+            full: OnceLock::from(Arc::new(solved)),
             spilled: None,
             used: AtomicU64::new(now()),
         }
@@ -173,28 +288,62 @@ impl CachedFrame {
         self.used.store(now(), Ordering::Relaxed);
         self.full.get_or_init(|| {
             let spilled = (self.spilled.as_ref()).expect("a frame is in memory or spilled");
-            let mut solved = Box::new((*spilled.small).clone());
-            let lists = (spilled.lists.read().ok())
-                .and_then(|bytes| postcard::from_bytes::<Lists>(&bytes).ok());
-            if let Some(lists) = lists {
-                put_lists(&mut solved.state, lists);
+            #[cfg(test)]
+            BROUGHT_BACK.with(|n| n.set(n.get() + 1));
+            let mut solved = (*spilled.small).clone();
+            if let Ok(lists) = spilled.read() {
+                put_lists(&mut solved.state, *lists);
             }
-            solved
+            Arc::new(solved)
         })
     }
 
     /// The whole frame, to change: what the spill file holds of it no
-    /// longer counts.
+    /// longer counts. A copy of the cache keeps the frame as it was.
     pub fn solved_mut(&mut self) -> &mut SolvedFrame {
         self.solved();
         self.spilled = None;
-        self.full.get_mut().expect("just read")
+        Arc::make_mut(self.full.get_mut().expect("just read"))
     }
 
     /// Counts the big lists again, after `solved_mut` changed them.
     fn recount(&mut self) {
         if let Some(solved) = self.full.get() {
             self.bytes = list_bytes(&solved.state);
+            self.kinds = kinds_of(&solved.state);
+        }
+    }
+
+    /// Whether the frame holds any of `kind`. Reads nothing.
+    pub fn has(&self, kind: Kind) -> bool {
+        self.kinds & kind.bit() != 0
+    }
+
+    /// The big lists for one look, as a save takes it: what the spill
+    /// file holds is read but doesn't come back into memory, and the
+    /// frame doesn't count as read. A failed read is an error here (and
+    /// marks the file, `SimCache::read_error`): a save must not write
+    /// a frame without its points.
+    pub fn peek(&self) -> io::Result<Peeked<'_>> {
+        match (self.full.get(), &self.spilled) {
+            (Some(solved), _) => Ok(Peeked::Held(&solved.state)),
+            (None, Some(spilled)) => spilled.read().map(Peeked::Read),
+            (None, None) => unreachable!("a frame is in memory or spilled"),
+        }
+    }
+
+    /// Lets go of the big lists for good, without writing them
+    /// anywhere: for a copy of the cache that has read them for the
+    /// last time (a save), so that it doesn't hold on to memory the
+    /// cache itself has given up since.
+    pub fn unload(&mut self) {
+        let Some(full) = self.full.take() else {
+            return;
+        };
+        if self.spilled.is_none() {
+            self.full = OnceLock::from(Arc::new(small_copy(&full)));
+            self.bytes = 0;
+            self.kinds = 0;
         }
     }
 
@@ -221,31 +370,46 @@ impl CachedFrame {
     /// Takes the big lists out of memory, writing them to `spill` first
     /// unless they are there already. On a failed write the frame stays
     /// as it is.
-    fn evict(&mut self, spill: &Arc<SpillFile>) -> std::io::Result<()> {
-        let Some(mut solved) = self.full.take() else {
+    fn evict(&mut self, spill: &Arc<SpillFile>) -> io::Result<()> {
+        let Some(solved) = self.full.take() else {
             return Ok(());
         };
         if self.spilled.is_some() {
             return Ok(());
         }
-        let lists = take_lists(&mut solved.state);
-        let written = postcard::to_stdvec(&lists)
-            .map_err(std::io::Error::other)
+        let written = postcard::to_stdvec(&lists_of(&solved.state))
+            .map_err(io::Error::other)
             .and_then(|bytes| spill.write(&bytes));
         match written {
             Ok(extent) => {
+                // Alone with the frame its lists are simply dropped; a
+                // copy of the cache that still reads it keeps them.
+                let small = match Arc::try_unwrap(solved) {
+                    Ok(mut solved) => {
+                        put_lists(&mut solved.state, Lists::default());
+                        solved
+                    }
+                    Err(shared) => small_copy(&shared),
+                };
                 self.spilled = Some(Spilled {
-                    small: Arc::new(*solved),
+                    small: Arc::new(small),
                     lists: Arc::new(extent),
                 });
                 Ok(())
             }
             Err(e) => {
-                put_lists(&mut solved.state, lists);
                 self.full = OnceLock::from(solved);
                 Err(e)
             }
         }
+    }
+}
+
+impl Spilled {
+    /// The big lists, from the spill file.
+    fn read(&self) -> io::Result<Box<Lists>> {
+        let bytes = self.lists.read()?;
+        postcard::from_bytes(&bytes).map_err(io::Error::other)
     }
 }
 
@@ -256,6 +420,7 @@ impl Clone for CachedFrame {
             full: self.full.clone(),
             spilled: self.spilled.clone(),
             bytes: self.bytes,
+            kinds: self.kinds,
             used: AtomicU64::new(self.used.load(Ordering::Relaxed)),
         }
     }
@@ -280,8 +445,8 @@ impl std::fmt::Debug for CachedFrame {
 /// A solver snapshot in the cache.
 #[derive(Clone)]
 pub(crate) enum Checkpoint {
-    /// In memory.
-    Held(Vec<u8>),
+    /// In memory (shared with the copies of the cache).
+    Held(Arc<Vec<u8>>),
     /// In the spill file.
     Spilled(Arc<Extent>),
 }
@@ -298,9 +463,9 @@ impl Checkpoint {
     /// The snapshot, read back from the spill file when it isn't in
     /// memory (it doesn't come back in: a resume reads it once). A
     /// failed read marks the file (`SimCache::read_error`).
-    pub fn read(&self) -> std::io::Result<Cow<'_, [u8]>> {
+    pub fn read(&self) -> io::Result<Cow<'_, [u8]>> {
         match self {
-            Checkpoint::Held(bytes) => Ok(Cow::Borrowed(bytes)),
+            Checkpoint::Held(bytes) => Ok(Cow::Borrowed(bytes.as_slice())),
             Checkpoint::Spilled(extent) => extent.read().map(Cow::Owned),
         }
     }
@@ -315,7 +480,7 @@ impl Checkpoint {
 
     /// Writes it to `spill` and lets go of the memory. On a failed
     /// write it stays as it is.
-    fn evict(&mut self, spill: &Arc<SpillFile>) -> std::io::Result<()> {
+    fn evict(&mut self, spill: &Arc<SpillFile>) -> io::Result<()> {
         if let Checkpoint::Held(bytes) = self {
             *self = Checkpoint::Spilled(Arc::new(spill.write(bytes)?));
         }
@@ -325,7 +490,7 @@ impl Checkpoint {
 
 impl From<Vec<u8>> for Checkpoint {
     fn from(bytes: Vec<u8>) -> Self {
-        Checkpoint::Held(bytes)
+        Checkpoint::Held(Arc::new(bytes))
     }
 }
 
@@ -441,10 +606,15 @@ impl SimCache {
         self.checkpoints.retain(|&f, _| (first..=last).contains(&f));
     }
 
-    /// After frames were put in or changed by hand (a file just read):
-    /// counts them again and brings them under the budget.
-    pub fn recount(&mut self) {
-        self.frames.values_mut().for_each(CachedFrame::recount);
+    /// Puts points, cloth or voxels on a frame that has none of them
+    /// yet (a file being read gives them one frame at a time), and
+    /// keeps to the budget. A frame the cache doesn't hold is left out.
+    pub fn fill_frame(&mut self, frame: i32, fill: impl FnOnce(&mut FrameState)) {
+        let Some(cached) = self.frames.get_mut(&frame) else {
+            return;
+        };
+        fill(&mut cached.solved_mut().state);
+        cached.recount();
         self.trim();
     }
 

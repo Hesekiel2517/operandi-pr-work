@@ -43,6 +43,7 @@ mod mpm_material;
 mod mpm_pb;
 mod mpm_world;
 pub mod opsim;
+mod opsim_read;
 #[cfg(feature = "gpu")]
 mod particle_gpu;
 mod particle_world;
@@ -137,6 +138,8 @@ mod mpm_pb_tests;
 mod mpm_rest_tests;
 #[cfg(test)]
 mod mpm_tests;
+#[cfg(test)]
+mod opsim_stream_tests;
 #[cfg(test)]
 mod opsim_tests;
 #[cfg(test)]
