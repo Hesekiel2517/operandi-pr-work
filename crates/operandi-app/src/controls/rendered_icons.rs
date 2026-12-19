@@ -39,15 +39,6 @@ impl IconSet {
         }
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::DarkOutline => "Dark Outline",
-            Self::LightOutline => "Light Outline",
-        }
-    }
-}
-
-impl IconSet {
     /// The set that reads best on Panel colour `panel`.
     pub fn for_panel(panel: Color32) -> Self {
         if is_light(panel) {
