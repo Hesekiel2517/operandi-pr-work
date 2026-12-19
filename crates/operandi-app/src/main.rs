@@ -38,7 +38,8 @@ mod presets;
 #[allow(unused_imports)]
 use presets::{
     add_browser, online_library, online_library_ui, preset_browser, preset_browser_ui,
-    preset_thumbs, preset_ui, profile_browser, profile_library, project_presets, value_presets,
+    preset_thumbs, preset_ui, profile_browser, profile_library, project_presets,
+    tool_presets_panel, value_presets,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -214,8 +215,8 @@ use graphics::volume_deform_cache;
 use graphics::{
     backdrop_gpu, environment_gpu, frame_stats, free_memory, gpu, gpu_arena, gpu_backend,
     gpu_chunks, gpu_memory, gpu_scene, grid, item_kinds_gpu, item_outline_gpu, matcap,
-    matcap_render, material_gpu, outline, session_draw, session_handles, splat_cache, splat_gpu,
-    storm_gpu, subd_gpu, volume_cache, volume_gpu,
+    matcap_render, material_gpu, outline, particle_gpu, session_draw, session_handles, splat_cache,
+    splat_gpu, storm_gpu, subd_gpu, volume_cache, volume_gpu,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -1196,6 +1197,8 @@ operandi_state! {
     dialog_memory: form::Memory,
     /// What every tool finished with, per user (tool_memory_sync.rs, #1424).
     tool_memory: tool_memory_sync::ToolMemoryState,
+    /// The Tool Presets panel and the user's presets (tool_presets_panel.rs, #1409).
+    tool_presets: tool_presets_panel::ToolPresetsPanel,
     /// Counts gestures that write several items as one undo step
     /// (Item Transform over a multi-selection).
     fold_serial: u64,
@@ -1540,6 +1543,7 @@ impl Operandi {
         }
         app.dialog_memory = form::Memory::load(&app.environment.paths().dialog_values());
         app.load_tool_memory();
+        app.load_tool_presets();
         // Panel sections' folds (UIC-107), shared by every panel.
         form::rows::set_folds(app.dialog_memory.panel(form::rows::FOLDS).folded);
         app.units_preferences =
@@ -3882,6 +3886,7 @@ impl eframe::App for Operandi {
         // TLM-08: the tools' last values, even with a tool still open.
         self.sync_tool_memory();
         self.save_tool_memory();
+        self.sync_tool_presets();
         self.autosave_quit();
         // Last, with everything saved: the scenes need not be freed one
         // polygon at a time (background_drop.rs, review B5).
@@ -4003,6 +4008,7 @@ impl eframe::App for Operandi {
         }
         self.remember_action_context();
         self.sync_tool_memory();
+        self.sync_tool_presets();
         self.remember_component_mode();
         self.settle_topology_pen();
         self.apply_render_preferences();

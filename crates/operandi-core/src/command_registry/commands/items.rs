@@ -202,8 +202,8 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
             jopt(
                 "item",
-                "integer",
-                "Item id; omit to clear the item selection.",
+                "item reference",
+                "Item id; omit to clear the item selection. op:<item>:<op> selects a Mesh Stack row, op:<item>:base its Base Mesh row.",
             ),
             jopt(
                 "mode",
@@ -300,7 +300,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless(
             "Parent an item to another (or to the scene root).",
             &[
-            JSON_ITEM,
+            jopt(
+                "item",
+                "item reference",
+                "Item id (default the active item), or a mesh operation op:<item>:<op> to move it in its Mesh Stack (with position).",
+            ),
             jopt(
                 "parent",
                 "integer",
@@ -483,6 +487,23 @@ pub(super) const COMMANDS: &[Entry] = &[
             )],
         )
         .example("deformer.rebind deformer:op:2:5"),
+    // A Stash step's buttons as a command (NG-288a, meshop_stash.rs);
+    // Operandi's own name.
+    script("deformer.stash", Modeling, "Stores the mesh coming into a Stash step now, so it passes that copy on; clear:true forgets it.")
+        .operandi()
+        .undo()
+        .headless(
+            "Store the mesh coming into a Stash step now (its Stash and Update Stash buttons): the step then passes that stored copy on, so the steps below can change without the steps above recomputing. With clear, forget it and pass the live mesh. Refuses when the op isn't a Stash step or a step below it failed. One undo step.",
+            &[
+            jopt(
+                "deformer",
+                "string",
+                "The Stash step, op:<item>:<op>; default the selected one.",
+            ),
+            jopt("clear", "boolean", "Forget the stored mesh; default false."),
+        ],
+        )
+        .example("deformer.stash deformer:op:2:5"),
     // Effector items (meshop_effector.rs, MFP-05), Operandi's own names.
     script("operandi.effector.mode", Modeling, "Sets an effector item's Deformation Mode: world, local, localYZ, localXZ or localXY.")
         .on_editor(
@@ -752,7 +773,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless(
             "Add a selection operation (index.selop.item, selbyrange.selop.item, pattern.selop.item, previous.selop, operandi.selset.selop, or operandi.group.selop for a new, empty selection group) on top of a mesh operation's Selection input, or of a selection group's rows.",
             &[
-                jreq("type", "string", "The selection operation's type."),
+                jopt("type", "string", "The selection operation's type; required unless existing is given."),
+                jopt("existing", "integer", "Link this selection item, already in the scene, instead of making a new one."),
                 jopt("item", "string", "The op, op:<item>:<op>; default the selected one."),
                 jopt("group", "integer", "A selection group's item id: work on that group's rows instead of the op's own."),
             ],

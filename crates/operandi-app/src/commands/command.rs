@@ -1242,6 +1242,23 @@ impl Operandi {
                 }
                 return;
             }
+            // The user's own tool presets (tool_presets_panel.rs, #1409).
+            if operandi_core::tool_preset_user::is_user(preset) {
+                let open = self
+                    .editor
+                    .session
+                    .preset
+                    .as_ref()
+                    .is_some_and(|p| p.id.eq_ignore_ascii_case(preset));
+                match mode.to_ascii_lowercase().as_str() {
+                    "on" | "1" => self.activate_preset(preset),
+                    "off" | "0" if open => self.run(Command::Drop),
+                    "off" | "0" => self.status = "Ready".into(),
+                    "?" => self.status = if open { "1" } else { "0" }.into(),
+                    _ => fail(self, "Unsupported tool.set mode; use on, off or ?"),
+                }
+                return;
+            }
             fail(self, "Unknown tool; use help tool.set");
             return;
         };

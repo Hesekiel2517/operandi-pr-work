@@ -127,6 +127,17 @@ impl TypedOp for FalloffOp {
     }
 }
 
+/// Whether a tool pipe step of type `pipe` sets something step `step`
+/// uses (NG-285's reach band): Symmetry reaches the steps with a
+/// Selection, Set Work Plane the steps it places.
+pub fn reaches(pipe: &str, step: &OpKind) -> bool {
+    match pipe {
+        SYMMETRY_ID => step.takes_selection(),
+        WORK_PLANE_ID => PLACED.contains(&step.type_id()),
+        _ => false,
+    }
+}
+
 /// What the tool pipe steps below an op have set.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pipe {

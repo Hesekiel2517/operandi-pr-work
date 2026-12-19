@@ -97,9 +97,9 @@ fn value(name: &str, kind: &str, text: &str) -> Result<Value> {
             .parse::<i64>()
             .map(Value::from)
             .map_err(|_| bad("a whole number"))?,
-        "item reference" if crate::mesh_stack_editor::OpRef::parse(text).is_some() => {
-            Value::String(text.to_owned())
-        }
+        // A Mesh Stack row (op:<item>:<op>, op:<item>:base): the command
+        // checks it.
+        "item reference" if text.trim().starts_with("op:") => Value::String(text.trim().to_owned()),
         "item reference" => integer(text)?,
         "number" => number(text)?,
         "boolean" => boolean(text)?,

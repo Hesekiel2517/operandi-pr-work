@@ -317,6 +317,12 @@ impl<'a> WorldFrame<'a> {
             &self.editor.scene,
             &self.editor.mesh_stack,
         ));
+        // Simulated particles and material points (physics_particle_ui.rs);
+        // like the other marks, gone with the Display Override No Widgets.
+        if display_override != DisplayOverride::NoWidgets {
+            draw.kinds
+                .extend(crate::physics_particle_ui::point_draws(&self.editor.scene));
+        }
         if let Some((env, picture)) = env_light.clone() {
             for look in &mut draw.looks {
                 look.env = env;

@@ -94,6 +94,7 @@ pub fn add(scene: &mut Scene, item: u64, cage: u64) -> Result<OpRef> {
         },
         selection: Vec::new(),
         falloffs: Vec::new(),
+        stash: None,
     });
     let rest = bind(scene, item, op)?;
     let row = scene

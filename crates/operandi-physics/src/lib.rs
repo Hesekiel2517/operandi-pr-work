@@ -15,6 +15,7 @@ mod avbd_solver;
 pub mod bake;
 mod cache;
 mod cloth;
+mod cloth_vbd;
 mod cloth_world;
 mod collider_mesh;
 mod constraint;
@@ -26,6 +27,7 @@ mod flip;
 mod flip_apic;
 mod flip_band;
 mod flip_grid;
+mod flip_islands;
 mod flip_level;
 mod flip_pressure;
 mod flip_reseed;
@@ -35,8 +37,12 @@ mod flip_world;
 mod forces;
 pub mod hooks;
 mod mpm;
+mod mpm_axes;
 mod mpm_fill;
+#[cfg(feature = "gpu")]
+mod mpm_gpu;
 mod mpm_material;
+mod mpm_pb;
 mod mpm_world;
 pub mod opsim;
 #[cfg(feature = "gpu")]
@@ -58,6 +64,7 @@ mod smoke_advect;
 mod smoke_gpu;
 #[cfg(feature = "gpu")]
 mod smoke_gpu_pressure;
+mod smoke_islands;
 mod smoke_multigrid;
 mod smoke_pressure;
 mod smoke_window;
@@ -65,7 +72,7 @@ mod smoke_world;
 pub mod solver;
 mod usd_samples;
 
-pub use cloth::{ClothDesc, ClothFrame, ClothId};
+pub use cloth::{ClothDesc, ClothFrame, ClothId, ClothSolver, DEFAULT_VBD_PASSES};
 pub use constraint::{ConstraintDesc, ConstraintId, ConstraintKind, Motor, touching_pairs};
 pub use error::{PhysicsError, Result};
 pub use events::{SimEvent, events_between};
@@ -77,7 +84,8 @@ pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceTrack, GoalDesc,
 };
 pub use mpm::{
-    MAX_MPM_GRID_NODES, MAX_MPM_POINTS, MpmDesc, MpmFrame, MpmId, MpmMaterial, MpmSource,
+    DEFAULT_PB_ITERATIONS, MAX_MPM_GRID_NODES, MAX_MPM_POINTS, MAX_PB_ITERATIONS, MpmDesc,
+    MpmFrame, MpmId, MpmMaterial, MpmSolver, MpmSource,
 };
 pub use particles::{
     EmitterDesc, EmitterId, EmitterSource, ParticleFrame, ParticleSystemDesc, ParticleSystemId,
@@ -107,9 +115,13 @@ mod cloth_contact_tests;
 #[cfg(test)]
 mod cloth_tests;
 #[cfg(test)]
+mod cloth_vbd_tests;
+#[cfg(test)]
 mod constraint_tests;
 #[cfg(test)]
 mod flip_apic_tests;
+#[cfg(test)]
+mod flip_island_tests;
 #[cfg(test)]
 mod flip_quality_tests;
 #[cfg(test)]
@@ -119,9 +131,17 @@ mod flip_tests;
 #[cfg(test)]
 mod forces_tests;
 #[cfg(test)]
+mod mpm_couple_tests;
+#[cfg(all(test, feature = "gpu"))]
+mod mpm_gpu_tests;
+#[cfg(test)]
+mod mpm_pb_tests;
+#[cfg(test)]
 mod mpm_rest_tests;
 #[cfg(test)]
 mod mpm_tests;
+#[cfg(test)]
+mod open_domain_tests;
 #[cfg(test)]
 mod opsim_tests;
 #[cfg(test)]
@@ -138,6 +158,8 @@ mod setup_tests;
 mod simulation_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod smoke_gpu_tests;
+#[cfg(test)]
+mod smoke_island_tests;
 #[cfg(test)]
 mod smoke_reflection_tests;
 #[cfg(test)]

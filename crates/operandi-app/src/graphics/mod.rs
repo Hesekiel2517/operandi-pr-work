@@ -59,6 +59,9 @@ pub(crate) mod material_gpu;
 pub(crate) mod material_gpu_tests;
 pub(crate) mod memory_readout;
 pub(crate) mod outline;
+#[cfg(test)]
+pub(crate) mod particle_draw_tests;
+pub(crate) mod particle_gpu;
 pub(crate) mod process_memory;
 pub(crate) mod session_draw;
 #[cfg(test)]

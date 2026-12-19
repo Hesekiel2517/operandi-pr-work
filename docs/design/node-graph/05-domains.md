@@ -163,10 +163,16 @@ second view of that stack.
   Sharing works as for selections. Deformers' **Influence** stays a
   setting of the deformer, not a wire.
 - **NG-285** **Tool pipe steps** (Symmetry, Set Work Plane) don't change
-  the mesh; they set something for every step after them. They stay on
-  the **main chain**, pass the mesh through, and draw a thin **reach
-  band** along the chain up to the next step of the same kind, so their
-  reach is visible (Sylvain, 2026-12-13, Q22).
+  the mesh; they set something for every step after them, up to the next
+  step of the same kind. They stay on the **main chain** and pass the
+  mesh through (Sylvain, 2026-12-13, Q22). **No reach band** (Sylvain,
+  2026-12-18, plan 4.3): each step they act on says so in its title
+  ("mirrored X", "on Work Plane"). Mirroring **one step's selection** is
+  a **Symmetric** selection row in that step's chain (NG-283): selection
+  in, mirrored selection out. Mirroring **the mesh** is the **Mirror**
+  step: mesh in, mesh out (axis, keep original, merge at the plane;
+  slice at the plane asked in #1701). The Symmetry step stays so
+  existing scenes keep working; retiring it is Jason's call.
 - **NG-286** **Turning a step off** (its eye) is a node state (NG-100,
   disabled): the mesh passes through, the wires stay.
 - **NG-287** **Picking on the result at a step.** Selecting a step node

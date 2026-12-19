@@ -30,6 +30,8 @@ pub(super) struct ComponentOverlay<'a> {
     pub hover_pos: Option<Pos2>,
     /// Off during a playblast: nothing draws.
     pub hud: bool,
+    /// The graphics card drew the simulated points (particle_gpu.rs).
+    pub points_drawn: bool,
 }
 
 impl Operandi {

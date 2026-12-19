@@ -125,9 +125,9 @@ pub use meshops::{
     mesh_stack_editor, mesh_stack_items, mesh_stack_selection, mesh_stack_tools, meshop_cage,
     meshop_cage_commands, meshop_channels, meshop_conditional_loop, meshop_curve_source,
     meshop_deformer_influence, meshop_effector, meshop_effector_controls, meshop_effector_settings,
-    meshop_lattice, meshop_screw, meshop_selection, meshop_selection_items, meshop_tool_chain,
-    meshop_tool_pipe, meshop_types, meshop_uv_transform, meshop_wrap, procedural, screw_parts,
-    script_mesh, splat_stack,
+    meshop_lattice, meshop_screw, meshop_selection, meshop_selection_items, meshop_stash,
+    meshop_tool_chain, meshop_tool_pipe, meshop_types, meshop_uv_transform, meshop_wrap,
+    procedural, screw_parts, script_mesh, splat_stack, stack_level,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{
@@ -193,7 +193,7 @@ pub use tools::kit_tool;
 #[allow(unused_imports)]
 pub use tools::{
     active_task, channel_haul_session, click_start, drop_action, haul, numeric, scaffold,
-    tool_card, tool_preset,
+    tool_card, tool_preset, tool_preset_user,
 };
 #[allow(unused_imports)]
 pub(crate) use tools::{
@@ -261,8 +261,8 @@ pub use polygon::*;
 pub mod nodes;
 #[allow(unused_imports)]
 pub use nodes::{
-    graph_view, node_graph, node_graph_reader, node_material, node_view, node_view_board,
-    node_view_commands, node_view_settings,
+    graph_view, kit_links, material_graph, node_graph, node_graph_reader, node_material, node_view,
+    node_view_board, node_view_commands, node_view_settings,
 };
 mod anim;
 pub mod materialx;
