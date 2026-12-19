@@ -272,6 +272,33 @@ available for saved forms. Bridge, Patch Curves and Paste reuse their
 existing artwork. Keep existing mesh lines when present. On adjoining
 cube faces, two 0.425 px Ink strips make a 0.85 px edge at 32 px.
 
+## Brush → Paint Tools
+
+[Approved Paint Tools contact sheet](paint-contact-sheet.png) · UIC-22, UIC-23
+
+The 13 Paint Tools entries in `satin-studios.txt` use `paint-charcoal.opscene`.
+It adds a neutral gradient ramp and an unlit charcoal material to the satin
+studio. The exterior contour is part of the scene, 0.85 px at 32 px.
+Keep automatic outlines off and use the same renders on both themes.
+The 16 px variants leave extra space at the edge of the button. The tips,
+Save Brush Preset, Nozzle and inks share Sculpt artwork and stay separate.
+
+## Animate toolbox
+
+[Approved Animate sheet](animate-contact-sheet.png) · UIC-22, UIC-23
+
+The rightmost icon in each tile shows the approved 32 px version. Animate
+has 46 dedicated scenes, including 11 based on Items artwork. Duplicate,
+Instance and Snaps and Precision keep their shared icons. Other forms and
+the timeline keep their existing art.
+
+The satin studio applies the masks in `wires/animate-*/` automatically.
+They add charcoal inside the silhouette and along visible seams. At 32 px
+the seams are 0.85 px wide and inside borders are 0.5 px. The cube and
+bones also have Ink edges in their scenes. Keep masks aligned when editing
+a scene. To rebuild the set, run
+`scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/animate-*.opscene`.
+
 ## Setup toolbox
 
 [Approved Setup contact sheet](setup-contact-sheet.png) · UIC-22, UIC-23
