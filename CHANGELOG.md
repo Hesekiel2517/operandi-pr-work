@@ -10,6 +10,10 @@ Notable changes, newest first. The day-to-day build log is
   slower than it falls, a wave carries a box along and what lies on the
   floor comes up when it is lighter than the water. Scenes saved before
   keep it off.
+- Liquid stays in a tank built of Collider bodies: it no longer drains
+  along the seam where a wall stands on the floor or slips through a
+  thin wall, and a body settling on the floor no longer blows the water
+  apart.
 - Smoke, fire and liquid simulate faster: a frame takes at most Max
   Substeps steps (4 for new ones) at a CFL Number of 4, where fast
   smoke and liquid took 6 to 8. A capped dam break runs more than twice

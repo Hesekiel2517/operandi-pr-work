@@ -34,6 +34,7 @@
 //! the same input gives the same bits.
 
 use rapier3d::math::Vector;
+use rapier3d::parry::query::Ray;
 
 use crate::error::{PhysicsError, Result};
 use crate::flip::{
@@ -584,7 +585,7 @@ impl FlipWorld {
         let mut faces = solid_faces(
             d,
             desc.closed_walls,
-            &solids.solid,
+            (&solids.solid, &unknown),
             &solids.velocity,
             placed,
         );
@@ -675,6 +676,7 @@ impl FlipWorld {
             let hops = hops_for(length(pic) * h, desc.cfl * d.dx);
             let hop = h / hops as f32;
             let mut p = p;
+            let mut room = true;
             for n in 0..hops {
                 let k1 = if n == 0 {
                     pic
@@ -683,12 +685,14 @@ impl FlipWorld {
                 };
                 let mid = [0, 1, 2].map(|a| p[a] + 0.5 * hop * k1[a]);
                 let k2 = velocity_at(d, vel, grid_point(d, mid));
+                let from = p;
                 p = [0, 1, 2].map(|a| p[a] + hop * k2[a]);
-                for body in placed {
-                    push_out(body, desc.no_slip, d.dx, &mut p, &mut v);
-                }
+                room = keep_out(placed, desc.no_slip, d.dx, from, &mut p, &mut v);
             }
-            let keep = hold_in(&run.walls.d, run.walls.closed, &mut p, &mut v)
+            // A particle squeezed between two bodies that has no room
+            // outside them goes, like the liquid pressed out of the gap.
+            let keep = room
+                && hold_in(&run.walls.d, run.walls.closed, &mut p, &mut v)
                 && p.iter().chain(&v).chain(&affine).all(|x| x.is_finite());
             if v != pic {
                 // A body or wall changed the velocity: its gradient no
@@ -817,27 +821,127 @@ fn hops_for(distance: f32, longest: f32) -> u32 {
     }
 }
 
+/// Rounds of pushing a particle that started inside a body out of the
+/// bodies one after another: where two meet, the way out of one can lead
+/// into the other.
+const PUSH_ROUNDS: usize = 3;
+
+/// Keeps a particle out of the bodies after a hop from `from`. Mostly it
+/// goes to the nearest surface, as before. When that way out leads to a
+/// thin body's far side, or into a second body where two meet (a wall's
+/// foot on the floor), it goes back to where the hop entered instead. One
+/// that started inside (a body came over it) and finds no way out goes:
+/// it had no room. Whether it stays.
+fn keep_out(
+    bodies: &[PlacedCollider],
+    no_slip: bool,
+    dx: f32,
+    from: [f32; 3],
+    p: &mut [f32; 3],
+    v: &mut [f32; 3],
+) -> bool {
+    if !bodies.iter().any(|b| b.contains(*p)) {
+        return true;
+    }
+    let back = vector(from) - vector(*p);
+    let (mut q, mut w) = (*p, *v);
+    let mut same_side = true;
+    for body in bodies {
+        if let Some(normal) = push_out(body, no_slip, dx, &mut q, &mut w) {
+            same_side &= normal.dot(back) >= 0.0;
+        }
+    }
+    if same_side && !bodies.iter().any(|b| b.contains(q)) {
+        (*p, *v) = (q, w);
+        return true;
+    }
+    if let Some((body, at, normal)) = entry(bodies, from, *p) {
+        *p = array(at + normal * (SURFACE_MARGIN * dx));
+        stop(body, no_slip, at, normal, v);
+        return true;
+    }
+    (*p, *v) = (q, w);
+    for _ in 1..PUSH_ROUNDS {
+        if !bodies.iter().any(|b| b.contains(*p)) {
+            return true;
+        }
+        for body in bodies {
+            push_out(body, no_slip, dx, p, v);
+        }
+    }
+    !bodies.iter().any(|b| b.contains(*p))
+}
+
+/// Where the straight way from `from` to `to` first enters a body: that
+/// body, the point and the body's outward normal there. `None` when `from`
+/// is inside one already.
+fn entry<'b, 'a>(
+    bodies: &'b [PlacedCollider<'a>],
+    from: [f32; 3],
+    to: [f32; 3],
+) -> Option<(&'b PlacedCollider<'a>, Vector, Vector)> {
+    let ray = Ray::new(vector(from), vector(to) - vector(from));
+    let lo = [0, 1, 2].map(|a| from[a].min(to[a]));
+    let hi = [0, 1, 2].map(|a| from[a].max(to[a]));
+    let mut first: Option<(&PlacedCollider, f32, Vector)> = None;
+    for b in bodies {
+        let (bl, bh) = (b.aabb.mins, b.aabb.maxs);
+        if hi[0] < bl.x
+            || hi[1] < bl.y
+            || hi[2] < bl.z
+            || lo[0] > bh.x
+            || lo[1] > bh.y
+            || lo[2] > bh.z
+        {
+            continue;
+        }
+        let Some(hit) = (b.collider.shape).cast_ray_and_get_normal(&b.pose, &ray, 1.0, true) else {
+            continue;
+        };
+        if hit.time_of_impact <= 0.0 {
+            return None;
+        }
+        if first.is_none_or(|f| hit.time_of_impact < f.1) {
+            first = Some((b, hit.time_of_impact, hit.normal));
+        }
+    }
+    let (body, t, normal) = first?;
+    (normal.length() > f32::EPSILON).then(|| (body, ray.point_at(t), normal.normalize()))
+}
+
 /// Moves a particle inside a body out to its surface and takes away its
-/// velocity into the body (relative to the body's own), and along it too
-/// for no-slip.
-fn push_out(body: &PlacedCollider, no_slip: bool, dx: f32, p: &mut [f32; 3], v: &mut [f32; 3]) {
+/// velocity into the body; the way out it took, if it was inside.
+fn push_out(
+    body: &PlacedCollider,
+    no_slip: bool,
+    dx: f32,
+    p: &mut [f32; 3],
+    v: &mut [f32; 3],
+) -> Option<Vector> {
     let (lo, hi) = (body.aabb.mins, body.aabb.maxs);
     let x = vector(*p);
     if x.x < lo.x || x.y < lo.y || x.z < lo.z || x.x > hi.x || x.y > hi.y || x.z > hi.z {
-        return;
+        return None;
     }
     let proj = body.collider.shape.project_point(&body.pose, x, false);
     if !proj.is_inside {
-        return;
+        return None;
     }
     let out = proj.point - x;
     let depth = out.length();
     if depth <= f32::EPSILON {
-        return;
+        return None;
     }
     let normal = out / depth;
     *p = array(proj.point + normal * (SURFACE_MARGIN * dx));
-    let body_v: Vector = body.linear + body.angular.cross(x - body.centre);
+    stop(body, no_slip, x, normal, v);
+    Some(normal)
+}
+
+/// Takes away a particle's velocity into a body at `at` (relative to the
+/// body's own there), and along it too for no-slip.
+fn stop(body: &PlacedCollider, no_slip: bool, at: Vector, normal: Vector, v: &mut [f32; 3]) {
+    let body_v: Vector = body.linear + body.angular.cross(at - body.centre);
     let mut rel = vector(*v) - body_v;
     let into = rel.dot(normal);
     if into < 0.0 {
@@ -1009,4 +1113,68 @@ fn neighbours<'a>(
             .flatten()
             .copied()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rapier3d::geometry::SharedShape;
+    use rapier3d::math::Pose as RPose;
+
+    /// A box of half size `half` around `at`, standing still.
+    fn wall(at: [f32; 3], half: [f32; 3]) -> SmokeCollider {
+        SmokeCollider {
+            body: BodyId(1),
+            shape: SharedShape::cuboid(half[0], half[1], half[2]),
+            offset: RPose::from_parts(vector(at), Default::default()),
+        }
+    }
+
+    fn placed(c: &SmokeCollider) -> PlacedCollider<'_> {
+        PlacedCollider {
+            collider: c,
+            pose: c.offset,
+            aabb: c.shape.compute_aabb(&c.offset),
+            centre: c.offset.translation,
+            linear: Vector::ZERO,
+            angular: Vector::ZERO,
+        }
+    }
+
+    /// A hop that ends past the middle of a thin wall goes back to the side
+    /// it came from (the nearest surface would be the far one), and stops
+    /// moving into the wall.
+    #[test]
+    fn a_hop_into_a_thin_wall_goes_back_where_it_entered() {
+        let c = wall([0.0; 3], [0.05, 1.0, 1.0]);
+        let bodies = [placed(&c)];
+        let (mut p, mut v) = ([0.03, 0.2, 0.0], [3.0, 0.5, 0.0]);
+        assert!(keep_out(
+            &bodies,
+            false,
+            0.05,
+            [-0.12, 0.2, 0.0],
+            &mut p,
+            &mut v
+        ));
+        assert!(p[0] < -0.05 && p[0] > -0.051, "{p:?}");
+        assert_eq!(v, [0.0, 0.5, 0.0]);
+    }
+
+    /// Pushed out of one body into another that touches it (a wall's foot
+    /// on the floor) and back, a particle that started inside goes; one
+    /// nearer a free side gets out there.
+    #[test]
+    fn a_particle_with_no_room_between_two_bodies_goes() {
+        let floor = wall([0.0, -0.5, 0.0], [2.0, 0.5, 2.0]);
+        let block = wall([0.0, 0.5, 0.0], [0.5, 0.5, 0.5]);
+        let bodies = [placed(&floor), placed(&block)];
+        // Inside the block a hair above the floor, and it started there.
+        let (mut p, mut v) = ([0.0, 0.001, 0.0], [0.0; 3]);
+        assert!(!keep_out(&bodies, false, 0.05, p, &mut p, &mut v));
+        // Nearer the block's side it gets out that way.
+        let (mut p, mut v) = ([0.49, 0.2, 0.0], [0.0; 3]);
+        assert!(keep_out(&bodies, false, 0.05, p, &mut p, &mut v));
+        assert!(p[0] > 0.5, "{p:?}");
+    }
 }

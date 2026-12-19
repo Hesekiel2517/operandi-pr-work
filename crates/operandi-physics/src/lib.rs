@@ -129,6 +129,8 @@ mod flip_quality_tests;
 #[cfg(test)]
 mod flip_rest_tests;
 #[cfg(test)]
+mod flip_tank_tests;
+#[cfg(test)]
 mod flip_tests;
 #[cfg(test)]
 mod forces_tests;

@@ -218,6 +218,8 @@ struct System<'a> {
     stride: [usize; 3],
     /// Some voxel touches air or an open wall, so the pressure is pinned.
     pinned: bool,
+    /// Per voxel, whether it touches air or an open wall itself.
+    pins: Vec<bool>,
     /// The bodies whose velocity is solved along, and a voxel of liquid's
     /// mass, kg: with it a floater's `light` is in the system's units.
     floaters: &'a [Floater],
@@ -300,6 +302,7 @@ impl<'a> System<'a> {
             unknown,
             stride,
             pinned,
+            pins: rows.iter().map(|r| r.3).collect(),
             floaters: b.floaters,
             voxel_mass: LIQUID_DENSITY * dx * dx * dx,
         };
@@ -313,6 +316,35 @@ impl<'a> System<'a> {
             }
         }
         sys
+    }
+
+    /// Each unknown's piece of liquid connected through the links, numbered
+    /// in voxel order ([`NO_PIECE`] for voxels without one), and how many.
+    fn pieces(&self) -> (Vec<usize>, usize) {
+        let mut piece = vec![NO_PIECE; self.diag.len()];
+        let mut count = 0;
+        let mut stack = Vec::new();
+        for start in 0..piece.len() {
+            if !self.unknown[start] || piece[start] != NO_PIECE {
+                continue;
+            }
+            piece[start] = count;
+            stack.push(start);
+            while let Some(c) = stack.pop() {
+                for a in 0..3 {
+                    let lower = (self.before(c, a) != 0.0).then(|| c - self.stride[a]);
+                    let upper = (self.after(c, a) != 0.0).then(|| c + self.stride[a]);
+                    for m in lower.into_iter().chain(upper) {
+                        if piece[m] == NO_PIECE {
+                            piece[m] = count;
+                            stack.push(m);
+                        }
+                    }
+                }
+            }
+            count += 1;
+        }
+        (piece, count)
     }
 
     /// The weight of the link from `c` to the voxel before it along `a`.
@@ -636,20 +668,7 @@ pub(crate) fn project_liquid(
 ) -> Projected {
     enforce_shut(vel, b.open, b.solid_velocity);
     let mut sys = System::new(d, vel, b);
-    let gives_way = |f: &Floater| f.light.iter().flatten().any(|l| *l != 0.0);
-    if !sys.pinned && !b.floaters.iter().any(gives_way) {
-        // Liquid filling a closed box: the pressure is free up to a
-        // constant, and only a right-hand side summing to zero is solvable.
-        // (A body that gives way sets the level itself: the pressure
-        // rises until the body has made room.)
-        let count = sys.unknown.iter().filter(|&&k| k).count().max(1) as f64;
-        let mean = sys.rhs.iter().sum::<f64>() / count;
-        for (r, &k) in sys.rhs.iter_mut().zip(&sys.unknown) {
-            if k {
-                *r -= mean;
-            }
-        }
-    }
+    relax_pockets(&mut sys);
     let mut p = vec![0.0f64; d.cells()];
     let taken = solve(&sys, &mut p, iterations, f64::from(tolerance));
     subtract_gradient(d, vel, b, &sys.unknown, &p);
@@ -667,6 +686,49 @@ pub(crate) fn project_liquid(
         unknown: if keep { sys.unknown } else { Vec::new() },
     }
 }
+
+/// Makes every piece of liquid that touches no air solvable. Its pressure
+/// is free up to a constant there, and only a right-hand side summing to
+/// zero over it can be met, so the piece loses its mean: a closed box full
+/// of liquid, or a pocket the grid sees shut in, such as the thin layer
+/// under a body settling on the floor. The one exception is the largest
+/// such piece of a closed box with a body that gives way to it: the
+/// pressure rises until the body has made room. Beside open air a pocket
+/// is shut in only as the grid sees it, and a body's six ways of moving
+/// can't make room in many pockets at once (that system has no solution,
+/// and the solver blows up trying).
+fn relax_pockets(sys: &mut System) {
+    let (piece, count) = sys.pieces();
+    let mut open = vec![false; count];
+    let mut size = vec![0usize; count];
+    let mut sum = vec![0.0f64; count];
+    for (c, &p) in piece.iter().enumerate() {
+        if p != NO_PIECE {
+            open[p] |= sys.pins[c];
+            size[p] += 1;
+            sum[p] += sys.rhs[c];
+        }
+    }
+    let keep = if sys.pinned {
+        NO_PIECE
+    } else {
+        let gives_way = |f: &&Floater| f.light.iter().flatten().any(|l| *l != 0.0);
+        let touched = (sys.floaters.iter().filter(gives_way))
+            .flat_map(|f| f.rows.iter().map(|(c, _)| piece[*c as usize]))
+            .filter(|&p| p != NO_PIECE);
+        touched
+            .max_by_key(|&p| (size[p], std::cmp::Reverse(p)))
+            .unwrap_or(NO_PIECE)
+    };
+    for (r, &p) in sys.rhs.iter_mut().zip(&piece) {
+        if p != NO_PIECE && !open[p] && p != keep {
+            *r -= sum[p] / size[p] as f64;
+        }
+    }
+}
+
+/// No piece: a voxel without an unknown.
+const NO_PIECE: usize = usize::MAX;
 
 /// An impulse per unit of folded pressure on one face of a grid of `dx`.
 pub(crate) fn face_impulse(dx: f32) -> f64 {

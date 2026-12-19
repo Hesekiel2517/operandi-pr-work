@@ -400,12 +400,13 @@ pub(crate) fn square_inside(corners: [f32; 4]) -> f32 {
 }
 
 /// Every face's open share and the velocity of what covers it.
-/// `cell_velocity` is the solid voxels' velocity, for faces deep inside a
-/// body.
+/// `unknown` is the voxels that get a pressure (the liquid and the solid
+/// voxels beside it); `cell_velocity` is the solid voxels' velocity, for
+/// faces deep inside a body.
 pub(crate) fn solid_faces(
     d: &Dims,
     closed: [bool; 6],
-    solid: &[bool],
+    (solid, unknown): (&[bool], &[bool]),
     cell_velocity: &[[f32; 3]],
     bodies: &[PlacedCollider],
 ) -> SolidFaces {
@@ -437,7 +438,7 @@ pub(crate) fn solid_faces(
             };
             let corners = [at(0, 0), at(1, 0), at(1, 1), at(0, 1)];
             let share = 1.0 - square_inside(corners.map(|n| n.phi));
-            let share = if share < MIN_OPEN {
+            let share = if share < MIN_OPEN || beside_buried(d, solid, unknown, ijk, axis) {
                 0.0
             } else {
                 share.min(1.0)
@@ -466,6 +467,25 @@ pub(crate) fn solid_faces(
         velocity,
         owner,
     }
+}
+
+/// Whether the face at `ijk` across `axis` leads into a solid voxel that
+/// gets no pressure (none of its neighbours is liquid). An opening its
+/// corners see there (a body's side lying on a grid plane, or the seam
+/// where two bodies meet) runs on inside the bodies, and the projection
+/// would take the voxel at its end for air: a channel the liquid drains
+/// through, under a wall standing on the floor say.
+fn beside_buried(d: &Dims, solid: &[bool], unknown: &[bool], ijk: [usize; 3], axis: usize) -> bool {
+    let buried = |c: [usize; 3]| {
+        let c = d.cell(c[0], c[1], c[2]);
+        solid[c] && !unknown[c]
+    };
+    let mut below = ijk;
+    let lower = ijk[axis] > 0 && {
+        below[axis] -= 1;
+        buried(below)
+    };
+    lower || (ijk[axis] < d.n[axis] && buried(ijk))
 }
 
 /// Body `b`'s velocity along `axis` at the centre of a face.
@@ -563,6 +583,34 @@ mod tests {
         // A quarter-ish corner.
         let corner = square_inside([-1.0, 1.0, 3.0, 1.0]);
         assert!(corner > 0.0 && corner < 0.25, "{corner}");
+    }
+
+    /// A floor filling the bottom layer of voxels, its top on a grid
+    /// plane, with liquid over its first two columns only. The side faces
+    /// between its voxels have their lower corners inside and their upper
+    /// ones on the surface, which reads as half open. Under the liquid
+    /// that is harmless (those voxels get a pressure); a face into a floor
+    /// voxel with no liquid over it is shut, or the liquid would drain
+    /// along the floor's top row into "air" there.
+    #[test]
+    fn faces_into_buried_solid_voxels_are_shut() {
+        let d = Dims {
+            n: [4, 3, 4],
+            dx: 1.0,
+            origin: [0.0; 3],
+        };
+        let solid: Vec<bool> = (0..d.cells()).map(|c| ijk_of(&d, c)[1] == 0).collect();
+        let unknown: Vec<bool> = (0..d.cells()).map(|c| ijk_of(&d, c)[0] < 2).collect();
+        let at_rest = vec![[0.0; 3]; d.cells()];
+        let faces = solid_faces(&d, [false; 6], (&solid, &unknown), &at_rest, &[]);
+        let size = d.face_size(0);
+        let open = |i: usize, j: usize, k: usize| faces.open[0][i + size[0] * (j + size[1] * k)];
+        for k in 0..4 {
+            assert_eq!(open(1, 0, k), 0.5, "{k}");
+            assert_eq!(open(2, 0, k), 0.0, "{k}");
+            assert_eq!(open(3, 0, k), 0.0, "{k}");
+            assert_eq!(open(2, 1, k), 1.0, "{k}");
+        }
     }
 
     #[test]
