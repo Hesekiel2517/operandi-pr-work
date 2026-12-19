@@ -26,6 +26,7 @@ use rapier3d::math::{Pose as RPose, Vector};
 use rapier3d::parry::query::PointQuery;
 use rapier3d::parry::shape::Triangle;
 use rapier3d::prelude::SharedShape;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{PhysicsError, Result};
@@ -36,12 +37,11 @@ use crate::results::FrameState;
 use crate::setup::{BodyId, IDENTITY_QUAT, Pose, SimSetup};
 use crate::shape_cache::ShapeCache;
 use crate::smoke::{
-    GROW_REACH, MAX_VOXELS, SmokeAdvection, SmokeDesc, SmokeFrame, SmokeShape,
-    SmokeSource,
+    GROW_REACH, MAX_VOXELS, SmokeAdvection, SmokeDesc, SmokeFrame, SmokeShape, SmokeSource,
 };
 use crate::smoke_advect::{Ambient, Dims, Velocity, advect, par_map};
 use crate::smoke_islands::{Busy, hull, rebox};
-use crate::smoke_pressure::{Boundary, for_each_face, project};
+use crate::smoke_pressure::{Boundary, face_sides, project};
 use crate::smoke_window::{MARGIN, Window, copy_shared};
 
 /// Density or fuel below this is nothing, so the active box stays tight.
@@ -415,13 +415,15 @@ impl SmokeWorld {
         h: f32,
     ) {
         let desc = &run.desc;
+        // Every voxel and face here depends only on its own inputs, so
+        // they go to all cores and the bits stay the same on any count.
         let mut dv = vec![[0.0f32; 3]; d.cells()];
-        for (c, change) in dv.iter_mut().enumerate() {
+        dv.par_iter_mut().enumerate().for_each(|(c, change)| {
             let lift = desc.heat_lift * grid.temperature[c] - desc.density_weight * grid.density[c];
             if lift != 0.0 && !solid[c] {
                 *change = run.up.map(|u| u * lift * h);
             }
-        }
+        });
         let needs_centres = desc.vorticity > 0.0 || !self.forces.is_empty();
         let centres = if needs_centres {
             cell_velocities(d, grid)
@@ -436,14 +438,16 @@ impl SmokeWorld {
         }
         // Each face gets the mean of the voxels on either side.
         let fields = [&mut grid.u, &mut grid.v, &mut grid.w];
+        let dv = &dv;
         for (axis, field) in fields.into_iter().enumerate() {
-            for_each_face(d, axis, |face, lower, upper| {
+            field.par_iter_mut().enumerate().for_each(|(face, v)| {
+                let (lower, upper) = face_sides(d, axis, face);
                 let (sum, count) = [lower, upper]
                     .into_iter()
                     .flatten()
                     .fold((0.0, 0.0), |(s, n), c| (s + dv[c][axis], n + 1.0));
                 if count > 0.0 {
-                    field[face] += sum / count;
+                    *v += sum / count;
                 }
             });
         }
@@ -958,7 +962,7 @@ fn add_confinement(
         [g(1, 2) - g(2, 1), g(2, 0) - g(0, 2), g(0, 1) - g(1, 0)]
     });
     let size: Vec<f32> = curl
-        .iter()
+        .par_iter()
         .map(|w| (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt())
         .collect();
     let pushes = par_map(d.cells(), |c| {
@@ -979,13 +983,13 @@ fn add_confinement(
             nn[0] * w[1] - nn[1] * w[0],
         ])
     });
-    for (change, push) in dv.iter_mut().zip(pushes) {
+    dv.par_iter_mut().zip(pushes).for_each(|(change, push)| {
         if let Some(push) = push {
             for a in 0..3 {
                 change[a] += scale * push[a];
             }
         }
-    }
+    });
 }
 
 /// The voxels whose centres lie in `lo..=hi`, as inclusive index ranges,
