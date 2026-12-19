@@ -960,7 +960,7 @@ impl InkRows<'_> {
             let shown = id
                 .and_then(|id| self.images.iter().find(|(i, _)| *i == id))
                 .map_or("(none)".to_owned(), |(_, n)| n.clone());
-            egui::ComboBox::from_id_salt(("paint-ink-image", name))
+            ComboBox::from_id_salt(("paint-ink-image", name))
                 .selected_text(shown)
                 .show_ui(ui, |ui| {
                     if ui.selectable_label(id.is_none(), "(none)").clicked() {
@@ -1055,7 +1055,7 @@ impl InkRows<'_> {
 
     fn parametric(&self, ui: &mut Ui, p: &ParametricInk, lines: &mut Vec<String>) {
         crate::option_row::field_row(ui, "Parameter", |ui| {
-            egui::ComboBox::from_id_salt("paint-ink-parameter")
+            ComboBox::from_id_salt("paint-ink-parameter")
                 .selected_text(p.parameter.label())
                 .show_ui(ui, |ui| {
                     for q in Parameter::ALL {
@@ -1079,7 +1079,7 @@ impl InkRows<'_> {
         });
         self.flag(ui, "Use as Mask", p.use_as_mask, "useAsMask", lines);
         crate::option_row::field_row(ui, "Shape Preset", |ui| {
-            egui::ComboBox::from_id_salt("paint-ink-shape")
+            ComboBox::from_id_salt("paint-ink-shape")
                 .selected_text(p.shape.label())
                 .show_ui(ui, |ui| {
                     for t in TipShape::ALL {

@@ -245,6 +245,12 @@ still don't select while a tool is on: select first, then pick the tool.
 
 ## Common tasks
 
+### Pick from a drop-down list
+
+Click a drop-down to open its list, then click the entry you want. Or do it
+in one go: press the drop-down, slide onto the entry and let go. Letting go
+anywhere off the list closes it without changing anything.
+
 ### Check a camera’s framing
 
 Choose a camera from the 3D view header’s **Camera** menu. The render frame

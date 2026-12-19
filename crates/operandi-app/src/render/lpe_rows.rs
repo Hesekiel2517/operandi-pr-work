@@ -4,8 +4,9 @@
 //! modal error). Greyed for the other output types with the reason
 //! (UIC-117), like Cryptomatte's rows.
 use crate::Operandi;
+use crate::controls::dropdown::ComboBox;
 use crate::unavailable::{Gate, unless};
-use eframe::egui::{ComboBox, RichText, Ui};
+use eframe::egui::{RichText, Ui};
 use operandi_core::light_path_expressions::{self as lpe, Status};
 use operandi_core::render_outputs::OutputSettings;
 use operandi_core::shader_tree::OutputEffect;

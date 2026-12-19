@@ -1035,7 +1035,7 @@ fn options_tab(ui: &mut Ui, opts: &mut PickerOptions) {
         .show(ui, |ui| {
             ui.label("Color Unit System");
             let mut units = value_display::color_units();
-            egui::ComboBox::from_id_salt("picker-units")
+            crate::controls::dropdown::ComboBox::from_id_salt("picker-units")
                 .selected_text(units.label())
                 .show_ui(ui, |ui| {
                     for u in ColorUnits::ALL {
@@ -1058,7 +1058,7 @@ fn options_tab(ui: &mut Ui, opts: &mut PickerOptions) {
                 .then_some("Only for the square: RGB, or HSV with Hue as Wheel off");
             ui.gated_ui(reason, |ui| {
                 let names = axis_names(opts.model);
-                egui::ComboBox::from_id_salt("picker-axis")
+                crate::controls::dropdown::ComboBox::from_id_salt("picker-axis")
                     .selected_text(names[opts.axis.0.min(2)])
                     .show_ui(ui, |ui| {
                         for (i, n) in names.iter().enumerate() {
@@ -1079,7 +1079,7 @@ fn options_tab(ui: &mut Ui, opts: &mut PickerOptions) {
             // B6 scaffold: listed, not built yet.
             ui.label("Harmony");
             ui.gated_ui(Some("Harmony rules come later"), |ui| {
-                egui::ComboBox::from_id_salt("picker-harmony")
+                crate::controls::dropdown::ComboBox::from_id_salt("picker-harmony")
                     .selected_text(opts.harmony.label())
                     .show_ui(ui, |ui| {
                         for r in HarmonyRule::ALL {

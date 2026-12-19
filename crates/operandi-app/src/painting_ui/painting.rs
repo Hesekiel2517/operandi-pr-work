@@ -1153,7 +1153,7 @@ impl Operandi {
         let now = paint::psd_layer_of(&self.editor.scene, layer);
         let mut line = None;
         crate::option_row::field_row(ui, "PSD Layer", |ui| {
-            egui::ComboBox::from_id_salt("psd-layer")
+            ComboBox::from_id_salt("psd-layer")
                 .selected_text(now.clone().unwrap_or_else(|| "Composite".into()))
                 .show_ui(ui, |ui| {
                     for row in &rows {
@@ -1652,7 +1652,7 @@ impl Operandi {
                     let shown = target
                         .and_then(|t| targets.iter().find(|(id, _)| *id == t))
                         .map_or("(none)".to_owned(), |(_, n)| n.clone());
-                    egui::ComboBox::from_id_salt("paint-texture")
+                    ComboBox::from_id_salt("paint-texture")
                         .selected_text(shown)
                         .show_ui(ui, |ui| {
                             for (id, name) in &targets {

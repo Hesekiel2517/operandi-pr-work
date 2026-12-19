@@ -588,7 +588,7 @@ impl Operandi {
             let name = page
                 .and_then(|p| pages.iter().find(|q| q.0 == p))
                 .map_or("No workspace", |p| p.1.as_str());
-            egui::ComboBox::from_id_salt("schematic-page")
+            ComboBox::from_id_salt("schematic-page")
                 .selected_text(name)
                 .show_ui(ui, |ui| {
                     for (id, label) in pages {
