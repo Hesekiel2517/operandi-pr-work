@@ -761,6 +761,44 @@ fn box_app(ctx: &Context, category: toolbox::Category, mode: Mode) -> Operandi {
     a
 }
 
+/// UIC-22: cover the compact commands and the conditional Drop Weld row too.
+#[test]
+fn vertex_tab_uses_its_studio_icons() {
+    let forms = toolbox_form::shipped_store(None);
+    let form = forms.get(toolbox_form::VERTEX_FORM).unwrap();
+    let mut by_command = std::collections::BTreeMap::new();
+    let mut controls: Vec<_> = form.controls.iter().collect();
+    while let Some(control) = controls.pop() {
+        if let Some(cf::FormRef::Inline(child)) = &control.form {
+            controls.extend(&child.controls);
+        }
+        let Some(line) = control.command.as_deref() else {
+            continue;
+        };
+        let slug = toolbox_form::control_icon(control, line)
+            .or_else(|| {
+                control
+                    .compact_icon
+                    .as_deref()
+                    .and_then(icons::Icon::from_slug)
+            })
+            .and_then(crate::controls::rendered_icons::slug)
+            .unwrap_or_else(|| panic!("missing Vertex icon for {line}"));
+        by_command.insert(line, slug);
+    }
+    assert_eq!(by_command["Create"], "vertex-create");
+    assert_eq!(by_command["New Vertex"], "vertex-new");
+    assert_eq!(by_command["Merge Tool"], "vertex-merge-tool");
+    assert_eq!(by_command["Vertex Merge"], "vertex-merge");
+    assert_eq!(by_command["Drop"], "vertex-drop-weld");
+    let rows = include_str!("../../../../tools/icon-studio/vertex-studios.txt");
+    assert_eq!(by_command.len(), rows.lines().count());
+    for row in rows.lines() {
+        let (slug, _) = row.split_once(' ').unwrap();
+        assert!(by_command.values().any(|&s| s == slug), "{slug}");
+    }
+}
+
 /// Batch 4: the Vertex tab from its form. Weld lights from its command
 /// and Drop Weld shows only while Weld is on (LAY-85, `Drop Weld`'s
 /// answer); Show Vertices is a checkbox ticked from its command; New

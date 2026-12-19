@@ -20,6 +20,7 @@ add-position-task AddPositionTask
 advanced-handles AdvancedHandles
 animation-editors AnimationEditors
 apply-keys ApplyKeys
+array-transform ArrayTransform
 attach-muscles AttachMuscles
 auto-key AutoKey
 auto-key-all AutoKeyAll
@@ -37,12 +38,14 @@ bake-weights BakeWeights
 bezier-instance BezierInstance
 bezier-replica BezierReplica
 bezier-tangent BezierTangent
+bezier-transform BezierTransform
 biped-rig BipedRig
 bounding-box-eye BoundingBoxEye
 box-scale BoxScale
 break-tangents BreakTangents
 bspline-instance BsplineInstance
 bspline-replica BsplineReplica
+bspline-transform BsplineTransform
 bug Bug
 build-skeleton BuildSkeleton
 cage-deformer CageDeformer
@@ -117,6 +120,7 @@ curve-scatter-clone ScatterClonePath
 curve-sketch-extrude SketchExtrude
 curve-slice CurveSlice
 curve-speed CurveSpeed
+curve-transform CurveTransform
 curve-winding CurveWinding
 cut Cut
 cycle-curve CycleCurve
@@ -166,6 +170,7 @@ edge-subdivide EdgeSubdivide
 edge-unbevel EdgeUnbevel
 edge-zip EdgeZip
 edges-to-curves EdgesToCurves
+edit-topology-pen EditTopologyPen
 element-move ElementMove
 element-push ElementPush
 environment Environment
@@ -332,6 +337,7 @@ pen Pen
 pen-instance PenInstance
 pen-replicate PenReplicate
 pen-slice PenSlice
+pen-transform PenTransform
 pivot-mode PivotMode
 planar-rotate-snap PlanarRotateSnap
 planar-rotate-snap-axis PlanarRotateSnapAxis
@@ -392,6 +398,7 @@ push Push
 quantize Quantize
 quick-align QuickAlign
 radial-align RadialAlign
+radial-array-transform RadialArrayTransform
 radial-sweep RadialSweep
 recalculate-normals RecalculateNormals
 relax-mesh RelaxMesh
@@ -416,6 +423,7 @@ rotate-tool Rotate
 ruler Ruler
 scale-absolute ScaleAbsolute
 scale-tool Scale
+scatter-transform ScatterTransform
 scene Scene
 schematic Schematic
 script-action ScriptAction
@@ -621,8 +629,11 @@ vertex-drop-weld VertexDropWeld
 vertex-extrude VertexExtrude
 vertex-join VertexJoin
 vertex-join-averaged VertexJoinAveraged
+vertex-make-face VertexMakeFace
 vertex-make-polygon VertexMakePolygon
 vertex-merge VertexMerge
+vertex-merge-tool VertexMergeTool
+vertex-new VertexNew
 vertex-normal-tools VertexNormalTools
 vertex-remove VertexRemove
 vertex-remove-edge VertexRemoveEdge
@@ -632,6 +643,7 @@ vertex-show VertexShow
 vertex-slide VertexSlide
 vertex-split VertexSplit
 vertex-split-edge VertexSplitEdge
+vertex-split-polygon VertexSplitPolygon
 vertex-sync-index VertexSyncIndex
 vertex-tear VertexTear
 vertex-weld VertexWeld
