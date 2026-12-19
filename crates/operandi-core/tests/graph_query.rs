@@ -143,9 +143,13 @@ fn ng361_a_page_is_named_by_id_name_or_address_and_gives_the_layout() {
 fn ng360_other_levels_are_refused_until_they_join_the_model() {
     let mut e = Editor::default();
     for cmd in ["query", "kinds", "types"] {
-        let err = line(&mut e, &format!("operandi.graph.{cmd} level:material:4")).unwrap_err();
-        assert!(err.contains("material:4"), "{err}");
+        let err = line(&mut e, &format!("operandi.graph.{cmd} level:mesh:4")).unwrap_err();
+        assert!(err.contains("mesh:4"), "{err}");
     }
+    // Material levels are on the model (#1398, tests/material_graph.rs);
+    // one that names no Material Group is refused.
+    let err = line(&mut e, "operandi.graph.query level:material:999").unwrap_err();
+    assert!(err.contains("999"), "{err}");
 }
 
 #[test]

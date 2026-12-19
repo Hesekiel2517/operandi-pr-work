@@ -2904,7 +2904,7 @@ Polygon Slice (Shift+C).
   polygon to polygon. Provisional: the line is straight ON SCREEN and the
   points sit where it meets each edge (O1, O2); a line through a corner is
   not special-cased (O3); no preview of the middle points (O4); Shift+click
-  to start a separate chain is not built (one chain per cut); the walk
+  keeps the previous cut and starts a separate chain (#1671); the walk
   stops with a status if the line leaves the mesh (a sphere's far side).
   Always Raycast off lets wireframe views pick edges behind the surface.
   Snap Value also keeps a point one step off the edge ends. A Ctrl or Split
@@ -12379,3 +12379,37 @@ Sources: Maxon's Cinema 4D help (UV Straighten and its settings: Auto Align, Kee
 - **STR-D1** Each UV-space chain is straightened on its own; loops and branches are skipped. Only the chain's UVs move, not the rest of the island.
 - **STR-D2** Defaults: Auto Align on, Keep Length off, Equidistant off. An aligned line runs through the ends' midpoint, and a kept length is centred there.
 - **STR-D3** The button is plain, with Shift for Keep Length and Alt for Auto Align off. Equidistant is on the command line only for now.
+
+## Kit nodes on the material board (#1412, 2026-12-18)
+
+Sylvain's model (#1283): every board node is a scene item, so a kit's node is a Shader Tree layer, not a kit node kind of its own.
+
+- **KN-D1 (provisional) Node kinds are Folders.** A `[[material]]` with `output` adds a Folder layer carrying the kit's values, so it never shades in Cycles or the 3D view and is never a material's `kit_layer`. Research: should Operandi show it with a kit icon or a node type of its own in the Shader Tree?
+- **KN-D2 (provisional) Kit port types are the kit's own** (`<kit id>.<name>`) and connect only to themselves (NG-21b). A kit can't yet declare how its types convert or what they look like (NG-110). Shared types (`color3`, `float`) on kit ports are not offered, because only the kit's renderer reads these wires.
+- **KN-D3 (provisional) Ports keep their value.** A `port` field keeps its own value, used when nothing is wired. A link-only pin (no value) has no field kind yet; a kit uses a `text` field for now.
+- **KN-D4 (provisional) Wires stay in one Material Group**, and kit nodes in Folders inside the group are on its board. Nodes in a nested Material Group belong to that group's board.
+- **KN-D5 Native version 151** holds wires from a layer.
+
+## Taller toolbox rows (TBH-01..07, 2026-12-18)
+
+Readings taken where the measured spec leaves room; each needs an answer from the spec side before it counts as parity.
+
+- **TBH-Q1 Which rows are command rows.** Operandi treats every non-tool button under a heading or divider labelled "Commands" as a command row (TBH-04), including buttons whose form look is natural, plain button or flat (Split, Flip, Spin Quad). Tools listed there stay 32 pt tool rows. A checkbox there (Vertex tab, Show Vertices) keeps its checkbox look. Question: are checkbox rows in the Commands section 20 pt too?
+- **TBH-Q2 Group edges.** *Answered (measured, 2026-12-19): the extra 1 pt at each end of a group is painted button. A group's first and last rows are 1 pt taller (a lone row 2 pt); painted rows are 12 pt apart across a divider (6 + 1 + 5) and 4 pt from a header.* Built that way.
+- **TBH-Q3 Space before a header.** The shipped forms' `space` items directly before a heading were taken out, since a header now carries its own 4 pt. A `space` elsewhere is still added as written. Text-only rows outside a Commands section keep their 22 pt height.
+
+## Polygon Axis Slice re-pick (#1694, 2026-12-18)
+
+- **AXR-Q1 (open):** whether the planes are drawn right after a re-pick was
+  not measured. Ours draws them only once a click or drag has cut, so the
+  drawing always matches what Drop keeps.
+- **AXR-Q3 (open):** values after quitting and relaunching the app were not
+  measured; ours keeps the usual tool memory.
+
+## Edge Slice Shift new chain (#1671, 2026-12-18)
+
+- **ESS-Q1 (open):** Shift on a press-and-drag (placing a new chain's
+  first point by dragging along its edge) was not measured. Ours places
+  the point and lets the drag slide it, as a plain press does.
+- **ESS-Q2 (open):** whether undo after a Shift-click removes one chain or
+  one cut was not measured. Ours keeps the old chain as its own step.

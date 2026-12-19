@@ -541,6 +541,8 @@ mod kit_hydra;
 mod kit_item_kinds;
 #[path = "kit_live.rs"]
 mod kit_live;
+#[path = "kit_material_nodes.rs"]
+mod kit_material_nodes;
 #[path = "kit_materials.rs"]
 mod kit_materials;
 #[path = "kit_meshop_bulk.rs"]
@@ -637,6 +639,8 @@ mod make_polygon_symmetry;
 mod make_split_clean_spec;
 #[path = "material_distance_fields.rs"]
 mod material_distance_fields;
+#[path = "material_graph.rs"]
+mod material_graph;
 #[path = "material_graphs_saved.rs"]
 mod material_graphs_saved;
 #[path = "material_rename.rs"]
@@ -1379,6 +1383,8 @@ mod uv_straighten;
 mod uv_tools_spec;
 #[path = "uv_transform_pipe.rs"]
 mod uv_transform_pipe;
+#[path = "value_nodes.rs"]
+mod value_nodes;
 #[path = "vdb_deformers.rs"]
 mod vdb_deformers;
 #[path = "vdb_volumes.rs"]

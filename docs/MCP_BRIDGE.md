@@ -1605,8 +1605,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.continuum.remove`** — Take the material settings off the selected (or given) meshes. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.continuum.set`** — Set one setting of the selected (or given) sand, snow, soil or liquid meshes. One undo step.
-  - `attr` (string, required): enable, solver, type, preset, resolution, domainMargin, domain, velocity, gravityScale, collide, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension or narrowBand.
-  - `value` (any, required): The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), poissonRatio 0 to 0.49, criticalCompression and criticalStretch shares of 1 (snow), hardening (snow), bulkModulus Pa (slurry) (these five: own for the type's own value), viscosity Pa·s, surfaceTension N/m; splash 0 calm to 1 lively; narrowBand 0 (off) or 2 to 16 voxels. preset fills the type and every material value: drySand, gravel, fineSand, packedSnow, powderSnow, wetSnow, crustySnow, dampSoil, wetSand, clay, slurry, mud, honey or water.
+  - `attr` (string, required): enable, solver, type, preset, resolution, domainMargin, domain, velocity, gravityScale, collide, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension, narrowBand, method or iterations.
+  - `value` (any, required): The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), poissonRatio 0 to 0.49, criticalCompression and criticalStretch shares of 1 (snow), hardening (snow), bulkModulus Pa (slurry) (these five: own for the type's own value), viscosity Pa·s, surfaceTension N/m; splash 0 calm to 1 lively; narrowBand 0 (off) or 2 to 16 voxels; method mls or positionBased (sand, snow, soil, slurry); iterations 1 to 64 (positionBased). preset fills the type and every material value: drySand, gravel, fineSand, packedSnow, powderSnow, wetSnow, crustySnow, dampSoil, wetSand, clay, slurry, mud, honey or water.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.shatter`** — Shatter a closed mesh: Voronoi pieces of it (seeds placed evenly or crowded around an impact point) become Dynamic mesh items under a new group, and every two pieces that share a cut face are glued by a Fixed Dynamics Constraint with a Break Force. Cut faces get the material Shatter Inside. The mesh is hidden. Adds a Dynamics Solver when the scene has none. One undo step.
   - `item` (integer): The mesh; default the selected one.
@@ -2366,6 +2366,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `type` (string): Its output type, e.g. color3 (the default) or float.
   - `x` (number): Canvas x.
   - `y` (number): Canvas y.
+- **`operandi.nodes.addToPage`** — Put boxes taken off a Material Group's board back on its page.
+  - `group` (integer, required): The Material Group's layer id.
+  - `node` (string, required): Box names or node graph keys (free:Noise), comma-separated.
 - **`operandi.nodes.connect`** — Wire a free node into <node>.<input> or layer:<id>.<channel>; the input's own value is kept but stops applying.
   - `group` (integer, required): The Material Group's layer id.
   - `from` (string, required): The free node.
@@ -2385,6 +2388,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `node` (string, required): The box.
   - `x` (number, required): Canvas x.
   - `y` (number, required): Canvas y.
+- **`operandi.nodes.removeFromPage`** — Take boxes off a Material Group's board page; renders don't change.
+  - `group` (integer, required): The Material Group's layer id.
+  - `node` (string, required): Box names or node graph keys (free:Noise), comma-separated.
 - **`operandi.nodes.setValue`** — Set a free node's input value (a number, or comma-separated numbers).
   - `group` (integer, required): The Material Group's layer id.
   - `node` (string, required): The free node.

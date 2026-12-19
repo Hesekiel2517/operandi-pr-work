@@ -15,8 +15,8 @@ use crate::opsim_tests::scratch;
 use crate::test_scenes::*;
 use crate::*;
 
-const MPM: u64 = 400;
-const SECOND: i32 = 24;
+pub(crate) const MPM: u64 = 400;
+pub(crate) const SECOND: i32 = 24;
 const SPACING: f32 = 0.05;
 /// The slab's domain: 2 m wide, ground at y = 0, 50 cm deep (5 cells).
 const DOMAIN_MIN: Vec3 = [-1.0, -0.3, -0.25];
@@ -32,7 +32,7 @@ pub(crate) fn points(sim: &Simulation, frame: i32) -> MpmFrame {
     sim.frame(frame).unwrap().state.mpms[0].clone()
 }
 
-fn all_points(sim: &Simulation, frame: i32) -> Vec<MpmFrame> {
+pub(crate) fn all_points(sim: &Simulation, frame: i32) -> Vec<MpmFrame> {
     sim.frame(frame).unwrap().state.mpms.clone()
 }
 
@@ -102,13 +102,13 @@ pub(crate) fn column() -> Vec<Vec3> {
     block([-0.2, 0.0, -0.05], [0.2, 0.8, 0.05])
 }
 
-fn top(p: &MpmFrame) -> f32 {
+pub(crate) fn top(p: &MpmFrame) -> f32 {
     p.positions.iter().map(|x| x[1]).fold(f32::MIN, f32::max)
 }
 
 /// The X extent holding all but the outermost 2 % of the points on each
 /// side (a few strays don't count).
-fn spread(p: &MpmFrame) -> (f32, f32) {
+pub(crate) fn spread(p: &MpmFrame) -> (f32, f32) {
     let mut xs: Vec<f32> = p.positions.iter().map(|x| x[0]).collect();
     xs.sort_by(f32::total_cmp);
     let cut = xs.len() / 50;
@@ -116,7 +116,7 @@ fn spread(p: &MpmFrame) -> (f32, f32) {
 }
 
 /// The highest point within `half_width` of x = `at`.
-fn height_near(p: &MpmFrame, at: f32, half_width: f32) -> f32 {
+pub(crate) fn height_near(p: &MpmFrame, at: f32, half_width: f32) -> f32 {
     p.positions
         .iter()
         .filter(|x| (x[0] - at).abs() <= half_width)
@@ -124,7 +124,7 @@ fn height_near(p: &MpmFrame, at: f32, half_width: f32) -> f32 {
         .fold(0.0, f32::max)
 }
 
-fn assert_finite(p: &MpmFrame) {
+pub(crate) fn assert_finite(p: &MpmFrame) {
     assert!(
         p.positions
             .iter()

@@ -185,11 +185,18 @@ fn embed_rendered_icons() {
     for (slug, icon) in &entries {
         out.push_str(&format!("    (Icon::{icon}, {slug:?}),\n"));
     }
-    out.push_str("];\n\nstatic FILES: &[(&str, &str, u32, &[u8])] = &[\n");
+    const LIST_PIXELS: [u32; 2] = [14, 28];
+    out.push_str(&format!(
+        "];\nconst LIST_PIXELS: [u32; 2] = {LIST_PIXELS:?};\n"
+    ));
+    out.push_str("\nstatic FILES: &[(&str, &str, u32, &[u8])] = &[\n");
     let root = std::env::var("CARGO_MANIFEST_DIR").unwrap();
     for (slug, _) in &entries {
         for set in ["dark-outline", "light-outline"] {
-            for px in RENDERED_PIXELS {
+            let list = LIST_PIXELS
+                .into_iter()
+                .filter(|_| slug.starts_with("item-list-"));
+            for px in RENDERED_PIXELS.into_iter().chain(list) {
                 out.push_str(&format!(
                     "    ({set:?}, {slug:?}, {px}, include_bytes!({:?})),\n",
                     format!("{root}/assets/rendered-icons/{set}/{slug}-{px}.png")

@@ -276,8 +276,9 @@ fn headless_entries_carry_their_arguments() {
     // Twelve operandi.graph.* edits: add, delete, connect... (node graph 1.9b).
     // operandi.statistics.move (vertex map order).
     // operandi.uv.straighten (Straighten UV edges).
+    // operandi.nodes.addToPage / removeFromPage (material board pages, #1398).
     // deformer.stash (node graph 4.5, the Stash step).
-    assert_eq!(crate::command_exec::specs().count(), 640);
+    assert_eq!(crate::command_exec::specs().count(), 642);
 }
 
 #[test]

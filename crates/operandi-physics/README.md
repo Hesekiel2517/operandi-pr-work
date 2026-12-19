@@ -34,8 +34,8 @@ Setup, sent by core (`src/setup.rs`):
 | `GoalDesc` | stage 3: a damped spring pulling a dynamic body's origin (and optionally its turn) to a pose per frame |
 | `ParticleSystemDesc` | stage 4: a particle system's radius, mass, drag, gravity scale, collisions (bounce, friction, roll, die on hit), most alive, seed (`src/particles.rs`) |
 | `EmitterDesc` | stage 4: where particles start (point, sphere, box, disc, surface triangles, body impacts, particle hits or deaths), its frame and track, rate and burst, speed, spread, lifetime, size, spin, random rotation |
-| `ClothDesc` | stage 6: a triangle mesh in world space (also its rest shape), pinned points riding on a frame and its track, mass per area, stretch and bend compliance, strain limit, tethers, pressure, air drag, damping, collisions with thickness and friction, self-collision, substeps; stage 6b: rope lines with a mass per length, and a keep-shape stiffness that makes a closed mesh a soft body (`src/cloth.rs`) |
-| `MpmDesc` | stage 8: sand, snow, soil or liquid (`MpmMaterial`, `#[non_exhaustive]`) as material points from given points or a filled closed mesh (`MpmSource`) at a spacing, in a grid of `cell_size` over a domain box (its faces are walls); stiffness, density, friction, substeps (fixed, or from a CFL number), initial velocity; collides one way with the bodies (`src/mpm.rs`, solver `src/mpm_world.rs`) |
+| `ClothDesc` | stage 6: a triangle mesh in world space (also its rest shape), pinned points riding on a frame and its track, mass per area, stretch and bend compliance, strain limit, tethers, pressure, air drag, damping, collisions with thickness and friction, self-collision, substeps, and the solver (`ClothSolver`: XPBD, or Vertex Block Descent after Chen et al. 2024 in `src/cloth_vbd.rs`, with contacts as penalty planes inside its sweeps); stage 6b: rope lines with a mass per length, and a keep-shape stiffness that makes a closed mesh a soft body (`src/cloth.rs`) |
+| `MpmDesc` | stage 8: sand, snow, soil or liquid (`MpmMaterial`, `#[non_exhaustive]`) as material points from given points or a filled closed mesh (`MpmSource`) at a spacing, in a grid of `cell_size` over a domain box (its faces are walls); stiffness, density, friction, substeps (fixed, or from a CFL number), initial velocity, MLS or position-based solving (`MpmSolver`); collides one way with the bodies (`src/mpm.rs`, solver `src/mpm_world.rs`) |
 | `SmokeDesc` | stage 9: a smoke and fire domain (an axis-aligned box of voxels, at most `MAX_VOXELS` = 256³), its sources (sphere, box, mesh surface shell or points, on a frame with a track; density and fuel per second, temperature, a push, frame range), buoyancy, fading, vorticity confinement, fire (ignition, burn rate, heat, smoke), closed or open walls, collisions with bodies, substeps and CFL, pressure iterations (`src/smoke.rs`) |
 | `FlipDesc` | stage 10: a FLIP liquid domain (an axis-aligned box of voxels, at most `MAX_FLIP_VOXELS` = 256³), particles per voxel (8, jittered from the seed), starting liquid (`FlipFill`: box, sphere, closed triangle mesh filled by ray parity, or points as given, with a velocity), emitters (`FlipEmitter`: sphere or box on a frame with a track, m³ per second, velocity, frame range), FLIP ratio (0.95), gravity scale, collide, no-slip, closed walls per side, substeps and CFL, pressure iterations and tolerance, a particle cap (at most `MAX_FLIP_PARTICLES` = 4 million) (`src/flip.rs`) |
 | `SimSetup` | all of the above, `validate()`, `setup_hash()`; `hook_key` names an attached `StepHook` |
@@ -73,7 +73,9 @@ projected one, the other half and a second projection. It costs a second
 pressure solve and keeps far more of the swirl (a closed-box swirl keeps
 0.99 of its energy over a second, against 0.85). Each step works only in a box around the busy voxels and the
 sources that are on, grown by a margin (`smoke_window.rs`); outside it the
-air is still and empty, and the box's inner walls are open. Only the box
+air is still and empty, and the box's inner walls are open. Air drawn in
+through an open side comes in clean and still (carrying the edge's speed in
+made small domains blow up). Only the box
 is stored, so memory too follows the plume (`OPSMOKE2` checkpoints). Advection,
 forces and the pressure solve run on every core in fixed blocks, so
 reruns, resumes and thread counts give the same bits. The `.opsim` file
@@ -100,7 +102,11 @@ free surface, cut-cell wall fractions and volume correction
 (`flip_pressure.rs`, `flip_level.rs`). The resulting grid velocity advances
 the particles. Optional surface tension, reseeding and thin-sheet support
 shape the free surface. A narrow band can store only the surface particles
-and carry the deeper liquid on the grid. The `.opsim` file keeps the particle
+and carry the deeper liquid on the grid. Each step works only in a box
+around the liquid, so an empty part of the domain costs nothing (a dam
+break in a tank 16 times as tall: 48 ms a frame, 109 ms on the whole
+domain). Reseeding moves particles from crowded voxels to thin ones and
+never adds volume. The `.opsim` file keeps the particle
 state in the `FLIP` chunk, with deep cells added in format 4.
 Per frame on the dam-break probe (single run on a busy
 machine, `flip_tests::flip_speed_probe`): 24 voxels a metre (2.6k
@@ -123,7 +129,8 @@ layer jumping. Moving and turning are not distortion. They ride in
 `FlipFrame::rest` and `rest_distortion` (format 3 of the `FLIP` chunk).
 Operandi core can mesh the liquid points as a Particle Surface. The liquid
 solver still lacks spray, foam, bubbles, viscosity, two-way body coupling,
-sparse grids, graphics-card stepping and multigrid.
+tiles only where liquid is inside the box (OpenVDB-style sparse grids),
+graphics-card stepping and multigrid.
 
 ## Calls
 
@@ -213,6 +220,19 @@ gradient (format 2 of the chunk; format 1 still reads). Per-frame cost (release,
 on a busy machine): sand 80-140 ms, snow 130-190 ms (packed snow hardens,
 so it takes more substeps), liquid 11-13 ms: `cargo test --release -p
 operandi-physics mpm_speed_probe -- --ignored --nocapture`.
+`MpmDesc::solver` picks position-based MPM instead (`MpmSolver`,
+`src/mpm_pb.rs`; Lewin 2024, adapted from EA SEED's BSD-3 reference): the
+material laws become constraints relaxed `iterations` times a substep, so
+substeps follow the motion, not the sound speed. On the speed probe's
+34,560-point column (4 cores): sand 70 to 31 ms a frame, snow 128 to 90 ms,
+liquid about even, the material a little softer: `cargo test --release -p
+operandi-physics pb_speed_probe -- --ignored --nocapture`. With
+`Compute::Gpu`, a position-based body that no force reaches and that has
+no rest layers runs whole frames on the card (`mpm_gpu.rs`,
+`mpm_gpu.wgsl`, `mpm_world_gpu.rs`): P2G adds fixed-point integers, so a
+card gives the same frames every time; the CPU finds the grid nodes next
+to bodies each substep (with their distance from the surface, so points
+are kept out of bodies on the card too). `mpm_gpu_speed_probe` times it.
 
 ## Headless runner
 

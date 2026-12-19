@@ -894,33 +894,7 @@ impl Operandi {
                     ));
                 }
                 CanvasEvent::DoubleClicked(hits) => {
-                    if self.schematic_note_edit_start(hits.node.as_ref()) {
-                        // NG-184c: a note's text is typed in place.
-                    } else if self.schematic_bank_rename_start(hits, view) {
-                        // NG-127e: a port's name in its bank is typed in.
-                    } else if let Some(line) =
-                        self.schematic_bring_beside(view, metrics, page, hits)
-                    {
-                        lines.push(line);
-                    } else if hits.port.is_none()
-                        && let Some(node) = &hits.node
-                        && self.schematic_group_toggle(page, node, lines)
-                    {
-                        // NG-127a: a group opens or closes.
-                    } else if let (Some(node), None, true, false) = (
-                        &hits.node,
-                        &hits.port,
-                        self.ui_preferences.graph_compact,
-                        mods.any(),
-                    ) {
-                        // NG-76a: a plain double-click on a compact page
-                        // expands or shrinks a node (Shift- and Cmd-clicks
-                        // in a row only select, NG-160).
-                        lines.push(format!(
-                            "operandi.graph.display node:{} display:toggle",
-                            node.0
-                        ));
-                    }
+                    self.schematic_double_clicked(view, metrics, page, hits, mods, lines);
                 }
                 CanvasEvent::ContextMenu { hits, screen, .. } => {
                     let node = hits.node.as_ref().map(|b| b.0.clone()).unwrap_or_default();
@@ -932,6 +906,45 @@ impl Operandi {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// A double-click on the canvas: type a note's text or a bank port's
+    /// name in place, bring a stub's node beside (SC-14), open or close a
+    /// group (NG-127a), or expand or shrink a compact node (NG-76a).
+    fn schematic_double_clicked(
+        &mut self,
+        view: &PageView,
+        metrics: &Metrics,
+        page: PageId,
+        hits: &Hits,
+        mods: egui::Modifiers,
+        lines: &mut Vec<String>,
+    ) {
+        if self.schematic_note_edit_start(hits.node.as_ref()) {
+            // NG-184c: a note's text is typed in place.
+        } else if self.schematic_bank_rename_start(hits, view) {
+            // NG-127e: a port's name in its bank is typed in.
+        } else if let Some(line) = self.schematic_bring_beside(view, metrics, page, hits) {
+            lines.push(line);
+        } else if hits.port.is_none()
+            && let Some(node) = &hits.node
+            && self.schematic_group_toggle(page, node, lines)
+        {
+            // NG-127a: a group opens or closes.
+        } else if let (Some(node), None, true, false) = (
+            &hits.node,
+            &hits.port,
+            self.ui_preferences.graph_compact,
+            mods.any(),
+        ) {
+            // NG-76a: a plain double-click on a compact page
+            // expands or shrinks a node (Shift- and Cmd-clicks
+            // in a row only select, NG-160).
+            lines.push(format!(
+                "operandi.graph.display node:{} display:toggle",
+                node.0
+            ));
         }
     }
 

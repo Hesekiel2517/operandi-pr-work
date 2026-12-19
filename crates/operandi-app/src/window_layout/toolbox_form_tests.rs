@@ -761,6 +761,44 @@ fn box_app(ctx: &Context, category: toolbox::Category, mode: Mode) -> Operandi {
     a
 }
 
+/// UIC-22: cover the compact commands and the conditional Drop Weld row too.
+#[test]
+fn vertex_tab_uses_its_studio_icons() {
+    let forms = toolbox_form::shipped_store(None);
+    let form = forms.get(toolbox_form::VERTEX_FORM).unwrap();
+    let mut by_command = std::collections::BTreeMap::new();
+    let mut controls: Vec<_> = form.controls.iter().collect();
+    while let Some(control) = controls.pop() {
+        if let Some(cf::FormRef::Inline(child)) = &control.form {
+            controls.extend(&child.controls);
+        }
+        let Some(line) = control.command.as_deref() else {
+            continue;
+        };
+        let slug = toolbox_form::control_icon(control, line)
+            .or_else(|| {
+                control
+                    .compact_icon
+                    .as_deref()
+                    .and_then(icons::Icon::from_slug)
+            })
+            .and_then(crate::controls::rendered_icons::slug)
+            .unwrap_or_else(|| panic!("missing Vertex icon for {line}"));
+        by_command.insert(line, slug);
+    }
+    assert_eq!(by_command["Create"], "vertex-create");
+    assert_eq!(by_command["New Vertex"], "vertex-new");
+    assert_eq!(by_command["Merge Tool"], "vertex-merge-tool");
+    assert_eq!(by_command["Vertex Merge"], "vertex-merge");
+    assert_eq!(by_command["Drop"], "vertex-drop-weld");
+    let rows = include_str!("../../../../tools/icon-studio/vertex-studios.txt");
+    assert_eq!(by_command.len(), rows.lines().count());
+    for row in rows.lines() {
+        let (slug, _) = row.split_once(' ').unwrap();
+        assert!(by_command.values().any(|&s| s == slug), "{slug}");
+    }
+}
+
 /// Batch 4: the Vertex tab from its form. Weld lights from its command
 /// and Drop Weld shows only while Weld is on (LAY-85, `Drop Weld`'s
 /// answer); Show Vertices is a checkbox ticked from its command; New
@@ -819,6 +857,45 @@ fn vertex_tab_weld_show_vertices_and_greyed_rows() {
         !a.form_rects.contains_key("Vertex Split"),
         "folded: no rows"
     );
+}
+
+/// UIC-22, UIC-23. Compact commands and regular buttons use the same
+/// satin artwork on both themes, including the two Edge-specific variants.
+#[test]
+fn edge_tab_uses_its_studio_icons() {
+    use crate::controls::rendered_icons::{self, IconSet, PIXELS};
+
+    let forms = toolbox_form::shipped_store(None);
+    let form = forms.get(toolbox_form::EDGE_FORM).unwrap();
+    let mut expected: std::collections::BTreeSet<_> =
+        include_str!("../../../../tools/icon-studio/edge-studios.txt")
+            .lines()
+            .map(|row| row.strip_suffix(" satin-silver").unwrap())
+            .collect();
+    for control in &form.controls {
+        let Some(line) = control.command.as_deref() else {
+            continue;
+        };
+        let icon = toolbox_form::control_icon(control, line)
+            .or_else(|| {
+                control
+                    .compact_icon
+                    .as_deref()
+                    .and_then(icons::Icon::from_slug)
+            })
+            .unwrap_or_else(|| panic!("no icon for {line}"));
+        let slug = rendered_icons::slug(icon).unwrap();
+        assert!(expected.remove(slug), "{line} uses {slug}");
+        for px in PIXELS {
+            let image = |set| rendered_icons::rasterize(icon, set, px).unwrap().unwrap();
+            assert_eq!(
+                image(IconSet::DarkOutline).pixels,
+                image(IconSet::LightOutline).pixels,
+                "{slug} at {px}px"
+            );
+        }
+    }
+    assert!(expected.is_empty(), "unused Edge icons {expected:?}");
 }
 
 /// Batch 4: the Edge tab's Add Loop / Add Point rows run their commands,
@@ -896,6 +973,36 @@ fn click_tall(a: &mut Operandi, ctx: &Context, line: &str, mods: Modifiers) {
         vec![pointer(at, true, mods), pointer(at, false, mods)],
         mods,
     );
+}
+
+/// UIC-22: resolve the shipped form, including commands with compact-only art.
+/// Smart Inset used to borrow Scale Offset, and Pen also has a Create variant.
+#[test]
+fn polygon_tab_uses_its_studio_icons() {
+    let forms = toolbox_form::shipped_store(None);
+    let form = forms.get(toolbox_form::POLYGON_FORM).unwrap();
+    let mut icons_by_command = std::collections::BTreeMap::new();
+    for control in &form.controls {
+        let Some(line) = control.command.as_deref() else {
+            continue;
+        };
+        let icon = toolbox_form::control_icon(control, line).or_else(|| {
+            control
+                .compact_icon
+                .as_deref()
+                .and_then(icons::Icon::from_slug)
+        });
+        if let Some(slug) = icon.and_then(crate::controls::rendered_icons::slug) {
+            icons_by_command.insert(line, slug);
+        }
+    }
+    assert_eq!(icons_by_command["Polygon Pen"], "poly-pen");
+    assert_eq!(icons_by_command["Smart Inset"], "poly-smart-inset");
+    assert_eq!(icons_by_command["Sketch Extrude"], "curve-sketch-extrude");
+    for row in include_str!("../../../../tools/icon-studio/polygon-studios.txt").lines() {
+        let (slug, _) = row.split_once(' ').unwrap();
+        assert!(icons_by_command.values().any(|&s| s == slug), "{slug}");
+    }
 }
 
 /// Batch 5: the Polygon tab from its form. Each session and dialog row
@@ -1436,4 +1543,42 @@ fn held_options_close_when_the_pointer_leaves_them() {
         "Soft Move",
         |b| b.center() + vec2(2., 0.)
     ));
+}
+
+#[test]
+fn brush_vertex_maps_use_dedicated_art_in_both_themes() {
+    use crate::controls::rendered_icons::{self, IconSet, PIXELS};
+
+    let forms = toolbox_form::shipped_store(None);
+    let form = forms.get(toolbox_form::VERTEX_MAPS_FORM).unwrap();
+    for (command, slug) in [
+        ("Vertex Map Erase", "brush-erase"),
+        ("sculpt.liveWeightEdit", "brush-live-deformers"),
+        ("Vertex Map Paint", "brush-paint"),
+        ("Vertex Map Scale Down", "brush-scale-down"),
+        ("Vertex Map Set Value", "brush-set-value"),
+        ("Vertex Map Smooth", "brush-smooth"),
+    ] {
+        let control = form
+            .controls
+            .iter()
+            .find(|c| c.command.as_deref() == Some(command))
+            .unwrap();
+        let name = if command == "sculpt.liveWeightEdit" {
+            assert!(control.icon.is_none());
+            control.compact_icon.as_deref()
+        } else {
+            control.icon.as_deref()
+        };
+        assert_eq!(name, Some(slug));
+        let icon = icons::Icon::from_slug(slug).unwrap();
+        for px in PIXELS {
+            let image = |set| rendered_icons::rasterize(icon, set, px).unwrap().unwrap();
+            assert_eq!(
+                image(IconSet::DarkOutline).pixels,
+                image(IconSet::LightOutline).pixels,
+                "{slug} at {px}px"
+            );
+        }
+    }
 }

@@ -22,14 +22,16 @@ report a problem.
    for the left, lower and right zones around the views. They are always
    there, so a hidden zone comes back with one click. See
    [Windows pie](windows-pie.md).
-2. **Tool sets**: the set buttons (**Model**, **UV**, **Brush**,
-   **Setup**, **Animation**, **Workbench**, **Game**) at the left end of
-   the **Mode bar**, right above the **Toolbox**. Click one to fill the
-   **Tool Tabs** with that kind of work's tools. The rest of the window
-   stays as it is. When the toolbox column is too narrow for every set,
-   the ones that don't fit (at the default width, **Workbench** and
-   **Game**) move into a **▾** button at the end of the sets: click it to
-   pick one. To switch to the next set at once, press **Option+Tab**
+2. **Tool sets**: the set buttons at the left end of the **Mode bar**,
+   right above the **Toolbox**, one small picture each: a cube for
+   **Model**, an unfolded cube for **UV**, a brush for **Brush**, a bone
+   for **Setup**, a stopwatch for **Animation**, a wrench for
+   **Workbench** and a game controller for **Game**. Hover a button to
+   see its set's name; the current set's button is highlighted. Click one
+   to fill the **Tool Tabs** with that kind of work's tools. The rest of
+   the window stays as it is. When the toolbox column is too narrow for
+   every set, the ones that don't fit move into a **▾** button at the end
+   of the sets: click it to pick one. To switch to the next set at once, press **Option+Tab**
    on a Mac or **Control+Page Down** on Windows and Linux. For the
    previous set, press **Option+Shift+Tab** or **Control+Page Up**. Both
    wrap round at the ends.
