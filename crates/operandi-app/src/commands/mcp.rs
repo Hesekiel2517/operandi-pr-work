@@ -1134,6 +1134,7 @@ fn panel_name(kind: panel_registry::PanelKind) -> &'static str {
         PanelKind::Preview => "preview",
         PanelKind::Render => "render",
         PanelKind::Timeline => "timeline",
+        PanelKind::ToolPresets => "tool_presets",
         // A layout's tab of a kind this build lacks (LAY-49).
         PanelKind::Missing(_) => "missing",
     }
