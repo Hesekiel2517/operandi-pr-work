@@ -18,13 +18,13 @@
 //! instead (`src/mpm_pb.rs`): gravity, then a few grid solves of the
 //! materials' constraints, then the points move.
 //!
-//! Coupling is one way: bodies push the material, the material doesn't
-//! push bodies. Forces (`src/forces.rs`) act on every point as on
+//! Bodies push the material; with [`MpmDesc::push_bodies`] it pushes the
+//! dynamic ones back (`mpm_couple.rs`). Forces (`src/forces.rs`) act on every point as on
 //! particles, naming the material body's id.
 //!
 //! The grid is dense over the domain box (at most
 //! [`crate::mpm::MAX_MPM_GRID_NODES`] nodes, 16 bytes each), or, when the
-//! box has open sides, over the planes the points reach (`mpm_axes.rs`),, allocated
+//! box has open sides, over the planes the points reach (`mpm_axes.rs`), allocated
 //! while a frame steps; each substep clears and visits only the nodes
 //! the points reach ([`Reached`]). Single threaded, every loop in a fixed order,
 //! so a run is the same bit for bit every time, and a frame resumed from
@@ -58,6 +58,12 @@ use crate::smoke::GROW_REACH;
 #[cfg(feature = "gpu")]
 #[path = "mpm_world_gpu.rs"]
 mod gpu;
+
+#[path = "mpm_couple.rs"]
+mod couple;
+use couple::Carried;
+pub(crate) use couple::{Meeting, find_supports};
+pub use couple::{Mover, Pushed};
 
 /// Points one task of the parallel passes takes at least: fewer cost
 /// more to hand out than to step.
@@ -189,11 +195,34 @@ impl MpmWorld {
     }
 
     /// Steps every material body from the frame before into `frame`.
-    /// `before` and `now` are the bodies at those frames.
-    pub fn step(&self, state: &mut [MpmFrame], before: &FrameState, now: &FrameState, frame: i32) {
+    /// `before` and `now` are the bodies at those frames, `movers` the
+    /// dynamic ones as the solver left them. Returns how far the material
+    /// pushed them, to be done in order.
+    pub fn step(
+        &self,
+        state: &mut [MpmFrame],
+        (before, now): (&FrameState, &FrameState),
+        mut movers: Vec<Mover>,
+        frame: i32,
+    ) -> Vec<Pushed> {
+        let mut pushes = Vec::new();
+        // The next material meets the bodies where this one left them.
+        let mut now = std::borrow::Cow::Borrowed(now);
         for (run, points) in self.runs.iter().zip(state.iter_mut()) {
-            self.step_run(run, points, before, now, frame);
+            let mut carried = self.carry(run, points, (before, &now), &movers);
+            self.step_run(run, points, (before, &now), frame, &mut carried);
+            let pushed = self.pushes(&carried, &movers);
+            if !pushed.is_empty() {
+                couple::move_on(&pushed, &mut movers, now.to_mut());
+                pushes.extend(pushed);
+            }
         }
+        pushes
+    }
+
+    /// Whether any material pushes bodies.
+    pub fn pushes_bodies(&self) -> bool {
+        (self.runs.iter()).any(|r| r.desc.push_bodies && r.desc.collide)
     }
 
     /// Substeps for this frame: fixed, or from the CFL number, the
@@ -230,17 +259,21 @@ impl MpmWorld {
         &self,
         run: &MpmRun,
         points: &mut MpmFrame,
-        before: &FrameState,
-        now: &FrameState,
+        (before, now): (&FrameState, &FrameState),
         frame: i32,
+        carried: &mut [Carried],
     ) {
         #[cfg(feature = "gpu")]
-        if self.step_on_gpu(run, points, before, now) {
+        if carried.is_empty() && self.step_on_gpu(run, points, before, now) {
             return;
         }
         let d = &run.desc;
         let gravity = self.gravity * d.gravity_scale;
-        let substeps = self.substeps(run, points, gravity);
+        let mut substeps = self.substeps(run, points, gravity);
+        if d.substeps == 0 && !carried.is_empty() {
+            let calm = (self.frame_seconds / couple::LONGEST_STEP).ceil() as u32;
+            substeps = substeps.max(calm).min(MAX_MPM_SUBSTEPS);
+        }
         let dt = self.frame_seconds / substeps as f32;
         let mls = d.solver == MpmSolver::Mls;
         let mut s = State::from_frame(points, &run.law, mls);
@@ -256,6 +289,7 @@ impl MpmWorld {
             if d.collide {
                 self.pose_colliders(before, now, t, &mut posed);
             }
+            let own = self.pose_carried(carried, before, t, &mut posed);
             grid.follow(&mut s.x, &mut s.v);
             if let MpmSolver::PositionBased { iterations } = d.solver {
                 let walls = Walls {
@@ -263,22 +297,40 @@ impl MpmWorld {
                     posed: &posed,
                     colliders: &self.colliders,
                 };
+                // A node's mass there is how full its cell is.
+                let kilos = d.density * d.cell_size.powi(3);
                 pb_substep(
                     (&mut grid, &mut reached),
                     run,
                     &mut s,
                     iterations,
-                    dt,
-                    gravity * dt,
+                    (dt, gravity * dt),
                     &walls,
+                    |grid, reached| {
+                        self.meet(
+                            (grid, reached),
+                            carried,
+                            (&own, &posed),
+                            (d.friction, dt),
+                            kilos,
+                        );
+                    },
                 );
             } else {
                 grid.clear_around(&s.x, &mut reached);
                 grid.scatter(run, &s, dt);
                 grid.update(&reached, gravity * dt, d.friction, &posed, &self.colliders);
+                self.meet(
+                    (&mut grid, &reached),
+                    carried,
+                    (&own, &posed),
+                    (d.friction, dt),
+                    1.0,
+                );
                 grid.gather(run, &mut s, dt);
             }
             self.keep_out_of_bodies(run, &mut s, &posed);
+            self.move_carried(run, &mut s, carried, &own, dt);
             grid.keep_inside(&mut s.x);
             advance_rest(run, &s, points, dt);
         }
@@ -328,29 +380,33 @@ impl MpmWorld {
         }
     }
 
+    /// The nearest place on the surface of `p` and its normal there, when
+    /// `x` is inside it.
+    fn way_out(&self, run: &MpmRun, x: Vector, p: &Posed) -> Option<(Vector, Vector)> {
+        if !p.aabb.contains_local_point(x) {
+            return None;
+        }
+        let collider = &self.colliders[p.collider];
+        let proj = collider.shape.project_point(&p.pose, x, false);
+        if !proj.is_inside {
+            return None;
+        }
+        let out = proj.point - x;
+        let depth = out.length();
+        // Behind a surface collider only its contact band counts.
+        let too_deep = collider.thin && depth > THIN_DEPTH_CELLS * run.desc.cell_size;
+        (depth > TINY && !too_deep).then(|| (proj.point, out / depth))
+    }
+
     /// Puts points that ended up inside a body back on its surface, without
     /// velocity into it.
     fn keep_out_of_bodies(&self, run: &MpmRun, s: &mut State, posed: &[Posed]) {
         for i in 0..s.x.len() {
             for p in posed {
-                if !p.aabb.contains_local_point(s.x[i]) {
-                    continue;
+                if let Some((point, normal)) = self.way_out(run, s.x[i], p) {
+                    s.x[i] = point;
+                    s.v[i] = coulomb(s.v[i], p.velocity_at(point), normal, run.desc.friction);
                 }
-                let collider = &self.colliders[p.collider];
-                let proj = collider.shape.project_point(&p.pose, s.x[i], false);
-                if !proj.is_inside {
-                    continue;
-                }
-                let out = proj.point - s.x[i];
-                let depth = out.length();
-                // Behind a surface collider only its contact band counts.
-                let too_deep = collider.thin && depth > THIN_DEPTH_CELLS * run.desc.cell_size;
-                if depth <= TINY || too_deep {
-                    continue;
-                }
-                let normal = out / depth;
-                s.x[i] = proj.point;
-                s.v[i] = coulomb(s.v[i], p.velocity_at(proj.point), normal, run.desc.friction);
             }
         }
     }
@@ -484,6 +540,12 @@ impl Reached {
                 self.rows[row] |= self.rows[row - 2 * ny];
             }
         }
+    }
+
+    /// Whether node `i` of row `row` is reached (or shares a block with
+    /// one that is).
+    fn has(&self, row: usize, i: usize) -> bool {
+        self.rows[row] >> (i / self.block) & 1 == 1
     }
 
     /// The reached nodes of row `row`, as runs of one or more blocks.
@@ -941,9 +1003,9 @@ fn pb_substep(
     run: &MpmRun,
     s: &mut State,
     iterations: u32,
-    dt: f32,
-    dv: Vector,
+    (dt, dv): (f32, Vector),
     walls: &Walls,
+    mut meet: impl FnMut(&mut Grid, &Reached),
 ) {
     let law = &run.law;
     let k = Constants::new(law, run.desc.density, dt, run.desc.cell_size);
@@ -972,6 +1034,7 @@ fn pb_substep(
             walls.posed,
             walls.colliders,
         );
+        meet(grid, reached);
         let g = &*grid;
         (&s.x[..], &mut s.v[..], &mut s.c[..], &mut s.plastic[..])
             .into_par_iter()

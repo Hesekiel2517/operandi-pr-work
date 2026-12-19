@@ -99,3 +99,43 @@ fn growing_sand_falls_to_a_ground_far_below() {
     let low = lowest_grain(-5.0, 1.2, 40, true);
     assert!(low > -5.05 && low < -4.9, "on the ground: {low}");
 }
+
+/// How high a 0.3 m wooden box dropped on a block of sand lies after 40
+/// frames.
+fn box_on_sand(push: bool) -> f64 {
+    let mut e = Editor::default();
+    add_ground(&mut e, 0.0);
+    let mut cube = |size: DVec3, y: f64| {
+        e.dispatch(Command::NewMesh).unwrap();
+        let item = e.scene.active_mut().unwrap();
+        item.mesh = cube_geometry(DVec3::ZERO, size).unwrap().into();
+        item.transform.translation = dvec3(0., y, 0.);
+        item.id
+    };
+    let sand = cube(dvec3(0.8, 0.4, 0.8), 0.2);
+    let wood = cube(DVec3::splat(0.3), 0.65);
+    for line in [
+        format!("operandi.physics.continuum.make item:{sand} type:sand"),
+        format!("operandi.physics.continuum.set item:{sand} attr:pushBodies value:{push}"),
+        format!("operandi.physics.makeDynamic item:{wood}"),
+        "operandi.physics.simulate frame:40".into(),
+    ] {
+        ok(&mut e, &line);
+    }
+    let t = e.scene.time.rate.tick_of(40);
+    e.set_current_time(t, false).unwrap();
+    let scene = e.evaluated(Purpose::Final);
+    scene
+        .world_matrix(wood)
+        .unwrap()
+        .transform_point3(DVec3::ZERO)
+        .y
+}
+
+#[test]
+fn a_box_lands_on_sand_that_pushes_bodies() {
+    let on = box_on_sand(true);
+    assert!((0.25..0.6).contains(&on), "held by the sand: {on}");
+    let off = box_on_sand(false);
+    assert!(off < 0.2, "through it to the ground: {off}");
+}

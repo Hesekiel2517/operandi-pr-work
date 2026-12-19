@@ -196,6 +196,7 @@ fn mpm_desc(
     d.open_sides = [c.grow; 6];
     d.gravity_scale = c.gravity_scale as f32;
     d.collide = c.collide;
+    d.push_bodies = c.push_bodies;
     d.friction = c.friction as f32;
     d.solver = match c.method {
         ContinuumMethod::Mls => op::MpmSolver::Mls,

@@ -77,6 +77,11 @@ fn simulated(kind: &str) -> (Editor, u64) {
             "operandi.physics.continuum.set item:{block} attr:domain value:[-0.6,0,-0.6,0.6,1.4,0.6]"
         ),
     );
+    // Pushing bodies would need a newer file.
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.set item:{block} attr:pushBodies value:off"),
+    );
     ok(&mut e, "operandi.physics.simulate frame:12");
     (e, block)
 }
@@ -368,6 +373,7 @@ fn a_position_based_sand_block_falls_saves_and_undoes() {
         ),
     );
     let set = |what: &str| format!("operandi.physics.continuum.set item:{block} {what}");
+    ok(&mut e, &set("attr:pushBodies value:off"));
     ok(&mut e, &set("attr:method value:positionBased"));
     ok(&mut e, &set("attr:iterations value:6"));
     assert!(err(&mut e, &set("attr:iterations value:0")).contains("between 1 and 64"));

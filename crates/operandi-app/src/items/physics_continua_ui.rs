@@ -19,6 +19,7 @@ use operandi_core::physics_continua_commands::ContinuumCommand;
 pub(crate) const MATERIAL_TAB: &str = "Material Body";
 
 const COLLIDE_OFF: &str = "Switch Collide on first";
+const LIQUID_DOESNT_PUSH: &str = "Liquid (FLIP) doesn't push bodies yet";
 const NOT_SAND: &str = "Only sand and soil pile at an angle";
 const NOT_SOIL: &str = "Only soil holds together";
 const NOT_SOLID: &str = "Liquids have no stiffness";
@@ -472,7 +473,20 @@ fn behaviour_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
     let flip = next.kind.is_flip();
     let mpm = !flip;
     crate::option_row::check(ui, "Collide", &mut next.collide)
-        .on_hover_text("Bodies push the material aside (one way: it doesn't push them)");
+        .on_hover_text("Bodies push the material aside");
+    ui.gated_ui(
+        (!next.collide || flip).then_some(if flip {
+            LIQUID_DOESNT_PUSH
+        } else {
+            COLLIDE_OFF
+        }),
+        |ui| {
+            crate::option_row::check(ui, "Push Bodies", &mut next.push_bodies).on_hover_text(
+                "The material pushes the Dynamic bodies it touches: they land on it, \
+                 are carried along or buried",
+            );
+        },
+    );
     ui.gated_ui(
         (!next.collide || flip).then_some(if flip { NOT_LIQUID } else { COLLIDE_OFF }),
         |ui| {
@@ -603,6 +617,7 @@ pub(crate) fn continuum_change(
             .then_some(ContinuumEdit::DomainMargin(new.domain_margin)),
         (old.grow != new.grow).then_some(ContinuumEdit::Grow(new.grow)),
         (old.collide != new.collide).then_some(ContinuumEdit::Collide(new.collide)),
+        (old.push_bodies != new.push_bodies).then_some(ContinuumEdit::PushBodies(new.push_bodies)),
         (old.friction != new.friction).then_some(ContinuumEdit::Friction(new.friction)),
         (old.friction_angle != new.friction_angle)
             .then_some(ContinuumEdit::FrictionAngle(new.friction_angle)),
