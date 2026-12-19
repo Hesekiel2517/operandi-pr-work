@@ -203,17 +203,18 @@ function initial() {
 
 let S = initial();
 const undo = [], redo = [];
-let ui = { ctx: null, ctxHit: false, lasso: null, menu: null, drag: null, cmd: '', msg: '', err: false, hoverWire: -1, box: null, pointer: [0, 0] };
+let ui = { hot: null, ctx: null, ctxHit: false, lasso: null, menu: null, drag: null, cmd: '', msg: '', err: false, hoverWire: -1, box: null, pointer: [0, 0] };
 
 function snapshot() { return JSON.stringify({ stacks: S.stacks, rig: S.rig }); }
 function commit(label, cmd, msg) {
   // Every gesture is one undo step (NG-141).
   undo.push(ui.before); redo.length = 0; ui.before = null;
+  S.selWire = null;
   say(cmd, msg || label);
 }
 function begin() { ui.before = snapshot(); }
 function say(cmd, msg, err) { ui.cmd = cmd || ''; ui.msg = msg || ''; ui.err = !!err; }
-function restore(text) { const o = JSON.parse(text); S.stacks = o.stacks; S.rig = o.rig; }
+function restore(text) { const o = JSON.parse(text); S.stacks = o.stacks; S.rig = o.rig; S.selWire = null; ui.hot = null; }
 
 // ---------- Stack logic ----------
 function isRig() { return S.active.startsWith('rig:'); }
@@ -437,8 +438,11 @@ function drawStack(container, st, m) {
   st.wires.forEach((x, i) => {
     const [x1, y1] = portPos(st, x.from[0], x.from[1], 'out'); const [x2, y2] = portPos(st, x.to[0], x.to[1], 'in');
     const ty = portType(st, x.from[0], x.from[1], 'out');
-    const chainW = ty === 'mesh' && x.to[1] === 'mesh', hot = mine && ui.hoverWire === i;
-    svg.append(svgEl('path', { d: wirePath(x1, y1, x2, y2), stroke: hot ? '#f2a33a' : T[ty][0], 'stroke-width': hot ? 4 : chainW ? 2.6 : 1.8, fill: 'none', opacity: chainW || hot ? 1 : 0.85 }));
+    const chainW = ty === 'mesh' && x.to[1] === 'mesh', drop = mine && ui.hoverWire === i;
+    // A link lights up under the pointer and stays orange once clicked (S12).
+    const picked = S.selWire && S.selWire.m === m && S.selWire.i === i, over = ui.hot && ui.hot.m === m && ui.hot.i === i;
+    if (picked) svg.append(svgEl('path', { d: wirePath(x1, y1, x2, y2), stroke: 'rgba(242,163,58,.35)', 'stroke-width': 9, fill: 'none' }));
+    svg.append(svgEl('path', { d: wirePath(x1, y1, x2, y2), stroke: drop || picked ? '#f2a33a' : over ? '#ffe7bf' : T[ty][0], 'stroke-width': drop ? 4 : picked || over ? 3.4 : chainW ? 2.6 : 1.8, fill: 'none', opacity: chainW || drop || picked || over ? 1 : 0.85 }));
   });
   if (mine && ui.drag && ui.drag.kind === 'wire') {
     const d = ui.drag; const [px, py] = d.at;
@@ -478,14 +482,16 @@ function drawStack(container, st, m) {
 }
 function canvasEvents(canvas) {
   canvas.addEventListener('mousedown', bgDown);
-  canvas.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    if (cur()) openMenu(e.clientX, e.clientY, null);
-    else { say('', 'Right-click inside an open stack to add to it. (Adding rig nodes is the rig mockup’s Add menu.)'); render(); }
-  });
+  // The Add menu opens when the right button comes up without moving (S13).
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('wheel', wheel, { passive: false });
   canvas.addEventListener('keydown', keyDown);
-  canvas.addEventListener('mousemove', (e) => { ui.pointer = [e.clientX, e.clientY]; });
+  canvas.addEventListener('mousemove', (e) => {
+    ui.pointer = [e.clientX, e.clientY];
+    if (ui.drag) return;
+    const hw = wireAt(e.clientX, e.clientY);
+    if ((hw && hw.m + ':' + hw.i) !== (ui.hot && ui.hot.m + ':' + ui.hot.i)) { ui.hot = hw; render(); }
+  });
 }
 function renderStack(canvas) {
   const st = cur(); const v = st.view;
@@ -493,7 +499,7 @@ function renderStack(canvas) {
   drawStack(layer, st, curMesh());
   canvas.append(layer);
   minimap(canvas, st, st.nodes.map((n) => { const g = geo(n); return { x: n.x, y: n.y, w: g.w, h: g.h, sel: S.selected.includes(n.key) }; }));
-  canvas.append(h('div', { cls: 'help' }, 'Right-click empty space or press ', h('kbd', {}, 'Tab'), ' to add. Drag nodes anywhere: only the orange mesh wires set the order (numbers). Drop a step on a chain wire to move it there. Drag from a port to wire; let a wire go on empty space to add something there. ', h('kbd', {}, 'Delete'), ' removes the selection, ', h('kbd', {}, '⌘Z'), ' undoes. Middle-drag or ', h('kbd', {}, 'Alt'), '+drag pans, the wheel zooms.'));
+  canvas.append(h('div', { cls: 'help' }, 'Right-click (or ', h('kbd', {}, 'Tab'), ') to add where you clicked; right-click a link, or select it and press Tab, to add into it. Right-drag pans. Drag nodes anywhere: only the orange mesh wires set the order (numbers). Drop a step on a chain wire to move it there. Drag from a port to wire; let a wire go on empty space to add something there. ', h('kbd', {}, 'Delete'), ' removes the selection, ', h('kbd', {}, '⌘Z'), ' undoes. Middle-drag or ', h('kbd', {}, 'Alt'), '+drag pans, the wheel zooms.'));
   canvasEvents(canvas);
 }
 // Port dots: coloured by type, or by direction (in / out), a preference.
@@ -672,7 +678,11 @@ function pick(e) {
   let cmd = 'graph.add level:' + lvl() + ' kind:' + e.id + ' at:' + Math.round(x) + ',' + Math.round(y);
   let msg = 'Added ' + n.label + ' where the menu opened.';
   const F = M.from;
-  if (F) {
+  if (F && F.wire) {
+    const shifted = insertOnWire(st, F.wire.i, n);
+    cmd += ' into:' + F.wire.i;
+    msg = 'Added ' + n.label + ' into the link' + (shifted ? '; ' + shifted + ' nodes after it moved along to make room' : '') + ' (S12). One undo step.';
+  } else if (F) {
     const err = F.side === 'out' ? connect(st, [F.key, F.port], [n.key, firstIn(n, F.type)]) : connect(st, [n.key, firstOut(n, F.type)], [F.key, F.port]);
     if (e.kind === 'step' && F.type === 'mesh' && F.side === 'out') { cmd += ' after:' + F.key; msg = 'Added ' + n.label + ' right after ' + node(st, F.key).label + ' in the chain (S4).'; }
     else if (e.kind === 'step' && F.type === 'mesh') { msg = 'Added ' + n.label + ' right before ' + node(st, F.key).label + '.'; }
@@ -696,6 +706,7 @@ function isDouble(key) { const t = Date.now(); const yes = lastPress.key === key
 function focusStack(m) { ui.ctxHit = true; if (isRig() && ui.ctx !== m) { ui.ctx = m; S.selected = []; } }
 function nodeDown(e, n, m) {
   focusStack(m);
+  if (e.button === 2) { const g = gr(); e.stopPropagation(); e.preventDefault(); ui.drag = { kind: 'rpan', sx: e.clientX, sy: e.clientY, ox: g.view.x, oy: g.view.y, moved: false, onNode: true }; return; }
   e.stopPropagation(); if (e.button !== 0) return;
   ui.menu = null;
   if (isDouble(n.key) && n.kind === 'link') { openStackTab(n.mesh, 'Double-click a linked mesh: its own stack opens in a tab (S8).'); render(); return; }
@@ -735,8 +746,15 @@ function bgDown(e) {
   ui.ctxHit = false;
   const g = gr();
   if (pan) { e.preventDefault(); ui.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: g.view.x, oy: g.view.y }; return; }
+  const hw = wireAt(e.clientX, e.clientY);
+  if (hw) focusStack(hw.m);
+  // Right button: a drag pans the view, a click opens the Add menu on mouse up (S13).
+  if (e.button === 2) { e.preventDefault(); ui.drag = { kind: 'rpan', sx: e.clientX, sy: e.clientY, ox: g.view.x, oy: g.view.y, moved: false, wire: hw }; return; }
   const st = cur();
-  if (!st) { render(); return; }
+  if (!st) { S.selWire = null; render(); return; }
+  // Left click on a link selects it (S12).
+  if (e.button === 0 && hw) { S.selWire = hw; S.selected = []; const x = S.stacks[hw.m].wires[hw.i]; say('', 'Link selected: ' + node(S.stacks[hw.m], x.from[0]).label + ' → ' + node(S.stacks[hw.m], x.to[0]).label + '. Tab or right-click adds a node in it.'); render(); return; }
+  S.selWire = null;
   if (e.button === 0) {
     const p = toPage(st, e.clientX, e.clientY);
     // A left-drag on empty space draws a box or a lasso (a preference, S10).
@@ -744,6 +762,65 @@ function bgDown(e) {
     else { ui.box = [p, p]; ui.drag = { kind: 'box', add: e.shiftKey }; }
     if (!e.shiftKey) S.selected = []; render();
   }
+}
+// ---------- Links: hover, select, insert (S12) ----------
+const LINK_HIT = 8; // screen pixels from a link that still count as on it
+function nearAny(st, px, py) {
+  let best = -1, bd = LINK_HIT / space(st).z;
+  st.wires.forEach((x, i) => {
+    const [x1, y1] = portPos(st, x.from[0], x.from[1], 'out'), [x2, y2] = portPos(st, x.to[0], x.to[1], 'in');
+    const c = ctrl(x1, y1, x2, y2);
+    for (let t = 0; t <= 1; t += 0.02) {
+      const u = 1 - t;
+      const bx = u * u * u * x1 + 3 * u * u * t * c[0] + 3 * u * t * t * c[2] + t * t * t * x2;
+      const by = u * u * u * y1 + 3 * u * u * t * c[1] + 3 * u * t * t * c[3] + t * t * t * y2;
+      const d = Math.hypot(bx - px, by - py); if (d < bd) { bd = d; best = i; }
+    }
+  });
+  return best;
+}
+// The link under the pointer: in the stack tab, or in any unfolded stack on a rig page.
+function wireAt(cx, cy) {
+  const ms = isRig() ? Object.keys(S.rig.open).filter((k) => S.rig.open[k]) : [curMesh()];
+  for (const m of ms) {
+    const st = S.stacks[m]; if (!st) continue;
+    const [px, py] = toPage(st, cx, cy); const i = nearAny(st, px, py);
+    if (i >= 0) return { m, i };
+  }
+  return null;
+}
+// Right-click (mouse up) or Tab: the Add menu, on empty space or into a link.
+function addMenuAt(cx, cy, wire) {
+  if (!wire) {
+    if (!cur()) { say('', 'Right-click inside an unfolded stack to add to it. (Adding rig nodes is the rig mockup’s Add menu.)'); render(); return; }
+    openMenu(cx, cy, null); return;
+  }
+  focusStack(wire.m); S.selWire = wire;
+  const st = S.stacks[wire.m], x = st.wires[wire.i], ty = portType(st, x.from[0], x.from[1], 'out');
+  if (ty === 'mesh' && x.to[1] !== 'mesh') { say('', 'This link brings another mesh into ' + node(st, x.to[0]).label + '’s ' + x.to[1] + ': nothing goes between them.', true); render(); return; }
+  const hint = 'Goes between ' + node(st, x.from[0]).label + ' and ' + node(st, x.to[0]).label + '.';
+  openMenu(cx, cy, { wire, filter: ty, hint });
+}
+// Put n into link wi, then make room: nodes from the link's end onwards
+// move along the flow when the gap is too small.
+function insertOnWire(st, wi, n) {
+  const x = st.wires[wi], ty = portType(st, x.from[0], x.from[1], 'out');
+  const A = node(st, x.from[0]), B = node(st, x.to[0]);
+  if (ty === 'mesh') chainBefore(st, n.key, B.key); else spliceRow(st, n.key, wi, ty);
+  const { V } = vset(), gap = S.prefs.safe;
+  const al = (q) => V ? q.y : q.x, setAl = (q, v) => { if (V) q.y = v; else q.x = v; };
+  const len = (q) => V ? geo(q).h : geo(q).w, wid = (q) => V ? geo(q).w : geo(q).h;
+  const ac = (q) => V ? q.x : q.y, setAc = (q, v) => { if (V) q.x = v; else q.y = v; };
+  setAc(n, Math.round(ac(B) + (wid(B) - wid(n)) / 2));
+  const aEnd = al(A) + len(A);
+  if (al(B) < aEnd) { setAl(n, Math.round(aEnd + gap)); return 0; } // a link running backwards: no room to make
+  const room = al(B) - aEnd;
+  if (room >= len(n) + 2 * gap) { setAl(n, Math.round(aEnd + (room - len(n)) / 2)); return 0; }
+  setAl(n, Math.round(aEnd + gap));
+  const need = Math.round(al(n) + len(n) + gap - al(B)), from = al(B) - 1;
+  let moved = 0;
+  for (const q of st.nodes) if (q !== n && q !== A && al(q) >= from) { setAl(q, al(q) + need); moved++; }
+  return moved;
 }
 function nearWire(st, px, py, skip, type) {
   let best = -1, bd = 14 / space(st).z;
@@ -766,6 +843,7 @@ function rowType(n) { return n.kind === 'step' ? 'mesh' : n.kind === 'sel' ? 'se
 window.addEventListener('mousemove', (e) => {
   const d = ui.drag; if (!d) return;
   if (d.kind === 'mini') { d.go(e); return; }
+  if (d.kind === 'rpan') { if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 4) d.moved = true; if (d.moved) { const g = gr(); g.view.x = d.ox + e.clientX - d.sx; g.view.y = d.oy + e.clientY - d.sy; render(); } return; }
   if (d.kind === 'pan') { const st = gr(); st.view.x = d.ox + e.clientX - d.sx; st.view.y = d.oy + e.clientY - d.sy; render(); return; }
   if (d.kind === 'rig') { setRigPos(d.k, Math.round(d.ox + (e.clientX - d.sx) / d.z), Math.round(d.oy + (e.clientY - d.sy) / d.z)); d.moved = true; render(); return; }
   const st = cur(); if (!st) return;
@@ -784,6 +862,7 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('mouseup', (e) => {
   const d = ui.drag; if (!d) return; ui.drag = null;
   if (d.kind === 'pan' || d.kind === 'mini') return;
+  if (d.kind === 'rpan') { if (!d.moved && !d.onNode) addMenuAt(e.clientX, e.clientY, d.wire); return; }
   if (d.kind === 'rig') { if (d.moved) commit('Move', 'graph.place level:rig page:rig/Workspace nodes:{' + d.k + '}', 'Moved (layout, one undo step).'); else ui.before = null; render(); return; }
   const st = cur();
   if (d.kind === 'lasso') {
@@ -848,7 +927,7 @@ function wheel(e) {
 function keyDown(e) {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); act('selectAll'); return; }
   if (e.key === 'f' && !e.metaKey && !e.ctrlKey) { act(S.selected.length ? 'frameSel' : 'frameAll'); return; }
-  if (e.key === 'Tab') { e.preventDefault(); const [cx, cy] = ui.pointer; openMenu(cx || 400, cy || 300, null); return; }
+  if (e.key === 'Tab') { e.preventDefault(); const [cx, cy] = ui.pointer; addMenuAt(cx || 400, cy || 300, S.selWire); return; }
   if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelected(); e.preventDefault(); }
 }
 function deleteSelected() {
@@ -1180,7 +1259,7 @@ const NOTES = [
   ['S1a Follow selection.', false, 'With 📌 on, one stack tab follows the selection: it shows the stack of whichever mesh is selected. ⇱ on it keeps that stack in a tab of its own; double-clicking a mesh or a linked mesh also opens a tab of its own. Turning 📌 off removes the following tab. (Sylvain, 2026-12-19.)'],
   ['S2 Free layout.', false, 'Every node on a stack level can be moved anywhere, Base Mesh and Result included. Places are saved with the stack, and a move is one undo step, as on the rig (NG-141). (Sylvain, 2026-12-19.)'],
   ['S3 Order from wires only.', false, 'The stack order is the chain of mesh wires from Base Mesh to Result, and nothing else: moving a node never reorders. The number on each step is its place; the Mesh Stack list follows.'],
-  ['S4 One Add menu.', false, 'Right-click empty space or Tab opens the Add menu at once, search first: Recent, Mesh Operations by folder, Selections, Falloffs, Linked meshes. The node appears at the pointer. A step added from empty space stays unplugged until you wire it (Sylvain, 2026-12-19). From a wire let go on empty space, the menu shows what fits that port and wires the new node in: a step right after (from an output) or right before (from an input).'],
+  ['S4 One Add menu.', false, 'Right-click (on mouse up) or Tab opens the Add menu at once, search first: Recent, Mesh Operations by folder, Selections, Falloffs, Linked meshes. On empty space the node appears where you clicked, not wired to anything (a step stays unplugged). From a wire let go on empty space, the menu shows what fits that port and wires the new node in. (Sylvain, 2026-12-19.)'],
   ['S5 Drop on a wire.', false, 'Drag a step onto a chain wire and let go: it moves to that place in the stack. A selection or falloff node dropped on a wire of its type joins that chain there.'],
   ['S6 Unplugged steps.', false, 'A step can sit off the chain: it keeps its settings, is not evaluated, shows “–” instead of a number and sits under “Unplugged” in the Mesh Stack list. Pulling a step’s chain input unplugs it (its neighbours join) and the wire follows the pointer: let go on a step’s or Base Mesh’s output to plug it in right after it. Wiring a chain step’s output into an unplugged step plugs that step in after it. Selection, falloff and item wires lift off as before. (Sylvain, 2026-12-19.)'],
   ['S7 Delete.', false, 'Deleting a step joins the steps on either side; deleting a selection or falloff node joins the rows around it. Base Mesh and Result can’t be deleted.'],
@@ -1188,6 +1267,8 @@ const NOTES = [
   ['S9 A stack unfolds on the rig.', false, 'On a rig page, a mesh with a Mesh Stack is a node carrying its stack. ▸ unfolds it in place, in a frame you edit exactly like its tab: add, wire, move, delete, arrange its picked nodes. Clicking inside a frame makes that stack the one being edited (the breadcrumb says so). ▾ folds it back into the node. A mesh read by another stack is wired into the linked-mesh node that reads it, so several stacks show together. Double-click a mesh node or a frame title to open the stack in its tab. (Sylvain, 2026-12-19: unfoldable and editable.)'],
   ['S10 One toolbar for every domain.', false, 'Above the tabs, one toolbar holds every display control of the workspace as switch bars and icon buttons, the same for every domain and tab (the rig pages lose their own toolbar): undo/redo; Flow (→, ↓ or the domain default) and the domain default; Nodes Compact/Expanded; port Sides; Dots by type or direction; Select box or lasso; Show values, nodegraph port links, minimap; Arrange, safe zone, pin; frame all, frame selected, zoom; Follow selection. It always shows the active tab’s settings. Flow and Nodes belong to each graph (saved, one undo step); Show values is per graph; the rest are preferences. When the panel is too narrow, the least used groups fold into a ⋯ button at the end, in this order: Sides, Dots, Select, Arrange and safe zone, view toggles and framing, Nodes, Flow; undo/redo and Follow selection never fold. (Sylvain, 2026-12-19.)'],
   ['S11 One panel, several windows.', false, 'Every domain lives in one kind of panel, the node graph (today’s Schematic), with its tabs, toolbar and Follow selection. You can open more than one (graph.newWindow) and dock each where you like, for example one beside the Mesh Stack list following the selection. (Sylvain, 2026-12-19.)'],
+  ['S12 Links.', false, 'A link lights up while the pointer is over it, and clicking it selects it (orange). Right-clicking a link, or Tab with a link selected, opens the Add menu filtered to what fits that link; the new node goes between the link’s two nodes. If there isn’t room, the nodes from the link’s end onwards move along the flow to make it. A link bringing another mesh into Merge or Boolean takes nothing between. (Sylvain, 2026-12-19.)'],
+  ['S13 Right mouse button.', false, 'A right click (released without moving) opens the Add menu where you clicked; a right-drag pans the whole graph, like Alt-drag or middle-drag. A right-drag never opens the menu. (Sylvain, 2026-12-19.)'],
 ];
 
 render();
