@@ -228,7 +228,7 @@ fn write_block(out: &mut Vec<u8>, key: u64, sim: &Simulation) -> Result<()> {
     for (&frame, snapshot) in &sim.cache.checkpoints {
         let mut raw = Vec::with_capacity(snapshot.len() + 4);
         put_i32(&mut raw, frame);
-        raw.extend_from_slice(snapshot);
+        raw.extend_from_slice(&snapshot.read()?);
         put_chunk(out, TAG_CHECKPOINT, &raw)?;
     }
     Ok(())

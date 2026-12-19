@@ -7,11 +7,17 @@
 //! time someone asks for them. A million particles are about 70 MB a
 //! frame, so without this a few hundred frames filled the memory.
 //!
+//! Checkpoints count toward the same budget and leave memory before any
+//! frame does: they are only read to resume. One of a world with a big
+//! mesh collider is as large as that mesh every time, so the biggest are
+//! also written less often.
+//!
 //! Ported from aisPhysics (`cache.py`, SimCache) under the MIT licence;
 //! its copyright and permission notice is in
 //! LICENSES/MIT-aisPhysics.txt (see also NOTICE and docs/DEPENDENCIES.md).
 //! The budget and the spill file are Operandi's own.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -35,6 +41,10 @@ const SMALL_FRAME: usize = 64 << 10;
 /// The frames read last always stay in memory: stepping reads the frame
 /// before, and the window shows one.
 const KEPT_FRAMES: usize = 2;
+/// Checkpoints may take this much per `checkpoint_interval` frames, or
+/// as much as those frames' points, cloth and voxels when that is more;
+/// bigger ones are written less often (`SimCache::checkpoint_due`).
+pub(crate) const CHECKPOINT_ROOM: usize = 32 << 20;
 
 /// Counts reads of frames, so the least recently read one is known.
 static CLOCK: AtomicU64 = AtomicU64::new(1);
@@ -267,12 +277,83 @@ impl std::fmt::Debug for CachedFrame {
     }
 }
 
+/// A solver snapshot in the cache.
+#[derive(Clone)]
+pub(crate) enum Checkpoint {
+    /// In memory.
+    Held(Vec<u8>),
+    /// In the spill file.
+    Spilled(Arc<Extent>),
+}
+
+impl Checkpoint {
+    /// How many bytes the snapshot is.
+    pub fn len(&self) -> usize {
+        match self {
+            Checkpoint::Held(bytes) => bytes.len(),
+            Checkpoint::Spilled(extent) => extent.len() as usize,
+        }
+    }
+
+    /// The snapshot, read back from the spill file when it isn't in
+    /// memory (it doesn't come back in: a resume reads it once). A
+    /// failed read marks the file (`SimCache::read_error`).
+    pub fn read(&self) -> std::io::Result<Cow<'_, [u8]>> {
+        match self {
+            Checkpoint::Held(bytes) => Ok(Cow::Borrowed(bytes)),
+            Checkpoint::Spilled(extent) => extent.read().map(Cow::Owned),
+        }
+    }
+
+    /// How many bytes it holds in memory now.
+    fn in_memory(&self) -> usize {
+        match self {
+            Checkpoint::Held(bytes) => bytes.len(),
+            Checkpoint::Spilled(_) => 0,
+        }
+    }
+
+    /// Writes it to `spill` and lets go of the memory. On a failed
+    /// write it stays as it is.
+    fn evict(&mut self, spill: &Arc<SpillFile>) -> std::io::Result<()> {
+        if let Checkpoint::Held(bytes) = self {
+            *self = Checkpoint::Spilled(Arc::new(spill.write(bytes)?));
+        }
+        Ok(())
+    }
+}
+
+impl From<Vec<u8>> for Checkpoint {
+    fn from(bytes: Vec<u8>) -> Self {
+        Checkpoint::Held(bytes)
+    }
+}
+
+impl PartialEq for Checkpoint {
+    fn eq(&self, other: &Self) -> bool {
+        match (self.read(), other.read()) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl std::fmt::Debug for Checkpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Checkpoint")
+            .field("len", &self.len())
+            .field("in_memory", &matches!(self, Checkpoint::Held(_)))
+            .finish()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct SimCache {
     pub frames: BTreeMap<i32, CachedFrame>,
     /// Solver snapshots, each taken at the end of its frame.
-    pub checkpoints: BTreeMap<i32, Vec<u8>>,
-    /// How many bytes of big lists the frames may hold in memory.
+    pub checkpoints: BTreeMap<i32, Checkpoint>,
+    /// How many bytes the frames' big lists and the checkpoints may
+    /// hold in memory.
     budget: u64,
     /// Made the first time a frame has to leave memory.
     spill: Option<Arc<SpillFile>>,
@@ -301,7 +382,7 @@ pub struct CacheMemory {
     pub on_disk: u64,
     /// Bytes of solver checkpoints in memory.
     pub checkpoints: u64,
-    /// What the frames may take in memory.
+    /// What the two together may take in memory.
     pub budget: u64,
 }
 
@@ -312,16 +393,33 @@ impl SimCache {
         self.trim();
     }
 
-    pub fn store_checkpoint(&mut self, frame: i32, snapshot: Vec<u8>) {
-        self.checkpoints.insert(frame, snapshot);
+    pub fn store_checkpoint(&mut self, frame: i32, snapshot: impl Into<Checkpoint>) {
+        self.checkpoints.insert(frame, snapshot.into());
+        self.trim();
     }
 
     /// The latest checkpoint at or before `frame`.
-    pub fn nearest_checkpoint(&self, frame: i32) -> Option<(i32, &[u8])> {
-        self.checkpoints
-            .range(..=frame)
-            .next_back()
-            .map(|(&f, s)| (f, s.as_slice()))
+    pub fn nearest_checkpoint(&self, frame: i32) -> Option<(i32, &Checkpoint)> {
+        let (&at, checkpoint) = self.checkpoints.range(..=frame).next_back()?;
+        Some((at, checkpoint))
+    }
+
+    /// Whether `frame`, just stored and `interval` frames after the last
+    /// place for a checkpoint, gets one. A snapshot bigger than
+    /// `CHECKPOINT_ROOM`, and bigger than the points, cloth and voxels of
+    /// the frames since that place, waits until as many intervals have
+    /// passed as it is times bigger. A world with a mesh collider of a
+    /// million triangles is 160 MB each time, next to frames of a few
+    /// kilobytes; a resume from further back steps more frames again
+    /// instead. The size is the checkpoint before's.
+    pub fn checkpoint_due(&self, frame: i32, interval: u32) -> bool {
+        let Some((last, snapshot)) = self.nearest_checkpoint(frame - 1) else {
+            return true;
+        };
+        let frames = self.frames.get(&frame).map_or(0, |f| f.bytes);
+        let room = (frames.saturating_mul(interval as usize)).max(CHECKPOINT_ROOM);
+        let stride = snapshot.len().div_ceil(room) as i64;
+        stride <= 1 || i64::from(frame) - i64::from(last) >= stride * i64::from(interval)
     }
 
     pub fn is_valid(&self, frame: i32) -> bool {
@@ -359,7 +457,7 @@ impl SimCache {
         CacheMemory {
             in_memory: self.frames.values().map(|f| f.in_memory() as u64).sum(),
             on_disk: self.spill.as_ref().map_or(0, |s| s.used()),
-            checkpoints: self.checkpoints.values().map(|c| c.len() as u64).sum(),
+            checkpoints: self.checkpoints_in_memory(),
             budget: self.budget,
         }
     }
@@ -375,11 +473,33 @@ impl SimCache {
         self.spill.as_ref().is_some_and(|s| s.failed())
     }
 
-    /// Brings the frames in memory back under the budget: the least
-    /// recently read ones go to the spill file. Reading frames only
-    /// brings them in, so whoever reads many calls this after.
+    fn checkpoints_in_memory(&self) -> u64 {
+        (self.checkpoints.values())
+            .map(|c| c.in_memory() as u64)
+            .sum()
+    }
+
+    /// The spill file, made now if this is the first time it is needed.
+    fn spill_file(&mut self) -> Option<Arc<SpillFile>> {
+        if let Some(spill) = &self.spill {
+            return Some(spill.clone());
+        }
+        match SpillFile::create() {
+            Ok(spill) => Some(self.spill.insert(spill).clone()),
+            Err(e) => {
+                self.spill_error = Some(e.to_string());
+                None
+            }
+        }
+    }
+
+    /// Brings what is in memory back under the budget: the checkpoints
+    /// go to the spill file first, then the least recently read frames.
+    /// Reading frames only brings them in, so whoever reads many calls
+    /// this after.
     pub fn trim(&mut self) {
-        let mut in_memory: u64 = self.frames.values().map(|f| f.in_memory() as u64).sum();
+        let frames: u64 = self.frames.values().map(|f| f.in_memory() as u64).sum();
+        let mut in_memory = frames + self.checkpoints_in_memory();
         if in_memory <= self.budget {
             return;
         }
@@ -391,19 +511,24 @@ impl SimCache {
             .collect();
         held.sort_unstable();
         held.truncate(held.len().saturating_sub(KEPT_FRAMES));
-        if held.is_empty() {
+        let big = |c: &Checkpoint| c.in_memory() >= SMALL_FRAME;
+        if held.is_empty() && !self.checkpoints.values().any(big) {
             return;
         }
-        let spill = match &self.spill {
-            Some(spill) => spill.clone(),
-            None => match SpillFile::create() {
-                Ok(spill) => self.spill.insert(spill).clone(),
-                Err(e) => {
-                    self.spill_error = Some(e.to_string());
-                    return;
-                }
-            },
+        let Some(spill) = self.spill_file() else {
+            return;
         };
+        for checkpoint in self.checkpoints.values_mut().filter(|c| big(c)) {
+            if in_memory <= self.budget {
+                break;
+            }
+            let bytes = checkpoint.in_memory() as u64;
+            if let Err(e) = checkpoint.evict(&spill) {
+                self.spill_error = Some(e.to_string());
+                return;
+            }
+            in_memory -= bytes;
+        }
         for (_, frame) in held {
             if in_memory <= self.budget {
                 break;

@@ -60,7 +60,7 @@ The Dynamics Solver tab has three parts, by what each setting reaches. A part is
 | **Start Frame**, **End Frame** | The frames it covers. **Scene Range** follows the scene's time range. |
 | **Gravity** | In m/s². |
 | **Seed** | The random numbers of particles and of how liquid, sand, snow and soil fill their meshes. |
-| **Checkpoint Every** | How often the solver keeps its full state, so a change late in the range doesn't start over from the first frame. |
+| **Checkpoint Every** | How often the solver keeps its full state, so a change late in the range doesn't start over from the first frame. With very large collision meshes that state is large too, and the solver keeps it less often. |
 
 **Rigid Bodies**: greyed without Dynamic bodies.
 
@@ -171,7 +171,7 @@ Short marks just above the cache bar show what happened at each frame: a light m
 - **Bake to Keys** turns the simulated motion of every dynamic body into position and rotation keys, as one undo step. The baked bodies become Kinematic, so they follow their keys and still push the others.
 - **Clear Cache** throws away every simulated frame.
 
-Simulated frames stay in memory up to a quarter of the computer's memory. Past that, the points, cloth and smoke of the frames you looked at longest ago move to a file in the system's temporary folder, so a long simulation of millions of points doesn't fill the memory. Going to such a frame reads it back, which takes a moment longer. The file goes away when you close the scene.
+Simulated frames stay in memory up to a quarter of the computer's memory. Past that, the solver's kept states and the points, cloth and smoke of the frames you looked at longest ago move to a file in the system's temporary folder, so a long simulation of millions of points doesn't fill the memory. Going to such a frame reads it back, which takes a moment longer. The file goes away when you close the scene.
 
 Changing a body or the solver makes the cache out of date. Changing a kinematic body's keys only makes the frames from the first changed one on out of date.
 

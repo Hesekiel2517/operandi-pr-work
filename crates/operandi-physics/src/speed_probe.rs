@@ -106,8 +106,13 @@ fn probe(label: &str, shape: &ColliderShape, method: SolverMethod) {
         worst_ms = worst_ms.max(t.elapsed().as_secs_f64() * 1000.0);
     }
     let mean_ms = started.elapsed().as_secs_f64() * 1000.0 / f64::from(PROBE_FRAMES - 1);
-    let snapshot_bytes: usize =
-        sim.cache.checkpoints.values().map(Vec::len).sum::<usize>() / sim.cache.checkpoints.len();
+    let snapshot_bytes: usize = sim
+        .cache
+        .checkpoints
+        .values()
+        .map(|c| c.len())
+        .sum::<usize>()
+        / sim.cache.checkpoints.len();
     let last = sim.frame(PROBE_FRAMES).unwrap().state;
     let asleep = last.bodies.iter().filter(|b| b.asleep).count();
     let top = last

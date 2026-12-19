@@ -1,5 +1,6 @@
 //! The spill file: where cached frames keep their points, cloth and
-//! voxels once the cache's memory budget is full (cache.rs).
+//! voxels, and checkpoints their snapshot, once the cache's memory
+//! budget is full (cache.rs).
 //!
 //! One file per simulation, in the system's temporary folder, made the
 //! first time a frame has to leave memory and removed with the
@@ -110,7 +111,7 @@ impl SpillFile {
         self.failed.load(Ordering::Relaxed)
     }
 
-    /// How many bytes of the file hold frames.
+    /// How many bytes of the file are in use.
     pub fn used(&self) -> u64 {
         let inner = self.inner();
         inner.end - inner.free.values().sum::<u64>()
@@ -146,6 +147,11 @@ impl Inner {
 }
 
 impl Extent {
+    /// How many bytes it holds.
+    pub fn len(&self) -> u64 {
+        self.len
+    }
+
     /// What was written there. A failure marks the whole file failed.
     pub fn read(&self) -> io::Result<Vec<u8>> {
         let mut bytes = vec![0; self.len as usize];

@@ -288,11 +288,7 @@ impl Simulation {
             return Ok(progress(0, 0, Outcome::Finished));
         };
         if self.cache.read_error() {
-            return Err(PhysicsError::Solver(
-                "frames of the cache couldn't be read back from its spill file; \
-                 clear the cache and simulate again"
-                    .into(),
-            ));
+            return Err(spill_lost());
         }
         let from = self.resume_solver_at(first_missing - 1)?;
         let total = u32::try_from(target - from).unwrap_or(0);
@@ -317,7 +313,10 @@ impl Simulation {
                 // A catch-up over valid frames reads each one before it.
                 self.cache.trim();
             }
-            if (frame - self.start()) % self.setup.settings.checkpoint_interval as i32 == 0 {
+            let interval = self.setup.settings.checkpoint_interval;
+            if (frame - self.start()) % interval as i32 == 0
+                && self.cache.checkpoint_due(frame, interval)
+            {
                 self.cache.store_checkpoint(frame, self.snapshot()?);
             }
             on_progress(progress(done + 1, total - done - 1, Outcome::Running));
@@ -488,15 +487,17 @@ impl Simulation {
     /// snapshot holds less) is dropped and the one before it tried; the
     /// start frame's checkpoint is always fresh from the setup, so stepping
     /// can always go on from there. The cached frames stay: stepping again
-    /// gives the same result.
+    /// gives the same result. One the spill file no longer gives back is
+    /// an error: the frames there are lost with it.
     fn restore_nearest(&mut self, frame: i32) -> Result<i32> {
         loop {
-            let (at, snapshot) = self.cache.nearest_checkpoint(frame).ok_or_else(|| {
+            let (at, checkpoint) = self.cache.nearest_checkpoint(frame).ok_or_else(|| {
                 PhysicsError::Solver(format!("no checkpoint at or before frame {frame}"))
             })?;
+            let snapshot = checkpoint.read().map_err(|_| spill_lost())?;
             let read = match &self.smokes {
-                Some(_) => crate::smoke_world::split_state(snapshot),
-                None => Ok((snapshot, Vec::new())),
+                Some(_) => crate::smoke_world::split_state(&snapshot),
+                None => Ok((&snapshot[..], Vec::new())),
             }
             .and_then(|(snapshot, smoke)| {
                 self.solver.restore(snapshot)?;
@@ -577,6 +578,14 @@ impl Simulation {
         }
         Ok(())
     }
+}
+
+fn spill_lost() -> PhysicsError {
+    PhysicsError::Solver(
+        "frames of the cache couldn't be read back from its spill file; \
+         clear the cache and simulate again"
+            .into(),
+    )
 }
 
 fn progress(done: u32, left: u32, outcome: Outcome) -> Progress {

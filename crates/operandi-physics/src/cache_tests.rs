@@ -1,6 +1,7 @@
 //! The cache's memory budget (cache.rs): frames past it keep their
 //! points in the spill file and read back the same, stepping resumes
 //! from them, and a frame simulated again gives its place back.
+//! Checkpoints go there first, and big ones are written less often.
 
 use std::sync::atomic::AtomicBool;
 
@@ -152,4 +153,140 @@ fn a_copied_cache_shares_the_spill_file() {
     let from_copy = copy.frames[&20].solved().state.clone();
     drop(copy);
     assert_eq!(tight.frame(20).unwrap().state, &from_copy);
+}
+
+/// A wavy ground of `2 * side * side` triangles under two cubes: its
+/// checkpoints are well past the size that stays in memory regardless.
+fn cubes_on_a_mesh(side: u32, frame_end: i32) -> SimSetup {
+    let mut setup = falling_cubes(2, frame_end);
+    let at = |i: u32| i as f32 / side as f32 * 20.0 - 10.0;
+    let points = (0..=side)
+        .flat_map(|z| (0..=side).map(move |x| (x, z)))
+        .map(|(x, z)| [at(x), 0.05 * ((x + z) % 2) as f32, at(z)])
+        .collect();
+    let row = side + 1;
+    let triangles = (0..side)
+        .flat_map(|z| (0..side).map(move |x| z * row + x))
+        .flat_map(|a| [[a, a + row, a + 1], [a + 1, a + row, a + row + 1]])
+        .collect();
+    setup.colliders[0].shape = ColliderShape::TriMesh { points, triangles };
+    setup.bodies[0].start_pose = Pose::IDENTITY;
+    setup
+}
+
+/// Frames 26 on are dropped, so stepping goes on from the checkpoint at
+/// frame 21, which is in the spill file.
+#[test]
+fn checkpoints_past_the_budget_leave_memory_and_resume_the_same() {
+    let run = |budget: u64| {
+        let mut sim = Simulation::new(cubes_on_a_mesh(30, 40)).unwrap();
+        sim.set_cache_budget(budget);
+        sim.advance_to(40, &AtomicBool::new(false), |_| {}).unwrap();
+        sim
+    };
+    let roomy = run(DEFAULT_CACHE_BUDGET);
+    let held = roomy.cache_memory();
+    assert_eq!(roomy.cache.checkpoints.len(), 4, "frames 1, 11, 21 and 31");
+    assert!(held.checkpoints > 4 * 100_000, "1800 triangles: {held:?}");
+    assert_eq!(held.on_disk, 0);
+
+    let spilled = run(TIGHT);
+    let memory = spilled.cache_memory();
+    assert_eq!(memory.checkpoints, 0, "{memory:?}");
+    assert!(memory.on_disk >= held.checkpoints, "{memory:?}");
+    assert_eq!(spilled.cache.checkpoints, roomy.cache.checkpoints);
+
+    // A solver that is nowhere yet, with that cache less its last frames.
+    let mut tight = Simulation::new(cubes_on_a_mesh(30, 40)).unwrap();
+    tight.cache = spilled.cache.clone();
+    tight.cache.frames.retain(|&f, _| f <= 25);
+    let p = tight
+        .advance_to(40, &AtomicBool::new(false), |_| {})
+        .unwrap();
+    assert_eq!(p.done, 19, "stepped again from the checkpoint at frame 21");
+    for frame in 1..=40 {
+        let (again, straight) = (tight.frame(frame), roomy.frame(frame));
+        assert_eq!(again.unwrap().state, straight.unwrap().state);
+    }
+    assert_eq!(tight.cache_problem(), None);
+}
+
+/// A checkpoint in the spill file goes into a cache file like one in
+/// memory.
+#[test]
+fn a_cache_file_holds_the_checkpoints_from_the_spill_file_too() {
+    let mut tight = Simulation::new(cubes_on_a_mesh(30, 25)).unwrap();
+    tight.set_cache_budget(TIGHT);
+    tight
+        .advance_to(25, &AtomicBool::new(false), |_| {})
+        .unwrap();
+    assert_eq!(tight.cache_memory().checkpoints, 0);
+    let folder = scratch("cache-budget-checkpoints");
+    let path = folder.join("scene.opsim");
+    tight.save(&path, 5).unwrap();
+    let back = Simulation::load(&path, 5, cubes_on_a_mesh(30, 25)).unwrap();
+    assert_eq!(back.cache.checkpoints, tight.cache.checkpoints);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+/// A cache with one checkpoint of `snapshot` bytes at frame 1 and frame
+/// `frame` holding `points` particles.
+fn cache_with(snapshot: usize, frame: i32, points: usize) -> crate::cache::SimCache {
+    let mut cache = crate::cache::SimCache::default();
+    cache.store_checkpoint(1, vec![0u8; snapshot]);
+    let particles = ParticleFrame {
+        positions: vec![[0.0; 3]; points],
+        ..ParticleFrame::default()
+    };
+    let state = FrameState {
+        frame,
+        bodies: Vec::new(),
+        broken: Vec::new(),
+        flips: Vec::new(),
+        particles: vec![particles],
+        cloths: Vec::new(),
+        mpms: Vec::new(),
+        smokes: Vec::new(),
+    };
+    let contacts = Vec::new();
+    cache.store_frame(crate::solver::SolvedFrame { state, contacts });
+    cache
+}
+
+/// With a checkpoint every 10 frames: a snapshot that fits the room is
+/// written every time, one over twice the room next to frames without
+/// points only every third time, and next to frames with a quarter of
+/// the room in points every time again.
+#[test]
+fn a_big_checkpoint_is_written_less_often() {
+    use crate::cache::CHECKPOINT_ROOM as ROOM;
+    for frame in [11, 21, 31] {
+        assert!(cache_with(ROOM / 8, frame, 0).checkpoint_due(frame, 10));
+        assert!(cache_with(ROOM, frame, 0).checkpoint_due(frame, 10));
+        let due = cache_with(2 * ROOM + 1, frame, 0).checkpoint_due(frame, 10);
+        assert_eq!(due, frame == 31, "frame {frame}");
+        let points = ROOM / 4 / std::mem::size_of::<Vec3>();
+        assert!(cache_with(2 * ROOM + 1, frame, points).checkpoint_due(frame, 10));
+    }
+    assert!(crate::cache::SimCache::default().checkpoint_due(11, 10));
+}
+
+/// A snapshot of three times the room in a run of 60 frames without
+/// points: the start and one more, not one every 10 frames.
+#[test]
+fn a_run_with_big_checkpoints_keeps_fewer() {
+    let big = || vec![0u8; 3 * crate::cache::CHECKPOINT_ROOM];
+    let mut sim = Simulation::new(falling_cubes(2, 60)).unwrap();
+    sim.cache.store_checkpoint(1, big());
+    let mut frames = Vec::new();
+    for frame in 2..=60 {
+        sim.advance_to(frame, &AtomicBool::new(false), |_| {})
+            .unwrap();
+        if let Some(checkpoint) = sim.cache.checkpoints.get_mut(&frame) {
+            // As big as the one before it, like a real one.
+            *checkpoint = big().into();
+            frames.push(frame);
+        }
+    }
+    assert_eq!(frames, [31], "every third place");
 }

@@ -318,17 +318,22 @@ physics-core, behind the `physics` feature). Little-endian throughout.
   in without cloth).
 - `CHKP` (one per checkpoint): frame `i32`, then the solver's snapshot
   (for Rapier: its whole world in postcard form; read back only by the same
-  solver with the same setup).
+  solver with the same setup). Not every checkpoint interval has one: a
+  snapshot over 32 MiB that is also bigger than the points, cloth and
+  voxels of an interval's frames is taken only every so many intervals as
+  it is times bigger (a world with a mesh collider of a million triangles
+  is 160 MB each time). Stepping resumes from the nearest one before.
 
 While a scene is open, a simulation whose frames take more memory than its
 budget (`Simulation::set_cache_budget`; the app gives all solvers together a
-quarter of the computer's memory) keeps the points, cloth and voxels of the
-frames read longest ago in a spill file,
+quarter of the computer's memory) keeps its checkpoints, and then the
+points, cloth and voxels of the frames read longest ago, in a spill file,
 `<temp>/operandi-sim-cache/<process id>-<n>.spill` (cache.rs, spill.rs). It
-is not a document format: each frame's lists are one postcard piece, a piece
-is reused once its frame is simulated again, the file is removed with the
-simulation, and files left by a crash are removed after two days. A save
-still writes every frame into the `.opsim`.
+is not a document format: each frame's lists are one postcard piece and each
+checkpoint is one piece as it is, a piece is reused once its frame is
+simulated again, the file is removed with the simulation, and files left by
+a crash are removed after two days. A save still writes every frame and
+checkpoint into the `.opsim`.
 
 A save writes a temporary file and renames it over the old one, and says
 when the file passes 2 GB. Size: 61 bytes per body and frame before
