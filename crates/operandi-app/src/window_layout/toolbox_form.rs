@@ -18,6 +18,7 @@
 //! `execute`, like a menu or a typed line; Ctrl/Cmd, Shift and Alt run the
 //! control's variant lines when it has them.
 use crate::button_variants::Mods;
+use crate::controls::press_hold;
 use crate::form::Proficiency;
 use crate::form::command_form::{self as cf, Control, FormStore, IconMode, Item, Look, Variant};
 use crate::toolbox::{ButtonStyle, CommandButton, ToolFace, cell_height, row_height};
@@ -1365,15 +1366,9 @@ impl Operandi {
             .ctx()
             .data(|d| d.get_temp::<bool>(held_id))
             .unwrap_or(false);
-        if response.is_pointer_button_down_on() && !open {
-            let (now, pressed) = ui.input(|i| (i.time, i.pointer.press_start_time()));
-            if pressed.is_some_and(|t| now - t >= hold_seconds()) {
-                open = true;
-                ui.ctx().data_mut(|d| d.insert_temp(held_id, true));
-            } else {
-                ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_secs_f64(hold_seconds()));
-            }
+        if !open && press_hold::hold_reached(ui, &response, hold_seconds()) {
+            open = true;
+            ui.ctx().data_mut(|d| d.insert_temp(held_id, true));
         }
         if response.secondary_clicked() {
             open = !open;
@@ -1425,9 +1420,11 @@ impl Operandi {
                                 label_of(index),
                                 state.on,
                             );
-                            let item = ui.gated(state.unavailable.as_deref(), row);
+                            let (item, slid) = press_hold::slide_row(ui, |ui| {
+                                ui.gated(state.unavailable.as_deref(), row)
+                            });
                             self.form_rects.insert(lines[index].to_owned(), item.rect);
-                            if item.clicked() {
+                            if item.clicked() || slid {
                                 picked = Some(index);
                             }
                         }
@@ -1443,6 +1440,7 @@ impl Operandi {
             {
                 open = false;
             } else if !response.is_pointer_button_down_on()
+                && !press_hold::armed(ui.ctx())
                 && pointer_left(ui, response.rect, area.response.rect)
             {
                 // Leaving the options closes them (Sylvain, 2026-11-30).
@@ -1530,20 +1528,14 @@ impl Operandi {
             theme::text(),
             Stroke::NONE,
         ));
-        let pressed_for = ui.input(|i| i.pointer.press_start_time().map(|t| i.time - t));
         let holding = response.is_pointer_button_down_on() && response.contains_pointer();
-        let held = holding && pressed_for.is_some_and(|t| t > hold_seconds());
+        let held = press_hold::hold_reached(ui, &response, hold_seconds());
         // Remembered until the release, which then doesn't also run the
         // cell (N24: with the short hold, that release still counts as a
         // click).
         let held_id = Id::new(("form-hold-held", line));
         if held {
             ui.ctx().data_mut(|d| d.insert_temp(held_id, true));
-        }
-        if holding && !held {
-            let left = hold_seconds() - pressed_for.unwrap_or(0.) + 0.01;
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs_f64(left.max(0.01)));
         }
         let open =
             (response.secondary_clicked() || held).then_some(egui::SetOpenCommand::Bool(true));
@@ -1562,8 +1554,11 @@ impl Operandi {
                         label_of(index),
                         state.on,
                     );
-                    let item = ui.gated(state.unavailable.as_deref(), row);
-                    if item.clicked() {
+                    let (item, slid) =
+                        press_hold::slide_row(ui, |ui| ui.gated(state.unavailable.as_deref(), row));
+                    self.form_rects
+                        .insert(format!("hold-row:{}", lines[index]), item.rect);
+                    if item.clicked() || slid {
                         picked = Some(index);
                     }
                 }
@@ -1572,9 +1567,11 @@ impl Operandi {
                 }
                 picked
             });
-        // Leaving the options closes them, as leaving a menu does.
+        // Leaving the options closes them, as leaving a menu does; not
+        // while the press that opened them slides over (press-drag pick).
         if let Some(panel) = &shown
             && !response.is_pointer_button_down_on()
+            && !press_hold::armed(ui.ctx())
             && pointer_left(ui, response.rect, panel.response.rect)
         {
             egui::Popup::close_id(ui.ctx(), popup_id);

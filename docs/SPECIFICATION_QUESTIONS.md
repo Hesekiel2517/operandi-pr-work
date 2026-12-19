@@ -12414,3 +12414,15 @@ Readings taken where the measured spec leaves room; each needs an answer from th
   the point and lets the drag slide it, as a plain press does.
 - **ESS-Q2 (open):** whether undo after a Shift-click removes one chain or
   one cut was not measured. Ours keeps the old chain as its own step.
+
+## Images list (#1743 part 3, 2026-12-19)
+
+- **MIT-CMD (open):** the reference command names for renaming, deleting
+  and replacing an image were not measured. Ours are Operandi names
+  (`operandi.clip.rename`, `operandi.clip.delete`, `operandi.clip.replace`)
+  until research gives the reference ones; they can then become aliases.
+- **MIT-ICON (open):** the Images tab in the right side panel uses the
+  Add Color Texture studio icon until the icon studio renders its own.
+- Open hand checks O-1..O-9 from the research spec (missing-file look,
+  Ctrl+G on an image, drops onto the list) are not built; the list
+  takes no drops yet.

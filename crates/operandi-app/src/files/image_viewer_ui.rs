@@ -1165,7 +1165,7 @@ impl Operandi {
                 // #1114: the list grows with the render window's height
                 // (egui keeps the popup on screen) and only then scrolls,
                 // instead of stopping at the theme's 480 px dropdown limit.
-                egui::ComboBox::from_id_salt("render-output-shown")
+                crate::controls::dropdown::ComboBox::from_id_salt("render-output-shown")
                     .height(ui.ctx().content_rect().height())
                     .selected_text(
                         shown
@@ -1210,7 +1210,7 @@ impl Operandi {
                     "Pass: no render in the strip comes from a pass render",
                 ),
                 |ui| {
-                    egui::ComboBox::from_id_salt("iv-pass")
+                    crate::controls::dropdown::ComboBox::from_id_salt("iv-pass")
                         .selected_text(format!("Pass: {}", pick.as_deref().unwrap_or("All")))
                         .show_ui(ui, |ui| {
                             ui.selectable_value(&mut pick, None, "All");
@@ -1240,14 +1240,14 @@ impl Operandi {
             ui.gated_ui(
                 Some("Stereo: picks an eye (comes in a later stage)"),
                 |ui| {
-                    egui::ComboBox::from_id_salt("iv-stereo")
+                    crate::controls::dropdown::ComboBox::from_id_salt("iv-stereo")
                         .selected_text("Stereo: Off")
                         .show_ui(ui, |_| {})
                 },
             );
             let v = &mut self.render.viewer;
             let mut view = v.view();
-            egui::ComboBox::from_id_salt("iv-display")
+            crate::controls::dropdown::ComboBox::from_id_salt("iv-display")
                 .selected_text(view.label())
                 .show_ui(ui, |ui| {
                     for t in ViewTransform::ALL {
@@ -1283,7 +1283,7 @@ impl Operandi {
             }
             ui.separator();
             let mut channels = v.saved.channels;
-            egui::ComboBox::from_id_salt("iv-channels")
+            crate::controls::dropdown::ComboBox::from_id_salt("iv-channels")
                 .selected_text(channels.label())
                 .show_ui(ui, |ui| {
                     for c in Channels::ALL {

@@ -2006,7 +2006,7 @@ impl Operandi {
             .show(ui, |ui| {
                 ui.label("Frame Rate");
                 let current = rate.label();
-                egui::ComboBox::from_id_salt("fps")
+                ComboBox::from_id_salt("fps")
                     .selected_text(current.clone())
                     .show_ui(ui, |ui| {
                         for (label, fps) in [
@@ -2039,7 +2039,7 @@ impl Operandi {
                 }
                 ui.end_row();
                 ui.label("Time Display");
-                egui::ComboBox::from_id_salt("display")
+                ComboBox::from_id_salt("display")
                     .selected_text(settings.display.label())
                     .show_ui(ui, |ui| {
                         for d in [
@@ -2068,7 +2068,7 @@ impl Operandi {
                     ui.end_row();
                 }
                 ui.label("Auto Key");
-                egui::ComboBox::from_id_salt("autokey")
+                ComboBox::from_id_salt("autokey")
                     .selected_text(settings.auto_key.label())
                     .show_ui(ui, |ui| {
                         for m in [AutoKey::Off, AutoKey::Animated, AutoKey::All] {
@@ -2082,7 +2082,7 @@ impl Operandi {
                     });
                 ui.end_row();
                 ui.label("End Behavior");
-                egui::ComboBox::from_id_salt("endb")
+                ComboBox::from_id_salt("endb")
                     .selected_text(settings.end.label())
                     .show_ui(ui, |ui| {
                         for b in [EndBehavior::Hold, EndBehavior::Repeat, EndBehavior::Wrap] {

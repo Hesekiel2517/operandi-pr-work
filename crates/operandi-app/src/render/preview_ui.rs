@@ -1121,7 +1121,7 @@ impl Operandi {
             );
             ui.menu_button("Options", |ui| self.preview_options_menu(ui));
             let effect = self.preview.effect;
-            egui::ComboBox::from_id_salt("preview-effect")
+            crate::controls::dropdown::ComboBox::from_id_salt("preview-effect")
                 .selected_text(format!("Effect: {}", effect.label()))
                 .truncate()
                 .width(130.)
@@ -1157,7 +1157,7 @@ impl Operandi {
                 self.preview_lock(ctrl);
             }
             let lut = self.preview.lut;
-            egui::ComboBox::from_id_salt("preview-lut")
+            crate::controls::dropdown::ComboBox::from_id_salt("preview-lut")
                 .selected_text(format!("LUT: {}", lut.label()))
                 .width(90.)
                 .show_ui(ui, |ui| {
@@ -1182,7 +1182,7 @@ impl Operandi {
             let name = chosen
                 .and_then(|id| cameras.iter().find(|(c, _)| *c == id))
                 .map_or("(Render Camera)".to_string(), |(_, n)| n.clone());
-            egui::ComboBox::from_id_salt("preview-camera")
+            crate::controls::dropdown::ComboBox::from_id_salt("preview-camera")
                 .selected_text(name)
                 .truncate()
                 .width(150.)
@@ -1202,7 +1202,7 @@ impl Operandi {
                     }
                 });
             let shading = self.preview.shading;
-            egui::ComboBox::from_id_salt("preview-shading")
+            crate::controls::dropdown::ComboBox::from_id_salt("preview-shading")
                 .selected_text(match shading {
                     Shading::Full => "Shading: Full",
                     Shading::Fast => "Shading: Fast",

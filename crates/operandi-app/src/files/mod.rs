@@ -52,6 +52,8 @@ pub(crate) mod resource_write;
 pub(crate) mod scenes;
 #[cfg(test)]
 pub(crate) mod scenes_tests;
+pub(crate) mod startup_failure;
+pub(crate) mod startup_log;
 pub(crate) mod system_open;
 pub(crate) mod update_check;
 pub(crate) mod update_check_ui;
