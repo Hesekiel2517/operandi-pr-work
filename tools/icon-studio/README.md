@@ -202,6 +202,19 @@ operandi-icon-studio render <icon.opscene | folder>... --out <folder>
 `prim-sphere`, `prim-cylinder`, `edge-bevel`, `light-point`) were written by
 `template` and `sample`; rerun them only to start the studio over.
 
+## Deform toolbox
+
+[Deform contact sheet](deform-contact-sheet.png) · UIC-22, UIC-23
+
+The 27 Deform icons use the satin silver studio and the same transparent
+renders in both themes. Charcoal mesh lines follow the deformation. Bend
+and Flex share a tube silhouette. Flex has twice as many sections, with
+the selected upper half in gold and lengthwise edges marking the quads.
+Quick Align and Ground Align also appear in Create.
+
+To rebuild one icon, run
+`scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/flex.opscene`.
+
 ## Polygon toolbox
 
 [Approved Polygon contact sheet](polygon-contact-sheet.png) · UIC-22, UIC-23
@@ -225,7 +238,7 @@ compensate for the different angles of the surfaces facing the light in
 solid models (`polygon`), diagrams (`polygon-flat`) and the tilted gold face
 of Sketch Extrude (`polygon-sweep`). These groups use no exterior outline.
 Each gets its own `contact-sheet-<studio>.png` in the output folder.
-Create and transform icons are listed in `satin-studios.txt`. Icons absent
+Create, transform and Deform icons are listed in `satin-studios.txt`. Icons absent
 from all three lists use the default studio.
 
 ## Vertex toolbox
