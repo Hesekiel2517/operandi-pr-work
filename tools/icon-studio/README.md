@@ -69,7 +69,7 @@ border at 32 px. Clay, Smooth, Emboss and Attenuate keep their surfaces
 clear. Both Pinch choices have their own artwork. The internal mesh lines
 are in the scenes. Border masks in `wires/<slug>/` follow each silhouette
 and use the studio wire compositor automatically. The smaller scenes have
-their own masks under `16/` so the edge stays inside the extra margin.
+their own masks under `16/` and, for Tangent Pinch, `20/` to keep a clear margin after scaling.
 Update the matching masks if the shape or framing changes.
 
 ```sh
