@@ -318,6 +318,8 @@ pub enum Icon {
     ImageSetResolution,
     ImageExpandSeams,
     ImageFlatten,
+    /// Window zones' content strip: the Images panel (#1743).
+    ImagesPanel,
     LayoutPaint,
     // Duplicate tab path tools (batch 20, Jason approved 2026-11-17).
     CurveExtrudePath,
@@ -1237,6 +1239,7 @@ icon_files! {
     SpinVertexIndices => "spin-vertex-indices",
     Guides => "guides",
     TimelineClock => "timeline-clock",
+    ImagesPanel => "images-panel",
     FirstFrame => "first-frame",
     LastFrame => "last-frame",
     PreviousFrame => "previous-frame",
