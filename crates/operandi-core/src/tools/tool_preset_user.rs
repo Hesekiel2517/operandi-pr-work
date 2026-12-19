@@ -30,6 +30,10 @@ struct UserRow {
 #[derive(Default)]
 struct UserTable {
     rows: Vec<UserRow>,
+    /// Rows of the user's file that didn't check at launch, as written.
+    /// They are written back after the others, so a row that an older or
+    /// newer Operandi can't read is never lost by saving.
+    unread: Vec<toml::Table>,
     /// Moves on every change, so the app knows when to save.
     generation: u64,
 }
@@ -110,6 +114,15 @@ fn factory_tables() -> &'static [toml::Table] {
 /// label and names that no other row (factory, or user row other than
 /// `replacing`) uses, so a phrase always starts one row.
 fn checked(table: &toml::Table, replacing: Option<&str>) -> Result<PresetRow, String> {
+    checked_against(table, replacing, &read().rows)
+}
+
+/// [`checked`] against these user rows instead of the table's.
+fn checked_against(
+    table: &toml::Table,
+    replacing: Option<&str>,
+    others: &[UserRow],
+) -> Result<PresetRow, String> {
     let row: PresetRow = toml::Value::Table(table.clone())
         .try_into()
         .map_err(|e: toml::de::Error| format!("This preset doesn't read: {}", e.message()))?;
@@ -120,13 +133,11 @@ fn checked(table: &toml::Table, replacing: Option<&str>) -> Result<PresetRow, St
         return Err("A preset needs a label".into());
     }
     check_row(&row)?;
-    let others = read();
     let taken = |phrase: &str| {
         factory()
             .iter()
             .any(|f| f.phrases().any(|p| p.eq_ignore_ascii_case(phrase)))
             || others
-                .rows
                 .iter()
                 .filter(|o| replacing.is_none_or(|id| !o.row.id.eq_ignore_ascii_case(id)))
                 .any(|o| o.row.phrases().any(|p| p.eq_ignore_ascii_case(phrase)))
@@ -240,44 +251,118 @@ pub fn intern(text: &str) -> &'static str {
     k
 }
 
-/// The user rows as a file, in the factory table's format.
+/// The user rows as a file, in the factory table's format: the rows in
+/// use, then the ones that didn't read at launch, unchanged.
 pub fn file_text() -> String {
-    let rows: Vec<toml::Value> = read()
-        .rows
-        .iter()
-        .map(|r| toml::Value::Table(r.table.clone()))
-        .collect();
+    let t = read();
+    file_text_of(&t.rows, &t.unread)
+}
+
+fn file_text_of(rows: &[UserRow], unread: &[toml::Table]) -> String {
+    let rows = rows.iter().map(|r| &r.table).chain(unread);
     let mut file = toml::Table::new();
-    file.insert("preset".into(), toml::Value::Array(rows));
+    file.insert(
+        "preset".into(),
+        toml::Value::Array(rows.cloned().map(toml::Value::Table).collect()),
+    );
     toml::to_string(&file).unwrap_or_default()
 }
 
-/// Reads the user's file (at start). Rows that don't read are left out,
-/// and each one's reason is returned; the others load.
-pub fn load_file(text: &str) -> Vec<String> {
-    let file: toml::Table = match toml::from_str(text) {
-        Ok(f) => f,
-        Err(e) => return vec![format!("The user tool presets don't read: {}", e.message())],
+/// The user's file read: rows that check, rows that don't (as written),
+/// and why each of those didn't. `Err` when the file as a whole doesn't
+/// read, so nothing in it can be kept by rewriting it.
+type Parsed = (Vec<UserRow>, Vec<toml::Table>, Vec<String>);
+
+fn parse_user_file(text: &str) -> Result<Parsed, String> {
+    let file: toml::Table = toml::from_str(text)
+        .map_err(|e| format!("The user tool presets don't read: {}", e.message()))?;
+    let tables: Vec<toml::Table> = match file.get("preset") {
+        None => Vec::new(),
+        Some(toml::Value::Array(rows)) => rows
+            .iter()
+            .map(|r| r.as_table().cloned())
+            .collect::<Option<_>>()
+            .ok_or("The user tool presets don't read: a preset isn't a table")?,
+        Some(_) => return Err("The user tool presets don't read: `preset` isn't a list".into()),
     };
-    let tables: Vec<toml::Table> = file
-        .get("preset")
-        .and_then(|p| p.as_array())
-        .map(|rows| rows.iter().filter_map(|r| r.as_table().cloned()).collect())
-        .unwrap_or_default();
-    {
-        let mut t = write();
-        t.rows.clear();
-        t.generation += 1;
-    }
-    let mut problems = Vec::new();
+    let (mut rows, mut unread, mut problems) = (Vec::new(), Vec::new(), Vec::new());
     for table in tables {
-        match checked(&table, None) {
-            Ok(row) => {
-                let mut t = write();
-                t.rows.push(UserRow { table, row });
+        // Each row against the factory and the rows kept before it.
+        match checked_against(&table, None, &rows) {
+            Ok(row) => rows.push(UserRow { table, row }),
+            Err(e) => {
+                problems.push(e);
+                unread.push(table);
             }
-            Err(e) => problems.push(e),
         }
     }
-    problems
+    Ok((rows, unread, problems))
+}
+
+/// Reads the user's file (at start). Rows that don't read are left out of
+/// use but kept for the file, and each one's reason is returned. `Err`
+/// when the file as a whole doesn't read: the table is left empty, and
+/// the app must move the file aside before anything saves over it.
+pub fn load_file(text: &str) -> Result<Vec<String>, String> {
+    let (rows, unread, problems) = parse_user_file(text)?;
+    let mut t = write();
+    t.rows = rows;
+    t.unread = unread;
+    t.generation += 1;
+    Ok(problems)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A copy of a factory row as a user row, as Duplicate writes it.
+    fn user_copy(from: &str, id: &str, label: &str) -> String {
+        let mut t = source(from).expect("a factory row");
+        t.insert("id".into(), id.into());
+        t.insert("label".into(), label.into());
+        t.remove("names");
+        t.insert("group".into(), USER_GROUP.into());
+        let mut file = toml::Table::new();
+        file.insert("preset".into(), vec![Value::Table(t)].into());
+        toml::to_string(&file).unwrap()
+    }
+
+    #[test]
+    fn ng294_rows_that_dont_read_are_kept_for_the_file() {
+        let good = user_copy("xfrm.magnet", "user.keepme", "Keep Me Copy");
+        let bad = good
+            .replace("user.keepme", "user.future")
+            .replace("Keep Me Copy", "Future Copy")
+            .replace("tool = \"Move\"", "tool = \"NotAToolYet\"");
+        let text = format!("{good}\n{bad}");
+        let (rows, unread, problems) = parse_user_file(&text).expect("the file reads");
+        assert_eq!(rows.len(), 1, "{problems:?}");
+        assert_eq!(unread.len(), 1);
+        assert_eq!(problems.len(), 1);
+        let written = file_text_of(&rows, &unread);
+        let (again, unread_again, _) = parse_user_file(&written).expect("rewritten file reads");
+        assert_eq!(again[0].row.id, "user.keepme");
+        assert_eq!(
+            unread_again, unread,
+            "the unread row is written back as it was"
+        );
+    }
+
+    #[test]
+    fn ng294_a_row_clashing_with_an_earlier_user_row_is_kept_unread() {
+        let one = user_copy("xfrm.magnet", "user.twin", "Twin Copy");
+        let text = format!("{one}\n{one}");
+        let (rows, unread, problems) = parse_user_file(&text).expect("the file reads");
+        assert_eq!((rows.len(), unread.len()), (1, 1), "{problems:?}");
+    }
+
+    #[test]
+    fn ng294_a_file_that_doesnt_read_is_an_error() {
+        assert!(parse_user_file("preset = [ nope").is_err());
+        assert!(parse_user_file("preset = 3").is_err());
+        assert!(parse_user_file("preset = [1]").is_err());
+        let (rows, unread, _) = parse_user_file("").expect("an empty file reads");
+        assert!(rows.is_empty() && unread.is_empty());
+    }
 }

@@ -28,9 +28,6 @@ const LOCKED: &str = "Factory presets are read only: Duplicate it to make your o
 #[cfg(test)]
 pub(crate) const FILE: &str = "tool-presets.toml";
 
-/// A larger file is not read (it was not written by Operandi).
-const MAX_FILE_BYTES: u64 = 4 << 20;
-
 /// The list's share of the panel's height, at most.
 const LIST_SHARE: f32 = 0.4;
 
@@ -48,18 +45,47 @@ pub(crate) struct ToolPresetsPanel {
     saved: u64,
 }
 
+/// Where a user presets file that doesn't read is kept: beside it, under
+/// a name no earlier one has taken.
+fn unreadable_path(path: &std::path::Path) -> std::path::PathBuf {
+    (1..)
+        .map(|n: u32| {
+            let suffix = if n == 1 {
+                String::new()
+            } else {
+                format!("-{n}")
+            };
+            path.with_extension(format!("unreadable{suffix}.toml"))
+        })
+        .find(|p| !p.exists())
+        .expect("a free name")
+}
+
 impl Operandi {
-    /// Launch: the user's presets from the data folder.
+    /// Launch: the user's presets from the data folder. Rows that don't
+    /// read stay in the file (core keeps them). A file that doesn't read
+    /// at all is moved aside first, so saving never writes over it.
     pub(crate) fn load_tool_presets(&mut self) {
         let path = self.environment.paths().tool_presets();
-        let text = std::fs::metadata(&path)
-            .ok()
-            .filter(|m| m.len() <= MAX_FILE_BYTES)
-            .and_then(|_| std::fs::read_to_string(&path).ok());
-        if let Some(text) = text {
-            let problems = user::load_file(&text);
-            if let Some(first) = problems.first() {
-                self.status = format!("A user tool preset was left out: {first}");
+        let Ok(bytes) = std::fs::read(&path) else {
+            self.tool_presets.saved = user::generation();
+            return;
+        };
+        let read = String::from_utf8(bytes)
+            .map_err(|_| "The user tool presets aren't text".to_owned())
+            .and_then(|text| user::load_file(&text));
+        match read {
+            Ok(problems) => {
+                if let Some(first) = problems.first() {
+                    self.status = format!("A user tool preset was left out: {first}");
+                }
+            }
+            Err(why) => {
+                let aside = unreadable_path(&path);
+                self.status = match std::fs::rename(&path, &aside) {
+                    Ok(()) => format!("{why}. The file was kept as {}", aside.display()),
+                    Err(e) => format!("{why}, and it couldn't be moved aside: {e}"),
+                };
             }
         }
         self.tool_presets.saved = user::generation();
