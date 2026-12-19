@@ -1192,6 +1192,11 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   view's left edge. Sets that don't fit the column go into a ▾ menu at
   the segment's end (as UIC-155). The zone buttons end the mode bar,
   always shown.
+  Update (the maintainer, 2026-12-18): each set button shows a small flat
+  single-tone picture instead of its name (the name is in its tooltip,
+  UIC-04); the picture takes the button's text colour, so the current
+  set is highlighted like a selected label. The ▾ menu lists picture and
+  name. These glyphs are the one exception to studio-rendered icons.
 - **UIC-198** Every way of switching runs one command, `layout.restore`.
   Switching back shows a layout exactly as it was left. [ref]
 - **UIC-199** Changes are remembered automatically. Save Layout, Save
