@@ -497,12 +497,20 @@ fn add_image_at(
     drop: Drop,
     image: (String, u32, u32),
 ) -> crate::Result<()> {
+    // MIT-09 (Jason 2026-12-19: drops too): named after the picture.
+    let (path, width, height) = &image;
+    let clip = candidate.image_for_path(path, *width, *height)?;
+    let clip_name = candidate
+        .images
+        .iter()
+        .find(|i| i.id == clip)
+        .map_or_else(String::new, |i| i.name.clone());
     let tree = &mut candidate.shader_tree;
-    let layer = NewLayer::ImageMap;
-    let name = tree.unique_name(layer.label());
-    let id = tree.add_named_at(layer, drop, name)?;
+    let name = tree.unique_name(&crate::shader_tree::image_layer_name(&clip_name));
+    let id = tree.add_named_at(NewLayer::ImageMap, drop, name)?;
     attach_texture_locator(candidate, next, id)?;
     set_image(candidate, id, Some(image))?;
+    candidate.apply_name_effect(id);
     Ok(())
 }
 
@@ -538,11 +546,14 @@ fn set_image(
         else {
             return Err("Only an Image Map layer has an Image".into());
         };
+        let old = *slot;
         *slot = match image {
             Some((path, width, height)) => Some(candidate.image_for_path(&path, width, height)?),
             None => None,
         };
         candidate.shader_tree.replace(layer)?;
+        // MIT-12: a name still made for the old image follows the new one.
+        candidate.follow_image_name(node, old);
         "Shader Image".into()
     })
 }
@@ -797,6 +808,8 @@ impl crate::Editor {
         let mut next = self.scene.next_id.max(self.next_item_id);
         let mut fold = None;
         let label = apply_edit(&mut candidate, &mut next, &mut fold, &mut unlocking, edit)?;
+        // MIT-19/21: a renamed image layer takes the map its name asks for.
+        candidate.apply_name_effects(&tree_before);
         // Instances follow their sources; edits made on an instance become
         // its overrides (layer menu §3).
         candidate.shader_tree.sync_instances(Some(&tree_before))?;

@@ -73,6 +73,9 @@ pub struct RenderPreferences {
     /// colour dialog shows sRGB values (on, the default) or the raw linear
     /// numbers (off).
     pub affect_system_color_dialog: bool,
+    /// Set Effect from Image Name (MIT-19/20, #1743): an image layer whose
+    /// name holds a map word takes that map's Effect. Default on.
+    pub image_name_effects: bool,
 }
 impl Default for RenderPreferences {
     fn default() -> Self {
@@ -87,6 +90,7 @@ impl Default for RenderPreferences {
             cycles_viewport: Default::default(),
             default_ocio_config: OcioConfig::Standard,
             affect_system_color_dialog: true,
+            image_name_effects: true,
         }
     }
 }
@@ -369,6 +373,17 @@ impl crate::Operandi {
                 "Samples per pixel the Preview refines to (also in Preview Settings)",
             );
         });
+        rows::section(ui, "Textures", false, |ui| {
+            rows::check_d(
+                ui,
+                "Set Effect from Image Name",
+                &mut p.image_name_effects,
+                d.image_name_effects,
+                "An image layer named with a map word (brick_normal, wall_rgh, \
+                 floor_diffuse…) takes that map's Effect, and data maps read the \
+                 image as plain numbers",
+            );
+        });
         self.render_window_preferences(ui);
         self.kit_library_preferences_ui(ui);
         crate::form::rows::note(
@@ -378,6 +393,9 @@ impl crate::Operandi {
         );
         if self.preview.saved.samples != samples_before {
             self.save_preview_settings();
+        }
+        if self.render_preferences.image_name_effects != before.image_name_effects {
+            self.apply_user_defaults();
         }
         if self.render_preferences != before
             && let Err(error) = self
