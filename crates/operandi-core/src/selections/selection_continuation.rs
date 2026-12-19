@@ -41,6 +41,9 @@ impl Topology {
             .iter()
             .enumerate()
             .map(|(f, face)| {
+                if mesh.is_polyline(f) {
+                    return Vec::new();
+                }
                 let n = face.vertices.len();
                 (0..n)
                     .map(|k| {
