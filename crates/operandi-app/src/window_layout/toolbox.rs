@@ -42,6 +42,21 @@ impl ToolSet {
         }
     }
 
+    /// The set's button glyph on the mode bar (Jason, 2026-12-18): flat,
+    /// single tone, tinted with the button's text colour.
+    pub(crate) fn icon(self) -> crate::icons::Icon {
+        use crate::icons::Icon;
+        match self {
+            Self::Model => Icon::ToolSetModel,
+            Self::Uv => Icon::ToolSetUv,
+            Self::Brush => Icon::ToolSetBrush,
+            Self::Setup => Icon::ToolSetSetup,
+            Self::Animation => Icon::ToolSetAnimation,
+            Self::Workbench => Icon::ToolSetWorkbench,
+            Self::Game => Icon::ToolSetGame,
+        }
+    }
+
     /// The set a command line or saved layout names; the old "Paint" set
     /// is Brush now.
     pub(crate) fn named(name: &str) -> Option<Self> {
