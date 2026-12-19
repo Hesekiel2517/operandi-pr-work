@@ -378,8 +378,8 @@ fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, 
         }
     }
     let slug = slug_of(file);
-    // Animate ships with its charcoal edges. Primitive wires remain an opt-in study.
-    let use_wires = job.wires || slug.starts_with("animate-");
+    // Animate and Sculpt ship with charcoal edges. Primitive wires remain an opt-in study.
+    let use_wires = job.wires || slug.starts_with("animate-") || slug.starts_with("sculpt-");
     let wire_folder = job
         .studio
         .as_deref()
@@ -403,7 +403,14 @@ fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, 
             for &kind in job.outlines {
                 let mut picture = outlined(&rgba, size * scale, kind);
                 if let Some(folder) = &wire_folder {
-                    wires::apply(folder, &mut picture)?;
+                    // A compact scene at 2× can share a pixel size with the default
+                    // scene but have a different margin. Use its own mask if present.
+                    let compact = folder.join(size.to_string());
+                    if variants.contains_key(&size) && compact.is_dir() {
+                        wires::apply(&compact, &mut picture)?;
+                    } else {
+                        wires::apply(folder, &mut picture)?;
+                    }
                 }
                 if let Some(contour) = contour.filter(|_| kind == Outline::None) {
                     main_edges::apply(scene, &mut picture, scale, contour)?;

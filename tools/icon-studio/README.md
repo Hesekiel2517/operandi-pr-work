@@ -60,6 +60,22 @@ installs the same PNGs in both theme folders. A mixed run produces
 pass `--studio tools/icon-studio/satin-silver.opscene --no-outline` to
 the studio binary. Check the result at 32 px on both toolbar backgrounds.
 
+### Brush → Sculpt Tools
+
+[Approved Sculpt contact sheet](sculpt-contact-sheet.png) · UIC-22, UIC-23
+
+The 15 sculpt brushes use the satin studio and a 0.85 px inset charcoal
+border at 32 px. Clay, Smooth, Emboss and Attenuate keep their surfaces
+clear. Both Pinch choices have their own artwork. The internal mesh lines
+are in the scenes. Border masks in `wires/<slug>/` follow each silhouette
+and use the studio wire compositor automatically. The smaller scenes have
+their own masks under `16/` and, for Tangent Pinch, `20/` to keep a clear margin after scaling.
+Update the matching masks if the shape or framing changes.
+
+```sh
+scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/sculpt-*.opscene
+```
+
 ### Edge toolbox
 
 [Edge icons](edge-contact-sheet.png) use the satin studio. The renderer
@@ -271,6 +287,17 @@ ivory arrow because they move existing items. Keep `duplicate-transform`
 available for saved forms. Bridge, Patch Curves and Paste reuse their
 existing artwork. Keep existing mesh lines when present. On adjoining
 cube faces, two 0.425 px Ink strips make a 0.85 px edge at 32 px.
+
+## Brush → Paint Tools
+
+[Approved Paint Tools contact sheet](paint-contact-sheet.png) · UIC-22, UIC-23
+
+The 13 Paint Tools entries in `satin-studios.txt` use `paint-charcoal.opscene`.
+It adds a neutral gradient ramp and an unlit charcoal material to the satin
+studio. The exterior contour is part of the scene, 0.85 px at 32 px.
+Keep automatic outlines off and use the same renders on both themes.
+The 16 px variants leave extra space at the edge of the button. The tips,
+Save Brush Preset, Nozzle and inks share Sculpt artwork and stay separate.
 
 ## Animate toolbox
 
