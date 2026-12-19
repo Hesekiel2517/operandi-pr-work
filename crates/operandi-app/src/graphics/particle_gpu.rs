@@ -45,7 +45,12 @@ struct Resident {
 }
 
 pub struct Renderer {
-    pipeline: wgpu::RenderPipeline,
+    /// Made the first time a view has points to draw, not at launch: an
+    /// Intel driver's shader compiler (igc64.dll) crashed while making it,
+    /// so the app didn't open at all for a tester with no simulated
+    /// points in sight (#1747, 2026-12-19).
+    pipeline: Option<wgpu::RenderPipeline>,
+    targets: Targets,
     layout: wgpu::BindGroupLayout,
     resident: HashMap<u64, Resident>,
     prepared: HashMap<u32, Vec<(wgpu::BindGroup, u32)>>,
@@ -193,10 +198,6 @@ impl Renderer {
     }
 
     pub fn new(device: &wgpu::Device, targets: Targets) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Operandi simulated points shader"),
-            source: wgpu::ShaderSource::Wgsl(source(targets.samples).into()),
-        });
         let buffer = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
@@ -215,12 +216,29 @@ impl Renderer {
                 buffer(2, wgpu::BufferBindingType::Storage { read_only: true }),
             ],
         });
+        Self {
+            pipeline: None,
+            targets,
+            layout,
+            resident: HashMap::new(),
+            prepared: HashMap::new(),
+            frame: 0,
+        }
+    }
+
+    /// The points pipeline for this renderer's targets (see `pipeline`).
+    fn make_pipeline(&self, device: &wgpu::Device) -> wgpu::RenderPipeline {
+        let targets = self.targets;
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Operandi simulated points shader"),
+            source: wgpu::ShaderSource::Wgsl(source(targets.samples).into()),
+        });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Operandi simulated points"),
-            bind_group_layouts: &[&layout],
+            bind_group_layouts: &[&self.layout],
             push_constant_ranges: &[],
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Operandi simulated points"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
@@ -249,14 +267,7 @@ impl Renderer {
             },
             multiview: None,
             cache: None,
-        });
-        Self {
-            pipeline,
-            layout,
-            resident: HashMap::new(),
-            prepared: HashMap::new(),
-            frame: 0,
-        }
+        })
     }
 
     /// Puts `draw`'s points on the card unless they are there already.
@@ -347,6 +358,9 @@ impl KindRenderer for Renderer {
             });
             draws.push((group, resident.count));
         }
+        if !draws.is_empty() && self.pipeline.is_none() {
+            self.pipeline = Some(self.make_pipeline(frame.device));
+        }
         self.prepared.insert(frame.view, draws);
     }
 
@@ -354,7 +368,10 @@ impl KindRenderer for Renderer {
         let Some(draws) = self.prepared.get(&view).filter(|d| !d.is_empty()) else {
             return;
         };
-        pass.set_pipeline(&self.pipeline);
+        let Some(pipeline) = &self.pipeline else {
+            return;
+        };
+        pass.set_pipeline(pipeline);
         for (group, count) in draws {
             pass.set_bind_group(0, group, &[]);
             pass.draw(0..6, 0..*count);
@@ -371,6 +388,24 @@ mod tests {
         for samples in [1, 2, 4, 8] {
             crate::material_gpu::valid(&source(samples)).expect("the points shader validates");
         }
+    }
+
+    /// No points shader is compiled at launch (#1747): only once a view
+    /// has points to draw (particle_draw_tests.rs draws them).
+    #[test]
+    fn the_pipeline_waits_until_there_are_points() {
+        let Some(state) = crate::performance_tests::headless_gpu() else {
+            return;
+        };
+        let targets = Targets {
+            color: wgpu::TextureFormat::Rgba8Unorm,
+            depth: wgpu::TextureFormat::Depth32Float,
+            samples: 4,
+        };
+        let renderer = Renderer::new(&state.device, targets);
+        assert!(renderer.pipeline.is_none());
+        // Making it later still works.
+        let _ = renderer.make_pipeline(&state.device);
     }
 
     #[test]

@@ -252,3 +252,112 @@ fn dropped_files_are_named_after_the_picture() {
     let normal = find(&e, "tile_nrm (Image)");
     assert_eq!(effect(&e, normal), TextureEffect::Normal);
 }
+
+fn image_id(e: &Editor, name: &str) -> u64 {
+    e.scene.images.iter().find(|i| i.name == name).unwrap().id
+}
+
+/// MIT-39: Rename changes only the image's name; an empty name is refused.
+#[test]
+fn renaming_an_image_keeps_its_file_and_layers() {
+    let mut e = Editor::default();
+    let map = add_map(&mut e);
+    set_image(&mut e, map, Some("/pics/wood.png"));
+    let wood = image_id(&e, "wood");
+    edit(
+        &mut e,
+        ShaderTreeEdit::Clip(ClipEdit::Rename {
+            image: wood,
+            name: " Oak ".into(),
+        }),
+    );
+    let entry = e.scene.images.iter().find(|i| i.id == wood).unwrap();
+    assert_eq!(entry.name, "Oak");
+    assert_eq!(entry.path, "/pics/wood.png");
+    assert_eq!(e.scene.shader_tree.layer_image(map), Some(wood));
+    assert!(
+        e.dispatch(Command::ShaderTree(ShaderTreeEdit::Clip(
+            ClipEdit::Rename {
+                image: wood,
+                name: "  ".into(),
+            }
+        )))
+        .is_err()
+    );
+}
+
+/// MIT-42: Delete takes the image out; its layers stay, settings kept,
+/// with no image and "(none) (Image)" names. One undo step.
+#[test]
+fn deleting_an_image_empties_its_layers() {
+    let mut e = Editor::default();
+    let map = add_map(&mut e);
+    set_image(&mut e, map, Some("/pics/brick_rgh.png"));
+    let brick = image_id(&e, "brick_rgh");
+    let before = e.scene.clone();
+    edit(
+        &mut e,
+        ShaderTreeEdit::Clip(ClipEdit::Delete { image: brick }),
+    );
+    assert!(e.scene.images.is_empty());
+    assert_eq!(e.scene.shader_tree.layer_image(map), None);
+    assert_eq!(name(&e, map), "(none) (Image)");
+    assert_eq!(locator_name(&e, map), "(none) (Image) (Texture)");
+    assert_eq!(effect(&e, map), TextureEffect::Roughness, "settings kept");
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene, before);
+}
+
+/// MIT-41: Replace puts another file under every user of the image: the
+/// old entry goes, the new one comes last, layers keep their settings and
+/// names made for the old image follow.
+#[test]
+fn replacing_an_image_moves_every_user_to_the_new_file() {
+    let mut e = Editor::default();
+    let first = add_map(&mut e);
+    set_image(&mut e, first, Some("/pics/old.png"));
+    let second = add_map(&mut e);
+    set_image(&mut e, second, Some("/pics/old.png"));
+    rename(&mut e, second, "Mine");
+    let other = add_map(&mut e);
+    set_image(&mut e, other, Some("/pics/zzz.png"));
+    let old = image_id(&e, "old");
+    edit(
+        &mut e,
+        ShaderTreeEdit::Clip(ClipEdit::Replace {
+            image: old,
+            path: "/pics/new_nrm.png".into(),
+            width: 4,
+            height: 4,
+        }),
+    );
+    assert!(!e.scene.images.iter().any(|i| i.id == old));
+    let new = e.scene.images.last().unwrap();
+    assert_eq!(new.name, "new_nrm");
+    assert_ne!(new.id, old);
+    let new = new.id;
+    assert_eq!(e.scene.shader_tree.layer_image(first), Some(new));
+    assert_eq!(e.scene.shader_tree.layer_image(second), Some(new));
+    assert_eq!(name(&e, first), "new_nrm (Image)");
+    assert_eq!(name(&e, second), "Mine");
+    // The follow rename sets the Effect its new name asks for (MIT-19).
+    assert_eq!(effect(&e, first), TextureEffect::Normal);
+    assert_eq!(
+        e.scene.shader_tree.layer_image(other),
+        Some(image_id(&e, "zzz"))
+    );
+
+    // Same base name from another folder: the new entry takes the name.
+    let zzz = image_id(&e, "zzz");
+    edit(
+        &mut e,
+        ShaderTreeEdit::Clip(ClipEdit::Replace {
+            image: zzz,
+            path: "/elsewhere/zzz.png".into(),
+            width: 4,
+            height: 4,
+        }),
+    );
+    assert_eq!(e.scene.images.last().unwrap().name, "zzz");
+    assert_eq!(name(&e, other), "zzz (Image)");
+}

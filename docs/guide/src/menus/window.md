@@ -14,6 +14,7 @@ The entries of the **Window** menu, in order. A **▸** opens a submenu. Keys in
   - **Groups** · `operandi.panel.show kind:{Groups}`
   - **Properties** · `operandi.panel.show kind:{Properties}`
   - **Mesh Stack** · `operandi.panel.show kind:{Mesh Stack}`
+  - **Images** · `operandi.panel.show kind:{Images}`
   - **UV Maps** · `operandi.panel.show kind:{UV Maps}`
   - **Vertex Maps** · `operandi.panel.show kind:{Vertex Maps}`
   - **Channels** · `operandi.panel.show kind:{Channels}`

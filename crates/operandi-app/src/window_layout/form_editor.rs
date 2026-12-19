@@ -943,7 +943,7 @@ impl Operandi {
         ui.horizontal(|ui| {
             ui.add_sized([96., 18.], egui::Label::new(label));
             let mut picked = None;
-            egui::ComboBox::from_id_salt(("form-choice", form, index, attr))
+            ComboBox::from_id_salt(("form-choice", form, index, attr))
                 .selected_text(current)
                 .show_ui(ui, |ui| {
                     for c in choices {
@@ -1125,7 +1125,7 @@ impl Operandi {
             ui.horizontal(|ui| {
                 ui.add_sized([96., 18.], egui::Label::new(mode.label()));
                 let mut picked = None;
-                egui::ComboBox::from_id_salt(("form-editor-bar-buttons", mode.label()))
+                ComboBox::from_id_salt(("form-editor-bar-buttons", mode.label()))
                     .selected_text(now.label())
                     .show_ui(ui, |ui| {
                         for look in BarButtons::ALL {
@@ -1373,7 +1373,7 @@ impl Operandi {
                 .filter(|f| *f != id)
                 .map(str::to_owned)
                 .collect();
-            egui::ComboBox::from_id_salt(("form-add-sub", &id))
+            ComboBox::from_id_salt(("form-add-sub", &id))
                 .selected_text(if self.form_editor.add_sub.is_empty() {
                     "Sub-form…"
                 } else {
