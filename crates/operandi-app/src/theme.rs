@@ -328,8 +328,19 @@ pub mod chrome {
         }
     }
     pub fn disclosure(ui: &mut Ui, id: &str, label: &str, open: bool) -> Response {
+        disclosure_sized(ui, id, label, open, 20.)
+    }
+    /// A [`disclosure`] `height` points tall (a toolbox section header is
+    /// 16, TBH-07).
+    pub fn disclosure_sized(
+        ui: &mut Ui,
+        id: &str,
+        label: &str,
+        open: bool,
+        height: f32,
+    ) -> Response {
         let (rect, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), 20.), Sense::click());
+            ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, label));
         own_activation(ui, &response);
         ui.painter().rect_filled(rect, 3., header());

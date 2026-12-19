@@ -148,6 +148,10 @@ impl Simulation {
         if let Some(path) = self.smokes.as_ref().and_then(|w| w.compute_path()) {
             return path;
         }
+        #[cfg(feature = "gpu")]
+        if let Some(path) = self.mpms.as_ref().and_then(|w| w.compute_path()) {
+            return path;
+        }
         self.solver.compute_path()
     }
 

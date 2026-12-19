@@ -6,7 +6,7 @@
 //! operandi-icon-studio template <studio.opscene>
 //! operandi-icon-studio sample <slug> <icon.opscene>
 //! operandi-icon-studio render <icon.opscene | folder>... --out <folder>
-//!              [--studio <studio.opscene>] [--samples <n>] [--no-outline]
+//!              [--studio <studio.opscene>] [--samples <n>] [--no-outline] [--wires]
 //! ```
 //!
 //! `render` renders every icon straight at each size in
@@ -21,6 +21,9 @@
 //! the same under `light-outline/`. `<out>/contact-sheet.png` shows the
 //! dark-outline set on the generator's light preview background and the
 //! light-outline set on its dark one.
+mod main_edges;
+mod wires;
+
 use operandi_core::Scene;
 use operandi_icon_studio::{self as icon_studio, SIZES};
 use std::path::{Path, PathBuf};
@@ -28,7 +31,7 @@ use std::path::{Path, PathBuf};
 const USAGE: &str = "usage: operandi-icon-studio template <studio.opscene>\n       \
 operandi-icon-studio sample <slug> <icon.opscene>\n       \
 operandi-icon-studio render <icon.opscene | folder>... --out <folder> \
-[--studio <studio.opscene>] [--samples <n>] [--no-outline]";
+[--studio <studio.opscene>] [--samples <n>] [--no-outline] [--wires]";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Job {
@@ -54,6 +57,10 @@ pub(crate) struct RenderJob {
     /// Outline each silhouette (the generator's edge stroke), in a dark and
     /// a light set; off writes one set with no outline.
     pub outline: bool,
+    /// Paint the saved wire masks (`wires/<slug>/`) onto satin renders.
+    /// Off by default: the shipped primitives have no wires (Jason,
+    /// 2026-12-18); the wired renders are kept in `wire-variants/`.
+    pub wires: bool,
 }
 
 /// Parses the command's arguments.
@@ -86,6 +93,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Job, String> {
                 studio: None,
                 samples: None,
                 outline: true,
+                wires: false,
             };
             let mut out = None;
             let mut it = rest.iter();
@@ -108,6 +116,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Job, String> {
                         );
                     }
                     "--no-outline" => job.outline = false,
+                    "--wires" => job.wires = true,
                     other if other.starts_with("--") => {
                         return Err(format!("unknown option {other}"));
                     }
@@ -330,7 +339,16 @@ pub(crate) fn file_name(slug: &str, size: u32, scale: u32) -> String {
     }
 }
 
-fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, String> {
+// A per-size scene keeps thin details at a fixed logical width across display scales.
+fn size_scene(file: &Path, size: u32) -> Option<PathBuf> {
+    let path = file
+        .parent()?
+        .join(size.to_string())
+        .join(file.file_name()?);
+    path.is_file().then_some(path)
+}
+
+fn load_subject(studio: &Scene, file: &Path) -> Result<Scene, String> {
     let icon = operandi_core::persistence::load(file).map_err(|e| e.to_string())?;
     for tag in icon_studio::unknown_tags(studio, &icon) {
         eprintln!(
@@ -338,8 +356,25 @@ fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, 
             file.display()
         );
     }
-    let scene = icon_studio::render_scene(studio, &icon).map_err(|e| e.to_string())?;
+    icon_studio::render_scene(studio, &icon).map_err(|e| e.to_string())
+}
+
+fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, String> {
+    let base = load_subject(studio, file)?;
+    let mut variants = std::collections::BTreeMap::new();
+    for size in SIZES {
+        if let Some(path) = size_scene(file, size) {
+            variants.insert(size, load_subject(studio, &path)?);
+        }
+    }
     let slug = slug_of(file);
+    let wire_folder = job
+        .studio
+        .as_deref()
+        .filter(|path| job.wires && path.ends_with("satin-silver.opscene") && !job.outline)
+        .and_then(Path::parent)
+        .map(|dir| dir.join("wires").join(&slug))
+        .filter(|dir| dir.is_dir());
     let mut pictures = Vec::new();
     let sets: &[Outline] = if job.outline {
         &[Outline::Dark, Outline::Light]
@@ -353,9 +388,16 @@ fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, 
     for (size, scale) in renders().chain(list_sizes) {
         {
             // One render, outlined once per set.
-            let rgba = render_picture(&scene, size * scale, job)?;
+            let scene = variants.get(&size).unwrap_or(&base);
+            let rgba = render_picture(scene, size * scale, job)?;
             for &kind in sets {
-                let picture = outlined(&rgba, size * scale, kind);
+                let mut picture = outlined(&rgba, size * scale, kind);
+                if let Some(folder) = &wire_folder {
+                    wires::apply(folder, &mut picture)?;
+                }
+                if !job.outline && main_edges::enabled(&slug) {
+                    main_edges::apply(scene, &mut picture, scale)?;
+                }
                 save_png(
                     &job.out
                         .join(&slug)
@@ -671,9 +713,12 @@ mod tests {
         };
         assert_eq!(r.inputs, vec![PathBuf::from("icons"), "a.opscene".into()]);
         assert_eq!(r.out, PathBuf::from("o"));
-        assert_eq!((r.studio, r.samples, r.outline), (None, None, true));
+        assert_eq!(
+            (r.studio, r.samples, r.outline, r.wires),
+            (None, None, true, false)
+        );
         let Job::Render(r) = parse(&args(
-            "render a.opscene --out o --studio s.opscene --samples 64 --no-outline",
+            "render a.opscene --out o --studio s.opscene --samples 64 --no-outline --wires",
         ))
         .unwrap() else {
             panic!("not a render");
@@ -681,6 +726,7 @@ mod tests {
         assert_eq!(r.studio, Some("s.opscene".into()));
         assert_eq!(r.samples, Some(64));
         assert!(!r.outline);
+        assert!(r.wires);
     }
 
     #[test]
@@ -699,6 +745,25 @@ mod tests {
             "render a.opscene --out o --wobble",
         ] {
             assert!(parse(&args(bad)).is_err(), "{bad:?} should fail");
+        }
+    }
+
+    #[test]
+    fn draw_edges_use_size_scenes_only_for_fixed_width_details() {
+        let icons = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/icon-studio/icons");
+        for name in ["prim-tube", "solid-sketch", "pen", "curve"] {
+            let file = icons.join(format!("{name}.opscene"));
+            for size in SIZES {
+                let variant = size_scene(&file, size);
+                assert_eq!(
+                    variant.is_some(),
+                    name != "curve" && size < 32,
+                    "{name} at {size}"
+                );
+                if let Some(path) = variant {
+                    operandi_core::persistence::load(&path).unwrap();
+                }
+            }
         }
     }
 

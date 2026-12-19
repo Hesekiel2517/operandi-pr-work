@@ -61,7 +61,7 @@ done | awk '
         sub(/\.opscene$/, "", slug)
         print (slug in studio ? studio[slug] : "studio"), $0
     }
-' tools/icon-studio/satin-studios.txt tools/icon-studio/polygon-studios.txt - > "$GROUPS_FILE"
+' tools/icon-studio/satin-studios.txt tools/icon-studio/polygon-studios.txt tools/icon-studio/edge-studios.txt tools/icon-studio/vertex-studios.txt - > "$GROUPS_FILE"
 
 for group in $(cut -d " " -f 1 "$GROUPS_FILE" | sort -u); do
     scenes=$(awk -v group="$group" '$1 == group { print $2 }' "$GROUPS_FILE")

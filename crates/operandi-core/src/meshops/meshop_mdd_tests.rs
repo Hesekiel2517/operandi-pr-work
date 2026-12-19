@@ -406,6 +406,7 @@ fn mdd_export_refuses_failed_or_topology_changing_stacks_before_publication() {
             kind: ref_op(MDD_PLAYBACK_ID),
             selection: vec![],
             falloffs: vec![],
+            stash: None,
         }],
     });
     assert!(

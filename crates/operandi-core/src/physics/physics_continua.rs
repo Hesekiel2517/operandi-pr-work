@@ -96,6 +96,48 @@ impl ContinuumKind {
     }
 }
 
+/// How an MPM body's substeps are solved (`operandi_physics::MpmSolver`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ContinuumMethod {
+    /// MLS-MPM: stress from the material's stiffness; substeps follow its
+    /// sound speed (stiff material, many substeps).
+    #[default]
+    Mls,
+    /// Position-based MPM: the material's shape is relaxed a few times a
+    /// substep, so substeps only follow its motion. Faster for sand and
+    /// soil; Stiffness and Bulk Modulus are left aside.
+    PositionBased,
+}
+
+impl ContinuumMethod {
+    pub const ALL: [ContinuumMethod; 2] = [ContinuumMethod::Mls, ContinuumMethod::PositionBased];
+    pub fn word(self) -> &'static str {
+        match self {
+            ContinuumMethod::Mls => "mls",
+            ContinuumMethod::PositionBased => "positionBased",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            ContinuumMethod::Mls => "MLS",
+            ContinuumMethod::PositionBased => "Position Based",
+        }
+    }
+    pub fn from_word(word: &str) -> Option<Self> {
+        let word = word.trim();
+        Self::ALL
+            .into_iter()
+            .find(|m| m.word().eq_ignore_ascii_case(word) || m.label().eq_ignore_ascii_case(word))
+    }
+}
+
+/// Relaxations a substep with the position-based method unless set.
+pub const DEFAULT_ITERATIONS: u32 = 4;
+/// At most this many (the solver's own limit,
+/// `operandi_physics::MAX_PB_ITERATIONS`, checked in the adapter).
+pub const MAX_ITERATIONS: u32 = 64;
+
 /// A material body's settings (`PhysicsData::Continuum` on a mesh item).
 /// SI units.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -178,6 +220,21 @@ pub struct ContinuumSettings {
     /// Pa, how hard Slurry resists being squeezed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bulk_modulus: Option<f64>,
+    /// How the MPM solver solves it (native version 126); Liquid (FLIP)
+    /// leaves it aside.
+    #[serde(skip_serializing_if = "is_mls")]
+    pub method: ContinuumMethod,
+    /// Relaxations a substep with the position-based method.
+    #[serde(skip_serializing_if = "is_default_iterations")]
+    pub iterations: u32,
+}
+
+fn is_mls(value: &ContinuumMethod) -> bool {
+    *value == ContinuumMethod::Mls
+}
+
+fn is_default_iterations(value: &u32) -> bool {
+    *value == DEFAULT_ITERATIONS
 }
 
 fn is_true(value: &bool) -> bool {
@@ -223,6 +280,8 @@ impl Default for ContinuumSettings {
             critical_stretch: None,
             hardening: None,
             bulk_modulus: None,
+            method: ContinuumMethod::Mls,
+            iterations: DEFAULT_ITERATIONS,
         }
     }
 }
@@ -338,6 +397,8 @@ pub enum ContinuumEdit {
     CriticalStretch(Option<f64>),
     Hardening(Option<f64>),
     BulkModulus(Option<f64>),
+    Method(ContinuumMethod),
+    Iterations(u32),
     /// Fills the type and every material value from a preset
     /// (`physics_continua_presets.rs`); the values stay editable.
     Preset(&'static ContinuumPreset),
@@ -394,6 +455,8 @@ impl ContinuumEdit {
             ContinuumEdit::CriticalStretch(_) => "Critical Stretch",
             ContinuumEdit::Hardening(_) => "Hardening",
             ContinuumEdit::BulkModulus(_) => "Bulk Modulus",
+            ContinuumEdit::Method(_) => "Material Method",
+            ContinuumEdit::Iterations(_) => "Iterations",
             ContinuumEdit::Preset(_) => "Material Preset",
         }
     }
@@ -437,6 +500,9 @@ impl ContinuumEdit {
             ContinuumEdit::CriticalStretch(Some(v)) => between("Critical Stretch", *v, 0.0, 1.0),
             ContinuumEdit::Hardening(Some(v)) => between("Hardening", *v, 0.0, 100.0),
             ContinuumEdit::BulkModulus(Some(v)) => between("Bulk Modulus", *v, 1.0, 1.0e10),
+            ContinuumEdit::Iterations(v) if !(1..=MAX_ITERATIONS).contains(v) => {
+                Err(format!("Iterations must be between 1 and {MAX_ITERATIONS}"))
+            }
             _ => Ok(()),
         }
     }
@@ -473,6 +539,8 @@ impl ContinuumEdit {
             ContinuumEdit::CriticalStretch(v) => c.critical_stretch = *v,
             ContinuumEdit::Hardening(v) => c.hardening = *v,
             ContinuumEdit::BulkModulus(v) => c.bulk_modulus = *v,
+            ContinuumEdit::Method(v) => c.method = *v,
+            ContinuumEdit::Iterations(v) => c.iterations = *v,
             ContinuumEdit::Preset(p) => p.apply(c),
         }
     }

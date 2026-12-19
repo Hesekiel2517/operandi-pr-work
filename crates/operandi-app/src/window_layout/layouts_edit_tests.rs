@@ -669,21 +669,29 @@ fn a_press_on_the_tool_set_menu_over_a_view_keeps_the_active_view() {
     let (mut a, ctx) = app(&root);
     a.split_view();
     frames(&mut a, &ctx, 3);
+    // Every set's picture fits the shipped column (Jason, 2026-12-18), so
+    // narrow the column until the last sets move into the ▾ menu.
+    let now = toolbox_column(&a, &ctx).width();
+    let tree = &mut a.views.main;
+    let bar = crate::toolbar_mode::bar_column(tree).expect("the toolbox column");
+    crate::toolbar_mode::set_bar_width_at(tree, &bar, now, NARROW_TOOLBOX, None).expect("narrowed");
+    frames(&mut a, &ctx, 3);
     let active = a.active_view;
     let more = a
         .layouts
         .tool_set_overflow_rect
-        .expect("the shipped column has a ▾ menu");
+        .expect("the narrow segment has a ▾ menu");
     click_at(&mut a, &ctx, more.center());
     frames(&mut a, &ctx, 1);
-    let (_, workbench) = *a
+    let (_, game) = *a
         .layouts
         .tool_set_rects
         .iter()
-        .find(|(set, _)| *set == ToolSet::Workbench)
-        .expect("Workbench in the ▾ menu");
-    // Just inside the 3D view, on the menu's Workbench row.
-    let at = pos2(toolbox_column(&a, &ctx).right() + 4., workbench.center().y);
+        .rev()
+        .find(|(set, _)| *set == ToolSet::Game)
+        .expect("Game in the ▾ menu");
+    // Just inside the 3D view, on the menu's Game row.
+    let at = pos2(toolbox_column(&a, &ctx).right() + 4., game.center().y);
     assert!(
         ctx.layer_id_at(at)
             .is_some_and(|layer| layer.order == egui::Order::Foreground),
@@ -708,11 +716,10 @@ fn tool_sets_sit_over_the_toolbox_and_the_modes_start_at_the_view() {
     let bar = a.layouts.mode_bar_rect.expect("the mode bar drew");
     let segment = a.layouts.tool_set_segment_rect.expect("the tool sets drew");
     let sets = a.layouts.tool_set_rects.clone();
-    // The shipped toolbox column is narrower than the seven labels: the
-    // first sets show (with tighter padding), the rest are in the "▾" menu.
+    // As pictures (Jason, 2026-12-18), all seven sets fit the shipped
+    // toolbox column, in order, with no "▾" menu.
     let shown: Vec<ToolSet> = sets.iter().map(|(set, _)| *set).collect();
-    assert_eq!(shown, ToolSet::ALL[..shown.len()], "in order");
-    assert!(shown.len() >= 4, "{shown:?}");
+    assert_eq!(shown, ToolSet::ALL, "in order");
     let more = a.layouts.tool_set_overflow_rect;
     assert_eq!(more.is_some(), shown.len() < ToolSet::ALL.len());
     if let Some(more) = more {
@@ -810,6 +817,9 @@ fn click_tool_set(a: &mut Operandi, ctx: &Context, set: crate::toolbox::ToolSet)
 
 /// The docked toolbox column on screen: its column in the dock tree, or
 /// the old side panel.
+/// A toolbox column too narrow for all seven tool set buttons.
+const NARROW_TOOLBOX: f32 = 150.;
+
 fn toolbox_column(a: &Operandi, ctx: &Context) -> Rect {
     let tree = &a.views.main;
     let id = crate::toolbar_mode::bar_column(tree)

@@ -11,9 +11,12 @@
 //!   sources...) has one more `mesh` input per item field, wired from a
 //!   **linked item** node (`item:<id>`, NG-281);
 //! - a step that picks elements has a `selection` input, and one that can
-//!   be shaped a `falloff` input, each an array (NG-31a) wired from
-//!   **selection item** (`sel:<id>`) and **falloff item** (`falloff:<id>`)
-//!   nodes, bottom row first (NG-283, NG-284; plan 4.2, #1404);
+//!   be shaped a `falloff` input, fed by a **chain** of selection item
+//!   (`sel:<id>`) or falloff item (`falloff:<id>`) nodes, bottom row first
+//!   (NG-283, NG-284; `stack_chains.rs`);
+//! - a tool pipe step (Symmetry, Set Work Plane) stays on the chain; the
+//!   steps that use what it sets say so in their notes (NG-285; plan 4.3,
+//!   #1405);
 //! - a step turned off is a disabled node; a failed one is broken, with
 //!   its reason (NG-286, page 05's Failure row).
 //!
@@ -129,6 +132,9 @@ impl StackPort {
     }
 }
 
+use super::stack_chains;
+pub use super::stack_chains::{StackChain, chain_key};
+
 /// One node of a stack level.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StackNode {
@@ -144,6 +150,9 @@ pub struct StackNode {
     pub enabled: bool,
     /// A failed step's reason (passed through).
     pub broken: Option<String>,
+    /// What a tool pipe step below sets for this step ("mirrored X",
+    /// "on Work Plane", NG-285).
+    pub notes: Vec<String>,
     /// Inputs: `mesh`, one per item field, then `selection` and
     /// `falloff` when the step takes them.
     pub inputs: Vec<StackPort>,
@@ -160,7 +169,13 @@ impl StackNode {
     }
 
     /// A reference node (linked mesh, selection or falloff item).
-    fn reference(key: String, label: String, role: &'static str, outputs: Vec<StackPort>) -> Self {
+    fn reference(
+        key: String,
+        label: String,
+        role: &'static str,
+        inputs: Vec<StackPort>,
+        outputs: Vec<StackPort>,
+    ) -> Self {
         Self {
             key,
             label,
@@ -169,7 +184,8 @@ impl StackNode {
             locked: false,
             enabled: true,
             broken: None,
-            inputs: Vec::new(),
+            notes: Vec::new(),
+            inputs,
             outputs,
         }
     }
@@ -191,6 +207,8 @@ pub struct StackGraph {
     pub item: u64,
     pub nodes: Vec<StackNode>,
     pub wires: Vec<StackWire>,
+    /// Each step's selection and falloff chains (NG-283, NG-284).
+    pub chains: Vec<StackChain>,
 }
 
 /// The items mesh items with a Mesh Stack: the stack levels.
@@ -264,6 +282,7 @@ fn chain_node(key: &str, label: &str, role: &'static str, input: bool, output: b
         locked: true,
         enabled: true,
         broken: None,
+        notes: Vec::new(),
         inputs: mesh(input),
         outputs: mesh(output),
     }
@@ -304,6 +323,7 @@ pub fn build(e: &Editor, item: u64) -> Result<StackGraph, String> {
                 Some(OpStatus::Failed(reason)) => Some(reason.clone()),
                 _ => None,
             },
+            notes: Vec::new(),
             inputs,
             outputs: vec![StackPort::one(MESH, PortType::Mesh)],
         });
@@ -314,7 +334,47 @@ pub fn build(e: &Editor, item: u64) -> Result<StackGraph, String> {
         .push(chain_node(RESULT, "Result", "result", true, false));
     g.wires.push(chain_wire(&previous, RESULT));
     refs.add_nodes(e, &mut g);
+    for (node, notes) in g
+        .nodes
+        .iter_mut()
+        .filter(|n| n.role == "step")
+        .zip(pipe_notes(&stack.ops))
+    {
+        node.notes = notes;
+    }
     Ok(g)
+}
+
+/// Per step, what the tool pipe steps below it set for it (NG-285):
+/// "mirrored X" for a step whose selection a Symmetry step mirrors, "on
+/// Work Plane" for a step a Set Work Plane step places. A step turned off
+/// sets nothing.
+fn pipe_notes(ops: &[MeshOp]) -> Vec<Vec<String>> {
+    use crate::meshops::meshop_tool_pipe::{Pipe, WORK_PLANE_ID, reaches};
+    const AXES: [&str; 3] = ["X", "Y", "Z"];
+    let mut pipe = Pipe::default();
+    ops.iter()
+        .map(|op| {
+            let mut notes = Vec::new();
+            if let Some(axis) = pipe.symmetry
+                && op.kind.takes_selection()
+                && op.selection.iter().any(|l| l.item != 0)
+            {
+                notes.push(format!("mirrored {}", AXES[axis]));
+            }
+            if pipe.work_plane.is_some_and(|m| m != glam::DMat4::IDENTITY)
+                && reaches(WORK_PLANE_ID, &op.kind)
+            {
+                notes.push("on Work Plane".to_owned());
+            }
+            // NG-288a: a Stash step holding a mesh passes that copy on.
+            if crate::meshop_stash::stored(op).is_some() {
+                notes.push("stashed".to_owned());
+            }
+            pipe.after(op);
+            notes
+        })
+        .collect()
 }
 
 /// The reference nodes a level needs, in first-use order.
@@ -355,6 +415,7 @@ fn item_node(e: &Editor, id: u64) -> StackNode {
         item_key(id),
         label,
         "item",
+        Vec::new(),
         vec![
             StackPort::one(MESH, PortType::Mesh),
             StackPort::one(CURVE, PortType::Curve),
@@ -372,6 +433,8 @@ fn selection_node(e: &Editor, id: u64) -> StackNode {
         sel_key(id),
         label,
         "selection",
+        // The rows below it come in; the result goes up (NG-283).
+        vec![StackPort::one(SELECTION, PortType::Selection)],
         vec![StackPort::one(SELECTION, PortType::Selection)],
     )
 }
@@ -385,6 +448,7 @@ fn falloff_node(e: &Editor, id: u64) -> StackNode {
         falloff_key(id),
         label,
         "falloff",
+        vec![StackPort::one(FALLOFF, PortType::Falloff)],
         vec![StackPort::one(FALLOFF, PortType::Falloff)],
     )
 }
@@ -415,18 +479,21 @@ fn step_inputs(g: &mut StackGraph, refs: &mut Refs, op: &MeshOp, key: &str) -> V
     }
     if op.kind.takes_selection() {
         // Bottom row first, as the list keeps them (MSS-11).
-        for link in op.selection.iter().filter(|l| l.item != 0) {
-            note(&mut refs.selections, link.item);
-            wire(sel_key(link.item), SELECTION, SELECTION);
-        }
-        inputs.push(StackPort::many(SELECTION, PortType::Selection));
+        let ids: Vec<u64> = op
+            .selection
+            .iter()
+            .map(|l| l.item)
+            .filter(|&i| i != 0)
+            .collect();
+        ids.iter().for_each(|&i| note(&mut refs.selections, i));
+        stack_chains::add_chain(g, op.id, SELECTION, ids);
+        inputs.push(StackPort::one(SELECTION, PortType::Selection));
     }
     if op.kind.def().is_some_and(|d| d.takes_falloffs()) {
-        for link in &op.falloffs {
-            note(&mut refs.falloffs, link.falloff);
-            wire(falloff_key(link.falloff), FALLOFF, FALLOFF);
-        }
-        inputs.push(StackPort::many(FALLOFF, PortType::Falloff));
+        let ids: Vec<u64> = op.falloffs.iter().map(|l| l.falloff).collect();
+        ids.iter().for_each(|&i| note(&mut refs.falloffs, i));
+        stack_chains::add_chain(g, op.id, FALLOFF, ids);
+        inputs.push(StackPort::one(FALLOFF, PortType::Falloff));
     }
     inputs
 }
@@ -500,6 +567,7 @@ impl StackGraph {
                     "locked": n.locked,
                     "enabled": n.enabled,
                     "broken": n.broken,
+                    "notes": n.notes,
                     "inputs": ports(&n.inputs),
                     "outputs": ports(&n.outputs),
                 })
@@ -580,29 +648,9 @@ pub fn connect(g: &StackGraph, from: &str, to: &str) -> Edit {
             source.label, target.label, input.name
         ));
     }
-    let op = op_id(&to_node);
-    match (to_port.as_str(), op) {
-        (MESH, _) => reorder(g, source, target),
-        (SELECTION, Some(op)) => {
-            let id = key_id(&from_node, "sel").ok_or(NO_BRANCH)?;
-            Ok((
-                "Link Selection".into(),
-                vec![format!(
-                    "selop.create existing:{id} item:{}",
-                    op_ref(g.item, op)
-                )],
-            ))
-        }
-        (FALLOFF, Some(op)) => {
-            let id = key_id(&from_node, "falloff").ok_or(NO_BRANCH)?;
-            Ok((
-                "Link Falloff".into(),
-                vec![format!(
-                    "meshop.falloffLink falloff:{id} op:{}",
-                    op_ref(g.item, op)
-                )],
-            ))
-        }
+    match to_port.as_str() {
+        MESH => reorder(g, source, target),
+        p if stack_chains::is_chain(p) => stack_chains::connect(g, source, target, p),
         // An item field: only another mesh item may feed it (NG-281).
         _ => {
             let linked = key_id(&from_node, "item").ok_or(NO_BRANCH)?;
@@ -706,48 +754,28 @@ pub fn disconnect(g: &StackGraph, from: Option<&str>, to: &str) -> Edit {
         None if into.is_empty() => return Err(format!("Nothing is wired into {to}")),
         None => return Err(format!("{to} takes several wires: give from to pick one")),
     };
-    let index = into
-        .iter()
-        .position(|w| w.from == from_node)
-        .ok_or(format!("No wire from {from_node} to {to}"))?;
-    let line = unlink(g, target, &to_port, &from_node, index)?;
-    let label = match to_port.as_str() {
-        SELECTION => "Unlink Selection",
-        FALLOFF => "Unlink Falloff",
-        _ => "Unlink Mesh Item",
-    };
-    Ok((label.into(), vec![line]))
+    if !into.iter().any(|w| w.from == from_node) {
+        return Err(format!("No wire from {from_node} to {to}"));
+    }
+    if stack_chains::is_chain(&to_port) {
+        return stack_chains::disconnect(g, &from_node, target, &to_port);
+    }
+    let line = unlink(g, target, &to_port, &from_node)?;
+    Ok(("Unlink Mesh Item".into(), vec![line]))
 }
 
-/// The line that takes the `index`th wire, from `from_node`, out of
-/// step `target`'s input `input` (bottom = 0).
+/// The line that takes linked item `from_node` out of step `target`'s
+/// item field `input`.
 fn unlink(
     g: &StackGraph,
     target: &StackNode,
     input: &str,
     from_node: &str,
-    index: usize,
 ) -> Result<String, String> {
-    let op = op_id(&target.key).ok_or(format!("{} has no inputs to unlink", target.label))?;
-    match input {
-        SELECTION => Ok(format!(
-            "selop.edit item:{} index:{index} remove:true",
-            op_ref(g.item, op)
-        )),
-        FALLOFF => {
-            let id = key_id(from_node, "falloff").ok_or(format!("{from_node} isn't a falloff"))?;
-            Ok(format!(
-                "meshop.falloffUnlink falloff:{id} op:{}",
-                op_ref(g.item, op)
-            ))
-        }
-        _ => {
-            let id = key_id(from_node, "item").ok_or(format!("{from_node} isn't an item"))?;
-            let mut ids = wired(g, target, input);
-            ids.retain(|&i| i != id);
-            Ok(field_line(g, target, input, &ids))
-        }
-    }
+    let id = key_id(from_node, "item").ok_or(format!("{from_node} isn't an item"))?;
+    let mut ids = wired(g, target, input);
+    ids.retain(|&i| i != id);
+    Ok(field_line(g, target, input, &ids))
 }
 
 /// What deleting nodes `keys` does: steps are deleted from the stack;
@@ -775,10 +803,15 @@ pub fn delete(g: &StackGraph, keys: &[String]) -> Edit {
         if steps.contains(&op_id(&target.key).expect("a step")) {
             continue;
         }
-        for input in target.inputs.iter().filter(|p| p.name != MESH) {
-            lines.extend(unlink_refs(g, target, &input.name, &refs)?);
+        for input in target
+            .inputs
+            .iter()
+            .filter(|p| p.name != MESH && !stack_chains::is_chain(&p.name))
+        {
+            lines.extend(unlink_refs(g, target, &input.name, &refs));
         }
     }
+    lines.extend(stack_chains::unlink_all(g, &refs, &steps));
     lines.extend(
         steps
             .iter()
@@ -787,32 +820,17 @@ pub fn delete(g: &StackGraph, keys: &[String]) -> Edit {
     Ok(("Delete Mesh Operations".into(), lines))
 }
 
-/// The lines that take every wire from `refs` out of `target`'s input.
-fn unlink_refs(
-    g: &StackGraph,
-    target: &StackNode,
-    input: &str,
-    refs: &[&str],
-) -> Result<Vec<String>, String> {
+/// The line that takes every item in `refs` out of `target`'s item
+/// field `input`, if any is there.
+fn unlink_refs(g: &StackGraph, target: &StackNode, input: &str, refs: &[&str]) -> Vec<String> {
     let into = g.into(&target.key, input);
-    let gone: Vec<usize> = (0..into.len())
-        .filter(|&i| refs.contains(&into[i].from.as_str()))
+    if !into.iter().any(|w| refs.contains(&w.from.as_str())) {
+        return Vec::new();
+    }
+    let after: Vec<u64> = into
+        .iter()
+        .filter(|w| !refs.contains(&w.from.as_str()))
+        .filter_map(|w| key_id(&w.from, "item"))
         .collect();
-    if gone.is_empty() {
-        return Ok(Vec::new());
-    }
-    if input != SELECTION && input != FALLOFF {
-        // One line for the whole item field.
-        let after: Vec<u64> = into
-            .iter()
-            .filter(|w| !refs.contains(&w.from.as_str()))
-            .filter_map(|w| key_id(&w.from, "item"))
-            .collect();
-        return Ok(vec![field_line(g, target, input, &after)]);
-    }
-    // Top row first, so the lower rows' indices still hold.
-    gone.iter()
-        .rev()
-        .map(|&i| unlink(g, target, input, &into[i].from, i))
-        .collect()
+    vec![field_line(g, target, input, &after)]
 }

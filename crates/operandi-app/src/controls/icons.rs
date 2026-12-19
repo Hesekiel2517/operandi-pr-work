@@ -170,6 +170,7 @@ pub enum Icon {
     SolidSketch,
     // Topology Pen (TP-01)
     TopologyPen,
+    EditTopologyPen,
     RadialSweep,
     Clone,
     Array,
@@ -494,6 +495,13 @@ pub enum Icon {
     VectorDisplacement,
     Remesh,
     DuplicateTransform,
+    ArrayTransform,
+    BezierTransform,
+    BsplineTransform,
+    CurveTransform,
+    PenTransform,
+    RadialArrayTransform,
+    ScatterTransform,
     TackTool,
     SolidDrill,
     AxisDrill,
@@ -593,10 +601,14 @@ pub enum Icon {
     CenterZ,
     CenterAll,
     VertexDropWeld,
+    VertexMakeFace,
     VertexMakePolygon,
+    VertexMergeTool,
+    VertexNew,
     VertexShow,
     VertexSplit,
     VertexSplitEdge,
+    VertexSplitPolygon,
     PolygonSplit,
     VertexSetPosition,
     VertexAlign,
@@ -607,8 +619,10 @@ pub enum Icon {
     VertexRemoveEdge,
     VertexReorderIndex,
     VertexSyncIndex,
+    EdgeBridge,
     EdgeGrowQuads,
     EdgeFillQuads,
+    EdgePosition,
     EdgeSetPosition,
     EdgeSplit,
     EdgeSpin,
@@ -697,6 +711,15 @@ pub enum Icon {
     PivotMode,
     /// Colour picker: the eyedropper button.
     Eyedropper,
+    // The tool set buttons on the mode bar: flat single-tone glyphs tinted
+    // with the button's text colour (Jason, 2026-12-18).
+    ToolSetModel,
+    ToolSetUv,
+    ToolSetBrush,
+    ToolSetSetup,
+    ToolSetAnimation,
+    ToolSetWorkbench,
+    ToolSetGame,
 }
 /// One table: each icon's file in assets/icons (named as in the generator's
 /// output) and its embedded artwork. Add Loop uses the Loop Cut artwork;
@@ -1011,8 +1034,16 @@ icon_files! {
     UvSew => "uv-sew.svg",
     UvMoveSew => "uv-move-sew.svg",
     UvSelectBorder => "uv-select-border.svg",
+    ToolSetModel => "tool-set-model.svg",
+    ToolSetUv => "tool-set-uv.svg",
+    ToolSetBrush => "tool-set-brush.svg",
+    ToolSetSetup => "tool-set-setup.svg",
+    ToolSetAnimation => "tool-set-animation.svg",
+    ToolSetWorkbench => "tool-set-workbench.svg",
+    ToolSetGame => "tool-set-game.svg",
     ; rendered only:
     BoundingBoxEye => "bounding-box-eye",
+    EditTopologyPen => "edit-topology-pen",
     ListAreaLight => "item-list-area-light",
     ListBackdrop => "item-list-backdrop",
     ListCamera => "item-list-camera",
@@ -1230,6 +1261,13 @@ icon_files! {
     VectorDisplacement => "vector-displacement",
     Remesh => "remesh",
     DuplicateTransform => "duplicate-transform",
+    ArrayTransform => "array-transform",
+    BezierTransform => "bezier-transform",
+    BsplineTransform => "bspline-transform",
+    CurveTransform => "curve-transform",
+    PenTransform => "pen-transform",
+    RadialArrayTransform => "radial-array-transform",
+    ScatterTransform => "scatter-transform",
     TackTool => "tack-tool",
     SolidDrill => "solid-drill",
     AxisDrill => "axis-drill",
@@ -1327,10 +1365,14 @@ icon_files! {
     CenterZ => "center-z",
     CenterAll => "center-all",
     VertexDropWeld => "vertex-drop-weld",
+    VertexMakeFace => "vertex-make-face",
     VertexMakePolygon => "vertex-make-polygon",
+    VertexMergeTool => "vertex-merge-tool",
+    VertexNew => "vertex-new",
     VertexShow => "vertex-show",
     VertexSplit => "vertex-split",
     VertexSplitEdge => "vertex-split-edge",
+    VertexSplitPolygon => "vertex-split-polygon",
     PolygonSplit => "polygon-split",
     VertexSetPosition => "vertex-set-position",
     VertexAlign => "vertex-align",
@@ -1341,8 +1383,10 @@ icon_files! {
     VertexRemoveEdge => "vertex-remove-edge",
     VertexReorderIndex => "vertex-reorder-index",
     VertexSyncIndex => "vertex-sync-index",
+    EdgeBridge => "edge-bridge",
     EdgeGrowQuads => "edge-grow-quads",
     EdgeFillQuads => "edge-fill-quads",
+    EdgePosition => "edge-position",
     EdgeSetPosition => "edge-set-position",
     EdgeSplit => "edge-split",
     EdgeSpin => "edge-spin",
@@ -1565,6 +1609,14 @@ fn texture(ui: &Ui, icon: Icon, pixels: u32) -> Option<TextureHandle> {
         }
     };
     Some(texture)
+}
+
+/// `icon` as a `size`-point image for a toolkit button. Single-tone glyphs
+/// (the tool set buttons) pair it with `image_tint_follows_text_color`, so
+/// they take the button's text colour, selected or not.
+pub fn image(ui: &Ui, icon: Icon, size: f32) -> Option<Image<'static>> {
+    let pixels = (size * ui.ctx().pixels_per_point()).ceil().clamp(1., 256.) as u32;
+    texture(ui, icon, pixels).map(|t| Image::new((t.id(), vec2(size, size))))
 }
 
 /// Keep the toolkit's button/menu/focus/disabled behavior and original art colors.

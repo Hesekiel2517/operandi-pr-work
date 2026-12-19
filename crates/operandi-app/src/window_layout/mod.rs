@@ -91,6 +91,9 @@ pub(crate) mod toolbox_flick_tests;
 pub(crate) mod toolbox_form;
 #[cfg(test)]
 pub(crate) mod toolbox_form_tests;
+pub(crate) mod toolbox_rhythm;
+#[cfg(test)]
+pub(crate) mod toolbox_rhythm_tests;
 #[cfg(test)]
 pub(crate) mod toolbox_sets_tests;
 #[cfg(test)]
