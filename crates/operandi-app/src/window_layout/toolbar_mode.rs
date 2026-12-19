@@ -1009,7 +1009,8 @@ impl Operandi {
             BarButtons::Icons => compact_width(),
             _ => self.toolbar.compact_fit.unwrap_or_else(compact_width),
         };
-        tools + self.inner_strip_width()
+        // Tool Bar Scroll Bars' bar gets its own room beside the column.
+        tools + crate::window_layout::toolbar_scroll_bars::room() + self.inner_strip_width()
     }
 
     /// How much of the bar's width its own tab strip takes: none for a set
@@ -1146,7 +1147,8 @@ impl Operandi {
         ui: &Ui,
         scrolled: &egui::scroll_area::ScrollAreaOutput<R>,
     ) {
-        let view = scrolled.inner_rect;
+        // Clear of Tool Bar Scroll Bars' bar, so its ends stay draggable.
+        let view = crate::window_layout::toolbar_scroll_bars::tools_rect(scrolled.inner_rect);
         let offset = scrolled.state.offset.y;
         let end = (scrolled.content_size.y - view.height()).max(0.);
         for (up, key) in [(true, "Scroll tools up"), (false, "Scroll tools down")] {
