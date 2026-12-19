@@ -21,7 +21,7 @@ use operandi_core::physics_items::{
     BodyEdit, BodyRole, ColliderChoice, DynamicsSolver, MassMode, PhysicsBody, SolverCompute,
     SolverEdit, SolverMethod, solver_range,
 };
-use operandi_core::physics_runtime::{FrameStatus, JobProgress};
+use operandi_core::physics_runtime::{FrameStatus, JobPace, JobProgress};
 
 /// The Properties tab of a mesh or locator for its physics body.
 pub(crate) const PHYSICS_TAB: &str = "Physics";
@@ -243,7 +243,8 @@ pub(crate) fn physics_answers(r: &mut crate::command_handlers::Commands) {
 #[derive(Clone)]
 struct RunningJob {
     cancel: Arc<AtomicBool>,
-    progress: Arc<Mutex<JobProgress>>,
+    /// How far it is, and how fast it goes.
+    progress: Arc<Mutex<(JobProgress, JobPace)>>,
     finished: Arc<Mutex<Option<std::result::Result<(), String>>>>,
 }
 
@@ -502,14 +503,26 @@ impl Operandi {
             },
         );
         crate::option_row::value(ui, "Cache", &summary);
-        if let Some(job) = running_job(ui.ctx()) {
-            let p = job.progress.lock().map(|p| *p).unwrap_or_default();
-            crate::option_row::value(
-                ui,
-                "Simulating",
-                &format!("{} of {} frames", p.done, p.total),
+        if let Some(size) = self.editor.physics.cache_size_text() {
+            crate::option_row::value(ui, "Cache Size", &size).on_hover_text(
+                "Past a quarter of the computer's memory, the frames looked at longest ago \
+                 move to a file in the system's temporary folder",
             );
-            if crate::option_row::button(ui, "Cancel").clicked() {
+        }
+        if let Some(job) = running_job(ui.ctx()) {
+            let (p, pace) = job.progress.lock().map(|p| *p).unwrap_or_default();
+            let stopping = job.cancel.load(Ordering::Relaxed);
+            let text = match stopping {
+                true => "Stopping after this frame…".to_string(),
+                false => pace.text(p),
+            };
+            crate::option_row::value(ui, "Simulating", &text);
+            let cancel = ui.add_enabled_ui(!stopping, |ui| {
+                crate::option_row::button(ui, "Cancel").on_hover_text(
+                    "Stops after the frame being simulated; the frames done are kept",
+                )
+            });
+            if cancel.inner.clicked() {
                 job.cancel.store(true, Ordering::Relaxed);
             }
             return;
@@ -559,12 +572,11 @@ impl Operandi {
                 return;
             }
         };
+        let start = job.progress();
+        let pace = JobPace::starting(start.done, std::time::Instant::now());
         let running = RunningJob {
             cancel: Arc::new(AtomicBool::new(false)),
-            progress: Arc::new(Mutex::new(JobProgress {
-                done: 0,
-                total: job.total(),
-            })),
+            progress: Arc::new(Mutex::new((start, pace))),
             finished: Arc::new(Mutex::new(None)),
         };
         let worker = running.clone();
@@ -574,7 +586,8 @@ impl Operandi {
             .spawn(move || {
                 let result = job.run(&worker.cancel, |p| {
                     if let Ok(mut shared) = worker.progress.lock() {
-                        *shared = p;
+                        shared.0 = p;
+                        shared.1.record(p, std::time::Instant::now());
                     }
                     repaint.request_repaint();
                 });

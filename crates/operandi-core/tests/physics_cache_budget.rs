@@ -105,3 +105,19 @@ fn a_smaller_budget_applies_to_what_is_cached() {
     assert!(memory.in_memory < all / 3, "{memory:?}");
     assert!(memory.on_disk > all / 2, "{memory:?}");
 }
+
+/// The Dynamics Solver's Cache Size row: nothing before a frame is
+/// simulated, then what is in memory and, once frames spill, on disk.
+#[test]
+fn the_cache_size_reads_as_memory_and_disk() {
+    assert_eq!(Editor::default().physics.cache_size_text(), None);
+    let (roomy, _) = emitting(None);
+    let text = roomy.physics.cache_size_text().expect("frames in memory");
+    assert!(text.ends_with(" in memory"), "{text}");
+    let (tight, _) = emitting(Some(1));
+    let text = tight.physics.cache_size_text().expect("frames on disk");
+    let parts: Vec<&str> = text.split(", ").collect();
+    assert_eq!(parts.len(), 2, "{text}");
+    assert!(parts[0].ends_with(" in memory"), "{text}");
+    assert!(parts[1].ends_with(" on disk"), "{text}");
+}

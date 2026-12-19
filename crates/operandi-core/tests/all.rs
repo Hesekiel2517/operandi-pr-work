@@ -970,6 +970,8 @@ mod physics_gpu;
 mod physics_grinder;
 #[path = "physics_job.rs"]
 mod physics_job;
+#[path = "physics_pace.rs"]
+mod physics_pace;
 #[path = "physics_particles.rs"]
 mod physics_particles;
 #[path = "physics_replicas.rs"]

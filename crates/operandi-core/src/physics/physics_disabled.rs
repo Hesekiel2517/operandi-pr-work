@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
+pub use crate::physics::physics_pace::JobPace;
 use crate::{Editor, Result};
 
 /// File extension of the simulation cache beside a scene.
@@ -20,6 +21,9 @@ impl PhysicsRuntime {
     pub fn reset(&self) {}
     pub fn set_cache_budget(&self, _bytes: u64) {}
     pub fn default_cache_budget(&self, _bytes: u64) {}
+    pub fn cache_size_text(&self) -> Option<String> {
+        None
+    }
     /// Nothing is simulated, so no frame has particles to show.
     pub fn points_at_frame(
         &self,
@@ -56,6 +60,9 @@ pub struct SimulateJob;
 impl SimulateJob {
     pub fn total(&self) -> u32 {
         0
+    }
+    pub fn progress(&self) -> JobProgress {
+        JobProgress::default()
     }
     pub fn run(&self, _: &AtomicBool, _: impl FnMut(JobProgress)) -> Result<()> {
         Err(NO_PHYSICS.into())

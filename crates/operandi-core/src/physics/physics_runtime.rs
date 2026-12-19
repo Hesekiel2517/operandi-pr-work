@@ -118,13 +118,14 @@ pub struct PhysicsRuntime {
 /// redraw at 60 Hz. A hidden window that stops redrawing costs no more.
 const WINDOW_WAIT: std::time::Duration = std::time::Duration::from_millis(20);
 
-/// The cache bars, events and domains last read, by
+/// The cache bars, events, domains and cache size last read, by
 /// `PhysicsRuntime::last_read`.
 #[derive(Default)]
 struct LastRead {
     bars: Vec<CacheBar>,
     events: Vec<PhysicsEvent>,
     domains: BTreeMap<u64, [DVec3; 2]>,
+    memory: op::CacheMemory,
 }
 
 impl PartialEq for PhysicsRuntime {
@@ -145,6 +146,9 @@ type WorldTrack = Vec<(i64, DMat4)>;
 
 /// A frame's state in one solver's cache, for the cache bar.
 pub use op::FrameStatus;
+
+/// How fast a Simulate goes, for its progress row.
+pub use crate::physics::physics_pace::JobPace;
 
 /// One solver's cache for the timeline's cache bar.
 #[derive(Clone, Debug, PartialEq)]
@@ -251,9 +255,13 @@ impl PhysicsRuntime {
             run.sim.set_cache_budget(each);
         }
     }
-    /// How much room the caches take, all solvers together.
+    /// How much room the caches take, all solvers together. What was
+    /// last read while a worker is stepping a frame: the window asks
+    /// every redraw.
     pub fn cache_memory(&self) -> op::CacheMemory {
-        let state = self.lock();
+        let Some(state) = self.try_lock() else {
+            return self.last_read().memory;
+        };
         let mut all = op::CacheMemory::default();
         for run in state.runs.values() {
             let one = run.sim.cache_memory();
@@ -262,7 +270,19 @@ impl PhysicsRuntime {
             all.checkpoints += one.checkpoints;
             all.budget += one.budget;
         }
+        self.last_read().memory = all;
         all
+    }
+    /// The caches' size as the Dynamics Solver's tab shows it: "1.2 GB
+    /// in memory, 3.4 GB on disk". `None` while nothing takes room.
+    pub fn cache_size_text(&self) -> Option<String> {
+        let size = crate::persistence::size_text;
+        let memory = self.cache_memory();
+        match (memory.in_memory + memory.checkpoints, memory.on_disk) {
+            (0, 0) => None,
+            (held, 0) => Some(format!("{} in memory", size(held))),
+            (held, disk) => Some(format!("{} in memory, {} on disk", size(held), size(disk))),
+        }
     }
 }
 
@@ -1205,6 +1225,16 @@ impl SimulateJob {
     /// How many frames it has to step at most.
     pub fn total(&self) -> u32 {
         self.total_in(&self.runtime.lock())
+    }
+
+    /// How far it is before it runs: the frames simulated already count.
+    pub fn progress(&self) -> JobProgress {
+        let state = self.runtime.lock();
+        let total = self.total_in(&state);
+        JobProgress {
+            done: total.saturating_sub(self.frames_left(&state)),
+            total,
+        }
     }
 
     fn total_in(&self, state: &State) -> u32 {

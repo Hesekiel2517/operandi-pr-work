@@ -25,7 +25,7 @@ The first body you make also adds a **Dynamics Solver** item to the scene. A bod
 
 Press play on the timeline: the solver works out each new frame as playback reaches it, in the background. When a frame takes long (a big smoke or sand domain), playback waits for it while the window stays usable. Dragging the current time only shows frames that are already worked out.
 
-To work out the whole range at once, select the **Dynamics Solver** and click **Simulate**. The frames count up as they're done; **Cancel** stops and keeps them.
+To work out the whole range at once, select the **Dynamics Solver** and click **Simulate**. The frames count up as they're done, with the time one frame takes and about how long the rest will take. **Cancel** stops after the frame being simulated and keeps the frames done.
 
 A thin bar under the timeline's ruler shows the cache: green frames are simulated, amber frames were simulated before your last change and are out of date, and an empty stretch has nothing yet.
 
@@ -171,7 +171,7 @@ Short marks just above the cache bar show what happened at each frame: a light m
 - **Bake to Keys** turns the simulated motion of every dynamic body into position and rotation keys, as one undo step. The baked bodies become Kinematic, so they follow their keys and still push the others.
 - **Clear Cache** throws away every simulated frame.
 
-Simulated frames stay in memory up to a quarter of the computer's memory. Past that, the solver's kept states and the points, cloth and smoke of the frames you looked at longest ago move to a file in the system's temporary folder, so a long simulation of millions of points doesn't fill the memory. Going to such a frame reads it back, which takes a moment longer. The file goes away when you close the scene.
+Simulated frames stay in memory up to a quarter of the computer's memory. Past that, the solver's kept states and the points, cloth and smoke of the frames you looked at longest ago move to a file in the system's temporary folder, so a long simulation of millions of points doesn't fill the memory. Going to such a frame reads it back, which takes a moment longer. The file goes away when you close the scene. **Cache Size** on the Dynamics Solver shows how much is in memory and how much is in that file.
 
 Changing a body or the solver makes the cache out of date. Changing a kinematic body's keys only makes the frames from the first changed one on out of date.
 

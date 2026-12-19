@@ -50,6 +50,8 @@ fn progress_counts_the_frames_simulated_now() {
     ok(&mut e, "operandi.physics.simulate frame:10");
     let job = e.physics_job(None).unwrap();
     assert_eq!(job.total(), 30);
+    let before = job.progress();
+    assert_eq!((before.done, before.total), (10, 30), "before it runs");
     let mut seen = Vec::new();
     job.run(&AtomicBool::new(false), |p| seen.push((p.done, p.total)))
         .unwrap();
