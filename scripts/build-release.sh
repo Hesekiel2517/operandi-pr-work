@@ -78,10 +78,20 @@ if [ -n "${OPERANDI_CYCLES_OUT:-}" ]; then
     OPERANDI_CYCLES_LIB_DIR="$PWD/$INSTALL/lib"
     export OPERANDI_CYCLES_LIB_DIR
 fi
-# 3D painting is always built in (2026-12-11). USD is macOS only for now.
+# 3D painting is always built in (2026-12-11). USD import and export
+# (OpenUSD, scripts/build-usd.sh) are on for Linux too since 2026-12-19;
+# Windows still leaves them out (only the pure-Rust USD reader).
 # Name Python explicitly: the default features don't decide.
 # Rigid-body physics ships by default since 2026-12-09 (maintainer).
 FEATURES=cycles,python,physics
+USD_INSTALL="${OPERANDI_USD_OUT:-development/usd}/install"
+if [ "$PLATFORM" = Linux ]; then
+    echo "== USD"
+    scripts/build-usd.sh
+    FEATURES="$FEATURES,usd"
+    OPERANDI_USD_LIB_DIR="$PWD/$USD_INSTALL/lib"
+    export OPERANDI_USD_LIB_DIR
+fi
 set -- --no-default-features
 echo "   features: $FEATURES"
 # Crash reports show "cargo/..." and "~/...", not this machine's folders.
@@ -160,6 +170,12 @@ fi
 mkdir -p "$STAGE/usr/bin" "$STAGE/usr/lib"
 cp "$TARGET"/release/operandi-app "$STAGE/usr/bin/operandi"
 cp -P "$INSTALL"/lib/*.so* "$STAGE/usr/lib/"
+# The USD bridge, OpenUSD and the libraries it loads. Both lists come from
+# the same library pack, so a library in both is the same file. OpenUSD's
+# plugin descriptions go in usr/lib/usd, next to libusd_ms, where it finds
+# them on its own (operandi-usd ffi::plugin_folder names them too).
+cp -P "$USD_INSTALL"/lib/*.so* "$STAGE/usr/lib/"
+cp -R "$USD_INSTALL/lib/usd" "$STAGE/usr/lib/usd"
 PY_RUNTIME="$STAGE/usr/lib/operandi/python/lib"
 mkdir -p "$PY_RUNTIME"
 # Keep libpython and lib-dynload in their original relative layout.
@@ -193,6 +209,8 @@ exec "\$HERE/usr/bin/operandi" "\$@"
 EOF
 chmod +x "$STAGE/AppRun"
 env -u LD_LIBRARY_PATH -u OPERANDI_PYTHON_HOME "$STAGE/AppRun" --check-bundled-python
+# Writes a box to USD and reads it back with the bundled OpenUSD.
+env -u LD_LIBRARY_PATH -u OPERANDI_PYTHON_HOME "$STAGE/AppRun" --check-bundled-usd
 find "$PY_STDLIB" -name __pycache__ -type d -prune -exec rm -rf {} +
 cat > "$STAGE/operandi.desktop" <<'EOF'
 [Desktop Entry]

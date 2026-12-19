@@ -7,10 +7,11 @@
 //! right-aligned on one edge shared across the tab, fields one column and
 //! one width (UIC-113). Checkboxes and buttons have no left label
 //! (UIC-115/116).
+use crate::controls::dropdown::ComboBox;
 use crate::form::rows;
 use eframe::egui::{
-    Align, Align2, Color32, ComboBox, InnerResponse, Layout, Rect, Response, Sense, TextStyle, Ui,
-    Vec2, pos2, vec2,
+    Align, Align2, Color32, InnerResponse, Layout, Rect, Response, Sense, TextStyle, Ui, Vec2,
+    pos2, vec2,
 };
 
 /// Height of one option row (UIC-120).

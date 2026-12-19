@@ -2351,7 +2351,7 @@ impl Operandi {
                 // map (the same as the UV Maps list) or makes a new one.
                 // UIC-307: the map list works with a tool on.
                 let mut pick: Option<UvMapEdit> = None;
-                egui::ComboBox::from_id_salt(("uv-map", self.drawing_view))
+                crate::controls::dropdown::ComboBox::from_id_salt(("uv-map", self.drawing_view))
                     .selected_text(title)
                     .show_ui(ui, |ui| {
                         for m in &maps {
@@ -2390,7 +2390,7 @@ impl Operandi {
                     Some(operandi_core::uv_edit::UvAxis::V) => "Sym: V",
                 };
                 let mut next = None;
-                egui::ComboBox::from_id_salt(("uv_symmetry", self.drawing_view))
+                crate::controls::dropdown::ComboBox::from_id_salt(("uv_symmetry", self.drawing_view))
                     .selected_text(shown)
                     .show_ui(ui, |ui| {
                         for (axis, label) in [
