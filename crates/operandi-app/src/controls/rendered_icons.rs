@@ -88,6 +88,16 @@ pub fn source_pixels(pixels: u32) -> u32 {
         .unwrap_or(PIXELS[PIXELS.len() - 1])
 }
 
+/// The PNG installed for `icon` in `set` at exactly `pixels`, if any
+/// (icon pack templates copy the largest).
+pub fn png(icon: Icon, set: IconSet, pixels: u32) -> Option<&'static [u8]> {
+    let slug = slug(icon)?;
+    FILES
+        .iter()
+        .find(|(s, n, p, _)| *s == set.folder() && *n == slug && *p == pixels)
+        .map(|f| f.3)
+}
+
 /// `icon` from `set` at `pixels` square, or `None` when it isn't a
 /// rendered icon. Exact installed sizes are used as rendered; others are
 /// scaled from the next size up.

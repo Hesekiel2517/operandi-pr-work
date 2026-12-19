@@ -56,9 +56,9 @@ use anim::{anim_ui_tests, animated_scene_frames_tests, channel_panel_tests};
 mod controls;
 #[allow(unused_imports)]
 use controls::{
-    branding, collapse_line, colour_field, colour_picker, detents, icons, log_ring, numeric_tab,
-    original_compatible, os_color, os_mouse, popup_title, range_labels, rendered_icons, scrub,
-    tree_list, typography, ui_text, unavailable, value_display,
+    branding, collapse_line, colour_field, colour_picker, detents, icon_packs, icons, log_ring,
+    numeric_tab, original_compatible, os_color, os_mouse, popup_title, range_labels,
+    rendered_icons, scrub, tree_list, typography, ui_text, unavailable, value_display,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -1574,6 +1574,7 @@ impl Operandi {
         app.ui_preferences =
             ui_preferences::UiPreferences::load(&app.environment.paths().ui_preferences());
         app.ui_preferences.apply();
+        app.load_icon_pack();
         app.space_mouse.prefs = space_mouse::SpaceMousePreferences::load(
             &app.environment.paths().space_mouse_preferences(),
         );

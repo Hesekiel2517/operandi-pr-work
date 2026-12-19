@@ -14,7 +14,8 @@ reasons, user-facing text rules, typography and branding.
 - `scrub.rs`, `detents.rs`, `numeric_tab.rs`, `range_labels.rs`: number
   fields.
 - `icons.rs`: the `Icon` enum and the icon table. `rendered_icons.rs`
-  picks the rendered (icon studio) set.
+  picks the rendered (icon studio) set. `icon_packs.rs`: user icon packs
+  (a folder of SVG/PNG files by icon name) drawn before the built-in art.
 - `unavailable.rs`: greyed controls explain why when hovered.
 - `ui_text.rs`: keeps internal spec codes out of text users see.
 - `popup_title.rs`, `collapse_line.rs`, `typography.rs`, `branding.rs`,
