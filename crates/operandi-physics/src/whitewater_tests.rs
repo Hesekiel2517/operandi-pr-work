@@ -1,7 +1,7 @@
 //! Whitewater (whitewater.rs): what the liquid's grid says about a pool,
 //! resting liquid makes none, a dam break makes it, spray falls, a bubble
-//! rises, turns to foam and goes, the most allowed holds, and reruns are
-//! the same on any number of threads.
+//! rises, turns to foam and goes, bodies are in the way, the most allowed
+//! holds, and reruns are the same on any number of threads.
 
 use crate::flip_tests::{DX, block_fill, dam, liquid, run, scene, tank};
 use crate::whitewater_field::LiquidField;
@@ -14,6 +14,12 @@ const TANK: WhitewaterDomain = WhitewaterDomain {
     min: [0.0; 3],
     max: [1.0, 0.5, 0.25],
     closed_walls: [true; 6],
+};
+/// The tank without bodies.
+const WORLD: WhitewaterWorld<'static> = WhitewaterWorld {
+    domain: TANK,
+    gravity: GRAVITY,
+    bodies: None,
 };
 /// Voxels of water in the pool, from the tank's floor up.
 const DEEP: usize = 6;
@@ -58,7 +64,7 @@ fn one(position: Vec3, velocity: Vec3, lifetime: f32) -> WhitewaterFrame {
 fn over_pool(state: &mut WhitewaterFrame, frames: std::ops::Range<i32>) {
     let (desc, pool) = (WhitewaterDesc::default(), pool());
     for frame in frames {
-        whitewater_step(&desc, &pool, TANK, GRAVITY, DT, frame, state);
+        whitewater_step(&desc, &pool, &WORLD, DT, frame, state);
     }
 }
 
@@ -69,7 +75,7 @@ fn over_dam(desc: &WhitewaterDesc, last: i32) -> Vec<WhitewaterFrame> {
     (2..=last)
         .map(|frame| {
             let water = liquid(&sim, frame);
-            whitewater_step(desc, &water, TANK, GRAVITY, DT, frame, &mut state);
+            whitewater_step(desc, &water, &WORLD, DT, frame, &mut state);
             state.clone()
         })
         .collect()
@@ -77,7 +83,7 @@ fn over_dam(desc: &WhitewaterDesc, last: i32) -> Vec<WhitewaterFrame> {
 
 #[test]
 fn the_grid_knows_how_deep_a_place_is_and_how_the_liquid_moves() {
-    let field = LiquidField::new(&pool(), [TANK.min, TANK.max]).unwrap();
+    let field = LiquidField::new(&pool(), [TANK.min, TANK.max], None).unwrap();
     let depth = |y: f32| field.depth_at([0.5, y, 0.125]);
     assert!(depth(top()).abs() < 0.05, "{}", depth(top()));
     assert!((depth(top() - 0.5 * DX) - 0.5).abs() < 0.05);
@@ -91,7 +97,7 @@ fn the_grid_knows_how_deep_a_place_is_and_how_the_liquid_moves() {
     assert!(field.depth_at([0.01, top() - 2.5 * DX, 0.01]) > 2.0);
     assert_eq!(field.velocity_at([0.5, 0.1, 0.125]), Some([0.0; 3]));
     assert_eq!(field.velocity_at([0.5, 0.45, 0.125]), None);
-    assert!(LiquidField::new(&FlipFrame::default(), [TANK.min, TANK.max]).is_none());
+    assert!(LiquidField::new(&FlipFrame::default(), [TANK.min, TANK.max], None).is_none());
 }
 
 /// Under a narrow band the deep liquid is voxels, not particles: the
@@ -120,8 +126,8 @@ fn the_voxels_under_a_narrow_band_are_liquid_too() {
             }
         }
     }
-    let whole = LiquidField::new(&pool(), [TANK.min, TANK.max]).unwrap();
-    let field = LiquidField::new(&banded, [TANK.min, TANK.max]).unwrap();
+    let whole = LiquidField::new(&pool(), [TANK.min, TANK.max], None).unwrap();
+    let field = LiquidField::new(&banded, [TANK.min, TANK.max], None).unwrap();
     for y in [0.5, 1.5, 2.5, 3.5, 5.5, 6.5] {
         let p = [0.5, y * DX, 0.125];
         assert_eq!(field.depth_at(p), whole.depth_at(p), "{y} voxels up");
@@ -142,7 +148,7 @@ fn liquid_at_rest_makes_no_whitewater() {
     for frame in 2..=13 {
         let water = liquid(&sim, frame);
         let made = &WhitewaterDesc::default();
-        whitewater_step(made, &water, TANK, GRAVITY, DT, frame, &mut state);
+        whitewater_step(made, &water, &WORLD, DT, frame, &mut state);
     }
     assert!(state.is_empty(), "{} particles", state.len());
 }
@@ -157,7 +163,7 @@ fn liquid_that_runs_into_itself_traps_air_where_it_meets() {
     }
     let made = |desc: WhitewaterDesc| {
         let mut state = WhitewaterFrame::default();
-        whitewater_step(&desc, &closing, TANK, GRAVITY, DT, 2, &mut state);
+        whitewater_step(&desc, &closing, &WORLD, DT, 2, &mut state);
         state
     };
     let state = made(WhitewaterDesc::default());
@@ -214,7 +220,7 @@ fn a_rising_crest_makes_whitewater() {
         ..WhitewaterDesc::default()
     };
     let mut state = WhitewaterFrame::default();
-    whitewater_step(&desc, &hump, TANK, GRAVITY, DT, 2, &mut state);
+    whitewater_step(&desc, &hump, &WORLD, DT, 2, &mut state);
     assert!(state.len() > 20, "{}", state.len());
     for p in &state.positions {
         assert!(p[1] > top() && (p[0] - 0.5).abs() < 2.0 * DX, "{p:?}");
@@ -224,7 +230,7 @@ fn a_rising_crest_makes_whitewater() {
         v[1] = -v[1];
     }
     let mut state = WhitewaterFrame::default();
-    whitewater_step(&desc, &hump, TANK, GRAVITY, DT, 2, &mut state);
+    whitewater_step(&desc, &hump, &WORLD, DT, 2, &mut state);
     assert!(state.is_empty(), "{}", state.len());
 }
 
@@ -326,8 +332,9 @@ fn spray_is_gone_at_a_wall_and_foam_only_through_an_open_one() {
     };
     let at_the_wall = |domain: WhitewaterDomain| {
         let mut state = one([0.95, top() - 0.25 * DX, 0.125], [0.0; 3], 10.0);
+        let world = WhitewaterWorld::new(domain, GRAVITY);
         for frame in 2..5 {
-            whitewater_step(&desc, &flowing, domain, GRAVITY, DT, frame, &mut state);
+            whitewater_step(&desc, &flowing, &world, DT, frame, &mut state);
         }
         state
     };
@@ -337,6 +344,123 @@ fn spray_is_gone_at_a_wall_and_foam_only_through_an_open_one() {
     let mut open = TANK;
     open.closed_walls[1] = false;
     assert!(at_the_wall(open).is_empty());
+}
+
+/// A block on the tank's floor, across the tank and up through the
+/// pool's surface.
+fn block(p: Vec3) -> bool {
+    (0.35..=0.6).contains(&p[0]) && p[1] <= 0.4
+}
+
+/// The pool around the block, moving at `velocity(x)` along +X.
+fn pool_around_the_block(velocity: impl Fn(f32) -> f32) -> FlipFrame {
+    let whole = pool();
+    let mut frame = FlipFrame {
+        voxel_size: whole.voxel_size,
+        particle_volume: whole.particle_volume,
+        ..FlipFrame::default()
+    };
+    for &p in whole.positions.iter().filter(|p| !block(**p)) {
+        frame.push(p, [velocity(p[0]), 0.0, 0.0], None);
+    }
+    frame
+}
+
+/// The tank with the block in it.
+fn around_the_block<'a>(bodies: &'a WhitewaterBodies<'a>) -> WhitewaterWorld<'a> {
+    WhitewaterWorld {
+        bodies: Some(bodies),
+        ..WORLD
+    }
+}
+
+/// Without the bodies the gap a body leaves in the liquid reads as air,
+/// and the liquid beside it as a surface that makes whitewater.
+#[test]
+fn liquid_against_a_body_is_not_at_a_surface() {
+    let water = pool_around_the_block(|_| 0.0);
+    let bounds = [TANK.min, TANK.max];
+    // In the last voxel of water before the block, deep in the pool.
+    let beside = [7.5 * DX, top() - 3.5 * DX, 0.125];
+    let open = LiquidField::new(&water, bounds, None).unwrap();
+    assert!(open.depth_at(beside) < 2.0, "{}", open.depth_at(beside));
+    let field = LiquidField::new(&water, bounds, Some(&block)).unwrap();
+    assert!((field.depth_at(beside) - 3.5).abs() < 0.05);
+    // The surface itself is where it was.
+    assert!(field.depth_at([7.5 * DX, top(), 0.125]).abs() < 0.05);
+    // What the frame has of liquid in the block doesn't count.
+    let mut full = pool();
+    full.velocities.fill([1.0, 0.0, 0.0]);
+    let field = LiquidField::new(&full, bounds, Some(&block)).unwrap();
+    assert_eq!(field.velocity_at([0.5, 0.1, 0.125]), None);
+    assert!((field.depth_at(beside) - 3.5).abs() < 0.05);
+}
+
+#[test]
+fn spray_is_gone_at_a_body_and_foam_stays_before_it() {
+    let desc = WhitewaterDesc {
+        trapped_air_rate: 0.0,
+        wave_crest_rate: 0.0,
+        ..WhitewaterDesc::default()
+    };
+    let flowing = pool_around_the_block(|_| 2.0);
+    let after = |world: &WhitewaterWorld<'_>, mut state: WhitewaterFrame, frames: i32| {
+        for frame in 2..2 + frames {
+            whitewater_step(&desc, &flowing, world, DT, frame, &mut state);
+        }
+        state
+    };
+    let with_block = around_the_block(&block);
+    // Spray that flies at the block above the water.
+    let spray = || one([0.25, 0.35, 0.125], [3.0, 0.0, 0.0], 10.0);
+    assert_eq!(after(&WORLD, spray(), 1).len(), 1);
+    assert!(after(&with_block, spray(), 1).is_empty());
+    // Foam the water carries to the block.
+    let foam = || one([0.2, top() - 0.25 * DX, 0.125], [0.0; 3], 10.0);
+    let free = after(&WORLD, foam(), 3);
+    assert!(free.positions[0][0] > 0.4, "{:?}", free.positions);
+    let held = after(&with_block, foam(), 3);
+    assert_eq!(held.kinds, [WhitewaterKind::Foam]);
+    let x = held.positions[0][0];
+    assert!(x > 0.3 && x < 0.35, "{x}");
+    // What a body has moved over is gone: in the middle of it, and at
+    // its very face, where the water beside it still carries a bubble.
+    let under = one([0.5, top() - 0.25 * DX, 0.125], [0.0; 3], 10.0);
+    assert!(after(&with_block, under, 1).is_empty());
+    let at_the_face = one([0.352, top() - 3.0 * DX, 0.125], [0.0; 3], 10.0);
+    assert!(after(&with_block, at_the_face, 1).is_empty());
+}
+
+/// Fast water that runs into slow water before the block: whitewater is
+/// made up to a frame along the fast water's way, and none in the block.
+#[test]
+fn none_is_made_in_a_body() {
+    let meeting = pool_around_the_block(|x| if x < 0.25 { 4.0 } else { 0.0 });
+    let made = |world: &WhitewaterWorld<'_>| {
+        let mut state = WhitewaterFrame::default();
+        whitewater_step(
+            &WhitewaterDesc::default(),
+            &meeting,
+            world,
+            DT,
+            2,
+            &mut state,
+        );
+        state
+    };
+    let free = made(&WORLD);
+    let in_block = |state: &WhitewaterFrame| state.positions.iter().filter(|p| block(**p)).count();
+    assert!(
+        in_block(&free) > 10,
+        "{} of {}",
+        in_block(&free),
+        free.len()
+    );
+    let kept = made(&around_the_block(&block));
+    assert_eq!(in_block(&kept), 0);
+    assert!(kept.len() > 100, "{}", kept.len());
+    // The ids stay without gaps.
+    assert_eq!(kept.next_id, kept.len() as u64);
 }
 
 #[test]

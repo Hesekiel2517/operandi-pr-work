@@ -12,10 +12,13 @@
 //! goes after a while; a bubble under it, which rises and is dragged
 //! along.
 //!
-//! Not there yet: whitewater doesn't meet bodies (spray falls through
-//! them, and liquid beside a body counts as surface), and it has no part
-//! in a `Simulation`, its cache or a cache file. All names are
-//! provisional.
+//! Bodies are in the way: `WhitewaterWorld::bodies` says where they are.
+//! None is made in one, liquid against one is not at a surface, spray
+//! that reaches one is gone, and foam and bubbles stay before it.
+//!
+//! Not there yet: a moving body doesn't push whitewater (what it moves
+//! over is gone), and whitewater has no part in a `Simulation`, its cache
+//! or a cache file. All names are provisional.
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -23,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use crate::flip::{FlipDesc, FlipFrame};
 use crate::flip_seed::unit;
 use crate::setup::Vec3;
-use crate::whitewater_field::{LiquidField, Potentials};
+use crate::whitewater_field::{Inside, LiquidField, Potentials};
 
 /// A particle further than this out of the liquid, in voxels, is spray.
 const SPRAY_FROM: f32 = -0.5;
@@ -212,12 +215,38 @@ impl WhitewaterDomain {
     }
 }
 
+/// True for a world point inside a body (`WhitewaterWorld::bodies`).
+pub type WhitewaterBodies<'a> = Inside<'a>;
+
+/// What whitewater moves in beside the liquid.
+#[derive(Clone, Copy)]
+pub struct WhitewaterWorld<'a> {
+    /// The liquid's box and walls.
+    pub domain: WhitewaterDomain,
+    /// The liquid's gravity, m/s².
+    pub gravity: Vec3,
+    /// Where the bodies are at the end of the frame, `None` without any.
+    /// It is asked once for every voxel of the liquid's box and once or
+    /// twice for every particle that moves, from many threads.
+    pub bodies: Option<&'a WhitewaterBodies<'a>>,
+}
+
+impl WhitewaterWorld<'_> {
+    /// A world without bodies.
+    pub fn new(domain: WhitewaterDomain, gravity: Vec3) -> WhitewaterWorld<'static> {
+        WhitewaterWorld {
+            domain,
+            gravity,
+            bodies: None,
+        }
+    }
+}
+
 /// What a step needs beside the particles.
 struct Around<'a> {
     desc: &'a WhitewaterDesc,
     field: Option<&'a LiquidField>,
-    gravity: Vec3,
-    domain: WhitewaterDomain,
+    world: &'a WhitewaterWorld<'a>,
 }
 
 impl Around<'_> {
@@ -230,6 +259,7 @@ impl Around<'_> {
         kind: &mut WhitewaterKind,
         life: &mut f32,
     ) -> bool {
+        let from = *p;
         let depth = self.field.map(|f| f.depth_at(*p));
         let carried = self.field.and_then(|f| f.velocity_at(*p));
         *kind = match (depth, carried) {
@@ -246,13 +276,13 @@ impl Around<'_> {
             (WhitewaterKind::Bubble, Some(liquid)) => {
                 let pull = self.desc.bubble_drag * h;
                 *v = [0, 1, 2].map(|a| {
-                    let risen = v[a] - self.desc.buoyancy * self.gravity[a] * h;
+                    let risen = v[a] - self.desc.buoyancy * self.world.gravity[a] * h;
                     (risen + pull * liquid[a]) / (1.0 + pull)
                 });
             }
             _ => {
                 let slow = 1.0 + self.desc.spray_drag * h;
-                *v = [0, 1, 2].map(|a| (v[a] + self.gravity[a] * h) / slow);
+                *v = [0, 1, 2].map(|a| (v[a] + self.world.gravity[a] * h) / slow);
             }
         }
         for a in 0..3 {
@@ -260,7 +290,24 @@ impl Around<'_> {
         }
         *life > 0.0
             && p.iter().chain(v.iter()).all(|c| c.is_finite())
-            && self.domain.hold(p, v, *kind)
+            && self.world.domain.hold(p, v, *kind)
+            && self.out_of_bodies(from, p, v, *kind)
+    }
+
+    /// Keeps a particle that moved from `from` out of the bodies; false
+    /// when it is gone. Spray is gone in a body (it lands on it), and so
+    /// is what a body has moved over. Foam and bubbles stay where they
+    /// were before it.
+    fn out_of_bodies(&self, from: Vec3, p: &mut Vec3, v: &mut Vec3, kind: WhitewaterKind) -> bool {
+        let Some(inside) = self.world.bodies.filter(|inside| inside(*p)) else {
+            return true;
+        };
+        if kind == WhitewaterKind::Spray || inside(from) {
+            return false;
+        }
+        *p = from;
+        *v = [0.0; 3];
+        true
     }
 
     /// Moves every particle through a frame of `dt` seconds and drops
@@ -331,6 +378,9 @@ impl Around<'_> {
                 let position =
                     [0, 1, 2].map(|a| corner[a] + chance(n, a as u64 + 1) * dx + liquid[a] * along);
                 let lifetime = life_min + chance(n, 5) * lively * (life_max - life_min);
+                if self.world.bodies.is_some_and(|inside| inside(position)) {
+                    continue;
+                }
                 let depth = field.depth_at(position);
                 state.push(position, liquid, kind_at(depth), lifetime.max(1.0e-3));
             }
@@ -342,25 +392,24 @@ impl Around<'_> {
 /// `liquid` (the frame the liquid has at the end of it): moves the
 /// particles there are, then makes the new ones.
 ///
-/// `domain` is the liquid's box and walls. `gravity` is the liquid's, in
-/// m/s². `frame` is the frame's number: with `desc.seed` it makes the
-/// run's random numbers, so the same frames give the same whitewater on
-/// every machine.
+/// `world` is the liquid's box, walls and gravity, and the bodies as
+/// they are at the end of the frame. `frame` is the frame's number: with
+/// `desc.seed` it makes the run's random numbers, so the same frames give
+/// the same whitewater on every machine.
 pub fn whitewater_step(
     desc: &WhitewaterDesc,
     liquid: &FlipFrame,
-    domain: WhitewaterDomain,
-    gravity: Vec3,
+    world: &WhitewaterWorld<'_>,
     dt: f32,
     frame: i32,
     state: &mut WhitewaterFrame,
 ) {
-    let field = LiquidField::new(liquid, [domain.min, domain.max]);
+    let bounds = [world.domain.min, world.domain.max];
+    let field = LiquidField::new(liquid, bounds, world.bodies);
     let around = Around {
         desc,
         field: field.as_ref(),
-        gravity,
-        domain,
+        world,
     };
     around.advect(dt, state);
     around.emit(dt, frame as u64, state);

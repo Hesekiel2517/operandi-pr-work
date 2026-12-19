@@ -108,7 +108,8 @@ pub use smoke::{
     SmokeShape, SmokeSource,
 };
 pub use whitewater::{
-    WhitewaterDesc, WhitewaterDomain, WhitewaterFrame, WhitewaterKind, whitewater_step,
+    WhitewaterBodies, WhitewaterDesc, WhitewaterDomain, WhitewaterFrame, WhitewaterKind,
+    WhitewaterWorld, whitewater_step,
 };
 
 #[cfg(test)]

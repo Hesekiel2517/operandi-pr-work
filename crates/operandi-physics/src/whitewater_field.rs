@@ -6,7 +6,8 @@
 //! The grid is built from the frame alone (its particles and, under a
 //! narrow band, its deep voxels), over the box the liquid is in. So
 //! whitewater needs nothing of the liquid's own solver, and a cached
-//! frame is enough.
+//! frame is enough. Bodies are asked about per voxel: a voxel whose
+//! centre is in one is a wall, like the voxels outside the domain.
 
 use rayon::prelude::*;
 
@@ -23,9 +24,13 @@ const LIQUID: f32 = 0.25;
 /// No grid past this many voxels (4 GB of fields): the frame then gives
 /// no field, and no whitewater is made or carried by the liquid.
 const MAX_VOXELS: usize = 1 << 28;
-/// The level of a voxel outside the liquid's domain. It is neither
-/// liquid nor air: liquid at the floor of a tank is not at a surface.
+/// The level of a voxel outside the liquid's domain or inside a body.
+/// It is neither liquid nor air: liquid at the floor of a tank or
+/// against a body is not at a surface.
 const WALL: i8 = i8::MIN;
+
+/// True for a world point inside a body.
+pub(crate) type Inside<'a> = dyn Fn(Vec3) -> bool + Sync + 'a;
 /// A liquid voxel's value counts for a wave crest only when it moves
 /// this much along its surface normal (Ihmsen et al. 2012).
 const ALONG_NORMAL: f32 = 0.6;
@@ -56,7 +61,7 @@ pub(crate) struct LiquidField {
     velocity: Vec<Vec3>,
     /// Voxels to the surface: 1 for liquid that touches air, 2 behind
     /// it and so on; -1 for air that touches liquid, -2 behind it;
-    /// `WALL` outside the domain.
+    /// `WALL` outside the domain and inside a body.
     level: Vec<i8>,
     /// The surface's outward unit normal in the liquid voxels that touch
     /// air; zero elsewhere.
@@ -79,9 +84,14 @@ fn dot(a: Vec3, b: Vec3) -> f32 {
 }
 
 impl LiquidField {
-    /// The field of `frame` in a domain from `bounds[0]` to `bounds[1]`;
-    /// `None` without liquid, or when its box is too big for a grid.
-    pub fn new(frame: &FlipFrame, bounds: [Vec3; 2]) -> Option<LiquidField> {
+    /// The field of `frame` in a domain from `bounds[0]` to `bounds[1]`,
+    /// around the bodies `bodies` tells of; `None` without liquid, or
+    /// when its box is too big for a grid.
+    pub fn new(
+        frame: &FlipFrame,
+        bounds: [Vec3; 2],
+        bodies: Option<&Inside<'_>>,
+    ) -> Option<LiquidField> {
         let dx = frame.voxel_size;
         if dx.is_nan() || dx <= 0.0 {
             return None;
@@ -125,7 +135,8 @@ impl LiquidField {
             normal: Vec::new(),
         };
         field.gather(frame, finite);
-        field.level = field.levels(bounds);
+        let wall = field.walls(bounds, bodies);
+        field.level = field.levels(&wall);
         field.normal = field.normals();
         Some(field)
     }
@@ -195,10 +206,38 @@ impl LiquidField {
         self.fill[i] >= LIQUID
     }
 
+    /// Where voxel `i` is in the grid.
+    fn place(&self, i: usize) -> [usize; 3] {
+        let slab = self.n[0] * self.n[1];
+        [i % self.n[0], (i % slab) / self.n[0], i / slab]
+    }
+
+    /// The voxels whose centre is outside `bounds` or inside a body. A
+    /// voxel in a body holds no liquid: what the frame has there is the
+    /// rest of a voxel the body's side runs through.
+    fn walls(&mut self, bounds: [Vec3; 2], bodies: Option<&Inside<'_>>) -> Vec<bool> {
+        let centre = |i: usize| self.corner(self.place(i)).map(|low| low + 0.5 * self.dx);
+        let wall: Vec<bool> = (0..self.fill.len())
+            .into_par_iter()
+            .map(|i| {
+                let c = centre(i);
+                let outside = (0..3).any(|a| c[a] < bounds[0][a] || c[a] > bounds[1][a]);
+                outside || bodies.is_some_and(|inside| inside(c))
+            })
+            .collect();
+        if bodies.is_some() {
+            for (i, _) in wall.iter().enumerate().filter(|w| *w.1) {
+                self.fill[i] = 0.0;
+                self.velocity[i] = [0.0; 3];
+            }
+        }
+        wall
+    }
+
     /// Each voxel's distance to the surface in voxels, counted through
     /// the six voxels that share a face with it; `WALL` for the voxels
-    /// whose centre is outside `bounds`.
-    fn levels(&self, bounds: [Vec3; 2]) -> Vec<i8> {
+    /// `wall` names.
+    fn levels(&self, wall: &[bool]) -> Vec<i8> {
         const FACES: [[i64; 3]; 6] = [
             [-1, 0, 0],
             [1, 0, 0],
@@ -207,19 +246,8 @@ impl LiquidField {
             [0, 0, -1],
             [0, 0, 1],
         ];
-        let slab = self.n[0] * self.n[1];
-        let place = |i: usize| [i % self.n[0], (i % slab) / self.n[0], i / slab];
-        let mut level: Vec<i8> = (0..self.fill.len())
-            .into_par_iter()
-            .map(|i| {
-                let low = self.corner(place(i));
-                let inside = (0..3).all(|a| {
-                    let centre = low[a] + 0.5 * self.dx;
-                    centre >= bounds[0][a] && centre <= bounds[1][a]
-                });
-                if inside { 0 } else { WALL }
-            })
-            .collect();
+        let place = |i: usize| self.place(i);
+        let mut level: Vec<i8> = wall.iter().map(|&w| if w { WALL } else { 0 }).collect();
         for step in 1..=REACH {
             let before = level.clone();
             level.par_iter_mut().enumerate().for_each(|(i, value)| {
@@ -388,7 +416,7 @@ impl LiquidField {
     /// How deep `p` is in the liquid, in voxels: 0 at the surface, less
     /// than 0 in the air. Smooth between the voxels' centres, and no
     /// further than `REACH` either way. The voxels outside the domain
-    /// are left out of it.
+    /// and inside bodies are left out of it.
     pub fn depth_at(&self, p: Vec3) -> f32 {
         let far = -f32::from(REACH) - 0.5;
         let (mut depth, mut total) = (0.0f32, 0.0f32);

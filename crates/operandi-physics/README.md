@@ -136,8 +136,12 @@ how fast liquid runs into itself there (trapped air), by whether it is a
 crest moving outward, and by its speed; a particle is spray, foam or a
 bubble by how deep in the liquid it is, and changes as it moves. It is
 the solver's core only: nothing steps it in a `Simulation`, no cache or
-`.opsim` chunk holds it, and core and the app don't know it yet. It
-doesn't meet bodies, and its defaults were set by eye on one dam break.
+`.opsim` chunk holds it, and core and the app don't know it yet.
+`WhitewaterWorld::bodies` says where bodies are: none is made in one,
+liquid against one is not at a surface, spray that reaches one is gone,
+and foam and bubbles stay before it. A moving body doesn't push
+whitewater yet; what it moves over is gone. The defaults were set by eye
+on one dam break.
 On that dam break at 64 voxels a metre (393k liquid particles, 44k of
 whitewater, single run, 4 cores) a frame of whitewater took 29-51 ms next
 to about 2.6 s for the liquid.
