@@ -5639,3 +5639,8 @@ Provisional material, lighting and overlay choices are recorded under
   (nothing shifts or hides under it, UIC-102, GitHub #31); Compact and the
   pop-out grow by that room. `window_layout/toolbar_scroll_bars.rs`. GUI
   check: `docs/TOOLBAR_SCROLL_BARS_GUI_QA.md`.
+- 2026-12-19 Built-in updater (Install Updates, on by default): OK on
+  Update Available downloads the build, checks GitHub's SHA-256 (and the
+  Mac signature), and swaps it in when Operandi quits or restarts; a
+  failed swap puts the old copy back and the next launch says so.
+  `files/update_install.rs`. GUI check: `docs/UPDATE_CHECK_GUI_QA.md`.
