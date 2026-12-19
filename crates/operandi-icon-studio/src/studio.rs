@@ -943,6 +943,8 @@ pub enum Sample {
     AddDisplacementTexture,
     /// Add Mask Texture: black and white bands and a plus.
     AddMaskTexture,
+    /// Images panel (#1743): a framed landscape picture, mountains and sun.
+    ImagesPanel,
     /// Invert: a tile and its inverse.
     ImageInvert,
     /// Clear: a painted tile crossed out.
@@ -1519,7 +1521,7 @@ pub enum Sample {
 }
 
 impl Sample {
-    pub const ALL: [Sample; 609] = [
+    pub const ALL: [Sample; 610] = [
         Sample::Cube,
         Sample::SelectedFace,
         Sample::Sphere,
@@ -1841,6 +1843,7 @@ impl Sample {
         Sample::AddColorTexture,
         Sample::AddDisplacementTexture,
         Sample::AddMaskTexture,
+        Sample::ImagesPanel,
         Sample::ImageInvert,
         Sample::ImageClear,
         Sample::ImageExpandSeams,
@@ -2455,6 +2458,7 @@ impl Sample {
             Sample::AddColorTexture => "add-color-texture",
             Sample::AddDisplacementTexture => "add-displacement-texture",
             Sample::AddMaskTexture => "add-mask-texture",
+            Sample::ImagesPanel => "images-panel",
             Sample::ImageInvert => "image-invert",
             Sample::ImageClear => "image-clear",
             Sample::ImageExpandSeams => "image-expand-seams",
@@ -4183,6 +4187,66 @@ fn image_tile(cx: f64, cy: f64, half: f64, tag: &str) -> Result<Mesh> {
         tag,
     )?;
     Ok(deformed(tile, |v| v - DVec3::Z * 0.06))
+}
+
+/// A picture's contents in a `hx` by `hy` half-size rectangle at
+/// (cx, cy) on a tile: two Ink mountains on the bottom edge and a round
+/// Glow sun top left.
+fn picture_marks(cx: f64, cy: f64, hx: f64, hy: f64) -> Result<Vec<Mesh>> {
+    let at = |x: f64, y: f64| (cx + x * hx, cy + y * hy);
+    let lift = |mesh: Mesh, z: f64| deformed(mesh, move |v| v + DVec3::Z * z);
+    let (sx, sy) = at(-0.45, 0.42);
+    let r = 0.22 * hx.min(hy);
+    let sun: Vec<(f64, f64)> = (0..24)
+        .map(|k| {
+            let a = std::f64::consts::TAU * f64::from(k) / 24.;
+            (sx + r * a.cos(), sy + r * a.sin())
+        })
+        .collect();
+    Ok(vec![
+        lift(
+            slab(
+                &[at(-0.92, -0.92), at(0.6, -0.92), at(-0.1, 0.28)],
+                0.04,
+                "Ink",
+            )?,
+            -0.01,
+        ),
+        lift(
+            slab(
+                &[
+                    at(0.05, -0.92),
+                    at(0.92, -0.92),
+                    at(0.92, -0.25),
+                    at(0.5, 0.05),
+                ],
+                0.04,
+                "Ink",
+            )?,
+            -0.015,
+        ),
+        lift(slab(&sun, 0.04, "Glow")?, -0.01),
+    ])
+}
+
+/// A framed landscape picture: a Clay frame standing proud of a Clay
+/// backing that carries the picture's marks.
+fn framed_picture() -> Result<Vec<Mesh>> {
+    const W: f64 = 0.6;
+    const H: f64 = 0.5;
+    const RIM: f64 = 0.11;
+    let backing = slab(&[(-W, -H), (W, -H), (W, H), (-W, H)], 0.06, CLAY)?;
+    let mut parts = vec![deformed(backing, |v| v - DVec3::Z * 0.06)];
+    for (x0, y0, x1, y1) in [
+        (-W, -H + RIM * 0.5, W, -H + RIM * 0.5),
+        (-W, H - RIM * 0.5, W, H - RIM * 0.5),
+        (-W + RIM * 0.5, -H + RIM, -W + RIM * 0.5, H - RIM),
+        (W - RIM * 0.5, -H + RIM, W - RIM * 0.5, H - RIM),
+    ] {
+        parts.push(bar(x0, y0, x1, y1, RIM, 0.14, CLAY)?);
+    }
+    parts.extend(picture_marks(0., 0., W - RIM, H - RIM)?);
+    Ok(parts)
 }
 
 /// The nine edges of a cube of `size` at `c` that the camera sees.
@@ -8916,6 +8980,7 @@ fn sample_mesh(sample: Sample) -> Result<Mesh> {
             parts.extend(plus(DVec3::new(0.0, 0.42, 0.0), 0.36, "New")?);
             merge(parts)?
         }
+        Sample::ImagesPanel => symbol(framed_picture()?)?,
         Sample::AddMaskTexture => {
             let mut parts = stripes(-0.5, -0.5, 0.3, 0.3, &["Ink", "Glow"], 0.08)?;
             parts.push(bar(0.22, 0.4, 0.58, 0.4, 0.1, 0.16, "New")?);

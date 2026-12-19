@@ -180,13 +180,8 @@ pub const CONTENTS: [(Content, &str, &str); 11] = [
         "tree-shader",
     ),
     (Content::Panel(PanelKind::Items), "Items", "hierarchy"),
-    // #1743. Icon: the studio's colour-texture icon stands in until the
-    // icon studio renders an Images icon.
-    (
-        Content::Panel(PanelKind::Images),
-        "Images",
-        "add-color-texture",
-    ),
+    // #1743. Icon: a framed picture from the icon studio.
+    (Content::Panel(PanelKind::Images), "Images", "images-panel"),
     (
         Content::Panel(PanelKind::Timeline),
         "Timeline",
