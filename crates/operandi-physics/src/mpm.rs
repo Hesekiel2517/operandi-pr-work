@@ -170,9 +170,12 @@ pub struct MpmDesc {
     #[serde(default, skip_serializing_if = "no_side")]
     pub open_sides: [bool; 6],
     pub gravity_scale: f32,
-    /// Collide with the rigid bodies (one way: bodies push the material,
-    /// the material doesn't push bodies yet).
+    /// Collide with the rigid bodies: they push the material.
     pub collide: bool,
+    /// And the material pushes the dynamic ones back
+    /// (`mpm_couple.rs`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub push_bodies: bool,
     /// Coulomb friction against walls and bodies (`new` gives liquids 0).
     pub friction: f32,
     /// Rest positions for textures that stay on the material
@@ -248,6 +251,7 @@ impl MpmDesc {
             open_sides: [false; 6],
             gravity_scale: 1.0,
             collide: true,
+            push_bodies: false,
             // Liquids slip along walls and bodies.
             friction: if matches!(material, MpmMaterial::Liquid { .. }) {
                 0.0
@@ -265,6 +269,10 @@ impl MpmDesc {
             ((self.domain_max[a] - self.domain_min[a]) / self.cell_size).ceil() as usize + 1
         })
     }
+}
+
+fn is_false(v: &bool) -> bool {
+    !v
 }
 
 fn no_side(open: &[bool; 6]) -> bool {

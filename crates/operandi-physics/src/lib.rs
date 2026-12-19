@@ -130,6 +130,8 @@ mod flip_rest_tests;
 mod flip_tests;
 #[cfg(test)]
 mod forces_tests;
+#[cfg(test)]
+mod mpm_couple_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod mpm_gpu_tests;
 #[cfg(test)]
