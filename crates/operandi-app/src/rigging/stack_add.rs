@@ -1,28 +1,57 @@
 //! Adding and moving steps on the Mesh Stack level (node graph plan 4.6;
-//! spec NG-170..173, NG-280). Both run the Mesh Stack's own lines through
-//! `operandi_core::stack_steps`, so each is one undo step and the Mesh
-//! Stack list follows:
+//! spec NG-170..173, NG-457..462). Every edit runs the Mesh Stack's own
+//! lines through `operandi_core::stack_steps`, so each is one undo step
+//! and the Mesh Stack list follows:
 //!
-//! - **add**: Tab over the canvas, right-click > Add Step…, or a `mesh`
-//!   wire dropped on empty space opens the Add Mesh Operation browser,
-//!   the same list as the Mesh Stack's Add Operator (NG-170), search
-//!   first (NG-171). A step dropped from a node's `mesh` output goes
-//!   right after that node; from a `mesh` input, right before it
-//!   (NG-173). Otherwise it goes after the selected step, or at the top;
-//! - **move**: drag a step box along the chain; where its middle is let
-//!   go, among the other steps, is its new place in the stack (NG-280).
-//!   A cancelled drag changes nothing. Layout is still worked out from the
-//!   stack, so the box then snaps to its new place.
+//! - **add at a point**: a right-click on empty canvas (on release), or
+//!   Tab with no wire selected, opens the Add Mesh Operation browser; the
+//!   step picked lands where the click was, unplugged (NG-457);
+//! - **add into a link**: a right-click on a chain wire, or Tab with one
+//!   selected, puts the step between the wire's two nodes; when the gap
+//!   is too small the far node and everything past it move along by the
+//!   room needed, in the same undo step (NG-458);
+//! - **add from a wire**: a chain wire dropped on empty space adds right
+//!   after (or before) the node it came from (NG-173);
+//! - **move**: a box let go stays where it was put, saved with the stack
+//!   (NG-459); where it sits never changes the stack order (NG-460). A
+//!   step let go on a chain wire goes into the chain there (NG-461).
 
 use super::stack_canvas::StackLevel;
 use crate::node_canvas::model::{PortRef, Side};
 use crate::*;
 use eframe::egui::{Pos2, Rect};
-use operandi_core::stack_level::{MESH, RESULT, StackGraph};
+use operandi_core::stack_level::{MESH, StackGraph, StackWire};
 use operandi_core::stack_steps;
 
 /// The Add browser's key for the stack level.
 const STACK_ADD: &str = "stack-add";
+
+/// Where the step picked in the Add browser goes.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum AddTo {
+    /// Right after a chain node (None: the top of the stack).
+    After(Option<String>),
+    /// Unplugged, at this page point (NG-457).
+    At(Pos2),
+    /// Into the chain wire with this id (NG-458).
+    Into(String),
+}
+
+/// A wire's id on the level: `from.port>to.port`, which stays the same
+/// from frame to frame (a selected wire keeps its selection).
+pub(crate) fn wire_id(w: &StackWire) -> String {
+    format!("{}.{}>{}.{}", w.from, w.from_port, w.to, w.to_port)
+}
+
+/// The wire with id `id`.
+pub(super) fn wire<'a>(g: &'a StackGraph, id: &str) -> Option<&'a StackWire> {
+    g.wires.iter().find(|w| wire_id(w) == id)
+}
+
+/// Whether wire `id` is one of the chain's `mesh` wires.
+pub(super) fn chain_wire(g: &StackGraph, id: &str) -> bool {
+    wire(g, id).is_some_and(|w| w.to_port == MESH && w.from_port == MESH)
+}
 
 /// Where a step added from a wire dragged from `from` goes: `Some(after)`
 /// (`after` None = the top of the stack), or `None` when the wire isn't
@@ -33,7 +62,7 @@ pub(super) fn after_for_wire(g: &StackGraph, from: &PortRef) -> Option<Option<St
     }
     let node = g.node(&from.node.0)?;
     match (from.side, node.role) {
-        (Side::Output, "base" | "step") => Some(Some(node.key.clone())),
+        (Side::Output, "base" | "step") if !node.unplugged => Some(Some(node.key.clone())),
         (Side::Input, "result") => Some(None),
         // Right before a step: right after what feeds it.
         (Side::Input, "step") => g
@@ -45,45 +74,65 @@ pub(super) fn after_for_wire(g: &StackGraph, from: &PortRef) -> Option<Option<St
     }
 }
 
-/// The place in the stack (0 = right above the Base Mesh) of step `key`
-/// let go with its middle at page x `middle`: how many other steps sit
-/// left of it. `chain` is every chain node's key and middle x.
-pub(super) fn drop_position(chain: &[(String, f32)], key: &str, middle: f32) -> usize {
-    chain
-        .iter()
-        .filter(|(k, _)| k != key && k.starts_with("op:"))
-        .filter(|(_, x)| *x < middle)
-        .count()
+/// The `graph.add` arguments that put a new step into chain wire `id`
+/// (NG-458): after the wire's source, between its two boxes, and the
+/// places of the boxes that move along to make room. `at` is every
+/// node's place (`places` order) and `step` the room one box takes.
+pub(super) fn insert_args(
+    g: &StackGraph,
+    at: &[Pos2],
+    id: &str,
+    step: f32,
+) -> Option<(String, Pos2, Vec<String>)> {
+    let w = wire(g, id)?;
+    let place = |key: &str| g.nodes.iter().position(|n| n.key == key).map(|i| at[i]);
+    let (a, b) = (place(&w.from)?, place(&w.to)?);
+    let new = Pos2::new(a.x + step, a.y);
+    let need = new.x + step - b.x;
+    let mut moved = Vec::new();
+    if need > 0. {
+        for (n, p) in g.nodes.iter().zip(at) {
+            if n.key != w.from && p.x >= b.x - 0.5 {
+                moved.push(format!("{}@{}/{}", n.key, p.x + need, p.y));
+            }
+        }
+    }
+    Some((w.from.clone(), new, moved))
 }
 
 impl StackLevel {
-    /// The step after which a new one goes when nothing else says: the
-    /// selected step, else the top of the stack.
-    pub(super) fn add_after_selection(&self, g: &StackGraph) -> Option<String> {
-        self.selected
-            .iter()
-            .find(|k| k.starts_with("op:") && g.node(k).is_some())
-            .cloned()
+    /// Where Tab adds: into the selected chain wire, else at the pointer.
+    pub(super) fn tab_target(&self, g: &StackGraph) -> AddTo {
+        match &self.selected_wire {
+            Some(id) if chain_wire(g, id) => AddTo::Into(id.clone()),
+            _ => AddTo::At(self.pointer_page),
+        }
     }
 }
 
 impl Operandi {
-    /// Opens the Add Mesh Operation browser at `at` (on screen); the step
-    /// picked goes after `after` (None: the top).
-    pub(super) fn stack_add_open(&mut self, after: Option<String>, at: Pos2) {
+    /// Opens the Add Mesh Operation browser at `screen`; the step picked
+    /// goes where `to` says.
+    pub(super) fn stack_add_open(&mut self, to: AddTo, screen: Pos2) {
         let (state, anchor) = self
             .add_browsers
             .entry(STACK_ADD)
             .or_insert_with(|| (Default::default(), Rect::NOTHING));
         state.open = true;
         state.opened();
-        *anchor = Rect::from_min_size(at, egui::Vec2::ZERO);
-        self.schematic.stack.add_after = Some(after);
+        *anchor = Rect::from_min_size(screen, egui::Vec2::ZERO);
+        self.schematic.stack.add_to = Some(to);
     }
 
     /// Shows the open Add browser; returns the picked step's lines.
-    pub(super) fn stack_add_browser(&mut self, ctx: &egui::Context, level: &str) -> Vec<String> {
-        let Some(after) = self.schematic.stack.add_after.clone() else {
+    pub(super) fn stack_add_browser(
+        &mut self,
+        ctx: &egui::Context,
+        g: &StackGraph,
+        at: &[Pos2],
+        level: &str,
+    ) -> Vec<String> {
+        let Some(to) = self.schematic.stack.add_to.clone() else {
             return Vec::new();
         };
         let mut catalog = crate::items::mesh_stack_ui::operator_catalog();
@@ -100,7 +149,7 @@ impl Operandi {
             .get(STACK_ADD)
             .is_some_and(|(s, _)| s.open);
         if picked.is_some() || !open {
-            self.schematic.stack.add_after = None;
+            self.schematic.stack.add_to = None;
             if let Some((state, _)) = self.add_browsers.get_mut(STACK_ADD) {
                 state.close();
             }
@@ -109,31 +158,59 @@ impl Operandi {
             return Vec::new();
         };
         self.schematic.stack.selected.clear();
-        let after = after.map_or_else(String::new, |a| format!(" after:{a}"));
-        vec![format!(
-            "operandi.graph.add level:{level} kind:{kind}{after}"
-        )]
+        self.schematic.stack.selected_wire = None;
+        add_line(g, at, level, &kind, &to).into_iter().collect()
     }
 }
 
-/// Every chain node (Base Mesh, steps, Result) and its box's middle x.
-pub(super) fn chain_middles(g: &StackGraph, places: &[Pos2], width: f32) -> Vec<(String, f32)> {
-    g.nodes
-        .iter()
-        .zip(places)
-        .filter(|(n, _)| matches!(n.role, "base" | "step") || n.key == RESULT)
-        .map(|(n, p)| (n.key.clone(), p.x + width * 0.5))
-        .collect()
+/// The `graph.add` line adding a step of `kind` where `to` says.
+pub(super) fn add_line(
+    g: &StackGraph,
+    at: &[Pos2],
+    level: &str,
+    kind: &str,
+    to: &AddTo,
+) -> Option<String> {
+    let head = format!("operandi.graph.add level:{level} kind:{kind}");
+    Some(match to {
+        AddTo::After(None) => head,
+        AddTo::After(Some(a)) => format!("{head} after:{a}"),
+        AddTo::At(p) => format!("{head} along:{} across:{}", p.x, p.y),
+        AddTo::Into(id) => {
+            let (after, p, moved) = insert_args(g, at, id, super::stack_canvas::STEP_X)?;
+            let mut line = format!("{head} after:{after} along:{} across:{}", p.x, p.y);
+            if !moved.is_empty() {
+                line.push_str(&format!(" place:{{{}}}", moved.join(",")));
+            }
+            line
+        }
+    })
 }
 
-/// The line that moves step `key`, let go with its middle at page x
-/// `middle`, to its new place; nothing when the place didn't change.
-pub(super) fn move_lines(
+/// The lines for box `key` let go at `to` (page): it stays there
+/// (NG-459); a step let go on chain wire `onto` also goes into the chain
+/// there (NG-461).
+pub(super) fn drop_lines(
     g: &StackGraph,
-    chain: &[(String, f32)],
+    level: &str,
     key: &str,
-    middle: f32,
+    to: Pos2,
+    onto: Option<&str>,
 ) -> Vec<String> {
-    let position = drop_position(chain, key, middle);
-    stack_steps::move_to(g, key, position).map_or_else(|_| Vec::new(), |(_, lines)| lines)
+    let mut lines = vec![format!(
+        "operandi.graph.place level:{level} nodes:{{{key}}} along:{{{}}} across:{{{}}}",
+        to.x, to.y
+    )];
+    let into = onto
+        .and_then(|id| wire(g, id))
+        .filter(|w| w.from != key && w.to != key && w.to_port == MESH)
+        .filter(|_| g.node(key).is_some_and(|n| n.role == "step"));
+    if let Some(w) = into {
+        // Wired into the wire's far end, the step goes right below it.
+        lines.push(format!(
+            "operandi.graph.connect level:{level} from:{key}.{MESH} to:{}.{MESH}",
+            w.to
+        ));
+    }
+    lines
 }

@@ -1,5 +1,6 @@
 //! Node graph 4.1 part B (#1403): a mesh item's Mesh Stack on the
 //! Schematic panel (`stack_canvas.rs`).
+use super::stack_add::AddTo;
 use crate::node_canvas::events::{CanvasEvent, MoveEnd, WireDrop};
 use crate::node_canvas::geometry::Hits;
 use crate::node_canvas::model::{BoxId, PortRef, Side};
@@ -86,6 +87,7 @@ fn ng280_the_canvas_draws_the_chain_with_the_eye_and_locks() {
                 &Default::default(),
                 None,
                 None,
+                &[],
             ));
         });
     });
@@ -104,13 +106,8 @@ fn ng280_the_canvas_draws_the_chain_with_the_eye_and_locks() {
         model.boxes.windows(2).all(|w| w[0].rect[0] < w[1].rect[0]),
         "left to right in stack order"
     );
-    // Plan 4.6: only steps move (along the chain, to reorder).
-    assert!(
-        model
-            .boxes
-            .iter()
-            .all(|b| b.movable == b.id.0.starts_with("op:"))
-    );
+    // NG-459: every box moves freely.
+    assert!(model.boxes.iter().all(|b| b.movable));
 }
 
 #[test]
@@ -268,27 +265,63 @@ fn ng288a_the_menus_stash_line_stores_the_mesh_and_titles_the_step() {
     assert!(g.node(&key).unwrap().notes.is_empty());
 }
 
-/// A step's box let go with its left edge at page x `x`.
-fn let_go(app: &mut crate::Operandi, id: u64, op: u64, x: f32, end: MoveEnd) {
+/// Box `key` let go with its top-left corner at page `(x, y)`.
+fn let_go(app: &mut crate::Operandi, id: u64, key: &str, x: f32, y: f32, end: MoveEnd) {
     event(
         app,
         id,
         CanvasEvent::MoveEnded {
-            id: BoxId::new(format!("op:{op}")),
+            id: BoxId::new(key),
             from: [0., 0.],
-            to: [x, 0.],
+            to: [x, y],
             end,
         },
     );
 }
 
+fn layout(app: &crate::Operandi, id: u64) -> std::collections::BTreeMap<String, [f32; 2]> {
+    let item = app.editor.scene.item(id).unwrap();
+    item.mesh_stack.as_ref().unwrap().layout.clone()
+}
+
 #[test]
-fn ng280_dragging_a_step_along_the_chain_reorders_the_stack_in_one_undo_step() {
+fn ng459_a_box_let_go_stays_there_and_the_order_doesnt_change() {
     let (mut app, id, ops) = stacked(3);
     let undo = app.editor.history.undo.len();
-    // Chain boxes sit 210 apart from the Base Mesh at 0: left of the
-    // first step's middle, the top step goes first.
-    let_go(&mut app, id, ops[2], 100., MoveEnd::Finished);
+    let key = format!("op:{}", ops[2]);
+    let_go(&mut app, id, &key, 10., 300., MoveEnd::Finished);
+    assert_eq!(layout(&app, id)[&key], [10., 300.], "{}", app.status);
+    assert_eq!(
+        ops_now(&app, id),
+        ops,
+        "where it sits isn't the order (NG-460)"
+    );
+    assert_eq!(app.editor.history.undo.len(), undo + 1, "one undo step");
+    // The Base Mesh moves too, and a cancelled drag changes nothing.
+    let_go(&mut app, id, "base", -50., 0., MoveEnd::Finished);
+    assert_eq!(layout(&app, id)["base"], [-50., 0.]);
+    let undo = app.editor.history.undo.len();
+    let_go(
+        &mut app,
+        id,
+        &key,
+        0.,
+        0.,
+        MoveEnd::Cancelled(crate::node_canvas::events::CancelReason::Escape),
+    );
+    assert_eq!(app.editor.history.undo.len(), undo);
+    assert!(app.schematic.stack.drag.is_none());
+}
+
+#[test]
+fn ng461_a_step_let_go_on_a_chain_wire_goes_into_the_chain_there() {
+    let (mut app, id, ops) = stacked(3);
+    let key = format!("op:{}", ops[2]);
+    let g = stack_level::build(&app.editor, id).unwrap();
+    let w = g.wires.iter().find(|w| w.from == "base").unwrap();
+    app.schematic.stack.drop_wire = Some(super::stack_add::wire_id(w));
+    let undo = app.editor.history.undo.len();
+    let_go(&mut app, id, &key, 100., 0., MoveEnd::Finished);
     assert_eq!(
         ops_now(&app, id),
         [ops[2], ops[0], ops[1]],
@@ -296,22 +329,125 @@ fn ng280_dragging_a_step_along_the_chain_reorders_the_stack_in_one_undo_step() {
         app.status
     );
     assert_eq!(app.editor.history.undo.len(), undo + 1, "one undo step");
-    // Let go past every step: it goes back to the top.
-    let_go(&mut app, id, ops[2], 900., MoveEnd::Finished);
-    assert_eq!(ops_now(&app, id), ops);
-    // Let go where it was, or cancelled: nothing changes.
-    let undo = app.editor.history.undo.len();
-    let_go(&mut app, id, ops[2], 3. * 210., MoveEnd::Finished);
-    let_go(
+    assert!(app.schematic.stack.drop_wire.is_none());
+}
+
+#[test]
+fn ng457_right_click_on_empty_canvas_adds_unplugged_at_the_click() {
+    let (mut app, id, _) = stacked(1);
+    event(
         &mut app,
         id,
-        ops[2],
-        0.,
-        MoveEnd::Cancelled(crate::node_canvas::events::CancelReason::Escape),
+        CanvasEvent::ContextMenu {
+            hits: Hits::default(),
+            page: eframe::egui::pos2(300., 140.),
+            screen: eframe::egui::pos2(5., 5.),
+        },
     );
-    assert_eq!(ops_now(&app, id), ops);
-    assert_eq!(app.editor.history.undo.len(), undo);
-    assert!(app.schematic.stack.drag.is_none());
+    let to = app.schematic.stack.add_to.clone().unwrap();
+    assert_eq!(to, AddTo::At(eframe::egui::pos2(300., 140.)));
+    assert!(
+        app.schematic.stack.menu.is_none(),
+        "the browser, not a menu"
+    );
+    let g = stack_level::build(&app.editor, id).unwrap();
+    let line = super::stack_add::add_line(&g, &[], &stack_level::address(id), CUBE, &to).unwrap();
+    app.stack_run(vec![line]);
+    let s = app
+        .editor
+        .scene
+        .item(id)
+        .unwrap()
+        .mesh_stack
+        .clone()
+        .unwrap();
+    let new = s.ops.last().unwrap();
+    assert!(new.unplugged, "{}", app.status);
+    assert_eq!(s.layout[&format!("op:{}", new.id)], [300., 140.]);
+}
+
+#[test]
+fn ng458_a_wire_right_clicked_or_selected_adds_into_it_with_room() {
+    let (mut app, id, ops) = stacked(2);
+    let g = stack_level::build(&app.editor, id).unwrap();
+    let w = g
+        .wires
+        .iter()
+        .find(|w| w.from == format!("op:{}", ops[0]))
+        .unwrap();
+    let wid = super::stack_add::wire_id(w);
+    // A click on the wire selects it; Tab then adds into it (NG-456).
+    event(
+        &mut app,
+        id,
+        CanvasEvent::Clicked(Hits {
+            wire: Some(wid.clone()),
+            ..Hits::default()
+        }),
+    );
+    assert_eq!(
+        app.schematic.stack.selected_wire.as_deref(),
+        Some(wid.as_str())
+    );
+    assert_eq!(app.schematic.stack.tab_target(&g), AddTo::Into(wid.clone()));
+    event(
+        &mut app,
+        id,
+        CanvasEvent::ContextMenu {
+            hits: Hits {
+                wire: Some(wid.clone()),
+                ..Hits::default()
+            },
+            page: eframe::egui::Pos2::ZERO,
+            screen: eframe::egui::Pos2::ZERO,
+        },
+    );
+    let to = app.schematic.stack.add_to.clone().unwrap();
+    assert_eq!(to, AddTo::Into(wid));
+    // Steps sit 210 apart: no room, so the top step and Result move on.
+    let at = super::stack_canvas::places(&g);
+    let line = super::stack_add::add_line(&g, &at, &stack_level::address(id), CUBE, &to).unwrap();
+    app.stack_run(vec![line]);
+    let now = ops_now(&app, id);
+    assert_eq!(
+        (now.len(), now[0], now[2]),
+        (3, ops[0], ops[1]),
+        "{}",
+        app.status
+    );
+    let l = layout(&app, id);
+    assert_eq!(l[&format!("op:{}", now[1])], [420., 0.]);
+    assert_eq!(l[&format!("op:{}", ops[1])], [630., 0.]);
+    assert_eq!(l["result"], [840., 0.]);
+}
+
+#[test]
+fn ng462_delete_on_a_selected_chain_wire_unplugs_its_step() {
+    let (mut app, id, ops) = stacked(2);
+    let g = stack_level::build(&app.editor, id).unwrap();
+    let w = g
+        .wires
+        .iter()
+        .find(|w| w.to == format!("op:{}", ops[1]))
+        .unwrap();
+    app.schematic.stack.selected_wire = Some(super::stack_add::wire_id(w));
+    event(&mut app, id, CanvasEvent::DeleteKey { backspace: false });
+    let s = app
+        .editor
+        .scene
+        .item(id)
+        .unwrap()
+        .mesh_stack
+        .clone()
+        .unwrap();
+    assert!(
+        s.ops.iter().find(|o| o.id == ops[1]).unwrap().unplugged,
+        "{}",
+        app.status
+    );
+    let g = stack_level::build(&app.editor, id).unwrap();
+    let model_title = g.node(&format!("op:{}", ops[1])).unwrap();
+    assert!(model_title.unplugged);
 }
 
 #[test]
@@ -337,6 +473,7 @@ fn ng280_a_dragged_step_follows_the_pointer_until_let_go() {
                 &Default::default(),
                 None,
                 app.schematic.stack.drag.as_ref(),
+                &[],
             ));
         });
     });
@@ -345,7 +482,8 @@ fn ng280_a_dragged_step_follows_the_pointer_until_let_go() {
     assert_eq!((b.rect[0], b.rect[1]), (55., 7.));
     assert!(b.movable, "steps move");
     let base = model.boxes.iter().find(|b| b.id.0 == "base").unwrap();
-    assert!(!base.movable, "the Base Mesh stays");
+    assert!(base.movable, "the Base Mesh moves too (NG-459)");
+    assert!(b.title.starts_with("1 · "), "{}", b.title);
 }
 
 #[test]
@@ -353,7 +491,7 @@ fn ng173_a_chain_wire_let_go_on_empty_space_opens_add_where_it_came_from() {
     let (mut app, id, ops) = stacked(2);
     let (a, b) = (format!("op:{}", ops[0]), format!("op:{}", ops[1]));
     let drop = |app: &mut crate::Operandi, from: PortRef| {
-        app.schematic.stack.add_after = None;
+        app.schematic.stack.add_to = None;
         event(
             app,
             id,
@@ -363,7 +501,10 @@ fn ng173_a_chain_wire_let_go_on_empty_space_opens_add_where_it_came_from() {
                 drop: WireDrop::Empty,
             },
         );
-        app.schematic.stack.add_after.clone()
+        match app.schematic.stack.add_to.clone() {
+            Some(AddTo::After(a)) => Some(a),
+            _ => None,
+        }
     };
     // From a step's output: right after it.
     assert_eq!(
@@ -400,4 +541,32 @@ fn ng170_the_picked_kind_adds_the_step_and_selects_its_row() {
     assert_eq!((now[0], now[2]), (ops[0], ops[1]));
     let row = app.editor.meshop_row.unwrap();
     assert_eq!((row.item, row.op), (id, Some(now[1])), "the new step's row");
+}
+
+#[test]
+fn ng462_the_mesh_stack_list_shows_unplugged_steps_below_base_mesh() {
+    use crate::items::mesh_stack_ui::OpKey;
+    let (mut app, id, ops) = stacked(3);
+    app.execute(&format!(
+        "operandi.meshStack.unplug deformer:op:{id}:{}",
+        ops[1]
+    ));
+    let item = app.editor.scene.item(id).unwrap().clone();
+    let keys: Vec<OpKey> = app
+        .mesh_stack_rows(&item, None, false)
+        .into_iter()
+        .map(|r| r.key)
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            OpKey::Mesh(id),
+            OpKey::Op(id, ops[2]),
+            OpKey::Op(id, ops[0]),
+            OpKey::Base(id),
+            OpKey::Op(id, ops[1]),
+        ],
+        "{}",
+        app.status
+    );
 }

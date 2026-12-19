@@ -38,10 +38,13 @@ impl Operandi {
         let node = key.as_deref().and_then(|k| g.node(k));
         let stash = node.and_then(|n| self.stash_state(item, &n.key));
         let mut close = false;
-        // Plan 4.6: the background and a step offer Add Step… (NG-170).
-        let add_after = match node.map(|n| n.role) {
+        // Plan 4.6: a chain step or the Base Mesh offers Add Step After…
+        // (NG-170); empty canvas opens the browser itself (NG-457).
+        let add_after = match node {
+            Some(n) if matches!(n.role, "step" | "base") && !n.unplugged => {
+                Some(Some(n.key.clone()))
+            }
             None => Some(None),
-            Some("step" | "base") => node.map(|n| Some(n.key.clone())),
             _ => None,
         };
         let mut add = false;
@@ -76,7 +79,7 @@ impl Operandi {
             self.schematic.stack.menu = None;
         }
         if add && let Some(after) = add_after {
-            self.stack_add_open(after, at);
+            self.stack_add_open(super::stack_add::AddTo::After(after), at);
         }
         if !lines.is_empty() {
             self.schematic.stack.selected.clear();
