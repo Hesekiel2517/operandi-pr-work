@@ -964,6 +964,8 @@ mod physics_continua_ground;
 mod physics_continua_values;
 #[path = "physics_core.rs"]
 mod physics_core;
+#[path = "physics_events.rs"]
+mod physics_events;
 #[path = "physics_forces.rs"]
 mod physics_forces;
 #[path = "physics_gpu.rs"]

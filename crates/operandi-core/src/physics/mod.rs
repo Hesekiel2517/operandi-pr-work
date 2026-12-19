@@ -25,6 +25,8 @@ pub mod physics_continua_adapter;
 pub mod physics_continua_commands;
 pub mod physics_continua_presets;
 #[cfg(feature = "physics")]
+pub(crate) mod physics_event_scan;
+#[cfg(feature = "physics")]
 pub mod physics_force_adapter;
 pub mod physics_force_commands;
 pub mod physics_forces;

@@ -114,6 +114,9 @@ pub(crate) struct CachedFrame {
     kinds: u8,
     /// When it was last read, on `CLOCK`.
     used: AtomicU64,
+    /// A number of its own for what the frame holds, on `CLOCK` too: a
+    /// frame simulated again or filled gets a new one, a copy keeps it.
+    stamp: u64,
 }
 
 #[derive(Clone)]
@@ -278,7 +281,14 @@ impl CachedFrame {
             full: OnceLock::from(Arc::new(solved)),
             spilled: None,
             used: AtomicU64::new(now()),
+            stamp: now(),
         }
+    }
+
+    /// Tells what the frame holds from what it held before, and from
+    /// every other frame of this run of the app (`Simulation::frame_stamp`).
+    pub fn stamp(&self) -> u64 {
+        self.stamp
     }
 
     /// The whole frame. Its big lists are read back from the spill file
@@ -303,6 +313,7 @@ impl CachedFrame {
     pub fn solved_mut(&mut self) -> &mut SolvedFrame {
         self.solved();
         self.spilled = None;
+        self.stamp = now();
         Arc::make_mut(self.full.get_mut().expect("just read"))
     }
 
@@ -422,6 +433,7 @@ impl Clone for CachedFrame {
             bytes: self.bytes,
             kinds: self.kinds,
             used: AtomicU64::new(self.used.load(Ordering::Relaxed)),
+            stamp: self.stamp,
         }
     }
 }

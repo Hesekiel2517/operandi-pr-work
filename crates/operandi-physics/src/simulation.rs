@@ -218,6 +218,15 @@ impl Simulation {
         Some(view(cached.small(), cached.stale))
     }
 
+    /// A number for what the cache holds of `frame`, `None` when it holds
+    /// nothing: the same number is the same frame, bodies, contacts and
+    /// all, and a frame simulated again has a new one. Whoever keeps
+    /// something worked out from the frames (the events) sees by it which
+    /// frames to look at again. Reads nothing.
+    pub fn frame_stamp(&self, frame: i32) -> Option<u64> {
+        self.cache.frames.get(&frame).map(|cached| cached.stamp())
+    }
+
     /// Whether `frame` is simulated with the current setup, simulated
     /// with an older one, or not at all. Reads nothing.
     pub fn frame_status(&self, frame: i32) -> FrameStatus {

@@ -24,9 +24,10 @@ use glam::{DMat4, DVec3};
 use operandi_physics as op;
 
 use crate::physics::physics_build::BuildThread;
+use crate::physics::physics_event_scan::{EventScan, frame_events};
 use crate::physics::physics_shown::{PhysicsShown, ShownKey};
 use crate::physics_adapter::{self, BodyScales};
-use crate::physics_forces::{EventKind, PhysicsEvent};
+use crate::physics_forces::PhysicsEvent;
 use crate::physics_items::{BodyRole, PhysicsPoses};
 use crate::physics_particles::{ParticlePoints, PointData};
 use crate::{Editor, Result, Scene};
@@ -68,6 +69,9 @@ struct State {
     /// The last events read from the caches: for (impulse floor,
     /// revision), so the timeline doesn't scan every frame each redraw.
     events: Option<(f64, u64, Vec<PhysicsEvent>)>,
+    /// The same events by frame: after a newly simulated frame only it is
+    /// read from the cache (physics_event_scan.rs).
+    event_scan: EventScan,
     /// Names the runs as they are (`ShownKey::epoch`): a new number
     /// whenever a run's setup, its items or its whole cache is replaced.
     /// 0 with no runs yet.
@@ -1116,52 +1120,20 @@ impl Editor {
             return events.clone();
         }
         let mut out = Vec::new();
-        for (&solver, run) in &state.runs {
+        let State {
+            runs, event_scan, ..
+        } = &mut *state;
+        event_scan.keep(min_impulse, |solver| runs.contains_key(&solver));
+        for (&solver, run) in runs.iter() {
             let s = &run.sim.setup().settings;
-            for frame in s.frame_start + 1..=s.frame_end {
-                // Contacts and broken constraints: never the points.
-                let Some(now) = run.sim.frame_bodies(frame) else {
-                    continue;
-                };
-                let before = run.sim.frame_bodies(frame - 1);
-                for ev in op::events_between(before, now, min_impulse as f32) {
-                    let (kind, at) = match ev {
-                        op::SimEvent::Impact {
-                            bodies,
-                            point,
-                            impulse,
-                        } => (
-                            EventKind::Impact {
-                                bodies: bodies.map(|b| b.0),
-                                impulse: f64::from(impulse),
-                            },
-                            point.map(f64::from),
-                        ),
-                        op::SimEvent::Broke { constraint } => {
-                            let at = run
-                                .sim
-                                .setup()
-                                .constraints
-                                .iter()
-                                .find(|c| c.id == constraint)
-                                .map_or([0.0; 3], |c| c.frame.position.map(f64::from));
-                            (
-                                EventKind::Broke {
-                                    constraint: constraint.0,
-                                },
-                                at,
-                            )
-                        }
-                        _ => continue,
-                    };
-                    out.push(PhysicsEvent {
-                        solver,
-                        frame: i64::from(frame),
-                        kind,
-                        at,
-                    });
-                }
-            }
+            event_scan.solver(
+                solver,
+                run.sim.setup_hash(),
+                s.frame_start + 1..=s.frame_end,
+                |frame| run.sim.frame_stamp(frame),
+                |frame| frame_events(solver, &run.sim, frame, min_impulse),
+                &mut out,
+            );
         }
         state.events = Some((min_impulse, revision, out.clone()));
         self.physics.last_read().events = out.clone();
