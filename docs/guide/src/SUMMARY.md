@@ -51,6 +51,7 @@
     - [Select by shape](selection/select-by-shape.md)
     - [Conditional selection](selection/select-conditional.md)
     - [Selection sets](selection/selection-sets.md)
+    - [Select Through](selection/select-through.md)
 - [Modeling]()
     - [Centers and Pivots](modeling/center-pivot.md)
     - [Create tab]()
