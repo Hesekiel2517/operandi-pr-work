@@ -217,6 +217,12 @@ pub(crate) fn register(r: &mut Commands) {
 }
 
 impl SchematicView {
+    /// Asks for a new rig page's name, as New Workspace… does (the tab
+    /// strip's ▾ > New Page…, NG-450).
+    pub(crate) fn ask_new_page(&mut self) {
+        self.naming = Some((None, "Workspace".into()));
+    }
+
     /// The page view last worked out for the shown page.
     pub(crate) fn shown_page_view(&self) -> Option<&PageView> {
         self.cache.as_ref().map(|(_, _, v)| v)

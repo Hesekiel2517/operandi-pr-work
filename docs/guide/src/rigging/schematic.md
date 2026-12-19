@@ -20,11 +20,23 @@ A box that opens a level, such as a Material Group inside the one you're in or a
 
 Each level remembers where you were looking, so going out and back in again brings you back to the same view.
 
+## Tabs
+
+Above the trail, a row of **tabs** holds every page and graph you've opened in this Schematic, so you can keep several at hand and switch with one click:
+
+- **Rig · Workspace** (and your other pages): a rig page you've opened. These tabs stay.
+- **Stack · Cube**: a mesh's Mesh Stack (see [The Mesh Stack as a graph](../panels/mesh-stack-graph.md)).
+- **Material · Wood**: a Material Group or a node graph.
+
+Opening a level any way you like (the trail, Show as Nodes, double-clicking a mesh, a script) brings its tab to the front, or adds one. Going into a group stays in the same tab, with the trail to come back out. Click **×** on a tab to close it: only the tab goes, never the page or the graph. **▾** at the end of the row lists every rig page and every Mesh Stack you can open, and **New Page…**.
+
+With **Follow selection** on, one tab marked **📌** shows the Mesh Stack of the mesh you select, and comes to the front when you select another mesh that has a stack; selecting anything else leaves the Schematic where it is. Click **⇱** on that tab to keep the stack it shows in a tab of its own while 📌 goes on following. Closing the 📌 tab turns Follow selection off.
+
 ## More than one Schematic
 
-Click **New Window** in the bar to open the level you're on in another Schematic window. Each Schematic keeps its own level and view, so you can watch a material and the rig side by side. Extra windows close with their window and aren't saved with the layout.
+Click **New Window** in the bar to open the level you're on in another Schematic window. Each Schematic keeps its own tabs, level and view, so you can watch a material and the rig side by side. Extra windows close with their window and aren't saved with the layout.
 
-**Follow selection** in the bar decides whether a Schematic follows what you select in the Shader Tree. On, it shows the material you select, and Node View and Show as Nodes may open their material in it. Off, it stays on its level; those commands open a new window instead. New windows start with it off.
+**Follow selection** in the bar decides whether a Schematic follows what you select. On, it shows the material you select in the Shader Tree, the 📌 tab shows the Mesh Stack of the mesh you select (see [Tabs](#tabs)), and Node View and Show as Nodes may open their material in it. Off, it stays on its level; those commands open a new window instead. New windows start with it off.
 
 The Node View tab of earlier layouts is a Schematic too, so saved layouts open as before.
 

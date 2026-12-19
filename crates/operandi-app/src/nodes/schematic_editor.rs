@@ -97,6 +97,9 @@ impl Operandi {
         if self.schematics.current_mut().domain == Domain::Material && self.schematic_follows() {
             self.node_view_follow_selection();
         }
+        // NG-450, NG-451: the tabs, then the breadcrumb of the tab shown.
+        self.schematic_tabs_frame();
+        self.schematic_tab_strip(ui);
         let path = self.schematic_path();
         self.schematic_bar(ui, &path);
         match self.schematics.current_mut().domain {
@@ -235,7 +238,7 @@ impl Operandi {
         let mut follow = self.schematic_follows();
         if ui
             .checkbox(&mut follow, "Follow selection")
-            .on_hover_text("On: this panel follows the Shader Tree selection, and Node View and Show as Nodes may show their material here. Off: it keeps its level\noperandi.graph.followSelection")
+            .on_hover_text("On: this panel follows the Shader Tree selection, its 📌 tab shows the selected mesh's Mesh Stack, and Node View and Show as Nodes may show their material here. Off: it keeps its level\noperandi.graph.followSelection")
             .changed()
         {
             self.schematics.current_mut().follow = follow;

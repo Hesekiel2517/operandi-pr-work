@@ -13,7 +13,13 @@ the list.
 - On the Schematic, a mesh item whose stack has steps has a go-in mark in
   its header's corner: double-click the mark.
 
-The breadcrumb at the top of the Schematic reads **Scene › Cube Stack**.
+- With **Follow selection** on, the Schematic's 📌 tab shows the stack
+  of the mesh you select.
+- In the Schematic's tab row, **▾** lists every Mesh Stack.
+
+Each stack you open gets its own tab (**Stack · Cube**); see
+[Tabs](../rigging/schematic.md#tabs). The breadcrumb at the top of the
+Schematic reads **Scene › Cube Stack**.
 Click **Scene**, or press Cmd+Up (Ctrl+Up on Windows and Linux), to go
 back to the rig.
 

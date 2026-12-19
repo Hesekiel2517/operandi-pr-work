@@ -75,6 +75,8 @@ pub(crate) struct Instance<P> {
     pub views: ViewMemory,
     /// When it was last used (a counter, larger is later).
     pub used: u64,
+    /// Its tabs (NG-450, plan 4.7).
+    pub tabs: super::schematic_tabs::Tabs,
     /// Its editor state while another panel is checked out.
     parked: Option<Box<P>>,
 }
@@ -87,6 +89,7 @@ impl<P> Instance<P> {
             follow,
             views: ViewMemory::default(),
             used: 0,
+            tabs: Default::default(),
             parked: None,
         }
     }
