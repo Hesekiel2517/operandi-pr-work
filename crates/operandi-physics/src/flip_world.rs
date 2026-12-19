@@ -72,6 +72,9 @@ const WALL_MARGIN: f32 = 1.0e-3;
 /// The most voxels a step may work on.
 const MAX_VOXELS: usize = MAX_FLIP_VOXELS as usize;
 
+/// The most hops a particle takes through one step's velocity field.
+const MAX_HOPS: u32 = 32;
+
 /// Voxels of air kept around the liquid's box past what a step reaches:
 /// the level set and the curvature look this far.
 const BOX_MARGIN: usize = 4;
@@ -179,6 +182,14 @@ impl FlipWorld {
             frame_start: s.frame_start,
             seed: s.seed,
         }))
+    }
+
+    /// The steps each domain's next frame takes from `state`.
+    #[cfg(test)]
+    pub(crate) fn steps(&self, state: &[FlipFrame]) -> Vec<u32> {
+        (self.runs.iter().zip(state))
+            .map(|(run, particles)| self.steps_for(run, particles))
+            .collect()
     }
 
     /// Every domain's starting liquid, outside the bodies of `bodies`.
@@ -326,7 +337,8 @@ impl FlipWorld {
 
     /// Steps for this frame: at least the domain's substeps, more when the
     /// fastest particle (plus a frame of gravity) would cross more than
-    /// `cfl` voxels in one, or surface tension needs shorter steps.
+    /// `cfl` voxels in one (up to the domain's `max_substeps`), or surface
+    /// tension needs shorter steps.
     fn steps_for(&self, run: &FlipRun, particles: &FlipFrame) -> u32 {
         let desc = &run.desc;
         if desc.cfl <= 0.0 {
@@ -343,6 +355,9 @@ impl FlipWorld {
         if !needed.is_finite() {
             return MAX_FLIP_SUBSTEPS;
         }
+        // Surface tension blows up past its own step, so the cap is only
+        // on what speed asks for.
+        let needed = needed.min(desc.max_substeps as f32);
         let capillary = capillary_steps(desc, self.frame_seconds);
         (needed.max(capillary) as u32).clamp(desc.substeps, MAX_FLIP_SUBSTEPS)
     }
@@ -582,12 +597,25 @@ impl FlipWorld {
                 let before = velocity_at(d, old, g);
                 [0, 1, 2].map(|a| ratio * (v[a] + pic[a] - before[a]) + (1.0 - ratio) * pic[a])
             };
-            let k1 = pic;
-            let mid = [0, 1, 2].map(|a| p[a] + 0.5 * h * k1[a]);
-            let k2 = velocity_at(d, vel, grid_point(d, mid));
-            let mut p = [0, 1, 2].map(|a| p[a] + h * k2[a]);
-            for body in placed {
-                push_out(body, desc.no_slip, d.dx, &mut p, &mut v);
+            // A particle the step would carry further than the CFL number
+            // (the frame's steps were capped, or the projection sped it
+            // up) goes in shorter hops through the same velocity, meeting
+            // the bodies after each, so it can't skip a thin one.
+            let hops = hops_for(length(pic) * h, desc.cfl * d.dx);
+            let hop = h / hops as f32;
+            let mut p = p;
+            for n in 0..hops {
+                let k1 = if n == 0 {
+                    pic
+                } else {
+                    velocity_at(d, vel, grid_point(d, p))
+                };
+                let mid = [0, 1, 2].map(|a| p[a] + 0.5 * hop * k1[a]);
+                let k2 = velocity_at(d, vel, grid_point(d, mid));
+                p = [0, 1, 2].map(|a| p[a] + hop * k2[a]);
+                for body in placed {
+                    push_out(body, desc.no_slip, d.dx, &mut p, &mut v);
+                }
             }
             let keep = hold_in(&run.walls.d, run.walls.closed, &mut p, &mut v)
                 && p.iter().chain(&v).chain(&affine).all(|x| x.is_finite());
@@ -702,6 +730,20 @@ fn capillary_steps(desc: &FlipDesc, frame_seconds: f32) -> f32 {
 
 fn length(v: [f32; 3]) -> f32 {
     (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+}
+
+/// Hops for a particle that moves `distance` metres in a step, none longer
+/// than `longest` (0 is no limit: fixed substeps).
+fn hops_for(distance: f32, longest: f32) -> u32 {
+    if longest <= 0.0 || distance <= longest {
+        return 1;
+    }
+    let hops = (distance / longest).ceil();
+    if hops.is_finite() {
+        (hops as u32).clamp(1, MAX_HOPS)
+    } else {
+        1
+    }
 }
 
 /// Moves a particle inside a body out to its surface and takes away its

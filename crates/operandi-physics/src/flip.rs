@@ -193,6 +193,14 @@ pub struct FlipDesc {
     /// More steps when the liquid moves fast: a step moves nothing further
     /// than this many voxels (the CFL number); 0 keeps `substeps`.
     pub cfl: f32,
+    /// The most steps `cfl` may ask for in a frame, so fast liquid costs at
+    /// most this many pressure solves; past it a step moves further than
+    /// `cfl` voxels. Surface tension's own shortest step is still kept.
+    #[serde(
+        default = "most_flip_substeps",
+        skip_serializing_if = "is_most_flip_substeps"
+    )]
+    pub max_substeps: u32,
     /// The pressure solve stops after this many iterations, or once its
     /// residual is below `pressure_tolerance` of where it started.
     pub pressure_iterations: u32,
@@ -220,6 +228,16 @@ pub struct FlipDesc {
 
 /// The most voxels deep a narrow band may be.
 pub const MAX_NARROW_BAND: u32 = 16;
+
+/// What a description that names no step cap means: any number of steps
+/// up to the solver's limit, as before the cap.
+fn most_flip_substeps() -> u32 {
+    MAX_FLIP_SUBSTEPS
+}
+
+fn is_most_flip_substeps(v: &u32) -> bool {
+    *v == MAX_FLIP_SUBSTEPS
+}
 
 /// One voxel of liquid deep under a narrow band (`flip_band.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -255,6 +273,7 @@ impl FlipDesc {
             grow: false,
             substeps: 1,
             cfl: 2.0,
+            max_substeps: MAX_FLIP_SUBSTEPS,
             pressure_iterations: 300,
             pressure_tolerance: 1.0e-4,
             max_particles: MAX_FLIP_PARTICLES,
@@ -579,6 +598,11 @@ pub(crate) fn validate_flip(f: &FlipDesc, pose_ok: impl Fn(&Pose) -> bool) -> Re
     if f.substeps == 0 || f.substeps > MAX_FLIP_SUBSTEPS {
         return bad(format!(
             "liquid {id}: substeps are 1 to {MAX_FLIP_SUBSTEPS}"
+        ));
+    }
+    if f.max_substeps < f.substeps || f.max_substeps > MAX_FLIP_SUBSTEPS {
+        return bad(format!(
+            "liquid {id}: max substeps are substeps to {MAX_FLIP_SUBSTEPS}"
         ));
     }
     if f.pressure_iterations == 0 || f.pressure_iterations > MAX_FLIP_PRESSURE_ITERATIONS {
