@@ -1,0 +1,55 @@
+# TEMPORARY (branch usd-windows only, removed before the PR): builds the USD
+# bridge on GitHub's Windows machine against Blender's library pack, runs
+# operandi-usd's tests with OpenUSD, then stages a release-style folder and
+# runs --check-bundled-usd.
+name: USD Windows probe
+on:
+  push:
+    branches: [usd-windows]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+      OPERANDI_TEST_GPU: "off"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust from rust-toolchain.toml
+        run: rustup toolchain install && rustup show active-toolchain
+      - name: Blender's library pack (Windows)
+        run: |
+          COMMIT=$(sed -n 's/^CYCLES_COMMIT=\([0-9a-f]*\).*/\1/p' scripts/build-cycles.sh)
+          git clone --filter=blob:none https://projects.blender.org/blender/cycles.git development/cycles/src
+          git -C development/cycles/src -c advice.detachedHead=false checkout --quiet "$COMMIT"
+          cd development/cycles/src && python src/cmake/make_update.py --no-cycles
+          ls lib/windows_x64 | head -50; ls lib/windows_x64/python
+      - name: Build the USD bridge
+        run: scripts/build-usd.sh && ls development/usd/install/bin development/usd/install/lib
+      - name: Python
+        run: |
+          scripts/fetch-python.sh
+          echo "PYO3_CONFIG_FILE=$(cygpath -am development/python/pyo3-config.txt)" >> "$GITHUB_ENV"
+          echo "OPERANDI_PYTHON_BUILD_HOME=$(cygpath -am development/python/python)" >> "$GITHUB_ENV"
+          echo "OPERANDI_USD_LIB_DIR=$(cygpath -am development/usd/install/lib)" >> "$GITHUB_ENV"
+      - name: operandi-usd tests with OpenUSD
+        run: |
+          PATH="$PWD/development/usd/install/bin:$PWD/development/python/python:$PATH" \
+            cargo test --locked -p operandi-usd --features usd,python --no-fail-fast
+      - name: Release-style folder and --check-bundled-usd
+        run: |
+          OPERANDI_MILESTONE1_PACKAGE=1 cargo build --locked --release -p operandi-app --no-default-features --features python,physics,usd
+          S=development/stage; rm -rf $S; mkdir -p $S
+          cp target/release/operandi-app.exe $S/Operandi.exe
+          cp development/usd/install/bin/*.dll $S/
+          cp -R development/usd/install/bin/usd $S/usd
+          cp development/python/python/*.dll $S/
+          cp -R development/python/python/Lib development/python/python/DLLs $S/
+          ls $S
+          env -u OPERANDI_PYTHON_HOME $S/Operandi.exe --check-bundled-python
+          $S/Operandi.exe --check-bundled-usd
