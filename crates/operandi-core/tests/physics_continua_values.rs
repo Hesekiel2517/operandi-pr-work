@@ -46,6 +46,11 @@ fn body(kind: &str) -> (Editor, u64) {
             "operandi.physics.continuum.set item:{id} attr:domain value:[-0.6,0,-0.6,0.6,1.4,0.6]"
         ),
     );
+    // Pushing bodies would need a newer file.
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.set item:{id} attr:pushBodies value:off"),
+    );
     (e, id)
 }
 
@@ -102,7 +107,13 @@ fn an_old_material_body_reads_unchanged() {
         "frictionAngle":30.0,"cohesion":2000.0,"stiffness":0.0,"density":0.0,
         "viscosity":1.0,"flipRatio":0.95,"noSlip":false,"openTop":false}"#;
     let c: ContinuumSettings = serde_json::from_str(old).unwrap();
-    assert_eq!(c, ContinuumSettings::of(ContinuumKind::Snow));
+    // It keeps its box and leaves bodies alone: both came later.
+    let held = ContinuumSettings {
+        grow: false,
+        push_bodies: false,
+        ..ContinuumSettings::of(ContinuumKind::Snow)
+    };
+    assert_eq!(c, held);
     let v = c.material_values();
     assert_eq!(
         (v.youngs_modulus, v.density, v.critical_compression),
@@ -287,4 +298,24 @@ fn query_lists_the_values_in_use() {
     let material = &doc["continua"][0]["material"];
     assert_eq!(material["bulkModulus"], 5e4);
     assert_eq!(material["density"], 1000.0);
+}
+
+#[test]
+fn pushing_bodies_saves_undoes_and_needs_a_newer_file() {
+    let (mut e, id) = body("sand");
+    ok(
+        &mut e,
+        "operandi.physics.continuum.set attr:pushBodies value:on",
+    );
+    assert!(settings(&e, id).push_bodies);
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["version"], 156);
+    let back = persistence::decode(&bytes).unwrap();
+    assert!(back.item(id).unwrap().continuum().unwrap().push_bodies);
+    doc["version"] = 155.into();
+    let older = serde_json::to_vec(&doc).unwrap();
+    assert!(persistence::decode(&older).unwrap_err().contains("156"));
+    e.dispatch(Command::Undo).unwrap();
+    assert!(!settings(&e, id).push_bodies);
 }

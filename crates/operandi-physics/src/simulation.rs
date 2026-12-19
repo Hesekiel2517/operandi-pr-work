@@ -54,7 +54,7 @@ pub struct Simulation {
     pub(crate) setup: SimSetup,
     pub(crate) hash: u64,
     pub(crate) cache: SimCache,
-    solver: Box<dyn Solver>,
+    pub(crate) solver: Box<dyn Solver>,
     /// Built hulls and decompositions, kept for the next solver start.
     shapes: ShapeCache,
     /// Each collider's debug outline in its own space, in collider order;
@@ -76,8 +76,8 @@ pub struct Simulation {
     cloths: Option<ClothWorld>,
     /// The cloth where the solver is now (`solver_at`).
     cloth_state: Vec<ClothFrame>,
-    /// Sand, snow, soil and liquid (stage 8), stepped after the cloth;
-    /// `None` without any.
+    /// Sand, snow, soil and liquid (stage 8), stepped after the
+    /// solver, whose bodies it may push; `None` without any.
     mpms: Option<MpmWorld>,
     /// The material points where the solver is now (`solver_at`).
     mpm_state: Vec<MpmFrame>,
@@ -86,7 +86,7 @@ pub struct Simulation {
     smokes: Option<SmokeWorld>,
     /// The smoke where the solver is now (`solver_at`); it goes into every
     /// checkpoint.
-    smoke_state: Vec<SmokeGrid>,
+    smoke_state: Vec<Vec<SmokeGrid>>,
     /// FLIP liquid (stage 10), stepped after the smoke; `None` without
     /// any.
     flips: Option<FlipWorld>,
@@ -310,9 +310,11 @@ impl Simulation {
                 return Ok(p);
             }
             let mut solved = self.solver.step_frame(frame)?;
+            // First: it may push the bodies, and the others meet them where
+            // they end up.
+            self.step_mpms(&mut solved, frame);
             self.step_particles(&mut solved, frame);
             self.step_cloths(&mut solved, frame);
-            self.step_mpms(&mut solved, frame);
             self.step_smokes(&mut solved, frame);
             self.step_flips(&mut solved, frame);
             self.solver_at = Some(frame);
@@ -446,7 +448,8 @@ impl Simulation {
     }
 
     /// Steps the material bodies into `frame` against the bodies of the
-    /// frame before (cached) and of `solved`, and puts them in `solved`.
+    /// frame before (cached) and of `solved`, and puts them in `solved`,
+    /// with the bodies where the material pushed them.
     fn step_mpms(&mut self, solved: &mut SolvedFrame, frame: i32) {
         let Some(world) = &self.mpms else {
             return;
@@ -456,7 +459,16 @@ impl Simulation {
             .frames
             .get(&(frame - 1))
             .map_or(&solved.state, |c| &c.solved().state);
-        world.step(&mut self.mpm_state, before, &solved.state, frame);
+        let movers = if world.pushes_bodies() {
+            self.solver.movers()
+        } else {
+            Vec::new()
+        };
+        let pushes = world.step(&mut self.mpm_state, (before, &solved.state), movers, frame);
+        if !pushes.is_empty() {
+            self.solver.push(&pushes);
+            solved.state.bodies = self.solver.current(frame).state.bodies;
+        }
         solved.state.mpms = self.mpm_state.clone();
     }
 

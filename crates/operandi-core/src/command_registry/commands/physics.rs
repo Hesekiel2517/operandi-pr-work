@@ -91,7 +91,7 @@ const CONTINUUM_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, solver, type, preset, resolution, domainMargin, domain, velocity, gravityScale, collide, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension, narrowBand, method or iterations.",
+        "enable, solver, type, preset, resolution, domainMargin, domain, grow, velocity, gravityScale, collide, pushBodies, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension, narrowBand, method or iterations.",
     ),
     jreq(
         "value",
@@ -130,7 +130,7 @@ const SMOKE_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, solver, voxelSize, size, buoyancy, weight, fade, cooling, swirl, collide, closedFloor, ignition, burnRate, flameHeat, flameSmoke or substeps.",
+        "enable, solver, voxelSize, size, buoyancy, weight, fade, cooling, swirl, collide, closedFloor, grow, ignition, burnRate, flameHeat, flameSmoke or substeps.",
     ),
     jreq(
         "value",

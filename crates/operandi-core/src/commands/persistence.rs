@@ -21,7 +21,29 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = STASH_VERSION;
+const CURRENT_VERSION: u32 = PUSH_BODIES_VERSION;
+
+/// Version 156: a Material Body's Push Bodies (physics_continua.rs). A
+/// v155 build would drop it and leave the rigid bodies alone.
+const PUSH_BODIES_VERSION: u32 = 156;
+
+fn has_push_bodies(scene: &Scene) -> bool {
+    // Liquid (FLIP) leaves the setting aside.
+    let pushes =
+        |c: &crate::physics_continua::ContinuumSettings| c.push_bodies && !c.kind.is_flip();
+    (scene.items.iter()).any(|item| item.continuum().is_some_and(pushes))
+}
+
+/// Version 155: a Smoke Domain's or Material Body's Grow (the solver
+/// follows it past the domain, physics_smoke.rs and physics_continua.rs).
+/// A v154 build would drop it and hold the simulation in the box.
+const GROWING_DOMAIN_VERSION: u32 = 155;
+
+fn has_growing_domain(scene: &Scene) -> bool {
+    scene.items.iter().any(|item| {
+        item.smoke_domain().is_some_and(|d| d.grow) || item.continuum().is_some_and(|c| c.grow)
+    })
+}
 
 /// Version 154: a Stash step's stored mesh (`MeshOp::stash`,
 /// meshop_stash.rs, NG-288a). Older builds refuse the unknown field; a
@@ -1721,7 +1743,9 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 56] = [
+    let checks: [(VersionCheck, u32); 58] = [
+        (has_push_bodies, PUSH_BODIES_VERSION),
+        (has_growing_domain, GROWING_DOMAIN_VERSION),
         (has_stash, STASH_VERSION),
         (has_cloth_method, CLOTH_METHOD_VERSION),
         (has_mpm_method, MPM_METHOD_VERSION),
@@ -2581,8 +2605,19 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
     }
 }
 
-/// [`check_newer_features`] for the cloth and Material Body methods.
+/// [`check_newer_features`] for growing domains and the cloth and Material
+/// Body methods.
 fn check_simulation_methods(doc: &Document) -> Result<()> {
+    if doc.version < PUSH_BODIES_VERSION && has_push_bodies(&doc.scene) {
+        return Err(format!(
+            "Material that pushes bodies requires native version {PUSH_BODIES_VERSION}"
+        ));
+    }
+    if doc.version < GROWING_DOMAIN_VERSION && has_growing_domain(&doc.scene) {
+        return Err(format!(
+            "Growing simulation domains require native version {GROWING_DOMAIN_VERSION}"
+        ));
+    }
     if doc.version < CLOTH_METHOD_VERSION && has_cloth_method(&doc.scene) {
         return Err(format!(
             "Cloth methods require native version {CLOTH_METHOD_VERSION}"
