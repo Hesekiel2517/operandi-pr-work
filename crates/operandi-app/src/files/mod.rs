@@ -33,6 +33,7 @@ pub(crate) mod journal_tests;
 pub(crate) mod kit_import_ui;
 pub(crate) mod kit_structure_ui;
 pub(crate) mod lw_files;
+pub(crate) mod mac_crash_report;
 pub(crate) mod mdd_ui;
 pub(crate) mod native_crash;
 #[cfg(test)]
