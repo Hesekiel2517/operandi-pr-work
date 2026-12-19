@@ -402,6 +402,7 @@ impl Editor {
                 },
                 selection: Vec::new(),
                 falloffs: Vec::new(),
+                stash: None,
             }],
             next_id: 2,
         });

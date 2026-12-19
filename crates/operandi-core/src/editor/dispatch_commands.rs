@@ -621,6 +621,7 @@ impl Editor {
             | Command::MeshOpSelOp { .. }
             | Command::MeshOpFreeze { .. }
             | Command::MeshOpFreezeAll
+            | Command::MeshOpStash { .. }
             | Command::MeshOpEditBase { .. }
             | Command::SolidDrill(_)
             | Command::AxisDrill(_)

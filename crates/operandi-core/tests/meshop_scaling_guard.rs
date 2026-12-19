@@ -121,6 +121,7 @@ fn timed(def: &Arc<dyn OpDef>, values: &serde_json::Value, side: u32, runs: usiz
             kind: OpKind::from_raw(def.id(), def.version(), values.clone()),
             selection: Vec::new(),
             falloffs: Vec::new(),
+            stash: None,
         }],
         next_id: 2,
     };
