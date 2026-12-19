@@ -52,8 +52,9 @@ Several agents (Claude and Codex) share the same machines and repository.
   row, a menu entry) are part of the lane. Not part of it: changes to how
   other tools behave, the scene file format version, rendering outside
   their area, dependencies/licences, or the Modo rules; those still need
-  "merge it". Lane merges skip the Mac check and the train, so tell the
-  maintainer if a lane PR touches Metal, Cycles or the app bundle. Our own
+  "merge it". Lane merges skip the train but not the Mac check: the owner
+  runs `scripts/merge-check.sh` (its tier rules apply) on their own Mac
+  and merges only with zero failures, noting the result on the PR. Our own
   agents never merge a lane PR for them unless the maintainer says
   "merge it".
 - **Merges go in trains, one at a time** (`scripts/merge-train.sh`), one

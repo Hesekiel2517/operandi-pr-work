@@ -309,7 +309,10 @@ material.
 ### Area owners
 
 Two contributors own an area and merge their own pull requests there
-without waiting for Jason, once the cloud checks are green:
+without waiting for Jason, once the cloud checks are green and the Mac
+merge check (`scripts/merge-check.sh`, see
+[docs/agents/CHECKS.md](docs/agents/CHECKS.md)) has passed with zero
+failures on their own Mac. Put its last lines in the pull request.
 
 - **Leo** (`@Hesekiel2517`): physics and kits.
 - **Sylvain** (`@SylvainBergeon`): the Schematic view.
