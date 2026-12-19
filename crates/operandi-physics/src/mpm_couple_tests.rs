@@ -235,3 +235,28 @@ fn scene_without(bodies: Vec<(BodyDesc, ColliderDesc)>) -> SimSetup {
     (s.bodies, s.colliders) = bodies.into_iter().unzip();
     s
 }
+
+/// What pushing costs: a box on a bed of sand, the bed alone beside it.
+/// Opt-in:
+/// `cargo test --release -p operandi-physics pushing_cost_probe -- --ignored --nocapture`
+#[test]
+#[ignore = "timing probe; run with --release --ignored"]
+fn pushing_cost_probe() {
+    const FRAMES: i32 = 36;
+    for solver in SOLVERS {
+        for (name, push, at) in [("no", false, 0.2), ("near", true, 0.2), ("far", true, 30.0)] {
+            let mut d = filled([-1.0, -0.4, -1.0], [1.0, 0.0, 1.0], solver);
+            d.domain_min = [-1.2, -0.6, -1.2];
+            d.domain_max = [1.2, 1.0, 1.2];
+            d.push_bodies = push;
+            let mut best = f64::INFINITY;
+            for _ in 0..3 {
+                let t = std::time::Instant::now();
+                let setup = scene(vec![cube([0.0, at, 0.0], 0.4, 500.0)], d.clone(), FRAMES);
+                run(setup, FRAMES);
+                best = best.min(t.elapsed().as_secs_f64() * 1000.0 / f64::from(FRAMES - 1));
+            }
+            println!("{solver:?}, pushing {name}: {best:.1} ms a frame");
+        }
+    }
+}

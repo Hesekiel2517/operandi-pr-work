@@ -5,6 +5,9 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Sand, snow, soil and slurry push the Dynamic bodies they touch (Push
+  Bodies, on for new ones): a box lands on sand instead of falling
+  through it. Scenes saved before keep it off.
 - Smoke, sand, snow, soil and liquids no longer need a domain that fits
   them: with Grow (on for new ones) the simulation goes on past its box
   and the solver follows it. Scenes saved before keep their boxes.

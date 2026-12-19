@@ -15,7 +15,7 @@ const GRID: Dims = Dims {
     origin: [0.0; 3],
 };
 
-fn fire(at: [f32; 3]) -> SmokeSource {
+pub(crate) fn fire(at: [f32; 3]) -> SmokeSource {
     let mut source = hot_source();
     source.frame = Pose::at(at);
     source

@@ -180,3 +180,65 @@ fn open_material_falls_the_same_on_the_card() {
     let d = mean_height(&card.positions) - mean_height(&cpu.positions);
     assert!(d.abs() < 0.05, "{d}");
 }
+
+/// What growing costs where nothing leaves the domain: smoke, liquid and
+/// sand that stay inside, each three times by turns, the fastest of each.
+/// Opt-in:
+/// `cargo test --release -p operandi-physics growing_cost_probe -- --ignored --nocapture`
+#[test]
+#[ignore = "timing probe; run with --release --ignored"]
+fn growing_cost_probe() {
+    const FRAMES: i32 = 36;
+    let smoke = |grow: bool| {
+        let mut d = SmokeDesc::new(SmokeId(1), [-1.0, 0.0, -1.0], [1.0, 3.0, 1.0], 1.0 / 48.0);
+        d.sources
+            .push(crate::smoke_island_tests::fire([0.0, 0.3, 0.0]));
+        d.grow = grow;
+        let mut s = empty(FRAMES);
+        s.smokes.push(d);
+        s
+    };
+    let on_ground = || {
+        let mut s = low_ground(FRAMES);
+        s.bodies[0].start_pose = Pose::at([0.0, -0.51, 0.0]);
+        s
+    };
+    let liquid = |grow: bool| {
+        let mut d = FlipDesc::new(FlipId(2), [-4.0, -0.2, -4.0], [4.0, 1.0, 4.0], 0.04);
+        d.fills.push(block_fill([-0.3, 0.0, -0.3], [0.3, 0.6, 0.3]));
+        d.grow = grow;
+        d.closed_walls = [!grow; 6];
+        let mut s = on_ground();
+        s.flips.push(d);
+        s
+    };
+    let sand = |grow: bool| {
+        let mut d = material(
+            cube_points([-0.4, 0.0, -0.4], 16),
+            grow,
+            MpmSolver::POSITION_BASED,
+        );
+        (d.domain_min, d.domain_max) = ([-1.5, -0.3, -1.5], [1.5, 1.2, 1.5]);
+        let mut s = on_ground();
+        s.mpms.push(d);
+        s
+    };
+    let cases: [(&str, &dyn Fn(bool) -> SimSetup); 3] =
+        [("smoke", &smoke), ("liquid", &liquid), ("sand", &sand)];
+    for (name, setup) in cases {
+        let mut best = [f64::INFINITY; 2];
+        for _ in 0..3 {
+            for grow in [false, true] {
+                let t = std::time::Instant::now();
+                run(setup(grow), FRAMES);
+                let ms = t.elapsed().as_secs_f64() * 1000.0 / f64::from(FRAMES - 1);
+                let best = &mut best[usize::from(grow)];
+                *best = best.min(ms);
+            }
+        }
+        println!(
+            "{name}: held {:.1} ms a frame, growing {:.1} ms",
+            best[0], best[1]
+        );
+    }
+}

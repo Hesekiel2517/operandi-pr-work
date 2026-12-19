@@ -171,8 +171,15 @@ pub struct ContinuumSettings {
     /// m/s the material starts with, world space.
     pub velocity: DVec3,
     pub gravity_scale: f64,
-    /// Collide with the rigid bodies (one way: it doesn't push them).
+    /// Collide with the rigid bodies: they push it aside.
     pub collide: bool,
+    /// And it pushes Dynamic bodies back (MPM). Off in files from before it
+    /// (native version 156).
+    #[serde(
+        default = "crate::physics_smoke::held",
+        skip_serializing_if = "crate::physics_smoke::is_held"
+    )]
+    pub push_bodies: bool,
     /// Friction against walls and bodies (MPM).
     pub friction: f64,
     /// Degrees: how steep sand and soil pile.
@@ -271,6 +278,7 @@ impl Default for ContinuumSettings {
             velocity: DVec3::ZERO,
             gravity_scale: 1.0,
             collide: true,
+            push_bodies: true,
             friction: 0.5,
             friction_angle: 30.0,
             cohesion: 2000.0,
@@ -389,6 +397,8 @@ pub enum ContinuumEdit {
     Velocity(DVec3),
     GravityScale(f64),
     Collide(bool),
+    /// It pushes the Dynamic bodies it touches.
+    PushBodies(bool),
     Friction(f64),
     FrictionAngle(f64),
     Cohesion(f64),
@@ -449,6 +459,7 @@ impl ContinuumEdit {
             ContinuumEdit::Velocity(_) => "Start Velocity",
             ContinuumEdit::GravityScale(_) => "Gravity Scale",
             ContinuumEdit::Collide(_) => "Material Collisions",
+            ContinuumEdit::PushBodies(_) => "Push Bodies",
             ContinuumEdit::Friction(_) => "Material Friction",
             ContinuumEdit::FrictionAngle(_) => "Friction Angle",
             ContinuumEdit::Cohesion(_) => "Cohesion",
@@ -536,6 +547,7 @@ impl ContinuumEdit {
             ContinuumEdit::Velocity(v) => c.velocity = *v,
             ContinuumEdit::GravityScale(v) => c.gravity_scale = *v,
             ContinuumEdit::Collide(v) => c.collide = *v,
+            ContinuumEdit::PushBodies(v) => c.push_bodies = *v,
             ContinuumEdit::Friction(v) => c.friction = *v,
             ContinuumEdit::FrictionAngle(v) => c.friction_angle = *v,
             ContinuumEdit::Cohesion(v) => c.cohesion = *v,

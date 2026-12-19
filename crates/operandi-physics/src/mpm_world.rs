@@ -304,8 +304,7 @@ impl MpmWorld {
                     run,
                     &mut s,
                     iterations,
-                    dt,
-                    gravity * dt,
+                    (dt, gravity * dt),
                     &walls,
                     |grid, reached| {
                         self.meet(
@@ -1004,8 +1003,7 @@ fn pb_substep(
     run: &MpmRun,
     s: &mut State,
     iterations: u32,
-    dt: f32,
-    dv: Vector,
+    (dt, dv): (f32, Vector),
     walls: &Walls,
     mut meet: impl FnMut(&mut Grid, &Reached),
 ) {

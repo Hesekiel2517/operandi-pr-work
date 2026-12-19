@@ -66,7 +66,8 @@ While the material body is selected, the view shows its domain as a box: with Gr
 **Domain** shows Grow, and with Grow off Automatic and Margin, or Min and Max.
 
 **Behaviour**. Rows that don't apply to the type are greyed, and hovering tells you why.
-- **Collide**: rigid bodies push the material aside. They aren't pushed back yet.
+- **Collide**: rigid bodies push the material aside.
+- **Push Bodies** (all but Liquid, on by default): the material pushes back. [Dynamic](rigid-body-physics.md) bodies land on it, sink in as deep as their weight takes them, are carried along by a slide and wake when it hits them. Colliders and Kinematic bodies are never pushed. Off, bodies move as if the material weren't there, as they did before this setting; materials from scenes saved before it have it off.
 - **Friction**: against walls and bodies.
 - **Keep Swirls** (Liquid, on by default): swirls, waves and splashes keep their shape instead of slowly smearing out. Switch it off for the older behaviour that **Splashiness** sets (1 lively and splashy, 0 calm).
 - **Even Particles** (Liquid, on by default): refills the liquid where its particles ran thin and thins out crowds, so it neither loses volume nor clumps. It also moves particles into the holes that open in thin, stretching sheets (a splash crown, a fanning jet), so they don't tear into droplets too early.
@@ -98,6 +99,8 @@ The first preset of each type holds the type's own values. Changing the type alo
 ## Good to know
 
 - Sand, snow, soil and slurry run on a material-point solver (MLS-MPM, or position-based MPM with Method set to Position Based). Liquid runs on a FLIP solver. Both run on the CPU, except Position Based material with Compute set to Graphics Card, and give the same result every time.
-- Material doesn't push rigid bodies, and it doesn't mix with cloth or with other material bodies yet.
+- Liquid doesn't push rigid bodies yet, and no material mixes with cloth or with other material bodies yet.
+- A body has to be at least two or three times as big as Resolution × 2 (one grid cell) for the material to hold it well; smaller ones sink through.
+- While a Dynamic body is near, material with Push Bodies takes at least 20 steps a frame (at 24 frames per second) and runs on the CPU, so it is slower than without.
 - To render liquid (or sand) as one smooth body instead of points, add a [Particle Surface](particle-surface.md).
 - Names, defaults and ranges are Operandi's own and may still change.
