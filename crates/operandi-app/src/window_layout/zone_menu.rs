@@ -78,7 +78,8 @@ impl Operandi {
                 Some(icon) => crate::icons::button(ui, icon, name).selected(on),
                 None => Button::selectable(on, name),
             };
-            if ui.add(button).clicked() {
+            let (row, slid) = crate::controls::press_hold::slide_row(ui, |ui| ui.add(button));
+            if row.clicked() || slid {
                 chosen = Some(content);
             }
         }

@@ -7,15 +7,22 @@
 # OpenUSD comes prebuilt from Blender's library pack, the same download
 # scripts/build-cycles.sh makes (development/cycles/src/lib/<platform>).
 # A worktree without its own download uses the main checkout's.
-# OPERANDI_LIBRARY_PACK=<folder> points somewhere else.
+# OPERANDI_LIBRARY_PACK=<folder> points somewhere else. OPERANDI_USD_OUT
+# puts the build somewhere other than development/usd (the older-Linux
+# container, scripts/build-release-container.sh, uses development/usd-rocky8).
 #
-# macOS only for now (stage 7 of the USD plan adds Windows and Linux).
+# macOS and Linux (x86_64). Windows is still to come (stage 7 of the USD
+# plan); its release builds leave USD out until then.
 set -eu
 cd "$(dirname "$0")/.."
 HERE="$PWD"
 case "$(uname)" in
     Darwin) PLATFORM=macos_$(uname -m | sed 's/x86_64/x64/') ;;
-    *) echo "build-usd.sh supports macOS for now"; exit 1 ;;
+    Linux)
+        [ "$(uname -m)" = x86_64 ] || { echo "build-usd.sh: Linux needs x86_64 (Blender's library pack)"; exit 1; }
+        PLATFORM=linux_x64
+        ;;
+    *) echo "build-usd.sh supports macOS and Linux for now"; exit 1 ;;
 esac
 
 PACK="${OPERANDI_LIBRARY_PACK:-}"
@@ -32,7 +39,7 @@ fi
     exit 1
 }
 
-ROOT="$HERE/development/usd"
+ROOT="$HERE/${OPERANDI_USD_OUT:-development/usd}"
 BUILD="$ROOT/build"
 INSTALL="$ROOT/install"
 GENERATOR=""
@@ -49,26 +56,37 @@ cmake --install "$BUILD" --config Release
 # OpenUSD and what it loads in turn (TBB, OpenSubdiv, MaterialX, OpenVDB,
 # OpenImageIO...), next to the bridge so tests and app bundles find them in
 # one folder.
-pending="$INSTALL/lib/liboperandi_usd.dylib"
-while [ -n "$pending" ]; do
-    next=""
-    for lib in $pending; do
-        for dep in $(otool -L "$lib" | awk '/@rpath\//{sub("@rpath/","",$1); print $1}'); do
-            [ -e "$INSTALL/lib/$dep" ] && continue
-            found=$(find "$PACK" -name "$dep" -type f | head -1)
-            [ -n "$found" ] || { echo "Missing $dep in the library pack"; exit 1; }
-            cp "$found" "$INSTALL/lib/$dep"
-            next="$next $INSTALL/lib/$dep"
+if [ "$PLATFORM" = linux_x64 ]; then
+    # The same gatherer Cycles uses: libraries found in the pack are copied
+    # (each with search path $ORIGIN); the rest (glibc, libGL, libX11...)
+    # are the system's.
+    PYTHON=python3
+    "$PYTHON" -c "" >/dev/null 2>&1 || PYTHON=python
+    "$PYTHON" scripts/gather-cycles-libs.py "$INSTALL/lib/liboperandi_usd.so" "$PACK" "$INSTALL/lib"
+    # Local symbols only serve debuggers (see the macOS note below).
+    strip --strip-unneeded "$INSTALL"/lib/*.so*
+else
+    pending="$INSTALL/lib/liboperandi_usd.dylib"
+    while [ -n "$pending" ]; do
+        next=""
+        for lib in $pending; do
+            for dep in $(otool -L "$lib" | awk '/@rpath\//{sub("@rpath/","",$1); print $1}'); do
+                [ -e "$INSTALL/lib/$dep" ] && continue
+                found=$(find "$PACK" -name "$dep" -type f | head -1)
+                [ -n "$found" ] || { echo "Missing $dep in the library pack"; exit 1; }
+                cp "$found" "$INSTALL/lib/$dep"
+                next="$next $INSTALL/lib/$dep"
+            done
         done
+        pending="$next"
     done
-    pending="$next"
-done
 
-# Local symbols only serve debuggers; dropping them roughly halves OpenUSD
-# and OpenVDB (OpenVDB comes along only because Blender's OpenUSD links
-# it: 40 symbols, a hard dependency). strip -x keeps every symbol the
-# libraries link by. About 58 MB less in each app (2026-11-18).
-strip -x "$INSTALL"/lib/*.dylib
+    # Local symbols only serve debuggers; dropping them roughly halves OpenUSD
+    # and OpenVDB (OpenVDB comes along only because Blender's OpenUSD links
+    # it: 40 symbols, a hard dependency). strip -x keeps every symbol the
+    # libraries link by. About 58 MB less in each app (2026-11-18).
+    strip -x "$INSTALL"/lib/*.dylib
+fi
 
 # OpenUSD's plugin descriptions (file formats, schemas). The library also
 # finds them on its own in usd/ next to libusd_ms.
@@ -80,4 +98,4 @@ cp -R "$PACK/usd/lib/usd" "$INSTALL/lib/usd"
 for plugin in usdShaders sdrGlslfx; do
     cp -R "$PACK/usd/plugin/usd/$plugin" "$INSTALL/lib/usd/$plugin"
 done
-echo "Installed $INSTALL/lib/liboperandi_usd.dylib"
+echo "Installed $(ls "$INSTALL"/lib/liboperandi_usd.* | head -1)"

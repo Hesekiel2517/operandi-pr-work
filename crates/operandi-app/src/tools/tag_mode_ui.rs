@@ -127,19 +127,9 @@ impl Operandi {
                 (button, arrow)
             })
             .inner;
-        // UIC-25: press and hold opens the list. The hold is the toolkit's
-        // longest click (egui's default `max_click_duration`), so the
-        // release that follows is never a click that would toggle the mode
-        // or close the list again.
-        const HOLD_SECS: f64 = 0.8;
-        let pressed_for = ui.input(|i| i.pointer.press_start_time().map(|t| i.time - t));
-        let holding = button.is_pointer_button_down_on() && button.contains_pointer();
-        let held = holding && pressed_for.is_some_and(|t| t > HOLD_SECS);
-        if holding && !held {
-            let left = HOLD_SECS - pressed_for.unwrap_or(0.) + 0.01;
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs_f64(left.max(0.01)));
-        }
+        // UIC-25: press and hold opens the list (the shared hold, which
+        // also lets the same press slide onto a tag type and let go).
+        let held = crate::controls::press_hold::hold_opens(ui, &button);
         let open = if arrow.clicked() {
             Some(egui::SetOpenCommand::Toggle)
         } else if button.secondary_clicked() || held {
@@ -192,8 +182,11 @@ impl Operandi {
                 icons::button(ui, tag_kind_icon(kind), kind.label()).selected(current == kind);
             if let Some(reason) = kind.unavailable_reason() {
                 ui.gated(Some(reason), button);
-            } else if ui.add(button).clicked() {
-                chosen = Some(kind);
+            } else {
+                let (row, slid) = crate::controls::press_hold::slide_row(ui, |ui| ui.add(button));
+                if row.clicked() || slid {
+                    chosen = Some(kind);
+                }
             }
         }
         chosen
