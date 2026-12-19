@@ -73,6 +73,20 @@ between points silver and omit hidden edges and rendering triangulation.
 Render at 512 samples without an exterior outline. Both themes use the
 same PNGs and the theme supplies the active button color (UIC-23).
 
+### Edit toolbox
+
+[Approved Edit contact sheet](edit-contact-sheet.png) · UIC-22, UIC-23
+
+The 33 Edit icons use the satin studio without automatic outlines. Both
+themes use the same renders. The flat Slice grid keeps the knife, pen and
+edge crossings easy to compare. Charcoal mesh lines are part of the scenes,
+normally 0.85 px at 32 px and 0.5 px on Remesh. Faceted and Smooth each show four
+faces with flush ice blue cuts on a flat or curved surface.
+
+Edit uses `edit-topology-pen` to keep Element Move in UV and Topology Tweak
+unchanged. The other tabs keep their existing `topology-pen` artwork.
+Other controls using the same icon as Edit share its new artwork.
+
 ### Item list icons
 
 The `item-list-*` scenes use the satin rig without outlines. Leaf marks
