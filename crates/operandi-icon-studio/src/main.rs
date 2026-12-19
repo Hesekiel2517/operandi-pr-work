@@ -384,6 +384,7 @@ fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, 
         .map(|dir| dir.join("borders").join(&slug))
         .filter(|dir| dir.is_dir());
     let mut pictures = Vec::new();
+    let contour = main_edges::contour(&slug);
     let sets: &[Outline] = if job.outline {
         &[Outline::Dark, Outline::Light]
     } else {
@@ -412,8 +413,8 @@ fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, 
                         wires::apply(folder, &mut picture)?;
                     }
                 }
-                if !job.outline && main_edges::enabled(&slug) {
-                    main_edges::apply(scene, &mut picture, scale)?;
+                if let Some(contour) = contour.filter(|_| !job.outline) {
+                    main_edges::apply(scene, &mut picture, scale, contour)?;
                 }
                 save_png(
                     &job.out

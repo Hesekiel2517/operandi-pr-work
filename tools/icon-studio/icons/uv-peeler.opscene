@@ -279,9 +279,9 @@
         "visible": true,
         "transform": {
           "translation": [
-            0.0,
-            0.0,
-            0.0
+            -0.0009166638575821859,
+            0.012687443742991255,
+            -0.011770779885409068
           ],
           "rotation": [
             0.0,
@@ -289,9 +289,9 @@
             0.0
           ],
           "scale": [
-            1.0,
-            1.0,
-            1.0
+            1.0787191237105143,
+            1.0787191237105143,
+            1.0787191237105143
           ],
           "zxy": false
         },
@@ -1136,7 +1136,7 @@
                 0
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1149,7 +1149,7 @@
                 7
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1162,7 +1162,7 @@
                 4
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1175,7 +1175,7 @@
                 5
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1188,7 +1188,7 @@
                 6
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1201,7 +1201,7 @@
                 7
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1432,7 +1432,7 @@
                 24
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1507,7 +1507,7 @@
                 155
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1520,7 +1520,7 @@
                 90
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1533,7 +1533,7 @@
                 91
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1546,7 +1546,7 @@
                 92
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1559,7 +1559,7 @@
                 93
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1572,7 +1572,7 @@
                 94
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1585,7 +1585,7 @@
                 95
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1598,7 +1598,7 @@
                 96
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1611,7 +1611,7 @@
                 97
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1624,7 +1624,7 @@
                 98
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1637,7 +1637,7 @@
                 99
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1650,7 +1650,7 @@
                 100
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1663,7 +1663,7 @@
                 101
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1676,7 +1676,7 @@
                 102
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1689,7 +1689,7 @@
                 103
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1702,7 +1702,7 @@
                 104
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1715,7 +1715,7 @@
                 105
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1728,7 +1728,7 @@
                 106
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1741,7 +1741,7 @@
                 107
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1754,7 +1754,7 @@
                 108
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1767,7 +1767,7 @@
                 109
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1780,7 +1780,7 @@
                 110
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1793,7 +1793,7 @@
                 111
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1806,7 +1806,7 @@
                 112
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1819,7 +1819,7 @@
                 113
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1832,7 +1832,7 @@
                 114
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1845,7 +1845,7 @@
                 115
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1858,7 +1858,7 @@
                 116
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1871,7 +1871,7 @@
                 117
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1884,7 +1884,7 @@
                 118
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1897,7 +1897,7 @@
                 119
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1910,7 +1910,7 @@
                 120
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1923,7 +1923,7 @@
                 121
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1936,7 +1936,7 @@
                 122
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1949,7 +1949,7 @@
                 123
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1962,7 +1962,7 @@
                 124
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1975,7 +1975,7 @@
                 125
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1988,7 +1988,7 @@
                 126
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2001,7 +2001,7 @@
                 127
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2014,7 +2014,7 @@
                 128
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2027,7 +2027,7 @@
                 129
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2040,7 +2040,7 @@
                 130
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2053,7 +2053,7 @@
                 131
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2066,7 +2066,7 @@
                 132
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2079,7 +2079,7 @@
                 133
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2092,7 +2092,7 @@
                 134
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2105,7 +2105,7 @@
                 135
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2118,7 +2118,7 @@
                 136
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2131,7 +2131,7 @@
                 137
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2144,7 +2144,7 @@
                 138
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2157,7 +2157,7 @@
                 139
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2170,7 +2170,7 @@
                 140
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2183,7 +2183,7 @@
                 141
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2196,7 +2196,7 @@
                 142
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2209,7 +2209,7 @@
                 143
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2222,7 +2222,7 @@
                 144
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2235,7 +2235,7 @@
                 145
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2248,7 +2248,7 @@
                 146
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2261,7 +2261,7 @@
                 147
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2274,7 +2274,7 @@
                 148
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2287,7 +2287,7 @@
                 149
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2300,7 +2300,7 @@
                 150
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2313,7 +2313,7 @@
                 151
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2326,7 +2326,7 @@
                 152
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2339,7 +2339,7 @@
                 153
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2352,7 +2352,7 @@
                 154
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2365,7 +2365,7 @@
                 155
               ],
               "uv": null,
-              "material": "New",
+              "material": "Mesh Ice",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -3590,41 +3590,5 @@
       ],
       "next_id": 19
     }
-  },
-  "material_graphs": {
-    "graphs": [
-      {
-        "name": "New",
-        "placed": true,
-        "materialx": "<?xml version=\"1.0\"?>\n<materialx version=\"1.39\">\n  <operandi_surface name=\"surface\" type=\"surfaceshader\">\n    <input name=\"base_color\" type=\"color3\" value=\"0.09305896284668745, 0.45641102318040466, 0.6514056374198242\" />\n    <input name=\"metallic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"roughness\" type=\"color3\" value=\"0.5, 0.5, 0.5\" />\n    <input name=\"diffuse_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_radius\" type=\"color3\" value=\"0.8, 0.8, 0.8\" />\n    <input name=\"subsurface_scale\" type=\"color3\" value=\"0.005, 0.005, 0.005\" />\n    <input name=\"specular_tint\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"anisotropic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"sheen_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"emission_color\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"emission_strength\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"ior\" type=\"color3\" value=\"1.5, 1.5, 1.5\" />\n    <input name=\"specular_ior_level\" type=\"color3\" value=\"0.5, 0.5, 0.5\" />\n    <input name=\"alpha\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"coat_ior\" type=\"color3\" value=\"1.6, 1.6, 1.6\" />\n    <input name=\"shader\" type=\"string\" value=\"{&quot;effect&quot;:&quot;FullShading&quot;,&quot;gl_display&quot;:true,&quot;cast_shadows&quot;:true,&quot;receive_shadows&quot;:true,&quot;visible_to_camera&quot;:true,&quot;visible_to_indirect&quot;:true,&quot;visible_to_reflection&quot;:true,&quot;visible_to_refraction&quot;:true,&quot;alpha_type&quot;:&quot;Opacity&quot;,&quot;alpha_value&quot;:1.0}\" />\n    <input name=\"coat_bump\" type=\"float\" value=\"1\" />\n    <input name=\"thin_walled\" type=\"boolean\" value=\"false\" />\n    <input name=\"glass_principled\" type=\"boolean\" value=\"false\" />\n  </operandi_surface>\n  <surfacematerial name=\"New\" type=\"material\">\n    <input name=\"surfaceshader\" type=\"surfaceshader\" nodename=\"surface\" />\n  </surfacematerial>\n</materialx>\n"
-      },
-      {
-        "name": "Ink",
-        "placed": true,
-        "materialx": "<?xml version=\"1.0\"?>\n<materialx version=\"1.39\">\n  <operandi_surface name=\"surface\" type=\"surfaceshader\">\n    <input name=\"base_color\" type=\"color3\" value=\"0.019382360956935723, 0.03433980680868217, 0.05448027644244237\" />\n    <input name=\"metallic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"roughness\" type=\"color3\" value=\"0.7, 0.7, 0.7\" />\n    <input name=\"diffuse_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_radius\" type=\"color3\" value=\"0.8, 0.8, 0.8\" />\n    <input name=\"subsurface_scale\" type=\"color3\" value=\"0.005, 0.005, 0.005\" />\n    <input name=\"specular_tint\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"anisotropic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"sheen_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"emission_color\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"emission_strength\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"ior\" type=\"color3\" value=\"1.5, 1.5, 1.5\" />\n    <input name=\"specular_ior_level\" type=\"color3\" value=\"0.5, 0.5, 0.5\" />\n    <input name=\"alpha\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"coat_ior\" type=\"color3\" value=\"1.6, 1.6, 1.6\" />\n    <input name=\"shader\" type=\"string\" value=\"{&quot;effect&quot;:&quot;FullShading&quot;,&quot;gl_display&quot;:true,&quot;cast_shadows&quot;:true,&quot;receive_shadows&quot;:true,&quot;visible_to_camera&quot;:true,&quot;visible_to_indirect&quot;:true,&quot;visible_to_reflection&quot;:true,&quot;visible_to_refraction&quot;:true,&quot;alpha_type&quot;:&quot;Opacity&quot;,&quot;alpha_value&quot;:1.0}\" />\n    <input name=\"coat_bump\" type=\"float\" value=\"1\" />\n    <input name=\"thin_walled\" type=\"boolean\" value=\"false\" />\n    <input name=\"glass_principled\" type=\"boolean\" value=\"false\" />\n  </operandi_surface>\n  <surfacematerial name=\"Ink\" type=\"material\">\n    <input name=\"surfaceshader\" type=\"surfaceshader\" nodename=\"surface\" />\n  </surfacematerial>\n</materialx>\n"
-      },
-      {
-        "name": "Selected",
-        "placed": true,
-        "materialx": "<?xml version=\"1.0\"?>\n<materialx version=\"1.39\">\n  <operandi_surface name=\"surface\" type=\"surfaceshader\">\n    <input name=\"base_color\" type=\"color3\" value=\"1, 0.6583748172794485, 0.162029375639111\" />\n    <input name=\"metallic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"roughness\" type=\"color3\" value=\"0.5, 0.5, 0.5\" />\n    <input name=\"diffuse_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_radius\" type=\"color3\" value=\"0.8, 0.8, 0.8\" />\n    <input name=\"subsurface_scale\" type=\"color3\" value=\"0.005, 0.005, 0.005\" />\n    <input name=\"specular_tint\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"anisotropic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"sheen_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"emission_color\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"emission_strength\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"ior\" type=\"color3\" value=\"1.5, 1.5, 1.5\" />\n    <input name=\"specular_ior_level\" type=\"color3\" value=\"0.5, 0.5, 0.5\" />\n    <input name=\"alpha\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"coat_ior\" type=\"color3\" value=\"1.6, 1.6, 1.6\" />\n    <input name=\"shader\" type=\"string\" value=\"{&quot;effect&quot;:&quot;FullShading&quot;,&quot;gl_display&quot;:true,&quot;cast_shadows&quot;:true,&quot;receive_shadows&quot;:true,&quot;visible_to_camera&quot;:true,&quot;visible_to_indirect&quot;:true,&quot;visible_to_reflection&quot;:true,&quot;visible_to_refraction&quot;:true,&quot;alpha_type&quot;:&quot;Opacity&quot;,&quot;alpha_value&quot;:1.0}\" />\n    <input name=\"coat_bump\" type=\"float\" value=\"1\" />\n    <input name=\"thin_walled\" type=\"boolean\" value=\"false\" />\n    <input name=\"glass_principled\" type=\"boolean\" value=\"false\" />\n  </operandi_surface>\n  <surfacematerial name=\"Selected\" type=\"material\">\n    <input name=\"surfaceshader\" type=\"surfaceshader\" nodename=\"surface\" />\n  </surfacematerial>\n</materialx>\n"
-      }
-    ],
-    "bindings": [
-      {
-        "item": 4,
-        "material": "New",
-        "graph": 0
-      },
-      {
-        "item": 4,
-        "material": "Ink",
-        "graph": 1
-      },
-      {
-        "item": 4,
-        "material": "Selected",
-        "graph": 2
-      }
-    ]
   }
 }
