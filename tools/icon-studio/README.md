@@ -315,6 +315,23 @@ bones also have Ink edges in their scenes. Keep masks aligned when editing
 a scene. To rebuild the set, run
 `scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/animate-*.opscene`.
 
+## Setup toolbox
+
+[Approved Setup contact sheet](setup-contact-sheet.png) · UIC-22, UIC-23
+
+The 21 Setup icons listed in `satin-studios.txt` use dedicated scenes so
+the other toolboxes and the Items list keep their own artwork. Ink geometry
+behind each subject gives a 0.85 px charcoal border at 32 px. The compact
+scenes in `icons/16/` leave extra room at the edges. Both themes use the
+same renders. The contact sheet compares the first proposal on the left
+with the approved bordered version on the right.
+
+To render just these icons, run
+
+```sh
+scripts/render-icons.sh --install --samples 512 $(awk '/^setup-/ {print "tools/icon-studio/icons/" $1 ".opscene"}' tools/icon-studio/satin-studios.txt)
+```
+
 ## UV toolbox
 
 [UV contact sheet](uv-contact-sheet.png) · UIC-22, UIC-23
