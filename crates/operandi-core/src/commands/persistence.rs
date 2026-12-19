@@ -2646,19 +2646,9 @@ fn check_simulation_methods(doc: &Document) -> Result<()> {
     Ok(())
 }
 
-/// [`check_newer_features`] for versions 120 and later.
-fn check_features_from_120(doc: &Document) -> Result<()> {
-    if doc.version < STACK_GRAPH_VERSION && has_stack_graph(&doc.scene) {
-        return Err(format!(
-            "Mesh Stack graph layouts and unplugged steps require native version {STACK_GRAPH_VERSION}"
-        ));
-    }
-    if doc.version < STASH_VERSION && has_stash(&doc.scene) {
-        return Err(format!(
-            "Stash steps' stored meshes require native version {STASH_VERSION}"
-        ));
-    }
-    check_simulation_methods(doc)?;
+/// Material board and Schematic page features (versions 145 to 151), in the
+/// order [`check_features_from_120`] has always checked them.
+fn check_graph_page_features(doc: &Document) -> Result<()> {
     if doc.version < KIT_LAYER_WIRES_VERSION
         && crate::kit_links::has_layer_wires(&doc.scene.shader_tree)
     {
@@ -2696,6 +2686,23 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
             "Group ports wired on one side require native version {GROUP_PORT_SIDES_VERSION}"
         ));
     }
+    Ok(())
+}
+
+/// [`check_newer_features`] for versions 120 and later.
+fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < STACK_GRAPH_VERSION && has_stack_graph(&doc.scene) {
+        return Err(format!(
+            "Mesh Stack graph layouts and unplugged steps require native version {STACK_GRAPH_VERSION}"
+        ));
+    }
+    if doc.version < STASH_VERSION && has_stash(&doc.scene) {
+        return Err(format!(
+            "Stash steps' stored meshes require native version {STASH_VERSION}"
+        ));
+    }
+    check_simulation_methods(doc)?;
+    check_graph_page_features(doc)?;
     if doc.version < MAP_ORDER_VERSION && has_map_order(&doc.scene) {
         return Err(format!(
             "Vertex map order requires native version {MAP_ORDER_VERSION}"
