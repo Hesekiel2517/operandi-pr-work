@@ -480,6 +480,7 @@ fn attach_with_options(
             },
             selection: Vec::new(),
             falloffs: Vec::new(),
+            stash: None,
         });
         remember_clip(cached);
         Ok(true)

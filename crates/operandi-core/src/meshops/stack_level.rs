@@ -367,6 +367,10 @@ fn pipe_notes(ops: &[MeshOp]) -> Vec<Vec<String>> {
             {
                 notes.push("on Work Plane".to_owned());
             }
+            // NG-288a: a Stash step holding a mesh passes that copy on.
+            if crate::meshop_stash::stored(op).is_some() {
+                notes.push("stashed".to_owned());
+            }
             pipe.after(op);
             notes
         })

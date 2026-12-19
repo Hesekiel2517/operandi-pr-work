@@ -282,6 +282,11 @@ impl Editor {
         if let Command::MeshOpRename { target, name } = cmd {
             return self.rename_operation(target, &name);
         }
+        // NG-288a: it changes a step, never the Base Mesh, so like Rename
+        // it isn't one of the stack commands the identity check lists.
+        if let Command::MeshOpStash { op, stored } = cmd {
+            return self.meshop_stash(op, stored);
+        }
         if let Command::Physics(c) = cmd {
             return self.physics(c);
         }

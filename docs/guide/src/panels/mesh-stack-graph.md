@@ -105,6 +105,11 @@ frozen; the status line says why.
 Right-clicking a linked mesh offers **Go In** and **Unlink**; a
 selection or falloff node offers **Unlink**.
 
+A **Stash** step's menu also has **Stash** (or **Update Stash** once it
+holds a copy) and **Clear Stash**: see
+[Stash](mesh-stack-tool-steps.md). A Stash step holding a copy says
+"· stashed" in its title.
+
 A step can't read another step of its own stack: the list couldn't show
 that branch, so the wire is refused. Wire in another mesh item instead.
 A wire between two different types is refused too, and the status line

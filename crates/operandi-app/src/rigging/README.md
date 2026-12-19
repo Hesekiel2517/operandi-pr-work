@@ -19,7 +19,7 @@ tab and the Schematic window. Core is
   `stack_level` (node graph plan 4.1) with the Schematic's style; edits
   run `operandi.graph.*` lines.
 - `stack_menu.rs`: the stack level's right-click menu (Freeze into the
-  Base Mesh, NG-288; Go In, Unlink, Delete), running the Mesh Stack
+  Base Mesh, NG-288; Stash, NG-288a; Go In, Unlink, Delete), running the Mesh Stack
   list's own lines.
 - `character_rig_ui.rs`: Auto Rig in the view.
 - `bind_dialog_ui.rs`, `influence_dialog_ui.rs`,

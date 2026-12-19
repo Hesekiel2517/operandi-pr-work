@@ -242,3 +242,21 @@ fn ng288_freezing_the_top_step_flattens_the_whole_stack() {
     // Nothing left to show: back out to the rig page.
     assert_eq!(domain(&app), Domain::Rig);
 }
+
+#[test]
+fn ng288a_the_menus_stash_line_stores_the_mesh_and_titles_the_step() {
+    let (mut app, id, _) = stacked(1);
+    app.editor
+        .dispatch(Command::MeshOpCreate(
+            operandi_core::meshop_stash::STASH_ID.into(),
+        ))
+        .unwrap();
+    let stash = *ops(&app, id).last().unwrap();
+    let key = format!("op:{stash}");
+    app.stack_run(vec![super::stack_menu::stash_line(id, &key, false)]);
+    let g = stack_level::build(&app.editor, id).unwrap();
+    assert_eq!(g.node(&key).unwrap().notes, ["stashed"], "{}", app.status);
+    app.stack_run(vec![super::stack_menu::stash_line(id, &key, true)]);
+    let g = stack_level::build(&app.editor, id).unwrap();
+    assert!(g.node(&key).unwrap().notes.is_empty());
+}

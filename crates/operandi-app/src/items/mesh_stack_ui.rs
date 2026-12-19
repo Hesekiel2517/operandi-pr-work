@@ -2087,7 +2087,7 @@ impl Operandi {
     }
 
     /// The sections only some op types have (Wrap, Muscle, Python, Cage,
-    /// Cable, MeshBlend). Returns MeshBlend's commands, whether they were
+    /// Cable, MeshBlend, Stash). Returns MeshBlend's commands, whether they were
     /// a drag, and whether a Python row was dragged.
     #[allow(clippy::too_many_arguments)]
     fn op_type_sections(
@@ -2158,6 +2158,24 @@ impl Operandi {
         if def_id == operandi_core::meshblend::MESHBLEND_OP {
             (blend_commands, blend_dragged) =
                 blend_sections(ui, &self.editor.scene, item, status, &mut self.strip_pick);
+        }
+        if def_id == operandi_core::meshop_stash::STASH_ID {
+            let stored = item
+                .mesh_stack
+                .as_ref()
+                .and_then(|s| s.ops.iter().find(|o| o.id == op_id))
+                .and_then(|o| o.stash.as_ref())
+                .map(|m| m.faces.len());
+            let r = OpRef {
+                item: item.id,
+                op: op_id,
+            };
+            if let Some(clear) = crate::items::meshop_stash_ui::section(ui, stored) {
+                match operandi_core::meshop_stash::stash_command(&self.editor, r, clear) {
+                    Ok(c) => blend_commands.push(c),
+                    Err(e) => self.status = e,
+                }
+            }
         }
         (blend_commands, blend_dragged, dragged)
     }

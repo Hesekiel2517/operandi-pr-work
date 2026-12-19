@@ -283,6 +283,7 @@ impl Editor {
                 kind,
                 selection,
                 falloffs: Vec::new(),
+                stash: None,
             },
         );
         // A kit op's defaults could already name items (SAFE-07).
@@ -1102,6 +1103,11 @@ pub(crate) fn script_command(
             op: op_or_selected("deformer")?,
             duplicate: opt_bool(a, "duplicate")?.unwrap_or(false),
         },
+        "deformer.stash" => crate::meshop_stash::stash_command(
+            e,
+            op_or_selected("deformer")?,
+            opt_bool(a, "clear")?.unwrap_or(false),
+        )?,
         "deformer.rebind" => {
             let op = op_or_selected("deformer")?;
             let stack = e

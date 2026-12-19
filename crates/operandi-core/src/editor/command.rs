@@ -1020,6 +1020,12 @@ pub enum Command {
     },
     /// Freeze the selected mesh's whole stack (`mesh.freeze`).
     MeshOpFreezeAll,
+    /// A Stash step holds `stored` from now on, `None` to forget it
+    /// (`deformer.stash`, NG-288a; made by `meshop_stash::stash_command`).
+    MeshOpStash {
+        op: crate::mesh_stack_editor::OpRef,
+        stored: Option<crate::Shared<crate::Mesh>>,
+    },
     /// Edit Base Mesh on or off (`deformer.selectBaseMesh`).
     MeshOpEditBase {
         item: u64,
