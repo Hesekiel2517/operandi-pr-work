@@ -121,6 +121,8 @@ mod constraint_tests;
 #[cfg(test)]
 mod flip_apic_tests;
 #[cfg(test)]
+mod flip_couple_tests;
+#[cfg(test)]
 mod flip_island_tests;
 #[cfg(test)]
 mod flip_quality_tests;

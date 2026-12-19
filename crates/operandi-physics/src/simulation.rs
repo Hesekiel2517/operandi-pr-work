@@ -261,10 +261,10 @@ impl Simulation {
             // First: it may push the bodies, and the others meet them where
             // they end up.
             self.step_mpms(&mut solved, frame);
+            self.step_flips(&mut solved, frame);
             self.step_particles(&mut solved, frame);
             self.step_cloths(&mut solved, frame);
             self.step_smokes(&mut solved, frame);
-            self.step_flips(&mut solved, frame);
             self.solver_at = Some(frame);
             if !self.cache.is_valid(frame) {
                 self.cache.store_frame(solved);
@@ -430,7 +430,8 @@ impl Simulation {
     }
 
     /// Steps the liquid into `frame` against the bodies of the frame before
-    /// (cached) and of `solved`, and puts it in `solved`.
+    /// (cached) and of `solved`, and puts it in `solved`, with the bodies
+    /// where the liquid pushed them.
     fn step_flips(&mut self, solved: &mut SolvedFrame, frame: i32) {
         let Some(world) = &self.flips else {
             return;
@@ -440,7 +441,16 @@ impl Simulation {
             .frames
             .get(&(frame - 1))
             .map_or(&solved.state, |c| &c.solved.state);
-        world.step(&mut self.flip_state, before, &solved.state, frame);
+        let movers = if world.pushes_bodies() {
+            self.solver.movers()
+        } else {
+            Vec::new()
+        };
+        let pushes = world.step(&mut self.flip_state, (before, &solved.state), movers, frame);
+        if !pushes.is_empty() {
+            self.solver.push(&pushes);
+            solved.state.bodies = self.solver.current(frame).state.bodies;
+        }
         solved.state.flips = self.flip_state.clone();
     }
 

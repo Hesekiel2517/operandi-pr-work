@@ -178,6 +178,10 @@ pub struct FlipDesc {
     pub gravity_scale: f32,
     /// Rigid bodies block the liquid (one way: it doesn't push them).
     pub collide: bool,
+    /// And it pushes the dynamic bodies back (`flip_couple.rs`): they
+    /// float, sink or are carried along. Only with `collide`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub push_bodies: bool,
     /// Liquid sticks to bodies (no-slip) instead of sliding along them.
     #[serde(default, skip_serializing_if = "is_false")]
     pub no_slip: bool,
@@ -268,6 +272,7 @@ impl FlipDesc {
             rest: None,
             gravity_scale: 1.0,
             collide: true,
+            push_bodies: false,
             no_slip: false,
             closed_walls: [true; 6],
             grow: false,
