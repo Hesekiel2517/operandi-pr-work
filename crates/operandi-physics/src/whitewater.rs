@@ -16,14 +16,17 @@
 //! None is made in one, liquid against one is not at a surface, spray
 //! that reaches one is gone, and foam and bubbles stay before it.
 //!
+//! A `Simulation` steps the setup's whitewaters after its liquids
+//! (whitewater_world.rs) and keeps their frames in its cache and cache
+//! file like the liquid's.
+//!
 //! Not there yet: a moving body doesn't push whitewater (what it moves
-//! over is gone), and whitewater has no part in a `Simulation`, its cache
-//! or a cache file. All names are provisional.
+//! over is gone). All names are provisional.
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::flip::{FlipDesc, FlipFrame};
+use crate::flip::{FlipDesc, FlipFrame, FlipId};
 use crate::flip_seed::unit;
 use crate::setup::Vec3;
 use crate::whitewater_field::{Inside, LiquidField, Potentials};
@@ -46,9 +49,22 @@ pub enum WhitewaterKind {
     Bubble,
 }
 
+/// Names one whitewater of a setup.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(transparent)]
+pub struct WhitewaterId(pub u64);
+
+/// The most particles one whitewater may be told to hold.
+pub const MAX_WHITEWATER_PARTICLES: u32 = 16_000_000;
+
 /// How a liquid makes whitewater.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WhitewaterDesc {
+    pub id: WhitewaterId,
+    /// The liquid it is made from.
+    pub liquid: FlipId,
     /// Particles a liquid voxel makes a second where it traps air, and at
     /// a wave crest, each at its full strength and the full speed.
     pub trapped_air_rate: f32,
@@ -81,6 +97,8 @@ impl Default for WhitewaterDesc {
     /// Provisional values, set by eye on a dam break.
     fn default() -> Self {
         WhitewaterDesc {
+            id: WhitewaterId(0),
+            liquid: FlipId(0),
             trapped_air_rate: 200.0,
             wave_crest_rate: 200.0,
             trapped_air_range: [4.0, 16.0],
@@ -96,10 +114,40 @@ impl Default for WhitewaterDesc {
     }
 }
 
+impl WhitewaterDesc {
+    /// What is wrong with the values, if anything.
+    pub(crate) fn problem(&self) -> Option<String> {
+        let range = |name: &str, [low, high]: [f32; 2]| {
+            let fine = low.is_finite() && high.is_finite() && low >= 0.0 && high >= low;
+            (!fine).then(|| format!("{name} must go from a value of 0 or more up"))
+        };
+        let rate = |name: &str, v: f32| {
+            (!(v.is_finite() && v >= 0.0)).then(|| format!("{name} must be 0 or more"))
+        };
+        rate("the trapped air rate", self.trapped_air_rate)
+            .or_else(|| rate("the wave crest rate", self.wave_crest_rate))
+            .or_else(|| range("the trapped air range", self.trapped_air_range))
+            .or_else(|| range("the wave crest range", self.wave_crest_range))
+            .or_else(|| range("the speed range", self.speed_range))
+            .or_else(|| range("the foam lifetime", self.foam_lifetime))
+            .or_else(|| rate("the bubble drag", self.bubble_drag))
+            .or_else(|| rate("the spray drag", self.spray_drag))
+            .or_else(|| {
+                (!self.buoyancy.is_finite()).then(|| "the buoyancy must be a number".to_owned())
+            })
+            .or_else(|| {
+                (self.max_particles > MAX_WHITEWATER_PARTICLES).then(|| {
+                    format!("at most {MAX_WHITEWATER_PARTICLES} particles can be asked for")
+                })
+            })
+    }
+}
+
 /// A liquid's whitewater at the end of one frame, in id order. It is the
 /// whole state: the next frame is stepped from it and the liquid's frame.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct WhitewaterFrame {
+    pub whitewater: WhitewaterId,
     pub ids: Vec<u64>,
     /// World space.
     pub positions: Vec<Vec3>,
@@ -124,6 +172,16 @@ impl WhitewaterFrame {
     /// How many particles are of `kind`.
     pub fn count(&self, kind: WhitewaterKind) -> usize {
         self.kinds.iter().filter(|&&k| k == kind).count()
+    }
+
+    /// Whether every list has an entry for every particle (a frame read
+    /// from a file may not).
+    pub(crate) fn is_consistent(&self) -> bool {
+        let n = self.ids.len();
+        self.positions.len() == n
+            && self.velocities.len() == n
+            && self.kinds.len() == n
+            && self.lifetimes.len() == n
     }
 
     fn push(&mut self, position: Vec3, velocity: Vec3, kind: WhitewaterKind, lifetime: f32) {

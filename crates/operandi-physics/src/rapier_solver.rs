@@ -258,6 +258,7 @@ impl RapierSolver {
             cloths: Vec::new(),
             mpms: Vec::new(),
             smokes: Vec::new(),
+            whitewaters: Vec::new(),
         }
     }
 

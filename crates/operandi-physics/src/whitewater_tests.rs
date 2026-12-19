@@ -10,7 +10,7 @@ use crate::*;
 const DT: f32 = 1.0 / 24.0;
 const GRAVITY: Vec3 = [0.0, -9.81, 0.0];
 /// The tank of the liquid tests, closed on every side.
-const TANK: WhitewaterDomain = WhitewaterDomain {
+pub(crate) const TANK: WhitewaterDomain = WhitewaterDomain {
     min: [0.0; 3],
     max: [1.0, 0.5, 0.25],
     closed_walls: [true; 6],
@@ -51,6 +51,7 @@ fn top() -> f32 {
 /// One particle at `position`, for the pool.
 fn one(position: Vec3, velocity: Vec3, lifetime: f32) -> WhitewaterFrame {
     WhitewaterFrame {
+        whitewater: WhitewaterId(0),
         ids: vec![0],
         positions: vec![position],
         velocities: vec![velocity],

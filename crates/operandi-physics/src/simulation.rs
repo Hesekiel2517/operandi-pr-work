@@ -27,6 +27,8 @@ use crate::setup::SimSetup;
 use crate::shape_cache::ShapeCache;
 use crate::smoke_world::{SmokeGrid, SmokeWorld};
 use crate::solver::{SolvedFrame, Solver, new_solver_reusing};
+use crate::whitewater::WhitewaterFrame;
+use crate::whitewater_world::WhitewaterRuns;
 
 /// A cached frame as core sees it.
 #[derive(Clone, Copy, Debug)]
@@ -93,6 +95,19 @@ pub struct Simulation {
     /// The liquid where the solver is now (`solver_at`); a cached frame
     /// holds all of it.
     flip_state: Vec<FlipFrame>,
+    /// Whitewater, stepped after the liquid it is made from; `None`
+    /// without any.
+    whitewaters: Option<WhitewaterRuns>,
+    /// The whitewater where the solver is now (`solver_at`); a cached
+    /// frame holds all of it.
+    whitewater_state: Vec<WhitewaterFrame>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many frames this thread's simulations stepped: how a test
+    /// sees that a change to the whitewater alone steps none.
+    pub(crate) static STEPPED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 impl Simulation {
@@ -108,7 +123,10 @@ impl Simulation {
         let mpms = MpmWorld::new(&setup, &mut shapes)?;
         let smokes = SmokeWorld::new(&setup, &mut shapes)?;
         let flips = FlipWorld::new(&setup, &mut shapes)?;
+        let whitewaters = WhitewaterRuns::new(&setup, &mut shapes);
         let mut sim = Simulation {
+            whitewaters,
+            whitewater_state: Vec::new(),
             flips,
             flip_state: Vec::new(),
             smokes,
@@ -195,6 +213,8 @@ impl Simulation {
             .as_ref()
             .map_or_else(Vec::new, |w| w.start(&solved.state));
         solved.state.flips = self.flip_state.clone();
+        self.whitewater_state = self.fresh_whitewater();
+        solved.state.whitewaters = self.whitewater_state.clone();
         self.cache.store_frame(solved);
         self.cache.store_checkpoint(start, self.snapshot()?);
         self.solver_at = Some(start);
@@ -293,6 +313,9 @@ impl Simulation {
             ));
         }
         let target = target.clamp(self.start(), self.end());
+        if let Some(cancelled) = self.remake_whitewater(target, cancel, &mut on_progress)? {
+            return Ok(cancelled);
+        }
         let Some(first_missing) = (self.start()..=target).find(|&f| !self.cache.is_valid(f)) else {
             return Ok(progress(0, 0, Outcome::Finished));
         };
@@ -309,12 +332,15 @@ impl Simulation {
                 on_progress(p);
                 return Ok(p);
             }
+            #[cfg(test)]
+            STEPPED.with(|n| n.set(n.get() + 1));
             let mut solved = self.solver.step_frame(frame)?;
             self.step_particles(&mut solved, frame);
             self.step_cloths(&mut solved, frame);
             self.step_mpms(&mut solved, frame);
             self.step_smokes(&mut solved, frame);
             self.step_flips(&mut solved, frame);
+            self.step_whitewaters(&mut solved, frame);
             self.solver_at = Some(frame);
             if !self.cache.is_valid(frame) {
                 self.cache.store_frame(solved);
@@ -388,7 +414,76 @@ impl Simulation {
                 "the liquid of frame {at} isn't cached; simulate from the start"
             )));
         }
+        self.whitewater_state = self.whitewater_of(at);
         Ok(at)
+    }
+
+    /// The whitewater of a setup's start frame: none yet.
+    fn fresh_whitewater(&self) -> Vec<WhitewaterFrame> {
+        self.whitewaters
+            .as_ref()
+            .map_or_else(Vec::new, |w| w.start())
+    }
+
+    /// The whitewater cached frame `frame` holds, when it is this
+    /// setup's; else none yet (a file of a build before whitewater, or
+    /// a whitewater added since).
+    fn whitewater_of(&self, frame: i32) -> Vec<WhitewaterFrame> {
+        match (&self.whitewaters, self.cache.frames.get(&frame)) {
+            (Some(runs), Some(c)) if runs.fits(&c.solved().state.whitewaters) => {
+                c.solved().state.whitewaters.clone()
+            }
+            _ => self.fresh_whitewater(),
+        }
+    }
+
+    /// Makes the whitewater again in the frames up to `target` that are
+    /// stale only in it (`update_setup` after a change to the whitewater
+    /// alone), from the liquid and bodies they hold: nothing is stepped.
+    /// It stops before the first frame that is missing or stale as a
+    /// whole; stepping goes on from there. `Some` when it was cancelled.
+    fn remake_whitewater(
+        &mut self,
+        target: i32,
+        cancel: &AtomicBool,
+        on_progress: &mut impl FnMut(Progress),
+    ) -> Result<Option<Progress>> {
+        let stale = |cache: &SimCache, f: i32| cache.only_whitewater(f);
+        let Some(first) = (self.start()..=target).find(|&f| !self.cache.is_valid(f)) else {
+            return Ok(None);
+        };
+        let last = (first..=target)
+            .take_while(|&f| stale(&self.cache, f))
+            .last();
+        let Some(last) = last else {
+            return Ok(None);
+        };
+        let total = u32::try_from(last - first + 1).unwrap_or(0);
+        let mut state = self.whitewater_of(first - 1);
+        for (done, frame) in (first..=last).enumerate() {
+            let done = done as u32;
+            if cancel.load(Ordering::Relaxed) {
+                let p = progress(done, total - done, Outcome::Cancelled);
+                on_progress(p);
+                return Ok(Some(p));
+            }
+            let cached = self.cache.frames.get_mut(&frame).expect("counted above");
+            if let Some(runs) = &self.whitewaters {
+                let held = &cached.solved().state;
+                runs.step(&mut state, &held.flips, held, frame);
+            }
+            if self.cache.read_error() {
+                return Err(spill_lost());
+            }
+            let cached = self.cache.frames.get_mut(&frame).expect("counted above");
+            cached.put_whitewaters(state.clone());
+            if self.solver_at == Some(frame) {
+                self.whitewater_state = state.clone();
+            }
+            self.cache.trim();
+            on_progress(progress(done + 1, total - done - 1, Outcome::Running));
+        }
+        Ok(None)
     }
 
     /// Steps the particles into `frame` against the bodies of the frame
@@ -490,6 +585,21 @@ impl Simulation {
         solved.state.flips = self.flip_state.clone();
     }
 
+    /// Steps the whitewater into `frame` over the liquid and around the
+    /// bodies of `solved`, and puts it in `solved`.
+    fn step_whitewaters(&mut self, solved: &mut SolvedFrame, frame: i32) {
+        let Some(runs) = &self.whitewaters else {
+            return;
+        };
+        runs.step(
+            &mut self.whitewater_state,
+            &solved.state.flips,
+            &solved.state,
+            frame,
+        );
+        solved.state.whitewaters = self.whitewater_state.clone();
+    }
+
     /// Restores the solver from the latest checkpoint at or before `frame`
     /// that it can read, and returns that checkpoint's frame. A checkpoint
     /// it can't read (one a file written by an older build kept, whose
@@ -555,12 +665,30 @@ impl Simulation {
     /// Takes a changed setup. Frames from `from_frame` on turn stale when
     /// only kinematic tracks (or the last frame) changed; any other change
     /// turns the whole range stale. Stale frames stay visible until they are
-    /// simulated again.
+    /// simulated again. When only the whitewater changed, the frames keep
+    /// everything else and only their whitewater is made again.
     pub fn update_setup(&mut self, new: SimSetup, from_frame: i32) -> Result<()> {
         new.validate()?;
         let new = new.normalized();
         let new_hash = new.setup_hash();
         if new_hash == self.hash {
+            return Ok(());
+        }
+        if new.hash_without_whitewater() == self.setup.hash_without_whitewater() {
+            self.whitewaters = WhitewaterRuns::new(&new, &mut self.shapes);
+            self.setup = new;
+            self.hash = new_hash;
+            // The solver and its checkpoints are as they were. The start
+            // frame holds no whitewater whatever the setup.
+            let start = self.start();
+            let fresh = self.fresh_whitewater();
+            if let Some(cached) = self.cache.frames.get_mut(&start) {
+                cached.put_whitewaters(fresh.clone());
+            }
+            if self.solver_at == Some(start) {
+                self.whitewater_state = fresh;
+            }
+            self.cache.mark_whitewater_stale_from(start + 1);
             return Ok(());
         }
         let only_tracks_or_end = new.static_hash() == self.setup.static_hash();
@@ -570,6 +698,7 @@ impl Simulation {
         self.mpms = MpmWorld::new(&new, &mut self.shapes)?;
         self.smokes = SmokeWorld::new(&new, &mut self.shapes)?;
         self.flips = FlipWorld::new(&new, &mut self.shapes)?;
+        self.whitewaters = WhitewaterRuns::new(&new, &mut self.shapes);
         self.solver.set_hook(self.hook.clone());
         self.setup = new;
         self.hash = new_hash;

@@ -86,6 +86,7 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
             cloths: Vec::new(),
             mpms: Vec::new(),
             smokes: Vec::new(),
+            whitewaters: Vec::new(),
         },
         scales: BodyScales::new(),
         problems: Vec::new(),

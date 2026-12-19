@@ -134,9 +134,17 @@ one `WhitewaterFrame` on by a frame. It never acts back on the liquid, so
 it can be run again over cached frames. A liquid voxel makes particles by
 how fast liquid runs into itself there (trapped air), by whether it is a
 crest moving outward, and by its speed; a particle is spray, foam or a
-bubble by how deep in the liquid it is, and changes as it moves. It is
-the solver's core only: nothing steps it in a `Simulation`, no cache or
-`.opsim` chunk holds it, and core and the app don't know it yet.
+bubble by how deep in the liquid it is, and changes as it moves. A setup
+names its whitewaters (`SimSetup::whitewaters`, each with the liquid it
+is made from); a `Simulation` steps them after the liquid
+(`whitewater_world.rs`) and keeps them in every frame
+(`FrameState::whitewaters`), in the cache's memory budget and spill file,
+and in the `WHWT` chunk of the `.opsim` file. A frame holds a whitewater's
+whole state, so a resume needs nothing else. When only the whitewater of a
+setup changes (`SimSetup::hash_without_whitewater`), `update_setup` leaves
+every frame's bodies and liquid alone: the frames turn stale in their
+whitewater only, and the next `advance_to` makes it again from the liquid
+they hold, without a step.
 `WhitewaterWorld::bodies` says where bodies are: none is made in one,
 liquid against one is not at a surface, spray that reaches one is gone,
 and foam and bubbles stay before it. A moving body doesn't push

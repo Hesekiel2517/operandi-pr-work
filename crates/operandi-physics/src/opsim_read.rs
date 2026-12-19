@@ -21,16 +21,17 @@ use crate::error::{PhysicsError, Result};
 use crate::flip::FlipFrame;
 use crate::mpm::MpmFrame;
 use crate::opsim::{
-    CLOTHS_FORMAT, CODEC_STORED, CODEC_ZSTD, FLAG_ASLEEP, FLAG_STALE, FLIPS_FORMAT,
-    FLIPS_FORMAT_NO_AFFINE, FLIPS_FORMAT_NO_INTERIOR, FLIPS_FORMAT_NO_REST, MAGIC, MPMS_FORMAT,
-    MPMS_FORMAT_NO_REST, PARTICLES_FORMAT, PATH_CPU, PATH_GPU, SMOKES_FORMAT, TAG_BROKEN,
-    TAG_CHECKPOINT, TAG_FRAMES, TAG_MADE_BY, VERSION,
+    CLOTHS_FORMAT, CODEC_STORED, CODEC_ZSTD, FLAG_ASLEEP, FLAG_ONLY_WHITEWATER, FLAG_STALE,
+    FLIPS_FORMAT, FLIPS_FORMAT_NO_AFFINE, FLIPS_FORMAT_NO_INTERIOR, FLIPS_FORMAT_NO_REST, MAGIC,
+    MPMS_FORMAT, MPMS_FORMAT_NO_REST, PARTICLES_FORMAT, PATH_CPU, PATH_GPU, SMOKES_FORMAT,
+    TAG_BROKEN, TAG_CHECKPOINT, TAG_FRAMES, TAG_MADE_BY, VERSION, WHITEWATERS_FORMAT,
 };
 use crate::particles::ParticleFrame;
 use crate::results::{BodyState, Contact, FrameState};
 use crate::setup::{BodyId, FrameRate, Pose, Velocity};
 use crate::smoke::SmokeFrame;
 use crate::solver::{ComputePath, SolvedFrame};
+use crate::whitewater::WhitewaterFrame;
 
 /// Bytes of one body in a frames chunk: id, position, rotation, linear
 /// and angular velocity, flags.
@@ -370,7 +371,8 @@ where
 fn read_frames<R: Read>(src: &mut Source<R>, cache: &mut SimCache, keep: &Keep) -> Result<()> {
     for _ in 0..src.u32()? {
         let frame = src.i32()?;
-        let stale = src.u8()? & FLAG_STALE != 0;
+        let flags = src.u8()?;
+        let stale = flags & FLAG_STALE != 0;
         let count = src.u32()? as usize;
         let raw = src.bytes(count.saturating_mul(BODY_BYTES))?;
         let mut r = Reader::new(&raw);
@@ -396,10 +398,13 @@ fn read_frames<R: Read>(src: &mut Source<R>, cache: &mut SimCache, keep: &Keep) 
                 cloths: Vec::new(),
                 mpms: Vec::new(),
                 smokes: Vec::new(),
+                whitewaters: Vec::new(),
             },
             contacts,
         };
-        let cached = CachedFrame::new(solved, stale || keep.stale);
+        let mut cached = CachedFrame::new(solved, stale || keep.stale);
+        // Under another setup the whole frame is stale, whatever it was.
+        cached.only_whitewater = stale && !keep.stale && flags & FLAG_ONLY_WHITEWATER != 0;
         cache.frames.insert(frame, cached);
     }
     Ok(())
@@ -495,6 +500,16 @@ fn read_kind<R: Read>(
                 put(cache, keep, frame, |state| state.smokes = list)
             })
         }
+        Kind::Whitewaters if format == WHITEWATERS_FORMAT => each_pair::<WhitewaterFrame, _, _>(
+            &mut pairs,
+            what,
+            |frame, list: Vec<WhitewaterFrame>| {
+                if list.iter().any(|w| !w.is_consistent()) {
+                    return format_error("a whitewater frame's lists differ in length");
+                }
+                put(cache, keep, frame, |state| state.whitewaters = list)
+            },
+        ),
         _ => Ok(()), // a later format
     }
 }

@@ -58,6 +58,7 @@ fn floating(positions: &[Vec3], frames: i32, forces: Vec<ForceDesc>) -> SimSetup
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
     }
 }
 
@@ -312,6 +313,7 @@ fn a_broken_constraint_is_an_event_on_its_frame() {
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
     };
     let before = FrameState {
         frame: 4,
@@ -322,6 +324,7 @@ fn a_broken_constraint_is_an_event_on_its_frame() {
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
     };
     let view = |state| FrameView {
         state,

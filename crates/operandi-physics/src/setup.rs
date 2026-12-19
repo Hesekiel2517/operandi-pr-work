@@ -368,6 +368,10 @@ pub struct SimSetup {
     /// frame. Left out while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub smokes: Vec<crate::smoke::SmokeDesc>,
+    /// Whitewater (spray, foam and bubbles) made from the liquids, stepped
+    /// after them each frame. Left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub whitewaters: Vec<crate::whitewater::WhitewaterDesc>,
 }
 
 impl SimSetup {
@@ -389,6 +393,7 @@ impl SimSetup {
         self.cloths.sort_by_key(|c| c.id);
         self.mpms.sort_by_key(|m| m.id);
         self.smokes.sort_by_key(|s| s.id);
+        self.whitewaters.sort_by_key(|w| w.id);
         self
     }
 
@@ -407,6 +412,15 @@ impl SimSetup {
         let mut setup = self.clone().normalized();
         setup.kinematic_tracks.clear();
         setup.settings.frame_end = setup.settings.frame_start;
+        hash_json(&setup)
+    }
+
+    /// The fingerprint of everything but the whitewater. When only the
+    /// whitewater changes, every frame keeps its bodies, liquid and the
+    /// rest, and only its whitewater is made again.
+    pub fn hash_without_whitewater(&self) -> u64 {
+        let mut setup = self.clone().normalized();
+        setup.whitewaters.clear();
         hash_json(&setup)
     }
 
@@ -461,7 +475,48 @@ impl SimSetup {
         self.validate_cloths(&ids)?;
         self.validate_flips(&ids)?;
         self.validate_mpms(&ids)?;
-        self.validate_smokes(&ids)
+        self.validate_smokes(&ids)?;
+        self.validate_whitewaters(&ids)
+    }
+
+    /// Every whitewater has an id of its own (no other whitewater's, nor
+    /// that of anything else a frame holds), names a liquid of the setup
+    /// and has values the solver can step with.
+    fn validate_whitewaters(&self, bodies: &[BodyId]) -> Result<()> {
+        let mut ids: Vec<u64> = self.whitewaters.iter().map(|w| w.id.0).collect();
+        ids.sort_unstable();
+        if let Some(pair) = ids.windows(2).find(|w| w[0] == w[1]) {
+            return invalid(format!("whitewater {} appears twice", pair[0]));
+        }
+        let liquids = self.flip_ids();
+        let (systems, cloths, smokes) = (self.particle_ids(), self.cloth_ids(), self.smoke_ids());
+        let mpms = self.mpm_ids();
+        if let Some(id) = ids.iter().copied().find(|&id| {
+            bodies.binary_search(&BodyId(id)).is_ok()
+                || liquids.binary_search(&crate::flip::FlipId(id)).is_ok()
+                || systems.binary_search(&ParticleSystemId(id)).is_ok()
+                || cloths.binary_search(&crate::cloth::ClothId(id)).is_ok()
+                || mpms.binary_search(&crate::mpm::MpmId(id)).is_ok()
+                || smokes.binary_search(&crate::smoke::SmokeId(id)).is_ok()
+        }) {
+            return invalid(format!(
+                "{id} is a whitewater and also a body, particle system, cloth, material body, \
+                 smoke or liquid"
+            ));
+        }
+        for w in &self.whitewaters {
+            let id = w.id.0;
+            if liquids.binary_search(&w.liquid).is_err() {
+                return invalid(format!(
+                    "whitewater {id} names missing liquid {}",
+                    w.liquid.0
+                ));
+            }
+            if let Some(why) = w.problem() {
+                return invalid(format!("whitewater {id}: {why}"));
+            }
+        }
+        Ok(())
     }
 
     fn flip_ids(&self) -> Vec<crate::flip::FlipId> {

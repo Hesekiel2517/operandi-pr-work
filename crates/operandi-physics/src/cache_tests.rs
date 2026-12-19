@@ -40,6 +40,7 @@ pub(crate) fn burst() -> SimSetup {
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
     }
 }
 
@@ -247,6 +248,7 @@ fn cache_with(snapshot: usize, frame: i32, points: usize) -> crate::cache::SimCa
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
     };
     let contacts = Vec::new();
     cache.store_frame(crate::solver::SolvedFrame { state, contacts });

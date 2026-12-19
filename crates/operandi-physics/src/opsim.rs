@@ -73,11 +73,20 @@ pub(crate) const MPMS_FORMAT_NO_REST: u8 = 1;
 /// included) rides in the checkpoints.
 const TAG_SMOKES: [u8; 4] = *b"SMOK";
 pub(crate) const SMOKES_FORMAT: u8 = 1;
+/// Every frame's whitewater (spray, foam and bubbles), laid out like the
+/// particles; only written when a liquid makes whitewater. It is the
+/// whitewater's whole state, so a resume needs nothing else.
+const TAG_WHITEWATERS: [u8; 4] = *b"WHWT";
+pub(crate) const WHITEWATERS_FORMAT: u8 = 1;
 pub(crate) const PATH_CPU: u8 = 0;
 pub(crate) const PATH_GPU: u8 = 1;
 pub(crate) const CODEC_STORED: u8 = 0;
 pub(crate) const CODEC_ZSTD: u8 = 1;
 pub(crate) const FLAG_STALE: u8 = 1;
+/// A stale frame whose bodies, liquid and all else still stand: only its
+/// whitewater is to be made again. A build that doesn't know the bit
+/// reads the frame as stale and steps it again.
+pub(crate) const FLAG_ONLY_WHITEWATER: u8 = 2;
 pub(crate) const FLAG_ASLEEP: u8 = 1;
 
 /// What a save wrote.
@@ -135,6 +144,7 @@ impl Kind {
             Kind::Flips => TAG_FLIPS,
             Kind::Mpms => TAG_MPMS,
             Kind::Smokes => TAG_SMOKES,
+            Kind::Whitewaters => TAG_WHITEWATERS,
         }
     }
 
@@ -146,6 +156,7 @@ impl Kind {
             Kind::Flips => FLIPS_FORMAT,
             Kind::Mpms => MPMS_FORMAT,
             Kind::Smokes => SMOKES_FORMAT,
+            Kind::Whitewaters => WHITEWATERS_FORMAT,
         }
     }
 
@@ -157,6 +168,7 @@ impl Kind {
             Kind::Flips => "liquid",
             Kind::Mpms => "material points",
             Kind::Smokes => "smoke",
+            Kind::Whitewaters => "whitewater",
         }
     }
 }
@@ -477,7 +489,11 @@ fn write_frames(chunk: &mut ChunkBody, cache: &SimCache) -> Saved<()> {
 
 fn encode_frame(out: &mut Vec<u8>, frame: i32, cached: &CachedFrame) {
     put_i32(out, frame);
-    out.push(if cached.stale { FLAG_STALE } else { 0 });
+    out.push(match (cached.stale, cached.only_whitewater) {
+        (false, _) => 0,
+        (true, false) => FLAG_STALE,
+        (true, true) => FLAG_STALE | FLAG_ONLY_WHITEWATER,
+    });
     let bodies = &cached.small().state.bodies;
     put_u32(out, bodies.len() as u32);
     for b in bodies {
@@ -546,6 +562,7 @@ fn write_kind(
             Kind::Flips => chunk.postcard(&(frame, lists.flips()), what)?,
             Kind::Mpms => chunk.postcard(&(frame, lists.mpms()), what)?,
             Kind::Smokes => chunk.postcard(&(frame, lists.smokes()), what)?,
+            Kind::Whitewaters => chunk.postcard(&(frame, lists.whitewaters()), what)?,
         }
         drop(lists);
         if !later.iter().any(|&k| cached.has(k)) {
