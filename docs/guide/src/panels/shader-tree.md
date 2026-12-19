@@ -81,6 +81,9 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
 
 One **Undo** removes all the Image Maps added by the drop.
 
+A preview of the chosen picture sits under the **Image** field.
+Double-click it, or the field, to see the image in the **Image Viewer**.
+
 To pick a file for an existing **Image Map**, use **Browse…** under
 **Image** in **Properties**, or right-click the layer and choose
 **Replace Image…**. The picker accepts PNG, JPEG, TIFF, OpenEXR, HDR, TGA

@@ -250,6 +250,37 @@ pub(super) fn channel_value(c: &Channel<'_>) -> ChannelValue {
 /// Side of an image thumbnail in the Image list and field.
 pub(super) const THUMB: f32 = 24.;
 
+/// Side of the chosen image's preview under the Image field (#1743).
+pub(super) const PREVIEW: f32 = 96.;
+
+/// The chosen image's preview: a square in the field column, as wide as
+/// `PREVIEW` or the column if narrower, on a row of its own with no label.
+/// An empty square while the thumbnail decodes. Double-click shows the
+/// image in the Image Viewer (the caller acts on the response).
+pub(super) fn image_preview_row(
+    ui: &mut Ui,
+    thumb: Option<&egui::TextureHandle>,
+) -> egui::Response {
+    let (rects, _) = crate::form::rows::frame(ui, None, "");
+    let side = PREVIEW.min(rects.field.width()).max(THUMB);
+    let square = Rect::from_min_size(rects.field.left_top(), vec2(side, side));
+    // The row frame is one line tall; the square needs the rest.
+    ui.add_space((side - rects.row.height()).max(0.));
+    #[cfg(test)]
+    crate::ui_inventory::row_rect("Image Preview", square);
+    let response = ui
+        .interact(square, ui.id().with("shader-image-preview"), Sense::click())
+        .on_hover_text("Double-click to show the image in the Image Viewer");
+    match thumb {
+        Some(t) => paint_thumb(ui.painter(), square, t),
+        None => {
+            ui.painter()
+                .rect_filled(square, 2., ui.visuals().extreme_bg_color);
+        }
+    }
+    response
+}
+
 /// A picture fitted into `rect`, keeping its shape.
 pub(super) fn paint_thumb(painter: &egui::Painter, rect: Rect, texture: &egui::TextureHandle) {
     let size = texture.size_vec2();
