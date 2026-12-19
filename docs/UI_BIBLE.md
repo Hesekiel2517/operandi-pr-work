@@ -155,6 +155,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
 - **UIC-25** Pop-up buttons (a button with a list or panel behind it) carry
   a small triangle in their lower-right corner. Right-click, or press and
   hold, opens the list. A quick plain click runs the button itself [OP][Q].
+  The press that opened the list by holding can keep going: slide onto an
+  option and let go to pick it; letting go anywhere else picks nothing. A
+  press that moves before the list opens is a drag (e.g. scrolling the
+  tool list), never a hold [OP, Jason 2026-12-19].
   Viewport-header buttons for view type and shading open their choices on
   right-click. [ref]
 - **UIC-26** A preference sets pop-up transparency as a percentage, applied
@@ -578,7 +582,10 @@ showing its key. Nothing else.
   UIC-50 (dark square off; accent square with dark tick on). [ref]
 - **UIC-88** **Choice from a list:** a full-width dark field showing the
   current choice on the left and a small down-triangle on the right; click
-  opens the list (long lists get the filter of UIC-42). [ref]
+  opens the list (long lists get the filter of UIC-42). [ref] A press
+  opens it at once, so one gesture can pick: press, slide onto an entry,
+  let go. Letting go off the list closes it, picking nothing (as UIC-25's
+  press-drag pick) [OP, Jason 2026-12-19].
 - **UIC-89** **Choice from a few short options** (2–4, like X / Y / Z):
   a full-width row of equal joined segments; the chosen one is filled in
   accent (UIC-01), the rest are plain field colour. [ref]
