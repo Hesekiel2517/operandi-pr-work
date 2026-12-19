@@ -518,7 +518,9 @@ pub(crate) fn goal_rows(
     id: u64,
     next: &mut PhysicsBody,
     items: &[(Option<u64>, String)],
+    light: RowLights,
 ) {
+    let new = PhysicsBody::default();
     ui.gated_ui(
         (next.role != BodyRole::Dynamic).then_some(DYNAMIC_ONLY),
         |ui| {
@@ -541,6 +543,10 @@ pub(crate) fn goal_rows(
             .on_hover_text("An item whose (animated) place pulls this body, like a spring");
             ui.gated_ui(next.goal.is_none().then_some(GOAL_OFF), |ui| {
                 let range = operandi_core::physics_items::GOAL_RANGE;
+                light(
+                    &["bodyGoalStrength"],
+                    next.goal_stiffness != new.goal_stiffness,
+                );
                 number(
                     ui,
                     "Goal Strength",
@@ -549,6 +555,7 @@ pub(crate) fn goal_rows(
                     (*range.start(), *range.end()),
                     " 1/s²",
                 );
+                light(&["bodyGoalDamping"], next.goal_damping != new.goal_damping);
                 number(
                     ui,
                     "Goal Damping",
@@ -557,6 +564,7 @@ pub(crate) fn goal_rows(
                     (*range.start(), *range.end()),
                     " 1/s",
                 );
+                light(&["bodyGoalTurns"], next.goal_turn != new.goal_turn);
                 crate::option_row::check(ui, "Goal Turns", &mut next.goal_turn)
                     .on_hover_text("The goal turns the body to its own rotation too");
             });
