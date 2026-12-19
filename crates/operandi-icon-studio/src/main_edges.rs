@@ -1,4 +1,4 @@
-//! Create's layered diagrams use the visible contours and sharp folds.
+//! Create and UV layered diagrams use the visible contours and sharp folds.
 //! Curved handles and bevels would turn dark if every quad were stroked.
 use glam::DVec3;
 use operandi_core::Scene;
@@ -11,7 +11,22 @@ const CHARCOAL: [u8; 3] = [34, 43, 53];
 const SAMPLES: u32 = 16;
 const CREASE_COS: f64 = 0.5; // 60 degrees, above the bevel angle.
 
-pub fn enabled(slug: &str) -> bool {
+fn uv_diagram(slug: &str) -> bool {
+    include_str!("../../../tools/icon-studio/uv-studios.txt")
+        .lines()
+        .any(|line| line.split_whitespace().next() == Some(slug))
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Contour {
+    Inside,
+    Centered,
+}
+
+pub fn contour(slug: &str) -> Option<Contour> {
+    if uv_diagram(slug) {
+        return Some(Contour::Inside);
+    }
     matches!(
         slug,
         "copy"
@@ -26,6 +41,7 @@ pub fn enabled(slug: &str) -> bool {
             | "quick-align"
             | "ruler"
     )
+    .then_some(Contour::Centered)
 }
 
 #[derive(Default)]
@@ -115,7 +131,12 @@ fn layers(scene: &Scene) -> Result<Vec<Layer>, String> {
     Ok(layers)
 }
 
-pub fn apply(scene: &Scene, picture: &mut super::Picture, scale: u32) -> Result<(), String> {
+pub fn apply(
+    scene: &Scene,
+    picture: &mut super::Picture,
+    scale: u32,
+    contour: Contour,
+) -> Result<(), String> {
     let side = picture.px * SAMPLES;
     let mut mask = Pixmap::new(side, side).ok_or("Invalid edge mask size")?;
     let transform = Transform::from_scale(side as f32, side as f32);
@@ -156,6 +177,16 @@ pub fn apply(scene: &Scene, picture: &mut super::Picture, scale: u32) -> Result<
             continue;
         }
         let alpha = OPACITY * sum as f32 / (255. * (SAMPLES * SAMPLES) as f32);
+        // UV diagrams keep the Cycles silhouette, including gaps between islands.
+        if contour == Contour::Inside {
+            if p[3] != 0 {
+                for (channel, line) in p.iter_mut().zip(CHARCOAL) {
+                    *channel = (f32::from(*channel) * (1. - alpha) + f32::from(line) * alpha)
+                        .round() as u8;
+                }
+            }
+            continue;
+        }
         let base = (1. - alpha) * f32::from(p[3]) / 255.;
         for (channel, line) in p.iter_mut().zip(CHARCOAL) {
             *channel = ((f32::from(*channel) * base + f32::from(line) * alpha) / (base + alpha))
@@ -182,8 +213,28 @@ mod tests {
             outline: Outline::None,
             rgba8: vec![0; (px * px * 4) as usize],
         };
-        apply(&scene, &mut picture, scale).unwrap();
+        apply(&scene, &mut picture, scale, Contour::Centered).unwrap();
         picture
+    }
+
+    #[test]
+    fn uv_contours_darken_art_without_extending_it() {
+        assert_eq!(contour("uv-unwrap"), Some(Contour::Inside));
+        assert!(uv_diagram("tree-uv-map"));
+        assert!(!uv_diagram("move-tool"));
+        let folder =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/icon-studio");
+        let scene =
+            operandi_core::persistence::load(&folder.join("icons/uv-unwrap.opscene")).unwrap();
+        let mut picture = mask("uv-unwrap", 1);
+        for (index, pixel) in picture.rgba8.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            pixel.copy_from_slice(&[200, 200, 200, (index % 256) as u8]);
+        }
+        apply(&scene, &mut picture, 1, Contour::Inside).unwrap();
+        assert!(picture.rgba8.as_chunks::<4>().0.iter().any(|p| p[0] < 200));
+        for (index, pixel) in picture.rgba8.as_chunks::<4>().0.iter().enumerate() {
+            assert_eq!(pixel[3], (index % 256) as u8);
+        }
     }
 
     #[test]
@@ -200,7 +251,7 @@ mod tests {
         };
         let ratio = coverage(&two) / coverage(&one);
         assert!((3.9..4.1).contains(&ratio));
-        assert!(!enabled("prim-cube"));
+        assert_eq!(contour("prim-cube"), None);
     }
 
     #[test]

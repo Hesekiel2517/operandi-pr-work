@@ -272,6 +272,25 @@ available for saved forms. Bridge, Patch Curves and Paste reuse their
 existing artwork. Keep existing mesh lines when present. On adjoining
 cube faces, two 0.425 px Ink strips make a 0.85 px edge at 32 px.
 
+## UV toolbox
+
+[UV contact sheet](uv-contact-sheet.png) · UIC-22, UIC-23
+
+The 66 scenes in `uv-studios.txt` use the satin studio. The other 12
+icons come from Create and Deform. Keep Box Transform separate from
+the shared transform row. Merge UV Maps shares `tree-uv-map` with the
+UV and vertex map lists. Its 16 and 20 px scenes leave extra room so
+the square frame keeps transparent corners when scaled down.
+
+Use silver for existing islands, gold for selected components and seams,
+ice for new UVs and ivory for control marks. The studio draws charcoal
+contours and sharp folds at 0.5 logical px and 60% opacity inside the
+rendered silhouette. Keep the automatic exterior outline off in both themes.
+
+```sh
+scripts/render-icons.sh --install --samples 512 $(awk '{print "tools/icon-studio/icons/" $1 ".opscene"}' tools/icon-studio/uv-studios.txt)
+```
+
 ## Not done yet
 
 - In the app: the icons listed in
