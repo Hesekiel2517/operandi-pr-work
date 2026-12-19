@@ -331,6 +331,7 @@ impl crate::Operandi {
                  the value sits, with the two limits underneath",
             );
         });
+        self.icon_pack_rows(ui);
         rows::note(
             ui,
             "Left out: Tidy Layouts (no doubled borders to tidy) and Tool Properties \

@@ -13,6 +13,7 @@ pub(crate) mod dropdown;
 #[cfg(test)]
 pub(crate) mod dropdown_tests;
 pub(crate) mod field_edit;
+pub(crate) mod icon_packs;
 pub(crate) mod icons;
 pub(crate) mod log_ring;
 #[cfg(test)]
