@@ -128,6 +128,11 @@ pub struct UiPreferences {
     /// Button Stack Hold Time, ms (TMB-32): how long a press is held on a
     /// stacked button before its list opens.
     pub stack_hold_ms: u16,
+    /// Tool Bar Scroll Bars: the tool bar's tool lists show a scroll bar
+    /// (toolbar_scroll_bars.rs). Off by default (Jason, 2026-12-19: the
+    /// wheel, drag, flick and arrows are the design; the bar is for those
+    /// who ask for one).
+    pub toolbar_scroll_bars: bool,
     /// Where Compact's Tool Properties popover was left and its size, in
     /// points: x, y, width, height (Jason, 2026-11-28). Not on the page.
     pub tool_properties_popover: Option<[i32; 4]>,
@@ -178,6 +183,7 @@ impl Default for UiPreferences {
             tool_tabs_pinned: true,
             compact_tooltip_ms: 250,
             stack_hold_ms: 350,
+            toolbar_scroll_bars: false,
             tool_properties_popover: None,
             graph_lasso: false,
             graph_compact: true,
@@ -196,6 +202,7 @@ impl UiPreferences {
         crate::toolbox::set_icon_scale(self.icon_size.scale());
         crate::original_compatible::set_on(self.original_compatible);
         crate::form::range_labels::set_on(self.slider_min_max_labels);
+        crate::window_layout::toolbar_scroll_bars::set_on(self.toolbar_scroll_bars);
         ZOOM.with(|z| z.set(f32::from(self.interface_scale) / 100.));
         crate::toolbar_mode::set_timing(crate::toolbar_mode::Timing {
             tooltip: f32::from(self.compact_tooltip_ms) / 1000.,
@@ -297,6 +304,14 @@ impl crate::Operandi {
                 Unit::Suffix(" ms"),
                 50..=2000,
                 "How long to hold a stacked button before its list opens",
+            );
+            rows::check_d(
+                ui,
+                "Tool Bar Scroll Bars",
+                &mut p.toolbar_scroll_bars,
+                d.toolbar_scroll_bars,
+                "Show a scroll bar beside the tool bar's tools when they don't all \
+                 fit. Without it, scroll with the wheel, a drag or the arrows",
             );
             rows::check_d(
                 ui,

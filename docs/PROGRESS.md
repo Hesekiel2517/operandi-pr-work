@@ -5629,3 +5629,12 @@ Provisional material, lighting and overlay choices are recorded under
   version 129 stores the optional settings. LXO rebuilds carry root
   scheme channels forward. Guide swatch assignment is provisional
   (ACSF-3A-Q01–Q02).
+
+- **Tool Bar Scroll Bars (2026-12-19):** a UI preference, off by default
+  (`pref.value ui.toolbar_scroll_bars`, Preferences > Defaults > UI). On,
+  the tool bar's tool list and the Collapsed pop-out show a thin, always
+  visible scroll bar when they overflow; it can be dragged, and the wheel,
+  drag, flick and arrows still work. The bar has fixed room of its own
+  (nothing shifts or hides under it, UIC-102, GitHub #31); Compact and the
+  pop-out grow by that room. `window_layout/toolbar_scroll_bars.rs`. GUI
+  check: `docs/TOOLBAR_SCROLL_BARS_GUI_QA.md`.

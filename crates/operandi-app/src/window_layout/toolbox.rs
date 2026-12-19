@@ -1079,7 +1079,7 @@ impl Operandi {
     }
 
     /// The tool drawer: the shown tab's form in a scroll area with no
-    /// scroll bar, plus its scroll arrows.
+    /// scroll bar unless Tool Bar Scroll Bars is on, plus its scroll arrows.
     fn tool_list(
         &mut self,
         ui: &mut Ui,
@@ -1103,18 +1103,22 @@ impl Operandi {
             // does the drag itself, so the area takes only the wheel.
             let jump = crate::toolbar_mode::take_scroll_jump(ui);
             let flick_id = ui.id().with("toolbox-flick");
-            let mut area = ScrollArea::vertical()
+            // Tool Bar Scroll Bars (Jason, 2026-12-19; off by default)
+            // adds a bar beside the tools: the drag stays off its strip.
+            use crate::window_layout::toolbar_scroll_bars as bars;
+            let area = ScrollArea::vertical()
                 .id_salt("toolbox-body")
                 .auto_shrink([false, false])
-                .max_height(list_rect.height())
-                .scroll_source(egui::scroll_area::ScrollSource::MOUSE_WHEEL)
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+                .max_height(list_rect.height());
+            let mut area = bars::configure(ui, area, egui::scroll_area::ScrollSource::MOUSE_WHEEL);
+            let tools = bars::tools_rect(list_rect);
             if let Some(offset) =
-                crate::window_layout::toolbox_flick::before(ui, list_rect, flick_id, jump)
+                crate::window_layout::toolbox_flick::before(ui, tools, flick_id, jump)
             {
                 area = area.vertical_scroll_offset(offset);
             }
             let scrolled = area.show(ui, |ui| {
+                bars::leave_room(ui);
                 // Every tab is a form (layouts stage 3, toolbox_form.rs):
                 // each form draws its own section headers.
                 // Every set has at least one tab now.

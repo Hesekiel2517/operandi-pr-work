@@ -18,7 +18,8 @@ name. You can change how the buttons look in **Compact** and in
    its icon and name, with a label above each group. In **Compact** they
    show as one column of icons in the same order, the groups split by a
    small gap. Rest the pointer on an icon to see its name. There is no
-   scroll bar in either mode: scroll the tools with the mouse wheel, or
+   scroll bar in either mode (unless you turn on **Tool Bar Scroll
+   Bars**, below): scroll the tools with the mouse wheel, or
    drag them up and down. Flick them (drag quickly and let go while still
    moving) and they keep scrolling, slowing to a stop or stopping at the
    end of the list; press anywhere on the tools to stop them. A small
@@ -181,14 +182,15 @@ the tools and closes when you pick one. Picking a tool never switches
 tabs to bring the panel forward. Close the panel to get the tool bar's
 own Tool Properties back.
 
-### Change the timings
+### Change the timings and scroll bars
 
-**Preferences > Defaults > UI** has two settings for the tool bar:
+**Preferences > Defaults > UI** has three settings for the tool bar:
 
 | Setting | What it does | Default |
 | --- | --- | --- |
 | **Compact Tool Name Delay** | How soon a tool in the **Compact** tool bar shows its name. | 250 ms |
 | **Button Stack Hold Time** | How long to hold a stacked button before its list opens. | 350 ms |
+| **Tool Bar Scroll Bars** | Shows a thin scroll bar beside the tools (and in the **Collapsed** pop-out) when they don't all fit. Drag it to scroll. The wheel, dragging, flicking and the arrows still work. The bar gets its own room, so **Compact** and the pop-out get a little wider. | Off |
 
 ## Related
 
