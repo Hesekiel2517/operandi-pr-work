@@ -287,6 +287,7 @@ To render just these icons, run
 
 ```sh
 scripts/render-icons.sh --install --samples 512 $(awk '/^setup-/ {print "tools/icon-studio/icons/" $1 ".opscene"}' tools/icon-studio/satin-studios.txt)
+```
 
 ## UV toolbox
 
