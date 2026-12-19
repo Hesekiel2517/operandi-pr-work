@@ -55,6 +55,8 @@ pub(crate) struct Tabs {
     pub active: usize,
     /// The last Items list pick this panel answered (`Instances::list_pick`).
     pub seen_pick: u64,
+    /// Where each tab was drawn last frame.
+    pub rects: Vec<Rect>,
     /// Whether the panel drew once (a new panel ignores older picks).
     started: bool,
     /// Every tab was closed while the panel showed this: it stays empty
@@ -313,10 +315,11 @@ impl Operandi {
         painter.rect_filled(strip, 0., theme::workspace::tab_strip());
         let mut pick = None;
         let mut rects = Vec::new();
+        let mut bodies = Vec::new();
         let mut x = strip.left();
         for (i, entry) in tabs.list.iter().enumerate() {
             let label = self.schematic_tab_label(&entry.tab);
-            let (tab, asked) = self.schematic_tab(
+            let (tab, asked, body) = self.schematic_tab(
                 ui,
                 &painter,
                 (i, entry),
@@ -325,28 +328,28 @@ impl Operandi {
                 i == tabs.active,
             );
             rects.push(tab);
+            bodies.push(body);
             x = tab.right() + 1.;
             if let Some(p) = asked {
                 pick = Some(p);
             }
         }
         // A tab dragged and let go moves; while dragged, a line marks where.
-        let dragged = (0..tabs.list.len()).find(|&i| {
-            ui.ctx()
-                .is_being_dragged(self.schematic_salt("tab").with(i))
-        });
-        if let (Some(from), Some(p)) = (dragged, ui.ctx().pointer_interact_pos()) {
+        let pointer = ui.input(|i| i.pointer.latest_pos());
+        for (from, body) in bodies.iter().enumerate() {
+            let Some(p) = pointer.filter(|_| body.dragged() || body.drag_stopped()) else {
+                continue;
+            };
             let to = drop_place(&rects, p.x);
-            let at = rects.get(to).map_or(x, |r| r.left()) - 1.;
-            painter.vline(
-                at,
-                strip.y_range(),
-                Stroke::new(2_f32, theme::chrome::active()),
-            );
-            if ui.input(|i| i.pointer.any_released()) {
+            if body.drag_stopped() {
                 pick = Some(Pick::Move(from, to));
+            } else {
+                let at = rects.get(to).map_or(x, |r| r.left()) - 1.;
+                let line = Stroke::new(2_f32, theme::chrome::active());
+                painter.vline(at, strip.y_range(), line);
             }
         }
+        self.schematics.current_mut().tabs.rects = rects;
         let plus = Rect::from_min_size(pos2(x + 2., strip.top()), Vec2::splat(STRIP_HEIGHT));
         let button = ui
             .put(plus, Button::new("+").frame(false))
@@ -372,7 +375,7 @@ impl Operandi {
         label: String,
         at: (f32, f32),
         active: bool,
-    ) -> (Rect, Option<Pick>) {
+    ) -> (Rect, Option<Pick>, Response) {
         let palette_text = theme::workspace::tab_text();
         let colour = if active {
             theme::orange()
@@ -449,7 +452,7 @@ impl Operandi {
         } else {
             None
         };
-        (tab, pick)
+        (tab, pick, body)
     }
 
     /// The + button's entries: the rig pages, New Page…, every Mesh Stack.

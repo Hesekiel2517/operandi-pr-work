@@ -3,6 +3,7 @@
 use super::schematic_instances::Domain;
 use super::schematic_tabs::{Tab, Tabs};
 use crate::tests::box_app;
+use eframe::egui;
 use operandi_core::Command;
 use operandi_core::schematic_pages::PageId;
 
@@ -188,4 +189,50 @@ fn ng450_a_stack_thats_gone_loses_its_tab() {
     assert!(app.editor.scene.item(ids[0]).is_none(), "{}", app.status);
     app.schematic_tabs_frame();
     assert_eq!(strip(&mut app), ["*+rig"]);
+}
+
+/// One frame of the tab strip alone, with `events`.
+fn strip_frame(app: &mut crate::Operandi, ctx: &egui::Context, events: Vec<egui::Event>) {
+    let raw = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(900., 300.),
+        )),
+        events,
+        focused: true,
+        ..Default::default()
+    };
+    let _ = ctx.run(raw, |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| app.schematic_tab_strip(ui));
+    });
+}
+
+#[test]
+fn ng450_dragging_a_tab_with_the_mouse_moves_it() {
+    use crate::tests::pointer;
+    let (mut app, ids) = meshes(2);
+    let t = &mut app.schematics.current_mut().tabs;
+    t.open(Tab::Stack(ids[0]));
+    t.open(Tab::Stack(ids[1]));
+    let ctx = egui::Context::default();
+    strip_frame(&mut app, &ctx, vec![]);
+    let rects = tabs(&mut app).rects;
+    assert_eq!(rects.len(), 3);
+    // Grab the last tab by its name and let go left of the first tab's middle.
+    let from = rects[2].center();
+    let to = egui::pos2(rects[0].left() + 4., rects[0].center().y);
+    let none = egui::Modifiers::NONE;
+    strip_frame(&mut app, &ctx, vec![egui::Event::PointerMoved(from)]);
+    strip_frame(&mut app, &ctx, vec![pointer(from, true, none)]);
+    for k in 1..=8 {
+        let p = from + (to - from) * (k as f32 / 8.);
+        strip_frame(&mut app, &ctx, vec![egui::Event::PointerMoved(p)]);
+    }
+    strip_frame(&mut app, &ctx, vec![pointer(to, false, none)]);
+    strip_frame(&mut app, &ctx, vec![]);
+    let rig = Tab::Rig(PageId::All);
+    assert_eq!(
+        tabs(&mut app).tabs(),
+        [Tab::Stack(ids[1]), rig, Tab::Stack(ids[0])]
+    );
 }
