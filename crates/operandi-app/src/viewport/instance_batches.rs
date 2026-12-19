@@ -34,6 +34,8 @@ pub(crate) fn off() -> bool {
 
 /// One batch: the item standing for its prototype and its copies.
 pub(crate) struct Batch {
+    /// The Instancer whose copies these are.
+    pub rep: u64,
     /// The prototype's geometry: the first copy at the origin, with the
     /// batch's id.
     pub item: Item,
@@ -115,7 +117,7 @@ impl InstanceBatches {
             item.transform = Default::default();
             out.members
                 .extend(members.iter().map(|&n| scene.items[n].id));
-            out.batches.push(Batch { item, list });
+            out.batches.push(Batch { rep, item, list });
         }
         out
     }
@@ -177,7 +179,8 @@ fn placements(scene: &Scene, id: u64, key: u64, members: &[usize]) -> InstanceLi
     let mut bounds: Option<([f32; 3], [f32; 3])> = None;
     for &n in members {
         let item = &scene.items[n];
-        let Ok(m) = scene.world_matrix(item.id) else {
+        // Without what a drag carries the copies by: the draw adds that.
+        let Ok(m) = scene.kept_world_matrix(item.id) else {
             continue;
         };
         if let Some(b) = item.mesh.bounds().and_then(|b| moved(b, m)) {

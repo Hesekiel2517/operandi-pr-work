@@ -896,12 +896,15 @@ fn picked_items(scene: &Scene) -> Vec<operandi_core::Item> {
 struct Picked {
     stamp: u64,
     items: Vec<operandi_core::Item>,
+    /// What a moved Instancer carried its copies by (`Scene::carried`).
+    carried: operandi_core::replica_carry::Carried,
 }
 impl Picked {
     fn of(scene: &Scene) -> Self {
         Self {
             stamp: scene.items.stamp(),
             items: picked_items(scene),
+            carried: scene.carried.clone(),
         }
     }
     /// Whether `scene` still shows these items. The same stamp answers
@@ -910,6 +913,9 @@ impl Picked {
     /// Another stamp only says the items were reachable for a change:
     /// they are compared, and a match keeps the new stamp.
     fn matches(&mut self, scene: &Scene) -> bool {
+        if !self.carried.same_snapshot(&scene.carried) {
+            return false;
+        }
         if self.stamp == scene.items.stamp() {
             // Until workstream D's counters are trusted everywhere.
             debug_assert!(

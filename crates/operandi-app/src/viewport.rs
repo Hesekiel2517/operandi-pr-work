@@ -69,6 +69,8 @@ pub(crate) mod falloff_view;
 #[cfg(test)]
 pub(crate) mod handle_tracking_tests;
 #[cfg(test)]
+mod instancer_move_tests;
+#[cfg(test)]
 pub(crate) mod item_outline_tests;
 #[cfg(test)]
 pub(crate) mod item_rollover_tests;
