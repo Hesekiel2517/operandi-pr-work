@@ -302,10 +302,10 @@ impl Operandi {
                         .desired_width(110.),
                 );
                 crate::numeric_tab::register(ui, &field, Some(&self.links.user_name));
-                egui::ComboBox::from_id_salt("user-type")
+                ComboBox::from_id_salt("user-type")
                     .selected_text(TYPES[self.links.user_type])
                     .show_index(ui, &mut self.links.user_type, TYPES.len(), |i| TYPES[i]);
-                egui::ComboBox::from_id_salt("user-mode")
+                ComboBox::from_id_salt("user-mode")
                     .selected_text(MODES[self.links.user_mode])
                     .show_index(ui, &mut self.links.user_mode, MODES.len(), |i| MODES[i]);
                 let name = self.links.user_name.trim().to_owned();
