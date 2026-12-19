@@ -584,7 +584,8 @@ impl Operandi {
                 false => pace.text(p),
             };
             crate::option_row::value(ui, "Simulating", &text);
-            let cancel = ui.add_enabled_ui(!stopping, |ui| {
+            let why = stopping.then_some("Already stopping: the frame being simulated is finished");
+            let cancel = ui.gated_ui(why, |ui| {
                 crate::option_row::button(ui, "Cancel").on_hover_text(
                     "Stops after the frame being simulated; the frames done are kept",
                 )
