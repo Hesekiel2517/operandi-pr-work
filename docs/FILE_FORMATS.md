@@ -338,12 +338,13 @@ physics-core, behind the `physics` feature). Little-endian throughout.
 While a scene is open, a simulation whose frames take more memory than its
 budget (`Simulation::set_cache_budget`; the app gives all solvers together a
 quarter of the computer's memory) keeps its checkpoints, and then the
-points, cloth and voxels of the frames read longest ago, in a spill file,
-`<temp>/operandi-sim-cache/<process id>-<n>.spill` (cache.rs, spill.rs). It
-is not a document format: each frame's lists are one postcard piece and each
-checkpoint is one piece as it is, a piece is reused once its frame is
-simulated again, the file is removed with the simulation, and files left by
-a crash are removed after two days. A save still writes every frame and
+points, cloth and voxels of the frames read longest ago, in a spill file
+(cache.rs, spill.rs): a file without a name in the system's temporary
+folder (on Linux in `/var/tmp`, since `/tmp` is often kept in memory), which
+the system removes when the simulation lets go of it or the app ends, a
+crash included. It is not a document format: each frame's lists are one
+postcard piece and each checkpoint is one piece as it is, and a piece is
+reused once its frame is simulated again. A save still writes every frame and
 checkpoint into the `.opsim`: frame by frame, each read from the spill file
 for its turn where it is there, so a save holds one frame's lists next to
 what the cache holds. A load goes the other way, frame by frame into the

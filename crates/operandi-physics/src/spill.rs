@@ -2,26 +2,21 @@
 //! voxels, and checkpoints their snapshot, once the cache's memory
 //! budget is full (cache.rs).
 //!
-//! One file per simulation, in the system's temporary folder, made the
-//! first time a frame has to leave memory and removed with the
-//! simulation. A frame simulated again gives its place back, so a setup
-//! tried many times over doesn't grow the file each time.
+//! One file per simulation, made the first time a frame has to leave
+//! memory. It has no name in its folder (tempfile): the operating system
+//! gives its room back when the simulation lets go of it, and also when
+//! the app ends without getting there (a crash, or a quit that leaves the
+//! scenes to the system). A frame simulated again gives its place back,
+//! so a setup tried many times over doesn't grow the file each time.
 
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-/// The folder in the system's temporary one that holds the spill files.
-const FOLDER: &str = "operandi-sim-cache";
-/// A spill file another run left behind is removed once it is this old:
-/// nothing lives that long without a write.
-const LEFT_BEHIND: std::time::Duration = std::time::Duration::from_secs(2 * 24 * 60 * 60);
-
 pub(crate) struct SpillFile {
-    path: PathBuf,
     inner: Mutex<Inner>,
     /// A read failed: what was in the file is lost.
     failed: AtomicBool,
@@ -42,31 +37,40 @@ pub(crate) struct Extent {
     len: u64,
 }
 
+/// The folders a spill file is tried in, best first. Linux often keeps
+/// `/tmp` in memory, where a spilled frame would take the very room it
+/// was moved out of: `/var/tmp` is on a disk.
+fn folders() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if cfg!(target_os = "linux") {
+        out.push(PathBuf::from("/var/tmp"));
+    }
+    out.push(std::env::temp_dir());
+    out
+}
+
 impl SpillFile {
     /// A new, empty file.
     pub fn create() -> io::Result<Arc<SpillFile>> {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let folder = std::env::temp_dir().join(FOLDER);
-        std::fs::create_dir_all(&folder)?;
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        if n == 0 {
-            remove_left_behind(&folder);
+        let mut last = None;
+        for folder in folders() {
+            match tempfile::tempfile_in(&folder) {
+                Ok(file) => return Ok(Self::over(file)),
+                Err(e) => last = Some(e),
+            }
         }
-        let path = folder.join(format!("{}-{n}.spill", std::process::id()));
-        let file = File::options()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .open(&path)?;
-        Ok(Arc::new(SpillFile {
-            path,
+        Err(last.unwrap_or_else(|| io::Error::other("no folder for a spill file")))
+    }
+
+    fn over(file: File) -> Arc<SpillFile> {
+        Arc::new(SpillFile {
             inner: Mutex::new(Inner {
                 file,
                 end: 0,
                 free: BTreeMap::new(),
             }),
             failed: AtomicBool::new(false),
-        }))
+        })
     }
 
     fn inner(&self) -> MutexGuard<'_, Inner> {
@@ -174,35 +178,9 @@ impl Drop for Extent {
     }
 }
 
-impl Drop for SpillFile {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
-    }
-}
-
 impl std::fmt::Debug for SpillFile {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "SpillFile({})", self.path.display())
-    }
-}
-
-/// Removes the spill files of runs that ended without removing theirs (a
-/// crash): every file in `folder` not written for two days.
-fn remove_left_behind(folder: &std::path::Path) {
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let old = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|at| at.elapsed().ok())
-            .is_some_and(|age| age > LEFT_BEHIND);
-        if old && path.extension().is_some_and(|e| e == "spill") {
-            let _ = std::fs::remove_file(path);
-        }
+        write!(f, "SpillFile({} bytes)", self.used())
     }
 }
 
@@ -231,18 +209,21 @@ mod tests {
         // The last piece given back shortens the file to what is used.
         drop(c);
         assert_eq!(file.inner().end, 60);
-        assert_eq!(file.path.metadata().unwrap().len(), 60);
+        assert_eq!(file.inner().file.metadata().unwrap().len(), 60);
     }
 
     #[test]
-    fn the_file_goes_with_its_last_user() {
+    fn a_piece_keeps_the_file_its_simulation_let_go_of() {
         let file = SpillFile::create().unwrap();
-        let path = file.path.clone();
         let piece = file.write(&[7; 10]).unwrap();
         drop(file);
-        assert!(path.exists(), "a piece still reads from it");
         assert_eq!(piece.read().unwrap(), vec![7; 10]);
-        drop(piece);
-        assert!(!path.exists());
+    }
+
+    #[test]
+    fn the_file_is_made_in_the_first_folder_that_takes_it() {
+        let all = folders();
+        assert_eq!(all.last(), Some(&std::env::temp_dir()));
+        assert_eq!(all.len(), if cfg!(target_os = "linux") { 2 } else { 1 });
     }
 }
