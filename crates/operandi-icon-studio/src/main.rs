@@ -388,6 +388,7 @@ fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, 
         .map(|dir| dir.join("wires").join(&slug))
         .filter(|dir| dir.is_dir());
     let mut pictures = Vec::new();
+    let contour = main_edges::contour(&slug);
     // UIC-139: render the compact list at its native 1× and 2× sizes.
     let list_sizes = [(14, 1), (14, 2)]
         .into_iter()
@@ -402,8 +403,8 @@ fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, 
                 if let Some(folder) = &wire_folder {
                     wires::apply(folder, &mut picture)?;
                 }
-                if job.outlines == [Outline::None] && main_edges::enabled(&slug) {
-                    main_edges::apply(scene, &mut picture, scale)?;
+                if let Some(contour) = contour.filter(|_| kind == Outline::None) {
+                    main_edges::apply(scene, &mut picture, scale, contour)?;
                 }
                 save_png(
                     &job.out
