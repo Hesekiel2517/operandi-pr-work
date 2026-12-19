@@ -102,11 +102,13 @@ pub struct PhysicsRuntime {
 /// redraw at 60 Hz. A hidden window that stops redrawing costs no more.
 const WINDOW_WAIT: std::time::Duration = std::time::Duration::from_millis(20);
 
-/// The cache bars and events last read, by `PhysicsRuntime::last_read`.
+/// The cache bars, events and domains last read, by
+/// `PhysicsRuntime::last_read`.
 #[derive(Default)]
 struct LastRead {
     bars: Vec<CacheBar>,
     events: Vec<PhysicsEvent>,
+    domains: BTreeMap<u64, [DVec3; 2]>,
 }
 
 impl PartialEq for PhysicsRuntime {
@@ -634,6 +636,27 @@ impl Editor {
             }
         }
         out.sort_unstable();
+        out
+    }
+
+    /// The box each material body is simulated in (world space, min and
+    /// max corner), by item: its Domain rows, with an automatic box
+    /// reaching down to the ground below it.
+    pub fn physics_material_domains(&self) -> BTreeMap<u64, [DVec3; 2]> {
+        let Some(state) = self.physics.try_lock() else {
+            return self.physics.last_read().domains.clone();
+        };
+        let corners =
+            |lo: op::Vec3, hi: op::Vec3| [lo, hi].map(|p| glam::Vec3::from_array(p).as_dvec3());
+        let mut out = BTreeMap::new();
+        for run in state.runs.values() {
+            let setup = run.sim.setup();
+            let mpms = setup.mpms.iter();
+            out.extend(mpms.map(|m| (m.id.0, corners(m.domain_min, m.domain_max))));
+            let flips = setup.flips.iter();
+            out.extend(flips.map(|f| (f.id.0, corners(f.domain_min, f.domain_max))));
+        }
+        self.physics.last_read().domains = out.clone();
         out
     }
 

@@ -23,14 +23,28 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // main's 97 (stack rows), 99 (generators) and 100.
 const CURRENT_VERSION: u32 = GROWING_DOMAIN_VERSION;
 
-/// Version 154: a Smoke Domain's or Material Body's Grow (the solver
+/// Version 155: a Smoke Domain's or Material Body's Grow (the solver
 /// follows it past the domain, physics_smoke.rs and physics_continua.rs).
-/// A v153 build would drop it and hold the simulation in the box.
-const GROWING_DOMAIN_VERSION: u32 = 154;
+/// A v154 build would drop it and hold the simulation in the box.
+const GROWING_DOMAIN_VERSION: u32 = 155;
 
 fn has_growing_domain(scene: &Scene) -> bool {
     scene.items.iter().any(|item| {
         item.smoke_domain().is_some_and(|d| d.grow) || item.continuum().is_some_and(|c| c.grow)
+    })
+}
+
+/// Version 154: a Stash step's stored mesh (`MeshOp::stash`,
+/// meshop_stash.rs, NG-288a). Older builds refuse the unknown field; a
+/// scene without one keeps its older number. (Main took 150 to 153 while
+/// this branch waited.)
+const STASH_VERSION: u32 = 154;
+
+fn has_stash(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.mesh_stack
+            .as_ref()
+            .is_some_and(|s| s.ops.iter().any(|o| o.stash.is_some()))
     })
 }
 
@@ -1718,8 +1732,9 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 56] = [
+    let checks: [(VersionCheck, u32); 57] = [
         (has_growing_domain, GROWING_DOMAIN_VERSION),
+        (has_stash, STASH_VERSION),
         (has_cloth_method, CLOTH_METHOD_VERSION),
         (has_mpm_method, MPM_METHOD_VERSION),
         (
@@ -2601,6 +2616,11 @@ fn check_simulation_methods(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < STASH_VERSION && has_stash(&doc.scene) {
+        return Err(format!(
+            "Stash steps' stored meshes require native version {STASH_VERSION}"
+        ));
+    }
     check_simulation_methods(doc)?;
     if doc.version < KIT_LAYER_WIRES_VERSION
         && crate::kit_links::has_layer_wires(&doc.scene.shader_tree)

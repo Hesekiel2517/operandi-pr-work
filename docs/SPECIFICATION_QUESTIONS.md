@@ -13,7 +13,9 @@
 - **#903, UIC-39.** Double-click a Mesh Stack or selection operation row to open inline rename, as requested. UIC-39 reserves double-click for a distinct action and uses a paused second click to rename. Both triggers work on these rows. *Decided (Jason, 2026-12-09): keep double-click rename on these rows; UIC-39 notes the exception.*
 - **#1301, SEL-017/018.** Select two vertices, switch to Edge mode, and select an edge. Should the remembered vertices highlight alongside the edge? Provisional: the viewport highlights only the current component mode's selection and restores each mode's highlight when you switch back. The tool inference highlight (SI-B01) still applies.
 - **Node graph 4.2 (#1404), curve item links.** The op table types an item link only as Item or Items, so the Mesh Stack level reads a field whose key starts with `curve` (the Spline deformer's and Curve Constraint's `curveItem`) as a `curve` input and every other one as `mesh`. Should op types declare the type of each item link? *Provisional.*
-- **Node graph 4.2 (#1404), NG-283/284 chains.** Selection and falloff items are drawn as nodes with one output, wired into a step's `selection` or `falloff` array input (NG-31a), bottom row first, instead of chaining through a `selection`/`falloff` input on each item node as NG-283 describes. The order and sharing are the same; the item nodes have no input yet. *Provisional.*
+- **Node graph 4.5 (#1407), NG-288a.** The Stash step is Operandi's own (no reference type): type id `operandi.stash.meshop`, command `deformer.stash` (beside `deformer.freeze`). What it stores is the level's mesh as the viewport shows it, as Freeze bakes it: named groups that Select by Previous Operation reads are not kept. A failed step below refuses Stash, as it refuses Freeze. The stored mesh is on the step (`MeshOp::stash`), not in its values, so a stack run doesn't parse it. *Provisional.*
+- **Node graph 4.4 (#1406), NG-288.** Page 05 calls the action *Bake into Base Mesh*; the Mesh Stack list already has it as **Freeze** (`deformer.freeze`: that step and those below it, later steps live, one undo step). The graph's menu uses the list's name, Freeze, so one action has one name, with "Bake into Base Mesh" in its tooltip; Result's **Freeze All** freezes the top step. Sylvain, 2026-12-19: keep Freeze. A level whose stack is frozen or deleted away goes back out to the page it came from (Sylvain, 2026-12-19).
+- **Node graph 4.3 (#1405), NG-285.** Sylvain, 2026-12-18: no reach band. On the graph, mirroring a selection is a Symmetric selection row in the step's chain (`operandi.symmetric.selop`, already in the selection menu), and mirroring a mesh is the Mirror step (Slice at plane asked in #1701). The Symmetry tool pipe step stays for existing scenes; the steps it mirrors, and those Set Work Plane places, carry a note in their title. Whether to retire the Symmetry step (as the Falloff step was) is for Jason. *Provisional.*
 
 Open questions and product decisions, oldest first. Entries from before
 2026-11-05 that quoted specs since removed were taken
@@ -12386,3 +12388,27 @@ Sylvain's model (#1283): every board node is a scene item, so a kit's node is a 
 - **KN-D3 (provisional) Ports keep their value.** A `port` field keeps its own value, used when nothing is wired. A link-only pin (no value) has no field kind yet; a kit uses a `text` field for now.
 - **KN-D4 (provisional) Wires stay in one Material Group**, and kit nodes in Folders inside the group are on its board. Nodes in a nested Material Group belong to that group's board.
 - **KN-D5 Native version 151** holds wires from a layer.
+
+## Taller toolbox rows (TBH-01..07, 2026-12-18)
+
+Readings taken where the measured spec leaves room; each needs an answer from the spec side before it counts as parity.
+
+- **TBH-Q1 Which rows are command rows.** Operandi treats every non-tool button under a heading or divider labelled "Commands" as a command row (TBH-04), including buttons whose form look is natural, plain button or flat (Split, Flip, Spin Quad). Tools listed there stay 32 pt tool rows. A checkbox there (Vertex tab, Show Vertices) keeps its checkbox look. Question: are checkbox rows in the Commands section 20 pt too?
+- **TBH-Q2 Group edges.** *Answered (measured, 2026-12-19): the extra 1 pt at each end of a group is painted button. A group's first and last rows are 1 pt taller (a lone row 2 pt); painted rows are 12 pt apart across a divider (6 + 1 + 5) and 4 pt from a header.* Built that way.
+- **TBH-Q3 Space before a header.** The shipped forms' `space` items directly before a heading were taken out, since a header now carries its own 4 pt. A `space` elsewhere is still added as written. Text-only rows outside a Commands section keep their 22 pt height.
+
+## Polygon Axis Slice re-pick (#1694, 2026-12-18)
+
+- **AXR-Q1 (open):** whether the planes are drawn right after a re-pick was
+  not measured. Ours draws them only once a click or drag has cut, so the
+  drawing always matches what Drop keeps.
+- **AXR-Q3 (open):** values after quitting and relaunching the app were not
+  measured; ours keeps the usual tool memory.
+
+## Edge Slice Shift new chain (#1671, 2026-12-18)
+
+- **ESS-Q1 (open):** Shift on a press-and-drag (placing a new chain's
+  first point by dragging along its edge) was not measured. Ours places
+  the point and lets the drag slide it, as a plain press does.
+- **ESS-Q2 (open):** whether undo after a Shift-click removes one chain or
+  one cut was not measured. Ours keeps the old chain as its own step.

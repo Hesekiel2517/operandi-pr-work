@@ -28,7 +28,6 @@ use operandi_core::shader_tree::{NodeId, NodeKind, ShaderTree};
 
 /// The go-out key's command (NG-153), bound over a Schematic panel
 /// (`keymap.rs`, `command_handlers.rs`; a test checks they agree).
-#[cfg(test)]
 pub(crate) const LEVEL_UP: &str = "operandi.graph.levelUp";
 /// The go-out key: Cmd+Up (Ctrl+Up on Windows and Linux; Jason on #1289).
 /// The binding itself is a factory extra key in `keymap.rs`.

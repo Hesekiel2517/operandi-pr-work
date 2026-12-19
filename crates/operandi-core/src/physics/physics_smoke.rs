@@ -62,7 +62,7 @@ pub struct SmokeDomain {
     /// sides are open.
     pub closed_floor: bool,
     /// The air goes on past the open sides: the box grows with the smoke.
-    /// Off in files from before it (native version 154).
+    /// Off in files from before it (native version 155).
     #[serde(default = "held", skip_serializing_if = "is_held")]
     pub grow: bool,
     /// Kelvin above ambient at which fuel catches fire.

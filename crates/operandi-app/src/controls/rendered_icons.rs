@@ -355,12 +355,13 @@ mod tests {
             Icon::Sketch,
             Icon::SolidSketch,
             Icon::TopologyPen,
+            Icon::EdgeBevel,
         ]
         .into_iter()
         .chain(
             RENDERED
                 .iter()
-                .filter(|(_, slug)| slug.starts_with("item-list-"))
+                .filter(|(_, slug)| slug.starts_with("item-list-") || slug.starts_with("animate-"))
                 .map(|(icon, _)| *icon),
         ) {
             let list = LIST_PIXELS
@@ -376,10 +377,10 @@ mod tests {
 
     #[test]
     fn the_two_sets_differ_by_their_outline() {
-        let dark = rasterize(Icon::EdgeBevel, IconSet::DarkOutline, 32)
+        let dark = rasterize(Icon::AutoKey, IconSet::DarkOutline, 32)
             .unwrap()
             .unwrap();
-        let light = rasterize(Icon::EdgeBevel, IconSet::LightOutline, 32)
+        let light = rasterize(Icon::AutoKey, IconSet::LightOutline, 32)
             .unwrap()
             .unwrap();
         let luma = |c: Color32| u32::from(c.r()) + u32::from(c.g()) + u32::from(c.b());

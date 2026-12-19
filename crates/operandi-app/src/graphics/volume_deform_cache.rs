@@ -235,6 +235,7 @@ mod tests {
             ),
             selection: Vec::new(),
             falloffs: Vec::new(),
+            stash: None,
         };
         VolumeDrive {
             proxy: None,

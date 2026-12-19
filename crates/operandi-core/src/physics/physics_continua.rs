@@ -11,8 +11,9 @@
 //! replaces the mesh with one point per material point, carrying the maps
 //! a Replicator reads, so a Replicator can put a pebble on every grain.
 //!
-//! The material moves inside a box (its domain), the mesh's bounds grown
-//! by Domain Margin unless the box is given; the box's sides are walls.
+//! With Grow the material moves freely and the solver follows it. Without,
+//! it moves inside a box (its domain), the mesh's bounds grown by Domain
+//! Margin unless the box is given; the box's sides are walls.
 //!
 //! Scene data only, like `physics_cloth.rs`. Every name, default and range
 //! here is Operandi's own and *provisional* (PHYS-Q20 in
@@ -161,7 +162,7 @@ pub struct ContinuumSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub domain_max: Option<DVec3>,
     /// The domain has no walls: the material goes on past it and the grid
-    /// follows. Off in files from before it (native version 154).
+    /// follows. Off in files from before it (native version 155).
     #[serde(
         default = "crate::physics_smoke::held",
         skip_serializing_if = "crate::physics_smoke::is_held"

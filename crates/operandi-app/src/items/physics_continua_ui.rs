@@ -1,7 +1,7 @@
 //! Sand, snow, soil and liquids in the app (physics stages 8 and 10, app
 //! side): the Material tab of a material body. The simulated grains show
-//! through the evaluated scene as points, like a Particles item's, so
-//! there is nothing extra to draw.
+//! through the evaluated scene as points, like a Particles item's; a
+//! selected material body also shows its domain as a box.
 //!
 //! Every edit goes through `Command::Physics(PhysicsCommand::Continuum)`,
 //! the same operations `operandi.physics.continuum.*` run (UIC-225).
@@ -102,6 +102,46 @@ impl Operandi {
                 }
             }
         }
+    }
+
+    /// The box `item`'s material is simulated in, while it is selected, as a
+    /// Smoke Domain shows its own (Leo, 2026-12-18). Without a simulation
+    /// (the solver refused it, say a domain too big) the box its Domain
+    /// rows ask for, dashed. One that grows follows the material.
+    pub(crate) fn draw_material_domain(
+        &self,
+        painter: &egui::Painter,
+        r: Rect,
+        item: &operandi_core::Item,
+    ) {
+        let scene = &self.editor.scene;
+        if !scene.selection.has_item(item.id)
+            || !scene.drawn_in_viewport(item.id, self.display.settings.drawing.locators)
+        {
+            return;
+        }
+        let Some((corners, simulated)) = self.material_domain(item) else {
+            return;
+        };
+        let stroke = Stroke::new(1.0f32, theme::viewport::selection());
+        let world = glam::DMat4::IDENTITY;
+        self.draw_box_edges(painter, r, corners, world, stroke, !simulated);
+    }
+
+    /// `item`'s domain in world space, and whether it is the simulated one.
+    pub(crate) fn material_domain(&self, item: &operandi_core::Item) -> Option<([DVec3; 2], bool)> {
+        let settings = item.continuum()?;
+        if settings.grow
+            && let Some(shown) = self.editor.scene.particle_points.get(item.id)
+        {
+            return shown.bounds().map(|corners| (corners, true));
+        }
+        if let Some(corners) = self.editor.physics_material_domains().get(&item.id) {
+            return Some((*corners, true));
+        }
+        let (lo, hi) = world_bounds(&self.editor.scene, item);
+        let (lo, hi) = settings.domain(lo, hi);
+        (lo.is_finite() && hi.is_finite()).then_some(([lo, hi], false))
     }
 }
 

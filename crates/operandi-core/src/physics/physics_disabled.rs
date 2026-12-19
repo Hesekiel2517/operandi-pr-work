@@ -82,6 +82,9 @@ impl Editor {
     pub fn physics_events(&self, _min_impulse: f64) -> Vec<crate::physics_forces::PhysicsEvent> {
         Vec::new()
     }
+    pub fn physics_material_domains(&self) -> std::collections::BTreeMap<u64, [glam::DVec3; 2]> {
+        Default::default()
+    }
     pub fn physics_problems(&self, _solver: u64) -> Vec<String> {
         vec![NO_PHYSICS.into()]
     }

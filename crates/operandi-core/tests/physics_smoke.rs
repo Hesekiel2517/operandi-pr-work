@@ -268,12 +268,12 @@ fn smoke_saves_and_reopens() {
     // A growing domain needs a newer file; one that holds its smoke doesn't.
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 154);
+    assert_eq!(doc["version"], 155);
     let back = persistence::decode(&bytes).unwrap();
     assert!(back.item(d).unwrap().smoke_domain().unwrap().grow);
-    doc["version"] = 153.into();
+    doc["version"] = 154.into();
     let older = serde_json::to_vec(&doc).unwrap();
-    assert!(persistence::decode(&older).unwrap_err().contains("154"));
+    assert!(persistence::decode(&older).unwrap_err().contains("155"));
     ok(
         &mut e,
         &format!("operandi.physics.smoke.set item:{d} attr:grow value:off"),

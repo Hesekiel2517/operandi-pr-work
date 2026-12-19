@@ -183,3 +183,80 @@ fn the_mesh_stack_panels_graph_button_shows_the_level() {
     assert_eq!(domain(&app), Domain::Stack, "{}", app.status);
     assert_eq!(app.schematic.stack.item, Some(id));
 }
+
+/// The base mesh's polygon count.
+fn base_polys(app: &crate::Operandi, id: u64) -> usize {
+    app.editor.scene.item(id).unwrap().mesh.faces.len()
+}
+
+#[test]
+fn ng288_right_click_opens_the_menu_on_the_node_under_the_pointer() {
+    let (mut app, id, ops) = stacked(1);
+    let key = format!("op:{}", ops[0]);
+    let screen = eframe::egui::pos2(40., 50.);
+    event(
+        &mut app,
+        id,
+        CanvasEvent::ContextMenu {
+            hits: Hits {
+                node: Some(BoxId::new(&key)),
+                ..Hits::default()
+            },
+            page: eframe::egui::Pos2::ZERO,
+            screen,
+        },
+    );
+    assert_eq!(app.schematic.stack.menu, Some((Some(key), screen)));
+}
+
+#[test]
+fn ng288_freeze_bakes_the_step_and_those_below_and_keeps_later_steps_live() {
+    let (mut app, id, ops) = stacked(3);
+    let before = base_polys(&app, id);
+    let mark = app.editor.history_mark();
+    app.stack_run(vec![super::stack_menu::freeze_line(
+        id,
+        &format!("op:{}", ops[1]),
+    )]);
+    assert_eq!(ops_now(&app, id), [ops[2]], "{}", app.status);
+    assert!(
+        base_polys(&app, id) > before,
+        "the two cubes are in the Base Mesh"
+    );
+    assert_eq!(app.editor.steps_since(mark), 1, "one undo step");
+    app.editor.dispatch(Command::Undo).unwrap();
+    assert_eq!(ops_now(&app, id), ops);
+    assert_eq!(base_polys(&app, id), before);
+}
+
+#[test]
+fn ng288_freezing_the_top_step_flattens_the_whole_stack() {
+    let (mut app, id, ops) = stacked(2);
+    app.execute(&format!("operandi.graph.openLevel level:stack:{id}"));
+    assert_eq!(domain(&app), Domain::Stack, "{}", app.status);
+    app.stack_run(vec![super::stack_menu::freeze_line(
+        id,
+        &format!("op:{}", ops[1]),
+    )]);
+    assert!(ops_now(&app, id).is_empty(), "{}", app.status);
+    // Nothing left to show: back out to the rig page.
+    assert_eq!(domain(&app), Domain::Rig);
+}
+
+#[test]
+fn ng288a_the_menus_stash_line_stores_the_mesh_and_titles_the_step() {
+    let (mut app, id, _) = stacked(1);
+    app.editor
+        .dispatch(Command::MeshOpCreate(
+            operandi_core::meshop_stash::STASH_ID.into(),
+        ))
+        .unwrap();
+    let stash = *ops(&app, id).last().unwrap();
+    let key = format!("op:{stash}");
+    app.stack_run(vec![super::stack_menu::stash_line(id, &key, false)]);
+    let g = stack_level::build(&app.editor, id).unwrap();
+    assert_eq!(g.node(&key).unwrap().notes, ["stashed"], "{}", app.status);
+    app.stack_run(vec![super::stack_menu::stash_line(id, &key, true)]);
+    let g = stack_level::build(&app.editor, id).unwrap();
+    assert!(g.node(&key).unwrap().notes.is_empty());
+}

@@ -36,6 +36,8 @@ Turn **Grow** off to hold the material in a box called the **domain**. The box's
 
 A material that spreads too far for the solver's grid is held where it is (sand, snow, soil and slurry), or the liquid outside its starting box is taken away.
 
+While the material body is selected, the view shows its domain as a box: with Grow on the box around the material, which moves with it, and with Grow off the one it is simulated in. A dashed box means nothing is simulated, for example because the domain is too big; the tab says why. **Show Locators** off hides it.
+
 ## The Material Body tab
 
 **Material**
