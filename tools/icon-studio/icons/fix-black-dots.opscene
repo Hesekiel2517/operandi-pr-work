@@ -279,9 +279,9 @@
         "visible": true,
         "transform": {
           "translation": [
+            -0.0448252113,
             0.0,
-            0.0,
-            0.0
+            0.0448252113
           ],
           "rotation": [
             0.0,
