@@ -371,3 +371,15 @@ scripts/render-icons.sh --install --samples 512 $(awk '{print "tools/icon-studio
 - The light is the "more dramatic" rig Jason chose (2026-11-20): a strong
   key with crisp shadows and about half the sky fill of the first rig. Faces
   come out more neutral and contrasty than the generator's greys.
+
+## Brush → Vertex Map Tools
+
+These six controls use their own `brush-*` artwork (UIC-22, UIC-23).
+Live Deformers appears only in Compact. Keep the shared Sculpt, Game and
+Setup icons separate. The `satin-charcoal` entries in `satin-studios.txt`
+use the satin silver rig with `--charcoal-outline` in both themes.
+The charcoal silhouette (#222B35) scales from 0.85 px at 32 px.
+Keep the smaller scenes under `icons/16/` for the 16 px margin.
+
+Run `scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/brush-*.opscene`
+to rebuild this set.
