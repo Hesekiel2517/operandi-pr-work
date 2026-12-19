@@ -74,6 +74,14 @@ joins two ports of the same type:
 - **selection**: which points, edges or polygons a step works on.
 - **falloff**: how strongly a step acts across the mesh.
 
+## The toolbar on a Mesh Stack
+
+The Schematic's toolbar (see [The toolbar](../rigging/schematic.md#the-toolbar)) works on a stack too:
+
+- **Arrange** puts the selected boxes, or every box when none is selected, back where the graph lays them out by itself, forgetting where you moved them. It's one undo step. A selection or falloff box no step uses keeps its place, since it's only on the graph because of it.
+- **Fit All** frames every box, **Fit Selected** the selected ones, and the zoom goes back to 100% when you click it.
+- Flow, Nodes, Lasso and Cut, Show and Pin are greyed for now: they work on rig pages.
+
 ## Changing it
 
 - **Add a step:** right-click empty space (a click, not a drag), or

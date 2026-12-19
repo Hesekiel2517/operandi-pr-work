@@ -349,6 +349,10 @@ impl Operandi {
         {
             lines.push("operandi.graph.tool value:cut".into());
         }
+    }
+
+    /// Delete, while nodes or wires are selected (NG-200).
+    pub(super) fn schematic_delete_button(&mut self, ui: &mut Ui) {
         let selected = self.schematic.selected_nodes.len() + self.schematic.selected_wires.len();
         if selected > 0
             && ui

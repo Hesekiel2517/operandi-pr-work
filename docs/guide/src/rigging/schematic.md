@@ -34,11 +34,25 @@ Each tab has a **pin** on its left, then its name, then a **close** cross. Drag 
 
 **Picking a mesh in the Items list** shows its Mesh Stack: the tab that already shows it comes to the front; if none does, the unpinned stack tab switches to it; if there's no unpinned stack tab, a new one opens. The unpinned stack tab stays only while its mesh is picked in the list: pick another item and it closes (or switches to that item's stack). Pin it to keep it. Clicking a node in a graph selects its item but doesn't change the tabs.
 
+## The toolbar
+
+One toolbar sits above the tabs. It's the same on every tab, whether it shows a rig page, a Mesh Stack or a material, and it always shows the settings of the tab in front. From left to right:
+
+- **Undo** and **Redo**.
+- **Flow: → / ↓** and **Nodes: Compact / Expanded** (see [Compact and expanded nodes](#compact-and-expanded-nodes)).
+- **Select: Box / Lasso**, and **Cut** (see [Select, move and cut](#select-move-and-cut)).
+- **Show ▾**: the minimap, port links and values.
+- **Arrange**, **Pin** and **Gap**, the room Arrange leaves between nodes (see [Arrange](#arrange)).
+- **Fit All**, **Fit Selected**, and the zoom: click the zoom to go back to 100%.
+- Then what belongs to the graph in front: on a rig page **Add ▾**, **Add Selected**, **Add Rig** and **Delete**; on a material **Follow selection**; and **New Window** on every tab.
+
+A control the graph in front doesn't have yet is greyed; point at it to see why. When the panel is too narrow for the whole toolbar, groups move into a **⋯** button at its end, the least used first: Select, then Arrange, Show and the framing, Nodes, Flow and the graph's own buttons. Undo and Redo always stay.
+
 ## More than one Schematic
 
-Click **New Window** in the bar to open the level you're on in another Schematic window. Each Schematic keeps its own tabs, level and view, so you can watch a material and the rig side by side. Extra windows close with their window and aren't saved with the layout.
+Click **New Window** in the toolbar to open the level you're on in another Schematic window. Each Schematic keeps its own tabs, level and view, so you can watch a material and the rig side by side. Extra windows close with their window and aren't saved with the layout.
 
-**Follow selection** shows in the bar of a Schematic that shows a material. On, it shows the material you select in the Shader Tree, and Node View and Show as Nodes may open their material in it. Off, it stays on its level; those commands open a new window instead. New windows start with it off.
+**Follow selection** shows in the toolbar of a Schematic that shows a material. On, it shows the material you select in the Shader Tree, and Node View and Show as Nodes may open their material in it. Off, it stays on its level; those commands open a new window instead. New windows start with it off.
 
 The Node View tab of earlier layouts is a Schematic too, so saved layouts open as before.
 
@@ -46,8 +60,8 @@ The Node View tab of earlier layouts is a Schematic too, so saved layouts open a
 
 A big rig is easier to read in pieces, so the Schematic shows one **workspace** at a time: a named page that holds only the nodes put on it, at the places you put them. Workspaces are saved with the scene.
 
-- Pick a workspace from the list at the top left.
-- **New Workspace…** adds an empty page and asks for its name.
+- Each workspace you open has its own tab (see [Tabs](#tabs)); **+** at the end of the tabs lists them all.
+- **+ > New Page…** adds an empty page and asks for its name.
 - Right-click empty space for **Rename Workspace…**, **Clear Workspace** (takes every node off the page) and **Delete Workspace**. None of these change the scene: the items and pieces stay.
 
 A scene with a rig but no workspace yet shows everything on one page called **Workspace**, laid out for you. It is saved as a real workspace the first time you move a node or change the page. When workspaces exist, rig pieces that are on none of them show on a page called **Unplaced**.
@@ -101,7 +115,7 @@ The Schematic moves like an orthographic 3D view, with the same keys from your n
 - The preset's pan and zoom drags work here. With the Operandi preset, Alt+Shift+drag pans and Alt+Ctrl+drag zooms. The orbit drag pans too, since a page can't turn.
 - Right-dragging also pans. Dragging empty space selects instead (see below), and middle-dragging cuts wires, unless your preset uses those drags.
 - With the pointer over the Schematic, **A** runs **Frame All** and **Shift+A** runs **Frame Selection**. These are the same editable Input Map actions as in the 3D views.
-- **Fit** frames every node on the page. Shift-click it to frame the selected nodes.
+- **Fit All** in the toolbar frames every node on the page, and **Fit Selected** frames the selected nodes.
 
 ### The minimap
 

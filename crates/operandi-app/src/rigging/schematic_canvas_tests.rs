@@ -160,9 +160,11 @@ impl Rig {
         };
         let a = &mut self.s.a;
         let out = self.ctx.run(raw, |ctx| {
-            CentralPanel::default()
-                .frame(Frame::NONE)
-                .show(ctx, |ui| a.schematic_panel(ui));
+            CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                // The panel's shared toolbar (NG-452), then the rig.
+                a.schematic_toolbar(ui);
+                a.schematic_panel(ui);
+            });
         });
         let records = &self.s.a.history.log.records;
         let lines = records

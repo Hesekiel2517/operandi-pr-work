@@ -74,7 +74,7 @@ pub(crate) struct StackLevel {
     canvas: CanvasState,
     view: CanvasView,
     /// Selected nodes, by key (`op:5`, `item:9`).
-    pub(super) selected: BTreeSet<String>,
+    pub(crate) selected: BTreeSet<String>,
     /// The open right-click menu: the node under it (None on the
     /// background) and where it opened, on screen (NG-288).
     pub(super) menu: Option<(Option<String>, Pos2)>,
@@ -92,9 +92,27 @@ pub(crate) struct StackLevel {
     pub(super) pointer: Pos2,
     /// The pointer on the page this frame: where Tab adds (NG-457).
     pub(super) pointer_page: Pos2,
+    /// The next fit frames only the selected nodes (Fit Selected).
+    fit_selected: bool,
 }
 
 impl StackLevel {
+    /// Fit All or Fit Selected on the next frame (NG-151, NG-152).
+    pub(crate) fn fit(&mut self, selected: bool) {
+        self.view.fitted = false;
+        self.fit_selected = selected && !self.selected.is_empty();
+    }
+
+    /// The view's zoom, 1 at 100%.
+    pub(crate) fn zoom(&self) -> f32 {
+        self.view.zoom
+    }
+
+    /// Back to 100%, keeping the pan.
+    pub(crate) fn zoom_reset(&mut self) {
+        self.view.zoom = 1.;
+    }
+
     /// Show item `item`'s stack: a fresh view, fitted on first show.
     pub(crate) fn open(&mut self, item: u64) {
         if self.item != Some(item) {
@@ -425,7 +443,8 @@ impl Operandi {
             outside_wire: None,
         };
         let state = &mut self.schematic.stack;
-        let fit = (!state.view.fitted).then(|| fit_bounds(&model));
+        let only = std::mem::take(&mut state.fit_selected).then_some(&state.selected);
+        let fit = (!state.view.fitted).then(|| fit_bounds(&model, only));
         let out = show_fitting(ui, &mut state.canvas, &mut state.view, &input, fit);
         state.view.fitted = true;
         if let Some(key) = out.hover.node.as_ref()
@@ -654,9 +673,9 @@ impl Operandi {
     }
 }
 
-/// The page area Fit frames.
-fn fit_bounds(model: &CanvasModel) -> Rect {
-    let bounds = model.page_bounds(|_| true);
+/// The page area Fit frames: every node, or only `only`'s.
+fn fit_bounds(model: &CanvasModel, only: Option<&BTreeSet<String>>) -> Rect {
+    let bounds = model.page_bounds(|b| only.is_none_or(|keys| keys.contains(&b.id.0)));
     if bounds.is_negative() {
         Rect::from_min_max(Pos2::ZERO, Pos2::ZERO)
     } else {

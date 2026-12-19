@@ -266,10 +266,9 @@ impl Operandi {
         self.last_failure = Some(self.status.clone());
     }
 
-    /// The toolbar's Nodes and Flow switches (NG-75, NG-44); each runs
-    /// its command (every button is a command, NG-350).
-    pub(super) fn schematic_display_buttons(&mut self, ui: &mut Ui, lines: &mut Vec<String>) {
-        ui.separator();
+    /// The toolbar's Nodes switch (NG-75); it runs its command (every
+    /// button is a command, NG-350).
+    pub(super) fn schematic_nodes_buttons(&mut self, ui: &mut Ui, lines: &mut Vec<String>) {
         ui.label("Nodes:");
         let compact = self.ui_preferences.graph_compact;
         for (on, name, value) in [
@@ -283,6 +282,10 @@ impl Operandi {
                 lines.push(format!("operandi.graph.display display:{value}"));
             }
         }
+    }
+
+    /// The toolbar's Flow switch (NG-44).
+    pub(super) fn schematic_flow_buttons(&mut self, ui: &mut Ui, lines: &mut Vec<String>) {
         ui.label("Flow:");
         let vertical = self.ui_preferences.rig_vertical;
         for (on, name, value) in [(!vertical, "→", "horizontal"), (vertical, "↓", "vertical")] {

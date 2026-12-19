@@ -191,6 +191,12 @@ sizes are *provisional* and belong to the theme, not to this page.
   belong to each graph (saved with it, one undo step); Show values is
   per page; the rest are user preferences. Icons come from the icon
   studio (UIC rules); the mockup uses labelled placeholders.
+  *Built (plan 4.8, provisional):* Sides and Dots aren't in the app yet,
+  so the toolbar leaves them out; Flow and Nodes are still one user
+  preference for the rig, not per graph; on a stack level only Arrange
+  (its moved nodes go back to the automatic layout), Fit and the zoom
+  work, the rest is greyed with the reason; the rig's page list and New
+  Workspace… moved to the tabs' +; labels stand in for icons.
 - **NG-452a** **A narrow toolbar folds into ⋯** (Sylvain, 2026-12-19). The
   toolbar stays on one line. When the panel is too narrow, whole groups
   move into a ⋯ button at its end, least used first: Sides, Dots,

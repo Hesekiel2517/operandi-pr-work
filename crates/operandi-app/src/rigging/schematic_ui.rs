@@ -70,6 +70,8 @@ pub(crate) struct SchematicView {
     /// The Mesh Stack level this panel shows, when it shows one (plan
     /// 4.1, `items/stack_canvas.rs`).
     pub(crate) stack: super::stack_canvas::StackLevel,
+    /// The rig page the shared toolbar acts on this frame (NG-452).
+    pub(super) bar: super::schematic_bar_groups::RigBar,
     pub(super) selected_wires: BTreeSet<WireSelection>,
     /// X was pressed: the next left-drag draws the cut line (NG-184a).
     pub(crate) cut_armed: bool,
@@ -487,7 +489,7 @@ impl Operandi {
             .or(pages.first().map(|p| p.0));
         self.schematic.page = page;
         let view = page.map(|p| self.schematic_page(p)).unwrap_or_default();
-        self.schematic_toolbar(ui, &pages, page, &view, &mut lines);
+        // The toolbar is the panel's shared one (NG-452).
         // The canvas takes the rest of the panel.
         let area = ui.available_rect_before_wrap();
         crate::input_devices::key_dispatch::note_schematic_rect(ui.ctx(), area);
@@ -516,7 +518,7 @@ impl Operandi {
         self.schematic_run(lines);
     }
 
-    fn schematic_frame_hint(&self, action: &str) -> String {
+    pub(super) fn schematic_frame_hint(&self, action: &str) -> String {
         match self.bindings.get(action).filter(|key| !key.is_empty()) {
             Some(chord) => format!("{action} · {chord}"),
             None => action.to_owned(),
@@ -580,132 +582,87 @@ impl Operandi {
         }
     }
 
-    fn schematic_toolbar(
+    /// The rig's Add buttons, at the shared toolbar's end (NG-452): Add ▾,
+    /// Add Selected, Add Rig (SC-10, SC-12, SC-17).
+    pub(super) fn schematic_add_buttons(
         &mut self,
         ui: &mut Ui,
-        pages: &[(PageId, String)],
         page: Option<PageId>,
         view: &PageView,
         lines: &mut Vec<String>,
     ) {
-        // The top row: page selector, New Workspace…, Add, Add Selected,
-        // Add Rig, Arrange, Fit (SC-02, SC-10, SC-12, SC-17, SC-60, SC-66).
-        ui.horizontal(|ui| {
-            let name = page
-                .and_then(|p| pages.iter().find(|q| q.0 == p))
-                .map_or("No workspace", |p| p.1.as_str());
-            ComboBox::from_id_salt("schematic-page")
-                .selected_text(name)
-                .show_ui(ui, |ui| {
-                    for (id, label) in pages {
-                        if ui.selectable_label(page == Some(*id), label).clicked() {
-                            self.schematic.page = Some(*id);
-                        }
-                    }
-                })
-                .response
-                .on_hover_text("The workspace shown (SC-02): each page shows only the nodes put on it");
-            if ui
-                .button("New Workspace…")
-                .on_hover_text("Add an empty workspace page, asking for its name\noperandi.rig.workspaceAdd")
-                .clicked()
-            {
-                self.schematic.naming = Some((None, "Workspace".into()));
-            }
-            use crate::unavailable::{Gate, unless};
-            let item = self.editor.scene.selection.item
-                .unwrap_or(operandi_core::rig::UNBOUND_MODIFIER_ITEM);
-            // UIC-04, UIC-160: explain how to wire the new node and record
-            // its owner explicitly, even when there is no selected item.
-            let r = ui
-                .button("Add ▾")
-                .on_hover_text("Add a modifier to this page. Wire it by dragging from port to port (RG-71)\noperandi.rig.modifierAdd");
-            egui::Popup::menu(&r).show(|ui| {
-                // NG-170, NG-253: the shared value nodes, under their family.
-                ui.label(egui::RichText::new("Value").weak());
-                for kind in operandi_core::rig::MODIFIERS {
-                    let about = operandi_core::rig::modifier(kind).map_or("", |n| n.about);
-                    let line = format!("operandi.rig.modifierAdd kind:{} item:{item}", &kind[4..]);
-                    if ui
-                        .button(operandi_core::rig::label(kind))
-                        .on_hover_text(format!("{about}\n{line}"))
-                        .clicked()
-                    {
-                        lines.push(line);
-                        self.schematic.place_new_piece = true;
-                        ui.close();
-                    }
-                }
-            });
-            let selected: Vec<String> = self
-                .editor
-                .scene
-                .selected_items()
-                .into_iter()
-                .map(|id| format!("item:{id}"))
-                .collect();
-            let none_selected =
-                unless(!selected.is_empty(), "Select items in a 3D view or the Items list first");
-            if ui
-                .gated(none_selected, egui::Button::new("Add Selected"))
-                .on_hover_text("Put the selected items on this page, in the middle of the view (SC-10)\noperandi.rig.schematicPlace")
-                .clicked()
-            {
-                self.schematic_add(page, view, &selected, lines);
-            }
-            if ui
-                .gated(none_selected, egui::Button::new("Add Rig"))
-                .on_hover_text("Put the selected items' rig pieces on this page with the items they use, arranged (SC-17)\noperandi.rig.schematicPlace")
-                .clicked()
-            {
-                let full = rig_schematic::build(&self.editor.scene);
-                let mut keys = selected.clone();
-                for w in &full.wires {
-                    let piece = if selected.contains(&w.from) {
-                        &w.to
-                    } else if selected.contains(&w.to) {
-                        &w.from
-                    } else {
-                        continue;
-                    };
-                    for x in full.wires.iter().filter(|x| &x.from == piece || &x.to == piece) {
-                        for k in [&x.from, &x.to] {
-                            if !keys.contains(k) {
-                                keys.push(k.clone());
-                            }
-                        }
-                    }
-                }
-                self.schematic_add(page, view, &keys, lines);
-            }
-            if let Some(p) = page
-                && ui
-                    .button("Arrange")
-                    .on_hover_text("Lay out the selected nodes by data flow, or the whole page when nothing is selected (NG-212d)\noperandi.rig.schematicArrange")
+        use crate::unavailable::{Gate, unless};
+        let item = self
+            .editor
+            .scene
+            .selection
+            .item
+            .unwrap_or(operandi_core::rig::UNBOUND_MODIFIER_ITEM);
+        // UIC-04, UIC-160: explain how to wire the new node and record
+        // its owner explicitly, even when there is no selected item.
+        let r = ui
+            .button("Add ▾")
+            .on_hover_text("Add a modifier to this page. Wire it by dragging from port to port (RG-71)\noperandi.rig.modifierAdd");
+        egui::Popup::menu(&r).show(|ui| {
+            // NG-170, NG-253: the shared value nodes, under their family.
+            ui.label(egui::RichText::new("Value").weak());
+            for kind in operandi_core::rig::MODIFIERS {
+                let about = operandi_core::rig::modifier(kind).map_or("", |n| n.about);
+                let line = format!("operandi.rig.modifierAdd kind:{} item:{item}", &kind[4..]);
+                if ui
+                    .button(operandi_core::rig::label(kind))
+                    .on_hover_text(format!("{about}\n{line}"))
                     .clicked()
-                && let Some(line) = self.schematic_arrange_line(view)
-            {
-                self.schematic_on_page(p, view, line, lines);
+                {
+                    lines.push(line);
+                    self.schematic.place_new_piece = true;
+                    ui.close();
+                }
             }
-            if let Some(p) = page {
-                self.schematic_pin_buttons(ui, p, view, lines);
-            }
-            if ui
-                .button("Fit")
-                .on_hover_text(format!(
-                    "{}\n{}\noperandi.rig.schematicFit",
-                    self.schematic_frame_hint("Frame All"),
-                    self.schematic_frame_hint("Frame Selection"),
-                ))
-                .clicked()
-            {
-                let only = ui.input(|i| i.modifiers.shift);
-                lines.push(format!("operandi.rig.schematicFit selected:{only}"));
-            }
-            self.schematic_select_buttons(ui, lines);
-            self.schematic_display_buttons(ui, lines);
-            self.schematic_show_menu(ui, page, view, lines);
         });
+        let selected: Vec<String> = self
+            .editor
+            .scene
+            .selected_items()
+            .into_iter()
+            .map(|id| format!("item:{id}"))
+            .collect();
+        let none_selected = unless(
+            !selected.is_empty(),
+            "Select items in a 3D view or the Items list first",
+        );
+        if ui
+            .gated(none_selected, egui::Button::new("Add Selected"))
+            .on_hover_text("Put the selected items on this page, in the middle of the view (SC-10)\noperandi.rig.schematicPlace")
+            .clicked()
+        {
+            self.schematic_add(page, view, &selected, lines);
+        }
+        if ui
+            .gated(none_selected, egui::Button::new("Add Rig"))
+            .on_hover_text("Put the selected items' rig pieces on this page with the items they use, arranged (SC-17)\noperandi.rig.schematicPlace")
+            .clicked()
+        {
+            let full = rig_schematic::build(&self.editor.scene);
+            let mut keys = selected.clone();
+            for w in &full.wires {
+                let piece = if selected.contains(&w.from) {
+                    &w.to
+                } else if selected.contains(&w.to) {
+                    &w.from
+                } else {
+                    continue;
+                };
+                for x in full.wires.iter().filter(|x| &x.from == piece || &x.to == piece) {
+                    for k in [&x.from, &x.to] {
+                        if !keys.contains(k) {
+                            keys.push(k.clone());
+                        }
+                    }
+                }
+            }
+            self.schematic_add(page, view, &keys, lines);
+        }
     }
 
     fn schematic_empty(&mut self, ui: &Ui, canvas: &CanvasArea, lines: &mut Vec<String>) {

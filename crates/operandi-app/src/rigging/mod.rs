@@ -22,6 +22,7 @@ pub(crate) mod rig_user_channels_ui;
 pub(crate) mod schematic_arrange;
 #[cfg(test)]
 pub(crate) mod schematic_arrange_tests;
+pub(crate) mod schematic_bar_groups;
 pub(crate) mod schematic_canvas;
 #[cfg(test)]
 pub(crate) mod schematic_canvas_tests;
@@ -85,6 +86,7 @@ pub(crate) mod schematic_values_ui;
 pub(crate) mod skeleton_tool_tests;
 pub(crate) mod skeleton_tool_ui;
 mod stack_add;
+mod stack_bar;
 pub(crate) mod stack_canvas;
 #[cfg(test)]
 pub(crate) mod stack_canvas_tests;
