@@ -3,8 +3,8 @@
 //! selection or a move (Leo, 2026-12-18: the hitch at the start of an orbit
 //! came back three times). Counted, not timed (copy_walks.rs), so the test
 //! doesn't depend on the machine.
-use super::copy_walks;
 use crate::tests::{draw, draw_held};
+use crate::view::copy_walks;
 use crate::view_display::ReplicatorDisplay;
 use crate::*;
 use operandi_core::item_list::AddItemKind;

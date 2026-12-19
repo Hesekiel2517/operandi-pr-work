@@ -967,7 +967,7 @@ impl Picked {
             );
             return true;
         }
-        crate::viewport::copy_walks::note(scene.items.len());
+        super::copy_walks::note(scene.items.len());
         let same = same_picked(&self.items, scene);
         if same {
             self.stamp = scene.items.stamp();
@@ -1448,7 +1448,7 @@ impl Surface {
         scene: &Scene,
         mut part: impl FnMut(&operandi_core::Item, glam::DMat4) -> (std::sync::Arc<Part>, Option<Place>),
     ) -> Self {
-        crate::viewport::copy_walks::note(scene.items.len());
+        super::copy_walks::note(scene.items.len());
         let mut out = Self::default();
         let mut index = std::collections::HashMap::new();
         // CP-D01: items Display Visible hides aren't drawn, so they neither
@@ -1496,7 +1496,7 @@ impl Surface {
     /// Puts the parts of items a moved Instancer carries where `carried`
     /// says. The tree keeps its shape and only its boxes are fitted again.
     fn carry(&mut self, carried: &operandi_core::replica_carry::Carried) {
-        crate::viewport::copy_walks::note(self.parts.len());
+        super::copy_walks::note(self.parts.len());
         let mut moved = false;
         for (placed, bounds) in self.parts.iter_mut().zip(&mut self.bounds) {
             if placed.carry(carried.of(placed.item)) {
@@ -1782,7 +1782,7 @@ impl Surface {
         // The view basis once, not per line end.
         let projector = camera.projector(r);
         let (_, _, _, forward) = camera.basis();
-        crate::viewport::copy_walks::note(self.lined.len());
+        super::copy_walks::note(self.lined.len());
         for &k in &self.lined {
             let (placed, bounds) = (&self.parts[k], &self.bounds[k]);
             let item = placed.item;

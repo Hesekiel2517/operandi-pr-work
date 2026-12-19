@@ -569,7 +569,7 @@ impl<'a> WorldFrame<'a> {
             return;
         }
         let scene = self.display_scene;
-        super::copy_walks::note(self.sets.box_copies.len());
+        crate::view::copy_walks::note(self.sets.box_copies.len());
         for item in self.sets.box_copies.iter().map(|&i| &scene.items[i]) {
             let Some(rep) = operandi_core::replicator::copy_replicator(item.id) else {
                 continue;

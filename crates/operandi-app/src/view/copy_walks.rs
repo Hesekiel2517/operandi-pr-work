@@ -1,6 +1,6 @@
 //! Counts the work that grows with how many copies a scene shows, so a
 //! test can hold frames that should do none of it to that
-//! (copy_walks_tests.rs). An orbit's first frames hung three times on such
+//! (viewport/copy_walks_tests.rs). An orbit's first frames hung three times on such
 //! work (Leo, 2026-12-18): each time another per-copy walk had been added
 //! or an existing one ran again for a new reason.
 //!

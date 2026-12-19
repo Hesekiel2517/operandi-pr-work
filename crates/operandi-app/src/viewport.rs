@@ -64,7 +64,6 @@ pub(crate) use view_tool_handles::scale_look_handle;
 mod add_loop_gesture_tests;
 pub(crate) mod bend_view;
 pub(crate) mod click_start_view;
-pub(crate) mod copy_walks;
 #[cfg(test)]
 mod copy_walks_tests;
 pub(crate) mod falloff_screen_view;

@@ -140,7 +140,7 @@ type Candidate = (usize, u64, u64);
 /// `scene`'s copies that could be batched (plain meshes with polygons,
 /// shown, no subdivision surface): their indexes, Instancers and batches.
 fn candidates(scene: &Scene) -> Vec<Candidate> {
-    super::copy_walks::note(scene.items.len());
+    crate::view::copy_walks::note(scene.items.len());
     let mut out = Vec::new();
     for (n, item) in scene.items.iter().enumerate() {
         let Some(rep) = operandi_core::replicator::copy_replicator(item.id) else {
