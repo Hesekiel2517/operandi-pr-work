@@ -267,9 +267,9 @@ impl Look {
             ),
             flag(self.ssao_receiver),
             self.advanced.color_space.shader_code(),
-            0.,
-            0.,
-            0.,
+            f32::from(self.advanced.simple.ambient) / 100.,
+            f32::from(self.advanced.simple.key) / 100.,
+            flag(self.advanced.simple.smooth),
         ]
     }
 
@@ -638,6 +638,9 @@ struct Placement {
     /// (`Selected`); written after the matrices.
     selected: Selected,
     diffuse_slot: u32,
+    /// The Random style's key for this item (0: none, the shared
+    /// placements); the shader turns it into the item's colour.
+    random: u32,
 }
 /// A whole selected item, drawn from geometry built unselected: the fill
 /// takes the selection fill (as `gpu_scene::Source::base` gives every
@@ -684,6 +687,14 @@ impl Selected {
         .collect()
     }
 }
+/// The Random style's key for item `id`: a hue that stays put while the
+/// scene changes and differs between neighbouring ids (golden-angle
+/// steps), never 0 (which means "no Random colour").
+fn random_key(id: u64) -> u32 {
+    const GOLDEN_DEGREES: u64 = 137;
+    let hue = (id.wrapping_mul(GOLDEN_DEGREES) % 360) as u32;
+    hue + 360
+}
 impl Placement {
     /// Four matrices, then `Selected`'s three rows and the batch material.
     const DIFFUSE_OFFSET: u64 = 256 + 48;
@@ -710,6 +721,7 @@ impl Placement {
             built: glam::DMat4::IDENTITY,
             selected: Selected::NONE,
             diffuse_slot: 0,
+            random: 0,
         };
         let mut placement = placement;
         placement.set(queue, glam::Mat4::IDENTITY, glam::DMat4::IDENTITY);
@@ -721,6 +733,13 @@ impl Placement {
         if self.diffuse_slot != slot {
             self.diffuse_slot = slot;
             queue.write_buffer(&self.buffer, Self::DIFFUSE_OFFSET, &slot.to_le_bytes());
+        }
+    }
+    /// The Random style's key (`random_key`), written when it changed.
+    fn set_random(&mut self, queue: &wgpu::Queue, key: u32) {
+        if self.random != key {
+            self.random = key;
+            queue.write_buffer(&self.buffer, Self::DIFFUSE_OFFSET + 4, &key.to_le_bytes());
         }
     }
     /// Write `selected` when it changed.
@@ -2250,13 +2269,28 @@ impl ViewportGpu {
             } else {
                 0
             };
-            if b.programs || slot != 0 || b.placement.as_ref().is_some_and(|p| p.diffuse_slot != 0)
+            let random = if world
+                .looks
+                .iter()
+                .any(|l| l.style == crate::view_display::Style::Random)
+            {
+                random_key(*id)
+            } else {
+                0
+            };
+            if b.programs
+                || slot != 0
+                || random != 0
+                || b.placement
+                    .as_ref()
+                    .is_some_and(|p| p.diffuse_slot != 0 || p.random != 0)
             {
                 let p = b
                     .placement
                     .get_or_insert_with(|| Placement::new(device, queue, layout));
                 p.set(queue, b.matrix, b.built);
                 p.set_diffuse_slot(queue, slot);
+                p.set_random(queue, random);
                 p.select(
                     queue,
                     if b.rollover {
@@ -2349,7 +2383,7 @@ impl ViewportGpu {
     /// can join one draw call; else its own.
     fn fill_placement<'a>(&'a self, b: &'a ResidentBuffers) -> &'a wgpu::BindGroup {
         match &b.placement {
-            Some(own) if b.programs || own.diffuse_slot != 0 => &own.group,
+            Some(own) if b.programs || own.diffuse_slot != 0 || own.random != 0 => &own.group,
             _ if b.whole => self.shared_placement(b, b.fill_kind()),
             _ => self.wire_placement(b),
         }
@@ -5158,7 +5192,7 @@ struct Camera { eye: vec4<f32>, right: vec4<f32>, up: vec4<f32>, forward: vec4<f
 // its selection highlight, z = mesh wire (the wire fade applies), w = how
 // much of sel_fill covers the polygon's own colour; sel_fill and sel_wire
 // are those colours.
-struct Placement { m: mat4x4<f32>, n: mat4x4<f32>, local: mat4x4<f32>, ln: mat4x4<f32>, sel: vec4<f32>, sel_fill: vec4<f32>, sel_wire: vec4<f32>, diffuse_slot: u32 };
+struct Placement { m: mat4x4<f32>, n: mat4x4<f32>, local: mat4x4<f32>, ln: mat4x4<f32>, sel: vec4<f32>, sel_fill: vec4<f32>, sel_wire: vec4<f32>, diffuse_slot: u32, random_key: u32 };
 @group(3) @binding(0) var<uniform> place: Placement;
 //{instance}
 //{materials}
@@ -5397,6 +5431,19 @@ fn fast_curvature(in: FillOut, dx: vec3<f32>, dy: vec3<f32>, face: vec3<f32>) ->
   const RESPONSE_PIXELS: f32 = 8.0;
   return clamp(facing * (dot(nx, tangent_x) + dot(ny, tangent_y)) * RESPONSE_PIXELS, -1.0, 1.0);
 }
+// The Random style's colour for an item key (gpu.rs random_key): an even
+// spread of hues at one brightness, so no item vanishes into the grid.
+fn op_random(key: u32) -> vec3<f32> {
+  let h = f32(key % 360u) / 60.0;
+  let x = 1.0 - abs(h % 2.0 - 1.0);
+  var rgb = vec3<f32>(1.0, x, 0.0);
+  if (h >= 1.0) { rgb = vec3<f32>(x, 1.0, 0.0); }
+  if (h >= 2.0) { rgb = vec3<f32>(0.0, 1.0, x); }
+  if (h >= 3.0) { rgb = vec3<f32>(0.0, x, 1.0); }
+  if (h >= 4.0) { rgb = vec3<f32>(x, 0.0, 1.0); }
+  if (h >= 5.0) { rgb = vec3<f32>(1.0, 0.0, x); }
+  return mix(vec3<f32>(0.85), rgb, 0.55);
+}
 // The styled colour of a fill pixel. `solid`: drawn opaque, so a
 // see-through surface (shown solid: the setting off, a style that doesn't
 // show materials, a subdivision patch) leans toward its Transparent Color
@@ -5424,6 +5471,8 @@ fn fill_rgb(in: FillOut, solid: bool, opaque_pass: bool) -> vec3<f32> {
   if (strength < 0.0 && (ins.w & {material_curvature}u) == 0u) { curvature = 0.0; }
   let alternate = untextured_surface(ins);
   if (alternate) { base = op_encode(op_params[ins.z - 1u].rgb); }
+  // Random (viewport-modes trial): the item's own colour from its key.
+  if (style == 10 && place.random_key != 0u) { base = op_random(place.random_key); }
   // UVT-114 Checker (approved Operandi extra): the numbered check through
   // the polygon's UVs replaces its colour; polygons without UVs keep it.
   if (look.glass.y > 0.5 && in.uv.x > -1.0e8) { base = op_checker(in.uv); }
@@ -5454,7 +5503,7 @@ fn fill_rgb(in: FillOut, solid: bool, opaque_pass: bool) -> vec3<f32> {
     }
   }
   // Smoothing: the corners' averaged normals, on the same side.
-  if (look.mode.y > 0.5 && (style != 9 || look.advanced.x > 0.5) && length(in.normal) > 0.0) {
+  if (look.mode.y > 0.5 && (style != 9 || look.advanced.x > 0.5 || look.colour.w > 0.5) && length(in.normal) > 0.0) {
     var s = normalize(in.normal);
     if (dot(s, n) < 0.0) { s = -s; }
     n = s;

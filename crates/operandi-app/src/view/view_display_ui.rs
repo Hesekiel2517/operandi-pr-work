@@ -241,7 +241,12 @@ impl Operandi {
         // a pick sets Active Meshes > Shading Style for this view (the
         // inactive look is set only in Viewport Properties).
         let active = self.display.settings.active.style;
-        for style in Style::ALL {
+        // The trial's short list (Style::MENU); a view already in a
+        // retired style still sees it ticked.
+        let shown = Style::MENU
+            .into_iter()
+            .chain((!Style::MENU.contains(&active)).then_some(active));
+        for style in shown {
             let text = format!(
                 "{} {}",
                 if style == active && !storm_on && cycles != Some(true) {

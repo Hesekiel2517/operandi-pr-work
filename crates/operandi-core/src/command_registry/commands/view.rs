@@ -147,6 +147,9 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "reflection",
                 "solid",
                 "cel",
+                "lux",
+                "matcap",
+                "random",
             ]),
             N,
         )])
@@ -169,6 +172,9 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "reflection",
                 "solid",
                 "cel",
+                "lux",
+                "matcap",
+                "random",
             ]),
             N,
         )])
@@ -190,11 +196,19 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "inactive invisible",
                 "inactive same as active",
                 "show weightmaps",
+                "materials",
             ]),
             N,
         )])
         .ui()
         .example("toggle grid"),
+    // The viewport-modes trial (2026-12-19): the shading pie's Lux and
+    // Simple slots apply a Lux preset and switch the view to Lux.
+    action("Lux Preset", ViewportOptions, "Switches the active meshes to Lux with one of its presets: quality (everything on) or simple (the old Default look, nothing costly).")
+        .operandi()
+        .args(&[arg("preset", ArgType::Choice(&["quality", "simple"]), N)])
+        .ui()
+        .example("lux preset simple"),
     action("Snapping Toggle", Tools, "Toggles snapping.")
         .operandi().ui(),
     // SPEC-BACKGROUND-CONSTRAINT: the reference tool const.bg (registry

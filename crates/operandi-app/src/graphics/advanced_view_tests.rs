@@ -82,6 +82,7 @@ fn advanced_options_roundtrip_the_layout_and_keep_older_views() {
         curvature_mode: CurvatureMode::Geometric,
         curvature_intensity: 75,
         occlusion: Default::default(),
+        simple: Default::default(),
     };
     assert_eq!(app.display.settings.drawing.advanced, expected);
     set(&mut app, "advancedShadowResolution", "99");
@@ -249,7 +250,10 @@ fn advanced_shader_options_reach_independent_uniform_fields() {
     });
     let defaults = look.advanced_uniform();
     // Colour code 2: a new view is OCIO (VCM-01).
-    assert_eq!(defaults, [2., 1., 1., 1., 1., 1., 16., 0., 2., 0., 0., 0.]);
+    assert_eq!(
+        defaults,
+        [2., 1., 1., 1., 1., 1., 16., 0., 2., 0.72, 0.28, 0.]
+    );
     for (index, edit) in [
         (
             0,

@@ -10,32 +10,31 @@
       "label": "Wire"
     },
     {
-      "command": "Shading Shaded",
-      "label": "Shaded"
+      "space": 0
     },
     {
-      "command": "Shading Advanced",
-      "label": "Advanced"
+      "command": "Lux Preset Quality",
+      "label": "Lux"
     },
     {
-      "command": "Shading Texture",
-      "label": "Texture"
+      "command": "Toggle Materials",
+      "label": "Materials"
     },
     {
-      "command": "Shading Default",
-      "label": "Default"
+      "command": "Lux Preset Simple",
+      "label": "Simple"
     },
     {
-      "command": "Shading Gooch",
-      "label": "Gooch"
+      "command": "Shading Random",
+      "label": "Random"
     },
     {
       "command": "Shading Vertex Map",
       "label": "VMap"
     },
     {
-      "command": "Shading Reflection",
-      "label": "Reflection"
+      "command": "Shading Matcap",
+      "label": "Matcap"
     }
   ]
 }

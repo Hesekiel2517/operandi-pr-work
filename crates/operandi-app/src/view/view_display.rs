@@ -33,13 +33,17 @@ pub enum Style {
     /// draws exactly as Shaded. New views start here.
     #[default]
     Default,
-    /// Default plus a small highlight and shadows from the view light (the
-    /// scene's light with Show Scene Lighting).
+    /// Lux (named Advanced before 2026-12-19): the viewport engine with
+    /// materials, lights, shadows and effects; its presets (Simple and the
+    /// rest) turn the costly parts off.
     Advanced,
+    /// Each mesh item in its own flat colour, lightly shaded so its shape
+    /// reads (an Operandi extra, Jason 2026-12-19, provisional).
+    Random,
 }
 impl Style {
     /// The Display menu's order.
-    pub const ALL: [Style; 10] = [
+    pub const ALL: [Style; 11] = [
         Style::Wireframe,
         Style::Solid,
         Style::VertexMap,
@@ -50,6 +54,17 @@ impl Style {
         Style::Gooch,
         Style::Cel,
         Style::Reflection,
+        Style::Random,
+    ];
+    /// The styles the Display menu offers (the viewport-modes trial,
+    /// 2026-12-19): the others stay for saved views, scripts and
+    /// Viewport Properties, hidden from the quick menu.
+    pub const MENU: [Style; 5] = [
+        Style::Wireframe,
+        Style::VertexMap,
+        Style::Reflection,
+        Style::Random,
+        Style::Advanced,
     ];
     /// The menu's name.
     pub fn label(self) -> &'static str {
@@ -65,13 +80,18 @@ impl Style {
             Style::Reflection => "Matcap",
             Style::Texture => "Texture",
             Style::Default => "Default",
-            Style::Advanced => "Advanced",
+            Style::Advanced => "Lux",
+            Style::Random => "Random",
         }
     }
     /// The style's earlier name, still accepted by commands and the MCP
     /// bridge so scripts keep working: Matcap was Reflection.
     pub fn old_label(self) -> Option<&'static str> {
-        (self == Style::Reflection).then_some("Reflection")
+        match self {
+            Style::Reflection => Some("Reflection"),
+            Style::Advanced => Some("Advanced"),
+            _ => None,
+        }
     }
     /// The Display button's name: the menu's, shortened where it is long.
     pub fn short_label(self) -> &'static str {
@@ -94,6 +114,7 @@ impl Style {
             Style::Texture => 7,
             Style::Default => 8,
             Style::Advanced => 9,
+            Style::Random => 10,
         }
     }
     /// Whether this style casts and receives shadows.
@@ -893,10 +914,11 @@ mod tests {
                 "Shaded",
                 "Texture",
                 "Default",
-                "Advanced",
+                "Lux",
                 "Gooch Tone Shading",
                 "Cel Shading",
                 "Matcap",
+                "Random",
             ]
         );
     }
