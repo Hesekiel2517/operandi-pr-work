@@ -227,12 +227,12 @@ mod tests {
         let scene =
             operandi_core::persistence::load(&folder.join("icons/uv-unwrap.opscene")).unwrap();
         let mut picture = mask("uv-unwrap", 1);
-        for (index, pixel) in picture.rgba8.chunks_exact_mut(4).enumerate() {
+        for (index, pixel) in picture.rgba8.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             pixel.copy_from_slice(&[200, 200, 200, (index % 256) as u8]);
         }
         apply(&scene, &mut picture, 1, Contour::Inside).unwrap();
-        assert!(picture.rgba8.chunks_exact(4).any(|p| p[0] < 200));
-        for (index, pixel) in picture.rgba8.chunks_exact(4).enumerate() {
+        assert!(picture.rgba8.as_chunks::<4>().0.iter().any(|p| p[0] < 200));
+        for (index, pixel) in picture.rgba8.as_chunks::<4>().0.iter().enumerate() {
             assert_eq!(pixel[3], (index % 256) as u8);
         }
     }
