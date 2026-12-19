@@ -272,6 +272,23 @@ available for saved forms. Bridge, Patch Curves and Paste reuse their
 existing artwork. Keep existing mesh lines when present. On adjoining
 cube faces, two 0.425 px Ink strips make a 0.85 px edge at 32 px.
 
+## Setup toolbox
+
+[Approved Setup contact sheet](setup-contact-sheet.png) · UIC-22, UIC-23
+
+The 21 Setup icons listed in `satin-studios.txt` use dedicated scenes so
+the other toolboxes and the Items list keep their own artwork. Ink geometry
+behind each subject gives a 0.85 px charcoal border at 32 px. The compact
+scenes in `icons/16/` leave extra room at the edges. Both themes use the
+same renders. The contact sheet compares the first proposal on the left
+with the approved bordered version on the right.
+
+To render just these icons, run
+
+```sh
+scripts/render-icons.sh --install --samples 512 $(awk '/^setup-/ {print "tools/icon-studio/icons/" $1 ".opscene"}' tools/icon-studio/satin-studios.txt)
+```
+
 ## Not done yet
 
 - In the app: the icons listed in
