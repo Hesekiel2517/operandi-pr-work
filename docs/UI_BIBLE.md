@@ -155,6 +155,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
 - **UIC-25** Pop-up buttons (a button with a list or panel behind it) carry
   a small triangle in their lower-right corner. Right-click, or press and
   hold, opens the list. A quick plain click runs the button itself [OP][Q].
+  The press that opened the list by holding can keep going: slide onto an
+  option and let go to pick it; letting go anywhere else picks nothing. A
+  press that moves before the list opens is a drag (e.g. scrolling the
+  tool list), never a hold [OP, Jason 2026-12-19].
   Viewport-header buttons for view type and shading open their choices on
   right-click. [ref]
 - **UIC-26** A preference sets pop-up transparency as a percentage, applied

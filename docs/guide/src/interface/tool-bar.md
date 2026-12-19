@@ -51,8 +51,12 @@ name. You can change how the buttons look in **Compact** and in
 
 Stacked buttons (the ones with a small corner mark) work the same in every
 mode: click to use the tool shown, hold the button or right-click it to
-pick another one, which then shows on the button. Their list closes as
-soon as the pointer leaves both the button and the list.
+pick another one, which then shows on the button. You can also do it in
+one go: hold the button until its list opens, keep holding, slide onto
+the tool you want and let go. Letting go anywhere else picks nothing. If
+you start moving before the list opens, you scroll the tool list instead.
+Their list closes as soon as the pointer leaves both the button and the
+list.
 
 The thin, darker bar down the tool bar's right edge, beside the tabs and
 **Tool Properties**, is the tool bar's grip: it lightens under the
