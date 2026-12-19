@@ -84,6 +84,14 @@ pub fn zoom_factor() -> f32 {
     ZOOM.with(std::cell::Cell::get)
 }
 
+/// The values the retired Rendered Icon Outline preference saved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+enum RetiredIconOutline {
+    Automatic,
+    Dark,
+    Light,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UiPreferences {
@@ -100,10 +108,11 @@ pub struct UiPreferences {
     /// bar and their limits under them (controls/range_labels.rs; an approved
     /// change to UIC-90). Off by default, which keeps every row as before.
     pub slider_min_max_labels: bool,
-    /// Rendered Icon Outline (Display > Colors): which rendered icon set
-    /// the interface uses (rendered_icons.rs). Stored with the UI page's
-    /// values; the Colors page shows and resets it.
-    pub rendered_icon_outline: crate::rendered_icons::OutlineChoice,
+    /// Retired Rendered Icon Outline (Jason, 2026-12-19: everyone gets the
+    /// charcoal outline; the set follows the Panel colour). Still read so
+    /// older files load (the struct denies unknown fields); never written.
+    #[serde(skip_serializing)]
+    rendered_icon_outline: RetiredIconOutline,
     /// Interface Scale, percent of the system scale ([`INTERFACE_SCALES`]).
     pub interface_scale: u16,
     /// Tool Tab Hide Delay, ms (TMB-32): how long the tool tabs stay after
@@ -119,6 +128,11 @@ pub struct UiPreferences {
     /// Button Stack Hold Time, ms (TMB-32): how long a press is held on a
     /// stacked button before its list opens.
     pub stack_hold_ms: u16,
+    /// Tool Bar Scroll Bars: the tool bar's tool lists show a scroll bar
+    /// (toolbar_scroll_bars.rs). Off by default (Jason, 2026-12-19: the
+    /// wheel, drag, flick and arrows are the design; the bar is for those
+    /// who ask for one).
+    pub toolbar_scroll_bars: bool,
     /// Where Compact's Tool Properties popover was left and its size, in
     /// points: x, y, width, height (Jason, 2026-11-28). Not on the page.
     pub tool_properties_popover: Option<[i32; 4]>,
@@ -162,13 +176,14 @@ impl Default for UiPreferences {
             icon_size: IconSize::Normal,
             original_compatible: false,
             slider_min_max_labels: false,
-            rendered_icon_outline: Default::default(),
+            rendered_icon_outline: RetiredIconOutline::Automatic,
             interface_scale: 100,
             tool_tab_hide_ms: 350,
             // Jason, 2026-11-29: auto-hide is off by default.
             tool_tabs_pinned: true,
             compact_tooltip_ms: 250,
             stack_hold_ms: 350,
+            toolbar_scroll_bars: false,
             tool_properties_popover: None,
             graph_lasso: false,
             graph_compact: true,
@@ -187,7 +202,7 @@ impl UiPreferences {
         crate::toolbox::set_icon_scale(self.icon_size.scale());
         crate::original_compatible::set_on(self.original_compatible);
         crate::form::range_labels::set_on(self.slider_min_max_labels);
-        crate::rendered_icons::set_choice(self.rendered_icon_outline);
+        crate::window_layout::toolbar_scroll_bars::set_on(self.toolbar_scroll_bars);
         ZOOM.with(|z| z.set(f32::from(self.interface_scale) / 100.));
         crate::toolbar_mode::set_timing(crate::toolbar_mode::Timing {
             tooltip: f32::from(self.compact_tooltip_ms) / 1000.,
@@ -289,6 +304,14 @@ impl crate::Operandi {
                 Unit::Suffix(" ms"),
                 50..=2000,
                 "How long to hold a stacked button before its list opens",
+            );
+            rows::check_d(
+                ui,
+                "Tool Bar Scroll Bars",
+                &mut p.toolbar_scroll_bars,
+                d.toolbar_scroll_bars,
+                "Show a scroll bar beside the tool bar's tools when they don't all \
+                 fit. Without it, scroll with the wheel, a drag or the arrows",
             );
             rows::check_d(
                 ui,
@@ -403,5 +426,20 @@ mod tests {
         // Older files without the field load at 100%.
         let old: UiPreferences = serde_json::from_str(r#"{"version":1}"#).unwrap();
         assert_eq!(old.interface_scale, 100);
+    }
+
+    /// Files saved while Rendered Icon Outline was a preference still
+    /// load, and the retired value is never written again.
+    #[test]
+    fn retired_icon_outline_still_loads_and_is_not_saved() {
+        for value in ["Automatic", "Dark", "Light"] {
+            let json = format!(
+                r#"{{"version":1,"popup_transparency":40,"rendered_icon_outline":"{value}"}}"#
+            );
+            let old: UiPreferences = serde_json::from_str(&json).unwrap();
+            assert_eq!(old.popup_transparency, 40);
+            let saved = serde_json::to_string(&old).unwrap();
+            assert!(!saved.contains("rendered_icon_outline"), "{saved}");
+        }
     }
 }

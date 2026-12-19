@@ -500,6 +500,10 @@ impl AppPaths {
     pub fn dialog_values(&self) -> PathBuf {
         self.data_root.join(crate::form::MEMORY_FILE)
     }
+    /// The user's own tool presets (tool_presets_panel.rs, #1409).
+    pub fn tool_presets(&self) -> PathBuf {
+        self.data_root.join("tool-presets.toml")
+    }
     /// What every tool finished with (tool_memory_sync.rs, TLM-02).
     pub fn tool_memory(&self) -> PathBuf {
         self.data_root.join("tool-memory.json")

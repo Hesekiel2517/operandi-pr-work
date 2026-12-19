@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1562 of them: 1126 script commands (dotted names such as `poly.flip`) and 436 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1565 of them: 1129 script commands (dotted names such as `poly.flip`) and 436 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -1552,6 +1552,9 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.pbview.thumbnailSize size:number` | The Preset Browser's thumbnail size in points (48 to 192). Needs the window. | `operandi.pbview.thumbnailSize` |
 | `operandi.project.loadPreset preset:layout\|viewportDisplay\|inputMap` | Loads the project's copy of preset: (layout, viewportDisplay or inputMap); it becomes your own setting. Needs the window. | `operandi.project.loadPreset preset:layout` |
 | `operandi.project.savePreset preset:layout\|viewportDisplay\|inputMap` | Saves your preset: (layout, viewportDisplay or inputMap) into the project for others. Needs the window. | `operandi.project.savePreset preset:inputMap` |
+| `operandi.toolPreset.delete preset:text` | Deletes user tool preset preset: (factory presets can't be deleted). Needs the window. | `operandi.toolPreset.delete preset:user.magnet` |
+| `operandi.toolPreset.duplicate preset:text` | Makes an editable user copy of tool preset preset: (factory presets are read only) and selects it in the Tool Presets panel. Needs the window. | `operandi.toolPreset.duplicate preset:xfrm.magnet` |
+| `operandi.toolPreset.save preset:text row:json` | Replaces user tool preset preset: with row: (the whole preset as JSON, in the factory table's keys: id, label, layers, actor ...). Refused, unchanged, when the row doesn't read or its names are taken. Needs the window. | `operandi.toolPreset.save preset:user.magnet row:{"id":"user.magnet","label":"My Soft Move","actor":{"tool":"Move"}}` |
 | `pbview.basePathAdd path:path [basePathKey:text] [set:text]` | Adds a folder as a Preset Browser root; basePathKey: is its label. Needs the window. | `pbview.basePathAdd` |
 | `pbview.basePathRemove [path:path] [basePathKey:text]` | Takes a root out of the Preset Browser; its files stay on disk. Needs the window. | `pbview.basePathRemove` |
 | `pbview.filterString [filter:text]` | Searches the shown folder and everything below it. Needs the window. | `pbview.filterString` |

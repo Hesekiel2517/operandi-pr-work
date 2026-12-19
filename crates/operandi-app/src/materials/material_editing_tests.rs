@@ -255,3 +255,53 @@ fn dropping_on_a_group_row_replaces_its_contents_in_one_step() {
     a.run(Command::Undo);
     assert_eq!(a.editor.scene, before);
 }
+
+/// #1743: the chosen image's preview has a row of its own under the Image
+/// field, a big square in the field column clear of the name, between the
+/// field and Browse…; double-clicking it shows the image in the Image
+/// Viewer. A layer with no image has no preview.
+#[test]
+fn image_field_preview_has_room_of_its_own() {
+    use operandi_core::shader_tree::NewLayer;
+    let (mut a, ctx) = shading_image_app();
+    let tree = &a.editor.scene.shader_tree;
+    let layer = tree
+        .nodes
+        .iter()
+        .map(|n| n.id)
+        .find(|&id| tree.layer_image(id).is_some())
+        .expect("the fixture has an Image Map with an image");
+    a.shading.selected = vec![layer];
+    crate::tests::draw(&mut a, &ctx, SIZE, vec![]);
+    crate::ui_inventory::take_rects();
+    crate::tests::draw(&mut a, &ctx, SIZE, vec![]);
+    let rects = crate::ui_inventory::take_rects();
+    let image = rects["Image"];
+    let preview = rects["Image Preview"];
+    let browse = rects["Browse…"];
+    assert!(
+        preview.top() >= image.bottom() - 0.5,
+        "under the field, not over its name: {image:?} {preview:?}"
+    );
+    assert!(browse.top() >= preview.bottom() - 0.5, "Browse… below it");
+    assert!((preview.left() - image.left()).abs() < 0.5, "field column");
+    assert!(
+        preview.height() >= 64. && (preview.width() - preview.height()).abs() < 0.5,
+        "a square big enough to read: {preview:?}"
+    );
+    assert!(!a.render.open);
+    double_click(&mut a, &ctx, preview.center());
+    assert!(a.render.open, "{}", a.status);
+
+    // A layer without an image: no preview row.
+    let empty = a.editor.scene.shader_tree.next_id;
+    a.shading_add(NewLayer::ImageMap);
+    a.choosing = None;
+    a.shading.selected = vec![empty];
+    crate::tests::draw(&mut a, &ctx, SIZE, vec![]);
+    crate::ui_inventory::take_rects();
+    crate::tests::draw(&mut a, &ctx, SIZE, vec![]);
+    let rects = crate::ui_inventory::take_rects();
+    assert!(rects.contains_key("Image"));
+    assert!(!rects.contains_key("Image Preview"));
+}

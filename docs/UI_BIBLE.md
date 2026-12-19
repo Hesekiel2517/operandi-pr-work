@@ -669,6 +669,11 @@ small header row at the top holds the preset pop-ups.
   Viewport Properties uses the toolbox's wheel and drag scrolling without
   scrollbars. In a short window, the tab strip scrolls independently of
   the settings. [Owner-approved, 2026-12-10]
+  The tool bar's tool list (and the Collapsed pop-out) has no scroll bar
+  either, unless Preferences > Defaults > UI > **Tool Bar Scroll Bars**
+  is on (off by default): then a thin bar shows beside the tools when they
+  overflow, with room of its own so nothing sits under it; Compact and the
+  pop-out widen by that room. [the maintainer, 2026-12-19]
 - **UIC-103** Header row at the top of the content, right-aligned: three
   small text pop-ups, each a word plus ▾: **Presets**, **One Tab**,
   **All Tabs**. [ref] They hold **presets** for the panel's values
