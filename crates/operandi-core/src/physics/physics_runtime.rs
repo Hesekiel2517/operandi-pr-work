@@ -1125,7 +1125,8 @@ pub struct SimulateJob {
     smoke_origins: BTreeMap<u64, DVec3>,
 }
 
-/// How far a job has come.
+/// How far a job has come: how many of the frames up to its targets are
+/// simulated now. A setup changed under the run takes `done` back.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct JobProgress {
     pub done: u32,
@@ -1135,13 +1136,16 @@ pub struct JobProgress {
 impl SimulateJob {
     /// How many frames it has to step at most.
     pub fn total(&self) -> u32 {
-        let state = self.runtime.lock();
+        self.total_in(&self.runtime.lock())
+    }
+
+    fn total_in(&self, state: &State) -> u32 {
         self.targets
             .iter()
             .filter_map(|(id, end)| {
                 let run = state.runs.get(id)?;
                 let s = &run.sim.setup().settings;
-                Some((end - s.frame_start).max(0) as u32)
+                Some((end.min(&s.frame_end) - s.frame_start).max(0) as u32)
             })
             .sum()
     }
@@ -1149,79 +1153,112 @@ impl SimulateJob {
     /// Steps every solver to its target, frame by frame and, within a
     /// frame, solver by solver in the scene's order; checks `cancel`
     /// between frames. A cancelled run keeps every frame it finished.
+    ///
+    /// Each turn steps the earliest frame that isn't simulated, with the
+    /// runtime locked for that frame alone. So a setup changed under a
+    /// long run starts again at its first stale frame, the window reads
+    /// the cache between any two frames, and `cancel` stops it there too.
     pub fn run(&self, cancel: &AtomicBool, mut progress: impl FnMut(JobProgress)) -> Result<()> {
-        let total = self.total();
-        let mut done = 0;
-        let starts: Vec<Option<i32>> = {
-            let state = self.runtime.lock();
-            self.targets
-                .iter()
-                .map(|(id, _)| {
-                    state
-                        .runs
-                        .get(id)
-                        .map(|r| r.sim.setup().settings.frame_start)
-                })
-                .collect()
-        };
-        let Some(first) = starts.iter().flatten().min().map(|s| s + 1) else {
-            return Ok(());
-        };
-        let last = self
-            .targets
-            .iter()
-            .map(|&(_, end)| end)
-            .max()
-            .unwrap_or(first);
-        for frame in first..=last {
-            if cancel.load(Ordering::Relaxed) {
-                return Ok(());
-            }
-            let mut stepped = 0;
-            let mut smoke = Vec::new();
+        while !cancel.load(Ordering::Relaxed) {
             self.runtime.let_window_read();
-            {
-                let mut state = self.runtime.lock();
-                for (&(solver, end), start) in self.targets.iter().zip(&starts) {
-                    if start.is_none_or(|s| frame <= s) || frame > end {
-                        continue;
-                    }
-                    let Some(run) = state.runs.get_mut(&solver) else {
-                        continue;
-                    };
-                    // The setup may have changed under a long run; it then
-                    // carries on with the new one.
-                    if frame > run.sim.setup().settings.frame_end {
-                        continue;
-                    }
-                    run.sim
-                        .advance_to(frame, &AtomicBool::new(false), |_| {})
-                        .map_err(|e| e.to_string())?;
-                    stepped += 1;
-                    if let Some(view) = run.sim.frame(frame) {
-                        let hash = run.sim.setup_hash();
-                        smoke.extend(view.state.smokes.iter().map(|f| (hash, f.clone())));
-                    }
-                }
-            }
+            let Some(stepped) = self.step_next(cancel)? else {
+                break;
+            };
             // Written with the state free, so the window keeps drawing.
-            for (hash, f) in smoke {
-                let domain = f.smoke.0;
-                let Some(&origin) = self.smoke_origins.get(&domain) else {
-                    continue;
-                };
-                let folder = crate::physics_smoke_output::runtime_folder(hash, domain);
-                let path = crate::physics_smoke_output::frame_file(&folder, "smoke", frame);
-                if !path.exists() {
-                    let _ = crate::physics_smoke_output::write_frame(&f, origin, &path);
-                }
-            }
-            if stepped > 0 {
-                self.runtime.bump();
-                done += stepped;
-                progress(JobProgress { done, total });
-            }
+            self.write_smoke(stepped.frame, stepped.smoke);
+            self.runtime.bump();
+            progress(stepped.progress);
         }
+        // Whatever a cancelled turn left behind is read once more.
+        self.runtime.bump();
         Ok(())
     }
+
+    /// Steps the earliest frame any solver still misses (in every solver
+    /// that misses it). `None` when all have reached their target, or
+    /// `cancel` stopped a solver on its way there.
+    fn step_next(&self, cancel: &AtomicBool) -> Result<Option<SteppedFrame>> {
+        let mut state = self.runtime.lock();
+        let next = |run: &SolverRun, end: i32| {
+            let s = &run.sim.setup().settings;
+            let valid =
+                |f: &i32| (run.sim.frame(*f)).is_some_and(|v| v.status == FrameStatus::Valid);
+            // The setup may have changed under a long run: its range now.
+            (s.frame_start + 1..=end.min(s.frame_end)).find(|f| !valid(f))
+        };
+        let pending = |state: &State| -> Vec<(u64, i32)> {
+            let runs = self.targets.iter();
+            runs.filter_map(|&(id, end)| Some((id, next(state.runs.get(&id)?, end)?)))
+                .collect()
+        };
+        let waiting = pending(&state);
+        let Some(frame) = waiting.iter().map(|&(_, f)| f).min() else {
+            return Ok(None);
+        };
+        let mut smoke = Vec::new();
+        for &(solver, _) in waiting.iter().filter(|&&(_, f)| f == frame) {
+            let Some(run) = state.runs.get_mut(&solver) else {
+                continue;
+            };
+            let done = (run.sim.advance_to(frame, cancel, |_| {})).map_err(|e| e.to_string())?;
+            if done.outcome == op::Outcome::Cancelled {
+                return Ok(None);
+            }
+            let Some(view) = run
+                .sim
+                .frame(frame)
+                .filter(|v| v.status == FrameStatus::Valid)
+            else {
+                return Err(format!("Frame {frame} could not be simulated"));
+            };
+            let hash = run.sim.setup_hash();
+            smoke.extend(view.state.smokes.iter().map(|f| (hash, f.clone())));
+        }
+        let left: u32 = self.frames_left(&state);
+        let total = self.total_in(&state);
+        Ok(Some(SteppedFrame {
+            frame,
+            smoke,
+            progress: JobProgress {
+                done: total.saturating_sub(left),
+                total,
+            },
+        }))
+    }
+
+    /// How many frames up to the targets aren't simulated in `state`.
+    fn frames_left(&self, state: &State) -> u32 {
+        let left = |&(id, end): &(u64, i32)| {
+            let run = state.runs.get(&id)?;
+            let s = &run.sim.setup().settings;
+            let frames = s.frame_start + 1..=end.min(s.frame_end);
+            let valid =
+                |f: &i32| (run.sim.frame(*f)).is_some_and(|v| v.status == FrameStatus::Valid);
+            Some(frames.filter(|f| !valid(f)).count() as u32)
+        };
+        self.targets.iter().filter_map(left).sum()
+    }
+
+    /// The `.vdb` file of each smoke frame just stepped, for the viewport.
+    fn write_smoke(&self, frame: i32, smoke: Vec<(u64, op::SmokeFrame)>) {
+        for (hash, f) in smoke {
+            let domain = f.smoke.0;
+            let Some(&origin) = self.smoke_origins.get(&domain) else {
+                continue;
+            };
+            let folder = crate::physics_smoke_output::runtime_folder(hash, domain);
+            let path = crate::physics_smoke_output::frame_file(&folder, "smoke", frame);
+            if !path.exists() {
+                let _ = crate::physics_smoke_output::write_frame(&f, origin, &path);
+            }
+        }
+    }
+}
+
+/// One turn of `SimulateJob::run`.
+struct SteppedFrame {
+    frame: i32,
+    /// The smoke it stepped, each with its run's setup hash.
+    smoke: Vec<(u64, op::SmokeFrame)>,
+    progress: JobProgress,
 }
