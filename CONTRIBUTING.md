@@ -165,6 +165,12 @@ Signed-off-by: Your Name <you@example.com>
 `git commit -s` adds it for you. A check on every pull request makes sure
 each commit has one.
 
+Use a real email address for your commits: your own, or your GitHub
+noreply address (`12345+name@users.noreply.github.com`, shown in your
+GitHub email settings). GitHub credits each commit to whichever account has
+that email, so a made-up address such as `x@x` credits a stranger. A second
+check refuses commits with placeholder emails.
+
 By signing off, you certify the
 [Developer Certificate of Origin 1.1](https://developercertificate.org).
 You also confirm two things:
