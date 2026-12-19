@@ -5,8 +5,10 @@ use operandi_core::Scene;
 use std::collections::BTreeMap;
 use tiny_skia::{BlendMode, FillRule, LineCap, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
-const WIDTH: f32 = 0.5;
-const OPACITY: f32 = 0.6;
+// UV outlines scale with the subject. Create keeps its fixed logical line weight.
+const UV_WIDTH_AT_32: f32 = 0.85;
+const CREATE_WIDTH: f32 = 0.5;
+const CREATE_OPACITY: f32 = 0.6;
 const CHARCOAL: [u8; 3] = [34, 43, 53];
 const SAMPLES: u32 = 16;
 const CREASE_COS: f64 = 0.5; // 60 degrees, above the bevel angle.
@@ -19,13 +21,22 @@ fn uv_diagram(slug: &str) -> bool {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Contour {
-    Inside,
-    Centered,
+    Uv,
+    Create,
+}
+
+impl Contour {
+    fn style(self, px: u32, scale: u32) -> (f32, f32) {
+        match self {
+            Self::Uv => (UV_WIDTH_AT_32 * px as f32 / 32., 1.),
+            Self::Create => (CREATE_WIDTH * scale as f32, CREATE_OPACITY),
+        }
+    }
 }
 
 pub fn contour(slug: &str) -> Option<Contour> {
     if uv_diagram(slug) {
-        return Some(Contour::Inside);
+        return Some(Contour::Uv);
     }
     matches!(
         slug,
@@ -41,7 +52,7 @@ pub fn contour(slug: &str) -> Option<Contour> {
             | "quick-align"
             | "ruler"
     )
-    .then_some(Contour::Centered)
+    .then_some(Contour::Create)
 }
 
 #[derive(Default)]
@@ -149,8 +160,9 @@ pub fn apply(
         anti_alias: false,
         ..Default::default()
     };
+    let (width, opacity) = contour.style(picture.px, scale);
     let stroke = Stroke {
-        width: WIDTH * scale as f32 / picture.px as f32,
+        width: width / picture.px as f32,
         line_cap: LineCap::Round,
         ..Default::default()
     };
@@ -176,17 +188,7 @@ pub fn apply(
         if sum == 0 {
             continue;
         }
-        let alpha = OPACITY * sum as f32 / (255. * (SAMPLES * SAMPLES) as f32);
-        // UV diagrams keep the Cycles silhouette, including gaps between islands.
-        if contour == Contour::Inside {
-            if p[3] != 0 {
-                for (channel, line) in p.iter_mut().zip(CHARCOAL) {
-                    *channel = (f32::from(*channel) * (1. - alpha) + f32::from(line) * alpha)
-                        .round() as u8;
-                }
-            }
-            continue;
-        }
+        let alpha = opacity * sum as f32 / (255. * (SAMPLES * SAMPLES) as f32);
         let base = (1. - alpha) * f32::from(p[3]) / 255.;
         for (channel, line) in p.iter_mut().zip(CHARCOAL) {
             *channel = ((f32::from(*channel) * base + f32::from(line) * alpha) / (base + alpha))
@@ -213,28 +215,23 @@ mod tests {
             outline: Outline::None,
             rgba8: vec![0; (px * px * 4) as usize],
         };
-        apply(&scene, &mut picture, scale, Contour::Centered).unwrap();
+        apply(&scene, &mut picture, scale, contour(name).unwrap()).unwrap();
         picture
     }
 
     #[test]
-    fn uv_contours_darken_art_without_extending_it() {
-        assert_eq!(contour("uv-unwrap"), Some(Contour::Inside));
-        assert!(uv_diagram("tree-uv-map"));
-        assert!(!uv_diagram("move-tool"));
-        let folder =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/icon-studio");
-        let scene =
-            operandi_core::persistence::load(&folder.join("icons/uv-unwrap.opscene")).unwrap();
-        let mut picture = mask("uv-unwrap", 1);
-        for (index, pixel) in picture.rgba8.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            pixel.copy_from_slice(&[200, 200, 200, (index % 256) as u8]);
-        }
-        apply(&scene, &mut picture, 1, Contour::Inside).unwrap();
-        assert!(picture.rgba8.as_chunks::<4>().0.iter().any(|p| p[0] < 200));
-        for (index, pixel) in picture.rgba8.as_chunks::<4>().0.iter().enumerate() {
-            assert_eq!(pixel[3], (index % 256) as u8);
-        }
+    fn uv_contours_scale_with_physical_size() {
+        let uv = contour("uv-unwrap").unwrap();
+        assert_eq!(contour("tree-uv-map"), Some(uv));
+        assert_eq!(contour("move-tool"), None);
+        assert_eq!(uv.style(16, 1), (0.425, 1.));
+        assert_eq!(uv.style(32, 1), (0.85, 1.));
+        assert_eq!(uv.style(32, 2), uv.style(32, 1));
+        assert_eq!(uv.style(64, 2), (1.7, 1.));
+        let picture = mask("uv-unwrap", 2);
+        let pixels = picture.rgba8.as_chunks::<4>().0;
+        assert!(pixels.iter().any(|p| p[..3] == CHARCOAL && p[3] == 255));
+        assert_eq!(pixels[0][3], 0);
     }
 
     #[test]

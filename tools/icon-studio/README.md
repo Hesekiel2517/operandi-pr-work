@@ -284,8 +284,9 @@ the square frame keeps transparent corners when scaled down.
 
 Use silver for existing islands, gold for selected components and seams,
 ice for new UVs and ivory for control marks. The studio draws charcoal
-contours and sharp folds at 0.5 logical px and 60% opacity inside the
-rendered silhouette. Keep the automatic exterior outline off in both themes.
+contours and sharp folds in `#222B35` at 0.85 px for a 32 px image.
+The stroke scales with the image, from 0.425 px at 16 px to 1.7 px at
+64 px. Both themes use the same artwork without a second outline.
 
 ```sh
 scripts/render-icons.sh --install --samples 512 $(awk '{print "tools/icon-studio/icons/" $1 ".opscene"}' tools/icon-studio/uv-studios.txt)
