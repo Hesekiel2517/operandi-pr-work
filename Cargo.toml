@@ -59,6 +59,23 @@ opt-level = 3
 [profile.dev.package.faer]
 opt-level = 3
 
+# The physics tests (liquid, sand and rigid bodies stepping for many
+# frames) took 703 s unoptimised on 4 cores and pushed the Linux CI job
+# past its hour. With the solver crate lightly optimised and Rapier's
+# geometry crates fully, they take 324 s (2026-12-19). Checks such as
+# debug assertions and overflow checks stay on.
+[profile.dev.package.operandi-physics]
+opt-level = 1
+
+[profile.dev.package.rapier3d]
+opt-level = 3
+
+[profile.dev.package.parry3d]
+opt-level = 3
+
+[profile.dev.package.nalgebra]
+opt-level = 3
+
 # QA builds for Jason (scripts/bundle-dev.sh): fully optimised like release,
 # but incremental and split into many small pieces, so after a small change
 # only the changed pieces recompile. The code can run a little slower than a
