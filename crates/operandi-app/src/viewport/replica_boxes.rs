@@ -101,6 +101,10 @@ impl ReplicaBoxes {
                         for (bounds, matrix) in &p.boxes {
                             super::box_strokes(Some(*bounds), *matrix, c, &mut strokes);
                         }
+                        // Boxes fade by their size on screen (wire_crowd.rs).
+                        for stroke in &mut strokes {
+                            stroke.crowded = true;
+                        }
                         let strokes = Arc::new(strokes);
                         self.built
                             .insert((rep, color, chunk), (key, strokes.clone()));
