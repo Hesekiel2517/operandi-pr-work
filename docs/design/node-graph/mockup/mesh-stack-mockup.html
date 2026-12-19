@@ -15,21 +15,19 @@
 body{margin:0;background:#1b1c1f;color:#e4e5e8;font:13px Inter,system-ui,sans-serif;overflow:hidden}
 button{font:inherit;color:inherit}
 .app{display:flex;flex-direction:column;height:100vh}
-.menubar{display:flex;align-items:center;gap:2px;padding:3px 8px;background:#2b2c31;border-bottom:1px solid #3b3d43;position:relative;z-index:30;user-select:none}
-.mbw{position:relative}
-.mb{padding:4px 10px;border-radius:5px;color:#d6d7db;cursor:default}
-.mb:hover,.mb.on{background:#3a3c42;color:#fff}
-.dd{position:absolute;left:0;top:100%;margin-top:3px;min-width:270px;background:#2b2c31;border:1px solid #4a4d55;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.55);padding:5px 0;z-index:40}
-.dd .dh{padding:7px 12px 2px;font-size:10px;color:#8a8c93;text-transform:uppercase;letter-spacing:.5px}
-.dd .it{display:flex;align-items:center;gap:6px;padding:4px 12px 4px 6px;white-space:nowrap;cursor:default}
-.dd .it:hover{background:#3a3020;color:#ffd39a}
-.dd .it .ck{width:16px;text-align:center;color:#f2a33a}
-.dd .it .sc{margin-left:auto;padding-left:22px;color:#7d7f86;font-size:11px}
-.dd .it.off{color:#62656c}.dd .it.off:hover{background:transparent;color:#62656c}
-.dd .sep{height:1px;background:#3b3d43;margin:5px 0}
-.mbr{margin-left:auto;display:flex;align-items:center;gap:8px}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 10px;background:#2b2c31;border-bottom:1px solid #3b3d43;user-select:none}
+.tg{display:flex;align-items:center;gap:6px;padding-right:10px;border-right:1px solid #3b3d43}
+.seg{display:flex;align-items:center;gap:5px}
+.seg .sl{font-size:11px;color:#9a9ca3;white-space:nowrap}
+.sw2{display:flex;background:#22242a;border:1px solid #3b3d43;border-radius:7px;padding:2px}
+.so{padding:4px 9px;border-radius:5px;color:#c9cbd0;cursor:pointer;white-space:nowrap}
+.so:hover{background:#34363c}.so.on{background:#4a4d55;color:#fff}
+.ib{display:flex;align-items:center;gap:6px;height:28px;min-width:28px;justify-content:center;padding:0 5px;border:1px solid #474a52;border-radius:7px;color:#c9cbd0;cursor:pointer}
+.ib:hover{background:#34363c}.ib.on{border-color:#f2a33a;color:#f2c27a;background:#3a3020}
+.ib.off{opacity:.35;cursor:default}.ib.off:hover{background:transparent}
+.ib .il{font-size:12px;padding-right:3px}
+.toolbar select{font:inherit;color:#e4e5e8;background:#22242a;border:1px solid #474a52;border-radius:6px;padding:3px 4px}
 .zoom{padding:3px 8px;border:1px solid #474a52;border-radius:6px;color:#c9cbd0;cursor:pointer;font-variant-numeric:tabular-nums;min-width:54px;text-align:center}
-.chip{font-size:11px;color:#8a8c93}
 .crumbbar{display:flex;align-items:center;gap:12px;padding:4px 12px;background:#2f3036;border-bottom:1px solid #3b3d43;min-height:28px}
 .crumb{font-weight:600;white-space:nowrap}.crumb span{color:#9a9ca3;font-weight:400}
 .tabs{display:flex;gap:2px;align-items:flex-end;padding:0 8px;background:#26272b;border-bottom:1px solid #3b3d43;height:32px}
@@ -108,7 +106,7 @@ kbd{font:11px ui-monospace,monospace;padding:0 4px;border:1px solid #4a4d55;bord
 </head>
 <body>
 <div class="app">
-  <div class="menubar" id="menubar"></div>
+  <div class="toolbar" id="toolbar"></div>
   <div class="tabs" id="tabs"></div>
   <div class="crumbbar">
     <div class="crumb" id="crumb"></div>
@@ -347,7 +345,7 @@ function h(tag, attrs, ...kids) {
 function render() {
   const t = S.tabs.find((t) => t.id === S.active);
   $('crumb').innerHTML = t.mesh ? '<span>Scene ›</span> ' + meshName(t.mesh) + ' Stack' : '<span>Scene › Rig ›</span> ' + t.label.replace('Rig · ', '');
-  renderMenubar(); renderTabs(); renderItems(); renderStage(); renderSide();
+  renderToolbar(); renderTabs(); renderItems(); renderStage(); renderSide();
   $('cmd').textContent = ui.cmd ? '› ' + ui.cmd : '';
   $('msg').textContent = ui.msg; $('msg').className = 'msg' + (ui.err ? ' err' : '');
 }
@@ -810,8 +808,6 @@ window.addEventListener('keydown', (e) => {
 $('sw-list').addEventListener('click', () => { S.side = 'list'; render(); });
 $('sw-notes').addEventListener('click', () => { S.side = 'notes'; render(); });
 
-// ---------- Menu bar: the workspace's display controls, for every domain (S10) ----------
-const MENUS = ['Edit', 'View', 'Layout', 'Select'];
 function levelText() {
   if (S.active === 'rig-ws') return 'level:rig page:rig/Workspace';
   if (S.active === 'rig-meshes') return 'level:rig page:rig/Meshes';
@@ -826,73 +822,67 @@ function dispState() {
   const g = gr(), P = S.prefs;
   return { orient: g.orient || 'dom', domainOrient: P.domOrient[domOf()], display: g.display, sides: P.sides, dots: P.dots, selMode: P.selMode, mini: P.mini, values: !!g.values, portLinks: P.portLinks, safe: P.safe, zoom: g.view.z, canUndo: undo.length > 0, canRedo: redo.length > 0 };
 }
-function menuItems(name) {
-  const D = dispState(), dom = domOf(), F = S.active === 'rig-ws', stack = !!cur();
-  const r = (label, on, key, value, sc, why) => ({ label, check: on ? '●' : '', key, value, sc, why });
-  const c = (label, on, key, sc, why) => ({ label, check: on ? '✓' : '', key, value: !on, sc, why });
-  const a = (label, key, sc, why) => ({ label, key, sc, why });
-  const sep = { sep: true }, hd = (t) => ({ head: t });
-  const H = (o) => o === 'h' ? 'horizontal' : 'vertical';
-  if (name === 'Edit') return [
-    a('Undo', 'undo', '⌘Z', D.canUndo ? '' : 'Nothing to undo'), a('Redo', 'redo', '⇧⌘Z', D.canRedo ? '' : 'Nothing to redo'), sep,
-    a('Delete', 'delete', '⌫', F ? 'In this tab, use the key on the canvas' : !stack ? 'Nothing to delete on this page' : S.selected.length ? '' : 'Nothing selected'),
-  ];
-  if (name === 'View') return [
-    hd('Orientation · this graph'),
-    r('Horizontal', D.orient === 'h', 'orient', 'h'), r('Vertical', D.orient === 'v', 'orient', 'v'),
-    r(dom + ' default (' + H(D.domainOrient) + ')', D.orient === 'dom', 'orient', 'dom'),
-    hd(dom + ' default · preference'),
-    r('Horizontal', D.domainOrient === 'h', 'domainOrient', 'h'), r('Vertical', D.domainOrient === 'v', 'domainOrient', 'v'),
-    sep, hd('Nodes · this graph'),
-    r('Compact', D.display === 'compact', 'display', 'compact'), r('Expanded', D.display === 'expanded', 'display', 'expanded'),
-    hd('Port sides · compact nodes'),
-    r('Free', D.sides === 'free', 'sides', 'free'), r('Fixed', D.sides === 'fixed', 'sides', 'fixed'),
-    hd('Port dots'),
-    r('By type', D.dots === 'type', 'dots', 'type'), r('By direction', D.dots === 'dir', 'dots', 'dir'),
-    sep,
-    c('Show values', D.values, 'values'), c('Nodegraph port links', D.portLinks, 'portLinks'), c('Minimap', D.mini, 'mini'),
-    sep,
-    a('Zoom to 100%', 'zoomReset'), a('Frame all', 'frameAll', 'F', F ? 'In this tab, use the zoom button' : ''), a('Frame selected', 'frameSel', 'F', F ? 'In this tab, use the zoom button' : S.selected.length ? '' : 'Nothing selected'),
-    sep, c('Follow selection', S.follow, 'follow'),
-  ];
-  if (name === 'Layout') return [
-    a(S.selected.length > 1 ? 'Arrange selected' : 'Arrange', 'arrange'),
-    hd('Arrange safe zone · preference'),
-    ...[12, 16, 24, 32, 48].map((v) => r(v + ' units', D.safe === v, 'safe', v)),
-    sep, a('Pin / unpin selected', 'pin', '', F ? '' : !stack ? 'Pin stack nodes in their tab' : S.selected.length ? '' : 'Nothing selected'),
-  ];
-  return [
-    hd('Left-drag on empty space'),
-    r('Box', D.selMode === 'box', 'selMode', 'box'), r('Lasso', D.selMode === 'lasso', 'selMode', 'lasso'),
-    sep, a('Select all', 'selectAll', '⌘A', stack ? '' : 'Select all works on stack pages here'), a('Deselect', 'deselect', '', stack ? '' : 'Nothing to deselect'),
-  ];
+// ---------- Toolbar: the workspace's display controls, for every domain (S10) ----------
+// Icons are labelled placeholders (UIC: real icons come from the icon studio).
+const ICON = {
+  undo: '<path d="M5 7H11a4 4 0 0 1 0 8H8" /><path d="M8 4L5 7l3 3" />',
+  redo: '<path d="M15 7H9a4 4 0 0 0 0 8h3" /><path d="M12 4l3 3-3 3" />',
+  values: '<rect x="3" y="6" width="14" height="8" rx="4" /><path d="M7 10h6" />',
+  links: '<circle cx="5" cy="10" r="2" /><circle cx="15" cy="10" r="2" /><path d="M7 10h6" stroke-dasharray="2 2" />',
+  mini: '<rect x="3" y="4" width="14" height="12" rx="2" /><rect x="10" y="10" width="5" height="4" />',
+  arrange: '<rect x="2" y="8" width="4" height="4" /><rect x="8" y="8" width="4" height="4" /><rect x="14" y="8" width="4" height="4" /><path d="M6 10h2M12 10h2" />',
+  pin: '<rect x="4" y="4" width="12" height="12" rx="2" stroke-dasharray="2 2" /><rect x="7" y="7" width="6" height="6" rx="1" />',
+  frameAll: '<path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" />',
+  frameSel: '<path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" /><rect x="7" y="7" width="6" height="6" />',
+  follow: '<path d="M10 3v5M6 8h8l-1 4H7z" /><path d="M10 12v5" />',
+};
+function icon(name) { return '<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + ICON[name] + '</svg>'; }
+function tbSeg(label, title, opts, cur, key) {
+  const box = h('div', { cls: 'seg', title });
+  if (label) box.append(h('span', { cls: 'sl' }, label));
+  const sw = h('div', { cls: 'sw2' });
+  for (const [v, text, tip] of opts) sw.append(h('div', { cls: 'so' + (cur === v ? ' on' : ''), title: tip || '', onmousedown: (e) => { e.stopPropagation(); if (cur !== v) act(key, v); } }, text));
+  box.append(sw); return box;
 }
-function renderMenubar() {
-  const bar = $('menubar'); bar.innerHTML = '';
-  for (const name of MENUS) {
-    const wrap = h('div', { cls: 'mbw' });
-    wrap.append(h('div', { cls: 'mb' + (ui.bar === name ? ' on' : ''), onmousedown: (e) => { e.stopPropagation(); ui.bar = ui.bar === name ? null : name; render(); }, onmouseenter: () => { if (ui.bar && ui.bar !== name) { ui.bar = name; render(); } } }, name));
-    if (ui.bar === name) {
-      const dd = h('div', { cls: 'dd', onmousedown: (e) => e.stopPropagation() });
-      for (const it of menuItems(name)) {
-        if (it.sep) { dd.append(h('div', { cls: 'sep' })); continue; }
-        if (it.head) { dd.append(h('div', { cls: 'dh' }, it.head)); continue; }
-        dd.append(h('div', { cls: 'it' + (it.why ? ' off' : ''), title: it.why || '', onclick: () => { if (it.why) return; ui.bar = null; act(it.key, it.value); } },
-          h('span', { cls: 'ck' }, it.check || ''), it.label, h('span', { cls: 'sc' }, it.why ? '' : it.sc || '')));
-      }
-      wrap.append(dd);
-    }
-    bar.append(wrap);
-  }
-  const D = dispState();
-  bar.append(h('div', { cls: 'mbr' },
-    h('span', { cls: 'chip' }, (D.orient === 'dom' ? domOf() + ' default · ' + (D.domainOrient === 'h' ? 'H' : 'V') : D.orient === 'h' ? 'Horizontal' : 'Vertical') + ' · ' + (D.display === 'compact' ? 'Compact' : 'Expanded')),
-    h('span', { cls: 'zoom', title: 'Zoom. Click for 100%.', onmousedown: (e) => { e.stopPropagation(); act('zoomReset'); } }, Math.round(D.zoom * 100) + '%'),
-    h('div', { cls: 'pin' + (S.follow ? ' on' : ''), title: 'Follow selection: the graph shows the stack of the mesh selected in the Items list, in its tab (opened if needed)', onmousedown: (e) => { e.stopPropagation(); act('follow', !S.follow); } }, '📌 Follow selection')));
+function tbBtn(name, title, run, on, why) {
+  const b = h('div', { cls: 'ib' + (on ? ' on' : '') + (why ? ' off' : ''), title: why ? title + ' — ' + why : title, onmousedown: (e) => { e.stopPropagation(); if (!why) run(); } });
+  b.innerHTML = icon(name); return b;
 }
-window.addEventListener('mousedown', () => { if (ui.bar) { ui.bar = null; render(); } });
+function renderToolbar() {
+  const bar = $('toolbar'); bar.innerHTML = '';
+  const D = dispState(), dom = domOf(), F = S.active === 'rig-ws', stack = !!cur(), nSel = S.selected.length;
+  const HV = (o) => o === 'h' ? 'H' : 'V';
+  const grp = () => { const g = h('div', { cls: 'tg' }); bar.append(g); return g; };
+  let g = grp();
+  g.append(tbBtn('undo', 'Undo (⌘Z)', () => act('undo'), false, D.canUndo ? '' : 'nothing to undo'), tbBtn('redo', 'Redo (⇧⌘Z)', () => act('redo'), false, D.canRedo ? '' : 'nothing to redo'));
+  g = grp();
+  g.append(tbSeg('Flow', 'Orientation of this graph (saved with it, one undo step)', [['h', '→', 'Horizontal'], ['v', '↓', 'Vertical'], ['dom', dom + ' default (' + HV(D.domainOrient) + ')', 'Follow the ' + dom + ' default']], D.orient, 'orient'));
+  g.append(tbSeg(dom + ' default', 'Default orientation for every ' + dom + ' graph (a preference)', [['h', '→', 'Horizontal'], ['v', '↓', 'Vertical']], D.domainOrient, 'domainOrient'));
+  g = grp();
+  g.append(tbSeg('Nodes', 'Node display of this graph (saved with it, one undo step)', [['compact', 'Compact'], ['expanded', 'Expanded']], D.display, 'display'));
+  g.append(tbSeg('Sides', 'Port sides of compact nodes (a preference)', [['free', 'Free'], ['fixed', 'Fixed']], D.sides, 'sides'));
+  g.append(tbSeg('Dots', 'Port dot colours (a preference)', [['type', 'Type'], ['dir', 'Direction']], D.dots, 'dots'));
+  g.append(tbSeg('Select', 'What a left-drag on empty space draws (a preference)', [['box', '▭ Box'], ['lasso', '◌ Lasso']], D.selMode, 'selMode'));
+  g = grp();
+  g.append(tbBtn('values', 'Show values beside every output', () => act('values', !D.values), D.values),
+    tbBtn('links', 'Nodegraph port links', () => act('portLinks', !D.portLinks), D.portLinks),
+    tbBtn('mini', 'Minimap', () => act('mini', !D.mini), D.mini));
+  g = grp();
+  g.append(tbBtn('arrange', nSel > 1 ? 'Arrange the selected nodes' : 'Arrange', () => act('arrange')));
+  const sel = h('select', { title: 'Arrange safe zone: the smallest gap between nodes (a preference)', 'aria-label': 'Arrange safe zone' });
+  for (const v of [12, 16, 24, 32, 48]) { const o = h('option', { value: v }, String(v)); if (v === D.safe) o.setAttribute('selected', ''); sel.append(o); }
+  sel.addEventListener('change', () => act('safe', +sel.value)); sel.addEventListener('mousedown', (e) => e.stopPropagation());
+  g.append(sel, tbBtn('pin', 'Pin / unpin the selected nodes: Arrange leaves them in place', () => act('pin'), false, F ? '' : !stack ? 'pin stack nodes in their tab' : nSel ? '' : 'nothing selected'));
+  g = grp();
+  g.append(tbBtn('frameAll', 'Frame all (F)', () => act('frameAll'), false, F ? 'use the zoom button in this tab' : ''),
+    tbBtn('frameSel', 'Frame selected (F)', () => act('frameSel'), false, F ? 'use the zoom button in this tab' : nSel ? '' : 'nothing selected'),
+    h('div', { cls: 'zoom', title: 'Zoom. Click for 100%.', onmousedown: (e) => { e.stopPropagation(); act('zoomReset'); } }, Math.round(D.zoom * 100) + '%'));
+  const fol = tbBtn('follow', 'Follow selection: the graph shows the stack of the selected mesh, in its tab (opened if needed)', () => act('follow', !S.follow), S.follow);
+  fol.append(h('span', { cls: 'il' }, 'Follow selection'));
+  bar.append(h('div', { style: 'margin-left:auto' }), fol);
+}
 
-// The commands a menu item runs (the app's own names; dot colours and port sides are still proposals).
+// The commands a toolbar control runs (the app's own names; dot colours and port sides are still proposals).
 function cmdFor(key, v) {
   const L = levelText(), dom = domOf().toLowerCase(), HV = (o) => o === 'h' ? 'horizontal' : 'vertical';
   return {
@@ -953,7 +943,7 @@ function act(key, v) {
   }
   render();
 }
-window.addEventListener('message', (e) => { if (e.data && e.data.ngState) { ui.frame = e.data.ngState; if (S.active === 'rig-ws') renderMenubar(); } });
+window.addEventListener('message', (e) => { if (e.data && e.data.ngState) { ui.frame = e.data.ngState; if (S.active === 'rig-ws') renderToolbar(); } });
 
 // ---------- View: zoom, frame, minimap ----------
 function rectsOf(g) {
@@ -1107,14 +1097,14 @@ const NOTES = [
   ['S7 Delete.', false, 'Deleting a step joins the steps on either side; deleting a selection or falloff node joins the rows around it. Base Mesh and Result can’t be deleted.'],
   ['S8 Linked meshes.', false, 'Another mesh’s Result comes in as a linked mesh node, wired into the step that reads it (Merge Meshes’ sources, Boolean’s driver). Double-click it to open that mesh’s stack in its tab.'],
   ['S9 A stack as a group on the rig.', false, 'On the rig, a mesh node is its stack closed into one node: ▸ opens it in place (Base Mesh → steps → Result in a frame), and the meshes it reads are wired into the step that reads them, so several stacks show together. Its Result is the node’s mesh output. ▾ closes it; double-click edits it in its tab.'],
-  ['S10 One menu bar for every domain.', false, 'Above the tabs, one menu bar holds every display control of the workspace, the same for every domain and tab: Edit (Undo, Redo, Delete), View (orientation of this graph or the domain default, the domain default itself, Compact/Expanded, port sides, dot colours, Show values, nodegraph port links, minimap, zoom and framing, Follow selection), Layout (Arrange, safe zone, pin) and Select (box or lasso, select all). The menus always show the active tab’s settings. Orientation and Compact/Expanded belong to each graph (saved, one undo step); Show values is per graph; the rest are preferences. The page’s old toolbar goes away. (Sylvain, 2026-12-19.)'],
+  ['S10 One toolbar for every domain.', false, 'Above the tabs, one toolbar holds every display control of the workspace as switch bars and icon buttons, the same for every domain and tab (the rig pages lose their own toolbar): undo/redo; Flow (→, ↓ or the domain default) and the domain default; Nodes Compact/Expanded; port Sides; Dots by type or direction; Select box or lasso; Show values, nodegraph port links, minimap; Arrange, safe zone, pin; frame all, frame selected, zoom; Follow selection. It always shows the active tab’s settings. Flow and Nodes belong to each graph (saved, one undo step); Show values is per graph; the rest are preferences. (Sylvain, 2026-12-19.)'],
   ['Q-S1', true, 'Moving a node on a stack level: an undo step, as on the rig (proposed), or layout that undo skips?'],
   ['Q-S2', true, 'A step added from empty space: join the chain right away (proposed: after the selected step, else at the top), or stay unplugged until you wire it?'],
   ['Q-S3', true, 'Should a step be allowed off the chain (parked: kept on the level, not evaluated, shown in the list under “Unplugged”)? The mockup keeps the chain whole (S6).'],
   ['Q-S4', true, 'A stack opened in place on the rig: a preview you edit in its tab (as here), or editable right there?'],
   ['Q-S5', true, 'Follow selection: one tab per mesh you select (tabs pile up; as here), or one “following” tab that changes mesh?'],
   ['Q-S6', true, 'Where do the Mesh Stack graph and the Schematic live: one panel with tabs for every domain (as here), or the stack graph also as its own panel docked beside the Mesh Stack list?'],
-  ['Q-S7', true, 'Menu bar: should the most used controls (orientation, Compact/Expanded, Arrange) also stay as buttons on the right of the bar, or only in the menus (as here, with a summary chip)?'],
+  ['Q-S7', true, 'Toolbar too wide for a narrow panel: wrap onto a second row (as here), or fold the least used groups (Sides, Dots, Select, safe zone) into a ⋯ menu?'],
 ];
 
 render();
