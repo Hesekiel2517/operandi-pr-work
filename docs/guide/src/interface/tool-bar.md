@@ -59,6 +59,14 @@ pointer. Drag it to resize the tool bar in **Open**, or to switch between
 **Open**, **Compact** and **Collapsed**. In **Collapsed** it runs down the
 right edge of the tabs.
 
+## Recognizing Paint Tools
+
+In **Brush** → **Paint Tools**, look for the checked picture to choose the
+**Current Image**. **Clone** shows a gold source with a crosshair beside
+the copy. **Lasso** shows the area inside the loop in gold. For gradients,
+the two handles run across the rectangle for **Linear Gradient** and from
+the center to the rim for **Radial Gradient**.
+
 ## Common tasks
 
 ### Switch modes
