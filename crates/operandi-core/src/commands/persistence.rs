@@ -23,10 +23,12 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // main's 97 (stack rows), 99 (generators) and 100.
 const CURRENT_VERSION: u32 = WHITEWATER_VERSION;
 
-/// Version 157: Whitewater items (`PhysicsData::Whitewater`,
+/// Version 160: Whitewater items (`PhysicsData::Whitewater`,
 /// physics_whitewater.rs). Older builds refuse the unknown kind of
-/// physics item; a scene without one keeps its older number.
-const WHITEWATER_VERSION: u32 = 157;
+/// physics item; a scene without one keeps its older number. 157 to 159
+/// are left to pull requests that were open before this one (#1758 took
+/// 157 and 158, #1761 took 159).
+const WHITEWATER_VERSION: u32 = 160;
 
 fn has_whitewaters(scene: &Scene) -> bool {
     scene.items.iter().any(|item| item.is_whitewater())
