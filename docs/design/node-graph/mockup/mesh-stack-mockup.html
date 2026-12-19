@@ -15,7 +15,7 @@
 body{margin:0;background:#1b1c1f;color:#e4e5e8;font:13px Inter,system-ui,sans-serif;overflow:hidden}
 button{font:inherit;color:inherit}
 .app{display:flex;flex-direction:column;height:100vh}
-.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 10px;background:#2b2c31;border-bottom:1px solid #3b3d43;user-select:none}
+.toolbar{position:relative;display:flex;flex-wrap:nowrap;align-items:center;gap:6px 10px;padding:6px 10px;background:#2b2c31;border-bottom:1px solid #3b3d43;user-select:none}
 .tg{display:flex;align-items:center;gap:6px;padding-right:10px;border-right:1px solid #3b3d43}
 .seg{display:flex;align-items:center;gap:5px}
 .seg .sl{font-size:11px;color:#9a9ca3;white-space:nowrap}
@@ -26,6 +26,8 @@ button{font:inherit;color:inherit}
 .ib:hover{background:#34363c}.ib.on{border-color:#f2a33a;color:#f2c27a;background:#3a3020}
 .ib.off{opacity:.35;cursor:default}.ib.off:hover{background:transparent}
 .ib .il{font-size:12px;padding-right:3px}
+.more{position:absolute;right:8px;top:100%;margin-top:3px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px;background:#2b2c31;border:1px solid #4a4d55;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.55);z-index:40}
+.more .tg{border:0;padding:0}
 .toolbar select{font:inherit;color:#e4e5e8;background:#22242a;border:1px solid #474a52;border-radius:6px;padding:3px 4px}
 .zoom{padding:3px 8px;border:1px solid #474a52;border-radius:6px;color:#c9cbd0;cursor:pointer;font-variant-numeric:tabular-nums;min-width:54px;text-align:center}
 .crumbbar{display:flex;align-items:center;gap:12px;padding:4px 12px;background:#2f3036;border-bottom:1px solid #3b3d43;min-height:28px}
@@ -186,8 +188,9 @@ function initial() {
   const sphere = makeStack({ steps: ['deform.twist', 'radial.array.item'] });
   const torus = makeStack({ steps: [] });
   return {
-    tabs: [{ id: 'rig:Workspace', label: 'Workspace', dom: 'Rig', pinned: true }, { id: 'stack:cube', mesh: 'cube', dom: 'Stack' }],
-    active: 'stack:cube',
+    tabs: [{ id: 'rig:Workspace', label: 'Workspace', dom: 'Rig', pinned: true }, { id: 'follow', follow: true, dom: 'Stack' }],
+    followMesh: 'cube',
+    active: 'follow',
     follow: true,
     item: 'cube',
     stacks: { cube, sphere, torus },
@@ -218,7 +221,7 @@ function isRig() { return S.active.startsWith('rig:'); }
 // unfolded stack you last clicked in (S9).
 function curMesh() {
   const t = S.tabs.find((t) => t.id === S.active);
-  if (t && t.mesh) return t.mesh;
+  if (t && tabMesh(t)) return tabMesh(t);
   return ui.ctx && S.rig.open[ui.ctx] ? ui.ctx : null;
 }
 function cur() { const m = curMesh(); return m ? S.stacks[m] : null; }
@@ -243,7 +246,9 @@ function ports(n) {
 // Per graph, saved with it and one undo step: orientation (or the domain's
 // default) and Compact/Expanded. Show values is per graph, a view setting.
 // Everything else is a preference, the same for every domain.
-function gr() { if (isRig()) return S.rig; const t = S.tabs.find((t) => t.id === S.active); return S.stacks[t.mesh]; }
+// The following tab (📌) shows whichever mesh is selected (S1a).
+function tabMesh(t) { return t.follow ? S.followMesh : t.mesh; }
+function gr() { if (isRig()) return S.rig; const t = S.tabs.find((t) => t.id === S.active); return S.stacks[tabMesh(t)]; }
 function domOf() { return S.active.startsWith('stack:') ? 'Stack' : 'Rig'; }
 function orientOf(g) { return (g && g.orient) || S.prefs.domOrient[g === S.rig ? 'Rig' : 'Stack']; }
 function vset() { const g = gr(); return { V: orientOf(g) === 'v', C: !!g && g.display === 'compact' }; }
@@ -302,6 +307,7 @@ function chainAfter(st, key, after) {
   const nxt = st.wires.find((x) => x.from[0] === after && x.from[1] === 'mesh' && x.to[1] === 'mesh');
   if (nxt) chainBefore(st, key, nxt.to[0]);
 }
+function unplugged(st) { const order = chain(st); return st.nodes.filter((n) => n.kind === 'step' && !order.includes(n.key)); }
 // Insert a selection or falloff node into the wire `wi` of its own type.
 function spliceRow(st, key, wi, type) {
   const x = st.wires[wi]; st.wires.splice(wi, 1);
@@ -318,6 +324,12 @@ function connect(st, A, B) {
   if (ta !== tb) return node(st, A[0]).label + ' gives a ' + ta + ' and ' + node(st, B[0]).label + '’s ' + B[1] + ' takes a ' + tb + ': they don’t connect';
   if (B[1] === 'mesh') {
     const src = node(st, A[0]);
+    const order = chain(st), dst = node(st, B[0]);
+    // Into an unplugged step: it joins the chain right after the source.
+    if (dst.kind === 'step' && !order.includes(B[0])) {
+      if (src.kind === 'base' || order.includes(A[0])) { chainAfter(st, B[0], A[0]); return null; }
+      return 'Wire an unplugged step from a step in the chain (or from Base Mesh)';
+    }
     if (src.kind === 'link') return src.label + ' feeds a step’s item input (sources, driver), not the chain';
     if (src.kind === 'step') {
       // Wiring a step into another chain input moves it there (NG-280).
@@ -353,18 +365,20 @@ function h(tag, attrs, ...kids) {
 
 function render() {
   const t = S.tabs.find((t) => t.id === S.active);
-  $('crumb').innerHTML = t.mesh ? '<span>Scene ›</span> ' + meshName(t.mesh) + ' Stack' : '<span>Scene › Rig ›</span> ' + t.label + (cur() ? ' <span>› editing ' + meshName(curMesh()) + ' Stack in place</span>' : '');
+  $('crumb').innerHTML = tabMesh(t) ? '<span>Scene ›</span> ' + meshName(tabMesh(t)) + ' Stack' : '<span>Scene › Rig ›</span> ' + t.label + (cur() ? ' <span>› editing ' + meshName(curMesh()) + ' Stack in place</span>' : '');
   renderToolbar(); renderTabs(); renderItems(); renderStage(); renderSide();
   $('cmd').textContent = ui.cmd ? '› ' + ui.cmd : '';
   $('msg').textContent = ui.msg; $('msg').className = 'msg' + (ui.err ? ' err' : '');
 }
-function tabLabel(t) { return t.mesh ? meshName(t.mesh) + ' Stack' : t.label; }
+function tabLabel(t) { return tabMesh(t) ? (t.follow ? '📌 ' : '') + meshName(tabMesh(t)) + ' Stack' : t.label; }
 function renderTabs() {
   const box = $('tabs'); box.innerHTML = '';
   for (const t of S.tabs) {
-    const tab = h('div', { cls: 'tab' + (t.id === S.active ? ' on' : ''), title: t.mesh ? 'The Mesh Stack of ' + meshName(t.mesh) + ' (level ' + 'stack:' + meshId(t.mesh) + ')' : 'A rig page', onmousedown: () => { S.active = t.id; S.selected = []; ui.ctx = null; ui.menu = null; say('graph.openLevel level:' + (t.mesh ? 'stack:' + meshId(t.mesh) : 'rig page:rig/' + t.label), ''); render(); } },
+    const m = tabMesh(t);
+    const tab = h('div', { cls: 'tab' + (t.id === S.active ? ' on' : ''), title: t.follow ? 'Follows the selection: shows the stack of the selected mesh (' + meshName(m) + ' now)' : m ? 'The Mesh Stack of ' + meshName(m) + ' (level stack:' + meshId(m) + ')' : 'A rig page', onmousedown: () => { S.active = t.id; S.selected = []; ui.ctx = null; ui.menu = null; say('graph.openLevel level:' + (m ? 'stack:' + meshId(m) : 'rig page:rig/' + t.label), ''); render(); } },
       h('span', { cls: 'dom' }, t.dom), tabLabel(t),
-      t.pinned ? null : h('span', { cls: 'x', title: 'Close this tab (the stack is kept)', onmousedown: (e) => { e.stopPropagation(); closeTab(t.id); } }, '×'));
+      t.follow ? h('span', { cls: 'x', title: 'Keep this stack in a tab of its own (the following tab goes on following)', onmousedown: (e) => { e.stopPropagation(); openStackTab(m, 'Kept: ' + meshName(m) + ' Stack has its own tab now; the 📌 tab goes on following the selection.'); render(); } }, '⇱')
+        : t.pinned ? null : h('span', { cls: 'x', title: 'Close this tab (the stack is kept)', onmousedown: (e) => { e.stopPropagation(); closeTab(t.id); } }, '×'));
     box.append(tab);
   }
 }
@@ -389,7 +403,7 @@ function renderItems() {
 }
 function pickItem(m) {
   S.item = m; ui.menu = null;
-  if (S.follow && S.stacks[m]) openStackTab(m, 'Follow selection: the graph shows ' + meshName(m) + '’s stack (its tab was opened if needed).');
+  if (S.follow && S.stacks[m]) { S.followMesh = m; S.active = 'follow'; S.selected = []; say('graph.openLevel level:stack:' + meshId(m), 'Follow selection: the 📌 tab now shows ' + meshName(m) + '’s stack. One tab follows; ⇱ keeps a stack in its own tab.'); }
   else if (S.follow) say('select.item item:' + m, 'Follow selection: ' + m + ' has no Mesh Stack, so the graph stays where it is.');
   else say('select.item item:' + m, 'Follow selection is off: the graph stays on its tab.');
   render();
@@ -593,7 +607,12 @@ function renderSide() {
     }
   }
   box.append(h('div', { cls: 'lrow base' }, '▣ Base Mesh'));
-  box.append(h('div', { cls: 'note', style: 'border:0;color:#8a8c93;margin-top:10px' }, 'The list follows the graph: the order is the mesh wires from Base Mesh to Result, top of the list = last step. Where a node sits on the canvas never changes it.'));
+  const off = unplugged(st);
+  if (off.length) {
+    box.append(h('h4', { style: 'margin-top:14px' }, 'Unplugged · not evaluated'));
+    for (const n of off) box.append(h('div', { cls: 'lrow' + (S.selected.includes(n.key) ? ' on' : ''), style: 'color:#9a9ca3' }, '▢ ', n.label));
+  }
+  box.append(h('div', { cls: 'note', style: 'border:0;color:#8a8c93;margin-top:10px' }, 'The list follows the graph: the order is the mesh wires from Base Mesh to Result, top of the list = last step. Steps off the chain sit under Unplugged. Where a node sits on the canvas never changes anything.'));
 }
 
 // ---------- Add menu (S4) ----------
@@ -659,10 +678,7 @@ function pick(e) {
     else if (e.kind === 'step' && F.type === 'mesh') { msg = 'Added ' + n.label + ' right before ' + node(st, F.key).label + '.'; }
     else if (!err) msg = 'Added ' + n.label + ' and wired it into ' + node(st, F.key).label + '.';
   } else if (e.kind === 'step') {
-    const selStep = S.selected.find((k) => k.startsWith('op:') && chain(st).includes(k));
-    const order = chain(st);
-    if (selStep) { chainAfter(st, n.key, selStep); cmd += ' after:' + selStep; msg = 'Added ' + n.label + ' right after the selected step ' + node(st, selStep).label + ' (S4).'; }
-    else { chainBefore(st, n.key, 'result'); msg = 'Added ' + n.label + ' at the top of the stack' + (order.length ? ', after ' + node(st, order[order.length - 1]).label : '') + ' (S4).'; }
+    msg = 'Added ' + n.label + ', unplugged: it does nothing until you wire it into the chain (drag a chain wire onto it, or wire its mesh ports). It shows under “Unplugged” in the list (S4, S6).';
   } else msg += ' Wire it into a step’s ' + (e.kind === 'sel' ? 'selection' : e.kind === 'falloff' ? 'falloff' : 'sources or driver') + ' input.';
   S.selected = [n.key];
   commit('Add', cmd, msg); render();
@@ -696,7 +712,13 @@ function portDown(e, n, p, side, m) {
   e.stopPropagation(); if (e.button !== 0) return;
   const st = cur(); ui.menu = null;
   let key = n.key, port = p.name;
-  // A wired single input lifts its wire, except the chain (S6).
+  // Pulling a step's chain input unplugs it: its neighbours join, and the
+  // wire follows the pointer to plug it in somewhere else (S6).
+  if (side === 'in' && p.name === 'mesh' && n.kind === 'step' && chain(st).includes(n.key)) {
+    begin(); unchain(st, n.key);
+    ui.drag = { kind: 'wire', key: n.key, port: 'mesh', side: 'in', type: 'mesh', at: toPage(st, e.clientX, e.clientY), lifted: true, unplug: true }; render(); return;
+  }
+  // A wired single input lifts its wire.
   if (side === 'in' && p.name !== 'mesh' && !p.arr) {
     const wi = st.wires.findIndex((x) => x.to[0] === n.key && x.to[1] === p.name);
     if (wi >= 0) { begin(); const x = st.wires[wi]; st.wires.splice(wi, 1); ui.drag = { kind: 'wire', key: x.from[0], port: x.from[1], side: 'out', type: p.type, at: toPage(st, e.clientX, e.clientY), lifted: true }; render(); return; }
@@ -801,6 +823,7 @@ window.addEventListener('mouseup', (e) => {
       else commit('Connect', 'graph.connect level:' + lvl() + ' from:' + A.join('.') + ' to:' + B.join('.'), A[1] === 'mesh' && B[1] === 'mesh' ? 'Rewired the chain: the stack order follows (S3).' : 'Wired.');
       render(); return;
     }
+    if (d.unplug) { commit('Unplug', 'graph.disconnect level:' + lvl() + ' to:' + d.key + '.mesh', node(st, d.key).label + ' unplugged: its neighbours joined, it keeps its settings and does nothing until wired back (S6).'); render(); return; }
     if (d.lifted) { commit('Unlink', 'graph.disconnect level:' + lvl() + ' from:' + d.key + '.' + d.port, 'Wire let go on empty space: unlinked.'); render(); return; }
     ui.before = null;
     // Let go on empty space: the Add menu, filtered (S4, NG-173).
@@ -893,35 +916,51 @@ function renderToolbar() {
   const bar = $('toolbar'); bar.innerHTML = '';
   const D = dispState(), dom = domOf(), F = false, stack = !!cur(), nSel = S.selected.length;
   const HV = (o) => o === 'h' ? 'H' : 'V';
-  const grp = () => { const g = h('div', { cls: 'tg' }); bar.append(g); return g; };
-  let g = grp();
+  // Each group folds into ⋯ when the panel is too narrow: highest number first (S10).
+  const groups = [];
+  const grp = (fold) => { const g = h('div', { cls: 'tg' }); g.fold = fold; groups.push(g); bar.append(g); return g; };
+  let g = grp(0);
   g.append(tbBtn('undo', 'Undo (⌘Z)', () => act('undo'), false, D.canUndo ? '' : 'nothing to undo'), tbBtn('redo', 'Redo (⇧⌘Z)', () => act('redo'), false, D.canRedo ? '' : 'nothing to redo'));
-  g = grp();
+  g = grp(1);
   g.append(tbSeg('Flow', 'Orientation of this graph (saved with it, one undo step)', [['h', '→', 'Horizontal'], ['v', '↓', 'Vertical'], ['dom', dom + ' default (' + HV(D.domainOrient) + ')', 'Follow the ' + dom + ' default']], D.orient, 'orient'));
   g.append(tbSeg(dom + ' default', 'Default orientation for every ' + dom + ' graph (a preference)', [['h', '→', 'Horizontal'], ['v', '↓', 'Vertical']], D.domainOrient, 'domainOrient'));
-  g = grp();
+  g = grp(2);
   g.append(tbSeg('Nodes', 'Node display of this graph (saved with it, one undo step)', [['compact', 'Compact'], ['expanded', 'Expanded']], D.display, 'display'));
+  g = grp(7);
   g.append(tbSeg('Sides', 'Port sides of compact nodes (a preference)', [['free', 'Free'], ['fixed', 'Fixed']], D.sides, 'sides'));
+  g = grp(6);
   g.append(tbSeg('Dots', 'Port dot colours (a preference)', [['type', 'Type'], ['dir', 'Direction']], D.dots, 'dots'));
+  g = grp(5);
   g.append(tbSeg('Select', 'What a left-drag on empty space draws (a preference)', [['box', '▭ Box'], ['lasso', '◌ Lasso']], D.selMode, 'selMode'));
-  g = grp();
+  g = grp(3);
   g.append(tbBtn('values', 'Show values beside every output', () => act('values', !D.values), D.values),
     tbBtn('links', 'Nodegraph port links', () => act('portLinks', !D.portLinks), D.portLinks),
     tbBtn('mini', 'Minimap', () => act('mini', !D.mini), D.mini));
-  g = grp();
+  g = grp(4);
   g.append(tbBtn('arrange', nSel > 1 ? 'Arrange the selected nodes' : 'Arrange', () => act('arrange')));
   const sel = h('select', { title: 'Arrange safe zone: the smallest gap between nodes (a preference)', 'aria-label': 'Arrange safe zone' });
   for (const v of [12, 16, 24, 32, 48]) { const o = h('option', { value: v }, String(v)); if (v === D.safe) o.setAttribute('selected', ''); sel.append(o); }
   sel.addEventListener('change', () => act('safe', +sel.value)); sel.addEventListener('mousedown', (e) => e.stopPropagation());
   g.append(sel, tbBtn('pin', 'Pin / unpin the selected nodes: Arrange leaves them in place', () => act('pin'), false, F ? '' : !stack ? 'pin stack nodes in their tab' : nSel ? '' : 'nothing selected'));
-  g = grp();
+  g = grp(3);
   g.append(tbBtn('frameAll', 'Frame all (F)', () => act('frameAll'), false, F ? 'use the zoom button in this tab' : ''),
     tbBtn('frameSel', 'Frame selected (F)', () => act('frameSel'), false, F ? 'use the zoom button in this tab' : nSel ? '' : 'nothing selected'),
     h('div', { cls: 'zoom', title: 'Zoom. Click for 100%.', onmousedown: (e) => { e.stopPropagation(); act('zoomReset'); } }, Math.round(D.zoom * 100) + '%'));
   const fol = tbBtn('follow', 'Follow selection: the graph shows the stack of the selected mesh, in its tab (opened if needed)', () => act('follow', !S.follow), S.follow);
   fol.append(h('span', { cls: 'il' }, 'Follow selection'));
-  bar.append(h('div', { style: 'margin-left:auto' }), fol);
+  const more = h('div', { cls: 'ib' + (ui.more ? ' on' : ''), title: 'More controls (folded because the panel is narrow)', onmousedown: (e) => { e.stopPropagation(); ui.more = !ui.more; render(); } }, '⋯');
+  bar.append(h('div', { style: 'margin-left:auto' }), more, fol);
+  // Fold groups until the bar fits on one line.
+  const folded = [];
+  while (bar.scrollWidth > bar.clientWidth + 1) {
+    const left = groups.filter((x) => x.fold > 0 && !folded.includes(x)); if (!left.length) break;
+    const pickG = left.reduce((a, b) => (b.fold > a.fold ? b : a)); folded.push(pickG); bar.removeChild(pickG);
+  }
+  if (!folded.length) { bar.removeChild(more); ui.more = false; return; }
+  if (ui.more) { const box = h('div', { cls: 'more', onmousedown: (e) => e.stopPropagation() }); folded.sort((a, b) => groups.indexOf(a) - groups.indexOf(b)).forEach((x) => box.append(x)); bar.append(box); }
 }
+window.addEventListener('resize', () => render());
+window.addEventListener('mousedown', () => { if (ui.more) { ui.more = false; render(); } });
 
 // The commands a toolbar control runs (the app's own names; dot colours and port sides are still proposals).
 function cmdFor(key, v) {
@@ -948,7 +987,12 @@ function cmdFor(key, v) {
 }
 function act(key, v) {
   const [cmd, msg] = cmdFor(key, v);
-  if (key === 'follow') { S.follow = v; say(cmd, msg); render(); return; }
+  if (key === 'follow') {
+    S.follow = v;
+    if (v && !S.tabs.some((t) => t.follow)) { if (S.stacks[S.item]) S.followMesh = S.item; S.tabs.splice(1, 0, { id: 'follow', follow: true, dom: 'Stack' }); }
+    if (!v) { S.tabs = S.tabs.filter((t) => !t.follow); if (S.active === 'follow') S.active = S.tabs[0].id; }
+    say(cmd, msg); render(); return;
+  }
   const g = gr(), P = S.prefs;
   switch (key) {
     case 'orient': begin(); g.orient = v === 'dom' ? undefined : v; commit('Orientation', cmd, msg); break;
@@ -1050,6 +1094,7 @@ function picked(st, key) {
   return { 'sel.index': 4, 'sel.loop': 16, 'sel.material': 24 }[n.op] || (up ? up * 2 : 0);
 }
 function valueText(st, n, port, m) {
+  if (n.kind === 'step' && !chain(st).includes(n.key)) return 'not evaluated';
   if (port.type === 'mesh') return fmt(polysAt(m, n.key, new Set([m]))) + ' polys';
   if (port.type === 'selection') return picked(st, n.key) + ' polys picked';
   return n.op === 'falloff.noise' ? 'weights 0–1 · noise' : 'weights 0–1';
@@ -1132,21 +1177,17 @@ function rigLayout(gapA, gapX) {
 // ---------- Spec notes: draft rules (S) and questions (Q) ----------
 const NOTES = [
   ['S1 Tabs.', false, 'A tab is a page or graph you opened: each rig page (Workspace, your own pages) and each Mesh Stack you open (Cube Stack, Sphere Stack…), so several stacks can sit side by side. Rig page tabs stay; a stack tab closes with ×, which only closes the view. Entering a group stays in the same tab, with the breadcrumb to come back out. (Sylvain, 2026-12-19.)'],
-  ['S1a Follow selection.', false, 'With the pin on, selecting a mesh that has a Mesh Stack shows its stack tab, opened if needed. Selecting anything else leaves the graph where it is.'],
+  ['S1a Follow selection.', false, 'With 📌 on, one stack tab follows the selection: it shows the stack of whichever mesh is selected. ⇱ on it keeps that stack in a tab of its own; double-clicking a mesh or a linked mesh also opens a tab of its own. Turning 📌 off removes the following tab. (Sylvain, 2026-12-19.)'],
   ['S2 Free layout.', false, 'Every node on a stack level can be moved anywhere, Base Mesh and Result included. Places are saved with the stack, and a move is one undo step, as on the rig (NG-141). (Sylvain, 2026-12-19.)'],
   ['S3 Order from wires only.', false, 'The stack order is the chain of mesh wires from Base Mesh to Result, and nothing else: moving a node never reorders. The number on each step is its place; the Mesh Stack list follows.'],
-  ['S4 One Add menu.', false, 'Right-click empty space or Tab opens the Add menu at once, search first: Recent, Mesh Operations by folder, Selections, Falloffs, Linked meshes. The node appears at the pointer. A new step joins the chain right after the selected step, else at the top. From a wire let go on empty space, the menu shows what fits that port and wires the new node in: a step right after (from an output) or right before (from an input).'],
+  ['S4 One Add menu.', false, 'Right-click empty space or Tab opens the Add menu at once, search first: Recent, Mesh Operations by folder, Selections, Falloffs, Linked meshes. The node appears at the pointer. A step added from empty space stays unplugged until you wire it (Sylvain, 2026-12-19). From a wire let go on empty space, the menu shows what fits that port and wires the new node in: a step right after (from an output) or right before (from an input).'],
   ['S5 Drop on a wire.', false, 'Drag a step onto a chain wire and let go: it moves to that place in the stack. A selection or falloff node dropped on a wire of its type joins that chain there.'],
-  ['S6 The chain stays whole.', false, 'A chain wire can’t be cut: dragging from a step’s mesh input starts a new wire (let go on empty space to add a step before it). Selection, falloff and item wires lift off as today, and let go on empty space they unlink.'],
+  ['S6 Unplugged steps.', false, 'A step can sit off the chain: it keeps its settings, is not evaluated, shows “–” instead of a number and sits under “Unplugged” in the Mesh Stack list. Pulling a step’s chain input unplugs it (its neighbours join) and the wire follows the pointer: let go on a step’s or Base Mesh’s output to plug it in right after it. Wiring a chain step’s output into an unplugged step plugs that step in after it. Selection, falloff and item wires lift off as before. (Sylvain, 2026-12-19.)'],
   ['S7 Delete.', false, 'Deleting a step joins the steps on either side; deleting a selection or falloff node joins the rows around it. Base Mesh and Result can’t be deleted.'],
   ['S8 Linked meshes.', false, 'Another mesh’s Result comes in as a linked mesh node, wired into the step that reads it (Merge Meshes’ sources, Boolean’s driver). Double-click it to open that mesh’s stack in its tab.'],
   ['S9 A stack unfolds on the rig.', false, 'On a rig page, a mesh with a Mesh Stack is a node carrying its stack. ▸ unfolds it in place, in a frame you edit exactly like its tab: add, wire, move, delete, arrange its picked nodes. Clicking inside a frame makes that stack the one being edited (the breadcrumb says so). ▾ folds it back into the node. A mesh read by another stack is wired into the linked-mesh node that reads it, so several stacks show together. Double-click a mesh node or a frame title to open the stack in its tab. (Sylvain, 2026-12-19: unfoldable and editable.)'],
-  ['S10 One toolbar for every domain.', false, 'Above the tabs, one toolbar holds every display control of the workspace as switch bars and icon buttons, the same for every domain and tab (the rig pages lose their own toolbar): undo/redo; Flow (→, ↓ or the domain default) and the domain default; Nodes Compact/Expanded; port Sides; Dots by type or direction; Select box or lasso; Show values, nodegraph port links, minimap; Arrange, safe zone, pin; frame all, frame selected, zoom; Follow selection. It always shows the active tab’s settings. Flow and Nodes belong to each graph (saved, one undo step); Show values is per graph; the rest are preferences. (Sylvain, 2026-12-19.)'],
-  ['Q-S2', true, 'A step added from empty space: join the chain right away (proposed: after the selected step, else at the top), or stay unplugged until you wire it?'],
-  ['Q-S3', true, 'Should a step be allowed off the chain (parked: kept on the level, not evaluated, shown in the list under “Unplugged”)? The mockup keeps the chain whole (S6).'],
-  ['Q-S5', true, 'Follow selection: one tab per mesh you select (tabs pile up; as here), or one “following” tab that changes mesh?'],
-  ['Q-S6', true, 'Where do the Mesh Stack graph and the Schematic live: one panel with tabs for every domain (as here), or the stack graph also as its own panel docked beside the Mesh Stack list?'],
-  ['Q-S7', true, 'Toolbar too wide for a narrow panel: wrap onto a second row (as here), or fold the least used groups (Sides, Dots, Select, safe zone) into a ⋯ menu?'],
+  ['S10 One toolbar for every domain.', false, 'Above the tabs, one toolbar holds every display control of the workspace as switch bars and icon buttons, the same for every domain and tab (the rig pages lose their own toolbar): undo/redo; Flow (→, ↓ or the domain default) and the domain default; Nodes Compact/Expanded; port Sides; Dots by type or direction; Select box or lasso; Show values, nodegraph port links, minimap; Arrange, safe zone, pin; frame all, frame selected, zoom; Follow selection. It always shows the active tab’s settings. Flow and Nodes belong to each graph (saved, one undo step); Show values is per graph; the rest are preferences. When the panel is too narrow, the least used groups fold into a ⋯ button at the end, in this order: Sides, Dots, Select, Arrange and safe zone, view toggles and framing, Nodes, Flow; undo/redo and Follow selection never fold. (Sylvain, 2026-12-19.)'],
+  ['S11 One panel, several windows.', false, 'Every domain lives in one kind of panel, the node graph (today’s Schematic), with its tabs, toolbar and Follow selection. You can open more than one (graph.newWindow) and dock each where you like, for example one beside the Mesh Stack list following the selection. (Sylvain, 2026-12-19.)'],
 ];
 
 render();
