@@ -19,6 +19,7 @@
     - [Tool steps in the Mesh Stack](panels/mesh-stack-tool-steps.md)
     - [The Mesh Stack as a graph](panels/mesh-stack-graph.md)
     - [Shader Tree](panels/shader-tree.md)
+    - [Images](panels/images.md)
     - [Vertex Maps](panels/vertex-maps.md)
     - [Preferences](panels/preferences.md)
     - [The Diagnostics window](interface/diagnostics.md)

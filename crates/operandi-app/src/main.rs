@@ -1060,6 +1060,8 @@ operandi_state! {
     channels_list: Box<crate::anim::channels_list_ui::ChannelsList>,
     /// The Vertex Maps panel (vertex_maps_ui.rs, #147).
     vertex_maps: Box<vertex_maps_ui::VertexMapsPanel>,
+    /// The Images panel (images_panel.rs, #1743).
+    images_panel: materials::images_panel::ImagesPanel,
     /// The Render Passes panel and pass batch renders (render_passes_ui.rs).
     passes_ui: render_passes_ui::PassesUi,
     panel_popovers: PanelPopovers,

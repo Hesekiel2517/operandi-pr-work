@@ -154,7 +154,7 @@ pub enum Content {
 }
 
 /// The contents a zone offers, in strip order: name and icon slug.
-pub const CONTENTS: [(Content, &str, &str); 10] = [
+pub const CONTENTS: [(Content, &str, &str); 11] = [
     (Content::View3d, "3D View", "cube"),
     (Content::Uv, "UV View", "uv-unwrap"),
     (Content::Panel(PanelKind::Preview), "Preview", "eye"),
@@ -180,6 +180,13 @@ pub const CONTENTS: [(Content, &str, &str); 10] = [
         "tree-shader",
     ),
     (Content::Panel(PanelKind::Items), "Items", "hierarchy"),
+    // #1743. Icon: the studio's colour-texture icon stands in until the
+    // icon studio renders an Images icon.
+    (
+        Content::Panel(PanelKind::Images),
+        "Images",
+        "add-color-texture",
+    ),
     (
         Content::Panel(PanelKind::Timeline),
         "Timeline",
