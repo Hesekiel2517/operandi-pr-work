@@ -763,10 +763,10 @@ fn plug(g: &StackGraph, source: &StackNode, target: &StackNode) -> Option<Edit> 
 
 /// Rewiring the main chain moves a step (NG-280).
 fn reorder(g: &StackGraph, source: &StackNode, target: &StackNode) -> Edit {
-    if source.unplugged || target.unplugged {
-        if let Some(edit) = plug(g, source, target) {
-            return edit;
-        }
+    if (source.unplugged || target.unplugged)
+        && let Some(edit) = plug(g, source, target)
+    {
+        return edit;
     }
     let steps = chain_steps(g);
     let line = |op: u64, position: usize| {
