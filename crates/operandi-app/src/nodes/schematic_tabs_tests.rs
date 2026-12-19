@@ -126,6 +126,11 @@ fn ng450_a_stack_thats_gone_loses_its_tab() {
     assert!(app.editor.scene.item(ids[0]).is_none(), "{}", app.status);
     app.schematic_tabs_frame();
     let t = tabs(&mut app);
-    assert!(!t.list.contains(&Tab::Stack(ids[0])), "{t:?} {:?} {:?}", domain(&mut app), app.schematic.stack.item);
+    assert!(
+        !t.list.contains(&Tab::Stack(ids[0])),
+        "{t:?} {:?} {:?}",
+        domain(&mut app),
+        app.schematic.stack.item
+    );
     assert!(matches!(tabs(&mut app).list[..], [Tab::Rig(PageId::All)]));
 }

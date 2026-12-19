@@ -192,7 +192,9 @@ impl Operandi {
         let tabs = &mut self.schematics.current_mut().tabs;
         tabs.retain(|t| match t {
             // With no page yet the rig shows everything (SC-74).
-            Tab::Rig(p) => pages.iter().any(|(q, _)| q == p) || (pages.is_empty() && *p == PageId::All),
+            Tab::Rig(p) => {
+                pages.iter().any(|(q, _)| q == p) || (pages.is_empty() && *p == PageId::All)
+            }
             Tab::Stack(i) => stacks.contains(i),
             _ => true,
         });
