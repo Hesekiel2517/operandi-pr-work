@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- A physics body's and a Particle Emitter's settings are channels, like the
+  solver's and a force's: key them, set them with `item.channel`, or wire
+  them on the item's Schematic node (mass, friction, bounce, start
+  velocity, emission rate, speed…). A keyed emission Rate changes during
+  the simulation, so an emitter can fade in and out.
 - Sand, snow, soil and slurry push the Dynamic bodies they touch (Push
   Bodies, on for new ones): a box lands on sand instead of falling
   through it. Scenes saved before keep it off.

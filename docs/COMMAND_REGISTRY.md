@@ -456,6 +456,35 @@ ranges are refused, and every one of them holds keys.
   every frame of the solver's range; the other force settings at its
   start frame. The body list isn't a channel.
 
+### Physics: bodies and Particle Emitters
+
+`physics/physics_body_channels.rs` and
+`physics/physics_emitter_channels.rs` (provisional names, PHYS-Q24). Each
+set runs the Properties row's edit (`operandi.physics.set`'s
+`EditBody`, `operandi.physics.emitter.set`), so the same ranges are
+refused, and every one of them holds keys.
+
+- **Body** (a mesh or locator with a physics body): `bodyType` (enum
+  dynamic | kinematic | collider), `bodyShape` (enum auto | box | sphere |
+  capsule | convexHull | mesh | decomposition), `bodyMassMode` (enum
+  density | mass), `bodyDensity`, `bodyMass`, `bodyFriction`,
+  `bodyVelocityX/Y/Z`, `bodySpinX/Y/Z`, `bodyGoalStrength`,
+  `bodyGoalDamping` (float), `bodyMargin`, `bodySize` (distance),
+  `bodyBounce` (percent), `bodyMaySleep`, `bodyStartAsleep`,
+  `bodyGoalTurns` (bool). Keyed values are read at the solver's start
+  frame. Collision group and filter, the solver and the goal aren't
+  channels.
+- **Particle Emitter:** `emitterEnable`, `emitterRandomRotation` (bool),
+  `emitterShape` (enum point | sphere | box | disc | surface | impacts |
+  hits | deaths | breaks), `emitterSizeX/Y/Z` (distance),
+  `emitterMinImpulse`, `emitterRate`, `emitterSpeed`, `emitterSpread`
+  (degrees), `emitterLifetime`, `emitterParticleSize`, `emitterSpin`
+  (float), `emitterSpeedRandom`, `emitterInherit`,
+  `emitterLifetimeRandom`, `emitterSizeRandom` (percent), `emitterBurst`
+  (int). A keyed `emitterRate` is read on every frame of the solver's
+  range; the others at its start frame. Start and End Frame and the
+  system, surface and event-system links aren't channels.
+
 ### Every item: Display, Assembly, targeting
 
 `item_common_channels.rs`: visible, label, showLabel, labelOffsetX/Y,

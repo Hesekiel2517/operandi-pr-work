@@ -150,10 +150,11 @@ The force's tab in **Properties** has its settings:
 
 ## Animate and wire the settings
 
-The Dynamics Solver's and a force's settings are channels, so they can be keyed like any other value, set from a script with `item.channel` (for example `item.channel name:forceStrength value:20`), and mapped on the item's node in the **Schematic** to drive them from other items.
+The Dynamics Solver's, a force's and a body's settings are channels, so they can be keyed like any other value, set from a script with `item.channel` (for example `item.channel name:forceStrength value:20`), and mapped on the item's node in the **Schematic** to drive them from other items.
 
 - A keyed force **Strength** changes during the simulation: key it at 0 and later at 20, and the force switches on part way through.
-- Every other force setting and every solver setting is read at the solver's **Start Frame**: a key changes the whole simulation, not part of it.
+- Every other force setting, every solver setting and every body setting (Mass, Friction, Bounce, Start Velocity…) is read at the solver's **Start Frame**: a key changes the whole simulation, not part of it.
+- Each body has its own channels, so two boxes can have different keyed or wired masses.
 
 ## Pull a body towards a goal
 
