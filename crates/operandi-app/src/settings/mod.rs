@@ -16,6 +16,7 @@ pub(crate) mod handle_preferences;
 pub(crate) mod history_limit_more_tests;
 #[cfg(test)]
 pub(crate) mod history_limit_tests;
+pub(crate) mod icon_pack_preference;
 pub(crate) mod input_map_editor;
 pub(crate) mod input_map_extra_keys;
 #[cfg(test)]
