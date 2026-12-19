@@ -22,8 +22,8 @@
 //!    velocity into it (and along it, for no-slip); closed walls hold them
 //!    and open walls let them go.
 //!
-//! A step works only on the box of voxels around the liquid
-//! ([`FlipRun::around_liquid`]), so a big domain costs no more than the
+//! A step works only on a box of voxels around each separate piece of
+//! liquid (`flip_islands.rs`), so a big domain costs no more than the
 //! liquid in it.
 //!
 //! The particles are the whole state, so a frame's particles are all a
@@ -33,13 +33,16 @@
 use rapier3d::math::Vector;
 
 use crate::error::{PhysicsError, Result};
-use crate::flip::{FlipDesc, FlipFrame, FlipTransfer, InteriorCell, MAX_FLIP_SUBSTEPS};
+use crate::flip::{
+    FlipDesc, FlipFrame, FlipTransfer, InteriorCell, MAX_FLIP_SUBSTEPS, MAX_FLIP_VOXELS,
+};
 use crate::flip_apic::{affine_at, to_grid_affine};
 use crate::flip_band::{BandStep, merge, unpack, update_band};
 use crate::flip_grid::{
     Faces, cell_of, centre_velocities, extrapolate, grid_point, liquid_cells, liquid_faces,
     to_grid, velocity_at,
 };
+use crate::flip_islands::{boxes, members, rejoin};
 use crate::flip_level::{SolidFaces, curvature, liquid_level, solid_faces};
 use crate::flip_pressure::{
     LiquidBoundary, enforce_shut, liquid_outflow, project_liquid, volume_targets,
@@ -65,6 +68,9 @@ const WATER_DENSITY: f32 = 1000.0;
 const SURFACE_MARGIN: f32 = 0.01;
 /// How far inside a closed wall, in voxels, particles are held.
 const WALL_MARGIN: f32 = 1.0e-3;
+
+/// The most voxels a step may work on.
+const MAX_VOXELS: usize = MAX_FLIP_VOXELS as usize;
 
 /// Voxels of air kept around the liquid's box past what a step reaches:
 /// the level set and the curvature look this far.
@@ -101,34 +107,13 @@ struct Walls {
 }
 
 impl FlipRun {
-    /// This domain cut down to the box of voxels around its liquid, so a
-    /// step costs what the liquid costs and not what the domain does, with
-    /// `reach` voxels of air around it; `None` without any liquid. Where
-    /// the box ends inside the domain its walls are open, which is what
-    /// the air beyond them is to the liquid.
-    fn around_liquid(&self, particles: &FlipFrame, reach: usize) -> Option<(FlipRun, Window)> {
-        let d = &self.walls.d;
-        let mut lo = [usize::MAX; 3];
-        let mut hi = [0usize; 3];
-        let cells = particles
-            .positions
-            .iter()
-            .map(|p| cell_of(d, *p))
-            .chain(particles.interior.iter().map(|c| c.cell as usize));
-        for c in cells {
-            for (a, v) in d.ijk(c).into_iter().enumerate() {
-                lo[a] = lo[a].min(v);
-                hi[a] = hi[a].max(v + 1);
-            }
-        }
-        if hi[0] == 0 {
-            return None;
-        }
-        let window = Window::around(d, lo, hi, reach);
-        let mut run = self.clone();
-        run.d = window.dims(d);
-        run.desc.closed_walls = window.closed(d, self.walls.closed);
-        Some((run, window))
+    /// This domain cut down to one box of voxels around (a separate piece
+    /// of) its liquid, so a step costs what the liquid costs and not what
+    /// the domain does. Where the box ends inside the domain its walls are
+    /// open, which is what the air beyond them is to the liquid.
+    fn cut_to(&mut self, window: &Window) {
+        self.d = window.dims(&self.walls.d);
+        self.desc.closed_walls = window.closed(&self.walls.d, self.walls.closed);
     }
 }
 
@@ -165,14 +150,9 @@ impl FlipWorld {
         let runs = descs
             .into_iter()
             .map(|desc| {
-                let n = desc.dims().ok_or_else(|| {
+                let d = desc.lattice().ok_or_else(|| {
                     PhysicsError::InvalidSetup(format!("liquid {} has a bad grid", desc.id.0))
                 })?;
-                let d = Dims {
-                    n,
-                    dx: desc.voxel_size,
-                    origin: desc.domain_min,
-                };
                 let gravity = s.gravity.map(|g| g * desc.gravity_scale);
                 let walls = Walls {
                     d,
@@ -211,7 +191,12 @@ impl FlipWorld {
                 } else {
                     Vec::new()
                 };
-                fill(&run.desc, &run.d, self.seed, &placed)
+                // The liquid starts inside the domain, grows or not.
+                let start = run.desc.grid().unwrap_or(run.d);
+                let mut liquid = fill(&run.desc, &start, self.seed, &placed);
+                liquid.grid_origin = run.d.origin;
+                liquid.grid_size = run.d.n.map(|n| n as u32);
+                liquid
             })
             .collect()
     }
@@ -260,7 +245,6 @@ impl FlipWorld {
     ) {
         let steps = self.steps_for(run, particles);
         let h = self.frame_seconds / steps as f32;
-        let collide = run.desc.collide && !self.colliders.is_empty();
         for k in 0..steps {
             let t = (k + 1) as f32 / steps as f32;
             let time = StepTime {
@@ -277,17 +261,6 @@ impl FlipWorld {
                 particles.band_volume += added * f64::from(particles.particle_volume);
             }
             let reach = self.layers_for(run, particles, h) as usize + BOX_MARGIN;
-            let Some((boxed, window)) = run.around_liquid(particles, reach) else {
-                continue;
-            };
-            let d = &boxed.d;
-            let mut solids = Solids {
-                solid: vec![false; d.cells()],
-                velocity: vec![[0.0; 3]; d.cells()],
-            };
-            if collide {
-                mark_solids(&self.colliders, d, before, now, t, &mut solids);
-            }
             let moment = Moment {
                 before,
                 now,
@@ -296,10 +269,59 @@ impl FlipWorld {
                 h,
                 step: k,
             };
-            renumber(&mut particles.interior, |c| window.box_cell(&run.d, c));
-            self.substep(&boxed, particles, &solids, &moment);
-            renumber(&mut particles.interior, |c| window.domain_cell(&run.d, c));
+            self.step_boxes(run, particles, reach, &moment);
         }
+    }
+
+    /// One step, in a box per separate piece of liquid with `reach` voxels
+    /// of air around it (`flip_islands.rs`).
+    fn step_boxes(&self, run: &FlipRun, particles: &mut FlipFrame, reach: usize, m: &Moment) {
+        let d = &run.d;
+        let narrow = run.desc.narrow_band > 0;
+        let mut windows = boxes(d, particles, narrow, reach);
+        if run.desc.grow && windows.iter().map(Window::cells).sum::<usize>() > MAX_VOXELS {
+            // Too big to follow: what left the domain is gone, as through
+            // an open wall.
+            let start = run.desc.grid().unwrap_or(run.d);
+            let lost = particles.leave_outside(&start, d);
+            particles.band_volume = (particles.band_volume - lost).max(0.0);
+            windows = boxes(d, particles, narrow, reach);
+        }
+        let mut boxed = run.clone();
+        if let [window] = windows.as_slice() {
+            boxed.cut_to(window);
+            renumber(&mut particles.interior, |c| window.box_cell(d, c));
+            self.substep(&boxed, particles, &self.solids(&boxed, m), m);
+            renumber(&mut particles.interior, |c| window.domain_cell(d, c));
+            return;
+        }
+        let mut parts = Vec::with_capacity(windows.len());
+        let mut next_id = particles.next_id;
+        for (window, picked) in windows.iter().zip(members(d, particles, &windows)) {
+            boxed.cut_to(window);
+            let mut part = particles.part(&picked);
+            // Particles one box adds don't take the ids of another's.
+            part.next_id = next_id;
+            self.substep(&boxed, &mut part, &self.solids(&boxed, m), m);
+            next_id = part.next_id;
+            parts.push(part);
+        }
+        if let Some(all) = rejoin(parts) {
+            *particles = all;
+        }
+    }
+
+    /// The voxels of the run's box inside a body, with its velocity.
+    fn solids(&self, run: &FlipRun, m: &Moment) -> Solids {
+        let d = &run.d;
+        let mut solids = Solids {
+            solid: vec![false; d.cells()],
+            velocity: vec![[0.0; 3]; d.cells()],
+        };
+        if run.desc.collide && !self.colliders.is_empty() {
+            mark_solids(&self.colliders, d, m.before, m.now, m.t, &mut solids);
+        }
+        solids
     }
 
     /// Steps for this frame: at least the domain's substeps, more when the

@@ -30,9 +30,13 @@ The simulated points carry the same maps as [particles](particles.md), so a **Re
 
 ## The domain
 
-Material moves inside a box called the **domain**. The box's sides are walls, so a liquid sloshes against them like the sides of a tank. With **Automatic** on, the box is the mesh's bounds grown by **Margin** on every side (1 m by default), and it reaches down to the highest Collider or Kinematic body under the material, so the material falls onto the ground rather than stopping on the box's floor. A flat ground plane made a Collider works. Turn Automatic off to type the box's corners. A bigger box costs memory and time even where it is empty, so keep it close to where the material goes.
+Material needs no box of its own. With **Grow** on (the default) it moves freely, like the rigid bodies: it falls until a Collider or Kinematic body holds it, and the solver follows it wherever it goes. Give it a ground, for example a flat plane made a Collider, or it keeps falling.
 
-While the material body is selected, the view shows its domain as a box: the one it is simulated in, down to the ground. A dashed box means nothing is simulated, for example because the domain is too big; the tab says why. **Show Locators** off hides it.
+Turn **Grow** off to hold the material in a box called the **domain**. The box's sides are walls, so a liquid sloshes against them like the sides of a tank. With **Automatic** on, the box is the mesh's bounds grown by **Margin** on every side (1 m by default), and it reaches down to the highest Collider or Kinematic body under the material. Turn Automatic off to type the box's corners. A bigger box costs memory and time even where it is empty. Materials from scenes saved before this setting have Grow off.
+
+A material that spreads too far for the solver's grid is held where it is (sand, snow, soil and slurry), or the liquid outside its starting box is taken away.
+
+While the material body is selected, the view shows its domain as a box: with Grow on the box around the material, which moves with it, and with Grow off the one it is simulated in. A dashed box means nothing is simulated, for example because the domain is too big; the tab says why. **Show Locators** off hides it.
 
 ## The Material Body tab
 
@@ -59,7 +63,7 @@ While the material body is selected, the view shows its domain as a box: the one
 - **Bulk Modulus** (slurry): how hard it resists being squeezed, in Pa. Higher keeps its volume better and simulates more slowly.
 - **Viscosity** (slurry): how thick it is, in Pa·s.
 
-**Domain** shows Automatic and Margin, or Min and Max.
+**Domain** shows Grow, and with Grow off Automatic and Margin, or Min and Max.
 
 **Behaviour**. Rows that don't apply to the type are greyed, and hovering tells you why.
 - **Collide**: rigid bodies push the material aside. They aren't pushed back yet.
@@ -69,7 +73,7 @@ While the material body is selected, the view shows its domain as a box: the one
 - **Surface Tension** (Liquid), in N/m: pulls drops round and holds thin streams together. Water is 0.073; 0 is none. It matters at small scales (drops, trickles) and makes steps smaller, so it costs time.
 - **Narrow Band** (Liquid): keeps particles only this many voxels under the surface and the deeper liquid on the grid. Good for big bodies of water (a pool, a sea), where it saves most of the particles; 0 is off, otherwise 2 to 16.
 - **Sticky Walls** (Liquid): the liquid clings to bodies instead of sliding along them.
-- **Open Top** (Liquid) lets liquid leave through the top of its domain.
+- **Open Top** (Liquid) lets liquid leave through the top of its domain. It shows with Grow off.
 
 The liquid's surface sits between its particles at sub-voxel precision, and the solver treats sloped and curved bodies by how much of each voxel face is open, so liquid slides down a slope instead of catching on stair steps.
 

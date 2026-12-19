@@ -12,7 +12,8 @@
 //! programs read the same files.
 //!
 //! The box sits on the domain item: Size wide and deep, centred on the
-//! item's position, Size high upward from it. Its rotation and scale are
+//! item's position, Size high upward from it. With Grow it is only where
+//! the air starts: the solver follows the smoke past the open sides. Its rotation and scale are
 //! ignored (the grid stays lined up with the world axes).
 //!
 //! Scene data only, like `physics_cloth.rs`. Every name, default and range
@@ -60,6 +61,10 @@ pub struct SmokeDomain {
     /// The floor of the box is a wall (smoke spreads along it); the other
     /// sides are open.
     pub closed_floor: bool,
+    /// The air goes on past the open sides: the box grows with the smoke.
+    /// Off in files from before it (native version 155).
+    #[serde(default = "held", skip_serializing_if = "is_held")]
+    pub grow: bool,
     /// Kelvin above ambient at which fuel catches fire.
     pub ignition: f64,
     /// Fuel burned per second in a voxel hot enough.
@@ -70,6 +75,16 @@ pub struct SmokeDomain {
     pub flame_smoke: f64,
     /// The fewest steps per frame.
     pub substeps: u32,
+}
+
+/// What a file that says nothing about growing means: the domain holds
+/// its smoke, as every one did.
+pub(crate) fn held() -> bool {
+    false
+}
+
+pub(crate) fn is_held(grow: &bool) -> bool {
+    !*grow
 }
 
 impl Default for SmokeDomain {
@@ -86,6 +101,7 @@ impl Default for SmokeDomain {
             swirl: 0.3,
             collide: true,
             closed_floor: true,
+            grow: true,
             ignition: 150.0,
             burn_rate: 2.0,
             flame_heat: 400.0,
@@ -218,6 +234,7 @@ pub enum DomainEdit {
     Swirl(f64),
     Collide(bool),
     ClosedFloor(bool),
+    Grow(bool),
     Ignition(f64),
     BurnRate(f64),
     FlameHeat(f64),
@@ -247,6 +264,7 @@ impl DomainEdit {
             DomainEdit::Swirl(_) => "Swirl",
             DomainEdit::Collide(_) => "Smoke Collisions",
             DomainEdit::ClosedFloor(_) => "Closed Floor",
+            DomainEdit::Grow(_) => "Grow Domain",
             DomainEdit::Ignition(_) => "Ignition",
             DomainEdit::BurnRate(_) => "Burn Rate",
             DomainEdit::FlameHeat(_) => "Flame Heat",
@@ -303,6 +321,7 @@ impl DomainEdit {
             DomainEdit::Swirl(v) => d.swirl = *v,
             DomainEdit::Collide(v) => d.collide = *v,
             DomainEdit::ClosedFloor(v) => d.closed_floor = *v,
+            DomainEdit::Grow(v) => d.grow = *v,
             DomainEdit::Ignition(v) => d.ignition = *v,
             DomainEdit::BurnRate(v) => d.burn_rate = *v,
             DomainEdit::FlameHeat(v) => d.flame_heat = *v,

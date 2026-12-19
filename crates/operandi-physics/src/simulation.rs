@@ -74,7 +74,7 @@ pub struct Simulation {
     smokes: Option<SmokeWorld>,
     /// The smoke where the solver is now (`solver_at`); it goes into every
     /// checkpoint.
-    smoke_state: Vec<SmokeGrid>,
+    smoke_state: Vec<Vec<SmokeGrid>>,
     /// FLIP liquid (stage 10), stepped after the smoke; `None` without
     /// any.
     flips: Option<FlipWorld>,

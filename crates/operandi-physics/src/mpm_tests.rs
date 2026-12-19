@@ -561,3 +561,34 @@ fn mpm_speed_probe() {
         eprintln!("{material:?}: {n} points, {ms:.1} ms a frame");
     }
 }
+
+/// Two blocks of sand in far corners of a wide domain. Opt-in:
+/// `cargo test --release -p operandi-physics mpm_far_probe -- --ignored --nocapture`
+#[test]
+#[ignore = "timing probe; run with --release --ignored"]
+fn mpm_far_probe() {
+    for (name, shift) in [("one pile", 0.0f32), ("far corners", 3.4)] {
+        let points: Vec<Vec3> = (0..16 * 16 * 16)
+            .flat_map(|i| {
+                let p = [i % 16, i / 16 % 16, i / 256].map(|v| (v as f32 + 0.5) * 0.02);
+                [p, [p[0] + shift, p[1] + shift.max(0.4), p[2] + shift]]
+            })
+            .collect();
+        let mut desc = slab(MpmMaterial::sand(), points);
+        desc.spacing = 0.02;
+        desc.cell_size = 0.04;
+        desc.domain_min = [-0.2, -0.2, -0.2];
+        desc.domain_max = [4.0, 4.0, 4.0];
+        let mut sim = Simulation::new(scene(desc, 5)).unwrap();
+        let t = std::time::Instant::now();
+        sim.advance_to(5, &AtomicBool::new(false), |_| {}).unwrap();
+        let ms = t.elapsed().as_secs_f64() * 1000.0 / 4.0;
+        let sum: f64 = sim.frame(5).unwrap().state.mpms[0]
+            .positions
+            .iter()
+            .flatten()
+            .map(|&v| f64::from(v))
+            .sum();
+        println!("{name}: {ms:.1} ms a frame (position sum {sum:.12})");
+    }
+}

@@ -27,6 +27,7 @@ mod flip;
 mod flip_apic;
 mod flip_band;
 mod flip_grid;
+mod flip_islands;
 mod flip_level;
 mod flip_pressure;
 mod flip_reseed;
@@ -36,6 +37,7 @@ mod flip_world;
 mod forces;
 pub mod hooks;
 mod mpm;
+mod mpm_axes;
 mod mpm_fill;
 #[cfg(feature = "gpu")]
 mod mpm_gpu;
@@ -62,6 +64,7 @@ mod smoke_advect;
 mod smoke_gpu;
 #[cfg(feature = "gpu")]
 mod smoke_gpu_pressure;
+mod smoke_islands;
 mod smoke_multigrid;
 mod smoke_pressure;
 mod smoke_window;
@@ -118,6 +121,8 @@ mod constraint_tests;
 #[cfg(test)]
 mod flip_apic_tests;
 #[cfg(test)]
+mod flip_island_tests;
+#[cfg(test)]
 mod flip_quality_tests;
 #[cfg(test)]
 mod flip_rest_tests;
@@ -134,6 +139,8 @@ mod mpm_rest_tests;
 #[cfg(test)]
 mod mpm_tests;
 #[cfg(test)]
+mod open_domain_tests;
+#[cfg(test)]
 mod opsim_tests;
 #[cfg(test)]
 mod output_tests;
@@ -149,6 +156,8 @@ mod setup_tests;
 mod simulation_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod smoke_gpu_tests;
+#[cfg(test)]
+mod smoke_island_tests;
 #[cfg(test)]
 mod smoke_reflection_tests;
 #[cfg(test)]

@@ -107,7 +107,7 @@ impl Operandi {
     /// The box `item`'s material is simulated in, while it is selected, as a
     /// Smoke Domain shows its own (Leo, 2026-12-18). Without a simulation
     /// (the solver refused it, say a domain too big) the box its Domain
-    /// rows ask for, dashed.
+    /// rows ask for, dashed. One that grows follows the material.
     pub(crate) fn draw_material_domain(
         &self,
         painter: &egui::Painter,
@@ -131,6 +131,11 @@ impl Operandi {
     /// `item`'s domain in world space, and whether it is the simulated one.
     pub(crate) fn material_domain(&self, item: &operandi_core::Item) -> Option<([DVec3; 2], bool)> {
         let settings = item.continuum()?;
+        if settings.grow
+            && let Some(shown) = self.editor.scene.particle_points.get(item.id)
+        {
+            return shown.bounds().map(|corners| (corners, true));
+        }
         if let Some(corners) = self.editor.physics_material_domains().get(&item.id) {
             return Some((*corners, true));
         }
@@ -418,8 +423,14 @@ fn optional_number(
     });
 }
 
-/// Automatic, Margin, or the box's corners.
+/// Grow, or the box: Automatic with Margin, or its corners.
 fn domain_rows(ui: &mut Ui, next: &mut ContinuumSettings, bounds: (DVec3, DVec3)) {
+    crate::option_row::check(ui, "Grow", &mut next.grow).on_hover_text(
+        "The material moves freely and the solver follows it; off holds it in a box with walls",
+    );
+    if next.grow {
+        return;
+    }
     let mut auto = next.domain_min.is_none();
     crate::option_row::check(ui, "Automatic", &mut auto)
         .on_hover_text("The box the material moves in: the mesh's bounds grown by Margin");
@@ -520,8 +531,10 @@ fn liquid_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
     });
     crate::option_row::check(ui, "Sticky Walls", &mut next.no_slip)
         .on_hover_text("The liquid sticks to bodies instead of sliding along them");
-    crate::option_row::check(ui, "Open Top", &mut next.open_top)
-        .on_hover_text("Liquid that leaves through the domain's top is gone");
+    if !next.grow {
+        crate::option_row::check(ui, "Open Top", &mut next.open_top)
+            .on_hover_text("Liquid that leaves through the domain's top is gone");
+    }
 }
 
 /// The band a drag left: whole voxels, and 1 (too thin to find the
@@ -588,6 +601,7 @@ pub(crate) fn continuum_change(
         (domain(old) != domain(new)).then_some(ContinuumEdit::Domain(domain(new))),
         (old.domain_margin != new.domain_margin)
             .then_some(ContinuumEdit::DomainMargin(new.domain_margin)),
+        (old.grow != new.grow).then_some(ContinuumEdit::Grow(new.grow)),
         (old.collide != new.collide).then_some(ContinuumEdit::Collide(new.collide)),
         (old.friction != new.friction).then_some(ContinuumEdit::Friction(new.friction)),
         (old.friction_angle != new.friction_angle)

@@ -44,9 +44,9 @@ fn add_ground(e: &mut Editor, y: f64) -> u64 {
     id
 }
 
-/// A 0.4 m sand cube centred at height `y`, run to frame `frames`; the
-/// lowest grain's height then.
-fn lowest_grain(ground: f64, y: f64, frames: i64) -> f64 {
+/// A 0.4 m sand cube centred at height `y`, run to frame `frames`, in a
+/// box or (`grow`) without one; the lowest grain's height then.
+fn lowest_grain(ground: f64, y: f64, frames: i64, grow: bool) -> f64 {
     let mut e = Editor::default();
     add_ground(&mut e, ground);
     e.dispatch(Command::NewMesh).unwrap();
@@ -59,6 +59,10 @@ fn lowest_grain(ground: f64, y: f64, frames: i64) -> f64 {
     ok(
         &mut e,
         &format!("operandi.physics.continuum.make item:{block} type:sand"),
+    );
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.set item:{block} attr:grow value:{grow}"),
     );
     ok(&mut e, &format!("operandi.physics.simulate frame:{frames}"));
     let t = e.scene.time.rate.tick_of(frames);
@@ -77,12 +81,21 @@ fn lowest_grain(ground: f64, y: f64, frames: i64) -> f64 {
 
 #[test]
 fn sand_lands_on_a_flat_ground_inside_the_domain() {
-    let low = lowest_grain(0.0, 0.5, 30);
-    assert!(low > -0.02 && low < 0.08, "on the ground: {low}");
+    for grow in [true, false] {
+        let low = lowest_grain(0.0, 0.5, 30, grow);
+        assert!(low > -0.02 && low < 0.08, "on the ground: {low}");
+    }
 }
 
 #[test]
 fn sand_falls_to_a_ground_below_the_automatic_domain() {
-    let low = lowest_grain(0.0, 2.0, 40);
+    let low = lowest_grain(0.0, 2.0, 40, false);
     assert!(low > -0.02 && low < 0.08, "on the ground: {low}");
+}
+
+#[test]
+fn growing_sand_falls_to_a_ground_far_below() {
+    // 6 m down at 12 m/s at the end; its first box reached 1 m.
+    let low = lowest_grain(-5.0, 1.2, 40, true);
+    assert!(low > -5.05 && low < -4.9, "on the ground: {low}");
 }
