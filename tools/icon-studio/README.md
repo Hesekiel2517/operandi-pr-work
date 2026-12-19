@@ -272,6 +272,22 @@ available for saved forms. Bridge, Patch Curves and Paste reuse their
 existing artwork. Keep existing mesh lines when present. On adjoining
 cube faces, two 0.425 px Ink strips make a 0.85 px edge at 32 px.
 
+## Animate toolbox
+
+[Approved Animate sheet](animate-contact-sheet.png) · UIC-22, UIC-23
+
+The rightmost icon in each tile shows the approved 32 px version. Animate
+has 46 dedicated scenes, including 11 based on Items artwork. Duplicate,
+Instance and Snaps and Precision keep their shared icons. Other forms and
+the timeline keep their existing art.
+
+The satin studio applies the masks in `wires/animate-*/` automatically.
+They add charcoal inside the silhouette and along visible seams. At 32 px
+the seams are 0.85 px wide and inside borders are 0.5 px. The cube and
+bones also have Ink edges in their scenes. Keep masks aligned when editing
+a scene. To rebuild the set, run
+`scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/animate-*.opscene`.
+
 ## UV toolbox
 
 [UV contact sheet](uv-contact-sheet.png) · UIC-22, UIC-23

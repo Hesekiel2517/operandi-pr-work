@@ -378,11 +378,13 @@ fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, 
         }
     }
     let slug = slug_of(file);
+    // Animate ships with its charcoal edges. Primitive wires remain an opt-in study.
+    let use_wires = job.wires || slug.starts_with("animate-");
     let wire_folder = job
         .studio
         .as_deref()
         .filter(|path| {
-            job.wires && path.ends_with("satin-silver.opscene") && job.outlines == [Outline::None]
+            use_wires && path.ends_with("satin-silver.opscene") && job.outlines == [Outline::None]
         })
         .and_then(Path::parent)
         .map(|dir| dir.join("wires").join(&slug))
