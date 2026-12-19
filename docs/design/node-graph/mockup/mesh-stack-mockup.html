@@ -926,7 +926,10 @@ function wheel(e) {
 }
 function keyDown(e) {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); act('selectAll'); return; }
-  if (e.key === 'f' && !e.metaKey && !e.ctrlKey) { act(S.selected.length ? 'frameSel' : 'frameAll'); return; }
+  // Fit keys as in the 3D view (NG-152): A everything, Shift+A the selection; L arranges, P pins.
+  if (e.key.toLowerCase() === 'a' && !e.metaKey && !e.ctrlKey) { act(e.shiftKey ? 'frameSel' : 'frameAll'); return; }
+  if (e.key.toLowerCase() === 'l' && !e.metaKey && !e.ctrlKey) { act('arrange'); return; }
+  if (e.key.toLowerCase() === 'p' && !e.metaKey && !e.ctrlKey) { act('pin'); return; }
   if (e.key === 'Tab') { e.preventDefault(); const [cx, cy] = ui.pointer; addMenuAt(cx || 400, cy || 300, S.selWire); return; }
   if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelected(); e.preventDefault(); }
 }
@@ -1016,14 +1019,14 @@ function renderToolbar() {
     tbBtn('links', 'Nodegraph port links', () => act('portLinks', !D.portLinks), D.portLinks),
     tbBtn('mini', 'Minimap', () => act('mini', !D.mini), D.mini));
   g = grp(4);
-  g.append(tbBtn('arrange', nSel > 1 ? 'Arrange the selected nodes' : 'Arrange', () => act('arrange')));
+  g.append(tbBtn('arrange', (nSel > 1 ? 'Arrange the selected nodes' : 'Arrange') + ' (L)', () => act('arrange')));
   const sel = h('select', { title: 'Arrange safe zone: the smallest gap between nodes (a preference)', 'aria-label': 'Arrange safe zone' });
   for (const v of [12, 16, 24, 32, 48]) { const o = h('option', { value: v }, String(v)); if (v === D.safe) o.setAttribute('selected', ''); sel.append(o); }
   sel.addEventListener('change', () => act('safe', +sel.value)); sel.addEventListener('mousedown', (e) => e.stopPropagation());
-  g.append(sel, tbBtn('pin', 'Pin / unpin the selected nodes: Arrange leaves them in place', () => act('pin'), false, F ? '' : !stack ? 'pin stack nodes in their tab' : nSel ? '' : 'nothing selected'));
+  g.append(sel, tbBtn('pin', 'Pin / unpin the selected nodes (P): Arrange leaves them in place', () => act('pin'), false, F ? '' : !stack ? 'pin stack nodes in their tab' : nSel ? '' : 'nothing selected'));
   g = grp(3);
-  g.append(tbBtn('frameAll', 'Frame all (F)', () => act('frameAll'), false, F ? 'use the zoom button in this tab' : ''),
-    tbBtn('frameSel', 'Frame selected (F)', () => act('frameSel'), false, F ? 'use the zoom button in this tab' : nSel ? '' : 'nothing selected'),
+  g.append(tbBtn('frameAll', 'Fit All (A)', () => act('frameAll'), false, F ? 'use the zoom button in this tab' : ''),
+    tbBtn('frameSel', 'Fit Selected (Shift+A)', () => act('frameSel'), false, F ? 'use the zoom button in this tab' : nSel ? '' : 'nothing selected'),
     h('div', { cls: 'zoom', title: 'Zoom. Click for 100%.', onmousedown: (e) => { e.stopPropagation(); act('zoomReset'); } }, Math.round(D.zoom * 100) + '%'));
   const fol = tbBtn('follow', 'Follow selection: the graph shows the stack of the selected mesh, in its tab (opened if needed)', () => act('follow', !S.follow), S.follow);
   fol.append(h('span', { cls: 'il' }, 'Follow selection'));
