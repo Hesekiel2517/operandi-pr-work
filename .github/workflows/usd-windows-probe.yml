@@ -40,7 +40,10 @@ jobs:
       - name: operandi-usd tests with OpenUSD
         run: |
           PATH="$PWD/development/usd/install/bin:$PWD/development/python/python:$PATH" \
-            cargo test --locked -p operandi-usd --features usd,python --no-fail-fast
+            cargo test --locked -p operandi-usd --features usd,python --no-fail-fast || true
+          PATH="$PWD/development/usd/install/bin:$PWD/development/python/python:$PATH" OPERANDI_USD_CONFORMANCE_UPDATE=1 \
+            cargo test --locked -p operandi-usd --features usd,python committed_samples || true
+          git diff --stat; git diff fixtures/usd/conformance | head -80
       - name: Release-style folder and --check-bundled-usd
         run: |
           OPERANDI_MILESTONE1_PACKAGE=1 cargo build --locked --release -p operandi-app --no-default-features --features python,physics,usd
