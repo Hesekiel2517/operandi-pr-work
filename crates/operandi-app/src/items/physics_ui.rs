@@ -259,11 +259,32 @@ fn running_job(ctx: &Context) -> Option<RunningJob> {
 /// the undo history and the current time.
 type Shown = (u64, u64, usize, usize, i64);
 
+/// How much memory the simulation caches may take for their frames'
+/// points, cloth and voxels, all solvers together: a quarter of the
+/// computer's memory, 1 GB at least and 32 GB at most (read once; 2 GB
+/// when the size isn't known). Frames past it are kept in a file in the
+/// system's temporary folder and read back when they are shown.
+fn cache_budget() -> u64 {
+    const GB: u64 = 1 << 30;
+    static BUDGET: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *BUDGET.get_or_init(|| {
+        let total = sysinfo::System::new().ok().map_or(0, |mut s| {
+            s.refresh_memory_specifics(sysinfo::MemoryRefreshKind::nothing().with_ram());
+            s.total_memory()
+        });
+        match total {
+            0 => 2 * GB,
+            total => (total / 4).clamp(GB, 32 * GB),
+        }
+    })
+}
+
 impl Operandi {
     /// Each frame: refreshes the simulated poses when a cache, the
     /// document or the time changed (a worker's frames, undo, redo), and
     /// reports a finished Simulate.
     pub(crate) fn physics_tick(&mut self, ctx: &Context) {
+        self.editor.physics.default_cache_budget(cache_budget());
         if let Some(job) = running_job(ctx) {
             let done = job.finished.lock().ok().and_then(|mut f| f.take());
             match done {

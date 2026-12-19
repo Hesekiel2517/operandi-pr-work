@@ -108,6 +108,10 @@ pub struct PhysicsRuntime {
     /// stepping frame after frame took it back before the window ever
     /// got it, so live play held until the whole range was simulated.
     window_waiting: Arc<AtomicBool>,
+    /// How many bytes of points, cloth and voxels all the caches
+    /// together may hold in memory (`set_cache_budget`); 0 leaves each
+    /// solver its own default.
+    cache_budget: Arc<AtomicU64>,
 }
 
 /// The longest a worker waits for the window between frames: about a
@@ -196,12 +200,13 @@ impl PhysicsRuntime {
     /// solvers or nothing is simulated. Particle Surface workers build
     /// frames ahead with it.
     pub fn points_at_frame(&self, scene: &Scene, frame: i64) -> Option<ParticlePoints> {
-        let state = self.try_lock()?;
+        let mut state = self.try_lock()?;
         if state.runs.is_empty() {
             return None;
         }
         let mut points = points_at(&state, frame);
         continua_at(&state, frame, &mut points);
+        state.trim();
         drop(state);
         let points = points
             .into_iter()
@@ -213,6 +218,62 @@ impl PhysicsRuntime {
     pub fn reset(&self) {
         *self.lock() = State::default();
         self.bump();
+    }
+    /// How much memory the cached frames' points, cloth and voxels may
+    /// take, all solvers together. Past it the frames read longest ago
+    /// keep them in a file in the system's temporary folder and read
+    /// them back when they are shown (operandi-physics cache.rs).
+    pub fn set_cache_budget(&self, bytes: u64) {
+        self.cache_budget.store(bytes, Ordering::Relaxed);
+        self.share_budget(&mut self.lock());
+    }
+    /// `set_cache_budget` where none is set yet, for the window to call
+    /// every redraw: it never waits for a worker (the next sync shares
+    /// the budget out when one holds the solvers now).
+    pub fn default_cache_budget(&self, bytes: u64) {
+        let unset =
+            self.cache_budget
+                .compare_exchange(0, bytes, Ordering::Relaxed, Ordering::Relaxed);
+        if unset.is_ok()
+            && let Some(mut state) = self.try_lock()
+        {
+            self.share_budget(&mut state);
+        }
+    }
+    /// Gives every run its share of the budget.
+    fn share_budget(&self, state: &mut State) {
+        let total = self.cache_budget.load(Ordering::Relaxed);
+        if total == 0 || state.runs.is_empty() {
+            return;
+        }
+        let each = total / state.runs.len() as u64;
+        for run in state.runs.values_mut() {
+            run.sim.set_cache_budget(each);
+        }
+    }
+    /// How much room the caches take, all solvers together.
+    pub fn cache_memory(&self) -> op::CacheMemory {
+        let state = self.lock();
+        let mut all = op::CacheMemory::default();
+        for run in state.runs.values() {
+            let one = run.sim.cache_memory();
+            all.in_memory += one.in_memory;
+            all.on_disk += one.on_disk;
+            all.checkpoints += one.checkpoints;
+            all.budget += one.budget;
+        }
+        all
+    }
+}
+
+impl State {
+    /// After frames were read: every cache back under its budget (a
+    /// read brings a frame's points into memory, nothing else takes
+    /// them out).
+    fn trim(&mut self) {
+        for run in self.runs.values_mut() {
+            run.sim.trim_cache();
+        }
     }
 }
 
@@ -334,7 +395,7 @@ fn step_to(state: &mut State, frame: i64) -> bool {
             continue;
         }
         let frame = frame.min(end) as i32;
-        if (run.sim.frame(frame)).is_none_or(|f| f.status != FrameStatus::Valid) {
+        if run.sim.frame_status(frame) != FrameStatus::Valid {
             // A failed step leaves the frame missing; it shows its setup.
             let _ = run.sim.advance_to(frame, &AtomicBool::new(false), |_| {});
             stepped = true;
@@ -359,14 +420,7 @@ fn shown_key(state: &State, frame: i64) -> (ShownKey, Vec<u64>) {
         let s = &setup.settings;
         let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
         let at = frame.min(end);
-        let status = |f: op::FrameView<'_>| f.status;
-        let shown = (frame > start).then(|| {
-            let status = run
-                .sim
-                .frame(at as i32)
-                .map_or(FrameStatus::Missing, status);
-            (at, status)
-        });
+        let shown = (frame > start).then(|| (at, run.sim.frame_status(at as i32)));
         key.frames.push((*id, shown));
         items.extend(&run.systems);
         items.extend(setup.mpms.iter().map(|m| m.id.0));
@@ -396,7 +450,7 @@ fn poses_at(state: &State, frame: i64) -> BTreeMap<u64, DMat4> {
         if frame <= start {
             continue;
         }
-        let Some(view) = run.sim.frame(frame.min(end) as i32) else {
+        let Some(view) = run.sim.frame_bodies(frame.min(end) as i32) else {
             continue;
         };
         for &id in &run.moved {
@@ -638,6 +692,7 @@ impl Editor {
         for &id in &solvers {
             sync_solver(&mut state, &self.scene, id);
         }
+        runtime.share_budget(&mut state);
         drop(state);
         runtime.bump();
     }
@@ -677,6 +732,7 @@ impl Editor {
         continua_at(&state, frame, &mut points);
         let cloth = cloth_at(&state, frame);
         let smoke = smoke_at(&mut state, &self.scene, frame);
+        state.trim();
         drop(state);
         self.scene.physics_poses = PhysicsPoses::new(poses);
         // Each system's points in its item's space, for the world matrix
@@ -715,7 +771,7 @@ impl Editor {
                 continue;
             }
             let at = frame.min(i64::from(s.frame_end)) as i32;
-            if let Some(view) = run.sim.frame(at) {
+            if let Some(view) = run.sim.frame_bodies(at) {
                 out.extend(view.state.broken.iter().map(|c| c.0));
             }
         }
@@ -782,9 +838,7 @@ impl Editor {
             let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
             // One frame's status, not the whole range's: play asks every
             // frame, and building the range each time made it quadratic.
-            frame <= start
-                || (run.sim.frame(frame.min(end) as i32))
-                    .is_some_and(|f| f.status == FrameStatus::Valid)
+            frame <= start || run.sim.frame_status(frame.min(end) as i32) == FrameStatus::Valid
         })
     }
 
@@ -805,10 +859,11 @@ impl Editor {
         for (&solver, run) in &state.runs {
             let s = &run.sim.setup().settings;
             for frame in s.frame_start + 1..=s.frame_end {
-                let Some(now) = run.sim.frame(frame) else {
+                // Contacts and broken constraints: never the points.
+                let Some(now) = run.sim.frame_bodies(frame) else {
                     continue;
                 };
-                let before = run.sim.frame(frame - 1);
+                let before = run.sim.frame_bodies(frame - 1);
                 for ev in op::events_between(before, now, min_impulse as f32) {
                     let (kind, at) = match ev {
                         op::SimEvent::Impact {
@@ -862,6 +917,11 @@ impl Editor {
         let mut out: Vec<String> = state.failed.get(&solver).cloned().into_iter().collect();
         if let Some(run) = state.runs.get(&solver) {
             out.extend(run.problems.iter().cloned());
+            let full = run
+                .sim
+                .cache_problem()
+                .map(|why| format!("The cache can't move frames out of memory to its file: {why}"));
+            out.extend(full);
         }
         out
     }
@@ -950,14 +1010,19 @@ impl Editor {
         if domains.is_empty() {
             return Err("Select a Smoke Domain".into());
         }
-        let state = self.physics.lock();
+        let mut state = self.physics.lock();
         let mut written = 0;
-        for id in &state.order {
-            let Some(run) = state.runs.get(id) else {
+        for id in state.order.clone() {
+            let Some(run) = state.runs.get_mut(&id) else {
                 continue;
             };
-            let s = &run.sim.setup().settings;
-            for frame in s.frame_start + 1..=s.frame_end {
+            let (first, last) = {
+                let s = &run.sim.setup().settings;
+                (s.frame_start + 1, s.frame_end)
+            };
+            for frame in first..=last {
+                // Each frame's voxels leave memory again once written.
+                run.sim.trim_cache();
                 let Some(view) = run.sim.frame(frame) else {
                     continue;
                 };
@@ -1004,7 +1069,7 @@ impl Editor {
     /// when the file is very large.
     pub fn physics_save_cache(&self, scene_path: &Path) -> Result<Option<String>> {
         let path = cache_path(scene_path);
-        let state = self.physics.lock();
+        let mut state = self.physics.lock();
         // The start frame is the setup itself, always there; only simulated
         // frames are worth a file.
         let has_frames = state.runs.values().any(|r| {
@@ -1023,7 +1088,10 @@ impl Editor {
         }
         let sims: Vec<(u64, &op::Simulation)> =
             state.runs.iter().map(|(&id, run)| (id, &run.sim)).collect();
-        let report = op::opsim::write_all(&path, &sims).map_err(|e| e.to_string())?;
+        let report = op::opsim::write_all(&path, &sims).map_err(|e| e.to_string());
+        // Writing read every frame; they leave memory again.
+        state.trim();
+        let report = report?;
         Ok(report.size_warning.then(|| {
             format!(
                 "The simulation cache {} is {} MB",
@@ -1181,8 +1249,7 @@ impl SimulateJob {
         let mut state = self.runtime.lock();
         let next = |run: &SolverRun, end: i32| {
             let s = &run.sim.setup().settings;
-            let valid =
-                |f: &i32| (run.sim.frame(*f)).is_some_and(|v| v.status == FrameStatus::Valid);
+            let valid = |f: &i32| run.sim.frame_status(*f) == FrameStatus::Valid;
             // The setup may have changed under a long run: its range now.
             (s.frame_start + 1..=end.min(s.frame_end)).find(|f| !valid(f))
         };
@@ -1232,8 +1299,7 @@ impl SimulateJob {
             let run = state.runs.get(&id)?;
             let s = &run.sim.setup().settings;
             let frames = s.frame_start + 1..=end.min(s.frame_end);
-            let valid =
-                |f: &i32| (run.sim.frame(*f)).is_some_and(|v| v.status == FrameStatus::Valid);
+            let valid = |f: &i32| run.sim.frame_status(*f) == FrameStatus::Valid;
             Some(frames.filter(|f| !valid(f)).count() as u32)
         };
         self.targets.iter().filter_map(left).sum()

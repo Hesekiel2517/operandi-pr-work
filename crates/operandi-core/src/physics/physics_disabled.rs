@@ -18,6 +18,8 @@ impl PhysicsRuntime {
         0
     }
     pub fn reset(&self) {}
+    pub fn set_cache_budget(&self, _bytes: u64) {}
+    pub fn default_cache_budget(&self, _bytes: u64) {}
     /// Nothing is simulated, so no frame has particles to show.
     pub fn points_at_frame(
         &self,
