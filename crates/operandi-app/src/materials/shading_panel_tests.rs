@@ -1080,6 +1080,9 @@ fn shader_file_drop_adds_images_inside_a_material_group_in_one_step() {
     assert_eq!(layers[2].id, material);
     for (layer, path) in layers[..2].iter().zip(&paths) {
         assert!(layer.layer.enable);
+        // #1743 (MIT-09): named after the picture.
+        let stem = path.file_stem().unwrap().to_str().unwrap();
+        assert_eq!(layer.name, format!("{stem} (Image)"));
         let NodeKind::Texture(texture) = &layer.kind else {
             panic!("expected a texture layer");
         };
