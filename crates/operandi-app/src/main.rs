@@ -419,6 +419,9 @@ mod theme;
 mod uv_view;
 use camera::{Camera, View};
 use eframe::egui::{self, *};
+// Every drop-down is ours (press-drag pick, controls/dropdown.rs); this
+// shadows the toolkit's `ComboBox` for `use crate::*` code.
+use controls::dropdown::ComboBox;
 use glam::DVec3;
 use operandi_core::Scene;
 use operandi_core::*;
@@ -3897,6 +3900,8 @@ impl eframe::App for Operandi {
         self.input_preferences.options.adjust_input(input);
         // Help mode's click and Esc reach no control (help_mode.rs).
         self.help_mode_take_input(input);
+        // A drop-down's press-drag pick lands as a click (dropdown.rs).
+        controls::dropdown::take_input(ctx, input);
         // A numeric field's Tab moves to the next field (UIC-51); only the
         // rest may become a bound Tab shortcut.
         numeric_tab::take_tab(ctx, input);

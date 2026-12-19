@@ -236,7 +236,7 @@ impl Operandi {
                 Kind::Popover => "Panel popover",
                 Kind::Empty => "Empty",
             };
-            egui::ComboBox::from_id_salt(("pie-slot-kind", &id, i))
+            crate::controls::dropdown::ComboBox::from_id_salt(("pie-slot-kind", &id, i))
                 .selected_text(label(showing))
                 .show_ui(ui, |ui| {
                     for k in [Kind::Command, Kind::SubPie, Kind::Popover, Kind::Empty] {
@@ -284,7 +284,7 @@ impl Operandi {
             ui.horizontal(|ui| {
                 ui.add_sized([96., 18.], egui::Label::new("Sub-pie"));
                 let mut picked = None;
-                egui::ComboBox::from_id_salt(("pie-slot-sub", &id, i))
+                crate::controls::dropdown::ComboBox::from_id_salt(("pie-slot-sub", &id, i))
                     .selected_text(if current.is_empty() {
                         "Choose a pie…"
                     } else {
@@ -340,7 +340,7 @@ impl Operandi {
         let mut picked = None;
         ui.horizontal(|ui| {
             ui.add_sized([96., 18.], egui::Label::new("Panel"));
-            egui::ComboBox::from_id_salt(("pie-slot-panel", id, i))
+            crate::controls::dropdown::ComboBox::from_id_salt(("pie-slot-panel", id, i))
                 .selected_text(current.as_ref().map_or("Choose a panel…", PopPanel::name))
                 .show_ui(ui, |ui| {
                     for panel in PopPanel::all() {

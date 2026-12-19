@@ -578,7 +578,10 @@ showing its key. Nothing else.
   UIC-50 (dark square off; accent square with dark tick on). [ref]
 - **UIC-88** **Choice from a list:** a full-width dark field showing the
   current choice on the left and a small down-triangle on the right; click
-  opens the list (long lists get the filter of UIC-42). [ref]
+  opens the list (long lists get the filter of UIC-42). [ref] A press
+  opens it at once, so one gesture can pick: press, slide onto an entry,
+  let go. Letting go off the list closes it, picking nothing (as UIC-25's
+  press-drag pick) [OP, Jason 2026-12-19].
 - **UIC-89** **Choice from a few short options** (2–4, like X / Y / Z):
   a full-width row of equal joined segments; the chosen one is filled in
   accent (UIC-01), the rest are plain field colour. [ref]

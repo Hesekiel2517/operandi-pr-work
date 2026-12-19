@@ -75,7 +75,7 @@ impl Operandi {
         let mut pick = None;
         ui.horizontal(|ui| {
             ui.label("Map");
-            egui::ComboBox::from_id_salt("uv-tab-map")
+            ComboBox::from_id_salt("uv-tab-map")
                 .width(ui.available_width() - 4.)
                 .selected_text(current.as_deref().unwrap_or("(none)"))
                 .show_ui(ui, |ui| {

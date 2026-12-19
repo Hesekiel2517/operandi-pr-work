@@ -593,7 +593,7 @@ fn variants_rows(
                 .iter()
                 .find(|m| m.0 == v.item)
                 .map_or("(gone)", |m| m.1);
-            egui::ComboBox::from_id_salt(("replicator-variant", n))
+            ComboBox::from_id_salt(("replicator-variant", n))
                 .selected_text(name)
                 .width(120.)
                 .show_ui(ui, |ui| {

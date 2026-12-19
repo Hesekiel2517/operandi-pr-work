@@ -2215,7 +2215,7 @@ impl Operandi {
         let l = &self.painting.brush.lasso_settings;
         ui.strong("Lasso");
         crate::option_row::field_row(ui, "Style", |ui| {
-            egui::ComboBox::from_id_salt("paint-lasso-style")
+            ComboBox::from_id_salt("paint-lasso-style")
                 .selected_text(l.style.label())
                 .show_ui(ui, |ui| {
                     for st in LassoStyle::ALL {
@@ -2242,7 +2242,7 @@ impl Operandi {
             }
         });
         crate::option_row::field_row(ui, "Mix Mode", |ui| {
-            egui::ComboBox::from_id_salt("paint-lasso-mix")
+            ComboBox::from_id_salt("paint-lasso-mix")
                 .selected_text(l.mix.label())
                 .show_ui(ui, |ui| {
                     for m in operandi_core::MixMode::ALL {
@@ -2312,7 +2312,7 @@ impl Operandi {
             };
         let blend = |ui: &mut Ui, lines: &mut Vec<String>| {
             crate::option_row::field_row(ui, "Blend Mode", |ui| {
-                egui::ComboBox::from_id_salt("paint-blend")
+                ComboBox::from_id_salt("paint-blend")
                     .selected_text(s.blend.label())
                     .show_ui(ui, |ui| {
                         for b in PaintBlend::ALL {
@@ -2349,7 +2349,7 @@ impl Operandi {
             use operandi_core::paint_inks::CurveConstraint;
             crate::option_row::field_row(ui, "Curve Constraint", |ui| {
                 // PNT-56, 200: snaps to a background curve.
-                egui::ComboBox::from_id_salt("paint-curve-constraint")
+                ComboBox::from_id_salt("paint-curve-constraint")
                     .selected_text(s.curve.label())
                     .show_ui(ui, |ui| {
                         for c in CurveConstraint::ALL {
@@ -2418,7 +2418,7 @@ impl Operandi {
                 pct(ui, "Interpolation Step", s.step, "step", lines);
                 ui.separator();
                 crate::option_row::field_row(ui, "Shape", |ui| {
-                    egui::ComboBox::from_id_salt("paint-line-shape")
+                    ComboBox::from_id_salt("paint-line-shape")
                         .selected_text(s.shape.label())
                         .show_ui(ui, |ui| {
                             for sh in operandi_core::paint_stroke::LineShape::ALL {
@@ -2526,7 +2526,7 @@ impl Operandi {
             TipChoice::Smooth => {
                 tip_pct(ui, "Bias", tip.bias, "operandi.paint.set bias", lines);
                 crate::option_row::field_row(ui, "Shape Preset", |ui| {
-                    egui::ComboBox::from_id_salt("paint-tip-shape")
+                    ComboBox::from_id_salt("paint-tip-shape")
                         .selected_text(tip.shape.label())
                         .show_ui(ui, |ui| {
                             for shape in TipShape::ALL.into_iter().chain([TipShape::Custom]) {
@@ -2608,7 +2608,7 @@ impl Operandi {
                         .image
                         .and_then(|id| images.iter().find(|(i, _)| *i == id))
                         .map_or("(none)".to_owned(), |(_, n)| n.clone());
-                    egui::ComboBox::from_id_salt("paint-tip-image")
+                    ComboBox::from_id_salt("paint-tip-image")
                         .selected_text(shown)
                         .show_ui(ui, |ui| {
                             if ui.selectable_label(im.image.is_none(), "(none)").clicked() {
@@ -2623,7 +2623,7 @@ impl Operandi {
                 });
                 if tips.choice == TipChoice::Image {
                     crate::option_row::field_row(ui, "Mode", |ui| {
-                        egui::ComboBox::from_id_salt("paint-tip-mode")
+                        ComboBox::from_id_salt("paint-tip-mode")
                             .selected_text(im.mode.label())
                             .show_ui(ui, |ui| {
                                 for m in ImageMode::ALL {
@@ -2691,7 +2691,7 @@ impl Operandi {
                 Sensitivity::Medium => "Medium",
                 Sensitivity::High => "High",
             };
-            egui::ComboBox::from_id_salt("paint-nozzle-sensitivity")
+            ComboBox::from_id_salt("paint-nozzle-sensitivity")
                 .selected_text(label(n.sensitivity))
                 .show_ui(ui, |ui| {
                     for s in [Sensitivity::Low, Sensitivity::Medium, Sensitivity::High] {
@@ -2709,7 +2709,7 @@ impl Operandi {
             ("Size", n.size, "sizeBy"),
         ] {
             crate::option_row::field_row(ui, label, |ui| {
-                egui::ComboBox::from_id_salt(format!("paint-nozzle-{name}"))
+                ComboBox::from_id_salt(format!("paint-nozzle-{name}"))
                     .selected_text(now.label())
                     .show_ui(ui, |ui| {
                         for d in Drive::ALL {
@@ -2724,7 +2724,7 @@ impl Operandi {
             });
         }
         crate::option_row::field_row(ui, "Rotation", |ui| {
-            egui::ComboBox::from_id_salt("paint-nozzle-rotation")
+            ComboBox::from_id_salt("paint-nozzle-rotation")
                 .selected_text(if n.align { "Align" } else { "None" })
                 .show_ui(ui, |ui| {
                     if ui.selectable_label(!n.align, "None").clicked() {
@@ -2842,7 +2842,7 @@ fn text_tip_rows(ui: &mut Ui, tips: &Brush, lines: &mut Vec<String>) {
         }
     });
     crate::option_row::field_row(ui, "Font", |ui| {
-        egui::ComboBox::from_id_salt("paint-tip-font")
+        ComboBox::from_id_salt("paint-tip-font")
             .selected_text(t.font.clone())
             .show_ui(ui, |ui| {
                 for (name, _) in operandi_core::paint_tips::FONTS {
@@ -2869,7 +2869,7 @@ fn procedural_tip_rows(ui: &mut Ui, tips: &Brush, lines: &mut Vec<String>) {
     let tip = tips.tip();
     let p = tips.procedural;
     crate::option_row::field_row(ui, "Type", |ui| {
-        egui::ComboBox::from_id_salt("paint-tip-pattern")
+        ComboBox::from_id_salt("paint-tip-pattern")
             .selected_text(p.pattern.label())
             .show_ui(ui, |ui| {
                 for t in PatternType::ALL {

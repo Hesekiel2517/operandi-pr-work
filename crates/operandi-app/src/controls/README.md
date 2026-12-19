@@ -15,6 +15,8 @@ reasons, user-facing text rules, typography and branding.
   fields.
 - `icons.rs`: the `Icon` enum and the icon table. `rendered_icons.rs`
   picks the rendered (icon studio) set.
+- `dropdown.rs`: every drop-down list (`ComboBox`, use it instead of the
+  toolkit's): press opens it, slide and let go picks (UIC-88).
 - `unavailable.rs`: greyed controls explain why when hovered.
 - `ui_text.rs`: keeps internal spec codes out of text users see.
 - `popup_title.rs`, `collapse_line.rs`, `typography.rs`, `branding.rs`,
@@ -23,7 +25,7 @@ reasons, user-facing text rules, typography and branding.
 ## Testing
 
 `tree_list_tests.rs`, `number_field_tests.rs`, `numeric_tab_tests.rs`,
-`scrub_tests.rs`.
+`scrub_tests.rs`, `dropdown_tests.rs`.
 
 ## Gotchas
 
@@ -34,4 +36,7 @@ reasons, user-facing text rules, typography and branding.
   icon is a placeholder and must be called one in the pull request.
 - The icon table in `icons.rs` is *not* sorted yet; add your line in its
   section without reordering.
+- Drop-downs: `dropdown_tests.rs` fails if any code uses the toolkit's
+  combo box directly; its release-to-pick is replayed as a click from the
+  app's raw-input hook (and the test `draw` helper).
 - User-facing text never shows spec codes (TK-12, UIC-51 ...).

@@ -464,7 +464,7 @@ impl Operandi {
                 .iter()
                 .find(|(_, v)| Some(v) == current.as_ref())
                 .map_or_else(|| c.label.clone(), |(l, _)| l.clone());
-            egui::ComboBox::from_id_salt(("kit-view-choice", key, i))
+            ComboBox::from_id_salt(("kit-view-choice", key, i))
                 .selected_text(shown)
                 .show_ui(child, |ui| {
                     for (label, value) in &items {
