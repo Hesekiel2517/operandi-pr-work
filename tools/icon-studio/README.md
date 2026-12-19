@@ -103,6 +103,17 @@ Edit uses `edit-topology-pen` to keep Element Move in UV and Topology Tweak
 unchanged. The other tabs keep their existing `topology-pen` artwork.
 Other controls using the same icon as Edit share its new artwork.
 
+### Select, Topology and Curve toolboxes
+
+[Select, Topology and Curve sheet](select-topology-curve-contact-sheet.png) · UIC-22, UIC-23
+
+The 46 new scenes use satin silver at 512 samples with no automatic outline.
+Their charcoal borders are inside the shapes, 0.85 px at 32 px. Adjacent
+grid faces share one border. The compact Select grids have size-specific
+scenes to keep transparent corners when the app scales them down.
+Lazy Selection is shared with Topology. Curve uses Edit’s Freeze artwork
+and keeps its command to apply the last settings.
+
 ### Item list icons
 
 The `item-list-*` scenes use the satin rig without outlines. Leaf marks
