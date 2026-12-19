@@ -8,6 +8,7 @@
     - [Items list](panels/items-list.md)
     - [The tool bar](interface/tool-bar.md)
     - [Tool Properties](panels/tool-properties.md)
+    - [Tool Presets](panels/tool-presets.md)
     - [Channels](panels/channels.md)
     - [The Color Picker](interface/color-picker.md)
     - [Action Centers](interface/action-centers.md)

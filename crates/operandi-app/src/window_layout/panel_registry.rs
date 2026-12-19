@@ -67,6 +67,8 @@ pub enum PanelKind {
     Timeline,
     /// Every channel of the selected items (channels_list_ui.rs).
     Channels,
+    /// Tool presets and their recipes (tool_presets_panel.rs, #1409).
+    ToolPresets,
     /// A tab whose kind a layout file names but this build doesn't have
     /// (LAY-49, UIC-209): an empty panel showing the name its group keeps
     /// at this index (`PanelGroup::missing`). Never offered by "+".
@@ -199,6 +201,12 @@ pub static REGISTRY: &[PanelType] = &[
         name: "Statistics",
         category: Category::Info,
         draw: |a, ui, rect| a.statistics_panel(ui, rect),
+    },
+    PanelType {
+        kind: PanelKind::ToolPresets,
+        name: "Tool Presets",
+        category: Category::Editors,
+        draw: |a, ui, rect| a.tool_presets_panel(ui, rect),
     },
     PanelType {
         kind: PanelKind::ImportStructure,
@@ -648,6 +656,7 @@ mod tests {
             PanelKind::RenderPasses,
             PanelKind::ToolProperties,
             PanelKind::Channels,
+            PanelKind::ToolPresets,
         ] {
             assert_eq!(REGISTRY.iter().filter(|t| t.kind == kind).count(), 1);
         }
