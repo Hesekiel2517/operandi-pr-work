@@ -38,6 +38,7 @@ use rapier3d::parry::query::PointQueryWithLocation;
 use rapier3d::prelude::{SharedShape, TriMeshFlags};
 use rayon::prelude::*;
 
+use crate::abort::Abort;
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceField, Probe};
 use crate::mpm::{
@@ -197,20 +198,25 @@ impl MpmWorld {
     /// Steps every material body from the frame before into `frame`.
     /// `before` and `now` are the bodies at those frames, `movers` the
     /// dynamic ones as the solver left them. Returns how far the material
-    /// pushed them, to be done in order.
+    /// pushed them, to be done in order. Told to give up by `abort`, it
+    /// leaves between two substeps with the state part-way.
     pub fn step(
         &self,
         state: &mut [MpmFrame],
         (before, now): (&FrameState, &FrameState),
         mut movers: Vec<Mover>,
         frame: i32,
+        abort: &Abort,
     ) -> Vec<Pushed> {
         let mut pushes = Vec::new();
         // The next material meets the bodies where this one left them.
         let mut now = std::borrow::Cow::Borrowed(now);
         for (run, points) in self.runs.iter().zip(state.iter_mut()) {
             let mut carried = self.carry(run, points, (before, &now), &movers);
-            self.step_run(run, points, (before, &now), frame, &mut carried);
+            self.step_run(run, points, (before, &now), (frame, abort), &mut carried);
+            if abort.gave_up() {
+                break;
+            }
             let pushed = self.pushes(&carried, &movers);
             if !pushed.is_empty() {
                 couple::move_on(&pushed, &mut movers, now.to_mut());
@@ -260,9 +266,12 @@ impl MpmWorld {
         run: &MpmRun,
         points: &mut MpmFrame,
         (before, now): (&FrameState, &FrameState),
-        frame: i32,
+        (frame, abort): (i32, &Abort),
         carried: &mut [Carried],
     ) {
+        if abort.asked() {
+            return;
+        }
         #[cfg(feature = "gpu")]
         if carried.is_empty() && self.step_on_gpu(run, points, before, now) {
             return;
@@ -281,6 +290,9 @@ impl MpmWorld {
         let mut reached = Reached::new(grid.size);
         let mut posed = Vec::new();
         for k in 0..substeps {
+            if abort.asked() {
+                return;
+            }
             let t = (k + 1) as f32 / substeps as f32;
             if !self.forces.is_empty() {
                 self.push_with_forces(run, &mut s, frame, t, dt);

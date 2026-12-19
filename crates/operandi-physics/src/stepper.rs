@@ -1,0 +1,494 @@
+//! What steps a simulation's frames (`Stepper`), and one frame stepped
+//! away from its simulation (`FrameStep`).
+//!
+//! A frame of material points, liquid or smoke can take many seconds.
+//! Whoever holds the `Simulation` (core keeps it behind a lock the window
+//! reads the cache through) holds it only to take a frame's step out
+//! (`Simulation::begin_frame`) and to put what came of it back
+//! (`Simulation::end_frame`). The step itself (`FrameStep::run`) needs
+//! neither the simulation nor its cache, and gives the frame up between
+//! two steps of its long loops when it is told to (abort.rs).
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use crate::abort::Abort;
+use crate::cache::{checkpoint_due_after, list_bytes};
+use crate::cloth::ClothFrame;
+use crate::cloth_world::ClothWorld;
+use crate::error::Result;
+use crate::events::{SimEvent, events_between};
+use crate::flip::FlipFrame;
+use crate::flip_world::FlipWorld;
+use crate::mpm::MpmFrame;
+use crate::mpm_world::MpmWorld;
+use crate::particle_world::{Impact, ParticleWorld, crack};
+use crate::particles::ParticleFrame;
+use crate::results::{FrameState, FrameStatus};
+use crate::setup::SimSetup;
+use crate::shape_cache::ShapeCache;
+use crate::simulation::FrameView;
+use crate::smoke_world::{SmokeGrid, SmokeWorld};
+use crate::solver::{ComputePath, SolvedFrame, Solver, new_solver_reusing};
+
+/// A snapshot this small is taken before a frame that can be given up,
+/// to go back to: giving the frame up then costs nothing when the run
+/// goes on. A bigger one (smoke's voxels, a collision mesh of many
+/// triangles) isn't worth a copy every frame; the run then goes on from
+/// the checkpoint before.
+const ROLLBACK_ROOM: usize = 8 << 20;
+
+/// The solver and the worlds stepped after it, with their state.
+pub(crate) struct Stepper {
+    pub solver: Box<dyn Solver>,
+    /// The frame the state belongs to; `None` when it must be restored
+    /// from a checkpoint before it can step.
+    pub at: Option<i32>,
+    /// The particle systems (stage 4), stepped after the solver; `None`
+    /// without any.
+    pub particles: Option<ParticleWorld>,
+    /// The particles where the solver is now (`at`).
+    pub particle_state: Vec<ParticleFrame>,
+    /// The cloth (stage 6), stepped after the particles; `None` without
+    /// any.
+    pub cloths: Option<ClothWorld>,
+    /// The cloth where the solver is now (`at`).
+    pub cloth_state: Vec<ClothFrame>,
+    /// Sand, snow, soil and liquid (stage 8), stepped after the
+    /// solver, whose bodies it may push; `None` without any.
+    pub mpms: Option<MpmWorld>,
+    /// The material points where the solver is now (`at`).
+    pub mpm_state: Vec<MpmFrame>,
+    /// Smoke and fire (stage 9), stepped after the cloth; `None` without
+    /// any.
+    pub smokes: Option<SmokeWorld>,
+    /// The smoke where the solver is now (`at`); it goes into every
+    /// checkpoint.
+    pub smoke_state: Vec<Vec<SmokeGrid>>,
+    /// FLIP liquid (stage 10), stepped after the smoke; `None` without
+    /// any.
+    pub flips: Option<FlipWorld>,
+    /// The liquid where the solver is now (`at`); a cached frame holds
+    /// all of it.
+    pub flip_state: Vec<FlipFrame>,
+}
+
+impl Stepper {
+    /// A stepper for `setup` that has to be brought to a frame first
+    /// (`start_frame`, or a checkpoint's `restore`).
+    pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Stepper> {
+        Ok(Stepper {
+            solver: new_solver_reusing(setup, shapes)?,
+            at: None,
+            particles: ParticleWorld::new(setup, shapes)?,
+            particle_state: Vec::new(),
+            cloths: ClothWorld::new(setup, shapes)?,
+            cloth_state: Vec::new(),
+            mpms: MpmWorld::new(setup, shapes)?,
+            mpm_state: Vec::new(),
+            smokes: SmokeWorld::new(setup, shapes)?,
+            smoke_state: Vec::new(),
+            flips: FlipWorld::new(setup, shapes)?,
+            flip_state: Vec::new(),
+        })
+    }
+
+    /// Puts everything at its untouched start and returns that as frame
+    /// `start`.
+    pub fn start_frame(&mut self, start: i32) -> SolvedFrame {
+        let mut solved = self.solver.current(start);
+        self.particle_state = self.particles.as_ref().map_or_else(Vec::new, |w| w.start());
+        solved.state.particles = self.particle_state.clone();
+        self.cloth_state = self.cloths.as_ref().map_or_else(Vec::new, |w| w.start());
+        solved.state.cloths = self.cloth_state.clone();
+        self.mpm_state = self.mpms.as_ref().map_or_else(Vec::new, |w| w.start());
+        solved.state.mpms = self.mpm_state.clone();
+        self.smoke_state = self.smokes.as_ref().map_or_else(Vec::new, |w| w.start());
+        solved.state.smokes = self
+            .smokes
+            .as_ref()
+            .map_or_else(Vec::new, |w| w.frames(&self.smoke_state));
+        self.flip_state = self
+            .flips
+            .as_ref()
+            .map_or_else(Vec::new, |w| w.start(&solved.state));
+        solved.state.flips = self.flip_state.clone();
+        self.at = Some(start);
+        solved
+    }
+
+    /// Which path makes the frames.
+    pub fn compute_path(&self) -> ComputePath {
+        #[cfg(feature = "gpu")]
+        if let Some(path) = self.particles.as_ref().and_then(|w| w.compute_path()) {
+            return path;
+        }
+        #[cfg(feature = "gpu")]
+        if let Some(path) = self.smokes.as_ref().and_then(|w| w.compute_path()) {
+            return path;
+        }
+        #[cfg(feature = "gpu")]
+        if let Some(path) = self.mpms.as_ref().and_then(|w| w.compute_path()) {
+            return path;
+        }
+        self.solver.compute_path()
+    }
+
+    /// Whether a frame's step has a loop that can be told to give up: a
+    /// world stepped after the solver.
+    fn can_give_up(&self) -> bool {
+        self.particles.is_some()
+            || self.cloths.is_some()
+            || self.mpms.is_some()
+            || self.smokes.is_some()
+            || self.flips.is_some()
+    }
+
+    /// The solver's snapshot, with the smoke's whole state after it.
+    pub fn snapshot(&self) -> Result<Vec<u8>> {
+        let mut bytes = self.solver.snapshot()?;
+        if self.smokes.is_some() {
+            crate::smoke_world::append_state(&mut bytes, &self.smoke_state)?;
+        }
+        Ok(bytes)
+    }
+
+    /// Goes back to a `snapshot` of this stepper's: the solver and the
+    /// smoke. The particles, cloth, material points and liquid come from
+    /// the cached frame (`Simulation::load_lists`).
+    pub fn restore(&mut self, snapshot: &[u8]) -> Result<()> {
+        let (snapshot, smoke) = match &self.smokes {
+            Some(_) => crate::smoke_world::split_state(snapshot)?,
+            None => (snapshot, Vec::new()),
+        };
+        self.solver.restore(snapshot)?;
+        self.smoke_state = smoke;
+        Ok(())
+    }
+
+    /// Steps everything from the frame before into `frame`. `before` is
+    /// the frame before's bodies, broken constraints and contacts, when
+    /// it is cached. `None` when `abort` told a loop to give up: the
+    /// state is part-way then.
+    fn step(
+        &mut self,
+        setup: &SimSetup,
+        frame: i32,
+        before: Option<&SolvedFrame>,
+        abort: &Abort,
+    ) -> Result<Option<SolvedFrame>> {
+        let mut solved = self.solver.step_frame(frame)?;
+        // First: it may push the bodies, and the others meet them where
+        // they end up.
+        self.step_mpms(&mut solved, before, frame, abort);
+        self.step_particles(setup, &mut solved, before, frame, abort);
+        self.step_cloths(&mut solved, before, frame, abort);
+        self.step_smokes(&mut solved, before, frame, abort);
+        self.step_flips(&mut solved, before, frame, abort);
+        Ok((!abort.gave_up()).then_some(solved))
+    }
+
+    /// Steps the particles into `frame` against the bodies of the frame
+    /// before and of `solved`, and puts them in `solved`.
+    fn step_particles(
+        &mut self,
+        setup: &SimSetup,
+        solved: &mut SolvedFrame,
+        before: Option<&SolvedFrame>,
+        frame: i32,
+        abort: &Abort,
+    ) {
+        let Some(world) = &self.particles else {
+            return;
+        };
+        if abort.asked() {
+            return;
+        }
+        let before = before.map(|b| FrameView {
+            state: &b.state,
+            contacts: &b.contacts,
+            status: FrameStatus::Valid,
+        });
+        let now = FrameView {
+            state: &solved.state,
+            contacts: &solved.contacts,
+            status: FrameStatus::Valid,
+        };
+        let impacts: Vec<Impact> = events_between(before, now, 0.0)
+            .into_iter()
+            .filter_map(|e| match e {
+                SimEvent::Impact { point, impulse, .. } => Some(Impact {
+                    point,
+                    impulse,
+                    velocity: [0.0; 3],
+                    broke: false,
+                }),
+                SimEvent::Broke { constraint } => crack(setup, constraint, &solved.state),
+            })
+            .collect();
+        let before_state = before.map_or(&solved.state, |b| b.state);
+        world.step(
+            &mut self.particle_state,
+            (before_state, &solved.state),
+            &impacts,
+            frame,
+            abort,
+        );
+        if abort.gave_up() {
+            return;
+        }
+        solved.state.particles = self.particle_state.clone();
+    }
+
+    /// Steps the cloth into `frame` against the bodies of the frame before
+    /// and of `solved`, and puts it in `solved`.
+    fn step_cloths(
+        &mut self,
+        solved: &mut SolvedFrame,
+        before: Option<&SolvedFrame>,
+        frame: i32,
+        abort: &Abort,
+    ) {
+        let Some(world) = &self.cloths else {
+            return;
+        };
+        if abort.asked() {
+            return;
+        }
+        let before = before.map_or(&solved.state, |b| &b.state);
+        world.step(&mut self.cloth_state, before, &solved.state, frame, abort);
+        if abort.gave_up() {
+            return;
+        }
+        solved.state.cloths = self.cloth_state.clone();
+    }
+
+    /// Steps the material bodies into `frame` against the bodies of the
+    /// frame before and of `solved`, and puts them in `solved`, with the
+    /// bodies where the material pushed them.
+    fn step_mpms(
+        &mut self,
+        solved: &mut SolvedFrame,
+        before: Option<&SolvedFrame>,
+        frame: i32,
+        abort: &Abort,
+    ) {
+        let Some(world) = &self.mpms else {
+            return;
+        };
+        if abort.asked() {
+            return;
+        }
+        let before = before.map_or(&solved.state, |b| &b.state);
+        let movers = if world.pushes_bodies() {
+            self.solver.movers()
+        } else {
+            Vec::new()
+        };
+        let pushes = world.step(
+            &mut self.mpm_state,
+            (before, &solved.state),
+            movers,
+            frame,
+            abort,
+        );
+        if abort.gave_up() {
+            return;
+        }
+        if !pushes.is_empty() {
+            self.solver.push(&pushes);
+            solved.state.bodies = self.solver.current(frame).state.bodies;
+        }
+        solved.state.mpms = self.mpm_state.clone();
+    }
+
+    /// Steps the smoke into `frame` against the bodies of the frame before
+    /// and of `solved`, and puts it in `solved`.
+    fn step_smokes(
+        &mut self,
+        solved: &mut SolvedFrame,
+        before: Option<&SolvedFrame>,
+        frame: i32,
+        abort: &Abort,
+    ) {
+        let Some(world) = &self.smokes else {
+            return;
+        };
+        if abort.asked() {
+            return;
+        }
+        let before = before.map_or(&solved.state, |b| &b.state);
+        world.step(&mut self.smoke_state, before, &solved.state, frame, abort);
+        if abort.gave_up() {
+            return;
+        }
+        solved.state.smokes = world.frames(&self.smoke_state);
+    }
+
+    /// Steps the liquid into `frame` against the bodies of the frame before
+    /// and of `solved`, and puts it in `solved`.
+    fn step_flips(
+        &mut self,
+        solved: &mut SolvedFrame,
+        before: Option<&SolvedFrame>,
+        frame: i32,
+        abort: &Abort,
+    ) {
+        let Some(world) = &self.flips else {
+            return;
+        };
+        if abort.asked() {
+            return;
+        }
+        let before = before.map_or(&solved.state, |b| &b.state);
+        world.step(&mut self.flip_state, before, &solved.state, frame, abort);
+        if abort.gave_up() {
+            return;
+        }
+        solved.state.flips = self.flip_state.clone();
+    }
+}
+
+/// A cached frame's bodies, broken constraints and contacts: what a step
+/// reads of the frame before.
+pub(crate) fn bodies_of(frame: &SolvedFrame) -> SolvedFrame {
+    SolvedFrame {
+        state: FrameState {
+            frame: frame.state.frame,
+            bodies: frame.state.bodies.clone(),
+            broken: frame.state.broken.clone(),
+            flips: Vec::new(),
+            particles: Vec::new(),
+            cloths: Vec::new(),
+            mpms: Vec::new(),
+            smokes: Vec::new(),
+        },
+        contacts: frame.contacts.clone(),
+    }
+}
+
+/// Where a frame's checkpoint is decided without the cache: the place of
+/// the checkpoint before, and how big it was.
+pub(crate) struct CheckpointPlan {
+    pub start: i32,
+    pub interval: u32,
+    /// The latest checkpoint before the frame: its frame and its size.
+    pub last: Option<(i32, usize)>,
+}
+
+impl CheckpointPlan {
+    /// Whether `solved`, stepped just now, gets a checkpoint.
+    fn due(&self, solved: &SolvedFrame) -> bool {
+        let frame = solved.state.frame;
+        (frame - self.start) % self.interval as i32 == 0
+            && checkpoint_due_after(self.last, list_bytes(&solved.state), frame, self.interval)
+    }
+}
+
+/// One frame's step, taken out of its simulation
+/// ([`crate::Simulation::begin_frame`]): run it wherever the simulation
+/// isn't held, then hand what comes of it to
+/// [`crate::Simulation::end_frame`].
+pub struct FrameStep {
+    pub(crate) stepper: Stepper,
+    pub(crate) setup: Arc<SimSetup>,
+    pub(crate) frame: i32,
+    pub(crate) before: Option<SolvedFrame>,
+    /// Names the stepper among every simulation's: a frame stepped with
+    /// one the simulation has replaced since is thrown away.
+    pub(crate) ticket: u64,
+    /// Set by the simulation when it won't take the frame any more (its
+    /// setup changed, or it is gone): the step gives up.
+    pub(crate) unwanted: Arc<AtomicBool>,
+    pub(crate) checkpoints: CheckpointPlan,
+    /// Whether a snapshot to go back to is worth its while: the frame
+    /// before was a slow one.
+    pub(crate) rollback: bool,
+}
+
+/// What came of a [`FrameStep`].
+pub struct Stepped {
+    pub(crate) stepper: Stepper,
+    pub(crate) frame: i32,
+    pub(crate) ticket: u64,
+    /// The frame; `None` when it was given up.
+    pub(crate) result: Result<Option<SolvedFrame>>,
+    /// The checkpoint to keep at the frame.
+    pub(crate) checkpoint: Option<Vec<u8>>,
+    /// Given up, and the solver and the smoke are back at the frame
+    /// before.
+    pub(crate) rolled_back: bool,
+    /// How long the step took.
+    pub(crate) took: Duration,
+    /// Kept until the simulation has it back, so it can tell a step that
+    /// is still out from one that was dropped.
+    pub(crate) _unwanted: Arc<AtomicBool>,
+}
+
+impl FrameStep {
+    /// The frame it steps into.
+    pub fn frame(&self) -> i32 {
+        self.frame
+    }
+
+    /// Steps the frame. `abort` gives it up between two steps of a long
+    /// loop (a substep of material points, liquid, smoke, cloth or
+    /// particles); so does a change to the simulation's setup. With
+    /// `last` the run stops after this frame, and a checkpoint is left at
+    /// it so the next run carries on without stepping again.
+    pub fn run(self, last: &AtomicBool, abort: &AtomicBool) -> Stepped {
+        let unwanted = self.unwanted.clone();
+        self.run_until(last, &Abort::when(abort, &unwanted))
+    }
+
+    pub(crate) fn run_until(mut self, last: &AtomicBool, abort: &Abort) -> Stepped {
+        let small = (self.checkpoints.last).is_some_and(|(_, size)| size <= ROLLBACK_ROOM);
+        let back = (self.rollback && small && self.stepper.can_give_up())
+            .then(|| self.stepper.snapshot().ok())
+            .flatten();
+        let started = Instant::now();
+        let result = (self.stepper).step(&self.setup, self.frame, self.before.as_ref(), abort);
+        let took = started.elapsed();
+        let mut checkpoint = None;
+        let mut rolled_back = false;
+        match &result {
+            Ok(Some(solved)) => {
+                if self.checkpoints.due(solved) || last.load(Ordering::Relaxed) {
+                    checkpoint = self.stepper.snapshot().ok();
+                }
+            }
+            Ok(None) => {
+                rolled_back = back.is_some_and(|back| self.stepper.restore(&back).is_ok());
+            }
+            Err(_) => {}
+        }
+        Stepped {
+            stepper: self.stepper,
+            frame: self.frame,
+            ticket: self.ticket,
+            result,
+            checkpoint,
+            rolled_back,
+            took,
+            _unwanted: self.unwanted,
+        }
+    }
+
+    /// The step, not run: the stepper goes back as it came.
+    pub(crate) fn unrun(self) -> Stepper {
+        self.stepper
+    }
+}
+
+impl Stepped {
+    /// The frame it stepped into.
+    pub fn frame(&self) -> i32 {
+        self.frame
+    }
+
+    /// Whether the frame was given up part-way.
+    pub fn gave_up(&self) -> bool {
+        matches!(self.result, Ok(None))
+    }
+}

@@ -32,6 +32,7 @@
 
 use rapier3d::math::Vector;
 
+use crate::abort::Abort;
 use crate::error::{PhysicsError, Result};
 use crate::flip::{
     FlipDesc, FlipFrame, FlipTransfer, InteriorCell, MAX_FLIP_SUBSTEPS, MAX_FLIP_VOXELS,
@@ -228,10 +229,19 @@ impl FlipWorld {
             .collect()
     }
 
-    /// Steps every domain from the frame before into `frame`.
-    pub fn step(&self, state: &mut [FlipFrame], before: &FrameState, now: &FrameState, frame: i32) {
+    /// Steps every domain from the frame before into `frame`. Told to
+    /// give up by `abort`, it leaves between two steps with the state
+    /// part-way.
+    pub fn step(
+        &self,
+        state: &mut [FlipFrame],
+        before: &FrameState,
+        now: &FrameState,
+        frame: i32,
+        abort: &Abort,
+    ) {
         for (run, particles) in self.runs.iter().zip(state.iter_mut()) {
-            self.step_run(run, particles, before, now, frame);
+            self.step_run(run, particles, (before, now), frame, abort);
         }
     }
 
@@ -239,13 +249,16 @@ impl FlipWorld {
         &self,
         run: &FlipRun,
         particles: &mut FlipFrame,
-        before: &FrameState,
-        now: &FrameState,
+        (before, now): (&FrameState, &FrameState),
         frame: i32,
+        abort: &Abort,
     ) {
         let steps = self.steps_for(run, particles);
         let h = self.frame_seconds / steps as f32;
         for k in 0..steps {
+            if abort.asked() {
+                return;
+            }
             let t = (k + 1) as f32 / steps as f32;
             let time = StepTime {
                 frame,

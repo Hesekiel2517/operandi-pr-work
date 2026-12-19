@@ -27,6 +27,7 @@ use rapier3d::parry::query;
 use rapier3d::parry::shape::{Segment, Shape, Triangle};
 use rapier3d::prelude::SharedShape;
 
+use crate::abort::Abort;
 use crate::cloth::{ClothDesc, ClothFrame, ClothSolver};
 use crate::error::Result;
 use crate::forces::{ForceField, Probe};
@@ -134,16 +135,18 @@ impl ClothWorld {
     }
 
     /// Steps every cloth from the frame before into `frame`. `before` and
-    /// `now` are the bodies at those frames.
+    /// `now` are the bodies at those frames. Told to give up by `abort`,
+    /// it leaves between two substeps with the state part-way.
     pub fn step(
         &self,
         state: &mut [ClothFrame],
         before: &FrameState,
         now: &FrameState,
         frame: i32,
+        abort: &Abort,
     ) {
         for (run, cloth) in self.cloths.iter().zip(state.iter_mut()) {
-            self.step_cloth(run, cloth, before, now, frame);
+            self.step_cloth(run, cloth, (before, now), frame, abort);
         }
     }
 
@@ -151,9 +154,9 @@ impl ClothWorld {
         &self,
         run: &ClothRun,
         cloth: &mut ClothFrame,
-        before: &FrameState,
-        now: &FrameState,
+        (before, now): (&FrameState, &FrameState),
         frame: i32,
+        abort: &Abort,
     ) {
         let d = &run.desc;
         let substeps = d.substeps.max(1);
@@ -171,6 +174,9 @@ impl ClothWorld {
         let mut turn = Rotation::IDENTITY;
         let mut colliders = Vec::new();
         for k in 0..substeps {
+            if abort.asked() {
+                return;
+            }
             let t = (k + 1) as f32 / substeps as f32;
             // Pinned points ride on their frame.
             let pin_frame = pin_pose(d, frame, t);

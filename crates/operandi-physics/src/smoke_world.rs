@@ -28,6 +28,7 @@ use rapier3d::parry::shape::Triangle;
 use rapier3d::prelude::SharedShape;
 use serde::{Deserialize, Serialize};
 
+use crate::abort::Abort;
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceField, Probe};
 use crate::particle_world::{blend, blend_poses};
@@ -245,16 +246,18 @@ impl SmokeWorld {
     }
 
     /// Steps every domain from the frame before into `frame`. `before` and
-    /// `now` are the bodies at those frames.
+    /// `now` are the bodies at those frames. Told to give up by `abort`,
+    /// it leaves between two steps with the state part-way.
     pub fn step(
         &self,
         grids: &mut [Vec<SmokeGrid>],
         before: &FrameState,
         now: &FrameState,
         frame: i32,
+        abort: &Abort,
     ) {
         for (run, boxes) in self.runs.iter().zip(grids.iter_mut()) {
-            self.step_run(run, boxes, before, now, frame);
+            self.step_run(run, boxes, (before, now), frame, abort);
         }
     }
 
@@ -262,14 +265,17 @@ impl SmokeWorld {
         &self,
         run: &SmokeRun,
         boxes: &mut Vec<SmokeGrid>,
-        before: &FrameState,
-        now: &FrameState,
+        (before, now): (&FrameState, &FrameState),
         frame: i32,
+        abort: &Abort,
     ) {
         let d = &run.d;
         let steps = steps_for(run, boxes, self.frame_seconds);
         let h = self.frame_seconds / steps as f32;
         for k in 0..steps {
+            if abort.asked() {
+                return;
+            }
             let at = Moment {
                 before,
                 now,

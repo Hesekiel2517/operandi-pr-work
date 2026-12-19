@@ -12,6 +12,7 @@
 //! the build has none.
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use crate::physics_force_ui::RowLights;
 use crate::unavailable::Gate;
@@ -21,7 +22,7 @@ use operandi_core::physics_items::{
     BodyEdit, BodyRole, ColliderChoice, DynamicsSolver, MassMode, PhysicsBody, SolverCompute,
     SolverEdit, SolverMethod, solver_range,
 };
-use operandi_core::physics_runtime::{self, FrameStatus, JobPace, JobProgress};
+use operandi_core::physics_runtime::{self, FrameStatus, JobEnd, JobPace, JobProgress};
 
 /// The Properties tab of a mesh or locator for its physics body.
 pub(crate) const PHYSICS_TAB: &str = "Physics";
@@ -30,6 +31,13 @@ pub(crate) const SOLVER_TAB: &str = "Dynamics Solver";
 
 /// How often a running Simulate repaints the app, at least.
 const JOB_REPAINT: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// How long a Simulate that was told to stop may take to finish the
+/// frame on its way. Past it the frame is given up: Cancel, or stopping
+/// playback, never waits for a frame of many seconds. A frame given up
+/// costs its own time again when the simulation goes on, so a quick one
+/// is better finished.
+pub(crate) const STOP_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 /// Once building the solvers' setups has taken this long, a change's
 /// setups are built on a thread of their own: a scene with a big
 /// collision mesh would hold the window that long on every change.
@@ -251,18 +259,100 @@ pub(crate) fn physics_answers(r: &mut crate::command_handlers::Commands) {
 
 /// A Simulate running on its worker thread, kept in egui's memory.
 #[derive(Clone)]
-struct RunningJob {
+pub(crate) struct RunningJob {
+    /// Stops it after the frame on its way, which is kept.
     cancel: Arc<AtomicBool>,
+    /// Stops it at once: the frame on its way is given up.
+    abort: Arc<AtomicBool>,
+    /// When it was told to stop (`RunningJob::stop`).
+    asked: Arc<Mutex<Option<Instant>>>,
+    /// Play started it (`physics_hold_playback`): it stops when playback
+    /// does. One the Simulate button started runs to the last frame.
+    pub(crate) for_play: bool,
     /// How far it is, and how fast it goes.
     progress: Arc<Mutex<(JobProgress, JobPace)>>,
-    finished: Arc<Mutex<Option<std::result::Result<(), String>>>>,
+    finished: Arc<Mutex<Option<std::result::Result<JobEnd, String>>>>,
+}
+
+impl RunningJob {
+    /// A job at `start` that nothing has told to stop.
+    pub(crate) fn new(for_play: bool, start: JobProgress) -> RunningJob {
+        let pace = JobPace::starting(start.done, Instant::now());
+        RunningJob {
+            cancel: Arc::new(AtomicBool::new(false)),
+            abort: Arc::new(AtomicBool::new(false)),
+            asked: Arc::new(Mutex::new(None)),
+            for_play,
+            progress: Arc::new(Mutex::new((start, pace))),
+            finished: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// Stops it after the frame on its way. A frame that takes longer
+    /// than `STOP_GRACE` from now is given up instead (`give_up_late`),
+    /// so a stop never waits for a heavy frame.
+    pub(crate) fn stop(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        if let Ok(mut asked) = self.asked.lock() {
+            asked.get_or_insert_with(Instant::now);
+        }
+    }
+
+    /// Whether it was told to stop.
+    pub(crate) fn stopping(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    /// Takes a `stop` back while the frame on its way isn't given up
+    /// yet: play that goes on within the grace finds its simulation
+    /// still running. If the worker has left already, the job ends and
+    /// the next look starts a new one.
+    pub(crate) fn carry_on(&self) {
+        if self.abort.load(Ordering::Relaxed) {
+            return;
+        }
+        if let Ok(mut asked) = self.asked.lock() {
+            *asked = None;
+        }
+        self.cancel.store(false, Ordering::Relaxed);
+    }
+
+    /// Each redraw: gives the frame on its way up once it was told to
+    /// stop `STOP_GRACE` ago.
+    pub(crate) fn give_up_late(&self, now: Instant) {
+        let late = (self.asked.lock().ok())
+            .and_then(|asked| *asked)
+            .is_some_and(|asked| now.saturating_duration_since(asked) >= STOP_GRACE);
+        if late {
+            self.abort.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether the frame on its way is being given up.
+    #[cfg(test)]
+    pub(crate) fn giving_up(&self) -> bool {
+        self.abort.load(Ordering::Relaxed)
+    }
+
+    /// The worker's last word: how the run ended. `physics_tick` reads
+    /// it and lets the job go.
+    pub(crate) fn finish(&self, result: std::result::Result<JobEnd, String>) {
+        if let Ok(mut f) = self.finished.lock() {
+            *f = Some(result);
+        }
+    }
 }
 
 fn job_id() -> Id {
     Id::new("physics-simulate-job")
 }
 
-fn running_job(ctx: &Context) -> Option<RunningJob> {
+/// Keeps `job` as the Simulate that runs.
+pub(crate) fn keep_job(ctx: &Context, job: RunningJob) {
+    ctx.data_mut(|d| d.insert_temp(job_id(), job));
+}
+
+pub(crate) fn running_job(ctx: &Context) -> Option<RunningJob> {
     ctx.data(|d| d.get_temp::<RunningJob>(job_id()))
 }
 
@@ -309,17 +399,24 @@ impl Operandi {
         self.physics_build_on_a_thread();
         self.physics_saves_tick(ctx);
         if let Some(job) = running_job(ctx) {
+            // The simulation Play started stops with playback.
+            if job.for_play && self.editor.anim.playing.is_none() && !job.stopping() {
+                job.stop();
+            }
+            job.give_up_late(Instant::now());
             let done = job.finished.lock().ok().and_then(|mut f| f.take());
             match done {
                 Some(result) => {
                     ctx.data_mut(|d| d.remove::<RunningJob>(job_id()));
-                    self.status = match result {
-                        Ok(()) if job.cancel.load(Ordering::Relaxed) => {
-                            "Simulation stopped; the frames done are kept".into()
+                    match result {
+                        Ok(JobEnd::Finished) => self.status = "Simulation done".into(),
+                        Ok(JobEnd::Stopped) => {
+                            self.status = "Simulation stopped; the frames done are kept".into();
                         }
-                        Ok(()) => "Simulation done".into(),
-                        Err(e) => e,
-                    };
+                        // Clear Cache or another scene ended it and said so.
+                        Ok(JobEnd::Ended) => {}
+                        Err(e) => self.status = e,
+                    }
                 }
                 None => ctx.request_repaint_after(JOB_REPAINT),
             }
@@ -578,21 +675,23 @@ impl Operandi {
         }
         if let Some(job) = running_job(ui.ctx()) {
             let (p, pace) = job.progress.lock().map(|p| *p).unwrap_or_default();
-            let stopping = job.cancel.load(Ordering::Relaxed);
+            let stopping = job.stopping();
             let text = match stopping {
-                true => "Stopping after this frame…".to_string(),
+                true => "Stopping…".to_string(),
                 false => pace.text(p),
             };
             crate::option_row::value(ui, "Simulating", &text);
-            let why = stopping.then_some("Already stopping: the frame being simulated is finished");
+            let why = stopping.then_some("Already stopping");
             let cancel = ui.gated_ui(why, |ui| {
                 crate::option_row::button(ui, "Cancel").on_hover_text(
-                    "Stops after the frame being simulated; the frames done are kept",
+                    "Stops the simulation; the frames done are kept. A frame that \
+                     takes longer than a moment is given up and simulated again later",
                 )
             });
             if cancel.inner.clicked() {
-                job.cancel.store(true, Ordering::Relaxed);
+                job.stop();
             }
+            self.clear_cache_row(ui, true);
             return;
         }
         if crate::option_row::button(ui, "Simulate")
@@ -601,11 +700,9 @@ impl Operandi {
             )
             .clicked()
         {
-            self.start_physics_job(ui.ctx());
+            self.start_physics_job(ui.ctx(), false);
         }
-        if crate::option_row::button(ui, "Clear Cache").clicked() {
-            self.run_command_line("operandi.physics.clearCache");
-        }
+        self.clear_cache_row(ui, false);
         if crate::option_row::button(ui, "Bake to Keys")
             .on_hover_text("Writes the simulated motion of every dynamic body as position and rotation keys (one undo step)")
             .clicked()
@@ -632,14 +729,32 @@ impl Operandi {
         if self.editor.physics_ready_at(frame) {
             return false;
         }
-        if running_job(ctx).is_none() {
-            self.start_physics_job(ctx);
+        match running_job(ctx) {
+            None => self.start_physics_job(ctx, true),
+            // It was stopping with playback a moment ago: play goes on.
+            Some(job) if job.for_play => job.carry_on(),
+            Some(_) => {}
         }
         running_job(ctx).is_some()
     }
 
-    /// Starts Simulate on a worker thread.
-    fn start_physics_job(&mut self, ctx: &Context) {
+    /// Clear Cache. While a Simulate runs it ends that too.
+    fn clear_cache_row(&mut self, ui: &mut Ui, simulating: bool) {
+        let hover = match simulating {
+            true => "Stops the simulation and forgets every simulated frame",
+            false => "Forgets every simulated frame",
+        };
+        if crate::option_row::button(ui, "Clear Cache")
+            .on_hover_text(hover)
+            .clicked()
+        {
+            self.run_command_line("operandi.physics.clearCache");
+        }
+    }
+
+    /// Starts Simulate on a worker thread: over every solver's frame
+    /// range, or, `for_play`, for as long as playback goes on.
+    pub(crate) fn start_physics_job(&mut self, ctx: &Context, for_play: bool) {
         let job = match self.editor.physics_job(None) {
             Ok(job) => job,
             Err(e) => {
@@ -647,33 +762,25 @@ impl Operandi {
                 return;
             }
         };
-        let start = job.progress();
-        let pace = JobPace::starting(start.done, std::time::Instant::now());
-        let running = RunningJob {
-            cancel: Arc::new(AtomicBool::new(false)),
-            progress: Arc::new(Mutex::new((start, pace))),
-            finished: Arc::new(Mutex::new(None)),
-        };
+        let running = RunningJob::new(for_play, job.progress());
         let worker = running.clone();
         let repaint = ctx.clone();
         let spawned = std::thread::Builder::new()
             .name("physics-simulate".into())
             .spawn(move || {
-                let result = job.run(&worker.cancel, |p| {
+                let result = job.run_until(&worker.cancel, &worker.abort, |p| {
                     if let Ok(mut shared) = worker.progress.lock() {
                         shared.0 = p;
                         shared.1.record(p, std::time::Instant::now());
                     }
                     repaint.request_repaint();
                 });
-                if let Ok(mut f) = worker.finished.lock() {
-                    *f = Some(result);
-                }
+                worker.finish(result);
                 repaint.request_repaint();
             });
         match spawned {
             Ok(_) => {
-                ctx.data_mut(|d| d.insert_temp(job_id(), running));
+                keep_job(ctx, running);
                 self.status = "Simulating…".into();
             }
             Err(e) => self.status = format!("Couldn't start the simulation: {e}"),

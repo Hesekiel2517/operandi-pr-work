@@ -7,6 +7,7 @@
 //!
 //! All names are provisional until the Dynamics behaviour spec lands.
 
+mod abort;
 mod avbd_contacts;
 mod avbd_joints;
 mod avbd_math;
@@ -72,6 +73,7 @@ mod smoke_window;
 mod smoke_world;
 pub mod solver;
 mod spill;
+mod stepper;
 mod usd_samples;
 
 pub use cache::{CacheMemory, DEFAULT_CACHE_BUDGET};
@@ -103,11 +105,12 @@ pub use setup::{
     IDENTITY_QUAT, KinematicTrack, MassSpec, Pose, Quat, SimSetup, SolverMethod, SolverSettings,
     Vec3, Velocity,
 };
-pub use simulation::{FrameView, Simulation};
+pub use simulation::{FrameEnd, FrameView, Simulation};
 pub use smoke::{
     FireSettings, MAX_VOXELS, SmokeAdvection, SmokeChannel, SmokeDesc, SmokeFrame, SmokeId,
     SmokeShape, SmokeSource,
 };
+pub use stepper::{FrameStep, Stepped};
 
 #[cfg(test)]
 mod avbd_tests;
@@ -135,6 +138,8 @@ mod flip_rest_tests;
 mod flip_tests;
 #[cfg(test)]
 mod forces_tests;
+#[cfg(test)]
+mod frame_step_tests;
 #[cfg(test)]
 mod mpm_couple_tests;
 #[cfg(all(test, feature = "gpu"))]
