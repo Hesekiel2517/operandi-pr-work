@@ -680,6 +680,7 @@ fn shown_key(state: &State, frame: i64) -> (ShownKey, Vec<u64>) {
         items.extend(&run.systems);
         items.extend(setup.mpms.iter().map(|m| m.id.0));
         items.extend(setup.flips.iter().map(|f| f.id.0));
+        items.extend(setup.whitewaters.iter().map(|w| w.id.0));
         items.extend(setup.smokes.iter().map(|s| s.id.0));
     }
     (key, items)
@@ -799,8 +800,9 @@ fn cloth_at(state: &State, frame: i64) -> BTreeMap<u64, Arc<Vec<DVec3>>> {
 }
 
 /// Every simulated material body's points (sand, snow, soil: MPM; liquid:
-/// FLIP) at `frame`, by item, added to `out`. Nothing before a solver's
-/// first stepped frame: the mesh shows itself until then.
+/// FLIP) and every whitewater's at `frame`, by item, added to `out`.
+/// Nothing before a solver's first stepped frame: the mesh shows itself
+/// until then.
 fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>>) {
     let v3 = |v: &op::Vec3| DVec3::from_array(v.map(f64::from));
     let data = |ids: Vec<u64>, positions: &[op::Vec3], velocities: &[op::Vec3]| {
@@ -834,6 +836,19 @@ fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>
         for f in &view.state.flips {
             let (ids, positions, velocities) = with_interior(f);
             out.insert(f.flip.0, Arc::new(data(ids, &positions, &velocities)));
+        }
+        for w in &view.state.whitewaters {
+            let mut points = data(w.ids.clone(), &w.positions, &w.velocities);
+            // Which kind each is, for a Replicator: 0 spray, 1 foam,
+            // 2 bubble (physics_whitewater.rs).
+            let member = |k: &op::WhitewaterKind| match k {
+                op::WhitewaterKind::Spray => 0,
+                op::WhitewaterKind::Foam => 1,
+                op::WhitewaterKind::Bubble => 2,
+            };
+            points.members = w.kinds.iter().map(member).collect();
+            points.prototypes = crate::physics::physics_whitewater::KINDS;
+            out.insert(w.whitewater.0, Arc::new(points));
         }
     }
 }

@@ -103,4 +103,5 @@ The first preset of each type holds the type's own values. Changing the type alo
 - A body has to be at least two or three times as big as Resolution × 2 (one grid cell) for the material to hold it well; smaller ones sink through.
 - While a Dynamic body is near, material with Push Bodies takes at least 20 steps a frame (at 24 frames per second) and runs on the CPU, so it is slower than without.
 - To render liquid (or sand) as one smooth body instead of points, add a [Particle Surface](particle-surface.md).
+- To add spray, foam and bubbles to a liquid, add [Whitewater](whitewater.md).
 - Names, defaults and ranges are Operandi's own and may still change.

@@ -67,6 +67,8 @@ pub enum PhysicsCommand {
     /// Adds, edits or freezes Particle Surfaces
     /// (physics_surface_commands.rs).
     Surface(crate::physics::physics_surface_commands::SurfaceCommand),
+    /// Adds or edits Whitewater items (physics_whitewater_commands.rs).
+    Whitewater(crate::physics::physics_whitewater_commands::WhitewaterCommand),
     /// Breaks a mesh into glued pieces (physics_shatter.rs).
     Shatter {
         item: u64,
@@ -153,6 +155,7 @@ impl Editor {
             PhysicsCommand::Continuum(c) => self.physics_continuum(c),
             PhysicsCommand::Smoke(c) => self.physics_smoke(c),
             PhysicsCommand::Surface(c) => self.physics_surface(c),
+            PhysicsCommand::Whitewater(c) => self.physics_whitewater(c),
             PhysicsCommand::Shatter { item, options } => self.physics_shatter(item, options),
         }
     }
@@ -501,6 +504,9 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
         _ if name.starts_with("operandi.physics.surface.") => {
             crate::physics::physics_surface_commands::run(e, name, a)
         }
+        _ if name.starts_with("operandi.physics.whitewater.") => {
+            crate::physics::physics_whitewater_commands::run(e, name, a)
+        }
         _ if name.starts_with("operandi.physics.force.") => {
             crate::physics_force_commands::run(e, name, a)
         }
@@ -594,6 +600,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
         "smokeDomains": smoke_domains,
         "smokeSources": smoke_sources,
         "particleSurfaces": crate::physics::physics_surface_commands::query(e),
+        "whitewaters": crate::physics::physics_whitewater_commands::query(e),
     })
     .to_string()))
 }

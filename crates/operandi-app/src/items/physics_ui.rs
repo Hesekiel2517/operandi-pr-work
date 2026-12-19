@@ -78,6 +78,7 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
         "Remove Smoke" => Some("operandi.physics.smoke.remove"),
         "Add Particle Surface" => Some("operandi.physics.surface.add"),
         "Freeze Surface" => Some("operandi.physics.surface.freeze"),
+        "Add Whitewater" => Some("operandi.physics.whitewater.add"),
         "Export VDB Sequence…" => Some("operandi.physics.smoke.export"),
         "Add Dynamics Solver" => Some("operandi.physics.solver.add"),
         _ => None,
@@ -96,6 +97,9 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
         }
         crate::items::physics_surface_ui::SURFACE_TAB if label != "Name" => {
             Some("operandi.physics.surface.set")
+        }
+        crate::items::physics_whitewater_ui::WHITEWATER_TAB if label != "Name" => {
+            Some("operandi.physics.whitewater.set")
         }
         crate::physics_smoke_ui::DOMAIN_TAB if label != "Name" => {
             Some("operandi.physics.smoke.set")
@@ -226,6 +230,7 @@ pub(crate) fn physics_answers(r: &mut crate::command_handlers::Commands) {
     })
     .unwrap_or_else(|e| panic!("{e}"));
     crate::items::physics_surface_ui::surface_answers(r);
+    crate::items::physics_whitewater_ui::whitewater_answers(r);
     r.answer("operandi.physics.smoke.add", |_, _| state(built()))
         .unwrap_or_else(|e| panic!("{e}"));
     r.answer("operandi.physics.shatter", |a, _| {
