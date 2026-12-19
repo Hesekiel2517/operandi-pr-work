@@ -174,6 +174,7 @@ impl Simulation {
                 sim.cache.store_checkpoint(*frame, snapshot.clone());
             }
         }
+        sim.cache.trim();
         Ok(sim)
     }
 }
@@ -291,6 +292,7 @@ fn read_block(r: &mut Reader) -> Result<SolverBlock> {
     if let Some(raw) = smokes {
         decode_smokes(&raw, &mut cache)?;
     }
+    cache.recount();
     Ok(SolverBlock {
         key,
         setup_hash,
@@ -381,7 +383,7 @@ fn encode_frames(cache: &SimCache) -> Vec<u8> {
     for (&frame, cached) in &cache.frames {
         put_i32(&mut out, frame);
         out.push(if cached.stale { FLAG_STALE } else { 0 });
-        let bodies = &cached.solved.state.bodies;
+        let bodies = &cached.solved().state.bodies;
         put_u32(&mut out, bodies.len() as u32);
         for b in bodies {
             put_u64(&mut out, b.id.0);
@@ -391,7 +393,7 @@ fn encode_frames(cache: &SimCache) -> Vec<u8> {
             put_f32s(&mut out, &b.velocity.angular);
             out.push(if b.asleep { FLAG_ASLEEP } else { 0 });
         }
-        let contacts = &cached.solved.contacts;
+        let contacts = &cached.solved().contacts;
         put_u32(&mut out, contacts.len() as u32);
         for c in contacts {
             put_u64(&mut out, c.bodies[0].0);
@@ -428,7 +430,7 @@ fn decode_frames(raw: &[u8], cache: &mut SimCache) -> Result<()> {
             },
             contacts,
         };
-        cache.frames.insert(frame, CachedFrame { solved, stale });
+        cache.frames.insert(frame, CachedFrame::new(solved, stale));
     }
     Ok(())
 }
@@ -438,7 +440,7 @@ fn encode_broken(cache: &SimCache) -> Option<Vec<u8>> {
     let frames: Vec<(&i32, &CachedFrame)> = cache
         .frames
         .iter()
-        .filter(|(_, f)| !f.solved.state.broken.is_empty())
+        .filter(|(_, f)| !f.solved().state.broken.is_empty())
         .collect();
     if frames.is_empty() {
         return None;
@@ -446,7 +448,7 @@ fn encode_broken(cache: &SimCache) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     put_u32(&mut out, frames.len() as u32);
     for (&frame, cached) in frames {
-        let broken = &cached.solved.state.broken;
+        let broken = &cached.solved().state.broken;
         put_i32(&mut out, frame);
         put_u32(&mut out, broken.len() as u32);
         for id in broken {
@@ -464,7 +466,7 @@ fn decode_broken(raw: &[u8], cache: &mut SimCache) -> Result<()> {
             .map(|_| r.u64().map(ConstraintId))
             .collect::<Result<Vec<_>>>()?;
         if let Some(cached) = cache.frames.get_mut(&frame) {
-            cached.solved.state.broken = ids;
+            cached.solved_mut().state.broken = ids;
         }
     }
     Ok(())
@@ -475,8 +477,8 @@ fn encode_particles(cache: &SimCache) -> Result<Option<Vec<u8>>> {
     let frames: Vec<(i32, &Vec<ParticleFrame>)> = cache
         .frames
         .iter()
-        .filter(|(_, f)| !f.solved.state.particles.is_empty())
-        .map(|(&frame, f)| (frame, &f.solved.state.particles))
+        .filter(|(_, f)| !f.solved().state.particles.is_empty())
+        .map(|(&frame, f)| (frame, &f.solved().state.particles))
         .collect();
     if frames.is_empty() {
         return Ok(None);
@@ -502,7 +504,7 @@ fn decode_particles(raw: &[u8], cache: &mut SimCache) -> Result<()> {
             return format_error("a particle frame's lists differ in length");
         }
         if let Some(cached) = cache.frames.get_mut(&frame) {
-            cached.solved.state.particles = systems;
+            cached.solved_mut().state.particles = systems;
         }
     }
     Ok(())
@@ -513,8 +515,8 @@ fn encode_cloths(cache: &SimCache) -> Result<Option<Vec<u8>>> {
     let frames: Vec<(i32, &Vec<ClothFrame>)> = cache
         .frames
         .iter()
-        .filter(|(_, f)| !f.solved.state.cloths.is_empty())
-        .map(|(&frame, f)| (frame, &f.solved.state.cloths))
+        .filter(|(_, f)| !f.solved().state.cloths.is_empty())
+        .map(|(&frame, f)| (frame, &f.solved().state.cloths))
         .collect();
     if frames.is_empty() {
         return Ok(None);
@@ -540,7 +542,7 @@ fn decode_cloths(raw: &[u8], cache: &mut SimCache) -> Result<()> {
             return format_error("a cloth frame's lists differ in length");
         }
         if let Some(cached) = cache.frames.get_mut(&frame) {
-            cached.solved.state.cloths = cloths;
+            cached.solved_mut().state.cloths = cloths;
         }
     }
     Ok(())
@@ -551,8 +553,8 @@ fn encode_flips(cache: &SimCache) -> Result<Option<Vec<u8>>> {
     let frames: Vec<(i32, &Vec<FlipFrame>)> = cache
         .frames
         .iter()
-        .filter(|(_, f)| !f.solved.state.flips.is_empty())
-        .map(|(&frame, f)| (frame, &f.solved.state.flips))
+        .filter(|(_, f)| !f.solved().state.flips.is_empty())
+        .map(|(&frame, f)| (frame, &f.solved().state.flips))
         .collect();
     if frames.is_empty() {
         return Ok(None);
@@ -576,7 +578,7 @@ fn decode_flips(raw: &[u8], cache: &mut SimCache) -> Result<()> {
             return format_error("a liquid frame's lists differ in length");
         }
         if let Some(cached) = cache.frames.get_mut(&frame) {
-            cached.solved.state.flips = flips;
+            cached.solved_mut().state.flips = flips;
         }
     }
     Ok(())
@@ -710,8 +712,8 @@ fn encode_mpms(cache: &SimCache) -> Result<Option<Vec<u8>>> {
     let frames: Vec<(i32, &Vec<MpmFrame>)> = cache
         .frames
         .iter()
-        .filter(|(_, f)| !f.solved.state.mpms.is_empty())
-        .map(|(&frame, f)| (frame, &f.solved.state.mpms))
+        .filter(|(_, f)| !f.solved().state.mpms.is_empty())
+        .map(|(&frame, f)| (frame, &f.solved().state.mpms))
         .collect();
     if frames.is_empty() {
         return Ok(None);
@@ -735,7 +737,7 @@ fn decode_mpms(raw: &[u8], cache: &mut SimCache) -> Result<()> {
             return format_error("a material point frame's lists differ in length");
         }
         if let Some(cached) = cache.frames.get_mut(&frame) {
-            cached.solved.state.mpms = mpms;
+            cached.solved_mut().state.mpms = mpms;
         }
     }
     Ok(())
@@ -793,8 +795,8 @@ fn encode_smokes(cache: &SimCache) -> Result<Option<Vec<u8>>> {
     let frames: Vec<(i32, &Vec<SmokeFrame>)> = cache
         .frames
         .iter()
-        .filter(|(_, f)| !f.solved.state.smokes.is_empty())
-        .map(|(&frame, f)| (frame, &f.solved.state.smokes))
+        .filter(|(_, f)| !f.solved().state.smokes.is_empty())
+        .map(|(&frame, f)| (frame, &f.solved().state.smokes))
         .collect();
     if frames.is_empty() {
         return Ok(None);
@@ -820,7 +822,7 @@ fn decode_smokes(raw: &[u8], cache: &mut SimCache) -> Result<()> {
             return format_error("a smoke frame's channels don't fit its box");
         }
         if let Some(cached) = cache.frames.get_mut(&frame) {
-            cached.solved.state.smokes = smokes;
+            cached.solved_mut().state.smokes = smokes;
         }
     }
     Ok(())

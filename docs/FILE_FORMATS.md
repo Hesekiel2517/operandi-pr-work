@@ -320,6 +320,16 @@ physics-core, behind the `physics` feature). Little-endian throughout.
   (for Rapier: its whole world in postcard form; read back only by the same
   solver with the same setup).
 
+While a scene is open, a simulation whose frames take more memory than its
+budget (`Simulation::set_cache_budget`; the app gives all solvers together a
+quarter of the computer's memory) keeps the points, cloth and voxels of the
+frames read longest ago in a spill file,
+`<temp>/operandi-sim-cache/<process id>-<n>.spill` (cache.rs, spill.rs). It
+is not a document format: each frame's lists are one postcard piece, a piece
+is reused once its frame is simulated again, the file is removed with the
+simulation, and files left by a crash are removed after two days. A save
+still writes every frame into the `.opsim`.
+
 A save writes a temporary file and renames it over the old one, and says
 when the file passes 2 GB. Size: 61 bytes per body and frame before
 compression (1000 bodies × 250 frames ≈ 15 MB, resting bodies shrink a lot),

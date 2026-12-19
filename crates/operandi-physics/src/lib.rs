@@ -67,8 +67,10 @@ mod smoke_pressure;
 mod smoke_window;
 mod smoke_world;
 pub mod solver;
+mod spill;
 mod usd_samples;
 
+pub use cache::{CacheMemory, DEFAULT_CACHE_BUDGET};
 pub use cloth::{ClothDesc, ClothFrame, ClothId, ClothSolver, DEFAULT_VBD_PASSES};
 pub use constraint::{ConstraintDesc, ConstraintId, ConstraintKind, Motor, touching_pairs};
 pub use error::{PhysicsError, Result};
@@ -107,6 +109,8 @@ pub use smoke::{
 mod avbd_tests;
 #[cfg(test)]
 mod bond_tests;
+#[cfg(test)]
+mod cache_tests;
 #[cfg(test)]
 mod cloth_contact_tests;
 #[cfg(test)]

@@ -10,7 +10,7 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::cache::SimCache;
+use crate::cache::{CacheMemory, SimCache};
 use crate::cloth::ClothFrame;
 use crate::cloth_world::ClothWorld;
 use crate::debug_draw::Segment;
@@ -35,6 +35,18 @@ pub struct FrameView<'a> {
     pub contacts: &'a [Contact],
     /// Valid or stale (a missing frame has no view).
     pub status: FrameStatus,
+}
+
+fn view(solved: &SolvedFrame, stale: bool) -> FrameView<'_> {
+    FrameView {
+        state: &solved.state,
+        contacts: &solved.contacts,
+        status: if stale {
+            FrameStatus::Stale
+        } else {
+            FrameStatus::Valid
+        },
+    }
 }
 
 pub struct Simulation {
@@ -189,18 +201,55 @@ impl Simulation {
         Ok(())
     }
 
-    /// A cached frame, valid or stale. Never steps.
+    /// A cached frame, valid or stale. Never steps. A frame whose points,
+    /// cloth or voxels left memory (cache.rs) reads them back; whoever
+    /// reads many frames this way calls `trim_cache` after.
     pub fn frame(&self, frame: i32) -> Option<FrameView<'_>> {
         let cached = self.cache.frames.get(&frame)?;
-        Some(FrameView {
-            state: &cached.solved.state,
-            contacts: &cached.solved.contacts,
-            status: if cached.stale {
-                FrameStatus::Stale
-            } else {
-                FrameStatus::Valid
-            },
-        })
+        Some(view(cached.solved(), cached.stale))
+    }
+
+    /// A cached frame's bodies, broken constraints and contacts, which
+    /// are always in memory: for whoever looks through many frames (the
+    /// events, a body's track). The view's particles, liquid, cloth,
+    /// material points and smoke are empty when they aren't in memory.
+    pub fn frame_bodies(&self, frame: i32) -> Option<FrameView<'_>> {
+        let cached = self.cache.frames.get(&frame)?;
+        Some(view(cached.small(), cached.stale))
+    }
+
+    /// Whether `frame` is simulated with the current setup, simulated
+    /// with an older one, or not at all. Reads nothing.
+    pub fn frame_status(&self, frame: i32) -> FrameStatus {
+        match self.cache.frames.get(&frame) {
+            None => FrameStatus::Missing,
+            Some(c) if c.stale => FrameStatus::Stale,
+            Some(_) => FrameStatus::Valid,
+        }
+    }
+
+    /// How much memory the cached frames' points, cloth and voxels may
+    /// take; past it the least recently read frames keep them in a
+    /// spill file. `DEFAULT_CACHE_BUDGET` unless set.
+    pub fn set_cache_budget(&mut self, bytes: u64) {
+        self.cache.set_budget(bytes);
+    }
+
+    /// Brings the cache back under its budget after frames were read.
+    pub fn trim_cache(&mut self) {
+        self.cache.trim();
+    }
+
+    /// How much room the cache takes in memory and in its spill file.
+    pub fn cache_memory(&self) -> CacheMemory {
+        self.cache.memory()
+    }
+
+    /// Why the cache can't keep to its budget (the spill file can't be
+    /// written: a full disk, say), or `None`. The frames then stay in
+    /// memory.
+    pub fn cache_problem(&self) -> Option<&str> {
+        self.cache.spill_error()
     }
 
     /// Valid, stale or missing for every frame of the range.
@@ -238,6 +287,13 @@ impl Simulation {
         let Some(first_missing) = (self.start()..=target).find(|&f| !self.cache.is_valid(f)) else {
             return Ok(progress(0, 0, Outcome::Finished));
         };
+        if self.cache.read_error() {
+            return Err(PhysicsError::Solver(
+                "frames of the cache couldn't be read back from its spill file; \
+                 clear the cache and simulate again"
+                    .into(),
+            ));
+        }
         let from = self.resume_solver_at(first_missing - 1)?;
         let total = u32::try_from(target - from).unwrap_or(0);
         for (done, frame) in (from + 1..=target).enumerate() {
@@ -257,6 +313,9 @@ impl Simulation {
             self.solver_at = Some(frame);
             if !self.cache.is_valid(frame) {
                 self.cache.store_frame(solved);
+            } else {
+                // A catch-up over valid frames reads each one before it.
+                self.cache.trim();
             }
             if (frame - self.start()) % self.setup.settings.checkpoint_interval as i32 == 0 {
                 self.cache.store_checkpoint(frame, self.snapshot()?);
@@ -286,12 +345,12 @@ impl Simulation {
         self.solver_at = Some(at);
         // A cached frame holds the particles' whole state.
         self.particle_state = match self.cache.frames.get(&at) {
-            Some(c) if !c.solved.state.particles.is_empty() => c.solved.state.particles.clone(),
+            Some(c) if !c.solved().state.particles.is_empty() => c.solved().state.particles.clone(),
             _ => self.particles.as_ref().map_or_else(Vec::new, |w| w.start()),
         };
         let fresh_cloth = self.cloths.as_ref().map_or_else(Vec::new, |w| w.start());
         self.cloth_state = match self.cache.frames.get(&at) {
-            Some(c) if !c.solved.state.cloths.is_empty() => c.solved.state.cloths.clone(),
+            Some(c) if !c.solved().state.cloths.is_empty() => c.solved().state.cloths.clone(),
             _ => fresh_cloth.clone(),
         };
         // A damaged cache can hold cloth whose points don't match the
@@ -309,11 +368,11 @@ impl Simulation {
             )));
         }
         self.mpm_state = match self.cache.frames.get(&at) {
-            Some(c) if !c.solved.state.mpms.is_empty() => c.solved.state.mpms.clone(),
+            Some(c) if !c.solved().state.mpms.is_empty() => c.solved().state.mpms.clone(),
             _ => self.mpms.as_ref().map_or_else(Vec::new, |w| w.start()),
         };
         self.flip_state = match self.cache.frames.get(&at) {
-            Some(c) => c.solved.state.flips.clone(),
+            Some(c) => c.solved().state.flips.clone(),
             None => Vec::new(),
         };
         if self.flips.as_ref().map_or(0, |w| w.runs.len()) != self.flip_state.len() {
@@ -331,8 +390,8 @@ impl Simulation {
             return;
         };
         let before = self.cache.frames.get(&(frame - 1)).map(|c| FrameView {
-            state: &c.solved.state,
-            contacts: &c.solved.contacts,
+            state: &c.solved().state,
+            contacts: &c.solved().contacts,
             status: FrameStatus::Valid,
         });
         let now = FrameView {
@@ -373,7 +432,7 @@ impl Simulation {
             .cache
             .frames
             .get(&(frame - 1))
-            .map_or(&solved.state, |c| &c.solved.state);
+            .map_or(&solved.state, |c| &c.solved().state);
         world.step(&mut self.cloth_state, before, &solved.state, frame);
         solved.state.cloths = self.cloth_state.clone();
     }
@@ -388,7 +447,7 @@ impl Simulation {
             .cache
             .frames
             .get(&(frame - 1))
-            .map_or(&solved.state, |c| &c.solved.state);
+            .map_or(&solved.state, |c| &c.solved().state);
         world.step(&mut self.mpm_state, before, &solved.state, frame);
         solved.state.mpms = self.mpm_state.clone();
     }
@@ -403,7 +462,7 @@ impl Simulation {
             .cache
             .frames
             .get(&(frame - 1))
-            .map_or(&solved.state, |c| &c.solved.state);
+            .map_or(&solved.state, |c| &c.solved().state);
         world.step(&mut self.smoke_state, before, &solved.state, frame);
         solved.state.smokes = world.frames(&self.smoke_state);
     }
@@ -418,7 +477,7 @@ impl Simulation {
             .cache
             .frames
             .get(&(frame - 1))
-            .map_or(&solved.state, |c| &c.solved.state);
+            .map_or(&solved.state, |c| &c.solved().state);
         world.step(&mut self.flip_state, before, &solved.state, frame);
         solved.state.flips = self.flip_state.clone();
     }
