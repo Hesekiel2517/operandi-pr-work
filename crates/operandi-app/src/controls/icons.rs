@@ -699,6 +699,15 @@ pub enum Icon {
     PivotMode,
     /// Colour picker: the eyedropper button.
     Eyedropper,
+    // The tool set buttons on the mode bar: flat single-tone glyphs tinted
+    // with the button's text colour (Jason, 2026-12-18).
+    ToolSetModel,
+    ToolSetUv,
+    ToolSetBrush,
+    ToolSetSetup,
+    ToolSetAnimation,
+    ToolSetWorkbench,
+    ToolSetGame,
 }
 /// One table: each icon's file in assets/icons (named as in the generator's
 /// output) and its embedded artwork. Add Loop uses the Loop Cut artwork;
@@ -1013,6 +1022,13 @@ icon_files! {
     UvSew => "uv-sew.svg",
     UvMoveSew => "uv-move-sew.svg",
     UvSelectBorder => "uv-select-border.svg",
+    ToolSetModel => "tool-set-model.svg",
+    ToolSetUv => "tool-set-uv.svg",
+    ToolSetBrush => "tool-set-brush.svg",
+    ToolSetSetup => "tool-set-setup.svg",
+    ToolSetAnimation => "tool-set-animation.svg",
+    ToolSetWorkbench => "tool-set-workbench.svg",
+    ToolSetGame => "tool-set-game.svg",
     ; rendered only:
     BoundingBoxEye => "bounding-box-eye",
     ListAreaLight => "item-list-area-light",
@@ -1569,6 +1585,14 @@ fn texture(ui: &Ui, icon: Icon, pixels: u32) -> Option<TextureHandle> {
         }
     };
     Some(texture)
+}
+
+/// `icon` as a `size`-point image for a toolkit button. Single-tone glyphs
+/// (the tool set buttons) pair it with `image_tint_follows_text_color`, so
+/// they take the button's text colour, selected or not.
+pub fn image(ui: &Ui, icon: Icon, size: f32) -> Option<Image<'static>> {
+    let pixels = (size * ui.ctx().pixels_per_point()).ceil().clamp(1., 256.) as u32;
+    texture(ui, icon, pixels).map(|t| Image::new((t.id(), vec2(size, size))))
 }
 
 /// Keep the toolkit's button/menu/focus/disabled behavior and original art colors.
