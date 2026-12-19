@@ -184,8 +184,8 @@ second view of that stack.
   into the step that reads it (Merge Meshes' sources, Boolean's driver).
   A linked mesh node feeds only those inputs, never the chain, and the
   wire from it takes **no node in between** (NG-458), with the reason
-  shown. Double-clicking it opens that mesh's stack in its own tab
-  (NG-451).
+  shown. Double-clicking it opens that mesh's stack, as picking it in the
+  Items list does (NG-451).
 - **NG-465** **A stack unfolds and edits on the rig** (Sylvain,
   2026-12-19). On a rig page, a mesh with a Mesh Stack is a node carrying
   its stack, with a ▸ mark. ▸ **unfolds** it in place, in a frame that

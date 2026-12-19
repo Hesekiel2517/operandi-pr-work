@@ -24,19 +24,21 @@ Each level remembers where you were looking, so going out and back in again brin
 
 Above the trail, a row of **tabs** holds every page and graph you've opened in this Schematic, so you can keep several at hand and switch with one click:
 
-- **Rig · Workspace** (and your other pages): a rig page you've opened. These tabs stay.
-- **Stack · Cube**: a mesh's Mesh Stack (see [The Mesh Stack as a graph](../panels/mesh-stack-graph.md)).
-- **Material · Wood**: a Material Group or a node graph.
+- **Workspace** (and your other rig pages). The Workspace tab is there when you start.
+- **Cube Stack**: a mesh's Mesh Stack (see [The Mesh Stack as a graph](../panels/mesh-stack-graph.md)).
+- **Wood**: a Material Group or a node graph.
 
-Opening a level any way you like (the trail, Show as Nodes, double-clicking a mesh, a script) brings its tab to the front, or adds one. Going into a group stays in the same tab, with the trail to come back out. Click **×** on a tab to close it: only the tab goes, never the page or the graph. **▾** at the end of the row lists every rig page and every Mesh Stack you can open, and **New Page…**.
+Each tab has a **pin** on its left, then its name, then a **close** cross. Drag a tab along the row to put it somewhere else. Click its close cross to close it: only the tab goes, never the page or the graph, and a tab never goes away any other way. **+** at the end of the row opens a rig page, **New Page…**, or a Mesh Stack. There's never more than one tab on the same page or graph: opening one that already has a tab brings that tab to the front. Going into a group stays in the same tab, with the trail to come back out.
 
-With **Follow selection** on, one tab marked **📌** shows the Mesh Stack of the mesh you select, and comes to the front when you select another mesh that has a stack; selecting anything else leaves the Schematic where it is. Click **⇱** on that tab to keep the stack it shows in a tab of its own while 📌 goes on following. Closing the 📌 tab turns Follow selection off.
+**Pinned tabs** keep what they show. Click a tab's pin to pin it (the pin stands up, filled) or unpin it (it tilts, hollow).
+
+**Picking a mesh in the Items list** shows its Mesh Stack: the tab that already shows it comes to the front; if none does, the unpinned stack tab switches to it; if there's no unpinned stack tab, a new one opens. The unpinned stack tab stays only while its mesh is picked in the list: pick another item and it closes (or switches to that item's stack). Pin it to keep it. Clicking a node in a graph selects its item but doesn't change the tabs.
 
 ## More than one Schematic
 
 Click **New Window** in the bar to open the level you're on in another Schematic window. Each Schematic keeps its own tabs, level and view, so you can watch a material and the rig side by side. Extra windows close with their window and aren't saved with the layout.
 
-**Follow selection** in the bar decides whether a Schematic follows what you select. On, it shows the material you select in the Shader Tree, the 📌 tab shows the Mesh Stack of the mesh you select (see [Tabs](#tabs)), and Node View and Show as Nodes may open their material in it. Off, it stays on its level; those commands open a new window instead. New windows start with it off.
+**Follow selection** shows in the bar of a Schematic that shows a material. On, it shows the material you select in the Shader Tree, and Node View and Show as Nodes may open their material in it. Off, it stays on its level; those commands open a new window instead. New windows start with it off.
 
 The Node View tab of earlier layouts is a Schematic too, so saved layouts open as before.
 
