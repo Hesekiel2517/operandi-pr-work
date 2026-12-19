@@ -4210,6 +4210,17 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    // Release builds prove their bundled OpenUSD works (scripts/build-release.sh).
+    if args.first().map(String::as_str) == Some("--check-bundled-usd") {
+        match operandi_usd::self_check::run() {
+            Ok(output) => print!("{output}"),
+            Err(error) => {
+                eprintln!("Bundled USD check failed: {error}");
+                std::process::exit(1);
+            }
+        }
+        return Ok(());
+    }
     let environment = app_environment::AppEnvironment::capture();
     // Crash files go to <data folder>/crashes (OPERANDI_DEV_DATA for QA apps).
     bug_report::install_panic_hook(environment.paths().crashes());
