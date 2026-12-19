@@ -279,9 +279,9 @@
         "visible": true,
         "transform": {
           "translation": [
-            0.0,
-            0.0,
-            0.0
+            -0.030090559901342205,
+            0.009356580007638093,
+            0.020733979893704114
           ],
           "rotation": [
             0.0,
@@ -289,9 +289,9 @@
             0.0
           ],
           "scale": [
-            1.0,
-            1.0,
-            1.0
+            1.1050861866585993,
+            1.1050861866585993,
+            1.1050861866585993
           ],
           "zxy": false
         },
@@ -1117,7 +1117,7 @@
                 55
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1130,7 +1130,7 @@
                 52
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1143,7 +1143,7 @@
                 53
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1156,7 +1156,7 @@
                 54
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1169,7 +1169,7 @@
                 55
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1182,7 +1182,7 @@
                 56
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1195,7 +1195,7 @@
                 63
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1208,7 +1208,7 @@
                 60
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1221,7 +1221,7 @@
                 61
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1234,7 +1234,7 @@
                 62
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1247,7 +1247,7 @@
                 63
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2421,7 +2421,7 @@
       },
       {
         "item": 4,
-        "material": "Ink",
+        "material": "Ivory",
         "graph": 1
       },
       {
