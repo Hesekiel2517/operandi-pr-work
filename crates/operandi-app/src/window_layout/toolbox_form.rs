@@ -421,7 +421,8 @@ impl Operandi {
             ui.spacing_mut().item_spacing.y = 0.;
         }
         let mut groups = rhythm::Groups::default();
-        for item in items {
+        let ends = rhythm::group_ends(&items);
+        for (item, last) in items.into_iter().zip(ends) {
             if list && skip == 0 && self.pop_out_item(ui, &item, bar_icons) {
                 continue;
             }
@@ -441,17 +442,37 @@ impl Operandi {
                 }
                 continue;
             }
-            if open {
-                groups.before(ui, &item);
-                self.toolbar.drawing_commands = groups.commands;
+            if !open {
+                self.open_item(ui, item, compact, &mut skip);
+                continue;
             }
-            self.open_item(ui, item, compact, &mut skip);
+            let grow = groups.before(ui, &item, last);
+            self.toolbar.drawing_commands = groups.commands;
+            self.open_grown_item(ui, item, grow, &mut skip);
         }
         if open {
-            groups.end(ui);
             ui.spacing_mut().item_spacing.y = spacing;
         }
         self.toolbar.drawing_commands = false;
+    }
+
+    /// An Open item whose rows are drawn `grow` taller (a group's edge
+    /// row, TBH-05). A row that can't grow (a checkbox, a field) keeps its
+    /// height and the extra becomes space round it.
+    fn open_grown_item(
+        &mut self,
+        ui: &mut Ui,
+        item: Item,
+        grow: rhythm::RowGrow,
+        skip: &mut usize,
+    ) {
+        self.toolbar.row_grow = Some((ui.layer_id(), grow));
+        self.toolbar.row_grown = false;
+        self.open_item(ui, item, false, skip);
+        self.toolbar.row_grow = None;
+        if !self.toolbar.row_grown && grow.total() > 0. {
+            ui.add_space(grow.total());
+        }
     }
 
     /// The Collapsed pop-out's rows (TMB-11): true when `item` was drawn

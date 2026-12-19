@@ -500,6 +500,13 @@ pub(crate) enum ButtonStyle {
     Initials,
 }
 
+impl ButtonStyle {
+    /// An icon cell, not a row.
+    fn is_cell(self) -> bool {
+        matches!(self, Self::Cell(_) | Self::PictureCell(_) | Self::Initials)
+    }
+}
+
 /// A label's initials for an [`ButtonStyle::Initials`] cell: the first
 /// letters of its first two words ("Mesh Cleanup" MC), or a single
 /// word's first two letters ("Bridge" Br).
@@ -573,7 +580,8 @@ impl Operandi {
         } else {
             Sense::hover()
         };
-        let (rect, response) = ui.allocate_exact_size(button.size, sense);
+        let size = self.grown_row(ui, button.size, !button.style.is_cell());
+        let (rect, response) = ui.allocate_exact_size(size, sense);
         let response = crate::unavailable::explain(response, button.unavailable);
         #[cfg(test)]
         crate::ui_inventory::button("toolbox", button.key);
@@ -725,6 +733,19 @@ impl Operandi {
         response
     }
 
+    /// `size`, taller when it is a group's first or last row in the form
+    /// being drawn (TBH-05; toolbox_rhythm.rs). Icon cells (`row` false)
+    /// don't grow.
+    fn grown_row(&mut self, ui: &Ui, size: Vec2, row: bool) -> Vec2 {
+        match self.toolbar.row_grow {
+            Some((layer, grow)) if row && layer == ui.layer_id() => {
+                self.toolbar.row_grown = true;
+                size + vec2(0., grow.total())
+            }
+            _ => size,
+        }
+    }
+
     pub(crate) fn toolbox_button(&mut self, ui: &mut Ui, tool: Tool, size: Vec2, icon_only: bool) {
         if self.tool_button(ui, tool, size, icon_only, None) {
             self.activate(tool);
@@ -786,6 +807,7 @@ impl Operandi {
         face: ToolFace,
     ) -> Response {
         let active = face.active;
+        let size = self.grown_row(ui, size, !icon_only);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
         #[cfg(test)]
         crate::ui_inventory::button("toolbox", tool.label());

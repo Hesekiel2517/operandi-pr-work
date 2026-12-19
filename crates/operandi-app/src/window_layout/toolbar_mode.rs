@@ -287,6 +287,11 @@ pub(crate) struct ToolbarState {
     /// The form being drawn is in Open and inside its Commands section:
     /// its commands are short command rows (TBH-04, toolbox_rhythm.rs).
     pub(crate) drawing_commands: bool,
+    /// While an Open form draws a group's edge row: the form's layer and
+    /// how much taller its buttons are (TBH-05, toolbox_rhythm.rs).
+    pub(crate) row_grow: Option<(egui::LayerId, crate::window_layout::toolbox_rhythm::RowGrow)>,
+    /// A button took `row_grow` this item.
+    pub(crate) row_grown: bool,
     /// The look of the buttons being drawn in Compact or in Collapsed's
     /// pop-out (`BarButtons`; Open draws each form's own).
     pub(crate) bar_icons: Option<crate::form::command_form::IconMode>,
@@ -341,6 +346,8 @@ impl Default for ToolbarState {
             drawing_compact: false,
             drawing_list: false,
             drawing_commands: false,
+            row_grow: None,
+            row_grown: false,
             drawing_popout: false,
             bar_icons: None,
             compact_fit: None,
