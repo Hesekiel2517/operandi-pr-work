@@ -1077,7 +1077,7 @@ pub(crate) fn popup_button<R: Default>(
     crate::ui_inventory::row(shown);
     let (rects, _) = frame(ui, None, "");
     let (inner, _) = in_field(ui, rects.field, |ui| {
-        let combo = eframe::egui::ComboBox::from_id_salt(id)
+        let combo = crate::controls::dropdown::ComboBox::from_id_salt(id)
             .width(ui.available_width().max(40.))
             .height(320.)
             .truncate()

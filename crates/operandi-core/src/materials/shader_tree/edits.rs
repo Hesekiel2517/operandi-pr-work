@@ -59,6 +59,8 @@ pub enum ShaderTreeEdit {
         node: NodeId,
         image: Option<(String, u32, u32)>,
     },
+    /// The Images list's edits on one scene image (clip_edits.rs, MIT).
+    Clip(ClipEdit),
     /// A scene image's Colorspace (RP-02, image_colorspace.rs): how
     /// renders read it, for every layer showing it.
     SetImageColorspace {
@@ -215,6 +217,7 @@ fn apply_edit(
             "Add Image Maps".into()
         }
         ShaderTreeEdit::SetImage { node, image } => set_image(candidate, node, image)?,
+        ShaderTreeEdit::Clip(edit) => super::clip_edits::clip_edit(candidate, edit)?,
         ShaderTreeEdit::SetImageColorspace { image, colorspace } => {
             crate::render::image_colorspace::set(candidate, image, colorspace)?
         }

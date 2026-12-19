@@ -525,7 +525,7 @@ impl Operandi {
                     self.preset_browser.search_focus = !on;
                 }
                 let mut bucket = self.preset_browser.kind_filter;
-                egui::ComboBox::from_id_salt("preset-browser-kind")
+                ComboBox::from_id_salt("preset-browser-kind")
                     .selected_text(bucket.label())
                     .width(96.)
                     .show_ui(ui, |ui| {

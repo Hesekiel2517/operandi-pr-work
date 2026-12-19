@@ -419,6 +419,9 @@ mod theme;
 mod uv_view;
 use camera::{Camera, View};
 use eframe::egui::{self, *};
+// Every drop-down is ours (press-drag pick, controls/dropdown.rs); this
+// shadows the toolkit's `ComboBox` for `use crate::*` code.
+use controls::dropdown::ComboBox;
 use glam::DVec3;
 use operandi_core::Scene;
 use operandi_core::*;
@@ -1057,6 +1060,8 @@ operandi_state! {
     channels_list: Box<crate::anim::channels_list_ui::ChannelsList>,
     /// The Vertex Maps panel (vertex_maps_ui.rs, #147).
     vertex_maps: Box<vertex_maps_ui::VertexMapsPanel>,
+    /// The Images panel (images_panel.rs, #1743).
+    images_panel: materials::images_panel::ImagesPanel,
     /// The Render Passes panel and pass batch renders (render_passes_ui.rs).
     passes_ui: render_passes_ui::PassesUi,
     panel_popovers: PanelPopovers,
@@ -3906,6 +3911,8 @@ impl eframe::App for Operandi {
         self.input_preferences.options.adjust_input(input);
         // Help mode's click and Esc reach no control (help_mode.rs).
         self.help_mode_take_input(input);
+        // A drop-down's press-drag pick lands as a click (dropdown.rs).
+        controls::dropdown::take_input(ctx, input);
         // A numeric field's Tab moves to the next field (UIC-51); only the
         // rest may become a bound Tab shortcut.
         numeric_tab::take_tab(ctx, input);
@@ -4088,6 +4095,7 @@ impl eframe::App for Operandi {
         // After the first frame, so the window is up before any prompt.
         self.launch_update_check(ctx);
         graphics::memory_readout::note_start();
+        files::startup_failure::mark_started();
         bug_report::test_crash_after_first_frame();
     }
 }
@@ -4212,13 +4220,35 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    // Release builds prove their bundled OpenUSD works (scripts/build-release.sh).
+    if args.first().map(String::as_str) == Some("--check-bundled-usd") {
+        match operandi_usd::self_check::run() {
+            Ok(output) => print!("{output}"),
+            Err(error) => {
+                eprintln!("Bundled USD check failed: {error}");
+                std::process::exit(1);
+            }
+        }
+        return Ok(());
+    }
     let environment = app_environment::AppEnvironment::capture();
+    // Windows with the console hidden: its output goes to a log file per
+    // launch, so a launch that dies early still says why (#1747).
+    files::windows_console::log_to_file(environment.paths().data_root());
+    log_ring::log_line!(
+        "Operandi {} ({}) on {}",
+        bug_report::VERSION,
+        bug_report::COMMIT,
+        bug_report::os_description()
+    );
     // Crash files go to <data folder>/crashes (OPERANDI_DEV_DATA for QA apps).
     bug_report::install_panic_hook(environment.paths().crashes());
     // Last run's out-of-memory note becomes a crash file for the prompt.
     files::out_of_memory::arm(&environment.paths().crashes());
     // Windows: a crash in a library or driver leaves a note the same way.
     files::native_crash::arm(&environment.paths().crashes());
+    // Windows: a launch that dies before its window says so in a box.
+    files::startup_failure::prepare(&environment.paths().crashes());
     // Kits' min_operandi is checked against this app's version.
     operandi_core::kit_manifest::set_operandi_version(env!("CARGO_PKG_VERSION"));
     operandi_python::setup_meshops(environment.paths().data_root());
@@ -4280,7 +4310,7 @@ fn main() -> eframe::Result {
     #[cfg(target_os = "macos")]
     open_documents::install_before_launch();
     let title = environment.title().to_owned();
-    eframe::run_native(
+    let result = eframe::run_native(
         &title,
         options,
         Box::new(move |cc| {
@@ -4294,7 +4324,12 @@ fn main() -> eframe::Result {
             app.main_window = window_state::Tracker::new(window);
             Ok(Box::new(app))
         }),
-    )
+    );
+    if let Err(error) = &result {
+        log_ring::log_line!("Operandi couldn't open its window: {error}");
+        files::startup_failure::on_failed_start(error);
+    }
+    result
 }
 
 /// The "driver not supported" window when the graphics device the window

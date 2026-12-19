@@ -179,7 +179,7 @@ pub(crate) fn box_value(
         match &s.value {
             Value::Choice(options, current) => {
                 let mut pick = *current;
-                egui::ComboBox::from_id_salt(id)
+                ComboBox::from_id_salt(id)
                     .width(cell.width())
                     .selected_text(options.get(pick).copied().unwrap_or_default())
                     .show_ui(ui, |ui| {
@@ -280,7 +280,7 @@ pub(crate) fn board_values(
                     }
                 });
                 let mut blend = edited.layer.blend;
-                egui::ComboBox::from_label("Blend")
+                ComboBox::from_label("Blend")
                     .selected_text(blend.label())
                     .show_ui(ui, |ui| {
                         for m in BlendMode::ALL {

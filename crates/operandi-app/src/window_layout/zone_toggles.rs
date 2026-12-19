@@ -71,7 +71,14 @@ impl Operandi {
         let chosen = egui::Popup::menu(&response)
             .id(Id::new(("zone-toggle-list", zone.word())))
             .open_memory(list.then_some(egui::SetOpenCommand::Bool(true)))
-            .show(|ui| self.zone_content_list(ui, zone, lit))
+            .show(|ui| {
+                let chosen = self.zone_content_list(ui, zone, lit);
+                // A press-drag pick isn't a click, so close it here.
+                if chosen.is_some() {
+                    ui.close();
+                }
+                chosen
+            })
             .and_then(|r| r.inner);
         if let Some(content) = chosen {
             self.execute(&crate::window_layout::zone_menu::show_line(zone, content));
