@@ -317,7 +317,7 @@ impl PhysicsRuntime {
         if b.scene.load(Ordering::Relaxed) != job.scene_number {
             return;
         }
-        apply_all(&mut state, job.fp, built);
+        apply_all(&mut state, job.fp, built, self.budget());
         self.share_budget(&mut state);
         drop(state);
         let micros = started.elapsed().as_micros().min(u128::from(NEVER - 1));
@@ -345,9 +345,13 @@ impl PhysicsRuntime {
             self.share_budget(&mut state);
         }
     }
+    /// What all caches together may hold in memory; 0 when none is set.
+    fn budget(&self) -> u64 {
+        self.cache_budget.load(Ordering::Relaxed)
+    }
     /// Gives every run its share of the budget.
     fn share_budget(&self, state: &mut State) {
-        let total = self.cache_budget.load(Ordering::Relaxed);
+        let total = self.budget();
         if total == 0 || state.runs.is_empty() {
             return;
         }
@@ -459,20 +463,27 @@ fn build_all(scene: &Scene) -> Vec<(u64, BuiltSolver)> {
 }
 
 /// Puts the setups built from the document state `fp` into `state`.
-fn apply_all(state: &mut State, fp: Fingerprint, built: Vec<(u64, BuiltSolver)>) {
+/// `budget` is what all caches together may hold in memory (0: none
+/// set): a cache file read here keeps to its solver's share of it.
+fn apply_all(state: &mut State, fp: Fingerprint, built: Vec<(u64, BuiltSolver)>, budget: u64) {
     state.seen = Some(fp);
     let solvers: Vec<u64> = built.iter().map(|(id, _)| *id).collect();
     state.runs.retain(|id, _| solvers.contains(id));
     state.failed.retain(|id, _| solvers.contains(id));
+    let each = match budget {
+        0 => op::DEFAULT_CACHE_BUDGET,
+        total => total / solvers.len().max(1) as u64,
+    };
     state.order = solvers;
     for (id, built) in built {
-        apply_solver(state, id, built);
+        apply_solver(state, id, built, each);
     }
 }
 
 /// Puts `solver`'s built setup into `state`, keeping (and marking stale)
-/// what the cache already holds.
-fn apply_solver(state: &mut State, solver: u64, built: BuiltSolver) {
+/// what the cache already holds. A cache read from the scene's file
+/// holds at most `budget` bytes in memory while it comes in.
+fn apply_solver(state: &mut State, solver: u64, built: BuiltSolver, budget: u64) {
     let run = match built {
         BuiltSolver::Built(run) => *run,
         BuiltSolver::Off => {
@@ -529,7 +540,7 @@ fn apply_solver(state: &mut State, solver: u64, built: BuiltSolver) {
         None => {
             let sim = match &state.loaded_from {
                 Some(path) if path.exists() => {
-                    op::Simulation::load(path, solver, built.setup.clone())
+                    op::Simulation::load_within(path, solver, built.setup.clone(), budget)
                         .or_else(|_| op::Simulation::new(built.setup))
                 }
                 _ => op::Simulation::new(built.setup),
@@ -908,7 +919,7 @@ impl Editor {
             return;
         }
         let started = std::time::Instant::now();
-        apply_all(&mut state, fp, build_all(&self.scene));
+        apply_all(&mut state, fp, build_all(&self.scene), runtime.budget());
         runtime.share_budget(&mut state);
         drop(state);
         let b = &runtime.building;
@@ -1297,7 +1308,7 @@ impl Editor {
     /// when the file is very large.
     pub fn physics_save_cache(&self, scene_path: &Path) -> Result<Option<String>> {
         let path = cache_path(scene_path);
-        let mut state = self.physics.lock();
+        let state = self.physics.lock();
         // The start frame is the setup itself, always there; only simulated
         // frames are worth a file.
         let has_frames = state.runs.values().any(|r| {
@@ -1314,12 +1325,13 @@ impl Editor {
             }
             return Ok(None);
         }
-        let sims: Vec<(u64, &op::Simulation)> =
-            state.runs.iter().map(|(&id, run)| (id, &run.sim)).collect();
-        let report = op::opsim::write_all(&path, &sims).map_err(|e| e.to_string());
-        // Writing read every frame; they leave memory again.
-        state.trim();
-        let report = report?;
+        // Written from copies of the caches, a frame at a time, with the
+        // state free: a worker steps on and the window reads meanwhile.
+        let blocks: Vec<op::opsim::SolverBlock> =
+            (state.runs.iter().map(|(&id, run)| run.sim.block(id))).collect();
+        drop(state);
+        let report = op::opsim::write_blocks(&path, blocks, &mut |_| true);
+        let report = (report.map_err(|e| e.to_string())?).expect("nothing stops this save");
         Ok(report.size_warning.then(|| {
             format!(
                 "The simulation cache {} is {} MB",

@@ -95,6 +95,35 @@ fn events_and_a_save_leave_the_memory_within_the_budget() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+/// A scene opened with a cache bigger than the budget: the frames come
+/// in a frame at a time and keep to it, and show the same.
+#[test]
+fn an_opened_scenes_cache_comes_in_within_the_budget() {
+    let (mut e, system) = emitting(None);
+    let all = e.physics.cache_memory().in_memory;
+    let folder = std::env::temp_dir().join(format!("operandi-cache-open-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let scene = folder.join("scene.opscene");
+    persistence::save(&scene, &e.scene).unwrap();
+    e.physics_save_cache(&scene).unwrap();
+    assert_eq!(e.physics.cache_memory().on_disk, 0, "a save spills nothing");
+    go_to(&mut e, 8);
+    let simulated = shown(&e, system);
+
+    let mut opened = Editor {
+        scene: persistence::load(&scene).unwrap(),
+        ..Editor::default()
+    };
+    opened.physics.set_cache_budget(1);
+    opened.physics_load_cache(&scene);
+    let memory = opened.physics.cache_memory();
+    assert!(memory.on_disk > all / 2, "{memory:?}");
+    assert!(memory.in_memory < all / 3, "{memory:?}");
+    go_to(&mut opened, 8);
+    assert_eq!(*shown(&opened, system), *simulated);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
 /// A budget set later takes the frames out of memory then.
 #[test]
 fn a_smaller_budget_applies_to_what_is_cached() {
