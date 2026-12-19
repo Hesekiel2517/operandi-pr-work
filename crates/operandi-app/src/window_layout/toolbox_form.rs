@@ -22,6 +22,7 @@ use crate::form::Proficiency;
 use crate::form::command_form::{self as cf, Control, FormStore, IconMode, Item, Look, Variant};
 use crate::toolbox::{ButtonStyle, CommandButton, ToolFace, cell_height, row_height};
 use crate::unavailable::Gate;
+use crate::window_layout::toolbox_rhythm as rhythm;
 use crate::*;
 use operandi_core::command_runtime::CommandState;
 use std::path::Path;
@@ -101,6 +102,9 @@ pub(crate) const ANIMATION_FORM: &str = "toolbox.animation";
 /// (TMB-32; 0.35 s by default, N24, UIC-25).
 /// The gap between buttons on a row.
 const ROW_SPACING: f32 = 2.;
+/// The item spacing a field (`widget`) lays its own rows out with: the
+/// panel's (theme.rs), as before Open placed its gaps itself.
+const WIDGET_SPACING: f32 = 4.;
 /// The room either side of a button's text (as `bar_fit_width` allows).
 const BUTTON_PADDING: f32 = 8.;
 /// The gap before a key drawn after a button's name.
@@ -200,6 +204,32 @@ fn compact_icon(control: &Control) -> Option<icons::Icon> {
 }
 
 /// One row of a pop-up button's list: its icon (N26) and name, lit when on.
+/// A toolbox-look button's face. A Commands-section row (TBH-04) wears
+/// the icon its own look would (a flat button's command icon too).
+fn toolbox_style(
+    control: &Control,
+    line: &str,
+    shown: Option<&Variant>,
+    icons: IconMode,
+    compact: bool,
+    command_row: bool,
+) -> ButtonStyle {
+    let icon = toolbox_icon(control, line, shown, compact);
+    if command_row {
+        let own = (control.look == Look::Flat)
+            .then(|| shown_icon(control, line, shown))
+            .flatten();
+        let key_in_name = matches!(control.look, Look::Natural | Look::Button);
+        return ButtonStyle::CommandRow(icon.or(own), key_in_name);
+    }
+    match (icons, icon) {
+        (IconMode::Icon, Some(icon)) => ButtonStyle::Cell(icon),
+        (IconMode::Both, Some(icon)) => ButtonStyle::IconRow(icon),
+        (IconMode::Icon, None) if compact => ButtonStyle::Initials,
+        _ => ButtonStyle::TextRow,
+    }
+}
+
 /// The icon a toolbox-look button shows: its held variant's, its own,
 /// else (in Compact) its Compact icon or its command's.
 fn toolbox_icon(
@@ -384,7 +414,15 @@ impl Operandi {
             row_height()
         };
         let mut drawn = false;
-        for item in items {
+        // Open places every gap itself (TBH-05..07, toolbox_rhythm.rs).
+        let open = !compact && !list;
+        let spacing = ui.spacing().item_spacing.y;
+        if open {
+            ui.spacing_mut().item_spacing.y = 0.;
+        }
+        let mut groups = rhythm::Groups::default();
+        let ends = rhythm::group_ends(&items);
+        for (item, last) in items.into_iter().zip(ends) {
             if list && skip == 0 && self.pop_out_item(ui, &item, bar_icons) {
                 continue;
             }
@@ -404,7 +442,36 @@ impl Operandi {
                 }
                 continue;
             }
-            self.open_item(ui, item, compact, &mut skip);
+            if !open {
+                self.open_item(ui, item, compact, &mut skip);
+                continue;
+            }
+            let grow = groups.before(ui, &item, last);
+            self.toolbar.drawing_commands = groups.commands;
+            self.open_grown_item(ui, item, grow, &mut skip);
+        }
+        if open {
+            ui.spacing_mut().item_spacing.y = spacing;
+        }
+        self.toolbar.drawing_commands = false;
+    }
+
+    /// An Open item whose rows are drawn `grow` taller (a group's edge
+    /// row, TBH-05). A row that can't grow (a checkbox, a field) keeps its
+    /// height and the extra becomes space round it.
+    fn open_grown_item(
+        &mut self,
+        ui: &mut Ui,
+        item: Item,
+        grow: rhythm::RowGrow,
+        skip: &mut usize,
+    ) {
+        self.toolbar.row_grow = Some((ui.layer_id(), grow));
+        self.toolbar.row_grown = false;
+        self.open_item(ui, item, false, skip);
+        self.toolbar.row_grow = None;
+        if !self.toolbar.row_grown && grow.total() > 0. {
+            ui.add_space(grow.total());
         }
     }
 
@@ -501,7 +568,9 @@ impl Operandi {
         match item {
             Item::Section { key, label } => {
                 let mut open = !self.create_folded.contains(&key);
-                let header = theme::chrome::disclosure(ui, &key, &label, open);
+                let header = rhythm::header(ui, |ui| {
+                    theme::chrome::disclosure_sized(ui, &key, &label, open, rhythm::HEADER_HEIGHT)
+                });
                 self.toolbox_rects.insert(label.clone(), header.rect);
                 if header.clicked() && self.confirm_fields() {
                     open = !open;
@@ -515,9 +584,15 @@ impl Operandi {
             }
             Item::SectionEnd => {}
             Item::Separator => {
-                ui.separator();
+                rhythm::divider(ui);
             }
-            Item::Widget(widget) => self.form_widget(ui, &widget),
+            // A field keeps the spacing its own rows expect.
+            Item::Widget(widget) => {
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = WIDGET_SPACING;
+                    self.form_widget(ui, &widget);
+                });
+            }
             Item::Heading { key, label, weak } => {
                 let text = if weak {
                     RichText::new(label).weak()
@@ -526,9 +601,8 @@ impl Operandi {
                         .size(crate::typography::STANDARD_SIZE)
                         .color(theme::chrome::text())
                 };
-                // A narrow bar shortens it with "…" (Sylvain, 2026-12-02).
-                let heading = ui.add(egui::Label::new(text).truncate());
-                self.toolbox_rects.insert(key, heading.rect);
+                let heading = rhythm::header(ui, |ui| rhythm::heading(ui, text));
+                self.toolbox_rects.insert(key, heading);
             }
             Item::Flyout {
                 key,
@@ -589,7 +663,11 @@ impl Operandi {
         } else {
             row_height()
         };
-        for line in controls.chunks(per) {
+        for (n, line) in controls.chunks(per).enumerate() {
+            // A wrapped row's lines are a group's rows (TBH-05).
+            if n > 0 {
+                ui.add_space(rhythm::ROW_GAP);
+            }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = ROW_SPACING;
                 for control in line {
@@ -843,7 +921,15 @@ impl Operandi {
         };
         // Compact: every button is one icon cell (TMB-04).
         let compact = self.toolbar.drawing_compact || shrunk;
-        let look = if compact { Look::Toolbox } else { control.look };
+        // TBH-04: in a form's Commands section a command is a short row
+        // with a 20 pt icon column, whether its look is the toolbox's,
+        // natural, a plain button or flat.
+        let command_row = self.toolbar.drawing_commands && !compact && !icon_only;
+        let look = match control.look {
+            _ if compact => Look::Toolbox,
+            Look::Natural | Look::Button | Look::Flat if command_row => Look::Toolbox,
+            look => look,
+        };
         let response = match look {
             Look::Framed => self.framed_button(ui, place, label, keys, &state),
             // Weak is for headings; on a button it is the toolbox look.
@@ -862,12 +948,11 @@ impl Operandi {
                 if self.form_tool_button(ui, control, line, vec2(width, height), icon_only, face) {
                     return;
                 }
-                let icon = toolbox_icon(control, line, shown, compact);
-                let style = match (icons, icon) {
-                    (IconMode::Icon, Some(icon)) => ButtonStyle::Cell(icon),
-                    (IconMode::Both, Some(icon)) => ButtonStyle::IconRow(icon),
-                    (IconMode::Icon, None) if compact => ButtonStyle::Initials,
-                    _ => ButtonStyle::TextRow,
+                let style = toolbox_style(control, line, shown, icons, compact, command_row);
+                let height = if command_row {
+                    crate::toolbox::command_row_height()
+                } else {
+                    height
                 };
                 let mut button = CommandButton {
                     active: state.on,

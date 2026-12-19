@@ -346,6 +346,9 @@ mod tests {
         };
         p.apply();
         assert_eq!(crate::toolbox::cell_height(), (34. * 1.25f32).round());
+        // Taller rows (TBH-01, TBH-04) scale with the icon size too.
+        assert_eq!(crate::toolbox::row_height(), 40.);
+        assert_eq!(crate::toolbox::command_row_height(), 25.);
         assert!(crate::theme::popup_fill().a() < crate::theme::window().a());
         assert!(!p.click_off());
         let d = UiPreferences::default();
@@ -356,6 +359,8 @@ mod tests {
         assert!(!crate::form::range_labels::on());
         d.apply();
         assert_eq!(crate::toolbox::cell_height(), 34.);
+        assert_eq!(crate::toolbox::row_height(), 32.);
+        assert_eq!(crate::toolbox::command_row_height(), 20.);
         assert_eq!(crate::theme::popup_fill(), crate::theme::window());
         let path =
             std::env::temp_dir().join(format!("operandi-ui-prefs-{}.json", std::process::id()));
