@@ -12386,3 +12386,11 @@ Sylvain's model (#1283): every board node is a scene item, so a kit's node is a 
 - **KN-D3 (provisional) Ports keep their value.** A `port` field keeps its own value, used when nothing is wired. A link-only pin (no value) has no field kind yet; a kit uses a `text` field for now.
 - **KN-D4 (provisional) Wires stay in one Material Group**, and kit nodes in Folders inside the group are on its board. Nodes in a nested Material Group belong to that group's board.
 - **KN-D5 Native version 151** holds wires from a layer.
+
+## Taller toolbox rows (TBH-01..07, 2026-12-18)
+
+Readings taken where the measured spec leaves room; each needs an answer from the spec side before it counts as parity.
+
+- **TBH-Q1 Which rows are command rows.** Operandi treats every non-tool button under a heading or divider labelled "Commands" as a command row (TBH-04), including buttons whose form look is natural, plain button or flat (Split, Flip, Spin Quad). Tools listed there stay 32 pt tool rows. A checkbox there (Vertex tab, Show Vertices) keeps its checkbox look. Question: are checkbox rows in the Commands section 20 pt too?
+- **TBH-Q2 Group edges.** TBH-05's extra 1 pt per group is built as padding above the first and below the last row. TBH-06's 6 + 1 + 5 pt divider and TBH-07's 4 pt header gaps are measured from those padded edges, so two painted rows either side of a divider are 14 pt apart. Question: is the 12 pt measured between painted rows or between the taller first/last rows?
+- **TBH-Q3 Space before a header.** The shipped forms' `space` items directly before a heading were taken out, since a header now carries its own 4 pt. A `space` elsewhere is still added as written. Text-only rows outside a Commands section keep their 22 pt height.

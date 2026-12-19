@@ -284,6 +284,9 @@ pub(crate) struct ToolbarState {
     /// The form being drawn is Collapsed's pop-out: its buttons show no
     /// keys (they stay in the tooltips; Sylvain, 2026-11-30).
     pub(crate) drawing_popout: bool,
+    /// The form being drawn is in Open and inside its Commands section:
+    /// its commands are short command rows (TBH-04, toolbox_rhythm.rs).
+    pub(crate) drawing_commands: bool,
     /// The look of the buttons being drawn in Compact or in Collapsed's
     /// pop-out (`BarButtons`; Open draws each form's own).
     pub(crate) bar_icons: Option<crate::form::command_form::IconMode>,
@@ -337,6 +340,7 @@ impl Default for ToolbarState {
             popout_size: None,
             drawing_compact: false,
             drawing_list: false,
+            drawing_commands: false,
             drawing_popout: false,
             bar_icons: None,
             compact_fit: None,
