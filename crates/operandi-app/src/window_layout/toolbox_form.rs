@@ -200,6 +200,23 @@ fn compact_icon(control: &Control) -> Option<icons::Icon> {
 }
 
 /// One row of a pop-up button's list: its icon (N26) and name, lit when on.
+/// The icon a toolbox-look button shows: its held variant's, its own,
+/// else (in Compact) its Compact icon or its command's.
+fn toolbox_icon(
+    control: &Control,
+    line: &str,
+    shown: Option<&Variant>,
+    compact: bool,
+) -> Option<icons::Icon> {
+    match shown {
+        Some(Variant::Shown { icon, .. }) if !icon.is_empty() => icons::Icon::from_slug(icon),
+        _ => None,
+    }
+    .or_else(|| control.icon.as_deref().and_then(icons::Icon::from_slug))
+    .or_else(|| compact_icon(control).filter(|_| compact))
+    .or_else(|| compact.then(|| shown_icon(control, line, shown)).flatten())
+}
+
 fn list_item(
     ui: &Ui,
     control: &Control,
@@ -368,93 +385,17 @@ impl Operandi {
         };
         let mut drawn = false;
         for item in items {
-            if list && skip == 0 {
-                let row = |ui: &Ui| vec2(ui.available_width(), row_height());
-                match &item {
-                    Item::Row(controls, _, _) => {
-                        for control in controls {
-                            if let Some(widget) = &control.widget {
-                                let width = ui.available_width();
-                                self.form_row_widget(ui, widget, width);
-                            } else if let Some(cf::FormRef::Inline(hold)) = &control.form {
-                                let size = row(ui);
-                                self.form_hold(
-                                    ui,
-                                    &control.tooltip,
-                                    &hold.controls,
-                                    bar_icons,
-                                    size,
-                                );
-                            } else {
-                                self.form_button(ui, control, bar_icons, Place::Column);
-                            }
-                        }
-                        continue;
-                    }
-                    Item::Button(control, _) => {
-                        self.form_button(ui, control, bar_icons, Place::Column);
-                        continue;
-                    }
-                    Item::Hold {
-                        tooltip, controls, ..
-                    } => {
-                        let size = row(ui);
-                        self.form_hold(ui, tooltip, controls, bar_icons, size);
-                        continue;
-                    }
-                    _ => {}
-                }
+            if list && skip == 0 && self.pop_out_item(ui, &item, bar_icons) {
+                continue;
             }
-            if compact {
-                match item {
-                    // Folding is Open's: Compact shows every group.
-                    Item::Section { .. } | Item::SectionEnd | Item::Property(_) => continue,
-                    Item::Heading { .. } | Item::Separator => {
-                        if drawn {
-                            ui.add_space(COMPACT_GROUP_GAP);
-                        }
-                        continue;
-                    }
-                    // A field doesn't fit one icon wide (provisional: it
-                    // shows in Open only).
-                    Item::Widget(_) => continue,
-                    Item::Row(controls, _, _) => {
-                        for control in &controls {
-                            if control.widget.is_some() {
-                                continue;
-                            }
-                            let size = vec2(ui.available_width(), bar_height);
-                            if let Some(cf::FormRef::Inline(hold)) = &control.form {
-                                self.form_hold(
-                                    ui,
-                                    &control.tooltip,
-                                    &hold.controls,
-                                    bar_icons,
-                                    size,
-                                );
-                            } else {
-                                self.form_button(ui, control, bar_icons, Place::Column);
-                            }
-                        }
-                        drawn = true;
-                        continue;
-                    }
-                    Item::Button(control, _) => {
-                        self.form_button(ui, &control, bar_icons, Place::Column);
-                        drawn = true;
-                        continue;
-                    }
-                    Item::Hold {
-                        tooltip, controls, ..
-                    } => {
-                        let size = vec2(ui.available_width(), bar_height);
-                        self.form_hold(ui, &tooltip, &controls, bar_icons, size);
-                        drawn = true;
-                        continue;
-                    }
-                    _ => drawn = true,
+            let item = if compact {
+                match self.compact_item(ui, item, bar_icons, bar_height, &mut drawn) {
+                    Some(item) => item,
+                    None => continue,
                 }
-            }
+            } else {
+                item
+            };
             if skip > 0 {
                 match item {
                     Item::Section { .. } => skip += 1,
@@ -463,81 +404,172 @@ impl Operandi {
                 }
                 continue;
             }
-            match item {
-                Item::Section { key, label } => {
-                    let mut open = !self.create_folded.contains(&key);
-                    let header = theme::chrome::disclosure(ui, &key, &label, open);
-                    self.toolbox_rects.insert(label.clone(), header.rect);
-                    if header.clicked() && self.confirm_fields() {
-                        open = !open;
+            self.open_item(ui, item, compact, &mut skip);
+        }
+    }
+
+    /// The Collapsed pop-out's rows (TMB-11): true when `item` was drawn
+    /// here, false when it is drawn as in Open (headers, folding).
+    fn pop_out_item(&mut self, ui: &mut Ui, item: &Item, bar_icons: IconMode) -> bool {
+        let row = |ui: &Ui| vec2(ui.available_width(), row_height());
+        match item {
+            Item::Row(controls, _, _) => {
+                for control in controls {
+                    if let Some(widget) = &control.widget {
+                        let width = ui.available_width();
+                        self.form_row_widget(ui, widget, width);
+                    } else if let Some(cf::FormRef::Inline(hold)) = &control.form {
+                        let size = row(ui);
+                        self.form_hold(ui, &control.tooltip, &hold.controls, bar_icons, size);
+                    } else {
+                        self.form_button(ui, control, bar_icons, Place::Column);
                     }
-                    if open {
-                        self.create_folded.remove(&key);
+                }
+                true
+            }
+            Item::Button(control, _) => {
+                self.form_button(ui, control, bar_icons, Place::Column);
+                true
+            }
+            Item::Hold {
+                tooltip, controls, ..
+            } => {
+                let size = row(ui);
+                self.form_hold(ui, tooltip, controls, bar_icons, size);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Compact's column (TMB-03, TMB-04): draws `item` one icon wide, or
+    /// skips it. Hands it back when it is drawn as in Open.
+    fn compact_item(
+        &mut self,
+        ui: &mut Ui,
+        item: Item,
+        bar_icons: IconMode,
+        bar_height: f32,
+        drawn: &mut bool,
+    ) -> Option<Item> {
+        match item {
+            // Folding is Open's: Compact shows every group.
+            Item::Section { .. } | Item::SectionEnd | Item::Property(_) => {}
+            Item::Heading { .. } | Item::Separator => {
+                if *drawn {
+                    ui.add_space(COMPACT_GROUP_GAP);
+                }
+            }
+            // A field doesn't fit one icon wide (provisional: it
+            // shows in Open only).
+            Item::Widget(_) => {}
+            Item::Row(controls, _, _) => {
+                for control in &controls {
+                    if control.widget.is_some() {
+                        continue;
+                    }
+                    let size = vec2(ui.available_width(), bar_height);
+                    if let Some(cf::FormRef::Inline(hold)) = &control.form {
+                        self.form_hold(ui, &control.tooltip, &hold.controls, bar_icons, size);
                     } else {
-                        self.create_folded.insert(key);
-                        skip = 1;
+                        self.form_button(ui, control, bar_icons, Place::Column);
                     }
                 }
-                Item::SectionEnd => {}
-                Item::Separator => {
-                    ui.separator();
+                *drawn = true;
+            }
+            Item::Button(control, _) => {
+                self.form_button(ui, &control, bar_icons, Place::Column);
+                *drawn = true;
+            }
+            Item::Hold {
+                tooltip, controls, ..
+            } => {
+                let size = vec2(ui.available_width(), bar_height);
+                self.form_hold(ui, &tooltip, &controls, bar_icons, size);
+                *drawn = true;
+            }
+            item => {
+                *drawn = true;
+                return Some(item);
+            }
+        }
+        None
+    }
+
+    /// Draws one item of an Open form; a folded section sets `skip`.
+    fn open_item(&mut self, ui: &mut Ui, item: Item, compact: bool, skip: &mut usize) {
+        match item {
+            Item::Section { key, label } => {
+                let mut open = !self.create_folded.contains(&key);
+                let header = theme::chrome::disclosure(ui, &key, &label, open);
+                self.toolbox_rects.insert(label.clone(), header.rect);
+                if header.clicked() && self.confirm_fields() {
+                    open = !open;
                 }
-                Item::Widget(widget) => self.form_widget(ui, &widget),
-                Item::Heading { key, label, weak } => {
-                    let text = if weak {
-                        RichText::new(label).weak()
-                    } else {
-                        RichText::new(label)
-                            .size(crate::typography::STANDARD_SIZE)
-                            .color(theme::chrome::text())
-                    };
-                    // A narrow bar shortens it with "…" (Sylvain, 2026-12-02).
-                    let heading = ui.add(egui::Label::new(text).truncate());
-                    self.toolbox_rects.insert(key, heading.rect);
+                if open {
+                    self.create_folded.remove(&key);
+                } else {
+                    self.create_folded.insert(key);
+                    *skip = 1;
                 }
-                Item::Flyout {
-                    key,
-                    face,
-                    controls,
-                } => self.form_flyout(ui, &key, face, &controls),
-                Item::Space(points) => {
-                    ui.add_space(points);
-                }
-                Item::Menu {
-                    label,
-                    tooltip,
-                    icon,
-                    compact_icon,
-                    controls,
-                } => {
-                    let icon = icon.or(compact_icon.filter(|_| compact));
-                    self.form_menu(ui, &label, &tooltip, icon.as_deref(), &controls)
-                }
-                Item::Button(control, icons) => {
-                    self.form_button(ui, &control, icons, Place::Column)
-                }
-                Item::Row(controls, icons, columns) => {
-                    self.form_row(ui, &controls, icons, columns);
-                }
-                Item::Hold {
-                    tooltip,
-                    controls,
-                    icons,
-                } => {
-                    let height = if icons == IconMode::Icon {
-                        cell_height()
-                    } else {
-                        row_height()
-                    };
-                    let size = vec2(ui.available_width(), height);
-                    self.form_hold(ui, &tooltip, &controls, icons, size);
-                }
-                // Only a workbench holds properties (workbench.rs).
-                Item::Property(_) => {}
-                Item::Missing(id) => {
-                    ui.label(RichText::new(format!("Missing form {id}")).color(theme::error()))
-                        .on_hover_text("No form has this id; it shows nothing");
-                }
+            }
+            Item::SectionEnd => {}
+            Item::Separator => {
+                ui.separator();
+            }
+            Item::Widget(widget) => self.form_widget(ui, &widget),
+            Item::Heading { key, label, weak } => {
+                let text = if weak {
+                    RichText::new(label).weak()
+                } else {
+                    RichText::new(label)
+                        .size(crate::typography::STANDARD_SIZE)
+                        .color(theme::chrome::text())
+                };
+                // A narrow bar shortens it with "…" (Sylvain, 2026-12-02).
+                let heading = ui.add(egui::Label::new(text).truncate());
+                self.toolbox_rects.insert(key, heading.rect);
+            }
+            Item::Flyout {
+                key,
+                face,
+                controls,
+            } => self.form_flyout(ui, &key, face, &controls),
+            Item::Space(points) => {
+                ui.add_space(points);
+            }
+            Item::Menu {
+                label,
+                tooltip,
+                icon,
+                compact_icon,
+                controls,
+            } => {
+                let icon = icon.or(compact_icon.filter(|_| compact));
+                self.form_menu(ui, &label, &tooltip, icon.as_deref(), &controls)
+            }
+            Item::Button(control, icons) => self.form_button(ui, &control, icons, Place::Column),
+            Item::Row(controls, icons, columns) => {
+                self.form_row(ui, &controls, icons, columns);
+            }
+            Item::Hold {
+                tooltip,
+                controls,
+                icons,
+            } => {
+                let height = if icons == IconMode::Icon {
+                    cell_height()
+                } else {
+                    row_height()
+                };
+                let size = vec2(ui.available_width(), height);
+                self.form_hold(ui, &tooltip, &controls, icons, size);
+            }
+            // Only a workbench holds properties (workbench.rs).
+            Item::Property(_) => {}
+            Item::Missing(id) => {
+                ui.label(RichText::new(format!("Missing form {id}")).color(theme::error()))
+                    .on_hover_text("No form has this id; it shows nothing");
             }
         }
     }
@@ -813,27 +845,7 @@ impl Operandi {
         let compact = self.toolbar.drawing_compact || shrunk;
         let look = if compact { Look::Toolbox } else { control.look };
         let response = match look {
-            Look::Framed => {
-                let why = state.unavailable.as_deref();
-                let response = match place {
-                    // A full-width row shows its shortcut after the label.
-                    Place::Column => {
-                        let text = format!("{label}    {}", self.shortcut(keys));
-                        let button = Button::new(text).selected(state.on);
-                        ui.add_sized(vec2(width, row_height()), |ui: &mut Ui| {
-                            ui.gated(why, button)
-                        })
-                    }
-                    Place::Row(w) => ui.gated(
-                        why,
-                        Button::new(label)
-                            .selected(state.on)
-                            .min_size(vec2(w, row_height())),
-                    ),
-                };
-                self.toolbox_rects.insert(label.to_owned(), response.rect);
-                response
-            }
+            Look::Framed => self.framed_button(ui, place, label, keys, &state),
             // Weak is for headings; on a button it is the toolbox look.
             Look::Toolbox | Look::Weak => {
                 let height = if icon_only {
@@ -841,54 +853,16 @@ impl Operandi {
                 } else {
                     row_height()
                 };
-                if let Some(tool) = tool_info::by_name(&line.to_lowercase())
-                    && control.variants.shown()
-                {
-                    // A tool's button with labelled variants (batch 7: Cube,
-                    // Sphere, Cylinder): the tool's cell wearing what is
-                    // shown, with its corner tag; the form runs the click.
-                    let response = self.tool_cell(
-                        ui,
-                        tool,
-                        vec2(width, height),
-                        icon_only,
-                        ToolFace {
-                            active: state.on,
-                            label,
-                            tag: shown_tag(shown),
-                            binding: (!control.no_shortcut).then_some(keys),
-                        },
-                    );
-                    self.form_rects.insert(line.to_owned(), response.rect);
-                    self.run_shown_variant(ui, control, line, &response);
-                    let tip = self.button_tooltip(control, line).unwrap_or_default();
-                    let tip = crate::ui_text::with_cut_text(&response, &tip);
-                    if !tip.is_empty() {
-                        response.on_hover_text(crate::ui_text::hover_text(&tip));
-                    }
+                let face = ToolFace {
+                    active: state.on,
+                    label,
+                    tag: shown_tag(shown),
+                    binding: (!control.no_shortcut).then_some(keys),
+                };
+                if self.form_tool_button(ui, control, line, vec2(width, height), icon_only, face) {
                     return;
                 }
-                if let Some(tool) = tool_info::by_name(&line.to_lowercase()) {
-                    // A tool's button keeps its own look, tooltip and
-                    // shortcut; the lit state is its command's answer.
-                    let clicked =
-                        self.tool_button(ui, tool, vec2(width, height), icon_only, Some(state.on));
-                    self.form_rects
-                        .insert(line.to_owned(), self.toolbox_rects[tool.label()]);
-                    if clicked {
-                        self.run_form_line(ui, control, line);
-                    }
-                    return;
-                }
-                let icon = match shown {
-                    Some(Variant::Shown { icon, .. }) if !icon.is_empty() => {
-                        icons::Icon::from_slug(icon)
-                    }
-                    _ => None,
-                }
-                .or_else(|| control.icon.as_deref().and_then(icons::Icon::from_slug))
-                .or_else(|| compact_icon(control).filter(|_| compact))
-                .or_else(|| compact.then(|| shown_icon(control, line, shown)).flatten());
+                let icon = toolbox_icon(control, line, shown, compact);
                 let style = match (icons, icon) {
                     (IconMode::Icon, Some(icon)) => ButtonStyle::Cell(icon),
                     (IconMode::Both, Some(icon)) => ButtonStyle::IconRow(icon),
@@ -989,6 +963,77 @@ impl Operandi {
         if !tip.is_empty() {
             response.on_hover_text(crate::ui_text::hover_text(&tip));
         }
+    }
+
+    /// A `framed` button: an egui button, full width with its shortcut
+    /// after the label, or its share of a row.
+    fn framed_button(
+        &mut self,
+        ui: &mut Ui,
+        place: Place,
+        label: &str,
+        keys: &str,
+        state: &CommandState,
+    ) -> Response {
+        let width = place.width(ui);
+        let why = state.unavailable.as_deref();
+        let response = match place {
+            // A full-width row shows its shortcut after the label.
+            Place::Column => {
+                let text = format!("{label}    {}", self.shortcut(keys));
+                let button = Button::new(text).selected(state.on);
+                ui.add_sized(vec2(width, row_height()), |ui: &mut Ui| {
+                    ui.gated(why, button)
+                })
+            }
+            Place::Row(w) => ui.gated(
+                why,
+                Button::new(label)
+                    .selected(state.on)
+                    .min_size(vec2(w, row_height())),
+            ),
+        };
+        self.toolbox_rects.insert(label.to_owned(), response.rect);
+        response
+    }
+
+    /// A form button that runs a tool: drawn as the tool's own button and
+    /// true, or false when `line` names no tool.
+    fn form_tool_button(
+        &mut self,
+        ui: &mut Ui,
+        control: &Control,
+        line: &str,
+        size: Vec2,
+        icon_only: bool,
+        face: ToolFace,
+    ) -> bool {
+        let Some(tool) = tool_info::by_name(&line.to_lowercase()) else {
+            return false;
+        };
+        if control.variants.shown() {
+            // A tool's button with labelled variants (batch 7: Cube,
+            // Sphere, Cylinder): the tool's cell wearing what is
+            // shown, with its corner tag; the form runs the click.
+            let response = self.tool_cell(ui, tool, size, icon_only, face);
+            self.form_rects.insert(line.to_owned(), response.rect);
+            self.run_shown_variant(ui, control, line, &response);
+            let tip = self.button_tooltip(control, line).unwrap_or_default();
+            let tip = crate::ui_text::with_cut_text(&response, &tip);
+            if !tip.is_empty() {
+                response.on_hover_text(crate::ui_text::hover_text(&tip));
+            }
+            return true;
+        }
+        // A tool's button keeps its own look, tooltip and
+        // shortcut; the lit state is its command's answer.
+        let clicked = self.tool_button(ui, tool, size, icon_only, Some(face.active));
+        self.form_rects
+            .insert(line.to_owned(), self.toolbox_rects[tool.label()]);
+        if clicked {
+            self.run_form_line(ui, control, line);
+        }
+        true
     }
 
     /// A form button's tooltip for the keys held now: its shown variant's,
