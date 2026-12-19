@@ -176,6 +176,12 @@ pub struct SmokeDesc {
     pub fire: Option<FireSettings>,
     /// Rigid bodies block the air (one way: smoke doesn't push them).
     pub collide: bool,
+    /// The domain has no far end: past its open sides the smoke goes on and
+    /// the boxes the solver works in follow it (`smoke_islands.rs`); closed
+    /// walls stay where they are. It stops growing where the box around
+    /// all the smoke would pass [`MAX_VOXELS`].
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub grow: bool,
     /// Which domain walls are closed (air can't pass), in the order −X,
     /// +X, −Y, +Y, −Z, +Z; the others are open (smoke leaves through them).
     #[serde(default, skip_serializing_if = "all_open")]
@@ -215,6 +221,7 @@ impl SmokeDesc {
             vorticity: 0.3,
             fire: None,
             collide: true,
+            grow: false,
             closed_walls: [false; 6],
             substeps: 1,
             cfl: 2.0,
@@ -223,6 +230,23 @@ impl SmokeDesc {
             output_velocity: false,
             advection: SmokeAdvection::MacCormack,
         }
+    }
+
+    /// The lattice the solver counts voxels on: the domain's own, or for a
+    /// domain that grows one that reaches [`GROW_REACH`] voxels further on
+    /// every open side (the domain's voxels stay where they are). Nothing
+    /// is kept for the voxels, so its size costs nothing.
+    pub(crate) fn lattice(&self) -> Option<crate::smoke_advect::Dims> {
+        let dims = self.dims()?;
+        Some(reaching(
+            crate::smoke_advect::Dims {
+                n: dims,
+                dx: self.voxel_size,
+                origin: self.domain_min,
+            },
+            self.closed_walls,
+            if self.grow { GROW_REACH } else { 0 },
+        ))
     }
 
     /// Voxels along x, y and z, or `None` when the domain is empty, the
@@ -248,6 +272,30 @@ impl SmokeDesc {
         }
         (total <= MAX_VOXELS).then_some(dims)
     }
+}
+
+/// How many voxels past an open side a growing domain may reach: far
+/// enough not to matter (over 100 m at 5 cm), near enough that positions
+/// counted from the far corner stay exact to a thousandth of a voxel.
+pub(crate) const GROW_REACH: usize = 2048;
+
+/// Grid `d` with `reach` more voxels on every side that isn't `closed`.
+pub(crate) fn reaching(
+    d: crate::smoke_advect::Dims,
+    closed: [bool; 6],
+    reach: usize,
+) -> crate::smoke_advect::Dims {
+    let mut out = d;
+    for a in 0..3 {
+        if !closed[2 * a] {
+            out.n[a] += reach;
+            out.origin[a] -= reach as f32 * d.dx;
+        }
+        if !closed[2 * a + 1] {
+            out.n[a] += reach;
+        }
+    }
+    out
 }
 
 fn is_zero(v: &f32) -> bool {

@@ -26,7 +26,7 @@ const WORTH_SPLITTING: usize = 4;
 /// saves enough air ([`WORTH_SPLITTING`]). Never split under a narrow band
 /// (`narrow`). None without any liquid.
 pub(crate) fn boxes(d: &Dims, particles: &FlipFrame, narrow: bool, reach: usize) -> Vec<Window> {
-    let mut busy = Busy::new(d);
+    let mut busy = Busy::default();
     for p in &particles.positions {
         busy.add(d.ijk(cell_of(d, *p)));
     }

@@ -32,7 +32,7 @@ fn wide(at: &[f32]) -> SmokeDesc {
 
 #[test]
 fn far_voxels_get_boxes_of_their_own_and_near_ones_share() {
-    let mut busy = Busy::new(&GRID);
+    let mut busy = Busy::default();
     busy.add([10, 20, 20]);
     busy.add([80, 20, 20]);
     let apart = busy.windows(&GRID, 8);
@@ -40,14 +40,14 @@ fn far_voxels_get_boxes_of_their_own_and_near_ones_share() {
     assert_eq!(apart[0].lo, [2, 12, 12]);
     assert_eq!(apart[0].n, [17, 17, 17]);
     // A chain whose boxes just touch is one island, in any order.
-    let mut joined = Busy::new(&GRID);
+    let mut joined = Busy::default();
     for x in [10, 78, 27, 61, 44] {
         joined.add([x, 20, 20]);
     }
     let one = joined.windows(&GRID, 8);
     assert_eq!(one.len(), 1, "{one:?}");
     assert_eq!((one[0].lo[0], one[0].n[0]), (2, 85));
-    assert!(Busy::new(&GRID).windows(&GRID, 8).is_empty());
+    assert!(Busy::default().windows(&GRID, 8).is_empty());
 }
 
 #[test]
@@ -58,7 +58,7 @@ fn boxes_never_touch_whatever_is_busy() {
         (seed >> 8) as usize % n
     };
     for count in [2, 5, 12] {
-        let mut busy = Busy::new(&GRID);
+        let mut busy = Busy::default();
         let marks: Vec<[usize; 3]> = (0..count)
             .map(|_| [next(100), next(40), next(40)])
             .collect();
@@ -188,4 +188,79 @@ fn smoke_islands_probe() {
             println!("{name}, to frame {frame}: {s:.1} s, smoke in {dims:?}");
         }
     }
+}
+
+/// A hot source in a domain 0.6 m high.
+fn low() -> SmokeDesc {
+    let mut desc = domain(fire([0.0, 0.3, 0.0]));
+    desc.domain_max[1] = 0.6;
+    desc.closed_walls[2] = true;
+    desc
+}
+
+/// The world heights of the lowest and highest smoke.
+fn span(f: &SmokeFrame) -> (f32, f32) {
+    let y = |v: u32| f.origin[1] + v as f32 * f.voxel_size;
+    (y(f.active_min[1]), y(f.active_max[1]))
+}
+
+#[test]
+fn a_growing_domain_follows_the_smoke_past_its_open_sides() {
+    let grown = SmokeDesc {
+        grow: true,
+        ..low()
+    };
+    let held = smoke(&run(scene(low(), 24), 24), 24);
+    let free = smoke(&run(scene(grown, 24), 24), 24);
+    assert!(span(&held).1 <= 0.6 + 1.0e-4);
+    assert!(span(&free).1 > 1.2, "it rises on: {:?}", span(&free));
+    assert!(span(&free).0 >= -1.0e-4, "the closed floor holds");
+    assert!(free.total(SmokeChannel::Density) > 1.2 * held.total(SmokeChannel::Density));
+}
+
+#[test]
+fn growing_changes_nothing_while_the_smoke_is_inside() {
+    let roomy = |grow: bool| {
+        let mut desc = domain(hot_source());
+        desc.domain_min = [-2.0, 0.0, -2.0];
+        desc.domain_max = [2.0, 4.0, 2.0];
+        desc.grow = grow;
+        smoke(&run(scene(desc, 8), 8), 8)
+    };
+    let (a, b) = (roomy(false), roomy(true));
+    assert_eq!(a.active_dims(), b.active_dims());
+    let (x, y) = (
+        a.total(SmokeChannel::Density),
+        b.total(SmokeChannel::Density),
+    );
+    assert!((x - y).abs() < 1.0e-3 * x, "{x} against {y}");
+    for (p, q) in a
+        .voxel_centre(a.active_min)
+        .iter()
+        .zip(b.voxel_centre(b.active_min))
+    {
+        assert!((p - q).abs() < 1.0e-3 * a.voxel_size, "{p} against {q}");
+    }
+}
+
+#[test]
+fn a_source_outside_the_domain_smokes_only_when_it_grows() {
+    let away = |grow: bool| {
+        let mut desc = domain(fire([5.0, 2.0, 0.0]));
+        desc.grow = grow;
+        smoke(&run(scene(desc, 4), 4), 4).total(SmokeChannel::Density)
+    };
+    assert_eq!(away(false), 0.0);
+    assert!(away(true) > 0.0);
+}
+
+#[test]
+fn a_growing_domain_stops_at_the_voxel_limit() {
+    // Two sources so far apart that the box around both is too big.
+    let mut desc = domain(fire([0.0, 0.5, 0.0]));
+    desc.sources.push(fire([50.0, 50.0, 50.0]));
+    desc.grow = true;
+    let f = smoke(&run(scene(desc, 4), 4), 4);
+    assert!(f.total(SmokeChannel::Density) > 0.0, "the near one smokes");
+    assert!(f.active_len() as u64 <= MAX_VOXELS);
 }

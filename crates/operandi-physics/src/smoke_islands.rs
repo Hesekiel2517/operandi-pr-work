@@ -18,6 +18,8 @@
 //!
 //! The liquid uses the same boxes (`flip_islands.rs`).
 
+use std::collections::BTreeMap;
+
 use crate::smoke_advect::Dims;
 use crate::smoke_window::{Window, copy_grid};
 use crate::smoke_world::SmokeGrid;
@@ -29,29 +31,37 @@ const TILE: usize = 8;
 type Range = ([usize; 3], [usize; 3]);
 
 /// The busy voxels of a domain, gathered in tiles: each tile keeps the
-/// tight range of what is in it.
+/// tight range of what is in it. Only busy tiles are kept, so a domain
+/// without an end costs no more than a small one.
+#[derive(Default)]
 pub(crate) struct Busy {
-    /// Tiles along x, y and z.
-    n: [usize; 3],
-    tiles: Vec<Option<Range>>,
+    tiles: BTreeMap<[usize; 3], Range>,
+    /// The tile marked last and its range so far: voxels come mostly in
+    /// rows, so most marks need no look-up.
+    last: Option<([usize; 3], Range)>,
 }
 
 impl Busy {
-    /// Nothing marked yet in domain `d`.
-    pub fn new(d: &Dims) -> Busy {
-        let n = d.n.map(|v| v.div_ceil(TILE));
-        Busy {
-            n,
-            tiles: vec![None; n[0] * n[1] * n[2]],
-        }
-    }
-
     /// Marks the domain's voxel `at`.
     pub fn add(&mut self, at: [usize; 3]) {
         let one = (at, at.map(|v| v + 1));
-        let [i, j, k] = at.map(|v| v / TILE);
-        let tile = &mut self.tiles[i + self.n[0] * (j + self.n[1] * k)];
-        *tile = Some(tile.map_or(one, |r| join(r, one)));
+        let tile = at.map(|v| v / TILE);
+        match &mut self.last {
+            Some((last, range)) if *last == tile => *range = join(*range, one),
+            _ => {
+                self.keep_last();
+                self.last = Some((tile, one));
+            }
+        }
+    }
+
+    fn keep_last(&mut self) {
+        if let Some((tile, range)) = self.last.take() {
+            self.tiles
+                .entry(tile)
+                .and_modify(|r| *r = join(*r, range))
+                .or_insert(range);
+        }
     }
 
     /// Marks every voxel of a box's grid with anything in it.
@@ -66,15 +76,17 @@ impl Busy {
     }
 
     /// The range around everything marked; `None` when nothing is.
-    pub fn range(&self) -> Option<Range> {
-        self.tiles.iter().flatten().copied().reduce(join)
+    pub fn range(&mut self) -> Option<Range> {
+        self.keep_last();
+        self.tiles.values().copied().reduce(join)
     }
 
     /// One box per island, grown by `grow` voxels each way and cut to the
     /// domain. No two overlap or touch.
-    pub fn windows(&self, d: &Dims, grow: usize) -> Vec<Window> {
+    pub fn windows(&mut self, d: &Dims, grow: usize) -> Vec<Window> {
         let mut islands: Vec<(Range, Window)> = Vec::new();
-        for &tile in self.tiles.iter().flatten() {
+        self.keep_last();
+        for &tile in self.tiles.values() {
             add_island(&mut islands, d, tile, grow);
         }
         let mut windows: Vec<Window> = islands.into_iter().map(|i| i.1).collect();
@@ -94,6 +106,17 @@ fn add_island(islands: &mut Vec<(Range, Window)>, d: &Dims, mut range: Range, gr
         };
         range = join(range, islands.swap_remove(met).0);
     }
+}
+
+/// Voxels in the box around all of `windows`: what a frame keeps.
+pub(crate) fn hull(windows: &[Window]) -> usize {
+    let ranges = windows
+        .iter()
+        .map(|w| (w.lo, [0, 1, 2].map(|a| w.lo[a] + w.n[a])));
+    let Some((lo, hi)) = ranges.reduce(join) else {
+        return 0;
+    };
+    (0..3).map(|a| hi[a] - lo[a]).product()
 }
 
 fn join(a: Range, b: Range) -> Range {

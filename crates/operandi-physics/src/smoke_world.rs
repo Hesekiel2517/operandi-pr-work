@@ -35,9 +35,12 @@ use crate::rapier_solver::{rapier_pose, shared_shape};
 use crate::results::FrameState;
 use crate::setup::{BodyId, IDENTITY_QUAT, Pose, SimSetup};
 use crate::shape_cache::ShapeCache;
-use crate::smoke::{MAX_SUBSTEPS, SmokeAdvection, SmokeDesc, SmokeFrame, SmokeShape, SmokeSource};
+use crate::smoke::{
+    GROW_REACH, MAX_SUBSTEPS, MAX_VOXELS, SmokeAdvection, SmokeDesc, SmokeFrame, SmokeShape,
+    SmokeSource,
+};
 use crate::smoke_advect::{Ambient, Dims, Velocity, advect, par_map};
-use crate::smoke_islands::{Busy, rebox};
+use crate::smoke_islands::{Busy, hull, rebox};
 use crate::smoke_pressure::{Boundary, for_each_face, project};
 use crate::smoke_window::{MARGIN, Window, copy_shared};
 
@@ -198,14 +201,9 @@ impl SmokeWorld {
         let runs = descs
             .into_iter()
             .map(|desc| {
-                let n = desc.dims().ok_or_else(|| {
+                let d = desc.lattice().ok_or_else(|| {
                     PhysicsError::InvalidSetup(format!("smoke {} has a bad grid", desc.id.0))
                 })?;
-                let d = Dims {
-                    n,
-                    dx: desc.voxel_size,
-                    origin: desc.domain_min,
-                };
                 Ok(SmokeRun { desc, d, up })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -490,9 +488,13 @@ impl SmokeWorld {
 fn windows(run: &SmokeRun, boxes: &[SmokeGrid], frame: i32, t: f32) -> Vec<Window> {
     let d = &run.d;
     if run.desc.cfl <= 0.0 {
-        return vec![Window::whole(d)];
+        return vec![if run.desc.grow {
+            start_box(run)
+        } else {
+            Window::whole(d)
+        }];
     }
-    let mut busy = Busy::new(d);
+    let mut busy = Busy::default();
     for grid in boxes {
         busy.add_grid(grid);
     }
@@ -502,7 +504,26 @@ fn windows(run: &SmokeRun, boxes: &[SmokeGrid], frame: i32, t: f32) -> Vec<Windo
             busy.add(d.ijk(c));
         }
     }
-    busy.windows(d, MARGIN + run.desc.cfl.ceil() as usize)
+    let next = busy.windows(d, MARGIN + run.desc.cfl.ceil() as usize);
+    if !run.desc.grow || hull(&next) as u64 <= MAX_VOXELS {
+        return next;
+    }
+    // Too big: the boxes stay, and what reaches their edge leaves there.
+    if boxes.is_empty() {
+        vec![start_box(run)]
+    } else {
+        boxes.iter().map(|b| b.window).collect()
+    }
+}
+
+/// The domain's own box on the lattice of one that grows.
+fn start_box(run: &SmokeRun) -> Window {
+    let closed = run.desc.closed_walls;
+    let lo = [0, 1, 2].map(|a| if closed[2 * a] { 0 } else { GROW_REACH });
+    Window {
+        lo,
+        n: run.desc.dims().unwrap_or_default(),
+    }
 }
 
 /// Marks the voxels whose centres are inside a body at `t` through the
@@ -969,7 +990,7 @@ pub(crate) fn for_cells(
 /// over it.
 fn frame_of(run: &SmokeRun, boxes: &[SmokeGrid]) -> SmokeFrame {
     let d = &run.d;
-    let mut busy = Busy::new(d);
+    let mut busy = Busy::default();
     for grid in boxes {
         busy.add_grid(grid);
     }
