@@ -25,6 +25,8 @@ The first body you make also adds a **Dynamics Solver** item to the scene. A bod
 
 Press play on the timeline: the solver works out each new frame as playback reaches it, in the background. When a frame takes long (a big smoke or sand domain), playback waits for it while the window stays usable. Dragging the current time only shows frames that are already worked out.
 
+In a scene with heavy collision meshes, the simulation follows a change a moment later, and a large cache file is read after its scene has opened. The window stays usable meanwhile, and playback waits until the change is in.
+
 To work out the whole range at once, select the **Dynamics Solver** and click **Simulate**. The frames count up as they're done, with the time one frame takes and about how long the rest will take. **Cancel** stops after the frame being simulated and keeps the frames done.
 
 A thin bar under the timeline's ruler shows the cache: green frames are simulated, amber frames were simulated before your last change and are out of date, and an empty stretch has nothing yet.

@@ -946,6 +946,8 @@ mod performance_invariants;
 mod physics_activation;
 #[path = "physics_bond_strength.rs"]
 mod physics_bond_strength;
+#[path = "physics_build.rs"]
+mod physics_build;
 #[path = "physics_cache_budget.rs"]
 mod physics_cache_budget;
 #[path = "physics_channels.rs"]

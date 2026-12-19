@@ -21,6 +21,10 @@ impl PhysicsRuntime {
     pub fn reset(&self) {}
     pub fn set_cache_budget(&self, _bytes: u64) {}
     pub fn default_cache_budget(&self, _bytes: u64) {}
+    pub fn build_in_background(&self, _slower_than: Option<std::time::Duration>) {}
+    pub fn building(&self) -> bool {
+        false
+    }
     pub fn cache_size_text(&self) -> Option<String> {
         None
     }
@@ -75,6 +79,7 @@ pub fn cache_path(scene_path: &Path) -> PathBuf {
 
 impl Editor {
     pub fn physics_sync(&mut self) {}
+    pub fn physics_sync_now(&mut self) {}
     pub fn physics_show_current(&mut self, _step: bool) {}
     pub fn physics_revision(&self) -> u64 {
         0

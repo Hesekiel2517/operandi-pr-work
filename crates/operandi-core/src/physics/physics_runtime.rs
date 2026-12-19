@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use glam::{DMat4, DVec3};
 use operandi_physics as op;
 
+use crate::physics::physics_build::BuildThread;
 use crate::physics::physics_shown::{PhysicsShown, ShownKey};
 use crate::physics_adapter::{self, BodyScales};
 use crate::physics_forces::{EventKind, PhysicsEvent};
@@ -73,6 +74,47 @@ struct State {
     epoch: u64,
 }
 
+/// A document state whose setups the build thread builds.
+struct BuildJob {
+    /// `Building::scene` when it was handed over: setups of a scene that
+    /// was closed since are thrown away.
+    scene_number: u64,
+    fp: Fingerprint,
+    /// The scene without what the simulation shows in it.
+    scene: Box<Scene>,
+}
+
+/// Building the setups off the window's thread (physics_build.rs).
+struct Building {
+    thread: Arc<BuildThread<BuildJob>>,
+    /// A build goes to the thread when the one before it took at least
+    /// this many microseconds (`PhysicsRuntime::build_in_background`).
+    /// `NEVER`, as scripts and tests need it, builds where it is asked
+    /// for: they read the result in their next line.
+    slow_micros: AtomicU64,
+    /// Counts the scenes this runtime has held (`reset`).
+    scene: AtomicU64,
+    /// How long the last build took, in microseconds: 0 before a scene's
+    /// first, `NEVER` while an opened scene's cache file waits to be read.
+    last_micros: AtomicU64,
+    /// The document state last handed to the thread.
+    asked: Mutex<Option<Fingerprint>>,
+}
+
+const NEVER: u64 = u64::MAX;
+
+impl Default for Building {
+    fn default() -> Self {
+        Building {
+            thread: Arc::default(),
+            slow_micros: AtomicU64::new(NEVER),
+            scene: AtomicU64::new(0),
+            last_micros: AtomicU64::new(0),
+            asked: Mutex::new(None),
+        }
+    }
+}
+
 /// A number no runtime has used for its runs yet (`State::epoch`): a
 /// scene's shown simulation never passes for another runtime's.
 fn new_epoch() -> u64 {
@@ -112,6 +154,7 @@ pub struct PhysicsRuntime {
     /// together may hold in memory (`set_cache_budget`); 0 leaves each
     /// solver its own default.
     cache_budget: Arc<AtomicU64>,
+    building: Arc<Building>,
 }
 
 /// The longest a worker waits for the window between frames: about a
@@ -220,7 +263,65 @@ impl PhysicsRuntime {
     }
     /// Forgets every simulation (a new or opened scene).
     pub fn reset(&self) {
+        self.forget_builds();
         *self.lock() = State::default();
+        self.bump();
+    }
+    /// Setups being built are of the scene that goes: they are thrown
+    /// away, and the next scene's first build is timed anew.
+    fn forget_builds(&self) {
+        let b = &self.building;
+        b.scene.fetch_add(1, Ordering::Relaxed);
+        b.thread.forget();
+        b.last_micros.store(0, Ordering::Relaxed);
+        *b.asked.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+    /// Lets `Editor::physics_sync` build the setups on a thread of their
+    /// own once a build has taken `slower_than` or longer (a big
+    /// collision mesh), and read an opened scene's cache file there. The
+    /// window then shows such a change a moment later instead of
+    /// standing still that long; quicker scenes build where they are
+    /// asked for, and show the change in the same redraw. `None`, as it
+    /// is unless the app says otherwise, always builds there: scripts
+    /// and tests read the result in their next line.
+    pub fn build_in_background(&self, slower_than: Option<std::time::Duration>) {
+        let micros = slower_than.map_or(NEVER, |d| d.as_micros().min(u128::from(NEVER - 1)) as u64);
+        self.building.slow_micros.store(micros, Ordering::Relaxed);
+    }
+    /// Whether setups are being built on the build thread now: what the
+    /// caches show is of the document before its last change until it
+    /// is through. The window asks again soon while this holds.
+    pub fn building(&self) -> bool {
+        self.building.thread.busy()
+    }
+    /// The state once no worker steps a frame: a worker lets go between
+    /// two frames when it finds someone waiting (`let_window_read`).
+    fn lock_between_frames(&self) -> MutexGuard<'_, State> {
+        loop {
+            if let Some(state) = self.try_lock() {
+                return state;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+    /// The build thread's work: builds the job's setups and puts them
+    /// into the state, unless a newer job or another scene came since.
+    fn build(&self, job: BuildJob) {
+        let b = &self.building;
+        let started = std::time::Instant::now();
+        let built = build_all(&job.scene);
+        if b.thread.superseded() {
+            return;
+        }
+        let mut state = self.lock_between_frames();
+        if b.scene.load(Ordering::Relaxed) != job.scene_number {
+            return;
+        }
+        apply_all(&mut state, job.fp, built);
+        self.share_budget(&mut state);
+        drop(state);
+        let micros = started.elapsed().as_micros().min(u128::from(NEVER - 1));
+        b.last_micros.store(micros as u64, Ordering::Relaxed);
         self.bump();
     }
     /// How much memory the cached frames' points, cloth and voxels may
@@ -309,20 +410,30 @@ fn fingerprint(e: &Editor) -> Fingerprint {
     }
 }
 
-/// Builds `solver`'s setup into `state`, keeping (and marking stale) what
-/// the cache already holds.
-fn sync_solver(state: &mut State, scene: &Scene, solver: u64) {
+/// One solver's setup as a scene gives it, before it goes into the state.
+enum BuiltSolver {
+    /// Off, or not a solver.
+    Off,
+    /// The setup couldn't be built at all.
+    Failed(String),
+    Built(Box<BuiltRun>),
+}
+
+struct BuiltRun {
+    built: physics_adapter::SolverSetup,
+    /// `SolverRun::moved` and `SolverRun::systems`.
+    moved: Vec<u64>,
+    systems: Vec<u64>,
+    hash: u64,
+}
+
+/// Builds `solver`'s setup from `scene`. Touches no state, so the build
+/// thread does it with the state free.
+fn build_solver(scene: &Scene, solver: u64) -> BuiltSolver {
     let built = match physics_adapter::build_setup(scene, solver) {
         Ok(Some(built)) => built,
-        Ok(None) => {
-            state.runs.remove(&solver);
-            state.failed.remove(&solver);
-            return;
-        }
-        Err(e) => {
-            state.failed.insert(solver, e);
-            return;
-        }
+        Ok(None) => return BuiltSolver::Off,
+        Err(e) => return BuiltSolver::Failed(e),
     };
     let moved = built
         .setup
@@ -333,6 +444,53 @@ fn sync_solver(state: &mut State, scene: &Scene, solver: u64) {
         .collect();
     let systems: Vec<u64> = built.setup.particles.iter().map(|p| p.id.0).collect();
     let hash = built.setup.setup_hash();
+    BuiltSolver::Built(Box::new(BuiltRun {
+        built,
+        moved,
+        systems,
+        hash,
+    }))
+}
+
+/// Every solver's setup from `scene`, in the scene's item order.
+fn build_all(scene: &Scene) -> Vec<(u64, BuiltSolver)> {
+    let solvers = scene.dynamics_solvers().map(|s| s.id);
+    solvers.map(|id| (id, build_solver(scene, id))).collect()
+}
+
+/// Puts the setups built from the document state `fp` into `state`.
+fn apply_all(state: &mut State, fp: Fingerprint, built: Vec<(u64, BuiltSolver)>) {
+    state.seen = Some(fp);
+    let solvers: Vec<u64> = built.iter().map(|(id, _)| *id).collect();
+    state.runs.retain(|id, _| solvers.contains(id));
+    state.failed.retain(|id, _| solvers.contains(id));
+    state.order = solvers;
+    for (id, built) in built {
+        apply_solver(state, id, built);
+    }
+}
+
+/// Puts `solver`'s built setup into `state`, keeping (and marking stale)
+/// what the cache already holds.
+fn apply_solver(state: &mut State, solver: u64, built: BuiltSolver) {
+    let run = match built {
+        BuiltSolver::Built(run) => *run,
+        BuiltSolver::Off => {
+            state.runs.remove(&solver);
+            state.failed.remove(&solver);
+            return;
+        }
+        BuiltSolver::Failed(e) => {
+            state.failed.insert(solver, e);
+            return;
+        }
+    };
+    let BuiltRun {
+        built,
+        moved,
+        systems,
+        hash,
+    } = run;
     match state.runs.get_mut(&solver) {
         Some(run) if run.sim.setup_hash() == hash => {
             let shows_the_same = run.scales == built.scales
@@ -693,10 +851,55 @@ fn point_data(p: &op::ParticleFrame, prototypes: u32) -> PointData {
 
 impl Editor {
     /// Builds every solver's setup again when the document changed since
-    /// the last time; cheap when it didn't.
+    /// the last time; cheap when it didn't. With
+    /// `PhysicsRuntime::build_in_background` on, a build that takes long
+    /// goes to the build thread and this returns at once: the caches
+    /// follow when it is through (`PhysicsRuntime::building`). What needs
+    /// the setups of the document as it is now calls `physics_sync_now`.
     pub fn physics_sync(&mut self) {
+        let runtime = self.physics.clone();
+        let b = &runtime.building;
+        let limit = b.slow_micros.load(Ordering::Relaxed);
+        let slow = b.last_micros.load(Ordering::Relaxed) >= limit;
+        if limit == NEVER || !(slow || b.thread.busy()) {
+            return self.physics_sync_now();
+        }
+        let fp = fingerprint(self);
+        let mut asked = b.asked.lock().unwrap_or_else(|e| e.into_inner());
+        if *asked == Some(fp) {
+            return;
+        }
+        if !b.thread.busy() && runtime.try_lock().is_some_and(|s| s.seen == Some(fp)) {
+            return;
+        }
+        let mut scene = Box::new(self.scene.clone());
+        // The setup is read without the shown simulation.
+        scene.physics_poses = Default::default();
+        let job = BuildJob {
+            scene_number: b.scene.load(Ordering::Relaxed),
+            fp,
+            scene,
+        };
+        let worker = runtime.clone();
+        if b.thread
+            .hand_over(job, move |job| worker.build(job))
+            .is_ok()
+        {
+            *asked = Some(fp);
+            return;
+        }
+        drop(asked);
+        self.physics_sync_now();
+    }
+
+    /// `physics_sync` on this thread, whatever `build_in_background`
+    /// says: a build on the build thread is waited for first, so on
+    /// return the caches are of the document as it is now. Not while a
+    /// Simulate's worker steps a frame; the next call looks again.
+    pub fn physics_sync_now(&mut self) {
         let fp = fingerprint(self);
         let runtime = self.physics.clone();
+        runtime.building.thread.wait_idle();
         // A worker is stepping: the next redraw looks again.
         let Some(mut state) = runtime.try_lock() else {
             return;
@@ -704,16 +907,14 @@ impl Editor {
         if state.seen == Some(fp) {
             return;
         }
-        state.seen = Some(fp);
-        let solvers: Vec<u64> = self.scene.dynamics_solvers().map(|s| s.id).collect();
-        state.runs.retain(|id, _| solvers.contains(id));
-        state.order = solvers.clone();
-        state.failed.retain(|id, _| solvers.contains(id));
-        for &id in &solvers {
-            sync_solver(&mut state, &self.scene, id);
-        }
+        let started = std::time::Instant::now();
+        apply_all(&mut state, fp, build_all(&self.scene));
         runtime.share_budget(&mut state);
         drop(state);
+        let b = &runtime.building;
+        let micros = started.elapsed().as_micros().min(u128::from(NEVER - 1));
+        b.last_micros.store(micros as u64, Ordering::Relaxed);
+        *b.asked.lock().unwrap_or_else(|e| e.into_inner()) = None;
         runtime.bump();
     }
 
@@ -848,8 +1049,12 @@ impl Editor {
 
     /// Whether every solver has frame `frame` simulated (or doesn't reach
     /// it): live play waits for a worker until it is. `false` while the
-    /// worker is stepping.
+    /// worker is stepping, and while the build thread builds the setups
+    /// of a change: the caches are of the document before it until then.
     pub fn physics_ready_at(&self, frame: i64) -> bool {
+        if self.physics.building() {
+            return false;
+        }
         let Some(state) = self.physics.try_lock() else {
             return false;
         };
@@ -948,6 +1153,9 @@ impl Editor {
 
     /// `operandi.physics.query`'s cache part for one solver.
     pub(crate) fn physics_cache_summary(&self, solver: u64) -> serde_json::Value {
+        // A script reads the caches as the last sync left them, also when
+        // the build thread is still putting that sync's setups in.
+        self.physics.building.thread.wait_idle();
         let state = self.physics.lock();
         match state.runs.get(&solver) {
             Some(run) => {
@@ -970,7 +1178,7 @@ impl Editor {
     /// `operandi.physics.simulate` without a window: every solver to
     /// `to` (default its last frame), on this thread.
     pub(crate) fn physics_simulate_headless(&mut self, to: Option<i64>) -> Result<()> {
-        self.physics_sync();
+        self.physics_sync_now();
         let job = self.physics_job(to)?;
         job.run(&AtomicBool::new(false), |_| {})?;
         self.physics_show_current(false);
@@ -980,7 +1188,7 @@ impl Editor {
     /// A job that simulates every solver to `to` (default each one's last
     /// frame): the app runs it on a worker thread, scripts on theirs.
     pub fn physics_job(&mut self, to: Option<i64>) -> Result<SimulateJob> {
-        self.physics_sync();
+        self.physics_sync_now();
         let state = self.physics.lock();
         if let Some(problem) = state.failed.values().next() {
             return Err(problem.clone());
@@ -1020,7 +1228,7 @@ impl Editor {
     /// `folder/<domain name>/<domain name>.0042.vdb`. Returns how many
     /// files it wrote.
     pub fn physics_export_smoke(&mut self, folder: &Path, items: &[u64]) -> Result<usize> {
-        self.physics_sync();
+        self.physics_sync_now();
         let domains: Vec<(u64, String)> = self
             .scene
             .smoke_domains()
@@ -1070,7 +1278,7 @@ impl Editor {
     /// `operandi.physics.clearCache`: every frame of every solver is
     /// missing again.
     pub(crate) fn physics_clear_cache(&mut self) -> Result<()> {
-        self.physics_sync();
+        self.physics_sync_now();
         let runtime = self.physics.clone();
         let mut state = runtime.lock();
         state.epoch = new_epoch();
@@ -1125,11 +1333,17 @@ impl Editor {
     /// fills the caches (stale where the setup changed since).
     pub fn physics_load_cache(&mut self, scene_path: &Path) {
         let runtime = self.physics.clone();
+        runtime.forget_builds();
         {
             let mut state = runtime.lock();
             *state = State::default();
             let path = cache_path(scene_path);
             state.loaded_from = path.exists().then_some(path);
+            if state.loaded_from.is_some() {
+                // Reading it can take long: on the build thread, if any.
+                let slow = &runtime.building.last_micros;
+                slow.store(NEVER, Ordering::Relaxed);
+            }
         }
         runtime.bump();
         self.physics_show_current(false);
@@ -1140,7 +1354,7 @@ impl Editor {
     /// step. The baked bodies turn kinematic, so they follow their keys
     /// and still push the others (*provisional*, PHYS-Q05).
     pub(crate) fn physics_bake(&mut self, items: &[u64]) -> Result<()> {
-        self.physics_sync();
+        self.physics_sync_now();
         let tracks = self.physics_tracks(items)?;
         let before = self.scene.clone();
         let mut shown = self.scene.clone();

@@ -9,6 +9,8 @@ pub mod physics_adapter;
 #[cfg(feature = "physics")]
 pub mod physics_bake;
 pub mod physics_bond_strength;
+#[cfg(feature = "physics")]
+pub(crate) mod physics_build;
 pub mod physics_channels;
 pub mod physics_cloth;
 #[cfg(feature = "physics")]

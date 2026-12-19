@@ -30,6 +30,13 @@ pub(crate) const SOLVER_TAB: &str = "Dynamics Solver";
 
 /// How often a running Simulate repaints the app, at least.
 const JOB_REPAINT: std::time::Duration = std::time::Duration::from_millis(100);
+/// Once building the solvers' setups has taken this long, a change's
+/// setups are built on a thread of their own: a scene with a big
+/// collision mesh would hold the window that long on every change.
+/// Quicker scenes keep showing a change in the same redraw.
+const SLOW_BUILD: std::time::Duration = std::time::Duration::from_millis(4);
+/// How soon the app looks again while that thread builds.
+const BUILD_REPAINT: std::time::Duration = std::time::Duration::from_millis(30);
 
 /// Why a body row is greyed.
 const MASS_MODE_ONLY: &str = "Only used when Mass Mode says so";
@@ -281,11 +288,22 @@ fn cache_budget() -> u64 {
 }
 
 impl Operandi {
+    /// Lets the editor build slow setups, and read an opened scene's
+    /// cache file, on a thread of their own (`SLOW_BUILD`). Every redraw
+    /// and before a scene's cache is loaded: a new editor starts without.
+    /// The app's own tests read a change's result in the same redraw, so
+    /// they build in place.
+    pub(crate) fn physics_build_on_a_thread(&self) {
+        let slow = (!cfg!(test)).then_some(SLOW_BUILD);
+        self.editor.physics.build_in_background(slow);
+    }
+
     /// Each frame: refreshes the simulated poses when a cache, the
     /// document or the time changed (a worker's frames, undo, redo), and
     /// reports a finished Simulate.
     pub(crate) fn physics_tick(&mut self, ctx: &Context) {
         self.editor.physics.default_cache_budget(cache_budget());
+        self.physics_build_on_a_thread();
         if let Some(job) = running_job(ctx) {
             let done = job.finished.lock().ok().and_then(|mut f| f.take());
             match done {
@@ -315,7 +333,8 @@ impl Operandi {
             scene.time.current.0,
         );
         let id = Id::new("physics-shown");
-        if ctx.data(|d| d.get_temp::<Shown>(id)) != Some(shown) {
+        let mut last = ctx.data(|d| d.get_temp::<Shown>(id));
+        if last != Some(shown) {
             self.editor.physics_show_current(false);
             let after = (
                 self.editor.physics_revision(),
@@ -325,6 +344,14 @@ impl Operandi {
                 shown.4,
             );
             ctx.data_mut(|d| d.insert_temp(id, after));
+            last = Some(after);
+        }
+        // Setups built on their own thread come in without a redraw of
+        // their own: look again soon while it builds, or when it got
+        // through since what is shown was read.
+        let behind = last.is_some_and(|s| s.0 != self.editor.physics_revision());
+        if self.editor.physics.building() || behind {
+            ctx.request_repaint_after(BUILD_REPAINT);
         }
     }
 
@@ -552,9 +579,16 @@ impl Operandi {
     /// solver slows playback down but never freezes the window. Plays on
     /// when the worker can't start (it then has nothing to wait for).
     pub(crate) fn physics_hold_playback(&mut self, ctx: &Context, frame: i64) -> bool {
-        if self.editor.scene.dynamics_solvers().next().is_none()
-            || self.editor.physics_ready_at(frame)
-        {
+        if self.editor.scene.dynamics_solvers().next().is_none() {
+            return false;
+        }
+        if self.editor.physics.building() {
+            // A change's setups are on their way: starting a Simulate now
+            // would wait for them on this thread.
+            ctx.request_repaint_after(BUILD_REPAINT);
+            return true;
+        }
+        if self.editor.physics_ready_at(frame) {
             return false;
         }
         if running_job(ctx).is_none() {
