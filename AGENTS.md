@@ -44,6 +44,19 @@ Several agents (Claude and Codex) share the same machines and repository.
   Opening a branch and a PR needs no OK. After "merge it" and a merge check
   with zero failures, the merging agent pushes `main` itself; if the push
   is blocked, hand over one tested paste.
+- **Owner merge lanes (exception to "merge it"):** two contributors merge
+  their own PRs in their own area without the maintainer's OK, once cloud
+  CI is green: Leo (`@Hesekiel2517`) for physics and kits, Sylvain
+  (`@SylvainBergeon`) for the Schematic view only. Their folders are in
+  `.github/CODEOWNERS`. Small hooks into shared code (a command, an item
+  row, a menu entry) are part of the lane. Not part of it: changes to how
+  other tools behave, the scene file format version, rendering outside
+  their area, dependencies/licences, or the Modo rules; those still need
+  "merge it". Lane merges skip the train but not the Mac check: the owner
+  runs `scripts/merge-check.sh` (its tier rules apply) on their own Mac
+  and merges only with zero failures, noting the result on the PR. Our own
+  agents never merge a lane PR for them unless the maintainer says
+  "merge it".
 - **Merges go in trains, one at a time** (`scripts/merge-train.sh`), one
   Mac merge check at a time. Tag `main` first (`pre-train-<mon><dd>-<letter>`)
   and report the tag plus one undo line per PR. A PR goes alone only if it

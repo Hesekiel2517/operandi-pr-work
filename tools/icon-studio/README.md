@@ -207,10 +207,12 @@ generator's edge stroke scaled to the picture (0.96 px at 32 px, never under
 light-outline set. Each size is rendered once and outlined twice.
 `--no-outline` writes one `no-outline/` set instead.
 
-The app chooses the set with **Preferences ▸ Display ▸ Colors ▸ Rendered
-Icon Outline** (`rendered_icons.rs`): Automatic (the default) takes the dark
-outline when the scheme's Panel colour is lighter than mid grey and the
-light outline otherwise; Dark Outline and Light Outline force one.
+The app chooses the set by the colour scheme's Panel colour
+(`rendered_icons.rs`): the dark outline when Panel is lighter than mid grey,
+the light outline otherwise. There is no preference to force one (the
+Rendered Icon Outline setting was removed 2026-12-19). Charcoal-outlined
+(`--charcoal-outline`) and outline-free icons install the same image in
+both sets, so they look the same either way.
 
 Options: `scripts/render-icons.sh icons/prim-cube.opscene` renders just that
 one; `--samples <n>` overrides the studio's samples; `--out <folder>` writes

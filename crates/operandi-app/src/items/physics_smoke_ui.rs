@@ -169,7 +169,7 @@ fn distance(ui: &mut Ui, label: &str, value: &mut f64, range: (f64, f64), tip: &
     });
 }
 
-/// Enable, Solver, Voxel Size, Size, Substeps.
+/// Enable, Solver, Voxel Size, Size, Grow, Substeps.
 fn domain_rows(ui: &mut Ui, id: u64, next: &mut SmokeDomain, solvers: &[(Option<u64>, String)]) {
     crate::option_row::check(ui, "Enable", &mut next.enabled)
         .on_hover_text("Off leaves the domain empty without simulating it");
@@ -203,6 +203,9 @@ fn domain_rows(ui: &mut Ui, id: u64, next: &mut SmokeDomain, solvers: &[(Option<
                     .distance(),
             );
         },
+    );
+    crate::option_row::check(ui, "Grow", &mut next.grow).on_hover_text(
+        "The box grows with the smoke past its open sides; off, smoke that leaves the box is gone",
     );
     let mut steps = f64::from(next.substeps);
     number(
@@ -266,9 +269,8 @@ fn air_rows(ui: &mut Ui, next: &mut SmokeDomain) {
     );
     crate::option_row::check(ui, "Collide", &mut next.collide)
         .on_hover_text("Rigid bodies block the smoke");
-    crate::option_row::check(ui, "Closed Floor", &mut next.closed_floor).on_hover_text(
-        "The box's floor is a wall the smoke spreads along; the other sides are open",
-    );
+    crate::option_row::check(ui, "Closed Floor", &mut next.closed_floor)
+        .on_hover_text("The floor is a wall the smoke spreads along; the other sides are open");
 }
 
 /// Ignition, Burn Rate, Flame Heat, Flame Smoke.
@@ -419,6 +421,7 @@ fn domain_change(old: &SmokeDomain, new: &SmokeDomain) -> Option<DomainEdit> {
         (old.cooling != new.cooling).then_some(DomainEdit::Cooling(new.cooling)),
         (old.swirl != new.swirl).then_some(DomainEdit::Swirl(new.swirl)),
         (old.collide != new.collide).then_some(DomainEdit::Collide(new.collide)),
+        (old.grow != new.grow).then_some(DomainEdit::Grow(new.grow)),
         (old.closed_floor != new.closed_floor).then_some(DomainEdit::ClosedFloor(new.closed_floor)),
         (old.ignition != new.ignition).then_some(DomainEdit::Ignition(new.ignition)),
         (old.burn_rate != new.burn_rate).then_some(DomainEdit::BurnRate(new.burn_rate)),

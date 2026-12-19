@@ -35,7 +35,7 @@ pub(crate) fn add_continua(start: &Scene, solver_id: u64, out: &mut SolverSetup)
                 deeper.y = floor;
                 if fits_the_grid(deeper, hi, c.resolution) {
                     lo = deeper;
-                } else {
+                } else if !c.grow {
                     out.problems.push(format!(
                         "{}: the ground is too far below for the automatic domain; \
                          set the domain box or use larger cells",
@@ -193,8 +193,10 @@ fn mpm_desc(
     }
     d.density = v.density as f32;
     d.initial_velocity = c.velocity.as_vec3().to_array();
+    d.open_sides = [c.grow; 6];
     d.gravity_scale = c.gravity_scale as f32;
     d.collide = c.collide;
+    d.push_bodies = c.push_bodies;
     d.friction = c.friction as f32;
     d.solver = match c.method {
         ContinuumMethod::Mls => op::MpmSolver::Mls,
@@ -237,7 +239,9 @@ fn flip_desc(
     d.gravity_scale = c.gravity_scale as f32;
     d.collide = c.collide;
     d.no_slip = c.no_slip;
-    d.closed_walls[3] = !c.open_top;
+    d.grow = c.grow;
+    d.closed_walls = [!c.grow; 6];
+    d.closed_walls[3] &= !c.open_top;
     d.transfer = if c.apic {
         op::FlipTransfer::Apic
     } else {

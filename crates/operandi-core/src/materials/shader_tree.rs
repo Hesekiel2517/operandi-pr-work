@@ -1186,6 +1186,10 @@ pub use layers::*;
 mod edits;
 pub use edits::*;
 
+#[path = "shader_tree/image_names.rs"]
+mod image_names;
+pub use image_names::{NameEffect, effect_for_name, image_layer_name};
+
 #[cfg(test)]
 #[path = "shader_tree/tests.rs"]
 mod tests;
@@ -1193,6 +1197,10 @@ mod tests;
 #[cfg(test)]
 #[path = "shader_tree/editor_tests.rs"]
 mod editor_tests;
+
+#[cfg(test)]
+#[path = "shader_tree/image_name_tests.rs"]
+mod image_name_tests;
 
 #[cfg(test)]
 #[path = "shader_tree/mask_tests.rs"]

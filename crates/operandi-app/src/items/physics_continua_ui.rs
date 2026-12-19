@@ -19,6 +19,7 @@ use operandi_core::physics_continua_commands::ContinuumCommand;
 pub(crate) const MATERIAL_TAB: &str = "Material Body";
 
 const COLLIDE_OFF: &str = "Switch Collide on first";
+const LIQUID_DOESNT_PUSH: &str = "Liquid (FLIP) doesn't push bodies yet";
 const NOT_SAND: &str = "Only sand and soil pile at an angle";
 const NOT_SOIL: &str = "Only soil holds together";
 const NOT_SOLID: &str = "Liquids have no stiffness";
@@ -107,7 +108,7 @@ impl Operandi {
     /// The box `item`'s material is simulated in, while it is selected, as a
     /// Smoke Domain shows its own (Leo, 2026-12-18). Without a simulation
     /// (the solver refused it, say a domain too big) the box its Domain
-    /// rows ask for, dashed.
+    /// rows ask for, dashed. One that grows follows the material.
     pub(crate) fn draw_material_domain(
         &self,
         painter: &egui::Painter,
@@ -131,6 +132,11 @@ impl Operandi {
     /// `item`'s domain in world space, and whether it is the simulated one.
     pub(crate) fn material_domain(&self, item: &operandi_core::Item) -> Option<([DVec3; 2], bool)> {
         let settings = item.continuum()?;
+        if settings.grow
+            && let Some(shown) = self.editor.scene.particle_points.get(item.id)
+        {
+            return shown.bounds().map(|corners| (corners, true));
+        }
         if let Some(corners) = self.editor.physics_material_domains().get(&item.id) {
             return Some((*corners, true));
         }
@@ -418,8 +424,14 @@ fn optional_number(
     });
 }
 
-/// Automatic, Margin, or the box's corners.
+/// Grow, or the box: Automatic with Margin, or its corners.
 fn domain_rows(ui: &mut Ui, next: &mut ContinuumSettings, bounds: (DVec3, DVec3)) {
+    crate::option_row::check(ui, "Grow", &mut next.grow).on_hover_text(
+        "The material moves freely and the solver follows it; off holds it in a box with walls",
+    );
+    if next.grow {
+        return;
+    }
     let mut auto = next.domain_min.is_none();
     crate::option_row::check(ui, "Automatic", &mut auto)
         .on_hover_text("The box the material moves in: the mesh's bounds grown by Margin");
@@ -461,7 +473,20 @@ fn behaviour_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
     let flip = next.kind.is_flip();
     let mpm = !flip;
     crate::option_row::check(ui, "Collide", &mut next.collide)
-        .on_hover_text("Bodies push the material aside (one way: it doesn't push them)");
+        .on_hover_text("Bodies push the material aside");
+    ui.gated_ui(
+        (!next.collide || flip).then_some(if flip {
+            LIQUID_DOESNT_PUSH
+        } else {
+            COLLIDE_OFF
+        }),
+        |ui| {
+            crate::option_row::check(ui, "Push Bodies", &mut next.push_bodies).on_hover_text(
+                "The material pushes the Dynamic bodies it touches: they land on it, \
+                 are carried along or buried",
+            );
+        },
+    );
     ui.gated_ui(
         (!next.collide || flip).then_some(if flip { NOT_LIQUID } else { COLLIDE_OFF }),
         |ui| {
@@ -520,8 +545,10 @@ fn liquid_rows(ui: &mut Ui, next: &mut ContinuumSettings) {
     });
     crate::option_row::check(ui, "Sticky Walls", &mut next.no_slip)
         .on_hover_text("The liquid sticks to bodies instead of sliding along them");
-    crate::option_row::check(ui, "Open Top", &mut next.open_top)
-        .on_hover_text("Liquid that leaves through the domain's top is gone");
+    if !next.grow {
+        crate::option_row::check(ui, "Open Top", &mut next.open_top)
+            .on_hover_text("Liquid that leaves through the domain's top is gone");
+    }
 }
 
 /// The band a drag left: whole voxels, and 1 (too thin to find the
@@ -588,7 +615,9 @@ pub(crate) fn continuum_change(
         (domain(old) != domain(new)).then_some(ContinuumEdit::Domain(domain(new))),
         (old.domain_margin != new.domain_margin)
             .then_some(ContinuumEdit::DomainMargin(new.domain_margin)),
+        (old.grow != new.grow).then_some(ContinuumEdit::Grow(new.grow)),
         (old.collide != new.collide).then_some(ContinuumEdit::Collide(new.collide)),
+        (old.push_bodies != new.push_bodies).then_some(ContinuumEdit::PushBodies(new.push_bodies)),
         (old.friction != new.friction).then_some(ContinuumEdit::Friction(new.friction)),
         (old.friction_angle != new.friction_angle)
             .then_some(ContinuumEdit::FrictionAngle(new.friction_angle)),

@@ -193,7 +193,7 @@ pub use tools::kit_tool;
 #[allow(unused_imports)]
 pub use tools::{
     active_task, channel_haul_session, click_start, drop_action, haul, numeric, scaffold,
-    tool_card, tool_preset,
+    tool_card, tool_preset, tool_preset_user,
 };
 #[allow(unused_imports)]
 pub(crate) use tools::{

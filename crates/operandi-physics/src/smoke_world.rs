@@ -16,10 +16,10 @@
 //! 7. the pressure projection makes the air incompressible
 //!    (`smoke_pressure.rs`).
 //!
-//! Each step runs only in a box around the smoke (`smoke_window.rs`). The
-//! velocity left at the end of a step is divergence-free inside it.
+//! Each step runs only in boxes around the smoke (`smoke_window.rs`), one
+//! per separate piece of it (`smoke_islands.rs`). The velocity left at the end of a step is divergence-free inside it.
 //! The heavy passes run on every core in fixed blocks, so the same input
-//! gives the same bits on any machine. A domain's whole state (its box's grids) goes into every solver
+//! gives the same bits on any machine. A domain's whole state (its boxes' grids) goes into every solver
 //! checkpoint, so a resumed run gives exactly the frames of a straight one.
 
 use rapier3d::math::{Pose as RPose, Vector};
@@ -35,10 +35,14 @@ use crate::rapier_solver::{rapier_pose, shared_shape};
 use crate::results::FrameState;
 use crate::setup::{BodyId, IDENTITY_QUAT, Pose, SimSetup};
 use crate::shape_cache::ShapeCache;
-use crate::smoke::{MAX_SUBSTEPS, SmokeAdvection, SmokeDesc, SmokeFrame, SmokeShape, SmokeSource};
+use crate::smoke::{
+    GROW_REACH, MAX_SUBSTEPS, MAX_VOXELS, SmokeAdvection, SmokeDesc, SmokeFrame, SmokeShape,
+    SmokeSource,
+};
 use crate::smoke_advect::{Ambient, Dims, Velocity, advect, par_map};
+use crate::smoke_islands::{Busy, hull, rebox};
 use crate::smoke_pressure::{Boundary, for_each_face, project};
-use crate::smoke_window::{MARGIN, Window, busy_range, resize, union};
+use crate::smoke_window::{MARGIN, Window, copy_shared};
 
 /// Density or fuel below this is nothing, so the active box stays tight.
 const AMOUNT_CUTOFF: f32 = 1.0e-5;
@@ -49,10 +53,10 @@ const AIR_DENSITY: f32 = 1.2;
 /// Shorter than this a gradient counts as none.
 const TINY: f32 = 1.0e-12;
 
-/// One domain's whole state: the box of voxels it works in
-/// (`smoke_window.rs`; outside it all is empty and still), the dense
-/// channels over that box (voxel order, x fastest) and the face
-/// velocities. Goes into checkpoints.
+/// One box of a domain's smoke (`smoke_window.rs`; a domain has one per
+/// separate piece of smoke, `smoke_islands.rs`, and outside them all is
+/// empty and still): the dense channels over the box (voxel order, x
+/// fastest) and the face velocities. Goes into checkpoints.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct SmokeGrid {
     pub window: Window,
@@ -83,8 +87,12 @@ impl SmokeGrid {
         }
     }
 
-    pub fn window(&self) -> Window {
-        self.window
+    /// Whether the box's voxel `c` holds anything.
+    pub fn busy(&self, c: usize) -> bool {
+        self.density[c] != 0.0
+            || self.temperature[c] != 0.0
+            || self.fuel[c] != 0.0
+            || self.flame[c] != 0.0
     }
 }
 
@@ -193,14 +201,9 @@ impl SmokeWorld {
         let runs = descs
             .into_iter()
             .map(|desc| {
-                let n = desc.dims().ok_or_else(|| {
+                let d = desc.lattice().ok_or_else(|| {
                     PhysicsError::InvalidSetup(format!("smoke {} has a bad grid", desc.id.0))
                 })?;
-                let d = Dims {
-                    n,
-                    dx: desc.voxel_size,
-                    origin: desc.domain_min,
-                };
                 Ok(SmokeRun { desc, d, up })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -221,12 +224,9 @@ impl SmokeWorld {
         }))
     }
 
-    /// Every domain empty and still, with an empty box.
-    pub fn start(&self) -> Vec<SmokeGrid> {
-        self.runs
-            .iter()
-            .map(|_| SmokeGrid::empty(Window::default()))
-            .collect()
+    /// Every domain empty and still, without a box.
+    pub fn start(&self) -> Vec<Vec<SmokeGrid>> {
+        self.runs.iter().map(|_| Vec::new()).collect()
     }
 
     /// The graphics card's path, when smoke runs on it.
@@ -236,7 +236,7 @@ impl SmokeWorld {
     }
 
     /// What core sees of each domain.
-    pub fn frames(&self, grids: &[SmokeGrid]) -> Vec<SmokeFrame> {
+    pub fn frames(&self, grids: &[Vec<SmokeGrid>]) -> Vec<SmokeFrame> {
         self.runs
             .iter()
             .zip(grids)
@@ -246,22 +246,28 @@ impl SmokeWorld {
 
     /// Steps every domain from the frame before into `frame`. `before` and
     /// `now` are the bodies at those frames.
-    pub fn step(&self, grids: &mut [SmokeGrid], before: &FrameState, now: &FrameState, frame: i32) {
-        for (run, grid) in self.runs.iter().zip(grids.iter_mut()) {
-            self.step_run(run, grid, before, now, frame);
+    pub fn step(
+        &self,
+        grids: &mut [Vec<SmokeGrid>],
+        before: &FrameState,
+        now: &FrameState,
+        frame: i32,
+    ) {
+        for (run, boxes) in self.runs.iter().zip(grids.iter_mut()) {
+            self.step_run(run, boxes, before, now, frame);
         }
     }
 
     fn step_run(
         &self,
         run: &SmokeRun,
-        grid: &mut SmokeGrid,
+        boxes: &mut Vec<SmokeGrid>,
         before: &FrameState,
         now: &FrameState,
         frame: i32,
     ) {
         let d = &run.d;
-        let steps = steps_for(run, grid, self.frame_seconds);
+        let steps = steps_for(run, boxes, self.frame_seconds);
         let h = self.frame_seconds / steps as f32;
         for k in 0..steps {
             let at = Moment {
@@ -271,35 +277,12 @@ impl SmokeWorld {
                 t: (k + 1) as f32 / steps as f32,
                 h,
             };
-            let window = self.window(run, grid, frame, at.t);
-            if window != grid.window {
-                *grid = resize(grid, window);
-            }
-            if window.cells() > 0 {
-                let closed = window.closed(d, run.desc.closed_walls);
-                self.step_box(run, &window.dims(d), closed, grid, &at);
+            rebox(boxes, &windows(run, boxes, frame, at.t));
+            for grid in boxes.iter_mut() {
+                let closed = grid.window.closed(d, run.desc.closed_walls);
+                self.step_box(run, &grid.window.dims(d), closed, grid, &at);
             }
         }
-    }
-
-    /// The box this step works in (see `smoke_window.rs`): around what
-    /// has anything in it and the sources that are on. Empty when there's
-    /// nothing.
-    fn window(&self, run: &SmokeRun, grid: &SmokeGrid, frame: i32, t: f32) -> Window {
-        let d = &run.d;
-        let whole = Window::whole(d);
-        if run.desc.cfl <= 0.0 {
-            return whole;
-        }
-        let mut busy = busy_range(grid);
-        for source in &run.desc.sources {
-            busy = union(busy, source_range(d, source, frame, t));
-        }
-        let Some((lo, hi)) = busy else {
-            return Window::default();
-        };
-        let grow = MARGIN + run.desc.cfl.ceil() as usize;
-        Window::around(d, lo, hi, grow)
     }
 
     /// One step on grid `d` (the domain or a box of it) with walls
@@ -499,6 +482,50 @@ impl SmokeWorld {
     }
 }
 
+/// The boxes this step works in (`smoke_window.rs`, `smoke_islands.rs`):
+/// around what has anything in it and the sources that are on. None when
+/// there's nothing.
+fn windows(run: &SmokeRun, boxes: &[SmokeGrid], frame: i32, t: f32) -> Vec<Window> {
+    let d = &run.d;
+    if run.desc.cfl <= 0.0 {
+        return vec![if run.desc.grow {
+            start_box(run)
+        } else {
+            Window::whole(d)
+        }];
+    }
+    let mut busy = Busy::default();
+    for grid in boxes {
+        busy.add_grid(grid);
+    }
+    let on = |s: &&SmokeSource| frame >= s.start && frame <= s.end;
+    for source in run.desc.sources.iter().filter(on) {
+        for (c, _) in covered(d, &source.shape, &source_pose(source, frame, t)) {
+            busy.add(d.ijk(c));
+        }
+    }
+    let next = busy.windows(d, MARGIN + run.desc.cfl.ceil() as usize);
+    if !run.desc.grow || hull(&next) as u64 <= MAX_VOXELS {
+        return next;
+    }
+    // Too big: the boxes stay, and what reaches their edge leaves there.
+    if boxes.is_empty() {
+        vec![start_box(run)]
+    } else {
+        boxes.iter().map(|b| b.window).collect()
+    }
+}
+
+/// The domain's own box on the lattice of one that grows.
+fn start_box(run: &SmokeRun) -> Window {
+    let closed = run.desc.closed_walls;
+    let lo = [0, 1, 2].map(|a| if closed[2 * a] { 0 } else { GROW_REACH });
+    Window {
+        lo,
+        n: run.desc.dims().unwrap_or_default(),
+    }
+}
+
 /// Marks the voxels whose centres are inside a body at `t` through the
 /// step, with the body's velocity there.
 pub(crate) fn mark_solids(
@@ -538,14 +565,15 @@ pub(crate) fn mark_solids(
 
 /// Steps for this frame: at least the domain's substeps, more when the
 /// fastest air would cross more than `cfl` voxels in one.
-fn steps_for(run: &SmokeRun, grid: &SmokeGrid, frame_seconds: f32) -> u32 {
+fn steps_for(run: &SmokeRun, boxes: &[SmokeGrid], frame_seconds: f32) -> u32 {
     let desc = &run.desc;
     if desc.cfl <= 0.0 {
         return desc.substeps;
     }
-    let fastest = [&grid.u, &grid.v, &grid.w]
+    let fastest = boxes
         .iter()
-        .flat_map(|f| f.iter())
+        .flat_map(|g| [&g.u, &g.v, &g.w])
+        .flatten()
         .fold(0.0f32, |m, v| m.max(v.abs()));
     let needed = (fastest * frame_seconds / (desc.cfl * run.d.dx)).ceil();
     if !needed.is_finite() {
@@ -801,21 +829,6 @@ pub(crate) fn covered(d: &Dims, shape: &SmokeShape, pose: &RPose) -> Vec<(usize,
     cells
 }
 
-/// The voxel ranges (`lo..hi`) a source fills at `t` through the step
-/// into `frame`; `None` when it is off or misses the domain.
-fn source_range(d: &Dims, s: &SmokeSource, frame: i32, t: f32) -> Option<([usize; 3], [usize; 3])> {
-    if frame < s.start || frame > s.end {
-        return None;
-    }
-    let cells = covered(d, &s.shape, &source_pose(s, frame, t));
-    let mut range: Option<([usize; 3], [usize; 3])> = None;
-    for (c, _) in cells {
-        let ijk = d.ijk(c);
-        range = union(range, Some((ijk, ijk.map(|v| v + 1))));
-    }
-    range
-}
-
 /// Hot enough fuel burns into heat, smoke and flame.
 fn burn(run: &SmokeRun, grid: &mut SmokeGrid, h: f32) {
     let Some(fire) = run.desc.fire else {
@@ -975,15 +988,16 @@ pub(crate) fn for_cells(
 
 /// The box around the voxels with anything in them, and the channels
 /// over it.
-fn frame_of(run: &SmokeRun, grid: &SmokeGrid) -> SmokeFrame {
+fn frame_of(run: &SmokeRun, boxes: &[SmokeGrid]) -> SmokeFrame {
     let d = &run.d;
-    let w = grid.window;
-    let (min, max) = busy_range(grid).unwrap_or(([0; 3], [0; 3]));
-    let centres = if run.desc.output_velocity && w.cells() > 0 {
-        cell_velocities(&w.dims(d), grid)
-    } else {
-        Vec::new()
-    };
+    let mut busy = Busy::default();
+    for grid in boxes {
+        busy.add_grid(grid);
+    }
+    let (min, max) = busy.range().unwrap_or(([0; 3], [0; 3]));
+    let n = [0, 1, 2].map(|a| max[a] - min[a]);
+    let cells = n[0] * n[1] * n[2];
+    let velocity = run.desc.output_velocity && !boxes.is_empty();
     let mut frame = SmokeFrame {
         smoke: run.desc.id,
         dims: d.n.map(|v| v as u32),
@@ -991,21 +1005,22 @@ fn frame_of(run: &SmokeRun, grid: &SmokeGrid) -> SmokeFrame {
         voxel_size: d.dx,
         active_min: min.map(|v| v as u32),
         active_max: max.map(|v| v as u32),
-        ..SmokeFrame::default()
+        density: vec![0.0; cells],
+        temperature: vec![0.0; cells],
+        fuel: vec![0.0; cells],
+        flame: vec![0.0; cells],
+        velocity: vec![[0.0; 3]; if velocity { cells } else { 0 }],
     };
-    for k in min[2]..max[2] {
-        for j in min[1]..max[1] {
-            for i in min[0]..max[0] {
-                // In the box's own voxels.
-                let c = (i - w.lo[0]) + w.n[0] * ((j - w.lo[1]) + w.n[1] * (k - w.lo[2]));
-                frame.density.push(grid.density[c]);
-                frame.temperature.push(grid.temperature[c]);
-                frame.fuel.push(grid.fuel[c]);
-                frame.flame.push(grid.flame[c]);
-                if !centres.is_empty() {
-                    frame.velocity.push(centres[c]);
-                }
-            }
+    let to = (min, n);
+    for grid in boxes {
+        let from = (grid.window.lo, grid.window.n);
+        copy_shared(&grid.density, from, &mut frame.density, to);
+        copy_shared(&grid.temperature, from, &mut frame.temperature, to);
+        copy_shared(&grid.fuel, from, &mut frame.fuel, to);
+        copy_shared(&grid.flame, from, &mut frame.flame, to);
+        if velocity {
+            let centres = cell_velocities(&grid.window.dims(d), grid);
+            copy_shared(&centres, from, &mut frame.velocity, to);
         }
     }
     frame
@@ -1013,12 +1028,13 @@ fn frame_of(run: &SmokeRun, grid: &SmokeGrid) -> SmokeFrame {
 
 /// Marks the end of a checkpoint that carries smoke after the solver's
 /// own bytes: `[solver][smoke state][state length u64][STATE_MAGIC]`.
-/// `OPSMOKE2` (2026-12): the state is the smoke's box, not the whole
-/// domain; an `OPSMOKE1` checkpoint is dropped and stepped again.
-const STATE_MAGIC: [u8; 8] = *b"OPSMOKE2";
+/// `OPSMOKE3` (2026-12): the state is a list of boxes per domain. The
+/// whole domain's (`OPSMOKE1`) and one box's (`OPSMOKE2`) are dropped and
+/// stepped again.
+const STATE_MAGIC: [u8; 8] = *b"OPSMOKE3";
 
 /// Puts every domain's whole state after a solver checkpoint.
-pub(crate) fn append_state(bytes: &mut Vec<u8>, grids: &[SmokeGrid]) -> Result<()> {
+pub(crate) fn append_state(bytes: &mut Vec<u8>, grids: &[Vec<SmokeGrid>]) -> Result<()> {
     let state =
         postcard::to_stdvec(grids).map_err(|e| PhysicsError::Format(format!("smoke: {e}")))?;
     bytes.extend_from_slice(&state);
@@ -1029,7 +1045,7 @@ pub(crate) fn append_state(bytes: &mut Vec<u8>, grids: &[SmokeGrid]) -> Result<(
 
 /// Splits a checkpoint made by [`append_state`] into the solver's bytes
 /// and the smoke state.
-pub(crate) fn split_state(bytes: &[u8]) -> Result<(&[u8], Vec<SmokeGrid>)> {
+pub(crate) fn split_state(bytes: &[u8]) -> Result<(&[u8], Vec<Vec<SmokeGrid>>)> {
     let broken = || PhysicsError::Format("a checkpoint has no smoke state".into());
     let tail = bytes.len().checked_sub(16).ok_or_else(broken)?;
     if bytes[tail + 8..] != STATE_MAGIC {

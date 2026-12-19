@@ -855,6 +855,7 @@ fn build() -> Commands {
         a.apply_panel_preset_line(c.line)
     });
     tables(&mut r);
+    tool_preset_lines(&mut r);
     workbench(&mut r);
     form_editor(&mut r);
     menu_commands(&mut r);
@@ -2430,6 +2431,19 @@ fn snapping_and_view_phrases(r: &mut Commands) {
                 a.activate_snap_preset(preset);
             }
         },
+    );
+}
+
+/// The Tool Presets panel's lines (tool_presets_panel.rs, #1409).
+fn tool_preset_lines(r: &mut Commands) {
+    on_words(
+        r,
+        &[
+            "operandi.toolPreset.duplicate",
+            "operandi.toolPreset.save",
+            "operandi.toolPreset.delete",
+        ],
+        |a, c| a.tool_preset_command(&c.entry.name.to_ascii_lowercase(), c.rest),
     );
 }
 
