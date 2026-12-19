@@ -6,7 +6,7 @@
 //! operandi-icon-studio template <studio.opscene>
 //! operandi-icon-studio sample <slug> <icon.opscene>
 //! operandi-icon-studio render <icon.opscene | folder>... --out <folder>
-//!              [--studio <studio.opscene>] [--samples <n>] [--no-outline] [--wires]
+//!              [--studio <studio.opscene>] [--samples <n>] [--no-outline | --charcoal-outline] [--wires]
 //! ```
 //!
 //! `render` renders every icon straight at each size in
@@ -14,7 +14,7 @@
 //! big toolbox icons on high-density displays and large Interface Scales,
 //! which would otherwise be scaled up), with the camera's frame fitted
 //! to the picture, so edges are anti-aliased by the renderer's own pixel
-//! filter and samples rather than by shrinking a big picture. Each file
+//! filter and samples rather than by shrinking a big picture. By default each file
 //! comes in two sets with the same file names, a dark outline for light
 //! interface colours and a light outline for dark ones:
 //! `<out>/<slug>/dark-outline/<slug>-<size>.png` (and `-<size>@2x.png`) and
@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 const USAGE: &str = "usage: operandi-icon-studio template <studio.opscene>\n       \
 operandi-icon-studio sample <slug> <icon.opscene>\n       \
 operandi-icon-studio render <icon.opscene | folder>... --out <folder> \
-[--studio <studio.opscene>] [--samples <n>] [--no-outline] [--wires]";
+[--studio <studio.opscene>] [--samples <n>] [--no-outline | --charcoal-outline] [--wires]";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Job {
@@ -54,9 +54,8 @@ pub(crate) struct RenderJob {
     pub studio: Option<PathBuf>,
     /// Overrides the studio's own render samples.
     pub samples: Option<u32>,
-    /// Outline each silhouette (the generator's edge stroke), in a dark and
-    /// a light set; off writes one set with no outline.
-    pub outline: bool,
+    /// UIC-23: a single shared treatment or one outline per theme.
+    pub outlines: &'static [Outline],
     /// Paint the saved wire masks (`wires/<slug>/`) onto satin renders.
     /// Off by default: the shipped primitives have no wires (Jason,
     /// 2026-12-18); the wired renders are kept in `wire-variants/`.
@@ -92,7 +91,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Job, String> {
                 out: PathBuf::new(),
                 studio: None,
                 samples: None,
-                outline: true,
+                outlines: &[Outline::Dark, Outline::Light],
                 wires: false,
             };
             let mut out = None;
@@ -115,7 +114,8 @@ pub(crate) fn parse(args: &[String]) -> Result<Job, String> {
                                 .ok_or("--samples takes a whole number from 1 to 65536")?,
                         );
                     }
-                    "--no-outline" => job.outline = false,
+                    "--no-outline" => job.outlines = &[Outline::None],
+                    "--charcoal-outline" => job.outlines = &[Outline::Charcoal],
                     "--wires" => job.wires = true,
                     other if other.starts_with("--") => {
                         return Err(format!("unknown option {other}"));
@@ -226,13 +226,14 @@ pub(crate) fn finish(mut rgba: Vec<f32>) -> Vec<u8> {
     operandi_cycles::srgb8(&rgba)
 }
 
-/// Which outline a picture has. Every icon comes in two sets: a dark
+/// Which outline a picture has. The default produces two sets: a dark
 /// outline for light interface colours and a light outline for dark ones
 /// (Jason, 2026-11-20), with the same file names in each set's folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Outline {
     Dark,
     Light,
+    Charcoal,
     /// `--no-outline`: one set, no outline.
     None,
 }
@@ -243,6 +244,7 @@ impl Outline {
         match self {
             Outline::Dark => "dark-outline",
             Outline::Light => "light-outline",
+            Outline::Charcoal => "charcoal-outline",
             Outline::None => "no-outline",
         }
     }
@@ -251,13 +253,14 @@ impl Outline {
         let hex = match self {
             Outline::Dark => icon_studio::INK,
             Outline::Light => icon_studio::LIGHT_INK,
+            Outline::Charcoal => 0x222B35,
             Outline::None => return None,
         };
         Some(icon_studio::linear_from_hex(hex).map(|c| c as f32))
     }
 
     /// Whether this set suits a light background (the contact sheet's top
-    /// panel); the unoutlined set goes on both.
+    /// panel); shared sets go on both.
     fn for_light_background(self) -> bool {
         self != Outline::Light
     }
@@ -296,7 +299,14 @@ fn render_picture(scene: &Scene, px: u32, job: &RenderJob) -> Result<Vec<f32>, S
 fn outlined(rgba: &[f32], px: u32, kind: Outline) -> Picture {
     let mut rgba = rgba.to_vec();
     if let Some(color) = kind.color() {
-        outline(&mut rgba, px as usize, outline_width(px), color);
+        // Match the approved 0.85 px mesh lines at 32 px, including at 2×.
+        const CHARCOAL_AT_32: f32 = 0.85;
+        let width = if kind == Outline::Charcoal {
+            CHARCOAL_AT_32 * px as f32 / 32.
+        } else {
+            outline_width(px)
+        };
+        outline(&mut rgba, px as usize, width, color);
     }
     Picture {
         px,
@@ -371,16 +381,13 @@ fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, 
     let wire_folder = job
         .studio
         .as_deref()
-        .filter(|path| job.wires && path.ends_with("satin-silver.opscene") && !job.outline)
+        .filter(|path| {
+            job.wires && path.ends_with("satin-silver.opscene") && job.outlines == [Outline::None]
+        })
         .and_then(Path::parent)
         .map(|dir| dir.join("wires").join(&slug))
         .filter(|dir| dir.is_dir());
     let mut pictures = Vec::new();
-    let sets: &[Outline] = if job.outline {
-        &[Outline::Dark, Outline::Light]
-    } else {
-        &[Outline::None]
-    };
     // UIC-139: render the compact list at its native 1× and 2× sizes.
     let list_sizes = [(14, 1), (14, 2)]
         .into_iter()
@@ -390,12 +397,12 @@ fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, 
             // One render, outlined once per set.
             let scene = variants.get(&size).unwrap_or(&base);
             let rgba = render_picture(scene, size * scale, job)?;
-            for &kind in sets {
+            for &kind in job.outlines {
                 let mut picture = outlined(&rgba, size * scale, kind);
                 if let Some(folder) = &wire_folder {
                     wires::apply(folder, &mut picture)?;
                 }
-                if !job.outline && main_edges::enabled(&slug) {
+                if job.outlines == [Outline::None] && main_edges::enabled(&slug) {
                     main_edges::apply(scene, &mut picture, scale)?;
                 }
                 save_png(
@@ -714,8 +721,8 @@ mod tests {
         assert_eq!(r.inputs, vec![PathBuf::from("icons"), "a.opscene".into()]);
         assert_eq!(r.out, PathBuf::from("o"));
         assert_eq!(
-            (r.studio, r.samples, r.outline, r.wires),
-            (None, None, true, false)
+            (r.studio, r.samples, r.outlines, r.wires),
+            (None, None, &[Outline::Dark, Outline::Light][..], false)
         );
         let Job::Render(r) = parse(&args(
             "render a.opscene --out o --studio s.opscene --samples 64 --no-outline --wires",
@@ -725,8 +732,23 @@ mod tests {
         };
         assert_eq!(r.studio, Some("s.opscene".into()));
         assert_eq!(r.samples, Some(64));
-        assert!(!r.outline);
+        assert_eq!(r.outlines, [Outline::None]);
         assert!(r.wires);
+    }
+
+    #[test]
+    fn charcoal_outline_is_shared_by_both_themes() {
+        let Job::Render(r) = parse(&args("render icons --out o --charcoal-outline")).unwrap()
+        else {
+            panic!("not a render");
+        };
+        assert_eq!(r.outlines, [Outline::Charcoal]);
+        let kind = r.outlines[0];
+        assert!(kind.for_light_background() && kind.for_dark_background());
+        assert_eq!(
+            kind.color(),
+            Some(icon_studio::linear_from_hex(0x222B35).map(|c| c as f32))
+        );
     }
 
     #[test]

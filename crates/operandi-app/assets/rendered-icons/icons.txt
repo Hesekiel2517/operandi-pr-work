@@ -43,6 +43,12 @@ biped-rig BipedRig
 bounding-box-eye BoundingBoxEye
 box-scale BoxScale
 break-tangents BreakTangents
+brush-erase BrushErase
+brush-live-deformers BrushLiveDeformers
+brush-paint BrushPaint
+brush-scale-down BrushScaleDown
+brush-set-value BrushSetValue
+brush-smooth BrushSmooth
 bspline-instance BsplineInstance
 bspline-replica BsplineReplica
 bspline-transform BsplineTransform

@@ -1544,3 +1544,41 @@ fn held_options_close_when_the_pointer_leaves_them() {
         |b| b.center() + vec2(2., 0.)
     ));
 }
+
+#[test]
+fn brush_vertex_maps_use_dedicated_art_in_both_themes() {
+    use crate::controls::rendered_icons::{self, IconSet, PIXELS};
+
+    let forms = toolbox_form::shipped_store(None);
+    let form = forms.get(toolbox_form::VERTEX_MAPS_FORM).unwrap();
+    for (command, slug) in [
+        ("Vertex Map Erase", "brush-erase"),
+        ("sculpt.liveWeightEdit", "brush-live-deformers"),
+        ("Vertex Map Paint", "brush-paint"),
+        ("Vertex Map Scale Down", "brush-scale-down"),
+        ("Vertex Map Set Value", "brush-set-value"),
+        ("Vertex Map Smooth", "brush-smooth"),
+    ] {
+        let control = form
+            .controls
+            .iter()
+            .find(|c| c.command.as_deref() == Some(command))
+            .unwrap();
+        let name = if command == "sculpt.liveWeightEdit" {
+            assert!(control.icon.is_none());
+            control.compact_icon.as_deref()
+        } else {
+            control.icon.as_deref()
+        };
+        assert_eq!(name, Some(slug));
+        let icon = icons::Icon::from_slug(slug).unwrap();
+        for px in PIXELS {
+            let image = |set| rendered_icons::rasterize(icon, set, px).unwrap().unwrap();
+            assert_eq!(
+                image(IconSet::DarkOutline).pixels,
+                image(IconSet::LightOutline).pixels,
+                "{slug} at {px}px"
+            );
+        }
+    }
+}

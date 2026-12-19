@@ -65,7 +65,12 @@ done | awk '
 
 for group in $(cut -d " " -f 1 "$GROUPS_FILE" | sort -u); do
     scenes=$(awk -v group="$group" '$1 == group { print $2 }' "$GROUPS_FILE")
-    if [ "$group" = studio ]; then
+    if [ "$group" = satin-charcoal ]; then
+        # UIC-23: keep the same charcoal silhouette in both themes.
+        # shellcheck disable=SC2086
+        "$BIN" render $scenes --studio tools/icon-studio/satin-silver.opscene --out "$OUT" --charcoal-outline $OPTIONS
+        cp "$OUT/contact-sheet.png" "$OUT/contact-sheet-satin-charcoal.png"
+    elif [ "$group" = studio ]; then
         # shellcheck disable=SC2086
         "$BIN" render $scenes --studio "$STUDIO" --out "$OUT" $OPTIONS
     else
@@ -86,6 +91,7 @@ for set in dark-outline light-outline; do
     for slug in $SLUGS; do
         from="$OUT/$slug/$set"
         if [ -d "$OUT/$slug/no-outline" ]; then from="$OUT/$slug/no-outline"; fi
+        if [ -d "$OUT/$slug/charcoal-outline" ]; then from="$OUT/$slug/charcoal-outline"; fi
         case "$slug" in
             item-list-*)
                 cp "$from/$slug-14.png" "$ASSETS/$set/$slug-14.png"

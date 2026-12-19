@@ -5,6 +5,12 @@ axis-slice satin-silver
 bezier-instance satin-silver
 bezier-replica satin-silver
 bezier-transform satin-silver
+brush-erase satin-charcoal
+brush-live-deformers satin-charcoal
+brush-paint satin-charcoal
+brush-scale-down satin-charcoal
+brush-set-value satin-charcoal
+brush-smooth satin-charcoal
 bspline-instance satin-silver
 bspline-replica satin-silver
 bspline-transform satin-silver

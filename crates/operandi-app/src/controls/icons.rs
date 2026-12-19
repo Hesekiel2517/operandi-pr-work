@@ -200,6 +200,14 @@ pub enum Icon {
     EyeMonoLight,
     EyeClosedMono,
     BoundingBoxEye,
+    // Brush > Vertex Map Tools (UIC-22, UIC-23).
+    BrushErase,
+    BrushLiveDeformers,
+    BrushPaint,
+    BrushScaleDown,
+    BrushSetValue,
+    BrushSmooth,
+    // Item list.
     ListAreaLight,
     ListBackdrop,
     ListCamera,
@@ -1043,6 +1051,12 @@ icon_files! {
     ToolSetGame => "tool-set-game.svg",
     ; rendered only:
     BoundingBoxEye => "bounding-box-eye",
+    BrushErase => "brush-erase",
+    BrushLiveDeformers => "brush-live-deformers",
+    BrushPaint => "brush-paint",
+    BrushScaleDown => "brush-scale-down",
+    BrushSetValue => "brush-set-value",
+    BrushSmooth => "brush-smooth",
     EditTopologyPen => "edit-topology-pen",
     ListAreaLight => "item-list-area-light",
     ListBackdrop => "item-list-backdrop",
