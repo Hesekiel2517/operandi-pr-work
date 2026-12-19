@@ -788,6 +788,18 @@ impl Operandi {
         {
             return (None, Mark::Choice(self.lux_preset_is(preset)));
         }
+        if let Some(name) = lowered.strip_prefix("viewport preset ") {
+            return match self.viewport_preset_named(name) {
+                Some(p) => {
+                    let lux = p.lux.is_none_or(|l| self.lux_preset_is(l));
+                    (None, Mark::Choice(lux && p.matches(&self.display.settings)))
+                }
+                None => (
+                    Some(format!("No viewport preset named {}", name.trim())),
+                    Mark::Plain,
+                ),
+            };
+        }
         if let Some(on) = lowered
             .strip_prefix("toggle ")
             .and_then(|t| self.toggle_state(t))
@@ -968,6 +980,10 @@ impl Operandi {
             .and_then(lux_preset_named)
         {
             self.apply_lux_preset(preset);
+            return true;
+        }
+        if let Some(name) = lowered.strip_prefix("viewport preset ") {
+            self.apply_viewport_preset(name);
             return true;
         }
         if let Some(rest) = lowered.strip_prefix("toggle ")

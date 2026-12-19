@@ -640,6 +640,7 @@ impl Operandi {
                     if !saved.is_empty() {
                         ui.separator();
                     }
+                    a.add_preset_to_pie_menu(ui);
                     if ui.button("Save Preset…").clicked() {
                         a.open_save_viewport_preset();
                         a.close_view_properties();

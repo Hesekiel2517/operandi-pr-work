@@ -90,3 +90,60 @@ fn shading_pie_has_the_trial_slots() {
         }
     }
 }
+
+/// Every shading-pie mode is a built-in viewport preset: the slot applies
+/// it and is marked while the view still shows it.
+#[test]
+fn viewport_preset_slots_apply_and_mark_built_ins() {
+    let mut a = box_app();
+    a.camera.view = crate::view::camera::View::Left;
+    a.execute("Viewport Preset Simple");
+    assert_eq!(a.display.settings.active.style, Style::Advanced);
+    assert_eq!(a.display.settings.drawing.advanced.detail, Detail::Simple);
+    assert_eq!(
+        a.pie_status("Viewport Preset Simple").mark,
+        Mark::Choice(true)
+    );
+    assert_eq!(
+        a.pie_status("Viewport Preset Lux").mark,
+        Mark::Choice(false)
+    );
+    a.execute("viewport preset random");
+    assert_eq!(a.display.settings.active.style, Style::Random);
+    assert_eq!(
+        a.pie_status("Viewport Preset Random").mark,
+        Mark::Choice(true)
+    );
+    // A preset is only a look: the view's direction stays (Jason 12-19).
+    assert_eq!(a.camera.view, crate::view::camera::View::Left);
+    let missing = a.pie_status("Viewport Preset Nope");
+    assert!(!missing.enabled);
+}
+
+/// A user's preset can replace a shipped pie's slot; the built-in presets
+/// stay (they can't be deleted).
+#[test]
+fn a_user_preset_replaces_a_shipped_slot() {
+    let mut a = crate::Operandi::empty();
+    a.display.settings.active.style = Style::Gooch;
+    a.view_presets
+        .save(
+            "My Look",
+            &a.display.settings.clone(),
+            crate::view::view_display::Include {
+                drawing: false,
+                active: true,
+                inactive: false,
+            },
+        )
+        .unwrap();
+    a.add_preset_to_pie("My Look", pie_menu::SHADING, 5);
+    let pie = a.pie_named(pie_menu::SHADING).unwrap();
+    let slot = pie.slot(5).unwrap();
+    assert_eq!(slot.label, "My Look");
+    a.execute("Shading Wireframe");
+    a.execute(&slot.command);
+    assert_eq!(a.display.settings.active.style, Style::Gooch);
+    assert!(!a.view_presets.delete("Lux"));
+    assert!(a.view_presets.all().iter().any(|p| p.name == "Lux"));
+}

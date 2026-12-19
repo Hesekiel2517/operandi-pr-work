@@ -599,6 +599,10 @@ pub struct Preset {
     pub drawing: Option<Drawing>,
     pub active: Option<Group>,
     pub inactive: Option<Group>,
+    /// A built-in Lux preset's engine settings (advanced_view.rs Preset),
+    /// applied after the groups. Built-ins only: never saved.
+    #[serde(skip)]
+    pub lux: Option<crate::view::advanced_view::Preset>,
 }
 impl Preset {
     /// `settings` with this preset's groups applied.
@@ -612,31 +616,55 @@ impl Preset {
         if let Some(g) = self.inactive {
             settings.inactive = g;
         }
+        if let Some(lux) = self.lux {
+            lux.apply(&mut settings);
+        }
         settings
     }
+    /// This preset with its active group's wire overlay set to `overlay`.
+    fn with_overlay(mut self, overlay: Overlay) -> Self {
+        if let Some(g) = &mut self.active {
+            g.overlay = overlay;
+        }
+        self
+    }
     /// Whether `settings` still match what this preset sets.
-    fn matches(&self, settings: &Settings) -> bool {
+    pub fn matches(&self, settings: &Settings) -> bool {
         self.apply_to(*settings) == *settings
     }
 }
 
-/// The presets that ship with Operandi; they can't be deleted.
+/// The presets that ship with Operandi; they can't be deleted. Since the
+/// viewport-modes trial (2026-12-19) they are the shading modes
+/// themselves, each for this view's active meshes, so a pie slot or key
+/// can run them by name (`Viewport Preset <name>`).
 pub fn built_in() -> Vec<Preset> {
-    let group = |style, overlay| Group {
-        style,
-        overlay,
-        ..Group::default()
-    };
-    let both = |name: &str, g: Group| Preset {
+    use crate::view::advanced_view::Preset as Lux;
+    let style = |name: &str, style: Style, lux: Option<Lux>| Preset {
         name: name.into(),
         drawing: None,
-        active: Some(g),
-        inactive: Some(g),
+        active: Some(Group {
+            style,
+            ..Group::default()
+        }),
+        inactive: None,
+        lux,
     };
     vec![
-        both("Shaded Wire", group(Style::Shaded, Overlay::Uniform)),
-        both("Solid Wire", group(Style::Solid, Overlay::Colored)),
-        both("Wireframe", group(Style::Wireframe, Overlay::Uniform)),
+        Preset {
+            inactive: Some(Group {
+                style: Style::Wireframe,
+                overlay: Overlay::Uniform,
+                ..Group::default()
+            }),
+            ..style("Wireframe", Style::Wireframe, None)
+        }
+        .with_overlay(Overlay::Uniform),
+        style("Vertex Map", Style::VertexMap, None),
+        style("Matcap", Style::Reflection, None),
+        style("Random", Style::Random, None),
+        style("Lux", Style::Advanced, Some(Lux::Quality)),
+        style("Simple", Style::Advanced, Some(Lux::Simple)),
     ]
 }
 
@@ -774,6 +802,17 @@ impl ViewDisplay {
         });
     }
 
+    /// Apply `preset` without the second-pick restore of `choose`: what a
+    /// pie slot or key that names a preset does (`Viewport Preset`).
+    pub fn apply(&mut self, preset: &Preset) {
+        let before = self.applied.as_ref().map_or(self.settings, |a| a.before);
+        self.settings = preset.apply_to(self.settings);
+        self.applied = Some(Applied {
+            name: preset.name.clone(),
+            before,
+        });
+    }
+
     /// Whether the applied preset's settings have changed since (the
     /// menu's asterisk). False when no preset is applied or it is gone.
     pub fn modified(&self, presets: &[Preset]) -> bool {
@@ -838,6 +877,7 @@ impl Presets {
             drawing: include.drawing.then_some(settings.drawing),
             active: include.active.then_some(settings.active),
             inactive: include.inactive.then_some(settings.inactive),
+            lux: None,
         };
         match self.user.iter_mut().find(|p| p.name == name) {
             Some(existing) => *existing = preset,
@@ -1109,14 +1149,14 @@ mod tests {
     #[test]
     fn preset_apply_modified_revert() {
         let presets = built_in();
-        let solid = presets.iter().find(|p| p.name == "Solid Wire").unwrap();
+        let solid = presets.iter().find(|p| p.name == "Matcap").unwrap();
         let wire = presets.iter().find(|p| p.name == "Wireframe").unwrap();
         let mut d = ViewDisplay::default();
         d.settings.active.style = Style::Gooch;
         let original = d.settings;
         d.choose(solid);
-        assert_eq!(d.applied_name(), Some("Solid Wire"));
-        assert_eq!(d.settings.active.style, Style::Solid);
+        assert_eq!(d.applied_name(), Some("Matcap"));
+        assert_eq!(d.settings.active.style, Style::Reflection);
         assert!(!d.modified(&presets));
         d.settings.active.opacity = 50;
         assert!(d.modified(&presets));

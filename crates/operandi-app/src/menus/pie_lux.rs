@@ -17,6 +17,29 @@ impl Operandi {
         s.active.style == Style::Advanced && simple == (preset == Preset::Simple)
     }
 
+    /// The viewport preset named `name` (any case, quotes allowed), built-in
+    /// or the user's.
+    pub(crate) fn viewport_preset_named(&self, name: &str) -> Option<view_display::Preset> {
+        let name = name.trim().trim_matches(['"', '{', '}']);
+        self.view_presets
+            .all()
+            .into_iter()
+            .find(|p| p.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Apply the viewport preset named `name` to this view.
+    pub(crate) fn apply_viewport_preset(&mut self, name: &str) {
+        match self.viewport_preset_named(name) {
+            Some(preset) => {
+                self.set_storm(false);
+                self.stop_cycles_view(self.active_view);
+                self.display.apply(&preset);
+                self.status = format!("Viewport preset: {}", preset.name);
+            }
+            None => self.status = format!("No viewport preset named {}", name.trim()),
+        }
+    }
+
     /// Switch the active meshes to Lux with `preset`.
     pub(crate) fn apply_lux_preset(&mut self, preset: Preset) {
         self.display.set_style(Style::Advanced, false);

@@ -6,14 +6,14 @@
   "icons": "text",
   "controls": [
     {
-      "command": "Shading Wireframe",
+      "command": "Viewport Preset Wireframe",
       "label": "Wire"
     },
     {
       "space": 0
     },
     {
-      "command": "Lux Preset Quality",
+      "command": "Viewport Preset Lux",
       "label": "Lux"
     },
     {
@@ -21,19 +21,19 @@
       "label": "Materials"
     },
     {
-      "command": "Lux Preset Simple",
+      "command": "Viewport Preset Simple",
       "label": "Simple"
     },
     {
-      "command": "Shading Random",
+      "command": "Viewport Preset Random",
       "label": "Random"
     },
     {
-      "command": "Shading Vertex Map",
+      "command": "Viewport Preset Vertex Map",
       "label": "VMap"
     },
     {
-      "command": "Shading Matcap",
+      "command": "Viewport Preset Matcap",
       "label": "Matcap"
     }
   ]
