@@ -13,7 +13,6 @@
 body{margin:0;background:#1b1c1f}
 a{color:#f2a33a}a:hover{color:#ffc06a}
 .grid{background-image:radial-gradient(#34363c 1px,transparent 1px);background-size:20px 20px}
-html.embedded #dc-root > div > div:first-child{display:none}
 select{font:inherit;color:#e4e5e8;background:#22242a;border:1px solid #474a52;border-radius:6px;padding:4px 6px}
 </style>
 </head>
@@ -2621,32 +2620,7 @@ class Component extends DCLogic {
     const out = [];
     kids(tplRoot, [inst.renderVals()], out);
     patch(root, out);
-    report();
   }
-  // Embedded in mesh-stack-mockup.html (?embedded): that page's menu bar
-  // drives this one through postMessage, and this page's toolbar hides.
-  const SEG = { orient: ['Orientation', { h: 'Horizontal', v: 'Vertical', dom: 'Rig default' }], display: ['Nodes', { compact: 'Compact', expanded: 'Expanded' }], sides: ['Sides', { free: 'Free', fixed: 'Fixed' }], dots: ['Dots', { type: 'By type', dir: 'By direction' }], selMode: ['Select', { box: 'Box', lasso: 'Lasso' }] };
-  const TOGGLE = { values: ['showValues', 'toggleValues', false], mini: ['miniOn', 'toggleMini', true], portLinks: ['portLinks', 'togglePortLinks', true] };
-  function report() {
-    if (!inst || window.parent === window) return;
-    const s = inst.state;
-    window.parent.postMessage({ ngState: { orient: s.levelOrient || 'dom', domainOrient: s.domainOrient || 'h', display: s.display, sides: s.free ? 'free' : 'fixed', dots: s.dotMode, selMode: s.selMode, mini: s.miniOn !== false, values: !!s.showValues, portLinks: s.portLinks !== false, safe: s.safeZone || 24, zoom: s.zoom || 1, canUndo: inst._undo.length > 0, canRedo: inst._redo.length > 0 } }, '*');
-  }
-  window.addEventListener('message', (e) => {
-    const m = e.data; if (!m || !m.ng || !inst) return;
-    const v = inst.renderVals(), s = inst.state;
-    if (SEG[m.ng]) {
-      const [label, map] = SEG[m.ng]; const g = v.bar.find((x) => x.label === label);
-      const o = g && g.opts.find((x) => x.label.indexOf(map[m.value]) === 0); if (o) o.click();
-    } else if (TOGGLE[m.ng]) {
-      const [key, fn, dflt] = TOGGLE[m.ng]; const on = s[key] === undefined ? dflt : s[key] !== false;
-      if (on !== m.value) v[fn]();
-    } else if (m.ng === 'safe') v.setSafeZone(m.value);
-    else if (m.ng === 'domainOrient') v.setDomainOrient(m.value);
-    else if (['undo', 'redo', 'arrange', 'zoomReset', 'reset', 'pinSel'].indexOf(m.ng) >= 0 && typeof v[m.ng] === 'function') v[m.ng]();
-    setTimeout(report, 30);
-  });
-  if (/[?&]embedded/.test(location.search)) document.documentElement.classList.add('embedded');
   function schedule() { if (!queued && root) { queued = true; requestAnimationFrame(render); } }
 
   window.addEventListener('DOMContentLoaded', () => {
