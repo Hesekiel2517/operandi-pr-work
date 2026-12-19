@@ -57,7 +57,9 @@ fn a_capped_jet_does_not_skip_a_thin_plate() {
     desc.max_substeps = 1;
     let mut setup = liquid::scene(desc, 13);
     let (at, half) = (0.6, 0.75 * DX);
-    setup.bodies.push(body(PLATE, BodyKind::Static, [at, 0.25, 0.125]));
+    setup
+        .bodies
+        .push(body(PLATE, BodyKind::Static, [at, 0.25, 0.125]));
     setup.colliders.push(collider(
         BodyId(PLATE),
         ColliderShape::Box {
@@ -75,9 +77,10 @@ fn a_capped_jet_does_not_skip_a_thin_plate() {
 /// The mean position of a frame's particles.
 fn centre(f: &FlipFrame) -> Vec3 {
     let n = f.len().max(1) as f32;
-    let sum = f.positions.iter().fold([0.0f32; 3], |s, p| {
-        [s[0] + p[0], s[1] + p[1], s[2] + p[2]]
-    });
+    let sum = f
+        .positions
+        .iter()
+        .fold([0.0f32; 3], |s, p| [s[0] + p[0], s[1] + p[1], s[2] + p[2]]);
     sum.map(|v| v / n)
 }
 
@@ -137,7 +140,12 @@ fn capped_smoke_keeps_its_plume() {
     // The same source gave about as much smoke, and it rose about as far.
     assert!((tb / ta - 1.0).abs() < 0.25, "smoke {ta} free, {tb} capped");
     let top = |f: &SmokeFrame| f.active_max[1] as f32 * f.voxel_size;
-    assert!((top(&a) - top(&b)).abs() < 0.2, "{} and {}", top(&a), top(&b));
+    assert!(
+        (top(&a) - top(&b)).abs() < 0.2,
+        "{} and {}",
+        top(&a),
+        top(&b)
+    );
 }
 
 #[test]
@@ -154,9 +162,8 @@ fn fast_smoke_takes_no_more_steps_than_its_cap() {
 
 #[test]
 fn a_cap_below_the_fewest_steps_is_refused() {
-    let refused = |setup: SimSetup| {
-        matches!(Simulation::new(setup), Err(PhysicsError::InvalidSetup(_)))
-    };
+    let refused =
+        |setup: SimSetup| matches!(Simulation::new(setup), Err(PhysicsError::InvalidSetup(_)));
     let mut wet = liquid::dam();
     (wet.substeps, wet.max_substeps) = (4, 3);
     assert!(refused(liquid::scene(wet.clone(), 2)));
@@ -185,8 +192,7 @@ fn a_description_from_before_the_cap_has_none() {
     assert_eq!(back.max_substeps, MAX_SMOKE_SUBSTEPS);
     let mut capped = chimney();
     capped.max_substeps = 4;
-    let back: SmokeDesc =
-        serde_json::from_value(serde_json::to_value(&capped).unwrap()).unwrap();
+    let back: SmokeDesc = serde_json::from_value(serde_json::to_value(&capped).unwrap()).unwrap();
     assert_eq!(back, capped);
 }
 
