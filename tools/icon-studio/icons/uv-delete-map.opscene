@@ -279,9 +279,9 @@
         "visible": true,
         "transform": {
           "translation": [
-            0.0,
-            0.0,
-            0.0
+            -0.030090559901342205,
+            0.009356580007638093,
+            0.020733979893704114
           ],
           "rotation": [
             0.0,
@@ -289,9 +289,9 @@
             0.0
           ],
           "scale": [
-            1.0,
-            1.0,
-            1.0
+            1.1050861866585993,
+            1.1050861866585993,
+            1.1050861866585993
           ],
           "zxy": false
         },
@@ -1104,7 +1104,7 @@
                 48
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1117,7 +1117,7 @@
                 55
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1130,7 +1130,7 @@
                 52
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1143,7 +1143,7 @@
                 53
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1156,7 +1156,7 @@
                 54
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1169,7 +1169,7 @@
                 55
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1182,7 +1182,7 @@
                 56
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1195,7 +1195,7 @@
                 63
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1208,7 +1208,7 @@
                 60
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1221,7 +1221,7 @@
                 61
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1234,7 +1234,7 @@
                 62
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -1247,7 +1247,7 @@
                 63
               ],
               "uv": null,
-              "material": "Ink",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2394,41 +2394,5 @@
       ],
       "next_id": 19
     }
-  },
-  "material_graphs": {
-    "graphs": [
-      {
-        "name": "Clay",
-        "placed": true,
-        "materialx": "<?xml version=\"1.0\"?>\n<materialx version=\"1.39\">\n  <operandi_surface name=\"surface\" type=\"surfaceshader\">\n    <input name=\"base_color\" type=\"color3\" value=\"0.7758222183174236, 0.8148465722161012, 0.8549926081242338\" />\n    <input name=\"metallic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"roughness\" type=\"color3\" value=\"0.6, 0.6, 0.6\" />\n    <input name=\"diffuse_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_radius\" type=\"color3\" value=\"0.8, 0.8, 0.8\" />\n    <input name=\"subsurface_scale\" type=\"color3\" value=\"0.005, 0.005, 0.005\" />\n    <input name=\"specular_tint\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"anisotropic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"sheen_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"emission_color\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"emission_strength\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"ior\" type=\"color3\" value=\"1.5, 1.5, 1.5\" />\n    <input name=\"specular_ior_level\" type=\"color3\" value=\"0.5, 0.5, 0.5\" />\n    <input name=\"alpha\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"coat_ior\" type=\"color3\" value=\"1.6, 1.6, 1.6\" />\n    <input name=\"shader\" type=\"string\" value=\"{&quot;effect&quot;:&quot;FullShading&quot;,&quot;gl_display&quot;:true,&quot;cast_shadows&quot;:true,&quot;receive_shadows&quot;:true,&quot;visible_to_camera&quot;:true,&quot;visible_to_indirect&quot;:true,&quot;visible_to_reflection&quot;:true,&quot;visible_to_refraction&quot;:true,&quot;alpha_type&quot;:&quot;Opacity&quot;,&quot;alpha_value&quot;:1.0}\" />\n    <input name=\"coat_bump\" type=\"float\" value=\"1\" />\n    <input name=\"thin_walled\" type=\"boolean\" value=\"false\" />\n    <input name=\"glass_principled\" type=\"boolean\" value=\"false\" />\n  </operandi_surface>\n  <surfacematerial name=\"Clay\" type=\"material\">\n    <input name=\"surfaceshader\" type=\"surfaceshader\" nodename=\"surface\" />\n  </surfacematerial>\n</materialx>\n"
-      },
-      {
-        "name": "Ink",
-        "placed": true,
-        "materialx": "<?xml version=\"1.0\"?>\n<materialx version=\"1.39\">\n  <operandi_surface name=\"surface\" type=\"surfaceshader\">\n    <input name=\"base_color\" type=\"color3\" value=\"0.019382360956935723, 0.03433980680868217, 0.05448027644244237\" />\n    <input name=\"metallic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"roughness\" type=\"color3\" value=\"0.7, 0.7, 0.7\" />\n    <input name=\"diffuse_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_radius\" type=\"color3\" value=\"0.8, 0.8, 0.8\" />\n    <input name=\"subsurface_scale\" type=\"color3\" value=\"0.005, 0.005, 0.005\" />\n    <input name=\"specular_tint\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"anisotropic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"sheen_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"emission_color\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"emission_strength\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"ior\" type=\"color3\" value=\"1.5, 1.5, 1.5\" />\n    <input name=\"specular_ior_level\" type=\"color3\" value=\"0.5, 0.5, 0.5\" />\n    <input name=\"alpha\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"coat_ior\" type=\"color3\" value=\"1.6, 1.6, 1.6\" />\n    <input name=\"shader\" type=\"string\" value=\"{&quot;effect&quot;:&quot;FullShading&quot;,&quot;gl_display&quot;:true,&quot;cast_shadows&quot;:true,&quot;receive_shadows&quot;:true,&quot;visible_to_camera&quot;:true,&quot;visible_to_indirect&quot;:true,&quot;visible_to_reflection&quot;:true,&quot;visible_to_refraction&quot;:true,&quot;alpha_type&quot;:&quot;Opacity&quot;,&quot;alpha_value&quot;:1.0}\" />\n    <input name=\"coat_bump\" type=\"float\" value=\"1\" />\n    <input name=\"thin_walled\" type=\"boolean\" value=\"false\" />\n    <input name=\"glass_principled\" type=\"boolean\" value=\"false\" />\n  </operandi_surface>\n  <surfacematerial name=\"Ink\" type=\"material\">\n    <input name=\"surfaceshader\" type=\"surfaceshader\" nodename=\"surface\" />\n  </surfacematerial>\n</materialx>\n"
-      },
-      {
-        "name": "Selected",
-        "placed": true,
-        "materialx": "<?xml version=\"1.0\"?>\n<materialx version=\"1.39\">\n  <operandi_surface name=\"surface\" type=\"surfaceshader\">\n    <input name=\"base_color\" type=\"color3\" value=\"1, 0.6583748172794485, 0.162029375639111\" />\n    <input name=\"metallic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"roughness\" type=\"color3\" value=\"0.5, 0.5, 0.5\" />\n    <input name=\"diffuse_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_radius\" type=\"color3\" value=\"0.8, 0.8, 0.8\" />\n    <input name=\"subsurface_scale\" type=\"color3\" value=\"0.005, 0.005, 0.005\" />\n    <input name=\"specular_tint\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"anisotropic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"sheen_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"emission_color\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"emission_strength\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"ior\" type=\"color3\" value=\"1.5, 1.5, 1.5\" />\n    <input name=\"specular_ior_level\" type=\"color3\" value=\"0.5, 0.5, 0.5\" />\n    <input name=\"alpha\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"coat_ior\" type=\"color3\" value=\"1.6, 1.6, 1.6\" />\n    <input name=\"shader\" type=\"string\" value=\"{&quot;effect&quot;:&quot;FullShading&quot;,&quot;gl_display&quot;:true,&quot;cast_shadows&quot;:true,&quot;receive_shadows&quot;:true,&quot;visible_to_camera&quot;:true,&quot;visible_to_indirect&quot;:true,&quot;visible_to_reflection&quot;:true,&quot;visible_to_refraction&quot;:true,&quot;alpha_type&quot;:&quot;Opacity&quot;,&quot;alpha_value&quot;:1.0}\" />\n    <input name=\"coat_bump\" type=\"float\" value=\"1\" />\n    <input name=\"thin_walled\" type=\"boolean\" value=\"false\" />\n    <input name=\"glass_principled\" type=\"boolean\" value=\"false\" />\n  </operandi_surface>\n  <surfacematerial name=\"Selected\" type=\"material\">\n    <input name=\"surfaceshader\" type=\"surfaceshader\" nodename=\"surface\" />\n  </surfacematerial>\n</materialx>\n"
-      }
-    ],
-    "bindings": [
-      {
-        "item": 4,
-        "material": "Clay",
-        "graph": 0
-      },
-      {
-        "item": 4,
-        "material": "Ink",
-        "graph": 1
-      },
-      {
-        "item": 4,
-        "material": "Selected",
-        "graph": 2
-      }
-    ]
   }
 }

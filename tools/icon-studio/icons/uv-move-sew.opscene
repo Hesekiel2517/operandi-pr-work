@@ -279,9 +279,9 @@
         "visible": true,
         "transform": {
           "translation": [
-            0.0,
-            0.0,
-            0.0
+            0.008340820272174535,
+            -0.044103535272322414,
+            0.03576271500014788
           ],
           "rotation": [
             0.0,
@@ -289,9 +289,9 @@
             0.0
           ],
           "scale": [
-            1.0,
-            1.0,
-            1.0
+            1.094116588758963,
+            1.094116588758963,
+            1.094116588758963
           ],
           "zxy": false
         },
@@ -527,7 +527,7 @@
                 0
               ],
               "uv": null,
-              "material": "New",
+              "material": "Clay",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -541,7 +541,7 @@
                 9
               ],
               "uv": null,
-              "material": "New",
+              "material": "Clay",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -554,7 +554,7 @@
                 5
               ],
               "uv": null,
-              "material": "New",
+              "material": "Clay",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -567,7 +567,7 @@
                 6
               ],
               "uv": null,
-              "material": "New",
+              "material": "Clay",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -580,7 +580,7 @@
                 7
               ],
               "uv": null,
-              "material": "New",
+              "material": "Clay",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -593,7 +593,7 @@
                 8
               ],
               "uv": null,
-              "material": "New",
+              "material": "Clay",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -606,7 +606,7 @@
                 9
               ],
               "uv": null,
-              "material": "New",
+              "material": "Clay",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -620,7 +620,7 @@
                 10
               ],
               "uv": null,
-              "material": "New",
+              "material": "Clay",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -634,7 +634,7 @@
                 19
               ],
               "uv": null,
-              "material": "New",
+              "material": "Clay",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -647,7 +647,7 @@
                 15
               ],
               "uv": null,
-              "material": "New",
+              "material": "Clay",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -660,7 +660,7 @@
                 16
               ],
               "uv": null,
-              "material": "New",
+              "material": "Clay",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -673,7 +673,7 @@
                 17
               ],
               "uv": null,
-              "material": "New",
+              "material": "Clay",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -686,7 +686,7 @@
                 18
               ],
               "uv": null,
-              "material": "New",
+              "material": "Clay",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -699,7 +699,7 @@
                 19
               ],
               "uv": null,
-              "material": "New",
+              "material": "Clay",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -715,7 +715,7 @@
                 20
               ],
               "uv": null,
-              "material": "Selected",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -731,7 +731,7 @@
                 33
               ],
               "uv": null,
-              "material": "Selected",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -744,7 +744,7 @@
                 27
               ],
               "uv": null,
-              "material": "Selected",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -757,7 +757,7 @@
                 28
               ],
               "uv": null,
-              "material": "Selected",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -770,7 +770,7 @@
                 29
               ],
               "uv": null,
-              "material": "Selected",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -783,7 +783,7 @@
                 30
               ],
               "uv": null,
-              "material": "Selected",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -796,7 +796,7 @@
                 31
               ],
               "uv": null,
-              "material": "Selected",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -809,7 +809,7 @@
                 32
               ],
               "uv": null,
-              "material": "Selected",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -822,7 +822,7 @@
                 33
               ],
               "uv": null,
-              "material": "Selected",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -835,7 +835,7 @@
                 34
               ],
               "uv": null,
-              "material": "Selected",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -848,7 +848,7 @@
                 41
               ],
               "uv": null,
-              "material": "Selected",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -861,7 +861,7 @@
                 38
               ],
               "uv": null,
-              "material": "Selected",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -874,7 +874,7 @@
                 39
               ],
               "uv": null,
-              "material": "Selected",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -887,7 +887,7 @@
                 40
               ],
               "uv": null,
-              "material": "Selected",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -900,7 +900,7 @@
                 41
               ],
               "uv": null,
-              "material": "Selected",
+              "material": "Ivory",
               "smooth": false,
               "part": null,
               "material_label": null
@@ -2047,31 +2047,5 @@
       ],
       "next_id": 19
     }
-  },
-  "material_graphs": {
-    "graphs": [
-      {
-        "name": "New",
-        "placed": true,
-        "materialx": "<?xml version=\"1.0\"?>\n<materialx version=\"1.39\">\n  <operandi_surface name=\"surface\" type=\"surfaceshader\">\n    <input name=\"base_color\" type=\"color3\" value=\"0.09305896284668745, 0.45641102318040466, 0.6514056374198242\" />\n    <input name=\"metallic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"roughness\" type=\"color3\" value=\"0.5, 0.5, 0.5\" />\n    <input name=\"diffuse_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_radius\" type=\"color3\" value=\"0.8, 0.8, 0.8\" />\n    <input name=\"subsurface_scale\" type=\"color3\" value=\"0.005, 0.005, 0.005\" />\n    <input name=\"specular_tint\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"anisotropic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"sheen_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"emission_color\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"emission_strength\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"ior\" type=\"color3\" value=\"1.5, 1.5, 1.5\" />\n    <input name=\"specular_ior_level\" type=\"color3\" value=\"0.5, 0.5, 0.5\" />\n    <input name=\"alpha\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"coat_ior\" type=\"color3\" value=\"1.6, 1.6, 1.6\" />\n    <input name=\"shader\" type=\"string\" value=\"{&quot;effect&quot;:&quot;FullShading&quot;,&quot;gl_display&quot;:true,&quot;cast_shadows&quot;:true,&quot;receive_shadows&quot;:true,&quot;visible_to_camera&quot;:true,&quot;visible_to_indirect&quot;:true,&quot;visible_to_reflection&quot;:true,&quot;visible_to_refraction&quot;:true,&quot;alpha_type&quot;:&quot;Opacity&quot;,&quot;alpha_value&quot;:1.0}\" />\n    <input name=\"coat_bump\" type=\"float\" value=\"1\" />\n    <input name=\"thin_walled\" type=\"boolean\" value=\"false\" />\n    <input name=\"glass_principled\" type=\"boolean\" value=\"false\" />\n  </operandi_surface>\n  <surfacematerial name=\"New\" type=\"material\">\n    <input name=\"surfaceshader\" type=\"surfaceshader\" nodename=\"surface\" />\n  </surfacematerial>\n</materialx>\n"
-      },
-      {
-        "name": "Selected",
-        "placed": true,
-        "materialx": "<?xml version=\"1.0\"?>\n<materialx version=\"1.39\">\n  <operandi_surface name=\"surface\" type=\"surfaceshader\">\n    <input name=\"base_color\" type=\"color3\" value=\"1, 0.6583748172794485, 0.162029375639111\" />\n    <input name=\"metallic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"roughness\" type=\"color3\" value=\"0.5, 0.5, 0.5\" />\n    <input name=\"diffuse_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"subsurface_radius\" type=\"color3\" value=\"0.8, 0.8, 0.8\" />\n    <input name=\"subsurface_scale\" type=\"color3\" value=\"0.005, 0.005, 0.005\" />\n    <input name=\"specular_tint\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"anisotropic\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"sheen_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_weight\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"coat_roughness\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"emission_color\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"emission_strength\" type=\"color3\" value=\"0, 0, 0\" />\n    <input name=\"ior\" type=\"color3\" value=\"1.5, 1.5, 1.5\" />\n    <input name=\"specular_ior_level\" type=\"color3\" value=\"0.5, 0.5, 0.5\" />\n    <input name=\"alpha\" type=\"color3\" value=\"1, 1, 1\" />\n    <input name=\"coat_ior\" type=\"color3\" value=\"1.6, 1.6, 1.6\" />\n    <input name=\"shader\" type=\"string\" value=\"{&quot;effect&quot;:&quot;FullShading&quot;,&quot;gl_display&quot;:true,&quot;cast_shadows&quot;:true,&quot;receive_shadows&quot;:true,&quot;visible_to_camera&quot;:true,&quot;visible_to_indirect&quot;:true,&quot;visible_to_reflection&quot;:true,&quot;visible_to_refraction&quot;:true,&quot;alpha_type&quot;:&quot;Opacity&quot;,&quot;alpha_value&quot;:1.0}\" />\n    <input name=\"coat_bump\" type=\"float\" value=\"1\" />\n    <input name=\"thin_walled\" type=\"boolean\" value=\"false\" />\n    <input name=\"glass_principled\" type=\"boolean\" value=\"false\" />\n  </operandi_surface>\n  <surfacematerial name=\"Selected\" type=\"material\">\n    <input name=\"surfaceshader\" type=\"surfaceshader\" nodename=\"surface\" />\n  </surfacematerial>\n</materialx>\n"
-      }
-    ],
-    "bindings": [
-      {
-        "item": 4,
-        "material": "New",
-        "graph": 0
-      },
-      {
-        "item": 4,
-        "material": "Selected",
-        "graph": 1
-      }
-    ]
   }
 }
