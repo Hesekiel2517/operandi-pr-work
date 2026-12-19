@@ -464,6 +464,51 @@ fn none_is_made_in_a_body() {
     assert_eq!(kept.next_id, kept.len() as u64);
 }
 
+/// Liquid that runs at the +X wall and meets a voxel of still liquid
+/// before it: what is made where they meet goes along the liquid's way,
+/// and that ends past the wall for much of it.
+#[test]
+fn what_is_made_on_its_way_past_a_wall_does_what_a_moved_one_does() {
+    let mut running = pool();
+    for (p, v) in running.positions.iter().zip(&mut running.velocities) {
+        *v = [if p[0] < TANK.max[0] - DX { 4.0 } else { 0.0 }, 0.0, 0.0];
+    }
+    let made = |closed: bool| {
+        let domain = WhitewaterDomain {
+            closed_walls: [true, closed, true, true, true, true],
+            ..TANK
+        };
+        let world = WhitewaterWorld::new(domain, GRAVITY);
+        let mut state = WhitewaterFrame::default();
+        let desc = WhitewaterDesc::default();
+        whitewater_step(&desc, &running, &world, DT, 2, &mut state);
+        state
+    };
+    // A closed wall: foam and bubbles stay at it, none is past it.
+    let closed = made(true);
+    let wall = TANK.max[0];
+    let mut held = 0;
+    for ((p, v), kind) in closed
+        .positions
+        .iter()
+        .zip(&closed.velocities)
+        .zip(&closed.kinds)
+    {
+        assert!(p[0] <= wall, "{p:?}");
+        if p[0] == wall {
+            assert_eq!(v[0], 0.0);
+            assert_ne!(*kind, WhitewaterKind::Spray);
+            held += 1;
+        }
+    }
+    assert!(held > 10, "{held} of {}", closed.len());
+    // An open one: those are gone, the others are the same.
+    let open = made(false);
+    assert!(open.positions.iter().all(|p| p[0] < wall));
+    assert_eq!(open.len(), closed.len() - held);
+    assert_eq!(open.next_id, open.len() as u64);
+}
+
 #[test]
 fn no_more_particles_are_made_than_the_most_allowed() {
     let few = WhitewaterDesc {

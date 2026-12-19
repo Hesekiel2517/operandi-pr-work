@@ -439,8 +439,14 @@ impl Around<'_> {
                 if self.world.bodies.is_some_and(|inside| inside(position)) {
                     continue;
                 }
-                let depth = field.depth_at(position);
-                state.push(position, liquid, kind_at(depth), lifetime.max(1.0e-3));
+                // The way along the liquid can end past a wall: there
+                // the particle does what one that moved there does.
+                let kind = kind_at(field.depth_at(position));
+                let (mut position, mut velocity) = (position, liquid);
+                if !self.world.domain.hold(&mut position, &mut velocity, kind) {
+                    continue;
+                }
+                state.push(position, velocity, kind, lifetime.max(1.0e-3));
             }
         }
     }
