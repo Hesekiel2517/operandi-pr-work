@@ -368,22 +368,14 @@ fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, 
         }
     }
     let slug = slug_of(file);
-    // Animate ships with its charcoal edges. Primitive wires remain an opt-in study.
-    let use_wires = job.wires || slug.starts_with("animate-");
+    // Animate and Sculpt ship with charcoal edges. Primitive wires remain an opt-in study.
+    let use_wires = job.wires || slug.starts_with("animate-") || slug.starts_with("sculpt-");
     let wire_folder = job
         .studio
         .as_deref()
         .filter(|path| use_wires && path.ends_with("satin-silver.opscene") && !job.outline)
         .and_then(Path::parent)
         .map(|dir| dir.join("wires").join(&slug))
-        .filter(|dir| dir.is_dir());
-    // Approved inset borders are part of the artwork, independent of optional wires.
-    let border_folder = job
-        .studio
-        .as_deref()
-        .filter(|path| path.ends_with("satin-silver.opscene") && !job.outline)
-        .and_then(Path::parent)
-        .map(|dir| dir.join("borders").join(&slug))
         .filter(|dir| dir.is_dir());
     let mut pictures = Vec::new();
     let contour = main_edges::contour(&slug);
@@ -404,13 +396,11 @@ fn render_icon(studio: &Scene, file: &Path, job: &RenderJob) -> Result<IconSet, 
             for &kind in sets {
                 let mut picture = outlined(&rgba, size * scale, kind);
                 if let Some(folder) = &wire_folder {
-                    wires::apply(folder, &mut picture)?;
-                }
-                if let Some(folder) = &border_folder {
-                    // At 2×, the small scene and the default scene share a pixel size
-                    // but have different margins. Match the mask to the scene.
-                    if variants.contains_key(&size) {
-                        wires::apply(&folder.join(size.to_string()), &mut picture)?;
+                    // A compact scene at 2× can share a pixel size with the default
+                    // scene but have a different margin. Use its own mask if present.
+                    let compact = folder.join(size.to_string());
+                    if variants.contains_key(&size) && compact.is_dir() {
+                        wires::apply(&compact, &mut picture)?;
                     } else {
                         wires::apply(folder, &mut picture)?;
                     }
