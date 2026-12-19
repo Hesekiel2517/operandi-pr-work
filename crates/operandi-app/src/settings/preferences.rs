@@ -545,9 +545,6 @@ impl crate::Operandi {
         if save_status.is_some() {
             status = save_status;
         }
-        if let Some(error) = self.rendered_icon_outline_row(ui) {
-            status = Some(error);
-        }
         let state = &mut self.preferences_ui;
         if let Some(message) = status.as_ref().or(state.color_status.as_ref()) {
             ui.label(message);
@@ -573,37 +570,6 @@ impl crate::Operandi {
         if let Some(folder) = folder {
             self.choose_color_scheme_file(folder, import);
         }
-    }
-
-    /// UIC-113: a dropdown row. Every rendered icon has a dark-outline
-    /// and a light-outline set (icon studio); Automatic follows Panel.
-    /// Returns the error to show when saving the choice failed.
-    fn rendered_icon_outline_row(&mut self, ui: &mut egui::Ui) -> Option<String> {
-        let panel = theme::panel();
-        let choices: Vec<(crate::rendered_icons::OutlineChoice, String)> =
-            crate::rendered_icons::OutlineChoice::ALL
-                .iter()
-                .map(|&c| (c, c.label(panel)))
-                .collect();
-        let choices: Vec<_> = choices.iter().map(|(c, l)| (*c, l.as_str())).collect();
-        let outline_before = self.ui_preferences.rendered_icon_outline;
-        crate::form::rows::choice_d(
-            ui,
-            "Rendered Icon Outline",
-            &mut self.ui_preferences.rendered_icon_outline,
-            &Default::default(),
-            &choices,
-            "Rendered icons come with a dark outline for light colours and a light outline for dark ones. Automatic picks by the Panel colour",
-        );
-        if self.ui_preferences.rendered_icon_outline == outline_before {
-            return None;
-        }
-        crate::rendered_icons::set_choice(self.ui_preferences.rendered_icon_outline);
-        let paths = self.environment.paths();
-        self.ui_preferences
-            .save(&paths.ui_preferences())
-            .err()
-            .map(|error| format!("Could not save the icon outline: {error}"))
     }
 
     /// Use the app's shared native Open/Save sheets (UIC-80, UIC-98).
@@ -1068,9 +1034,6 @@ impl crate::Operandi {
                 note(self.viewport_preferences.save(&paths.viewport_display()));
             }
             Page::Colors => {
-                self.ui_preferences.rendered_icon_outline = Default::default();
-                self.ui_preferences.apply();
-                note(self.ui_preferences.save(&paths.ui_preferences()));
                 theme::set_overrides(&color_theme::Overrides::new());
                 self.preferences_ui.scheme = None;
                 self.preferences_ui.scheme_colors = None;
