@@ -1,3 +1,4 @@
+action-center satin-charcoal
 animate-action-local satin-silver
 animate-action-world satin-silver
 animate-apply-keys satin-silver
@@ -63,6 +64,7 @@ bspline-instance satin-silver
 bspline-replica satin-silver
 bspline-transform satin-silver
 center-all satin-silver
+center-mode satin-charcoal
 center-x satin-silver
 center-y satin-silver
 center-z satin-silver
@@ -106,6 +108,7 @@ deform-twist satin-silver
 diagonal-redirect satin-silver
 dimensions satin-silver
 draw-patch satin-silver
+drop-action satin-charcoal
 dup-array satin-silver
 dup-clone satin-silver
 dup-mirror satin-silver
@@ -118,6 +121,7 @@ edge-zip satin-silver
 edit-topology-pen satin-silver
 element-move satin-silver
 element-push satin-silver
+falloff satin-charcoal
 fix-black-dots satin-silver
 flex satin-silver
 freeze satin-silver
@@ -160,9 +164,12 @@ lasso-partial satin-charcoal
 linear-align satin-silver
 loop-slice satin-silver
 merge-instance satin-silver
+mesh-constraint satin-charcoal
 mesh-paint satin-silver
 mesh-paint-instance satin-silver
 mesh-paint-replica satin-silver
+mode-material satin-charcoal
+mode-part satin-charcoal
 move-tool satin-silver
 paint-airbrush paint-charcoal
 paint-blur paint-charcoal
@@ -184,6 +191,7 @@ pen-instance satin-silver
 pen-replicate satin-silver
 pen-slice satin-silver
 pen-transform satin-silver
+pivot-mode satin-charcoal
 poly-boolean satin-silver
 polygon-slice satin-silver
 preset-browser-folder-tiles satin-silver
@@ -208,6 +216,8 @@ radial-array-transform satin-silver
 radial-sweep satin-silver
 relax-mesh satin-silver
 remesh satin-silver
+render satin-charcoal
+render-preview satin-charcoal
 replica-array satin-silver
 replica-clone satin-silver
 replica-mirror satin-silver
@@ -248,14 +258,17 @@ select-connected satin-silver
 select-coplanar-edges satin-silver
 select-coplanar-tool satin-silver
 select-diagonal satin-silver
+select-edge satin-charcoal
 select-grow satin-silver
 select-invert satin-silver
 select-invert-connected satin-silver
+select-item satin-charcoal
 select-lazy satin-silver
 select-less satin-silver
 select-loop satin-silver
 select-more satin-silver
 select-next-loop satin-silver
+select-polygon satin-charcoal
 select-previous-loop satin-silver
 select-ring satin-silver
 select-sharp satin-silver
@@ -263,6 +276,7 @@ select-shortest-path satin-silver
 select-shrink satin-silver
 select-symmetrical satin-silver
 select-through satin-charcoal
+select-vertex satin-charcoal
 selection-set-assign satin-silver
 selection-set-delete satin-silver
 selection-set-group satin-silver
@@ -292,6 +306,7 @@ shortest-path-mode satin-charcoal
 sketch satin-silver
 slice-dicer satin-silver
 smooth satin-silver
+snapping satin-charcoal
 soft-drag satin-silver
 soft-move satin-silver
 soft-selection satin-silver
@@ -306,11 +321,16 @@ subdivide-options satin-silver
 subdivide-smooth satin-silver
 swirl satin-silver
 symmetrize satin-silver
+symmetry satin-charcoal
 tack-tool satin-silver
+tag-selection-set satin-charcoal
+tag-smoothing-group satin-charcoal
 text satin-silver
+timeline-clock satin-charcoal
 topology-mode satin-silver
 topology-pen satin-silver
 transform-tool satin-silver
 unsubdivide satin-silver
 vertex-slide satin-silver
 vortex satin-silver
+workplane satin-charcoal

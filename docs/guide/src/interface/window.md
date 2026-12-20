@@ -157,8 +157,11 @@ report a problem.
     button per line, which work just as they do in the bar.
 21. **Selection modes**: choose what you click on in the 3D view: points
     (**Vertices**, key **1**), **Edges** (**2**) or **Polygons** (**3**).
-    **Items**, right after **Polygons**, selects whole items, the same as
-    key **5**. The button to the right of **Materials** selects item frames: it shows
+    The dot, line and face on the cube show which part you can select.
+    The plain cube selects whole **Items** (**5**). The tag beside it
+    lets you select by **Material** (circle), **Part** (square),
+    **Smoothing Group** (waves) or **Selection Set** (four dots).
+    The next button selects item frames. It shows
     **Center** or **Pivot**, whichever you used last. Right-click it, hold
     it down or click its **▾** to switch between them. See
     [Centers and Pivots](../modeling/center-pivot.md).

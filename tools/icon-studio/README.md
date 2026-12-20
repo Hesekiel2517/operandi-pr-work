@@ -398,6 +398,17 @@ Keep the smaller scenes under `icons/16/` for the 16 px margin.
 Run `scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/brush-*.opscene`
 to rebuild this set.
 
+### Mode bar
+
+Use the satin-charcoal group for mode bar artwork (UIC-22, UIC-23).
+At 32 px, allow about 28 px for the subject and 0.85 px on each side for
+the studio outline. Check the buttons at 20 px and the
+dropdown entries at 16 px on normal and active buttons. The four component
+modes share a silver cube. Ivory marks a point, an edge or a face. Items
+shows the whole cube. Keep mode-material and mode-part separate from the
+Polygon toolbox tags, and render-preview and mesh-constraint separate
+from the Create primitives.
+
 ### Selection toggles
 
 The four mode bar switches use the satin silver studio. Clay forms the
