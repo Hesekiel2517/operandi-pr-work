@@ -2121,8 +2121,13 @@ pub struct Settings {
     /// CPU, follows the user's choice (`render_device`); false keeps this
     /// render on the CPU whatever the choice.
     pub gpu: bool,
-    /// Clean up the remaining noise with OpenImageDenoise.
+    /// Clean up the remaining noise (the denoiser is the computer's
+    /// Preferences choice, `render_device::denoiser`).
     pub denoise: bool,
+    /// Final Color's Denoise Quality, Guides and Prefilter (CP-32..CP-34)
+    /// as Cycles codes. Only final renders take the scene's; the Preview
+    /// keeps these defaults (Cycles' own, what it always used).
+    pub denoise_options: DenoiseOptions,
     /// The scene's lights. When set they replace the studio sun.
     pub lights: Option<Vec<SceneLight>>,
     /// LP-DM-01: dome lights' even world radiance (`scene_dome`).
@@ -2170,6 +2175,32 @@ pub struct Settings {
     /// CP-21..CP-25: motion blur through the render camera; `None` renders
     /// one instant (motion_samples.rs).
     pub motion: Option<CameraMotion>,
+}
+
+/// Cycles' denoise settings: `DenoiserQuality`, `DenoiserPassMask` bits and
+/// `DenoiserPrefilter` codes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DenoiseOptions {
+    pub quality: u32,
+    pub passes: u32,
+    pub prefilter: u32,
+}
+
+impl Default for DenoiseOptions {
+    fn default() -> Self {
+        Self::from_render(&operandi_core::render_settings::RenderSettings::default())
+    }
+}
+
+impl DenoiseOptions {
+    /// The Final Color output's denoise rows.
+    pub fn from_render(r: &operandi_core::render_settings::RenderSettings) -> Self {
+        Self {
+            quality: r.cycles.denoise_quality.cycles_code(),
+            passes: r.cycles.denoise_guides.cycles_passes(),
+            prefilter: r.cycles.denoise_prefilter.cycles_code(),
+        }
+    }
 }
 
 /// A final render's shutter (the render camera's Motion Blur rows) and the
@@ -2615,6 +2646,7 @@ impl Settings {
             world_lightgroup: None,
             lamps_only: false,
             motion: None,
+            denoise_options: DenoiseOptions::default(),
         }
     }
 
@@ -2682,6 +2714,7 @@ pub fn final_settings(
     settings.samples = r.samples;
     // RI-Q05: the Final Color output's Denoising row.
     settings.denoise = scene.render_denoise();
+    settings.denoise_options = DenoiseOptions::from_render(r);
     settings.adaptive_threshold = r.adaptive_threshold as f32;
     settings.rays = Rays::for_scene(scene);
     // RS-C03: the final render's Time Limit (the Preview has its own).
@@ -3743,6 +3776,21 @@ pub fn available() -> bool {
     cfg!(feature = "cycles")
 }
 
+/// Whether this computer has a card Cycles' OptiX denoiser runs on (CP-42:
+/// the OptiX choice shows only then). Asked once; false without Cycles or
+/// when the library is out of date.
+pub fn has_optix() -> bool {
+    #[cfg(feature = "cycles")]
+    {
+        static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *HAS.get_or_init(|| ffi::check_abi().is_ok() && ffi::has_optix())
+    }
+    #[cfg(not(feature = "cycles"))]
+    {
+        false
+    }
+}
+
 /// Cycles' version, when it's included.
 pub fn cycles_version() -> Option<String> {
     #[cfg(feature = "cycles")]
@@ -4083,7 +4131,9 @@ mod abi {
     /// v41: OcSettings sampling pattern, scrambling distance, minimum
     /// bounces, biased volumes, direct light sampling, transparent glass
     /// (CP-01..CP-17).
-    pub const OC_ABI_VERSION: u32 = 41;
+    /// v42: OcSettings denoiser, denoise_on_gpu and denoise quality,
+    /// passes and prefilter (CP-32..CP-34, CP-42, CP-43).
+    pub const OC_ABI_VERSION: u32 = 42;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4506,6 +4556,33 @@ mod ffi {
         direct_light_sampling: u32,
         transparent_glass: u32,
         transparent_roughness: f32,
+        /// OcSettings.denoiser .. denoise_prefilter (ABI 42).
+        denoising: OcDenoising,
+    }
+
+    /// The last five OcSettings fields, flat in C (five `uint32_t`, so the
+    /// same layout): the computer's denoiser choice (CP-42, CP-43) and
+    /// Final Color's rows (CP-32..CP-34).
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct OcDenoising {
+        denoiser: u32,
+        denoise_on_gpu: u32,
+        denoise_quality: u32,
+        denoise_passes: u32,
+        denoise_prefilter: u32,
+    }
+
+    impl OcDenoising {
+        fn new(o: crate::DenoiseOptions) -> Self {
+            Self {
+                denoiser: crate::render_device::denoiser().ffi_code(),
+                denoise_on_gpu: crate::render_device::denoise_on_gpu() as u32,
+                denoise_quality: o.quality,
+                denoise_passes: o.passes,
+                denoise_prefilter: o.prefilter,
+            }
+        }
     }
 
     /// Collects Cycles' Cryptomatte manifests (`manifest_user` is a
@@ -4737,6 +4814,7 @@ mod ffi {
             error_len: usize,
         ) -> i32;
         fn oc_cycles_version() -> *const c_char;
+        fn oc_has_optix() -> u32;
         fn oc_abi_version() -> u32;
         fn oc_struct_size(which: u32) -> usize;
     }
@@ -4785,6 +4863,12 @@ mod ffi {
             Some(message) => Err(message),
             None => Ok(()),
         }
+    }
+
+    pub fn has_optix() -> bool {
+        // SAFETY: takes nothing and returns a plain integer; the library
+        // lists its devices behind its own lock.
+        unsafe { oc_has_optix() != 0 }
     }
 
     pub fn version() -> String {
@@ -5465,6 +5549,7 @@ mod ffi {
             direct_light_sampling: s.rays.direct_light_sampling,
             transparent_glass: s.rays.transparent_glass.0 as u32,
             transparent_roughness: s.rays.transparent_glass.1,
+            denoising: OcDenoising::new(s.denoise_options),
         }
     }
 
@@ -6130,6 +6215,30 @@ mod tests {
         assert_eq!(rays.for_preview(&r).scrambling_distance, 1.0);
         assert_eq!(rays.min_bounces, (2, 0));
         assert_eq!(rays.transparent_glass, (true, 0.0));
+    }
+
+    /// CP-32..CP-34: final renders take Final Color's denoise rows; the
+    /// Preview's studio settings keep Cycles' defaults.
+    #[test]
+    fn denoise_rows_reach_final_renders_only() {
+        use operandi_core::render_settings::{DenoiseGuides, DenoiseQuality};
+        let mut scene = Scene::default();
+        scene.render.cycles.denoise_quality = DenoiseQuality::Fast;
+        scene.render.cycles.denoise_guides = DenoiseGuides::None;
+        let s = final_settings(&scene, 8, 8, view(), &[]);
+        assert_eq!(
+            (s.denoise_options.quality, s.denoise_options.passes),
+            (3, 0)
+        );
+        let studio = Settings::studio(8, 8, view());
+        assert_eq!(studio.denoise_options, DenoiseOptions::default());
+        assert_eq!(
+            (
+                studio.denoise_options.quality,
+                studio.denoise_options.passes
+            ),
+            (1, 5)
+        );
     }
 
     /// RS-S05: every scene, old ones included, renders with Gaussian

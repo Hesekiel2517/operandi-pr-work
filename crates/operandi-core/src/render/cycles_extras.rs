@@ -90,6 +90,99 @@ impl SamplingPattern {
     }
 }
 
+/// CP-32 Denoise Quality (Open Image Denoise only): Cycles
+/// `DenoiserQuality`, default High (what every render used so far).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DenoiseQuality {
+    #[default]
+    High,
+    Balanced,
+    Fast,
+}
+
+impl DenoiseQuality {
+    pub const ALL: [Self; 3] = [Self::High, Self::Balanced, Self::Fast];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::High => "High",
+            Self::Balanced => "Balanced",
+            Self::Fast => "Fast",
+        }
+    }
+
+    /// Cycles' `DenoiserQuality` code.
+    pub fn cycles_code(self) -> u32 {
+        match self {
+            Self::High => 1,
+            Self::Balanced => 2,
+            Self::Fast => 3,
+        }
+    }
+}
+
+/// CP-33 Denoise Guides: the helper pictures the denoiser reads to tell
+/// noise from detail. Default Albedo + Normal (Cycles' default passes).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DenoiseGuides {
+    None,
+    Albedo,
+    #[default]
+    AlbedoNormal,
+}
+
+impl DenoiseGuides {
+    pub const ALL: [Self; 3] = [Self::None, Self::Albedo, Self::AlbedoNormal];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Albedo => "Albedo",
+            Self::AlbedoNormal => "Albedo + Normal",
+        }
+    }
+
+    /// Cycles' `DenoiserPassMask` bits (albedo 1, normal 4).
+    pub fn cycles_passes(self) -> u32 {
+        match self {
+            Self::None => 0,
+            Self::Albedo => 1,
+            Self::AlbedoNormal => 1 | 4,
+        }
+    }
+}
+
+/// CP-34 Denoise Prefilter (Open Image Denoise only): how noisy guide
+/// pictures are cleaned first. Cycles `DenoiserPrefilter`, default Accurate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DenoisePrefilter {
+    None,
+    Fast,
+    #[default]
+    Accurate,
+}
+
+impl DenoisePrefilter {
+    pub const ALL: [Self; 3] = [Self::None, Self::Fast, Self::Accurate];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Fast => "Fast",
+            Self::Accurate => "Accurate",
+        }
+    }
+
+    /// Cycles' `DenoiserPrefilter` code.
+    pub fn cycles_code(self) -> u32 {
+        match self {
+            Self::None => 1,
+            Self::Fast => 2,
+            Self::Accurate => 3,
+        }
+    }
+}
+
 /// CP-10 Direct Light Sampling: how light reaching a point directly is
 /// sampled (Cycles `DirectLightSamplingType`, same order and codes).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -197,6 +290,12 @@ pub struct CyclesExtras {
     /// than the threshold.
     pub transparent_glass: bool,
     pub transparent_roughness: f64,
+    /// CP-32..CP-34 (Final Color output, under Denoising): final renders
+    /// only; the Preview and the viewport keep their own (Jason
+    /// 2026-12-20: full quality for renders, faster for viewports).
+    pub denoise_quality: DenoiseQuality,
+    pub denoise_guides: DenoiseGuides,
+    pub denoise_prefilter: DenoisePrefilter,
 }
 
 impl Default for CyclesExtras {
@@ -231,6 +330,9 @@ impl Default for CyclesExtras {
             direct_light_sampling: DirectLightSampling::default(),
             transparent_glass: false,
             transparent_roughness: 0.0,
+            denoise_quality: DenoiseQuality::default(),
+            denoise_guides: DenoiseGuides::default(),
+            denoise_prefilter: DenoisePrefilter::default(),
         }
     }
 }
@@ -281,6 +383,17 @@ impl CyclesExtras {
             d.transparent_glass,
         ) || self.scrambling_distance != d.scrambling_distance
             || self.transparent_roughness != d.transparent_roughness
+    }
+
+    /// Whether a denoise row (CP-32..CP-34; native version 168) leaves its
+    /// default.
+    pub fn has_denoise_rows(&self) -> bool {
+        let d = Self::default();
+        (
+            self.denoise_quality,
+            self.denoise_guides,
+            self.denoise_prefilter,
+        ) != (d.denoise_quality, d.denoise_guides, d.denoise_prefilter)
     }
 
     /// The seed Cycles renders `frame` with.
@@ -384,6 +497,11 @@ mod tests {
         assert_eq!(SamplingPattern::TabulatedSobol.cycles_code(true), 1);
         assert_eq!(c.direct_light_sampling.cycles_code(), 0);
         assert_eq!(c.scrambling_distance, 1.0);
+        // CP-32..34: Cycles' own defaults, what every render used so far.
+        assert!(!c.has_denoise_rows());
+        assert_eq!(c.denoise_quality.cycles_code(), 1);
+        assert_eq!(c.denoise_guides.cycles_passes(), 5);
+        assert_eq!(c.denoise_prefilter.cycles_code(), 3);
         let changed = CyclesExtras {
             volume_biased: true,
             ..Default::default()
