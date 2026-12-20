@@ -183,6 +183,8 @@ pub struct SelectionPreferences {
     /// Select Through (Jason, 2026-12-19): with Move, Rotate, Scale or
     /// Transform on, a press on an unselected item or element selects it
     /// and drags it. Off by default; files from before it load it as off.
+    /// Turned on and off by the `Select Through` command only (Jason,
+    /// 2026-12-19: not a Preferences row; a small button comes later).
     pub select_through: bool,
     /// Selection Style: fill and wires, or wires only. Files from before
     /// it load Fill + Wires.
@@ -516,15 +518,6 @@ fn selection_section(
         d.pick_other_meshes,
         "In Vertex, Edge and Polygon modes, a click on another mesh makes it \
          active. Off: clicks pick only the active mesh, through other meshes",
-    );
-    rows::check_d(
-        ui,
-        "Select Through",
-        &mut s.select_through,
-        d.select_through,
-        "With Move, Rotate, Scale or Transform on, a press on an unselected item, \
-         point, edge or polygon selects it and drags it; a press on empty space drags \
-         the tool and keeps the selection",
     );
     rows::check_d(
         ui,

@@ -6,9 +6,9 @@
 
 ## Turning it on
 
-Tick **Select Through** in **Preferences > Input > Selection**, or run
-the **Select Through** command (give it a key in **Edit > Input Map…**). It is
-off until you turn it on, and it stays as you left it.
+Run the **Select Through** command (type it in the command line, or give it
+a key in **Edit > Input Map…**). Running it again turns it off. It is off
+until you turn it on, and it stays as you left it.
 
 ## What a press does
 
