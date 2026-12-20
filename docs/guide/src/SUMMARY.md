@@ -25,6 +25,7 @@
     - [The Diagnostics window](interface/diagnostics.md)
     - [Updates](interface/updates.md)
     - [The Input Map](interface/input-map.md)
+    - [The Form Editor](interface/form-editor.md)
     - [Pie menus](interface/pie-menus.md)
     - [Advanced viewport shading](interface/viewport-shading.md)
     - [Advanced viewport transparency](interface/viewport-transparency.md)
