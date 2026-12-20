@@ -122,7 +122,7 @@ impl Operandi {
                 })
                 .collect();
             let safe = f32::from(self.ui_preferences.arrange_safe_zone);
-            let moves = push_moves(frame, &boxes, safe, self.ui_preferences.rig_vertical);
+            let moves = push_moves(frame, &boxes, safe, self.schematic_vertical());
             let places = moves.iter().map(|(k, _, to)| (k.clone(), *to)).collect();
             self.schematic.pushed.insert(item, moves);
             places

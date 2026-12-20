@@ -525,7 +525,7 @@ impl Operandi {
         let mut b = built.model.boxes.iter().find(|b| b.id.0 == key)?.clone();
         let model = self.stack_frame_model(ui, item, g);
         let bounds = content_bounds(&model, g);
-        let vertical = self.ui_preferences.rig_vertical;
+        let vertical = self.schematic_vertical();
         let corner = b.page_rect().min;
         into_frame(ui, &mut b, String::new(), &mesh_fields(g));
         let (banks, busiest) = frame_banks(&b, vertical);
@@ -541,7 +541,7 @@ impl Operandi {
         };
         let model = self.stack_frame_model(ui, item, g);
         let bounds = content_bounds(&model, g);
-        let vertical = self.ui_preferences.rig_vertical;
+        let vertical = self.schematic_vertical();
         let editing = self.schematic.frame.item == Some(item);
         let title = self.stack_frame_title(item);
         let b = &mut built.model.boxes[i];
