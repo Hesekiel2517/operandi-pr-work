@@ -79,8 +79,8 @@ fn spin_kept(desc: FlipDesc, rate: f32, frames: i32) -> f64 {
     for frame in 2..=frames + 1 {
         world.step(
             &mut particles,
-            &state,
-            &state,
+            (&state, &state),
+            Vec::new(),
             frame,
             &crate::abort::Abort::never(),
         );
@@ -113,8 +113,8 @@ fn sheet_holes(keep: bool, frames: i32) -> (usize, usize) {
     for frame in 2..=frames + 1 {
         world.step(
             &mut particles,
-            &state,
-            &state,
+            (&state, &state),
+            Vec::new(),
             frame,
             &crate::abort::Abort::never(),
         );

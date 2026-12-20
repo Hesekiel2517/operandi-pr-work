@@ -71,9 +71,10 @@ impl Default for Transparency {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Preset {
     Quality,
+    Simple,
     Simplified,
     Topology,
     TopologyIntersection,
@@ -191,6 +192,38 @@ impl Default for Occlusion {
     }
 }
 
+/// Lux's Simple level: colour × (ambient + key × the view lamp), in
+/// percent, and whether it follows the smoothing (Simple was always flat
+/// before the viewport-modes trial, 2026-12-19). The defaults keep that
+/// old look; the Simple preset sets the old Default style's levels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct SimpleLevels {
+    pub ambient: u8,
+    pub key: u8,
+    pub smooth: bool,
+}
+
+impl SimpleLevels {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Default for SimpleLevels {
+    fn default() -> Self {
+        Self {
+            ambient: 72,
+            key: 28,
+            smooth: false,
+        }
+    }
+}
+
+/// The old Default style's ambient and lamp levels, in percent of the
+/// colour (display_shading.rs DEFAULT: 98 and 117 of the 204 grey).
+pub(crate) const SIMPLE_DEFAULT_LOOK: (u8, u8) = (48, 57);
+
 /// Missing Advanced settings in older layouts inherit these defaults.
 /// The nested record carries its own version so it can evolve independently.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,6 +268,8 @@ pub(crate) struct Options {
     pub curvature_display: CurvatureDisplay,
     pub curvature_mode: CurvatureMode,
     pub curvature_intensity: u8,
+    #[serde(skip_serializing_if = "SimpleLevels::is_default")]
+    pub simple: SimpleLevels,
 }
 
 pub(crate) mod saved {
@@ -352,6 +387,7 @@ impl Default for Options {
             curvature_display: CurvatureDisplay::Off,
             curvature_mode: CurvatureMode::Normals,
             curvature_intensity: DEFAULT_CURVATURE_INTENSITY,
+            simple: SimpleLevels::default(),
         }
     }
 }
@@ -386,6 +422,7 @@ impl Options {
 impl Preset {
     pub const CHOICES: &'static [(Self, &'static str)] = &[
         (Self::Quality, "Quality"),
+        (Self::Simple, "Simple"),
         (Self::Simplified, "Simplified Modelling"),
         (Self::Topology, "Topology (AVP)"),
         (Self::TopologyIntersection, "Topology Intersection (AVP)"),
@@ -426,6 +463,20 @@ impl Preset {
                 options.normal_maps = false;
                 options.bump_maps = false;
                 options.curvature_display = CurvatureDisplay::Viewport;
+            }
+            Self::Simple => {
+                // The old Default style's look and speed: flat base light
+                // plus the view lamp, smoothed, image maps on, nothing
+                // costly (viewport-modes trial, 2026-12-19).
+                options.detail = Detail::Simple;
+                options.lighting = Some(Lighting::DefaultViewport);
+                options.normal_maps = false;
+                options.bump_maps = false;
+                options.simple = SimpleLevels {
+                    ambient: SIMPLE_DEFAULT_LOOK.0,
+                    key: SIMPLE_DEFAULT_LOOK.1,
+                    smooth: true,
+                };
             }
             Self::Topology | Self::TopologyIntersection => return,
         }

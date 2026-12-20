@@ -147,6 +147,10 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "reflection",
                 "solid",
                 "cel",
+                "lux",
+                "matcap",
+                "random",
+                "hidden line",
             ]),
             N,
         )])
@@ -169,6 +173,10 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "reflection",
                 "solid",
                 "cel",
+                "lux",
+                "matcap",
+                "random",
+                "hidden line",
             ]),
             N,
         )])
@@ -190,11 +198,26 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "inactive invisible",
                 "inactive same as active",
                 "show weightmaps",
+                "materials",
             ]),
             N,
         )])
         .ui()
         .example("toggle grid"),
+    // Any viewport preset by name, built-in (Lux, Quick, Matcap ...) or
+    // the user's own, so a pie slot or key can hold it (Jason 2026-12-19).
+    action("Viewport Preset", ViewportOptions, "Applies the viewport preset named name: to this view: a built-in (Wireframe, Vertex Map, Matcap, Random, Hidden Line, Lux, Quick) or one you saved.")
+        .operandi()
+        .args(&[arg("name", ArgType::Text, N)])
+        .ui()
+        .example("viewport preset Lux"),
+    // The viewport-modes trial (2026-12-19): the shading pie's Lux and
+    // Simple slots apply a Lux preset and switch the view to Lux.
+    action("Lux Preset", ViewportOptions, "Switches the active meshes to Lux with one of its presets: quality (everything on) or simple (the old Default look, nothing costly).")
+        .operandi()
+        .args(&[arg("preset", ArgType::Choice(&["quality", "simple"]), N)])
+        .ui()
+        .example("lux preset simple"),
     action("Snapping Toggle", Tools, "Toggles snapping.")
         .operandi().ui(),
     // SPEC-BACKGROUND-CONSTRAINT: the reference tool const.bg (registry

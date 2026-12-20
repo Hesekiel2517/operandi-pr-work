@@ -1,6 +1,7 @@
 use super::*;
 use theme::viewport as palette;
 pub(crate) mod action_axis_handle;
+mod auto_select;
 mod base_memo;
 mod center_drag;
 pub(crate) mod center_grip;
@@ -33,6 +34,7 @@ mod pointer_release;
 pub(crate) mod precision_handles;
 pub(crate) mod replica_boxes;
 mod select_click;
+mod select_through;
 pub(crate) mod shift_new_step;
 mod sketch_pen;
 mod stack_ghost;
@@ -62,12 +64,18 @@ use plane_handles::is_plane_handle;
 pub(crate) use view_tool_handles::scale_look_handle;
 #[cfg(test)]
 mod add_loop_gesture_tests;
+#[cfg(test)]
+mod auto_select_tests;
 pub(crate) mod bend_view;
 pub(crate) mod click_start_view;
+#[cfg(test)]
+mod copy_walks_tests;
 pub(crate) mod falloff_screen_view;
 pub(crate) mod falloff_view;
 #[cfg(test)]
 pub(crate) mod handle_tracking_tests;
+#[cfg(test)]
+mod instancer_move_tests;
 #[cfg(test)]
 pub(crate) mod item_outline_tests;
 #[cfg(test)]
@@ -81,6 +89,8 @@ pub(crate) mod press_placement;
 pub(crate) mod radial_align_handles;
 pub(crate) mod right_press_center;
 pub(crate) mod ring_depth;
+#[cfg(test)]
+mod select_through_tests;
 #[cfg(test)]
 mod selection_highlight_tests;
 #[cfg(test)]

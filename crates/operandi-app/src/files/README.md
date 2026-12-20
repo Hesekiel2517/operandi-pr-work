@@ -31,7 +31,8 @@ crash reports.
   `mac_crash_report.rs` pulls the key lines out of a macOS crash report.
 - `system_open.rs`: opens a link or file with the default app. Use it
   rather than `cmd /C start`, which breaks links with `&` on Windows.
-- `update_check.rs` (+ `_ui.rs`): notify-only update check.
+- `update_check.rs` (+ `_ui.rs`): update check and its prompts.
+- `update_install.rs`: Install Updates: download, checksum, unpack, swap on quit.
 - `app_environment.rs`: launch inputs and paths (data folder, dev data).
 - `recent_scenes.rs`, `image_decode.rs`, `resource_write.rs`, `about.rs`.
 

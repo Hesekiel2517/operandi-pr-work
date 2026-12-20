@@ -197,6 +197,21 @@ pub struct EdgeVertex {
     /// Never fades (a subdivided polygon's cage edge, traced in pieces
     /// far shorter than the edge).
     pub always: bool,
+    /// Sharp or open, but one of so many close together that it fades like
+    /// any other stroke (wire_crowd.rs).
+    pub crowded: bool,
+}
+
+/// Whether stroke `e` is one Fade Wireframe on Small Polygons keeps however
+/// short: wider than the plain wire, marked so, on an open border, or
+/// sharper than the fade's angle; unless it stands in a crowd of them.
+pub fn never_fades(e: &EdgeVertex) -> bool {
+    let sharp = crate::gpu::WIRE_FADE_SHARP.to_radians().cos() + SHARP_MARGIN;
+    let [n1, n2] = e.sides.map(glam::Vec3::from);
+    let border = n1.length_squared() < 0.25 || n2.length_squared() < 0.25;
+    e.width != 0.
+        || e.always
+        || (!e.crowded && (border || n1.normalize().dot(n2.normalize()) < sharp))
 }
 
 /// What Fade Wireframe on Small Polygons needs to know about a stroke.
@@ -276,6 +291,7 @@ fn stroke_uses(
             uses,
             sides: feature.sides,
             always: feature.always,
+            crowded: false,
         });
     }
 }
@@ -662,7 +678,8 @@ pub struct WireCluster {
     /// A sphere round the strokes' ends, in the geometry's own space.
     pub centre: [f32; 3],
     pub radius: f32,
-    /// The longest stroke that can fade (0 when none can).
+    /// The longest stroke that can fade (0 when none can); a crowded one
+    /// counts for less, as it fades earlier (gpu.rs `CROWDED_APART`).
     pub longest: f32,
     /// Where the cluster's strokes end in `WireCull::features` (the one
     /// before it says where they start).
@@ -695,7 +712,6 @@ impl WireCull {
         step: usize,
         features: &mut Vec<u32>,
     ) -> WireCluster {
-        let sharp = crate::gpu::WIRE_FADE_SHARP.to_radians().cos() + SHARP_MARGIN;
         let strokes = || cluster.iter().step_by(step);
         let ends = || strokes().flat_map(|e| [glam::Vec3::from(e.a), glam::Vec3::from(e.b)]);
         let (lo, hi) = ends().fold(
@@ -709,15 +725,16 @@ impl WireCull {
         let radius = ends().map(|p| (p - centre).length()).fold(0., f32::max);
         let mut longest = 0f32;
         for (k, e) in strokes().enumerate() {
-            let [n1, n2] = e.sides.map(glam::Vec3::from);
-            let border = n1.length_squared() < 0.25 || n2.length_squared() < 0.25;
-            let feature =
-                e.width != 0. || e.always || border || n1.normalize().dot(n2.normalize()) < sharp;
-            if feature {
+            if never_fades(e) {
                 features.push((c * WIRE_CLUSTER + k) as u32);
             } else {
                 let length = (glam::Vec3::from(e.b) - glam::Vec3::from(e.a)).length();
-                longest = longest.max(length);
+                let apart = if e.crowded {
+                    crate::gpu::CROWDED_APART
+                } else {
+                    1.
+                };
+                longest = longest.max(length * apart);
             }
         }
         WireCluster {
@@ -5483,7 +5500,7 @@ impl Resident {
     pub fn park<'a>(
         &mut self,
         items: impl Iterator<Item = &'a Item>,
-        shown: &BTreeSet<u64>,
+        shown: &operandi_core::fxhash::FxHashSet<u64>,
         room: bool,
     ) -> &BTreeSet<u64> {
         let mut parked = std::mem::take(&mut self.parked);
@@ -5524,7 +5541,7 @@ impl Resident {
     }
 
     /// Forget items no longer drawn, but for the parked ones (`park`).
-    pub fn retain(&mut self, live: &BTreeSet<u64>) {
+    pub fn retain(&mut self, live: &operandi_core::fxhash::FxHashSet<u64>) {
         if !self.parked.is_empty() {
             let parked = std::mem::take(&mut self.parked);
             let users = &mut self.pool_users;
@@ -7293,6 +7310,11 @@ fn build(
         out.highlight_strokes = one_record_per_stroke(&std::mem::take(&mut out.highlight));
         out.highlight_ranges = Vec::new();
     }
+    if per_stroke {
+        crate::graphics::wire_crowd::mark(&mut out.strokes, 1);
+    } else {
+        crate::graphics::wire_crowd::mark(&mut out.edges, STROKE_CORNERS);
+    }
     // A mesh nobody edits keeps no blocks; one being edited keeps each
     // polygon's, counted in records. (The parallel build counted so.)
     if per_stroke && index {
@@ -7766,7 +7788,12 @@ fn write_wire(block: &mut [EdgeVertex], drawn: &[EdgeVertex], per_stroke: bool) 
         return None;
     }
     for (to, from) in block.iter_mut().zip(drawn.iter().step_by(step)) {
-        *to = *from;
+        // (How crowded it stands is the whole mesh's matter: kept until the
+        // next build.)
+        *to = EdgeVertex {
+            crowded: to.crowded,
+            ..*from
+        };
     }
     Some(())
 }
@@ -8318,6 +8345,7 @@ mod tests {
                 uses: 1.,
                 sides: [[0., 0., 1.], [0., 0., 1.]],
                 always,
+                crowded: false,
             }
         };
         // Three and a bit clusters; every 100th stroke never fades.
@@ -8750,13 +8778,17 @@ mod tests {
     fn a_hidden_item_stays_built_while_there_is_room() {
         let item = box_and_moved().0;
         let scene = [item.clone()];
-        let (shown, nobody) = (BTreeSet::from([item.id]), BTreeSet::new());
+        let (shown, nobody) = ([item.id].into_iter().collect(), Default::default());
         let mut resident = Resident::default();
         drawn(&mut resident, &item);
         // Shown: nothing is parked.
         assert!(resident.park(scene.iter(), &shown, true).is_empty());
         // Its eye goes off: parked, and `retain` keeps it.
-        assert_eq!(resident.park(scene.iter(), &nobody, true), &shown);
+        assert!(
+            resident
+                .park(scene.iter(), &nobody, true)
+                .contains(&item.id)
+        );
         resident.retain(&nobody);
         assert!(resident.holds(item.id) && resident.parked(item.id));
         // Shown again: the same geometry, nothing built.
@@ -10224,7 +10256,18 @@ mod tests {
                 .any(|e| e.color == Color32::from_rgb(1, 2, 3))
         );
         assert!(g.fill == fresh.fill, "fill matches a build");
-        assert!(g.edges == fresh.edges, "wire matches a build");
+        // (An edit keeps how crowded the strokes were; wire_crowd.rs.)
+        let plain = |edges: &[EdgeVertex]| -> Vec<EdgeVertex> {
+            let uncrowded = |e: &EdgeVertex| EdgeVertex {
+                crowded: false,
+                ..*e
+            };
+            edges.iter().map(uncrowded).collect()
+        };
+        assert!(
+            plain(&g.edges) == plain(&fresh.edges),
+            "wire matches a build"
+        );
         assert!(g.highlight == fresh.highlight, "highlight matches a build");
     }
 

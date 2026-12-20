@@ -37,6 +37,7 @@ pub(crate) mod camera_view_menu;
 pub(crate) mod camera_view_menu_tests;
 #[cfg(test)]
 pub(crate) mod camera_view_settle_tests;
+pub(crate) mod copy_walks;
 pub(crate) mod cursor_wrap;
 pub(crate) mod curve_edges;
 #[cfg(test)]
@@ -70,6 +71,7 @@ pub(crate) mod picking;
 pub(crate) mod placement_snap_tests;
 #[cfg(test)]
 pub(crate) mod plane_handles_tests;
+pub(crate) mod preset_pie_menu;
 #[cfg(test)]
 pub(crate) mod ring_depth_tests;
 #[cfg(test)]

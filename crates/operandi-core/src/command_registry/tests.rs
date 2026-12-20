@@ -103,8 +103,10 @@ fn map_names() -> BTreeSet<String> {
 /// transform.reset and transform.freeze are named by the admitted spec
 /// freeze-transforms-2026-11-14 (section 8); layout.restore by
 /// layouts-2026-11-16 (LAY-30); the history commands by
-/// ui-architecture-2026-11-16 (CMD-40, HIS-11, HIS-22, HIS-50).
+/// ui-architecture-2026-11-16 (CMD-40, HIS-11, HIS-22, HIS-50);
+/// componentMode.autoSelect by selection-mode-buttons-2026-12-20 (SMB-40).
 const RECORDED: &[&str] = &[
+    "componentMode.autoSelect",
     "transform.reset",
     "transform.freeze",
     "layout.restore",
@@ -278,7 +280,8 @@ fn headless_entries_carry_their_arguments() {
     // operandi.uv.straighten (Straighten UV edges).
     // operandi.nodes.addToPage / removeFromPage (material board pages, #1398).
     // deformer.stash (node graph 4.5, the Stash step).
-    assert_eq!(crate::command_exec::specs().count(), 642);
+    // operandi.meshStack.place / unplug (node graph 4.6, stack graph layout).
+    assert_eq!(crate::command_exec::specs().count(), 644);
 }
 
 #[test]

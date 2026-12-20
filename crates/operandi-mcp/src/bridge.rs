@@ -328,7 +328,7 @@ impl Bridge {
                 json!({"type": "object", "properties": {
                     "view": {"enum": VIEW_NAMES, "description": "camera = look through a camera (the camera argument, else the active camera, else the newest)."},
                     "camera": {"type": "integer", "description": "Camera item id to look through (implies view camera). A light item id looks through that light instead (Light view; navigating then moves the light)."},
-                    "shading": {"enum": SHADING_STYLES, "description": "Shading style of the view's active meshes: wireframe (edges only), solid (flat unlit), vertex_map, shaded (lit), texture (material colour unlit), default (shaded plus image maps; new views start here), advanced (default plus shadows), gooch, cel, matcap (the view's matcap; its old name reflection works too). The Display menu's names (\"Vertex Map\", \"Gooch Tone Shading\") are accepted too."},
+                    "shading": {"enum": SHADING_STYLES, "description": "Shading style of the view's active meshes: wireframe (edges only), solid (flat unlit), vertex_map, shaded (lit), texture (material colour unlit), default (shaded plus image maps; new views start here), lux (the full viewport engine; its old name advanced works too), gooch, cel, matcap (the view's matcap; its old name reflection works too), random (each mesh its own colour), hidden line (a wireframe you can't see through). The Display menu's names (\"Vertex Map\", \"Gooch Tone Shading\") are accepted too."},
                     "viewport": {"type": "integer", "minimum": 0, "description": "Which viewport, by index in the layout (0 = first; the answer's viewports gives the count). Default the active viewport."}
                 }, "additionalProperties": false}),
             ),
@@ -1065,17 +1065,19 @@ pub const VIEW_NAMES: [&str; 9] = [
 
 /// Shading styles `view_set shading` names, in the Display menu's order (the
 /// app's `view_display::Style::ALL`; a test there keeps the two alike).
-pub const SHADING_STYLES: [&str; 10] = [
+pub const SHADING_STYLES: [&str; 12] = [
     "wireframe",
     "solid",
     "vertex_map",
     "shaded",
     "texture",
     "default",
-    "advanced",
+    "lux",
     "gooch",
     "cel",
     "matcap",
+    "random",
+    "hidden line",
 ];
 
 /// Side panels `panel_show` names (the app's panel registry; a test there

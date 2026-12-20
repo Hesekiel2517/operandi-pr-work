@@ -135,6 +135,15 @@ impl Stepper {
         self.solver.compute_path()
     }
 
+    /// The steps the next frame takes from where the stepper is now: each
+    /// smoke domain's, then each liquid's.
+    #[cfg(test)]
+    pub fn next_steps(&self) -> (Vec<u32>, Vec<u32>) {
+        let smokes = (self.smokes.as_ref()).map_or_else(Vec::new, |w| w.steps(&self.smoke_state));
+        let flips = (self.flips.as_ref()).map_or_else(Vec::new, |w| w.steps(&self.flip_state));
+        (smokes, flips)
+    }
+
     /// Whether a frame's step has a loop that can be told to give up: a
     /// world stepped after the solver.
     fn can_give_up(&self) -> bool {
@@ -182,10 +191,10 @@ impl Stepper {
         // First: it may push the bodies, and the others meet them where
         // they end up.
         self.step_mpms(&mut solved, before, frame, abort);
+        self.step_flips(&mut solved, before, frame, abort);
         self.step_particles(setup, &mut solved, before, frame, abort);
         self.step_cloths(&mut solved, before, frame, abort);
         self.step_smokes(&mut solved, before, frame, abort);
-        self.step_flips(&mut solved, before, frame, abort);
         Ok((!abort.gave_up()).then_some(solved))
     }
 
@@ -327,7 +336,8 @@ impl Stepper {
     }
 
     /// Steps the liquid into `frame` against the bodies of the frame before
-    /// and of `solved`, and puts it in `solved`.
+    /// and of `solved`, and puts it in `solved`, with the bodies where the
+    /// liquid pushed them.
     fn step_flips(
         &mut self,
         solved: &mut SolvedFrame,
@@ -342,9 +352,24 @@ impl Stepper {
             return;
         }
         let before = before.map_or(&solved.state, |b| &b.state);
-        world.step(&mut self.flip_state, before, &solved.state, frame, abort);
+        let movers = if world.pushes_bodies() {
+            self.solver.movers()
+        } else {
+            Vec::new()
+        };
+        let pushes = world.step(
+            &mut self.flip_state,
+            (before, &solved.state),
+            movers,
+            frame,
+            abort,
+        );
         if abort.gave_up() {
             return;
+        }
+        if !pushes.is_empty() {
+            self.solver.push(&pushes);
+            solved.state.bodies = self.solver.current(frame).state.bodies;
         }
         solved.state.flips = self.flip_state.clone();
     }

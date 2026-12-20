@@ -132,6 +132,9 @@ impl Operandi {
             self.empty_expand_double_click(pos, r, modifiers, press_time, double_click_delay)
         {
             kind
+        } else if let Some(kind) = self.auto_select_press(pos, r, modifiers) {
+            // SMB-42: Auto Select switched the mode and picked the element.
+            kind
         } else if let Some(kind) =
             self.polygon_connected_double_click(pos, r, modifiers, press_time, double_click_delay)
         {
@@ -235,6 +238,10 @@ impl Operandi {
         } else if l.tool.is_smooth_shift() && !l.applied {
             self.run(Command::Preview(l.params));
             input::GestureKind::Blocked
+        } else if let Some(kind) = self.select_through_press(&l, press, continues, screen_rule) {
+            // Select Through: a press on something unselected selects it
+            // and drags it (`select_through.rs`).
+            kind
         } else if modifiers.ctrl && modifiers.shift && !modifiers.alt && l.tool.transforms_items() {
             self.copy_drag_press(&l, press, screen_rule)
         } else {
@@ -571,7 +578,7 @@ impl Operandi {
     }
 
     /// A press off the handles with a transform tool live.
-    fn live_transform_press(
+    pub(super) fn live_transform_press(
         &mut self,
         l: &operandi_core::Live,
         press: Press,
