@@ -1492,7 +1492,8 @@ mod tests {
         crate::theme::install(&ctx);
         let mut app = Operandi::empty();
         app.viewport_gpu = Some(crate::gpu::ViewportGpu::new(gpu));
-        app.camera.view = View::Top;
+        // The live picture is Perspective only: look down at the Top backdrop.
+        app.camera.pitch = 1.3;
         app.camera.distance = 6.;
         app.display.settings.drawing.grid = false;
         app.display.settings.drawing.grid_axes = false;
@@ -1509,49 +1510,50 @@ mod tests {
             "{}",
             app.status
         );
-        let size = vec2(400., 300.);
+        let size = vec2(800., 600.);
         enable_test_view(&mut app);
         draw(&mut app, &ctx, size, vec![]);
         let view = app.active_view;
         let ([w, h], plain) = app.viewport_gpu.as_ref().unwrap().read_view(view).unwrap();
-        let at = |bytes: &[u8], x: u32, y: u32| bytes.as_chunks::<4>().0[(y * w + x) as usize];
-        let (y, left, right) = (h / 2, w / 4, w * 3 / 4);
-        assert!(at(&plain, left, y)[0] > 200, "the backdrop fills the view");
-        // Storm's picture: a mesh near the camera on the left half, its
-        // empty background (no distance) on the right.
+        let centre = |bytes: &[u8]| bytes.as_chunks::<4>().0[((h / 2) * w + w / 2) as usize];
+        assert!(
+            centre(&plain)[0] > 200,
+            "the backdrop is in the middle of the view"
+        );
+        // Storm's picture, all one thing: a mesh near the camera, or its
+        // empty background (no distance).
         const MESH: [u8; 4] = [0, 0, 255, 255];
         const EMPTY: [u8; 4] = [90, 90, 90, 255];
-        let mut rgba = Vec::new();
-        let mut depth = Vec::new();
-        for _ in 0..h {
-            for x in 0..w {
-                let mesh = x < w / 2;
-                rgba.extend(if mesh { MESH } else { EMPTY });
-                let z: f32 = if mesh { 1. } else { f32::INFINITY };
-                depth.extend(z.to_le_bytes());
-            }
-        }
-        let cycles = app.storm_views.cycles.as_mut().unwrap();
-        cycles.picture = Some(ViewportPicture {
-            key: 1,
-            pixel_size: 1,
-            hide_overlays: false,
-            width: w,
-            height: h,
-            rgba: Arc::new(rgba),
-            depth: Some(Arc::new(depth)),
-            perspective: false,
-            near_or_range: 100.,
-        });
-        draw(&mut app, &ctx, size, vec![]);
-        let (_, bytes) = app.viewport_gpu.as_ref().unwrap().read_view(view).unwrap();
+        let mut storm_shows = |colour: [u8; 4], z: f32, key: u64| {
+            let pixels = (w * h) as usize;
+            let rgba = colour.repeat(pixels);
+            let depth = z.to_le_bytes().repeat(pixels);
+            let cycles = app.storm_views.cycles.as_mut().unwrap();
+            cycles.picture = Some(ViewportPicture {
+                key,
+                pixel_size: 1,
+                hide_overlays: false,
+                width: w,
+                height: h,
+                rgba: Arc::new(rgba),
+                depth: Some(Arc::new(depth)),
+                perspective: false,
+                near_or_range: 100.,
+            });
+            // At this pose and full size: Operandi's overlays draw with it
+            // (otherwise the view shows only the picture).
+            cycles.picture_current = true;
+            draw(&mut app, &ctx, size, vec![]);
+            let (_, bytes) = app.viewport_gpu.as_ref().unwrap().read_view(view).unwrap();
+            centre(&bytes)
+        };
         assert_eq!(
-            at(&bytes, left, y),
+            storm_shows(MESH, 1., 1),
             MESH,
             "Storm's mesh covers the backdrop"
         );
         assert_ne!(
-            at(&bytes, right, y),
+            storm_shows(EMPTY, f32::INFINITY, 2),
             EMPTY,
             "the backdrop shows over the background"
         );
