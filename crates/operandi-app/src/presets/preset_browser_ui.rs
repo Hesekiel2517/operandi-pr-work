@@ -909,14 +909,11 @@ impl Operandi {
     /// (PB-106). The size is read each frame, so the footer slider resizes
     /// the tiles live while it's dragged.
     fn thumbnail_grid(&mut self, ui: &mut Ui, entries: &[Entry], wants: &mut Wants) {
-        let size = self.preset_browser.thumb_size;
         let cell = self.tile_cell();
-        let horizontal = self.preset_browser.view == ViewMode::Horizontal;
         let columns = self.grid_columns(ui.available_width());
         self.preset_browser.grid_columns = columns;
         let rows = entries.len().div_ceil(columns);
         let cycles = operandi_cycles::available();
-        let accent = theme::chrome::active();
         egui::ScrollArea::vertical()
             .id_salt("preset-browser-grid")
             .auto_shrink([false, false])
@@ -930,162 +927,186 @@ impl Operandi {
                             };
                             let (rect, response) =
                                 ui.allocate_exact_size(cell, Sense::click_and_drag());
-                            let highlighted =
-                                self.preset_browser.highlight.as_ref() == Some(&entry.path);
-                            // Where the picture, the name and the kind go.
-                            let (picture, name_rect, kind_rect, align) = if horizontal {
-                                let picture = Rect::from_min_size(
-                                    pos2(rect.left() + 4., rect.top() + 4.),
-                                    vec2(size, size),
-                                );
-                                let text_left = picture.right() + 6.;
-                                let mid = picture.center().y;
-                                (
-                                    picture,
-                                    Rect::from_min_max(
-                                        pos2(text_left, mid - TILE_NAME),
-                                        pos2(rect.right() - 4., mid),
-                                    ),
-                                    Rect::from_min_max(
-                                        pos2(text_left, mid + 1.),
-                                        pos2(rect.right() - 4., mid + 1. + TILE_KIND),
-                                    ),
-                                    false,
-                                )
-                            } else {
-                                let name_rect = Rect::from_min_max(
-                                    pos2(rect.left() + 2., rect.top() + 3.),
-                                    pos2(rect.right() - 2., rect.top() + 3. + TILE_NAME),
-                                );
-                                let picture = Rect::from_center_size(
-                                    pos2(rect.center().x, name_rect.bottom() + 1. + size / 2.),
-                                    vec2(size, size),
-                                );
-                                let kind_rect = Rect::from_min_max(
-                                    pos2(rect.left() + 2., picture.bottom() + 1.),
-                                    pos2(rect.right() - 2., picture.bottom() + 1. + TILE_KIND),
-                                );
-                                (picture, name_rect, kind_rect, true)
-                            };
-                            if highlighted {
-                                ui.painter().rect_filled(
-                                    rect.shrink(1.),
-                                    3.,
-                                    ui.visuals().selection.bg_fill.gamma_multiply(0.5),
-                                );
-                            }
-                            let job = crate::preset_browser::PresetBrowser::thumb_job(entry);
-                            // MC-12: greyed tiles keep Modo's own picture
-                            // (MC-31), dimmed (UIC-117).
-                            let greyed = !entry.kind.usable();
-                            match self.preset_browser.thumbs.get(&job) {
-                                Some(texture) => {
-                                    let t = texture.size_vec2();
-                                    let fit = (size / t.x.max(t.y)).min(1e6);
-                                    let shown = Rect::from_center_size(picture.center(), t * fit);
-                                    ui.painter().image(
-                                        texture.id(),
-                                        shown,
-                                        Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
-                                        if greyed {
-                                            Color32::from_gray(255).gamma_multiply(0.35)
-                                        } else {
-                                            Color32::WHITE
-                                        },
-                                    );
-                                }
-                                None => {
-                                    ui.painter().rect_filled(
-                                        picture.shrink(size * 0.12),
-                                        6.,
-                                        ui.visuals().faint_bg_color,
-                                    );
-                                    ui.painter().text(
-                                        picture.center(),
-                                        Align2::CENTER_CENTER,
-                                        letter(entry.kind),
-                                        FontId::proportional((size * 0.3).max(12.)),
-                                        ui.visuals().weak_text_color(),
-                                    );
-                                }
-                            }
-                            // A34: thumbnail request and download state.
-                            self.online_tile_badge(ui, entry, picture);
-                            // MC-10: Modo scenes come in as geometry only.
-                            if entry.is_modo_scene() {
-                                ui.painter().text(
-                                    picture.left_bottom() + vec2(3., -3.),
-                                    Align2::LEFT_BOTTOM,
-                                    "geometry only",
-                                    FontId::proportional(9.),
-                                    ui.visuals().weak_text_color(),
-                                );
-                            }
-                            // LXP-05: a "partial" badge where the look
-                            // depends mainly on dropped layers; LXP-02: an
-                            // info dot when anything was dropped or
-                            // approximated, which shows the note.
-                            if let Some(info) = self.lxp_info(entry) {
-                                if info.partial {
-                                    ui.painter().text(
-                                        picture.left_bottom() + vec2(3., -3.),
-                                        Align2::LEFT_BOTTOM,
-                                        "partial",
-                                        FontId::proportional(9.),
-                                        ui.visuals().warn_fg_color,
-                                    );
-                                }
-                                if info.changed_look {
-                                    let dot = Rect::from_center_size(
-                                        picture.right_top() + vec2(-7., 7.),
-                                        vec2(12., 12.),
-                                    );
-                                    let hit = ui
-                                        .interact(
-                                            dot,
-                                            ui.id().with(("lxp-note", &entry.path)),
-                                            Sense::click(),
-                                        )
-                                        .on_hover_text(info.notes.join("\n"));
-                                    ui.painter().circle_filled(
-                                        dot.center(),
-                                        if hit.hovered() { 4.5 } else { 3.5 },
-                                        accent,
-                                    );
-                                    if hit.clicked() {
-                                        self.status =
-                                            format!("{}: {}", entry.name, info.notes.join(" · "));
-                                    }
-                                }
-                            }
-                            let name_color = if highlighted {
-                                accent
-                            } else if greyed {
-                                ui.visuals().weak_text_color()
-                            } else {
-                                ui.visuals().text_color()
-                            };
-                            tile_text(ui, &entry.name, 11., name_color, name_rect, align);
-                            tile_text(
-                                ui,
-                                &entry.kind_label(),
-                                10.,
-                                ui.visuals().weak_text_color(),
-                                kind_rect,
-                                align,
-                            );
-                            // The tip is made only while hovered (a matcap's
-                            // reads its sidecar file).
-                            let response = if response.hovered() {
-                                response.on_hover_text(self.entry_tip(entry))
-                            } else {
-                                response
-                            };
-                            self.entry_response(&response, entry, wants, cycles);
+                            self.entry_tile(ui, rect, response, entry, wants, cycles);
                         }
                     });
                 }
             });
+    }
+
+    /// Where a tile's picture, name and kind go inside `rect`, and whether
+    /// its text is centred: Vertical stacks them, Horizontal puts the
+    /// picture on the left with the text beside it.
+    fn tile_rects(&self, rect: Rect) -> (Rect, Rect, Rect, bool) {
+        let size = self.preset_browser.thumb_size;
+        if self.preset_browser.view == ViewMode::Horizontal {
+            let picture =
+                Rect::from_min_size(pos2(rect.left() + 4., rect.top() + 4.), vec2(size, size));
+            let text_left = picture.right() + 6.;
+            let mid = picture.center().y;
+            (
+                picture,
+                Rect::from_min_max(
+                    pos2(text_left, mid - TILE_NAME),
+                    pos2(rect.right() - 4., mid),
+                ),
+                Rect::from_min_max(
+                    pos2(text_left, mid + 1.),
+                    pos2(rect.right() - 4., mid + 1. + TILE_KIND),
+                ),
+                false,
+            )
+        } else {
+            let name_rect = Rect::from_min_max(
+                pos2(rect.left() + 2., rect.top() + 3.),
+                pos2(rect.right() - 2., rect.top() + 3. + TILE_NAME),
+            );
+            let picture = Rect::from_center_size(
+                pos2(rect.center().x, name_rect.bottom() + 1. + size / 2.),
+                vec2(size, size),
+            );
+            let kind_rect = Rect::from_min_max(
+                pos2(rect.left() + 2., picture.bottom() + 1.),
+                pos2(rect.right() - 2., picture.bottom() + 1. + TILE_KIND),
+            );
+            (picture, name_rect, kind_rect, true)
+        }
+    }
+
+    /// One entry's tile in `rect`: highlight, picture, badges, name and
+    /// kind, then its clicks, drags and menu.
+    fn entry_tile(
+        &mut self,
+        ui: &mut Ui,
+        rect: Rect,
+        response: Response,
+        entry: &Entry,
+        wants: &mut Wants,
+        cycles: bool,
+    ) {
+        let accent = theme::chrome::active();
+        let highlighted = self.preset_browser.highlight.as_ref() == Some(&entry.path);
+        let (picture, name_rect, kind_rect, align) = self.tile_rects(rect);
+        if highlighted {
+            ui.painter().rect_filled(
+                rect.shrink(1.),
+                3.,
+                ui.visuals().selection.bg_fill.gamma_multiply(0.5),
+            );
+        }
+        // MC-12: greyed tiles keep Modo's own picture (MC-31), dimmed
+        // (UIC-117).
+        let greyed = !entry.kind.usable();
+        self.tile_picture(ui, entry, picture, greyed);
+        // A34: thumbnail request and download state.
+        self.online_tile_badge(ui, entry, picture);
+        self.tile_badges(ui, entry, picture);
+        let name_color = if highlighted {
+            accent
+        } else if greyed {
+            ui.visuals().weak_text_color()
+        } else {
+            ui.visuals().text_color()
+        };
+        tile_text(ui, &entry.name, 11., name_color, name_rect, align);
+        tile_text(
+            ui,
+            &entry.kind_label(),
+            10.,
+            ui.visuals().weak_text_color(),
+            kind_rect,
+            align,
+        );
+        // The tip is made only while hovered (a matcap's reads its sidecar
+        // file).
+        let response = if response.hovered() {
+            response.on_hover_text(self.entry_tip(entry))
+        } else {
+            response
+        };
+        self.entry_response(&response, entry, wants, cycles);
+    }
+
+    /// A tile's picture: its thumbnail fitted into `picture`, or the kind's
+    /// letter on a soft square until the thumbnail is ready.
+    fn tile_picture(&mut self, ui: &Ui, entry: &Entry, picture: Rect, greyed: bool) {
+        let size = self.preset_browser.thumb_size;
+        let job = crate::preset_browser::PresetBrowser::thumb_job(entry);
+        match self.preset_browser.thumbs.get(&job) {
+            Some(texture) => {
+                let t = texture.size_vec2();
+                let fit = (size / t.x.max(t.y)).min(1e6);
+                let shown = Rect::from_center_size(picture.center(), t * fit);
+                ui.painter().image(
+                    texture.id(),
+                    shown,
+                    Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+                    if greyed {
+                        Color32::from_gray(255).gamma_multiply(0.35)
+                    } else {
+                        Color32::WHITE
+                    },
+                );
+            }
+            None => {
+                ui.painter().rect_filled(
+                    picture.shrink(size * 0.12),
+                    6.,
+                    ui.visuals().faint_bg_color,
+                );
+                ui.painter().text(
+                    picture.center(),
+                    Align2::CENTER_CENTER,
+                    letter(entry.kind),
+                    FontId::proportional((size * 0.3).max(12.)),
+                    ui.visuals().weak_text_color(),
+                );
+            }
+        }
+    }
+
+    /// The notes drawn over a tile's picture: "geometry only" (MC-10),
+    /// "partial" (LXP-05) and the info dot (LXP-02).
+    fn tile_badges(&mut self, ui: &Ui, entry: &Entry, picture: Rect) {
+        // MC-10: Modo scenes come in as geometry only.
+        if entry.is_modo_scene() {
+            ui.painter().text(
+                picture.left_bottom() + vec2(3., -3.),
+                Align2::LEFT_BOTTOM,
+                "geometry only",
+                FontId::proportional(9.),
+                ui.visuals().weak_text_color(),
+            );
+        }
+        // LXP-05: a "partial" badge where the look depends mainly on
+        // dropped layers; LXP-02: an info dot when anything was dropped or
+        // approximated, which shows the note.
+        let Some(info) = self.lxp_info(entry) else {
+            return;
+        };
+        if info.partial {
+            ui.painter().text(
+                picture.left_bottom() + vec2(3., -3.),
+                Align2::LEFT_BOTTOM,
+                "partial",
+                FontId::proportional(9.),
+                ui.visuals().warn_fg_color,
+            );
+        }
+        if info.changed_look {
+            let dot = Rect::from_center_size(picture.right_top() + vec2(-7., 7.), vec2(12., 12.));
+            let hit = ui
+                .interact(dot, ui.id().with(("lxp-note", &entry.path)), Sense::click())
+                .on_hover_text(info.notes.join("\n"));
+            ui.painter().circle_filled(
+                dot.center(),
+                if hit.hovered() { 4.5 } else { 3.5 },
+                theme::chrome::active(),
+            );
+            if hit.clicked() {
+                self.status = format!("{}: {}", entry.name, info.notes.join(" · "));
+            }
+        }
     }
 
     /// Clicks, double-clicks, drags and the menu on one entry.
