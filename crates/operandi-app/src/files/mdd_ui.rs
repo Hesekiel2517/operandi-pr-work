@@ -142,7 +142,10 @@ impl Operandi {
         if let Some(refusal) = self.mcp_refusal("command_run", &Value::Null) {
             return Err(refusal);
         }
-        let (folder, _) = split(&self.open_dialog_default());
+        // MDD caches belong in the project's cache folder.
+        let folder = self
+            .project_folder(crate::project_files::CACHE)
+            .unwrap_or_else(|| split(&self.open_dialog_default()).0);
         let name = matches!(action, Action::Export { .. }).then(|| "deformation.mdd".into());
         if !self.choose(
             Choose::MddFile {

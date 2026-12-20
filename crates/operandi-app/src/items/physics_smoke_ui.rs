@@ -50,7 +50,10 @@ impl Operandi {
         {
             self.choose(
                 crate::file_chooser::Choose::Folder {
-                    folder: Default::default(),
+                    // The project's cache folder, else the panel's own.
+                    folder: self
+                        .project_folder(crate::project_files::CACHE)
+                        .unwrap_or_default(),
                     title: "Choose the folder for the .vdb files",
                 },
                 crate::file_chooser::Purpose::SmokeExport(item.id),

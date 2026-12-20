@@ -47,6 +47,19 @@ pub fn for_each_path_mut(scene: &mut Scene, mut f: impl FnMut(PathRole, &mut Str
         if let Some(reference) = &mut item.reference {
             f(PathRole::Input, &mut reference.file);
         }
+        // A VDB Volume's .vdb and a Gaussian Splats item's .ply.
+        if let Some(volume) = &mut item.volume {
+            f(PathRole::Input, &mut volume.file);
+        }
+        if let Some(splats) = &mut item.splats {
+            f(PathRole::Input, &mut splats.file);
+        }
+        // An MDD Playback row's cache file (meshop_mdd.rs).
+        for op in item.mesh_stack.iter_mut().flat_map(|s| s.ops.iter_mut()) {
+            if let Some(file) = crate::meshop_mdd::cache_file_mut(op) {
+                f(PathRole::Input, file);
+            }
+        }
     }
     for output in scene.shader_tree.outputs.values_mut() {
         f(PathRole::Output, &mut output.filename);
@@ -78,6 +91,17 @@ fn for_each_path(scene: &Scene, mut f: impl FnMut(PathRole, &str)) {
         }
         if let Some(reference) = &item.reference {
             f(PathRole::Input, &reference.file);
+        }
+        if let Some(volume) = &item.volume {
+            f(PathRole::Input, &volume.file);
+        }
+        if let Some(splats) = &item.splats {
+            f(PathRole::Input, &splats.file);
+        }
+        for op in item.mesh_stack.iter().flat_map(|s| s.ops.iter()) {
+            if let Some(file) = crate::meshop_mdd::cache_file(op) {
+                f(PathRole::Input, file);
+            }
         }
     }
     for output in scene.shader_tree.outputs.values() {

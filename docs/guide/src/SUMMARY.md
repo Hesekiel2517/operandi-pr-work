@@ -24,6 +24,7 @@
     - [Preferences](panels/preferences.md)
     - [The Diagnostics window](interface/diagnostics.md)
     - [Updates](interface/updates.md)
+    - [Projects](interface/projects.md)
     - [The Input Map](interface/input-map.md)
     - [Pie menus](interface/pie-menus.md)
     - [Advanced viewport shading](interface/viewport-shading.md)
