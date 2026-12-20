@@ -1,6 +1,6 @@
 # Node graphs: domains
 
-**Draft 6, 2026-12-19** (Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
+**Draft 7, 2026-12-20** (a stack unfolds on the rig as an open group keeping its ports, NG-465; Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
 04 say what every node graph shares. This page says what each **domain**
 adds on top: its levels, node kinds, types, what a wire is in its data,
 when it evaluates, and what it refuses. Rules continue the numbering,
@@ -186,24 +186,67 @@ second view of that stack.
   wire from it takes **no node in between** (NG-458), with the reason
   shown. Double-clicking it opens that mesh's stack, as picking it in the
   Items list does (NG-451).
-- **NG-465** **A stack unfolds and edits on the rig** (Sylvain,
-  2026-12-19). On a rig page, a mesh with a Mesh Stack is a node carrying
-  its stack, with a ▸ mark. ▸ **unfolds** it in place, in a frame that
-  edits exactly like the stack's tab: add, wire, move, delete, insert
-  into a link, arrange the nodes picked in it. Clicking inside a frame
-  makes that stack the one being edited, and the breadcrumb says so. ▾
-  folds it back into the node. A mesh read by another stack is wired, on
-  the rig page, from its node (or frame) into the linked mesh node that
-  reads it, so several stacks show together. Double-clicking the mesh
-  node or the frame's title opens the stack in its own tab. Unfolding and
-  folding are layout of the rig page, one undo step each; edits inside
-  the frame belong to the stack, as in its tab.
-  *Built (plan 4.9, provisional):* the frame hangs under the mesh node
-  rather than taking its place, so the node keeps its rig wires; ▸ sits
-  beside the go-in mark, ▾ on the node and the frame's title band. One
-  stack is edited at a time; the rig's box select and Cut leave frames
-  alone; Arrange and Fit don't move or frame them yet. A linked mesh is
-  wired from its rig node only (display), not from another frame.
+- **NG-465** **A stack unfolds on the rig as an open group** (Sylvain,
+  2026-12-19: unfoldable and editable; 2026-12-20: opens like a group,
+  keeping its inputs and outputs). On a rig page, a mesh with a Mesh
+  Stack is a node carrying its stack: its header shows ▸ and the number
+  of steps (▸ 3 steps, or ▸ stack when it has none).
+  - **Ports are the app's.** An item node shows only the channels its
+    wires use, as today (inputs: the channels something writes; outputs:
+    the channels something reads; NG-17), plus the ones mapped. A plain
+    link is a wire between two items (Locator `pos` → Cube `pos`); a
+    constraint is a piece node that reads its targets' `world` on
+    `target 1`… and writes its item's `world` through `out`, a locked
+    wire (RG-72). **New** (*proposed*): a mesh with a stack also has a
+    **`mesh` output**, its Result, and a **`mesh` input for each step
+    field that reads another mesh**, named after the field (Merge
+    Meshes' `sources`, Boolean's `driver`). A mesh read by another stack
+    is wired on the rig from its `mesh` output into that input, so
+    several stacks show together.
+  - **▸ unfolds it like a group opens** (page 03, NG-127, NG-127e): a
+    **frame takes the node's place** and keeps the node's ports, its
+    inputs in the **bank** upstream (left, or top when the flow runs
+    down) and its outputs in the bank downstream, so the wires to the
+    other nodes of the page, or of the group it's in, stay connected.
+    The frame's title band shows ▾ and "*Cube* Stack". Inside are the
+    stack's own nodes, edited exactly like its tab: add, wire, move,
+    delete, insert into a link, arrange its picked nodes (NG-459..464).
+    A mesh the stack reads comes in through its input port: the linked
+    mesh node isn't drawn inside, and the bank's inner dot is wired to
+    the step that reads it. **Result feeds the `mesh` output's** inner
+    dot. The item's own channels (`pos`, `world`…) have only their outer
+    dot: nothing inside the stack uses them. Ports in a row (flow
+    running down) are centred on the frame's middle.
+  - **The frame's size**: the nodes inside plus the frame padding
+    (page 04, NG-212h) on each side, unless the title or a port row
+    needs more room, in which case the extra is shared on both sides so
+    the nodes stay centred. A centred port row clears the title. The
+    title never widens the frame: a long subtitle is cut.
+  - **Editing.** Clicking inside a frame makes that stack the one being
+    edited, and the breadcrumb says so (`Scene › Rig › Workspace ›
+    editing Cube Stack in place`). Right-click and Tab inside the frame
+    open the stack's Add menu (NG-457), never the page's menu.
+  - **Wiring on the rig** (page 04, NG-180..183): any port dot of a node,
+    and the **outer dot of a frame's port**, starts and ends a wire,
+    from either end; types must fit (NG-22). A mesh wired into a stack's
+    input adds that mesh to the step that reads it, as in the stack. The
+    frame shows its item's **IN / OUT "+" buttons** like a node (page 03,
+    NG-115, NG-127e), and the channel menu's wire (page 04, NG-178b)
+    works on it.
+  - **Opening and folding arrange** (page 04, NG-212h): unfolding
+    arranges the stack inside, then what's wired to it; ▾ folds it back
+    into the node and puts back what the unfolding moved. Arrange on the
+    page arranges every unfolded stack's inside first, then the page
+    with each frame as one block; Arrange while a stack is being edited
+    arranges only that stack, and its frame keeps its corner.
+  - Double-clicking the mesh node or the frame's title opens the stack in
+    its own tab (NG-451). Unfolding and folding are layout of the rig
+    page (NG-40), saved with it, one undo step each; edits inside the
+    frame belong to the stack, as in its tab.
+  *Built (plan 4.9, provisional, to be redone on this model):* the frame
+  hangs under the mesh node instead of taking its place, follows it a
+  frame late, and right-click and Tab inside it still open the page's
+  menu; the rework replaces them.
 - **NG-466** **Stack levels use the shared canvas** (Sylvain, 2026-12-19).
   The toolbar (page 03, NG-452), the Add menu (page 04, NG-170, NG-457,
   NG-458), link hover and selection (NG-454, NG-456) and the right
