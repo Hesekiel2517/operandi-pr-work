@@ -278,6 +278,7 @@ mod tests {
     #[test]
     fn satin_icons_share_the_same_artwork_in_both_sets() {
         for icon in [
+            Icon::AutoKey,
             Icon::Cube,
             Icon::Sphere,
             Icon::Ellipsoid,
@@ -322,11 +323,12 @@ mod tests {
     }
 
     #[test]
-    fn the_two_sets_differ_by_their_outline() {
-        let dark = rasterize(Icon::AutoKey, IconSet::DarkOutline, 32)
+    fn legacy_sets_differ_by_their_outline() {
+        // Auto Key uses the shared satin rendering. Auto Key Off still has two outlines.
+        let dark = rasterize(Icon::AutoKeyOff, IconSet::DarkOutline, 32)
             .unwrap()
             .unwrap();
-        let light = rasterize(Icon::AutoKey, IconSet::LightOutline, 32)
+        let light = rasterize(Icon::AutoKeyOff, IconSet::LightOutline, 32)
             .unwrap()
             .unwrap();
         let luma = |c: Color32| u32::from(c.r()) + u32::from(c.g()) + u32::from(c.b());
