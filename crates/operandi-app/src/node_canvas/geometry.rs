@@ -728,7 +728,7 @@ impl<'a> ScreenGeometry<'a> {
 }
 
 /// How big the go-in mark is next to its header's height (NG-81).
-const GO_IN_SHARE: f32 = 0.7;
+pub(crate) const GO_IN_SHARE: f32 = 0.7;
 
 /// The go-in mark's square at the right end of a box's header (screen
 /// rect `r`, header `header_h` points high), NG-81.

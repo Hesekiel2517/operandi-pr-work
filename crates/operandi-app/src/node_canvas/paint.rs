@@ -408,14 +408,11 @@ fn paint_card_box(
         super::paint_card::paint_node(painter, zoom, p, card, b, r);
     }
     if b.opens {
+        // The open-in-its-graph button: the same orange square on every
+        // closed group and folded stack as in an open one's title chip
+        // (NG-90b; Sylvain, 2026-12-21).
         let mark = super::geometry::go_in_mark(r, b.header_h * zoom);
-        // A node carrying a stack has its go-in mark in orange (NG-90b).
-        let colour = if b.look.contour.is_some() {
-            card.mark
-        } else {
-            b.look.text
-        };
-        paint_go_in(painter, mark, colour);
+        paint_go_in(painter, mark, card.mark);
     }
     if b.look.pinned {
         paint_pin_outline(painter, r, zoom, b.look.text);

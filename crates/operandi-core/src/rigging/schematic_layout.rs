@@ -127,7 +127,9 @@ impl Default for Metrics {
             node_w: 170.,
             head_h: 22.,
             detail_h: 14.,
-            row_h: 18.,
+            // An expanded node's port rows, 15% roomier than the first
+            // 18 (Sylvain, 2026-12-21; NG-75).
+            row_h: 20.75,
             gap_x: 110.,
             gap_y: 14.,
             group_gap: 40.,

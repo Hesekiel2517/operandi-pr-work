@@ -47,9 +47,10 @@ use super::stack_add::{AddTo, wire_id};
 
 /// A box's width, in page units.
 pub(super) const BOX_W: f32 = 150.;
-/// The header's height, and each port row's, in page units.
+/// The header's height, in page units.
 const HEADER_H: f32 = 24.;
-const ROW_H: f32 = 18.;
+/// An expanded step's port rows: the rig's (`Metrics::row_h`, NG-75).
+const ROW_H: f32 = 20.75;
 /// From one chain node's left edge to the next one's.
 pub(super) const STEP_X: f32 = 210.;
 /// How far above the chain linked items sit, one row each.

@@ -484,6 +484,9 @@ fn lift_port(rig: &mut Rig) -> (String, String) {
     (format!("ngport:{id}.0"), format!("ngport:{id}.1"))
 }
 
+/// How far left of a name its ring reaches, in screen points.
+const RING_REACH: f32 = 30.;
+
 #[test]
 fn ng127c_a_port_s_name_never_crosses_its_ring_in_either_flow() {
     for vertical in [false, true] {
@@ -522,15 +525,33 @@ fn ng127c_a_port_s_name_never_crosses_its_ring_in_either_flow() {
         if !vertical {
             // Centred on its dot: the ring's middle is level with the name.
             for name in &names {
-                let own: Vec<f32> = dashes
-                    .iter()
-                    .flat_map(|d| [d[0].y, d[1].y])
-                    .filter(|y| (y - name.center().y).abs() < 15.)
-                    .collect();
-                assert!(!own.is_empty(), "a ring beside {name:?}");
-                let (lo, hi) = own
-                    .iter()
-                    .fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(*y), b.max(*y)));
+                // The ring sits beside its name, on one side; the dashed
+                // port link (NG-127d) may pass close by on the other. The
+                // ring is the side whose dashes are as wide as they're
+                // tall (a circle); the link's are a narrow run.
+                let side = |left: bool| -> [f32; 4] {
+                    dashes
+                        .iter()
+                        .filter(|d| (d[0].y - name.center().y).abs() < 15.)
+                        .filter(|d| {
+                            if left {
+                                d[0].x < name.left() && d[0].x > name.left() - RING_REACH
+                            } else {
+                                d[0].x > name.right() && d[0].x < name.right() + RING_REACH
+                            }
+                        })
+                        .flat_map(|d| [d[0], d[1]])
+                        .fold([f32::MAX, f32::MIN, f32::MAX, f32::MIN], |b, p| {
+                            [b[0].min(p.x), b[1].max(p.x), b[2].min(p.y), b[3].max(p.y)]
+                        })
+                };
+                let width = |b: &[f32; 4]| b[1] - b[0];
+                let ring = [side(true), side(false)]
+                    .into_iter()
+                    .max_by(|a, b| width(a).total_cmp(&width(b)))
+                    .unwrap();
+                let (lo, hi) = (ring[2], ring[3]);
+                assert!(hi > lo, "a ring beside {name:?}");
                 let mid = (lo + hi) / 2.;
                 assert!(
                     (name.center().y - mid).abs() < 2.,

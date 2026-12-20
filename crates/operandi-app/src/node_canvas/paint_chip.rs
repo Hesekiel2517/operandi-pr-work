@@ -29,7 +29,9 @@ const CHAR_W: f32 = 0.58;
 /// The fold mark's, icon's and go-in mark's room along the chip.
 const LEAD_W: f32 = 9.;
 const ICON_W: f32 = 14.;
-const OPEN_W: f32 = 12.;
+/// Room for the open button: its square (`GO_IN_SHARE` of the chip's
+/// height, as on a closed node) and a little air.
+const OPEN_W: f32 = 17.;
 
 /// A part of the chip.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -154,9 +156,11 @@ pub(super) fn paint_chip(
             }
             ChipPart::Title => paint_title(painter, b, slot, size),
             ChipPart::Open => {
-                let side = slot.width().min(slot.height()) * 0.8;
+                // The same button, size and colour as on the closed node
+                // (Sylvain, 2026-12-21).
+                let side = CHIP_ROOM * super::geometry::GO_IN_SHARE * zoom;
                 let at = Rect::from_center_size(slot.center(), vec2(side, side));
-                super::paint::paint_go_in(painter, at, b.look.text);
+                super::paint::paint_go_in(painter, at, card.mark);
             }
         }
     }

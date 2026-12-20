@@ -108,8 +108,8 @@ svg.wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .node.stk{border:1.5px solid #6ea4d6;outline:1.5px dashed #6ea4d6;outline-offset:3px}
 .node .hd .fold{color:#f2a33a;cursor:pointer;font-size:12px;margin-right:-2px}
 .node .hd .k.n{color:#f2a33a;font-size:11px}
-.node .hd .gi{flex:none;width:11px;height:11px;border:1.5px solid #f2a33a;border-radius:2px;cursor:pointer;position:relative;margin-left:6px}
-.node .hd .gi::after{content:'';position:absolute;right:1px;top:1px;width:5px;height:5px;border-top:1.5px solid #f2a33a;border-right:1.5px solid #f2a33a}
+.node .hd .gi,.ft .gi{flex:none;width:11px;height:11px;border:1.5px solid #f2a33a;border-radius:2px;cursor:pointer;position:relative;margin-left:6px}
+.node .hd .gi::after,.ft .gi::after{content:'';position:absolute;right:1px;top:1px;width:5px;height:5px;border-top:1.5px solid #f2a33a;border-right:1.5px solid #f2a33a}
 .node.compact .hd{height:100%;border-radius:6px}
 .node.pinned::after{content:'';position:absolute;inset:-5px;border:1.5px dashed #9a9ca3;border-radius:10px;pointer-events:none}
 .plab{position:absolute;width:64px;font-size:10.5px;color:#b9bbc1;text-align:center;white-space:nowrap;overflow:hidden;pointer-events:none}
@@ -169,8 +169,6 @@ svg.wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .frame .ft{position:absolute;left:0;bottom:calc(100% + 6px);height:24px;box-sizing:border-box;white-space:nowrap;width:max-content;padding:0 6px 0 10px;border-radius:999px;background:#34363c;border:1px solid #4a4d55;box-shadow:0 2px 6px rgba(0,0,0,.35);font-size:12px;display:flex;align-items:center;gap:6px;cursor:grab;z-index:4}
 .frame .ft.v{left:auto;right:calc(100% + 6px);bottom:auto;top:0;width:24px;height:auto;flex-direction:column;padding:10px 0 6px}
 .frame .ft.v .fn{writing-mode:vertical-rl;transform:rotate(180deg)}
-.frame .ft .fo{width:18px;height:18px;display:flex;align-items:center;justify-content:center;border-radius:4px;color:#b9bbc1;cursor:pointer}
-.frame .ft .fo:hover{background:#45474e;color:#fff}
 .mini{position:absolute;height:22px;border-radius:5px;background:#34363c;border:1px solid #4a4d55;font-size:11px;padding:0 6px;display:flex;align-items:center;white-space:nowrap;overflow:hidden}
 .box{position:absolute;border:1px solid #f2a33a;background:rgba(242,163,58,.08);pointer-events:none}
 .frame .bank{position:absolute;bottom:0;background:rgba(0,0,0,.18)}
@@ -275,7 +273,7 @@ const OTHER_ITEMS = [['null', 'Locator'], ['camera', 'Camera'], ['light', 'Direc
 // each constraint. A plain link is only a wire between two items.
 const RIG = [...MESH_ITEMS.map(([k, n]) => [k, n, 'mesh']), ['null', 'Locator', 'locator'], ['aim', 'Direction Constraint', 'constraint'], ['camera', 'Camera', 'camera'], ['light', 'Directional Light', 'light']];
 function rigItem(k) { return RIG.find((r) => r[0] === k); }
-const W = 150, HD = 24, RH = 18;
+const W = 150, HD = 24, RH = 20.75; // expanded port rows, +15% (Sylvain, 2026-12-21)
 
 function opDef(kind) { return OPS.find((o) => o[0] === kind); }
 // The app's own icons (Sylvain, 2026-12-20): a node that stands for an item
@@ -952,7 +950,8 @@ function rigFrame(layer, svg, k, inner) {
       ...(vset().V
         ? [h('span', { cls: 'fn' }, name + ' Stack'), ico(listIcon('mesh-stack'))]
         : [ico(listIcon('mesh-stack')), h('span', { cls: 'fn' }, name + ' Stack')]),
-      h('span', { cls: 'fo', title: 'Open the stack in its tab', onmousedown: (e) => { e.stopPropagation(); openStackTab(k, meshName(k) + '’s stack opens in the unpinned stack tab.'); render(); } }, vset().V ? '↗' : '↘')),
+      // The same open-in-its-tab button as on the folded node (Sylvain, 2026-12-21).
+      h('span', { cls: 'gi', title: 'Open the stack in its tab', onmousedown: (e) => { e.stopPropagation(); openStackTab(k, meshName(k) + '’s stack opens in the unpinned stack tab.'); render(); } })),
     ...(vset().V
       ? [h('div', { cls: 'bank t', style: 'top:' + FHEAD + 'px;height:' + BANKH + 'px' }), h('div', { cls: 'bank b', style: 'height:' + BANKH + 'px' })]
       : [h('div', { cls: 'bank l', style: 'top:' + FHEAD + 'px;width:' + BANK + 'px' }), h('div', { cls: 'bank r', style: 'top:' + FHEAD + 'px;width:' + BANK + 'px' })]));

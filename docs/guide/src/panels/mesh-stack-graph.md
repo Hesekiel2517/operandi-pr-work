@@ -108,8 +108,8 @@ node opens like a group: it
 becomes a frame in its place, a dashed outline with the stack's nodes
 inside. Its name sits in a rounded label just outside the frame, above
 its top-left corner (left of its top, reading upward, when the page
-flows down): the orange **▾**, the icon, **Cube Stack** and a go-in
-mark. The frame
+flows down): the orange **▾**, the icon, **Cube Stack** and the same
+orange go-in mark as on the folded node. The frame
 keeps the node's ports, its inputs in a darker bank on
 the upstream side (left, or top when the flow runs down) and its outputs
 on the downstream side, so its rig wires stay connected. Drag the label
