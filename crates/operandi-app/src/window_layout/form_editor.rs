@@ -329,270 +329,311 @@ impl Operandi {
     fn form_run(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
         self.load_form_groups();
         match name {
-            "operandi.form.newgroup" => {
-                let a = bound(name, rest, &["name"])?;
-                let group = a[0]
-                    .clone()
-                    .map(|n| n.trim().to_owned())
-                    .filter(|n| !n.is_empty())
-                    .ok_or("Give name: (the new group's name)")?;
-                if self.form_tree().iter().any(|(g, _)| *g == group) {
-                    return Err(format!("There is a group called {group} already"));
-                }
-                self.form_editor.groups.push(Group {
-                    name: group.clone(),
-                    forms: Vec::new(),
-                });
-                self.save_form_groups()?;
-                Ok(format!("New group {group}"))
-            }
-            "operandi.form.new" => {
-                let a = bound(name, rest, &["id", "label", "style", "group"])?;
-                let id = a[0]
-                    .clone()
-                    .map(|n| n.trim().to_owned())
-                    .filter(|n| !n.is_empty())
-                    .ok_or("Give id: (the new form's id, e.g. my.tools)")?;
-                if self.forms.get(&id).is_some() {
-                    return Err(format!("There is a form called {id} already"));
-                }
-                let style = match a[2].as_deref() {
-                    Some(s) => {
-                        style_named(s).ok_or_else(|| format!("style: {s} isn't a form style"))?
-                    }
-                    None => Style::Vertical,
-                };
-                // UIC-308/309: a new pie starts with eight empty slots.
-                let pie = style == Style::Pie;
-                let form = Form {
-                    version: cf::FORM_VERSION,
-                    id: id.clone(),
-                    label: a[1].clone().unwrap_or_else(|| id.clone()),
-                    style,
-                    icons: if pie {
-                        crate::pie_forms::NEW_PIE_ICONS
-                    } else {
-                        IconMode::default()
-                    },
-                    icon_size: IconSize::default(),
-                    exported: false,
-                    show_when: None,
-                    slot: None,
-                    columns: None,
-                    workbench: false,
-                    compact_keys: false,
-                    controls: if pie {
-                        crate::pie_forms::new_pie_controls()
-                    } else {
-                        Vec::new()
-                    },
-                };
-                self.forms.save(form)?;
-                if let Some(group) = a[3].clone() {
-                    self.set_form_group(&id, &group)?;
-                }
-                self.form_editor.selected = Some((id.clone(), None));
-                Ok(format!("New form {id}"))
-            }
-            "operandi.form.add" => {
-                let a = bound(name, rest, &["line", "label", "form", "index"])?;
-                let line = a[0]
-                    .clone()
-                    .map(|l| l.trim().to_owned())
-                    .filter(|l| !l.is_empty())
-                    .ok_or("Give line: (the command line the button runs)")?;
-                let id = self.editor_form(a[2].as_deref())?;
-                let at = a[3]
-                    .as_deref()
-                    .map(|i| index_arg(Some(i), "index"))
-                    .transpose()?;
-                let control = Control {
-                    command: Some(line),
-                    label: a[1].clone().unwrap_or_default(),
-                    ..Default::default()
-                };
-                self.form_insert(&id, at, control)
-            }
-            "operandi.form.addform" => {
-                let a = bound(name, rest, &["sub", "form", "index"])?;
-                let sub = a[0]
-                    .clone()
-                    .map(|l| l.trim().to_owned())
-                    .filter(|l| !l.is_empty())
-                    .ok_or("Give sub: (the id of the form to place)")?;
-                let id = self.editor_form(a[1].as_deref())?;
-                if sub == id {
-                    return Err("A form can't hold itself".into());
-                }
-                if self.forms.get(&sub).is_none() {
-                    return Err(format!("No form called {sub}"));
-                }
-                let at = a[2]
-                    .as_deref()
-                    .map(|i| index_arg(Some(i), "index"))
-                    .transpose()?;
-                let control = Control {
-                    form: Some(FormRef::Id(sub)),
-                    ..Default::default()
-                };
-                self.form_insert(&id, at, control)
-            }
-            "operandi.form.adddivider" => {
-                let a = bound(name, rest, &["label", "form"])?;
-                let id = self.editor_form(a[1].as_deref())?;
-                let control = Control {
-                    divider: Some(a[0].clone().unwrap_or_default()),
-                    ..Default::default()
-                };
-                self.form_insert(&id, None, control)
-            }
-            "operandi.form.move" => {
-                let a = bound(name, rest, &["from", "to", "form"])?;
-                let from = index_arg(a[0].as_deref(), "from")?;
-                let to = index_arg(a[1].as_deref(), "to")?;
-                let id = self.editor_form(a[2].as_deref())?;
-                let status = self.form_edit(&id, |f| {
-                    let n = f.controls.len();
-                    if from >= n || to >= n {
-                        return Err(format!(
-                            "{id} has {n} controls (0 to {})",
-                            n.saturating_sub(1)
-                        ));
-                    }
-                    let c = f.controls.remove(from);
-                    let name = control_name(&c);
-                    f.controls.insert(to, c);
-                    Ok(format!("Moved {name}"))
-                })?;
-                if let Some((f, Some(i))) = &mut self.form_editor.selected
-                    && *f == id
-                    && *i == from
-                {
-                    *i = to;
-                }
-                Ok(status)
-            }
-            "operandi.form.set" => {
-                let a = bound(name, rest, &["attr", "value", "index", "form"])?;
-                let attr = a[0].clone().ok_or("Give attr: (a property's name)")?;
-                let value = a[1].clone().unwrap_or_default();
-                let id = self.editor_form(a[3].as_deref())?;
-                let index = a[2]
-                    .as_deref()
-                    .map(|i| index_arg(Some(i), "index"))
-                    .transpose()?;
-                match index {
-                    None if attr.eq_ignore_ascii_case("group") => {
-                        self.set_form_group(&id, &value)?;
-                        Ok(format!("{id} is in {}", self.form_group(&id)))
-                    }
-                    None => self.form_edit(&id, |f| set_form_attr(f, &attr, &value)),
-                    Some(index) => self.form_edit(&id, |f| {
-                        let c = f
-                            .controls
-                            .get_mut(index)
-                            .ok_or_else(|| format!("{id} has no control {index}"))?;
-                        set_attr(c, &attr, &value)
-                    }),
-                }
-            }
-            "operandi.form.delete" => {
-                let a = bound(name, rest, &["index", "form"])?;
-                let index = index_arg(a[0].as_deref(), "index")?;
-                let id = self.editor_form(a[1].as_deref())?;
-                let status = self.form_edit(&id, |f| {
-                    if index >= f.controls.len() {
-                        return Err(format!("{id} has no control {index}"));
-                    }
-                    let c = f.controls.remove(index);
-                    Ok(format!("Deleted {}", control_name(&c)))
-                })?;
-                if let Some((f, sel)) = &mut self.form_editor.selected
-                    && *f == id
-                {
-                    *sel = None;
-                }
-                Ok(status)
-            }
-            "operandi.form.select" => {
-                let a = bound(name, rest, &["form", "index"])?;
-                let id = a[0]
-                    .clone()
-                    .ok_or("Give form: (the form to show in the Form Editor)")?;
-                if self.forms.get(&id).is_none() {
-                    return Err(format!("No form called {id}"));
-                }
-                let index = a[1]
-                    .as_deref()
-                    .map(|i| index_arg(Some(i), "index"))
-                    .transpose()?;
-                self.form_editor.selected = Some((id.clone(), index));
-                self.form_editor.search.clear();
-                self.set_palette_open(PALETTE, true)?;
-                Ok(format!("Form Editor: {id}"))
-            }
-            "operandi.form.find" => {
-                let a = bound(name, rest, &["on"])?;
-                let on = on_arg(a[0].as_deref())?.unwrap_or(!self.form_editor.finding);
-                self.form_editor.finding = on;
-                Ok(if on {
-                    "Find Form: click a button to show its form (Esc stops)".into()
-                } else {
-                    "Find Form is off".into()
-                })
-            }
-            "operandi.form.preview" => {
-                let a = bound(name, rest, &["on", "form"])?;
-                if let Some(id) = a[1].clone() {
-                    if self.forms.get(&id).is_none() {
-                        return Err(format!("No form called {id}"));
-                    }
-                    self.form_editor.selected = Some((id, None));
-                }
-                if self.form_editor.selected.is_none() {
-                    return Err("Select a form to preview".into());
-                }
-                let on = on_arg(a[0].as_deref())?.unwrap_or(!self.form_editor.preview);
-                self.form_editor.preview = on;
-                Ok(if on {
-                    "Preview Form on"
-                } else {
-                    "Preview Form off"
-                }
-                .into())
-            }
-            "operandi.form.export" => {
-                let a = bound(name, rest, &["form", "filename"])?;
-                let id = self.editor_form(a[0].as_deref())?;
-                let form = self
-                    .forms
-                    .get(&id)
-                    .cloned()
-                    .ok_or_else(|| format!("No form called {id}"))?;
-                let path = match a[1].clone().filter(|p| !p.trim().is_empty()) {
-                    Some(p) => PathBuf::from(p.trim()),
-                    // Provisional (LAY-Q67): the data folder's Saved Forms.
-                    None => self
-                        .environment
-                        .paths()
-                        .data_root()
-                        .join("Saved Forms")
-                        .join(cf::file_name(&id)),
-                };
-                if let Some(folder) = path.parent()
-                    && !folder.as_os_str().is_empty()
-                {
-                    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-                }
-                // UIC-314: custom icon files go along, beside the form.
-                let mut form = form;
-                crate::form_icons::copy_icons_beside(&mut form, &path)?;
-                std::fs::write(&path, form.to_json())
-                    .map_err(|e| format!("Couldn't save {id}: {e}"))?;
-                Ok(format!("Saved form {id} to {}", path.display()))
-            }
+            "operandi.form.newgroup" => self.form_run_new_group(name, rest),
+            "operandi.form.new" => self.form_run_new(name, rest),
+            "operandi.form.add" => self.form_run_add(name, rest),
+            "operandi.form.addform" => self.form_run_add_form(name, rest),
+            "operandi.form.adddivider" => self.form_run_add_divider(name, rest),
+            "operandi.form.move" => self.form_run_move(name, rest),
+            "operandi.form.set" => self.form_run_set(name, rest),
+            "operandi.form.delete" => self.form_run_delete(name, rest),
+            "operandi.form.select" => self.form_run_select(name, rest),
+            "operandi.form.find" => self.form_run_find(name, rest),
+            "operandi.form.preview" => self.form_run_preview(name, rest),
+            "operandi.form.export" => self.form_run_export(name, rest),
             other => Err(format!("{other} isn't a form command")),
         }
+    }
+
+    /// `operandi.form.newGroup`: an empty group in the tree.
+    fn form_run_new_group(
+        &mut self,
+        name: &str,
+        rest: &str,
+    ) -> std::result::Result<String, String> {
+        let a = bound(name, rest, &["name"])?;
+        let group = a[0]
+            .clone()
+            .map(|n| n.trim().to_owned())
+            .filter(|n| !n.is_empty())
+            .ok_or("Give name: (the new group's name)")?;
+        if self.form_tree().iter().any(|(g, _)| *g == group) {
+            return Err(format!("There is a group called {group} already"));
+        }
+        self.form_editor.groups.push(Group {
+            name: group.clone(),
+            forms: Vec::new(),
+        });
+        self.save_form_groups()?;
+        Ok(format!("New group {group}"))
+    }
+
+    /// `operandi.form.new`: a new, empty form of the user's (a pie gets its eight slots).
+    fn form_run_new(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
+        let a = bound(name, rest, &["id", "label", "style", "group"])?;
+        let id = a[0]
+            .clone()
+            .map(|n| n.trim().to_owned())
+            .filter(|n| !n.is_empty())
+            .ok_or("Give id: (the new form's id, e.g. my.tools)")?;
+        if self.forms.get(&id).is_some() {
+            return Err(format!("There is a form called {id} already"));
+        }
+        let style = match a[2].as_deref() {
+            Some(s) => style_named(s).ok_or_else(|| format!("style: {s} isn't a form style"))?,
+            None => Style::Vertical,
+        };
+        // UIC-308/309: a new pie starts with eight empty slots.
+        let pie = style == Style::Pie;
+        let form = Form {
+            version: cf::FORM_VERSION,
+            id: id.clone(),
+            label: a[1].clone().unwrap_or_else(|| id.clone()),
+            style,
+            icons: if pie {
+                crate::pie_forms::NEW_PIE_ICONS
+            } else {
+                IconMode::default()
+            },
+            icon_size: IconSize::default(),
+            exported: false,
+            show_when: None,
+            slot: None,
+            columns: None,
+            workbench: false,
+            compact_keys: false,
+            controls: if pie {
+                crate::pie_forms::new_pie_controls()
+            } else {
+                Vec::new()
+            },
+        };
+        self.forms.save(form)?;
+        if let Some(group) = a[3].clone() {
+            self.set_form_group(&id, &group)?;
+        }
+        self.form_editor.selected = Some((id.clone(), None));
+        Ok(format!("New form {id}"))
+    }
+
+    /// `operandi.form.add`: a button running a command line.
+    fn form_run_add(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
+        let a = bound(name, rest, &["line", "label", "form", "index"])?;
+        let line = a[0]
+            .clone()
+            .map(|l| l.trim().to_owned())
+            .filter(|l| !l.is_empty())
+            .ok_or("Give line: (the command line the button runs)")?;
+        let id = self.editor_form(a[2].as_deref())?;
+        let at = a[3]
+            .as_deref()
+            .map(|i| index_arg(Some(i), "index"))
+            .transpose()?;
+        let control = Control {
+            command: Some(line),
+            label: a[1].clone().unwrap_or_default(),
+            ..Default::default()
+        };
+        self.form_insert(&id, at, control)
+    }
+
+    /// `operandi.form.addForm`: another form placed as a sub-form.
+    fn form_run_add_form(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
+        let a = bound(name, rest, &["sub", "form", "index"])?;
+        let sub = a[0]
+            .clone()
+            .map(|l| l.trim().to_owned())
+            .filter(|l| !l.is_empty())
+            .ok_or("Give sub: (the id of the form to place)")?;
+        let id = self.editor_form(a[1].as_deref())?;
+        if sub == id {
+            return Err("A form can't hold itself".into());
+        }
+        if self.forms.get(&sub).is_none() {
+            return Err(format!("No form called {sub}"));
+        }
+        let at = a[2]
+            .as_deref()
+            .map(|i| index_arg(Some(i), "index"))
+            .transpose()?;
+        let control = Control {
+            form: Some(FormRef::Id(sub)),
+            ..Default::default()
+        };
+        self.form_insert(&id, at, control)
+    }
+
+    /// `operandi.form.addDivider`: a divider at the end.
+    fn form_run_add_divider(
+        &mut self,
+        name: &str,
+        rest: &str,
+    ) -> std::result::Result<String, String> {
+        let a = bound(name, rest, &["label", "form"])?;
+        let id = self.editor_form(a[1].as_deref())?;
+        let control = Control {
+            divider: Some(a[0].clone().unwrap_or_default()),
+            ..Default::default()
+        };
+        self.form_insert(&id, None, control)
+    }
+
+    /// `operandi.form.move`: a control to another place (the drag).
+    fn form_run_move(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
+        let a = bound(name, rest, &["from", "to", "form"])?;
+        let from = index_arg(a[0].as_deref(), "from")?;
+        let to = index_arg(a[1].as_deref(), "to")?;
+        let id = self.editor_form(a[2].as_deref())?;
+        let status = self.form_edit(&id, |f| {
+            let n = f.controls.len();
+            if from >= n || to >= n {
+                return Err(format!(
+                    "{id} has {n} controls (0 to {})",
+                    n.saturating_sub(1)
+                ));
+            }
+            let c = f.controls.remove(from);
+            let name = control_name(&c);
+            f.controls.insert(to, c);
+            Ok(format!("Moved {name}"))
+        })?;
+        if let Some((f, Some(i))) = &mut self.form_editor.selected
+            && *f == id
+            && *i == from
+        {
+            *i = to;
+        }
+        Ok(status)
+    }
+
+    /// `operandi.form.set`: a property of a control, or of the form itself.
+    fn form_run_set(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
+        let a = bound(name, rest, &["attr", "value", "index", "form"])?;
+        let attr = a[0].clone().ok_or("Give attr: (a property's name)")?;
+        let value = a[1].clone().unwrap_or_default();
+        let id = self.editor_form(a[3].as_deref())?;
+        let index = a[2]
+            .as_deref()
+            .map(|i| index_arg(Some(i), "index"))
+            .transpose()?;
+        match index {
+            None if attr.eq_ignore_ascii_case("group") => {
+                self.set_form_group(&id, &value)?;
+                Ok(format!("{id} is in {}", self.form_group(&id)))
+            }
+            None => self.form_edit(&id, |f| set_form_attr(f, &attr, &value)),
+            Some(index) => self.form_edit(&id, |f| {
+                let c = f
+                    .controls
+                    .get_mut(index)
+                    .ok_or_else(|| format!("{id} has no control {index}"))?;
+                set_attr(c, &attr, &value)
+            }),
+        }
+    }
+
+    /// `operandi.form.delete`: a control.
+    fn form_run_delete(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
+        let a = bound(name, rest, &["index", "form"])?;
+        let index = index_arg(a[0].as_deref(), "index")?;
+        let id = self.editor_form(a[1].as_deref())?;
+        let status = self.form_edit(&id, |f| {
+            if index >= f.controls.len() {
+                return Err(format!("{id} has no control {index}"));
+            }
+            let c = f.controls.remove(index);
+            Ok(format!("Deleted {}", control_name(&c)))
+        })?;
+        if let Some((f, sel)) = &mut self.form_editor.selected
+            && *f == id
+        {
+            *sel = None;
+        }
+        Ok(status)
+    }
+
+    /// `operandi.form.select`: Show in Form Editor.
+    fn form_run_select(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
+        let a = bound(name, rest, &["form", "index"])?;
+        let id = a[0]
+            .clone()
+            .ok_or("Give form: (the form to show in the Form Editor)")?;
+        if self.forms.get(&id).is_none() {
+            return Err(format!("No form called {id}"));
+        }
+        let index = a[1]
+            .as_deref()
+            .map(|i| index_arg(Some(i), "index"))
+            .transpose()?;
+        self.form_editor.selected = Some((id.clone(), index));
+        self.form_editor.search.clear();
+        self.set_palette_open(PALETTE, true)?;
+        Ok(format!("Form Editor: {id}"))
+    }
+
+    /// `operandi.form.find`: Find Form on or off.
+    fn form_run_find(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
+        let a = bound(name, rest, &["on"])?;
+        let on = on_arg(a[0].as_deref())?.unwrap_or(!self.form_editor.finding);
+        self.form_editor.finding = on;
+        Ok(if on {
+            "Find Form: click a button to show its form (Esc stops)".into()
+        } else {
+            "Find Form is off".into()
+        })
+    }
+
+    /// `operandi.form.preview`: Preview Form on or off.
+    fn form_run_preview(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
+        let a = bound(name, rest, &["on", "form"])?;
+        if let Some(id) = a[1].clone() {
+            if self.forms.get(&id).is_none() {
+                return Err(format!("No form called {id}"));
+            }
+            self.form_editor.selected = Some((id, None));
+        }
+        if self.form_editor.selected.is_none() {
+            return Err("Select a form to preview".into());
+        }
+        let on = on_arg(a[0].as_deref())?.unwrap_or(!self.form_editor.preview);
+        self.form_editor.preview = on;
+        Ok(if on {
+            "Preview Form on"
+        } else {
+            "Preview Form off"
+        }
+        .into())
+    }
+
+    /// `operandi.form.export`: the form saved to its own file.
+    fn form_run_export(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
+        let a = bound(name, rest, &["form", "filename"])?;
+        let id = self.editor_form(a[0].as_deref())?;
+        let form = self
+            .forms
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| format!("No form called {id}"))?;
+        let path = match a[1].clone().filter(|p| !p.trim().is_empty()) {
+            Some(p) => PathBuf::from(p.trim()),
+            // Provisional (LAY-Q67): the data folder's Saved Forms.
+            None => self
+                .environment
+                .paths()
+                .data_root()
+                .join("Saved Forms")
+                .join(cf::file_name(&id)),
+        };
+        if let Some(folder) = path.parent()
+            && !folder.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        }
+        // UIC-314: custom icon files go along, beside the form.
+        let mut form = form;
+        crate::form_icons::copy_icons_beside(&mut form, &path)?;
+        std::fs::write(&path, form.to_json()).map_err(|e| format!("Couldn't save {id}: {e}"))?;
+        Ok(format!("Saved form {id} to {}", path.display()))
     }
 
     /// Insert `control` into form `id` at `at` (the end without it).
