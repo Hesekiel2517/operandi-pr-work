@@ -12438,5 +12438,3 @@ Readings taken where the measured spec leaves room; each needs an answer from th
   until research measures them.
 - **SMB-11 (Jason, 2026-12-19):** no Preferences row for Select Through,
   unlike the spec; the button and the command are its only switches.
-- **SMB-ICON (open):** the four buttons use placeholder icons until the
-  icon studio renders theirs.

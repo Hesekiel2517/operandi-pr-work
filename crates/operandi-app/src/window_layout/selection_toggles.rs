@@ -14,30 +14,29 @@ pub(crate) struct SelectionToggle {
     pub(crate) tooltip: &'static str,
 }
 
-/// SMB-01 order, left to right. The icons are placeholders until the
-/// studio renders the four new ones.
+/// SMB-01 order, left to right.
 pub(crate) const SELECTION_TOGGLES: [SelectionToggle; 4] = [
     SelectionToggle {
         line: "Select Through",
-        icon: icons::Icon::PasteTool,
+        icon: icons::Icon::SelectThrough,
         tooltip: "Select Through: with Move, Rotate, Scale or Transform on, press on \
                   something unselected to select it and drag it",
     },
     SelectionToggle {
         line: "operandi.lasso.partial",
-        icon: icons::Icon::PaintLasso,
+        icon: icons::Icon::LassoPartial,
         tooltip: "Lasso Partial: the lasso also takes edges and polygons it only \
                   partly covers. Hold 8 while lassoing for one lasso",
     },
     SelectionToggle {
         line: "Shortest Path Mode",
-        icon: icons::Icon::SelectShortestPath,
+        icon: icons::Icon::ShortestPathMode,
         tooltip: "Shortest Path: Shift+click adds the element and the shortest path \
                   to it from the last selected one",
     },
     SelectionToggle {
         line: "componentMode.autoSelect",
-        icon: icons::Icon::SelectConnected,
+        icon: icons::Icon::AutoSelect,
         tooltip: "Auto Select: with nothing selected, a click on a vertex, edge or \
                   polygon switches to that mode and selects it",
     },
