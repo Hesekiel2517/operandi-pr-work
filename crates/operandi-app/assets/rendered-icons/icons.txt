@@ -528,6 +528,7 @@ select-shrink SelectShrink
 select-soft-edges SelectSoftEdges
 select-switch-channels SelectSwitchChannels
 select-symmetrical SelectSymmetrical
+select-through SelectThrough
 select-vertex Vertex
 selection-set-assign SelectionSetAssign
 selection-set-delete SelectionSetDelete

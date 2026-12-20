@@ -258,6 +258,8 @@ select-sharp satin-silver
 select-shortest-path satin-silver
 select-shrink satin-silver
 select-symmetrical satin-silver
+select-through selection
+select-through-b selection
 selection-set-assign satin-silver
 selection-set-delete satin-silver
 selection-set-group satin-silver

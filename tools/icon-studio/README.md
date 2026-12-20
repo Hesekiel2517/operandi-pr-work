@@ -397,3 +397,15 @@ Keep the smaller scenes under `icons/16/` for the 16 px margin.
 
 Run `scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/brush-*.opscene`
 to rebuild this set.
+
+### Select Through
+
+`selection.opscene` uses the studio camera and lighting with blue-grey Clay,
+orange Selected edges, an off-white Accent pointer and cyan Action marks.
+The scene supplies its own Ink contours on both themes (UIC-22, UIC-23).
+Install only the move cross. Render the speed-line study separately.
+
+```sh
+scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/select-through.opscene
+scripts/render-icons.sh --out development/select-through-b --samples 512 tools/icon-studio/icons/select-through-b.opscene
+```
