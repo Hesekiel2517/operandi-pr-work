@@ -26,6 +26,8 @@ Click **Render** at the top of the Shader Tree, then click **Settings** in the P
 | **Volume Depth** | The most bounces inside smoke, fog and other volumes. 0 lights them once, from outside. | 7 |
 | **Transparency Depth** | The most see-through layers a ray passes, such as cut-out leaves or hair cards. Too low turns stacked layers black. | 8 |
 | **Total Bounces** | The most bounces of every kind together. 0 is automatic: the largest of the three depths above. | 0 |
+| **Minimum Bounces** | Bounces every path takes before it may stop early. Higher cuts noise in the first bounces but can be slower in complex scenes. | 0 |
+| **Minimum Transparent Bounces** | See-through layers every path passes before it may stop early. | 0 |
 
 ### Volumes
 
@@ -33,10 +35,13 @@ Folded at first.
 
 | Name | What it does | Default |
 |---|---|---|
-| **Step Rate** | How big each step through smoke and fog is. Higher is faster and coarser. | 1 |
-| **Max Steps** | The most steps a ray takes through one volume. Raise it if big volumes look cut off. | 1024 |
+| **Biased** | Steps through smoke and fog in even steps. Off is unbiased, with fewer artefacts but sometimes more noise. | Off |
+| **Step Rate** | How big each step through smoke and fog is. Higher is faster and coarser. Only with **Biased** on. | 1 |
+| **Max Steps** | The most steps a ray takes through one volume. Raise it if big volumes look cut off. Only with **Biased** on. | 1024 |
 
-### More
+### Advanced Sampling
+
+Folded at first.
 
 | Name | What it does | Default |
 |---|---|---|
@@ -45,11 +50,13 @@ Folded at first.
 | **Minimum Samples** | Samples every pixel takes before **Noise Threshold** may stop it, so small bright details aren't missed. 0 lets the renderer pick. | 0 |
 | **Seed** | Which noise pattern renders. Change it to get different noise with the same settings. | 0 |
 | **Animate Seed** | Adds the frame number to the seed, so noise doesn't stick to the screen in animations. | Off |
+| **Sampling Pattern** | How each pixel's random numbers are picked. **Automatic** uses blue noise, which spreads noise evenly and denoises well. **Tabulated Sobol** and **Blue Noise** pick one pattern for every render. | Automatic |
+| **Scrambling Distance** | Lower shares random numbers between nearby pixels: faster on graphics cards, but may show patterns. 1 is off. Only with **Tabulated Sobol**, and only in final renders. | 1 |
 | **Time Limit** | Final renders (F9) stop after this many minutes and keep what they have. 0 is no limit. The Preview has its own **Max Render Time**. | 0 min |
 
 ## Other tabs
 
-The **Frame** tab's **Frame Options** has **Transparent Background**: the environment still lights the scene, but final renders show it as see-through, for putting the picture over another. Default off.
+The **Frame** tab's **Frame Options** has **Transparent Background**: the environment still lights the scene, but final renders show it as see-through, for putting the picture over another. Default off. Under it, **Transparent Glass** lets glass and other see-through surfaces show the transparent background through them, and **Roughness Threshold** keeps surfaces rougher than it solid (default 0).
 
 The last tab, **User Channels**, holds channels of your own on the Render item (**Add User Channel...**), which you can key and link like any other channel.
 
@@ -79,7 +86,7 @@ Depth and normal pictures for image generators:
 1. Click the **Frame** tab and turn on **Transparent Background**.
 
 ### Stop noise crawling in an animation
-1. Under **More**, turn **Animate Seed** on.
+1. Under **Advanced Sampling**, turn **Animate Seed** on.
 
 ### Fix black leaves on a tree
 1. Under **Ray Depth**, raise **Transparency Depth** until the leaves light up.

@@ -2846,6 +2846,10 @@ void sync_default_surface(Kept &kept, Scene *scene, const OcSettings &s)
 void sync_world(Kept &kept, Scene *scene, const OcSettings &s)
 {
   scene->background->set_transparent(s.transparent_film != 0);
+  /* CP-16, CP-17: Transparent Glass and its Roughness Threshold. */
+  scene->background->set_transparent_glass(s.transparent_glass != 0);
+  scene->background->set_transparent_roughness_threshold(
+      s.transparent_roughness > 0.0f ? s.transparent_roughness : 0.0f);
   scene->background->set_visibility(s.world_hidden_from_diffuse != 0 ?
                                         PATH_RAY_VISIBILITY_ALL & ~PATH_RAY_VISIBILITY_DIFFUSE :
                                         PATH_RAY_VISIBILITY_ALL);
@@ -3901,6 +3905,19 @@ int render(OcSession &state,
     integrator->set_volume_max_steps(s.volume_max_steps > 0 ? int(s.volume_max_steps) : 1024);
     integrator->set_sample_clamp_indirect(s.sample_clamp_indirect > 0.0f ? s.sample_clamp_indirect
                                                                          : 0.0f);
+    /* CP-01..CP-10: placement-spec rows, set every render like the rest. */
+    integrator->set_sampling_pattern(
+        s.sampling_pattern >= 1 && s.sampling_pattern <= 3 ? SamplingPattern(s.sampling_pattern) :
+                                                             SAMPLING_PATTERN_BLUE_NOISE_PURE);
+    integrator->set_scrambling_distance(
+        s.scrambling_distance > 0.0f && s.scrambling_distance < 1.0f ? s.scrambling_distance : 1.0f);
+    integrator->set_min_bounce(int(s.min_bounces));
+    integrator->set_transparent_min_bounce(int(s.min_transparent_bounces));
+    integrator->set_volume_ray_marching(s.volume_biased != 0);
+    integrator->set_direct_light_sampling_type(
+        s.direct_light_sampling < DIRECT_LIGHT_SAMPLING_NUM ?
+            DirectLightSamplingType(s.direct_light_sampling) :
+            DIRECT_LIGHT_SAMPLING_MIS);
     integrator->set_caustics_reflective(s.caustics_reflective != 0);
     integrator->set_caustics_refractive(s.caustics_refractive != 0);
     {
