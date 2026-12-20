@@ -48,6 +48,7 @@ fn scene(at: Vec3, frames: i32, emitter: impl FnOnce(&mut EmitterDesc)) -> SimSe
         forces: Vec::new(),
         goals: Vec::new(),
         hook_key: None,
+        shape_hook_key: None,
         particles: vec![system],
         cloths: Vec::new(),
         mpms: Vec::new(),

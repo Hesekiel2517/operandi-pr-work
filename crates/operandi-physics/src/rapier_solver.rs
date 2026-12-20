@@ -59,6 +59,8 @@ pub struct RapierSolver {
     /// Forces and goals (forces.rs).
     field: ForceField,
     substeps: u32,
+    /// Each body's mass setting, in `bodies` order, for a reshaped one.
+    masses: Vec<MassSpec>,
 }
 
 impl RapierSolver {
@@ -162,7 +164,46 @@ impl RapierSolver {
                 s.frame_start,
             ),
             substeps: s.substeps,
+            masses: setup.bodies.iter().map(|b| b.mass).collect(),
         })
+    }
+
+    /// The collider of a reshaping body takes the hull of `points`; the
+    /// body's mass and centre follow.
+    fn reshape_body(&mut self, body: BodyId, points: &[Vec3]) -> Result<()> {
+        let fail = |why: &str| Err(PhysicsError::Solver(format!("body {}: {why}", body.0)));
+        let Ok(i) = self.bodies.binary_search_by_key(&body, |b| b.id) else {
+            return fail("isn't in the simulation");
+        };
+        let vectors: Vec<Vector> = points.iter().map(|&p| vector(p)).collect();
+        let Some(shape) = SharedShape::convex_hull(&vectors) else {
+            return fail("its new shape has no volume");
+        };
+        let slot = &self.bodies[i];
+        let [handle] = slot.colliders[..] else {
+            return fail("a body that changes its shape needs exactly one collider");
+        };
+        let mass = self.masses[i];
+        let Some(mut collider) = self.world.colliders.get(handle).cloned() else {
+            return fail("lost its collider");
+        };
+        collider.set_shape(shape);
+        if collider.volume() <= MIN_VOLUME {
+            return fail("its new shape has no volume");
+        }
+        set_masses(std::slice::from_mut(&mut collider), mass);
+        self.bodies[i].com = piece_com(std::slice::from_ref(&collider));
+        // A new collider in place of the old: Rapier keeps the old one's
+        // contacts while the pose barely moves, whatever its shape.
+        self.world.remove_collider(handle);
+        let body_handle = self.bodies[i].handle;
+        self.bodies[i].colliders = vec![self.world.insert_collider(collider, Some(body_handle))];
+        if let Some(b) = self.world.bodies.get_mut(body_handle) {
+            b.recompute_mass_properties_from_colliders(&self.world.colliders);
+            // A body at rest is asleep: its new shape has to push.
+            b.wake_up(true);
+        }
+        Ok(())
     }
 
     /// Sets the kinematic targets for one substep of the step to `frame`.
@@ -301,6 +342,7 @@ impl RapierSolver {
             mpms: Vec::new(),
             smokes: Vec::new(),
             whitewaters: Vec::new(),
+            shapes: Vec::new(),
         }
     }
 
@@ -501,6 +543,10 @@ impl Solver for RapierSolver {
             .map_err(|e| PhysicsError::Solver(format!("snapshot: {e}")))
     }
 
+    fn reshape(&mut self, body: BodyId, points: &[Vec3]) -> Result<()> {
+        self.reshape_body(body, points)
+    }
+
     fn restore(&mut self, snapshot: &[u8]) -> Result<()> {
         let (world, bonds): (PhysicsWorld, BondState) = postcard::from_bytes(snapshot)
             .map_err(|e| PhysicsError::Solver(format!("restore: {e}")))?;
@@ -544,6 +590,15 @@ impl Solver for RapierSolver {
             slot.colliders = colliders;
         }
         self.alive = bonds.alive;
+        // A reshaped body's collider is the one of the snapshot: its centre
+        // of mass goes with it (a body of its own: the collider sits at its
+        // offset, as when it was built).
+        for slot in self.bodies.iter_mut().filter(|s| s.local == Pose::IDENTITY) {
+            let own: Vec<Collider> = (slot.colliders.iter())
+                .filter_map(|&c| world.colliders.get(c).cloned())
+                .collect();
+            slot.com = piece_com(&own);
+        }
         // A joint may hang on another body than at the start (it followed
         // its piece off a compound).
         for (slot, (handle, body, anchor)) in self.joints.iter_mut().zip(bonds.joints) {

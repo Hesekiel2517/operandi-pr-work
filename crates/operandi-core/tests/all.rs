@@ -998,6 +998,8 @@ mod physics_shatter_look;
 mod physics_shown;
 #[path = "physics_sim_fields.rs"]
 mod physics_sim_fields;
+#[path = "physics_sim_reshape.rs"]
+mod physics_sim_reshape;
 #[path = "physics_sim_rules.rs"]
 mod physics_sim_rules;
 #[path = "physics_sim_spacing.rs"]

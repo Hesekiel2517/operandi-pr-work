@@ -118,6 +118,12 @@ fn before_replicators(
         Purpose::Pick => shown,
         _ => crate::physics_cloth::with_cloth(shown.as_ref().unwrap_or(scene)).or(shown),
     };
+    // Reshaped bodies (physics stage 6) as their simulated shapes.
+    let shown = match purpose {
+        Purpose::Pick => shown,
+        _ => crate::physics::physics_shown::with_body_shapes(shown.as_ref().unwrap_or(scene))
+            .or(shown),
+    };
     // Particle Surfaces (physics stage 11) around the particles above.
     match purpose {
         Purpose::Pick => shown,

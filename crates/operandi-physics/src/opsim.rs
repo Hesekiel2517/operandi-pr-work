@@ -41,6 +41,10 @@ pub(crate) const TAG_MADE_BY: [u8; 4] = *b"MADE";
 /// Which constraints are broken at which frames (stage 2); only written
 /// when one is.
 pub(crate) const TAG_BROKEN: [u8; 4] = *b"BRKN";
+/// The shapes of bodies that change theirs (reshape.rs): a format byte,
+/// then postcard `Vec<(i32, Vec<ShapeFrame>)>`, the frames that have any.
+pub(crate) const TAG_SHAPES: [u8; 4] = *b"SHPS";
+pub(crate) const SHAPES_FORMAT: u8 = 1;
 /// Every frame's particles (stage 4): a format byte, then the frames and
 /// their systems in postcard form; only written when there are particles.
 const TAG_PARTICLES: [u8; 4] = *b"PRTC";
@@ -356,10 +360,14 @@ fn write_file(file: File, blocks: &mut [SolverBlock], watch: &mut Watch) -> Save
 fn write_block(out: &mut Out, block: &mut SolverBlock, watch: &mut Watch) -> Saved<()> {
     let cache = &mut block.cache;
     let broken = encode_broken(cache);
+    let shapes = encode_shapes(cache);
     let has = |kind: &Kind| cache.frames.values().any(|f| f.has(*kind));
     let kinds: Vec<Kind> = Kind::ALL.into_iter().filter(has).collect();
-    let chunks =
-        2 + u32::from(broken.is_some()) + kinds.len() as u32 + cache.checkpoints.len() as u32;
+    let chunks = 2
+        + u32::from(broken.is_some())
+        + u32::from(shapes.is_some())
+        + kinds.len() as u32
+        + cache.checkpoints.len() as u32;
     let mut head = Vec::new();
     put_u64(&mut head, block.key);
     put_u64(&mut head, block.setup_hash);
@@ -376,6 +384,9 @@ fn write_block(out: &mut Out, block: &mut SolverBlock, watch: &mut Watch) -> Sav
     stream_chunk(out, TAG_FRAMES, |chunk| write_frames(chunk, cache))?;
     if let Some(raw) = broken {
         put_chunk(out, TAG_BROKEN, &raw)?;
+    }
+    if let Some(raw) = shapes {
+        put_chunk(out, TAG_SHAPES, &raw)?;
     }
     for kind in kinds {
         stream_chunk(out, kind.tag(), |chunk| {
@@ -519,6 +530,18 @@ fn encode_frame(out: &mut Vec<u8>, frame: i32, cached: &CachedFrame) {
         put_f32s(out, &c.normal);
         put_f32s(out, &[c.impulse]);
     }
+}
+
+/// The frames with reshaping bodies, their shapes (`TAG_SHAPES`).
+fn encode_shapes(cache: &SimCache) -> Option<Vec<u8>> {
+    let frames: Vec<(i32, &Vec<crate::reshape::ShapeFrame>)> = (cache.frames.iter())
+        .map(|(&frame, f)| (frame, &f.small().state.shapes))
+        .filter(|(_, shapes)| !shapes.is_empty())
+        .collect();
+    if frames.is_empty() {
+        return None;
+    }
+    postcard::to_extend(&frames, vec![SHAPES_FORMAT]).ok()
 }
 
 /// Per frame with broken constraints: frame `i32`, count `u32`, ids `u64`.

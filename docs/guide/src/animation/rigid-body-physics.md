@@ -45,6 +45,7 @@ The item's own position and rotation are where it starts. Physics never changes 
 | **Start Velocity**, **Start Spin** | How fast it moves and turns at the first frame. |
 | **Allow Sleep** | A body at rest stops being worked out until something touches it, which saves time. |
 | **Start Asleep** | The body stays exactly where it is, even in the air, until something hits it; then it moves like any body. Use it for a wall or a stack that should stand until struck, or for [shattered](shatter.md) pieces that should wait for the hit. Script: `operandi.physics.set attr:asleep value:on`. |
+| **Reshape Each Frame** | The body changes its shape while it is simulated. After every frame the item's Mesh Stack runs on the shape the body has, and the result is its shape from then on. The stack gets a weight map named `hit` that is 1 on the polygons touching something, so a [selection step](../panels/mesh-stack-selections.md) **Select Vertex Map Value** (map `hit`, 0.5 to 1) followed by **Polygon Extrude** grows the body where it touches the ground. The stack sees the body turned the way it lies in the world, so an Extent Y below 0 always grows downward. The body collides as the convex hull of its shape, so hollows and dents don't count, and its scale should be the same on all three axes. Script: `operandi.physics.set attr:reshape value:on`. |
 | **Collider Size** | A locator body's size. A mesh's shape comes from its points. |
 | **Solver** | Which Dynamics Solver moves it, when the scene has more than one. |
 

@@ -201,6 +201,12 @@ pub struct BodyDesc {
     /// (gravity doesn't move it) until something hits it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub start_asleep: bool,
+    /// The body's shape changes during the run (reshape.rs): its polygons
+    /// in its own frame at the start. It needs exactly one collider, a
+    /// convex hull, which follows the shape the shape hook gives after
+    /// each frame. Rapier only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reshape: Option<crate::reshape::BodyShape>,
 }
 
 /// A collision shape in the collider's own space, centred on its origin.
@@ -352,6 +358,10 @@ pub struct SimSetup {
     /// the hook attached before it steps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hook_key: Option<u64>,
+    /// The key of the shape hook (reshape.rs) a setup with reshaping
+    /// bodies runs with, so a changed hook makes the cache stale.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape_hook_key: Option<u64>,
     /// Particle systems (stage 4), stepped after the bodies each frame.
     /// Left out while empty, like constraints.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -474,6 +484,7 @@ impl SimSetup {
         for constraint in &self.constraints {
             validate_constraint(constraint, |b| ids.binary_search(&b).is_ok(), pose_ok)?;
         }
+        self.validate_reshapes()?;
         self.validate_forces(&ids, &kinds)?;
         self.validate_particles(&ids)?;
         self.validate_cloths(&ids)?;
@@ -486,6 +497,32 @@ impl SimSetup {
             crate::rules::RuleTarget::Material(id) => self.mpms.iter().any(|m| m.id == id),
             crate::rules::RuleTarget::Cloth(id) => self.cloths.iter().any(|c| c.id == id),
         })
+    }
+
+    /// A reshaping body has one collider, a convex hull, and the solver
+    /// is Rapier.
+    fn validate_reshapes(&self) -> Result<()> {
+        for body in self.bodies.iter().filter(|b| b.reshape.is_some()) {
+            let id = body.id.0;
+            if self.settings.method != SolverMethod::Rapier {
+                return invalid(format!(
+                    "body {id} changes its shape, which only the Rapier solver can do"
+                ));
+            }
+            let mut own = self.colliders.iter().filter(|c| c.body == body.id);
+            let one = own.next();
+            if own.next().is_some()
+                || !one.is_some_and(|c| {
+                    matches!(c.shape, ColliderShape::ConvexHull { .. })
+                        && c.offset == Pose::IDENTITY
+                })
+            {
+                return invalid(format!(
+                    "body {id} changes its shape and needs exactly one convex hull collider"
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Every whitewater has an id of its own (no other whitewater's, nor
@@ -835,6 +872,14 @@ fn validate_body(body: &BodyDesc) -> Result<()> {
     };
     if !(amount.is_finite() && amount > 0.0) {
         return invalid(format!("body {id} needs a positive mass or density"));
+    }
+    if let Some(shape) = &body.reshape {
+        if body.kind == BodyKind::Static {
+            return invalid(format!(
+                "body {id} is a collider and can't change its shape"
+            ));
+        }
+        shape.check(&format!("the shape of body {id}"))?;
     }
     Ok(())
 }

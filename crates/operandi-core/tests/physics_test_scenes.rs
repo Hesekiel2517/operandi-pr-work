@@ -796,3 +796,84 @@ fn cubes_spread_over_a_torus_and_stick() {
         .fold(0.0, f64::max);
     assert!(farthest > 0.25, "they spread {farthest} m");
 }
+
+/// A ball rolls onto the floor and grows where it touches it: its Mesh
+/// Stack selects the polygons on the points that hit something and
+/// extrudes them down, after every simulated frame (Reshape Each Frame).
+/// The growth lifts it and it keeps going forward.
+#[test]
+fn a_ball_extrudes_where_it_touches_the_floor() {
+    use operandi_core::mesh_stack_editor::{OpRef, SelOpEdit};
+    use operandi_core::meshop_selection::{SelKind, SelOp};
+    let mut e = Editor::default();
+    collider(&mut e, "Floor", dvec3(0.0, -0.1, 0.0), dvec3(8.0, 0.2, 2.0));
+    e.dispatch(Command::NewMesh).unwrap();
+    let ball = {
+        let item = e.scene.active_mut().unwrap();
+        item.name = "Ball".into();
+        item.mesh = preset::matcap::sphere(16, 8, "Default").unwrap().into();
+        item.transform.translation = dvec3(-2.0, 0.55, 0.0);
+        item.id
+    };
+    let base_faces = e.scene.item(ball).unwrap().mesh.faces.len();
+    ok(&mut e, &format!("operandi.physics.makeDynamic item:{ball}"));
+    ok(
+        &mut e,
+        &format!("operandi.physics.set item:{ball} attr:velocity value:[2,0,0]"),
+    );
+    ok(
+        &mut e,
+        &format!("operandi.physics.set item:{ball} attr:reshape value:on"),
+    );
+    // Its stack: Polygon Extrude 2 cm down, on the polygons around the
+    // points whose `hit` value is 1.
+    e.scene.select_item(Some(ball));
+    e.dispatch(Command::MeshOpCreate("poly.extrude.item".into()))
+        .unwrap();
+    let stack = e.scene.item(ball).unwrap().mesh_stack.as_ref().unwrap();
+    let op = OpRef {
+        item: ball,
+        op: stack.ops.last().unwrap().id,
+    };
+    let values = serde_json::json!({ "shiftY": -0.02 });
+    let values = values.as_object().unwrap().clone();
+    e.dispatch(Command::MeshOpSet { op, values }).unwrap();
+    let row = SelOp::new(SelKind::VertexMapValue {
+        map: "hit".into(),
+        min: 0.5,
+        max: 1.0,
+    });
+    e.dispatch(Command::MeshOpSelOp {
+        op,
+        edit: SelOpEdit::Add(row),
+    })
+    .unwrap();
+    time_range(&mut e, 60);
+    keep(&mut e, "ball-extrudes-on-the-floor");
+
+    let start = position(&e, ball);
+    go_to(&mut e, 60);
+    let end = position(&e, ball);
+    let shown = e.evaluated(Purpose::Final);
+    let faces = shown.item(ball).unwrap().mesh.faces.len();
+    // It grew: the shown mesh is the simulated shape, with more polygons.
+    assert!(
+        faces > base_faces + 8,
+        "{faces} polygons, {base_faces} at the start"
+    );
+    // It kept going forward and stands higher than a plain ball would.
+    assert!(end.x - start.x > 0.5, "it went from {start:?} to {end:?}");
+    let lowest = points(&e, ball)
+        .iter()
+        .map(|p| p.y)
+        .fold(f64::MAX, f64::min);
+    assert!(lowest > -0.05, "it sank to {lowest}");
+    let highest = points(&e, ball)
+        .iter()
+        .map(|p| p.y)
+        .fold(f64::MIN, f64::max);
+    assert!(
+        highest > 1.1,
+        "its top is at {highest}, so it didn't grow taller"
+    );
+}

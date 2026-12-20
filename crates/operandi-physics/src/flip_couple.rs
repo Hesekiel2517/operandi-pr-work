@@ -198,6 +198,7 @@ impl FlipWorld {
             mpms: Vec::new(),
             smokes: Vec::new(),
             whitewaters: Vec::new(),
+            shapes: Vec::new(),
         }
     }
 }

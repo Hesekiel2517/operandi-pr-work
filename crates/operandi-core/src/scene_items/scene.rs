@@ -635,6 +635,10 @@ pub struct Scene {
     /// item's points (physics_cloth.rs). Never saved and never compared.
     #[serde(skip)]
     pub cloth_points: crate::physics_cloth::ClothPoints,
+    /// The simulated shape of each body with Reshape Each Frame on at the
+    /// current time (physics_shown.rs). Never saved and never compared.
+    #[serde(skip)]
+    pub body_shapes: crate::physics::physics_shown::BodyShapes,
     /// The written `.vdb` file of each simulated Smoke Domain at the
     /// current time (physics_smoke.rs). Never saved and never compared.
     #[serde(skip)]
@@ -695,6 +699,7 @@ impl Default for Scene {
             carried: Default::default(),
             particle_points: Default::default(),
             cloth_points: Default::default(),
+            body_shapes: Default::default(),
             smoke_files: Default::default(),
             physics_shown: Default::default(),
             material_pins: Default::default(),

@@ -106,6 +106,8 @@ pub struct Simulation {
     /// The user's step hook, handed to every solver this simulation
     /// starts.
     hook: Option<std::sync::Arc<dyn crate::hooks::StepHook>>,
+    /// The shape hook (reshape.rs), handed to every stepper.
+    shape_hook: Option<std::sync::Arc<dyn crate::reshape::ShapeHook>>,
 }
 
 impl Drop for Simulation {
@@ -138,6 +140,7 @@ impl Simulation {
             shapes,
             outlines: OnceLock::new(),
             hook: None,
+            shape_hook: None,
         };
         sim.cache_start_frame()?;
         Ok(sim)
@@ -327,6 +330,12 @@ impl Simulation {
                 "the setup's step hook isn't attached (or it changed): attach it first".into(),
             ));
         }
+        let wanted = self.setup.shape_hook_key;
+        if wanted.is_some() && self.shape_hook.as_ref().map(|h| h.key()) != wanted {
+            return Err(PhysicsError::Solver(
+                "the setup's shape hook isn't attached (or it changed): attach it first".into(),
+            ));
+        }
         let target = target.clamp(self.start(), self.end());
         let Some(first_missing) = (self.start()..=target).find(|&f| !self.cache.is_valid(f)) else {
             return Ok(None);
@@ -499,7 +508,7 @@ impl Simulation {
             return Ok(false);
         }
         let mut stepper = Stepper::new(&self.setup, &mut self.shapes)?;
-        stepper.solver.set_hook(self.hook.clone());
+        self.arm(&mut stepper);
         self.replace_stepper(stepper);
         Ok(true)
     }
@@ -586,6 +595,7 @@ impl Simulation {
             )));
         }
         stepper.whitewater_state = stepper.whitewater_in(cached);
+        stepper.shape_state = stepper.shapes_in(cached);
         stepper.at = Some(at);
         Ok(())
     }
@@ -630,6 +640,28 @@ impl Simulation {
         Ok(())
     }
 
+    /// Hands a new stepper this simulation's hooks.
+    fn arm(&self, stepper: &mut Stepper) {
+        stepper.solver.set_hook(self.hook.clone());
+        stepper.shape_hook = self.shape_hook.clone();
+    }
+
+    /// Attaches the shape hook (reshape.rs). The setup's `shape_hook_key`
+    /// must name it; stepping refuses while they differ.
+    /// The attached shape hook, if any.
+    pub fn shape_hook(&self) -> Option<std::sync::Arc<dyn crate::reshape::ShapeHook>> {
+        self.shape_hook.clone()
+    }
+
+    /// Attaches the shape hook again (see [`Simulation::shape_hook`]).
+    pub fn set_shape_hook(&mut self, hook: Option<std::sync::Arc<dyn crate::reshape::ShapeHook>>) {
+        match self.stepper.as_mut() {
+            Some(stepper) => stepper.shape_hook = hook.clone(),
+            None => self.retire_step(),
+        }
+        self.shape_hook = hook;
+    }
+
     /// Attaches the user's step hook. The setup's `hook_key` must name it
     /// (set it with [`Simulation::update_setup`]), so its frames are
     /// cached for this hook only; stepping refuses while they differ.
@@ -661,7 +693,7 @@ impl Simulation {
         }
         let only_tracks_or_end = new.static_hash() == self.setup.static_hash();
         let mut stepper = Stepper::new(&new, &mut self.shapes)?;
-        stepper.solver.set_hook(self.hook.clone());
+        self.arm(&mut stepper);
         self.replace_stepper(stepper);
         self.setup = Arc::new(new);
         self.hash = new_hash;
@@ -692,7 +724,7 @@ impl Simulation {
             // brings back is thrown away, and a new stepper carries on.
             None => {
                 let mut stepper = Stepper::new(&new, &mut self.shapes)?;
-                stepper.solver.set_hook(self.hook.clone());
+                self.arm(&mut stepper);
                 self.replace_stepper(stepper);
             }
         }
