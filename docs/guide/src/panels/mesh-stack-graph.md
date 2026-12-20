@@ -87,8 +87,9 @@ The Schematic's toolbar (see [The toolbar](../rigging/schematic.md#the-toolbar))
 
 ## Unfolded on a rig page
 
-On a rig page, a mesh whose stack has steps has a **▸** in its header,
-beside the go-in mark. Click it and the node opens like a group: it
+On a rig page, a mesh whose stack has steps shows **▸ 3 steps** (its
+number of steps) in its header, beside the go-in mark. Click it and the
+node opens like a group: it
 becomes a frame in its place, titled **Cube Stack**, with the stack's
 nodes inside. The frame keeps the node's ports, its inputs in a bank on
 the upstream side (left, or top when the flow runs down) and its outputs

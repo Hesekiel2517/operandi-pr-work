@@ -268,7 +268,7 @@ impl Operandi {
     ) -> bool {
         if let (Some(node), Some(at), PageId::Saved(ws)) = (&h.node, at, page)
             && h.port.is_none()
-            && let Some(key) = on_mark(built, node, t, at)
+            && let Some(key) = on_mark(built, &self.schematic.steps, node, t, at)
         {
             lines.extend(self.stack_unfold_lines(ws, &key, built));
             return true;

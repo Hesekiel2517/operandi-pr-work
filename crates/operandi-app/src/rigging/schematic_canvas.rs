@@ -576,6 +576,7 @@ impl Operandi {
             let key = |g: Option<u64>| g.map(graph_groups_key);
             (key(enter), key(leave))
         });
+        let steps = self.schematic.steps.clone();
         let mut extras = |ui: &mut Ui, f: BoxFrame| {
             if let Some((enter, leave)) = &drop {
                 if enter.as_deref() == Some(f.canvas_box.id.0.as_str()) {
@@ -585,7 +586,7 @@ impl Operandi {
                 }
             }
             super::schematic_groups::paint_mark(&f);
-            super::stack_frames::paint_mark(&f);
+            super::stack_frames::paint_mark(&f, &steps);
             paint_detail(&f, &details, &metrics, weak);
             if let Some(ring) = rings.get(f.canvas_box.id.0.as_str()) {
                 super::schematic_ng_ports::paint_ring(&f, *ring, vertical);
