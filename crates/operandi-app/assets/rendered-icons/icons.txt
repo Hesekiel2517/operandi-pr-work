@@ -73,6 +73,7 @@ auto-key-all AutoKeyAll
 auto-key-animated AutoKeyAnimated
 auto-key-off AutoKeyOff
 auto-retopology AutoRetopology
+auto-select AutoSelect
 axis-drill AxisDrill
 axis-slice AxisSlice
 backdrop Backdrop
@@ -322,6 +323,7 @@ key-position KeyPosition
 key-rotation KeyRotation
 key-scale KeyScale
 key-transforms KeyTransforms
+lasso-partial LassoPartial
 last-frame LastFrame
 last-key LastKey
 layout-paint LayoutPaint
@@ -558,6 +560,7 @@ setup-rig-insert SetupRigInsert
 setup-unparent SetupUnparent
 shadow-copy ShadowCopy
 shadow-swap ShadowSwap
+shortest-path-mode ShortestPathMode
 size-absolute SizeAbsolute
 skeleton-tool SkeletonTool
 sketch Sketch
