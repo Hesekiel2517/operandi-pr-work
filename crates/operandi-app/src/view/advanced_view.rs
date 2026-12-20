@@ -459,6 +459,9 @@ impl Preset {
                 options.color_space = ColorSpace::Ocio;
                 if self == Self::Lux {
                     options.lighting = Some(Lighting::SceneEnvironment);
+                    // Lux shows the scene's HDRI behind everything, like a
+                    // quick Storm preview (Jason 2026-12-20).
+                    drawing.background = super::view_display::Background::Environment;
                 }
             }
             Self::Simplified => {
@@ -477,6 +480,11 @@ impl Preset {
                 // costly (viewport-modes trial, 2026-12-19).
                 options.detail = Detail::Simple;
                 options.lighting = Some(Lighting::DefaultViewport);
+                // Quick keeps modeling uncluttered: no HDRI behind (a
+                // flat or gradient background the user chose stays).
+                if drawing.background == super::view_display::Background::Environment {
+                    drawing.background = super::view_display::Background::None;
+                }
                 options.normal_maps = false;
                 options.bump_maps = false;
                 options.simple = SimpleLevels {

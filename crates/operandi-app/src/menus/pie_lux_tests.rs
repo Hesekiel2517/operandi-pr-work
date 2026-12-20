@@ -221,4 +221,9 @@ fn lux_preset_uses_scene_lights() {
     let d = &a.display.settings.drawing;
     assert_eq!(d.advanced.lighting, Some(Lighting::SceneEnvironment));
     assert!(d.shadows);
+    // Lux shows the HDRI behind; Quick goes back to the plain background.
+    use crate::view::view_display::Background;
+    assert_eq!(d.background, Background::Environment);
+    a.execute("Viewport Preset Quick");
+    assert_eq!(a.display.settings.drawing.background, Background::None);
 }
