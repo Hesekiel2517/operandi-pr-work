@@ -140,7 +140,7 @@ impl OrbitItems {
                 if operandi_core::subdivision::slot_has_smooth(&item.mesh) {
                     self.smooth.push(index);
                 }
-                if item.mesh.polygon_count() >= gpu_scene::OWN_SPACE_POLYGONS {
+                if gpu_scene::shares_own_space(item) {
                     self.big.push(index);
                 }
             }
