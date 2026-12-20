@@ -60,6 +60,11 @@ pub const PARAMETER_AMOUNTS: &[&str] = &[
     "smart_inset.offset",
     "smooth.strength",
     "symmetry_fix.threshold",
+    "twist_bevel.bend",
+    "twist_bevel.bend_direction",
+    "twist_bevel.inset",
+    "twist_bevel.rotation",
+    "twist_bevel.shift",
 ];
 
 /// The tool preset keys that hold an amount: key name, the tools that start

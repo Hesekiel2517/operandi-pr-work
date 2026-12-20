@@ -33,6 +33,21 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   [Properties panel](properties.md). With the pointer over the tree,
   **Up** and **Down** select the layer above or below, **Right** opens a
   group and **Left** closes it or steps out to its group.
+- **Edit several layers at once**: Shift-click a range of layers or
+  Ctrl-click (Cmd-click) to add them, then change a setting in
+  **Properties**. Every selected layer takes the new value, as one undo
+  step. The shared settings (**Enable**, **Invert**, **Blend Mode**,
+  **Opacity**, and for textures **Ignore Scale Group** and **Locator**)
+  come first, then one section per layer type, such as **Image Map** and
+  **Noise**. A section's settings change only the layers of its type.
+  Where the layers disagree, a field reads **(mixed)**, a checkbox shows a
+  dash and a colour shows a grey checker with "..." for its numbers. Type
+  a value, pick from the list or click the box to give all of them the
+  same setting. While a number reads **(mixed)** it can be typed but not
+  dragged. The **Texture Locator** tab works the same way, so you can set
+  **Repeat U** or **UV Rotation** on every selected layer's locator; a
+  locator two layers share changes once. The **Locator** field shows the
+  last selected layer's locator.
 - **Rename a layer or group**: right-click it and choose **Rename…**, or
   select it and press **Enter**. Only
   its label in the tree changes. A material group keeps the same material:

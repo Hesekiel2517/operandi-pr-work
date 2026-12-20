@@ -930,7 +930,9 @@ impl Operandi {
         }
         let path = match args.get("path").and_then(Value::as_str) {
             Some(p) => PathBuf::from(p),
-            None => crate::render_ui::numbered_path(None, "Viewport", "png")?,
+            None => {
+                crate::render_ui::numbered_path(Some(&self.renders_folder()?), "Viewport", "png")?
+            }
         };
         if !path
             .extension()

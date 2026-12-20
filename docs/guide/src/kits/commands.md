@@ -162,6 +162,16 @@ or run `operandi.scene.snapshot matrices:none`. Each scatter still gives its
 `<instancer>|<source>` ID to `matrices` to retrieve its world matrices.
 The default snapshot includes the matrices for every scatter.
 
+## Save into the user's project
+
+Call `operandi.project_paths()` in Python, or run
+`operandi.project.paths`, to find where the active project keeps things.
+It answers `None` (`null`) without a project; otherwise the project's
+`name`, `root` and `folders`, such as `folders["renders"]` and
+`folders["cache"]`, as full paths. Save renders and caches there when a
+project is set, so they land next to the user's other files. It only
+reads: a kit can't change the project.
+
 ## Read the environment from a scene snapshot
 
 Call `operandi.scene_snapshot()` in Python or run `operandi.scene.snapshot`.

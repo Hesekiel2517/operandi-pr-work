@@ -190,7 +190,7 @@ impl crate::Operandi {
                 "Also Save Every Render to Pictures",
                 &mut p.save_to_pictures,
                 d.save_to_pictures,
-                "Off: renders stay in the history; save one with Save Image... On: each render is also saved to ~/Pictures/Operandi Renders.",
+                "Off: renders stay in the history; save one with Save Image... On: each render is also saved to the project's renders folder, or ~/Pictures/Operandi Renders without a project.",
             );
             rows::choice_d(
                 ui,

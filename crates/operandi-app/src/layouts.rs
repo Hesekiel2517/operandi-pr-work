@@ -832,6 +832,13 @@ impl Operandi {
         }
     }
 
+    /// At launch, once the view properties loaded: the old layout files'
+    /// migration, then every view on the new-view look (Quick).
+    pub(super) fn finish_layouts_at_launch(&mut self, ctx: &Context) {
+        self.finish_layout_migration(ctx);
+        self.start_views_on_new_look();
+    }
+
     /// Before the side panels draw: widths from a layout just opened.
     pub(super) fn apply_layout_side(&mut self, ctx: &Context) {
         if !std::mem::take(&mut self.layouts.side_pending) {
