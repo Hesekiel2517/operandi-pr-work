@@ -439,6 +439,9 @@ mod menus;
 #[cfg(test)]
 pub(crate) use menus::effect_cell_text;
 
+mod channel_rows;
+mod locator_rows;
+
 #[path = "shading_panel/layer_rows.rs"]
 mod layer_rows;
 
