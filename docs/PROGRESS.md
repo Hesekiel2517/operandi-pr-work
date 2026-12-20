@@ -5641,3 +5641,13 @@ Provisional material, lighting and overlay choices are recorded under
   (nothing shifts or hides under it, UIC-102, GitHub #31); Compact and the
   pop-out grow by that room. `window_layout/toolbar_scroll_bars.rs`. GUI
   check: `docs/TOOLBAR_SCROLL_BARS_GUI_QA.md`.
+
+- **Preset Browser Folder Tiles (2026-12-20, Jason):** a footer toggle
+  (left of the gear) and `operandi.pbview.layout layout:tree|folders`
+  switch between the folder tree and a full-width layout: subfolders as
+  tiles before the files, "(parent)" first below a root, a path drop-down
+  at the top left; remembered in `preset-browser.json`. The gear's Options
+  gain **Online Libraries**, the same rows (and stored settings) as
+  Preferences. `presets/preset_browser_ui/folders.rs`. Toggle picture and
+  "(parent)" arrow are code-drawn placeholders until the icon studio
+  renders them. GUI check: `docs/PRESET_BROWSER_GUI_QA.md`.

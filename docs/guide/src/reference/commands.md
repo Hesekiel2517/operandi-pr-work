@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1570 of them: 1134 script commands (dotted names such as `poly.flip`) and 436 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1571 of them: 1135 script commands (dotted names such as `poly.flip`) and 436 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -1552,6 +1552,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.online.download source:polyhaven\|ambientcg kind:hdri\|texture\|model id:text [resolution:int] [load:bool=false]` | Downloads an online library's asset (source:, kind:, id:) at resolution: (thousands of pixels; default the Download Resolution) into the cache, in the background; load:true then loads it as the Preset Browser would. | `operandi.online.download source:polyhaven kind:hdri id:aarfontein_dawn load:true` |
 | `operandi.online.refresh [source:polyhaven\|ambientcg]` | Fetches the catalogue of each online library that's on (or source:) again, in the background. | `operandi.online.refresh` |
 | `operandi.pbview.kindFilter kind:all\|meshes\|materials\|environments\|images\|scenes` | Shows only one kind in the Preset Browser: all, meshes, materials, environments, images or scenes (0 to 5); ? returns it. Not undoable. Needs the window. | `operandi.pbview.kindFilter` |
+| `operandi.pbview.layout [layout:tree\|folders]` | The Preset Browser's layout: tree (0, the folder tree on the left) or folders (1, folders as tiles across the whole browser); bare toggles, ? returns it. Not undoable. Needs the window. | `operandi.pbview.layout` |
 | `operandi.pbview.libraryGet [url:text=https://operandi3d.org/library]` | Opens the free Operandi Library's web page (or url:) in the default web browser; downloads nothing and isn't undoable. Needs the window. | `operandi.pbview.libraryGet` |
 | `operandi.pbview.onlyUsable [state:bool]` | Hides (true) or lists greyed (false) files the Preset Browser can't use; bare toggles, ? returns it. Not undoable. Needs the window. | `operandi.pbview.onlyUsable` |
 | `operandi.pbview.thumbnailSize size:number` | The Preset Browser's thumbnail size in points (48 to 192). Needs the window. | `operandi.pbview.thumbnailSize` |

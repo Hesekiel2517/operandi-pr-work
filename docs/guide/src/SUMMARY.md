@@ -198,6 +198,7 @@
 - [Materials]()
     - [How materials are saved](materials/how-materials-are-saved.md)
     - [Online libraries](materials/online-libraries.md)
+    - [Preset Browser layouts](materials/preset-browser-layouts.md)
 - [Lights and cameras]()
 - [Rendering]()
     - [Render item: Settings tab](rendering/render-settings.md)

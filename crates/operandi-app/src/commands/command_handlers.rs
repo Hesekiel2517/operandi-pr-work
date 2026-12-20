@@ -844,6 +844,10 @@ fn build() -> Commands {
     super::mcp_setup::register(&mut r);
     crate::render::cycles_view::register(&mut r);
     crate::items::replicator_ui::register(&mut r);
+    // The Preset Browser's layout (presets/preset_browser_ui/folders.rs).
+    on_words(&mut r, &["operandi.pbview.layout"], |a, c| {
+        a.browser_layout_command(c.rest)
+    });
     mdd_commands(&mut r);
     on_words(&mut r, &["operandi.item.gpuUnload"], |a, c| {
         a.gpu_unload_command(c.rest)

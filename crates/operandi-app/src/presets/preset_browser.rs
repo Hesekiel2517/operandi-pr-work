@@ -163,6 +163,40 @@ impl ViewMode {
     }
 }
 
+/// The browser's two layouts (Jason 2026-12-20), switched by the toggle
+/// in the footer and `operandi.pbview.layout`: the folder tree on the
+/// left beside the contents, or folders as tiles across the whole browser.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum BrowserLayout {
+    /// The folder tree on the left, the contents on the right.
+    #[default]
+    Tree,
+    /// No tree: the contents fill the browser, the shown folder's
+    /// subfolders as tiles before its files, a "(parent)" tile first to
+    /// go back up, and a path drop-down at the top left.
+    Folders,
+}
+
+impl BrowserLayout {
+    /// `operandi.pbview.layout`'s name for it (what a `?` query returns).
+    pub(crate) fn script_name(self) -> &'static str {
+        match self {
+            BrowserLayout::Tree => "tree",
+            BrowserLayout::Folders => "folders",
+        }
+    }
+    /// Reads `operandi.pbview.layout`'s layout:. The integers are fixed
+    /// forever, like `pbview.mode`'s: 0 Tree, 1 Folders.
+    pub(crate) fn from_script(text: &str) -> Option<Self> {
+        Some(match text.to_ascii_lowercase().as_str() {
+            "0" | "tree" => BrowserLayout::Tree,
+            "1" | "folders" => BrowserLayout::Folders,
+            _ => return None,
+        })
+    }
+}
+
 /// What `preset-browser.json` holds.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -190,6 +224,8 @@ struct Saved {
     known_packs: Vec<PathBuf>,
     /// MC-20: the kind filter.
     kind_filter: Bucket,
+    /// Folder tree or folder tiles (files saved before it: the tree).
+    layout: BrowserLayout,
 }
 
 impl Default for Saved {
@@ -212,6 +248,7 @@ impl Default for Saved {
             default_root_added: false,
             known_packs: Vec::new(),
             kind_filter: Bucket::All,
+            layout: BrowserLayout::Tree,
         }
     }
 }
@@ -316,6 +353,7 @@ pub(crate) struct PresetBrowser {
     pub folder: Option<PathBuf>,
     pub expanded: BTreeSet<PathBuf>,
     pub view: ViewMode,
+    pub layout: BrowserLayout,
     pub sort: SortBy,
     pub thumb_size: f32,
     pub only_usable: bool,
@@ -433,6 +471,7 @@ impl PresetBrowser {
             folder: saved.folder.clone(),
             expanded: saved.expanded.iter().cloned().collect(),
             view: saved.view,
+            layout: saved.layout,
             sort: saved.sort,
             thumb_size: saved.thumb_size.clamp(THUMB_MIN, THUMB_MAX),
             only_usable: saved.only_usable,
@@ -510,6 +549,7 @@ impl PresetBrowser {
             default_root_added: self.default_root_added,
             known_packs: self.known_packs.clone(),
             kind_filter: self.kind_filter,
+            layout: self.layout,
         }
     }
 
