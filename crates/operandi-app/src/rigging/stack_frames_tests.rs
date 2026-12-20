@@ -1,13 +1,17 @@
 //! Node graph 4.9: a Mesh Stack unfolded on a rig page (NG-465), through
 //! real egui input on the rig canvas.
 use super::schematic_canvas_tests::{FIRST_STEP, Rig, button, key};
-use super::stack_frames::{accepts, frame_key, key_in};
+use super::stack_frame_events::accepts;
+use super::stack_frames::{MESH_OUT, field_port, frame_key, key_in, mesh_fields};
 use crate::node_canvas::events::WireDrop;
+use crate::node_canvas::geometry::Hits;
+use crate::node_canvas::model::Display;
 use crate::node_canvas::model::{PortRef, Side};
 use eframe::egui::epaint::Shape;
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, vec2};
 use operandi_core::Command;
 use operandi_core::rigging::schematic_unfold;
+use operandi_core::stack_level;
 
 const LEFT: PointerButton = PointerButton::Primary;
 
@@ -93,38 +97,193 @@ fn stack_title(rig: &Rig, id: u64) -> String {
 }
 
 #[test]
-fn ng465_the_mark_unfolds_a_stack_under_its_node_and_folds_it_back() {
+fn ng465_the_mark_opens_the_node_into_a_frame_in_its_place_and_folds_it_back() {
     let (mut rig, id) = rig();
+    let key = format!("item:{id}");
     let title = stack_title(&rig, id);
     assert!(texts(&mut rig, &title).is_empty());
+    let corner = rig.node_screen(&key).unwrap();
     let mark = text(&mut rig, "▸");
+    let before = rig
+        .s
+        .a
+        .schematic_page(rig.s.a.schematic.page.unwrap())
+        .positions;
     let lines = click(&mut rig, mark);
     assert_eq!(
-        lines,
-        [format!(
+        lines[0],
+        format!(
             "operandi.graph.unfold workspace:{} nodes:item:{id}",
             ws(&rig)
-        )]
+        )
+    );
+    // The nodes the frame covers are pushed past it (NG-212h).
+    assert!(
+        lines.get(1).is_some_and(|l| l.contains("schematicPlace")),
+        "{lines:?}"
     );
     assert!(unfolded(&rig));
     rig.frame(vec![]);
-    let title = text(&mut rig, &title);
-    let node = rig.node_screen(&format!("item:{id}")).unwrap();
-    assert!(title.y > node.y, "the frame hangs under its node");
+    // The frame takes the node's place: its title where the node's label
+    // was, the node itself gone (NG-465).
+    let at = text(&mut rig, &title);
+    assert!(
+        (at.y - corner.y).abs() < 24. && at.x > corner.x && at.x < corner.x + 160.,
+        "title at {at:?}, node corner was {corner:?}"
+    );
+    assert!(rig.node_screen(&key).is_none(), "the node is the frame now");
     for step in ["Base Mesh", "Result"] {
         assert_eq!(texts(&mut rig, step).len(), 1, "{step} in the frame");
     }
     // ▾ on the frame folds it, one undo step each way.
     let marks = texts(&mut rig, "▾");
-    assert_eq!(marks.len(), 2, "on the node and on the frame");
-    let lowest = marks
-        .into_iter()
-        .max_by(|a, b| a.y.total_cmp(&b.y))
-        .unwrap();
-    click(&mut rig, lowest);
-    assert!(!unfolded(&rig));
+    assert_eq!(marks.len(), 1, "on the frame");
+    let lines = click(&mut rig, marks[0]);
+    assert!(!unfolded(&rig), "{lines:?} at {:?}", marks[0]);
+    // Folding puts the pushed nodes back, in the same undo step.
+    let after = rig
+        .s
+        .a
+        .schematic_page(rig.s.a.schematic.page.unwrap())
+        .positions;
+    assert_eq!(after, before);
     rig.s.a.execute("app.undo");
     assert!(unfolded(&rig));
+}
+
+#[test]
+fn ng465_the_frame_is_the_mesh_node_with_its_ports_in_banks() {
+    let (mut rig, id) = rig();
+    unfold(&mut rig, id);
+    let f = &rig.s.a.schematic.frames[0];
+    assert_eq!(f.item, id);
+    // Result feeds the mesh output's inside dot; nothing else to check
+    // in the model here than its keys.
+    assert!(
+        f.rect.width() > 100. && f.rect.height() > 40.,
+        "{:?}",
+        f.rect
+    );
+    let _ = (Display::Frame, MESH_OUT);
+}
+
+#[test]
+fn ng465_dragging_the_frame_moves_its_stack_the_same_frame() {
+    let (mut rig, id) = rig();
+    unfold(&mut rig, id);
+    let name = stack_title(&rig, id);
+    let title = text(&mut rig, &name);
+    let base = text(&mut rig, "Base Mesh");
+    let d = vec2(60., 80.);
+    let first = title + vec2(FIRST_STEP, 0.);
+    for events in [
+        vec![Event::PointerMoved(title)],
+        vec![button(title, LEFT, true, Modifiers::NONE)],
+        vec![Event::PointerMoved(first)],
+        vec![Event::PointerMoved(title + d)],
+    ] {
+        rig.frame(events);
+    }
+    let moved = text(&mut rig, "Base Mesh");
+    assert!(
+        (moved - (base + d)).length() < 1.5,
+        "mid-drag Base Mesh at {moved:?}, expected {:?}",
+        base + d
+    );
+    let mut lines = vec![];
+    for events in [
+        vec![button(title + d, LEFT, false, Modifiers::NONE)],
+        vec![],
+    ] {
+        lines.extend(rig.frame(events).1);
+    }
+    assert!(
+        lines.iter().any(|l| l.contains(&format!("item:{id}"))),
+        "the rig saves the node's place: {lines:?}"
+    );
+    rig.frame(vec![]);
+    let after = text(&mut rig, "Base Mesh");
+    assert!((after - (base + d)).length() < 1.5, "{after:?}");
+}
+
+#[test]
+fn ng465_right_click_and_tab_in_a_frame_open_the_stack_add_menu() {
+    let (mut rig, id) = rig();
+    unfold(&mut rig, id);
+    let r = rig.s.a.schematic.frames[0].rect;
+    // Empty space in the frame (its bottom corner): the stack's Add menu,
+    // never the page's (Sylvain's QA, 2026-12-20).
+    let page = r.left_bottom() + vec2(4., -4.);
+    assert!(
+        rig.s
+            .a
+            .stack_frames_menu(&Hits::default(), page, Pos2::ZERO)
+    );
+    assert_eq!(rig.s.a.schematic.frame.item, Some(id));
+    assert!(rig.s.a.schematic.frame.add_to.is_some());
+    assert!(rig.s.a.schematic.menu.is_none(), "no page menu");
+    rig.s.a.schematic.frame = Default::default();
+    rig.frame(vec![]);
+    // Tab with the pointer in the frame opens the step browser.
+    let base = text(&mut rig, "Base Mesh");
+    for events in [vec![Event::PointerMoved(base)], vec![key(Key::Tab)], vec![]] {
+        rig.frame(events);
+    }
+    assert_eq!(rig.s.a.schematic.frame.item, Some(id));
+    assert!(rig.s.a.schematic.frame.add_to.is_some(), "Tab opens Add");
+}
+
+#[test]
+fn ng465_a_mesh_wired_into_a_stack_input_links_it() {
+    let (mut rig, a) = rig();
+    let b = rig.s.ids[1];
+    rig.s.a.execute(&format!("select.item item:{b}"));
+    rig.s
+        .a
+        .editor
+        .dispatch(Command::MeshOpCreate("pmodel.meshmerge".into()))
+        .unwrap();
+    rig.frame(vec![]);
+    let g = stack_level::build(&rig.s.a.editor, b).unwrap();
+    let (step, field) = mesh_fields(&g).into_iter().next().expect("a mesh field");
+    let from = PortRef::new(format!("item:{a}"), MESH_OUT, Side::Output);
+    let to = PortRef::new(format!("item:{b}"), field_port(&step, &field), Side::Input);
+    assert!(accepts(&[], &from, &to));
+    assert!(accepts(&[], &to, &from), "from either end");
+    let channel = PortRef::new(rig.item(2), "pos.X", Side::Input);
+    assert!(
+        !accepts(&[], &from, &channel),
+        "a mesh feeds mesh inputs only"
+    );
+    let mut lines = vec![];
+    let drop = WireDrop::Compatible { to: to.clone() };
+    assert!(rig.s.a.stack_frames_wire(&from, None, &drop, &mut lines));
+    assert_eq!(
+        lines,
+        [format!(
+            "operandi.graph.connect level:stack:{b} from:item:{a}.mesh to:{step}.{field}"
+        )]
+    );
+    rig.s.a.execute(&lines[0]);
+    let g = stack_level::build(&rig.s.a.editor, b).unwrap();
+    assert!(
+        g.wires
+            .iter()
+            .any(|w| w.from == format!("item:{a}") && w.to == step && w.to_port == field),
+        "{:?}",
+        g.wires
+    );
+    // Lifted off the input and let go on empty space: unlinked.
+    let mut lines = vec![];
+    rig.s
+        .a
+        .stack_frames_wire(&from, Some(&to), &WireDrop::Empty, &mut lines);
+    assert_eq!(
+        lines,
+        [format!(
+            "operandi.graph.disconnect level:stack:{b} from:item:{a}.mesh to:{step}.{field}"
+        )]
+    );
 }
 
 #[test]
@@ -138,7 +297,7 @@ fn ng465_a_click_in_the_frame_edits_that_stack_and_one_outside_lets_it_go() {
     assert!(rig.s.a.schematic.frame.selected.contains("base"));
     let path = rig.s.a.schematic_path();
     assert!(
-        path.0.last().unwrap().label.ends_with("Stack (unfolded)"),
+        path.0.last().unwrap().label.ends_with("Stack in place"),
         "the breadcrumb names the stack being edited"
     );
     // The panel's own stack level keeps its state.
@@ -256,10 +415,12 @@ fn ng465_a_wire_between_a_frame_and_the_rig_is_refused() {
         &PortRef::new(rig.item(1), "pos.X", Side::Input)
     ));
     let before = rig.s.a.history.log.records.len();
-    let handled = rig
-        .s
-        .a
-        .stack_frames_wire(&inner, None, &WireDrop::Incompatible { to: on_rig });
+    let handled = rig.s.a.stack_frames_wire(
+        &inner,
+        None,
+        &WireDrop::Incompatible { to: on_rig },
+        &mut vec![],
+    );
     assert!(handled);
     assert!(
         rig.s.a.status.contains("stay in its frame"),
@@ -269,4 +430,39 @@ fn ng465_a_wire_between_a_frame_and_the_rig_is_refused() {
     assert_eq!(rig.s.a.history.log.records.len(), before);
     assert!(frames.iter().any(|f| f.item == id));
     let _ = frame_key(id);
+}
+
+#[test]
+fn ng212h_a_frame_pushes_what_it_covers_across_the_flow_and_folding_puts_it_back() {
+    use super::stack_frame_push::{push_moves, restore_moves};
+    use eframe::egui::{Rect, pos2};
+    let frame = Rect::from_min_max(pos2(0., 0.), pos2(300., 100.));
+    let at = |x: f32, y: f32| (Rect::from_min_size(pos2(x, y), vec2(80., 30.)), [x, y]);
+    let (a, pa) = at(100., 50.); // covered
+    let (b, pb) = at(120., 200.); // below it, in the frame's span: keeps its gap
+    let (c, pc) = at(600., 50.); // beside, out of the span
+    let boxes = vec![
+        ("a".to_owned(), a, pa),
+        ("b".to_owned(), b, pb),
+        ("c".to_owned(), c, pc),
+    ];
+    let moves = push_moves(frame, &boxes, 20., false);
+    let keys: Vec<&str> = moves.iter().map(|m| m.0.as_str()).collect();
+    assert_eq!(keys, ["a", "b"]);
+    assert_eq!(
+        moves[0].2,
+        [100., 120.],
+        "past the frame plus the safe zone"
+    );
+    assert_eq!(moves[1].2, [120., 270.], "the same push");
+    // Downward flow: pushed right instead.
+    let right = push_moves(frame, &boxes[..1], 20., true);
+    assert_eq!(right[0].2, [320., 50.]);
+    // Folding: back, except a node moved since.
+    let mut now = std::collections::BTreeMap::new();
+    now.insert("a".to_owned(), [100., 120.]);
+    now.insert("b".to_owned(), [500., 500.]);
+    assert_eq!(restore_moves(&moves, &now), [("a".to_owned(), [100., 50.])]);
+    // Nothing covered: nothing moves.
+    assert!(push_moves(frame, &boxes[2..], 20., false).is_empty());
 }

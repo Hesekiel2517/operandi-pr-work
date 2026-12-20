@@ -317,7 +317,12 @@ impl Operandi {
                 boxes,
                 end: MoveEnd::Finished,
             } => {
-                moved_with.extend(boxes.iter().map(|(id, _, to)| (id.0.clone(), *to)));
+                // A frame's stack moves with it and keeps its own places
+                // (NG-465).
+                let rig = boxes
+                    .iter()
+                    .filter(|(id, ..)| !super::stack_frames::in_frame(&id.0));
+                moved_with.extend(rig.map(|(id, _, to)| (id.0.clone(), *to)));
             }
             CanvasEvent::MovedWith { .. } => {}
             _ => return false,
