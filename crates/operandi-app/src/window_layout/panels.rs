@@ -667,7 +667,7 @@ impl Operandi {
         // The logo's collapse (UIC-16) went with its row; the saved
         // `top_collapsed` is still read and written but no longer used.
         if !self.layouts.mode_bar_bottom {
-            TopBottomPanel::top("top").show(ctx, |ui| self.mode_bar(ui));
+            TopBottomPanel::top("top").show(ctx, |ui| self.mode_bar_top(ui));
         }
         // Jason, 2026-11-19: the mode bar docks at the top or the bottom
         // of the window only (it is too wide for a side); the shipped
@@ -680,7 +680,7 @@ impl Operandi {
         }
     }
 
-    /// The mode bar: the tool sets (over the toolbox column), then
+    /// The single-row mode bar (docked at the bottom): the tool sets, then
     /// Selection modes, Action Center, Falloff, Symmetry, constraints,
     /// snapping, Work Plane, Drop Action, Render and Preview, and the zone
     /// toggles at its right end. Its grip moves it between the window's
@@ -703,6 +703,55 @@ impl Operandi {
             .response
             .rect;
         self.mode_bar_grip(ui, row);
+    }
+
+    /// The mode bar docked at the top (Jason, 2026-12-20, "make room for
+    /// more buttons"): two rows. The selection switches through the zone
+    /// toggles get a row of their own, centred in the window; the tool
+    /// sets stay on the row under it, over the toolbox column, with the
+    /// rest of that row free for buttons to come. Docked at the bottom
+    /// the bar keeps its single row beside the message line.
+    pub(crate) fn mode_bar_top(&mut self, ui: &mut Ui) {
+        let rows = ui
+            .vertical(|ui| {
+                ui.horizontal(|ui| self.mode_bar_centred_row(ui));
+                ui.horizontal(|ui| self.tool_set_segment(ui));
+            })
+            .response
+            .rect;
+        // The whole width: the stretches beside the centred row are the
+        // bar's empty space too (its grip menu, UIC-71).
+        let rows = Rect::from_x_y_ranges(ui.max_rect().x_range(), rows.y_range());
+        self.mode_bar_grip(ui, rows);
+    }
+
+    /// The top bar's first row: the mode bar's parts and the zone toggles,
+    /// centred while they all fit. In a window too narrow for them the
+    /// row starts at the left and works as the single-row bar does: the
+    /// zone toggles keep the right edge and the parts that don't fit go
+    /// into the "»" menu (#445, #809).
+    fn mode_bar_centred_row(&mut self, ui: &mut Ui) {
+        let spacing = ui.spacing().item_spacing.x;
+        let available = ui
+            .available_width()
+            .min(ui.clip_rect().right() - ui.cursor().min.x);
+        let zones = super::zone_toggles::width(spacing);
+        match self.mode_bar_centre_offset(ui, available, zones) {
+            Some(offset) => {
+                ui.add_space(offset);
+                self.mode_bar_parts(ui);
+                self.zone_toggles_left_to_right(ui);
+            }
+            None => {
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    self.zone_toggles(ui);
+                    ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                        ui.shrink_clip_rect(ui.max_rect());
+                        self.mode_bar_parts(ui);
+                    });
+                });
+            }
+        }
     }
 
     /// UIC-71/72: the mode bar uses the hover grip and shortcut, with its
