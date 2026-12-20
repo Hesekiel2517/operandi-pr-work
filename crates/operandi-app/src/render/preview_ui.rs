@@ -1777,7 +1777,7 @@ impl Operandi {
         // when the bar is short of room (Jason's QA).
         let render = ui
             .add(
-                crate::icons::button_with(ui, crate::icons::Icon::Render, job.into())
+                crate::icons::mode_bar_button(ui, crate::icons::Icon::Render, job)
                     .wrap_mode(egui::TextWrapMode::Extend),
             )
             .on_hover_text(format!("Render{}", self.shortcut_hint("Render")));
@@ -1786,7 +1786,7 @@ impl Operandi {
         }
         let preview = ui
             .add(
-                crate::icons::button(ui, crate::icons::Icon::Sphere, "Preview")
+                crate::icons::mode_bar_button(ui, crate::icons::Icon::RenderPreview, "Preview")
                     .wrap_mode(egui::TextWrapMode::Extend),
             )
             .on_hover_text(format!("Preview{}", self.shortcut_hint("Preview")));
