@@ -844,6 +844,7 @@ fn build() -> Commands {
     super::mcp_setup::register(&mut r);
     crate::render::cycles_view::register(&mut r);
     crate::items::replicator_ui::register(&mut r);
+    crate::preset_browser_ui::register(&mut r);
     mdd_commands(&mut r);
     on_words(&mut r, &["operandi.item.gpuUnload"], |a, c| {
         a.gpu_unload_command(c.rest)
