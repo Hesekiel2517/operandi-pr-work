@@ -123,7 +123,7 @@ fn ng156_switching_the_flow_arranges_the_page_in_one_undo_step() {
 }
 
 #[test]
-fn ng44_a_page_s_flow_and_display_are_saved_as_158() {
+fn ng44_a_page_s_flow_and_display_are_saved_as_160() {
     let mut e = Editor::default();
     let [a, b, c, l1, l2] = fan(&mut e);
     let ws = page(&mut e, &[&a, &b, &c, &l1, &l2]);
@@ -132,12 +132,12 @@ fn ng44_a_page_s_flow_and_display_are_saved_as_158() {
             serde_json::from_slice(&persistence::encode(&e.scene).unwrap()).unwrap();
         doc["version"].as_u64().unwrap()
     };
-    assert!(version(&e) < 158, "a page without its own flow");
+    assert!(version(&e) < 160, "a page without its own flow");
     ok(
         &mut e,
         &format!("operandi.rig.schematicFlow workspace:{ws} flow:vertical"),
     );
-    assert_eq!(version(&e), 158);
+    assert_eq!(version(&e), 160);
     let back = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
     assert_eq!(back.animation.rig, e.scene.animation.rig);
     // A new page starts with the flow and display it is given.

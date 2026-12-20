@@ -110,7 +110,7 @@ fn ng465_an_unfolded_stack_is_saved_with_the_scene() {
     let doc: Value = serde_json::from_slice(&before).unwrap_or(Value::Null);
     if !doc.is_null() {
         assert!(
-            doc["version"].as_u64().unwrap() < 158,
+            doc["version"].as_u64().unwrap() < 160,
             "nothing unfolded: older number"
         );
     }
@@ -121,7 +121,7 @@ fn ng465_an_unfolded_stack_is_saved_with_the_scene() {
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     if !doc.is_null() {
-        assert_eq!(doc["version"], 158);
+        assert_eq!(doc["version"], 160);
     }
     let scene = persistence::decode(&bytes).unwrap();
     assert_eq!(scene, e.scene);
