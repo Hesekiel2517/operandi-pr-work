@@ -214,16 +214,16 @@ mod tests {
     #[test]
     fn imported_textures_are_copied_into_the_project() {
         // Its own folder: other tests here share and clear `temp`'s.
-        let base = std::env::temp_dir().join(format!(
-            "operandi-import-textures-{}",
-            std::process::id()
-        ));
+        let base =
+            std::env::temp_dir().join(format!("operandi-import-textures-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let texture = base.join("Downloads/wood.png");
         std::fs::create_dir_all(texture.parent().unwrap()).unwrap();
         std::fs::write(&texture, b"wood pixels").unwrap();
         let mut other = crate::tests::box_app().editor.scene;
-        other.image_for_path(texture.to_str().unwrap(), 4, 4).unwrap();
+        other
+            .image_for_path(texture.to_str().unwrap(), 4, 4)
+            .unwrap();
         let file = base.join("Downloads/crate.opscene");
         persistence::save(&file, &other).unwrap();
 
