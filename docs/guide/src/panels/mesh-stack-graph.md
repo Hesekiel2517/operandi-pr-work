@@ -34,7 +34,11 @@ back to the rig.
 - The wires between them are the stack order: the mesh goes from the Base
   Mesh through each step to the Result. Only the wires set the order;
   where a box sits doesn't. Each step on the chain has its place as a
-  number in its title ("2 · Bevel").
+  number in a small orange badge on its top-right corner.
+- Each box's header has a coloured stripe down its left end: orange for
+  a step, brown for a selection node, lilac for a falloff node, blue for
+  a linked mesh. **Base Mesh** and **Result** have a plain header and a
+  padlock.
 - Each box shows an icon before its title, the same one the rest of the
   app uses: a step its Mesh Stack list icon, **Base Mesh** the mesh
   icon, **Result** the icon of a mesh with a stack, a linked mesh its
@@ -44,7 +48,7 @@ back to the rig.
   unplugged.
 - An **unplugged** step sits off the chain: it keeps its settings but
   isn't worked out, so the mesh goes past it. It's drawn faded with "–"
-  instead of a number, and the Mesh Stack panel lists it below Base Mesh
+  on its badge instead of a number, and the Mesh Stack panel lists it below Base Mesh
   as "Unplugged · …".
 - A step that's turned off (its eye in the list) is drawn faded with
   "(off)"; it passes the mesh through.
@@ -94,15 +98,18 @@ The Schematic's toolbar (see [The toolbar](../rigging/schematic.md#the-toolbar))
 
 ## Unfolded on a rig page
 
-On a rig page, a mesh whose stack has steps shows **▸ 3 steps** (its
-number of steps) in its header, beside the go-in mark. Click it and the
+On a rig page, a mesh whose stack has steps shows a small orange
+**▸ 3 steps** (its number of steps) at the right of its header, after
+its name and beside the go-in mark; the node is wide enough for both
+(a very long name is cut with "…" first). Click it and the
 node opens like a group: it
-becomes a frame in its place, titled **Cube Stack**, with the stack's
-nodes inside. The frame keeps the node's ports, its inputs in a bank on
+becomes a frame in its place, a dashed outline with **▾ Cube Stack** in a
+small label at its top-left, and the stack's nodes inside. The frame
+keeps the node's ports, its inputs in a darker bank on
 the upstream side (left, or top when the flow runs down) and its outputs
-on the downstream side, so its rig wires stay connected. Drag the title
-band to move the frame and everything in it. Click **▾** on the title
-band to fold it back into the node.
+on the downstream side, so its rig wires stay connected. Drag the frame's
+top edge, where its label is, to move the frame and everything in it.
+Click the orange **▾** in the label to fold it back into the node.
 
 When the frame opens over other nodes, they're pushed across the flow
 past it (down when the flow runs right, right when it runs down),
@@ -116,10 +123,10 @@ Inside the frame the stack edits as in its own tab (see
 at that step, drag wires, move boxes, **Delete** to delete. Right-click
 empty space in the frame, or press **Tab** with the pointer over it, to
 open the stack's **Add Mesh Operation** browser (never the page's menu).
-Clicking in a frame makes its stack the one you're editing: the frame is
-outlined and the breadcrumb ends with **editing Cube Stack in place**.
-Click outside the frames to go back to the rig. Double-click the frame's
-title band to open the stack in its own tab.
+Clicking in a frame makes its stack the one you're editing: the frame
+takes a faint tint and the breadcrumb ends with **editing Cube Stack in
+place**. Click outside the frames to go back to the rig. Double-click the
+frame's top edge to open the stack in its own tab.
 
 **Meshes feeding a stack.** A mesh with a stack has a **mesh** output
 (its result), and a mesh input for each step setting that reads another

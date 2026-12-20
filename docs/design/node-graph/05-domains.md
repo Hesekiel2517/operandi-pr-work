@@ -1,6 +1,6 @@
 # Node graphs: domains
 
-**Draft 7, 2026-12-20** (a stack unfolds on the rig as an open group keeping its ports, NG-465; Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
+**Draft 8, 2026-12-21** (the step badge and the small orange ▸ mark of the card look, NG-460, NG-465; a stack unfolds on the rig as an open group keeping its ports, NG-465; Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
 04 say what every node graph shares. This page says what each **domain**
 adds on top: its levels, node kinds, types, what a wire is in its data,
 when it evaluates, and what it refuses. Rules continue the numbering,
@@ -155,8 +155,9 @@ second view of that stack.
 - **NG-460** **The order comes from the wires only** (Sylvain, 2026-12-19;
   extends NG-280). The stack order is the chain of `mesh` wires from Base
   Mesh to Result and nothing else: where a node sits never changes it.
-  Each step on the chain shows its place as a number on its corner; the
-  Mesh Stack list follows the wires.
+  Each step on the chain shows its place as a number on its corner (the
+  orange badge of page 03, NG-90b; Sylvain, 2026-12-21, mockup style),
+  not in its title; the Mesh Stack list follows the wires.
 - **NG-461** **Drop a step on a chain wire** (Sylvain, 2026-12-19).
   Dragging a step over a `mesh` wire of the chain lights that wire;
   letting go there moves the step to that place in the chain (its old
@@ -190,7 +191,12 @@ second view of that stack.
   2026-12-19: unfoldable and editable; 2026-12-20: opens like a group,
   keeping its inputs and outputs). On a rig page, a mesh with a Mesh
   Stack is a node carrying its stack: its header shows ▸ and the number
-  of steps (▸ 3 steps, or ▸ stack when it has none).
+  of steps (▸ 3 steps, or ▸ stack when it has none). In the card look
+  (page 03, NG-90b; Sylvain, 2026-12-21, mockup style) the mark is
+  10-point orange `#f2a33a` text at the header's right, after the name
+  and before the go-in mark; the name is cut with "…" before it, and in a
+  left-to-right flow the folded node widens so its icon, whole name and
+  mark fit side by side. Its stripe is the linked mesh's blue.
   - **Ports are the app's.** An item node shows only the channels its
     wires use, as today (inputs: the channels something writes; outputs:
     the channels something reads; NG-17), plus the ones mapped. A plain
@@ -208,7 +214,9 @@ second view of that stack.
     inputs in the **bank** upstream (left, or top when the flow runs
     down) and its outputs in the bank downstream, so the wires to the
     other nodes of the page, or of the group it's in, stay connected.
-    The frame's title band shows ▾ and "*Cube* Stack". Inside are the
+    The frame's title band shows ▾ and "*Cube* Stack"; in the card look
+    (NG-90b) they sit in its title chip, ▾ in orange first, then the
+    icon and the title, and a click on ▾ folds it. Inside are the
     stack's own nodes, edited exactly like its tab: add, wire, move,
     delete, insert into a link, arrange its picked nodes (NG-459..464).
     A mesh the stack reads comes in through its input port: the linked

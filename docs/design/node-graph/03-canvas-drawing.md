@@ -1,6 +1,6 @@
 # Node graphs: canvas and drawing
 
-**Draft 28, 2026-12-20** (port names on hover in black pills that never overlap, NG-91, NG-94; a node shows its item's or operation's icon instead of its kind word, NG-90a; the + IN / + OUT buttons follow the flow, keep their screen size and sit on a black pill, NG-115; the toolbar loses the domain default and moves Arrange after Flow, NG-452, NG-452a; an unfolded stack frame shows its item's + buttons, NG-127e; tabs for open pages and stacks, pinned and unpinned tabs, one toolbar for every domain, one panel kind with several windows, links light up under the pointer: NG-450..454; read-only layout saved per user; group C settled: families, type colours, live values, notes, elbows, pinned sides; port links; nodegraph port instances; unused mapped ports get a ✕; hover "+" on compact nodes; array inputs as pills; locked rig wires; connected channels not editable; channel rows are Properties rows; one expanded node at a time; expanded nodes on top with a shadow; pin mark; group frames keep room for port labels; ✕ on unused group ports; minimap move and resize; minimap, Q13 settled; double-click expands a node, Q43 settled; node dims behind its port fan; pill port labels; reference nodes; values centred in their rows; selected nodes expand; port fan; wire arrows; gesture overlays; closing in place; drop feedback; looks for the domain types; groups; targets; channel mapping; orientation, compact nodes, free port sides). Part of the node graph specification. It says how
+**Draft 29, 2026-12-21** (the mockup's card look for the rig, Mesh Stack level and frames, NG-90b; port names on hover in black pills that never overlap, NG-91, NG-94; a node shows its item's or operation's icon instead of its kind word, NG-90a; the + IN / + OUT buttons follow the flow, keep their screen size and sit on a black pill, NG-115; the toolbar loses the domain default and moves Arrange after Flow, NG-452, NG-452a; an unfolded stack frame shows its item's + buttons, NG-127e; tabs for open pages and stacks, pinned and unpinned tabs, one toolbar for every domain, one panel kind with several windows, links light up under the pointer: NG-450..454; read-only layout saved per user; group C settled: families, type colours, live values, notes, elbows, pinned sides; port links; nodegraph port instances; unused mapped ports get a ✕; hover "+" on compact nodes; array inputs as pills; locked rig wires; connected channels not editable; channel rows are Properties rows; one expanded node at a time; expanded nodes on top with a shadow; pin mark; group frames keep room for port labels; ✕ on unused group ports; minimap move and resize; minimap, Q13 settled; double-click expands a node, Q43 settled; node dims behind its port fan; pill port labels; reference nodes; values centred in their rows; selected nodes expand; port fan; wire arrows; gesture overlays; closing in place; drop feedback; looks for the domain types; groups; targets; channel mapping; orientation, compact nodes, free port sides). Part of the node graph specification. It says how
 every node graph is drawn: the panel, levels and pages, nodes, ports,
 wires, stubs and their states. What gestures do comes in the interaction
 page. The words come from `02-glossary-data-model.md`; rules continue its
@@ -257,6 +257,52 @@ sizes are *provisional* and belong to the theme, not to this page.
   the word "locked". The icon follows its node's state (dimmed when the
   node is disabled or faded, NG-100, NG-113) and is never coloured by
   the selection: selection colours the box, not the icon.
+- **NG-90b** **The card look** (Sylvain, 2026-12-21, "mockup style":
+  the app draws the rig Schematic, the Mesh Stack level, group frames and
+  unfolded stack frames as `mockup/mesh-stack-mockup.html` does; the
+  material board and the Node Material graph keep their look). Sizes in
+  canvas units at 100%:
+  - **Page**: `#222327` with a 1-point dot grid in `#34363c` every 20
+    units, panning and zooming with the page (every other dot goes once
+    they come closer than 14 points).
+  - **Node**: body `#2e3035`, 1-point border `#4a4d55`, corners 7, a soft
+    shadow (2 down, 6 blur, black at 35%). Header band `#34363c`, the
+    rig's 22 units tall (24 on a Mesh Stack level), with the **family
+    stripe** (NG-92) 4 units wide down its left end. The icon (NG-90a)
+    sits 8 in from the left, the label 6 after it, left-aligned and
+    centred on the header, cut with "…" before the marks at the right
+    (go-in mark, padlock, ▸ mark). A **compact** node is all header: the
+    band fills the box and the stripe runs its height; its label is
+    left-aligned too, not centred. Port row names `#b9bbc1`, 11 points,
+    12 in from the edge their dot sits on.
+  - **Selected**: the border in the accent, plus a 1-point ring of it
+    outside (NG-100).
+  - **Mesh Stack level stripes**: step orange at 35%
+    (`rgba(242,163,58,.35)`), selection `rgba(170,120,80,.8)`, falloff
+    `rgba(180,160,230,.8)`, linked mesh `rgba(120,190,230,.8)`; Base Mesh
+    and Result a plainer header `#33353b`, no stripe, the padlock. On the
+    rig a mesh with a stack takes the linked mesh's blue; every other rig
+    node keeps its family colour.
+  - **Step order badge** (NG-460, NG-462): a round pill 18 units high (at
+    least as wide), in orange `#f2a33a`, poking out of the step's top-right
+    corner (7 right, 9 up), its place in dark `#1b1c1f` bold 10-point
+    text, "–" off the chain. It replaces the old "2 · Bevel" title prefix.
+  - **Frame** (open group, NG-127; unfolded stack, page 05 NG-465):
+    1-point **dashed** border `#6b6e77`, corners 8, fill
+    `rgba(120,190,230,.05)`; no title band is drawn: the title sits in a
+    **chip** 8 in and 3 down from the corner, 20 high, `#34363c`, corners
+    6, padding 8, as wide as what it holds (never past the frame less 8
+    each side): an unfolded stack's orange ▾, the icon, the title in 12
+    points. The band's height stays the frame's hit area (click, drag,
+    double-click), as before. Banks: black at 18% with a 1-point `#3a3c42`
+    line on their inner side. Selected: solid accent border and ring. The
+    stack being edited in place: a faint accent tint (4%) and, while its
+    item isn't selected, its dashed border in the accent at 60%.
+  *Provisional* (docs/SPECIFICATION_QUESTIONS.md, "Node graph card
+  look"): the whole look departs from the UI Bible's current node look
+  and waits for Jason's OK; the orange badge, ▸ / ▾ marks and step stripe
+  depart from NG-101 (they're marks, not the selection; the app's accent
+  stays the selection colour).
 - **NG-91** All **expanded** nodes share one **width**, wide enough for a
   label and a value cell; a node grows taller, never wider, as it gains
   rows (in vertical orientation, it's their height that's shared). A
@@ -276,7 +322,8 @@ sizes are *provisional* and belong to the theme, not to this page.
   and can't add a family or a colour (Sylvain, 2026-12-13, Q8). The list
   itself is still *provisional*: Item, Constraint, Link/Modifier,
   Texture, Math, Input, Material layer, Output, Kit. The body fill is the
-  same for every family.
+  same for every family. In the card look (NG-90b) the strip is a 4-unit
+  stripe down the header's left end instead of along its top.
 - **NG-93** **Stored and reference nodes** (NG-12) look alike except for one
   cue: reference nodes have a plain (untinted) header strip and show what
   they point at in their tooltip ("Layer 'Base Coat' of Wood Material").
@@ -346,7 +393,7 @@ sizes are *provisional* and belong to the theme, not to this page.
 
   | State | Look | Today |
   |---|---|---|
-  | Selected | Accent outline, 2 px (UIC-01) | Same on both |
+  | Selected | Accent outline, 2 px (UIC-01); in the card look (NG-90b) a 1 px accent border plus a 1 px accent ring outside it | Same on both |
   | Lit (its item is selected in the 3D view) | Accent outline, 1 px | Rig only |
   | Locked | Padlock mark; the node can't be deleted or rewired, but can be moved | Board (mixing nodes) |
   | Broken | Body tinted with the error colour, warning mark; tooltip gives the reason | Rig (loops), board (unsupported, error header) |
@@ -356,7 +403,10 @@ sizes are *provisional* and belong to the theme, not to this page.
 
 - **NG-101** Accent (orange) means **selection only**. No node family,
   port type or state other than selection and hover uses the accent colour
-  (UIC-01).
+  (UIC-01). *Departure, provisional* (Sylvain, 2026-12-21, mockup style):
+  the card look (NG-90b) draws the Mesh Stack step stripe, the step order
+  badge and the ▸ / ▾ unfold marks in the mockup's orange `#f2a33a`, a
+  fixed colour rather than the theme's accent; to confirm with Jason.
 
 ## 4. Ports
 
