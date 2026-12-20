@@ -21,7 +21,22 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = KEEP_APART_VERSION;
+const CURRENT_VERSION: u32 = MOTION_BLUR_VERSION;
+
+/// Version 166 (160 to 165 are taken by open branches; renumber at merge):
+/// a camera's Motion Blur rows or a mesh's own motion blur rows
+/// (motion_blur.rs, CP-21..CP-28). Older builds refuse the unknown fields;
+/// a scene with neither keeps its older number.
+const MOTION_BLUR_VERSION: u32 = 166;
+
+fn has_motion_blur_rows(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.common.motion.is_some()
+            || i.camera
+                .as_ref()
+                .is_some_and(|c| !c.motion_blur.is_default())
+    })
+}
 
 /// Version 165: particles that keep apart and the Surface force
 /// (physics_particles.rs, physics_forces.rs). An older build would let
@@ -1872,7 +1887,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 67] = [
+    let checks: [(VersionCheck, u32); 68] = [
+        (has_motion_blur_rows, MOTION_BLUR_VERSION),
         (has_keep_apart, KEEP_APART_VERSION),
         (has_sim_fields, SIM_FIELDS_VERSION),
         (has_sim_rules, SIM_RULES_VERSION),
@@ -2719,9 +2735,15 @@ fn settle_document(
     Ok((scene, doc.preset))
 }
 
-/// `check_newer_features` for the Render item's rows (versions 122 to 125).
+/// `check_newer_features` for the Render item's rows (versions 122 to 125)
+/// and the motion blur rows (166).
 fn check_newer_render_rows(doc: &Document) -> Result<()> {
-    let rows: [(VersionCheck, u32, &str); 4] = [
+    let rows: [(VersionCheck, u32, &str); 5] = [
+        (
+            has_motion_blur_rows,
+            MOTION_BLUR_VERSION,
+            "Motion Blur rows",
+        ),
         (
             has_render_performance_rows,
             RENDER_PERFORMANCE_VERSION,

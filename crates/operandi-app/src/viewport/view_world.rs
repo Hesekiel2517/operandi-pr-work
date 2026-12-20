@@ -895,7 +895,7 @@ impl<'a> WorldFrame<'a> {
             crate::gpu::LookGroup::Inactive => &draw.looks[1],
             crate::gpu::LookGroup::Hidden => return false,
         };
-        let out = item.mesh.polygon_count() >= crate::gpu_scene::OWN_SPACE_POLYGONS
+        let out = crate::gpu_scene::shares_own_space(item)
             && !draw.shadows
             && look.style != crate::view_display::Style::Advanced
             && !crate::gpu_scene::reference_drawing()
