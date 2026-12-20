@@ -7,7 +7,7 @@
 346 crates/operandi-app/src/commands/command.rs canonical_command
 211 crates/operandi-app/src/commands/command.rs command_help
 163 crates/operandi-app/src/commands/command.rs command_tool_attr
-196 crates/operandi-app/src/commands/command_handlers.rs menu_commands
+190 crates/operandi-app/src/commands/command_handlers.rs menu_commands
 269 crates/operandi-app/src/commands/command_handlers.rs tables
 156 crates/operandi-app/src/controls/colour_field.rs show
 172 crates/operandi-app/src/create_tools/primitive_input.rs update_primitive
@@ -42,7 +42,6 @@
 196 crates/operandi-app/src/presets/preset_browser.rs preset_browser_canonical
 191 crates/operandi-app/src/presets/preset_browser_ui.rs preset_browser_questions
 174 crates/operandi-app/src/presets/preset_browser_ui.rs preset_browser_tree
-168 crates/operandi-app/src/presets/preset_browser_ui.rs thumbnail_grid
 204 crates/operandi-app/src/presets/preset_ui.rs preset_canonical
 231 crates/operandi-app/src/render/camera_light_ui.rs light_rows
 197 crates/operandi-app/src/render/environment_ui.rs environment_locator_rows

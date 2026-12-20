@@ -1103,6 +1103,8 @@ mod render_passes;
 mod replicator;
 #[path = "replicator_any_item.rs"]
 mod replicator_any_item;
+#[path = "replicator_move.rs"]
+mod replicator_move;
 #[path = "rig_bake.rs"]
 mod rig_bake;
 #[path = "rig_expression.rs"]
@@ -1256,8 +1258,12 @@ mod stab02_ownership;
 mod stab02c_activation;
 #[path = "stack_falloff_drag_probe.rs"]
 mod stack_falloff_drag_probe;
+#[path = "stack_graph_layout.rs"]
+mod stack_graph_layout;
 #[path = "stack_level.rs"]
 mod stack_level;
+#[path = "stack_steps.rs"]
+mod stack_steps;
 #[path = "static_mesh.rs"]
 mod static_mesh;
 #[path = "statistics.rs"]
