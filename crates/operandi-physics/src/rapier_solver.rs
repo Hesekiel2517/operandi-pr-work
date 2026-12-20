@@ -61,6 +61,8 @@ pub struct RapierSolver {
     substeps: u32,
     /// Each body's mass setting, in `bodies` order, for a reshaped one.
     masses: Vec<MassSpec>,
+    /// The bodies that change their shape (`BodyDesc::reshape`).
+    reshaping: Vec<BodyId>,
 }
 
 impl RapierSolver {
@@ -165,6 +167,10 @@ impl RapierSolver {
             ),
             substeps: s.substeps,
             masses: setup.bodies.iter().map(|b| b.mass).collect(),
+            reshaping: (setup.bodies.iter())
+                .filter(|b| b.reshape.is_some())
+                .map(|b| b.id)
+                .collect(),
         })
     }
 
@@ -593,7 +599,8 @@ impl Solver for RapierSolver {
         // A reshaped body's collider is the one of the snapshot: its centre
         // of mass goes with it (a body of its own: the collider sits at its
         // offset, as when it was built).
-        for slot in self.bodies.iter_mut().filter(|s| s.local == Pose::IDENTITY) {
+        let reshaped = |s: &&mut BodySlot| self.reshaping.contains(&s.id);
+        for slot in self.bodies.iter_mut().filter(reshaped) {
             let own: Vec<Collider> = (slot.colliders.iter())
                 .filter_map(|&c| world.colliders.get(c).cloned())
                 .collect();
