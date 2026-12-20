@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1576 of them: 1137 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1577 of them: 1138 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -776,7 +776,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.anim.timeline [open:tall\|true\|false]` | Shows or hides the timeline strip; open:tall shows it tall with markers and tracks, as the Animate layout does. Needs the window. | `operandi.anim.timeline` |
 | `operandi.bar.collapse [bar:text] [on:bool] [width:number]` | Collapses bar: (top, the default; left; right) to a line at its window edge, or brings it back; bare on: toggles. width: reopens a side bar that wide (the logo click, a double-click on a side bar's resize line, and the line's double-click or drag run it). Needs the window. | `operandi.bar.collapse` |
 | `operandi.form.add line:text [label:text] [form:text] [index:int]` | Adds a button running line: to form: (at index:, else the end). Needs the window. | `operandi.form.add {tool.set poly.bevel on} form:my.tools` |
-| `operandi.form.addDivider [label:text] [form:text]` | Adds a divider (a labelled one starts a section) at the end of form:. Needs the window. | `operandi.form.addDivider` |
+| `operandi.form.addDivider [label:text] [form:text] [index:int]` | Adds a divider (a labelled one starts a section) to form: (at index:, else the end). Needs the window. | `operandi.form.addDivider` |
 | `operandi.form.addForm sub:text [form:text] [index:int]` | Places form sub: inside form: as a sub-form (at index:, else the end). Needs the window. | `operandi.form.addForm sub:toolbox.uv.ops form:toolbox.uv` |
 | `operandi.form.chooseIcon index:int [form:text]` | Choose File…: asks for a picture (PNG, JPEG or SVG) to be control index: of form:'s icon. Needs the window. | `operandi.form.chooseIcon index:0 form:my.pie` |
 | `operandi.form.delete index:int [form:text]` | Deletes control index: from form:. Needs the window. | `operandi.form.delete index:0 form:toolbox.workbench` |
@@ -1610,6 +1610,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.obj.import [filename:path] [units:m\|cm\|mm\|in] [groups:bool] [into:new\|current=new]` | Imports an OBJ file with these options and never asks: units m/cm/mm/in (the unit the file's numbers are in) and groups true/false (every g group its own mesh, not only every o object); either left out follows Preferences > File I/O > Wavefront OBJ. into:new (default) opens it as a new unsaved scene, into:current adds it to this one. Without a filename opens the file panel, whose OBJ files ask the Import OBJ options. | `operandi.obj.import` |
 | `operandi.project.new [path:path] [name:text]` | Makes a project folder at path: called name: and sets it; without path: opens the New Project dialog. Needs the window. | `operandi.project.new` |
 | `operandi.project.openRecent [index:int]` | Sets the project to Recent Projects' entry index: (from 0, newest first). Needs the window. | `operandi.project.openRecent index:0` |
+| `operandi.project.paths` | Reads the active project as JSON: name, root and folders (renders, cache, sourceimages, exports...) as full paths, or null without a project. Read-only: for kits that save into the project. Query: use `operandi.query`. Needs the window. | `operandi.project.paths` |
 | `operandi.project.set [path:path]` | Sets the project to the folder path:; without path: opens Set Project. Needs the window. | `operandi.project.set` |
 | `operandi.scene.clearRecent` | Empties File > Open Recent. Needs the window. | `operandi.scene.clearRecent` |
 | `operandi.scene.current index:int` | Makes the open scene at index: (from 0, the File > Current list's order) the current one. Needs the window. | `operandi.scene.current index:0` |
@@ -1738,7 +1739,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.mcp.copySetup` | Turns the MCP bridge on, points the MCP helper launcher in your home folder (.operandi/bin) at this copy of Operandi, and copies the setup an AI app needs to the clipboard. macOS, Linux and Windows. Needs the window. | `operandi.mcp.copySetup` |
 | `operandi.python.console [open:toggle\|true\|false]` | Shows or hides the Script Console. Needs the window. | `operandi.python.console` |
 | `operandi.python.run [code:text] [file:path]` | Runs Python: code:{...} or file:&lt;path.py>. The script is one undo step; its output goes to the Script Console. Needs the window. | `operandi.python.run code:{print(1 + 1)}` |
-| `operandi.python.runScript` | Run Script…: chooses a .py file (starting in the Scripts folder) and runs it. Needs the window. | `operandi.python.runScript` |
+| `operandi.python.runScript` | Run Script…: chooses a .py file (starting in the project's scripts folder, else the Scripts folder) and runs it. Needs the window. | `operandi.python.runScript` |
 | `operandi.python.stop` | Stops the running script (KeyboardInterrupt); Ctrl+C in the Script Console does the same. Needs the window. | `operandi.python.stop` |
 | `operandi.window.diagnostics` | Opens the Diagnostics window. Needs the window. | `operandi.window.diagnostics` |
 | `operandi.window.frameTime [on:bool]` | Shows the frame time over the view; bare toggles. Needs the window. | `operandi.window.frameTime` |

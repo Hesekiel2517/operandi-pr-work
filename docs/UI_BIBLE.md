@@ -1249,9 +1249,17 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   to set label, tooltip, icon, width, style, proficiency; dividers with
   labels make collapsible sections; add the current tool chain as a preset.
   Any form can be made a workbench. [ref]
-- **UIC-213** Form Editor (System > Form Editor): tree of groups, forms and
-  controls; search; Find Form by clicking the UI; properties; preview; save
-  a form to its own file. [ref]
+- **UIC-213** Form Editor (System > Form Editor): a top bar (search, Find
+  on Screen by clicking the UI, one + New for a menu, tool bar, toolbox
+  form, pie or group) over three columns. Left, the Library: groups of
+  forms by name with the id in grey, sub-forms indented under their
+  parent. Middle, the canvas: the selected form drawn the way it shows,
+  edited on the drawing (click selects, drag moves, double-click opens a
+  sub-form, an Add row inserts after the selection), with its path, Undo
+  Edit, Revert to Shipped and Try It above. Right, the Inspector: the
+  selection's settings in folding sections; save a form to its own file.
+  Controls are not listed in the Library. (Redesigned 2026-12-20 with the
+  maintainer's OK; was a tree of groups, forms and controls.) [ref]
 - **UIC-214** Head and tail slots: a form can add itself to the start or
   end of any other form, in sort order, without editing it. [ref]
 - **UIC-215** A form or section can be shown only while a named command is

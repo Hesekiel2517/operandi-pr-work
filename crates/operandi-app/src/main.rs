@@ -71,7 +71,7 @@ use commands::qa;
 #[allow(unused_imports)]
 use commands::{
     command, command_handlers, command_history, command_history_ui, i2_route, identity_audit, mcp,
-    mcp_pointer, python_ui, view_camera,
+    mcp_pointer, project_query, python_ui, view_camera,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -1636,7 +1636,7 @@ impl Operandi {
         app.profile_browser =
             profile_browser::ProfileBrowser::load(&app.environment.paths().profile_browser());
         app.reload_profiles();
-        app.finish_layout_migration(&cc.egui_ctx);
+        app.finish_layouts_at_launch(&cc.egui_ctx);
         app.load_projects();
         app.load_recent_scenes();
         app.read_recovery();
