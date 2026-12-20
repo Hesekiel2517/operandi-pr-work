@@ -26,7 +26,6 @@ use std::path::Path;
 
 mod folders;
 use folders::FolderTile;
-pub(crate) use folders::register;
 
 /// Tree row key for "(add path…)".
 const ADD_KEY: u64 = u64::MAX;
