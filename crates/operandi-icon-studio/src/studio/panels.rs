@@ -6,7 +6,7 @@ use super::*;
 pub(super) fn slug(sample: Sample) -> Option<&'static str> {
     Some(match sample {
         Sample::ImagesPanel => "images-panel",
-        _ => return None,
+        _ => return super::preset_browser::slug(sample),
     })
 }
 
@@ -14,7 +14,7 @@ pub(super) fn slug(sample: Sample) -> Option<&'static str> {
 pub(super) fn sample_mesh(sample: Sample) -> Result<Option<Mesh>> {
     Ok(Some(match sample {
         Sample::ImagesPanel => symbol(framed_picture()?)?,
-        _ => return Ok(None),
+        _ => return super::preset_browser::sample_mesh(sample),
     }))
 }
 

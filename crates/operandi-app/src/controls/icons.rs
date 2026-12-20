@@ -789,6 +789,10 @@ pub enum Icon {
     PivotMode,
     /// Colour picker: the eyedropper button.
     Eyedropper,
+    /// Preset browser footer: the Folder Tiles layout toggle.
+    PresetBrowserFolderTiles,
+    /// Preset browser Folders layout: the "(parent)" tile's folder.
+    PresetBrowserParentFolder,
     // The tool set buttons on the mode bar: flat single-tone glyphs tinted
     // with the button's text colour (Jason, 2026-12-18).
     ToolSetModel,
@@ -1605,6 +1609,8 @@ icon_files! {
     CenterMode => "center-mode",
     PivotMode => "pivot-mode",
     Eyedropper => "eyedropper",
+    PresetBrowserFolderTiles => "preset-browser-folder-tiles",
+    PresetBrowserParentFolder => "preset-browser-parent-folder",
 }
 
 fn rasterize(icon: Icon, pixels: u32) -> Result<ColorImage, String> {
