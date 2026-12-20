@@ -222,9 +222,12 @@ outputs added since that skipped the project:
   (`file_chooser.rs` `choose`, `project_files.rs` `start_in_project`).
 - Run Script… starts in the project's `scripts/`.
 
-Still open (decisions for Jason): textures of imported OBJ, LXO, glTF
-and FBX files are not copied into the project (only `.usdz` pictures
-are), and kits have no way to ask for the project's folders.
+- Imports (File > Import, File > Open of a model file, LXO, kit
+  importers) copy the textures they use into `sourceimages/` (Jason,
+  2026-12-20), through `adopt_scene_files`. Caches (`PathRole::Cache`:
+  VDB, splats, MDD) and linked scene files (`PathRole::Linked`:
+  Reference items, USD origins) are saved project-relative but never
+  copied.
 
 **Decided (Jason, 2026-11-16).**
 - Presets applied from the Preset Browser copy their files too, by the

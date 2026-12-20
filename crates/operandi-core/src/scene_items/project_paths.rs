@@ -27,6 +27,9 @@ pub enum PathRole {
     /// A cache or capture (VDB, Gaussian Splats, MDD): often gigabytes,
     /// so never copied into the project, only saved relative to it.
     Cache,
+    /// A scene file the item links (a Reference item, a USD origin):
+    /// saved relative to the project, never copied into `sourceimages`.
+    Linked,
     Output,
     Directory,
 }
@@ -44,11 +47,11 @@ pub fn for_each_path_mut(scene: &mut Scene, mut f: impl FnMut(PathRole, &mut Str
         // The USD file an imported item came from (usd_origin.rs): the
         // Reference item and override export open it again.
         if let Some(origin) = &mut item.usd_origin {
-            f(PathRole::Input, &mut origin.file);
+            f(PathRole::Linked, &mut origin.file);
         }
         // The file a Reference item links (reference_item.rs).
         if let Some(reference) = &mut item.reference {
-            f(PathRole::Input, &mut reference.file);
+            f(PathRole::Linked, &mut reference.file);
         }
         // A VDB Volume's .vdb and a Gaussian Splats item's .ply.
         if let Some(volume) = &mut item.volume {
@@ -90,10 +93,10 @@ fn for_each_path(scene: &Scene, mut f: impl FnMut(PathRole, &str)) {
             f(PathRole::Input, &light.photometry_file);
         }
         if let Some(origin) = &item.usd_origin {
-            f(PathRole::Input, &origin.file);
+            f(PathRole::Linked, &origin.file);
         }
         if let Some(reference) = &item.reference {
-            f(PathRole::Input, &reference.file);
+            f(PathRole::Linked, &reference.file);
         }
         if let Some(volume) = &item.volume {
             f(PathRole::Cache, &volume.file);

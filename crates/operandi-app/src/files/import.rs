@@ -146,6 +146,8 @@ impl Operandi {
             ready.candidate.scene.use_new_scene_render_settings();
         }
         item_mode_after_import(&mut ready.candidate.scene);
+        // Its textures are copied into the active project (project_files.rs).
+        self.adopt_scene_files(&mut ready.candidate.scene);
         self.import_message = Some(ready.candidate.report.summary());
         self.make_room_for_document();
         self.editor = Editor {
