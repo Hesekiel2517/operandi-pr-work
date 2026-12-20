@@ -118,7 +118,10 @@ ray depths and so on).
    on the Mac, `/opt/3delight-*` on Linux, `C:\Program Files\3Delight`
    on Windows). If 3Delight is somewhere else, click **Choose...** and
    pick the folder that has `lib` in it (`bin` on Windows); **Automatic**
-   goes back to searching.
+   goes back to searching. The folder panel shows folders only, not the
+   library file, so it can look empty inside `lib` or `bin`: that's
+   normal. Picking `lib` or `bin` itself works too; Operandi uses the
+   3Delight folder above it.
 
 The note under **3Delight Folder** reads like Arnold's: "wasn't found",
 "has no lib/lib3delight.dylib" (`lib3delight.so` on Linux,

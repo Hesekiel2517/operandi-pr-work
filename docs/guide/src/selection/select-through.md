@@ -33,14 +33,14 @@ and **Ctrl** keep their usual tool jobs (**Shift** continues the last move,
 
 ## The other selection switches
 
-The four small switches left of **Vertices** are, in order:
+Look just left of **Vertices**. The table lists the switches from left to right.
 
-| Switch | When it is on |
-|---|---|
-| **Select Through** | as above |
-| **Lasso Partial** | the lasso also takes edges and polygons it only partly covers (hold **8** while lassoing for just one lasso) |
-| **Shortest Path** | **Shift**-click adds the element and the shortest path to it ([Between and shortest path](between-and-paths.md)) |
-| **Auto Select** | with nothing selected in **Vertices**, **Edges** or **Polygons** mode, a click on another kind of element switches to its mode and selects it |
+| Switch | Icon | When it is on |
+|---|---|---|
+| **Select Through** | Cube with a gold point | as above |
+| **Lasso Partial** | Loop crossing a square | the lasso also takes edges and polygons it only partly covers (hold **8** while lassoing for just one lasso) |
+| **Shortest Path** | Three connected points | **Shift**-click adds the element and the shortest path to it ([Between and shortest path](between-and-paths.md)) |
+| **Auto Select** | Pointer with a sparkle | with nothing selected in **Vertices**, **Edges** or **Polygons** mode, a click on another kind of element switches to its mode and selects it |
 
 **Auto Select** works only in **Vertices**, **Edges** and **Polygons** mode. In
 other modes its button is greyed, and it is still on when you come back.

@@ -1158,12 +1158,15 @@ impl crate::Operandi {
             return;
         };
         let base = &live.base;
+        // #1815: targets on Mesh Stack results, as drawn.
+        let shown = self.snap_scene(base);
+        let scene = shown.as_ref().unwrap_or(base);
         let mut session = Session {
             // Occlusion uses the cage, not the smooth surface
             // (provisional; unchanged by the smooth-picking merge).
             targets: Some((
-                self.snap_service.world(base),
-                self.snap_service.cage(base, &self.surface_cache),
+                self.snap_service.world(scene),
+                self.snap_service.cage(scene, &self.surface_cache),
             )),
             ..Default::default()
         };
@@ -1180,20 +1183,20 @@ impl crate::Operandi {
         // in Item mode, or the active mesh's polygons touching a moved
         // point. Kept until the scene or what moves changes.
         let fresh = self.snap_occluder.as_ref().is_some_and(|c| {
-            c.items == *base.items
+            c.items == *scene.items
                 && c.mode == base.selection.mode
                 && c.moved == session.moved
                 && c.selected == base.selected_items()
         });
         if !fresh {
             self.snap_occluder = Some(SnapOccluder {
-                items: base.items.to_vec(),
+                items: scene.items.to_vec(),
                 mode: base.selection.mode,
                 moved: session.moved.clone(),
                 selected: base.selected_items(),
                 surface: std::sync::Arc::new(
                     self.surface_cache
-                        .cage(&occluding_scene(base, &session.moved)),
+                        .cage(&occluding_scene(scene, &session.moved)),
                 ),
             });
         }
@@ -1416,11 +1419,42 @@ impl crate::Operandi {
             .live
             .as_ref()
             .map_or(&self.editor.scene, |l| &l.base);
-        let surface = self.pick_surface();
+        // #1815: Mesh Stack results as drawn, hidden by their own surface.
+        let (world, surface) = match self.snap_scene(scene) {
+            Some(shown) => (
+                self.snap_service.world(&shown),
+                self.surface_cache.get(&shown, &self.subdivision_cache),
+            ),
+            None => (self.snap_service.world(scene), self.pick_surface()),
+        };
         self.snap_session = Session {
-            targets: Some((self.snap_service.world(scene), surface)),
+            targets: Some((world, surface)),
             ..Default::default()
         };
+    }
+
+    /// The scene snapping searches (#1815, MOQ-10): every Mesh Stack item
+    /// as its result, the geometry the viewport draws, so a Thicken's back
+    /// and walls are targets. In a component mode the active meshes (and
+    /// the item in Edit Base Mesh) keep their Base Mesh: the tool edits
+    /// those points by number, and that is how a drag leaves out the
+    /// points it moves (provisional, SPECIFICATION_QUESTIONS MOQ-10).
+    /// `None` when no item has a stack.
+    pub(crate) fn snap_scene(&self, scene: &operandi_core::Scene) -> Option<operandi_core::Scene> {
+        let mut shown = self
+            .editor
+            .mesh_stack
+            .display_scene(scene, self.editor.base_edit)?;
+        if !scene.selection.mode.is_item_selection() {
+            for id in scene.active_meshes() {
+                if let (Some(kept), Some(item)) = (scene.item(id), shown.item_mut(id)) {
+                    item.mesh = kept.mesh.clone();
+                    item.elements = kept.elements.clone();
+                }
+            }
+            shown.selection = scene.selection.clone();
+        }
+        Some(shown)
     }
 }
 
