@@ -23,6 +23,7 @@ mod constraint;
 mod debug_draw;
 mod error;
 mod events;
+pub mod expr;
 pub mod fit;
 mod flip;
 mod flip_apic;
@@ -56,6 +57,7 @@ mod rapier_joints;
 mod rapier_solver;
 mod rest;
 mod results;
+pub mod rules;
 pub mod runner;
 mod setup;
 mod shape_cache;
@@ -136,6 +138,8 @@ mod cloth_vbd_tests;
 #[cfg(test)]
 mod constraint_tests;
 #[cfg(test)]
+mod expr_tests;
+#[cfg(test)]
 mod flip_apic_tests;
 #[cfg(test)]
 mod flip_couple_tests;
@@ -177,6 +181,8 @@ mod particle_gpu_tests;
 mod particle_tests;
 #[cfg(test)]
 mod rope_tests;
+#[cfg(test)]
+mod rules_tests;
 #[cfg(test)]
 mod setup_tests;
 #[cfg(test)]

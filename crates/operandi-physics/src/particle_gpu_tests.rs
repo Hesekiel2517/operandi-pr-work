@@ -96,6 +96,7 @@ fn fountain(frames: i32) -> SimSetup {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        rules: Vec::new(),
     }
 }
 

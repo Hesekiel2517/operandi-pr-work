@@ -59,6 +59,7 @@ fn floating(positions: &[Vec3], frames: i32, forces: Vec<ForceDesc>) -> SimSetup
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        rules: Vec::new(),
     }
 }
 

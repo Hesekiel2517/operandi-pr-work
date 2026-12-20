@@ -41,6 +41,7 @@ pub(crate) fn burst() -> SimSetup {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        rules: Vec::new(),
     }
 }
 

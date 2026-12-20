@@ -1,0 +1,350 @@
+//! Simulation rules: once a frame, after the particles and material
+//! points have stepped, each rule sets one value (or a velocity
+//! component) on every element of its target where its condition holds.
+//! A rule's expressions ([`crate::expr`]) read the element's values and
+//! state, the frame and time, a random number per element and frame, and
+//! the distance to points that move along a track (`near(Item)`).
+//!
+//! Rules run in their order; a later rule sees what an earlier one set.
+//! Particles with rules step on the processor. The design is Operandi's
+//! own and *provisional* (PHYS-Q30).
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{PhysicsError, Result};
+use crate::expr::{self, Global, OWN, Parsed, Scope, WRITABLE_OWN};
+use crate::mpm::{MpmFrame, MpmId};
+use crate::particles::{ParticleFrame, ParticleSystemId};
+use crate::setup::Vec3;
+use crate::values::{Values, valid_name};
+
+/// What a rule changes.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum RuleTarget {
+    Particles(ParticleSystemId),
+    Material(MpmId),
+}
+
+/// A point `near()` measures to: where it is at `first_frame` and every
+/// frame after (the last one holds).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RulePoint {
+    pub name: String,
+    pub first_frame: i32,
+    pub positions: Vec<Vec3>,
+}
+
+/// One rule as core gives it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RuleDesc {
+    /// For messages ("rule 2", or the user's name for it).
+    pub name: String,
+    pub target: RuleTarget,
+    /// Where it applies; empty for every element.
+    pub when: String,
+    /// The value it writes, or `vx`, `vy`, `vz`.
+    pub set: String,
+    /// The new value.
+    pub to: String,
+    /// The points its expressions' `near()` names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<RulePoint>,
+}
+
+/// What a rule writes.
+#[derive(Clone, Debug, PartialEq)]
+enum Write {
+    Value(String),
+    Velocity(usize),
+}
+
+/// A rule ready to run.
+#[derive(Clone, Debug)]
+struct Rule {
+    target: RuleTarget,
+    when: Option<Parsed>,
+    to: Parsed,
+    write: Write,
+    /// Indices into `points` for `when`'s and `to`'s `near()` names.
+    when_points: Vec<usize>,
+    to_points: Vec<usize>,
+    points: Vec<RulePoint>,
+    salt: u64,
+}
+
+/// The rules of a setup.
+#[derive(Clone, Debug, Default)]
+pub struct Rules {
+    rules: Vec<Rule>,
+    frame_seconds: f32,
+}
+
+fn refuse<T>(rule: &RuleDesc, what: String) -> Result<T> {
+    Err(PhysicsError::InvalidSetup(format!(
+        "rule {}: {what}",
+        rule.name
+    )))
+}
+
+fn parsed(rule: &RuleDesc, text: &str, which: &str) -> Result<(Parsed, Vec<usize>)> {
+    let p = match expr::parse(text) {
+        Ok(p) => p,
+        Err(e) => return refuse(rule, format!("{which}: {e}")),
+    };
+    let mut at = Vec::new();
+    for name in &p.points {
+        match rule.points.iter().position(|q| q.name == *name) {
+            Some(k) if !rule.points[k].positions.is_empty() => at.push(k),
+            _ => return refuse(rule, format!("{which}: near({name}) has no track")),
+        }
+    }
+    Ok((p, at))
+}
+
+/// Checks a rule and readies it.
+fn compile(rule: &RuleDesc, index: usize) -> Result<Rule> {
+    let write = match WRITABLE_OWN.iter().position(|w| *w == rule.set) {
+        Some(k) => Write::Velocity(k),
+        None if valid_name(&rule.set) && !OWN.contains(&rule.set.as_str()) => {
+            Write::Value(rule.set.clone())
+        }
+        None => {
+            return refuse(
+                rule,
+                format!(
+                    "it can set a value (not stuck, stuckX/Y/Z, x, y, z, speed, age or id) or vx, vy, vz, not {:?}",
+                    rule.set
+                ),
+            );
+        }
+    };
+    let when = match rule.when.trim() {
+        "" => None,
+        text => Some(parsed(rule, text, "when")?),
+    };
+    let (to, to_points) = parsed(rule, &rule.to, "to")?;
+    let bad_point =
+        (rule.points.iter()).find(|p| p.positions.iter().flatten().any(|v| !v.is_finite()));
+    if let Some(p) = bad_point {
+        return refuse(
+            rule,
+            format!("point {} has a position that isn't finite", p.name),
+        );
+    }
+    let (when, when_points) = match when {
+        Some((p, at)) => (Some(p), at),
+        None => (None, Vec::new()),
+    };
+    Ok(Rule {
+        target: rule.target,
+        when,
+        to,
+        write,
+        when_points,
+        to_points,
+        points: rule.points.clone(),
+        salt: (index as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15),
+    })
+}
+
+/// Refuses rules whose target isn't in the setup, or whose text doesn't
+/// parse.
+pub(crate) fn validate(rules: &[RuleDesc], has: impl Fn(RuleTarget) -> bool) -> Result<()> {
+    for (n, rule) in rules.iter().enumerate() {
+        if !has(rule.target) {
+            return refuse(rule, "its target isn't simulated".into());
+        }
+        compile(rule, n)?;
+    }
+    Ok(())
+}
+
+/// One element as a rule's expressions see it.
+struct Element<'a> {
+    position: Vec3,
+    velocity: Vec3,
+    age: f32,
+    id: u64,
+    values: &'a Values,
+    index: usize,
+    names: &'a [String],
+    frame: i32,
+    frame_seconds: f32,
+    near: &'a [Vec3],
+    salt: u64,
+}
+
+impl Scope for Element<'_> {
+    fn own(&self, k: usize) -> f32 {
+        let [x, y, z] = self.position;
+        let [vx, vy, vz] = self.velocity;
+        match OWN[k] {
+            "x" => x,
+            "y" => y,
+            "z" => z,
+            "vx" => vx,
+            "vy" => vy,
+            "vz" => vz,
+            "speed" => (vx * vx + vy * vy + vz * vz).sqrt(),
+            "age" => self.age,
+            _ => self.id as f32,
+        }
+    }
+
+    fn value(&self, k: usize) -> f32 {
+        self.values.value(&self.names[k], self.index)
+    }
+
+    fn global(&self, g: Global) -> f32 {
+        match g {
+            Global::Frame => self.frame as f32,
+            Global::Time => self.frame as f32 * self.frame_seconds,
+            Global::Dt => self.frame_seconds,
+            Global::Pi => std::f32::consts::PI,
+        }
+    }
+
+    fn near(&self, k: usize) -> f32 {
+        let p = self.near[k];
+        let d = [0, 1, 2].map(|a| self.position[a] - p[a]);
+        (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+    }
+
+    fn rand(&self) -> f32 {
+        let mut h = self.id ^ self.salt ^ (self.frame as u64).wrapping_mul(0xD1B5_4A32_D192_ED03);
+        h ^= h >> 33;
+        h = h.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+        h ^= h >> 33;
+        h = h.wrapping_mul(0xC4CE_B9FE_1A85_EC53);
+        h ^= h >> 33;
+        (h >> 40) as f32 / (1u64 << 24) as f32
+    }
+}
+
+/// The track's point at `frame`.
+fn point_at(p: &RulePoint, frame: i32) -> Vec3 {
+    let k = (frame - p.first_frame).clamp(0, p.positions.len() as i32 - 1);
+    p.positions[k as usize]
+}
+
+/// The parts of one list of elements a rule reads and writes.
+struct List<'a> {
+    positions: &'a [Vec3],
+    velocities: &'a mut [Vec3],
+    ages: Option<&'a [f32]>,
+    ids: Vec<u64>,
+    values: &'a mut Values,
+}
+
+impl Rules {
+    pub fn new(rules: &[RuleDesc], frame_seconds: f32) -> Result<Rules> {
+        let compiled = (rules.iter().enumerate())
+            .map(|(n, r)| compile(r, n))
+            .collect::<Result<_>>()?;
+        Ok(Rules {
+            rules: compiled,
+            frame_seconds,
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rules.is_empty()
+    }
+
+    /// Whether a rule changes particle system `id`.
+    pub fn touch_particles(&self, id: ParticleSystemId) -> bool {
+        (self.rules.iter()).any(|r| r.target == RuleTarget::Particles(id))
+    }
+
+    /// Runs the rules on the particles, at the end of stepping into `frame`.
+    pub fn apply_particles(&self, frames: &mut [ParticleFrame], frame: i32) {
+        for p in frames {
+            let target = RuleTarget::Particles(p.system);
+            let ids = p.ids.clone();
+            let mut list = List {
+                positions: &p.positions,
+                velocities: &mut p.velocities,
+                ages: Some(&p.ages),
+                ids,
+                values: &mut p.values,
+            };
+            self.apply(target, &mut list, frame);
+        }
+    }
+
+    /// Runs the rules on the material points, at the end of stepping into
+    /// `frame`.
+    pub fn apply_material(&self, frames: &mut [MpmFrame], frame: i32) {
+        for m in frames {
+            let target = RuleTarget::Material(m.mpm);
+            let ids = m.ids.iter().map(|&i| u64::from(i)).collect();
+            let mut list = List {
+                positions: &m.positions,
+                velocities: &mut m.velocities,
+                ages: None,
+                ids,
+                values: &mut m.values,
+            };
+            self.apply(target, &mut list, frame);
+        }
+    }
+
+    fn apply(&self, target: RuleTarget, list: &mut List, frame: i32) {
+        let len = list.positions.len();
+        for rule in self.rules.iter().filter(|r| r.target == target) {
+            let near = |at: &[usize]| -> Vec<Vec3> {
+                at.iter()
+                    .map(|&k| point_at(&rule.points[k], frame))
+                    .collect()
+            };
+            let (when_near, to_near) = (near(&rule.when_points), near(&rule.to_points));
+            let mut out: Vec<Option<f32>> = Vec::with_capacity(len);
+            for i in 0..len {
+                let scope = |names, near| Element {
+                    position: list.positions[i],
+                    velocity: list.velocities[i],
+                    age: list.ages.map_or(0.0, |a| a[i]),
+                    id: list.ids[i],
+                    values: list.values,
+                    index: i,
+                    names,
+                    frame,
+                    frame_seconds: self.frame_seconds,
+                    near,
+                    salt: rule.salt,
+                };
+                let holds = rule
+                    .when
+                    .as_ref()
+                    .is_none_or(|w| expr::eval(&w.expr, &scope(&w.values, &when_near)) != 0.0);
+                out.push(
+                    holds.then(|| expr::eval(&rule.to.expr, &scope(&rule.to.values, &to_near))),
+                );
+            }
+            write(&rule.write, list, &out);
+        }
+    }
+}
+
+/// Writes a rule's results: `None` leaves the element as it is.
+/// A value it writes gets its channel even where nothing holds yet, so
+/// the elements step the same way (on the processor) from the start.
+fn write(to: &Write, list: &mut List, out: &[Option<f32>]) {
+    match to {
+        Write::Velocity(k) => {
+            for (v, o) in list.velocities.iter_mut().zip(out) {
+                if let Some(o) = o {
+                    v[*k] = *o;
+                }
+            }
+        }
+        Write::Value(name) => {
+            let data = list.values.channel_mut(name, out.len());
+            for (d, o) in data.iter_mut().zip(out) {
+                if let Some(o) = o {
+                    *d = *o;
+                }
+            }
+        }
+    }
+}

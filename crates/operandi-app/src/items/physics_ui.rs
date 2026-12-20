@@ -81,11 +81,17 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
         "Add Whitewater" => Some("operandi.physics.whitewater.add"),
         "Export VDB Sequence…" => Some("operandi.physics.smoke.export"),
         "Add Dynamics Solver" => Some("operandi.physics.solver.add"),
+        "Add Rule" => Some("operandi.physics.rule.add"),
         _ => None,
     };
     match tab {
         _ if button.is_some() => button,
         PHYSICS_TAB if label != "Name" => Some("operandi.physics.set"),
+        SOLVER_TAB
+            if matches!(label, "Target" | "When" | "Set" | "To") || label.starts_with("Rule ") =>
+        {
+            Some("operandi.physics.rule.set")
+        }
         SOLVER_TAB if label != "Name" => Some("operandi.physics.solver.set"),
         crate::physics_constraint_ui::CONSTRAINT_TAB if label != "Name" => {
             Some("operandi.physics.constraint.set")
@@ -637,6 +643,9 @@ impl Operandi {
                 edit,
             }));
         }
+        crate::form::rows::section(ui, "Rules", false, |ui| {
+            self.rules_rows(ui, item.id, &solver.rules);
+        });
         crate::form::rows::section(ui, "Simulation", false, |ui| {
             self.simulation_rows(ui, item.id);
         });

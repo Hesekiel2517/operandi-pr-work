@@ -280,7 +280,7 @@ pub(crate) fn id_arg(a: &Args, name: &str) -> Result<Option<u64>> {
 }
 
 /// The solver `item` names, or the selected one, or the scene's first.
-fn solver_arg(e: &Editor, a: &Args) -> Result<u64> {
+pub(crate) fn solver_arg(e: &Editor, a: &Args) -> Result<u64> {
     if let Some(id) = id_arg(a, "item")? {
         return Ok(id);
     }
@@ -458,6 +458,9 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             edit: body_edit(a)?,
         }))),
         "operandi.physics.solver.add" => Ok(Some(Command::Physics(PhysicsCommand::AddSolver))),
+        "operandi.physics.rule.add"
+        | "operandi.physics.rule.set"
+        | "operandi.physics.rule.remove" => crate::physics_rules::rule_command(e, name, a),
         "operandi.physics.solver.set" => Ok(Some(Command::Physics(PhysicsCommand::EditSolver {
             item: solver_arg(e, a)?,
             edit: solver_edit(a)?,
@@ -545,6 +548,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
                 "gravity": [s.gravity.x, s.gravity.y, s.gravity.z],
                 "seed": s.seed,
                 "checkpoint": s.checkpoint_interval,
+                "rules": crate::physics_rules::query(&s.rules),
                 "method": s.method.word(),
                 "compute": s.compute.word(),
                 "output": s.output().word(),
