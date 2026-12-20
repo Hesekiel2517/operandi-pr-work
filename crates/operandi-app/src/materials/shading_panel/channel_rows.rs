@@ -78,6 +78,8 @@ impl ChannelRows<'_> {
                 })
             })
         };
+        // MLE-04: "(mixed)" where the selected layers disagree.
+        super::gang::channel(name);
         ui.gated_ui(why, |ui| {
             if let Channel::Bool(b) = channel {
                 crate::option_row::check(ui, name, b);
@@ -279,6 +281,10 @@ fn material_sections<'c>(
             for &row in section.rows {
                 match row {
                     SHADING_MODEL => {
+                        super::gang::field::<Node, _>(|n| match &mut n.kind {
+                            NodeKind::Material(m) => Some(&mut m.shading_model),
+                            _ => None,
+                        });
                         if let Some(model) = shading_model {
                             crate::option_row::field_row(ui, row, |ui| {
                                 enum_combo(
@@ -292,6 +298,10 @@ fn material_sections<'c>(
                         }
                     }
                     REFLECTION_TYPE => {
+                        super::gang::field::<Node, _>(|n| match &mut n.kind {
+                            NodeKind::Material(m) => Some(&mut m.more.reflection_type),
+                            _ => None,
+                        });
                         if let Some(kind) = reflection_type {
                             crate::option_row::field_row(ui, row, |ui| {
                                 enum_combo(

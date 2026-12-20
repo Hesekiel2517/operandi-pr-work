@@ -1,4 +1,6 @@
 //! Shading tab: a layer's property rows.
+use super::gang;
+use super::multi_layer::{has_blend, has_enable};
 use super::*;
 
 impl Operandi {
@@ -10,7 +12,12 @@ impl Operandi {
         if matches!(node.kind, NodeKind::Texture(_))
             && self.shading.layer_tab == LayerTab::TextureLocator
         {
-            self.texture_locator_properties(ui, &node);
+            self.texture_locator_properties(ui, &node, nodes);
+            return;
+        }
+        // MLE-01: several layers selected edit together.
+        if nodes.len() > 1 {
+            self.multi_layer_rows(ui, &node, nodes);
             return;
         }
         let mut edited = node.clone();
@@ -75,7 +82,7 @@ impl Operandi {
 
     /// The Layer block: Enable, Invert, Blend Mode and Opacity. True while
     /// a drag continues.
-    fn layer_block_rows(&self, ui: &mut Ui, node: &Node, edited: &mut Node) -> bool {
+    pub(super) fn layer_block_rows(&self, ui: &mut Ui, node: &Node, edited: &mut Node) -> bool {
         let mut continuing = false;
         // A Material's layer rows sit under Name on its first tab
         // (UIC-104: Name above every tab's sections).
@@ -93,10 +100,12 @@ impl Operandi {
         };
         if layer_rows && !matches!(node.kind, NodeKind::Folder) {
             layer_light("enable", !node.layer.enable);
+            gang::field::<Node, bool>(|n| has_enable(n).then_some(&mut n.layer.enable));
             crate::option_row::check(ui, "Enable", &mut edited.layer.enable);
         }
         if layer_rows && !matches!(node.kind, NodeKind::Folder | NodeKind::RenderOutput(_)) {
             layer_light("invert", node.layer.invert);
+            gang::field::<Node, bool>(|n| has_blend(n).then_some(&mut n.layer.invert));
             crate::option_row::check(ui, "Invert", &mut edited.layer.invert);
             // NM-12: a Node Material blends Normal only for now.
             let node_material = matches!(node.kind, NodeKind::NodeMaterial(_));
@@ -106,6 +115,7 @@ impl Operandi {
                     "Node Materials blend Normal only for now; their opacity mixes them",
                 ),
                 |ui| {
+                    gang::field::<Node, BlendMode>(|n| has_blend(n).then_some(&mut n.layer.blend));
                     crate::option_row::field_row(ui, "Blend Mode", |ui| {
                         enum_combo(
                             ui,
@@ -118,6 +128,7 @@ impl Operandi {
                 },
             );
             layer_light("opacity", node.layer.opacity != 1.);
+            gang::field::<Node, f64>(|n| has_blend(n).then_some(&mut n.layer.opacity));
             crate::option_row::field_row(ui, "Opacity", |ui| {
                 continuing |= percent(ui, &mut edited.layer.opacity, 0.);
             });
@@ -129,7 +140,7 @@ impl Operandi {
     /// sections, a Node Material's inputs, the kind's choices, a
     /// Gradient's keys, an output's settings, the texture source's own
     /// rows and an Image Map's picture. True while a drag continues.
-    fn layer_kind_rows(&mut self, ui: &mut Ui, node: &Node, edited: &mut Node) -> bool {
+    pub(super) fn layer_kind_rows(&mut self, ui: &mut Ui, node: &Node, edited: &mut Node) -> bool {
         let mut continuing = false;
         // The settings rows' lights, worked out before the rows
         // borrow the panel (GitHub #41).
@@ -144,7 +155,12 @@ impl Operandi {
         continuing |= self.gradient_rows(ui, node, edited);
         // Render outputs v1 §2: the output's own settings.
         if let NodeKind::RenderOutput(_) = &edited.kind {
-            self.output_properties(ui, node.id);
+            if gang::layer_ids().len() > 1 {
+                // Its settings are written one output at a time.
+                ui.weak("Select one Render Output to edit its output settings");
+            } else {
+                self.output_properties(ui, node.id);
+            }
         }
         // Group extras §1: the Scale block's button and the
         // per-layer opt-out.
@@ -158,11 +174,21 @@ impl Operandi {
                 )
                 .clicked()
         {
-            self.run(Command::ShaderTree(ShaderTreeEdit::ApplyScale {
-                group: node.id,
-            }));
+            // Every selected group of the section (MLE-01), one step.
+            let mut groups = gang::layer_ids();
+            if groups.is_empty() {
+                groups.push(node.id);
+            }
+            self.one_step(|app| {
+                for group in groups {
+                    app.run(Command::ShaderTree(ShaderTreeEdit::ApplyScale { group }));
+                }
+            });
         }
-        if let NodeKind::Texture(t) = &mut edited.kind {
+        // MLE-02: with only textures selected it sits in the shared block.
+        if let NodeKind::Texture(t) = &mut edited.kind
+            && !(gang::active::<Node>() && gang::shared_texture_rows())
+        {
             crate::option_row::check(ui, "Ignore Scale Group", &mut t.ignore_scale_group);
         }
         continuing |= self.texture_source_rows(ui, edited);
@@ -226,6 +252,15 @@ impl Operandi {
             }
             operandi_core::shader_tree::TextureSource::Occlusion(o) => {
                 use operandi_core::process_occlusion::OcclusionType;
+                gang::field::<Node, _>(|n| match &mut n.kind {
+                    NodeKind::Texture(t) => match &mut t.source {
+                        operandi_core::shader_tree::TextureSource::Occlusion(o) => {
+                            Some(&mut o.kind)
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                });
                 crate::option_row::field_row(ui, "Type", |ui| {
                     enum_combo(
                         ui,
@@ -234,6 +269,15 @@ impl Operandi {
                         &mut o.kind,
                         |k| k.label(),
                     );
+                });
+                gang::field::<Node, _>(|n| match &mut n.kind {
+                    NodeKind::Texture(t) => match &mut t.source {
+                        operandi_core::shader_tree::TextureSource::Occlusion(o) => {
+                            Some(&mut o.rays)
+                        }
+                        _ => None,
+                    },
+                    _ => None,
                 });
                 crate::option_row::field_row(ui, "Occlusion Rays", |ui| {
                     let r = ui.add(crate::numeric_tab::DragValue::new(&mut o.rays).range(1..=1024));
@@ -252,15 +296,24 @@ impl Operandi {
                         VertexMapKind::Color => format!("{} (Color)", m.name),
                     }
                 };
+                gang::field::<Node, _>(|n| match &mut n.kind {
+                    NodeKind::Texture(t) => match &mut t.source {
+                        operandi_core::shader_tree::TextureSource::VertexMap { map, .. } => {
+                            Some(map)
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                });
                 crate::option_row::field_row(ui, "Vertex Map", |ui| {
-                    ComboBox::from_id_salt("vertex-map")
-                        .selected_text(map.as_ref().map_or("(none)".into(), name))
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(map, None, "(none)");
-                            for m in &maps {
-                                ui.selectable_value(map, Some(m.clone()), name(m));
-                            }
-                        });
+                    let names: Vec<String> = maps.iter().map(name).collect();
+                    let choices = std::iter::once((None, "(none)")).chain(
+                        maps.iter()
+                            .zip(&names)
+                            .map(|(m, n)| (Some(m.clone()), n.as_str())),
+                    );
+                    let shown = map.as_ref().map_or("(none)".into(), name);
+                    super::properties::mixed_pick(ui, "vertex-map", shown, map, choices);
                 });
                 if map.as_ref().is_some_and(|m| {
                     m.kind == operandi_core::vertex_map_texture::VertexMapKind::Color
@@ -275,7 +328,7 @@ impl Operandi {
 
     /// A5/CN-08: the same swatch drag on every other selected layer of
     /// this type: relative for Shift/Ctrl/Alt, absolute for a component.
-    fn gang_swatch_drags(
+    pub(super) fn gang_swatch_drags(
         &mut self,
         node: &Node,
         nodes: &[Node],

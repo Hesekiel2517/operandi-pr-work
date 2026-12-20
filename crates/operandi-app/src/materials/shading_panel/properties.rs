@@ -1,4 +1,5 @@
 //! Shading tab: shader, output, image and per-kind layer properties.
+use super::gang;
 use super::*;
 
 impl Operandi {
@@ -80,6 +81,8 @@ impl Operandi {
                             .is_some_and(|d| channel_value(&channel) != *d),
                     );
                 }
+                // MLE-04: "(mixed)" where the selected Shaders disagree.
+                gang::channel(name);
                 ui.gated_ui(why, |ui| {
                     if let Channel::Bool(b) = channel {
                         crate::option_row::check(ui, name, b);
@@ -120,12 +123,22 @@ impl Operandi {
             .iter()
             .map(|i| (i.id, i.name.clone(), i.path.clone()))
             .collect();
+        // MLE-04/06: over several Image Maps the picture shows "(mixed)"
+        // where they differ, and a pick sets every one.
+        let ids = gang::layer_ids();
+        let tree = &self.editor.scene.shader_tree;
+        let mixed = ids.iter().any(|&id| tree.layer_image(id) != image);
         let shown = image.map_or("(none)".to_owned(), |id| {
             images
                 .iter()
                 .find(|(i, ..)| *i == id)
                 .map_or("(missing)".to_owned(), |(_, n, _)| n.clone())
         });
+        let shown = if mixed {
+            crate::value_display::MIXED.to_owned()
+        } else {
+            shown
+        };
         // Small pictures beside the names: decoded once on the preset
         // browser's thumbnail threads and kept there (not per frame).
         let thumbs: Vec<Option<egui::TextureHandle>> = images
@@ -142,13 +155,13 @@ impl Operandi {
             let combo = ComboBox::from_id_salt("shader-image")
                 .selected_text(shown)
                 .show_ui(ui, |ui| {
-                    if image_choice(ui, image.is_none(), "(none)", None, false).clicked() {
+                    if image_choice(ui, !mixed && image.is_none(), "(none)", None, false).clicked()
+                    {
                         chosen = Some(None);
                     }
                     for ((id, name, _), thumb) in images.iter().zip(&thumbs) {
-                        if image_choice(ui, image == Some(*id), name, thumb.as_ref(), true)
-                            .clicked()
-                        {
+                        let on = !mixed && image == Some(*id);
+                        if image_choice(ui, on, name, thumb.as_ref(), true).clicked() {
                             chosen = Some(Some(*id));
                         }
                     }
@@ -169,7 +182,10 @@ impl Operandi {
         // #1743: the picture gets its own row under the field, big enough
         // to read; drawn over the closed field it was squashed and hid
         // the start of the name.
-        if current.is_some() && image_preview_row(ui, current_thumb.as_ref()).double_clicked() {
+        if current.is_some()
+            && !mixed
+            && image_preview_row(ui, current_thumb.as_ref()).double_clicked()
+        {
             view = true;
         }
         // UIC-116: the field's button on the row under it (#56: the only
@@ -185,6 +201,10 @@ impl Operandi {
             self.show_image_in_viewer(std::path::Path::new(&path));
         }
         if let Some(choice) = chosen
+            && ids.len() > 1
+        {
+            self.set_layer_images(&ids, choice);
+        } else if let Some(choice) = chosen
             && choice != image
         {
             let picked = choice.and_then(|id| {
@@ -228,6 +248,33 @@ impl Operandi {
         }
         self.image_colorspace_row(ui, node.id, image);
         self.psd_layer_row(ui, node.id);
+    }
+
+    /// Image Map layers `ids` all show scene image `choice` (MLE-06), as
+    /// one undo step.
+    fn set_layer_images(&mut self, ids: &[NodeId], choice: Option<u64>) {
+        let picked = choice.and_then(|id| {
+            self.editor
+                .scene
+                .images
+                .iter()
+                .find(|i| i.id == id)
+                .map(|i| (i.path.clone(), i.width, i.height))
+        });
+        let tree = &self.editor.scene.shader_tree;
+        let changing: Vec<NodeId> = ids
+            .iter()
+            .copied()
+            .filter(|&id| tree.layer_image(id) != choice)
+            .collect();
+        self.one_step(|app| {
+            for node in changing {
+                app.run(Command::ShaderTree(ShaderTreeEdit::SetImage {
+                    node,
+                    image: picked.clone(),
+                }));
+            }
+        });
     }
 
     /// Opens the picture file panel for Image Map layer `node`, in the
@@ -346,6 +393,10 @@ impl Operandi {
             .editor
             .scene
             .polygon_tag_names(operandi_core::polygon_tags::PolygonTagKind::SelectionSet);
+        gang::field::<Node, _>(|n| match &mut n.kind {
+            NodeKind::Group(g) => Some(&mut g.item),
+            _ => None,
+        });
         crate::option_row::field_row(ui, "Item", |ui| {
             let shown = match g.item {
                 ItemMask::All => "(all)".to_owned(),
@@ -354,14 +405,16 @@ impl Operandi {
                     .find(|(i, _)| *i == id)
                     .map_or("(missing)".to_owned(), |(_, n)| n.clone()),
             };
-            ComboBox::from_id_salt("shader-group-item")
-                .selected_text(shown)
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut g.item, ItemMask::All, "(all)");
-                    for (id, name) in &items {
-                        ui.selectable_value(&mut g.item, ItemMask::Item(*id), name);
-                    }
-                });
+            let choices = std::iter::once((ItemMask::All, "(all)")).chain(
+                items
+                    .iter()
+                    .map(|(id, name)| (ItemMask::Item(*id), name.as_str())),
+            );
+            mixed_pick(ui, "shader-group-item", shown, &mut g.item, choices);
+        });
+        gang::field::<Node, _>(|n| match &mut n.kind {
+            NodeKind::Group(g) => Some(&mut g.tag_type),
+            _ => None,
         });
         crate::option_row::field_row(ui, "Polygon Tag Type", |ui| {
             let tag_type = g.tag_type;
@@ -377,6 +430,10 @@ impl Operandi {
                 g.tag = TagMask::None;
             }
         });
+        gang::field::<Node, _>(|n| match &mut n.kind {
+            NodeKind::Group(g) => Some(&mut g.tag),
+            _ => None,
+        });
         crate::option_row::field_row(ui, "Polygon Tag", |ui| {
             // The scene's tags of this type (G-01: selection sets
             // from every mesh's polygons).
@@ -385,15 +442,19 @@ impl Operandi {
                 TagType::Part => &parts,
                 TagType::SelectionSet => &sets,
             };
-            ComboBox::from_id_salt("shader-group-tag")
-                .selected_text(g.tag.label().to_owned())
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut g.tag, TagMask::All, "(all)");
-                    ui.selectable_value(&mut g.tag, TagMask::None, "(none)");
-                    for name in names {
-                        ui.selectable_value(&mut g.tag, TagMask::Name(name.clone()), name);
-                    }
-                });
+            let shown = g.tag.label().to_owned();
+            let choices = [(TagMask::All, "(all)"), (TagMask::None, "(none)")]
+                .into_iter()
+                .chain(
+                    names
+                        .iter()
+                        .map(|name| (TagMask::Name(name.clone()), name.as_str())),
+                );
+            mixed_pick(ui, "shader-group-tag", shown, &mut g.tag, choices);
+        });
+        gang::field::<Node, _>(|n| match &mut n.kind {
+            NodeKind::Group(g) => Some(&mut g.scope),
+            _ => None,
         });
         crate::option_row::field_row(ui, "Scope", |ui| {
             enum_combo(
@@ -417,12 +478,33 @@ impl Operandi {
         // NM-13: the Node Inputs heading lists the exposed inputs
         // of the Node Materials below.
         let inputs = self.editor.scene.shader_tree.node_inputs_for(id);
+        // The Effect is the effect and the Node Input together.
+        gang::custom::<Node>(Box::new(|from, to| {
+            let (NodeKind::Texture(a), NodeKind::Texture(b)) = (&from.kind, &mut to.kind) else {
+                return false;
+            };
+            if (a.effect, &a.node_input) == (b.effect, &b.node_input) {
+                return false;
+            }
+            b.effect = a.effect;
+            b.node_input = a.node_input.clone();
+            true
+        }));
         crate::option_row::field_row(ui, "Effect", |ui| {
-            let shown = t
-                .node_input
-                .as_deref()
-                .cloned()
-                .unwrap_or_else(|| t.effect.label().to_owned());
+            let mixed = crate::value_display::take_mixed_layers().0;
+            let shown = if mixed {
+                crate::value_display::MIXED.to_owned()
+            } else {
+                t.node_input
+                    .as_deref()
+                    .cloned()
+                    .unwrap_or_else(|| t.effect.label().to_owned())
+            };
+            let note = || {
+                if mixed {
+                    crate::value_display::note_mixed_commit();
+                }
+            };
             ComboBox::from_id_salt("shader-texture-effect")
                 .selected_text(shown)
                 .height(400.)
@@ -430,8 +512,9 @@ impl Operandi {
                     for (section, effects) in TextureEffect::MENU {
                         ui.weak(*section);
                         for &e in *effects {
-                            let on = t.node_input.is_none() && t.effect == e;
+                            let on = !mixed && t.node_input.is_none() && t.effect == e;
                             if ui.selectable_label(on, e.label()).clicked() {
+                                note();
                                 t.effect = e;
                                 t.node_input = None;
                             }
@@ -440,9 +523,11 @@ impl Operandi {
                     if !inputs.is_empty() {
                         ui.weak("Node Inputs");
                         for e in &inputs {
-                            let on = t.node_input.as_deref().map(String::as_str)
-                                == Some(e.name.as_str());
+                            let on = !mixed
+                                && t.node_input.as_deref().map(String::as_str)
+                                    == Some(e.name.as_str());
                             if ui.selectable_label(on, &e.name).clicked() {
+                                note();
                                 t.node_input = Some(Box::new(e.name.clone()));
                             }
                         }
@@ -456,7 +541,10 @@ impl Operandi {
         if let operandi_core::shader_tree::TextureSource::Procedural(p) = &mut t.source {
             procedural_type_rows(ui, p);
         }
-        self.texture_locator_row(ui, t);
+        // MLE-02: with only textures selected it sits in the shared block.
+        if !(gang::active::<Node>() && gang::shared_texture_rows()) {
+            self.texture_locator_row(ui, t);
+        }
     }
 
     /// Locator: the Texture Locator item placing a texture layer; several
@@ -495,6 +583,15 @@ impl Operandi {
 /// An Image Map's Swizzling, Alpha and Filtering.
 fn image_map_rows(ui: &mut Ui, settings: &mut operandi_core::shader_tree::ImageSettings) {
     use operandi_core::shader_tree::{Filtering, ImageAlpha, Swizzle};
+    gang::field::<Node, _>(|n| match &mut n.kind {
+        NodeKind::Texture(t) => match &mut t.source {
+            operandi_core::shader_tree::TextureSource::ImageMap { settings, .. } => {
+                Some(&mut settings.swizzle)
+            }
+            _ => None,
+        },
+        _ => None,
+    });
     crate::option_row::field_row(ui, "Swizzling", |ui| {
         enum_combo(
             ui,
@@ -504,6 +601,15 @@ fn image_map_rows(ui: &mut Ui, settings: &mut operandi_core::shader_tree::ImageS
             |s| s.label(),
         );
     });
+    gang::field::<Node, _>(|n| match &mut n.kind {
+        NodeKind::Texture(t) => match &mut t.source {
+            operandi_core::shader_tree::TextureSource::ImageMap { settings, .. } => {
+                Some(&mut settings.alpha)
+            }
+            _ => None,
+        },
+        _ => None,
+    });
     crate::option_row::field_row(ui, "Alpha", |ui| {
         enum_combo(
             ui,
@@ -512,6 +618,15 @@ fn image_map_rows(ui: &mut Ui, settings: &mut operandi_core::shader_tree::ImageS
             &mut settings.alpha,
             |a| a.label(),
         );
+    });
+    gang::field::<Node, _>(|n| match &mut n.kind {
+        NodeKind::Texture(t) => match &mut t.source {
+            operandi_core::shader_tree::TextureSource::ImageMap { settings, .. } => {
+                Some(&mut settings.filtering)
+            }
+            _ => None,
+        },
+        _ => None,
     });
     crate::option_row::field_row(ui, "Filtering", |ui| {
         enum_combo(
@@ -535,6 +650,10 @@ fn shader_section_menu(
     use operandi_core::shader_tree::{AlphaType, FogType, IndirectIllumType};
     match section {
         "Shading" => {
+            gang::field::<Node, _>(|n| match &mut n.kind {
+                NodeKind::Shader(s) => Some(&mut s.effect),
+                _ => None,
+            });
             crate::option_row::field_row(ui, "Effect", |ui| {
                 enum_combo(ui, "shader-effect", ShaderEffect::ALL, &mut s.effect, |e| {
                     e.label()
@@ -542,6 +661,10 @@ fn shader_section_menu(
             });
         }
         "Quality" => {
+            gang::field::<Node, _>(|n| match &mut n.kind {
+                NodeKind::Shader(s) => Some(&mut s.more.indirect_type),
+                _ => None,
+            });
             crate::option_row::field_row(ui, "Indirect Illum Type", |ui| {
                 enum_combo(
                     ui,
@@ -553,6 +676,10 @@ fn shader_section_menu(
             });
         }
         "Visibility" => {
+            gang::field::<Node, _>(|n| match &mut n.kind {
+                NodeKind::Shader(s) => Some(&mut s.alpha_type),
+                _ => None,
+            });
             crate::option_row::field_row(ui, "Alpha Type", |ui| {
                 enum_combo(
                     ui,
@@ -564,7 +691,12 @@ fn shader_section_menu(
             });
         }
         "Light Linking" => {
+            gang::field::<Node, _>(|n| match &mut n.kind {
+                NodeKind::Shader(s) => Some(&mut s.more.light_group),
+                _ => None,
+            });
             crate::option_row::field_row(ui, "Light Group", |ui| {
+                let mixed = crate::value_display::take_mixed_layers().0;
                 let shown = s.more.light_group.map_or("(none)".to_owned(), |g| {
                     groups
                         .iter()
@@ -572,13 +704,28 @@ fn shader_section_menu(
                         .map_or("(missing)".to_owned(), |x| x.1.clone())
                 });
                 ComboBox::from_id_salt("shader-light-group")
-                    .selected_text(shown)
+                    .selected_text(if mixed {
+                        crate::value_display::MIXED.to_owned()
+                    } else {
+                        shown
+                    })
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut s.more.light_group, None, "(none)");
-                        for (g, name) in groups {
-                            ui.selectable_value(&mut s.more.light_group, Some(*g), name);
+                        let choices = std::iter::once((None, "(none)"))
+                            .chain(groups.iter().map(|(g, name)| (Some(*g), name.as_str())));
+                        for (g, name) in choices {
+                            let on = !mixed && s.more.light_group == g;
+                            if ui.selectable_label(on, name).clicked() {
+                                s.more.light_group = g;
+                                if mixed {
+                                    crate::value_display::note_mixed_commit();
+                                }
+                            }
                         }
                     });
+            });
+            gang::field::<Node, _>(|n| match &mut n.kind {
+                NodeKind::Shader(s) => Some(&mut s.more.link_mode),
+                _ => None,
             });
             crate::option_row::field_row(ui, "Mode", |ui| {
                 enum_combo(
@@ -594,6 +741,10 @@ fn shader_section_menu(
             });
         }
         _ => {
+            gang::field::<Node, _>(|n| match &mut n.kind {
+                NodeKind::Shader(s) => Some(&mut s.more.fog_type),
+                _ => None,
+            });
             crate::option_row::field_row(ui, "Fog Type", |ui| {
                 enum_combo(
                     ui,
@@ -648,4 +799,35 @@ fn shader_row_gate<'a>(
         "Fog Color" => unless(fog != FogType::None, "Choose a Fog Type first"),
         _ => None,
     }
+}
+
+/// A dropdown of `choices` (value, name) showing `shown`, or "(mixed)"
+/// over several layers that disagree (MLE-04); any pick while mixed sets
+/// every layer (MLE-06).
+pub(super) fn mixed_pick<'a, T: PartialEq>(
+    ui: &mut Ui,
+    id: &str,
+    shown: String,
+    value: &mut T,
+    choices: impl Iterator<Item = (T, &'a str)>,
+) {
+    let (mixed, layers) = crate::value_display::take_mixed_layers();
+    let shown = if mixed {
+        crate::value_display::MIXED.to_owned()
+    } else {
+        shown
+    };
+    ComboBox::from_id_salt(id)
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            for (choice, name) in choices {
+                let on = !mixed && *value == choice;
+                if ui.selectable_label(on, name).clicked() {
+                    *value = choice;
+                    if mixed && layers {
+                        crate::value_display::note_mixed_commit();
+                    }
+                }
+            }
+        });
 }
