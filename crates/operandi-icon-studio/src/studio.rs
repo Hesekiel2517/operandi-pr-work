@@ -23,6 +23,7 @@
 //! icon can't drift from the shared look by editing its own copy.
 mod channels;
 mod frame_modes;
+mod panels;
 mod picker;
 mod uv;
 
@@ -943,6 +944,8 @@ pub enum Sample {
     AddDisplacementTexture,
     /// Add Mask Texture: black and white bands and a plus.
     AddMaskTexture,
+    /// Images panel (#1743): a framed landscape picture, mountains and sun.
+    ImagesPanel,
     /// Invert: a tile and its inverse.
     ImageInvert,
     /// Clear: a painted tile crossed out.
@@ -1519,7 +1522,7 @@ pub enum Sample {
 }
 
 impl Sample {
-    pub const ALL: [Sample; 609] = [
+    pub const ALL: [Sample; 610] = [
         Sample::Cube,
         Sample::SelectedFace,
         Sample::Sphere,
@@ -1841,6 +1844,7 @@ impl Sample {
         Sample::AddColorTexture,
         Sample::AddDisplacementTexture,
         Sample::AddMaskTexture,
+        Sample::ImagesPanel,
         Sample::ImageInvert,
         Sample::ImageClear,
         Sample::ImageExpandSeams,

@@ -1186,6 +1186,10 @@ pub use layers::*;
 mod edits;
 pub use edits::*;
 
+#[path = "shader_tree/clip_edits.rs"]
+mod clip_edits;
+pub use clip_edits::ClipEdit;
+
 #[path = "shader_tree/image_names.rs"]
 mod image_names;
 pub use image_names::{NameEffect, effect_for_name, image_layer_name};

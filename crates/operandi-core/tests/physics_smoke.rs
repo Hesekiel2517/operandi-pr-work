@@ -272,14 +272,14 @@ fn smoke_saves_and_reopens() {
     // A new domain's capped steps need a newer file.
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 157);
+    assert_eq!(doc["version"], 158);
     let new = e.scene.item(d).unwrap().smoke_domain().unwrap().clone();
     assert_eq!((new.cfl, new.max_substeps), (4.0, 4));
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(back.item(d).unwrap().smoke_domain(), Some(&new));
     doc["version"] = 156.into();
     let older = serde_json::to_vec(&doc).unwrap();
-    assert!(persistence::decode(&older).unwrap_err().contains("157"));
+    assert!(persistence::decode(&older).unwrap_err().contains("158"));
     for old in ["cfl value:2", "maxSubsteps value:64"] {
         ok(
             &mut e,

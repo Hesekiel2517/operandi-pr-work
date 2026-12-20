@@ -605,10 +605,13 @@ fn write_panic(info: &std::panic::PanicHookInfo) {
         log: log_ring::try_tail(LOG_LINES),
     };
     let record = scrub_record(record, home.as_deref());
+    let first_line = record.message.lines().next().unwrap_or_default().to_owned();
     match write_crash_file(&dir, &record, secs) {
         Ok(path) => eprintln!("Operandi crash report written to {}", path.display()),
         Err(e) => eprintln!("Operandi could not write a crash report: {e}"),
     }
+    // Windows, before the window is up: nothing else would show it.
+    crate::files::startup_failure::on_panic(&first_line, &dir);
     IN_HOOK.with(|f| f.set(false));
 }
 

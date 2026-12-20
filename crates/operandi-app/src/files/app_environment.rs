@@ -382,6 +382,14 @@ impl AppPaths {
     pub fn ui_preferences(&self) -> PathBuf {
         self.data_root.join("ui-preferences.json")
     }
+    /// The chosen icon pack (icon_packs.rs).
+    pub fn icon_pack_preference(&self) -> PathBuf {
+        self.data_root.join("icon-pack.json")
+    }
+    /// The icon pack folders (icon_packs.rs).
+    pub fn icon_packs(&self) -> PathBuf {
+        self.data_root.join(crate::icon_packs::FOLDER)
+    }
     /// Defaults > Mesh Items (mesh_items_preferences.rs).
     pub fn mesh_items_preferences(&self) -> PathBuf {
         self.data_root.join("mesh-items-preferences.json")

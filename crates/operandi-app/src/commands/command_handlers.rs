@@ -844,6 +844,10 @@ fn build() -> Commands {
     super::mcp_setup::register(&mut r);
     crate::render::cycles_view::register(&mut r);
     crate::items::replicator_ui::register(&mut r);
+    // The Preset Browser's layout (presets/preset_browser_ui/folders.rs).
+    on_words(&mut r, &["operandi.pbview.layout"], |a, c| {
+        a.browser_layout_command(c.rest)
+    });
     mdd_commands(&mut r);
     on_words(&mut r, &["operandi.item.gpuUnload"], |a, c| {
         a.gpu_unload_command(c.rest)
@@ -1109,6 +1113,25 @@ fn lasso_style(rest: &str) -> Option<lasso::Style> {
 
 /// Sets a flag from an `on:` argument, or toggles it, quietly as the menu
 /// entries did; a bad `on:` says so.
+/// `operandi.view.hydra [on:] [renderer:]`: draw the active view live
+/// with a kit renderer (Storm unless `renderer:` names another); bare
+/// toggles that renderer.
+fn view_hydra(a: &mut Operandi, c: &Call<'_>) {
+    match on_word(c.rest) {
+        Ok(on) => {
+            let id = named_word(c.rest, "renderer", usize::MAX)
+                .unwrap_or_else(|| crate::storm_view::RENDERER.to_owned());
+            let drawn_by_it = a.live_renderer_of(a.active_view) == Some(id.as_str());
+            if on.unwrap_or(!drawn_by_it) {
+                a.set_live_renderer(&id);
+            } else {
+                a.stop_live_renderer();
+            }
+        }
+        Err(e) => a.status = e,
+    }
+}
+
 fn set_flag(a: &mut Operandi, rest: &str, flag: fn(&mut Operandi) -> &mut bool) {
     match on_word(rest) {
         Ok(on) => {
@@ -1247,13 +1270,7 @@ fn menu_commands(r: &mut Commands) {
     on_words(r, &["operandi.lasso.within"], |a, c| {
         set_flag(a, c.rest, |a| &mut a.lasso_within)
     });
-    on_words(r, &["operandi.view.hydra"], |a, c| match on_word(c.rest) {
-        Ok(on) => {
-            let now = on.unwrap_or(!a.storm_on(a.active_view));
-            a.set_storm(now);
-        }
-        Err(e) => a.status = e,
-    });
+    on_words(r, &["operandi.view.hydra"], view_hydra);
     on_words(r, &["operandi.view.showLocked"], |a, c| {
         set_flag(a, c.rest, |a| &mut a.show_locked)
     });
@@ -1458,7 +1475,7 @@ fn handle_style_named(rest: &str) -> Option<crate::handle_preferences::HandleDet
 fn view_answers(r: &mut Commands) {
     let lit: [(&str, StateHandler); 7] = [
         ("operandi.view.hydra", |a, _| {
-            if crate::storm_view::available().is_some() {
+            if !crate::storm_view::live_renderers().is_empty() {
                 CommandState::lit(a.storm_on(a.active_view))
             } else {
                 CommandState::unless(Some(

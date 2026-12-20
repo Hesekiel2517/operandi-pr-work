@@ -272,6 +272,7 @@ image-expand-seams ImageExpandSeams
 image-flatten ImageFlatten
 image-invert ImageInvert
 image-set-resolution ImageSetResolution
+images-panel ImagesPanel
 in-slope InSlope
 ink-image InkImage
 ink-parametric InkParametric

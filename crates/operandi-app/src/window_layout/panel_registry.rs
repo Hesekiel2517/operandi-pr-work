@@ -69,6 +69,8 @@ pub enum PanelKind {
     Channels,
     /// Tool presets and their recipes (tool_presets_panel.rs, #1409).
     ToolPresets,
+    /// Every image in the scene (images_panel.rs, #1743).
+    Images,
     /// A tab whose kind a layout file names but this build doesn't have
     /// (LAY-49, UIC-209): an empty panel showing the name its group keeps
     /// at this index (`PanelGroup::missing`). Never offered by "+".
@@ -154,6 +156,12 @@ pub static REGISTRY: &[PanelType] = &[
         name: "Mesh Stack",
         category: Category::DataLists,
         draw: |a, ui, rect| a.mesh_stack_section(ui, rect),
+    },
+    PanelType {
+        kind: PanelKind::Images,
+        name: "Images",
+        category: Category::DataLists,
+        draw: |a, ui, rect| a.images_panel(ui, rect),
     },
     PanelType {
         kind: PanelKind::UvMaps,
@@ -679,6 +687,7 @@ mod tests {
                 "Shader Tree",
                 "Groups",
                 "Mesh Stack",
+                "Images",
                 "UV Maps",
                 "Vertex Maps",
                 "Channels"

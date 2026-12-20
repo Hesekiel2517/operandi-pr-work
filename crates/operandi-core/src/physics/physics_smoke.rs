@@ -77,11 +77,11 @@ pub struct SmokeDomain {
     pub substeps: u32,
     /// Faster air takes more steps: none moves it further than this many
     /// voxels (the CFL number). [`OLD_CFL`] in files from before it (native
-    /// version 157).
+    /// version 158).
     #[serde(default = "old_cfl", skip_serializing_if = "is_old_cfl")]
     pub cfl: f64,
     /// The most steps per frame, however fast the air. [`OLD_MAX_SUBSTEPS`]
-    /// in files from before it (native version 157).
+    /// in files from before it (native version 158).
     #[serde(
         default = "old_max_substeps",
         skip_serializing_if = "is_old_max_substeps"

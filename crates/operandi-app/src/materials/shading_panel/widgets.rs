@@ -505,7 +505,7 @@ pub(crate) fn channel_widget(ui: &mut Ui, channel: Channel<'_>) -> bool {
 /// reports the scene's images, as the Image Map rows show them. Names are
 /// Operandi's own (`<domain>.<verb>`): the reference name map has no entry
 /// for these (VIT-Q05).
-pub(crate) const IMAGE_COMMANDS: [(&str, &str); 3] = [
+pub(crate) const IMAGE_COMMANDS: [(&str, &str); 6] = [
     (
         "clip.addStill",
         "Help: clip.addStill [filename:]<file path> loads a picture as a scene image entry without showing it anywhere (what dropping a picture outside a 3D view does, BD-60). One undo step.",
@@ -513,6 +513,18 @@ pub(crate) const IMAGE_COMMANDS: [(&str, &str); 3] = [
     (
         "clip.reload",
         "Help: clip.reload [image name|file path|all] (old spelling image.reload; bare reloads all) reads the picture file again (Image Map layer menu > Reload Image) and updates the viewport. Changes no scene data, so there is nothing to undo.",
+    ),
+    (
+        "operandi.clip.delete",
+        "Help: operandi.clip.delete image:<image name> removes an image from the scene (Images panel > Delete). Layers, Backdrops and cameras that showed it keep their settings and show no image. One undo step.",
+    ),
+    (
+        "operandi.clip.rename",
+        "Help: operandi.clip.rename image:<image name> name:<new name> renames an image in the scene; its file keeps its own name (Images panel > Rename). Names stay unique. One undo step.",
+    ),
+    (
+        "operandi.clip.replace",
+        "Help: operandi.clip.replace image:<image name> filename:<file path> puts another picture file under everything that shows the image (Images panel > Replace…). Layers keep their settings; names made for the old picture follow the new one. One undo step.",
     ),
     (
         "image.list",

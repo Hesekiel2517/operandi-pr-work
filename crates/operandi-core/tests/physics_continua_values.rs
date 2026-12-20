@@ -331,7 +331,7 @@ fn pushing_bodies_saves_undoes_and_needs_a_newer_file() {
 }
 
 /// A liquid's CFL Number and Max Substeps: checked, one undo each, in
-/// the query, and a file with them is version 157.
+/// the query, and a file with them is version 158.
 #[test]
 fn a_liquids_steps_save_undo_and_need_a_newer_file() {
     let (mut e, id) = body("liquid");
@@ -360,12 +360,12 @@ fn a_liquids_steps_save_undo_and_need_a_newer_file() {
 
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 157);
+    assert_eq!(doc["version"], 158);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(back.item(id).unwrap().continuum(), Some(&c));
     doc["version"] = 156.into();
     let older = serde_json::to_vec(&doc).unwrap();
-    assert!(persistence::decode(&older).unwrap_err().contains("157"));
+    assert!(persistence::decode(&older).unwrap_err().contains("158"));
 
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(settings(&e, id).max_substeps, OLD_MAX_SUBSTEPS);
@@ -388,7 +388,7 @@ fn a_liquids_steps_save_undo_and_need_a_newer_file() {
     assert_eq!(version(&sand), 106);
 }
 
-/// A liquid that pushes bodies is version 158. Builds from 156 on wrote
+/// A liquid that pushes bodies is version 159. Builds from 156 on wrote
 /// the setting for liquids without using it, so an older file is read
 /// with it off instead of being refused.
 #[test]
@@ -401,7 +401,7 @@ fn a_liquid_pushing_bodies_needs_a_newer_file_and_an_older_one_keeps_it_off() {
     );
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 158);
+    assert_eq!(doc["version"], 159);
     let back = persistence::decode(&bytes).unwrap();
     assert!(back.item(id).unwrap().continuum().unwrap().push_bodies);
     doc["version"] = 156.into();

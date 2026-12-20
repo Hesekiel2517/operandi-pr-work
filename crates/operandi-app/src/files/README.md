@@ -25,6 +25,9 @@ crash reports.
 - `bug_report.rs`, `bug_report_capture.rs`, `report_bug_dialog.rs`:
   reports. Everything is user-initiated; the app never sends anything by
   itself. `native_crash.rs` catches Windows crashes outside Rust;
+  `startup_failure.rs` shows Windows' "Operandi couldn't start" box for a
+  crash before the first frame; `startup_log.rs` writes the hidden
+  console's output to a log file per launch (`windows_console.rs`);
   `mac_crash_report.rs` pulls the key lines out of a macOS crash report.
 - `system_open.rs`: opens a link or file with the default app. Use it
   rather than `cmd /C start`, which breaks links with `&` on Windows.

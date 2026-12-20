@@ -9,6 +9,7 @@
   [x] Groups
   [x] Properties
   [x] Mesh Stack
+  Images
   UV Maps
   Vertex Maps
   Channels
@@ -43,6 +44,7 @@ Standard
   [x] Groups
   [x] Properties
   [x] Mesh Stack
+  Images
   UV Maps
   Vertex Maps
   Channels
@@ -77,6 +79,7 @@ Standard
   [x] Groups
   [x] Properties
   [x] Mesh Stack
+  Images
   UV Maps
   Vertex Maps
   Channels
@@ -111,6 +114,7 @@ Standard
   [x] Groups
   [x] Properties
   [x] Mesh Stack
+  Images
   UV Maps
   Vertex Maps
   Channels
@@ -145,6 +149,7 @@ Standard
   [x] Groups
   [x] Properties
   [x] Mesh Stack
+  Images
   UV Maps
   Vertex Maps
   Channels
@@ -179,6 +184,7 @@ Standard
   [x] Groups
   [x] Properties
   [x] Mesh Stack
+  Images
   UV Maps
   Vertex Maps
   Channels
@@ -213,6 +219,7 @@ Standard
   [x] Groups (greyed: Finish the open dialog, menu or drag first)
   [x] Properties (greyed: Finish the open dialog, menu or drag first)
   [x] Mesh Stack (greyed: Finish the open dialog, menu or drag first)
+  Images (greyed: Finish the open dialog, menu or drag first)
   UV Maps (greyed: Finish the open dialog, menu or drag first)
   Vertex Maps (greyed: Finish the open dialog, menu or drag first)
   Channels (greyed: Finish the open dialog, menu or drag first)
@@ -247,6 +254,7 @@ Standard (greyed: Finish the open dialog, menu or drag first)
   [x] Groups
   [x] Properties
   [x] Mesh Stack
+  Images
   UV Maps
   Vertex Maps
   Channels

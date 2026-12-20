@@ -318,6 +318,8 @@ pub enum Icon {
     ImageSetResolution,
     ImageExpandSeams,
     ImageFlatten,
+    /// Window zones' content strip: the Images panel (#1743).
+    ImagesPanel,
     LayoutPaint,
     // Duplicate tab path tools (batch 20, Jason approved 2026-11-17).
     CurveExtrudePath,
@@ -807,7 +809,6 @@ macro_rules! icon_files {
     ) => {
         impl Icon {
             /// The icons drawn by the old generator, with an SVG.
-            #[cfg(test)]
             pub const ALL: &'static [Icon] = &[$($(#[$m])* Icon::$icon),*];
             /// New icons with rendered artwork only (icon studio), and their
             /// studio slugs. `rendered_icons::RENDERED` must list them.
@@ -821,7 +822,7 @@ macro_rules! icon_files {
                 }
             }
             /// The generator's SVG, if the icon has one.
-            fn svg(self) -> Option<&'static str> {
+            pub(crate) fn svg(self) -> Option<&'static str> {
                 match self {
                     $($(#[$m])* Icon::$icon => Some(include_str!(concat!("../../assets/icons/", $file))),)*
                     $(Icon::$ricon => None,)*
@@ -1237,6 +1238,7 @@ icon_files! {
     SpinVertexIndices => "spin-vertex-indices",
     Guides => "guides",
     TimelineClock => "timeline-clock",
+    ImagesPanel => "images-panel",
     FirstFrame => "first-frame",
     LastFrame => "last-frame",
     PreviousFrame => "previous-frame",
@@ -1627,10 +1629,12 @@ fn rasterize(icon: Icon, pixels: u32) -> Result<ColorImage, String> {
     ))
 }
 
-type CacheKey = (Icon, u32, Option<crate::rendered_icons::IconSet>);
+/// Icon, pixels, outline set (rendered icons) and the icon pack's
+/// generation (icon_packs.rs), so choosing a pack redraws every icon.
+type CacheKey = (Icon, u32, Option<crate::rendered_icons::IconSet>, u64);
 
-/// Textures by icon, pixel size and, for rendered icons, outline set, each
-/// with the frame it was last drawn in.
+/// Textures by icon, pixel size, outline set and pack, each with the frame
+/// it was last drawn in.
 ///
 /// Trimming only drops textures no control drew this frame or last. It used
 /// to clear everything once 64 were held: a big scene's screen (the Items
@@ -1724,10 +1728,12 @@ pub fn snap_to_pixels(rect: Rect, pixels_per_point: f32) -> Rect {
 
 /// Shared texture source for painted glyphs and native egui icon+label controls.
 fn texture(ui: &Ui, icon: Icon, pixels: u32) -> Option<TextureHandle> {
-    // Rendered icons (rendered_icons.rs) come from the chosen outline set;
-    // the rest are the generator's SVGs.
+    // The chosen icon pack's picture first (icon_packs.rs); then rendered
+    // icons (rendered_icons.rs) from the outline set; the rest are the
+    // generator's SVGs.
     let set = crate::rendered_icons::slug(icon).map(|_| crate::rendered_icons::current_set());
-    let key = (icon, pixels, set);
+    let pack = crate::icon_packs::generation();
+    let key = (icon, pixels, set, pack);
     let id = Id::new("svg icon textures");
     let frame = ui.ctx().cumulative_frame_nr();
     let cached = ui
@@ -1736,8 +1742,8 @@ fn texture(ui: &Ui, icon: Icon, pixels: u32) -> Option<TextureHandle> {
     let texture = match cached {
         Some(texture) => texture,
         None => {
-            let image = match set
-                .and_then(|set| crate::rendered_icons::rasterize(icon, set, pixels))
+            let image = match crate::icon_packs::rasterize(icon, pixels)
+                .or_else(|| set.and_then(|set| crate::rendered_icons::rasterize(icon, set, pixels)))
                 .unwrap_or_else(|| rasterize(icon, pixels))
             {
                 Ok(image) => image,
@@ -1747,7 +1753,7 @@ fn texture(ui: &Ui, icon: Icon, pixels: u32) -> Option<TextureHandle> {
                 }
             };
             let texture = ui.ctx().load_texture(
-                format!("svg-icon/{icon:?}/{pixels}/{set:?}"),
+                format!("svg-icon/{icon:?}/{pixels}/{set:?}/{pack}"),
                 image,
                 TextureOptions::LINEAR,
             );

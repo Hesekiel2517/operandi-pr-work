@@ -174,7 +174,7 @@ pub struct ContinuumSettings {
     /// Collide with the rigid bodies: they push it aside.
     pub collide: bool,
     /// And it pushes Dynamic bodies back. Off in files from before it
-    /// (native version 156; a liquid's from before 158, when liquid
+    /// (native version 156; a liquid's from before 159, when liquid
     /// learned to).
     #[serde(
         default = "crate::physics_smoke::held",
@@ -219,14 +219,14 @@ pub struct ContinuumSettings {
     pub narrow_band: u32,
     /// Faster liquid takes more steps (Liquid): none moves it further than
     /// this many voxels (the CFL number). The old value in files from
-    /// before it (native version 157, `physics_smoke::OLD_CFL`).
+    /// before it (native version 158, `physics_smoke::OLD_CFL`).
     #[serde(
         default = "crate::physics_smoke::old_cfl",
         skip_serializing_if = "crate::physics_smoke::is_old_cfl"
     )]
     pub cfl: f64,
     /// The most steps per frame, however fast the liquid (Liquid). The
-    /// old value in files from before it (native version 157).
+    /// old value in files from before it (native version 158).
     #[serde(
         default = "crate::physics_smoke::old_max_substeps",
         skip_serializing_if = "crate::physics_smoke::is_old_max_substeps"
