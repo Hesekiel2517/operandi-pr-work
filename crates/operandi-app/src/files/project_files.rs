@@ -86,7 +86,7 @@ impl crate::Operandi {
             let kind = match role {
                 PathRole::Image(id) if referenced.contains(&id) => REFERENCES,
                 PathRole::Image(_) | PathRole::Input => SOURCE_IMAGES,
-                PathRole::Output | PathRole::Directory => return,
+                PathRole::Cache | PathRole::Output | PathRole::Directory => return,
             };
             if !path.is_empty() {
                 *path = self
@@ -414,6 +414,31 @@ mod tests {
             Path::new(&scene.images[0].path),
             root.join("references/ref.png")
         );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Caches and captures are saved project-relative but never copied:
+    /// they are often gigabytes.
+    #[test]
+    fn adopting_a_scene_leaves_caches_where_they_are() {
+        let base = scratch("adopt-cache");
+        let vdb = base.join("Elsewhere/smoke.vdb");
+        std::fs::create_dir_all(vdb.parent().unwrap()).unwrap();
+        std::fs::write(&vdb, b"voxels").unwrap();
+        let mut a = app();
+        let root = base.join("Project");
+        a.project = Some(operandi_core::Project::create(&root, "Project").unwrap());
+        a.file_io_preferences.copy_into_project = true;
+        let mut scene = a.editor.scene.clone();
+        scene.new_mesh().unwrap();
+        scene.items.last_mut().unwrap().volume = Some(Box::new(operandi_core::volume::Volume {
+            file: vdb.to_string_lossy().into_owned(),
+            ..Default::default()
+        }));
+        a.adopt_scene_files(&mut scene);
+        let item = scene.items.last().unwrap();
+        assert_eq!(item.volume.as_ref().unwrap().file, vdb.to_string_lossy());
+        assert!(!root.join("sourceimages/smoke.vdb").exists());
         let _ = std::fs::remove_dir_all(&base);
     }
 
