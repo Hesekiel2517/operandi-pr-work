@@ -349,7 +349,12 @@ fn paint_box(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canvas
                 (r.min + vec2(inset[0], inset[1]) * zoom, Align2::LEFT_TOP)
             }
         };
-        painter.text(at, align, &b.title, FontId::proportional(size), b.look.text);
+        let galley =
+            painter.layout_no_wrap(b.title.clone(), FontId::proportional(size), b.look.text);
+        let text = align.anchor_size(at, galley.size());
+        // NG-90a: the icon first, at the title's start, the title after it.
+        let shift = paint_icon(painter, b, pos2(text.left(), text.center().y), zoom);
+        painter.galley(text.min + vec2(shift, 0.), galley, b.look.text);
     }
     if b.opens {
         paint_go_in(
@@ -375,6 +380,33 @@ fn paint_box(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canvas
     if b.display == Display::Frame {
         super::paint_banks::paint_bank_labels(painter, geo, p, b, r);
     }
+}
+
+/// A header icon's side and the space after it, in page units (NG-90a:
+/// "at the label's height, 16 points").
+const ICON_SIZE: f32 = 16.;
+const ICON_GAP: f32 = 4.;
+
+/// How much room box `b`'s icon takes before its title, on screen.
+fn icon_room(b: &CanvasBox, zoom: f32) -> f32 {
+    if b.icon.is_some() {
+        (ICON_SIZE + ICON_GAP) * zoom
+    } else {
+        0.
+    }
+}
+
+/// Box `b`'s icon with its left edge's middle at `at` (NG-90a), in the
+/// tint its level chose; how far the title moves right for it.
+fn paint_icon(painter: &Painter, b: &CanvasBox, at: Pos2, zoom: f32) -> f32 {
+    let Some(icon) = b.icon else {
+        return 0.;
+    };
+    let side = ICON_SIZE * zoom;
+    let rect = Rect::from_min_size(pos2(at.x, at.y - side / 2.), vec2(side, side));
+    let uv = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
+    painter.image(icon.texture, rect, uv, icon.tint);
+    icon_room(b, zoom)
 }
 
 /// The family strip's height at zoom 1, in points (NG-92).
@@ -423,10 +455,14 @@ fn paint_compact(
             FontId::proportional(size),
             fade(b.look.text),
         );
-        job.wrap = TextWrapping::truncate_at_width((r.width() - 2. * TEXT_PAD * zoom).max(1.));
+        let icon = icon_room(b, zoom);
+        job.wrap =
+            TextWrapping::truncate_at_width((r.width() - 2. * TEXT_PAD * zoom - icon).max(1.));
         let galley = painter.layout_job(job);
-        let at = r.center() - galley.size() / 2.;
-        painter.galley(at, galley, b.look.text);
+        // The icon and the name centred together (NG-90a).
+        let at = r.center() - (galley.size() + vec2(icon, 0.)) / 2.;
+        let shift = paint_icon(painter, b, pos2(at.x, r.center().y), zoom);
+        painter.galley(at + vec2(shift, 0.), galley, b.look.text);
     }
     let radius = (p.port_radius * zoom).max(p.port_min);
     for dot in geo.own_dots(&b.id) {

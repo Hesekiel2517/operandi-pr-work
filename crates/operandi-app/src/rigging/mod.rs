@@ -13,6 +13,9 @@ pub(crate) mod character_rig_ui;
 pub(crate) mod graph_edit_history_tests;
 pub(crate) mod influence_dialog_ui;
 pub(crate) mod muscle_live_ui;
+pub(crate) mod node_icons;
+#[cfg(test)]
+pub(crate) mod node_icons_tests;
 pub(crate) mod pose_tool_ui;
 #[cfg(test)]
 pub(crate) mod rig_tab_tests;

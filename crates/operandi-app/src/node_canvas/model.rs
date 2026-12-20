@@ -6,7 +6,7 @@
 //!
 //! Sizes and port rows are in page units and come from the level, since
 //! each editor has its own (the Schematic from core's `Metrics`).
-use eframe::egui::{Color32, Rect, pos2, vec2};
+use eframe::egui::{Color32, Rect, TextureId, pos2, vec2};
 use std::collections::HashMap;
 
 /// A box's name as its level knows it ("item:3", a board view name, a
@@ -153,10 +153,10 @@ pub(crate) struct Port {
     /// the node, Sylvain 2026-12-15), on its default edge. Off for
     /// affordances such as "+", which only the fan shows.
     pub declared: bool,
-    /// An affordance drawn as a circled "+" with its label (the rig's
-    /// IN and OUT "+", Sylvain 2026-12-15): under a compact box while its
-    /// fan is up, and always at the bottom of an expanded box, in its own
-    /// row, whatever the flow.
+    /// An affordance drawn as a circled "+" with its label on a black pill
+    /// (the rig's IN and OUT "+", NG-115): while the box's fan is up,
+    /// under it when the flow runs right and on its right when it runs
+    /// down, compact or expanded alike (`dots::button_spot`).
     pub button: bool,
     /// Its live value, written beside a compact box's wired dot (Show
     /// values, NG-137); `None` writes nothing.
@@ -180,6 +180,18 @@ pub(crate) struct BoxLook {
     pub strip: Option<Color32>,
 }
 
+/// The icon of what a box stands for, drawn before its title at the
+/// title's height (NG-90a, UIC-139: type icon, then name). The level
+/// loads the texture (the app's own icon for the item or the mesh
+/// operation, from the set that reads on the panel) and picks the tint:
+/// white keeps the art, a faded white dims it with a disabled node. The
+/// selection never colours it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct BoxIcon {
+    pub texture: TextureId,
+    pub tint: Color32,
+}
+
 /// One box. `rect` is in page units: `[x, y, width, height]`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct CanvasBox {
@@ -190,6 +202,9 @@ pub(crate) struct CanvasBox {
     /// end in stubs.
     pub hidden: bool,
     pub title: String,
+    /// The icon before the title (NG-90a); `None` draws none (a piece, a
+    /// value node, a kind with no icon yet).
+    pub icon: Option<BoxIcon>,
     /// The header's height in page units (where the title sits).
     pub header_h: f32,
     pub look: BoxLook,

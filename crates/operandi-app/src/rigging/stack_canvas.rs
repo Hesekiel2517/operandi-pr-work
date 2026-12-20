@@ -303,6 +303,7 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
         ports,
         hidden: false,
         title,
+        icon: None,
         header_h: HEADER_H,
         look: BoxLook {
             fill,
@@ -415,13 +416,21 @@ impl Operandi {
             .flatten()
             .map(String::as_str)
             .collect();
-        let model = stack_model(
+        let mut model = stack_model(
             ui,
             &g,
             &state.selected,
             row.as_deref(),
             state.drag.as_ref(),
             &lit,
+        );
+        // NG-90a: each node shows the icon of its step or item.
+        super::node_icons::add_stack_icons(
+            ui,
+            &self.editor.scene,
+            &g.nodes,
+            state.view.zoom,
+            &mut model,
         );
         let mut style = rig_style(ui);
         // Only the box under the pointer moves: its place is what's saved.

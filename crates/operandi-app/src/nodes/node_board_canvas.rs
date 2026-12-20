@@ -350,6 +350,7 @@ fn board_box(board: &Board, b: &NodeBox, at: Pos2, selected: bool) -> CanvasBox 
         ports: inputs.chain(outputs).collect(),
         hidden: b.hidden,
         title: b.title.clone(),
+        icon: None,
         header_h: HEADER_H,
         look: BoxLook {
             strip: None,

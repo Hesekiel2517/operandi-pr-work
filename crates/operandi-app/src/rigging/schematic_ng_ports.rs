@@ -114,6 +114,7 @@ fn instance_box(
         }],
         hidden: false,
         title: p.name.clone(),
+        icon: None,
         header_h: h,
         look: BoxLook {
             strip: None,

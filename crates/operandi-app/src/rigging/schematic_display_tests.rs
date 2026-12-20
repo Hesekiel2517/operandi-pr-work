@@ -84,10 +84,12 @@ impl Rig {
             .iter()
             .find(|(t, _)| t == label)
             .unwrap_or_else(|| panic!("no fan label {label}: {texts:?}"));
+        // The dot's 4-point radius, the 5-point gap and the pill's
+        // 6-point padding (NG-94, paint_fan.rs).
         if output {
-            Pos2::new(r.left() - 14., r.center().y)
+            Pos2::new(r.left() - 15., r.center().y)
         } else {
-            Pos2::new(r.right() + 14., r.center().y)
+            Pos2::new(r.right() + 15., r.center().y)
         }
     }
 }

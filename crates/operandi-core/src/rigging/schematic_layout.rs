@@ -40,22 +40,60 @@ const COMPACT_PAD: f32 = 14.;
 /// grabbed (Sylvain, 2026-12-15).
 const COMPACT_PORT_STEP: f32 = 14.;
 
+/// Room for the port name pills a hovered compact node shows (NG-94,
+/// NG-91; Sylvain, 2026-12-20; the mockup's `pillW` and `edgeFor`): a pill
+/// is about `PILL_CHAR_W` per character of its name plus `PILL_PAD_W`
+/// wide; neighbouring ports on a side edge sit a pill's height plus 2
+/// apart, on a top or bottom edge the widest pill plus `PILL_SPACE`, so
+/// their pills never overlap at zoom 1.
+const PILL_CHAR_W: f32 = 6.6;
+const PILL_PAD_W: f32 = 14.;
+const PILL_STEP: f32 = 20.;
+const PILL_SPACE: f32 = 6.;
+
+/// About how wide a port's name pill is, in page units at zoom 1.
+pub fn pill_width(name: &str) -> f32 {
+    name.chars().count() as f32 * PILL_CHAR_W + PILL_PAD_W
+}
+
+/// The length an edge needs for ports `names` spaced evenly along it
+/// (at (i+1)/(n+1)) so their pills don't touch: `across` for a top or
+/// bottom edge (pills side by side), else a side edge (pills stacked). A
+/// single port on a side edge needs no more than the node already has.
+fn pill_edge(names: &[String], across: bool) -> f32 {
+    let Some(widest) = names.iter().map(|n| pill_width(n)).reduce(f32::max) else {
+        return 0.;
+    };
+    let step = if across {
+        widest + PILL_SPACE
+    } else {
+        PILL_STEP
+    };
+    if names.len() > 1 || across {
+        step * (names.len() + 1) as f32
+    } else {
+        0.
+    }
+}
+
 /// A compact node's `[width, height]` (NG-75, NG-91). Its ports sit one
 /// step apart on the edges across the flow, and that side's length
-/// depends only on how many ports its busier edge shows, never below the
-/// design minimum (Sylvain, 2026-12-17): left to right, as wide as its
-/// name and as tall as its ports need; when the flow runs down
-/// (`vertical`), every node is the same height and as wide as its ports
-/// need (a longer name is cut with "…").
+/// depends only on how many ports its busier edge shows and the room
+/// their name pills need (NG-94), never below the design minimum
+/// (Sylvain, 2026-12-17): left to right, as wide as its name and as tall
+/// as its ports need; when the flow runs down (`vertical`), every node is
+/// the same height and as wide as its ports need (a longer name is cut
+/// with "…").
 pub fn compact_size(n: &Node, vertical: bool) -> [f32; 2] {
     let name = (n.label.chars().count() as f32 * TITLE_CHAR_W + 2. * COMPACT_PAD)
         .clamp(COMPACT_MIN_W, COMPACT_MAX_W);
     let ports = n.inputs.len().max(n.outputs.len()) as f32;
     let span = (ports + 1.) * COMPACT_PORT_STEP;
+    let pills = pill_edge(&n.inputs, vertical).max(pill_edge(&n.outputs, vertical));
     if vertical {
-        [span.max(COMPACT_MIN_W), COMPACT_H]
+        [span.max(COMPACT_MIN_W).max(pills), COMPACT_H]
     } else {
-        [name, span.max(COMPACT_H)]
+        [name, span.max(COMPACT_H).max(pills)]
     }
 }
 

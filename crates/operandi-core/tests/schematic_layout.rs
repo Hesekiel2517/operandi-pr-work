@@ -265,3 +265,22 @@ fn compact_nodes_grow_across_the_flow_only() {
     assert_eq!(compact_size(&long, true)[0], a[0]);
     assert_eq!(compact_size(&compact_node("S", 0), false)[1], COMPACT_H);
 }
+
+#[test]
+fn ng94_compact_nodes_leave_room_for_their_port_name_pills() {
+    use operandi_core::schematic_layout::{compact_size, pill_width};
+    // Flowing right: ports down a side edge at least 20 apart (a pill's
+    // 18 plus 2), spaced at (i+1)/(n+1) of the height.
+    for ports in [2, 3, 6, 12] {
+        let h = compact_size(&compact_node("Sphere", ports), false)[1];
+        assert!(h / (ports + 1) as f32 >= 20., "{ports} ports: {h}");
+    }
+    // Flowing down: ports along a top edge at least the widest pill plus
+    // 6 apart, so long names widen the node.
+    let mut long = compact_node("Sphere", 3);
+    long.inputs = vec!["position.X".into(), "rotation.Y".into(), "s".into()];
+    let w = compact_size(&long, true)[0];
+    let widest = pill_width("position.X");
+    assert!(w / 4. >= widest + 6., "{w} for pills {widest} wide");
+    assert!(w > compact_size(&compact_node("Sphere", 3), true)[0]);
+}

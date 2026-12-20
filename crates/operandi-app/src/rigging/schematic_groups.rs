@@ -269,6 +269,7 @@ fn group_box(
         ports: list,
         hidden: false,
         title: g.name.clone(),
+        icon: None,
         header_h: if closed { rect.height() } else { HEADER_H },
         look: BoxLook {
             strip: None,
