@@ -21,6 +21,7 @@ pub(crate) mod file_commands;
 #[cfg(test)]
 pub(crate) mod file_error_tests;
 pub(crate) mod image_decode;
+pub(crate) mod image_preview;
 pub(crate) mod image_viewer;
 pub(crate) mod image_viewer_ui;
 pub(crate) mod import;

@@ -23,6 +23,12 @@ When you move selected polygons with **UV Symmetry** on, the editor matches thei
 
 To stop brushing with **Split and Sew Tool**, press **Q** or press **Esc** with the pointer over a viewport. Starting another tool also turns off the brush.
 
+## Box Transform
+
+The rotation pivot starts at the center of the selected UVs' box each time
+you activate **Box Transform**. Drag the pivot cross to place it anywhere
+you need for the current session.
+
 ## Falloffs in the UV view
 
 A **Linear** or **Radial** falloff on a UV tool works in U and V. Its
