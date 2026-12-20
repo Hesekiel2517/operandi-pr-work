@@ -15,7 +15,7 @@ use files::{
     about, app_environment, bug_report, bug_report_capture, file_chooser, file_commands,
     image_decode, image_viewer, image_viewer_ui, import, import_into, interchange_ui,
     open_documents, project_files, project_ui, recent_scenes, report_bug_dialog, resource_write,
-    scenes, system_open, update_check, update_check_ui, usd_import_dialog,
+    scenes, system_open, update_check, update_check_ui, update_install, usd_import_dialog,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -989,6 +989,7 @@ operandi_state! {
     button_variants: button_variants::State,
     name: String,
     command: String,
+    arcade: commands::wormandi::Arcade,
     /// The Command History: records, logs and its panel (command_history.rs).
     /// Boxed: the app state is near the stack limit.
     history: Box<command_history::CommandHistory>,
@@ -3008,6 +3009,7 @@ impl Operandi {
     /// it when it refuses an edit).
     fn open_dialog(&self) -> Option<&'static str> {
         let open = [
+            (self.arcade.active(), "arcade"),
             (self.choosing.is_some(), "file chooser"),
             (self.layouts.dialog.is_some(), "layout dialog"),
             (self.import_job.is_some(), "import progress"),
@@ -3125,6 +3127,7 @@ impl Operandi {
             || egui::Popup::is_any_open(ctx)
             || self.corner.properties.owns_input();
         self.modal_owned_input = self.has_modal();
+        self.arcade.show(ctx);
         self.editor_owned_input = self.text_editor_focused(ctx)
             || self.escape_left_a_field(ctx)
             || self.menu_owned_input
@@ -3897,6 +3900,9 @@ impl eframe::App for Operandi {
         // Last, with everything saved: the scenes need not be freed one
         // polygon at a time (background_drop.rs, review B5).
         self.forget_scenes_on_quit();
+        // A downloaded update installs once this process has ended
+        // (update_install.rs); everything above is saved by now.
+        self.install_update_on_exit();
         files::out_of_memory::disarm();
     }
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {

@@ -54,6 +54,9 @@ image = { version = "=0.25.10", default-features = false, features = ["png", "jp
 # OpenEXR multilayer render saves (Cryptomatte); the version `image` uses.
 exr = { version = "=1.74.3", default-features = false }
 sysinfo = { version = "0.40.3", default-features = false, features = ["system"] }
+# Checks a downloaded update against GitHub's SHA-256 before installing it
+# (files/update_install.rs); MIT OR Apache-2.0, RustCrypto.
+sha2 = "0.10"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 # Reading the graphics card's memory through Vulkan (gpu_memory.rs). Already
