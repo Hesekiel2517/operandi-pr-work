@@ -289,6 +289,7 @@ fn a_force_or_a_hull_keeps_the_system_on_the_cpu() {
             falloff: None,
             bodies: None,
             track: None,
+            surface: None,
         });
         s
     };

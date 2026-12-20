@@ -1000,6 +1000,8 @@ mod physics_shown;
 mod physics_sim_fields;
 #[path = "physics_sim_rules.rs"]
 mod physics_sim_rules;
+#[path = "physics_sim_spacing.rs"]
+mod physics_sim_spacing;
 #[path = "physics_sim_values.rs"]
 mod physics_sim_values;
 #[path = "physics_smoke.rs"]

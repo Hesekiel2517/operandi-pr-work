@@ -77,6 +77,10 @@ pub struct ParticleSystem {
     /// at random, by its id).
     pub prototypes: u32,
     pub seed: u32,
+    /// Particles push each other apart to their size (native version
+    /// 165), so they spread out side by side.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub keep_apart: bool,
 }
 
 impl Default for ParticleSystem {
@@ -96,6 +100,7 @@ impl Default for ParticleSystem {
             max_particles: 100_000,
             prototypes: 1,
             seed: 0,
+            keep_apart: false,
         }
     }
 }
@@ -307,6 +312,7 @@ pub enum SystemEdit {
     Friction(f64),
     Roll(bool),
     DieOnHit(bool),
+    KeepApart(bool),
     MaxParticles(u32),
     Prototypes(u32),
     Seed(u32),
@@ -334,6 +340,7 @@ impl SystemEdit {
             SystemEdit::Friction(_) => "Particle Friction",
             SystemEdit::Roll(_) => "Particle Roll",
             SystemEdit::DieOnHit(_) => "Die on Hit",
+            SystemEdit::KeepApart(_) => "Keep Apart",
             SystemEdit::MaxParticles(_) => "Max Particles",
             SystemEdit::Prototypes(_) => "Prototypes",
             SystemEdit::Seed(_) => "Particle Seed",
@@ -372,6 +379,7 @@ impl SystemEdit {
             SystemEdit::Friction(v) => s.friction = *v,
             SystemEdit::Roll(v) => s.roll = *v,
             SystemEdit::DieOnHit(v) => s.die_on_hit = *v,
+            SystemEdit::KeepApart(v) => s.keep_apart = *v,
             SystemEdit::MaxParticles(v) => s.max_particles = *v,
             SystemEdit::Prototypes(v) => s.prototypes = *v,
             SystemEdit::Seed(v) => s.seed = *v,

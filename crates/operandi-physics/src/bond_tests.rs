@@ -299,6 +299,7 @@ fn pushed_bar(kind: ForceKind, strength: f32, break_force: f32) -> Simulation {
         falloff: None,
         bodies: None,
         track: None,
+        surface: None,
     });
     run(setup, 12)
 }

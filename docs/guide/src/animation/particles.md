@@ -68,6 +68,7 @@ Pick one with **Add Value**, or type a name of your own in **New Value** and pre
 | **Collide**, **Bounce**, **Friction** | Bounce off bodies, how much speed they keep, and how much they slide. |
 | **Roll** | Friction makes particles roll and tumble rather than only slide. |
 | **Die on Hit** | A particle disappears when it touches a body. |
+| **Keep Apart** | Particles push each other apart to their radius instead of passing through. Particles made at one point spread out, and particles pulled onto a surface spread over it. Held particles (asleep or stuck) don't move but still push others. Runs on the processor only. Script: `operandi.physics.particles.set attr:keepApart value:on`. |
 | **Prototypes**, **Seed** | How many meshes an Instancer picks from, and which pattern of random values the particles get. |
 
 The tab also says how many particles there are at the current frame.

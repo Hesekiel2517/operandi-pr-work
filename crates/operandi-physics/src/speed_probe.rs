@@ -168,6 +168,7 @@ fn a_hundred_thousand_particles_per_frame() {
             falloff: None,
             bodies: None,
             track: None,
+            surface: None,
         }],
         goals: Vec::new(),
         hook_key: None,

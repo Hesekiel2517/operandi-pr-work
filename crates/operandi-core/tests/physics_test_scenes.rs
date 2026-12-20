@@ -622,3 +622,177 @@ fn a_waving_flag_burns_from_below() {
     let late = faces(&e).len();
     assert!(late < mid.len() / 2, "it keeps burning: {late}");
 }
+
+/// How far `p` is from the surface of a torus lying flat around
+/// `centre` (ring radius `ring`, tube radius `tube`).
+fn off_torus(p: DVec3, centre: DVec3, ring: f64, tube: f64) -> f64 {
+    let q = p - centre;
+    let across = (q.x * q.x + q.z * q.z).sqrt() - ring;
+    ((across * across + q.y * q.y).sqrt() - tube).abs()
+}
+
+const TORUS_AT: DVec3 = DVec3::new(0., 1., 0.);
+const RING: f64 = 0.6;
+const TUBE: f64 = 0.2;
+const CUBE_RADIUS: f64 = 0.025;
+
+/// Small cubes come out at three places beside a torus, spread out, push
+/// each other apart and stick to its surface: three emitters feed one
+/// Particles item that keeps apart, a Surface force pulls the cubes back
+/// onto the torus, and a rule gives each stick 1 once it is two seconds
+/// old: from then it stays where it touches the torus. Until then the
+/// cubes slide over the torus and push each other into one layer, and a
+/// cube still lying on others stays free until it reaches the torus.
+#[test]
+fn cubes_spread_over_a_torus_and_stick() {
+    let mut e = Editor::default();
+    e.dispatch(Command::NewMesh).unwrap();
+    let torus = e.scene.active().unwrap().id;
+    {
+        let item = e.scene.active_mut().unwrap();
+        item.name = "Torus".into();
+        item.mesh = torus_geometry(&TorusParameters {
+            ring_radius: RING,
+            cross_section: TUBE,
+            height: TUBE,
+            sides: 48,
+            segments: 24,
+            ..TorusParameters::default()
+        })
+        .unwrap()
+        .into();
+        item.transform.translation = TORUS_AT;
+    }
+    ok(
+        &mut e,
+        &format!("operandi.physics.makeCollider item:{torus}"),
+    );
+    ok(
+        &mut e,
+        &format!("operandi.physics.set item:{torus} attr:shape value:mesh"),
+    );
+    // Three places just outside the ring, a third of a turn apart.
+    let r = RING + TUBE + 0.1;
+    let places: Vec<DVec3> = (0..3)
+        .map(|k| {
+            let a = k as f64 * std::f64::consts::TAU / 3.0;
+            TORUS_AT + dvec3(r * a.cos(), 0., r * a.sin())
+        })
+        .collect();
+    e.scene.select_item(None);
+    let at = |p: DVec3| format!("[{},{},{}]", p.x, p.y, p.z);
+    ok(
+        &mut e,
+        &format!("operandi.physics.particles.add position:{}", at(places[0])),
+    );
+    let s = e.scene.particle_systems().next().unwrap().id;
+    for &p in &places[1..] {
+        ok(
+            &mut e,
+            &format!("operandi.physics.emitter.add position:{} system:{s}", at(p)),
+        );
+    }
+    let emitters: Vec<u64> = e.scene.particle_emitters().map(|m| m.id).collect();
+    assert_eq!(emitters.len(), 3);
+    for m in emitters {
+        emitter_set(
+            &mut e,
+            m,
+            &[
+                "rate value:240",
+                "end value:12",
+                "lifetime value:0",
+                "speed value:0.8",
+                "spread value:3.14159",
+            ],
+        );
+    }
+    for set in [
+        format!("radius value:{CUBE_RADIUS}"),
+        "drag value:3".into(),
+        "bounce value:0".into(),
+        "keepApart value:on".into(),
+    ] {
+        ok(
+            &mut e,
+            &format!("operandi.physics.particles.set item:{s} attr:{set}"),
+        );
+    }
+    ok(
+        &mut e,
+        "operandi.physics.solver.set attr:gravity value:[0,0,0]",
+    );
+    ok(
+        &mut e,
+        &format!("operandi.physics.rule.add target:{s} when:\"@age > 2\" set:stick to:1"),
+    );
+    e.scene.select_item(None);
+    ok(
+        &mut e,
+        &format!(
+            "operandi.physics.force.add type:surface position:{}",
+            at(TORUS_AT)
+        ),
+    );
+    let force = e.scene.active().unwrap().id;
+    e.scene.item_mut(force).unwrap().name = "Pull to Torus".into();
+    for set in [format!("surface value:{torus}"), "strength value:6".into()] {
+        ok(
+            &mut e,
+            &format!("operandi.physics.force.set item:{force} attr:{set}"),
+        );
+    }
+    // The cubes themselves.
+    let cube = add_box(
+        &mut e,
+        "Cube",
+        dvec3(2., 0., 0.),
+        DVec3::splat(CUBE_RADIUS * 1.6),
+    );
+    e.scene.select_item(Some(s));
+    e.scene.toggle_item(cube);
+    ok(
+        &mut e,
+        &format!("operandi.physics.particles.replicate item:{s}"),
+    );
+    time_range(&mut e, 160);
+    keep(&mut e, "cubes-on-torus");
+
+    let solver = e.scene.dynamics_solvers().next().unwrap().id;
+    go_to(&mut e, 136);
+    let settled = points(&e, s);
+    let problems = e.physics_problems(solver);
+    assert!(problems.is_empty(), "{problems:?}");
+    go_to(&mut e, 160);
+    let last = points(&e, s);
+    assert!(last.len() > 100, "{} cubes", last.len());
+    assert_eq!(
+        last.len(),
+        settled.len(),
+        "none made or lost after frame 12"
+    );
+    for (a, b) in settled.iter().zip(&last) {
+        assert!((*a - *b).length() < 1e-4, "{a:?} stays stuck");
+    }
+    for p in &last {
+        let off = off_torus(*p, TORUS_AT, RING, TUBE);
+        // One layer: each lies on the torus, none on other cubes.
+        assert!(off < 1.5 * CUBE_RADIUS, "{p:?} is {off} m off the torus");
+    }
+    // They spread: few overlap, and they reach far round the ring from
+    // the three places they came out at.
+    let close = (0..last.len())
+        .filter(|&i| (0..last.len()).any(|j| j != i && last[i].distance(last[j]) < CUBE_RADIUS))
+        .count();
+    assert!(close * 10 < last.len(), "{close} of {} overlap", last.len());
+    let farthest = last
+        .iter()
+        .map(|p| {
+            places
+                .iter()
+                .map(|q| p.distance(*q))
+                .fold(f64::MAX, f64::min)
+        })
+        .fold(0.0, f64::max);
+    assert!(farthest > 0.25, "they spread {farthest} m");
+}

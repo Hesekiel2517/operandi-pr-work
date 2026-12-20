@@ -93,7 +93,8 @@ pub use flip::{
     InteriorCell, MAX_FLIP_PARTICLES, MAX_FLIP_SUBSTEPS, MAX_FLIP_VOXELS, MAX_NARROW_BAND,
 };
 pub use forces::{
-    FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceTrack, GoalDesc,
+    FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceSurface,
+    ForceTrack, GoalDesc,
 };
 pub use mpm::{
     DEFAULT_PB_ITERATIONS, MAX_MPM_GRID_NODES, MAX_MPM_POINTS, MAX_PB_ITERATIONS, MpmDesc,
@@ -199,6 +200,8 @@ mod smoke_live_tests;
 mod smoke_reflection_tests;
 #[cfg(test)]
 mod smoke_tests;
+#[cfg(test)]
+mod spacing_tests;
 #[cfg(test)]
 mod speed_probe;
 #[cfg(test)]

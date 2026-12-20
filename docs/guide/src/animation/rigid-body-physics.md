@@ -140,6 +140,7 @@ A **force** pushes dynamic bodies without touching them: wind across a table, a 
 | **Drag** | Slows every body's motion, and its spin with **Spin Drag**. |
 | **Vortex** | Turns bodies around the Y axis; **Inward** also pulls them towards it. |
 | **Turbulence** | A smooth random push that changes from place to place. **Frequency** sets how small the swirls are, **Octaves** adds finer ones, **Seed** picks another pattern and **Drift Speed** moves it along Y. |
+| **Surface** | Pulls towards the nearest point of a mesh's surface, from inside and outside, so particles and bodies gather on it. Pick the mesh in **Surface**; its shape at the start frame counts. **Softening** keeps the pull gentle close to the surface. Give the particles some **Drag** so they settle instead of swinging across it. Script: `operandi.physics.force.add type:surface`, then `operandi.physics.force.set attr:surface value:<mesh id>`. |
 
 The force's tab in **Properties** has its settings:
 

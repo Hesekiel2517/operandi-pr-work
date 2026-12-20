@@ -290,6 +290,7 @@ fn wind_pushes_the_plume_sideways() {
         falloff: None,
         bodies: None,
         track: None,
+        surface: None,
     });
     let windy = run(setup, 12);
     let still = centroid(&smoke(&calm, 12))[0];

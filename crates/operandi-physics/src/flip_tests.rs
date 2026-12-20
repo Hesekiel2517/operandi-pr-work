@@ -462,6 +462,7 @@ pub(crate) fn busy() -> SimSetup {
         falloff: None,
         bodies: None,
         track: None,
+        surface: None,
     });
     setup.settings.checkpoint_interval = 4;
     setup

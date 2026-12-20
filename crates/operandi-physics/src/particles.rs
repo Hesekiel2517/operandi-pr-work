@@ -153,6 +153,11 @@ pub struct ParticleSystemDesc {
     /// index below it, seeded by its id.
     pub prototypes: u32,
     pub seed: u64,
+    /// Particles push each other apart to their radius times their scale
+    /// (each substep, on the processor), so they spread out side by side
+    /// instead of passing through each other.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_apart: bool,
 }
 
 impl ParticleSystemDesc {
@@ -173,6 +178,7 @@ impl ParticleSystemDesc {
             max_particles: 100_000,
             prototypes: 1,
             seed: 0,
+            keep_apart: false,
         }
     }
 }

@@ -278,6 +278,7 @@ fn a_force_naming_the_cloth_pushes_it() {
         falloff: None,
         bodies: Some(vec![BodyId(CLOTH)]),
         track: None,
+        surface: None,
     });
     let blown = run(setup, SECOND);
     let z = |sim: &Simulation| cloth(sim, SECOND).positions[143][2];

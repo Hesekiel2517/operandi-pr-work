@@ -21,7 +21,21 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = SIM_FIELDS_VERSION;
+const CURRENT_VERSION: u32 = KEEP_APART_VERSION;
+
+/// Version 165: particles that keep apart and the Surface force
+/// (physics_particles.rs, physics_forces.rs). An older build would let
+/// the particles pass through each other and refuse the force type.
+const KEEP_APART_VERSION: u32 = 165;
+
+fn has_keep_apart(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| {
+        item.particles().is_some_and(|s| s.keep_apart)
+            || item.physics_force().is_some_and(|f| {
+                f.kind == crate::physics_forces::ForceType::Surface || f.surface.is_some()
+            })
+    })
+}
 
 /// Version 164: simulation values on a cloth, a smoke source's Emit by
 /// Value, and rules on a cloth (physics_cloth.rs, physics_smoke.rs,
@@ -1858,7 +1872,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 66] = [
+    let checks: [(VersionCheck, u32); 67] = [
+        (has_keep_apart, KEEP_APART_VERSION),
         (has_sim_fields, SIM_FIELDS_VERSION),
         (has_sim_rules, SIM_RULES_VERSION),
         (has_sim_values, SIM_VALUES_VERSION),
@@ -2732,6 +2747,11 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
 /// [`check_newer_features`] for simulation rules and values, Emit From, Whitewater items, growing domains and the
 /// cloth and Material Body methods.
 fn check_simulation_methods(doc: &Document) -> Result<()> {
+    if doc.version < KEEP_APART_VERSION && has_keep_apart(&doc.scene) {
+        return Err(format!(
+            "Keep Apart on particles and the Surface force require native version {KEEP_APART_VERSION}"
+        ));
+    }
     if doc.version < SIM_FIELDS_VERSION && has_sim_fields(&doc.scene) {
         return Err(format!(
             "Simulation values on a cloth, Emit by Value and rules on a cloth require native version {SIM_FIELDS_VERSION}"
