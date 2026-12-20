@@ -5422,8 +5422,10 @@ The spec's VM-Q01..Q12 stand; these are the builds chosen.
   yet. Mid-stack ghosting (MO-26) isn't built.
 - **MOQ-10 What still reads the Base Mesh.** Viewport drawing, picking,
   polygon counts, Cycles render and preview, and OBJ/STL/glTF/LXO export
-  use the result. Frame/Fit bounds, measuring, snapping to a procedural
-  mesh, MCP mesh queries and LXO stack round-trips still see the Base
+  use the result. Snapping uses the result too (#1815), except on the
+  active meshes in a component mode, which keep their Base Mesh because
+  the tool edits those points by number [provisional]. Frame/Fit bounds,
+  measuring, MCP mesh queries and LXO stack round-trips still see the Base
   Mesh (the spec's full `.mesh` audit is later work).
 - **MOQ-11 Bevel on a whole closed mesh.** With no Select by Index and
   Group Polygons on, a closed mesh has no region edge, so the op bevels
