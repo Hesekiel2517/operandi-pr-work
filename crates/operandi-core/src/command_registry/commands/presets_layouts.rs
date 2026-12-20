@@ -199,9 +199,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("sub", TEXT, N), opt("form", TEXT, N, None), opt("index", INT, N, None)])
         .example("operandi.form.addForm sub:toolbox.uv.ops form:toolbox.uv")
         .ui(),
-    script("operandi.form.addDivider", View, "Adds a divider (a labelled one starts a section) at the end of form:.")
+    script("operandi.form.addDivider", View, "Adds a divider (a labelled one starts a section) to form: (at index:, else the end).")
         .operandi()
-        .args(&[opt("label", TEXT, N, None), opt("form", TEXT, N, None)])
+        .args(&[opt("label", TEXT, N, None), opt("form", TEXT, N, None), opt("index", INT, N, None)])
         .ui(),
     script("operandi.form.move", View, "Moves control from: of form: to place to: (the Form Editor's drag).")
         .operandi()

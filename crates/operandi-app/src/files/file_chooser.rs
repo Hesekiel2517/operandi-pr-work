@@ -806,6 +806,7 @@ impl crate::Operandi {
     /// its typed-path dialog instead). The answer arrives through `chosen`,
     /// now for a stand-in, or from `poll_choice` for the native sheet.
     pub(crate) fn choose(&mut self, request: Choose, purpose: Purpose) -> bool {
+        let request = self.start_in_project(request, &purpose);
         #[cfg(test)]
         if let Some(answer) = &self.held_panel {
             if self.choosing.is_none() {

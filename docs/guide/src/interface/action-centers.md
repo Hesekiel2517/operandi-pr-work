@@ -38,7 +38,7 @@ The three **Item** names sit below the **Center** and **Axis** submenus. **Item 
 
 ### Read it from the button
 
-The **Action Center** button names the center in use. When the axes are not the ones that center's own name comes with, it names them too: **Pivot** reads "Action Center: Pivot", and **Pivot Center Parent Axis** reads "Action Center: Pivot · Parent Axis". With **(none)** the button reads just "Action Center" and is not lit.
+The **Action Center** button shows one word for the center in use: **Selection Border** reads "Border", **Selection** and **Selection Center Auto Axis** both read "Selection", and **Pivot**, **Pivot Center Parent Axis** and the **Item** modes read "Pivot". The menu keeps the full names, ticked where they are in force. With **(none)** the button reads just "Action Center" and is not lit. The button keeps the same width whatever it reads, so the bar never shifts.
 
 ## Mix a center and an axis
 

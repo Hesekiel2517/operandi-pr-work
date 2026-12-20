@@ -71,7 +71,7 @@ use commands::qa;
 #[allow(unused_imports)]
 use commands::{
     command, command_handlers, command_history, command_history_ui, i2_route, identity_audit, mcp,
-    mcp_pointer, python_ui, view_camera,
+    mcp_pointer, project_query, python_ui, view_camera,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -190,8 +190,8 @@ use view::{
     ac_item_press_tests, ac_local_walls_tests, ac_press_tests, ac_rules_step1_tests,
     ac_rules_step3_tests, active_mesh_pick_tests, camera_view_settle_tests, extend_handles_tests,
     gizmo_grab_tests, handle_tips_tests, perf_view_tests, placement_snap_tests,
-    plane_handles_tests, snap_occluder_tests, snap_service_tests, snapping_tests,
-    snaps_panel_tests, viewport_center_tests, zoom_to_surface_tests,
+    plane_handles_tests, snap_mesh_stack_tests, snap_occluder_tests, snap_service_tests,
+    snapping_tests, snaps_panel_tests, viewport_center_tests, zoom_to_surface_tests,
 };
 #[allow(unused_imports)]
 use view::{
@@ -233,9 +233,10 @@ use render::usd_render_tests;
 #[allow(unused_imports)]
 use render::{
     backdrop_ui, background_ui, bake_dialogs, camera_light_handles, camera_light_ui,
-    camera_props_ui, environment_preset_ui, environment_ui, exr_multilayer, light_tier2_ui,
-    light_tier3_ui, lpe_rows, pass_group_tree_ui, post_effects_ui, preview, preview_ui,
-    render_item_ui, render_passes_ui, render_ui, storm_view,
+    camera_motion_ui, camera_props_ui, environment_preset_ui, environment_ui, exr_multilayer,
+    light_tier2_ui, light_tier3_ui, lpe_rows, pass_group_tree_ui, post_effects_ui, preview,
+    preview_ui, render_finish, render_item_ui, render_motion, render_passes_ui, render_ui,
+    storm_view,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -1142,6 +1143,8 @@ operandi_state! {
     /// has the keyboard), and when one last had it (floating_level.rs).
     floating_on_top: bool,
     floating_focused_at: Option<f64>,
+    /// A dialog was open in the main window last frame (floating_level.rs).
+    floating_dialog: bool,
     viewport_rect: Rect = Rect::NOTHING,
     /// The views (views.rs): their layout, each view's camera and rect, the
     /// active one (whose camera is `camera`), and the one being drawn.
@@ -1633,7 +1636,7 @@ impl Operandi {
         app.profile_browser =
             profile_browser::ProfileBrowser::load(&app.environment.paths().profile_browser());
         app.reload_profiles();
-        app.finish_layout_migration(&cc.egui_ctx);
+        app.finish_layouts_at_launch(&cc.egui_ctx);
         app.load_projects();
         app.load_recent_scenes();
         app.read_recovery();

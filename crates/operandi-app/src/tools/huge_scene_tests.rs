@@ -934,7 +934,7 @@ fn huge_scene_actions() {
 
 #[test]
 fn the_limits_file_reads_and_names_real_actions() {
-    const ACTIONS: [&str; 24] = [
+    const ACTIONS: [&str; 30] = [
         "import",
         "polygon_mode",
         "first_edit",
@@ -959,6 +959,13 @@ fn the_limits_file_reads_and_names_real_actions() {
         "save",
         "close",
         "whole_run",
+        // Scene b's material steps (`material_edits`).
+        "materials_create",
+        "material_edit",
+        "material_edit_again",
+        "base_material_edit",
+        "all_materials_edit",
+        "material_orbit",
     ];
     let metrics = Measured::default().metrics();
     for l in parse_limits(LIMITS) {

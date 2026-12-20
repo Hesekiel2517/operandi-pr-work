@@ -757,7 +757,8 @@ impl Operandi {
 
     /// Load Image... (IV-38): ask for a file.
     fn ask_load_path(&mut self) {
-        let folder = crate::render_ui::render_folder()
+        let folder = self
+            .renders_folder()
             .ok()
             .filter(|f| f.is_dir())
             .or_else(|| std::env::var_os("HOME").map(PathBuf::from))

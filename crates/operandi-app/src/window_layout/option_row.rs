@@ -97,7 +97,7 @@ pub(crate) fn choice<T: PartialEq + Clone>(
     options: &[(T, &str)],
 ) -> InnerResponse<bool> {
     // UIC-118: "(mixed)" until picked; any pick then writes every item.
-    let mixed = rows::take_mixed();
+    let (mixed, layers) = crate::value_display::take_mixed_layers();
     let current = if mixed {
         rows::MIXED.to_owned()
     } else {
@@ -114,6 +114,10 @@ pub(crate) fn choice<T: PartialEq + Clone>(
             if ui.selectable_label(on, *name).clicked() && (mixed || option != value) {
                 *value = option.clone();
                 changed = true;
+                // MLE-06: a pick sets every layer.
+                if layers {
+                    crate::value_display::note_mixed_commit();
+                }
             }
         }
         changed
