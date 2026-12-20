@@ -212,6 +212,8 @@ pub struct SnappingPreferences {
     /// of the grid the view shows.
     pub use_fixed_grid: bool,
     pub grid_size: f64,
+    /// SN2-24 Show Grid: draw the fixed grid over the view (off by default).
+    pub show_grid: bool,
     /// Geometry options (SN2-30).
     pub layers: Layers,
     pub only_selected: bool,
@@ -247,6 +249,7 @@ impl Default for SnappingPreferences {
             grid_distance: 1.,
             use_fixed_grid: false,
             grid_size: 0.2,
+            show_grid: false,
             layers: Layers::Both,
             only_selected: false,
             depth_limit: false,
@@ -1684,6 +1687,13 @@ fn grid_options_section(ui: &mut egui::Ui, s: &mut SnappingPreferences, d: &Snap
                     Unit::Distance,
                     LENGTH,
                     "The fixed grid's square size",
+                );
+                rows::check_d(
+                    ui,
+                    "Show Grid",
+                    &mut s.show_grid,
+                    d.show_grid,
+                    "Draw the fixed grid over the view, so you can see where it snaps",
                 );
             },
         );
