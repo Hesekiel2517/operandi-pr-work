@@ -118,6 +118,56 @@ fn move_in_a_uv_view_drags_uvs_on_the_u_arrow_and_leaves_3d() {
     assert!(uvs(&a)[0][0].x.abs() < 1e-9);
 }
 
+/// #1768: the UV transform handles belong only in the UV view, even
+/// with a 3D view beside it.
+#[test]
+fn uv_transforms_hide_3d_gizmos() {
+    for tool in [Tool::Transform, Tool::Move, Tool::Rotate, Tool::Scale] {
+        let ctx = Context::default();
+        let mut a = uv_app(&ctx);
+        a.toggle_uv_view();
+        let model_view = a.active_view;
+        a.split_view();
+        assert_ne!(a.active_view, model_view);
+        a.toggle_uv_view();
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let v = view(&a);
+        click(&mut a, &ctx, v.to_screen(v.rect, DVec2::splat(0.25)));
+        assert_eq!(a.editor.scene.selection.faces, vec![0]);
+        a.run(Command::Activate(tool));
+        draw(&mut a, &ctx, SIZE, vec![]);
+        assert!(a.uv_tool_is(tool), "{tool:?}: {}", a.status);
+        let r = a.view_rects[&model_view];
+        assert!(a.handles(r).is_empty(), "{tool:?}: 3D gizmo at rest");
+
+        let before = uvs(&a);
+        let c = v.to_screen(v.rect, a.uv_tool_pivot().unwrap());
+        let from = if tool == Tool::Rotate {
+            c + vec2(60., 0.)
+        } else {
+            c
+        };
+        drag(&mut a, &ctx, from, from + vec2(40., -30.), Modifiers::NONE);
+        assert_ne!(uvs(&a), before, "{tool:?}: UV drag did not edit");
+        assert!(a.handles(r).is_empty(), "{tool:?}: 3D gizmo after drag");
+        let centre = a.camera.project(a.transform_handle_center(), r).unwrap().0;
+        assert_eq!(a.handle_hit(centre, r), None);
+        if tool == Tool::Rotate {
+            let ring = a.ring_handle_end(0, r).unwrap();
+            assert_eq!(a.handle_hit(ring, r), None);
+            a.handle_preferences.selected = crate::handle_preferences::HandleDetail::Advanced;
+            assert!(a.precision_points(r).is_empty());
+        }
+
+        a.run(Command::Drop);
+        a.activate_view(model_view);
+        a.run(Command::Activate(tool));
+        draw(&mut a, &ctx, SIZE, vec![]);
+        assert!(!a.uv_tool_live());
+        assert!(!a.handles(r).is_empty(), "{tool:?}: 3D gizmo missing");
+    }
+}
+
 /// #753: Scale's centre square scales evenly at the 3D views' steady
 /// rate: right or up enlarges, left or down shrinks.
 #[test]
