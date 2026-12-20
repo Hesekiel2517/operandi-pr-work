@@ -68,8 +68,8 @@ New MeshBlend
   Tack Tool
   Paste
   ---
-  Duplicate
-  Duplicate Hierarchy
+  Duplicate	Ctrl+Alt+D
+  Duplicate Hierarchy	Ctrl+D
 ## mesh: Geometry
 Mesh Cleanup...
 Vertex Normal Tools...
@@ -140,8 +140,8 @@ New MeshBlend
   Tack Tool
   Paste
   ---
-  Duplicate
-  Duplicate Hierarchy
+  Duplicate	Ctrl+Alt+D
+  Duplicate Hierarchy	Ctrl+D
 ## scenes: Geometry
 Mesh Cleanup...
 Vertex Normal Tools...
@@ -212,8 +212,8 @@ New MeshBlend
   Tack Tool
   Paste
   ---
-  Duplicate
-  Duplicate Hierarchy
+  Duplicate	Ctrl+Alt+D
+  Duplicate Hierarchy	Ctrl+D
 ## tool: Geometry
 Mesh Cleanup...
 Vertex Normal Tools...
@@ -284,8 +284,8 @@ New MeshBlend
   Tack Tool
   Paste
   ---
-  Duplicate
-  Duplicate Hierarchy
+  Duplicate	Ctrl+Alt+D
+  Duplicate Hierarchy	Ctrl+D
 ## item: Geometry
 Mesh Cleanup...
 Vertex Normal Tools...
@@ -356,8 +356,8 @@ New MeshBlend
   Tack Tool
   Paste
   ---
-  Duplicate
-  Duplicate Hierarchy
+  Duplicate	Ctrl+Alt+D
+  Duplicate Hierarchy	Ctrl+D
 ## session: Geometry
 Mesh Cleanup...
 Vertex Normal Tools...
@@ -428,8 +428,8 @@ New MeshBlend
   Tack Tool
   Paste
   ---
-  Duplicate
-  Duplicate Hierarchy
+  Duplicate	Ctrl+Alt+D
+  Duplicate Hierarchy	Ctrl+D
 ## modal: Geometry
 Mesh Cleanup... (greyed: Finish the open dialog, menu or drag first)
 Vertex Normal Tools... (greyed: Finish the open dialog, menu or drag first)
@@ -500,8 +500,8 @@ New MeshBlend (greyed: Finish the open dialog, menu or drag first)
   Tack Tool (greyed: Finish the open dialog, menu or drag first)
   Paste (greyed: Finish the open dialog, menu or drag first)
   ---
-  Duplicate (greyed: Finish the open dialog, menu or drag first)
-  Duplicate Hierarchy (greyed: Finish the open dialog, menu or drag first)
+  Duplicate	Ctrl+Alt+D (greyed: Finish the open dialog, menu or drag first)
+  Duplicate Hierarchy	Ctrl+D (greyed: Finish the open dialog, menu or drag first)
 ## bound: Geometry
 Mesh Cleanup...
 Vertex Normal Tools...
@@ -572,5 +572,5 @@ New MeshBlend
   Tack Tool
   Paste
   ---
-  Duplicate
-  Duplicate Hierarchy
+  Duplicate	Ctrl+Alt+D
+  Duplicate Hierarchy	Ctrl+D
