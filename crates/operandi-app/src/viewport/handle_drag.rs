@@ -482,7 +482,11 @@ impl Operandi {
             None => self.editor.action_context,
         };
         if context != self.editor.action_context {
-            if self.editor.session.live.as_ref().is_some_and(|l| l.applied) {
+            // Extend keeps editing its current extension when its frame
+            // changes, as when choosing an Action Center from the menu.
+            if tool != Tool::EdgeExtend
+                && self.editor.session.live.as_ref().is_some_and(|l| l.applied)
+            {
                 self.run(Command::Drop);
                 self.activate(tool);
             }
