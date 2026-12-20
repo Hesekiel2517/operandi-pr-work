@@ -1,0 +1,994 @@
+{
+  "format": "Operandi",
+  "version": 163,
+  "scene": {
+    "items": [
+      {
+        "id": 1,
+        "name": "Ashtray",
+        "visible": true,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.01,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "zxy": false
+        },
+        "mesh": {
+          "attributes": {
+            "representations": [],
+            "creases": [],
+            "uv_records": {},
+            "corner_normals": {},
+            "point_weights": {},
+            "point_colors": {},
+            "degenerate_faces": []
+          },
+          "vertices": [
+            [
+              -0.3,
+              -0.01,
+              -0.3
+            ],
+            [
+              0.3,
+              -0.01,
+              -0.3
+            ],
+            [
+              0.3,
+              0.01,
+              -0.3
+            ],
+            [
+              -0.3,
+              0.01,
+              -0.3
+            ],
+            [
+              -0.3,
+              -0.01,
+              0.3
+            ],
+            [
+              0.3,
+              -0.01,
+              0.3
+            ],
+            [
+              0.3,
+              0.01,
+              0.3
+            ],
+            [
+              -0.3,
+              0.01,
+              0.3
+            ]
+          ],
+          "faces": [
+            {
+              "vertices": [
+                0,
+                3,
+                2,
+                1
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                0,
+                4,
+                7,
+                3
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                1,
+                2,
+                6,
+                5
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                0,
+                1,
+                5,
+                4
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                3,
+                7,
+                6,
+                2
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            }
+          ],
+          "uv_maps": {}
+        },
+        "parent": null,
+        "source_id": null,
+        "source_display_name": null,
+        "common": {
+          "display": {
+            "visible": "Default",
+            "label": "",
+            "show_label": true,
+            "label_offset": [
+              0.0,
+              0.0
+            ]
+          },
+          "assembly": {
+            "select": "Default",
+            "lock": "Default"
+          },
+          "physics": {
+            "body": {
+              "role": "collider",
+              "shape": "auto",
+              "massMode": "density",
+              "density": 1000.0,
+              "mass": 1.0,
+              "friction": 0.5,
+              "restitution": 0.0,
+              "margin": 0.0,
+              "velocity": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "spin": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maySleep": true,
+              "group": 4294967295,
+              "filter": 4294967295,
+              "size": 1.0
+            }
+          }
+        }
+      },
+      {
+        "id": 2,
+        "name": "Dynamics Solver",
+        "visible": true,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "zxy": false
+        },
+        "mesh": {
+          "attributes": {
+            "representations": [],
+            "creases": [],
+            "uv_records": {},
+            "corner_normals": {},
+            "point_weights": {},
+            "point_colors": {},
+            "degenerate_faces": []
+          },
+          "vertices": [],
+          "faces": [],
+          "uv_maps": {}
+        },
+        "parent": null,
+        "source_id": null,
+        "source_display_name": null,
+        "locator": "DynamicsSolver",
+        "common": {
+          "display": {
+            "visible": "Default",
+            "label": "",
+            "show_label": true,
+            "label_offset": [
+              0.0,
+              0.0
+            ]
+          },
+          "assembly": {
+            "select": "Default",
+            "lock": "Default"
+          },
+          "physics": {
+            "solver": {
+              "enabled": true,
+              "end": 120,
+              "substeps": 4,
+              "iterations": 8,
+              "gravity": [
+                0.0,
+                -9.81,
+                0.0
+              ],
+              "seed": 1,
+              "checkpointInterval": 10,
+              "rules": [
+                {
+                  "enabled": true,
+                  "target": 3,
+                  "when": "near(Tip) < 0.012",
+                  "set": "sleep",
+                  "to": "0"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 3,
+        "name": "Particles",
+        "visible": true,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "zxy": false
+        },
+        "mesh": {
+          "attributes": {
+            "representations": [],
+            "creases": [],
+            "uv_records": {},
+            "corner_normals": {},
+            "point_weights": {},
+            "point_colors": {},
+            "degenerate_faces": []
+          },
+          "vertices": [],
+          "faces": [],
+          "uv_maps": {}
+        },
+        "parent": null,
+        "source_id": null,
+        "source_display_name": null,
+        "common": {
+          "display": {
+            "visible": "Default",
+            "label": "",
+            "show_label": true,
+            "label_offset": [
+              0.0,
+              0.0
+            ]
+          },
+          "assembly": {
+            "select": "Default",
+            "lock": "Default"
+          },
+          "physics": {
+            "particles": {
+              "enabled": true,
+              "radius": 0.003,
+              "mass": 0.1,
+              "drag": 0.1,
+              "gravityScale": 1.0,
+              "collide": true,
+              "bounce": 0.0,
+              "friction": 0.9,
+              "roll": true,
+              "dieOnHit": false,
+              "maxParticles": 100000,
+              "prototypes": 1,
+              "seed": 0
+            }
+          }
+        }
+      },
+      {
+        "id": 4,
+        "name": "Particle Emitter",
+        "visible": true,
+        "transform": {
+          "translation": [
+            0.0,
+            0.12,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "zxy": false
+        },
+        "mesh": {
+          "attributes": {
+            "representations": [],
+            "creases": [],
+            "uv_records": {},
+            "corner_normals": {},
+            "point_weights": {},
+            "point_colors": {},
+            "degenerate_faces": []
+          },
+          "vertices": [],
+          "faces": [],
+          "uv_maps": {}
+        },
+        "parent": null,
+        "source_id": null,
+        "source_display_name": null,
+        "locator": "ParticleEmitter",
+        "common": {
+          "display": {
+            "visible": "Default",
+            "label": "",
+            "show_label": true,
+            "label_offset": [
+              0.0,
+              0.0
+            ]
+          },
+          "assembly": {
+            "select": "Default",
+            "lock": "Default"
+          },
+          "physics": {
+            "emitter": {
+              "system": 3,
+              "enabled": true,
+              "shape": "box",
+              "extent": [
+                0.1,
+                0.006,
+                0.006
+              ],
+              "minImpulse": 1.0,
+              "rate": 0.0,
+              "burst": 600,
+              "start": 2,
+              "end": 2,
+              "speed": 0.0,
+              "speedRandom": 0.2,
+              "spread": 15.0,
+              "inherit": 0.0,
+              "lifetime": 0.0,
+              "lifetimeRandom": 0.2,
+              "size": 1.0,
+              "sizeRandom": 0.0,
+              "spin": 0.0,
+              "randomRotation": true,
+              "values": {
+                "sleep": 1.0
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": 5,
+        "name": "Tip",
+        "visible": true,
+        "transform": {
+          "translation": [
+            0.1,
+            0.12,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "zxy": false
+        },
+        "mesh": {
+          "attributes": {
+            "representations": [],
+            "creases": [],
+            "uv_records": {},
+            "corner_normals": {},
+            "point_weights": {},
+            "point_colors": {},
+            "degenerate_faces": []
+          },
+          "vertices": [
+            [
+              -0.006,
+              -0.006,
+              -0.006
+            ],
+            [
+              0.006,
+              -0.006,
+              -0.006
+            ],
+            [
+              0.006,
+              0.006,
+              -0.006
+            ],
+            [
+              -0.006,
+              0.006,
+              -0.006
+            ],
+            [
+              -0.006,
+              -0.006,
+              0.006
+            ],
+            [
+              0.006,
+              -0.006,
+              0.006
+            ],
+            [
+              0.006,
+              0.006,
+              0.006
+            ],
+            [
+              -0.006,
+              0.006,
+              0.006
+            ]
+          ],
+          "faces": [
+            {
+              "vertices": [
+                0,
+                3,
+                2,
+                1
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                0,
+                4,
+                7,
+                3
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                1,
+                2,
+                6,
+                5
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                0,
+                1,
+                5,
+                4
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                3,
+                7,
+                6,
+                2
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            }
+          ],
+          "uv_maps": {}
+        },
+        "parent": null,
+        "source_id": null,
+        "source_display_name": null
+      },
+      {
+        "id": 6,
+        "name": "Smoke Domain",
+        "visible": true,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "zxy": false
+        },
+        "mesh": {
+          "attributes": {
+            "representations": [],
+            "creases": [],
+            "uv_records": {},
+            "corner_normals": {},
+            "point_weights": {},
+            "point_colors": {},
+            "degenerate_faces": []
+          },
+          "vertices": [],
+          "faces": [],
+          "uv_maps": {}
+        },
+        "parent": null,
+        "source_id": null,
+        "source_display_name": null,
+        "common": {
+          "display": {
+            "visible": "Default",
+            "label": "",
+            "show_label": true,
+            "label_offset": [
+              0.0,
+              0.0
+            ]
+          },
+          "assembly": {
+            "select": "Default",
+            "lock": "Default"
+          },
+          "physics": {
+            "smokeDomain": {
+              "enabled": true,
+              "voxelSize": 0.01,
+              "size": [
+                0.4,
+                0.6,
+                0.2
+              ],
+              "buoyancy": 0.034,
+              "weight": 0.5,
+              "fade": 0.0,
+              "cooling": 0.5,
+              "swirl": 0.3,
+              "collide": true,
+              "closedFloor": true,
+              "grow": true,
+              "ignition": 150.0,
+              "burnRate": 2.0,
+              "flameHeat": 400.0,
+              "flameSmoke": 0.5,
+              "substeps": 1,
+              "cfl": 4.0,
+              "maxSubsteps": 4
+            }
+          }
+        },
+        "volume": {
+          "file": "",
+          "density_grid": "",
+          "temperature_grid": "",
+          "cutoff": 0.001,
+          "max_memory": 512,
+          "unit_scale": 1.0,
+          "center": false,
+          "axis_order": "Xyz",
+          "steps": 192,
+          "step_scale": 1.0,
+          "density": 1.0,
+          "opacity": 1.0,
+          "smoke_color": [
+            0.62,
+            0.64,
+            0.68
+          ],
+          "light_dir": [
+            0.4,
+            0.8,
+            0.3
+          ],
+          "light_color": [
+            1.0,
+            0.95,
+            0.88
+          ],
+          "ambient": 0.25,
+          "shadow": 1.0,
+          "shadow_steps": 6,
+          "shadow_reach": 24.0,
+          "emission": 1.0,
+          "temp_min": 0.0,
+          "temp_max": 1.0,
+          "blackbody": 1.0,
+          "exposure": 1.0,
+          "jitter": true,
+          "bounds": [
+            [
+              -0.2,
+              0.0,
+              -0.1
+            ],
+            [
+              0.2,
+              0.6,
+              0.1
+            ]
+          ]
+        }
+      },
+      {
+        "id": 7,
+        "name": "Tip Smoke",
+        "visible": true,
+        "transform": {
+          "translation": [
+            0.1,
+            0.12,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "zxy": false
+        },
+        "mesh": {
+          "attributes": {
+            "representations": [],
+            "creases": [],
+            "uv_records": {},
+            "corner_normals": {},
+            "point_weights": {},
+            "point_colors": {},
+            "degenerate_faces": []
+          },
+          "vertices": [
+            [
+              -0.005,
+              -0.005,
+              -0.005
+            ],
+            [
+              0.005,
+              -0.005,
+              -0.005
+            ],
+            [
+              0.005,
+              0.005,
+              -0.005
+            ],
+            [
+              -0.005,
+              0.005,
+              -0.005
+            ],
+            [
+              -0.005,
+              -0.005,
+              0.005
+            ],
+            [
+              0.005,
+              -0.005,
+              0.005
+            ],
+            [
+              0.005,
+              0.005,
+              0.005
+            ],
+            [
+              -0.005,
+              0.005,
+              0.005
+            ]
+          ],
+          "faces": [
+            {
+              "vertices": [
+                0,
+                3,
+                2,
+                1
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                0,
+                4,
+                7,
+                3
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                1,
+                2,
+                6,
+                5
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                0,
+                1,
+                5,
+                4
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            },
+            {
+              "vertices": [
+                3,
+                7,
+                6,
+                2
+              ],
+              "uv": null,
+              "material": "",
+              "smooth": false,
+              "part": null,
+              "material_label": null
+            }
+          ],
+          "uv_maps": {}
+        },
+        "parent": null,
+        "source_id": null,
+        "source_display_name": null,
+        "common": {
+          "display": {
+            "visible": "Default",
+            "label": "",
+            "show_label": true,
+            "label_offset": [
+              0.0,
+              0.0
+            ]
+          },
+          "assembly": {
+            "select": "Default",
+            "lock": "Default"
+          },
+          "physics": {
+            "smokeSource": {
+              "enabled": true,
+              "density": 1.0,
+              "temperature": 300.0,
+              "fuel": 0.0,
+              "velocity": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "radius": 0.008,
+              "thickness": 0.1
+            }
+          }
+        }
+      }
+    ],
+    "next_id": 8,
+    "selection": {
+      "item": 7,
+      "mode": "Polygon",
+      "vertices": [],
+      "edges": [],
+      "faces": []
+    },
+    "workplane": {
+      "fixed": false,
+      "plane": 0,
+      "center": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "import_source": null,
+    "time": {
+      "rate": {
+        "num": 24,
+        "den": 1
+      },
+      "start": 0,
+      "end": 1270080000000,
+      "current": 10584000000
+    },
+    "animation": {
+      "channels": [
+        {
+          "item": 5,
+          "channel": "pos.X",
+          "curve": {
+            "keys": [
+              {
+                "time": 10584000000,
+                "value": 0.1
+              },
+              {
+                "time": 1270080000000,
+                "value": -0.07
+              }
+            ]
+          },
+          "rest": 0.1
+        },
+        {
+          "item": 7,
+          "channel": "pos.X",
+          "curve": {
+            "keys": [
+              {
+                "time": 10584000000,
+                "value": 0.1
+              },
+              {
+                "time": 1270080000000,
+                "value": -0.07
+              }
+            ]
+          },
+          "rest": 0.1
+        }
+      ]
+    }
+  }
+}
