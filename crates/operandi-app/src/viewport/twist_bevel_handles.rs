@@ -173,6 +173,11 @@ impl Operandi {
         let Some(l) = &self.editor.session.live else {
             return Vec::new();
         };
+        // #1823: with no Bend the Bend Direction ring has nothing to turn
+        // (its panel row greys out too), so it isn't shown or hit.
+        if id == TB_BEND_DIRECTION && l.params.twist_bevel.bend == 0. {
+            return Vec::new();
+        }
         let Some(view) = self.twist_bevel_spine(&l.params) else {
             return Vec::new();
         };
