@@ -5434,7 +5434,7 @@ mod ffi {
             .flat_map(|v| {
                 [v.right, v.up, v.forward, v.position]
                     .into_iter()
-                    .flat_map(|d| vec3f(d))
+                    .flat_map(vec3f)
             })
             .collect()
     }
