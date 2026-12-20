@@ -76,6 +76,7 @@ pub mod solver;
 mod spill;
 mod stepper;
 mod usd_samples;
+pub mod values;
 mod whitewater;
 mod whitewater_field;
 mod whitewater_world;
@@ -198,6 +199,8 @@ mod stage1_tests;
 mod step_cap_tests;
 #[cfg(test)]
 mod test_scenes;
+#[cfg(test)]
+mod values_tests;
 #[cfg(test)]
 mod whitewater_sim_tests;
 #[cfg(test)]

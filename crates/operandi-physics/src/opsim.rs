@@ -19,7 +19,7 @@ use crate::cache::{CachedFrame, Kind, SimCache};
 use crate::error::{PhysicsError, Result};
 use crate::opsim_read::{CacheFile, Keep};
 #[cfg(test)]
-pub(crate) use crate::opsim_read::{decode_made_by, flip_frames, mpm_frames};
+pub(crate) use crate::opsim_read::{decode_made_by, flip_frames, mpm_frames, particle_frames};
 use crate::setup::{FrameRate, SimSetup};
 use crate::simulation::{Simulation, spill_lost};
 use crate::solver::ComputePath;
@@ -56,7 +56,9 @@ pub(crate) const FLIPS_FORMAT: u8 = 4;
 pub(crate) const FLIPS_FORMAT_NO_INTERIOR: u8 = 3;
 pub(crate) const FLIPS_FORMAT_NO_AFFINE: u8 = 1;
 pub(crate) const FLIPS_FORMAT_NO_REST: u8 = 2;
-pub(crate) const PARTICLES_FORMAT: u8 = 1;
+/// 2: with each particle's simulation values; 1 without.
+pub(crate) const PARTICLES_FORMAT: u8 = 2;
+pub(crate) const PARTICLES_FORMAT_NO_VALUES: u8 = 1;
 /// Every frame's cloth (stage 6), laid out like the particles; only
 /// written when there is cloth.
 const TAG_CLOTHS: [u8; 4] = *b"CLTH";
@@ -66,7 +68,10 @@ pub(crate) const CLOTHS_FORMAT: u8 = 1;
 const TAG_MPMS: [u8; 4] = *b"MPMS";
 /// Format 2 added the rest layers (`MpmFrame::rest`); format 1 still
 /// reads.
-pub(crate) const MPMS_FORMAT: u8 = 2;
+/// 3: with each point's simulation values; 2 without; 1 without rest
+/// layers either.
+pub(crate) const MPMS_FORMAT: u8 = 3;
+pub(crate) const MPMS_FORMAT_NO_VALUES: u8 = 2;
 pub(crate) const MPMS_FORMAT_NO_REST: u8 = 1;
 /// Every frame's smoke voxels (stage 9), laid out like the particles;
 /// only written when there is smoke. The smoke's full state (velocity
