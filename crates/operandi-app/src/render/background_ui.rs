@@ -253,7 +253,10 @@ impl Operandi {
             if on { "Background" } else { "off" }
         );
         let response = ui
-            .add(icons::button(ui, icons::Icon::Cube, label).selected(on && !options))
+            .add(
+                icons::mode_bar_button(ui, icons::Icon::MeshConstraint, label)
+                    .selected(on && !options),
+            )
             .on_hover_text(tip);
         if response.clicked() {
             if options {

@@ -789,8 +789,14 @@ pub enum Icon {
     HaulMouseRight,
     /// Mode bar: Center selection mode (nested with Pivot).
     CenterMode,
+    DropAction,
+    MeshConstraint,
+    ModeMaterial,
+    ModePart,
     /// Mode bar: Pivot selection mode (nested with Center).
     PivotMode,
+    RenderPreview,
+    SelectItem,
     /// Colour picker: the eyedropper button.
     Eyedropper,
     /// Preset browser footer: the Folder Tiles layout toggle.
@@ -1615,7 +1621,13 @@ icon_files! {
     HaulMouseMiddle => "haul-mouse-middle",
     HaulMouseRight => "haul-mouse-right",
     CenterMode => "center-mode",
+    DropAction => "drop-action",
+    MeshConstraint => "mesh-constraint",
+    ModeMaterial => "mode-material",
+    ModePart => "mode-part",
     PivotMode => "pivot-mode",
+    RenderPreview => "render-preview",
+    SelectItem => "select-item",
     Eyedropper => "eyedropper",
     PresetBrowserFolderTiles => "preset-browser-folder-tiles",
     PresetBrowserParentFolder => "preset-browser-parent-folder",
@@ -1789,6 +1801,33 @@ pub fn image(ui: &Ui, icon: Icon, size: f32) -> Option<Image<'static>> {
     texture(ui, icon, pixels).map(|t| Image::new((t.id(), vec2(size, size))))
 }
 
+/// Mode bar labels only. Other controls keep the platform standard.
+pub(crate) const MODE_BAR_LABEL_SIZE: f32 = 11.;
+
+/// UIC-22, UIC-23. Match the component buttons on the 22-point mode bar.
+/// Button::image_and_text would shrink the image to the font height.
+/// Use explicit atoms and remove the default vertical padding instead.
+pub(crate) fn mode_bar_button(
+    ui: &Ui,
+    icon: Icon,
+    label: impl Into<WidgetText>,
+) -> Button<'static> {
+    // Size every span together so Render keeps its dimmer shortcut.
+    let mut job = label
+        .into()
+        .into_layout_job(ui.style(), FontSelection::Default, Align::Center);
+    for span in &mut std::sync::Arc::make_mut(&mut job).sections {
+        span.format.font_id.size = MODE_BAR_LABEL_SIZE;
+    }
+    let label = WidgetText::LayoutJob(job);
+    let button = match image(ui, icon, 20.) {
+        Some(image) if label.text().is_empty() => Button::new(image),
+        Some(image) => Button::new((image, label)),
+        None => Button::new(label),
+    };
+    button.small().min_size(vec2(0., 22.))
+}
+
 /// Keep the toolkit's button/menu/focus/disabled behavior and original art colors.
 /// 16 logical pixels fits the existing compact 22-pixel context toolbar row.
 pub fn button(ui: &Ui, icon: Icon, label: &str) -> Button<'static> {
@@ -1818,6 +1857,32 @@ pub fn disclosure(ui: &Ui, rect: Rect, openness: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mode_bar_keeps_twenty_point_icons_inside_the_existing_row() {
+        let ctx = Context::default();
+        crate::theme::install(&ctx);
+        let out = ctx.run(RawInput::default(), |ctx| {
+            CentralPanel::default().show(ctx, |ui| {
+                for (icon, label) in [(Icon::Falloff, "Falloff"), (Icon::TimelineClock, "")] {
+                    let response = ui.add(mode_bar_button(ui, icon, label));
+                    assert_eq!(response.rect.height(), 22.);
+                }
+            });
+        });
+        // Check the image rectangle before tessellation adds its antialias fringe.
+        let sizes: Vec<_> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Rect(rect) if rect.brush.is_some() => Some(rect.rect.size()),
+                _ => None,
+            })
+            .collect();
+        assert!(out.shapes.iter().any(|s| matches!(&s.shape, Shape::Text(t)
+            if t.galley.text() == "Falloff" && t.galley.job.sections[0].format.font_id.size == 11.)));
+        assert_eq!(sizes, [vec2(20., 20.); 2]);
+    }
 
     /// A screen showing many icons (a big scene's Items list, the toolbox
     /// and the timeline) loads each icon once, then repaints without
