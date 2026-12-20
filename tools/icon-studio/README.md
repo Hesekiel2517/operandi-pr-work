@@ -321,6 +321,10 @@ has 46 dedicated scenes, including 11 based on Items artwork. Duplicate,
 Instance and Snaps and Precision keep their shared icons. Other forms and
 the timeline keep their existing art.
 
+Controls reusing Animate artwork under another name use `satin-wires` in
+`satin-studios.txt`. Keep a copy of the masks under the new name in `wires/`
+so the render script can apply them with `--no-outline --wires`.
+
 The satin studio applies the masks in `wires/animate-*/` automatically.
 They add charcoal inside the silhouette and along visible seams. At 32 px
 the seams are 0.85 px wide and inside borders are 0.5 px. The cube and

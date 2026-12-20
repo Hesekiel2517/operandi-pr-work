@@ -127,7 +127,7 @@ edge-zip satin-silver
 edit-topology-pen satin-silver
 element-move satin-silver
 element-push satin-silver
-environment satin-silver
+environment satin-wires
 eyedropper satin-charcoal
 falloff satin-charcoal
 fix-black-dots satin-silver
@@ -350,7 +350,7 @@ timeline-clock satin-charcoal
 topology-mode satin-silver
 topology-pen satin-silver
 transform-tool satin-silver
-tree-environment satin-silver
+tree-environment satin-wires
 tree-folder satin-silver
 tree-group satin-charcoal
 tree-material satin-charcoal
