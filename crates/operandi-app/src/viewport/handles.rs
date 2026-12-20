@@ -65,6 +65,12 @@ impl Operandi {
         Some([1, 0, 2][self.actual_plane().min(2) as usize])
     }
     pub(crate) fn handles(&self, r: Rect) -> Vec<(usize, Pos2, Pos2, String)> {
+        // #1768: a UV tool's frame is in UV coordinates (UVT-133).
+        // Its handles are drawn by the UV view.
+        if self.uv_tool_live() {
+            self.handle_origin.set(None);
+            return Vec::new();
+        }
         let mut all = self.all_handles(r);
         // #586 (VS-EDGE-11): Vertex Slide shows an arrow per edge of its
         // point in place of its one rail arrow.
@@ -896,6 +902,9 @@ impl Operandi {
     /// The handle under `p`. PH-11 (provisional order): the center handle,
     /// then the arrows and rings, then the plane circles.
     pub(crate) fn handle_hit(&self, p: Pos2, r: Rect) -> Option<usize> {
+        if self.uv_tool_live() {
+            return None;
+        }
         // The Snaps and Precision presets' handles sit on top.
         if let Some(id) = self.precision_hit(p, r) {
             return Some(id);

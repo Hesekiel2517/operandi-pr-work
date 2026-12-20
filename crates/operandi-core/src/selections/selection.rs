@@ -802,9 +802,8 @@ impl LoopWalk<'_> {
     // borders one n-gon (more than four sides, such as a
     // cylinder cap), the loop follows that n-gon's perimeter
     // through the point, and from then on only goes on
-    // around the same n-gon. Triangles are left out for now
-    // so triangle fans keep their pole behaviour (the
-    // existing fan test, SEL-058).
+    // around the same n-gon. Triangle fans use the opposite
+    // spoke rule instead of following a triangle perimeter.
     fn perimeter_step(
         &self,
         edge: usize,
@@ -847,6 +846,34 @@ impl LoopWalk<'_> {
         }
     }
 
+    /// #1772: in a closed triangle fan with an even number of spokes,
+    /// the opposite spoke continues a meridian through the pole. Follow
+    /// the fan's incidence, since vertex indices need not be in fan order.
+    fn opposite_triangle_spoke(&self, edge: usize, vertex: u32) -> Option<usize> {
+        let incidence = self.incidence;
+        let spokes = &incidence.vertex_edges[vertex as usize];
+        if spokes.len() <= 4 || !spokes.len().is_multiple_of(2) {
+            return None;
+        }
+        if !spokes.iter().all(|&e| {
+            let faces = &incidence.edge_faces[e];
+            faces.len() == 2
+                && faces[0] != faces[1]
+                && faces.iter().all(|&f| incidence.faces[f].len() == 3)
+        }) {
+            return None;
+        }
+        let mut current = edge;
+        let mut face = incidence.edge_faces[edge][0];
+        for _ in 0..spokes.len() / 2 {
+            current = incidence.faces[face].iter().copied().find(|&e| {
+                e != current && (self.edges[e].0 == vertex || self.edges[e].1 == vertex)
+            })?;
+            face = incidence.across(current, face)?;
+        }
+        Some(current)
+    }
+
     /// Walk one seed's loop. `None` means the walk met a point where the
     /// direction is ambiguous.
     fn walk(&self, seed: usize) -> Option<BTreeSet<usize>> {
@@ -880,12 +907,14 @@ impl LoopWalk<'_> {
                     continue;
                 }
                 if at_vertex.len() != 4 && !at_vertex.iter().any(|&e| incident(e).len() == 1) {
-                    // A pole or other non-four-edge point ends
-                    // the loop on this side (SEL-058: stop at
-                    // nonstandard junctions), unless the edge
-                    // runs around a non-quad polygon
-                    // (LOOP-NGON-01).
-                    if let Some((next, polygon)) = perimeter_step(edge, vertex, around)
+                    // Continue through a closed, even triangle fan
+                    // (#1772). Other poles keep the stopping rule
+                    // unless the loop follows an n-gon perimeter.
+                    if let Some(next) = self.opposite_triangle_spoke(edge, vertex) {
+                        if reached.insert(next) {
+                            pending.push((next, None));
+                        }
+                    } else if let Some((next, polygon)) = perimeter_step(edge, vertex, around)
                         && reached.insert(next)
                     {
                         pending.push((next, Some(polygon)));
