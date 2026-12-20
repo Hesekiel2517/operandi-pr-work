@@ -270,6 +270,9 @@ link-independent satin-charcoal
 link-proportional satin-charcoal
 link-related satin-charcoal
 link-relative satin-charcoal
+live-deformers satin-charcoal
+lock-borders satin-charcoal
+lock-corners satin-charcoal
 loop-slice satin-silver
 match-goal satin-wires
 merge-instance satin-silver
@@ -284,6 +287,11 @@ mode-part satin-charcoal
 more-joints satin-charcoal
 morph-to-normals satin-charcoal
 move-tool satin-silver
+multires-add-level satin-charcoal
+multires-apply satin-charcoal
+multires-delete-higher satin-charcoal
+multires-level-down satin-charcoal
+multires-level-up satin-charcoal
 muscle satin-charcoal
 next-frame satin-wires
 next-key satin-wires
@@ -485,6 +493,12 @@ tag-selection-set satin-charcoal
 tag-smoothing-group satin-charcoal
 text satin-silver
 timeline-clock satin-charcoal
+tip-hard satin-charcoal
+tip-procedural satin-charcoal
+tip-smooth satin-charcoal
+tip-sphere satin-charcoal
+tip-stamp satin-charcoal
+tip-texture satin-charcoal
 toggle-vertex-normals satin-charcoal
 topology-mode satin-silver
 topology-pen satin-silver
