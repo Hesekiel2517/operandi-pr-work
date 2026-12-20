@@ -818,33 +818,6 @@ impl Operandi {
         self.status = format!("Loaded {}", path.display());
     }
 
-    /// Show the picture file at `path` in the Render window (material
-    /// editing items 5/6). A slot loaded earlier from the same, unchanged
-    /// file is shown again; otherwise the file is loaded as a new Loaded
-    /// slot, as Load Image... does (IV-38).
-    pub(crate) fn show_image_in_viewer(&mut self, path: &Path) {
-        self.render.open = true;
-        self.render.focus = true;
-        let modified = std::fs::metadata(path)
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_secs());
-        let earlier = self
-            .render
-            .history
-            .slots
-            .iter()
-            .find(|s| {
-                s.kind == SlotKind::Loaded && s.saved.as_deref() == Some(path) && s.time >= modified
-            })
-            .map(|s| s.id);
-        match earlier {
-            Some(id) => self.click_slot(id, false),
-            None => self.viewer_load(path),
-        }
-    }
-
     /// Run what the viewer's keys asked for.
     pub(crate) fn viewer_key(&mut self, key: ViewerKey) {
         let v = &mut self.render.viewer;
