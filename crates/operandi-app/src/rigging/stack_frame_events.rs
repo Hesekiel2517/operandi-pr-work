@@ -15,7 +15,7 @@ use crate::node_canvas::geometry::Hits;
 use crate::node_canvas::model::{BoxId, PortRef, Side};
 use crate::node_canvas::view::Transform;
 use crate::*;
-use eframe::egui::{Pos2, Vec2};
+use eframe::egui::Pos2;
 use operandi_core::rigging::schematic_pages::PageId;
 use operandi_core::stack_level;
 
@@ -155,13 +155,20 @@ impl Operandi {
         });
     }
 
-    /// The offset of `item`'s frame: stack page + offset = rig page.
-    fn stack_frame_offset(&self, item: u64) -> Vec2 {
+    /// Rig page point `p` as a point on `item`'s stack page (the frame's
+    /// offset taken off, the axes swapped when the page flows down).
+    fn stack_frame_back(&self, item: u64, p: Pos2) -> Pos2 {
         self.schematic
             .frames
             .iter()
             .find(|f| f.item == item)
-            .map_or(Vec2::ZERO, |f| f.offset)
+            .map_or(p, |f| f.to_stack(p))
+    }
+
+    /// [`Self::stack_frame_back`] for a corner given as `[x, y]`.
+    fn stack_frame_corner(&self, item: u64, to: &[f32; 2]) -> [f32; 2] {
+        let p = self.stack_frame_back(item, Pos2::new(to[0], to[1]));
+        [p.x, p.y]
     }
 
     /// A canvas event on a frame's stack, or one that lets the edited
@@ -173,24 +180,22 @@ impl Operandi {
         (page, t, at): (PageId, Transform, Option<Pos2>),
         lines: &mut Vec<String>,
     ) -> bool {
-        let back = |to: &[f32; 2], d: Vec2| [to[0] - d.x, to[1] - d.y];
         match event {
             CanvasEvent::Clicked(h) => {
                 return self.stack_frames_clicked(h, built, (page, t, at), lines);
             }
             CanvasEvent::BoxMoved { id, to } if let Some((item, key)) = split(&id.0) => {
-                let to = back(to, self.stack_frame_offset(item));
+                let to = self.stack_frame_corner(item, to);
                 let id = BoxId::new(key);
                 self.stack_frame_event(item, CanvasEvent::BoxMoved { id, to });
             }
             CanvasEvent::MoveEnded { id, from, to, end }
                 if let Some((item, key)) = split(&id.0) =>
             {
-                let d = self.stack_frame_offset(item);
                 let event = CanvasEvent::MoveEnded {
                     id: BoxId::new(key),
-                    from: back(from, d),
-                    to: back(to, d),
+                    from: self.stack_frame_corner(item, from),
+                    to: self.stack_frame_corner(item, to),
                     end: *end,
                 };
                 self.stack_frame_event(item, event);
@@ -248,7 +253,7 @@ impl Operandi {
         };
         let event = CanvasEvent::ContextMenu {
             hits: hits_back(hits),
-            page: page - self.stack_frame_offset(item),
+            page: self.stack_frame_back(item, page),
             screen,
         };
         self.stack_frame_event(item, event);
@@ -410,10 +415,9 @@ impl Operandi {
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
         {
             self.schematic.frame.open(item);
-            let offset = self.stack_frame_offset(item);
             if let Some(p) = pointer {
                 self.schematic.frame.pointer = p;
-                self.schematic.frame.pointer_page = t.to_page(p) - offset;
+                self.schematic.frame.pointer_page = self.stack_frame_back(item, t.to_page(p));
             }
             let graph = self.schematic.frames.iter().find(|f| f.item == item);
             if let Some(g) = graph.map(|f| f.graph.clone()) {
@@ -426,9 +430,8 @@ impl Operandi {
             return;
         };
         if let Some(p) = pointer {
-            let offset = self.stack_frame_offset(item);
             self.schematic.frame.pointer = p;
-            self.schematic.frame.pointer_page = t.to_page(p) - offset;
+            self.schematic.frame.pointer_page = self.stack_frame_back(item, t.to_page(p));
         }
         self.stack_frame_run(item, |a, f, lines| {
             let level = stack_level::address(item);

@@ -23,6 +23,7 @@
 
 use super::schematic_canvas::RigModel;
 use super::stack_canvas::stack_model;
+use super::stack_frame_flow::FrameFlow;
 use crate::node_canvas::model::{
     Banks, BoxId, BoxLook, CanvasBox, CanvasModel, Display, Port, PortRef, Side, Wire,
 };
@@ -68,6 +69,18 @@ pub(crate) struct Frame {
     /// The frame's rect on the rig page.
     pub(crate) rect: Rect,
     pub(crate) graph: StackGraph,
+    /// How the page lays the stack out (along its flow, compact or not).
+    pub(crate) flow: FrameFlow,
+    /// The names in its two banks, upstream then downstream: what its
+    /// size in another flow needs.
+    pub(crate) names: [Vec<String>; 2],
+}
+
+impl Frame {
+    /// A rig page point as a point on the stack's own page.
+    pub(crate) fn to_stack(&self, p: Pos2) -> Pos2 {
+        self.flow.turn(p - self.offset)
+    }
 }
 
 /// `stk:<item>/<key>`.
@@ -361,6 +374,20 @@ fn into_frame(ui: &Ui, b: &mut CanvasBox, title: String, fields: &[(String, Stri
         text: b.look.text,
         ..BoxLook::default()
     };
+    frame_ports(b, fields);
+}
+
+/// The names a mesh node's frame shows in its banks (upstream,
+/// downstream), with the stack `g` it holds.
+pub(super) fn frame_names(b: &CanvasBox, g: &StackGraph) -> [Vec<String>; 2] {
+    let mut b = b.clone();
+    frame_ports(&mut b, &mesh_fields(g));
+    bank_names(&b)
+}
+
+/// A frame's ports: the node's own, and its mesh ports in two halves (the
+/// outside one for rig wires, the inside one wired to the stack).
+fn frame_ports(b: &mut CanvasBox, fields: &[(String, String)]) {
     // The frame places its ports itself (centred on their edge).
     b.ports
         .retain(|p| p.name != MESH_OUT && field_of(&p.name).is_none());
@@ -384,14 +411,20 @@ fn into_frame(ui: &Ui, b: &mut CanvasBox, title: String, fields: &[(String, Stri
 
 /// The frame's banks for its ports, and the busier bank's port count.
 fn frame_banks(b: &CanvasBox, vertical: bool) -> (Banks, usize) {
-    let [ins, outs] = bank_names(b);
+    frame_banks_for(&bank_names(b), vertical)
+}
+
+/// A frame's banks for bank names `names` (upstream, downstream), and how
+/// many ports its busier bank holds.
+pub(super) fn frame_banks_for(names: &[Vec<String>; 2], vertical: bool) -> (Banks, usize) {
+    let [ins, outs] = names;
     let step = if vertical {
-        widest(&ins).max(widest(&outs)) + BANK_GAP
+        widest(ins).max(widest(outs)) + BANK_GAP
     } else {
         PORT_STEP
     };
     let banks = Banks {
-        depth: [bank_depth(&ins, vertical), bank_depth(&outs, vertical)],
+        depth: [bank_depth(ins, vertical), bank_depth(outs, vertical)],
         step,
     };
     (banks, ins.len().max(outs.len()))
@@ -502,34 +535,12 @@ impl Operandi {
         for (item, g) in &stacks {
             stack_mesh_ports(*item, g, built);
         }
-        self.schematic.would_open.clear();
         for (item, g) in &stacks {
             if open.contains(&stack_level::item_key(*item)) {
                 self.stack_frame(ui, *item, g, built);
-            } else if let Some(r) = self.stack_frame_plan(ui, *item, g, built) {
-                self.schematic.would_open.insert(*item, r);
             }
         }
         self.schematic.unfolded = open;
-    }
-
-    /// The rect `item`'s folded node would take unfolded (NG-212h).
-    fn stack_frame_plan(
-        &self,
-        ui: &Ui,
-        item: u64,
-        g: &StackGraph,
-        built: &RigModel,
-    ) -> Option<Rect> {
-        let key = stack_level::item_key(item);
-        let mut b = built.model.boxes.iter().find(|b| b.id.0 == key)?.clone();
-        let model = self.stack_frame_model(ui, item, g);
-        let bounds = content_bounds(&model, g);
-        let vertical = self.schematic_vertical();
-        let corner = b.page_rect().min;
-        into_frame(ui, &mut b, String::new(), &mesh_fields(g));
-        let (banks, busiest) = frame_banks(&b, vertical);
-        Some(frame_geometry(corner, bounds.size(), &banks, busiest, vertical).0)
     }
 
     /// Makes `item`'s node a frame holding its stack, where the node
@@ -541,12 +552,14 @@ impl Operandi {
         };
         let model = self.stack_frame_model(ui, item, g);
         let bounds = content_bounds(&model, g);
-        let vertical = self.schematic_vertical();
+        let flow = self.frame_flow();
+        let vertical = flow.vertical;
         let editing = self.schematic.frame.item == Some(item);
         let title = self.stack_frame_title(item);
         let b = &mut built.model.boxes[i];
         let corner = b.page_rect().min;
         into_frame(ui, b, title, &mesh_fields(g));
+        let names = bank_names(b);
         let (banks, busiest) = frame_banks(b, vertical);
         let (rect, at) = frame_geometry(corner, bounds.size(), &banks, busiest, vertical);
         b.banks = Some(banks);
@@ -565,6 +578,8 @@ impl Operandi {
             offset,
             rect,
             graph: g.clone(),
+            flow,
+            names,
         });
     }
 
@@ -593,6 +608,8 @@ impl Operandi {
         // the rig page's zoom.
         let zoom = self.schematic.page.map_or(1., |p| self.schematic.view(p).1);
         super::node_icons::add_stack_icons(ui, &self.editor.scene, &g.nodes, zoom, &mut model);
+        // Along the page's flow, compact when the page is (NG-465).
+        super::stack_frame_flow::shape_inner(&mut model, g, self.frame_flow());
         model
     }
 

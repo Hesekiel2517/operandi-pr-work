@@ -1146,16 +1146,19 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `vertical` (boolean): Lay the nodes out top to bottom, for a Schematic whose flow runs down (NG-212); groups go as blocks either way (NG-212c). Left out: the page's own flow.
   - `compact` (boolean): Space the nodes for their compact size, for a Schematic that draws them compact (NG-212a). Left out: the page's own display.
   - `safeZone` (number): The smallest gap between two nodes, in page units (NG-212f; default 24).
+  - `sizes` (string): Nodes drawn bigger than their node, key@width/height comma-separated (item:3@420/260): an unfolded Mesh Stack's frame, arranged as one block (NG-212h).
 - **`operandi.rig.schematicDisplay`** — Set the page's node display, one undo step. When the new node sizes bring two nodes closer than the safe zone, or make them overlap, the whole page is arranged again in the same step; otherwise every node keeps its place.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `display` (string, required): compact or expanded.
   - `vertical` (boolean): The flow, for a page that has none saved yet (the rig's default flow).
   - `safeZone` (number): The smallest gap between two nodes, in page units (NG-212f; default 24).
+  - `sizes` (string): Nodes drawn bigger than their node, key@width/height comma-separated (item:3@420/260): an unfolded Mesh Stack's frame, arranged as one block (NG-212h).
 - **`operandi.rig.schematicFlow`** — Set the page's flow and arrange every node on it along the new flow (open groups inside first, then the page), one undo step: undo gives back the old flow and every node's old place. Picking the flow the page has does nothing.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `flow` (string, required): horizontal or vertical.
   - `compact` (boolean): The display, for a page that has none saved yet: arrange for compact nodes.
   - `safeZone` (number): The smallest gap between two nodes, in page units (NG-212f; default 24).
+  - `sizes` (string): Nodes drawn bigger than their node, key@width/height comma-separated (item:3@420/260): an unfolded Mesh Stack's frame, arranged as one block (NG-212h).
 - **`operandi.rig.schematicChannels`** — Map channels on their items' nodes, one undo step: each channel's item comes onto the page (at at:, else arranged below) and the channel is mapped as an output (as:input for an input), the same on every page. Channels already shown there are left as they are.
   - `workspace` (integer, required): The workspace id.
   - `channels` (string, required): item:name pairs, comma-separated: 3:pos.X,3:rot.Y.

@@ -526,7 +526,8 @@ the material board; this section makes them one.
     through other nodes, around the frame, which stays where it opened.
     Nodes not wired to it stay put, unless the frame now covers them:
     those move across the flow past it (down when the flow runs right,
-    right when it runs down), keeping the safe zone. **Folding** it back
+    right when it runs down), keeping the safe zone, and push on any node
+    they land on, the way the frame pushed them. **Folding** it back
     puts every node the opening moved back where it was, unless the user
     moved it since. Opening and folding are one undo step each, the
     moves included. The frame's padding inside is the safe zone's gaps:

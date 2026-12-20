@@ -79,9 +79,8 @@ pub(crate) struct SchematicView {
     pub(super) unfolded: BTreeSet<String>,
     /// Each stacked mesh node's step count, for its `▸ 3 steps` mark.
     pub(super) steps: std::collections::BTreeMap<String, usize>,
-    /// Each folded stack's frame as it would open (NG-212h), and the
-    /// nodes each unfolding pushed away, to put back when it folds.
-    pub(super) would_open: std::collections::BTreeMap<u64, eframe::egui::Rect>,
+    /// The nodes each unfolding moved (NG-212h), to put back when it
+    /// folds.
     pub(super) pushed: std::collections::BTreeMap<u64, Vec<super::stack_frame_push::Pushed>>,
     /// The rig page the shared toolbar acts on this frame (NG-452).
     pub(super) bar: super::schematic_bar_groups::RigBar,

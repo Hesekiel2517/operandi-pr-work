@@ -246,11 +246,21 @@ second view of that stack.
   *Built (plan 4.9, 2026-12-21):* the node's box becomes the frame in
   its place (same key, so rig wires and moves stay the rig's), with the
   mesh ports and banks above; right-click and Tab inside open the
-  stack's Add menu; mesh wires link and unlink on the rig; unfolding
-  pushes covered nodes across the flow and folding puts them back.
-  *Provisional:* the stack's inside and the nodes wired to it aren't
-  re-arranged on open yet, Arrange on the page doesn't treat frames as
-  blocks yet, and what was pushed is remembered for the session only.
+  stack's Add menu; mesh wires link and unlink on the rig.
+  *Built (Sylvain's QA, 2026-12-21):* the frame's inside **follows the
+  page's flow**: the stack keeps one set of places (shared with its
+  tab), read as along / across the flow, so on a page flowing down x and
+  y swap and the chain reads top to bottom; its nodes are drawn compact
+  (NG-75, sized like a rig node's) when the page is compact or flows
+  down. Unfolding arranges the inside, then the nodes wired to the frame
+  round it (Arrange's layout, the frame keeping its corner), then pushes
+  the other nodes it or they now cover, each one pushing the next
+  (NG-212h). Arrange, the Flow buttons and Compact / Expanded arrange
+  every unfolded stack's inside first and give Arrange each frame's size
+  (`schematicArrange … sizes:{item:3@w/h}`), so the frame goes as one
+  block. *Provisional:* what the unfolding moved is remembered for the
+  session only (after a reopen, folding leaves the nodes where they
+  are).
 - **NG-466** **Stack levels use the shared canvas** (Sylvain, 2026-12-19).
   The toolbar (page 03, NG-452), the Add menu (page 04, NG-170, NG-457,
   NG-458), link hover and selection (NG-454, NG-456) and the right

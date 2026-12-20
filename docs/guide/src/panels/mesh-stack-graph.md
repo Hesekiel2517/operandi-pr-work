@@ -104,12 +104,30 @@ on the downstream side, so its rig wires stay connected. Drag the title
 band to move the frame and everything in it. Click **▾** on the title
 band to fold it back into the node.
 
-When the frame opens over other nodes, they're pushed across the flow
-past it (down when the flow runs right, right when it runs down),
-keeping the safe zone; folding puts them back where they were, unless
-you've moved them since. Unfolding and folding are one undo step each,
-the pushed nodes included, and are saved with the page; the stack itself
-doesn't change.
+Inside the frame the stack runs the page's way: left to right on a page
+that flows right, top to bottom on a page that flows down. Its nodes are
+drawn compact when the page is compact or flows down. When the frame
+opens:
+
+- the stack's nodes are arranged along the flow, Base Mesh first and
+  Result last;
+- the nodes wired to the stack, directly or through others, are
+  arranged round the frame the way **Arrange** does; the frame stays
+  where the node was;
+- any other node the frame now covers moves across the flow past it
+  (down when the flow runs right, right when it runs down), keeping the
+  safe zone, and pushes on any node it lands on.
+
+Folding puts back every node the unfolding moved, unless you've moved it
+since. Unfolding and folding are one undo step each, the moved nodes
+included, and are saved with the page. The places the stack's nodes get
+are the stack's own, so its tab shows them too.
+
+**Arrange** on a page with unfolded stacks arranges each stack's inside
+first, then lays the page out with each frame as one block, so no node
+lands on a frame. Switching the page's flow or node size does the same.
+While you're editing a stack in its frame, **Arrange** arranges only
+that stack's inside, and its frame stays put.
 
 Inside the frame the stack edits as in its own tab (see
 [Changing it](#changing-it)): click a box to select it and show the mesh

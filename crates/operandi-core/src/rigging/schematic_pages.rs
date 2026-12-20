@@ -360,6 +360,22 @@ fn block(
     m: &Metrics,
     (before, centre): (&Places, Option<&Places>),
 ) -> Vec<(String, [f32; 2])> {
+    let shown = (keys, page, shape);
+    block_sized(scene, shown, keep, m, (before, centre, &Sizes::new()))
+}
+
+/// [`block`] with some nodes' sizes given (an unfolded stack's frame).
+fn block_sized(
+    scene: &Scene,
+    (keys, page, shape): (
+        &BTreeSet<String>,
+        &BTreeSet<String>,
+        graph_group_arrange::Shape,
+    ),
+    keep: &BTreeMap<String, [f32; 2]>,
+    m: &Metrics,
+    (before, centre, sizes): (&Places, Option<&Places>, &Sizes),
+) -> Vec<(String, [f32; 2])> {
     let full = rig_schematic::build(scene);
     let (s, _) = subset(&full, scene, page);
     let height = |k: &str| {
@@ -379,7 +395,7 @@ fn block(
         (left, bottom + m.group_gap)
     };
     let mut out = Vec::new();
-    for lot in graph_group_arrange::lots((scene, &s), page, keys, m, shape) {
+    for lot in graph_group_arrange::lots_sized((scene, &s), (page, keys), m, shape, sizes) {
         let mut placed: Vec<(String, [f32; 2])> = lot.places.into_iter().collect();
         if lot.group.is_some() {
             recentre(&mut placed, before);
@@ -418,11 +434,17 @@ fn laid_out(
     keep: &BTreeMap<String, [f32; 2]>,
     m: &Metrics,
     a: &Args,
-    before: &BTreeMap<String, [f32; 2]>,
+    (before, sizes): (&BTreeMap<String, [f32; 2]>, &Sizes),
 ) -> Vec<(String, [f32; 2])> {
     let page: BTreeSet<String> = before.keys().cloned().collect();
     let centre = a.contains_key("nodes").then_some(before);
-    block(scene, (keys, &page, shape), keep, m, (before, centre))
+    block_sized(
+        scene,
+        (keys, &page, shape),
+        keep,
+        m,
+        (before, centre, sizes),
+    )
 }
 
 /// How Arrange lays out workspace `w` (NG-212a, NG-212f): down the page
@@ -478,6 +500,29 @@ pub fn arranged(scene: &Scene, keys: &[String], m: &Metrics) -> Vec<(String, [f3
 }
 
 type Args = Map<String, Value>;
+use crate::rigging::graph_group_arrange::Sizes;
+
+/// `sizes:item:3@420/260,...`: nodes drawn bigger than Arrange would
+/// size them, `[width, height]` in page units: an unfolded Mesh Stack's
+/// frame, which the app sizes round the stack it holds (NG-212h).
+pub(crate) fn arrange_sizes(a: &Args) -> Result<Sizes, String> {
+    let Some(list) = text(a, "sizes")? else {
+        return Ok(Sizes::new());
+    };
+    let mut out = Sizes::new();
+    for part in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let bad = || format!("Sizes are key@width/height, such as item:3@420/260, not {part}");
+        let (key, size) = part.split_once('@').ok_or_else(bad)?;
+        let (w, h) = size.split_once('/').ok_or_else(bad)?;
+        let w: f32 = w.trim().parse().map_err(|_| bad())?;
+        let h: f32 = h.trim().parse().map_err(|_| bad())?;
+        if !(w.is_finite() && h.is_finite() && w > 0. && h > 0.) {
+            return Err(bad());
+        }
+        out.insert(key.trim().to_owned(), [w, h]);
+    }
+    Ok(out)
+}
 /// Nodes' top-left corners, by key.
 type Places = BTreeMap<String, [f32; 2]>;
 
@@ -894,16 +939,18 @@ pub(crate) fn arrange_plan(
         .map(|(k, p)| (k.clone(), *p))
         .collect();
     let shape = arrange_shape(w, a);
+    let sizes = arrange_sizes(a)?;
     // Named nodes (the selection, or the whole page from the toolbar) stay
     // centred where they were (NG-212d).
-    let mut arranged = laid_out(&e.scene, (&chosen, shape), &keep, m, a, &view.positions);
+    let before = (&view.positions, &sizes);
+    let mut arranged = laid_out(&e.scene, (&chosen, shape), &keep, m, a, before);
     // Pinned nodes stay where they are (NG-212e).
     let pins: Places = chosen
         .iter()
         .filter(|k| w.nodes.iter().any(|n| &n.key == *k && n.pin))
         .filter_map(|k| Some((k.clone(), *view.positions.get(k)?)))
         .collect();
-    let size = |k: &str| node_size(&view, m, shape, k);
+    let size = |k: &str| node_size(&view, m, (shape, &sizes), k);
     if !pins.is_empty() {
         let hold = crate::rigging::schematic_pin::Hold {
             scene: &e.scene,
@@ -925,9 +972,12 @@ pub(crate) fn arrange_plan(
 pub(crate) fn node_size(
     view: &PageView,
     m: &Metrics,
-    shape: graph_group_arrange::Shape,
+    (shape, sizes): (graph_group_arrange::Shape, &Sizes),
     k: &str,
 ) -> [f32; 2] {
+    if let Some(s) = sizes.get(k) {
+        return *s;
+    }
     match view.schematic.nodes.iter().find(|n| n.key == k) {
         Some(n) if shape.compact => schematic_layout::compact_size(n, shape.vertical),
         Some(n) => [m.node_w, m.height(n)],
@@ -980,4 +1030,13 @@ pub fn answer(e: &Editor, name: &str, _: &Args) -> Option<Result<String, String>
     (name == "operandi.rig.workspaces").then(|| {
         serde_json::to_string(&e.scene.animation.rig.workspaces).map_err(|e| e.to_string())
     })
+}
+
+/// Where an `operandi.rig.schematicArrange` line with `args` would put
+/// its nodes, without changing the scene. Unfolding a Mesh Stack lays the
+/// nodes wired to it out round its frame this way and writes the places
+/// in its own one-step line (NG-212h).
+pub fn arrange_preview(e: &Editor, args: &Args) -> Result<Vec<(String, [f32; 2])>, String> {
+    let ws = workspace_arg(e, args)?;
+    Ok(arrange_plan(e, ws, args, &Metrics::default())?.places)
 }

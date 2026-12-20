@@ -376,3 +376,68 @@ fn ng212g_a_source_sits_just_before_the_first_node_that_reads_it() {
     assert!(x("a") < x("b") && x("b") < x("c") && x("c") < x("end"));
     assert_eq!(x("d"), x("c"), "d just before what reads it, not first");
 }
+
+/// NG-212h: a node drawn bigger (an unfolded Mesh Stack's frame, sized by
+/// the app) is arranged as one block of that size: what it drives starts
+/// past it, not past a plain node.
+#[test]
+fn ng212h_arrange_takes_given_sizes_as_blocks() {
+    let mut e = Editor::default();
+    let [a, b, c, l1, l2] = fan(&mut e);
+    let ws = page(&mut e, &[&a, &b, &c, &l1, &l2]);
+    arrange_all(
+        &mut e,
+        ws,
+        &[&a, &b, &c, &l1, &l2],
+        &format!(" sizes:{{{a}@900/400}}"),
+    );
+    let at = |k: &str| {
+        let n = workspace(&e, ws).nodes.iter().find(|n| n.key == k).unwrap();
+        [n.x, n.y]
+    };
+    for k in [&l1, &l2] {
+        assert!(
+            at(k)[0] >= at(&a)[0] + 900.,
+            "{k} at {:?} starts past a's 900-wide block at {:?}",
+            at(k),
+            at(&a)
+        );
+    }
+    // A bad size is refused with its reason.
+    let line =
+        format!("operandi.rig.schematicArrange workspace:{ws} nodes:{{{a}}} sizes:{{{a}@-3/4}}");
+    let err = command_line::run_line(&mut e, &line).unwrap().unwrap_err();
+    assert!(err.contains("key@width/height"), "{err}");
+}
+
+/// The inside of an unfolded stack: a chain laid out along the flow, its
+/// places `[along, across]`, a fed node at its column's far end.
+#[test]
+fn ng212h_flow_layout_lays_a_chain_along_the_flow() {
+    use operandi_core::rigging::graph_group_arrange::{Shape, flow_layout};
+    let keys: Vec<String> = ["base", "op:1", "result"].map(String::from).to_vec();
+    let edges = vec![
+        ("base".to_owned(), "op:1".to_owned()),
+        ("op:1".to_owned(), "result".to_owned()),
+    ];
+    let sizes = keys.iter().map(|k| (k.clone(), [150., 40.])).collect();
+    for vertical in [false, true] {
+        let shape = Shape {
+            vertical,
+            compact: false,
+            safe: Some(SAFE_ZONE),
+            buttons: false,
+        };
+        let p = flow_layout(&keys, &edges, &sizes, shape, &Metrics::default());
+        assert!(
+            p["base"][0] < p["op:1"][0] && p["op:1"][0] < p["result"][0],
+            "{p:?}"
+        );
+        let along = if vertical { 40. } else { 150. };
+        assert!(
+            p["op:1"][0] - p["base"][0] >= along,
+            "no overlap along the flow: {p:?}"
+        );
+        assert_eq!(p["base"], [0., 0.], "the block starts at the origin");
+    }
+}

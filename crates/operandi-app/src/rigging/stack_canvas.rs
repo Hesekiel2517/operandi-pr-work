@@ -47,7 +47,7 @@ use std::collections::BTreeSet;
 use super::stack_add::{AddTo, wire_id};
 
 /// A box's width, in page units.
-const BOX_W: f32 = 150.;
+pub(super) const BOX_W: f32 = 150.;
 /// The header's height, and each port row's, in page units.
 const HEADER_H: f32 = 24.;
 const ROW_H: f32 = 18.;
@@ -233,7 +233,7 @@ fn port(p: &StackPort, side: Side, row: usize, drag: PortDrag) -> Port {
 }
 
 /// A node's box height, in page units: its header and a row per port.
-fn box_height(n: &StackNode) -> f32 {
+pub(super) fn box_height(n: &StackNode) -> f32 {
     HEADER_H + ROW_H * n.inputs.len().max(n.outputs.len()).max(1) as f32
 }
 

@@ -8,6 +8,7 @@
 //! NG-44, NG-156, NG-157); a new page starts with the rig's default flow
 //! and display (Preferences › Node Graph). Which node is expanded lasts
 //! for the session.
+use super::stack_frame_flow::FrameFlow;
 use crate::node_canvas::dots::Orientation;
 use crate::node_canvas::model::DotShape;
 use crate::node_canvas::port_looks::port_look;
@@ -249,28 +250,32 @@ impl Operandi {
         };
         self.schematic.expanded = None;
         if let Some(page) = page.filter(|_| before != new) {
+            let vertical = self.page_flow(Some(page)) == Flow::Vertical;
+            // The unfolded stacks drawn the new way (NG-465, NG-212h).
+            let (inner, sizes) = self.frames_for_arrange(FrameFlow { vertical, compact });
             let line = format!(
-                "operandi.rig.schematicDisplay workspace:{{ws}} display:{}{}{}",
+                "operandi.rig.schematicDisplay workspace:{{ws}} display:{}{}{}{sizes}",
                 new.name(),
-                if self.page_flow(Some(page)) == Flow::Vertical {
-                    " vertical:true"
-                } else {
-                    ""
-                },
+                if vertical { " vertical:true" } else { "" },
                 self.safe_zone_arg()
             );
             // A page not saved yet is saved with the display it shows,
             // then changed, in one step.
-            self.schematic_page_change(page, "Node Display", line);
+            self.schematic_page_change(page, "Node Display", inner, line);
         }
         self.status = format!("Schematic nodes: {}", new.name());
     }
 
     /// Runs `line` on `page` (`{ws}`), saving the page first when it isn't
     /// yet, all in one undo step.
-    fn schematic_page_change(&mut self, page: PageId, label: &str, line: String) {
+    fn schematic_page_change(
+        &mut self,
+        page: PageId,
+        label: &str,
+        mut lines: Vec<String>,
+        line: String,
+    ) {
         let view = self.schematic_page(page);
-        let mut lines = Vec::new();
         self.schematic_on_page(page, &view, line, &mut lines);
         let lines = super::schematic_select::folded(label, lines);
         self.schematic_run(lines);
@@ -385,17 +390,17 @@ impl Operandi {
             self.status = format!("This page already flows {}", flow_words(flow));
             return;
         }
+        let compact = self.page_display(Some(page)) == Display::Compact;
+        // The unfolded stacks laid along the new flow (NG-465, NG-212h).
+        let vertical = flow == Flow::Vertical;
+        let (inner, sizes) = self.frames_for_arrange(FrameFlow { vertical, compact });
         let line = format!(
-            "operandi.rig.schematicFlow workspace:{{ws}} flow:{}{}{}",
+            "operandi.rig.schematicFlow workspace:{{ws}} flow:{}{}{}{sizes}",
             flow.name(),
-            if self.page_display(Some(page)) == Display::Compact {
-                " compact:true"
-            } else {
-                ""
-            },
+            if compact { " compact:true" } else { "" },
             self.safe_zone_arg()
         );
-        self.schematic_page_change(page, "Flow", line);
+        self.schematic_page_change(page, "Flow", inner, line);
         // A drag started in the old axes can't commit in the new ones.
         self.schematic.canvas = Default::default();
         self.status = format!(

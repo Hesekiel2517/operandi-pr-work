@@ -88,9 +88,17 @@ impl Operandi {
             .button("Arrange")
             .on_hover_text("Lay out the selected nodes by data flow, or the whole page when nothing is selected (NG-212d)\noperandi.rig.schematicArrange")
             .clicked()
-            && let Some(line) = self.schematic_arrange_line(&bar.view)
         {
-            self.schematic_on_page(page, &bar.view, line, lines);
+            // Editing a stack in place: only its inside (its frame stays put).
+            if let Some(line) = self.frame_arrange_line() {
+                lines.push(line);
+            } else if let Some(line) = self.schematic_arrange_line(&bar.view) {
+                // Each unfolded stack's inside first, then the page round
+                // the frames, one undo step (NG-212h).
+                let (mut step, _) = self.frames_for_arrange(self.frame_flow());
+                self.schematic_on_page(page, &bar.view, line, &mut step);
+                lines.extend(super::schematic_select::folded("Arrange", step));
+            }
         }
         self.schematic_safe_zone_field(ui, lines);
     }

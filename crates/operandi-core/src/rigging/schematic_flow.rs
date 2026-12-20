@@ -119,8 +119,10 @@ fn whole_page(view: &PageView, flow: Flow, display: Display, a: &Args) -> Args {
     args.insert("nodes".into(), Value::String(keys.join(",")));
     args.insert("vertical".into(), Value::Bool(flow == Flow::Vertical));
     args.insert("compact".into(), Value::Bool(display == Display::Compact));
-    if let Some(v) = a.get("safeZone") {
-        args.insert("safeZone".into(), v.clone());
+    for name in ["safeZone", "sizes"] {
+        if let Some(v) = a.get(name) {
+            args.insert(name.into(), v.clone());
+        }
     }
     args
 }
@@ -187,7 +189,8 @@ fn display_command(e: &mut Editor, a: &Args) -> Result<(), String> {
     let view = schematic_pages::page(&e.scene, PageId::Saved(ws), &m);
     let args = whole_page(&view, flow, display, a);
     let shape = schematic_pages::arrange_shape(w, &args);
-    let size = |k: &str| schematic_pages::node_size(&view, &m, shape, k);
+    let sizes = schematic_pages::arrange_sizes(&args)?;
+    let size = |k: &str| schematic_pages::node_size(&view, &m, (shape, &sizes), k);
     let plan = if crowded(&view, &size, shape.safe_zone()) {
         Some(schematic_pages::arrange_plan(e, ws, &args, &m)?)
     } else {

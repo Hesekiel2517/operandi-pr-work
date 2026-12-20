@@ -118,9 +118,28 @@ fn ng465_the_mark_opens_the_node_into_a_frame_in_its_place_and_folds_it_back() {
             ws(&rig)
         )
     );
-    // The nodes the frame covers are pushed past it (NG-212h).
+    // Its inside is arranged along the flow, Base Mesh first, Result last,
+    // then the nodes wired to it are arranged round it (NG-212h).
+    let inside = lines.get(1).cloned().unwrap_or_default();
     assert!(
-        lines.get(1).is_some_and(|l| l.contains("schematicPlace")),
+        inside.starts_with(&format!("operandi.meshStack.place item:{id} place:"))
+            && inside.contains("base@0/"),
+        "{lines:?}"
+    );
+    let along = |k: &str| -> f32 {
+        let at = inside.split(&format!("{k}@")).nth(1).unwrap_or("");
+        at.split('/')
+            .next()
+            .unwrap_or("")
+            .parse()
+            .unwrap_or(f32::NAN)
+    };
+    assert!(
+        along("base") < along("op:1") && along("op:1") < along("result"),
+        "{inside}"
+    );
+    assert!(
+        lines.get(2).is_some_and(|l| l.contains("schematicPlace")),
         "{lines:?}"
     );
     assert!(unfolded(&rig));
@@ -435,35 +454,144 @@ fn ng465_a_wire_between_a_frame_and_the_rig_is_refused() {
 
 #[test]
 fn ng212h_a_frame_pushes_what_it_covers_across_the_flow_and_folding_puts_it_back() {
-    use super::stack_frame_push::{push_moves, restore_moves};
+    use super::stack_frame_push::{push_rest, restore_moves};
     use eframe::egui::{Rect, pos2};
     let frame = Rect::from_min_max(pos2(0., 0.), pos2(300., 100.));
-    let at = |x: f32, y: f32| (Rect::from_min_size(pos2(x, y), vec2(80., 30.)), [x, y]);
-    let (a, pa) = at(100., 50.); // covered
-    let (b, pb) = at(120., 200.); // below it, in the frame's span: keeps its gap
-    let (c, pc) = at(600., 50.); // beside, out of the span
-    let boxes = vec![
-        ("a".to_owned(), a, pa),
-        ("b".to_owned(), b, pb),
-        ("c".to_owned(), c, pc),
-    ];
-    let moves = push_moves(frame, &boxes, 20., false);
-    let keys: Vec<&str> = moves.iter().map(|m| m.0.as_str()).collect();
-    assert_eq!(keys, ["a", "b"]);
+    let at = |x: f32, y: f32| Rect::from_min_size(pos2(x, y), vec2(80., 30.));
+    let rest = |list: &[(&str, Rect)]| -> Vec<(String, Rect)> {
+        list.iter().map(|(k, r)| ((*k).to_owned(), *r)).collect()
+    };
+    // a is covered; b sits where a lands, so a pushes it on; c is beside,
+    // out of the way.
+    let boxes = rest(&[
+        ("a", at(100., 50.)),
+        ("b", at(120., 130.)),
+        ("c", at(600., 50.)),
+    ]);
+    let moves = push_rest(vec![frame], boxes.clone(), [20., 20.], false);
     assert_eq!(
-        moves[0].2,
-        [100., 120.],
-        "past the frame plus the safe zone"
+        moves,
+        [
+            ("a".to_owned(), [100., 120.]),
+            ("b".to_owned(), [120., 170.])
+        ],
+        "past the frame and the gap, each one pushing the next"
     );
-    assert_eq!(moves[1].2, [120., 270.], "the same push");
     // Downward flow: pushed right instead.
-    let right = push_moves(frame, &boxes[..1], 20., true);
-    assert_eq!(right[0].2, [320., 50.]);
+    let right = push_rest(vec![frame], boxes[..1].to_vec(), [20., 20.], true);
+    assert_eq!(right, [("a".to_owned(), [320., 50.])]);
+    // Nothing covered: nothing moves.
+    assert!(push_rest(vec![frame], boxes[2..].to_vec(), [20., 20.], false).is_empty());
     // Folding: back, except a node moved since.
+    let pushed = vec![
+        ("a".to_owned(), [100., 50.], [100., 120.]),
+        ("b".to_owned(), [120., 130.], [120., 170.]),
+    ];
     let mut now = std::collections::BTreeMap::new();
     now.insert("a".to_owned(), [100., 120.]);
     now.insert("b".to_owned(), [500., 500.]);
-    assert_eq!(restore_moves(&moves, &now), [("a".to_owned(), [100., 50.])]);
-    // Nothing covered: nothing moves.
-    assert!(push_moves(frame, &boxes[2..], 20., false).is_empty());
+    assert_eq!(
+        restore_moves(&pushed, &now),
+        [("a".to_owned(), [100., 50.])]
+    );
+}
+
+/// Each node of `id`'s unfolded stack: its corner on the rig page.
+fn inner_corners(rig: &Rig, id: u64) -> Vec<(String, Pos2)> {
+    let f = rig
+        .s
+        .a
+        .schematic
+        .frames
+        .iter()
+        .find(|f| f.item == id)
+        .unwrap();
+    let layout = &rig
+        .s
+        .a
+        .editor
+        .scene
+        .item(id)
+        .unwrap()
+        .mesh_stack
+        .as_ref()
+        .unwrap()
+        .layout;
+    layout
+        .iter()
+        .map(|(k, p)| (k.clone(), f.flow.turn(Pos2::new(p[0], p[1])) + f.offset))
+        .collect()
+}
+
+#[test]
+fn ng465_on_a_page_flowing_down_the_unfolded_stack_runs_down_too() {
+    let (mut rig, id) = rig();
+    let ws = ws(&rig);
+    rig.s.a.execute(&format!(
+        "operandi.rig.schematicFlow workspace:{ws} flow:vertical"
+    ));
+    // The page's nodes moved: look at them.
+    let page = rig.s.a.schematic.page.unwrap();
+    let (pan, zoom) = rig.s.a.schematic.view(page);
+    rig.s.a.schematic.set_view(page, pan + vec2(0., 200.), zoom);
+    rig.frame(vec![]);
+    rig.frame(vec![]);
+    let mark = text(&mut rig, "▸ 1 step");
+    let lines = click(&mut rig, mark);
+    rig.frame(vec![]);
+    assert!(unfolded(&rig), "{lines:?} {}", rig.s.a.status);
+    let f = rig.s.a.schematic.frames[0].clone();
+    assert!(f.flow.vertical, "the frame follows its page's flow");
+    let at: std::collections::BTreeMap<String, Pos2> =
+        inner_corners(&rig, id).into_iter().collect();
+    assert!(
+        at["base"].y < at["op:1"].y && at["op:1"].y < at["result"].y,
+        "Base Mesh, the step and Result top to bottom: {at:?}"
+    );
+    for (k, p) in &at {
+        assert!(
+            f.rect.contains(*p),
+            "{k} at {p:?} inside the frame {:?}",
+            f.rect
+        );
+    }
+}
+
+#[test]
+fn ng212h_arrange_takes_an_unfolded_stack_as_one_block() {
+    let (mut rig, id) = rig();
+    unfold(&mut rig, id);
+    let page = rig.s.a.schematic.page.unwrap();
+    let view = rig.s.a.schematic_page(page);
+    let line = rig
+        .s
+        .a
+        .schematic_arrange_line(&view)
+        .expect("an Arrange line");
+    assert!(
+        line.contains("sizes:") && line.contains(&format!("item:{id}@")),
+        "{line}"
+    );
+    // As the toolbar's Arrange does: the stack's inside first.
+    let (inner, _) = rig.s.a.frames_for_arrange(rig.s.a.frame_flow());
+    for l in inner {
+        rig.s.a.execute(&l);
+    }
+    rig.s
+        .a
+        .execute(&line.replace("{ws}", &ws(&rig).to_string()));
+    rig.frame(vec![]);
+    rig.frame(vec![]);
+    let frame = rig.s.a.schematic.frames[0].rect;
+    let view = rig.s.a.schematic_page(page);
+    for (k, p) in &view.positions {
+        if k == &format!("item:{id}") {
+            continue;
+        }
+        let corner = Pos2::new(p[0], p[1]);
+        assert!(
+            !frame.expand(-1.).contains(corner) && !frame.contains(corner + vec2(40., 10.)),
+            "{k} at {corner:?} is on the frame {frame:?}"
+        );
+    }
 }
