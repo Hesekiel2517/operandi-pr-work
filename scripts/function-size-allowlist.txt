@@ -120,7 +120,6 @@
 162 crates/operandi-core/src/polygons/polygon.rs edit_polygons
 168 crates/operandi-core/src/polygons/polygon_merge.rs hole_free_pieces
 192 crates/operandi-core/src/polygons/reduction.rs reduce_planar_disk
-179 crates/operandi-core/src/polygons/smart_inset.rs smart_inset_geometry
 200 crates/operandi-core/src/polygons/smooth_shift.rs transfer
 245 crates/operandi-core/src/polygons/vertex_commands.rs bevel_cap
 165 crates/operandi-core/src/preset.rs preset_candidate
