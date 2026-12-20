@@ -23,9 +23,23 @@ impl Operandi {
     pub(crate) fn shading_button_label(&self) -> &'static str {
         if self.lux_preset_is(Preset::Simple) {
             "Quick"
+        } else if self.display.settings.active.style == Style::Advanced
+            && !self.lux_settings_match()
+        {
+            // Lux with settings of its own (an older layout's, or edited in
+            // Lux Options): the asterisk says it isn't the Lux preset's look
+            // (Jason 2026-12-20).
+            "Lux*"
         } else {
             self.display.menu_label()
         }
+    }
+
+    /// Whether the view's Lux settings are the Lux preset's.
+    fn lux_settings_match(&self) -> bool {
+        let mut lux = self.display.settings;
+        Preset::Lux.apply(&mut lux);
+        lux.drawing.advanced == self.display.settings.drawing.advanced
     }
 
     /// The viewport preset named `name` (any case, quotes allowed), built-in

@@ -25,8 +25,8 @@ All at the bottom right of the browser:
    contents use the whole browser.
 2. The folders inside the one you're in come first, each a tile with its
    name on top. Double-click one to open it.
-3. To go back up, double-click the **(parent)** tile, the first tile in
-   any folder below the top. You land with the folder you came from
+3. To go back up, double-click the **(parent)** tile with the up arrow.
+   It comes first in any folder below the top. The folder you left stays
    highlighted.
 4. To jump further, open the drop-down at the top left. It lists the
    folders from the top of this one down to where you are, then your other
@@ -42,6 +42,14 @@ step aside until you clear it.
 Click **Folder Tiles** again to bring the tree back. The browser remembers
 the layout you left it in.
 
+### Open it in a viewport zone
+
+Open the **Lower Viewport** (or another zone) and click the **Preset
+Browser** icon, a folder with a gold ball, in the zone's row of icons. In a
+zone the browser starts on **Folder Tiles**, because there is room for
+them. The zone keeps its own layout: switch it to the tree there and the
+browser in a side column stays as it was, and the other way round.
+
 ### Change online library settings from the browser
 
 Open **Options** (the gear) and point at **Online Libraries**. It holds the
@@ -55,7 +63,8 @@ setting.
 
 `operandi.pbview.layout layout:tree|folders` sets the layout (`0` and `1`
 work too, and always will). With no `layout:` it switches to the other
-one, and `layout:?` answers with the current one.
+one, and `layout:?` answers with the current one. It acts on the browser
+you last looked at: the one in a zone if that's where it was last shown.
 
 ## Related
 

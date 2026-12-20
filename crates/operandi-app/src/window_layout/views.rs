@@ -139,7 +139,12 @@ impl egui_tiles::Behavior<Pane> for Views<'_> {
                 row: tile,
                 tile,
             };
+            // The Preset Browser keeps its own layout in a zone (Folder
+            // Tiles to start, Jason 2026-12-20).
+            let in_zone = self.app.zone_of(&self.app.views, *pane).is_some();
+            self.app.preset_browser.set_in_zone(in_zone);
             self.app.draw_docked_side(ui, *pane, at);
+            self.app.preset_browser.set_in_zone(false);
         }
         egui_tiles::UiResponse::None
     }

@@ -672,7 +672,7 @@ pub fn built_in() -> Vec<Preset> {
         style("Matcap", Style::Reflection, None),
         style("Random", Style::Random, None),
         style("Hidden Line", Style::HiddenLine, None).with_overlay(Overlay::Colored),
-        style("Lux", Style::Advanced, Some(Lux::Quality)),
+        style("Lux", Style::Advanced, Some(Lux::Lux)),
         // Quick (Jason 2026-12-19, was "Simple"): Lux at its Simple level.
         style("Quick", Style::Advanced, Some(Lux::Simple)),
     ]
