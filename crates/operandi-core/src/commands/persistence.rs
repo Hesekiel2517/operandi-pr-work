@@ -21,7 +21,22 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = STACK_GRAPH_VERSION;
+const CURRENT_VERSION: u32 = UNFOLDED_STACKS_VERSION;
+
+/// Version 158: Mesh Stacks unfolded on a Schematic page
+/// (`Placement::unfolded`, schematic_unfold.rs, NG-465). Older builds
+/// refuse the unknown field; a scene without any keeps its older number.
+const UNFOLDED_STACKS_VERSION: u32 = 158;
+
+fn has_unfolded_stacks(scene: &Scene) -> bool {
+    scene
+        .animation
+        .rig
+        .workspaces
+        .iter()
+        .flat_map(|w| &w.nodes)
+        .any(|n| n.unfolded)
+}
 
 /// Version 157: a Mesh Stack's node graph layout and its unplugged steps
 /// (`MeshStack::layout`, `MeshOp::unplugged`, meshops/stack_layout.rs,
@@ -1757,7 +1772,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 59] = [
+    let checks: [(VersionCheck, u32); 60] = [
+        (has_unfolded_stacks, UNFOLDED_STACKS_VERSION),
         (has_stack_graph, STACK_GRAPH_VERSION),
         (has_push_bodies, PUSH_BODIES_VERSION),
         (has_growing_domain, GROWING_DOMAIN_VERSION),

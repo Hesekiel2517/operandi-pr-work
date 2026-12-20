@@ -1194,6 +1194,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `nodes` (string, required): Node keys, comma-separated (item:<id>, piece:<id>).
   - `on` (string): true, false or toggle (the default).
+- **`operandi.graph.unfold`** — Unfold or fold the mesh nodes' stacks, one undo step: a layout flag on the page, never a change to the stack. Toggle unfolds them all unless every one is unfolded.
+  - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
+  - `nodes` (string, required): Mesh node keys, comma-separated (item:<id>); each needs a Mesh Stack to unfold.
+  - `on` (string): true, false or toggle (the default).
 - **`operandi.graph.wireElbows`** — Set the wire's elbows on the workspace, one undo step: layout only, never a change to the rig. No points clears them.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `wire` (string, required): The wire, by its ends: from|port>to|port, such as item:3|pos.X>piece:7|A.

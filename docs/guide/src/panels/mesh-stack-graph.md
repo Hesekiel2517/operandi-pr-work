@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.graph.openLevel ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: operandi.graph.openLevel, operandi.graph.unfold ; template: panel ; since: 0.1.0 -->
 # The Mesh Stack as a graph
 
 A mesh's **Mesh Stack** can also be shown as boxes and wires on the
@@ -13,6 +13,9 @@ the list.
 - On the Schematic, a mesh item whose stack has steps has a go-in mark in
   its header's corner: double-click the mark.
 
+- On a rig page, click the **▸** beside that go-in mark to unfold the
+  stack right there, under the mesh's node (see
+  [Unfolded on a rig page](#unfolded-on-a-rig-page)).
 - Pick the mesh in the Items list: its stack shows in the Schematic's
   unpinned stack tab (see [Tabs](../rigging/schematic.md#tabs)).
 - In the Schematic's tab row, **+** lists every Mesh Stack.
@@ -81,6 +84,37 @@ The Schematic's toolbar (see [The toolbar](../rigging/schematic.md#the-toolbar))
 - **Arrange** puts the selected boxes, or every box when none is selected, back where the graph lays them out by itself, forgetting where you moved them. It's one undo step. A selection or falloff box no step uses keeps its place, since it's only on the graph because of it.
 - **Fit All** frames every box, **Fit Selected** the selected ones, and the zoom goes back to 100% when you click it.
 - Flow, Nodes, Lasso and Cut, Show and Pin are greyed for now: they work on rig pages.
+
+## Unfolded on a rig page
+
+On a rig page, a mesh whose stack has steps has a **▸** in its header,
+beside the go-in mark. Click it and the stack unfolds in a frame hanging
+under the mesh's node, titled **Cube Stack**. The node stays where it is
+with its rig wires, and the frame goes with it when you move it. Click
+**▾** on the node or on the frame's title band to fold it back. Unfolding
+and folding are one undo step each and are saved with the page; the
+stack itself doesn't change.
+
+Inside the frame the stack edits as in its own tab (see
+[Changing it](#changing-it)): click a box to select it and show the mesh
+at that step, drag wires, move boxes, right-click or press **Tab** to add
+a step, **Delete** to delete. Clicking in a frame makes its stack the one
+you're editing: the frame is outlined and the breadcrumb ends with
+**Cube Stack (unfolded)**. Click outside the frames to go back to the rig.
+Double-click the frame's title band to open the stack in its own tab.
+
+Several stacks can be unfolded on one page. When a stack reads another
+mesh (a Boolean's driver, Merge Meshes' sources) and that mesh's node is
+on the page, a wire runs from its node into the linked box in the frame,
+so you see which meshes feed which.
+
+A few things stay on the rig side for now: a wire can't go between a
+frame and the rig, or between two frames; box select and Cut on the rig
+leave the frames alone; and **Arrange** and **Fit** don't take the frames
+into account yet, so a frame can sit over other nodes.
+
+Scripts do the same with `operandi.graph.unfold workspace:<id>
+nodes:item:<id>` (add `on:true` or `on:false`; without it, it toggles).
 
 ## Changing it
 

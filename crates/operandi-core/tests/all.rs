@@ -1262,6 +1262,8 @@ mod stack_graph_layout;
 mod stack_level;
 #[path = "stack_steps.rs"]
 mod stack_steps;
+#[path = "stack_unfold.rs"]
+mod stack_unfold;
 #[path = "static_mesh.rs"]
 mod static_mesh;
 #[path = "statistics.rs"]

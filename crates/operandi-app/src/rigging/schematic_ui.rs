@@ -70,6 +70,13 @@ pub(crate) struct SchematicView {
     /// The Mesh Stack level this panel shows, when it shows one (plan
     /// 4.1, `items/stack_canvas.rs`).
     pub(crate) stack: super::stack_canvas::StackLevel,
+    /// The stack being edited in a frame on the rig page (NG-465,
+    /// `stack_frames.rs`): a second stack state, so the panel's own
+    /// stack level keeps its selection.
+    pub(crate) frame: super::stack_canvas::StackLevel,
+    /// The frames drawn this frame, and the nodes unfolded on the page.
+    pub(super) frames: Vec<super::stack_frames::Frame>,
+    pub(super) unfolded: BTreeSet<String>,
     /// The rig page the shared toolbar acts on this frame (NG-452).
     pub(super) bar: super::schematic_bar_groups::RigBar,
     pub(super) selected_wires: BTreeSet<WireSelection>,

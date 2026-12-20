@@ -664,7 +664,7 @@ impl Operandi {
     }
 
     /// The node of the Mesh Stack row selected on `item`, by key.
-    fn stack_selected_row(&self, item: u64) -> Option<String> {
+    pub(super) fn stack_selected_row(&self, item: u64) -> Option<String> {
         let row = self.editor.meshop_row.filter(|r| r.item == item)?;
         Some(match row.op {
             Some(op) => stack_level::op_key(op),

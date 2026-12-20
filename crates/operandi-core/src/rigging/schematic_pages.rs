@@ -62,6 +62,11 @@ pub struct Placement {
     /// never moves it, even when it's named. A layout flag (NG-40).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pin: bool,
+    /// An item's Mesh Stack unfolded on the page, in a frame under its
+    /// node (NG-465, `operandi.graph.unfold`, schematic_unfold.rs). A
+    /// layout flag (native v158).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unfolded: bool,
     /// Read from older files only: channels dragged onto the page (#54).
     /// They become the item node's mapped outputs when the file is read
     /// (`rig_node_maps::adopt_page_channels`); nothing writes new ones.
@@ -528,14 +533,16 @@ fn put(w: &mut Workspace, places: &[(String, [f32; 2])], pinned: bool) -> bool {
             y: *y,
             pinned,
             pin: false,
+            unfolded: false,
             channels: Vec::new(),
         };
         let old = w.nodes.iter_mut().find(|n| &n.key == key);
-        // Moving a node keeps the channels shown on it (#54) and its pin
-        // (NG-212e).
+        // Moving a node keeps the channels shown on it (#54), its pin
+        // (NG-212e) and its unfolded stack (NG-465).
         if let Some(old) = &old {
             p.channels = old.channels.clone();
             p.pin = old.pin;
+            p.unfolded = old.unfolded;
         }
         match old {
             Some(old) if *old == p => {}

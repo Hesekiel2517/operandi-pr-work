@@ -142,6 +142,13 @@ impl Operandi {
             .map_or(Domain::Rig, |i| i.domain);
         if domain == Domain::Rig {
             crumbs.extend(self.schematic_group_crumbs());
+            // NG-465: the stack being edited in a frame on the page.
+            if let Some((item, label)) = self.stack_frame_crumb() {
+                crumbs.push(Crumb {
+                    address: LevelAddress::of(STACK, item),
+                    label,
+                });
+            }
             return LevelPath(crumbs);
         }
         if domain == Domain::Stack {

@@ -155,7 +155,7 @@ impl Operandi {
     }
 
     /// A box or lasso drag ended (NG-162).
-    fn schematic_marked(
+    pub(super) fn schematic_marked(
         &mut self,
         boxes: &[BoxId],
         wires: &[String],
@@ -177,7 +177,12 @@ impl Operandi {
 
     /// The cut line ended (NG-184a): every wire it crossed is disconnected
     /// as one undo step, and the tool goes back to selecting.
-    fn schematic_cut(&mut self, wires: &[String], built: &RigModel, lines: &mut Vec<String>) {
+    pub(super) fn schematic_cut(
+        &mut self,
+        wires: &[String],
+        built: &RigModel,
+        lines: &mut Vec<String>,
+    ) {
         self.schematic.cut_armed = false;
         let ids: Vec<usize> = wires.iter().filter_map(|id| id.parse().ok()).collect();
         // A stretch beside a group port keeps the port with its other side

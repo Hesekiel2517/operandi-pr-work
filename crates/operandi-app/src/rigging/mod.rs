@@ -90,4 +90,7 @@ mod stack_bar;
 pub(crate) mod stack_canvas;
 #[cfg(test)]
 pub(crate) mod stack_canvas_tests;
+mod stack_frames;
+#[cfg(test)]
+mod stack_frames_tests;
 mod stack_menu;

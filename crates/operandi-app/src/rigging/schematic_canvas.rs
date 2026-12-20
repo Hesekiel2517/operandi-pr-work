@@ -531,6 +531,8 @@ impl Operandi {
             &mut built,
         );
         self.schematic_bank_hide(&mut built);
+        // NG-465: the page's unfolded Mesh Stacks, in frames.
+        self.stack_frames_add(ui, page, &mut built);
         // Elbows on the wires as finally drawn (NG-135c).
         self.schematic_elbow_fill(page, &mut built);
         self.schematic_group_feedback(ui, &built);
@@ -541,7 +543,8 @@ impl Operandi {
             .map(|only| self.schematic_fit_bounds(view, &metrics, only));
         let mut style = rig_style(ui);
         style.orientation = self.schematic_orientation();
-        let accepts = |_: &PortRef, _: &PortRef| true;
+        let frames = &self.schematic.frames;
+        let accepts = |a: &PortRef, b: &PortRef| super::stack_frames::accepts(frames, a, b);
         let input = CanvasInput {
             model: &built.model,
             style: &style,
@@ -573,6 +576,7 @@ impl Operandi {
             let key = |g: Option<u64>| g.map(graph_groups_key);
             (key(enter), key(leave))
         });
+        let unfolded = self.schematic.unfolded.clone();
         let mut extras = |ui: &mut Ui, f: BoxFrame| {
             if let Some((enter, leave)) = &drop {
                 if enter.as_deref() == Some(f.canvas_box.id.0.as_str()) {
@@ -582,6 +586,7 @@ impl Operandi {
                 }
             }
             super::schematic_groups::paint_mark(&f);
+            super::stack_frames::paint_mark(&f, &unfolded);
             paint_detail(&f, &details, &metrics, weak);
             if let Some(ring) = rings.get(f.canvas_box.id.0.as_str()) {
                 super::schematic_ng_ports::paint_ring(&f, *ring, vertical);
@@ -606,6 +611,7 @@ impl Operandi {
                 super::schematic_menu_wire::wire_target(w, shown.hover.port.as_ref())
             });
         self.schematic_events(&shown, &built, page, view, &metrics, lines);
+        self.stack_frames_popups(ui, shown.transform, shown.response.hovered());
         self.schematic_hover(&shown, view, &built.model);
         self.schematic.port_hover = shown
             .hover
@@ -792,6 +798,9 @@ impl Operandi {
         let mut moved_with = Vec::new();
         let at = (shown.transform, shown.response.hover_pos());
         for event in &shown.events {
+            if self.stack_frames_events(event, built, (page, at.0, at.1), lines) {
+                continue;
+            }
             if self.schematic_elbow_event(event, built, at, lines) {
                 continue;
             }

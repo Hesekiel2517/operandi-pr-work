@@ -198,6 +198,12 @@ second view of that stack.
   node or the frame's title opens the stack in its own tab. Unfolding and
   folding are layout of the rig page, one undo step each; edits inside
   the frame belong to the stack, as in its tab.
+  *Built (plan 4.9, provisional):* the frame hangs under the mesh node
+  rather than taking its place, so the node keeps its rig wires; ▸ sits
+  beside the go-in mark, ▾ on the node and the frame's title band. One
+  stack is edited at a time; the rig's box select and Cut leave frames
+  alone; Arrange and Fit don't move or frame them yet. A linked mesh is
+  wired from its rig node only (display), not from another frame.
 - **NG-466** **Stack levels use the shared canvas** (Sylvain, 2026-12-19).
   The toolbar (page 03, NG-452), the Add menu (page 04, NG-170, NG-457,
   NG-458), link hover and selection (NG-454, NG-456) and the right

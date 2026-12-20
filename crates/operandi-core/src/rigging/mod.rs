@@ -81,6 +81,7 @@ pub mod schematic_layout;
 pub mod schematic_notes;
 pub mod schematic_pages;
 pub mod schematic_pin;
+pub mod schematic_unfold;
 pub mod schematic_values;
 pub mod skeleton;
 pub mod skin;
