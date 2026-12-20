@@ -472,7 +472,7 @@ fn placement_spec_cycles_rows_save_and_reopen() {
     let mut e = new_scene();
     let tuned = RenderSettings {
         cycles: CyclesExtras {
-            sampling_pattern: SamplingPattern::TabulatedSobol,
+            sampling_pattern: SamplingPattern::BlueNoise,
             scrambling_distance: 0.25,
             min_bounces: 2,
             min_transparent_bounces: 3,

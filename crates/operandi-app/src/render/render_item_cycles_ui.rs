@@ -158,8 +158,8 @@ fn pattern_rows(
         &mut c.sampling_pattern,
         &d.sampling_pattern,
         &options,
-        "How each pixel's random numbers are picked. Automatic uses blue noise, \
-         which spreads noise evenly and denoises well",
+        "How each pixel's random numbers are picked. Tabulated Sobol is what renders \
+         always used; Automatic and Blue Noise spread noise more evenly",
     ));
     let sobol = crate::unavailable::unless(
         c.sampling_pattern == SamplingPattern::TabulatedSobol,

@@ -50,7 +50,7 @@ Folded at first.
 | **Minimum Samples** | Samples every pixel takes before **Noise Threshold** may stop it, so small bright details aren't missed. 0 lets the renderer pick. | 0 |
 | **Seed** | Which noise pattern renders. Change it to get different noise with the same settings. | 0 |
 | **Animate Seed** | Adds the frame number to the seed, so noise doesn't stick to the screen in animations. | Off |
-| **Sampling Pattern** | How each pixel's random numbers are picked. **Automatic** uses blue noise, which spreads noise evenly and denoises well. **Tabulated Sobol** and **Blue Noise** pick one pattern for every render. | Automatic |
+| **Sampling Pattern** | How each pixel's random numbers are picked. **Tabulated Sobol** is what every render has used. **Automatic** uses blue noise, which spreads noise more evenly and denoises well (in the Preview, only for the first sample). **Blue Noise** uses it everywhere. | Tabulated Sobol |
 | **Scrambling Distance** | Lower shares random numbers between nearby pixels: faster on graphics cards, but may show patterns. 1 is off. Only with **Tabulated Sobol**, and only in final renders. | 1 |
 | **Time Limit** | Final renders (F9) stop after this many minutes and keep what they have. 0 is no limit. The Preview has its own **Max Render Time**. | 0 min |
 
