@@ -86,7 +86,9 @@ impl crate::Operandi {
             let kind = match role {
                 PathRole::Image(id) if referenced.contains(&id) => REFERENCES,
                 PathRole::Image(_) | PathRole::Input => SOURCE_IMAGES,
-                PathRole::Cache | PathRole::Output | PathRole::Directory => return,
+                PathRole::Cache | PathRole::Linked | PathRole::Output | PathRole::Directory => {
+                    return;
+                }
             };
             if !path.is_empty() {
                 *path = self

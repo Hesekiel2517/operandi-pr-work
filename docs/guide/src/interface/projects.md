@@ -36,6 +36,10 @@ While a project is set:
 - A picture, HDRI or IES file you pick or drop from outside the project
   is copied into it first (Preferences > File I/O > **Copy Added Files
   into the Project**, on by default). The original is never moved.
+- Importing or opening a model file (OBJ, LXO, glTF, FBX and the rest)
+  copies the textures it uses into `sourceimages` the same way. Pictures
+  inside a `.usdz` file are unpacked there. Big caches (VDB, splats, MDD)
+  and linked scene files are left where they are.
 - With **Also Save Every Render to Pictures** on (Preferences >
   Rendering), each render is saved to `renders` instead of Pictures.
 
@@ -46,9 +50,3 @@ project (pictures, IES files, VDB and splat files, MDD caches, Reference
 items) are stored relative to the project. Copy or move the whole project
 folder, to another drive or another computer, and the scene still finds
 them. Files from outside the project keep their full path.
-
-## Not yet
-
-Textures that come with an imported OBJ, LXO, glTF or FBX file stay where
-they are and aren't copied into the project. Pictures inside a `.usdz`
-file are unpacked into `sourceimages`.
