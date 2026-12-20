@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.graph.openLevel ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: ; template: panel ; since: 0.1.0 -->
 # The Mesh Stack as a graph
 
 A mesh's **Mesh Stack** can also be shown as boxes and wires on the

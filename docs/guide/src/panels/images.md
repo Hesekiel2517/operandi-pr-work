@@ -17,7 +17,28 @@ that panel), or add it to a panel group with **+** > **Data Lists** >
 | **Format** | The file's type, from its extension (PNG, JPG, EXR…). |
 
 Hold the pointer over a row to see the file's full path. Double-click a
-row to show the picture in the Image Viewer.
+row to show the picture in the **Image Preview** window.
+
+## Image Preview
+
+The **Image Preview** is a window of its own for looking at a texture up
+close. It is separate from the Render window: it never adds an entry to the
+render history.
+
+- **Open it:** double-click an image in this list, an image layer in the
+  **Shader Tree**, or the **Image** field or its preview in **Properties**.
+- **Close it:** double-click the same image again, or use the window's
+  close button. Double-clicking a different image shows that one in the
+  same window.
+- **Look around:** scroll to zoom at the pointer. Middle-drag or
+  **Alt**-drag to pan, **Shift+Alt**-drag to zoom. The **Pan** and **Zoom**
+  buttons in the top-right corner do the same when dragged, and **Fit**
+  fits the whole picture in the window again.
+
+The picture shows as stored in its file, fitted to the window, with its
+name in the title bar. After **Reload** or **Replace…**, the preview shows
+the new picture. If the file can't be read, the window says why. The
+window keeps its size and place until you quit.
 
 ## The row menu
 

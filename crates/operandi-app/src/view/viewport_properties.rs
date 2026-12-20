@@ -149,6 +149,13 @@ impl SavedState {
 /// Input-map action: open the panel for the view under the pointer.
 pub const ACTION: &str = "Viewport Properties";
 
+/// Input-map action (OST-01/02, no factory key): flip Orbit Selected in
+/// the active view through [`TOGGLE_ORBIT_SELECTED_LINE`].
+pub const TOGGLE_ORBIT_SELECTED: &str = "Toggle Orbit Selected";
+
+/// The script line [`TOGGLE_ORBIT_SELECTED`] runs (OST-03).
+pub const TOGGLE_ORBIT_SELECTED_LINE: &str = "operandi.view3d.toggle setting:orbitSelected";
+
 /// The panel's width (points; about 400, VP-40..46).
 const POPOVER_WIDTH: f32 = 400.;
 /// VP-10..19: an unpinned panel closes once the pointer is this far outside.
@@ -928,3 +935,7 @@ pub(crate) use view3d::*;
 #[cfg(test)]
 #[path = "viewport_properties/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "viewport_properties/toggle_tests.rs"]
+mod toggle_tests;

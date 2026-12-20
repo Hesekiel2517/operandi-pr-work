@@ -5422,8 +5422,10 @@ The spec's VM-Q01..Q12 stand; these are the builds chosen.
   yet. Mid-stack ghosting (MO-26) isn't built.
 - **MOQ-10 What still reads the Base Mesh.** Viewport drawing, picking,
   polygon counts, Cycles render and preview, and OBJ/STL/glTF/LXO export
-  use the result. Frame/Fit bounds, measuring, snapping to a procedural
-  mesh, MCP mesh queries and LXO stack round-trips still see the Base
+  use the result. Snapping uses the result too (#1815), except on the
+  active meshes in a component mode, which keep their Base Mesh because
+  the tool edits those points by number [provisional]. Frame/Fit bounds,
+  measuring, MCP mesh queries and LXO stack round-trips still see the Base
   Mesh (the spec's full `.mesh` audit is later work).
 - **MOQ-11 Bevel on a whole closed mesh.** With no Select by Index and
   Group Polygons on, a closed mesh has no region edge, so the op bevels
@@ -12449,3 +12451,24 @@ Readings taken where the measured spec leaves room; each needs an answer from th
   until research measures them.
 - **SMB-11 (Jason, 2026-12-19):** no Preferences row for Select Through,
   unlike the spec; the button and the command are its only switches.
+
+## Several Shader Tree layers edited at once (MLE, 2026-12-20)
+
+- **MLE-Q2 (open, provisional):** dragging a "(mixed)" number field was
+  not measured. Over several layers such a field is typed only: its body
+  and arrows don't drag while it reads "(mixed)".
+- **MLE-04 checkbox look (open):** the spec saw a "?" in a mixed checkbox.
+  Operandi's mixed checkbox already shows a dash for items, cameras and
+  lights (UIC-118), so layers use the same dash; changing all of them is
+  Jason's call.
+- **MLE-06 / MLE-Q3:** an open mixed list ticks nothing (Operandi's
+  choice; which value the reference ticks wasn't measured).
+- **Provisional calls made while building:** a Render Output section with
+  more than one output asks for one output to be selected before its
+  output settings show (they are written one output at a time); the
+  Image Map **Browse…** button, the Gradient window and Node Material
+  inputs act on the last selected layer of the type; Gradient keys and
+  Variation settings write the whole list to every layer of the type and
+  don't show "(mixed)". Material and Shader sections follow MLE-Q4: a
+  Material section shows only while the last selected layer is a
+  Material, and then other types get only the shared block.

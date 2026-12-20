@@ -588,3 +588,37 @@ fn every_panel_of_the_zone_menu_opens_and_draws_in_each_zone() {
     assert_eq!(a.upper_frame.tabs, groups.0.tabs);
     assert_eq!(a.lower_frame.tabs, groups.1.tabs);
 }
+
+#[test]
+fn the_preset_browser_opens_in_a_zone_on_folder_tiles_and_keeps_its_own_layout() {
+    use crate::preset_browser::BrowserLayout;
+    let (mut a, ctx) = app();
+    assert_eq!(a.preset_browser.layout, BrowserLayout::Tree, "side default");
+    assert_eq!(a.preset_browser.zone_layout, BrowserLayout::Folders);
+    let line = format!("{ZONE} zone:lower show:{{Preset Browser}}");
+    run(&mut a, &ctx, &line);
+    assert!(lit(&a, &line));
+    assert!(a.registry_panel_open(PanelKind::PresetBrowser));
+    assert!(a.preset_browser.last_in_zone, "it drew in the zone");
+    // Outside the zone's drawing the side layout is back in place.
+    assert_eq!(a.preset_browser.layout, BrowserLayout::Tree);
+    // The layout command switches the browser on screen: the zone's.
+    run(&mut a, &ctx, "operandi.pbview.layout layout:tree");
+    assert_eq!(a.preset_browser.zone_layout, BrowserLayout::Tree);
+    assert_eq!(a.preset_browser.layout, BrowserLayout::Tree);
+    run(&mut a, &ctx, "operandi.pbview.layout layout:?");
+    assert_eq!(a.status, "tree");
+    run(&mut a, &ctx, "operandi.pbview.layout");
+    assert_eq!(a.preset_browser.zone_layout, BrowserLayout::Folders);
+    assert_eq!(
+        a.preset_browser.layout,
+        BrowserLayout::Tree,
+        "side untouched"
+    );
+    // Saved and read back.
+    a.save_preset_browser();
+    let mut b = Operandi::with_environment(a.environment.clone());
+    b.load_preset_browser();
+    assert_eq!(b.preset_browser.zone_layout, BrowserLayout::Folders);
+    assert_eq!(b.preset_browser.layout, BrowserLayout::Tree);
+}
