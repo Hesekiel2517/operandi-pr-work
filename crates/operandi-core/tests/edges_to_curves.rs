@@ -102,19 +102,54 @@ fn e2c_20_to_23_bezier_handles() {
     close(&[round[4] - open[1]], &[(pts[4] - open[1]) * 2.]);
 }
 
+/// Point n of a 4×4 grid (row × 4 + column), as the spec numbers them.
+fn grid(n: u32) -> DVec3 {
+    v(f64::from(n % 4), 0., f64::from(n / 4))
+}
+
+fn runs(edges: &[(u32, u32)]) -> Vec<Vec<u32>> {
+    edge_chains(edges, grid)
+        .into_iter()
+        .map(|(mut c, closed)| {
+            assert!(!closed);
+            if c.first() > c.last() {
+                c.reverse();
+            }
+            c
+        })
+        .collect()
+}
+
 #[test]
-fn e2c_15_a_branch_point_splits_the_runs() {
-    // Edges 0-1, 1-2 and side edge 1-6: run 0-1-2 plus a 2-point run.
-    let chains = edge_chains(&[(0, 1), (1, 2), (1, 6)]);
-    assert_eq!(chains.len(), 2);
-    assert_eq!(chains[0], (vec![0, 1, 2], false));
-    let mut side = chains[1].0.clone();
-    side.sort();
-    assert_eq!(side, vec![1, 6]);
+fn e2c_50_to_54_the_straightest_pair_joins_at_a_branch() {
+    // T: row 4-5-6-7 + stem 5-9: the row goes on through 5 (E2C-54).
+    assert_eq!(
+        runs(&[(4, 5), (5, 6), (6, 7), (5, 9)]),
+        vec![vec![4, 5, 6, 7], vec![5, 9]]
+    );
+    // The same T selected in another order gives the same runs.
+    let mut other = runs(&[(5, 9), (6, 7), (5, 6), (4, 5)]);
+    other.sort();
+    assert_eq!(other, vec![vec![4, 5, 6, 7], vec![5, 9]]);
+    // E2C-52: a plus makes its two straight lines, even with a bent arm.
+    assert_eq!(
+        runs(&[(4, 5), (5, 6), (6, 7), (1, 5), (5, 9), (9, 10)]),
+        vec![vec![4, 5, 6, 7], vec![1, 5, 9, 10]]
+    );
+    // E2C-50: every edge is in exactly one run.
+    let edges = [(4, 5), (5, 6), (6, 7), (1, 5), (6, 10)];
+    let total: usize = runs(&edges).iter().map(|r| r.len() - 1).sum();
+    assert_eq!(total, edges.len());
+    // A tie at 5 (to 6 and to 9 both 135° from the diagonal to 0): the
+    // pair with the earlier-selected edge (5-6) joins.
+    assert_eq!(
+        runs(&[(5, 6), (5, 9), (5, 0)]),
+        vec![vec![0, 5, 6], vec![5, 9]]
+    );
     // A loop comes back to its start.
     assert_eq!(
-        edge_chains(&[(0, 1), (1, 2), (2, 3), (3, 0)]),
-        vec![(vec![0, 1, 2, 3], true)]
+        edge_chains(&[(0, 1), (1, 5), (5, 4), (4, 0)], grid),
+        vec![(vec![0, 1, 5, 4], true)]
     );
 }
 
@@ -195,6 +230,10 @@ fn edges_to_curves_command_is_one_undo_step_in_place_or_new_mesh() {
     run(&mut e, EdgeCurveType::Spline, false).unwrap();
     assert_eq!(e.history.undo.last().unwrap().label, "Edges To Curves");
     assert_eq!(e.scene.active().unwrap().mesh.faces.len(), 3);
+    // E2C-41: the source's edges stay selected, the curves aren't.
+    assert_eq!(e.scene.selection.item, source);
+    assert_eq!(e.scene.selection.edges.to_vec(), vec![(0, 1), (1, 2)]);
+    assert_eq!(e.scene.selection.mode, Mode::Edge);
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(e.scene, before);
     // E2C-04: Create New Mesh adds "Curve Mesh"; the source is unchanged.
@@ -203,11 +242,25 @@ fn edges_to_curves_command_is_one_undo_step_in_place_or_new_mesh() {
     let new = e.scene.items.last().unwrap();
     assert_eq!(new.name, "Curve Mesh");
     assert_eq!(new.mesh.faces.len(), 1);
-    assert_eq!(e.scene.selection.item, source);
+    assert_eq!(new.parent, None);
+    // E2C-40/42: the new item is the only one selected, nothing in it is,
+    // and the mode stays Edge; the source mesh is unchanged.
+    let new_id = new.id;
+    assert_eq!(e.scene.selection.item, Some(new_id));
+    assert!(e.scene.selection.also.is_empty());
+    assert!(e.scene.selection.edges.is_empty());
+    assert_eq!(e.scene.selection.mode, Mode::Edge);
     assert_eq!(
-        e.scene.active().unwrap().mesh,
+        e.scene.item(source.unwrap()).unwrap().mesh,
         before.active().unwrap().mesh
     );
+    // Each run makes another item.
+    e.scene.select_item(source);
+    e.scene.selection.edges = vec![(0, 1)].into();
+    run(&mut e, EdgeCurveType::Polyline, true).unwrap();
+    assert_eq!(e.scene.items.len(), 3);
+    assert_ne!(e.scene.items[2].name, "Curve Mesh");
+    e.dispatch(Command::Undo).unwrap();
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(e.scene, before);
     // Outside Edge mode, or with nothing selected: refused, no change.

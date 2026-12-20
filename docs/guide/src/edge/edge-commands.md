@@ -30,11 +30,14 @@ as they were.
 | **Bezier Curve** | A smooth curve through every point, with a handle pair on each one, so you can reshape it with the Bezier tool. |
 | **B-Spline Curve** | A smooth curve pulled toward the points, passing through the ends of an open run only. |
 
-Turn on **Create New Mesh** to put the curves in a new **Curve Mesh**
-item, placed like the mesh they came from; the original mesh is left
-untouched. Where three or more selected edges meet at one point, one run
-carries on through it and the other edges start runs of their own. The
-dialog remembers your last choice.
+The selected edges stay selected and the new curves aren't, so you can
+run it again with another type. Turn on **Create New Mesh** to put the
+curves in a new **Curve Mesh** item instead, in the same place; the
+original mesh is left untouched and the new item becomes the selected
+one. Where three or more selected edges meet at one point, the two
+closest to a straight line join into one curve (then the next
+straightest pair), and any edge left over ends there. The dialog
+remembers your last choice.
 
 From a script: `pmodel.edgeToCurveCMD curveType:bezier createNewMesh:true`
 (types `polyline`, `spline`, `bezier`, `bspline`). The older

@@ -10,7 +10,7 @@ selection; "double-click" an edge selects its loop. Keys: 2 Edge mode.
 2. Edge tab: left-click **Edges To Curves**. A dialog opens: Curve Type
    (Polyline, Spline Curve, Bezier Curve, B-Spline Curve) and Create New
    Mesh (off). Pick **Bezier Curve**, left-click OK. A smooth curve
-   appears along the two edges; the cube's faces are still there.
+   appears along the two edges; the cube's faces are still there and the two edges stay selected.
    Cmd+Z removes it in one step.
 3. Double-click a top edge (the whole top loop). Edges To Curves again:
    the dialog starts on Bezier Curve (it remembers). Pick **Spline
@@ -19,8 +19,8 @@ selection; "double-click" an edge selects its loop. Keys: 2 Edge mode.
    and **Polyline** (it follows the edges).
 4. With the loop still selected, Edges To Curves, turn **Create New Mesh**
    on, OK. A new item **Curve Mesh** appears in the Items list holding only
-   the curve; the cube is unchanged and stays selected. Cmd+Z removes the
-   new item.
+   the curve and becomes the selected item (nothing inside it selected,
+   still Edge mode); the cube is unchanged. Cmd+Z removes the new item.
 5. Curve tab: the **Edges to Curves** button opens the same dialog. Esc
    cancels and changes nothing.
 6. Mesh Stack: on a fresh cube add the **Edges to Curves** operator. Its

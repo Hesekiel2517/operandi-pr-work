@@ -9280,12 +9280,12 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   Curve / Bezier Curve / B-Spline Curve, Curve Mode Single Curve / Curve
   Per Edge, Bezier Tangent Weight shapes the handles, no Selection uses
   every edge. Bezier always works, per edge too (E2C-Q1, Jason).
-- **MOQ-45b Edges To Curves command, provisional.** Not measured: with
-  Create New Mesh the source item and its selection stay as they were
-  (the new Curve Mesh is added, not selected, placed like the source);
-  the dialog's first Curve Type is Polyline, then the last one used
-  (E2C-Q2); at a point with three or more selected edges a run goes on
-  along the first edge not yet used (E2C-15, one shape measured).
+- **MOQ-45b Edges To Curves command, provisional.** Selection afterwards
+  is measured (E2C-40..42). Still open: the dialog's first Curve Type
+  before anything is remembered (E2C-Q2; the form's first row, Polyline,
+  until answered). Branch points are answered (E2C-54, Jason: the
+  straightest pair joins). A new Curve Mesh made from a mesh under a parent gets
+  the source's world place in its points (it is top level, E2C-40).
 - **MOQ-46 Curve Rebuild op, provisional.** Evenly spaced by length along
   the drawn shape; result a Curve (lines stay lines). Rebuild Spans
   built 2026-11-27 (MOQ-69).

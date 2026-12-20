@@ -165,10 +165,8 @@ mod tests {
         let new = a.editor.scene.items.last().unwrap();
         assert_eq!(new.name, "Curve Mesh");
         assert_eq!(new.mesh.faces.len(), 1);
-        assert_eq!(
-            a.editor.scene.selection.item, source,
-            "source stays selected"
-        );
+        assert_eq!(a.editor.scene.selection.item, Some(new.id), "E2C-40");
+        assert_ne!(a.editor.scene.selection.item, source);
         a.execute(&format!("{VERB} curveType:nonsense"));
         assert!(a.last_failure.is_some() || a.status.contains("curveType"));
     }

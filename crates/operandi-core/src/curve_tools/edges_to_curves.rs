@@ -77,51 +77,108 @@ impl EdgeCurveType {
 /// One curve to add: its points, kind and closure.
 pub type CurvePoints = (Vec<DVec3>, CurveKind, bool);
 
-/// The edges as runs of points, in the order the edges come (E2C-15): a
-/// run starts at the first free end it meets, else at an edge's first
-/// point, and at a point with more than two edges it goes on along the
-/// first edge not yet used; the others start runs of their own. `true`
-/// marks a run that comes back to its start (a loop).
-pub fn edge_chains(edges: &[(u32, u32)]) -> Vec<(Vec<u32>, bool)> {
-    let mut adjacency: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-    for &(a, b) in edges {
-        if a == b || adjacency.get(&a).is_some_and(|n| n.contains(&b)) {
+/// Two directions closer to opposite than this count as a tie (E2C-54).
+const STRAIGHT_TIE: f64 = 1e-6;
+
+/// The edges as runs of points (E2C-50..54). Every edge is in exactly
+/// one run. Where two selected edges meet they join; where three or more
+/// meet, the pair closest to straight joins first, then the next pair of
+/// the rest, and an edge left over ends there (ties: the pair whose
+/// earlier edge was selected first, then by its other edge). A run starts
+/// at the free end reached back through its earliest edge's first point;
+/// `true` marks a loop, which starts at its earliest edge's first point.
+/// Runs come in the order of their earliest selected edge.
+pub fn edge_chains(edges: &[(u32, u32)], at: impl Fn(u32) -> DVec3) -> Vec<(Vec<u32>, bool)> {
+    let mut seen = BTreeSet::new();
+    let list: Vec<(u32, u32)> = edges
+        .iter()
+        .copied()
+        .filter(|&(a, b)| a != b && seen.insert(edge_key(a, b)))
+        .collect();
+    let other = |e: usize, v: u32| if list[e].0 == v { list[e].1 } else { list[e].0 };
+    let mut incident: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    for (e, &(a, b)) in list.iter().enumerate() {
+        incident.entry(a).or_default().push(e);
+        incident.entry(b).or_default().push(e);
+    }
+    // (edge, point) -> the edge it joins at that point.
+    let mut link: BTreeMap<(usize, u32), usize> = BTreeMap::new();
+    for (&v, here) in &incident {
+        let away = |e: usize| (at(other(e, v)) - at(v)).normalize_or_zero();
+        for (x, y) in straightest_pairs(here, away) {
+            link.insert((x, v), y);
+            link.insert((y, v), x);
+        }
+    }
+    let mut used = vec![false; list.len()];
+    let mut chains = Vec::new();
+    for first in 0..list.len() {
+        if used[first] {
             continue;
         }
-        adjacency.entry(a).or_default().push(b);
-        adjacency.entry(b).or_default().push(a);
-    }
-    let first_use = |v: u32| edges.iter().position(|&(a, b)| a == v || b == v);
-    let mut starts: Vec<u32> = adjacency
-        .iter()
-        .filter(|(_, n)| n.len() == 1)
-        .map(|(&v, _)| v)
-        .collect();
-    starts.sort_by_key(|&v| first_use(v));
-    starts.extend(edges.iter().map(|&(a, _)| a));
-    let mut used: BTreeSet<(u32, u32)> = BTreeSet::new();
-    let mut chains = Vec::new();
-    for s in starts {
-        let mut v = s;
-        let mut chain = vec![s];
-        let mut closed = false;
-        while let Some(&w) = adjacency
-            .get(&v)
-            .and_then(|n| n.iter().find(|&&w| !used.contains(&edge_key(v, w))))
-        {
-            used.insert(edge_key(v, w));
-            if w == s {
-                closed = true;
-                break;
+        // Back to the run's free end, or round to `first` (a loop).
+        let (mut e, mut v) = (first, list[first].0);
+        for _ in 0..list.len() {
+            match link.get(&(e, v)) {
+                Some(&n) if n == first => {
+                    (e, v) = (first, list[first].0);
+                    break;
+                }
+                Some(&n) => (e, v) = (n, other(n, v)),
+                None => break,
             }
-            chain.push(w);
-            v = w;
         }
-        if chain.len() > 1 {
-            chains.push((chain, closed));
+        let start = e;
+        let mut chain = vec![v];
+        let mut closed = false;
+        loop {
+            used[e] = true;
+            let w = other(e, v);
+            match link.get(&(e, w)) {
+                Some(&n) if n == start => {
+                    closed = true;
+                    break;
+                }
+                Some(&n) if !used[n] => {
+                    chain.push(w);
+                    (e, v) = (n, w);
+                }
+                _ => {
+                    chain.push(w);
+                    break;
+                }
+            }
         }
+        chains.push((chain, closed));
     }
     chains
+}
+
+/// E2C-54: the pairs of `here` (edge indices, in selection order) that
+/// join at one point: two always join; of more, repeatedly the two whose
+/// directions `away` from the point are closest to opposite.
+fn straightest_pairs(here: &[usize], away: impl Fn(usize) -> DVec3) -> Vec<(usize, usize)> {
+    if here.len() == 2 {
+        return vec![(here[0], here[1])];
+    }
+    let mut left: Vec<usize> = here.to_vec();
+    let mut pairs = Vec::new();
+    while left.len() >= 2 {
+        let mut best: Option<(f64, usize, usize)> = None;
+        for (i, &x) in left.iter().enumerate() {
+            for &y in &left[i + 1..] {
+                let angle = away(x).dot(away(y)).clamp(-1., 1.).acos();
+                // Lower indices come first, so a tie keeps the earlier pair.
+                if best.is_none_or(|(b, _, _)| angle > b + STRAIGHT_TIE) {
+                    best = Some((angle, x, y));
+                }
+            }
+        }
+        let Some((_, x, y)) = best else { break };
+        pairs.push((x, y));
+        left.retain(|&e| e != x && e != y);
+    }
+    pairs
 }
 
 /// The curve of `kind` for one run of points (E2C-10..12, E2C-20..22).
@@ -224,7 +281,7 @@ pub fn edge_curves(
             .map(|&(a, b)| chain_curve(&[p(a), p(b)], false, kind, weight))
             .collect();
     }
-    edge_chains(edges)
+    edge_chains(edges, p)
         .into_iter()
         .map(|(chain, closed)| {
             let points: Vec<DVec3> = chain.into_iter().map(p).collect();
@@ -301,9 +358,8 @@ pub const NEW_MESH_NAME: &str = "Curve Mesh";
 impl crate::Editor {
     /// `pmodel.edgeToCurveCMD`: the selected edges (Edge mode) become
     /// curves of `kind`, in the active mesh as one undo step, or in a new
-    /// "Curve Mesh" item placed like the source (`new_mesh`). With a new
-    /// mesh the source and the selection stay as they were (provisional,
-    /// MOQ-45b).
+    /// "Curve Mesh" item (`new_mesh`). In place, the source's edge
+    /// selection stays and the new curves aren't selected (E2C-41).
     pub(crate) fn edges_to_curves_command(
         &mut self,
         kind: EdgeCurveType,
@@ -317,17 +373,32 @@ impl crate::Editor {
         let item = self.scene.item(source).ok_or("Missing item")?;
         let edges: Vec<(u32, u32)> = self.scene.selection.edges.iter().copied().collect();
         match edges_to_curves_geometry(&item.mesh, &edges, kind, new_mesh)? {
-            EdgesToCurvesResult::InPlace(out, made) => {
-                self.publish_edge_edit(source, out, label, Some(made))
+            EdgesToCurvesResult::InPlace(out, _) => {
+                self.publish_edge_edit(source, out, label, None)
             }
             EdgesToCurvesResult::NewMesh(out) => self.add_curve_mesh(source, out, label),
         }
     }
 
-    /// A new mesh item holding `mesh`, placed like `source`, one undo step.
-    fn add_curve_mesh(&mut self, source: u64, mesh: Mesh, label: &str) -> Result<()> {
+    /// E2C-40/42: a new top-level mesh item holding `mesh`, where the
+    /// curves were in the world, as one undo step. It becomes the only
+    /// selected item, with nothing selected in it; the mode stays Edge.
+    fn add_curve_mesh(&mut self, source: u64, mut mesh: Mesh, label: &str) -> Result<()> {
         let item = self.scene.item(source).ok_or("Missing item")?;
-        let (transform, parent) = (item.transform.clone(), item.parent);
+        // Top level: a source under a parent gives its world place to the
+        // points; otherwise the new item takes the source's own transform.
+        let transform = if item.parent.is_some() {
+            let world = self.scene.world_matrix(source)?;
+            let placed: Vec<DVec3> = mesh
+                .vertices
+                .iter()
+                .map(|&p| world.transform_point3(p))
+                .collect();
+            mesh.vertices = placed;
+            Default::default()
+        } else {
+            item.transform.clone()
+        };
         let before = self.scene.clone();
         let next = self.scene.next_id.max(self.next_item_id);
         self.scene.next_id = next;
@@ -337,14 +408,20 @@ impl crate::Editor {
         }
         self.next_item_id = self.scene.next_id;
         let name = self.scene.free_name(NEW_MESH_NAME);
-        if let Some(new) = self.scene.items.last_mut() {
+        let id = {
+            let new = self.scene.items.last_mut().ok_or("Missing item")?;
             new.name = name;
             new.transform = transform;
-            new.parent = parent;
+            new.parent = None;
             new.mesh = mesh.into();
-        }
-        // The new item is added, not chosen: the source stays selected.
-        self.scene.selection = before.selection.clone();
+            new.id
+        };
+        self.scene.select_item(Some(id));
+        let selection = &mut self.scene.selection;
+        selection.mode = crate::Mode::Edge;
+        selection.vertices.clear();
+        selection.edges.clear();
+        selection.faces.clear();
         if let Err(e) = self.scene.validate() {
             self.scene = before;
             return Err(e);
