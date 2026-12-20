@@ -117,7 +117,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("view3d.orbitSelected ?"),
     // OST-03 (Jason, 2026-12-20): flips any on/off row by its view3d name,
     // so an on/off setting needs one key, not two.
-    script("operandi.view3d.toggle", ViewportOptions, "Flips one on/off Viewport Properties setting of the active view, named as in its view3d command (setting:orbitSelected for view3d.orbitSelected); bgmesh:1 for the Inactive Meshes group.")
+    script("operandi.view3d.toggle", ViewportOptions, "Flips one on/off Viewport Properties setting of the active view, named as in its view3d command (setting:orbitSelected for view3d.orbitSelected); setting:showGrid switches Show Grid between Always and Never; bgmesh:1 for the Inactive Meshes group.")
         .operandi()
         .args(&[arg("setting", TEXT, N), opt("bgmesh", INT, N, Some("0"))])
         .ui()

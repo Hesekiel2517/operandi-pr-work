@@ -137,6 +137,16 @@ fn setting_name(command: &str) -> &str {
     command.rsplit_once("view3d.").map_or(command, |(_, n)| n)
 }
 
+/// Show Grid's flip (Jason, 2026-12-20): Never goes to Always, and a
+/// shown grid (Always or Inactive Work Plane) goes to Never. The new
+/// choice and its label.
+fn flipped_grid(current: usize) -> (Value, &'static str) {
+    const ALWAYS: usize = 0;
+    const NEVER: usize = 2;
+    let to = if current == NEVER { ALWAYS } else { NEVER };
+    (Value::Choice(to), SHOW_GRID[to].1)
+}
+
 /// The Matcap style's command (an Operandi extra; UIC-165 marks it
 /// Operandi-only).
 pub(crate) const MATCAP_COMMAND: &str = "operandi.view3d.matcap";
@@ -433,19 +443,27 @@ impl Operandi {
             .iter()
             .find(|r| r.key == k)
             .ok_or_else(|| format!("{name} has no such setting here"))?;
-        if !matches!(row.kind, Kind::Check) {
+        let grid = k == key::GRID;
+        if !grid && !matches!(row.kind, Kind::Check) {
             return Err(format!("{} isn't an on/off setting", row.label));
         }
         let camera =
             camera_light_ui::view_camera(&self.editor.scene).is_some() || self.camera.through;
         let view = (!self.camera.through).then_some(self.camera.view);
         let mut values = panel_values(&rows, &self.display.settings, view, camera);
-        let on = !values.bool(&k);
-        values.set(&k, Value::Bool(on));
+        let state = if grid {
+            let (value, word) = flipped_grid(values.choice(&k));
+            values.set(&k, value);
+            word
+        } else {
+            let on = !values.bool(&k);
+            values.set(&k, Value::Bool(on));
+            if on { "On" } else { "Off" }
+        };
         if let Some(view) = apply_value(&mut self.display.settings, &values, &k, camera) {
             self.choose_view_type(view);
         }
-        Ok(format!("{}: {}", row.label, if on { "On" } else { "Off" }))
+        Ok(format!("{}: {state}", row.label))
     }
 
     /// Set the active view's matcap, or (`all`) every 3D view's, which

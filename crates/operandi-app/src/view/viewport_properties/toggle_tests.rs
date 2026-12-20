@@ -84,7 +84,7 @@ fn a_key_bound_to_the_action_flips_it() {
 }
 
 /// OST-03: any on/off row by its view3d name; a row that isn't on/off
-/// (Point Size, and Show Grid, a three-way choice) or an unknown name
+/// (Point Size) or an unknown name
 /// says why and changes nothing.
 #[test]
 fn toggle_flips_any_on_off_row_and_refuses_the_rest() {
@@ -103,10 +103,8 @@ fn toggle_flips_any_on_off_row_and_refuses_the_rest() {
     assert_eq!(row_value_for_tests(&a, key::SYMMETRY_PLANE), !plane);
 
     let before = a.display.settings;
-    for name in ["pointSize", "showGrid"] {
-        a.execute(&format!("operandi.view3d.toggle setting:{name}"));
-        assert!(a.status.contains("isn't an on/off setting"), "{}", a.status);
-    }
+    a.execute("operandi.view3d.toggle setting:pointSize");
+    assert!(a.status.contains("isn't an on/off setting"), "{}", a.status);
     a.execute("operandi.view3d.toggle setting:noSuchThing");
     assert!(
         a.status.starts_with("No Viewport Properties setting"),
@@ -130,4 +128,25 @@ fn the_toggle_is_not_an_undo_step() {
     a.execute(TOGGLE_ORBIT_SELECTED_LINE);
     a.execute("Undo");
     assert_eq!(orbit_selected(&a), !start);
+}
+
+/// Show Grid (Jason, 2026-12-20): flips between Always and Never; a grid
+/// shown only while the work plane rests goes to Never first.
+#[test]
+fn toggle_flips_show_grid_between_always_and_never() {
+    let mut a = box_app();
+    let show = |a: &Operandi| {
+        let d = &a.display.settings.drawing;
+        (d.grid, d.grid_follows_work_plane)
+    };
+    a.execute("view3d.showGrid {Inactive Work Plane}");
+    assert_eq!(show(&a), (true, true));
+    a.execute("operandi.view3d.toggle setting:showGrid");
+    assert_eq!(show(&a), (false, true));
+    assert_eq!(a.status, "Show Grid: Never");
+    a.execute("operandi.view3d.toggle setting:showGrid");
+    assert_eq!(show(&a), (true, false));
+    assert_eq!(a.status, "Show Grid: Always");
+    a.execute("operandi.view3d.toggle setting:showGrid");
+    assert_eq!(show(&a), (false, true));
 }

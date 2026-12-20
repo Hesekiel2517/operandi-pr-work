@@ -95,7 +95,10 @@ Input Map and give it a key.
 Any other on/off row of **Viewport Properties** can have a key the same
 way: give a key the line **operandi.view3d.toggle setting:showLights** (the
 name after `view3d.` in the row's command). A row that isn't on/off,
-such as **Point Size** or **Show Grid** (it has three choices), can't be flipped and nothing changes.
+such as **Point Size**, can't be flipped and nothing changes. **Show
+Grid** is the one exception: `setting:showGrid` switches it between
+**Always** and **Never** (from **Inactive Work Plane** it goes to
+**Never**).
 
 ## One key, a command by selection
 

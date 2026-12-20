@@ -1,6 +1,6 @@
 # Milestone progress ledger
 
-- **Toggle Orbit Selected (the maintainer, 2026-12-20, branch orbit-selected-toggle; spec OST-01..07).** `operandi.view3d.toggle setting:<name> [bgmesh:0|1]` (`viewport_properties/view3d.rs`) flips any on/off Viewport Properties row of the active view by its view3d name and says the new state; other rows and unknown names change nothing. The Input Map action **Toggle Orbit Selected** (no factory key) runs it for `orbitSelected`. Not an undo step, like the check box. Tests `viewport_properties/toggle_tests.rs`.
+- **Toggle Orbit Selected (the maintainer, 2026-12-20, branch orbit-selected-toggle; spec OST-01..07).** `operandi.view3d.toggle setting:<name> [bgmesh:0|1]` (`viewport_properties/view3d.rs`) flips any on/off Viewport Properties row of the active view by its view3d name and says the new state (Show Grid, a three-way choice, switches Always/Never: Jason 12-20); other rows and unknown names change nothing. The Input Map action **Toggle Orbit Selected** (no factory key) runs it for `orbitSelected`. Not an undo step, like the check box. Tests `viewport_properties/toggle_tests.rs`.
 
 - **Wormandi (2026-12-20).** Hidden command-entry arcade game with the supplied mascot, splitting worms and a session best. No guide entry for this Easter egg.
 
