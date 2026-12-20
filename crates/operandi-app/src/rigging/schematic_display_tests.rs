@@ -387,11 +387,12 @@ fn schematic_flow_switch_keeps_drags_as_drawn() {
     ] {
         rig.frame(events);
     }
-    assert_eq!(rig.middle_of(&piece), to);
-    assert_eq!(
-        rig.s.a.schematic_page(page).positions[&piece],
-        [arranged[0] + 40., arranged[1]]
-    );
+    // Places are saved in whole page units (`place_arg`), and node sizes
+    // can be fractional (NG-94 pill room): within half a unit.
+    assert!((rig.middle_of(&piece) - to).length() < 0.5);
+    let saved = rig.s.a.schematic_page(page).positions[&piece];
+    assert!((saved[0] - (arranged[0] + 40.)).abs() < 0.5, "{saved:?}");
+    assert!((saved[1] - arranged[1]).abs() < 0.5, "{saved:?}");
 }
 
 #[test]
