@@ -98,10 +98,12 @@ The Schematic's toolbar (see [The toolbar](../rigging/schematic.md#the-toolbar))
 
 ## Unfolded on a rig page
 
-On a rig page, a mesh whose stack has steps shows a small orange
-**▸ 3 steps** (its number of steps) at the right of its header, after
-its name and beside the go-in mark; the node is wide enough for both
-(a very long name is cut with "…" first). Click it and the
+On a rig page, a mesh with a stack has a double blue outline (a solid
+border and a dashed one just outside it). Its header starts with an
+orange **▸** before its icon and name, and ends with its number of steps
+in orange (**3 steps**) and an orange go-in mark that opens the stack in
+its own tab; the node is wide enough for all of it (a very long name is
+cut with "…" first). Click **▸** (or the steps) and the
 node opens like a group: it
 becomes a frame in its place, a dashed outline with the stack's nodes
 inside. Its name sits in a rounded label just outside the frame, above

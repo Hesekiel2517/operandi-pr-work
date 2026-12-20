@@ -318,7 +318,7 @@ pub(super) fn rig_model(ui: &Ui, look: &NodeLook, view: &PageView, lit: &Lit) ->
         // NG-131: a wire takes its source port type's colour.
         let colour = match node(&w.from) {
             Some(n) if !kit => {
-                crate::node_canvas::port_looks::wire_colour(&look.port_type(n, &w.from_port, true))
+                crate::node_canvas::port_icons::card_colour(&look.port_type(n, &w.from_port, true))
             }
             _ => text,
         };

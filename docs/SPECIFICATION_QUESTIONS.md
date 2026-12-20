@@ -12475,3 +12475,14 @@ Readings taken where the measured spec leaves room; each needs an answer from th
   selected (selecting a step selects the item, so it usually is). It no
   longer counts as selected just for being edited: dragging it moves the
   selection with it only when its item is selected.
+- **NGL-Q6 (open, for Jason):** port types show as icons on a dark disc or
+  rounded square (page 03, NG-110; Sylvain's sheet, 2026-12-21), every
+  value type in one orange and meshes and selections in blue, instead of
+  NG-110's coloured shapes from theme tokens; unwired ports show their
+  icon faded (NG-111); a node carrying a stack has a double blue contour
+  (NG-90b). A UI Bible departure, like NGL-Q1. The icons must come from
+  the icon studio before they ship; the mockup draws them by hand.
+- **NGL-Q7 (provisional):** with the icons, a connected input's "taken"
+  look and the half-filled look of an input driven part by part (NG-111,
+  NG-29a) have no icon form yet; both show at full strength like any
+  connected port until Sylvain draws them.

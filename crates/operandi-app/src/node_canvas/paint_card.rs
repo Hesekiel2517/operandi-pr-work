@@ -39,6 +39,13 @@ const RING: f32 = 1.;
 /// A padlock's room at the header's right end, in points beside the
 /// zoomed padding (paint.rs draws it 8 points wide).
 const LOCK_ROOM: f32 = 12.;
+/// A node carrying a stack: its border's width and how far outside it
+/// the dashed one runs (NG-90b, Sylvain's image 2).
+const CONTOUR_W: f32 = 1.5;
+const CONTOUR_OUT: f32 = 3.;
+/// A node's lead mark (▸): its room and text size.
+const NODE_LEAD_W: f32 = 9.;
+const NODE_LEAD_TEXT: f32 = 12.;
 /// A frame's corner (mockup `.frame`: `border-radius: 8px`).
 const FRAME_CORNER: f32 = 8.;
 /// The dashed border's dash and gap: a 1 px CSS dashed border.
@@ -152,12 +159,49 @@ pub(super) fn paint_node(
             .with_clip_rect(stripe.intersect(painter.clip_rect()))
             .rect_filled(header, round, strip);
     }
-    let border = if b.selected { p.accent } else { b.look.outline };
-    painter.rect_stroke(r, corner, Stroke::new(OUTLINE, border), StrokeKind::Inside);
+    let border = if b.selected {
+        p.accent
+    } else {
+        b.look.contour.unwrap_or(b.look.outline)
+    };
+    let width = if b.look.contour.is_some() {
+        CONTOUR_W
+    } else {
+        OUTLINE
+    };
+    painter.rect_stroke(r, corner, Stroke::new(width, border), StrokeKind::Inside);
     if b.selected {
         painter.rect_stroke(r, corner, Stroke::new(RING, p.accent), StrokeKind::Outside);
     }
-    paint_title(painter, zoom, p, b, header);
+    if let Some(c) = b.look.contour {
+        // The double contour's dashed half, just outside the card.
+        let out = r.expand(CONTOUR_OUT * zoom);
+        painter.extend(Shape::dashed_line(
+            &round_rect_points(out, p.corner * zoom + CONTOUR_OUT * zoom),
+            Stroke::new(CONTOUR_W, c),
+            (DASH * zoom).max(1.),
+            (DASH_GAP * zoom).max(1.),
+        ));
+    }
+    paint_title(painter, zoom, p, card, b, header);
+}
+
+/// Where a node's lead mark (a folded stack's ▸) sits on its header, on
+/// screen: first, before the icon (NG-90b).
+pub(crate) fn node_lead_rect(header: Rect, zoom: f32) -> Rect {
+    Rect::from_min_size(
+        pos2(header.left() + TITLE_PAD * zoom, header.top()),
+        vec2(NODE_LEAD_W * zoom, header.height()),
+    )
+}
+
+/// The room a node's lead mark takes before its icon, in page units.
+fn lead_room(b: &CanvasBox) -> f32 {
+    if b.look.lead.is_some() && b.display != Display::Frame {
+        NODE_LEAD_W + TITLE_GAP
+    } else {
+        0.
+    }
 }
 
 /// What the title leaves free at the header's right end, on screen: the
@@ -182,13 +226,13 @@ pub(crate) fn card_width(b: &CanvasBox, title_w: f32) -> f32 {
     } else {
         0.
     };
-    TITLE_PAD + icon + title_w + TITLE_PAD + end_room(b, 1.)
+    TITLE_PAD + lead_room(b) + icon + title_w + TITLE_PAD + end_room(b, 1.)
 }
 
 /// Where the title of box `b` starts and ends on its header, on screen:
 /// after the padding and the icon, before the padding and `end_room`.
 pub(crate) fn title_span(b: &CanvasBox, header: Rect, zoom: f32) -> (f32, f32) {
-    let mut x = header.left() + TITLE_PAD * zoom;
+    let mut x = header.left() + (TITLE_PAD + lead_room(b)) * zoom;
     if b.icon.is_some() {
         x += (ICON + TITLE_GAP) * zoom;
     }
@@ -198,14 +242,31 @@ pub(crate) fn title_span(b: &CanvasBox, header: Rect, zoom: f32) -> (f32, f32) {
 
 /// The icon and the title, left-aligned on the header's middle; the
 /// title is cut with "…" where its room ends (mockup `.hd .nm`).
-fn paint_title(painter: &Painter, zoom: f32, p: &PaintStyle, b: &CanvasBox, header: Rect) {
+fn paint_title(
+    painter: &Painter,
+    zoom: f32,
+    p: &PaintStyle,
+    card: &CardLook,
+    b: &CanvasBox,
+    header: Rect,
+) {
     let Some(size) = p.title.at(zoom) else {
         return;
     };
     let mid = header.center().y;
+    if let Some(lead) = b.look.lead.filter(|_| lead_room(b) > 0.) {
+        painter.text(
+            node_lead_rect(header, zoom).center(),
+            eframe::egui::Align2::CENTER_CENTER,
+            lead,
+            FontId::proportional(NODE_LEAD_TEXT * zoom),
+            card.mark,
+        );
+    }
     if let Some(icon) = b.icon {
         let side = ICON * zoom;
-        let at = pos2(header.left() + TITLE_PAD * zoom, mid - side / 2.);
+        let left = header.left() + (TITLE_PAD + lead_room(b)) * zoom;
+        let at = pos2(left, mid - side / 2.);
         let uv = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
         painter.image(
             icon.texture,

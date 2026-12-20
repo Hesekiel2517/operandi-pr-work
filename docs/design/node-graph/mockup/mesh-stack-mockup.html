@@ -82,6 +82,18 @@ svg.wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .dot.sq{border-radius:1px}
 .dot.sqx{border-radius:1px;background-image:linear-gradient(45deg,transparent 44%,#1d1f23 44%,#1d1f23 56%,transparent 56%),linear-gradient(-45deg,transparent 44%,#1d1f23 44%,#1d1f23 56%,transparent 56%)}
 .dot.tri.v{clip-path:polygon(0 0,100% 0,50% 100%)}
+/* Port icons (Sylvain, 2026-12-21): one per type, values orange, meshes blue;
+   a port with no wire shows its icon faded, its dark background kept. */
+.dot.ico{width:14px;height:14px;border:0;background:none;clip-path:none;border-radius:0}
+.dot.ico svg{display:block;width:14px;height:14px;pointer-events:none}
+.dot.free svg .gl{opacity:.4}
+/* A node carrying a stack (folded): a solid blue border and a dashed one
+   just outside it, the double contour of image 2. */
+.node.stk{border:1.5px solid #6ea4d6;outline:1.5px dashed #6ea4d6;outline-offset:3px}
+.node .hd .fold{color:#f2a33a;cursor:pointer;font-size:12px;margin-right:-2px}
+.node .hd .k.n{color:#f2a33a;font-size:11px}
+.node .hd .gi{flex:none;width:11px;height:11px;border:1.5px solid #f2a33a;border-radius:2px;cursor:pointer;position:relative;margin-left:6px}
+.node .hd .gi::after{content:'';position:absolute;right:1px;top:1px;width:5px;height:5px;border-top:1.5px solid #f2a33a;border-right:1.5px solid #f2a33a}
 .node.compact .hd{height:100%;border-radius:6px}
 .node.pinned::after{content:'';position:absolute;inset:-5px;border:1.5px dashed #9a9ca3;border-radius:10px;pointer-events:none}
 .plab{position:absolute;width:64px;font-size:10.5px;color:#b9bbc1;text-align:center;white-space:nowrap;overflow:hidden;pointer-events:none}
@@ -179,7 +191,47 @@ kbd{font:11px ui-monospace,monospace;padding:0 4px;border:1px solid #4a4d55;bord
 'use strict';
 // ---------- Data ----------
 // Port colours and shapes as the app draws them (node_canvas/port_looks.rs).
-const T = { matrix: ['#5a8ce6', 'sqx'], vector3: ['#9678dc', 'sq'], mesh: ['#78bee6', 'hex'], selection: ['#aa7850', 'tri'], falloff: ['#b4a0e6', 'tri'], curve: ['#82dcb4', 'circ'] };
+// Since 2026-12-21 (Sylvain) every value type is one orange and meshes and
+// selections blue; each type has its own icon (PORT_ICONS).
+const OR = '#f2a33a', BL = '#5aa8e0';
+const T = { number: [OR, 'circ'], integer: [OR, 'sq'], boolean: [OR, 'sq'], vector2: [OR, 'sq'], vector3: [OR, 'sq'], vector4: [OR, 'sq'], color3: [OR, 'sq'], color4: [OR, 'sq'], matrix: [OR, 'sqx'], text: [OR, 'circ'], shader: [OR, 'circ'], mesh: [BL, 'hex'], selection: [BL, 'tri'], falloff: [OR, 'tri'], curve: [BL, 'circ'], tool: [OR, 'hex'], kit: [OR, 'circ'] };
+// The port icons, 16 units square: Sylvain's sheet of 2026-12-21.
+const PORT_ICONS = (() => {
+  const bg = '<rect x="0.5" y="0.5" width="15" height="15" rx="3" fill="#1b1c1f"/>';
+  // float, int and bool sit on a dark disc, every other icon on a dark rounded square.
+  const ring = '<circle cx="8" cy="8" r="7.5" fill="#1b1c1f"/>';
+  const braces = '<path d="M5.2 2.5H4.4Q3.4 2.5 3.4 3.6V6.6L2.4 8L3.4 9.4V12.4Q3.4 13.5 4.4 13.5H5.2M10.8 2.5H11.6Q12.6 2.5 12.6 3.6V6.6L13.6 8L12.6 9.4V12.4Q12.6 13.5 11.6 13.5H10.8" fill="none" stroke="' + OR + '" stroke-width="1.3"/>';
+  const dots = (cols) => cols.map((c, i) => '<rect x="7.2" y="' + (8 - cols.length * 1.3 + i * 2.6 + 0.1) + '" width="1.6" height="1.6" fill="' + c + '"/>').join('');
+  const cube = (edge) => '<path d="M8 2.2L13 5V11L8 13.8L3 11V5Z M3 5L8 7.8L13 5" fill="none" stroke="' + BL + '" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 7.8V13.8" stroke="' + edge + '" stroke-width="1.4"/>' + (edge === OR ? '<path d="M13 5V11" stroke="' + OR + '" stroke-width="1.4"/>' : '');
+  const gear = (k) => '<g transform="translate(8 8)">' + [0, 45, 90, 135, 180, 225, 270, 315].map((a) => '<rect x="-1.2" y="-6.4" width="2.4" height="2.6" rx="0.5" fill="' + OR + '" transform="rotate(' + a + ')"/>').join('') + '<circle r="4.4" fill="' + OR + '"/><circle r="' + (k ? 3.2 : 2) + '" fill="#1b1c1f"/>' + (k ? '<text y="2.1" text-anchor="middle" font-size="5.6" font-weight="700" fill="' + OR + '" font-family="sans-serif">K</text>' : '') + '</g>';
+  // Every icon: its dark background, then its drawing (faded on a free port).
+  const svg = (back, body) => '<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">' + back + '<g class="gl">' + body + '</g></svg>';
+  const vec = (n) => svg(bg, braces + dots(Array(n).fill(OR)));
+  return {
+    number: svg(ring, '<circle cx="8" cy="8" r="4" fill="' + OR + '"/>'),
+    integer: svg(ring, '<rect x="4.6" y="4.6" width="6.8" height="6.8" rx="0.6" fill="' + OR + '"/>'),
+    boolean: svg(ring, '<rect x="4.6" y="4.6" width="6.8" height="6.8" rx="0.6" fill="' + OR + '"/>'),
+    vector2: vec(2), vector3: vec(3), vector4: vec(4),
+    color3: svg(bg, braces + dots(['#e0483a', '#4cb050', '#3a62d0'])),
+    color4: svg(bg, braces + dots(['#e0483a', '#4cb050', '#3a62d0', '#f0f0f0'])),
+    matrix: svg(bg, '<path d="M4.6 2.6H2.8V13.4H4.6M11.4 2.6H13.2V13.4H11.4" fill="none" stroke="' + OR + '" stroke-width="1.3"/>' + [5, 7.2, 9.4].map((x) => [5, 7.2, 9.4].map((y) => '<rect x="' + x + '" y="' + y + '" width="1.5" height="1.5" fill="' + OR + '"/>').join('')).join('')),
+    text: svg(bg, '<text x="8" y="10.6" text-anchor="middle" font-size="7.2" font-weight="700" fill="' + OR + '" font-family="sans-serif">str</text>'),
+    shader: svg(bg, '<defs><radialGradient id="shd" cx="0.55" cy="0.4" r="0.6"><stop offset="0" stop-color="' + OR + '"/><stop offset="1" stop-color="#2a2620"/></radialGradient></defs><circle cx="8" cy="8" r="5.6" fill="url(#shd)" stroke="#b9a37a" stroke-width="0.6"/>'),
+    mesh: svg(bg, cube(BL)),
+    selection: svg(bg, cube(OR)),
+    falloff: svg(bg, '<defs><linearGradient id="fof" x1="0" x2="1"><stop offset="0" stop-color="' + OR + '"/><stop offset="1" stop-color="' + OR + '" stop-opacity="0.15"/></linearGradient></defs><path d="M12.8 3.6L3.6 8L12.8 12.4" fill="none" stroke="url(#fof)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
+    curve: svg(bg, '<path d="M2.2 10.8Q4 12 5.4 10.6L8.4 6Q10 4.4 13.8 6" fill="none" stroke="' + BL + '" stroke-width="1.3" stroke-linecap="round"/><rect x="3.8" y="9.8" width="2.4" height="2.4" rx="0.5" fill="' + OR + '"/><rect x="9.4" y="4" width="2.4" height="2.4" rx="0.5" fill="' + OR + '"/>'),
+    tool: svg(bg, gear(false)),
+    kit: svg(bg, gear(true)),
+  };
+})();
+// A port's icon, centred on `pos` (page units); `free`: no wire on it.
+function portIcon(type, side, pos, free, attrs) {
+  const known = PORT_ICONS[type] ? type : 'kit';
+  const el = h('div', Object.assign({}, attrs, { cls: 'dot ico ' + side + (free ? ' free' : '') + (attrs && attrs.cls ? ' ' + attrs.cls : ''), style: 'left:' + (pos[0] - 7) + 'px;top:' + (pos[1] - 7) + 'px' }));
+  el.innerHTML = PORT_ICONS[known];
+  return el;
+}
 const OPS = [
   // [kind, label, folder, picks (selection input), shaped (falloff input), extra mesh input]
   ['prim.cube.item', 'Cube', 'Create', false, false],
@@ -692,8 +744,13 @@ function renderStack(canvas) {
 // Port dots: coloured by type, or by direction (in / out), a preference.
 const DIR_COL = { in: '#c9cbd0', out: '#ffd166' };
 function dot(n, p, side, m) {
-  const [col, shape] = T[p.type]; const c = S.prefs.dots === 'dir' ? DIR_COL[side] : col;
-  return h('div', { cls: 'dot ' + side + ' ' + shape + (vset().V ? ' v' : ''), style: 'left:' + (p.x - 5.5) + 'px;top:' + (p.y - 5.5) + 'px;background:' + c, title: p.name + ' (' + p.type + (p.arr ? ', several wires' : '') + ')', onmousedown: (e) => portDown(e, n, p, side, m) });
+  const [col, shape] = T[p.type] || T.kit; const c = DIR_COL[side];
+  const title = p.name + ' (' + p.type + (p.arr ? ', several wires' : '') + ')';
+  const down = (e) => portDown(e, n, p, side, m);
+  if (S.prefs.dots === 'dir') return h('div', { cls: 'dot ' + side + ' ' + shape + (vset().V ? ' v' : ''), style: 'left:' + (p.x - 5.5) + 'px;top:' + (p.y - 5.5) + 'px;background:' + c, title, onmousedown: down });
+  const st = S.stacks[m]; const end = side === 'in' ? 'to' : 'from';
+  const wired = st && st.wires.some((x) => x[end][0] === n.key && x[end][1] === p.name);
+  return portIcon(p.type, side, [p.x, p.y], !wired, { title, onmousedown: down });
 }
 
 // ---------- Rig page: items, and stacks unfolded in place (S9) ----------
@@ -737,7 +794,7 @@ function readPort(m, link) { const wi = S.stacks[m].wires.find((q) => q.from[0] 
 // through `out`. Proposal (NG-465): a mesh with a stack also has a `mesh`
 // output, its result, and an input per step field that reads another mesh.
 function rigPorts(k) {
-  const ty = (port) => (port === 'world' ? 'matrix' : port === 'out' ? 'matrix' : port.startsWith('target') ? 'matrix' : 'vector3');
+  const ty = (port) => (port === 'world' ? 'matrix' : port === 'out' ? 'matrix' : port.startsWith('target') ? 'matrix' : port.includes('.') ? 'number' : 'vector3');
   const ins = [], outs = [];
   const add = (list, port, type) => { if (!list.some((q) => q[0] === port)) list.push([port, type, port]); };
   for (const [a, ap, b, bp] of rigWires()) { if (b === k) add(ins, bp, ty(bp)); if (a === k) add(outs, ap, ty(ap)); }
@@ -756,7 +813,7 @@ function rigPorts(k) {
 function rigWires() { return S.rig.wires; }
 // The ids the commands name (graph.connect, graph.map).
 const RIG_IDS = { cube: 'item:12', sphere: 'item:14', torus: 'item:16', null: 'item:20', aim: 'piece:7', camera: 'item:21', light: 'item:22' };
-const chanType = (c) => (c === 'world' || c === 'out' || c.startsWith('target') ? 'matrix' : c === 'mesh' || c === 'sources' || c === 'driver' ? 'mesh' : 'vector3');
+const chanType = (c) => (c === 'world' || c === 'out' || c.startsWith('target') ? 'matrix' : c === 'mesh' || c === 'sources' || c === 'driver' ? 'mesh' : c.includes('.') ? 'number' : 'vector3');
 // Wires an output to an input on the rig page (graph.connect, one undo step):
 // an input takes one wire, so a new one replaces it. A mesh into a stack's
 // port adds a linked mesh to that step, as in the stack (NG-465 proposal).
@@ -846,14 +903,19 @@ function space(st) {
   return { x: v.x + o.x * v.z, y: v.y + o.y * v.z, z: v.z };
 }
 function rigDot(pos, type, side, cls, k, port) {
-  const c = S.prefs.dots === 'dir' ? DIR_COL[side] : T[type][0];
-  const a = { cls: 'dot ' + T[type][1] + ' ' + side + (vset().V ? ' v' : '') + (cls ? ' ' + cls : ''), style: 'left:' + (pos[0] - 5.5) + 'px;top:' + (pos[1] - 5.5) + 'px;background:' + c, title: type };
+  const icons = S.prefs.dots !== 'dir';
+  const c = icons ? (T[type] || T.kit)[0] : DIR_COL[side];
+  const a = { cls: 'dot ' + (T[type] || T.kit)[1] + ' ' + side + (vset().V ? ' v' : '') + (cls ? ' ' + cls : ''), style: 'left:' + (pos[0] - 5.5) + 'px;top:' + (pos[1] - 5.5) + 'px;background:' + c, title: type };
   if (k) {
     // A port the rig can wire: drag from it, either way (out → in or in → out).
     Object.assign(a, { 'data-k': k, 'data-port': port, 'data-side': side, title: rigItem(k)[1] + ' · ' + port + ' (' + type + '): drag to wire it',
       onmousedown: (e) => { e.stopPropagation(); e.preventDefault(); ui.drag = { kind: 'rigwire', from: { k, port, side, type }, start: pos, at: pos }; } });
   }
-  return h('div', a);
+  if (!icons) return h('div', a);
+  // A rig port with no rig wire (only mapped) shows faded; a frame's inner dots are wired to the stack.
+  const wired = !k || rigWires().some(([x, xp, y, yp]) => (side === 'out' ? x === k && xp === port : y === k && yp === port));
+  delete a.style;
+  return portIcon(type, side, pos, !wired, Object.assign(a, { cls }));
 }
 // An open stack's frame: title band, the two banks with their ports, and a
 // wire from Result into the mesh output (S9).
@@ -992,9 +1054,12 @@ function addPills(el, list, z) {
 function rigNode(layer, k) {
   const { V, C } = vset(); const [, name, kind] = rigItem(k); const r = rigRect(k), pp = rigPortPos(k), pr = rigPorts(k);
   const mesh = kind === 'mesh', steps = mesh ? chain(S.stacks[k]).length : 0;
-  const el = h('div', { cls: 'node ' + (mesh ? 'link' : 'locked') + (C ? ' compact' : '') + (S.rigSel.includes(k) ? ' sel' : ''), style: 'left:' + r.x + 'px;top:' + r.y + 'px;width:' + r.w + 'px;height:' + r.h + 'px' },
-    h('div', { cls: 'hd', onmousedown: (e) => rigDown(e, k), title: mesh ? 'Double-click to open its stack in its tab' : '' }, ico(itemIcon(k)), h('span', { cls: 'nm' }, name),
-      mesh ? h('span', { cls: 'k', style: 'cursor:pointer;color:#f2a33a', title: 'Unfold the stack here: an open group you edit in place', onmousedown: (e) => { e.stopPropagation(); begin(); const moved = openArranged(k); ui.ctx = k; commit('Unfold', 'graph.unfold workspace:1 nodes:item:' + meshId(k) + ' on:true', name + '’s stack unfolded here, as an open group, arranged along the flow' + (moved ? '; the nodes wired to it were arranged around it, and any it covered moved past it' : '') + '. One undo step (S9, S14).'); render(); } }, steps ? '▸ ' + steps + ' steps' : '▸ stack') : null));
+  // ▸ unfolds the stack in place (S9): an open group you edit there.
+  const unfold = (e) => { e.stopPropagation(); begin(); const moved = openArranged(k); ui.ctx = k; commit('Unfold', 'graph.unfold workspace:1 nodes:item:' + meshId(k) + ' on:true', name + '’s stack unfolded here, as an open group, arranged along the flow' + (moved ? '; the nodes wired to it were arranged around it, and any it covered moved past it' : '') + '. One undo step (S9, S14).'); render(); };
+  // A node carrying a stack has the double contour (Sylvain, 2026-12-21).
+  const el = h('div', { cls: 'node ' + (mesh ? 'link stk' : 'locked') + (C ? ' compact' : '') + (S.rigSel.includes(k) ? ' sel' : ''), style: 'left:' + r.x + 'px;top:' + r.y + 'px;width:' + r.w + 'px;height:' + r.h + 'px' },
+    h('div', { cls: 'hd', onmousedown: (e) => rigDown(e, k), title: mesh ? 'Double-click to open its stack in its tab' : '' }, mesh ? h('span', { cls: 'fold', title: 'Unfold the stack here: an open group you edit in place', onmousedown: unfold }, '▸') : null, ico(itemIcon(k)), h('span', { cls: 'nm' }, name),
+      mesh ? h('span', { cls: 'k n' }, steps ? steps + (steps === 1 ? ' step' : ' steps') : 'stack') : null, mesh ? h('span', { cls: 'gi', title: 'Open the stack in its tab', onmousedown: (e) => { e.stopPropagation(); openStackTab(k, meshName(k) + '’s stack opens in the unpinned stack tab.'); render(); } }) : null));
   if (!C && !V) for (let i = 0; i < Math.max(pr.ins.length, pr.outs.length); i++) {
     const a = pr.ins[i], b = pr.outs[i];
     const row = h('div', { cls: 'row' + (!a && b ? ' r' : '') }, a ? a[2] : b ? b[2] : '');

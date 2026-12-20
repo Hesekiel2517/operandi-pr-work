@@ -67,8 +67,9 @@ editor uses yet, which fails the build once it is no longer needed.
   loads) goes before its title. `paint_fan.rs` draws the fan's black
   name pills (screen-sized, spread apart when they'd overlap, NG-94),
   the "+" buttons' pills, the remove ✕ marks and the raised (expanded)
-  box's shadow; `port_looks.rs` gives each port type a
-  colour and dot shape (placeholder colours, NG-110).
+  box's shadow; `port_icons.rs` gives each port type its icon and
+  colour (NG-110, NG-111: Sylvain's sheet, drawn by the canvas; issue
+  #1804); `paint_chip.rs` draws a frame's title chip outside it.
 - `paint_card.rs` (NG-90b, Sylvain 2026-12-21): the node graph mockup's
   card look, opt-in through `PaintStyle::card` (`CardLook`): node cards
   with a shadow, the family stripe down the header's left end and a

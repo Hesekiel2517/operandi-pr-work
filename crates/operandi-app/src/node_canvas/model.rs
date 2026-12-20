@@ -62,19 +62,12 @@ impl PortRef {
 /// reads by colour alone (NG-139).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum DotShape {
-    /// Single values.
+    /// A plain dot: group ports and ports with no type of their own.
     #[default]
     Circle,
-    /// Composed types (vectors, colours).
-    Square,
-    /// A matrix: a square with a cross.
-    SquareCross,
-    /// Surfaces (shaders).
-    Diamond,
-    /// Meshes and tools.
-    Hexagon,
-    /// Selections and falloffs.
-    Triangle,
+    /// The card look's icon for the port's type (NG-110, Sylvain's sheet,
+    /// 2026-12-21), on a dark disc or rounded square.
+    Icon(super::port_icons::PortGlyph),
 }
 
 /// How a box is laid out (NG-75).
@@ -201,6 +194,10 @@ pub(crate) struct BoxLook {
     /// A frame's title chip ends with a go-in mark (NG-81): the level
     /// opens the frame's content from it. Card look only.
     pub chip_open: bool,
+    /// A node carrying a stack (NG-90b, page 05 NG-465): its border in
+    /// this colour, a dashed one of it just outside, and its go-in mark
+    /// in the card's mark colour. Card look only.
+    pub contour: Option<Color32>,
 }
 
 /// What a box's corner pill reads (NG-460).

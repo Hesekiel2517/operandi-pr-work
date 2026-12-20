@@ -1,6 +1,6 @@
 # Node graphs: canvas and drawing
 
-**Draft 29, 2026-12-21** (the mockup's card look for the rig, Mesh Stack level and frames, NG-90b; port names on hover in black pills that never overlap, NG-91, NG-94; a node shows its item's or operation's icon instead of its kind word, NG-90a; the + IN / + OUT buttons follow the flow, keep their screen size and sit on a black pill, NG-115; the toolbar loses the domain default and moves Arrange after Flow, NG-452, NG-452a; an unfolded stack frame shows its item's + buttons, NG-127e; tabs for open pages and stacks, pinned and unpinned tabs, one toolbar for every domain, one panel kind with several windows, links light up under the pointer: NG-450..454; read-only layout saved per user; group C settled: families, type colours, live values, notes, elbows, pinned sides; port links; nodegraph port instances; unused mapped ports get a ✕; hover "+" on compact nodes; array inputs as pills; locked rig wires; connected channels not editable; channel rows are Properties rows; one expanded node at a time; expanded nodes on top with a shadow; pin mark; group frames keep room for port labels; ✕ on unused group ports; minimap move and resize; minimap, Q13 settled; double-click expands a node, Q43 settled; node dims behind its port fan; pill port labels; reference nodes; values centred in their rows; selected nodes expand; port fan; wire arrows; gesture overlays; closing in place; drop feedback; looks for the domain types; groups; targets; channel mapping; orientation, compact nodes, free port sides). Part of the node graph specification. It says how
+**Draft 30, 2026-12-21** (one icon per port type on a dark disc or rounded square, values orange and meshes blue, unwired ports faded, NG-110, NG-111; a node carrying a stack has a double contour, ▸ before its icon, its steps count and a go-in mark, NG-90b; the mockup's card look for the rig, Mesh Stack level and frames, NG-90b; port names on hover in black pills that never overlap, NG-91, NG-94; a node shows its item's or operation's icon instead of its kind word, NG-90a; the + IN / + OUT buttons follow the flow, keep their screen size and sit on a black pill, NG-115; the toolbar loses the domain default and moves Arrange after Flow, NG-452, NG-452a; an unfolded stack frame shows its item's + buttons, NG-127e; tabs for open pages and stacks, pinned and unpinned tabs, one toolbar for every domain, one panel kind with several windows, links light up under the pointer: NG-450..454; read-only layout saved per user; group C settled: families, type colours, live values, notes, elbows, pinned sides; port links; nodegraph port instances; unused mapped ports get a ✕; hover "+" on compact nodes; array inputs as pills; locked rig wires; connected channels not editable; channel rows are Properties rows; one expanded node at a time; expanded nodes on top with a shadow; pin mark; group frames keep room for port labels; ✕ on unused group ports; minimap move and resize; minimap, Q13 settled; double-click expands a node, Q43 settled; node dims behind its port fan; pill port labels; reference nodes; values centred in their rows; selected nodes expand; port fan; wire arrows; gesture overlays; closing in place; drop feedback; looks for the domain types; groups; targets; channel mapping; orientation, compact nodes, free port sides). Part of the node graph specification. It says how
 every node graph is drawn: the panel, levels and pages, nodes, ports,
 wires, stubs and their states. What gestures do comes in the interaction
 page. The words come from `02-glossary-data-model.md`; rules continue its
@@ -292,6 +292,15 @@ sizes are *provisional* and belong to the theme, not to this page.
     least as wide), in orange `#f2a33a`, poking out of the step's top-right
     corner (7 right, 9 up), its place in dark `#1b1c1f` bold 10-point
     text, "–" off the chain. It replaces the old "2 · Bevel" title prefix.
+  - **A node carrying a stack** (folded, page 05 NG-465; Sylvain,
+    2026-12-21, image 2): a **double contour**, a 1.5-unit solid border
+    `#6ea4d6` on the card and a 1.5-unit **dashed** outline of the same
+    blue 3 units outside it. In its header, left to right: the orange
+    **▸** (12 points; a click unfolds the stack), the icon, the name, the
+    number of steps in orange 11-point text at the right ("3 steps",
+    "1 step", "stack" when it has none), then the **go-in mark**: an
+    orange-outlined square with an arrow, which opens the stack in its
+    own tab. The name is cut with "…" before the steps text.
   - **Frame** (open group, NG-127; unfolded stack, page 05 NG-465):
     1-point **dashed** border `#6b6e77`, corners 8, fill
     `rgba(120,190,230,.05)`; no title band is drawn: the title sits in a
@@ -421,34 +430,42 @@ sizes are *provisional* and belong to the theme, not to this page.
 
 ## 4. Ports
 
-- **NG-110** **A port's dot shows its type** by colour *and* shape, so the
-  type reads without relying on colour alone. The colours are
-  **Operandi's own**, written fresh from theme tokens, not borrowed from
-  another node editor (Sylvain, 2026-12-13, Q9); the values below are still
-  placeholders:
+- **NG-110** **A port shows its type by an icon** (Sylvain, 2026-12-21,
+  his icon sheet; replaces the coloured dot shapes of 2026-12-13). Each
+  type has its own icon, drawn on a **dark background** `#1b1c1f`: a
+  **disc** for `number`, `integer` and `boolean`, a **rounded square**
+  (corners 3 of 16) for every other type. **One orange** `#f2a33a` for
+  every value type, **blue** `#5aa8e0` for `mesh` and `selection` (and
+  the line of `curve`). The icon is 14 units square at 100%, centred on
+  the port's place on the node's edge (NG-77, NG-91), and keeps that size
+  in canvas units (it zooms with the page).
 
-  | Type | Shape | Colour (*provisional*, from the theme) |
-  |---|---|---|
-  | `number` | circle | grey |
-  | `integer` | circle | teal |
-  | `boolean` | circle | red-pink |
-  | `vector3` | square | violet |
-  | `color3` | square | yellow |
-  | `matrix` | square with a cross | blue |
-  | `text` | circle | white-grey |
-  | `shader` | diamond | green |
-  | `mesh` | hexagon | light blue |
-  | `selection` | triangle | brown (never the accent, NG-101) |
-  | `falloff` | wedge (a triangle lying on its side) | lavender |
-  | `curve` | rounded bar | mint |
-  | `tool` | hexagon with a dot | sand |
+  | Type | Icon |
+  |---|---|
+  | `number` (float) | an orange dot on a dark disc |
+  | `integer`, `boolean` | an orange square on a dark disc (one icon for both) |
+  | `vector2`, `vector3`, `vector4` | orange braces `{ }` round 2, 3 or 4 orange dots in a column |
+  | `color3` | orange braces round a red, a green and a blue dot |
+  | `color4` | orange braces round red, green, blue and white dots |
+  | `matrix` | orange brackets `[ ]` round a 3 × 3 grid of orange dots |
+  | `text` | "str" in orange bold |
+  | `shader` | a sphere lit orange, fading to dark, with a thin light rim |
+  | `mesh` | a blue cube in outline |
+  | `selection` | the blue cube with its front edges orange |
+  | `falloff` | an orange "<" fading toward its open side |
+  | `curve` | a blue curve between two orange square handles |
+  | `tool` | an orange gear |
+  | a kit's type (NG-21b) | an orange gear with a K, unless the kit brings its own icon |
 
-  Circles are single values, squares composed types (NG-27), the diamond
-  surfaces, and the other shapes the domain types of NG-21a. A wire that
-  carries a whole mesh (`mesh`) is drawn **thicker** than value wires, so
-  the main flow of a stack stands out. A type added by a domain or kit
-  (NG-21b) brings its own shape and colour token. A component row uses its component's type (`pos.x` is a grey
-  circle).
+  Shapes, not colour, tell the types apart (NG-139). A wire takes its
+  type's colour (orange or blue); a wire carrying a whole mesh is drawn
+  **thicker** than value wires, so the main flow of a stack stands out.
+  A component row uses its component's type (`pos.x` shows the float
+  icon). The sheet names the matrix icon "matrix3 or quaternion": the
+  app's `matrix` is a whole transform (position, rotation, scale) and it
+  has no quaternion type, so the icon stands for `matrix`. With the
+  **Dots by direction** setting (NG-157) ports keep plain dots instead,
+  grey for inputs and yellow for outputs.
 - **NG-110a** **Array inputs** (Sylvain, 2026-12-13, NG-31a) are drawn as
   a **pill** instead of a dot: as wide as a normal dot, and as long as it
   needs for its wires, one slot per wire plus one empty slot at the end.
@@ -464,12 +481,18 @@ sizes are *provisional* and belong to the theme, not to this page.
     **reorders** it.
   - Hovering a slot shows its place and source ("[2] ← Camera 1 ·
     pos.x"). An empty array shows a pill of one empty slot.
-- **NG-111** A **connected** port has a filled dot; an **unconnected**
-  port a hollow ring of the same colour and shape. A connected **input**
+- **NG-111** A **connected** port shows its icon at full strength; an
+  **unconnected** one (declared or mapped, no wire) shows the icon's
+  drawing at 40% over its background, which stays opaque so the port
+  reads on any node (Sylvain, 2026-12-21). *Before the icons*: a
+  connected port had a filled dot and an unconnected one a hollow ring
+  of the same colour and shape. A connected **input**
   is drawn **taken** (Sylvain, 2026-12-17): filled in the text colour
   inside an outline of its type's colour, since it can take no other
   wire (NG-182). An input that's driven
-  part by part (NG-29a) shown composed has a **half-filled** dot.
+  part by part (NG-29a) shown composed has a **half-filled** dot. How
+  these two states show on an icon isn't settled yet (*provisional*:
+  full strength, as any connected port; NGL-Q7).
 - **NG-112** A port that **leads to a stub** (NG-52) gets an extra outer
   ring. *(SC-14 does this on the rig today.)*
 - **NG-113** While a wire is being dragged, ports it **can't connect to**
@@ -786,8 +809,8 @@ sizes are *provisional* and belong to the theme, not to this page.
 | NG-92 family tint | Item vs piece fill | Role tint (free orange, mix/layer grey) | Free nodes use the accent colour (breaks NG-101) |
 | NG-95 inline values | None | Yes | Rig needs typed values first (NG-21) |
 | NG-100 states | Selected, lit, broken | Selected, locked, broken, dimmed | Disabled not shown |
-| NG-110 port colour + shape | One orange dot | One port colour | New |
-| NG-111 filled / hollow | No | Faded untargeted inputs | New |
+| NG-110 port icons | One orange dot | One port colour | New (icons, 2026-12-21) |
+| NG-111 full / faded | No | Faded untargeted inputs | New |
 | NG-113 fade incompatible ports while dragging | No | Red wire on mismatch only | New |
 | NG-120 composed switch | No (always split) | No (always whole) | New |
 | NG-131 wire colour by type | Text colour | Orange / grey | New |

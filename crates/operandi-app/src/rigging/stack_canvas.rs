@@ -36,7 +36,6 @@ use crate::node_canvas::model::{
     Badge, BoxId, BoxLook, CanvasBox, CanvasModel, Display, Interaction, Port, PortDrag, PortRef,
     Side, Wire,
 };
-use crate::node_canvas::port_looks::{port_look, wire_colour};
 use crate::node_canvas::view::CanvasView;
 use crate::*;
 use eframe::egui::{Pos2, Rect};
@@ -214,7 +213,7 @@ fn laid_out(g: &StackGraph) -> Vec<Pos2> {
 }
 
 fn port(p: &StackPort, side: Side, row: usize, drag: PortDrag) -> Port {
-    let (colour, shape) = port_look(&p.ty);
+    let (colour, shape) = crate::node_canvas::port_icons::card_look(&p.ty);
     Port {
         name: p.name.clone(),
         side,
@@ -386,7 +385,7 @@ pub(crate) fn stack_model(
                 id,
                 from: PortRef::new(&w.from, &w.from_port, Side::Output),
                 to: PortRef::new(&w.to, &w.to_port, Side::Input),
-                colour: wire_colour(&wire_type(g, w)),
+                colour: crate::node_canvas::port_icons::card_colour(&wire_type(g, w)),
                 ..Wire::default()
             }
         })

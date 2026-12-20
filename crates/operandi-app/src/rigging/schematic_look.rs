@@ -43,6 +43,9 @@ const BANK_LINE: Color32 = Color32::from_rgb(0x3a, 0x3c, 0x42);
 /// The marks: a step's order badge, the unfold mark ▸ and the fold mark
 /// ▾ (mockup `.ord`, `.hd .k`, `.ft`'s ▾: `#f2a33a`).
 pub(crate) const MARK: Color32 = Color32::from_rgb(0xf2, 0xa3, 0x3a);
+/// The double contour of a node carrying a stack (NG-90b; mockup
+/// `.node.stk`).
+pub(crate) const STACK_CONTOUR: Color32 = Color32::from_rgb(0x6e, 0xa4, 0xd6);
 /// The nodes' drop shadow (mockup `.node`: `rgba(0,0,0,.35)`).
 const SHADOW: Color32 = Color32::from_black_alpha(89);
 

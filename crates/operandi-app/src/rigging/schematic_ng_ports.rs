@@ -185,7 +185,7 @@ pub(super) fn add_instances(
             .iter()
             .find(|n| bound && n.key == p.node);
         let colour = source.map_or(ui.visuals().weak_text_color(), |n| {
-            crate::node_canvas::port_looks::wire_colour(&look.port_type(n, &p.channel, true))
+            crate::node_canvas::port_icons::card_colour(&look.port_type(n, &p.channel, true))
         });
         // NG-127c: hovering an instance lights its source too.
         if hovered == Some(p.id)
@@ -717,7 +717,7 @@ impl Operandi {
                             metrics: &Default::default(),
                             vertical: false,
                         };
-                        crate::node_canvas::port_looks::wire_colour(
+                        crate::node_canvas::port_icons::card_colour(
                             &look.port_type(n, &p.channel, true),
                         )
                     });

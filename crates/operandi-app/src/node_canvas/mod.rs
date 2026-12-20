@@ -39,7 +39,7 @@ pub(crate) mod paint_fan;
 pub(crate) mod paint_note;
 #[cfg(test)]
 pub(crate) mod paint_tests;
-pub(crate) mod port_looks;
+pub(crate) mod port_icons;
 #[cfg(test)]
 pub(crate) mod rig_options_tests;
 #[cfg(test)]

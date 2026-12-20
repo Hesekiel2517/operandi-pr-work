@@ -104,7 +104,7 @@ fn ng465_the_mark_opens_the_node_into_a_frame_in_its_place_and_folds_it_back() {
     assert!(texts(&mut rig, &title).is_empty());
     let corner = rig.node_screen(&key).unwrap();
     // The mark reads how many steps the stack has (NG-465).
-    let mark = text(&mut rig, "▸ 1 step");
+    let mark = text(&mut rig, "1 step");
     let before = rig
         .s
         .a
@@ -537,7 +537,7 @@ fn ng465_on_a_page_flowing_down_the_unfolded_stack_runs_down_too() {
     rig.s.a.schematic.set_view(page, pan + vec2(0., 200.), zoom);
     rig.frame(vec![]);
     rig.frame(vec![]);
-    let mark = text(&mut rig, "▸ 1 step");
+    let mark = text(&mut rig, "1 step");
     let lines = click(&mut rig, mark);
     rig.frame(vec![]);
     assert!(unfolded(&rig), "{lines:?} {}", rig.s.a.status);
@@ -618,10 +618,14 @@ fn the_unfold_mark_reads_after_the_name_small_and_in_the_mark_colour() {
     let zoom = rig.s.a.schematic.view(rig.s.a.schematic.page.unwrap()).1;
     let (shapes, _) = rig.frame(vec![]);
     let (title, _) = text_shape(&shapes, &name);
-    let (mark, format) = text_shape(&shapes, "▸ 1 step");
+    let (mark, format) = text_shape(&shapes, "1 step");
     // Mockup `.hd .k`: 10 px, `#f2a33a`, at the header's right, after the
-    // name, never over it (Sylvain's QA, 2026-12-21).
+    // name, never over it (Sylvain's QA, 2026-12-21); ▸ leads the header,
+    // before the icon and the name (image 2).
     assert!(title.right() < mark.left(), "{title:?} {mark:?}");
+    let (lead, lead_format) = text_shape(&shapes, "▸");
+    assert!(lead.right() < title.left(), "{lead:?} {title:?}");
+    assert_eq!(lead_format.color, super::schematic_look::MARK);
     assert!((title.center().y - mark.center().y).abs() < 4.);
     assert!((format.font_id.size - 10. * zoom).abs() < 0.01);
     assert_eq!(format.color, super::schematic_look::MARK);
@@ -639,7 +643,7 @@ fn a_cut_title_still_stops_before_the_mark_in_either_flow() {
             opens: true,
             display,
             look: BoxLook {
-                end_room: mark_room("▸ 12 steps"),
+                end_room: mark_room("12 steps"),
                 ..BoxLook::default()
             },
             ..CanvasBox::default()
@@ -647,7 +651,7 @@ fn a_cut_title_still_stops_before_the_mark_in_either_flow() {
         for zoom in [0.5, 1., 2.] {
             let r = eframe::egui::Rect::from_min_size(Pos2::ZERO, vec2(w, 28.) * zoom);
             let (_, end) = title_span(&b, header_rect(&b, r, zoom), zoom);
-            let mark = mark_rect(&b, r, zoom, "▸ 12 steps");
+            let mark = mark_rect(&b, r, zoom, "12 steps");
             assert!(
                 end < mark.left(),
                 "{display:?} at {zoom}: {end} vs {mark:?}"

@@ -11,7 +11,6 @@
 use super::stack_frame_flow::FrameFlow;
 use crate::node_canvas::dots::Orientation;
 use crate::node_canvas::model::DotShape;
-use crate::node_canvas::port_looks::port_look;
 use crate::*;
 use operandi_core::nodes::graph_model::{Direction, PortType};
 use operandi_core::rig_schematic::Node;
@@ -105,9 +104,9 @@ impl NodeLook<'_> {
         }
     }
 
-    /// A port's dot colour and shape.
+    /// A port's colour and icon (the card look, NG-110).
     pub fn port_dot(&self, n: &Node, port: &str, output: bool) -> (Color32, DotShape) {
-        port_look(&self.port_type(n, port, output))
+        crate::node_canvas::port_icons::card_look(&self.port_type(n, port, output))
     }
 
     /// The node's family strip (NG-92): items, constraints, links and

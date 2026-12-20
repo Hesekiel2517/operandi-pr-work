@@ -192,11 +192,14 @@ second view of that stack.
   keeping its inputs and outputs). On a rig page, a mesh with a Mesh
   Stack is a node carrying its stack: its header shows ▸ and the number
   of steps (▸ 3 steps, or ▸ stack when it has none). In the card look
-  (page 03, NG-90b; Sylvain, 2026-12-21, mockup style) the mark is
-  10-point orange `#f2a33a` text at the header's right, after the name
-  and before the go-in mark; the name is cut with "…" before it, and in a
-  left-to-right flow the folded node widens so its icon, whole name and
-  mark fit side by side. Its stripe is the linked mesh's blue.
+  (page 03, NG-90b; Sylvain, 2026-12-21, mockup style, then image 2 the
+  same day) the node has a **double contour** (a solid blue border and a
+  dashed one just outside it), the orange **▸ before its icon**, the
+  number of steps in orange at its header's right ("3 steps") and the
+  go-in mark after it, which opens the stack in its tab; the name is cut
+  with "…" before the steps text, and in a left-to-right flow the folded
+  node widens so ▸, icon, whole name, steps and go-in mark fit side by
+  side. Its stripe is the linked mesh's blue.
   - **Ports are the app's.** An item node shows only the channels its
     wires use, as today (inputs: the channels something writes; outputs:
     the channels something reads; NG-17), plus the ones mapped. A plain

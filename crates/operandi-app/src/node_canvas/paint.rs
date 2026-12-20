@@ -4,6 +4,7 @@
 use super::dots::{Dot, Edge};
 use super::geometry::ScreenGeometry;
 use super::model::{CanvasBox, Display, DotShape, PortRef, Side};
+use super::port_icons::{ICON_SIDE, PortGlyph, paint_port_icon};
 use super::style::{
     CanvasStyle, HeaderCorners, PaintStyle, StubColour, StubRing, StubStyle, TitleAt,
 };
@@ -408,7 +409,13 @@ fn paint_card_box(
     }
     if b.opens {
         let mark = super::geometry::go_in_mark(r, b.header_h * zoom);
-        paint_go_in(painter, mark, b.look.text);
+        // A node carrying a stack has its go-in mark in orange (NG-90b).
+        let colour = if b.look.contour.is_some() {
+            card.mark
+        } else {
+            b.look.text
+        };
+        paint_go_in(painter, mark, colour);
     }
     if b.look.pinned {
         paint_pin_outline(painter, r, zoom, b.look.text);
@@ -533,6 +540,13 @@ fn paint_compact_dots(
         // An input takes one wire (Sylvain, 2026-12-17): once it has one
         // it shows as taken, filled in the text colour inside its type's
         // outline.
+        if let DotShape::Icon(g) = port.shape {
+            paint_icon_dot(painter, dot.pos, zoom, p, g, !dot.wired);
+            if let Some(value) = port.value.as_deref().filter(|_| dot.wired && !dot.fan) {
+                paint_value(painter, dot, radius, zoom, value, fade(b.look.text));
+            }
+            continue;
+        }
         let taken = dot.wired && dot.port.side == Side::Input;
         let fill = if taken { b.look.text } else { port.colour };
         paint_dot(painter, dot.pos, radius, port.shape, fade(fill), dot.wired);
@@ -576,11 +590,25 @@ fn paint_value(painter: &Painter, dot: &Dot, radius: f32, zoom: f32, value: &str
     painter.text(at, align, value, FontId::proportional(size), colour);
 }
 
+/// A port's type icon (NG-110) at `at`: 14 page units square, never
+/// smaller than a dot; `free` (no wire) draws it faded (NG-111).
+fn paint_icon_dot(
+    painter: &Painter,
+    at: Pos2,
+    zoom: f32,
+    p: &PaintStyle,
+    g: PortGlyph,
+    free: bool,
+) {
+    let side = (ICON_SIDE * zoom).max(2. * p.port_min);
+    paint_port_icon(painter, at, side, g, free);
+}
+
 /// Outline width of a hollow (unconnected) dot, in points (NG-111).
 const HOLLOW_STROKE: f32 = 1.5;
 
-/// One port dot in its type's shape (NG-110): filled when wired, a
-/// hollow outline of the same shape when not (NG-111).
+/// One port dot (NG-110): a type's icon, or a plain dot filled when wired
+/// and a hollow ring when not (NG-111).
 pub(crate) fn paint_dot(
     painter: &Painter,
     at: Pos2,
@@ -589,54 +617,14 @@ pub(crate) fn paint_dot(
     colour: Color32,
     filled: bool,
 ) {
-    use eframe::egui::Shape;
-    let (fill, stroke) = if filled {
-        (colour, Stroke::NONE)
-    } else {
-        (Color32::TRANSPARENT, Stroke::new(HOLLOW_STROKE, colour))
-    };
-    let poly = |pts: Vec<Pos2>| {
-        if filled {
-            Shape::convex_polygon(pts, fill, stroke)
-        } else {
-            Shape::closed_line(pts, stroke)
-        }
-    };
-    let ring = |n: usize, turn: f32| -> Vec<Pos2> {
-        (0..n)
-            .map(|k| {
-                let a = turn + k as f32 * std::f32::consts::TAU / n as f32;
-                at + vec2(a.cos(), a.sin()) * radius
-            })
-            .collect()
-    };
-    let square = Rect::from_center_size(at, vec2(radius, radius) * 1.8);
     match shape {
+        DotShape::Circle if filled => {
+            painter.circle_filled(at, radius, colour);
+        }
         DotShape::Circle => {
-            if filled {
-                painter.circle_filled(at, radius, fill);
-            } else {
-                painter.circle_stroke(at, radius, stroke);
-            }
+            painter.circle_stroke(at, radius, Stroke::new(HOLLOW_STROKE, colour));
         }
-        DotShape::Square | DotShape::SquareCross => {
-            painter.rect(square, 1., fill, stroke, StrokeKind::Middle);
-            if shape == DotShape::SquareCross {
-                let cross = Stroke::new(1_f32, if filled { Color32::BLACK } else { colour });
-                let inner = square.shrink(radius * 0.35);
-                painter.line_segment([inner.left_top(), inner.right_bottom()], cross);
-                painter.line_segment([inner.right_top(), inner.left_bottom()], cross);
-            }
-        }
-        DotShape::Diamond => {
-            painter.add(poly(ring(4, 0.)));
-        }
-        DotShape::Hexagon => {
-            painter.add(poly(ring(6, 0.)));
-        }
-        DotShape::Triangle => {
-            painter.add(poly(ring(3, -std::f32::consts::FRAC_PI_2)));
-        }
+        DotShape::Icon(g) => paint_port_icon(painter, at, 2. * radius, g, !filled),
     }
 }
 
@@ -710,13 +698,18 @@ fn paint_ports(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canv
             painter.circle_stroke(at, radius + extra, Stroke::new(STUB_WIDTH, colour));
         }
         let wired = geo.port_dot(&r).is_some_and(|d| d.wired);
+        if let DotShape::Icon(g) = port.shape {
+            paint_icon_dot(painter, at, zoom, p, g, !wired);
+        }
         let filled = !p.hollow_unwired || wired;
         // A wired input is drawn taken, as on compact boxes.
         let taken = wired && port.side == Side::Input;
         let fill = if taken { b.look.text } else { port.colour };
-        paint_dot(painter, at, radius, port.shape, fill, filled);
-        if taken {
-            paint_dot(painter, at, radius, port.shape, port.colour, false);
+        if !matches!(port.shape, DotShape::Icon(_)) {
+            paint_dot(painter, at, radius, port.shape, fill, filled);
+            if taken {
+                paint_dot(painter, at, radius, port.shape, port.colour, false);
+            }
         }
         // A frame's names sit in its banks (paint_banks).
         let (Some(label), Some(size), false) =

@@ -28,7 +28,6 @@ use crate::node_canvas::model::{
     Banks, BoxId, BoxLook, CanvasBox, CanvasModel, Display, Port, PortRef, Side, Wire,
 };
 use crate::node_canvas::paint_chip::{CHIP_ROOM, ChipPart, chip_part_rect};
-use crate::node_canvas::port_looks::{port_look, wire_colour};
 use crate::node_canvas::view::Transform;
 use crate::*;
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
@@ -192,10 +191,11 @@ pub(super) fn mark_text(b: &CanvasBox, steps: &BTreeMap<String, usize>) -> Strin
     if is_frame(b) {
         return FOLD_MARK.into();
     }
+    // ▸ itself leads the header, before the icon (NG-90b).
     match steps.get(&b.id.0).copied().unwrap_or(0) {
-        0 => "▸ stack".into(),
-        1 => "▸ 1 step".into(),
-        n => format!("▸ {n} steps"),
+        0 => "stack".into(),
+        1 => "1 step".into(),
+        n => format!("{n} steps"),
     }
 }
 
@@ -282,9 +282,13 @@ pub(super) fn on_mark(
         return None;
     }
     let r = t.rect_to_screen(b.page_rect());
-    mark_rect(b, r, t.zoom, &mark_text(b, steps))
-        .contains(at)
-        .then(|| b.id.0.clone())
+    // The steps text and the ▸ before the icon both unfold it.
+    let header = crate::node_canvas::paint_card::header_rect(b, r, t.zoom);
+    let lead = !is_frame(b)
+        && crate::node_canvas::paint_card::node_lead_rect(header, t.zoom)
+            .expand(2.)
+            .contains(at);
+    (lead || mark_rect(b, r, t.zoom, &mark_text(b, steps)).contains(at)).then(|| b.id.0.clone())
 }
 
 /// The item whose frame's go-in mark (in its title chip) is at screen
@@ -303,7 +307,7 @@ pub(super) fn on_open(built: &RigModel, node: &BoxId, t: Transform, at: Pos2) ->
 
 /// A mesh port, in a mesh's colour and shape.
 fn mesh_port(name: &str, side: Side, y: f32, label: Option<&str>) -> Port {
-    let (colour, shape) = port_look(&PortType::Mesh);
+    let (colour, shape) = crate::node_canvas::port_icons::card_look(&PortType::Mesh);
     Port {
         shape,
         name: name.into(),
@@ -538,7 +542,7 @@ fn inner_model(
         })
         .collect();
     let frame = stack_level::item_key(item);
-    let colour = wire_colour(&PortType::Mesh);
+    let colour = crate::node_canvas::port_icons::card_colour(&PortType::Mesh);
     for (step, field) in mesh_fields(g) {
         wires.push(Wire {
             id: inner_key(item, &format!("bank/{step}.{field}")),
@@ -602,6 +606,10 @@ impl Operandi {
             let folded = !open.contains(&b.id.0);
             if folded && stacks.iter().any(|(i, _)| item_of(&b.id.0) == Some(*i)) {
                 let text = mark_text(b, &self.schematic.steps);
+                // A node carrying a stack (NG-90b, Sylvain's image 2):
+                // ▸ before its icon and the double blue contour.
+                b.look.lead = Some('▸');
+                b.look.contour = Some(super::schematic_look::STACK_CONTOUR);
                 fold_mark_room(ui, b, &text, vertical, title_size);
             }
         }
@@ -738,7 +746,7 @@ fn stack_mesh_ports(item: u64, g: &StackGraph, built: &mut RigModel) {
         }
         add_node_port(b, MESH_OUT, Side::Output, stack_level::MESH);
     }
-    let colour = wire_colour(&PortType::Mesh);
+    let colour = crate::node_canvas::port_icons::card_colour(&PortType::Mesh);
     for (linked, step, field) in mesh_links(g) {
         let from = stack_level::item_key(linked);
         let Some(b) = built.model.boxes.iter_mut().find(|b| shown(b, &from)) else {
