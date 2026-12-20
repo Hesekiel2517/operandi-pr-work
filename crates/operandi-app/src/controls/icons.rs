@@ -320,6 +320,8 @@ pub enum Icon {
     ImageFlatten,
     /// Window zones' content strip: the Images panel (#1743).
     ImagesPanel,
+    /// Window zones' content strip: the Preset Browser.
+    PresetBrowserPanel,
     LayoutPaint,
     // Duplicate tab path tools (batch 20, Jason approved 2026-11-17).
     CurveExtrudePath,
@@ -789,10 +791,18 @@ pub enum Icon {
     HaulMouseRight,
     /// Mode bar: Center selection mode (nested with Pivot).
     CenterMode,
+    DropAction,
+    MeshConstraint,
+    ModeMaterial,
+    ModePart,
     /// Mode bar: Pivot selection mode (nested with Center).
     PivotMode,
+    RenderPreview,
+    SelectItem,
     /// Colour picker: the eyedropper button.
     Eyedropper,
+    /// Preset browser subfolder tile.
+    PresetBrowserFolder,
     /// Preset browser footer: the Folder Tiles layout toggle.
     PresetBrowserFolderTiles,
     /// Preset browser Folders layout: the "(parent)" tile's folder.
@@ -1247,6 +1257,7 @@ icon_files! {
     Guides => "guides",
     TimelineClock => "timeline-clock",
     ImagesPanel => "images-panel",
+    PresetBrowserPanel => "preset-browser-panel",
     FirstFrame => "first-frame",
     LastFrame => "last-frame",
     PreviousFrame => "previous-frame",
@@ -1615,8 +1626,15 @@ icon_files! {
     HaulMouseMiddle => "haul-mouse-middle",
     HaulMouseRight => "haul-mouse-right",
     CenterMode => "center-mode",
+    DropAction => "drop-action",
+    MeshConstraint => "mesh-constraint",
+    ModeMaterial => "mode-material",
+    ModePart => "mode-part",
     PivotMode => "pivot-mode",
+    RenderPreview => "render-preview",
+    SelectItem => "select-item",
     Eyedropper => "eyedropper",
+    PresetBrowserFolder => "preset-browser-folder",
     PresetBrowserFolderTiles => "preset-browser-folder-tiles",
     PresetBrowserParentFolder => "preset-browser-parent-folder",
 }
@@ -1789,6 +1807,70 @@ pub fn image(ui: &Ui, icon: Icon, size: f32) -> Option<Image<'static>> {
     texture(ui, icon, pixels).map(|t| Image::new((t.id(), vec2(size, size))))
 }
 
+/// Mode bar labels only. Other controls keep the platform standard.
+pub(crate) const MODE_BAR_LABEL_SIZE: f32 = 11.;
+
+/// UIC-22, UIC-23. Match the component buttons on the 22-point mode bar.
+/// Button::image_and_text would shrink the image to the font height.
+/// Use explicit atoms and remove the default vertical padding instead.
+pub(crate) fn mode_bar_button(
+    ui: &Ui,
+    icon: Icon,
+    label: impl Into<WidgetText>,
+) -> Button<'static> {
+    // Size every span together so Render keeps its dimmer shortcut.
+    let mut job = label
+        .into()
+        .into_layout_job(ui.style(), FontSelection::Default, Align::Center);
+    for span in &mut std::sync::Arc::make_mut(&mut job).sections {
+        span.format.font_id.size = MODE_BAR_LABEL_SIZE;
+    }
+    let label = WidgetText::LayoutJob(job);
+    let button = match image(ui, icon, 20.) {
+        Some(image) if label.text().is_empty() => Button::new(image),
+        Some(image) => Button::new((image, label)),
+        None => Button::new(label),
+    };
+    button.small().min_size(vec2(0., 22.))
+}
+
+/// UIC-330: a mode bar button whose text changes with its state. It is
+/// always as wide as the longest of `labels` (and `label`), with the icon
+/// at the left and the text centred in the rest, so the button and the
+/// parts after it never move when the text changes.
+pub(crate) fn steady_mode_bar_button(
+    ui: &Ui,
+    icon: Icon,
+    label: &str,
+    labels: &[&str],
+) -> Button<'static> {
+    let mut font = FontSelection::Default.resolve(ui.style());
+    font.size = MODE_BAR_LABEL_SIZE;
+    let widest = labels
+        .iter()
+        .chain([&label])
+        .map(|text| {
+            ui.fonts_mut(|f| {
+                f.layout_no_wrap((*text).to_owned(), font.clone(), Color32::WHITE)
+                    .size()
+                    .x
+            })
+        })
+        .fold(0., f32::max);
+    let text = RichText::new(label).size(MODE_BAR_LABEL_SIZE);
+    let Some(image) = image(ui, icon, 20.) else {
+        return mode_bar_button(ui, icon, label);
+    };
+    // Image, gap, text and the two growing spacers either side of the text:
+    // three gaps between four atoms (the spacers are zero wide at rest).
+    let gap = ui.spacing().icon_spacing;
+    let padding = ui.spacing().button_padding.x;
+    let width = 2. * padding + 20. + 3. * gap + widest;
+    Button::new((image, Atom::grow(), text, Atom::grow()))
+        .small()
+        .min_size(vec2(width.ceil(), 22.))
+}
+
 /// Keep the toolkit's button/menu/focus/disabled behavior and original art colors.
 /// 16 logical pixels fits the existing compact 22-pixel context toolbar row.
 pub fn button(ui: &Ui, icon: Icon, label: &str) -> Button<'static> {
@@ -1818,6 +1900,63 @@ pub fn disclosure(ui: &Ui, rect: Rect, openness: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mode_bar_keeps_twenty_point_icons_inside_the_existing_row() {
+        let ctx = Context::default();
+        crate::theme::install(&ctx);
+        let out = ctx.run(RawInput::default(), |ctx| {
+            CentralPanel::default().show(ctx, |ui| {
+                for (icon, label) in [(Icon::Falloff, "Falloff"), (Icon::TimelineClock, "")] {
+                    let response = ui.add(mode_bar_button(ui, icon, label));
+                    assert_eq!(response.rect.height(), 22.);
+                }
+            });
+        });
+        // Check the image rectangle before tessellation adds its antialias fringe.
+        let sizes: Vec<_> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Rect(rect) if rect.brush.is_some() => Some(rect.rect.size()),
+                _ => None,
+            })
+            .collect();
+        assert!(out.shapes.iter().any(|s| matches!(&s.shape, Shape::Text(t)
+            if t.galley.text() == "Falloff" && t.galley.job.sections[0].format.font_id.size == 11.)));
+        assert_eq!(sizes, [vec2(20., 20.); 2]);
+    }
+
+    /// UIC-330: a steady mode bar button is as wide whatever text it shows,
+    /// and only a little wider than its plain version with its longest text.
+    #[test]
+    fn steady_mode_bar_buttons_keep_one_width() {
+        let ctx = Context::default();
+        crate::theme::install(&ctx);
+        let labels = ["Falloff", "Map", "Curvature"];
+        let _ = ctx.run(RawInput::default(), |ctx| {
+            CentralPanel::default().show(ctx, |ui| {
+                let widths: Vec<f32> = labels
+                    .iter()
+                    .map(|label| {
+                        let button = steady_mode_bar_button(ui, Icon::Falloff, label, &labels);
+                        ui.add(button).rect.width()
+                    })
+                    .collect();
+                assert!(widths.iter().all(|w| *w == widths[0]), "{widths:?}");
+                let plain = ui.add(mode_bar_button(ui, Icon::Falloff, "Curvature"));
+                assert!(
+                    widths[0] >= plain.rect.width(),
+                    "{widths:?} {}",
+                    plain.rect.width()
+                );
+                // The two centring spacers cost one icon gap each, and the
+                // width is rounded up.
+                let spare = 2. * ui.spacing().icon_spacing + 1.;
+                assert!(widths[0] <= plain.rect.width() + spare, "{widths:?}");
+            });
+        });
+    }
 
     /// A screen showing many icons (a big scene's Items list, the toolbox
     /// and the timeline) loads each icon once, then repaints without

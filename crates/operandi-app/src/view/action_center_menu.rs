@@ -8,6 +8,27 @@ use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::{ActionCenterMenuRow as MenuRow, AxisRule, CentreRule, NamedMode, ViewAnswers};
 
+/// The Action Center button's text with (none) in force.
+pub(crate) const AC_BUTTON_OFF: &str = "Action Center";
+
+/// The button's one word for a centre: its list name, but "Border" for
+/// Selection Border (so Selection Center Auto Axis reads "Selection", and
+/// every Item mode reads "Pivot", its centre).
+pub(crate) fn centre_word(rule: CentreRule) -> &'static str {
+    match rule {
+        CentreRule::Border => "Border",
+        rule => rule.name(),
+    }
+}
+
+/// Every text the Action Center button can show, for its fixed width
+/// (UIC-330).
+pub(crate) fn action_center_words() -> Vec<&'static str> {
+    let mut words: Vec<_> = CentreRule::LIST.into_iter().map(centre_word).collect();
+    words.extend([AC_BUTTON_OFF, "Part"]);
+    words
+}
+
 /// One choice of Action Center.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Pick {
@@ -228,14 +249,18 @@ impl Operandi {
         }
     }
 
-    /// The toolbar button's text: the centre in use, plus its axis when
-    /// that isn't the centre's own ("Action Center: Pivot · Parent Axis"),
-    /// so the pair reads without opening the menu. Plain "Action Center"
-    /// for (none) (N31).
-    pub(crate) fn action_center_label(&self) -> String {
-        match self.editor.action_context.toolbar_label() {
-            Some(label) => format!("Action Center: {label}"),
-            None => "Action Center".to_owned(),
+    /// The toolbar button's text: one word for the centre in use (Jason,
+    /// 2026-12-20, replacing N31's "Action Center: Pivot · Parent Axis").
+    /// Plain "Action Center" for (none). The menu keeps the full names.
+    pub(crate) fn action_center_label(&self) -> &'static str {
+        let context = self.editor.action_context;
+        if context == ActionContext::default() {
+            return AC_BUTTON_OFF;
+        }
+        match context.centre_rule() {
+            Some(rule) => centre_word(rule),
+            // Part, which the rule sheet doesn't have.
+            None => context.center.label(),
         }
     }
 

@@ -60,6 +60,11 @@ pub const PARAMETER_AMOUNTS: &[&str] = &[
     "smart_inset.offset",
     "smooth.strength",
     "symmetry_fix.threshold",
+    "twist_bevel.bend",
+    "twist_bevel.bend_direction",
+    "twist_bevel.inset",
+    "twist_bevel.rotation",
+    "twist_bevel.shift",
 ];
 
 /// The tool preset keys that hold an amount: key name, the tools that start
@@ -113,6 +118,11 @@ impl Parameters {
         p.uv_unwrap_applied = rest.uv_unwrap_applied;
         // Pins hold one mesh's points; Save Constraints keeps them apart.
         p.uv_relax.pins.clear();
+        // #1779 (UVB-P01, UIC-77): a placed Box Transform pivot belongs to
+        // this selection. The next session starts at its own box centre.
+        if tool == Tool::UvBoxTransform {
+            p.uv_box.pivot = None;
+        }
         p.absolute_handles = rest.absolute_handles;
         p.slice = p.slice.options_only();
         p.duplicate = Box::new(p.duplicate.options_only());

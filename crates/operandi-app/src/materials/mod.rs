@@ -13,6 +13,8 @@ pub(crate) mod layer_tags_ui;
 pub(crate) mod material_editing_tests;
 pub(crate) mod material_layout;
 pub(crate) mod material_rename_dialog;
+#[cfg(test)]
+pub(crate) mod multi_layer_edit_tests;
 pub(crate) mod polygon_material_dialog;
 #[cfg(test)]
 pub(crate) mod polygon_material_tests;

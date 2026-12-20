@@ -293,6 +293,9 @@ such kit that is on, this section has a **<name> Folder** row (**Arnold
 Folder**) showing where Operandi found it, with:
 
 - **Choose...**: pick the folder yourself (the one with `bin` in it).
+  The folder panel shows folders only, not files. Picking the folder the
+  library sits in (`bin` or `lib`) works too: Operandi uses the folder
+  above it.
 - **Automatic**: forget your choice and look in the usual install places
   again.
 - A note with the version found, or what's wrong ("wasn't found", "has

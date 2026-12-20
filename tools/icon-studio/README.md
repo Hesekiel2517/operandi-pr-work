@@ -321,6 +321,10 @@ has 46 dedicated scenes, including 11 based on Items artwork. Duplicate,
 Instance and Snaps and Precision keep their shared icons. Other forms and
 the timeline keep their existing art.
 
+Controls reusing Animate artwork under another name use `satin-wires` in
+`satin-studios.txt`. Keep a copy of the masks under the new name in `wires/`
+so the render script can apply them with `--no-outline --wires`.
+
 The satin studio applies the masks in `wires/animate-*/` automatically.
 They add charcoal inside the silhouette and along visible seams. At 32 px
 the seams are 0.85 px wide and inside borders are 0.5 px. The cube and
@@ -398,16 +402,25 @@ Keep the smaller scenes under `icons/16/` for the 16 px margin.
 Run `scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/brush-*.opscene`
 to rebuild this set.
 
+### Mode bar
+
+Use the satin-charcoal group for mode bar artwork (UIC-22, UIC-23).
+At 32 px, allow about 28 px for the subject and 0.85 px on each side for
+the studio outline. Check the buttons at 20 px and the
+dropdown entries at 16 px on normal and active buttons. The four component
+modes share a silver cube. Ivory marks a point, an edge or a face. Items
+shows the whole cube. Keep mode-material and mode-part separate from the
+Polygon toolbox tags, and render-preview and mesh-constraint separate
+from the Create primitives.
+
 ### Selection toggles
 
-`selection.opscene` uses the studio camera and lighting with blue-grey Clay,
-orange Selected highlights and cyan Action arrows. Accent marks the pointer,
-lasso and path endpoint.
-Each scene supplies its own Ink contours on both themes (UIC-22, UIC-23).
-Select Through uses the X1 wire cube Jason picked (2026-12-20) with a
-Selected rear vertex. Fine strips of Clay let the background show through
-the faces without changing the shared materials. The X2/X3 and speed-line
-studies were dropped; they are in Codex's `select-through-icon` branch.
+The four mode bar switches use the satin silver studio. Clay forms the
+main silhouette and Selected marks the point, partial face, path endpoints
+or Auto Select sparkle. Use the satin-charcoal group for a thin outline
+on bright active buttons. Keep the holes open and check the 16 px renders.
+The same artwork sits on both themes and the button fill shows the
+active state (UIC-22, UIC-23).
 
 ```sh
 scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/{select-through,lasso-partial,shortest-path-mode,auto-select}.opscene
@@ -415,10 +428,16 @@ scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/{select-
 
 ## Preset browser
 
-`preset-browser-folder-tiles` (the footer's Folder Tiles toggle) and
-`preset-browser-parent-folder` (the "(parent)" tile) use the satin studio
-with no automatic outline. Each piece sits on a slightly larger Ink
-backing for a charcoal border. The folders keep `tree-folder`'s Selected
-colour so "(parent)" matches the other folder tiles; the up arrow is
-silver (Clay). The scenes come from `studio/preset_browser.rs`
-(`operandi-icon-studio sample <slug> <out.opscene>`).
+The Folder Tiles layout uses `preset-browser-folder` and
+`preset-browser-parent-folder`. Both share a blue tab, silver paper
+and an ice blue pocket. The parent tile adds an Ink up arrow. Keep
+the tree icon and the footer toggle (`preset-browser-folder-tiles`)
+separate. All three browser scenes come from `studio/preset_browser.rs`
+and use the satin studio without automatic outlines (UIC-22, UIC-23).
+
+```sh
+for slug in preset-browser-folder preset-browser-parent-folder; do
+    target/qa/operandi-icon-studio sample "$slug" "tools/icon-studio/icons/$slug.opscene"
+done
+scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/{preset-browser-folder,preset-browser-parent-folder}.opscene
+```

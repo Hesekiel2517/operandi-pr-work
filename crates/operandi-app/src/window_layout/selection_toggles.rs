@@ -56,7 +56,7 @@ impl Operandi {
         let why = state.unavailable.clone();
         let response = ui
             .gated_ui(why.as_deref(), |ui| {
-                ui.add(icons::button(ui, toggle.icon, "").selected(state.on))
+                ui.add(icons::mode_bar_button(ui, toggle.icon, "").selected(state.on))
             })
             .inner;
         #[cfg(test)]
