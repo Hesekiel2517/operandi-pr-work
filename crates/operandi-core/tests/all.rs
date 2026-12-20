@@ -1411,6 +1411,8 @@ mod vertex_map_tools;
 mod vertex_merge;
 #[path = "vertex_normals.rs"]
 mod vertex_normals;
+#[path = "vertex_remove_cases.rs"]
+mod vertex_remove_cases;
 #[path = "vertex_tool_options.rs"]
 mod vertex_tool_options;
 #[path = "vertex_tool_options_clean_spec.rs"]
@@ -1499,5 +1501,3 @@ fn test_files_are_listed_in_sorted_order() {
         );
     }
 }
-#[path = "vertex_remove_cases.rs"]
-mod vertex_remove_cases;
