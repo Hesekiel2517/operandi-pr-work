@@ -158,6 +158,7 @@ fn graph_box(g: &StoredGraph, i: usize, n: &GraphNode, at: Pos2, selected: bool)
             text: theme::text(),
             locked: false,
             pinned: false,
+            ..BoxLook::default()
         },
         selected,
         movable: false,

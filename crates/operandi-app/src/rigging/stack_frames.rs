@@ -45,13 +45,17 @@ const INNER: &str = "stk:";
 /// between two columns, across it the safe zone, in page units.
 pub(super) const PAD_ALONG: f32 = 64.;
 pub(super) const PAD_ACROSS: f32 = 24.;
-/// How strongly the frame's fill and title band show (as group frames).
-const FRAME_FILL: f32 = 0.35;
-/// The ▸ / ▾ mark's text size, in points at 100%.
-const MARK_SIZE: f32 = 14.;
+/// The ▸ mark's text size, in points at 100% (mockup `.hd .k`: 10 px,
+/// orange, after the name).
+const MARK_SIZE: f32 = 10.;
 /// An average character's width in the mark's text, as a share of its
-/// size.
+/// size (generous, so the title never runs under the mark).
 const MARK_CHAR: f32 = 0.55;
+/// The gap kept between the title and the mark, in page units (mockup
+/// `.hd`: `gap: 6px`).
+const MARK_GAP: f32 = 6.;
+/// The fold mark before a frame's icon in its title chip (mockup `.ft`).
+const FOLD_MARK: char = '▾';
 /// A mesh node's `mesh` output port, and the prefix of its field inputs
 /// (`in:<step>.<field>`), named as group frames name their bank ports.
 pub(super) const MESH_OUT: &str = "out:mesh";
@@ -168,9 +172,9 @@ fn is_frame(b: &CanvasBox) -> bool {
 
 /// The mark's text: `▸ 3 steps` on a folded mesh node (NG-465), `▾` on
 /// a frame.
-fn mark_text(b: &CanvasBox, steps: &BTreeMap<String, usize>) -> String {
+pub(super) fn mark_text(b: &CanvasBox, steps: &BTreeMap<String, usize>) -> String {
     if is_frame(b) {
-        return "▾".into();
+        return FOLD_MARK.into();
     }
     match steps.get(&b.id.0).copied().unwrap_or(0) {
         0 => "▸ stack".into(),
@@ -179,12 +183,27 @@ fn mark_text(b: &CanvasBox, steps: &BTreeMap<String, usize>) -> String {
     }
 }
 
-/// The ▸ / ▾ mark on a mesh node's header or a frame's title band (screen
-/// rect `r`): ending left of its go-in mark, as wide as `text` reads.
-fn mark_rect(b: &CanvasBox, r: Rect, zoom: f32, text: &str) -> Rect {
+/// The ▸ mark's width at 100%, in page units, as `text` reads.
+fn mark_width(text: &str) -> f32 {
+    text.chars().count() as f32 * MARK_SIZE * MARK_CHAR
+}
+
+/// The room a folded node keeps for its ▸ mark at its header's right
+/// end (`BoxLook::end_room`), in page units: the title stops before it.
+pub(super) fn mark_room(text: &str) -> f32 {
+    mark_width(text) + MARK_GAP
+}
+
+/// The ▸ mark on a mesh node's header (screen rect `r`), ending left of
+/// its go-in mark, as wide as `text` reads; a frame's ▾ is the lead of
+/// its title chip, drawn by the canvas.
+pub(super) fn mark_rect(b: &CanvasBox, r: Rect, zoom: f32, text: &str) -> Rect {
+    if is_frame(b) {
+        return crate::node_canvas::paint_card::chip_lead_rect(r, zoom);
+    }
     let header = (b.header_h * zoom).min(r.height());
     let go_in = crate::node_canvas::geometry::go_in_mark(r, header);
-    let w = (text.chars().count() as f32 * MARK_SIZE * MARK_CHAR * zoom).max(header * 0.8);
+    let w = (mark_width(text) * zoom).max(header * 0.8);
     let right = go_in.left() - header * 0.2;
     let mid = go_in.center().y;
     Rect::from_min_max(
@@ -193,13 +212,15 @@ fn mark_rect(b: &CanvasBox, r: Rect, zoom: f32, text: &str) -> Rect {
     )
 }
 
-/// Draws `▸ 3 steps` on a mesh node that can unfold, ▾ on a frame.
+/// Draws `▸ 3 steps` on a mesh node that can unfold, small and orange at
+/// its header's right (mockup `.hd .k`). A frame's ▾ is drawn
+/// by the canvas in its title chip (`BoxLook::lead`).
 pub(super) fn paint_mark(
     f: &crate::node_canvas::canvas::BoxFrame,
     steps: &BTreeMap<String, usize>,
 ) {
     let b = f.canvas_box;
-    if !b.opens || item_of(&b.id.0).is_none() {
+    if !b.opens || item_of(&b.id.0).is_none() || is_frame(b) {
         return;
     }
     let zoom = f.transform.zoom;
@@ -209,8 +230,27 @@ pub(super) fn paint_mark(
         egui::Align2::RIGHT_CENTER,
         text,
         egui::FontId::proportional(MARK_SIZE * zoom),
-        b.look.text,
+        super::schematic_look::MARK,
     );
+}
+
+/// Gives folded mesh node `b` room for its ▸ mark: its title stops
+/// before the mark, and in a left-to-right flow the node widens to hold
+/// its icon, whole title and mark side by side (Sylvain's QA, 2026-12-21:
+/// the mark ran over the name). In a downward flow the node is already
+/// wide; a long name is cut with "…" before the mark.
+fn fold_mark_room(ui: &Ui, b: &mut CanvasBox, text: &str, vertical: bool, title_size: f32) {
+    b.look.end_room = mark_room(text);
+    if vertical {
+        return;
+    }
+    let font = egui::FontId::proportional(title_size);
+    let title_w = ui
+        .ctx()
+        .fonts_mut(|f| f.layout_no_wrap(b.title.clone(), font, egui::Color32::WHITE))
+        .size()
+        .x;
+    b.rect[2] = b.rect[2].max(crate::node_canvas::paint_card::card_width(b, title_w));
 }
 
 /// The mesh node or frame whose ▸ / ▾ mark is at screen point `at`.
@@ -341,25 +381,19 @@ pub(super) fn frame_geometry(
     }
 }
 
-/// Turns a mesh node's box into its frame: the title band, a faint fill,
-/// the node's ports in the banks and its mesh ports in two halves (the
-/// outside one for rig wires, the inside one wired to the stack).
-fn into_frame(ui: &Ui, b: &mut CanvasBox, title: String, fields: &[(String, String)]) {
-    let visuals = ui.visuals();
+/// Turns a mesh node's box into its frame: the card look's dashed frame
+/// with ▾ leading its title chip (mockup `.frame`), the node's ports in
+/// the banks and its mesh ports in two halves (the outside one for rig
+/// wires, the inside one wired to the stack). The title band's height
+/// stays the frame's hit area.
+fn into_frame(b: &mut CanvasBox, title: String, fields: &[(String, String)]) {
     b.display = Display::Frame;
     b.header_h = HEADER_H;
     b.title = title;
     b.raised = false;
     b.look = BoxLook {
-        fill: visuals
-            .widgets
-            .noninteractive
-            .bg_fill
-            .gamma_multiply(FRAME_FILL),
-        header: Some(visuals.widgets.inactive.bg_fill.gamma_multiply(FRAME_FILL)),
-        outline: b.look.outline,
-        text: b.look.text,
-        ..BoxLook::default()
+        lead: Some(FOLD_MARK),
+        ..super::schematic_look::frame_look(b.look.text)
     };
     // The frame places its ports itself (centred on their edge).
     b.ports
@@ -502,6 +536,15 @@ impl Operandi {
         for (item, g) in &stacks {
             stack_mesh_ports(*item, g, built);
         }
+        let vertical = self.schematic_vertical();
+        let title_size = super::schematic_canvas::rig_style(ui).paint.title.size;
+        for b in built.model.boxes.iter_mut() {
+            let folded = !open.contains(&b.id.0);
+            if folded && stacks.iter().any(|(i, _)| item_of(&b.id.0) == Some(*i)) {
+                let text = mark_text(b, &self.schematic.steps);
+                fold_mark_room(ui, b, &text, vertical, title_size);
+            }
+        }
         self.schematic.would_open.clear();
         for (item, g) in &stacks {
             if open.contains(&stack_level::item_key(*item)) {
@@ -527,7 +570,7 @@ impl Operandi {
         let bounds = content_bounds(&model, g);
         let vertical = self.schematic_vertical();
         let corner = b.page_rect().min;
-        into_frame(ui, &mut b, String::new(), &mesh_fields(g));
+        into_frame(&mut b, String::new(), &mesh_fields(g));
         let (banks, busiest) = frame_banks(&b, vertical);
         Some(frame_geometry(corner, bounds.size(), &banks, busiest, vertical).0)
     }
@@ -546,12 +589,16 @@ impl Operandi {
         let title = self.stack_frame_title(item);
         let b = &mut built.model.boxes[i];
         let corner = b.page_rect().min;
-        into_frame(ui, b, title, &mesh_fields(g));
+        into_frame(b, title, &mesh_fields(g));
         let (banks, busiest) = frame_banks(b, vertical);
         let (rect, at) = frame_geometry(corner, bounds.size(), &banks, busiest, vertical);
         b.banks = Some(banks);
         b.rect = [rect.min.x, rect.min.y, rect.width(), rect.height()];
-        b.selected |= editing;
+        // The stack being edited in place shows as such (mockup
+        // `.frame.on`): a faint tint, and a fainter accent border while
+        // its item isn't selected (selecting a step selects the item, so
+        // it usually is).
+        b.look.editing = editing;
         let offset = at - bounds.min;
         let (boxes, wires) = inner_model(item, g, model, offset);
         let carried = boxes.iter().map(|b| b.id.clone()).collect();

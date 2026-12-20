@@ -33,8 +33,8 @@ use crate::node_canvas::canvas::{CanvasInput, show_fitting};
 use crate::node_canvas::events::{CanvasEvent, WireDrop};
 use crate::node_canvas::gesture::CanvasState;
 use crate::node_canvas::model::{
-    BoxId, BoxLook, CanvasBox, CanvasModel, Display, Interaction, Port, PortDrag, PortRef, Side,
-    Wire,
+    Badge, BoxId, BoxLook, CanvasBox, CanvasModel, Display, Interaction, Port, PortDrag, PortRef,
+    Side, Wire,
 };
 use crate::node_canvas::port_looks::{port_look, wire_colour};
 use crate::node_canvas::view::CanvasView;
@@ -272,7 +272,7 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
             .enumerate()
             .map(|(i, p)| port(p, Side::Output, i, PortDrag::StartWire)),
     );
-    let mut fill = visuals.widgets.noninteractive.bg_fill;
+    let mut fill = super::schematic_look::NODE_FILL;
     let mut text = visuals.text_color();
     if n.broken.is_some() {
         fill = crate::theme::error().gamma_multiply(0.35);
@@ -285,12 +285,6 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
         (None, false) => format!("{} (off)", n.label),
         _ => n.label.clone(),
     };
-    // Each step's place in the chain; "–" off it (NG-460, NG-462).
-    match number {
-        Some(i) => title = format!("{} · {title}", i + 1),
-        None if n.unplugged => title = format!("– · {title}"),
-        None => {}
-    }
     // What a Symmetry or Work Plane step below sets for it (NG-285).
     for note in &n.notes {
         title.push_str(&format!(" · {note}"));
@@ -307,16 +301,9 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
         header_h: HEADER_H,
         look: BoxLook {
             fill,
-            header: None,
-            outline: visuals.widgets.noninteractive.bg_stroke.color,
-            text,
             locked: n.locked,
-            pinned: false,
-            strip: Some(crate::theme::orange().gamma_multiply(if n.role == "step" {
-                0.8
-            } else {
-                0.3
-            })),
+            badge: badge(n, number),
+            ..role_look(n, text)
         },
         selected,
         // Every node moves freely; where it sits isn't the order (NG-459).
@@ -326,6 +313,36 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
         raised: false,
         banks: None,
         resize_min: None,
+    }
+}
+
+/// A node's card by its role (mockup `.node.step`, `.selnode`,
+/// `.falloff`, `.link`, `.locked`): the role's stripe down the header's
+/// left; Base Mesh and Result a plainer header and no stripe.
+pub(super) fn role_look(n: &StackNode, text: Color32) -> BoxLook {
+    use super::schematic_look as look;
+    let stripe = match n.role {
+        "step" => look::STEP_STRIPE,
+        "selection" => look::SELECTION_STRIPE,
+        "falloff" => look::FALLOFF_STRIPE,
+        "item" => look::LINK_STRIPE,
+        _ => {
+            return BoxLook {
+                header: Some(look::LOCKED_HEADER),
+                ..look::node_look(text, None)
+            };
+        }
+    };
+    look::node_look(text, Some(stripe))
+}
+
+/// A step's place in the chain on its corner badge, "–" off it (NG-460,
+/// NG-462; mockup `.ord`); none on other nodes.
+pub(super) fn badge(n: &StackNode, number: Option<usize>) -> Option<Badge> {
+    match number {
+        Some(i) => Some(Badge::Number(i as u32 + 1)),
+        None if n.role == "step" => Some(Badge::Dash),
+        None => None,
     }
 }
 

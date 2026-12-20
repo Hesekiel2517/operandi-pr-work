@@ -33,8 +33,6 @@ const CLOSED_STEP: f32 = 14.;
 const CLOSED_MIN: [f32; 2] = [90., 28.];
 /// The ▾ / ▸ mark's text size, in page units (NG-127a).
 const MARK_SIZE: f32 = 14.;
-/// How strongly a frame's fill shows, over the canvas.
-const FRAME_FILL: f32 = 0.35;
 
 /// One port's name on a box: `in:<node>|<channel>` or `out:<…>`.
 fn port_name(input: bool, source: &str) -> String {
@@ -256,7 +254,6 @@ fn group_box(
         s.declared = false;
         list.push(s);
     }
-    let fill = visuals.widgets.noninteractive.bg_fill;
     CanvasBox {
         display: if closed {
             Display::Compact
@@ -271,18 +268,17 @@ fn group_box(
         title: g.name.clone(),
         icon: None,
         header_h: if closed { rect.height() } else { HEADER_H },
-        look: BoxLook {
-            strip: None,
-            fill: if closed {
-                fill
-            } else {
-                fill.gamma_multiply(FRAME_FILL)
-            },
-            header: (!closed).then(|| visuals.widgets.inactive.bg_fill.gamma_multiply(FRAME_FILL)),
-            outline: visuals.widgets.noninteractive.bg_stroke.color,
-            text: colour,
-            locked: false,
-            pinned: false,
+        // The card look (Sylvain, 2026-12-21): a closed group is a node
+        // card whose title stops before its ▸ and go-in marks (two header
+        // squares, `mark_rect`, `go_in_rect`); an open one a dashed frame
+        // with its title in a chip.
+        look: if closed {
+            BoxLook {
+                end_room: 2. * HEADER_H.min(rect.height()),
+                ..super::schematic_look::node_look(colour, None)
+            }
+        } else {
+            super::schematic_look::frame_look(colour)
         },
         selected,
         movable: true,

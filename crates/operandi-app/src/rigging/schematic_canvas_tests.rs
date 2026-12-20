@@ -195,7 +195,7 @@ impl Rig {
     /// The canvas's rectangle: the largest rect filled with the extreme
     /// background colour.
     pub(super) fn canvas(&mut self) -> Rect {
-        let bg = self.ctx.style().visuals.extreme_bg_color;
+        let bg = super::schematic_look::CANVAS;
         let (shapes, _) = self.frame(vec![]);
         shapes
             .iter()
@@ -229,6 +229,13 @@ fn flatten(shape: Shape, out: &mut Vec<Shape>) {
 fn describe(shape: &Shape) -> String {
     let p = |p: Pos2| format!("({:.1},{:.1})", p.x, p.y);
     match shape {
+        // The dot grid (the card look): one untextured mesh, told by its
+        // size rather than thousands of corners.
+        Shape::Mesh(m) if m.texture_id == egui::TextureId::default() => format!(
+            "mesh {} vertices, first {:?}",
+            m.vertices.len(),
+            m.vertices.first().map(|v| (p(v.pos), v.color))
+        ),
         Shape::Rect(r) => format!(
             "rect {}-{} round {:?} fill {:?} stroke {:.1} {:?} {:?}",
             p(r.rect.min),
@@ -352,14 +359,16 @@ impl Rig {
             .find(|n| n.key == key)?
             .label
             .clone();
-        // An item node's name follows its 16-point icon and a 4-point gap
-        // (NG-90a); a piece has none.
-        let icon = if key.starts_with("item:") { 20. } else { 0. };
+        // The card look (paint_card.rs): an item node's name follows the
+        // 8-point padding, its 16-point icon and a 6-point gap (NG-90a; a
+        // piece has no icon), centred on the 22-point header.
+        let icon = if key.starts_with("item:") { 22. } else { 0. };
         let (shapes, _) = self.frame(vec![]);
         shapes.iter().find_map(|s| match s {
             Shape::Text(t) if t.galley.text() == label => {
                 let zoom = t.galley.job.sections[0].format.font_id.size / 13.;
-                Some(t.pos - vec2(6. + icon, 4.) * zoom)
+                let down = (Metrics::default().head_h * zoom - t.galley.size().y) / 2.;
+                Some(t.pos - vec2((8. + icon) * zoom, down))
             }
             _ => None,
         })
@@ -438,11 +447,14 @@ impl Log {
     fn end(mut self, rig: &mut Rig) -> Vec<String> {
         let (shapes, _) = rig.frame(vec![Event::PointerMoved(pos2(1., 1.))]);
         let accent = crate::theme::orange();
+        // A selected card draws its accent ring outside its border (the
+        // card look, mockup `.node.sel`): one per lit node or frame.
         let lit = shapes
             .iter()
-            .filter(
-                |s| matches!(s, Shape::Rect(r) if r.stroke.width == 2. && r.stroke.color == accent),
-            )
+            .filter(|s| {
+                matches!(s, Shape::Rect(r) if r.stroke.color == accent
+                    && r.stroke_kind == egui::StrokeKind::Outside)
+            })
             .count();
         let wire_accent = egui::epaint::ColorMode::Solid(accent);
         let lit_wires = shapes

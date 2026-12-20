@@ -129,6 +129,7 @@ fn instance_box(
             },
             locked: false,
             pinned: false,
+            ..BoxLook::default()
         },
         selected,
         movable: true,

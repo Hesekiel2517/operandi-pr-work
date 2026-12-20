@@ -95,22 +95,25 @@ impl Rig {
         shapes
     }
 
-    /// A node's top-left corner on screen, read from its title (drawn at
-    /// the corner plus (6, 4) at zoom 1), and the node.
+    /// A node's top-left corner on screen, read from its title (at zoom
+    /// 1), and the node.
     fn node(&mut self, key: &str) -> (Pos2, operandi_core::rig_schematic::Node) {
         let page = self.a.schematic.page.expect("a page");
         let view = self.a.schematic_page(page);
         let node = view.schematic.nodes.iter().find(|n| n.key == key);
         let node = node.expect(key).clone();
         let shapes = self.frame(vec![]);
+        // The card look: the name follows the 8-point padding, an item's
+        // 16-point icon and a 6-point gap (NG-90a), centred on the header.
+        let head = Metrics::default().head_h;
         let at = shapes.iter().find_map(|s| match s {
-            Shape::Text(t) if t.galley.text() == node.label => Some(t.pos),
+            Shape::Text(t) if t.galley.text() == node.label => {
+                Some(t.pos - vec2(0., (head - t.galley.size().y) / 2.))
+            }
             _ => None,
         });
-        // An item's name follows its 16-point icon and a 4-point gap
-        // (NG-90a).
-        let icon = if key.starts_with("item:") { 20. } else { 0. };
-        (at.expect(key) - vec2(6. + icon, 4.), node)
+        let icon = if key.starts_with("item:") { 22. } else { 0. };
+        (at.expect(key) - vec2(8. + icon, 0.), node)
     }
 
     /// A port on screen.

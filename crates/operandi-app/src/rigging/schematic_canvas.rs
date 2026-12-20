@@ -65,8 +65,9 @@ const PORT_MIN: f32 = 2.;
 const STUB_RING_EXTRA: f32 = 2.;
 /// Port labels and detail lines are left out below this zoom.
 const LABEL_MIN_ZOOM: f32 = 0.45;
-/// Space between a port and its label, in page units.
-const LABEL_PAD: f32 = 8.;
+/// Space between a port and its label, in page units (mockup `.node
+/// .row`: 12 px in from the edge the dot sits on).
+const LABEL_PAD: f32 = 12.;
 /// Text sizes in page units; the Schematic never hides or clamps them.
 const TITLE: TextSize = TextSize {
     size: 13.,
@@ -82,8 +83,8 @@ const LABEL: TextSize = TextSize {
 };
 /// A title's top-left corner, from the node's, in page units.
 const TITLE_INSET: [f32; 2] = [6., 4.];
-/// Node corner rounding, in page units.
-const CORNER: f32 = 4.;
+/// Node corner rounding, in page units (mockup `.node`: 7 px).
+const CORNER: f32 = 7.;
 /// A broken node's fill: the error colour at this strength.
 const BROKEN_FILL: f32 = 0.35;
 /// The detail line (a formula, a Math operation): monospace at this size,
@@ -141,7 +142,10 @@ pub(crate) fn rig_style(ui: &Ui) -> CanvasStyle {
         ..CanvasStyle::default()
     };
     let p = &mut style.paint;
-    p.background = Some(ui.visuals().extreme_bg_color);
+    // The card look (Sylvain, 2026-12-21, mockup style): its page and
+    // dot grid, node cards and frames with title chips.
+    p.background = Some(super::schematic_look::CANVAS);
+    p.card = Some(super::schematic_look::card());
     p.wire_width = WIRE_WIDTH;
     p.accent = accent;
     // Nothing is refused while drawing: a drop on a port that can't take
@@ -180,7 +184,7 @@ pub(crate) fn rig_style(ui: &Ui) -> CanvasStyle {
     } else {
         ui.visuals().window_fill
     };
-    p.label_colour = Some(ui.visuals().text_color());
+    p.label_colour = Some(super::schematic_look::PORT_TEXT);
     style
 }
 
@@ -370,10 +374,21 @@ fn rig_box(
     let visuals = ui.visuals();
     let fill = if n.broken {
         visuals.error_fg_color.gamma_multiply(BROKEN_FILL)
-    } else if n.piece {
-        visuals.widgets.inactive.bg_fill
     } else {
-        visuals.widgets.noninteractive.bg_fill
+        super::schematic_look::NODE_FILL
+    };
+    let opens = n.key.starts_with("item:")
+        && look
+            .scene
+            .item(n.id)
+            .and_then(|i| i.mesh_stack.as_ref())
+            .is_some_and(|s| !s.ops.is_empty());
+    // A mesh with a stack takes the linked mesh's blue, as on its stack
+    // level; every other node keeps its family's colour (NG-92).
+    let stripe = if opens {
+        super::schematic_look::LINK_STRIPE
+    } else {
+        look.family(n)
     };
     // Items take new channels through their "+" port, on either side.
     let add_port = [ADD.to_owned()];
@@ -438,25 +453,15 @@ fn rig_box(
         icon: None,
         header_h: metrics.head_h,
         look: BoxLook {
-            strip: Some(look.family(n)),
             fill,
-            header: None,
-            outline: visuals.widgets.noninteractive.bg_stroke.color,
-            text: visuals.text_color(),
-            locked: false,
-            pinned: false,
+            ..super::schematic_look::node_look(visuals.text_color(), Some(stripe))
         },
         // Its item selected (SC-70) or the node picked: accent outline
         // (UIC-01).
         selected: (!n.piece && lit.items.contains(&n.id)) || lit.nodes.contains(&n.key),
         movable: true,
         // Plan 4.1: an item with a Mesh Stack goes into its stack level.
-        opens: n.key.starts_with("item:")
-            && look
-                .scene
-                .item(n.id)
-                .and_then(|i| i.mesh_stack.as_ref())
-                .is_some_and(|s| !s.ops.is_empty()),
+        opens,
     }
 }
 

@@ -133,6 +133,9 @@ pub(crate) fn paint(
     if let Some(bg) = p.background {
         painter.rect_filled(painter.clip_rect(), 0., bg);
     }
+    if let Some(dots) = p.card.and_then(|c| c.grid) {
+        super::paint_card::paint_grid(painter, geo.transform(), dots);
+    }
     if p.drag_under {
         paint_overlay(painter, geo, p, overlay);
     }
@@ -313,6 +316,10 @@ fn paint_box(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canvas
         }
         return;
     }
+    if let Some(card) = p.card {
+        paint_card_box(painter, geo, p, &card, b, r);
+        return;
+    }
     painter.rect_filled(r, corner, fade(b.look.fill));
     if b.display == Display::Compact {
         paint_compact(painter, geo, p, b, r, &fade);
@@ -379,6 +386,47 @@ fn paint_box(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canvas
     paint_ports(painter, geo, p, b);
     if b.display == Display::Frame {
         super::paint_banks::paint_bank_labels(painter, geo, p, b, r);
+    }
+}
+
+/// A box in the card look (`PaintStyle::card`): the card or frame from
+/// `paint_card`, then the marks and ports every look puts on it.
+fn paint_card_box(
+    painter: &Painter,
+    geo: &ScreenGeometry,
+    p: &PaintStyle,
+    card: &super::style::CardLook,
+    b: &CanvasBox,
+    r: Rect,
+) {
+    let zoom = geo.transform().zoom;
+    let frame = b.display == Display::Frame;
+    if frame {
+        super::paint_card::paint_frame(painter, geo, p, card, b, r);
+    } else {
+        super::paint_card::paint_node(painter, zoom, p, card, b, r);
+    }
+    if b.opens {
+        let mark = super::geometry::go_in_mark(r, b.header_h * zoom);
+        paint_go_in(painter, mark, b.look.text);
+    }
+    if b.look.pinned {
+        paint_pin_outline(painter, r, zoom, b.look.text);
+    }
+    if b.look.locked {
+        let mid = super::paint_card::header_rect(b, r, zoom).center().y;
+        paint_lock(painter, pos2(r.right() - TEXT_PAD * zoom, mid), b.look.text);
+    }
+    if b.display == Display::Compact {
+        paint_compact_dots(painter, geo, p, b, &|c| c);
+    } else {
+        paint_ports(painter, geo, p, b);
+    }
+    if frame {
+        super::paint_banks::paint_bank_labels(painter, geo, p, b, r);
+    }
+    if let Some(badge) = b.look.badge {
+        super::paint_card::paint_badge(painter, zoom, card.mark, r, badge);
     }
 }
 
@@ -464,6 +512,19 @@ fn paint_compact(
         let shift = paint_icon(painter, b, pos2(at.x, r.center().y), zoom);
         painter.galley(at + vec2(shift, 0.), galley, b.look.text);
     }
+    paint_compact_dots(painter, geo, p, b, fade);
+}
+
+/// A compact box's dots, each where its wires go (NG-77), with their
+/// live values.
+fn paint_compact_dots(
+    painter: &Painter,
+    geo: &ScreenGeometry,
+    p: &PaintStyle,
+    b: &CanvasBox,
+    fade: &dyn Fn(Color32) -> Color32,
+) {
+    let zoom = geo.transform().zoom;
     let radius = (p.port_radius * zoom).max(p.port_min);
     for dot in geo.own_dots(&b.id) {
         let Some(port) = b.port(&dot.port.port, dot.port.side) else {
