@@ -162,6 +162,7 @@ fn emitter_desc(
     d.size_random = e.size_random as f32;
     d.spin = e.spin as f32;
     d.random_rotation = e.random_rotation;
+    d.values = crate::physics_values::to_physics(&e.values);
     Ok((d, follows))
 }
 

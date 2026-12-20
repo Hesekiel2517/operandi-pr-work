@@ -149,7 +149,13 @@ impl Operandi {
         crate::form::rows::section(ui, "New Particles", false, |ui| {
             birth_rows(ui, &mut next, &light);
         });
-        if let Some(edit) = emitter_change(&old, &next) {
+        let mut value = None;
+        crate::form::rows::section(ui, "Values", false, |ui| {
+            value = self.sim_value_rows(ui, item.id, &old.values, None);
+        });
+        if let Some(edit) = (value.map(|(name, v)| EmitterEdit::Value(name, v)))
+            .or_else(|| emitter_change(&old, &next))
+        {
             self.run(Command::Physics(PhysicsCommand::Particles(
                 ParticleCommand::EditEmitter {
                     items: self.editor.scene.picked_items(),

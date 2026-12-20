@@ -372,6 +372,10 @@ fn emitter_edit(a: &Args) -> Result<EmitterEdit> {
         "sizeRandom" => EmitterEdit::SizeRandom(number(a)?),
         "spin" => EmitterEdit::Spin(number(a)?),
         "randomRotation" => EmitterEdit::RandomRotation(boolean(a)?),
+        "value" => {
+            let (name, v) = crate::physics_values::args(a)?;
+            EmitterEdit::Value(name, v)
+        }
         other => return Err(format!("Unknown emitter setting {other}")),
     })
 }
@@ -534,6 +538,7 @@ pub fn query(e: &Editor) -> (Vec<Value>, Vec<Value>) {
                 "sizeRandom": m.size_random,
                 "spin": m.spin,
                 "randomRotation": m.random_rotation,
+                "values": m.values,
             })
         })
         .collect();

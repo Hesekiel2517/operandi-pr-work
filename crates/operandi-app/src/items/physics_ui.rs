@@ -107,6 +107,12 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
         crate::physics_smoke_ui::SOURCE_TAB if label != "Name" => {
             Some("operandi.physics.smoke.sourceSet")
         }
+        crate::physics_particle_ui::PARTICLES_TAB if label != "Name" => {
+            Some("operandi.physics.particles.set")
+        }
+        crate::physics_particle_ui::EMITTER_TAB if label != "Name" => {
+            Some("operandi.physics.emitter.set")
+        }
         _ => None,
     }
 }

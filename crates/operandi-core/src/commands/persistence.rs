@@ -21,7 +21,20 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = EMIT_FROM_VERSION;
+const CURRENT_VERSION: u32 = SIM_VALUES_VERSION;
+
+/// Version 162: simulation values on a Particle Emitter or a Material
+/// Body (physics_values.rs). An older build would drop them, so particles
+/// would neither stick, sleep nor go away.
+const SIM_VALUES_VERSION: u32 = 162;
+
+fn has_sim_values(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| {
+        item.particle_emitter()
+            .is_some_and(|e| !e.values.is_empty())
+            || item.continuum().is_some_and(|c| !c.values.is_empty())
+    })
+}
 
 /// Version 161: a smoke source's Emit From and Inherit Motion
 /// (physics_smoke.rs). An older build would drop them and emit from the
@@ -1820,7 +1833,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 63] = [
+    let checks: [(VersionCheck, u32); 64] = [
+        (has_sim_values, SIM_VALUES_VERSION),
         (has_emit_from, EMIT_FROM_VERSION),
         (has_whitewaters, WHITEWATER_VERSION),
         (has_liquid_push, LIQUID_PUSH_VERSION),
@@ -2688,9 +2702,14 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
     }
 }
 
-/// [`check_newer_features`] for Emit From, Whitewater items, growing domains and the
+/// [`check_newer_features`] for simulation values, Emit From, Whitewater items, growing domains and the
 /// cloth and Material Body methods.
 fn check_simulation_methods(doc: &Document) -> Result<()> {
+    if doc.version < SIM_VALUES_VERSION && has_sim_values(&doc.scene) {
+        return Err(format!(
+            "Simulation values on an emitter or Material Body require native version {SIM_VALUES_VERSION}"
+        ));
+    }
     if doc.version < EMIT_FROM_VERSION && has_emit_from(&doc.scene) {
         return Err(format!(
             "A smoke source's Emit From or Inherit Motion requires native version {EMIT_FROM_VERSION}"
