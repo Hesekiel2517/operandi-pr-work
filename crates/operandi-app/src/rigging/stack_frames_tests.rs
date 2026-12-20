@@ -103,7 +103,8 @@ fn ng465_the_mark_opens_the_node_into_a_frame_in_its_place_and_folds_it_back() {
     let title = stack_title(&rig, id);
     assert!(texts(&mut rig, &title).is_empty());
     let corner = rig.node_screen(&key).unwrap();
-    let mark = text(&mut rig, "▸");
+    // The mark reads how many steps the stack has (NG-465).
+    let mark = text(&mut rig, "▸ 1 step");
     let before = rig
         .s
         .a

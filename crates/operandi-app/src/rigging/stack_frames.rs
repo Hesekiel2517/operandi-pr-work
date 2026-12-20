@@ -29,7 +29,7 @@ use crate::node_canvas::model::{
 use crate::node_canvas::port_looks::{port_look, wire_colour};
 use crate::node_canvas::view::Transform;
 use crate::*;
-use eframe::egui::{Pos2, Rect, Vec2, vec2};
+use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
 use operandi_core::nodes::graph_model::PortType;
 use operandi_core::rigging::graph_group_arrange::{
     BANK_GAP, BANK_MIN, BANK_PAD, BANK_ROW, CHAR_W, HEADER_H, MARGIN, PORT_STEP,
@@ -37,7 +37,7 @@ use operandi_core::rigging::graph_group_arrange::{
 use operandi_core::rigging::schematic_pages::PageId;
 use operandi_core::rigging::schematic_unfold;
 use operandi_core::stack_level::{self, StackGraph};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The key prefix of a box or wire drawn in a frame: `stk:<item>/<key>`.
 const INNER: &str = "stk:";
@@ -49,6 +49,9 @@ pub(super) const PAD_ACROSS: f32 = 24.;
 const FRAME_FILL: f32 = 0.35;
 /// The ▸ / ▾ mark's text size, in points at 100%.
 const MARK_SIZE: f32 = 14.;
+/// An average character's width in the mark's text, as a share of its
+/// size.
+const MARK_CHAR: f32 = 0.55;
 /// A mesh node's `mesh` output port, and the prefix of its field inputs
 /// (`in:<step>.<field>`), named as group frames name their bank ports.
 pub(super) const MESH_OUT: &str = "out:mesh";
@@ -163,41 +166,69 @@ fn is_frame(b: &CanvasBox) -> bool {
     b.display == Display::Frame && item_of(&b.id.0).is_some()
 }
 
+/// The mark's text: `▸ 3 steps` on a folded mesh node (NG-465), `▾` on
+/// a frame.
+fn mark_text(b: &CanvasBox, steps: &BTreeMap<String, usize>) -> String {
+    if is_frame(b) {
+        return "▾".into();
+    }
+    match steps.get(&b.id.0).copied().unwrap_or(0) {
+        0 => "▸ stack".into(),
+        1 => "▸ 1 step".into(),
+        n => format!("▸ {n} steps"),
+    }
+}
+
 /// The ▸ / ▾ mark on a mesh node's header or a frame's title band (screen
-/// rect `r`): left of its go-in mark.
-fn mark_rect(b: &CanvasBox, r: Rect, zoom: f32) -> Rect {
+/// rect `r`): ending left of its go-in mark, as wide as `text` reads.
+fn mark_rect(b: &CanvasBox, r: Rect, zoom: f32, text: &str) -> Rect {
     let header = (b.header_h * zoom).min(r.height());
     let go_in = crate::node_canvas::geometry::go_in_mark(r, header);
-    Rect::from_center_size(
-        go_in.center() - vec2(header * 0.8, 0.),
-        vec2(header, header) * 0.8,
+    let w = (text.chars().count() as f32 * MARK_SIZE * MARK_CHAR * zoom).max(header * 0.8);
+    let right = go_in.left() - header * 0.2;
+    let mid = go_in.center().y;
+    Rect::from_min_max(
+        pos2(right - w, mid - header * 0.4),
+        pos2(right, mid + header * 0.4),
     )
 }
 
-/// Draws ▸ on a mesh node that can unfold, ▾ on a frame.
-pub(super) fn paint_mark(f: &crate::node_canvas::canvas::BoxFrame) {
+/// Draws `▸ 3 steps` on a mesh node that can unfold, ▾ on a frame.
+pub(super) fn paint_mark(
+    f: &crate::node_canvas::canvas::BoxFrame,
+    steps: &BTreeMap<String, usize>,
+) {
     let b = f.canvas_box;
     if !b.opens || item_of(&b.id.0).is_none() {
         return;
     }
     let zoom = f.transform.zoom;
+    let text = mark_text(b, steps);
     f.painter.text(
-        mark_rect(b, f.rect, zoom).center(),
-        egui::Align2::CENTER_CENTER,
-        if is_frame(b) { "▾" } else { "▸" },
+        mark_rect(b, f.rect, zoom, &text).right_center(),
+        egui::Align2::RIGHT_CENTER,
+        text,
         egui::FontId::proportional(MARK_SIZE * zoom),
         b.look.text,
     );
 }
 
 /// The mesh node or frame whose ▸ / ▾ mark is at screen point `at`.
-pub(super) fn on_mark(built: &RigModel, node: &BoxId, t: Transform, at: Pos2) -> Option<String> {
+pub(super) fn on_mark(
+    built: &RigModel,
+    steps: &BTreeMap<String, usize>,
+    node: &BoxId,
+    t: Transform,
+    at: Pos2,
+) -> Option<String> {
     let b = built.model.boxes.iter().find(|b| &b.id == node)?;
     if !b.opens || item_of(&b.id.0).is_none() {
         return None;
     }
     let r = t.rect_to_screen(b.page_rect());
-    mark_rect(b, r, t.zoom).contains(at).then(|| b.id.0.clone())
+    mark_rect(b, r, t.zoom, &mark_text(b, steps))
+        .contains(at)
+        .then(|| b.id.0.clone())
 }
 
 /// A mesh port, in a mesh's colour and shape.
@@ -460,6 +491,13 @@ impl Operandi {
             .filter(|b| b.opens && !b.hidden)
             .filter_map(|b| item_of(&b.id.0))
             .filter_map(|id| Some((id, stack_level::build(&self.editor, id).ok()?)))
+            .collect();
+        self.schematic.steps = stacks
+            .iter()
+            .map(|(item, g)| {
+                let n = g.nodes.iter().filter(|n| n.role == "step").count();
+                (stack_level::item_key(*item), n)
+            })
             .collect();
         for (item, g) in &stacks {
             stack_mesh_ports(*item, g, built);
