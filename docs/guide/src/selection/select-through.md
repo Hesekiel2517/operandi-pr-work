@@ -24,8 +24,10 @@ With Select Through on and a transform tool on:
 The step you made before picking something new is kept, as if you had
 dropped the tool. Picking and moving are separate undo steps.
 
-Presses with **Shift**, **Ctrl** or **Alt** keep their usual tool jobs (for
-example **Shift** continues the last move).
+**Shift**-press on a point, edge, polygon or item adds it to the selection,
+and **Ctrl**-press removes it; the tool stays on. In empty space **Shift**
+and **Ctrl** keep their usual tool jobs (**Shift** continues the last move,
+**Ctrl** keeps the drag to one axis).
 
 ## Related
 
