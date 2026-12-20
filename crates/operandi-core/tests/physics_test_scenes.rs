@@ -1,9 +1,9 @@
 //! Physics test scenes (Leo, 2026-12-20): small original setups that use
 //! values, rules and smoke from a simulation together. Each test builds
 //! its scene with commands, simulates part of it and checks what should
-//! happen. With `OPERANDI_WRITE_PHYSICS_SCENES=1` each scene is also
-//! written to `fixtures/physics-scenes/<name>.opscene`, to open in the
-//! app and simulate there.
+//! happen. With `OPERANDI_WRITE_PHYSICS_SCENES=<folder>` each scene is
+//! also written to `<folder>/<name>.opscene`, to open in the app and
+//! simulate there. The scenes are Leo's and stay out of the repository.
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
 use operandi_core::evaluate::Purpose;
@@ -59,15 +59,15 @@ fn position(e: &Editor, id: u64) -> DVec3 {
     shown.world_matrix(id).unwrap().w_axis.truncate()
 }
 
-/// Writes the scene at frame 1 when asked to.
+/// Writes the scene at frame 1 into the folder
+/// `OPERANDI_WRITE_PHYSICS_SCENES` names, when it names one.
 fn keep(e: &mut Editor, name: &str) {
-    if std::env::var_os("OPERANDI_WRITE_PHYSICS_SCENES").is_none() {
+    let Some(dir) = std::env::var_os("OPERANDI_WRITE_PHYSICS_SCENES") else {
         return;
-    }
+    };
     let t = e.scene.time.rate.tick_of(1);
     e.set_current_time(t, false).unwrap();
-    let dir =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/physics-scenes");
+    let dir = std::path::PathBuf::from(dir);
     std::fs::create_dir_all(&dir).unwrap();
     let bytes = persistence::encode(&e.scene).unwrap();
     std::fs::write(dir.join(format!("{name}.opscene")), bytes).unwrap();
