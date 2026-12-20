@@ -404,9 +404,13 @@ to rebuild this set.
 orange Selected highlights and cyan Action arrows. Accent marks the pointer,
 lasso and path endpoint.
 Each scene supplies its own Ink contours on both themes (UIC-22, UIC-23).
-For Select Through, install only the move cross. Render the speed-line study separately.
+Select Through uses the X2 wire cube with a Selected rear vertex. Fine
+strips of Clay let the background show through the faces without changing
+the shared materials. Keep the X2 scene and `select-through.opscene` identical.
+Render the X-ray studies and the earlier speed-line study separately.
 
 ```sh
 scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/{select-through,lasso-partial,shortest-path-mode,auto-select}.opscene
+scripts/render-icons.sh --out development/select-through-xray --samples 512 tools/icon-studio/icons/select-through-x[123].opscene
 scripts/render-icons.sh --out development/select-through-b --samples 512 tools/icon-studio/icons/select-through-b.opscene
 ```

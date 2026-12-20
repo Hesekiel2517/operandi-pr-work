@@ -262,6 +262,9 @@ select-shrink satin-silver
 select-symmetrical satin-silver
 select-through selection
 select-through-b selection
+select-through-x1 selection
+select-through-x2 selection
+select-through-x3 selection
 selection-set-assign satin-silver
 selection-set-delete satin-silver
 selection-set-group satin-silver
