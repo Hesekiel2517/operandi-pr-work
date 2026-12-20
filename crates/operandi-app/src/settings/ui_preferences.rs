@@ -139,12 +139,14 @@ pub struct UiPreferences {
     /// Schematic selection drags draw a lasso instead of a box (node graph
     /// spec NG-162, `operandi.graph.tool`). Off by default: box.
     pub graph_lasso: bool,
-    /// Schematic pages draw nodes compact: a name and bare dots, a node
-    /// expands on double-click (node graph spec NG-75,
-    /// `operandi.graph.display`). On by default (the spec's mockup).
+    /// New rig pages draw nodes compact: a name and bare dots, a node
+    /// expands on double-click (node graph spec NG-75; Preferences › Node
+    /// Graph). Each page then keeps its own (`operandi.graph.display`,
+    /// NG-157). On by default (the spec's mockup).
     pub graph_compact: bool,
-    /// The rig Schematic's flow runs top to bottom instead of left to
-    /// right (NG-44, `operandi.graph.orientation`).
+    /// New rig pages flow top to bottom instead of left to right: the rig's
+    /// default flow (NG-44, Preferences › Node Graph, `operandi.graph.
+    /// orientation scope:rig`). Each page then keeps its own.
     pub rig_vertical: bool,
     /// Schematic pages draw nodegraph port links (NG-127d,
     /// `operandi.graph.portLinks`). On by default.

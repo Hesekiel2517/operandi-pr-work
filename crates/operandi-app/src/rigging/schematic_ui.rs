@@ -244,17 +244,6 @@ impl SchematicView {
     pub(super) fn set_view(&mut self, page: PageId, pan: Vec2, zoom: f32) {
         self.views.insert(page, (pan, zoom));
     }
-
-    /// Turns each page's pan with its layout when the flow switches, so
-    /// the view keeps looking at the same nodes (NG-44).
-    pub(super) fn turn_views(&mut self) {
-        let turn = |pan: &mut Vec2| *pan = Vec2::new(pan.y, pan.x);
-        self.views.values_mut().for_each(|(pan, _)| turn(pan));
-        self.outer_views.iter_mut().for_each(|(pan, _)| turn(pan));
-        self.centre = [self.centre[1], self.centre[0]];
-        // A drag started in the old axes can't commit in the new ones.
-        self.canvas = Default::default();
-    }
 }
 
 /// The line that joins an output port to an input port, or why not:
@@ -413,9 +402,10 @@ impl Operandi {
                     all.insert(k.clone(), *p);
                 }
                 format!(
-                    "operandi.rig.workspaceAdd name:{{{}}} place:{}",
+                    "operandi.rig.workspaceAdd name:{{{}}} place:{}{}",
                     page_name(page),
-                    place_arg(all.iter())
+                    place_arg(all.iter()),
+                    self.new_page_looks()
                 )
             }
         }
@@ -679,7 +669,10 @@ impl Operandi {
             .dnd_release_payload::<crate::form::rows::ChannelDrag>()
             && let Some(line) = self.schematic_channels_line(&drag, Pos2::ZERO)
         {
-            lines.push("operandi.rig.workspaceAdd name:Workspace".into());
+            lines.push(format!(
+                "operandi.rig.workspaceAdd name:Workspace{}",
+                self.new_page_looks()
+            ));
             self.schematic.after_save.push(line);
         }
         canvas.painter.text(
@@ -735,7 +728,8 @@ impl Operandi {
                 lines,
             ),
             None => lines.push(format!(
-                "operandi.rig.workspaceAdd name:Workspace place:{place}"
+                "operandi.rig.workspaceAdd name:Workspace place:{place}{}",
+                self.new_page_looks()
             )),
         }
     }
@@ -1060,6 +1054,7 @@ impl Operandi {
         // New Workspace… / Rename Workspace…: the name (UIC-03).
         if let Some((renaming, mut name)) = self.schematic.naming.clone() {
             let mut close = false;
+            let looks = self.new_page_looks();
             egui::Area::new(egui::Id::new("schematic-name"))
                 .anchor(egui::Align2::CENTER_TOP, vec2(0., 40.))
                 .order(egui::Order::Foreground)
@@ -1082,7 +1077,7 @@ impl Operandi {
                                         name.trim()
                                     ),
                                     None => format!(
-                                        "operandi.rig.workspaceAdd name:{{{}}}",
+                                        "operandi.rig.workspaceAdd name:{{{}}}{looks}",
                                         name.trim()
                                     ),
                                 });

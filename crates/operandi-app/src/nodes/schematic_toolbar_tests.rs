@@ -16,8 +16,14 @@ fn ng452a_nothing_folds_when_the_bar_fits() {
 
 #[test]
 fn ng452a_a_narrow_bar_folds_the_least_used_groups_first() {
-    // 800 wide in 700: Select goes, then Arrange to make room for ⋯.
-    assert_eq!(folded(&WIDTHS, 700.), [Group::Select, Group::Arrange]);
+    // 800 wide in 700: Select goes, then Pin to make room for ⋯
+    // (NG-452a: Sides, Dots, Select, Pin, view toggles and framing,
+    // Nodes, then Flow with Arrange and the safe zone).
+    assert_eq!(folded(&WIDTHS, 700.), [Group::Select, Group::Pin]);
+    assert_eq!(
+        FOLD_ORDER[2..6],
+        [Group::Show, Group::Frame, Group::Nodes, Group::Flow]
+    );
     assert_eq!(folded(&WIDTHS, 500.), FOLD_ORDER[..4]);
 }
 

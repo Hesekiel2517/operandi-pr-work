@@ -15,7 +15,7 @@ kept between sessions. On a Mac it is also in the application menu,
 | **Input** | **Remapping**, **Selection**, **Distance Units**, **Grid and Work Plane**, **3D Mouse** |
 | **Display** | **Colors**, **Tool Handles**, **3D Information Overlays** |
 | **Defaults** | **Application**, **Auto-Save**, **Mesh Items**, **UI**, **Tool Settings**, **Scene Save/Export**, **Default Tools** |
-| Others | **File I/O**, **Rendering**, **Images & Painting** |
+| Others | **File I/O**, **Node Graph**, **Rendering**, **Images & Painting** |
 
 The **Input** page sets **Mouse Navigation** (which mouse gestures orbit,
 pan and zoom; the rows under it show the current ones), opens the **Input
@@ -336,6 +336,25 @@ and picked its direction.
   within 40 px near the start, so the drift of a long sweep no longer
   adds Inset or a miter by accident; a real diagonal still changes both.
   Set both to 0 to turn it off.
+
+## Node Graph
+
+**Node Graph** holds what the [Schematic](../rigging/schematic.md) starts
+new graphs with:
+
+- **Default Flow > Rig Flow**: whether a new rig page runs left to right
+  (**→ Horizontal**, the default) or top to bottom (**↓ Vertical**).
+- **Default Nodes > Rig Nodes**: whether a new rig page draws its nodes
+  **Compact** (the default) or **Expanded**.
+- **Arrange > Safe Zone**: the smallest gap Arrange leaves between two
+  nodes (24 by default); the **Gap** field next to **Arrange** in the
+  Schematic's toolbar sets the same value.
+
+Each page keeps its own flow and node display once it is made: change
+them with the **Flow** and **Nodes** buttons of the Schematic's toolbar.
+Changing a default here never changes a page you already have. Mesh Stack
+graphs flow left to right for now. The Schematic's toolbar has a
+**Preferences…** button that opens this page.
 
 ## Forget the tools' settings
 

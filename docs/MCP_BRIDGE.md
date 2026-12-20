@@ -1143,8 +1143,18 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.rig.schematicArrange`** — Lay out a workspace's nodes left to right (or top to bottom with vertical:true) by data flow, ordered to cut wire crossings, one undo step. Pinned nodes (operandi.graph.pin) never move: the rest lines up with them and slides past them (NG-212e). With nodes, just those (even hand-placed ones); without, every node not moved by hand since the last Arrange, placed below the hand-placed ones.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `nodes` (string): Node keys to arrange, comma-separated (item:<id>, piece:<id>).
-  - `vertical` (boolean): Lay the nodes out top to bottom, for a Schematic whose flow runs down (NG-212); groups go as blocks either way (NG-212c).
-  - `compact` (boolean): Space the nodes for their compact size, for a Schematic that draws them compact (NG-212a).
+  - `vertical` (boolean): Lay the nodes out top to bottom, for a Schematic whose flow runs down (NG-212); groups go as blocks either way (NG-212c). Left out: the page's own flow.
+  - `compact` (boolean): Space the nodes for their compact size, for a Schematic that draws them compact (NG-212a). Left out: the page's own display.
+  - `safeZone` (number): The smallest gap between two nodes, in page units (NG-212f; default 24).
+- **`operandi.rig.schematicDisplay`** — Set the page's node display, one undo step. When the new node sizes bring two nodes closer than the safe zone, or make them overlap, the whole page is arranged again in the same step; otherwise every node keeps its place.
+  - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
+  - `display` (string, required): compact or expanded.
+  - `vertical` (boolean): The flow, for a page that has none saved yet (the rig's default flow).
+  - `safeZone` (number): The smallest gap between two nodes, in page units (NG-212f; default 24).
+- **`operandi.rig.schematicFlow`** — Set the page's flow and arrange every node on it along the new flow (open groups inside first, then the page), one undo step: undo gives back the old flow and every node's old place. Picking the flow the page has does nothing.
+  - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
+  - `flow` (string, required): horizontal or vertical.
+  - `compact` (boolean): The display, for a page that has none saved yet: arrange for compact nodes.
   - `safeZone` (number): The smallest gap between two nodes, in page units (NG-212f; default 24).
 - **`operandi.rig.schematicChannels`** — Map channels on their items' nodes, one undo step: each channel's item comes onto the page (at at:, else arranged below) and the channel is mapped as an output (as:input for an input), the same on every page. Channels already shown there are left as they are.
   - `workspace` (integer, required): The workspace id.
@@ -1338,6 +1348,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.rig.workspaceAdd`** — Add a Schematic workspace, one undo step. place puts nodes on it at once (key@x/y pairs, as schematicPlace). The new workspace is the last in operandi.rig.workspaces.
   - `name` (string): The name (default Workspace).
   - `place` (string): key@x/y pairs, comma-separated.
+  - `flow` (string): The page's own flow, horizontal or vertical (NG-44: the app gives the rig's default flow).
+  - `display` (string): How the page draws its nodes, compact or expanded (NG-75).
 - **`operandi.rig.workspaceClear`** — Remove every node from a workspace, one undo step; nothing in the scene changes.
   - `workspace` (integer, required): The workspace id.
 - **`operandi.rig.workspaceRemove`** — Delete a workspace page, one undo step; nothing in the scene changes.

@@ -221,11 +221,35 @@ pub fn layout_sized(s: &Schematic, m: &Metrics, sizes: &BTreeMap<String, [f32; 2
     }
     let mut out = Layout::default();
     let mut top = 0f32;
+    let mut lone = Vec::new();
     for group in groups(s.nodes.len(), &edges) {
+        if group.len() == 1 {
+            lone.extend(group);
+            continue;
+        }
         let bottom = layout_group(s, (m, sizes), &edges, &group, top, &mut out);
         top = bottom + m.group_gap;
     }
+    // NG-212g (Sylvain, 2026-12-20): nodes with no wire at all go after
+    // the rest, in one row along the flow, two gaps across past it.
+    let row = if out.positions.is_empty() {
+        0.
+    } else {
+        top - m.group_gap + 2. * m.gap_y
+    };
+    let mut along = 0.;
+    for i in lone {
+        let key = &s.nodes[i].key;
+        out.positions.insert(key.clone(), [along, row]);
+        along += node_width(s, (m, sizes), i) + m.gap_x;
+    }
     out
+}
+
+/// Node `i`'s size along the flow: its own size when it has one (a
+/// group's block, a compact node), else the expanded width.
+fn node_width(s: &Schematic, (m, sizes): (&Metrics, &BTreeMap<String, [f32; 2]>), i: usize) -> f32 {
+    sizes.get(&s.nodes[i].key).map_or(m.node_w, |size| size[0])
 }
 
 /// The connected groups, each in node order, ordered by their first node.
@@ -301,8 +325,17 @@ fn layout_group(
         bottom = bottom.max(ty + height(k));
         match *slot {
             Slot::Node(i) => {
-                out.positions
-                    .insert(s.nodes[i].key.clone(), [x(lanes.slot_column[k]), ty]);
+                // NG-212g: a node shorter than its column sits at its far
+                // end when it feeds the next column, so its wire stays
+                // short; at the near end when it only reads.
+                let c = lanes.slot_column[k];
+                let feeds = edges.iter().any(|e| e.from == i);
+                let at = if feeds {
+                    x(c) + widths[c] - node_width(s, (m, sizes), i)
+                } else {
+                    x(c)
+                };
+                out.positions.insert(s.nodes[i].key.clone(), [at, ty]);
             }
             Slot::Bend { edge, step } => {
                 let row = ty + half_row;
@@ -407,20 +440,20 @@ fn lanes(group: &[usize], edges: &[Edge], column: &BTreeMap<usize, usize>, half_
 }
 
 /// Each column's width (its widest node: a group's block is wider,
-/// NG-212c) and where it starts along the flow.
+/// NG-212c; a compact node narrower) and where it starts along the flow.
 fn column_starts(
     s: &Schematic,
     (m, sizes): (&Metrics, &BTreeMap<String, [f32; 2]>),
     lanes: &Lanes,
     columns_n: usize,
 ) -> (Vec<f32>, Vec<f32>) {
-    let mut widths = vec![m.node_w; columns_n];
+    // Each column as wide as its widest node (NG-212a: real sizes), so
+    // compact nodes pack as tight as they are drawn.
+    let mut widths = vec![0f32; columns_n];
     for (k, slot) in lanes.slots.iter().enumerate() {
-        if let Slot::Node(i) = *slot
-            && let Some(size) = sizes.get(&s.nodes[i].key)
-        {
+        if let Slot::Node(i) = *slot {
             let c = lanes.slot_column[k];
-            widths[c] = widths[c].max(size[0]);
+            widths[c] = widths[c].max(node_width(s, (m, sizes), i));
         }
     }
     let starts = widths

@@ -236,11 +236,13 @@ pub enum Page {
     FileIo,
     /// Images & Painting (PNT-214).
     ImagesPainting,
+    /// Node Graph: the default flow and Arrange's safe zone (NG-44).
+    NodeGraph,
     /// Defaults > Default Tools (PNT-214).
     DefaultTools,
 }
 impl Page {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Input,
         Self::Remapping,
         Self::Selection,
@@ -261,6 +263,7 @@ impl Page {
         Self::FileIo,
         Self::ImagesPainting,
         Self::DefaultTools,
+        Self::NodeGraph,
     ];
 }
 
@@ -342,6 +345,7 @@ impl crate::Operandi {
                         ui.selectable_value(page, Page::DefaultTools, "Default Tools");
                     });
                     ui.selectable_value(page, Page::FileIo, "File I/O");
+                    ui.selectable_value(page, Page::NodeGraph, "Node Graph");
                     ui.selectable_value(page, Page::Rendering, "Rendering");
                     ui.selectable_value(page, Page::ImagesPainting, "Images & Painting");
                 });
@@ -381,6 +385,7 @@ impl crate::Operandi {
                         Page::FileIo => self.file_io_page(ui),
                         Page::ImagesPainting => self.images_painting_page(ui),
                         Page::DefaultTools => self.default_tools_page(ui),
+                        Page::NodeGraph => self.node_graph_page(ui),
                     });
                     self.pref_rows_through_commands(before);
                 });
@@ -1157,6 +1162,7 @@ impl crate::Operandi {
                     note(r);
                 }
             }
+            Page::NodeGraph => note(self.reset_node_graph_preferences()),
             Page::Ui => {
                 self.ui_preferences = Default::default();
                 self.ui_preferences.apply();

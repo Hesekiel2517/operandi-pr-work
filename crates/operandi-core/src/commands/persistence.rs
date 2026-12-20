@@ -24,18 +24,23 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 const CURRENT_VERSION: u32 = UNFOLDED_STACKS_VERSION;
 
 /// Version 158: Mesh Stacks unfolded on a Schematic page
-/// (`Placement::unfolded`, schematic_unfold.rs, NG-465). Older builds
-/// refuse the unknown field; a scene without any keeps its older number.
+/// (`Placement::unfolded`, schematic_unfold.rs, NG-465), and each page's
+/// own flow and node display (`Workspace::flow`, `Workspace::display`,
+/// schematic_flow.rs, NG-44, NG-157; same branch, same number). Older
+/// builds refuse the unknown fields; a scene without any keeps its older
+/// number.
 const UNFOLDED_STACKS_VERSION: u32 = 158;
 
 fn has_unfolded_stacks(scene: &Scene) -> bool {
-    scene
-        .animation
-        .rig
-        .workspaces
+    let rig = &scene.animation.rig;
+    rig.workspaces
         .iter()
         .flat_map(|w| &w.nodes)
         .any(|n| n.unfolded)
+        || rig
+            .workspaces
+            .iter()
+            .any(|w| w.flow.is_some() || w.display.is_some())
 }
 
 /// Version 157: a Mesh Stack's node graph layout and its unplugged steps

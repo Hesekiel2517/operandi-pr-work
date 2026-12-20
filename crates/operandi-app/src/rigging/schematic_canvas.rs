@@ -495,10 +495,10 @@ impl Operandi {
         };
         let look = NodeLook {
             scene: &self.editor.scene,
-            compact: self.ui_preferences.graph_compact,
+            compact: self.schematic_compact(),
             expanded: self.schematic.expanded.as_deref(),
             metrics: &metrics,
-            vertical: self.ui_preferences.rig_vertical,
+            vertical: self.schematic_vertical(),
         };
         let mut built = rig_model(ui, &look, view, &lit);
         self.schematic_box_marks(page, view, &mut built.model);
@@ -510,7 +510,7 @@ impl Operandi {
             page,
             &self.schematic.selected_nodes,
             (
-                self.ui_preferences.rig_vertical,
+                self.schematic_vertical(),
                 self.ui_preferences.graph_port_links,
                 self.schematic.port_hover,
             ),
@@ -525,7 +525,7 @@ impl Operandi {
             page,
             (
                 &self.schematic.selected_nodes,
-                self.ui_preferences.rig_vertical,
+                self.schematic_vertical(),
                 inside,
             ),
             &mut built,
@@ -571,7 +571,7 @@ impl Operandi {
             &view.schematic,
             self.schematic.port_hover,
         );
-        let vertical = self.ui_preferences.rig_vertical;
+        let vertical = self.schematic_vertical();
         let drop = self.schematic.group_drop.map(|(enter, leave)| {
             let key = |g: Option<u64>| g.map(graph_groups_key);
             (key(enter), key(leave))
@@ -687,7 +687,7 @@ impl Operandi {
         }
         // Room for the port bars along the edges (NG-126).
         if let Some(g) = inside {
-            let vertical = self.ui_preferences.rig_vertical;
+            let vertical = self.schematic_vertical();
             let r = operandi_core::rigging::graph_group_arrange::room(
                 scene,
                 &view.schematic,
@@ -941,12 +941,9 @@ impl Operandi {
             && self.schematic_group_toggle(page, node, lines)
         {
             // NG-127a: a group opens or closes.
-        } else if let (Some(node), None, true, false) = (
-            &hits.node,
-            &hits.port,
-            self.ui_preferences.graph_compact,
-            mods.any(),
-        ) {
+        } else if let (Some(node), None, true, false) =
+            (&hits.node, &hits.port, self.schematic_compact(), mods.any())
+        {
             // NG-76a: a plain double-click on a compact page
             // expands or shrinks a node (Shift- and Cmd-clicks
             // in a row only select, NG-160).

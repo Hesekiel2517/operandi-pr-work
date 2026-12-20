@@ -1,11 +1,11 @@
 //! The Schematic panel's one toolbar (node graph plan 4.8, #1763; spec
-//! page 03, NG-452, NG-452a, NG-466): above the tabs, the same groups on
-//! every tab and domain, showing the active tab's settings.
+//! page 03, NG-452, NG-452a, NG-466).
 //!
-//! Left to right: Undo, Redo; Flow; Nodes; Select; Show; Arrange (with
-//! Pin and the safe zone); Fit All, Fit Selected and the zoom; then the
-//! domain's own buttons. A control the active graph doesn't have yet is
-//! greyed with the reason on hover (UIC-160). When the panel is too
+//! Left to right: Undo, Redo; Flow → / ↓ with Arrange and its safe zone
+//! right after (Sylvain, 2026-12-20); Nodes; Select; Show; Pin; Fit All,
+//! Fit Selected and the zoom; then the domain's own buttons and
+//! Preferences… (Node Graph). A control the active graph doesn't have yet
+//! is greyed with the reason on hover (UIC-160). When the panel is too
 //! narrow, whole groups fold into ⋯, least used first; Undo and Redo
 //! never fold. Every control runs its command (NG-350).
 
@@ -17,11 +17,12 @@ use crate::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Group {
     History,
+    /// Flow, then Arrange and the safe zone (NG-452).
     Flow,
     Nodes,
     Select,
     Show,
-    Arrange,
+    Pin,
     Frame,
     Domain,
 }
@@ -32,17 +33,19 @@ pub(crate) const ORDER: [Group; 8] = [
     Group::Nodes,
     Group::Select,
     Group::Show,
-    Group::Arrange,
+    Group::Pin,
     Group::Frame,
     Group::Domain,
 ];
 
-/// Folded first to last when the panel is narrow (NG-452a): Select,
-/// Arrange, the view toggles and framing, Nodes, Flow, then the domain's
-/// own buttons. History never folds.
+/// Folded first to last when the panel is narrow (NG-452a; Sylvain,
+/// 2026-12-20): (Sides and Dots, not built yet,) Select, Pin, the view
+/// toggles and framing, Nodes, then Flow with Arrange and the safe zone,
+/// which fold together; the domain's own buttons last. History never
+/// folds.
 pub(crate) const FOLD_ORDER: [Group; 7] = [
     Group::Select,
-    Group::Arrange,
+    Group::Pin,
     Group::Show,
     Group::Frame,
     Group::Nodes,
@@ -136,13 +139,16 @@ impl Operandi {
             (Group::History, _) => toolbar_history(ui, lines),
             (Group::Domain, _) => self.toolbar_domain(ui, domain, lines),
             (g, Domain::Rig) => self.rig_bar_group(ui, g, lines),
-            (Group::Arrange, Domain::Stack) => self.stack_bar_arrange(ui, lines),
+            (Group::Flow, Domain::Stack) => {
+                toolbar_greyed(ui, Group::Flow, domain);
+                self.stack_bar_arrange(ui, lines);
+            }
             (Group::Frame, Domain::Stack) => self.stack_bar_frame(ui),
             (g, _) => toolbar_greyed(ui, g, domain),
         }
     }
 
-    /// Arrange on a stack level; Pin and the safe zone are rig-only.
+    /// Arrange on a stack level; the safe zone is the rig's.
     fn stack_bar_arrange(&mut self, ui: &mut Ui, lines: &mut Vec<String>) {
         let line = self.stack_bar_arrange_line();
         let why = line
@@ -156,8 +162,8 @@ impl Operandi {
         {
             lines.push(line);
         }
-        let why = not_here(Domain::Stack, "Pin");
-        ui.gated(why.as_deref(), egui::Button::new("Pin"));
+        let why = not_here(Domain::Stack, "The safe zone");
+        ui.gated(why.as_deref(), egui::Button::new("Gap"));
     }
 
     /// Fit All, Fit Selected and the zoom on a stack level.
@@ -192,6 +198,16 @@ impl Operandi {
     fn toolbar_domain(&mut self, ui: &mut Ui, domain: Domain, lines: &mut Vec<String>) {
         if domain == Domain::Rig {
             self.rig_bar_group(ui, Group::Domain, lines);
+        }
+        // The domains' default flow lives in Preferences, not here (NG-44,
+        // NG-452): this is the way there.
+        if ui
+            .button("Preferences…")
+            .on_hover_text("Open Preferences › Node Graph: the flow a new graph starts with, and Arrange's safe zone\npreferences")
+            .clicked()
+        {
+            self.preferences_ui.page = crate::preferences::Page::NodeGraph;
+            lines.push("preferences".into());
         }
         if ui
             .button("New Window")
@@ -235,21 +251,24 @@ pub(crate) fn toolbar_zoom(ui: &mut Ui, zoom: f32) -> bool {
 
 /// A group the active graph doesn't have yet, greyed with the reason.
 fn toolbar_greyed(ui: &mut Ui, group: Group, domain: Domain) {
-    let labels: &[&str] = match group {
-        Group::Flow => &["Flow: →", "↓"],
-        Group::Nodes => &["Nodes: Compact", "Expanded"],
-        Group::Select => &["Select: Box", "Lasso", "Cut"],
-        Group::Show => &["Show ▾"],
-        Group::Arrange => &["Arrange", "Pin"],
-        Group::Frame => &["Fit All", "Fit Selected"],
-        Group::History | Group::Domain => &[],
+    let labels: &[&str] = match (group, domain) {
+        // A stack level has its own Arrange, drawn after these.
+        (Group::Flow, Domain::Stack) => &["Flow: →", "↓"],
+        (Group::Flow, _) => &["Flow: →", "↓", "Arrange"],
+        (Group::Nodes, _) => &["Nodes: Compact", "Expanded"],
+        (Group::Select, _) => &["Select: Box", "Lasso", "Cut"],
+        (Group::Show, _) => &["Show ▾"],
+        (Group::Pin, _) => &["Pin"],
+        (Group::Frame, _) => &["Fit All", "Fit Selected"],
+        (Group::History | Group::Domain, _) => &[],
     };
     let what = match group {
-        Group::Flow => "Flow",
+        Group::Flow if domain == Domain::Stack => "Flow",
+        Group::Flow => "Flow and Arrange",
         Group::Nodes => "Compact and Expanded",
         Group::Select => "Lasso and Cut",
         Group::Show => "Values, port links and the minimap",
-        Group::Arrange => "Arrange",
+        Group::Pin => "Pin",
         _ => "Framing",
     };
     let why = not_here(domain, what);

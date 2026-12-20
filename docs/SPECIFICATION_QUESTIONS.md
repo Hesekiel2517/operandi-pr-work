@@ -12429,3 +12429,23 @@ Readings taken where the measured spec leaves room; each needs an answer from th
 - Open hand checks O-1..O-9 from the research spec (missing-file look,
   Ctrl+G on an image, drops onto the list) are not built; the list
   takes no drops yet.
+
+## Node graph flow and Arrange (NG-44, NG-156, NG-157, NG-212f/g; 2026-12-20, branch ng-flow-arrange)
+
+- **NGF-Q1 (provisional):** "each nodegraph has its own flow" is built per
+  rig page (`Workspace::flow`), since pages are where layouts live. A page
+  saved before has no flow and shows the rig's default until Flow is
+  clicked; an unsaved page (Workspace, Unplaced) is saved first, in the
+  same undo step.
+- **NGF-Q2 (provisional):** Mesh Stack graphs are drawn left to right only,
+  so their Flow stays greyed and Preferences › Node Graph has no Mesh Stack
+  default yet; `graph.orientation scope:mesh` says so.
+- **NGF-Q3 (provisional):** the Nodes switch is per page too (NG-452), so a
+  new page needs a starting display: Preferences › Node Graph › Default
+  Nodes (not in the spec; the old preference, compact by default).
+- **NGF-Q4 (provisional):** unwired nodes sit two *across gaps* after the
+  rest (safe zone plus the + buttons' room, as the mockup's `rigGapX`), not
+  two bare safe zones, so the + buttons of the last row never reach them.
+- **NGF-Q5 (open):** a nodegraph port's instances and notes keep their
+  places when the flow switches (only nodes are arranged).
+

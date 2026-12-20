@@ -44,6 +44,16 @@ pub struct Workspace {
     /// schematic_elbows.rs; native v149).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elbows: Vec<crate::rigging::schematic_elbows::WireElbows>,
+    /// The page's own flow (NG-44, NG-156, schematic_flow.rs; native
+    /// v158): a new page starts with the domain's default, then keeps
+    /// its own. `None` on pages saved before: the app shows them with
+    /// the rig's default flow until the Flow buttons set one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<crate::rigging::schematic_flow::Flow>,
+    /// How the page draws its nodes, compact or expanded (NG-75, NG-157;
+    /// native v158). `None` as for `flow`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<crate::rigging::schematic_flow::Display>,
 }
 
 /// A node on a page (SC-91): which item or piece, and where.
@@ -404,7 +414,7 @@ fn middle<'a>(places: impl Iterator<Item = &'a [f32; 2]>) -> Option<[f32; 2]> {
 /// shifted so its middle sits where those nodes' middle was (`before`).
 fn laid_out(
     scene: &Scene,
-    keys: &BTreeSet<String>,
+    (keys, shape): (&BTreeSet<String>, graph_group_arrange::Shape),
     keep: &BTreeMap<String, [f32; 2]>,
     m: &Metrics,
     a: &Args,
@@ -412,21 +422,30 @@ fn laid_out(
 ) -> Vec<(String, [f32; 2])> {
     let page: BTreeSet<String> = before.keys().cloned().collect();
     let centre = a.contains_key("nodes").then_some(before);
-    // Down the page when the flow runs down (NG-212, NG-71), at the
-    // nodes' drawn size (NG-212a).
-    let on = |name: &str| {
-        matches!(a.get(name), Some(Value::Bool(true)))
-            || matches!(a.get(name), Some(Value::String(v)) if v == "true")
+    block(scene, (keys, &page, shape), keep, m, (before, centre))
+}
+
+/// How Arrange lays out workspace `w` (NG-212a, NG-212f): down the page
+/// when the flow runs down (NG-71), at the nodes' drawn size, with the
+/// safe zone and room for the + buttons every rig node shows. `vertical`
+/// and `compact` come from the line, else from the page's own flow and
+/// display (NG-44, NG-75), else left to right and expanded.
+pub(crate) fn arrange_shape(w: &Workspace, a: &Args) -> graph_group_arrange::Shape {
+    use crate::rigging::schematic_flow::{Display, Flow};
+    let flag = |name: &str| match a.get(name) {
+        Some(Value::Bool(b)) => Some(*b),
+        Some(Value::String(v)) => Some(v == "true"),
+        _ => None,
     };
-    let shape = graph_group_arrange::Shape {
-        vertical: on("vertical"),
-        compact: on("compact"),
+    graph_group_arrange::Shape {
+        vertical: flag("vertical").unwrap_or(w.flow == Some(Flow::Vertical)),
+        compact: flag("compact").unwrap_or(w.display == Some(Display::Compact)),
         safe: a
             .get("safeZone")
             .and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))
             .map(|v| (v as f32).max(0.)),
-    };
-    block(scene, (keys, &page, shape), keep, m, (before, centre))
+        buttons: true,
+    }
 }
 
 /// Shifts `arranged` so its middle sits where those nodes' middle was.
@@ -445,9 +464,13 @@ fn recentre(arranged: &mut [(String, [f32; 2])], before: &BTreeMap<String, [f32;
 /// origin: places for nodes arriving where the user is looking (SC-13).
 pub fn arranged(scene: &Scene, keys: &[String], m: &Metrics) -> Vec<(String, [f32; 2])> {
     let keys: BTreeSet<String> = keys.iter().cloned().collect();
+    let shape = graph_group_arrange::Shape {
+        buttons: true,
+        ..Default::default()
+    };
     block(
         scene,
-        (&keys, &keys, Default::default()),
+        (&keys, &keys, shape),
         &BTreeMap::new(),
         m,
         (&BTreeMap::new(), None),
@@ -677,6 +700,9 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>, Stri
             }
             let label = label.to_owned();
             let places = places(e, a)?;
+            // A new page starts with the flow and display it is given
+            // (the app gives the domain's default, NG-44).
+            let (flow, display) = crate::rigging::schematic_flow::looks(a)?;
             e.anim_step("New Workspace", |e| {
                 if e.scene.next_id >= u64::MAX - 1 {
                     return Err("Scene item/identity budget exhausted".into());
@@ -686,6 +712,8 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>, Stri
                 let mut w = Workspace {
                     id,
                     name: label,
+                    flow,
+                    display,
                     ..Default::default()
                 };
                 put(&mut w, &places, false);
@@ -804,6 +832,39 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>, Stri
 /// not moved by hand, laid out again.
 fn schematic_arrange(e: &mut Editor, a: &Args, m: &Metrics) -> Result<(), String> {
     let ws = workspace_arg(e, a)?;
+    let plan = arrange_plan(e, ws, a, m)?;
+    e.anim_step("Arrange", |e| {
+        Ok(apply_plan(workspace_mut(&mut e.scene, ws), plan))
+    })?;
+    Ok(())
+}
+
+/// What an Arrange of workspace `ws` would do (NG-212): each node's new
+/// place and each wire's new elbows. Worked out without changing the
+/// scene, so a command that also changes the page (the flow, NG-156; the
+/// display, NG-157) can make both one undo step.
+pub(crate) struct ArrangePlan {
+    places: Vec<(String, [f32; 2])>,
+    routes: Vec<(String, Vec<[f32; 2]>)>,
+}
+
+/// Writes `plan` on the page; whether anything changed.
+pub(crate) fn apply_plan(w: &mut Workspace, plan: ArrangePlan) -> bool {
+    let mut changed = put(w, &plan.places, false);
+    for (wire, points) in plan.routes {
+        changed |= crate::rigging::schematic_elbows::set(w, &wire, points);
+    }
+    changed
+}
+
+/// [`ArrangePlan`] for workspace `ws` and the Arrange line's arguments
+/// `a` (nodes, vertical, compact, safeZone).
+pub(crate) fn arrange_plan(
+    e: &Editor,
+    ws: u64,
+    a: &Args,
+    m: &Metrics,
+) -> Result<ArrangePlan, String> {
     let view = page(&e.scene, PageId::Saved(ws), m);
     let w = e
         .scene
@@ -812,7 +873,7 @@ fn schematic_arrange(e: &mut Editor, a: &Args, m: &Metrics) -> Result<(), String
         .workspaces
         .iter()
         .find(|w| w.id == ws)
-        .expect("checked");
+        .ok_or_else(|| format!("No workspace {ws}"))?;
     // Named nodes, or every node not moved by hand (SC-60).
     let chosen: BTreeSet<String> = match node_keys(e, a)? {
         Some(keys) => keys
@@ -832,48 +893,46 @@ fn schematic_arrange(e: &mut Editor, a: &Args, m: &Metrics) -> Result<(), String
         .filter(|(k, _)| !chosen.contains(*k) && view.saved.contains(*k))
         .map(|(k, p)| (k.clone(), *p))
         .collect();
+    let shape = arrange_shape(w, a);
     // Named nodes (the selection, or the whole page from the toolbar) stay
     // centred where they were (NG-212d).
-    let mut arranged = laid_out(&e.scene, &chosen, &keep, m, a, &view.positions);
+    let mut arranged = laid_out(&e.scene, (&chosen, shape), &keep, m, a, &view.positions);
     // Pinned nodes stay where they are (NG-212e).
     let pins: Places = chosen
         .iter()
         .filter(|k| w.nodes.iter().any(|n| &n.key == *k && n.pin))
         .filter_map(|k| Some((k.clone(), *view.positions.get(k)?)))
         .collect();
-    let compact = matches!(a.get("compact"), Some(Value::Bool(true)))
-        || matches!(a.get("compact"), Some(Value::String(v)) if v == "true");
-    let vertical = matches!(a.get("vertical"), Some(Value::Bool(true)))
-        || matches!(a.get("vertical"), Some(Value::String(v)) if v == "true");
-    let size = |k: &str| match view.schematic.nodes.iter().find(|n| n.key == k) {
-        Some(n) if compact => schematic_layout::compact_size(n, vertical),
-        Some(n) => [m.node_w, m.height(n)],
-        None => [m.node_w, m.head_h + m.row_h],
-    };
+    let size = |k: &str| node_size(&view, m, shape, k);
     if !pins.is_empty() {
-        let gap = a
-            .get("safeZone")
-            .and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))
-            .map_or(graph_group_arrange::SAFE_ZONE, |v| v as f32);
         let hold = crate::rigging::schematic_pin::Hold {
             scene: &e.scene,
             pins: &pins,
             size: &size,
-            vertical,
-            gap,
+            vertical: shape.vertical,
+            gap: shape.across_gap(),
         };
         crate::rigging::schematic_pin::hold(&hold, &mut arranged);
     }
-    let routes = arrange_routes(&view, &arranged, &chosen, &size, vertical);
-    e.anim_step("Arrange", |e| {
-        let w = workspace_mut(&mut e.scene, ws);
-        let mut changed = put(w, &arranged, false);
-        for (wire, points) in routes {
-            changed |= crate::rigging::schematic_elbows::set(w, &wire, points);
-        }
-        Ok(changed)
-    })?;
-    Ok(())
+    let routes = arrange_routes(&view, &arranged, &chosen, &size, shape.vertical);
+    Ok(ArrangePlan {
+        places: arranged,
+        routes,
+    })
+}
+
+/// Node `k`'s `[width, height]` on `view` drawn as `shape` says.
+pub(crate) fn node_size(
+    view: &PageView,
+    m: &Metrics,
+    shape: graph_group_arrange::Shape,
+    k: &str,
+) -> [f32; 2] {
+    match view.schematic.nodes.iter().find(|n| n.key == k) {
+        Some(n) if shape.compact => schematic_layout::compact_size(n, shape.vertical),
+        Some(n) => [m.node_w, m.height(n)],
+        None => [m.node_w, m.head_h + m.row_h],
+    }
 }
 
 /// Arrange's wire elbows (NG-135c): every wire touching a node laid out

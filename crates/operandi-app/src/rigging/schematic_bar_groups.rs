@@ -26,11 +26,14 @@ impl Operandi {
         let bar = std::mem::take(&mut self.schematic.bar);
         match group {
             Group::History => {}
-            Group::Flow => self.rig_bar_flow(ui, lines),
+            Group::Flow => {
+                self.rig_bar_flow(ui, lines);
+                self.rig_bar_arrange(ui, &bar, lines);
+            }
             Group::Nodes => self.rig_bar_nodes(ui, lines),
             Group::Select => self.rig_bar_select(ui, lines),
             Group::Show => self.rig_bar_show(ui, &bar, lines),
-            Group::Arrange => self.rig_bar_arrange(ui, &bar, lines),
+            Group::Pin => self.rig_bar_pin(ui, &bar, lines),
             Group::Frame => {
                 self.rig_bar_fit(ui, lines);
                 if crate::nodes::schematic_toolbar::toolbar_zoom(ui, self.rig_bar_zoom(&bar)) {
@@ -74,7 +77,8 @@ impl Operandi {
         self.schematic_show_menu(ui, bar.page, &bar.view, lines);
     }
 
-    /// Arrange, then Pin and the safe zone (NG-212d, NG-212e, NG-212f).
+    /// Arrange and its safe zone, right after Flow (NG-212d, NG-212f,
+    /// NG-452).
     fn rig_bar_arrange(&mut self, ui: &mut Ui, bar: &RigBar, lines: &mut Vec<String>) {
         let Some(page) = bar.page else {
             ui.gated(Some("Open a rig page first"), egui::Button::new("Arrange"));
@@ -88,6 +92,15 @@ impl Operandi {
         {
             self.schematic_on_page(page, &bar.view, line, lines);
         }
+        self.schematic_safe_zone_field(ui, lines);
+    }
+
+    /// Pin (NG-212e).
+    fn rig_bar_pin(&mut self, ui: &mut Ui, bar: &RigBar, lines: &mut Vec<String>) {
+        let Some(page) = bar.page else {
+            ui.gated(Some("Open a rig page first"), egui::Button::new("Pin"));
+            return;
+        };
         self.schematic_pin_buttons(ui, page, &bar.view, lines);
     }
 

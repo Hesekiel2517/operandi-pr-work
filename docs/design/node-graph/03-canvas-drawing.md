@@ -195,8 +195,9 @@ sizes are *provisional* and belong to the theme, not to this page.
   per page; the rest are user preferences. Icons come from the icon
   studio (UIC rules); the mockup uses labelled placeholders.
   *Built (plan 4.8, provisional):* Sides and Dots aren't in the app yet,
-  so the toolbar leaves them out; Flow and Nodes are still one user
-  preference for the rig, not per graph; on a stack level only Arrange
+  so the toolbar leaves them out; Flow and Nodes are saved per rig page
+  (2026-12-20, branch ng-flow-arrange; a Mesh Stack graph still flows left
+  to right, its Flow greyed); on a stack level only Arrange
   (its moved nodes go back to the automatic layout), Fit and the zoom
   work, the rest is greyed with the reason; the rig's page list and New
   Workspace… moved to the tabs' +; labels stand in for icons.

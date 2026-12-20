@@ -130,6 +130,48 @@ pub struct Shape {
     /// The smallest gap between two nodes (NG-212f), in page units;
     /// `None` is [`SAFE_ZONE`].
     pub safe: Option<f32>,
+    /// The nodes show + IN / + OUT buttons beside them (a rig page, not a
+    /// Mesh Stack's nodes): the gap across the flow keeps room for them
+    /// (NG-212f, Sylvain 2026-12-20).
+    pub buttons: bool,
+}
+
+impl Shape {
+    /// The smallest gap between two nodes along the flow.
+    pub fn safe_zone(&self) -> f32 {
+        self.safe.unwrap_or(SAFE_ZONE)
+    }
+
+    /// The smallest gap between two nodes across the flow: the safe zone,
+    /// plus the room the + buttons take beside a node when there are some
+    /// (NG-212f).
+    pub fn across_gap(&self) -> f32 {
+        self.safe_zone()
+            + if self.buttons {
+                plus_room(self.vertical)
+            } else {
+                0.
+            }
+    }
+}
+
+/// The room a node's + IN / + OUT buttons take beside it, in page units
+/// (NG-115, NG-212f; the mockup's `plusRoom`): under the node in a
+/// horizontal flow, the pill's 5-point gap, its 7-point circle twice and
+/// 3 points of pill each side; on its right in a vertical flow, the gap,
+/// the circle, 3 points of pill, the word "OUT" with its 4-point space
+/// (26) and 8 points of pill at the end.
+pub fn plus_room(vertical: bool) -> f32 {
+    const GAP: f32 = 5.;
+    const CIRCLE: f32 = 14.;
+    const PAD: f32 = 3.;
+    const WORD: f32 = 26.;
+    const PAD_END: f32 = 8.;
+    if vertical {
+        GAP + CIRCLE + PAD + WORD + PAD_END
+    } else {
+        GAP + CIRCLE + 2. * PAD
+    }
 }
 
 /// The safe zone's default, in page units (NG-212f, Sylvain 2026-12-13).
@@ -260,14 +302,6 @@ fn lay_out(c: &Ctx, units: &BTreeSet<String>, edges: bool) -> Inside {
             }
         }
     }
-    let way = |key: &str, s: &mut Schematic, sizes: &mut BTreeMap<String, [f32; 2]>| {
-        s.nodes.push(stand_in(key.to_owned()));
-        sizes.insert(key.to_owned(), [1., 1.]);
-    };
-    if edges {
-        way(WAY_IN, &mut s, &mut sizes);
-        way(WAY_OUT, &mut s, &mut sizes);
-    }
     for w in &c.model.wires {
         let (a, b) = (unit_for(c, &w.from, units), unit_for(c, &w.to, units));
         let (from, to) = match (a, b) {
@@ -281,6 +315,14 @@ fn lay_out(c: &Ctx, units: &BTreeSet<String>, edges: bool) -> Inside {
             to,
             ..w.clone()
         });
+    }
+    // The way in and out only when wired: a lone stand-in would take a
+    // place in the row of unwired nodes (NG-212g).
+    for key in [WAY_IN, WAY_OUT] {
+        if s.wires.iter().any(|w| w.from == key || w.to == key) {
+            s.nodes.push(stand_in(key.to_owned()));
+            sizes.insert(key.to_owned(), [1., 1.]);
+        }
     }
     let l = schematic_layout::layout_sized(&s, c.m, &sizes);
     let mut places = BTreeMap::new();
@@ -365,13 +407,17 @@ pub fn lots(
     shape: Shape,
 ) -> Vec<Lot> {
     // Packed as close as the safe zone allows (NG-212f): columns two
-    // safe zones and a little curve room apart, nodes one safe zone apart,
-    // no gap wider than two.
-    let safe = shape.safe.unwrap_or(SAFE_ZONE);
+    // safe zones and a little curve room apart; across the flow nodes one
+    // safe zone apart, plus the + buttons' room on a rig page, and no gap
+    // wider than that plus one safe zone. Separate wired groups keep the
+    // same gap across.
+    let safe = shape.safe_zone();
+    let across = shape.across_gap();
     let m = &Metrics {
         gap_x: 2. * safe + CURVE_ROOM,
-        gap_y: safe,
-        max_gap: Some(2. * safe),
+        gap_y: across,
+        group_gap: across,
+        max_gap: Some(across + safe),
         ..*m
     };
     let c = Ctx {
