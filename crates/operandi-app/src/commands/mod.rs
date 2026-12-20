@@ -62,3 +62,4 @@ pub(crate) mod view_camera;
 #[cfg(test)]
 pub(crate) mod wiring_sweep_tests;
 pub(crate) mod work_plane_commands;
+pub(crate) mod wormandi;
