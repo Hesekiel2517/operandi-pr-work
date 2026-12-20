@@ -25,8 +25,8 @@ All at the bottom right of the browser:
    contents use the whole browser.
 2. The folders inside the one you're in come first, each a tile with its
    name on top. Double-click one to open it.
-3. To go back up, double-click the **(parent)** tile, the first tile in
-   any folder below the top. You land with the folder you came from
+3. To go back up, double-click the **(parent)** tile with the up arrow.
+   It comes first in any folder below the top. The folder you left stays
    highlighted.
 4. To jump further, open the drop-down at the top left. It lists the
    folders from the top of this one down to where you are, then your other

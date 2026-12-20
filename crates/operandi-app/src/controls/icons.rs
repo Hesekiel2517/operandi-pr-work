@@ -799,6 +799,8 @@ pub enum Icon {
     SelectItem,
     /// Colour picker: the eyedropper button.
     Eyedropper,
+    /// Preset browser subfolder tile.
+    PresetBrowserFolder,
     /// Preset browser footer: the Folder Tiles layout toggle.
     PresetBrowserFolderTiles,
     /// Preset browser Folders layout: the "(parent)" tile's folder.
@@ -1629,6 +1631,7 @@ icon_files! {
     RenderPreview => "render-preview",
     SelectItem => "select-item",
     Eyedropper => "eyedropper",
+    PresetBrowserFolder => "preset-browser-folder",
     PresetBrowserFolderTiles => "preset-browser-folder-tiles",
     PresetBrowserParentFolder => "preset-browser-parent-folder",
 }

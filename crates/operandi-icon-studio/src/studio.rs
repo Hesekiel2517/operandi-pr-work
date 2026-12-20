@@ -1520,6 +1520,8 @@ pub enum Sample {
     PivotMode,
     /// Colour picker eyedropper: a glass dropper with a dark bulb.
     Eyedropper,
+    /// Preset browser subfolder tile.
+    PresetBrowserFolder,
     /// Preset browser Folder Tiles toggle: a 2x2 grid of tiles, the
     /// top-left one a folder.
     PresetBrowserFolderTiles,
@@ -1528,7 +1530,7 @@ pub enum Sample {
 }
 
 impl Sample {
-    pub const ALL: [Sample; 612] = [
+    pub const ALL: [Sample; 613] = [
         Sample::Cube,
         Sample::SelectedFace,
         Sample::Sphere,
@@ -2139,6 +2141,7 @@ impl Sample {
         Sample::CenterMode,
         Sample::PivotMode,
         Sample::Eyedropper,
+        Sample::PresetBrowserFolder,
         Sample::PresetBrowserFolderTiles,
         Sample::PresetBrowserParentFolder,
     ];
@@ -11425,7 +11428,15 @@ fn fit_to_picture(mesh: Mesh) -> Mesh {
 
 /// The studio with a sample's geometry added.
 pub fn sample_scene(sample: Sample) -> Result<Scene> {
-    let mut scene = studio_scene()?;
+    // The editable tiles need the same Blue and Mesh Ice materials as the renders.
+    let mut scene = match sample {
+        Sample::PresetBrowserFolder | Sample::PresetBrowserParentFolder => {
+            operandi_core::persistence::decode(include_bytes!(
+                "../../../tools/icon-studio/satin-silver.opscene"
+            ))?
+        }
+        _ => studio_scene()?,
+    };
     let mesh = fit_to_picture(sample_mesh(sample)?);
     scene.new_mesh_named(Some(sample.slug().into()))?;
     let item = scene.items.last_mut().ok_or("no mesh item")?;

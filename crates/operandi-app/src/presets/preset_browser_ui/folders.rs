@@ -9,10 +9,7 @@
 //! highlights it, right-click has the folder's menu (PB-121), and items or
 //! materials dragged onto one save there (PB-120).
 //!
-//! Icons (AGENTS.md, "Icons"): the layout toggle and the "(parent)" tile
-//! are icon studio renders (`preset-browser-folder-tiles`,
-//! `preset-browser-parent-folder`); the other folder tiles draw the
-//! existing `TreeFolder` icon large.
+//! The two tile renders share a silhouette. Selection stays on the tile background (UIC-23).
 use super::*;
 use crate::preset_browser::{BrowserLayout, PresetBrowser};
 
@@ -217,7 +214,7 @@ impl Operandi {
         let icon = if tile.parent {
             crate::icons::Icon::PresetBrowserParentFolder
         } else {
-            crate::icons::Icon::TreeFolder
+            crate::icons::Icon::PresetBrowserFolder
         };
         crate::icons::paint(ui, art, icon);
         let name = if tile.parent {
