@@ -704,7 +704,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`vert.join`** — Join the selected vertices into one.
   - `average` (boolean): At their average position (true) or the first (false, default).
 - **`vert.collapse`** — Collapse the selected vertices. No arguments.
-- **`vert.remove`** — Remove the selected vertices (and their polygons). No arguments.
+- **`vert.remove`** — Remove the selected vertices from their polygons; a polygon left with fewer than three corners is deleted, and unselected points stay. No arguments.
 - **`vert.removeEdge`** — Remove the selected vertices, keeping polygons. No arguments.
 - **`delete`** — Delete the selection of the current mode: points take their polygons, edges dissolve, polygons go; unused points go too; items are deleted (the Delete and Backspace keys). No arguments.
 - **`vert.weld`** — Weld vertices onto a target vertex.
@@ -833,6 +833,13 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`deformer.stash`** — Store the mesh coming into a Stash step now (its Stash and Update Stash buttons): the step then passes that stored copy on, so the steps below can change without the steps above recomputing. With clear, forget it and pass the live mesh. Refuses when the op isn't a Stash step or a step below it failed. One undo step.
   - `deformer` (string): The Stash step, op:<item>:<op>; default the selected one.
   - `clear` (boolean): Forget the stored mesh; default false.
+- **`operandi.meshStack.place`** — Place nodes on a mesh item's Mesh Stack graph level (stack:<item>), saved with the stack: base, result, op:<id>, sel:<id>, falloff:<id> or item:<id>, each key@x/y as drawn. forget drops nodes' places (a selection or falloff node no step uses leaves the level). Layout only, never the result. One undo step.
+  - `item` (integer, required): The mesh item whose stack it is.
+  - `place` (string): Places, key@x/y,... (op:3@120/40).
+  - `forget` (string): Keys whose places to forget, key,...
+- **`operandi.meshStack.unplug`** — Take a step off its Mesh Stack's chain: it keeps its settings but isn't evaluated, so the mesh passes through, and it moves to the top of the op list, shown under Unplugged. unplugged:false puts it back where it stands now (move it with item.parent first). One undo step.
+  - `deformer` (string): The step, op:<item>:<op>; default the selected one.
+  - `unplugged` (boolean): Off the chain (default true) or back on it.
 - **`operandi.effector.mode`** — Set an effector item's Deformation Mode: world reads the effector's move in the world; local reads it against each deformed mesh's setup placement, as if the mesh were still at rest; the three local rotation modes apply only the effector's turn. One undo step.
   - `mode` (string, required): world, local, localYZ, localXZ or localXY.
   - `item` (integer): The effector item (default the active item).
@@ -1245,7 +1252,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `port` (integer, required): The port id.
 - **`operandi.graph.add`** — Add a node, one undo step: kind makes a new piece (its key is the scene's next id, piece:<id>); target:item:<id> puts that item's node on page. along/across place it on page (x and y). Runs operandi.rig.modifierAdd and operandi.rig.schematicPlace as sub-commands.
   - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
-  - `kind` (string): A node kind (graph.kinds): math, expression, blend, clamp, switch.
+  - `kind` (string): A node kind (graph.kinds): math, expression, blend, clamp, switch; on a Mesh Stack level, an op type (poly.bevel.item).
+  - `after` (string): On a Mesh Stack level: the node the new step goes right after (base or op:<id>); left out, the step stays unplugged at along/across, or goes on top of the stack without them.
+  - `place` (string): On a Mesh Stack level: other nodes' new places in the same step, key@x/y,... (the room an insert makes).
   - `target` (string): The item a reference node shows: item:<id>.
   - `page` (string): The page to put it on: its name, rig/<name> or its id.
   - `along` (number): Its x on the page.
@@ -1280,9 +1289,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `page` (string, required): The page: its name, rig/<name> or its id.
   - `name` (string, required): The new name.
-- **`operandi.graph.place`** — Place nodes on page, one undo step (runs operandi.rig.schematicPlace): one along (x) and one across (y) per node, in order; nodes not on the page come onto it.
+- **`operandi.graph.place`** — Place nodes on page, one undo step (runs operandi.rig.schematicPlace): one along (x) and one across (y) per node, in order; nodes not on the page come onto it. On a Mesh Stack level the places are saved with the stack (operandi.meshStack.place) and no page is given.
   - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
-  - `page` (string, required): The page: its name, rig/<name> or its id.
+  - `page` (string): On the rig: the page, its name, rig/<name> or its id.
   - `nodes` (string, required): Node keys: {item:3,piece:7}.
   - `along` (string, required): One x per node: {320,480}.
   - `across` (string, required): One y per node: {80,80}.
@@ -1304,7 +1313,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `from` (string, required): The output port, <node>.<port>: item:3.pos.X, piece:7.out.
   - `to` (string, required): The input port, <node>.<port>: piece:7.a, item:12.rot.Y.
 - **`operandi.graph.kinds`** — Read the kinds of node the Add menu makes on the level: kind, name, and the inputs and outputs a new one has, with their types.
-  - `level` (string): The level: rig (the only one so far).
+  - `level` (string): The level: rig, or stack:<mesh item id> (its op types, with label and folder).
 - **`operandi.graph.levels`** — Read the levels on the node graph model (rig so far) with their pages, as rig/<page name>. No arguments.
 - **`operandi.graph.query`** — Read the level: nodes (key, kind, name, target, state, inputs and outputs with type and channel, parent group, and with a page its layout), wires (from and to ports, locked), groups, nodegraph ports, and with a page its stubs. Without a page, every node of the level and no layout.
   - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
@@ -1605,8 +1614,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.continuum.remove`** — Take the material settings off the selected (or given) meshes. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.continuum.set`** — Set one setting of the selected (or given) sand, snow, soil or liquid meshes. One undo step.
-  - `attr` (string, required): enable, solver, type, preset, resolution, domainMargin, domain, grow, velocity, gravityScale, collide, pushBodies, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension, narrowBand, method or iterations.
-  - `value` (any, required): The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), poissonRatio 0 to 0.49, criticalCompression and criticalStretch shares of 1 (snow), hardening (snow), bulkModulus Pa (slurry) (these five: own for the type's own value), viscosity Pa·s, surfaceTension N/m; splash 0 calm to 1 lively; narrowBand 0 (off) or 2 to 16 voxels; method mls or positionBased (sand, snow, soil, slurry); iterations 1 to 64 (positionBased). preset fills the type and every material value: drySand, gravel, fineSand, packedSnow, powderSnow, wetSnow, crustySnow, dampSoil, wetSand, clay, slurry, mud, honey or water.
+  - `attr` (string, required): enable, solver, type, preset, resolution, domainMargin, domain, grow, velocity, gravityScale, collide, pushBodies, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension, narrowBand, cfl, maxSubsteps, method or iterations.
+  - `value` (any, required): The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), poissonRatio 0 to 0.49, criticalCompression and criticalStretch shares of 1 (snow), hardening (snow), bulkModulus Pa (slurry) (these five: own for the type's own value), viscosity Pa·s, surfaceTension N/m; splash 0 calm to 1 lively; narrowBand 0 (off) or 2 to 16 voxels; cfl 0.5 to 16 voxels a step and maxSubsteps 1 to 64 steps a frame (liquid); method mls or positionBased (sand, snow, soil, slurry); iterations 1 to 64 (positionBased). preset fills the type and every material value: drySand, gravel, fineSand, packedSnow, powderSnow, wetSnow, crustySnow, dampSoil, wetSand, clay, slurry, mud, honey or water.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.shatter`** — Shatter a closed mesh: Voronoi pieces of it (seeds placed evenly or crowded around an impact point) become Dynamic mesh items under a new group, and every two pieces that share a cut face are glued by a Fixed Dynamics Constraint with a Break Force. Cut faces get the material Shatter Inside. The mesh is hidden. Adds a Dynamics Solver when the scene has none. One undo step.
   - `item` (integer): The mesh; default the selected one.
@@ -1629,8 +1638,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.smoke.remove`** — Take the smoke settings off the selected (or given) Smoke Domains and sources; a domain stays a VDB Volume. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.smoke.set`** — Set one setting of the selected (or given) Smoke Domains. One undo step.
-  - `attr` (string, required): enable, solver, voxelSize, size, buoyancy, weight, fade, cooling, swirl, collide, closedFloor, grow, ignition, burnRate, flameHeat, flameSmoke or substeps.
-  - `value` (any, required): The new value: a number, on/off, [x, y, z] (size, m), or an item id (solver; none for the first). voxelSize m; buoyancy m/s² per kelvin; weight m/s² per density; fade and cooling share lost per second; ignition and flameHeat kelvin.
+  - `attr` (string, required): enable, solver, voxelSize, size, buoyancy, weight, fade, cooling, swirl, collide, closedFloor, grow, ignition, burnRate, flameHeat, flameSmoke, substeps, cfl or maxSubsteps.
+  - `value` (any, required): The new value: a number, on/off, [x, y, z] (size, m), or an item id (solver; none for the first). voxelSize m; buoyancy m/s² per kelvin; weight m/s² per density; fade and cooling share lost per second; ignition and flameHeat kelvin; substeps the fewest and maxSubsteps the most steps a frame (1 to 64); cfl 0.5 to 16 voxels a step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.smoke.source`** — Make the selected (or given) meshes or locators smoke sources (type:fire: fuel that burns once hot). A mesh emits from a shell around its surface, a locator from a ball. Adds a Smoke Domain under the first when the scene has none, and a Dynamics Solver. One undo step.
   - `type` (string): smoke (default) or fire (fuel that burns).

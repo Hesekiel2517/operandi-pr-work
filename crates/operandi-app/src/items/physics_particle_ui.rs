@@ -18,6 +18,10 @@ use operandi_core::physics_particles::{
 };
 
 use crate::camera_light_ui::{Mark, ring};
+use crate::physics_force_ui::RowLights;
+
+/// An item the emitter can link to (or `None`), with its shown name.
+type ItemChoice = (Option<u64>, String);
 
 /// The Properties tab of a Particles item.
 pub(crate) const PARTICLES_TAB: &str = "Particles";
@@ -133,14 +137,17 @@ impl Operandi {
             .map(|s| solver_range(scene, s))
             .unwrap_or((0, 0));
         let mut next = old.clone();
+        // UIC-112: each row but the links and the frame range is a
+        // channel (physics_emitter_channels.rs).
+        let light = |names: &[&str], changed: bool| self.physics_row_light(names, changed);
         crate::form::rows::section(ui, "Emitter", false, |ui| {
-            emitter_rows(ui, item.id, &mut next, &systems, &meshes);
+            emitter_rows(ui, item.id, &mut next, (&systems, &meshes), &light);
         });
         crate::form::rows::section(ui, "Emission", false, |ui| {
-            emission_rows(ui, &mut next, range);
+            emission_rows(ui, &mut next, range, &light);
         });
         crate::form::rows::section(ui, "New Particles", false, |ui| {
-            birth_rows(ui, &mut next);
+            birth_rows(ui, &mut next, &light);
         });
         if let Some(edit) = emitter_change(&old, &next) {
             self.run(Command::Physics(PhysicsCommand::Particles(
@@ -515,9 +522,11 @@ fn emitter_rows(
     ui: &mut Ui,
     id: u64,
     next: &mut ParticleEmitter,
-    systems: &[(Option<u64>, String)],
-    meshes: &[(Option<u64>, String)],
+    (systems, meshes): (&[ItemChoice], &[ItemChoice]),
+    light: RowLights,
 ) {
+    let new = ParticleEmitter::default();
+    light(&["emitterEnable"], next.enabled != new.enabled);
     crate::option_row::check(ui, "Enable", &mut next.enabled)
         .on_hover_text("Off leaves the emitter in the scene without emitting");
     let choices: Vec<(Option<u64>, &str)> = systems.iter().map(|(i, n)| (*i, n.as_str())).collect();
@@ -534,6 +543,7 @@ fn emitter_rows(
         .into_iter()
         .map(|s| (s, s.label()))
         .collect();
+    light(&["emitterShape"], next.shape != new.shape);
     crate::option_row::choice(
         ui,
         &format!("emitter-type-{id}"),
@@ -552,6 +562,10 @@ fn emitter_rows(
     );
     ui.gated_ui((!sized).then_some(SIZE_OFF), |ui| {
         let mut size = next.extent;
+        light(
+            &["emitterSizeX", "emitterSizeY", "emitterSizeZ"],
+            next.extent != new.extent,
+        );
         crate::option_row::vector(
             ui,
             "Size",
@@ -607,6 +621,7 @@ fn emitter_rows(
     ui.gated_ui(
         (next.shape != EmitterShape::Impacts).then_some(IMPACTS_ONLY),
         |ui| {
+            light(&["emitterMinImpulse"], next.min_impulse != new.min_impulse);
             number(
                 ui,
                 "Min Impulse",
@@ -620,12 +635,19 @@ fn emitter_rows(
 }
 
 /// Rate, Burst, Start/End Frame (Auto follows the solver), Lifetime.
-fn emission_rows(ui: &mut Ui, next: &mut ParticleEmitter, (start, end): (i64, i64)) {
+fn emission_rows(
+    ui: &mut Ui,
+    next: &mut ParticleEmitter,
+    (start, end): (i64, i64),
+    light: RowLights,
+) {
+    let new = ParticleEmitter::default();
     let unit = if next.shape.is_event() {
         " per event"
     } else {
         " /s"
     };
+    light(&["emitterRate"], next.rate != new.rate);
     number(
         ui,
         "Rate",
@@ -634,6 +656,7 @@ fn emission_rows(ui: &mut Ui, next: &mut ParticleEmitter, (start, end): (i64, i6
         (0.0, operandi_core::physics_particles::RATE_LIMIT),
         unit,
     );
+    light(&["emitterBurst"], next.burst != new.burst);
     whole(ui, "Burst", &mut next.burst, 1.0, (0, MAX_ALIVE));
     for (label, value, shown) in [
         ("Start Frame", &mut next.start, start),
@@ -650,7 +673,12 @@ fn emission_rows(ui: &mut Ui, next: &mut ParticleEmitter, (start, end): (i64, i6
         });
         *value = (!auto).then_some(frame);
     }
+    light(&["emitterLifetime"], next.lifetime != new.lifetime);
     number(ui, "Lifetime", &mut next.lifetime, 0.05, (0.0, 1.0e6), " s");
+    light(
+        &["emitterLifetimeRandom"],
+        next.lifetime_random != new.lifetime_random,
+    );
     number(
         ui,
         "Lifetime Random",
@@ -663,8 +691,10 @@ fn emission_rows(ui: &mut Ui, next: &mut ParticleEmitter, (start, end): (i64, i6
 
 /// Speed, Speed Random, Spread, Inherit, Size, Size Random, Spin, Random
 /// Rotation.
-fn birth_rows(ui: &mut Ui, next: &mut ParticleEmitter) {
+fn birth_rows(ui: &mut Ui, next: &mut ParticleEmitter, light: RowLights) {
     use operandi_core::physics_particles::SPEED_LIMIT;
+    let new = ParticleEmitter::default();
+    light(&["emitterSpeed"], next.speed != new.speed);
     number(
         ui,
         "Speed",
@@ -672,6 +702,10 @@ fn birth_rows(ui: &mut Ui, next: &mut ParticleEmitter) {
         0.05,
         (-SPEED_LIMIT, SPEED_LIMIT),
         " m/s",
+    );
+    light(
+        &["emitterSpeedRandom"],
+        next.speed_random != new.speed_random,
     );
     number(
         ui,
@@ -681,7 +715,9 @@ fn birth_rows(ui: &mut Ui, next: &mut ParticleEmitter) {
         (0.0, 1.0),
         "",
     );
+    light(&["emitterSpread"], next.spread != new.spread);
     number(ui, "Spread", &mut next.spread, 0.5, (0.0, 180.0), "°");
+    light(&["emitterInherit"], next.inherit != new.inherit);
     number(
         ui,
         "Inherit Motion",
@@ -690,7 +726,9 @@ fn birth_rows(ui: &mut Ui, next: &mut ParticleEmitter) {
         (0.0, 1.0),
         "",
     );
+    light(&["emitterParticleSize"], next.size != new.size);
     number(ui, "Size", &mut next.size, 0.01, (1.0e-4, 1.0e4), "");
+    light(&["emitterSizeRandom"], next.size_random != new.size_random);
     number(
         ui,
         "Size Random",
@@ -699,7 +737,12 @@ fn birth_rows(ui: &mut Ui, next: &mut ParticleEmitter) {
         (0.0, 1.0),
         "",
     );
+    light(&["emitterSpin"], next.spin != new.spin);
     number(ui, "Spin", &mut next.spin, 0.1, (0.0, 1.0e4), " rad/s");
+    light(
+        &["emitterRandomRotation"],
+        next.random_rotation != new.random_rotation,
+    );
     crate::option_row::check(ui, "Random Rotation", &mut next.random_rotation)
         .on_hover_text("Start every particle turned at random, else as the emitter");
 }

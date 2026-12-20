@@ -21,7 +21,65 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = PUSH_BODIES_VERSION;
+const CURRENT_VERSION: u32 = LIQUID_PUSH_VERSION;
+
+/// Version 157: a Mesh Stack's node graph layout and its unplugged steps
+/// (`MeshStack::layout`, `MeshOp::unplugged`, meshops/stack_layout.rs,
+/// NG-459, NG-462). Older builds refuse the unknown fields; a scene
+/// without either keeps its older number.
+const STACK_GRAPH_VERSION: u32 = 157;
+
+fn has_stack_graph(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.mesh_stack
+            .as_ref()
+            .is_some_and(|s| !s.layout.is_empty() || s.ops.iter().any(|o| o.unplugged))
+    })
+}
+
+/// Version 159 (158 on its branch; renumbered at merge after the Mesh
+/// Stack graph took 157): a Liquid's Push Bodies (physics_continua.rs).
+/// A v158 build would leave the rigid bodies alone. Builds from 156 on wrote the
+/// setting for liquids too without using it, so in an older file it is
+/// taken as off ([`hold_old_liquids`]) instead of refused.
+const LIQUID_PUSH_VERSION: u32 = 159;
+
+fn has_liquid_push(scene: &Scene) -> bool {
+    let pushes = |c: &crate::physics_continua::ContinuumSettings| c.push_bodies && c.kind.is_flip();
+    (scene.items.iter()).any(|item| item.continuum().is_some_and(pushes))
+}
+
+/// A liquid from before version 159 leaves the bodies alone, as it did
+/// when it was saved.
+fn hold_old_liquids(doc: &mut Document) {
+    if doc.version >= LIQUID_PUSH_VERSION {
+        return;
+    }
+    for item in &mut doc.scene.items {
+        if let Some(c) = item.continuum_mut()
+            && c.kind.is_flip()
+        {
+            c.push_bodies = false;
+        }
+    }
+}
+
+/// Version 158 (157 on its branch): a Smoke Domain's or Liquid's CFL
+/// Number and Max Substeps (physics_smoke.rs and physics_continua.rs). A
+/// v157 build would drop them and take fine steps, as many as it takes.
+const STEP_CAP_VERSION: u32 = 158;
+
+fn has_step_cap(scene: &Scene) -> bool {
+    use crate::physics_smoke::{OLD_CFL, OLD_MAX_SUBSTEPS};
+    let old = |cfl: f64, most: u32| cfl == OLD_CFL && most == OLD_MAX_SUBSTEPS;
+    scene.items.iter().any(|item| {
+        item.smoke_domain()
+            .is_some_and(|d| !old(d.cfl, d.max_substeps))
+            || item
+                .continuum()
+                .is_some_and(|c| c.kind.is_flip() && !old(c.cfl, c.max_substeps))
+    })
+}
 
 /// Version 156: a Material Body's Push Bodies (physics_continua.rs). A
 /// v155 build would drop it and leave the rigid bodies alone.
@@ -1743,7 +1801,10 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 58] = [
+    let checks: [(VersionCheck, u32); 61] = [
+        (has_liquid_push, LIQUID_PUSH_VERSION),
+        (has_step_cap, STEP_CAP_VERSION),
+        (has_stack_graph, STACK_GRAPH_VERSION),
         (has_push_bodies, PUSH_BODIES_VERSION),
         (has_growing_domain, GROWING_DOMAIN_VERSION),
         (has_stash, STASH_VERSION),
@@ -2248,6 +2309,7 @@ fn decode_json(
         return Err("Unsupported Operandi scene format/version; existing scene preserved".into());
     }
     take_journal_parts(&mut doc, journal_parts)?;
+    hold_old_liquids(&mut doc);
     check_newer_features(&doc)?;
     check_features_from_28(&doc)?;
     for item in &doc.scene.items {
@@ -2608,6 +2670,11 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
 /// [`check_newer_features`] for growing domains and the cloth and Material
 /// Body methods.
 fn check_simulation_methods(doc: &Document) -> Result<()> {
+    if doc.version < STEP_CAP_VERSION && has_step_cap(&doc.scene) {
+        return Err(format!(
+            "A CFL Number or Max Substeps on smoke or liquid requires native version {STEP_CAP_VERSION}"
+        ));
+    }
     if doc.version < PUSH_BODIES_VERSION && has_push_bodies(&doc.scene) {
         return Err(format!(
             "Material that pushes bodies requires native version {PUSH_BODIES_VERSION}"
@@ -2631,14 +2698,9 @@ fn check_simulation_methods(doc: &Document) -> Result<()> {
     Ok(())
 }
 
-/// [`check_newer_features`] for versions 120 and later.
-fn check_features_from_120(doc: &Document) -> Result<()> {
-    if doc.version < STASH_VERSION && has_stash(&doc.scene) {
-        return Err(format!(
-            "Stash steps' stored meshes require native version {STASH_VERSION}"
-        ));
-    }
-    check_simulation_methods(doc)?;
+/// Material board and Schematic page features (versions 145 to 151), in the
+/// order [`check_features_from_120`] has always checked them.
+fn check_graph_page_features(doc: &Document) -> Result<()> {
     if doc.version < KIT_LAYER_WIRES_VERSION
         && crate::kit_links::has_layer_wires(&doc.scene.shader_tree)
     {
@@ -2676,6 +2738,23 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
             "Group ports wired on one side require native version {GROUP_PORT_SIDES_VERSION}"
         ));
     }
+    Ok(())
+}
+
+/// [`check_newer_features`] for versions 120 and later.
+fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < STACK_GRAPH_VERSION && has_stack_graph(&doc.scene) {
+        return Err(format!(
+            "Mesh Stack graph layouts and unplugged steps require native version {STACK_GRAPH_VERSION}"
+        ));
+    }
+    if doc.version < STASH_VERSION && has_stash(&doc.scene) {
+        return Err(format!(
+            "Stash steps' stored meshes require native version {STASH_VERSION}"
+        ));
+    }
+    check_simulation_methods(doc)?;
+    check_graph_page_features(doc)?;
     if doc.version < MAP_ORDER_VERSION && has_map_order(&doc.scene) {
         return Err(format!(
             "Vertex map order requires native version {MAP_ORDER_VERSION}"

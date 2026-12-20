@@ -11,6 +11,9 @@ windowless half.
 
 - `preset_browser.rs`, `preset_browser_ui.rs`: the browser's state and
   drawing.
+- `preset_browser_ui/folders.rs`: the Folder Tiles layout (folder tiles,
+  "(parent)", the path drop-down, the layout toggle and
+  `operandi.pbview.layout`).
 - `preset_thumbs.rs`: thumbnails (rendered from preview scenes).
 - `preset_ui.rs`: presets stage 0 (File menu, right-click routes).
 - `online_library.rs`, `online_library_ui.rs`: online libraries. Downloads

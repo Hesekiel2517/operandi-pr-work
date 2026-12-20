@@ -8,6 +8,7 @@
 pub mod physics_adapter;
 #[cfg(feature = "physics")]
 pub mod physics_bake;
+pub mod physics_body_channels;
 pub mod physics_bond_strength;
 #[cfg(feature = "physics")]
 pub(crate) mod physics_build;
@@ -24,6 +25,7 @@ pub mod physics_continua;
 pub mod physics_continua_adapter;
 pub mod physics_continua_commands;
 pub mod physics_continua_presets;
+pub mod physics_emitter_channels;
 #[cfg(feature = "physics")]
 pub(crate) mod physics_event_scan;
 #[cfg(feature = "physics")]

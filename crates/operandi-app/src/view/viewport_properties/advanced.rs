@@ -207,7 +207,7 @@ pub(super) fn values(v: &mut Values, drawing: &view_display::Drawing) {
     }
 }
 
-pub(super) const SECTION_NAME: &str = "Advanced";
+pub(super) const SECTION_NAME: &str = "Lux";
 
 pub(super) fn extend_tabs(tabs: &mut [panel::Tab]) {
     let sections = &mut tabs[Tab::Advanced.index()].sections;
