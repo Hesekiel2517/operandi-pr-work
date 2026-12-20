@@ -76,6 +76,46 @@ fn curve_spans_through(mesh: &crate::Mesh, edge: (u32, u32)) -> Option<Vec<(u32,
     )
 }
 
+/// The polygon walks can run on pieces disconnected from curves. Keep
+/// refusing picks on or connected to curves until mixed walks are supported.
+fn selection_supported_with_polylines(
+    mesh: &crate::Mesh,
+    selection: &crate::Selection,
+    operation: SelectionOperation,
+) -> bool {
+    use SelectionOperation::*;
+    if matches!(operation, All | Invert) {
+        return true;
+    }
+    if !matches!(operation, Connected | Loop | Grow | More) {
+        return false;
+    }
+    let picked = selection.points(mesh);
+    if picked.is_empty() {
+        return false;
+    }
+    let point_faces = mesh.point_faces();
+    let mut pending: Vec<usize> = (0..mesh.faces.len())
+        .filter(|&f| mesh.is_polyline(f))
+        .collect();
+    let mut visited_faces = vec![false; mesh.faces.len()];
+    let mut visited_points = vec![false; mesh.vertices.len()];
+    while let Some(f) = pending.pop() {
+        if std::mem::replace(&mut visited_faces[f], true) {
+            continue;
+        }
+        for &v in &mesh.faces[f].vertices {
+            if picked.contains(&v) {
+                return false;
+            }
+            if !std::mem::replace(&mut visited_points[v as usize], true) {
+                pending.extend(point_faces.of(v).iter().map(|&f| f as usize));
+            }
+        }
+    }
+    true
+}
+
 impl Scene {
     /// Edge-mode double-click: select `edge` of `item` plus its edge loop.
     /// With `add` the loop joins the existing edge selection (kept first,
@@ -171,10 +211,7 @@ impl Scene {
         }
         let mesh = &item.mesh;
         if mesh.has_polylines()
-            && !matches!(
-                operation,
-                SelectionOperation::All | SelectionOperation::Invert
-            )
+            && !selection_supported_with_polylines(mesh, &self.selection, operation)
         {
             return Err("This selection command doesn't work on polylines yet; click components or use Select All or Invert".into());
         }
@@ -1203,6 +1240,9 @@ impl LoopIncidence {
             .iter()
             .enumerate()
             .map(|(f, face)| {
+                if mesh.is_polyline(f) {
+                    return Vec::new();
+                }
                 face_edges(&face.vertices)
                     .iter()
                     .map(|edge| {
