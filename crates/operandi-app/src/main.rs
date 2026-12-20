@@ -13,9 +13,10 @@ use files::kit_structure_ui;
 #[allow(unused_imports)]
 use files::{
     about, app_environment, bug_report, bug_report_capture, file_chooser, file_commands,
-    image_decode, image_viewer, image_viewer_ui, import, import_into, interchange_ui,
-    open_documents, project_files, project_ui, recent_scenes, report_bug_dialog, resource_write,
-    scenes, system_open, update_check, update_check_ui, usd_import_dialog,
+    image_decode, image_preview, image_viewer, image_viewer_ui, import, import_into,
+    interchange_ui, open_documents, project_files, project_ui, recent_scenes, report_bug_dialog,
+    resource_write, scenes, system_open, update_check, update_check_ui, update_install,
+    usd_import_dialog,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -56,9 +57,9 @@ use anim::{anim_ui_tests, animated_scene_frames_tests, channel_panel_tests};
 mod controls;
 #[allow(unused_imports)]
 use controls::{
-    branding, collapse_line, colour_field, colour_picker, detents, icons, log_ring, numeric_tab,
-    original_compatible, os_color, os_mouse, popup_title, range_labels, rendered_icons, scrub,
-    tree_list, typography, ui_text, unavailable, value_display,
+    branding, collapse_line, colour_field, colour_picker, detents, icon_packs, icons, log_ring,
+    numeric_tab, original_compatible, os_color, os_mouse, popup_title, range_labels,
+    rendered_icons, scrub, tree_list, typography, ui_text, unavailable, value_display,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -616,6 +617,8 @@ operandi_state! {
     render: render_ui::RenderState,
     /// The Preview window (F8; preview_ui.rs).
     preview: preview_ui::PreviewState,
+    /// The Image Preview window: a texture on its own (image_preview.rs).
+    image_preview: image_preview::ImagePreview,
     camera: Camera,
     /// The pointer's last position, for keys that act at it (NAV-12).
     nav_pointer: Option<eframe::egui::Pos2>,
@@ -989,6 +992,7 @@ operandi_state! {
     button_variants: button_variants::State,
     name: String,
     command: String,
+    arcade: commands::wormandi::Arcade,
     /// The Command History: records, logs and its panel (command_history.rs).
     /// Boxed: the app state is near the stack limit.
     history: Box<command_history::CommandHistory>,
@@ -1579,6 +1583,7 @@ impl Operandi {
         app.ui_preferences =
             ui_preferences::UiPreferences::load(&app.environment.paths().ui_preferences());
         app.ui_preferences.apply();
+        app.load_icon_pack();
         app.space_mouse.prefs = space_mouse::SpaceMousePreferences::load(
             &app.environment.paths().space_mouse_preferences(),
         );
@@ -3007,6 +3012,7 @@ impl Operandi {
     /// it when it refuses an edit).
     fn open_dialog(&self) -> Option<&'static str> {
         let open = [
+            (self.arcade.active(), "arcade"),
             (self.choosing.is_some(), "file chooser"),
             (self.layouts.dialog.is_some(), "layout dialog"),
             (self.import_job.is_some(), "import progress"),
@@ -3124,6 +3130,7 @@ impl Operandi {
             || egui::Popup::is_any_open(ctx)
             || self.corner.properties.owns_input();
         self.modal_owned_input = self.has_modal();
+        self.arcade.show(ctx);
         self.editor_owned_input = self.text_editor_focused(ctx)
             || self.escape_left_a_field(ctx)
             || self.menu_owned_input
@@ -3744,6 +3751,7 @@ impl Operandi {
         self.close_panel_requests();
         self.zone_requests();
         self.render_window(ctx);
+        self.image_preview_window(ctx);
         self.node_view_frame();
         self.schematic_extra_windows(ctx);
         self.preview_window(ctx);
@@ -3896,6 +3904,9 @@ impl eframe::App for Operandi {
         // Last, with everything saved: the scenes need not be freed one
         // polygon at a time (background_drop.rs, review B5).
         self.forget_scenes_on_quit();
+        // A downloaded update installs once this process has ended
+        // (update_install.rs); everything above is saved by now.
+        self.install_update_on_exit();
         files::out_of_memory::disarm();
     }
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {

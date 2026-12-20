@@ -45,13 +45,13 @@ pub struct Workspace {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elbows: Vec<crate::rigging::schematic_elbows::WireElbows>,
     /// The page's own flow (NG-44, NG-156, schematic_flow.rs; native
-    /// v158): a new page starts with the domain's default, then keeps
+    /// v160): a new page starts with the domain's default, then keeps
     /// its own. `None` on pages saved before: the app shows them with
     /// the rig's default flow until the Flow buttons set one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flow: Option<crate::rigging::schematic_flow::Flow>,
     /// How the page draws its nodes, compact or expanded (NG-75, NG-157;
-    /// native v158). `None` as for `flow`.
+    /// native v160). `None` as for `flow`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<crate::rigging::schematic_flow::Display>,
 }
@@ -74,7 +74,7 @@ pub struct Placement {
     pub pin: bool,
     /// An item's Mesh Stack unfolded on the page, in a frame under its
     /// node (NG-465, `operandi.graph.unfold`, schematic_unfold.rs). A
-    /// layout flag (native v158).
+    /// layout flag (native v160).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unfolded: bool,
     /// Read from older files only: channels dragged onto the page (#54).

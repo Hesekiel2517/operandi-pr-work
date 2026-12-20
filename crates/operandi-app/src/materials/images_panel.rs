@@ -5,7 +5,8 @@
 //!
 //! - Columns: Name, then the picture's pixel size and file format
 //!   (MIT-35 full layout). Hovering a row shows its file path (MIT-07).
-//! - Double-click shows the image in the Image Viewer (MIT-37).
+//! - Double-click shows the image in the Image Preview window (MIT-37,
+//!   IP-01; image_preview.rs), not in the Render window.
 //! - Right-click: Rename, Delete | Reload, Replace… | Open Image Folder
 //!   (the part of MIT-38's menu Operandi has). Empty space: Load Image….
 //! - Every change is a command line (UIC-160): `operandi.clip.rename`,
@@ -219,7 +220,7 @@ impl Operandi {
         self.image_delete_dialog(ui.ctx());
     }
 
-    fn images_event(&mut self, panel: &mut ImagesPanel, event: TreeEvent<u64>) {
+    pub(super) fn images_event(&mut self, panel: &mut ImagesPanel, event: TreeEvent<u64>) {
         let name_of = |a: &Operandi, id: u64| {
             a.editor
                 .scene
@@ -235,10 +236,11 @@ impl Operandi {
                     _ => Some(key),
                 };
             }
-            // MIT-37: double-click shows the image in the Image Viewer.
+            // MIT-37, IP-01: double-click shows the image in the Image
+            // Preview (never the Render window's history, IP-02).
             TreeEvent::DoubleClick(key) => {
                 if let Some((_, path)) = name_of(self, key) {
-                    self.show_image_in_viewer(std::path::Path::new(&path));
+                    self.show_image_preview(std::path::Path::new(&path), Some(key));
                 }
             }
             TreeEvent::Rename { key, name } => {

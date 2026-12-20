@@ -22,6 +22,9 @@
 //!    velocity into it (and along it, for no-slip); closed walls hold them
 //!    and open walls let them go.
 //!
+//! With `FlipDesc::push_bodies` the projection of step 5 also moves the
+//! dynamic bodies the liquid touches (`flip_couple.rs`).
+//!
 //! A step works only on a box of voxels around each separate piece of
 //! liquid (`flip_islands.rs`), so a big domain costs no more than the
 //! liquid in it.
@@ -31,6 +34,7 @@
 //! the same input gives the same bits.
 
 use rapier3d::math::Vector;
+use rapier3d::parry::query::Ray;
 
 use crate::error::{PhysicsError, Result};
 use crate::flip::{
@@ -62,6 +66,12 @@ use crate::smoke_pressure::for_each_face;
 use crate::smoke_window::Window;
 use crate::smoke_world::{SmokeCollider, Solids, array, body_colliders, mark_solids, vector};
 
+#[path = "flip_couple.rs"]
+mod couple;
+use crate::mpm_world::couple as carry;
+use crate::mpm_world::{Mover, Pushed};
+use couple::Afloat;
+
 /// kg/m³: a force in newtons acts on a voxel's worth of water.
 const WATER_DENSITY: f32 = 1000.0;
 /// How far out of a body, in voxels, a pushed-out particle lands.
@@ -71,6 +81,9 @@ const WALL_MARGIN: f32 = 1.0e-3;
 
 /// The most voxels a step may work on.
 const MAX_VOXELS: usize = MAX_FLIP_VOXELS as usize;
+
+/// The most hops a particle takes through one step's velocity field.
+const MAX_HOPS: u32 = 32;
 
 /// Voxels of air kept around the liquid's box past what a step reaches:
 /// the level set and the curvature look this far.
@@ -181,6 +194,14 @@ impl FlipWorld {
         }))
     }
 
+    /// The steps each domain's next frame takes from `state`.
+    #[cfg(test)]
+    pub(crate) fn steps(&self, state: &[FlipFrame]) -> Vec<u32> {
+        (self.runs.iter().zip(state))
+            .map(|(run, particles)| self.steps_for(run, particles))
+            .collect()
+    }
+
     /// Every domain's starting liquid, outside the bodies of `bodies`.
     pub fn start(&self, bodies: &FrameState) -> Vec<FlipFrame> {
         self.runs
@@ -228,20 +249,44 @@ impl FlipWorld {
             .collect()
     }
 
-    /// Steps every domain from the frame before into `frame`.
-    pub fn step(&self, state: &mut [FlipFrame], before: &FrameState, now: &FrameState, frame: i32) {
+    /// Steps every domain from the frame before into `frame`. `before` and
+    /// `now` are the bodies at those frames, `movers` the dynamic ones as
+    /// the solver left them. Returns how far the liquid pushed them, to be
+    /// done in order.
+    pub fn step(
+        &self,
+        state: &mut [FlipFrame],
+        (before, now): (&FrameState, &FrameState),
+        mut movers: Vec<Mover>,
+        frame: i32,
+    ) -> Vec<Pushed> {
+        let mut pushes = Vec::new();
+        // The next liquid meets the bodies where this one left them.
+        let mut now = std::borrow::Cow::Borrowed(now);
         for (run, particles) in self.runs.iter().zip(state.iter_mut()) {
-            self.step_run(run, particles, before, now, frame);
+            let mut afloat = self.carry(run, particles, (before, &now), &movers);
+            self.step_run(run, particles, (before, &now), frame, &mut afloat);
+            let pushed = carry::pushes(&afloat.carried, &movers, |m| self.wakes_at(run, m));
+            if !pushed.is_empty() {
+                carry::move_on(&pushed, &mut movers, now.to_mut());
+                pushes.extend(pushed);
+            }
         }
+        pushes
+    }
+
+    /// Whether any liquid pushes bodies.
+    pub fn pushes_bodies(&self) -> bool {
+        (self.runs.iter()).any(|r| r.desc.push_bodies && r.desc.collide)
     }
 
     fn step_run(
         &self,
         run: &FlipRun,
         particles: &mut FlipFrame,
-        before: &FrameState,
-        now: &FrameState,
+        (before, now): (&FrameState, &FrameState),
         frame: i32,
+        afloat: &mut Afloat,
     ) {
         let steps = self.steps_for(run, particles);
         let h = self.frame_seconds / steps as f32;
@@ -261,6 +306,9 @@ impl FlipWorld {
                 particles.band_volume += added * f64::from(particles.particle_volume);
             }
             let reach = self.layers_for(run, particles, h) as usize + BOX_MARGIN;
+            // With bodies afloat, every body where this step has it.
+            let posed = (!afloat.is_empty()).then(|| self.bodies_at(afloat, (before, now), t));
+            let (before, now) = posed.as_ref().map_or((before, now), |p| (p, p));
             let moment = Moment {
                 before,
                 now,
@@ -269,13 +317,21 @@ impl FlipWorld {
                 h,
                 step: k,
             };
-            self.step_boxes(run, particles, reach, &moment);
+            self.step_boxes(run, particles, reach, &moment, afloat);
+            afloat.move_on(h);
         }
     }
 
     /// One step, in a box per separate piece of liquid with `reach` voxels
     /// of air around it (`flip_islands.rs`).
-    fn step_boxes(&self, run: &FlipRun, particles: &mut FlipFrame, reach: usize, m: &Moment) {
+    fn step_boxes(
+        &self,
+        run: &FlipRun,
+        particles: &mut FlipFrame,
+        reach: usize,
+        m: &Moment,
+        afloat: &mut Afloat,
+    ) {
         let d = &run.d;
         let narrow = run.desc.narrow_band > 0;
         let mut windows = boxes(d, particles, narrow, reach);
@@ -291,7 +347,7 @@ impl FlipWorld {
         if let [window] = windows.as_slice() {
             boxed.cut_to(window);
             renumber(&mut particles.interior, |c| window.box_cell(d, c));
-            self.substep(&boxed, particles, &self.solids(&boxed, m), m);
+            self.substep_afloat(&boxed, particles, &self.solids(&boxed, m), m, afloat);
             renumber(&mut particles.interior, |c| window.domain_cell(d, c));
             return;
         }
@@ -302,7 +358,7 @@ impl FlipWorld {
             let mut part = particles.part(&picked);
             // Particles one box adds don't take the ids of another's.
             part.next_id = next_id;
-            self.substep(&boxed, &mut part, &self.solids(&boxed, m), m);
+            self.substep_afloat(&boxed, &mut part, &self.solids(&boxed, m), m, afloat);
             next_id = part.next_id;
             parts.push(part);
         }
@@ -326,7 +382,8 @@ impl FlipWorld {
 
     /// Steps for this frame: at least the domain's substeps, more when the
     /// fastest particle (plus a frame of gravity) would cross more than
-    /// `cfl` voxels in one, or surface tension needs shorter steps.
+    /// `cfl` voxels in one (up to the domain's `max_substeps`), or surface
+    /// tension needs shorter steps.
     fn steps_for(&self, run: &FlipRun, particles: &FlipFrame) -> u32 {
         let desc = &run.desc;
         if desc.cfl <= 0.0 {
@@ -343,6 +400,9 @@ impl FlipWorld {
         if !needed.is_finite() {
             return MAX_FLIP_SUBSTEPS;
         }
+        // Surface tension blows up past its own step, so the cap is only
+        // on what speed asks for.
+        let needed = needed.min(desc.max_substeps as f32);
         let capillary = capillary_steps(desc, self.frame_seconds);
         (needed.max(capillary) as u32).clamp(desc.substeps, MAX_FLIP_SUBSTEPS)
     }
@@ -362,13 +422,27 @@ impl FlipWorld {
         }
     }
 
-    /// One step of `m.h` seconds. Returns what the tests look at.
+    /// One step of `m.h` seconds with no body afloat. Returns what the
+    /// tests look at.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn substep(
         &self,
         run: &FlipRun,
         particles: &mut FlipFrame,
         solids: &Solids,
         m: &Moment,
+    ) -> StepReport {
+        self.substep_afloat(run, particles, solids, m, &mut Afloat::default())
+    }
+
+    /// One step of `m.h` seconds, which pushes the bodies `afloat`.
+    fn substep_afloat(
+        &self,
+        run: &FlipRun,
+        particles: &mut FlipFrame,
+        solids: &Solids,
+        m: &Moment,
+        afloat: &mut Afloat,
     ) -> StepReport {
         let d = &run.d;
         // Particles from here on are new this step (reseeded, seeded under
@@ -417,7 +491,7 @@ impl FlipWorld {
         if !self.forces.is_empty() {
             self.add_field_forces(run, &mut vel, &liquid, m);
         }
-        let placed = if run.desc.collide {
+        let mut placed = if run.desc.collide {
             self.placed(m.before, m.now, m.t)
         } else {
             Vec::new()
@@ -432,7 +506,7 @@ impl FlipWorld {
             &mut vel,
             (&liquid, deep),
             solids,
-            &placed,
+            (&mut placed, afloat),
             m.h,
         );
         let mut known = liquid_faces(d, &wet);
@@ -482,7 +556,9 @@ impl FlipWorld {
 
     /// The pressure projection (`flip_pressure.rs`) with the level set,
     /// the faces' open shares, the volume correction and surface tension;
-    /// shut faces end with the velocity of what shuts them.
+    /// shut faces end with the velocity of what shuts them. The bodies
+    /// `afloat` take the pressure's push and end with the velocity it
+    /// leaves them.
     #[allow(clippy::too_many_arguments)]
     fn project(
         &self,
@@ -491,7 +567,7 @@ impl FlipWorld {
         vel: &mut Faces,
         (liquid, deep): (&[bool], Option<&[bool]>),
         solids: &Solids,
-        placed: &[PlacedCollider],
+        (placed, afloat): (&mut [PlacedCollider], &mut Afloat),
         h: f32,
     ) -> (SolidFaces, Vec<bool>, Vec<f64>) {
         let d = &run.d;
@@ -506,13 +582,14 @@ impl FlipWorld {
                 *p = inside;
             }
         }
-        let faces = solid_faces(
+        let mut faces = solid_faces(
             d,
             desc.closed_walls,
-            &solids.solid,
+            (&solids.solid, &unknown),
             &solids.velocity,
             placed,
         );
+        let floaters = couple::floaters(d, afloat, &faces, placed);
         let mut targets = volume_targets(
             d,
             desc,
@@ -539,19 +616,29 @@ impl FlipWorld {
             closed: desc.closed_walls,
             surface_pressure: surface.as_deref(),
             target: Some(&targets),
+            floaters: &floaters,
         };
-        project_liquid(
+        let done = project_liquid(
             d,
             vel,
             &boundary,
             desc.pressure_iterations,
             desc.pressure_tolerance,
         );
-        let residual = if cfg!(test) {
+        // Before the bodies take the push: against the velocity the
+        // projection started from, as it was solved.
+        let residual = if cfg!(test) && floaters.is_empty() {
             liquid_outflow(d, vel, &boundary)
         } else {
             Vec::new()
         };
+        let wet = couple::Wet {
+            done: &done,
+            solids,
+            closed: desc.closed_walls,
+            fall: vector(run.gravity) * h,
+        };
+        couple::take_pressure(d, afloat, &wet, (&mut faces, placed), h);
         enforce_shut(vel, &faces.open, &faces.velocity);
         (faces, level.liquid, residual)
     }
@@ -582,14 +669,30 @@ impl FlipWorld {
                 let before = velocity_at(d, old, g);
                 [0, 1, 2].map(|a| ratio * (v[a] + pic[a] - before[a]) + (1.0 - ratio) * pic[a])
             };
-            let k1 = pic;
-            let mid = [0, 1, 2].map(|a| p[a] + 0.5 * h * k1[a]);
-            let k2 = velocity_at(d, vel, grid_point(d, mid));
-            let mut p = [0, 1, 2].map(|a| p[a] + h * k2[a]);
-            for body in placed {
-                push_out(body, desc.no_slip, d.dx, &mut p, &mut v);
+            // A particle the step would carry further than the CFL number
+            // (the frame's steps were capped, or the projection sped it
+            // up) goes in shorter hops through the same velocity, meeting
+            // the bodies after each, so it can't skip a thin one.
+            let hops = hops_for(length(pic) * h, desc.cfl * d.dx);
+            let hop = h / hops as f32;
+            let mut p = p;
+            let mut room = true;
+            for n in 0..hops {
+                let k1 = if n == 0 {
+                    pic
+                } else {
+                    velocity_at(d, vel, grid_point(d, p))
+                };
+                let mid = [0, 1, 2].map(|a| p[a] + 0.5 * hop * k1[a]);
+                let k2 = velocity_at(d, vel, grid_point(d, mid));
+                let from = p;
+                p = [0, 1, 2].map(|a| p[a] + hop * k2[a]);
+                room = keep_out(placed, desc.no_slip, d.dx, from, &mut p, &mut v);
             }
-            let keep = hold_in(&run.walls.d, run.walls.closed, &mut p, &mut v)
+            // A particle squeezed between two bodies that has no room
+            // outside them goes, like the liquid pressed out of the gap.
+            let keep = room
+                && hold_in(&run.walls.d, run.walls.closed, &mut p, &mut v)
                 && p.iter().chain(&v).chain(&affine).all(|x| x.is_finite());
             if v != pic {
                 // A body or wall changed the velocity: its gradient no
@@ -704,27 +807,141 @@ fn length(v: [f32; 3]) -> f32 {
     (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
 }
 
+/// Hops for a particle that moves `distance` metres in a step, none longer
+/// than `longest` (0 is no limit: fixed substeps).
+fn hops_for(distance: f32, longest: f32) -> u32 {
+    if longest <= 0.0 || distance <= longest {
+        return 1;
+    }
+    let hops = (distance / longest).ceil();
+    if hops.is_finite() {
+        (hops as u32).clamp(1, MAX_HOPS)
+    } else {
+        1
+    }
+}
+
+/// Rounds of pushing a particle that started inside a body out of the
+/// bodies one after another: where two meet, the way out of one can lead
+/// into the other.
+const PUSH_ROUNDS: usize = 3;
+
+/// Keeps a particle out of the bodies after a hop from `from`. Mostly it
+/// goes to the nearest surface, as before. When that way out leads to a
+/// thin body's far side, or into a second body where two meet (a wall's
+/// foot on the floor), it goes back to where the hop entered instead. One
+/// that started inside (a body came over it) and finds no way out goes:
+/// it had no room. Whether it stays.
+fn keep_out(
+    bodies: &[PlacedCollider],
+    no_slip: bool,
+    dx: f32,
+    from: [f32; 3],
+    p: &mut [f32; 3],
+    v: &mut [f32; 3],
+) -> bool {
+    if !bodies.iter().any(|b| b.contains(*p)) {
+        return true;
+    }
+    let back = vector(from) - vector(*p);
+    let (mut q, mut w) = (*p, *v);
+    let mut same_side = true;
+    for body in bodies {
+        if let Some(normal) = push_out(body, no_slip, dx, &mut q, &mut w) {
+            same_side &= normal.dot(back) >= 0.0;
+        }
+    }
+    if same_side && !bodies.iter().any(|b| b.contains(q)) {
+        (*p, *v) = (q, w);
+        return true;
+    }
+    if let Some((body, at, normal)) = entry(bodies, from, *p) {
+        *p = array(at + normal * (SURFACE_MARGIN * dx));
+        stop(body, no_slip, at, normal, v);
+        return true;
+    }
+    (*p, *v) = (q, w);
+    for _ in 1..PUSH_ROUNDS {
+        if !bodies.iter().any(|b| b.contains(*p)) {
+            return true;
+        }
+        for body in bodies {
+            push_out(body, no_slip, dx, p, v);
+        }
+    }
+    !bodies.iter().any(|b| b.contains(*p))
+}
+
+/// Where the straight way from `from` to `to` first enters a body: that
+/// body, the point and the body's outward normal there. `None` when `from`
+/// is inside one already.
+fn entry<'b, 'a>(
+    bodies: &'b [PlacedCollider<'a>],
+    from: [f32; 3],
+    to: [f32; 3],
+) -> Option<(&'b PlacedCollider<'a>, Vector, Vector)> {
+    let ray = Ray::new(vector(from), vector(to) - vector(from));
+    let lo = [0, 1, 2].map(|a| from[a].min(to[a]));
+    let hi = [0, 1, 2].map(|a| from[a].max(to[a]));
+    let mut first: Option<(&PlacedCollider, f32, Vector)> = None;
+    for b in bodies {
+        let (bl, bh) = (b.aabb.mins, b.aabb.maxs);
+        if hi[0] < bl.x
+            || hi[1] < bl.y
+            || hi[2] < bl.z
+            || lo[0] > bh.x
+            || lo[1] > bh.y
+            || lo[2] > bh.z
+        {
+            continue;
+        }
+        let Some(hit) = (b.collider.shape).cast_ray_and_get_normal(&b.pose, &ray, 1.0, true) else {
+            continue;
+        };
+        if hit.time_of_impact <= 0.0 {
+            return None;
+        }
+        if first.is_none_or(|f| hit.time_of_impact < f.1) {
+            first = Some((b, hit.time_of_impact, hit.normal));
+        }
+    }
+    let (body, t, normal) = first?;
+    (normal.length() > f32::EPSILON).then(|| (body, ray.point_at(t), normal.normalize()))
+}
+
 /// Moves a particle inside a body out to its surface and takes away its
-/// velocity into the body (relative to the body's own), and along it too
-/// for no-slip.
-fn push_out(body: &PlacedCollider, no_slip: bool, dx: f32, p: &mut [f32; 3], v: &mut [f32; 3]) {
+/// velocity into the body; the way out it took, if it was inside.
+fn push_out(
+    body: &PlacedCollider,
+    no_slip: bool,
+    dx: f32,
+    p: &mut [f32; 3],
+    v: &mut [f32; 3],
+) -> Option<Vector> {
     let (lo, hi) = (body.aabb.mins, body.aabb.maxs);
     let x = vector(*p);
     if x.x < lo.x || x.y < lo.y || x.z < lo.z || x.x > hi.x || x.y > hi.y || x.z > hi.z {
-        return;
+        return None;
     }
     let proj = body.collider.shape.project_point(&body.pose, x, false);
     if !proj.is_inside {
-        return;
+        return None;
     }
     let out = proj.point - x;
     let depth = out.length();
     if depth <= f32::EPSILON {
-        return;
+        return None;
     }
     let normal = out / depth;
     *p = array(proj.point + normal * (SURFACE_MARGIN * dx));
-    let body_v: Vector = body.linear + body.angular.cross(x - body.centre);
+    stop(body, no_slip, x, normal, v);
+    Some(normal)
+}
+
+/// Takes away a particle's velocity into a body at `at` (relative to the
+/// body's own there), and along it too for no-slip.
+fn stop(body: &PlacedCollider, no_slip: bool, at: Vector, normal: Vector, v: &mut [f32; 3]) {
+    let body_v: Vector = body.linear + body.angular.cross(at - body.centre);
     let mut rel = vector(*v) - body_v;
     let into = rel.dot(normal);
     if into < 0.0 {
@@ -896,4 +1113,68 @@ fn neighbours<'a>(
             .flatten()
             .copied()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rapier3d::geometry::SharedShape;
+    use rapier3d::math::Pose as RPose;
+
+    /// A box of half size `half` around `at`, standing still.
+    fn wall(at: [f32; 3], half: [f32; 3]) -> SmokeCollider {
+        SmokeCollider {
+            body: BodyId(1),
+            shape: SharedShape::cuboid(half[0], half[1], half[2]),
+            offset: RPose::from_parts(vector(at), Default::default()),
+        }
+    }
+
+    fn placed(c: &SmokeCollider) -> PlacedCollider<'_> {
+        PlacedCollider {
+            collider: c,
+            pose: c.offset,
+            aabb: c.shape.compute_aabb(&c.offset),
+            centre: c.offset.translation,
+            linear: Vector::ZERO,
+            angular: Vector::ZERO,
+        }
+    }
+
+    /// A hop that ends past the middle of a thin wall goes back to the side
+    /// it came from (the nearest surface would be the far one), and stops
+    /// moving into the wall.
+    #[test]
+    fn a_hop_into_a_thin_wall_goes_back_where_it_entered() {
+        let c = wall([0.0; 3], [0.05, 1.0, 1.0]);
+        let bodies = [placed(&c)];
+        let (mut p, mut v) = ([0.03, 0.2, 0.0], [3.0, 0.5, 0.0]);
+        assert!(keep_out(
+            &bodies,
+            false,
+            0.05,
+            [-0.12, 0.2, 0.0],
+            &mut p,
+            &mut v
+        ));
+        assert!(p[0] < -0.05 && p[0] > -0.051, "{p:?}");
+        assert_eq!(v, [0.0, 0.5, 0.0]);
+    }
+
+    /// Pushed out of one body into another that touches it (a wall's foot
+    /// on the floor) and back, a particle that started inside goes; one
+    /// nearer a free side gets out there.
+    #[test]
+    fn a_particle_with_no_room_between_two_bodies_goes() {
+        let floor = wall([0.0, -0.5, 0.0], [2.0, 0.5, 2.0]);
+        let block = wall([0.0, 0.5, 0.0], [0.5, 0.5, 0.5]);
+        let bodies = [placed(&floor), placed(&block)];
+        // Inside the block a hair above the floor, and it started there.
+        let (mut p, mut v) = ([0.0, 0.001, 0.0], [0.0; 3]);
+        assert!(!keep_out(&bodies, false, 0.05, p, &mut p, &mut v));
+        // Nearer the block's side it gets out that way.
+        let (mut p, mut v) = ([0.49, 0.2, 0.0], [0.0; 3]);
+        assert!(keep_out(&bodies, false, 0.05, p, &mut p, &mut v));
+        assert!(p[0] > 0.5, "{p:?}");
+    }
 }

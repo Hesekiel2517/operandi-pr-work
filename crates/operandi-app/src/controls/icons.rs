@@ -320,6 +320,8 @@ pub enum Icon {
     ImageFlatten,
     /// Window zones' content strip: the Images panel (#1743).
     ImagesPanel,
+    /// Window zones' content strip: the Preset Browser.
+    PresetBrowserPanel,
     LayoutPaint,
     // Duplicate tab path tools (batch 20, Jason approved 2026-11-17).
     CurveExtrudePath,
@@ -585,6 +587,7 @@ pub enum Icon {
     AxisDrill,
     CurveBoolean,
     AutoRetopology,
+    AutoSelect,
     RetopoSketch,
     RetopoEdgeLock,
     RetopoEdgeFlow,
@@ -657,6 +660,9 @@ pub enum Icon {
     SelectLess,
     SelectBoundary,
     SelectSymmetrical,
+    LassoPartial,
+    SelectThrough,
+    ShortestPathMode,
     SelectBetween,
     SelectShortestPath,
     SelectConditionalLoop,
@@ -785,10 +791,22 @@ pub enum Icon {
     HaulMouseRight,
     /// Mode bar: Center selection mode (nested with Pivot).
     CenterMode,
+    DropAction,
+    MeshConstraint,
+    ModeMaterial,
+    ModePart,
     /// Mode bar: Pivot selection mode (nested with Center).
     PivotMode,
+    RenderPreview,
+    SelectItem,
     /// Colour picker: the eyedropper button.
     Eyedropper,
+    /// Preset browser subfolder tile.
+    PresetBrowserFolder,
+    /// Preset browser footer: the Folder Tiles layout toggle.
+    PresetBrowserFolderTiles,
+    /// Preset browser Folders layout: the "(parent)" tile's folder.
+    PresetBrowserParentFolder,
     // The tool set buttons on the mode bar: flat single-tone glyphs tinted
     // with the button's text colour (Jason, 2026-12-18).
     ToolSetModel,
@@ -809,7 +827,6 @@ macro_rules! icon_files {
     ) => {
         impl Icon {
             /// The icons drawn by the old generator, with an SVG.
-            #[cfg(test)]
             pub const ALL: &'static [Icon] = &[$($(#[$m])* Icon::$icon),*];
             /// New icons with rendered artwork only (icon studio), and their
             /// studio slugs. `rendered_icons::RENDERED` must list them.
@@ -823,7 +840,7 @@ macro_rules! icon_files {
                 }
             }
             /// The generator's SVG, if the icon has one.
-            fn svg(self) -> Option<&'static str> {
+            pub(crate) fn svg(self) -> Option<&'static str> {
                 match self {
                     $($(#[$m])* Icon::$icon => Some(include_str!(concat!("../../assets/icons/", $file))),)*
                     $(Icon::$ricon => None,)*
@@ -1240,6 +1257,7 @@ icon_files! {
     Guides => "guides",
     TimelineClock => "timeline-clock",
     ImagesPanel => "images-panel",
+    PresetBrowserPanel => "preset-browser-panel",
     FirstFrame => "first-frame",
     LastFrame => "last-frame",
     PreviousFrame => "previous-frame",
@@ -1426,6 +1444,7 @@ icon_files! {
     AxisDrill => "axis-drill",
     CurveBoolean => "curve-boolean",
     AutoRetopology => "auto-retopology",
+    AutoSelect => "auto-select",
     RetopoSketch => "retopo-sketch",
     RetopoEdgeLock => "retopo-edge-lock",
     RetopoEdgeFlow => "retopo-edge-flow",
@@ -1496,6 +1515,9 @@ icon_files! {
     SelectLess => "select-less",
     SelectBoundary => "select-boundary",
     SelectSymmetrical => "select-symmetrical",
+    LassoPartial => "lasso-partial",
+    SelectThrough => "select-through",
+    ShortestPathMode => "shortest-path-mode",
     SelectBetween => "select-between",
     SelectShortestPath => "select-shortest-path",
     SelectConditionalLoop => "select-conditional-loop",
@@ -1604,8 +1626,17 @@ icon_files! {
     HaulMouseMiddle => "haul-mouse-middle",
     HaulMouseRight => "haul-mouse-right",
     CenterMode => "center-mode",
+    DropAction => "drop-action",
+    MeshConstraint => "mesh-constraint",
+    ModeMaterial => "mode-material",
+    ModePart => "mode-part",
     PivotMode => "pivot-mode",
+    RenderPreview => "render-preview",
+    SelectItem => "select-item",
     Eyedropper => "eyedropper",
+    PresetBrowserFolder => "preset-browser-folder",
+    PresetBrowserFolderTiles => "preset-browser-folder-tiles",
+    PresetBrowserParentFolder => "preset-browser-parent-folder",
 }
 
 fn rasterize(icon: Icon, pixels: u32) -> Result<ColorImage, String> {
@@ -1630,10 +1661,12 @@ fn rasterize(icon: Icon, pixels: u32) -> Result<ColorImage, String> {
     ))
 }
 
-type CacheKey = (Icon, u32, Option<crate::rendered_icons::IconSet>);
+/// Icon, pixels, outline set (rendered icons) and the icon pack's
+/// generation (icon_packs.rs), so choosing a pack redraws every icon.
+type CacheKey = (Icon, u32, Option<crate::rendered_icons::IconSet>, u64);
 
-/// Textures by icon, pixel size and, for rendered icons, outline set, each
-/// with the frame it was last drawn in.
+/// Textures by icon, pixel size, outline set and pack, each with the frame
+/// it was last drawn in.
 ///
 /// Trimming only drops textures no control drew this frame or last. It used
 /// to clear everything once 64 were held: a big scene's screen (the Items
@@ -1727,10 +1760,12 @@ pub fn snap_to_pixels(rect: Rect, pixels_per_point: f32) -> Rect {
 
 /// Shared texture source for painted glyphs and native egui icon+label controls.
 fn texture(ui: &Ui, icon: Icon, pixels: u32) -> Option<TextureHandle> {
-    // Rendered icons (rendered_icons.rs) come from the chosen outline set;
-    // the rest are the generator's SVGs.
+    // The chosen icon pack's picture first (icon_packs.rs); then rendered
+    // icons (rendered_icons.rs) from the outline set; the rest are the
+    // generator's SVGs.
     let set = crate::rendered_icons::slug(icon).map(|_| crate::rendered_icons::current_set());
-    let key = (icon, pixels, set);
+    let pack = crate::icon_packs::generation();
+    let key = (icon, pixels, set, pack);
     let id = Id::new("svg icon textures");
     let frame = ui.ctx().cumulative_frame_nr();
     let cached = ui
@@ -1739,8 +1774,8 @@ fn texture(ui: &Ui, icon: Icon, pixels: u32) -> Option<TextureHandle> {
     let texture = match cached {
         Some(texture) => texture,
         None => {
-            let image = match set
-                .and_then(|set| crate::rendered_icons::rasterize(icon, set, pixels))
+            let image = match crate::icon_packs::rasterize(icon, pixels)
+                .or_else(|| set.and_then(|set| crate::rendered_icons::rasterize(icon, set, pixels)))
                 .unwrap_or_else(|| rasterize(icon, pixels))
             {
                 Ok(image) => image,
@@ -1750,7 +1785,7 @@ fn texture(ui: &Ui, icon: Icon, pixels: u32) -> Option<TextureHandle> {
                 }
             };
             let texture = ui.ctx().load_texture(
-                format!("svg-icon/{icon:?}/{pixels}/{set:?}"),
+                format!("svg-icon/{icon:?}/{pixels}/{set:?}/{pack}"),
                 image,
                 TextureOptions::LINEAR,
             );
@@ -1777,6 +1812,33 @@ pub fn image(ui: &Ui, icon: Icon, size: f32) -> Option<Image<'static>> {
 pub fn texture_id(ui: &Ui, icon: Icon, size: f32) -> Option<eframe::egui::TextureId> {
     let pixels = (size * ui.ctx().pixels_per_point()).ceil().clamp(1., 256.) as u32;
     texture(ui, icon, pixels).map(|t| t.id())
+}
+
+/// Mode bar labels only. Other controls keep the platform standard.
+pub(crate) const MODE_BAR_LABEL_SIZE: f32 = 11.;
+
+/// UIC-22, UIC-23. Match the component buttons on the 22-point mode bar.
+/// Button::image_and_text would shrink the image to the font height.
+/// Use explicit atoms and remove the default vertical padding instead.
+pub(crate) fn mode_bar_button(
+    ui: &Ui,
+    icon: Icon,
+    label: impl Into<WidgetText>,
+) -> Button<'static> {
+    // Size every span together so Render keeps its dimmer shortcut.
+    let mut job = label
+        .into()
+        .into_layout_job(ui.style(), FontSelection::Default, Align::Center);
+    for span in &mut std::sync::Arc::make_mut(&mut job).sections {
+        span.format.font_id.size = MODE_BAR_LABEL_SIZE;
+    }
+    let label = WidgetText::LayoutJob(job);
+    let button = match image(ui, icon, 20.) {
+        Some(image) if label.text().is_empty() => Button::new(image),
+        Some(image) => Button::new((image, label)),
+        None => Button::new(label),
+    };
+    button.small().min_size(vec2(0., 22.))
 }
 
 /// Keep the toolkit's button/menu/focus/disabled behavior and original art colors.
@@ -1808,6 +1870,32 @@ pub fn disclosure(ui: &Ui, rect: Rect, openness: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mode_bar_keeps_twenty_point_icons_inside_the_existing_row() {
+        let ctx = Context::default();
+        crate::theme::install(&ctx);
+        let out = ctx.run(RawInput::default(), |ctx| {
+            CentralPanel::default().show(ctx, |ui| {
+                for (icon, label) in [(Icon::Falloff, "Falloff"), (Icon::TimelineClock, "")] {
+                    let response = ui.add(mode_bar_button(ui, icon, label));
+                    assert_eq!(response.rect.height(), 22.);
+                }
+            });
+        });
+        // Check the image rectangle before tessellation adds its antialias fringe.
+        let sizes: Vec<_> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Rect(rect) if rect.brush.is_some() => Some(rect.rect.size()),
+                _ => None,
+            })
+            .collect();
+        assert!(out.shapes.iter().any(|s| matches!(&s.shape, Shape::Text(t)
+            if t.galley.text() == "Falloff" && t.galley.job.sections[0].format.font_id.size == 11.)));
+        assert_eq!(sizes, [vec2(20., 20.); 2]);
+    }
 
     /// A screen showing many icons (a big scene's Items list, the toolbox
     /// and the timeline) loads each icon once, then repaints without

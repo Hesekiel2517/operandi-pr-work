@@ -73,6 +73,7 @@ auto-key-all AutoKeyAll
 auto-key-animated AutoKeyAnimated
 auto-key-off AutoKeyOff
 auto-retopology AutoRetopology
+auto-select AutoSelect
 axis-drill AxisDrill
 axis-slice AxisSlice
 backdrop Backdrop
@@ -189,6 +190,7 @@ discard-keys DiscardKeys
 drag-snap DragSnap
 drag-snap-rigid DragSnapRigid
 draw-patch DrawPatch
+drop-action DropAction
 dup-array Array
 dup-clone Clone
 dup-mirror Mirror
@@ -322,6 +324,7 @@ key-position KeyPosition
 key-rotation KeyRotation
 key-scale KeyScale
 key-transforms KeyTransforms
+lasso-partial LassoPartial
 last-frame LastFrame
 last-key LastKey
 layout-paint LayoutPaint
@@ -347,12 +350,15 @@ mask-bake-falloff MaskBakeFalloff
 mask-clear MaskClear
 match-goal MatchGoal
 merge-instance MergeInstance
+mesh-constraint MeshConstraint
 mesh-paint MeshPaint
 mesh-paint-instance MeshPaintInstance
 mesh-paint-replica MeshPaintReplica
 mirror-muscle MirrorMuscle
 mirror-operation MirrorOperation
 mirror-weights MirrorWeights
+mode-material ModeMaterial
+mode-part ModePart
 more-joints MoreJoints
 morph-to-normals MorphToNormals
 move-tool Move
@@ -432,6 +438,10 @@ polygon-split PolygonSplit
 pose-tool PoseTool
 post-behaviour PostBehaviour
 pre-behaviour PreBehaviour
+preset-browser-folder PresetBrowserFolder
+preset-browser-folder-tiles PresetBrowserFolderTiles
+preset-browser-panel PresetBrowserPanel
+preset-browser-parent-folder PresetBrowserParentFolder
 previous-frame PreviousFrame
 previous-key PreviousKey
 prim-arc Arc
@@ -460,6 +470,7 @@ remove-dynamic-parent RemoveDynamicParent
 remove-frame RemoveFrame
 remove-ik RemoveIk
 render Render
+render-preview RenderPreview
 render-range RenderRange
 replica-array ReplicaArray
 replica-clone ReplicaClone
@@ -514,6 +525,7 @@ select-hard-edges SelectHardEdges
 select-ik-solvers SelectIkSolvers
 select-invert SelectInvert
 select-invert-connected SelectInvertConnected
+select-item SelectItem
 select-lazy SelectLazy
 select-less SelectLess
 select-loop SelectLoop
@@ -528,6 +540,7 @@ select-shrink SelectShrink
 select-soft-edges SelectSoftEdges
 select-switch-channels SelectSwitchChannels
 select-symmetrical SelectSymmetrical
+select-through SelectThrough
 select-vertex Vertex
 selection-set-assign SelectionSetAssign
 selection-set-delete SelectionSetDelete
@@ -557,6 +570,7 @@ setup-rig-insert SetupRigInsert
 setup-unparent SetupUnparent
 shadow-copy ShadowCopy
 shadow-swap ShadowSwap
+shortest-path-mode ShortestPathMode
 size-absolute SizeAbsolute
 skeleton-tool SkeletonTool
 sketch Sketch

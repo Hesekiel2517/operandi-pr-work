@@ -21,6 +21,7 @@ pub(crate) mod file_commands;
 #[cfg(test)]
 pub(crate) mod file_error_tests;
 pub(crate) mod image_decode;
+pub(crate) mod image_preview;
 pub(crate) mod image_viewer;
 pub(crate) mod image_viewer_ui;
 pub(crate) mod import;
@@ -57,6 +58,7 @@ pub(crate) mod startup_log;
 pub(crate) mod system_open;
 pub(crate) mod update_check;
 pub(crate) mod update_check_ui;
+pub(crate) mod update_install;
 pub(crate) mod usd_import_dialog;
 pub(crate) mod usd_overrides_ui;
 pub(crate) mod usd_payloads_ui;

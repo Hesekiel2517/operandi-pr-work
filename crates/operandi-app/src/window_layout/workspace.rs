@@ -34,7 +34,7 @@ impl Operandi {
     ) -> Response {
         // Wide enough for the base and every variant, so a held key never
         // reflows the bar (MB: the button keeps its width).
-        let font = crate::typography::standard_font();
+        let font = FontId::proportional(icons::MODE_BAR_LABEL_SIZE);
         // The label alone: no "[1]" key hint on the mode buttons (Jason,
         // 2026-12-14; the tooltip still names the key, button_variants.rs).
         let label_text = |_: &Self, shown: &button_variants::Shown| shown.label.to_string();
@@ -59,29 +59,22 @@ impl Operandi {
             button_variants::ButtonAction::Mode(mode) => mode,
             _ => Mode::Polygon,
         };
-        // Items has no icon yet (none in the studio set; Jason, 2026-12-17:
-        // the icon thread renders one), so its label stands alone.
+        // UIC-22, UIC-23. Keep the same icon slot for every mode and
+        // leave the active colour to the button background.
         let icon = match mode {
-            Mode::Vertex => Some(icons::Icon::Vertex),
-            Mode::Edge => Some(icons::Icon::Edge),
-            Mode::Item => None,
-            _ => Some(icons::Icon::Polygon),
+            Mode::Vertex => icons::Icon::Vertex,
+            Mode::Edge => icons::Icon::Edge,
+            Mode::Item => icons::Icon::SelectItem,
+            _ => icons::Icon::Polygon,
         };
-        if let Some(icon) = icon {
-            icons::paint(
-                ui,
-                Rect::from_min_size(rect.min + vec2(2., 1.), vec2(20., 20.)),
-                icon,
-            );
-        }
-        let (at, align) = if icon.is_some() {
-            (rect.left_center() + vec2(25., 0.), Align2::LEFT_CENTER)
-        } else {
-            (rect.center(), Align2::CENTER_CENTER)
-        };
+        icons::paint(
+            ui,
+            Rect::from_min_size(rect.min + vec2(2., 1.), vec2(20., 20.)),
+            icon,
+        );
         ui.painter().text(
-            at,
-            align,
+            rect.left_center() + vec2(25., 0.),
+            Align2::LEFT_CENTER,
             &text,
             font,
             if !enabled {
@@ -1596,6 +1589,11 @@ impl Operandi {
                 {
                     self.command = command.clone();
                 }
+                if self.arcade.launch(&command) {
+                    response.surrender_focus();
+                    ui.ctx().request_repaint();
+                    return;
+                }
                 // HIS-60: the line joins the history (and the undo list
                 // when undoable) as typed.
                 self.remember_typed(&command);
@@ -1639,7 +1637,7 @@ impl Operandi {
         let set = self.editor.action_context != ActionContext::default();
         let label = self.action_center_label();
         egui::containers::menu::MenuButton::from_button(
-            icons::button(ui, icons::Icon::ActionCenter, &label).selected(set),
+            icons::mode_bar_button(ui, icons::Icon::ActionCenter, &label).selected(set),
         )
         .ui(ui, |ui| self.action_center_menu(ui));
     }
@@ -1650,7 +1648,7 @@ impl Operandi {
             "Falloff: {}",
             self.editor.spatial_falloff.map_or("None", |f| f.label())
         );
-        let response = ui.add(icons::button(ui, icons::Icon::Falloff, &label));
+        let response = ui.add(icons::mode_bar_button(ui, icons::Icon::Falloff, &label));
         #[cfg(test)]
         self.layouts
             .mode_bar_rects
@@ -1694,7 +1692,7 @@ impl Operandi {
         );
         let snapping = ui
             .add(
-                icons::button(ui, icons::Icon::Snapping, label)
+                icons::mode_bar_button(ui, icons::Icon::Snapping, label)
                     .selected(self.snapping.enabled && !options),
             )
             .on_hover_text(tip);
@@ -1720,8 +1718,8 @@ impl Operandi {
     pub(crate) fn work_plane_button(&mut self, ui: &mut Ui) {
         let settings = ui.input(|i| i.modifiers.alt);
         let fixed = self.editor.scene.workplane.fixed;
-        let workplane =
-            icons::button(ui, icons::Icon::Workplane, "Work Plane").selected(fixed && !settings);
+        let workplane = icons::mode_bar_button(ui, icons::Icon::Workplane, "Work Plane")
+            .selected(fixed && !settings);
         let tip = if fixed {
             "Work plane fixed · click: back to automatic (follows the view)"
         } else {
@@ -1854,7 +1852,7 @@ impl Operandi {
         // UIC-01/UIC-23: lit in the accent colour while Symmetry is on, like
         // the Snapping button (Jason, 2026-11-14).
         egui::containers::menu::MenuButton::from_button(
-            icons::button(ui, icons::Icon::Symmetry, &label).selected(current.axis.is_some()),
+            icons::mode_bar_button(ui, icons::Icon::Symmetry, &label).selected(current.axis.is_some()),
         )
         .ui(ui, |ui| {
             self.menu_owned_input = true;

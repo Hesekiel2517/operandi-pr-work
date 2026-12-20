@@ -187,7 +187,10 @@ impl Operandi {
             return;
         }
         let r = ui
-            .add(crate::icons::button(ui, Icon::TimelineClock, "").selected(self.timeline.open))
+            .add(
+                crate::icons::mode_bar_button(ui, Icon::TimelineClock, "")
+                    .selected(self.timeline.open),
+            )
             .on_hover_text("Timeline: show or hide the time strip (operandi.anim.timeline)");
         if r.clicked() {
             self.execute("operandi.anim.timeline");

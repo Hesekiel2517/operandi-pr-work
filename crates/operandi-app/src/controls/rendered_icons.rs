@@ -88,6 +88,16 @@ pub fn source_pixels(pixels: u32) -> u32 {
         .unwrap_or(PIXELS[PIXELS.len() - 1])
 }
 
+/// The PNG installed for `icon` in `set` at exactly `pixels`, if any
+/// (icon pack templates copy the largest).
+pub fn png(icon: Icon, set: IconSet, pixels: u32) -> Option<&'static [u8]> {
+    let slug = slug(icon)?;
+    FILES
+        .iter()
+        .find(|(s, n, p, _)| *s == set.folder() && *n == slug && *p == pixels)
+        .map(|f| f.3)
+}
+
 /// `icon` from `set` at `pixels` square, or `None` when it isn't a
 /// rendered icon. Exact installed sizes are used as rendered; others are
 /// scaled from the next size up.
@@ -268,6 +278,7 @@ mod tests {
     #[test]
     fn satin_icons_share_the_same_artwork_in_both_sets() {
         for icon in [
+            Icon::AutoKey,
             Icon::Cube,
             Icon::Sphere,
             Icon::Ellipsoid,
@@ -312,11 +323,12 @@ mod tests {
     }
 
     #[test]
-    fn the_two_sets_differ_by_their_outline() {
-        let dark = rasterize(Icon::AutoKey, IconSet::DarkOutline, 32)
+    fn legacy_sets_differ_by_their_outline() {
+        // Auto Key uses the shared satin rendering. Auto Key Off still has two outlines.
+        let dark = rasterize(Icon::AutoKeyOff, IconSet::DarkOutline, 32)
             .unwrap()
             .unwrap();
-        let light = rasterize(Icon::AutoKey, IconSet::LightOutline, 32)
+        let light = rasterize(Icon::AutoKeyOff, IconSet::LightOutline, 32)
             .unwrap()
             .unwrap();
         let luma = |c: Color32| u32::from(c.r()) + u32::from(c.g()) + u32::from(c.b());

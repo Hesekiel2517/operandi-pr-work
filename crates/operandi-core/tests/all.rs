@@ -1103,6 +1103,8 @@ mod render_passes;
 mod replicator;
 #[path = "replicator_any_item.rs"]
 mod replicator_any_item;
+#[path = "replicator_move.rs"]
+mod replicator_move;
 #[path = "rig_bake.rs"]
 mod rig_bake;
 #[path = "rig_expression.rs"]
@@ -1413,6 +1415,8 @@ mod vertex_map_tools;
 mod vertex_merge;
 #[path = "vertex_normals.rs"]
 mod vertex_normals;
+#[path = "vertex_remove_cases.rs"]
+mod vertex_remove_cases;
 #[path = "vertex_tool_options.rs"]
 mod vertex_tool_options;
 #[path = "vertex_tool_options_clean_spec.rs"]

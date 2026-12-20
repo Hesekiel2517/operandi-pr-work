@@ -258,14 +258,14 @@ impl Operandi {
                         load = true;
                     }
                 });
-            // Double-click: show the image in the Image Viewer.
+            // Double-click: show the image in the Image Preview (IP-01).
             if combo.response.double_clicked() && current_path.is_some() {
                 view = true;
                 egui::Popup::close_all(ui.ctx());
             }
             combo
                 .response
-                .on_hover_text("Double-click to show the image in the Image Viewer");
+                .on_hover_text("Double-click to show the image in the Image Preview");
         });
         // #1743: the picture gets its own row under the field, big enough
         // to read; drawn over the closed field it was squashed and hid
@@ -283,7 +283,7 @@ impl Operandi {
             self.run_command_line(&format!("operandi.texture.loadImage layer:{}", node.id));
         }
         if view && let Some(path) = current_path {
-            self.show_image_in_viewer(std::path::Path::new(&path));
+            self.show_image_preview(std::path::Path::new(&path), image);
         }
         if let Some(choice) = chosen
             && choice != image

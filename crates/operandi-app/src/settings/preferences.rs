@@ -1167,6 +1167,7 @@ impl crate::Operandi {
                 self.ui_preferences = Default::default();
                 self.ui_preferences.apply();
                 note(self.ui_preferences.save(&paths.ui_preferences()));
+                self.choose_icon_pack(None);
             }
         }
         results
