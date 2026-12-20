@@ -198,3 +198,27 @@ fn built_in_presets_set_inactive_meshes_too() {
     let d = a.new_view_display();
     assert_eq!(d.settings.inactive.style, Style::Advanced);
 }
+
+/// Lux with settings that aren't the Lux preset's reads "Lux*", so the
+/// button never claims a look the view doesn't have (Jason 2026-12-20).
+#[test]
+fn lux_with_its_own_settings_reads_lux_star() {
+    let mut a = box_app();
+    a.execute("Viewport Preset Lux");
+    assert_eq!(a.shading_button_label(), "Lux");
+    a.display.settings.drawing.advanced.shadow_cascades =
+        crate::view::advanced_view::ShadowCascades::Off;
+    assert_eq!(a.shading_button_label(), "Lux*");
+}
+
+/// The Lux preset lights with the scene's lights (and the environment), so
+/// shadows follow a scene light's direction (Jason 2026-12-20).
+#[test]
+fn lux_preset_uses_scene_lights() {
+    use crate::view::advanced_view::Lighting;
+    let mut a = box_app();
+    a.execute("Viewport Preset Lux");
+    let d = &a.display.settings.drawing;
+    assert_eq!(d.advanced.lighting, Some(Lighting::SceneEnvironment));
+    assert!(d.shadows);
+}

@@ -73,6 +73,10 @@ impl Default for Transparency {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Preset {
+    /// The Lux built-in viewport preset: Quality, lit by the scene's own
+    /// lights plus the environment, so shadows follow the scene's lights
+    /// (Jason 2026-12-20). Not in CHOICES: the viewport preset carries it.
+    Lux,
     Quality,
     Simple,
     Simplified,
@@ -442,9 +446,9 @@ impl Preset {
 
     fn apply_shading(self, drawing: &mut Drawing) {
         let mut options = Options::default();
-        drawing.shadows = self == Self::Quality;
+        drawing.shadows = matches!(self, Self::Quality | Self::Lux);
         match self {
-            Self::Quality => {
+            Self::Quality | Self::Lux => {
                 drawing.ambient_intensity = 15;
                 drawing.ambient_color = [255; 3];
                 options.lighting = Some(Lighting::DefaultEnvironment);
@@ -453,6 +457,9 @@ impl Preset {
                 options.wireframe_aa = WireframeAa::Full;
                 // §11: the Quality preset views through OCIO.
                 options.color_space = ColorSpace::Ocio;
+                if self == Self::Lux {
+                    options.lighting = Some(Lighting::SceneEnvironment);
+                }
             }
             Self::Simplified => {
                 drawing.ambient_intensity = 44;
