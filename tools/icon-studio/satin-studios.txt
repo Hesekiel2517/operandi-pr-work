@@ -186,6 +186,7 @@ pen-slice satin-silver
 pen-transform satin-silver
 poly-boolean satin-silver
 polygon-slice satin-silver
+preset-browser-folder satin-silver
 preset-browser-folder-tiles satin-silver
 preset-browser-parent-folder satin-silver
 prim-arc satin-silver

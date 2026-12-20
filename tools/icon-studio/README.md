@@ -413,10 +413,16 @@ scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/{select-
 
 ## Preset browser
 
-`preset-browser-folder-tiles` (the footer's Folder Tiles toggle) and
-`preset-browser-parent-folder` (the "(parent)" tile) use the satin studio
-with no automatic outline. Each piece sits on a slightly larger Ink
-backing for a charcoal border. The folders keep `tree-folder`'s Selected
-colour so "(parent)" matches the other folder tiles; the up arrow is
-silver (Clay). The scenes come from `studio/preset_browser.rs`
-(`operandi-icon-studio sample <slug> <out.opscene>`).
+The Folder Tiles layout uses `preset-browser-folder` and
+`preset-browser-parent-folder`. Both share a blue tab, silver paper
+and an ice blue pocket. The parent tile adds an Ink up arrow. Keep
+the tree icon and the footer toggle (`preset-browser-folder-tiles`)
+separate. All three browser scenes come from `studio/preset_browser.rs`
+and use the satin studio without automatic outlines (UIC-22, UIC-23).
+
+```sh
+for slug in preset-browser-folder preset-browser-parent-folder; do
+    target/qa/operandi-icon-studio sample "$slug" "tools/icon-studio/icons/$slug.opscene"
+done
+scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/{preset-browser-folder,preset-browser-parent-folder}.opscene
+```

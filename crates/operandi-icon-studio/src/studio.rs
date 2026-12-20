@@ -1520,6 +1520,8 @@ pub enum Sample {
     PivotMode,
     /// Colour picker eyedropper: a glass dropper with a dark bulb.
     Eyedropper,
+    /// Preset browser subfolder tile.
+    PresetBrowserFolder,
     /// Preset browser Folder Tiles toggle: a 2x2 grid of tiles, the
     /// top-left one a folder.
     PresetBrowserFolderTiles,
@@ -1528,7 +1530,7 @@ pub enum Sample {
 }
 
 impl Sample {
-    pub const ALL: [Sample; 612] = [
+    pub const ALL: [Sample; 613] = [
         Sample::Cube,
         Sample::SelectedFace,
         Sample::Sphere,
@@ -2139,6 +2141,7 @@ impl Sample {
         Sample::CenterMode,
         Sample::PivotMode,
         Sample::Eyedropper,
+        Sample::PresetBrowserFolder,
         Sample::PresetBrowserFolderTiles,
         Sample::PresetBrowserParentFolder,
     ];
