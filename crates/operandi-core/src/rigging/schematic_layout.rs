@@ -50,6 +50,10 @@ const PILL_CHAR_W: f32 = 6.6;
 const PILL_PAD_W: f32 = 14.;
 const PILL_STEP: f32 = 20.;
 const PILL_SPACE: f32 = 6.;
+/// Ports side by side on a top or bottom edge (the flow running down) sit
+/// half as far apart as their widest pill needs (Sylvain, 2026-12-21);
+/// the hover pills spread apart when they'd overlap (NG-94).
+const ACROSS_SPACING: f32 = 0.5;
 
 /// About how wide a port's name pill is, in page units at zoom 1.
 pub fn pill_width(name: &str) -> f32 {
@@ -65,7 +69,7 @@ fn pill_edge(names: &[String], across: bool) -> f32 {
         return 0.;
     };
     let step = if across {
-        widest + PILL_SPACE
+        (widest + PILL_SPACE) * ACROSS_SPACING
     } else {
         PILL_STEP
     };

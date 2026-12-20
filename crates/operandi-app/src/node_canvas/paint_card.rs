@@ -65,11 +65,13 @@ const EDITING_TINT: f32 = 0.04;
 /// selected).
 const EDITING_STRENGTH: f32 = 0.6;
 /// The count badge (mockup `.node .ord`): height, padding, text size,
-/// and how far it pokes out past the box's right and top edges.
+/// (it sits inside the box, at its right end: `badge_rect`).
 const BADGE_H: f32 = 18.;
 const BADGE_PAD: f32 = 4.;
 const BADGE_TEXT: f32 = 10.;
-const BADGE_OUT: [f32; 2] = [7., 9.];
+/// About how wide one character of the badge's number reads, per point
+/// of text size.
+const BADGE_CHAR_W: f32 = 0.6;
 /// The badge's number (mockup `.ord`: `color: #1b1c1f`).
 const BADGE_INK: Color32 = Color32::from_rgb(0x1b, 0x1c, 0x1f);
 /// The canvas has no bold face (it uses only egui), so the badge's
@@ -210,7 +212,7 @@ fn lead_room(b: &CanvasBox) -> f32 {
 /// What the title leaves free at the header's right end, on screen: the
 /// level's own room, the go-in mark's square and the padlock.
 pub(crate) fn end_room(b: &CanvasBox, zoom: f32) -> f32 {
-    let mut room = b.look.end_room * zoom;
+    let mut room = (b.look.end_room + badge_room(b)) * zoom;
     if b.opens {
         // `geometry::go_in_mark` sits in the header's last square.
         room += b.header_h * zoom;
@@ -363,29 +365,46 @@ fn round_rect_points(r: Rect, radius: f32) -> Vec<Pos2> {
     points
 }
 
-/// Badge `badge`'s pill for a box drawn at `r`, `text_w` points of text
-/// wide: poking out past the box's top-right corner.
-pub(crate) fn badge_rect(r: Rect, zoom: f32, text_w: f32) -> Rect {
+/// Badge `badge`'s pill for a box `b` drawn at `r`, `text_w` points of
+/// text wide: inside the box, at its right end, centred on its height
+/// (Sylvain, 2026-12-21; on an expanded box, on its header, so it stays
+/// clear of the port rows).
+pub(crate) fn badge_rect(b: &CanvasBox, r: Rect, zoom: f32, text_w: f32) -> Rect {
     let h = BADGE_H * zoom;
     let w = (text_w + 2. * BADGE_PAD * zoom).max(h);
+    let mid = header_rect(b, r, zoom).center().y;
     Rect::from_min_size(
-        pos2(
-            r.right() + BADGE_OUT[0] * zoom - w,
-            r.top() - BADGE_OUT[1] * zoom,
-        ),
+        pos2(r.right() - TITLE_PAD * zoom - w, mid - h / 2.),
         vec2(w, h),
     )
 }
 
+/// The room box `b`'s badge takes at its header's right end, in page
+/// units: an estimate of the pill's width (as `badge_rect` draws it) and
+/// the gap before the title.
+fn badge_room(b: &CanvasBox) -> f32 {
+    b.look.badge.map_or(0., |badge| {
+        let text = badge.text().chars().count() as f32 * BADGE_TEXT * BADGE_CHAR_W;
+        (text + 2. * BADGE_PAD).max(BADGE_H) + TITLE_GAP
+    })
+}
+
 /// The count badge (mockup `.node .ord`): a pill in the card's mark
 /// colour with the number in dark bold.
-pub(super) fn paint_badge(painter: &Painter, zoom: f32, fill: Color32, r: Rect, badge: Badge) {
+pub(super) fn paint_badge(
+    painter: &Painter,
+    zoom: f32,
+    fill: Color32,
+    b: &CanvasBox,
+    r: Rect,
+    badge: Badge,
+) {
     let galley = painter.layout_no_wrap(
         badge.text(),
         FontId::proportional(BADGE_TEXT * zoom),
         BADGE_INK,
     );
-    let pill = badge_rect(r, zoom, galley.size().x);
+    let pill = badge_rect(b, r, zoom, galley.size().x);
     painter.rect_filled(pill, pill.height() / 2., fill);
     let at = pill.center() - galley.size() / 2.;
     painter.galley(at, galley.clone(), BADGE_INK);

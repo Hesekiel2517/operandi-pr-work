@@ -34,7 +34,7 @@ back to the rig.
 - The wires between them are the stack order: the mesh goes from the Base
   Mesh through each step to the Result. Only the wires set the order;
   where a box sits doesn't. Each step on the chain has its place as a
-  number in a small orange badge on its top-right corner.
+  number in a small orange badge inside the box, at its right end.
 - Each box's header has a coloured stripe down its left end: orange for
   a step, brown for a selection node, lilac for a falloff node, blue for
   a linked mesh. **Base Mesh** and **Result** have a plain header and a

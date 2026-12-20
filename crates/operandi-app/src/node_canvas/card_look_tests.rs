@@ -131,16 +131,26 @@ fn the_title_stops_before_the_room_a_level_keeps_for_its_mark() {
 }
 
 #[test]
-fn a_step_badge_pokes_out_of_the_top_right_corner() {
-    let mut b = card("a", [100., 100., 150., 60.], Display::Expanded, "Step");
+fn a_step_badge_sits_inside_at_the_right_end_centred_on_the_header() {
+    let mut b = card(
+        "a",
+        [100., 100., 150., 60.],
+        Display::Expanded,
+        "A long step name",
+    );
     b.look.badge = Some(Badge::Number(3));
     let shapes = painted(&one(b), &card_style(), &Fan::None, 1.);
     let pill = rects_in(&shapes, MARK)[0].1;
-    // Mockup `.ord`: 18 high, at least as wide, right -7, top -9.
+    // Sylvain, 2026-12-21: inside the node, 8 in from its right edge,
+    // centred on its header (24 high here); 18 high, at least as wide.
     assert_eq!(pill.height(), 18.);
     assert!(pill.width() >= 18.);
-    assert_eq!((pill.right(), pill.top()), (257., 91.));
+    assert_eq!(pill.right(), 250. - 8.);
+    assert_eq!(pill.center().y, 112.);
     assert!(pill.contains(text_at(&shapes, "3").unwrap().center()));
+    // The title stops before it.
+    let title = text_at(&shapes, "A long step name").unwrap();
+    assert!(title.right() < pill.left(), "{title:?} {pill:?}");
     assert_eq!(Badge::Dash.text(), "–");
 }
 

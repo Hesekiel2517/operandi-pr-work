@@ -433,7 +433,7 @@ fn paint_card_box(
         super::paint_banks::paint_bank_labels(painter, geo, p, b, r);
     }
     if let Some(badge) = b.look.badge {
-        super::paint_card::paint_badge(painter, zoom, card.mark, r, badge);
+        super::paint_card::paint_badge(painter, zoom, card.mark, b, r, badge);
     }
 }
 

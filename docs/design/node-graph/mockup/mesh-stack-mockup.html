@@ -74,7 +74,10 @@ svg.wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .node.selnode .hd{background:linear-gradient(90deg,rgba(170,120,80,.8) 0 4px,#34363c 4px)}
 .node.falloff .hd{background:linear-gradient(90deg,rgba(180,160,230,.8) 0 4px,#34363c 4px)}
 .node.link .hd{background:linear-gradient(90deg,rgba(120,190,230,.8) 0 4px,#34363c 4px)}
-.node .ord{position:absolute;top:-9px;right:-7px;min-width:18px;height:18px;border-radius:9px;background:#f2a33a;color:#1b1c1f;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px}
+/* The step number sits inside the node, at its right end, centred on its header (Sylvain, 2026-12-21). */
+.node.step .hd{padding-right:34px}
+.node.compact .ord{top:50%;transform:translateY(-50%)}
+.node .ord{position:absolute;top:3px;right:8px;min-width:18px;height:18px;border-radius:9px;background:#f2a33a;color:#1b1c1f;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px}
 .dot{position:absolute;width:11px;height:11px;border:1.5px solid #1b1c1f;cursor:crosshair;z-index:2}
 .dot.hex{clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);border:0}
 .dot.tri{clip-path:polygon(0 0,100% 50%,0 100%);border:0}
@@ -401,7 +404,8 @@ function pillW(name) { return Math.round(6.6 * String(name).length + 14); }
 // The length an edge needs for `names` spaced evenly at (i+1)/(n+1).
 function edgeFor(names, across) {
   if (!names.length) return 0;
-  const step = across ? Math.max(...names.map(pillW)) + PILL_SPACE : PILL_STEP;
+  // Side by side (flowing down): half the widest pill's room (Sylvain, 2026-12-21); the pills spread when they'd overlap.
+  const step = across ? (Math.max(...names.map(pillW)) + PILL_SPACE) * 0.5 : PILL_STEP;
   return names.length > 1 || across ? step * (names.length + 1) : 0;
 }
 function geo(n) {

@@ -275,12 +275,14 @@ fn ng94_compact_nodes_leave_room_for_their_port_name_pills() {
         let h = compact_size(&compact_node("Sphere", ports), false)[1];
         assert!(h / (ports + 1) as f32 >= 20., "{ports} ports: {h}");
     }
-    // Flowing down: ports along a top edge at least the widest pill plus
-    // 6 apart, so long names widen the node.
+    // Flowing down: ports along a top edge half the widest pill plus 6
+    // apart (Sylvain, 2026-12-21; the pills spread when they'd overlap),
+    // so long names still widen the node.
     let mut long = compact_node("Sphere", 3);
     long.inputs = vec!["position.X".into(), "rotation.Y".into(), "s".into()];
     let w = compact_size(&long, true)[0];
     let widest = pill_width("position.X");
-    assert!(w / 4. >= widest + 6., "{w} for pills {widest} wide");
+    assert!(w / 4. >= (widest + 6.) / 2., "{w} for pills {widest} wide");
+    assert!(w / 4. < widest + 6., "half as far apart as before: {w}");
     assert!(w > compact_size(&compact_node("Sphere", 3), true)[0]);
 }

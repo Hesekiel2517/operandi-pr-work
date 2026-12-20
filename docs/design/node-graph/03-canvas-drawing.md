@@ -290,9 +290,12 @@ sizes are *provisional* and belong to the theme, not to this page.
     rig a mesh with a stack takes the linked mesh's blue; every other rig
     node keeps its family colour.
   - **Step order badge** (NG-460, NG-462): a round pill 18 units high (at
-    least as wide), in orange `#f2a33a`, poking out of the step's top-right
-    corner (7 right, 9 up), its place in dark `#1b1c1f` bold 10-point
-    text, "–" off the chain. It replaces the old "2 · Bevel" title prefix.
+    least as wide), in orange `#f2a33a`, **inside the step** at its right
+    end, 8 in from the edge and centred on its height (on an expanded
+    step, on its header, clear of the port rows; Sylvain, 2026-12-21),
+    its place in dark `#1b1c1f` bold 10-point text, "–" off the chain;
+    the title is cut with "…" before it. It replaces the old "2 · Bevel"
+    title prefix.
   - **A node carrying a stack** (folded, page 05 NG-465; Sylvain,
     2026-12-21, image 2): a **double contour**, a 1.5-unit solid border
     `#6ea4d6` on the card and a 1.5-unit **dashed** outline of the same
@@ -369,12 +372,12 @@ sizes are *provisional* and belong to the theme, not to this page.
   **Labels never overlap** (Sylvain, 2026-12-20). A node gives its ports
   room for their pills (NG-91): on a side edge (flow running right),
   neighbouring ports are at least a pill's height plus 2 points apart
-  (20 points); on a top or bottom edge (flow running down), at least the
-  wider of their two pills plus 6 points, so a compact node flowing down
-  grows as wide as its longest names need. Zoomed out, where ports come
-  closer on screen than their pills are big, the pills of one edge spread
-  from their middle to those same screen gaps, so they never overlap at
-  any zoom.
+  (20 points); on a top or bottom edge (flow running down), half the
+  widest pill plus 6 points (Sylvain, 2026-12-21: ports closer together),
+  so a compact node flowing down still grows with its longest names.
+  Where ports come closer on screen than their pills are big (flowing
+  down, or zoomed out), the pills of one edge spread from their middle to
+  the gaps they need, so they never overlap at any zoom.
 - **NG-95** **A channel row is a Properties row** (Sylvain, 2026-12-13;
   replaces the earlier centred value cell). In an expanded node, every
   channel port is drawn **from the channel's own definition, exactly as
