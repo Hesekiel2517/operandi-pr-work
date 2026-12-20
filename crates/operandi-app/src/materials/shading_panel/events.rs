@@ -452,14 +452,15 @@ impl Operandi {
                 }
             }
             // Material editing item 6: a layer with an image shows it in
-            // the Image Viewer. Image layers are leaf rows, so this never
+            // the Image Preview (IP-01), not the Render window. Image layers are leaf rows, so this never
             // meets UIC-38; it isn't a rename either (UIC-39).
             TreeEvent::DoubleClick(ShaderKey::Layer(id))
                 if !self.editor.scene.shader_tree.has_children(id)
                     && self.layer_image_path(id).is_some() =>
             {
                 if let Some(path) = self.layer_image_path(id) {
-                    self.show_image_in_viewer(&path);
+                    let clip = self.editor.scene.shader_tree.layer_image(id);
+                    self.show_image_preview(&path, clip);
                 }
             }
             // UIC-38: a parent's double-click selects its children too.
