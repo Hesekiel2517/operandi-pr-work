@@ -1274,10 +1274,11 @@ impl Operandi {
             }
             (_, Some(light)) if through_light != Some(item.id) => {
                 let world = scene.world_matrix(item.id).ok()?;
+                let light = crate::light_preview::shown(self.light_preview(), item.id, light);
                 if grow == 1. {
-                    light_marks(world, light, selected)
+                    light_marks(world, &light, selected)
                 } else {
-                    let mut grown = light.clone();
+                    let mut grown = light.into_owned();
                     grown.stored.display_size *= grow;
                     light_marks(world, &grown, selected)
                 }
@@ -2009,6 +2010,7 @@ impl Operandi {
             .inner;
         if response.changed() {
             self.locator_draft = Some((item, key, shown));
+            self.preview_light_row(key, make(shown / scale));
         }
         let finished = response.drag_stopped()
             || response.lost_focus()
@@ -2019,6 +2021,7 @@ impl Operandi {
             && k == key
         {
             self.locator_draft = None;
+            self.light_preview = None;
             if (v / scale - value).abs() > 1e-12 {
                 self.run_light(make(v / scale));
             }
