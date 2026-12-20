@@ -236,7 +236,7 @@ impl ParticleWorld {
                     keep_apart(system, p, h);
                 }
                 if system.collide {
-                    self.collide(system, p, &colliders[k as usize]);
+                    self.collide(system, p, &colliders[k as usize], h);
                 }
                 age(p, h);
                 remove_marked(p);
@@ -493,6 +493,7 @@ impl ParticleWorld {
         s: &ParticleSystemDesc,
         p: &mut ParticleFrame,
         colliders: &[(usize, RPose, Vector, Vector)],
+        h: f32,
     ) {
         let boxes: Vec<_> = colliders
             .iter()
@@ -507,14 +508,20 @@ impl ParticleWorld {
             let radius = s.radius * p.scales[i];
             let mut x = vector(p.positions[i]);
             let mut v = vector(p.velocities[i]);
+            // Where it was before this substep's move.
+            let from = x - v * h;
             let mut hit = false;
             let stick = p.values.value(STICK, i);
             for (k, (ci, pose, lin, ang)) in colliders.iter().enumerate() {
                 let reach = boxes[k].loosened(radius);
-                if !reach.contains_local_point(x) {
+                let c = &self.colliders[*ci];
+                // A fast particle can pass a thin body within one
+                // substep: it goes back to where it first met it.
+                if let Some(at) = first_touch(&c.shape, pose, &reach, from, x, radius) {
+                    x = at;
+                } else if !reach.contains_local_point(x) {
                     continue;
                 }
-                let c = &self.colliders[*ci];
                 let proj = c.shape.project_point(pose, x, false);
                 let offset = x - proj.point;
                 let distance = offset.length();
@@ -668,7 +675,34 @@ fn ride(p: &mut ParticleFrame, i: usize, colliders: &[(usize, RPose, Vector, Vec
     true
 }
 
-/// Takes out the particles whose `remove` is above 0.5.
+/// Where a particle that moved from `from` to `to` in one substep first
+/// met `shape`, put back from the surface by just under its radius;
+/// `None` when it moved less than its radius (the overlap test catches
+/// that), started inside, or didn't reach the surface.
+fn first_touch(
+    shape: &SharedShape,
+    pose: &RPose,
+    reach: &rapier3d::parry::bounding_volume::Aabb,
+    from: Vector,
+    to: Vector,
+    radius: f32,
+) -> Option<Vector> {
+    let travel = to - from;
+    if travel.length() <= radius {
+        return None;
+    }
+    let (lo, hi) = (from.min(to), from.max(to));
+    if hi.cmplt(reach.mins).any() || lo.cmpgt(reach.maxs).any() {
+        return None;
+    }
+    let ray = rapier3d::parry::query::Ray::new(from, travel);
+    let hit = shape.cast_ray_and_get_normal(pose, &ray, 1.0, true)?;
+    if hit.time_of_impact <= 0.0 || hit.normal.length() <= f32::EPSILON {
+        return None;
+    }
+    Some(ray.point_at(hit.time_of_impact) + hit.normal.normalize() * (radius * 0.99))
+}
+
 /// Passes of [`keep_apart`] per substep.
 const APART_PASSES: usize = 4;
 /// Share of a keep-apart move that becomes velocity.
@@ -744,6 +778,7 @@ fn keep_apart(s: &ParticleSystemDesc, p: &mut ParticleFrame, h: f32) {
     }
 }
 
+/// Takes out the particles whose `remove` is above 0.5.
 fn remove_marked(p: &mut ParticleFrame) {
     let Some(marks) = p.values.get(REMOVE) else {
         return;

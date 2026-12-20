@@ -277,7 +277,7 @@ fn an_explosion_breaks_a_torus_into_smoking_pieces() {
         .find(|i| i.physics_force().is_some())
         .unwrap()
         .id;
-    for (frame, strength) in [(9, 0), (10, 4000), (12, 0)] {
+    for (frame, strength) in [(9, 0), (10, 400), (12, 0)] {
         ok(
             &mut e,
             &format!(
@@ -424,6 +424,11 @@ fn a_cigarette_burns_down_to_ash() {
     ok(
         &mut e,
         &format!("operandi.physics.smoke.sourceSet item:{smoke} attr:radius value:0.008"),
+    );
+    // A mesh source puffs from a shell this thick round it: a thin wisp.
+    ok(
+        &mut e,
+        &format!("operandi.physics.smoke.sourceSet item:{smoke} attr:thickness value:0.006"),
     );
     time_range(&mut e, 120);
     keep(&mut e, "cigarette");
