@@ -209,7 +209,7 @@ fn letting_go_of_plus_where_it_was_pressed_leaves_the_menu_open_for_a_click() {
 
 impl Rig {
     /// The port dot drawn beside a menu channel: the small circle on that
-    /// channel's row.
+    /// channel's row nearest its name (a node's dot can sit level with it).
     fn menu_dot(&mut self, channel: &str) -> Pos2 {
         let row = self
             .texts()
@@ -220,7 +220,7 @@ impl Rig {
         let (shapes, _) = self.frame(vec![]);
         shapes
             .iter()
-            .find_map(|s| match s {
+            .filter_map(|s| match s {
                 eframe::egui::epaint::Shape::Circle(c)
                     if (c.center.y - row.center().y).abs() < 3. && c.radius < 7. =>
                 {
@@ -228,6 +228,7 @@ impl Rig {
                 }
                 _ => None,
             })
+            .min_by(|a, b| row.distance_to_pos(*a).total_cmp(&row.distance_to_pos(*b)))
             .unwrap_or_else(|| panic!("no dot on the {channel} row"))
     }
 }

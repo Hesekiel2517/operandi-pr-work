@@ -339,8 +339,8 @@ fn the_schematic_paints_the_same_shapes_at_three_zooms() {
 
 impl Rig {
     /// Where a node's top-left corner is on screen now, read from its
-    /// label (drawn at the corner plus (6, 4) times the zoom, 13 points
-    /// times the zoom tall).
+    /// label (drawn at the corner plus (6, 4) times the zoom, after an
+    /// item's icon, 13 points times the zoom tall).
     pub(super) fn node_screen(&mut self, key: &str) -> Option<Pos2> {
         let label = self
             .s
@@ -352,11 +352,14 @@ impl Rig {
             .find(|n| n.key == key)?
             .label
             .clone();
+        // An item node's name follows its 16-point icon and a 4-point gap
+        // (NG-90a); a piece has none.
+        let icon = if key.starts_with("item:") { 20. } else { 0. };
         let (shapes, _) = self.frame(vec![]);
         shapes.iter().find_map(|s| match s {
             Shape::Text(t) if t.galley.text() == label => {
                 let zoom = t.galley.job.sections[0].format.font_id.size / 13.;
-                Some(t.pos - vec2(6., 4.) * zoom)
+                Some(t.pos - vec2(6. + icon, 4.) * zoom)
             }
             _ => None,
         })
@@ -377,9 +380,10 @@ impl Rig {
         let corner = self.node_screen(key).expect(key);
         if port == ADD {
             // The IN / OUT "+" buttons sit under the node (`y` is its
-            // bottom edge), `BUTTON_OUT` below it and `BUTTON_IN` in from
-            // its corners (dots.rs).
-            let (out, inset) = (13., 8.);
+            // bottom edge), their pills `PLUS_OUT` below it and `PLUS_IN`
+            // in from its corners, in screen points (dots.rs, NG-115).
+            use crate::node_canvas::dots::{PLUS_HALF, PLUS_IN, PLUS_OUT};
+            let (out, inset) = (PLUS_OUT + PLUS_HALF, PLUS_IN + PLUS_HALF);
             return corner + vec2(if output { m.node_w - inset } else { inset }, y + out);
         }
         corner + vec2(if output { m.node_w } else { 0. }, y)

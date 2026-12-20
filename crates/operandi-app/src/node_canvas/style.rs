@@ -291,9 +291,11 @@ pub(crate) struct PaintStyle {
     /// every dot is filled.
     pub hollow_unwired: bool,
     /// The fill and border of label pills drawn outside a box (the port
-    /// fan's, NG-94).
+    /// fan's, NG-94) and of the "+" buttons' pills (NG-115).
     pub pill_fill: Color32,
     pub pill_border: Color32,
+    /// The text on those pills.
+    pub pill_text: Color32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -402,6 +404,7 @@ const PAINT: PaintStyle = PaintStyle {
     hollow_unwired: false,
     pill_fill: Color32::from_gray(24),
     pill_border: Color32::from_gray(90),
+    pill_text: Color32::from_gray(214),
 };
 
 impl Default for CanvasStyle {

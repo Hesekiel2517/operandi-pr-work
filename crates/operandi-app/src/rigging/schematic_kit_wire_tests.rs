@@ -107,7 +107,10 @@ impl Rig {
             Shape::Text(t) if t.galley.text() == node.label => Some(t.pos),
             _ => None,
         });
-        (at.expect(key) - vec2(6., 4.), node)
+        // An item's name follows its 16-point icon and a 4-point gap
+        // (NG-90a).
+        let icon = if key.starts_with("item:") { 20. } else { 0. };
+        (at.expect(key) - vec2(6. + icon, 4.), node)
     }
 
     /// A port on screen.

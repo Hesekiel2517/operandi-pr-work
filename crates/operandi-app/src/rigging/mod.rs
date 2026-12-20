@@ -13,6 +13,9 @@ pub(crate) mod character_rig_ui;
 pub(crate) mod graph_edit_history_tests;
 pub(crate) mod influence_dialog_ui;
 pub(crate) mod muscle_live_ui;
+pub(crate) mod node_icons;
+#[cfg(test)]
+pub(crate) mod node_icons_tests;
 pub(crate) mod pose_tool_ui;
 #[cfg(test)]
 pub(crate) mod rig_tab_tests;
@@ -89,6 +92,8 @@ mod stack_bar;
 pub(crate) mod stack_canvas;
 #[cfg(test)]
 pub(crate) mod stack_canvas_tests;
+mod stack_frame_events;
+mod stack_frame_push;
 mod stack_frames;
 #[cfg(test)]
 mod stack_frames_tests;

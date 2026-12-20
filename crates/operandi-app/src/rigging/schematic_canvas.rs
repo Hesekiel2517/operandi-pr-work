@@ -93,6 +93,9 @@ const DETAIL_SIZE: f32 = 10.;
 const DETAIL_LEFT: f32 = 6.;
 const DETAIL_CHAR_W: f32 = 6.2;
 const DETAIL_MIN_CHARS: f32 = 4.;
+/// The port name pills' and "+" buttons' fill: black, the spec's own
+/// colour (NG-94, NG-115; Sylvain, 2026-12-20), in every theme.
+const PILL_FILL: Color32 = Color32::BLACK;
 /// A wheel or pinch zoom closer to 1 than this does nothing.
 const WHEEL_DEAD: f32 = 1e-4;
 
@@ -167,8 +170,16 @@ pub(crate) fn rig_style(ui: &Ui) -> CanvasStyle {
     // hollow (NG-111), fan labels sit in pills (NG-94).
     p.wire_arrows = true;
     p.hollow_unwired = true;
-    p.pill_fill = ui.visuals().window_fill;
+    // NG-94, NG-115: port name pills and the "+" buttons sit on black,
+    // so they read over any node they cover; the text is the theme's
+    // light ink (its text on a dark theme, its window on a light one).
+    p.pill_fill = PILL_FILL;
     p.pill_border = ui.visuals().widgets.noninteractive.bg_stroke.color;
+    p.pill_text = if ui.visuals().dark_mode {
+        ui.visuals().text_color()
+    } else {
+        ui.visuals().window_fill
+    };
     p.label_colour = Some(ui.visuals().text_color());
     style
 }
@@ -424,6 +435,7 @@ fn rig_box(
         ports,
         hidden: false,
         title: n.label.clone(),
+        icon: None,
         header_h: metrics.head_h,
         look: BoxLook {
             strip: Some(look.family(n)),
@@ -501,6 +513,14 @@ impl Operandi {
             vertical: self.schematic_vertical(),
         };
         let mut built = rig_model(ui, &look, view, &lit);
+        // NG-90a: item nodes show their items' icons.
+        super::node_icons::add_rig_icons(
+            ui,
+            &self.editor.scene,
+            &view.schematic,
+            self.schematic.view(page).1,
+            &mut built.model,
+        );
         self.schematic_box_marks(page, view, &mut built.model);
         self.schematic_note_boxes(ui, page, &mut built.model);
         super::schematic_ng_ports::add_instances(
@@ -544,7 +564,7 @@ impl Operandi {
         let mut style = rig_style(ui);
         style.orientation = self.schematic_orientation();
         let frames = &self.schematic.frames;
-        let accepts = |a: &PortRef, b: &PortRef| super::stack_frames::accepts(frames, a, b);
+        let accepts = |a: &PortRef, b: &PortRef| super::stack_frame_events::accepts(frames, a, b);
         let input = CanvasInput {
             model: &built.model,
             style: &style,
@@ -576,7 +596,7 @@ impl Operandi {
             let key = |g: Option<u64>| g.map(graph_groups_key);
             (key(enter), key(leave))
         });
-        let unfolded = self.schematic.unfolded.clone();
+        let steps = self.schematic.steps.clone();
         let mut extras = |ui: &mut Ui, f: BoxFrame| {
             if let Some((enter, leave)) = &drop {
                 if enter.as_deref() == Some(f.canvas_box.id.0.as_str()) {
@@ -586,7 +606,7 @@ impl Operandi {
                 }
             }
             super::schematic_groups::paint_mark(&f);
-            super::stack_frames::paint_mark(&f, &unfolded);
+            super::stack_frames::paint_mark(&f, &steps);
             paint_detail(&f, &details, &metrics, weak);
             if let Some(ring) = rings.get(f.canvas_box.id.0.as_str()) {
                 super::schematic_ng_ports::paint_ring(&f, *ring, vertical);

@@ -1772,6 +1772,13 @@ pub fn image(ui: &Ui, icon: Icon, size: f32) -> Option<Image<'static>> {
     texture(ui, icon, pixels).map(|t| Image::new((t.id(), vec2(size, size))))
 }
 
+/// `icon`'s texture for `size` points on screen, for code that paints with
+/// a `Painter` (the node canvas's headers, NG-90a).
+pub fn texture_id(ui: &Ui, icon: Icon, size: f32) -> Option<eframe::egui::TextureId> {
+    let pixels = (size * ui.ctx().pixels_per_point()).ceil().clamp(1., 256.) as u32;
+    texture(ui, icon, pixels).map(|t| t.id())
+}
+
 /// Keep the toolkit's button/menu/focus/disabled behavior and original art colors.
 /// 16 logical pixels fits the existing compact 22-pixel context toolbar row.
 pub fn button(ui: &Ui, icon: Icon, label: &str) -> Button<'static> {
