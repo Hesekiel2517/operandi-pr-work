@@ -199,7 +199,7 @@ The commands behind the **Script Console** and **System > Run Script…**. You c
 |---|---|
 | `operandi.python.console [open:toggle\|true\|false]` | Shows or hides the Script Console. |
 | `operandi.python.run [code:text] [file:path]` | Runs Python: code:{...} or file:&lt;path.py>. The script is one undo step; its output goes to the Script Console. |
-| `operandi.python.runScript` | Run Script…: chooses a .py file (starting in the Scripts folder) and runs it. |
+| `operandi.python.runScript` | Run Script…: chooses a .py file (starting in the project's scripts folder, else the Scripts folder) and runs it. |
 | `operandi.python.stop` | Stops the running script (KeyboardInterrupt); Ctrl+C in the Script Console does the same. |
 
 The bulk mesh write that `operandi.mesh_set` makes is also a command of its own, for the test bridge and typed lines:

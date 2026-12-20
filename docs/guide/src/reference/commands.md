@@ -1738,7 +1738,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.mcp.copySetup` | Turns the MCP bridge on, points the MCP helper launcher in your home folder (.operandi/bin) at this copy of Operandi, and copies the setup an AI app needs to the clipboard. macOS, Linux and Windows. Needs the window. | `operandi.mcp.copySetup` |
 | `operandi.python.console [open:toggle\|true\|false]` | Shows or hides the Script Console. Needs the window. | `operandi.python.console` |
 | `operandi.python.run [code:text] [file:path]` | Runs Python: code:{...} or file:&lt;path.py>. The script is one undo step; its output goes to the Script Console. Needs the window. | `operandi.python.run code:{print(1 + 1)}` |
-| `operandi.python.runScript` | Run Script…: chooses a .py file (starting in the Scripts folder) and runs it. Needs the window. | `operandi.python.runScript` |
+| `operandi.python.runScript` | Run Script…: chooses a .py file (starting in the project's scripts folder, else the Scripts folder) and runs it. Needs the window. | `operandi.python.runScript` |
 | `operandi.python.stop` | Stops the running script (KeyboardInterrupt); Ctrl+C in the Script Console does the same. Needs the window. | `operandi.python.stop` |
 | `operandi.window.diagnostics` | Opens the Diagnostics window. Needs the window. | `operandi.window.diagnostics` |
 | `operandi.window.frameTime [on:bool]` | Shows the frame time over the view; bare toggles. Needs the window. | `operandi.window.frameTime` |

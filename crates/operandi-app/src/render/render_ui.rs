@@ -12,7 +12,7 @@
 //! re-render only that area into the picture (a click clears the
 //! rectangle). Every finished render joins the window's history strip as
 //! float OpenEXR files in the Recent Frames cache (IV-12); it is saved to
-//! ~/Pictures/Operandi Renders only when Preferences > Rendering > Also Save
+//! the project's renders folder (else ~/Pictures/Operandi Renders) only when Preferences > Rendering > Also Save
 //! Every Render to Pictures is on (Jason, 2026-11-07), or for an MCP call.
 use crate::camera::View;
 use crate::image_viewer::{self, History, Slot, SlotKind, Stats, ViewerPreferences};
@@ -762,7 +762,8 @@ impl Operandi {
     }
 
     /// Where a final render is saved outside the cache: an MCP call's own
-    /// path (its folder made), or Pictures when it is on.
+    /// path (its folder made), or, when it is on, the project's renders
+    /// folder or Pictures.
     fn render_file_path(
         &self,
         path: Option<PathBuf>,
@@ -777,10 +778,17 @@ impl Operandi {
                 }
                 Some(path)
             }
-            None if from_mcp || self.render.prefs.save_to_pictures => Some(output_path(
-                self.render.folder.as_ref(),
-                self.file_io_preferences.image_format.extension(),
-            )?),
+            None if from_mcp || self.render.prefs.save_to_pictures => {
+                // A project's renders folder wins over Pictures.
+                let folder = match &self.render.folder {
+                    Some(f) => f.clone(),
+                    None => self.renders_folder()?,
+                };
+                Some(output_path(
+                    Some(&folder),
+                    self.file_io_preferences.image_format.extension(),
+                )?)
+            }
             None => None,
         })
     }
@@ -1374,6 +1382,32 @@ pub(crate) mod tests {
         a.remove_slot(loaded);
         assert!(a.render.history.get(loaded).is_none());
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// Also Save Every Render to Pictures saves into the project's renders
+    /// folder while a project is set (it went to Pictures regardless).
+    #[test]
+    fn saved_renders_go_to_the_project_renders_folder() {
+        let mut a = box_app();
+        a.render.prefs.save_to_pictures = true;
+        let root =
+            std::env::temp_dir().join(format!("operandi-render-project-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        a.project = Some(operandi_core::Project::create(&root, "Shots").unwrap());
+        let path = a.render_file_path(None, false).unwrap().unwrap();
+        assert_eq!(path.parent(), Some(root.join("renders").as_path()));
+        let mcp = a.render_file_path(None, true).unwrap().unwrap();
+        assert_eq!(mcp.parent(), Some(root.join("renders").as_path()));
+        // A path of its own (an MCP call's) still wins.
+        let own = root.join("elsewhere/shot.png");
+        assert_eq!(
+            a.render_file_path(Some(own.clone()), true).unwrap(),
+            Some(own)
+        );
+        // Off and not from MCP: nothing is saved outside the cache.
+        a.render.prefs.save_to_pictures = false;
+        assert_eq!(a.render_file_path(None, false).unwrap(), None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

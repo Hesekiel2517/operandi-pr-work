@@ -187,7 +187,7 @@ pub(crate) fn register(r: &mut Commands) {
         table::script(
             "operandi.python.runScript",
             Area::Debug,
-            "Run Script…: chooses a .py file (starting in the Scripts folder) and runs it.",
+            "Run Script…: chooses a .py file (starting in the project's scripts folder, else the Scripts folder) and runs it.",
         )
         .operandi()
         .ui(),
@@ -251,8 +251,10 @@ impl Operandi {
     }
 
     /// The Scripts folder in the user's Operandi data folder.
+    /// The active project's scripts folder, else Scripts in app data.
     pub(crate) fn scripts_folder(&self) -> PathBuf {
-        self.environment.paths().data_root().join("Scripts")
+        self.project_folder(crate::project_files::SCRIPTS)
+            .unwrap_or_else(|| self.environment.paths().data_root().join("Scripts"))
     }
 
     /// Runs the file the Run Script… panel chose.

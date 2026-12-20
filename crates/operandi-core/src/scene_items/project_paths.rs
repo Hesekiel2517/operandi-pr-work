@@ -24,6 +24,9 @@ pub const PREFIX: &str = "project:";
 pub enum PathRole {
     Image(u64),
     Input,
+    /// A cache or capture (VDB, Gaussian Splats, MDD): often gigabytes,
+    /// so never copied into the project, only saved relative to it.
+    Cache,
     Output,
     Directory,
 }
@@ -46,6 +49,19 @@ pub fn for_each_path_mut(scene: &mut Scene, mut f: impl FnMut(PathRole, &mut Str
         // The file a Reference item links (reference_item.rs).
         if let Some(reference) = &mut item.reference {
             f(PathRole::Input, &mut reference.file);
+        }
+        // A VDB Volume's .vdb and a Gaussian Splats item's .ply.
+        if let Some(volume) = &mut item.volume {
+            f(PathRole::Cache, &mut volume.file);
+        }
+        if let Some(splats) = &mut item.splats {
+            f(PathRole::Cache, &mut splats.file);
+        }
+        // An MDD Playback row's cache file (meshop_mdd.rs).
+        for op in item.mesh_stack.iter_mut().flat_map(|s| s.ops.iter_mut()) {
+            if let Some(file) = crate::meshop_mdd::cache_file_mut(op) {
+                f(PathRole::Cache, file);
+            }
         }
     }
     for output in scene.shader_tree.outputs.values_mut() {
@@ -78,6 +94,17 @@ fn for_each_path(scene: &Scene, mut f: impl FnMut(PathRole, &str)) {
         }
         if let Some(reference) = &item.reference {
             f(PathRole::Input, &reference.file);
+        }
+        if let Some(volume) = &item.volume {
+            f(PathRole::Cache, &volume.file);
+        }
+        if let Some(splats) = &item.splats {
+            f(PathRole::Cache, &splats.file);
+        }
+        for op in item.mesh_stack.iter().flat_map(|s| s.ops.iter()) {
+            if let Some(file) = crate::meshop_mdd::cache_file(op) {
+                f(PathRole::Cache, file);
+            }
         }
     }
     for output in scene.shader_tree.outputs.values() {

@@ -205,6 +205,27 @@ Material as MaterialX and saving a material preset in `materials/`. Recent
 Frames stay in app data. Set Project makes any standard folder an older
 project lacks.
 
+**Gaps closed (2026-12-20).** An audit of everything that saves found
+outputs added since that skipped the project:
+- Also Save Every Render to Pictures, MCP renders and MCP viewport
+  captures save into `renders/` while a project is set (Pictures
+  without one); the Render window's Load Image… starts there too.
+- VDB Volume files, Gaussian Splat files and MDD Playback caches are
+  saved as `project:` paths like pictures (they were full paths, so a
+  moved project lost them).
+- Smoke Export VDB Sequence…, Bake Cleanup to PLY…, Bake Deform
+  Sequence… and the MDD Attach/Relink/Export panels start in `cache/`.
+- Panels for files the scene adds (image maps, Images panel, backdrop,
+  camera background, environment, light layer, IES) start in the folder
+  the file would be copied to (`sourceimages/` or `references/`), or the
+  last file's folder when that is already inside the project
+  (`file_chooser.rs` `choose`, `project_files.rs` `start_in_project`).
+- Run Script… starts in the project's `scripts/`.
+
+Still open (decisions for Jason): textures of imported OBJ, LXO, glTF
+and FBX files are not copied into the project (only `.usdz` pictures
+are), and kits have no way to ask for the project's folders.
+
 **Decided (Jason, 2026-11-16).**
 - Presets applied from the Preset Browser copy their files too, by the
   same rules: library materials' texture maps, texture sets, environment
