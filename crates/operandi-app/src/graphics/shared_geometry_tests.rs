@@ -237,10 +237,18 @@ fn instances_of_a_small_mesh_share_one_build_after_an_edit() {
     let lists: Vec<_> = shown
         .iter()
         .enumerate()
-        .map(|(k, i)| resident.item_placed(i, place(k + 1), None, None, &s, false).0)
+        .map(|(k, i)| {
+            resident
+                .item_placed(i, place(k + 1), None, None, &s, false)
+                .0
+        })
         .collect();
     assert!(lists.iter().all(|l| Arc::ptr_eq(l, &lists[0])));
-    assert_eq!(resident.builds() - builds, 1, "one build for every instance");
+    assert_eq!(
+        resident.builds() - builds,
+        1,
+        "one build for every instance"
+    );
 }
 
 #[test]
