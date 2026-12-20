@@ -1596,6 +1596,11 @@ impl Operandi {
                 {
                     self.command = command.clone();
                 }
+                if self.arcade.launch(&command) {
+                    response.surrender_focus();
+                    ui.ctx().request_repaint();
+                    return;
+                }
                 // HIS-60: the line joins the history (and the undo list
                 // when undoable) as typed.
                 self.remember_typed(&command);
