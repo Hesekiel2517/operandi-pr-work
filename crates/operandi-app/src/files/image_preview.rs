@@ -16,6 +16,7 @@
 use crate::Operandi;
 use crate::image_viewer_ui::{fit_zoom, picture_rect, zoom_about};
 use crate::theme::{self, ColorId};
+use crate::viewport_buttons::{Glyph, paint_glyph};
 use eframe::egui::{
     self, Color32, PointerButton, Pos2, Rect, Sense, Stroke, TextureHandle, TextureOptions, Vec2,
     vec2,
@@ -35,6 +36,9 @@ const OPENING_SIZE: [f32; 2] = [640., 520.];
 const MIN_SIZE: [f32; 2] = [240., 200.];
 /// The corner buttons' size and gap from the edges (points).
 const CORNER_BUTTON: f32 = 18.;
+/// The Fit button is a word, not an icon (no studio icon for it), so it
+/// is wider than the glyph buttons.
+const FIT_BUTTON_WIDTH: f32 = 30.;
 const CORNER_MARGIN: f32 = 6.;
 const CORNER_GAP: f32 = 3.;
 
@@ -381,13 +385,18 @@ impl ImagePreview {
     /// view's corner-button look. Returns the zoom when they changed it.
     fn corner_buttons(&mut self, ui: &mut egui::Ui, area: Rect, zoom: f32) -> Option<f32> {
         let mut changed = None;
-        let corners = [Corner::Fit, Corner::Zoom, Corner::Pan];
-        for (k, corner) in corners.into_iter().enumerate() {
-            let right = area.right() - CORNER_MARGIN - k as f32 * (CORNER_BUTTON + CORNER_GAP);
+        let mut right = area.right() - CORNER_MARGIN;
+        for corner in [Corner::Fit, Corner::Zoom, Corner::Pan] {
+            let width = if corner == Corner::Fit {
+                FIT_BUTTON_WIDTH
+            } else {
+                CORNER_BUTTON
+            };
             let rect = Rect::from_min_size(
-                Pos2::new(right - CORNER_BUTTON, area.top() + CORNER_MARGIN),
-                Vec2::splat(CORNER_BUTTON),
+                Pos2::new(right - width, area.top() + CORNER_MARGIN),
+                vec2(width, CORNER_BUTTON),
             );
+            right -= width + CORNER_GAP;
             let sense = if corner == Corner::Fit {
                 Sense::click()
             } else {
@@ -445,8 +454,8 @@ fn centred_note(ui: &egui::Ui, area: Rect, text: &str) {
     );
 }
 
-/// One corner button: the 3D view header's backing and colours; the
-/// glyphs are drawn shapes (provisional, like the 3D view's).
+/// One corner button: the 3D view header's backing and colours. Pan and
+/// Zoom draw the 3D view's own corner glyphs; Fit is a word.
 fn paint_corner(ui: &egui::Ui, rect: Rect, corner: Corner, response: &egui::Response) {
     let painter = ui.painter();
     let fill = if response.is_pointer_button_down_on() {
@@ -465,30 +474,18 @@ fn paint_corner(ui: &egui::Ui, rect: Rect, corner: Corner, response: &egui::Resp
     } else {
         theme::viewport::header_text()
     };
-    let stroke = Stroke::new(1.3_f32, color);
     let c = rect.center();
     match corner {
-        Corner::Pan => {
-            for dir in [vec2(1., 0.), vec2(-1., 0.), vec2(0., 1.), vec2(0., -1.)] {
-                let tip = c + dir * 6.;
-                let side = vec2(-dir.y, dir.x) * 2.;
-                painter.line_segment([c, tip], stroke);
-                painter.line_segment([tip, tip - dir * 2. + side], stroke);
-                painter.line_segment([tip, tip - dir * 2. - side], stroke);
-            }
-        }
-        Corner::Zoom => {
-            let lens = c + vec2(-1.5, -1.5);
-            painter.circle_stroke(lens, 4., stroke);
-            painter.line_segment([lens + vec2(2.9, 2.9), c + vec2(5.5, 5.5)], stroke);
-        }
+        Corner::Pan => paint_glyph(painter, c, Glyph::Pan, color),
+        Corner::Zoom => paint_glyph(painter, c, Glyph::Zoom, color),
         Corner::Fit => {
-            // Four corner brackets: the frame the picture fills.
-            for (sx, sy) in [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)] {
-                let corner = c + vec2(5. * sx, 5. * sy);
-                painter.line_segment([corner, corner - vec2(3. * sx, 0.)], stroke);
-                painter.line_segment([corner, corner - vec2(0., 3. * sy)], stroke);
-            }
+            painter.text(
+                c,
+                egui::Align2::CENTER_CENTER,
+                "Fit",
+                egui::FontId::proportional(11.),
+                color,
+            );
         }
     }
 }
