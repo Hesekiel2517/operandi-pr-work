@@ -398,16 +398,25 @@ Keep the smaller scenes under `icons/16/` for the 16 px margin.
 Run `scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/brush-*.opscene`
 to rebuild this set.
 
+### Mode bar
+
+Use the satin-charcoal group for mode bar artwork (UIC-22, UIC-23).
+At 32 px, allow about 28 px for the subject and 0.85 px on each side for
+the studio outline. Check the buttons at 20 px and the
+dropdown entries at 16 px on normal and active buttons. The four component
+modes share a silver cube. Ivory marks a point, an edge or a face. Items
+shows the whole cube. Keep mode-material and mode-part separate from the
+Polygon toolbox tags, and render-preview and mesh-constraint separate
+from the Create primitives.
+
 ### Selection toggles
 
-`selection.opscene` uses the studio camera and lighting with blue-grey Clay,
-orange Selected highlights and cyan Action arrows. Accent marks the pointer,
-lasso and path endpoint.
-Each scene supplies its own Ink contours on both themes (UIC-22, UIC-23).
-Select Through uses the X1 wire cube Jason picked (2026-12-20) with a
-Selected rear vertex. Fine strips of Clay let the background show through
-the faces without changing the shared materials. The X2/X3 and speed-line
-studies were dropped; they are in Codex's `select-through-icon` branch.
+The four mode bar switches use the satin silver studio. Clay forms the
+main silhouette and Selected marks the point, partial face, path endpoints
+or Auto Select sparkle. Use the satin-charcoal group for a thin outline
+on bright active buttons. Keep the holes open and check the 16 px renders.
+The same artwork sits on both themes and the button fill shows the
+active state (UIC-22, UIC-23).
 
 ```sh
 scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/{select-through,lasso-partial,shortest-path-mode,auto-select}.opscene

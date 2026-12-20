@@ -190,6 +190,7 @@ discard-keys DiscardKeys
 drag-snap DragSnap
 drag-snap-rigid DragSnapRigid
 draw-patch DrawPatch
+drop-action DropAction
 dup-array Array
 dup-clone Clone
 dup-mirror Mirror
@@ -349,12 +350,15 @@ mask-bake-falloff MaskBakeFalloff
 mask-clear MaskClear
 match-goal MatchGoal
 merge-instance MergeInstance
+mesh-constraint MeshConstraint
 mesh-paint MeshPaint
 mesh-paint-instance MeshPaintInstance
 mesh-paint-replica MeshPaintReplica
 mirror-muscle MirrorMuscle
 mirror-operation MirrorOperation
 mirror-weights MirrorWeights
+mode-material ModeMaterial
+mode-part ModePart
 more-joints MoreJoints
 morph-to-normals MorphToNormals
 move-tool Move
@@ -464,6 +468,7 @@ remove-dynamic-parent RemoveDynamicParent
 remove-frame RemoveFrame
 remove-ik RemoveIk
 render Render
+render-preview RenderPreview
 render-range RenderRange
 replica-array ReplicaArray
 replica-clone ReplicaClone
@@ -518,6 +523,7 @@ select-hard-edges SelectHardEdges
 select-ik-solvers SelectIkSolvers
 select-invert SelectInvert
 select-invert-connected SelectInvertConnected
+select-item SelectItem
 select-lazy SelectLazy
 select-less SelectLess
 select-loop SelectLoop

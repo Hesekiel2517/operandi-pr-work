@@ -696,6 +696,10 @@ impl Operandi {
                     self.zone_toggles(ui);
                     ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
                         ui.shrink_clip_rect(ui.max_rect());
+                        // UIC-323: leave room for the 20-point icons and 11-point
+                        // labels before moving whole groups to the overflow menu.
+                        ui.spacing_mut().button_padding.x = 2.;
+                        ui.spacing_mut().item_spacing.x = 2.;
                         self.mode_bar_parts(ui);
                     });
                 });
