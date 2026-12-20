@@ -64,7 +64,9 @@ auto-retopology satin-silver
 auto-select satin-charcoal
 axis-drill satin-silver
 axis-slice satin-silver
+bake-curvature satin-charcoal
 bake-keys satin-wires
+bake-thickness satin-charcoal
 bake-weights satin-charcoal
 bezier-instance satin-silver
 bezier-replica satin-silver
@@ -119,6 +121,7 @@ context-form satin-charcoal
 context-guide satin-charcoal
 context-meshes satin-charcoal
 contour satin-silver
+convert-hard-edges satin-charcoal
 convert-to-polygons satin-silver
 copy satin-silver
 curve satin-silver
@@ -178,6 +181,11 @@ edit-topology-pen satin-silver
 element-move satin-silver
 element-push satin-silver
 environment satin-wires
+export-fbx satin-charcoal
+export-glb satin-charcoal
+export-gltf satin-charcoal
+export-obj satin-charcoal
+export-usdz satin-charcoal
 eyedropper satin-charcoal
 falloff satin-charcoal
 fewer-joints satin-charcoal
@@ -194,6 +202,7 @@ guide-mirror-rl satin-charcoal
 guide-reset satin-charcoal
 guide-symmetry satin-charcoal
 hair-guide satin-silver
+harden-normals satin-charcoal
 haul-drag-any satin-charcoal
 haul-drag-sideways satin-charcoal
 haul-drag-updown satin-charcoal
@@ -273,6 +282,7 @@ mirror-weights satin-charcoal
 mode-material satin-charcoal
 mode-part satin-charcoal
 more-joints satin-charcoal
+morph-to-normals satin-charcoal
 move-tool satin-silver
 muscle satin-charcoal
 next-frame satin-wires
@@ -280,6 +290,7 @@ next-key satin-wires
 normalised satin-charcoal
 normalize-weights satin-charcoal
 out-slope satin-charcoal
+pad-texture satin-charcoal
 paint-airbrush paint-charcoal
 paint-blur paint-charcoal
 paint-clone paint-charcoal
@@ -335,6 +346,7 @@ quick-align satin-silver
 radial-align satin-silver
 radial-array-transform satin-silver
 radial-sweep satin-silver
+recalculate-normals satin-charcoal
 relax-mesh satin-silver
 remesh satin-silver
 remove-dynamic-parent satin-charcoal
@@ -389,6 +401,7 @@ select-coplanar-tool satin-silver
 select-diagonal satin-silver
 select-edge satin-charcoal
 select-grow satin-silver
+select-hard-edges satin-charcoal
 select-ik-solvers satin-charcoal
 select-invert satin-silver
 select-invert-connected satin-silver
@@ -404,6 +417,7 @@ select-ring satin-silver
 select-sharp satin-silver
 select-shortest-path satin-silver
 select-shrink satin-silver
+select-soft-edges satin-charcoal
 select-switch-channels satin-charcoal
 select-symmetrical satin-silver
 select-through satin-charcoal
@@ -453,8 +467,10 @@ soft-selection-move satin-silver
 soft-selection-rotate satin-silver
 soft-selection-scale satin-silver
 soft-selection-transform satin-silver
+soften-normals satin-charcoal
 solid-drill satin-silver
 solid-sketch satin-silver
+spin-vertex-indices satin-charcoal
 split-weights satin-charcoal
 stacked satin-charcoal
 stop satin-charcoal
@@ -469,8 +485,10 @@ tag-selection-set satin-charcoal
 tag-smoothing-group satin-charcoal
 text satin-silver
 timeline-clock satin-charcoal
+toggle-vertex-normals satin-charcoal
 topology-mode satin-silver
 topology-pen satin-silver
+transfer-normals satin-charcoal
 transform-tool satin-silver
 tree-environment satin-wires
 tree-folder satin-silver
@@ -491,7 +509,9 @@ velocity satin-charcoal
 vertex-slide satin-silver
 vmap-erase satin-charcoal
 vmap-paint satin-charcoal
+vmap-scale-down satin-charcoal
 vmap-set-value satin-charcoal
 vmap-smooth satin-charcoal
+vmap-transfer satin-charcoal
 vortex satin-silver
 workplane satin-charcoal
