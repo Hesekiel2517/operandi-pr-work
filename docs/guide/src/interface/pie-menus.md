@@ -96,6 +96,32 @@ Inactive Same As Active** on or off, so the meshes that aren't active
 either draw like the active ones or in their own inactive style. The view's gradient background is set in
 **Viewport Properties**.
 
+### The Shading Style pie
+
+**Control+2** switches the look of the view under the pointer. Each slot
+is a viewport preset. Clockwise from the top: **Wire**, **Hidden Line** (a wireframe you
+can't see through: surfaces take the background colour and hide the
+edges behind them),
+**Lux** (everything on), **Materials** (turns image, normal and bump
+maps on or off together), **Quick** (Lux with only basic lighting, for
+speed), **Random** (a different colour per item), **VMap** and
+**Matcap**. Each one restyles selected and unselected meshes alike. A preset changes only how things draw. The view's direction,
+perspective or orthographic, stays as it is.
+
+### Putting your own viewport preset on a pie
+
+1. Set the view up the way you like, open **Viewport Properties** (**O**)
+   and choose **Presets ⏷ > Save Preset…**. Give it a name.
+2. Choose **Presets ⏷ > Add to Pie**, then the preset, the pie and the
+   slot. The slot now runs your preset, and the old entry is gone from
+   your copy of that pie.
+
+The shipped presets (**Wireframe**, **Hidden Line**, **Vertex Map**,
+**Matcap**, **Random**, **Lux**, **Quick**) can't be deleted. A preset of your own
+with the same name takes their place until you delete it. In the
+**Form Editor** a slot runs a preset with the command
+`Viewport Preset <name>`.
+
 ### The Background Mesh Display pie
 
 **Control+6** sets how the view under the pointer draws the meshes that
