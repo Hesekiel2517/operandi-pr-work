@@ -62,6 +62,11 @@ pub(crate) struct State {
     pub selected: Option<(String, Option<usize>)>,
     /// Find Form is armed: the next clicked button selects its form.
     pub finding: bool,
+    /// The form the tree last unfolded for the selection, and the search
+    /// text the groups last unfolded for. Unfolding happens once, when
+    /// these change, so a fold arrow always works (#1836).
+    revealed: Option<String>,
+    searched: String,
     /// Preview Form shows the selected form drawn.
     pub preview: bool,
     /// The user's groups (`form-groups.json`).
@@ -809,19 +814,29 @@ impl Operandi {
         });
         ui.separator();
         let tree = self.form_tree();
+        let reveal = self.form_editor_reveal();
+        let reveal_group = reveal.as_deref().map(|f| self.form_group(f));
+        let new_search = self.form_editor.search != self.form_editor.searched;
+        if new_search {
+            self.form_editor.searched = self.form_editor.search.clone();
+        }
         let searching = !self.form_editor.search.trim().is_empty();
         let mut drop: Option<(String, usize, usize)> = None;
         egui::ScrollArea::vertical()
             .id_salt("form-editor-tree")
             .show(ui, |ui| {
                 for (group, ids) in tree {
+                    // Unfolded once (new search, newly selected form), never
+                    // held open, so its arrow can fold it again (#1836).
+                    let unfold = (searching && new_search) || reveal_group.as_ref() == Some(&group);
                     egui::CollapsingHeader::new(RichText::new(&group).strong())
                         .id_salt(("form-group", &group))
-                        .default_open(group != "Toolbox" || searching)
-                        .open(searching.then_some(true))
+                        .default_open(group != "Toolbox")
+                        .open(unfold.then_some(true))
                         .show(ui, |ui| {
                             for id in ids {
-                                self.form_editor_tree_form(ui, &id, &mut drop);
+                                let unfold = reveal.as_deref() == Some(id.as_str());
+                                self.form_editor_tree_form(ui, &id, unfold, &mut drop);
                             }
                         });
                 }
@@ -838,10 +853,22 @@ impl Operandi {
         }
     }
 
+    /// The selected form when the selection moved to it since last frame
+    /// (the tree unfolds it once), else `None`.
+    fn form_editor_reveal(&mut self) -> Option<String> {
+        let form = self.form_editor.selected.as_ref().map(|(f, _)| f.clone());
+        if form == self.form_editor.revealed {
+            return None;
+        }
+        self.form_editor.revealed.clone_from(&form);
+        form
+    }
+
     fn form_editor_tree_form(
         &mut self,
         ui: &mut Ui,
         id: &str,
+        unfold: bool,
         drop: &mut Option<(String, usize, usize)>,
     ) {
         let Some(form) = self.forms.get(id).cloned() else {
@@ -859,8 +886,9 @@ impl Operandi {
             open_id,
             false,
         );
-        // The selected form shows its controls.
-        if selected.as_ref().is_some_and(|(f, _)| f == id) {
+        // A newly selected form shows its controls; only on that frame, so
+        // its arrow can fold it afterwards (#1836).
+        if unfold {
             state.set_open(true);
         }
         let header = state.show_header(ui, |ui| {

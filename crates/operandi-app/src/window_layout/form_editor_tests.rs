@@ -420,6 +420,52 @@ fn lay83_drag_in_the_tree_reorders() {
     );
 }
 
+/// #1836: the selected form unfolds once when selected; its arrow then
+/// folds it and it stays folded, and selecting it again unfolds it again.
+#[test]
+fn bug1836_a_selected_forms_fold_arrow_folds_it() {
+    let root = data_root();
+    let (mut a, ctx) = app(&root);
+    // Tall enough that the Form Editor's rows are all on screen.
+    let size = vec2(1440., 1600.);
+    let run = |a: &mut Operandi, n: usize| {
+        for _ in 0..n {
+            crate::tests::draw(a, &ctx, size, vec![]);
+        }
+    };
+    a.form_editor.search = "menu.help".into();
+    a.execute("operandi.form.select form:menu.help");
+    run(&mut a, 3);
+    assert!(a.form_editor.rects.contains_key("menu.help#0"), "unfolds");
+    // The fold arrow fills the indent left of the form's name.
+    let name = a.form_editor.rects["menu.help"];
+    let indent = ctx.style().spacing.indent;
+    let arrow = pos2(name.left() - indent / 2., name.center().y);
+    crate::tests::draw(&mut a, &ctx, size, vec![Event::PointerMoved(arrow)]);
+    for pressed in [true, false] {
+        crate::tests::draw(
+            &mut a,
+            &ctx,
+            size,
+            vec![crate::tests::pointer(arrow, pressed, Modifiers::NONE)],
+        );
+    }
+    run(&mut a, 12);
+    assert!(
+        !a.form_editor.rects.contains_key("menu.help#0"),
+        "folded and stays folded while still selected"
+    );
+    assert_eq!(a.form_editor.selected, Some(("menu.help".to_owned(), None)));
+    a.execute("operandi.form.select form:toolbar.workbench");
+    run(&mut a, 2);
+    a.execute("operandi.form.select form:menu.help");
+    run(&mut a, 12);
+    assert!(
+        a.form_editor.rects.contains_key("menu.help#0"),
+        "unfolds again"
+    );
+}
+
 #[test]
 fn lay83_preview_and_save_form_to_its_own_file() {
     let root = data_root();
