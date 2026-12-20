@@ -290,8 +290,10 @@ impl Placed {
 /// places, as they keep their drawing.
 fn own_space(item: &operandi_core::Item, matrix: glam::DMat4) -> bool {
     // An Instancer's copies share theirs whatever the mesh's size: a part
-    // for each of 88,000 took 0.3 s to build.
-    (item.mesh.polygon_count() >= crate::gpu_scene::OWN_SPACE_POLYGONS
+    // for each of 88,000 took 0.3 s to build. So do Mesh Instances
+    // (gpu_scene.rs `shares_own_space`): the first edit of a mesh shown by
+    // 1,250 of them built 1.6 GB of parts (huge-scene nightly, 2026-12-20).
+    (crate::gpu_scene::shares_own_space(item)
         || operandi_core::replicator::copy_replicator(item.id).is_some())
         && matrix.is_finite()
         && matrix.determinant() > OWN_SPACE_FLAT

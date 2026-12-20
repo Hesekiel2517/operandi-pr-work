@@ -3509,11 +3509,22 @@ const SETTLE_POLYGONS: usize = 25_000;
 /// them join a few draw calls.
 pub const OWN_SPACE_POLYGONS: usize = SETTLE_POLYGONS;
 
+/// Whether `item`'s lists are built in its mesh's own space and shared
+/// with every item showing the mesh: a big mesh (`OWN_SPACE_POLYGONS`),
+/// or a Mesh Instance whatever its size. 5,000 instances of four
+/// 4,000-triangle meshes were each built at their places, and the first
+/// edit of one mesh built its 1,250 instances again in the form an edit
+/// patches: 3 GB of lists kept, 1.5 GB sent to the card (huge-scene
+/// nightly on the Windows box, 2026-12-20). Shared, the edit builds one.
+pub fn shares_own_space(item: &Item) -> bool {
+    polygons(item) >= OWN_SPACE_POLYGONS || item.instance_of.is_some()
+}
+
 /// Whether `item` at `matrix` draws from geometry in its mesh's own space.
 /// A mirrored item doesn't: its triangles are wound the other way, so it
 /// is built at its place as before (as is a flattened or unplaceable one).
 fn own_space(item: &Item, matrix: DMat4) -> bool {
-    polygons(item) >= OWN_SPACE_POLYGONS
+    shares_own_space(item)
         && !reference_drawing()
         && matrix.is_finite()
         && matrix.determinant() > OWN_SPACE_FLAT
@@ -4611,7 +4622,7 @@ impl Resident {
             Some(editing) => edited || (editing && self.active.contains(&item.id)),
             None => true,
         };
-        let big = polygons(item) >= OWN_SPACE_POLYGONS;
+        let big = shares_own_space(item);
         // Built ahead on every core (`prebuild`) for this key and place.
         if let Some(built) = self.prebuilt.remove(&item.id)
             && built.key == key
@@ -5403,7 +5414,7 @@ impl Resident {
         let (triangles, _) = self.triangles(item);
         // Not built yet: a big mesh's lists will be shared by the items
         // that show it (`OWN_SPACE_POLYGONS`).
-        let triangles = if polygons(item) >= OWN_SPACE_POLYGONS {
+        let triangles = if shares_own_space(item) {
             triangles.div_ceil(sharers.max(1))
         } else {
             triangles
