@@ -397,3 +397,13 @@ Keep the smaller scenes under `icons/16/` for the 16 px margin.
 
 Run `scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/brush-*.opscene`
 to rebuild this set.
+
+## Preset browser
+
+`preset-browser-folder-tiles` (the footer's Folder Tiles toggle) and
+`preset-browser-parent-folder` (the "(parent)" tile) use the satin studio
+with no automatic outline. Each piece sits on a slightly larger Ink
+backing for a charcoal border. The folders keep `tree-folder`'s Selected
+colour so "(parent)" matches the other folder tiles; the up arrow is
+silver (Clay). The scenes come from `studio/preset_browser.rs`
+(`operandi-icon-studio sample <slug> <out.opscene>`).

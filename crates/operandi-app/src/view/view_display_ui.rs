@@ -99,10 +99,15 @@ impl Operandi {
             .fold(0., f32::max);
         let padding = ui.spacing().button_padding.x * 2.;
         // UIC-24/25: the Display button names the selected style or renderer.
-        let storm_label = crate::storm_view::available()
-            .as_ref()
-            .map(crate::storm_view::short_label);
-        let storm_on = self.storm_on(self.drawing_view);
+        let live: Vec<(String, String)> = crate::storm_view::live_renderers()
+            .iter()
+            .map(|r| (r.id.clone(), crate::storm_view::short_label(r)))
+            .collect();
+        let live_on = self.live_renderer_of(self.drawing_view).map(str::to_owned);
+        let storm_label = live_on
+            .as_deref()
+            .and_then(|id| live.iter().find(|(i, _)| i == id))
+            .map(|(_, label)| label.clone());
         let cycles = self
             .commands
             .state(self, crate::render::cycles_view::COMMAND)
@@ -111,7 +116,7 @@ impl Operandi {
         let renderer = if cycles == Some(true) {
             Some("Cycles")
         } else {
-            storm_label.as_deref().filter(|_| storm_on)
+            storm_label.as_deref()
         };
         let shown = renderer.unwrap_or_else(|| self.shading_button_label());
         let button = Button::new(shown).min_size(vec2(widest + padding, 0.));
@@ -124,7 +129,7 @@ impl Operandi {
         );
         let response = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
             ui.set_min_width(240.);
-            self.display_shading_choices(ui, storm_label.as_deref(), storm_on, cycles);
+            self.display_shading_choices(ui, &live, live_on.as_deref(), cycles);
             let d = &mut self.display.settings.drawing;
             ui.separator();
             ui.checkbox(&mut d.grid, "Show Grid");
@@ -230,13 +235,16 @@ impl Operandi {
         rect
     }
 
+    /// `live` lists the kit renderers that can draw a view here (id,
+    /// name), `live_on` the one drawing this view.
     fn display_shading_choices(
         &mut self,
         ui: &mut Ui,
-        storm_label: Option<&str>,
-        storm_on: bool,
+        live: &[(String, String)],
+        live_on: Option<&str>,
         cycles: Option<bool>,
     ) {
+        let storm_on = live_on.is_some();
         // VP-30..34: only the display styles, no active/inactive split;
         // a pick sets Active Meshes > Shading Style for this view (the
         // inactive look is set only in Viewport Properties).
@@ -270,22 +278,31 @@ impl Operandi {
         }
         // Hydra H4: Storm draws the whole view, so it sits after the
         // styles, one more choice of the same group (UIC-24: the
-        // ticked entry is the view's look). Left out where the Hydra
-        // kit is off or can't run (UIC-117's exception for what isn't
-        // built for this computer).
-        if storm_label.is_some() || cycles.is_some() {
+        // ticked entry is the view's look). Every other kit renderer
+        // that runs live sessions joins it, found each time the menu
+        // opens. Left out where no such kit is on or can run (UIC-117's
+        // exception for what isn't built for this computer).
+        if !live.is_empty() || cycles.is_some() {
             ui.separator();
         }
-        if let Some(name) = storm_label {
-            let text = format!("{} {name}", if storm_on { "✔" } else { "   " });
+        for (id, name) in live {
+            let on = live_on == Some(id.as_str());
+            let text = format!("{} {name}", if on { "✔" } else { "   " });
+            let tip = if id == crate::storm_view::RENDERER {
+                format!(
+                    "Draw this view live with {name}, the Hydra kit's renderer: real materials and the environment's light, Operandi's grid, selection and handles on top. Shadows and bounced light: use Cycles"
+                )
+            } else {
+                format!(
+                    "Draw this view live with {name}, a renderer kit's live renderer, with Operandi's grid, selection and handles on top"
+                )
+            };
             if ui
                 .add(Button::new(text).frame(false))
-                .on_hover_text(format!(
-                    "Draw this view live with {name}, the Hydra kit's renderer: real materials and the environment's light, Operandi's grid, selection and handles on top. Shadows and bounced light: use Cycles"
-                ))
+                .on_hover_text(tip)
                 .clicked()
             {
-                self.set_storm(true);
+                self.execute(&format!("operandi.view.hydra on:true renderer:{id}"));
                 ui.close();
             }
         }

@@ -432,6 +432,8 @@ polygon-split PolygonSplit
 pose-tool PoseTool
 post-behaviour PostBehaviour
 pre-behaviour PreBehaviour
+preset-browser-folder-tiles PresetBrowserFolderTiles
+preset-browser-parent-folder PresetBrowserParentFolder
 previous-frame PreviousFrame
 previous-key PreviousKey
 prim-arc Arc

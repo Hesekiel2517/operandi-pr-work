@@ -1,12 +1,14 @@
-//! Physics settings as channels (pilot: the Dynamics Solver and the
-//! Dynamics Force, physics_channels.rs): read and set by name in one undo
-//! step, typed for the Schematic's ports, keyable, and keyed values reach
-//! the simulation (the solver's at its start frame, a force's strength on
-//! every frame). Channel names are Operandi's own provisional ones
-//! (PHYS-Q01).
+//! Physics settings as channels (the Dynamics Solver and Force,
+//! physics_channels.rs; bodies, physics_body_channels.rs; Particle
+//! Emitters, physics_emitter_channels.rs): read and set by name in one
+//! undo step, typed for the Schematic's ports, keyable, and keyed values
+//! reach the simulation (most at the solver's start frame, a force's
+//! strength and an emitter's rate on every frame). Channel names are
+//! Operandi's own provisional ones (PHYS-Q01, PHYS-Q24).
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
 use operandi_core::animation::{self, ChannelKey};
+use operandi_core::evaluate::Purpose;
 use operandi_core::nodes::graph_model::PortType;
 use operandi_core::*;
 
@@ -272,4 +274,145 @@ fn a_keyed_solver_setting_is_read_at_the_start_frame() {
     go_to(&mut e, 24);
     let y = position(&e, b).y;
     assert!(y < 4.0, "falls under the start frame's gravity: {y}");
+}
+
+/// A body's settings are channels on its item: one undo step each,
+/// refused out of range, typed ports, and keys that pose the body.
+#[test]
+fn body_settings_are_channels() {
+    let (mut e, b, _) = floating(DVec3::ZERO);
+    assert_eq!(read(&mut e, b, "bodyType"), "dynamic");
+    let undo = e.history.undo.len();
+    ok(
+        &mut e,
+        &format!("item.channel item:{b} name:bodyMass value:12"),
+    );
+    ok(
+        &mut e,
+        &format!("item.channel item:{b} name:bodyMassMode value:mass"),
+    );
+    ok(
+        &mut e,
+        &format!("item.channel item:{b} name:bodyBounce value:50%"),
+    );
+    ok(
+        &mut e,
+        &format!("item.channel item:{b} name:bodyVelocityY value:3"),
+    );
+    assert_eq!(e.history.undo.len(), undo + 4);
+    let body = e.scene.item(b).unwrap().physics_body().unwrap().clone();
+    assert_eq!(body.mass, 12.);
+    assert_eq!(body.restitution, 0.5);
+    assert_eq!(body.velocity, dvec3(0., 3., 0.));
+    assert_eq!(read(&mut e, b, "bodyMassMode"), "mass");
+    let refused = err(
+        &mut e,
+        &format!("item.channel item:{b} name:bodyBounce value:2"),
+    );
+    assert!(refused.contains("Bounce"), "{refused}");
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(read(&mut e, b, "bodyVelocityY"), "0");
+    // A mesh without a body has no body channels.
+    e.dispatch(Command::NewMesh).unwrap();
+    let plain = e.scene.active().unwrap().id;
+    let wrong = err(
+        &mut e,
+        &format!("item.channel item:{plain} name:bodyMass value:1"),
+    );
+    assert!(wrong.contains("bodyMass"), "{wrong}");
+    let ty =
+        |e: &Editor, item, name| rigging::rig_port_types::item_channel_type(&e.scene, item, name);
+    assert_eq!(ty(&e, b, "bodyFriction"), PortType::Number);
+    assert_eq!(ty(&e, b, "bodyType"), PortType::Integer);
+    assert_eq!(ty(&e, b, "bodyMaySleep"), PortType::Boolean);
+    key(&mut e, b, "bodyFriction", 0, 0.);
+    key(&mut e, b, "bodyFriction", 10, 1.);
+    go_to(&mut e, 5);
+    let mid = e.scene.item(b).unwrap().physics_body().unwrap().friction;
+    assert!(mid > 0. && mid < 1., "{mid}");
+}
+
+/// A Particle Emitter's settings are channels and map on its Schematic
+/// node with typed ports.
+#[test]
+fn emitter_settings_are_channels() {
+    let mut e = Editor::default();
+    ok(&mut e, "operandi.physics.particles.add position:[0,0,0]");
+    let m = e.scene.particle_emitters().next().unwrap().id;
+    assert_eq!(read(&mut e, m, "emitterRate"), "50");
+    let undo = e.history.undo.len();
+    ok(
+        &mut e,
+        &format!("item.channel item:{m} name:emitterRate value:200"),
+    );
+    ok(
+        &mut e,
+        &format!("item.channel item:{m} name:emitterShape value:box"),
+    );
+    ok(
+        &mut e,
+        &format!("item.channel item:{m} name:emitterSizeY value:2"),
+    );
+    ok(
+        &mut e,
+        &format!("item.channel item:{m} name:emitterSpeedRandom value:25%"),
+    );
+    assert_eq!(e.history.undo.len(), undo + 4);
+    let emitter = e.scene.item(m).unwrap().particle_emitter().unwrap().clone();
+    assert_eq!(emitter.rate, 200.);
+    assert_eq!(emitter.extent, [0.5, 2., 0.5]);
+    assert_eq!(emitter.speed_random, 0.25);
+    assert_eq!(read(&mut e, m, "emitterShape"), "box");
+    let refused = err(
+        &mut e,
+        &format!("item.channel item:{m} name:emitterRate value:-1"),
+    );
+    assert!(refused.contains("Rate"), "{refused}");
+    let ty =
+        |e: &Editor, item, name| rigging::rig_port_types::item_channel_type(&e.scene, item, name);
+    assert_eq!(ty(&e, m, "emitterRate"), PortType::Number);
+    assert_eq!(ty(&e, m, "emitterBurst"), PortType::Integer);
+    assert_eq!(ty(&e, m, "emitterEnable"), PortType::Boolean);
+    ok(
+        &mut e,
+        &format!("operandi.graph.map node:item:{m} channel:emitterRate as:input"),
+    );
+    let map = e
+        .scene
+        .animation
+        .rig
+        .node_maps
+        .iter()
+        .find(|n| n.item == m)
+        .unwrap();
+    assert_eq!(map.inputs, vec!["emitterRate".to_string()]);
+}
+
+/// How many particles Particles item `system` shows at `frame`.
+fn particle_count(e: &mut Editor, system: u64, frame: i64) -> usize {
+    go_to(e, frame);
+    let shown = e.evaluated(Purpose::Final);
+    shown.item(system).unwrap().mesh.vertices.len()
+}
+
+/// A keyed Emission Rate reaches the solver on every frame: the emitter
+/// stays silent while keyed to 0 and emits once its key turns it on.
+#[test]
+fn a_keyed_emitter_rate_emits_on_every_frame() {
+    let mut e = Editor::default();
+    ok(&mut e, "operandi.physics.particles.add position:[0,5,0]");
+    let s = e.scene.particle_systems().next().unwrap().id;
+    let m = e.scene.particle_emitters().next().unwrap().id;
+    ok(
+        &mut e,
+        &format!("item.channel item:{m} name:emitterLifetime value:0"),
+    );
+    key(&mut e, m, "emitterRate", 0, 0.);
+    key(&mut e, m, "emitterRate", 12, 0.);
+    key(&mut e, m, "emitterRate", 13, 240.);
+    go_to(&mut e, 0);
+    ok(&mut e, "operandi.physics.simulate frame:24");
+    assert_eq!(particle_count(&mut e, s, 10), 0, "silent while keyed to 0");
+    let later = particle_count(&mut e, s, 24);
+    assert!(later > 50, "emits once keyed on: {later}");
 }
