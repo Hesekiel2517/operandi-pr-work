@@ -98,9 +98,9 @@ fn a_card_has_its_header_band_and_its_title_after_the_icon_on_the_left() {
     );
     // The stripe is the header's shape cut to its left 4 points.
     assert_eq!(rects_in(&shapes, STRIPE)[0].1, bands[0].1);
-    // Padding 8, icon 16, gap 6 (mockup `.hd`).
+    // Padding 8, icon 16 with 5 of room each side, gap 6 (mockup `.hd`).
     let t = text_at(&shapes, "Name").unwrap();
-    assert!((t.left() - 130.).abs() < 0.5, "{t:?}");
+    assert!((t.left() - 140.).abs() < 0.5, "{t:?}");
     assert!((t.center().y - 112.).abs() < 1., "{t:?}");
 }
 

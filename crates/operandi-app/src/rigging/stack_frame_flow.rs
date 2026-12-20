@@ -69,7 +69,7 @@ pub(super) fn inner_size(n: &StackNode, flow: FrameFlow) -> [f32; 2] {
 /// padding, icon and gap round it, and the widest a compact stack node
 /// grows for its name.
 const NAME_CHAR_W: f32 = 7.;
-const NAME_ROOM: f32 = 42.;
+const NAME_ROOM: f32 = 52.;
 const NAME_MAX_W: f32 = 200.;
 
 /// The width a compact stack node needs to show its whole title after

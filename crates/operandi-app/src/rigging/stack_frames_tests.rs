@@ -754,7 +754,7 @@ fn ng465_compact_stack_nodes_are_wide_enough_for_their_names() {
     };
     for n in &g.nodes {
         let [w, _] = super::stack_frame_flow::inner_size(n, flow);
-        let need = n.label.chars().count() as f32 * 7. + 42.;
+        let need = n.label.chars().count() as f32 * 7. + 52.;
         assert!(w >= need.min(200.), "{} is {w} wide", n.label);
     }
 }

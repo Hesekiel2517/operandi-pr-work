@@ -29,6 +29,9 @@ const TITLE_PAD: f32 = 8.;
 const TITLE_GAP: f32 = 6.;
 /// An icon's side (mockup `.hd .ico`).
 const ICON: f32 = 16.;
+/// Room before and after a node's icon, so it stands clear of the ports
+/// (Sylvain, 2026-12-21: 5 px each side).
+const ICON_ROOM: f32 = 5.;
 /// The drop shadow (mockup `.node`: `0 2px 6px`), in points at 100%.
 const SHADOW_Y: f32 = 2.;
 const SHADOW_BLUR: f32 = 6.;
@@ -222,7 +225,7 @@ pub(crate) fn end_room(b: &CanvasBox, zoom: f32) -> f32 {
 /// `title_w` page units wide and `end_room` side by side.
 pub(crate) fn card_width(b: &CanvasBox, title_w: f32) -> f32 {
     let icon = if b.icon.is_some() {
-        ICON + TITLE_GAP
+        ICON_ROOM + ICON + ICON_ROOM + TITLE_GAP
     } else {
         0.
     };
@@ -234,7 +237,7 @@ pub(crate) fn card_width(b: &CanvasBox, title_w: f32) -> f32 {
 pub(crate) fn title_span(b: &CanvasBox, header: Rect, zoom: f32) -> (f32, f32) {
     let mut x = header.left() + (TITLE_PAD + lead_room(b)) * zoom;
     if b.icon.is_some() {
-        x += (ICON + TITLE_GAP) * zoom;
+        x += (ICON_ROOM + ICON + ICON_ROOM + TITLE_GAP) * zoom;
     }
     let end = header.right() - TITLE_PAD * zoom - end_room(b, zoom);
     (x, end)
@@ -265,7 +268,7 @@ fn paint_title(
     }
     if let Some(icon) = b.icon {
         let side = ICON * zoom;
-        let left = header.left() + (TITLE_PAD + lead_room(b)) * zoom;
+        let left = header.left() + (TITLE_PAD + lead_room(b) + ICON_ROOM) * zoom;
         let at = pos2(left, mid - side / 2.);
         let uv = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
         painter.image(

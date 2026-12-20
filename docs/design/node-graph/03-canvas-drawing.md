@@ -274,7 +274,8 @@ sizes are *provisional* and belong to the theme, not to this page.
     shadow (2 down, 6 blur, black at 35%). Header band `#34363c`, the
     rig's 22 units tall (24 on a Mesh Stack level), with the **family
     stripe** (NG-92) 4 units wide down its left end. The icon (NG-90a)
-    sits 8 in from the left, the label 6 after it, left-aligned and
+    sits 8 in from the left with 5 units of room before and after it
+    (Sylvain, 2026-12-21: clear of the ports), the label 6 after that, left-aligned and
     centred on the header, cut with "…" before the marks at the right
     (go-in mark, padlock, ▸ mark). A **compact** node is all header: the
     band fills the box and the stripe runs its height; its label is

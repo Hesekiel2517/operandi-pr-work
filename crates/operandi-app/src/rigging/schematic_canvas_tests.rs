@@ -360,9 +360,10 @@ impl Rig {
             .label
             .clone();
         // The card look (paint_card.rs): an item node's name follows the
-        // 8-point padding, its 16-point icon and a 6-point gap (NG-90a; a
-        // piece has no icon), centred on the 22-point header.
-        let icon = if key.starts_with("item:") { 22. } else { 0. };
+        // 8-point padding, its 16-point icon with 5 points of room each
+        // side and a 6-point gap (NG-90a, NG-90b; a piece has no icon),
+        // centred on the 22-point header.
+        let icon = if key.starts_with("item:") { 32. } else { 0. };
         let (shapes, _) = self.frame(vec![]);
         shapes.iter().find_map(|s| match s {
             Shape::Text(t) if t.galley.text() == label => {

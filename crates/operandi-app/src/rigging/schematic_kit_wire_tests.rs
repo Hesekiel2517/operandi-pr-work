@@ -104,7 +104,8 @@ impl Rig {
         let node = node.expect(key).clone();
         let shapes = self.frame(vec![]);
         // The card look: the name follows the 8-point padding, an item's
-        // 16-point icon and a 6-point gap (NG-90a), centred on the header.
+        // 16-point icon with 5 points of room each side and a 6-point gap
+        // (NG-90a, NG-90b), centred on the header.
         let head = Metrics::default().head_h;
         let at = shapes.iter().find_map(|s| match s {
             Shape::Text(t) if t.galley.text() == node.label => {
@@ -112,7 +113,7 @@ impl Rig {
             }
             _ => None,
         });
-        let icon = if key.starts_with("item:") { 22. } else { 0. };
+        let icon = if key.starts_with("item:") { 32. } else { 0. };
         (at.expect(key) - vec2(8. + icon, 0.), node)
     }
 
