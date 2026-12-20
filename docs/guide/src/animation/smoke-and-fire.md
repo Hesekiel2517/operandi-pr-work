@@ -48,6 +48,20 @@ The **Smoke Source** tab of a source sets:
 - **Thickness** (meshes) or **Radius** (locators).
 - **Start** and **End**: the frames it emits during, or Auto.
 
+## Smoke from a simulation
+
+A source can emit from something the same Dynamics Solver simulates, where it is in each frame. In the **Emit From** section of the Smoke Source tab, pick the item:
+
+- **Particles** or a **Material Body** (sand, snow, soil, slurry or liquid): smoke comes from a ball of **Radius** around every point. A particle's own size scales its ball, so big particles smoke more.
+- A **cloth**: smoke comes from a shell of **Thickness** around the cloth as it hangs or blows.
+- A **rigid body**: the source's own ball or mesh rides the body, from where it sits on the body at the start frame. Put a small source at the tip of a falling or tumbling object to trail smoke from it.
+
+**Itself** (the default) emits from the source's own ball or mesh, as before.
+
+**Inherit Motion** (0 to 1) lets the air take that share of the motion of what it emits from, on top of **Velocity**. At 0 the smoke is left where it was made; at 1 it starts off moving with the particles, cloth or body.
+
+When the picked item isn't simulated by the source's solver, the Dynamics Solver tab says so and the source emits nothing. Between two frames the smoke follows points along their own speed, so fast particles leave an unbroken trail.
+
 ## VDB files
 
 While you play or scrub, each simulated frame is written into a temporary folder the first time it is shown. Operandi removes the folder when it quits; what a crash leaves there is removed two days later, the next time smoke is shown. The viewport keeps the last loaded frame visible while it reads a new one from the same simulation. Nothing is saved in the scene.

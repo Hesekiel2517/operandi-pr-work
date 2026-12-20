@@ -21,7 +21,17 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = WHITEWATER_VERSION;
+const CURRENT_VERSION: u32 = EMIT_FROM_VERSION;
+
+/// Version 161: a smoke source's Emit From and Inherit Motion
+/// (physics_smoke.rs). An older build would drop them and emit from the
+/// source's own ball or mesh where it stands.
+const EMIT_FROM_VERSION: u32 = 161;
+
+fn has_emit_from(scene: &Scene) -> bool {
+    let follows = |s: &crate::physics_smoke::SmokeSource| s.emit_from.is_some() || s.inherit != 0.0;
+    (scene.items.iter()).any(|item| item.smoke_source().is_some_and(follows))
+}
 
 /// Version 160: Whitewater items (`PhysicsData::Whitewater`,
 /// physics_whitewater.rs). Older builds refuse the unknown kind of
@@ -1810,7 +1820,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 62] = [
+    let checks: [(VersionCheck, u32); 63] = [
+        (has_emit_from, EMIT_FROM_VERSION),
         (has_whitewaters, WHITEWATER_VERSION),
         (has_liquid_push, LIQUID_PUSH_VERSION),
         (has_step_cap, STEP_CAP_VERSION),
@@ -2677,9 +2688,14 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
     }
 }
 
-/// [`check_newer_features`] for Whitewater items, growing domains and the
+/// [`check_newer_features`] for Emit From, Whitewater items, growing domains and the
 /// cloth and Material Body methods.
 fn check_simulation_methods(doc: &Document) -> Result<()> {
+    if doc.version < EMIT_FROM_VERSION && has_emit_from(&doc.scene) {
+        return Err(format!(
+            "A smoke source's Emit From or Inherit Motion requires native version {EMIT_FROM_VERSION}"
+        ));
+    }
     if doc.version < WHITEWATER_VERSION && has_whitewaters(&doc.scene) {
         return Err(format!(
             "Whitewater items require native version {WHITEWATER_VERSION}"
