@@ -898,7 +898,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 |---|---|---|
 | `operandi.view.cycles [on:bool]` | Draws the active Perspective view live with Cycles; bare toggles. Needs the window. | `operandi.view.cycles on:true` |
 | `operandi.view.cyclesSettings [preset:fast\|full] [samples:int] [noiseThreshold:number] [denoise:bool] [shadows:bool] [reflections:bool] [refraction:bool] [totalBounces:int] [diffuseBounces:int] [glossyBounces:int] [transmissionBounces:int] [caustics:bool] [navigationResolution:auto\|1/2\|1/4\|1/8\|1/16] [subdivisionCap:int] [textureCap:int] [query:bool]` | Opens or edits the Operandi Cycles viewport quality settings. Needs the window. | `operandi.view.cyclesSettings preset:fast shadows:false` |
-| `operandi.view.hydra [on:bool]` | Draws the active view live with Storm, the Hydra kit's renderer (Hydra H4); bare toggles. Needs the window. | `operandi.view.hydra on:true` |
+| `operandi.view.hydra [on:bool] [renderer:text]` | Draws the active view live with Storm, the Hydra kit's renderer (Hydra H4), or with another kit renderer whose kit says live = true (renderer:&lt;kit id>.&lt;name>); bare toggles. Needs the window. | `operandi.view.hydra on:true` |
 | `operandi.view.showFalloffs [on:bool]` | Tints points by the falloff's weight; bare toggles. Needs the window. | `operandi.view.showFalloffs` |
 | `operandi.view.showLocked [on:bool]` | Shows locked mesh items in a colour of their own; bare toggles. Needs the window. | `operandi.view.showLocked` |
 | `operandi.view3d.advancedAmbientOcclusion value:text` | Set ambient occlusion in the active Advanced view to Off or Hybrid. Query: use `operandi.query`. Needs the window. | `operandi.view3d.advancedAmbientOcclusion ?` |

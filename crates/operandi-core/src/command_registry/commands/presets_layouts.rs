@@ -504,9 +504,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         ])
         .example("operandi.view.cyclesSettings preset:fast shadows:false")
         .ui(),
-    script("operandi.view.hydra", ViewportOptions, "Draws the active view live with Storm, the Hydra kit's renderer (Hydra H4); bare toggles.")
+    script("operandi.view.hydra", ViewportOptions, "Draws the active view live with Storm, the Hydra kit's renderer (Hydra H4), or with another kit renderer whose kit says live = true (renderer:<kit id>.<name>); bare toggles.")
         .operandi()
-        .args(&[opt("on", BOOL, N, None)])
+        .args(&[opt("on", BOOL, N, None), opt("renderer", TEXT, N, None)])
         .example("operandi.view.hydra on:true")
         .ui(),
     script("operandi.view.showLocked", ViewportOptions, "Shows locked mesh items in a colour of their own; bare toggles.")
