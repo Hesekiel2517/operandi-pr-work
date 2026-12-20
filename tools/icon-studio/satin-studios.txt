@@ -3,8 +3,11 @@ action-center satin-charcoal
 action-world satin-silver
 add-body-muscles satin-charcoal
 add-color-texture satin-charcoal
+add-displacement-texture satin-charcoal
+add-fur-texture satin-charcoal
 add-influence satin-charcoal
 add-joints-to-bind satin-charcoal
+add-mask-texture satin-charcoal
 add-orientation-task satin-charcoal
 add-parent satin-charcoal
 add-position-task satin-charcoal
@@ -64,6 +67,7 @@ auto-retopology satin-silver
 auto-select satin-charcoal
 axis-drill satin-silver
 axis-slice satin-silver
+background-multires satin-charcoal
 bake-curvature satin-charcoal
 bake-keys satin-wires
 bake-thickness satin-charcoal
@@ -122,8 +126,10 @@ context-guide satin-charcoal
 context-meshes satin-charcoal
 contour satin-silver
 convert-hard-edges satin-charcoal
+convert-multires satin-charcoal
 convert-to-polygons satin-silver
 copy satin-silver
+copy-to-morph satin-charcoal
 curve satin-silver
 curve-bezier satin-silver
 curve-bezier-clone satin-silver
@@ -174,6 +180,7 @@ dup-mirror satin-silver
 dup-radial-array satin-silver
 duplicate-hierarchy satin-silver
 duplicate-item satin-silver
+duplicate-tools satin-charcoal
 edge-slice satin-silver
 edge-slide satin-silver
 edge-zip satin-silver
@@ -194,6 +201,7 @@ first-key satin-charcoal
 fix-black-dots satin-silver
 flex satin-silver
 freeze satin-silver
+geometry-to-brush satin-charcoal
 graph-editor satin-wires
 ground-align satin-silver
 guide-fit satin-charcoal
@@ -219,8 +227,17 @@ ik-full-body satin-charcoal
 ik-goal satin-charcoal
 ik-two-bone satin-charcoal
 ik-up-vector satin-charcoal
+image-clear satin-charcoal
+image-expand-seams satin-charcoal
+image-flatten satin-charcoal
+image-invert satin-charcoal
+image-set-resolution satin-charcoal
 images-panel satin-charcoal
 in-slope satin-charcoal
+ink-image satin-charcoal
+ink-parametric satin-charcoal
+ink-projection satin-charcoal
+ink-random satin-charcoal
 insert-frame satin-charcoal
 instance-array satin-silver
 instance-clone satin-silver
@@ -264,6 +281,7 @@ key-keeping-shape satin-charcoal
 lasso-partial satin-charcoal
 last-frame satin-wires
 last-key satin-charcoal
+layout-paint satin-charcoal
 linear-align satin-silver
 link-copy satin-charcoal
 link-independent satin-charcoal
@@ -274,6 +292,8 @@ live-deformers satin-charcoal
 lock-borders satin-charcoal
 lock-corners satin-charcoal
 loop-slice satin-silver
+mask-bake-falloff satin-charcoal
+mask-clear satin-charcoal
 match-goal satin-wires
 merge-instance satin-silver
 mesh-constraint satin-charcoal
@@ -307,8 +327,10 @@ paint-fill paint-charcoal
 paint-lasso paint-charcoal
 paint-line paint-charcoal
 paint-linear-gradient paint-charcoal
+paint-nozzle satin-charcoal
 paint-paintbrush paint-charcoal
 paint-radial-gradient paint-charcoal
+paint-save-preset satin-charcoal
 paint-sharpen paint-charcoal
 paint-smudge paint-charcoal
 paint-target paint-charcoal
@@ -348,6 +370,7 @@ prim-torus satin-silver
 prim-tube satin-silver
 primitive-slice satin-silver
 protractor satin-silver
+psd-layers satin-charcoal
 push satin-silver
 quantize satin-silver
 quick-align satin-silver
@@ -498,6 +521,7 @@ tip-procedural satin-charcoal
 tip-smooth satin-charcoal
 tip-sphere satin-charcoal
 tip-stamp satin-charcoal
+tip-text satin-charcoal
 tip-texture satin-charcoal
 toggle-vertex-normals satin-charcoal
 topology-mode satin-silver
@@ -519,6 +543,7 @@ unparent satin-silver
 unsubdivide satin-silver
 update-rest-pose satin-charcoal
 uv-pelt satin-charcoal
+vector-displacement satin-charcoal
 velocity satin-charcoal
 vertex-slide satin-silver
 vmap-erase satin-charcoal
