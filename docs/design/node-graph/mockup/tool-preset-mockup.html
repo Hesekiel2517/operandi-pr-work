@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Node graph 5.2: a tool preset on the graph (mockup)</title>
+<!-- Mockup for #1732 (Node graph 5.2): a tool preset shown as a tool pipe
+chain (spec page 05, NG-289..294). Same look as mesh-stack-mockup.html.
+The Tool Presets list, the graph and the 5.1 form are three views of one
+record; every edit is one undo step (⌘Z / ⇧⌘Z). -->
+<style>
+
+*{box-sizing:border-box}
+body{margin:0;background:#1b1c1f;color:#e4e5e8;font:13px Inter,system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit}
+.app{display:flex;flex-direction:column;height:100vh}
+.toolbar{position:relative;display:flex;flex-wrap:nowrap;align-items:center;gap:6px 10px;padding:6px 10px;background:#2b2c31;border-bottom:1px solid #3b3d43;user-select:none}
+.tg{display:flex;align-items:center;gap:6px;padding-right:10px;border-right:1px solid #3b3d43}
+.seg{display:flex;align-items:center;gap:5px}
+.seg .sl{font-size:11px;color:#9a9ca3;white-space:nowrap}
+.sw2{display:flex;background:#22242a;border:1px solid #3b3d43;border-radius:7px;padding:2px}
+.so{padding:4px 9px;border-radius:5px;color:#c9cbd0;cursor:pointer;white-space:nowrap}
+.so:hover{background:#34363c}.so.on{background:#4a4d55;color:#fff}
+.ib{display:flex;align-items:center;gap:6px;height:28px;min-width:28px;justify-content:center;padding:0 5px;border:1px solid #474a52;border-radius:7px;color:#c9cbd0;cursor:pointer}
+.ib:hover{background:#34363c}.ib.on{border-color:#f2a33a;color:#f2c27a;background:#3a3020}
+.ib.off{opacity:.35;cursor:default}.ib.off:hover{background:transparent}
+.ib .il{font-size:12px;padding-right:3px}
+.more{position:absolute;right:8px;top:100%;margin-top:3px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px;background:#2b2c31;border:1px solid #4a4d55;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.55);z-index:40}
+.more .tg{border:0;padding:0}
+.toolbar select{font:inherit;color:#e4e5e8;background:#22242a;border:1px solid #474a52;border-radius:6px;padding:3px 4px}
+.tbt{font-weight:600;color:#e4e5e8;white-space:nowrap}
+.tl{font-size:11px;color:#9a9ca3;white-space:nowrap}
+.icg{display:flex}
+.ic{width:26px;height:22px;display:flex;align-items:center;justify-content:center;background:#4c4c4c;border:1px solid #303030;color:#dedede;cursor:pointer;box-sizing:border-box}
+.icg .ic+.ic{border-left:0}
+.icg .ic:first-child{border-radius:4px 0 0 4px}.icg .ic:last-child{border-radius:0 4px 4px 0}
+.ic.solo{border-radius:4px}
+.ic:hover{background:#555}.ic.on{background:#f89a2b;color:#000}
+.ic.off{color:#888;cursor:default}.ic.off:hover{background:#4c4c4c}
+.tbx{padding:2px 8px;border:1px solid #303030;border-radius:4px;background:#4c4c4c;color:#dedede;cursor:pointer;white-space:nowrap}
+.tbx:hover{background:#555}.tbx.off{opacity:.4;cursor:default}.tbx.off:hover{background:#4c4c4c}
+.showmenu{position:absolute;top:100%;margin-top:3px;display:flex;flex-direction:column;gap:6px;padding:8px 10px;background:#2b2c31;border:1px solid #4a4d55;border-radius:6px;box-shadow:0 10px 30px rgba(0,0,0,.55);z-index:41}
+.showmenu label{display:flex;gap:6px;align-items:center;cursor:pointer;white-space:nowrap}
+.zoom{padding:3px 8px;border:1px solid #474a52;border-radius:6px;color:#c9cbd0;cursor:pointer;font-variant-numeric:tabular-nums;min-width:54px;text-align:center}
+.crumbbar{display:flex;align-items:center;gap:12px;padding:4px 12px;background:#2f3036;border-bottom:1px solid #3b3d43;min-height:28px}
+.crumb{font-weight:600;white-space:nowrap}.crumb span{color:#9a9ca3;font-weight:400}
+.tabs{position:relative;display:flex;align-items:stretch;padding:0 6px;background:#25262a;border-bottom:1px solid #1c1d20;height:34px}
+.tab{display:flex;align-items:center;gap:7px;padding:0 10px 0 8px;margin-top:3px;border-radius:5px 5px 0 0;color:#b4b6bc;font-size:14px;cursor:pointer;white-space:nowrap;user-select:none;border-top:3px solid transparent}
+.tab:hover{color:#e4e5e8}
+.tab.on{background:#303136;color:#8cc2ef;border-top-color:#6fa8dc}
+.tab.drop{box-shadow:inset 2px 0 0 #6fa8dc}
+.tab .ti{width:20px;height:20px;border-radius:4px;display:flex;align-items:center;justify-content:center;color:#a3a5ab;flex:none}
+.tab .ti:hover{background:#45474e;color:#fff}
+.tab .ti.pinon{color:#8cc2ef}
+.tabs .add{display:flex;align-items:center;padding:0 10px;margin-top:3px;font-size:18px;color:#e4e5e8;cursor:pointer;user-select:none}
+.tabs .add:hover{color:#8cc2ef}
+.tabmenu{position:absolute;z-index:50;background:#2b2c31;border:1px solid #4a4d55;border-radius:7px;box-shadow:0 10px 30px rgba(0,0,0,.55);padding:4px 0;min-width:190px}
+.tabmenu .mh{font-size:11px;color:#8a8c93;padding:4px 12px 2px}
+.tabmenu .mi{padding:4px 12px;cursor:pointer}.tabmenu .mi:hover{background:#3a3c43}
+.empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#8a8c93}
+.pin{display:flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid #474a52;border-radius:6px;cursor:pointer;color:#9a9ca3;user-select:none}
+.pin.on{border-color:#f2a33a;color:#f2c27a}
+.main{flex:1;display:flex;min-height:0}
+.items{width:150px;background:#232428;border-right:1px solid #3b3d43;padding:8px 0;overflow:auto}
+.items h4,.side h4{margin:4px 10px 6px;font-size:11px;font-weight:600;color:#9a9ca3;text-transform:uppercase;letter-spacing:.5px}
+.item{padding:4px 12px;cursor:pointer;display:flex;justify-content:space-between;gap:6px}
+.item:hover{background:#2c2e33}.item.on{background:#3a3020;color:#ffd39a}
+.item small{color:#7d7f86}
+.stage{flex:1;position:relative;min-width:0;overflow:hidden}
+.canvas{position:absolute;inset:0;background-color:#222327;background-image:radial-gradient(#34363c 1px,transparent 1px);background-size:20px 20px;outline:none;overflow:hidden}
+.layer{position:absolute;left:0;top:0;transform-origin:0 0}
+svg.wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.node{position:absolute;width:150px;border-radius:7px;background:#2e3035;border:1px solid #4a4d55;box-shadow:0 2px 6px rgba(0,0,0,.35);user-select:none}
+.node.sel{border-color:#f2a33a;box-shadow:0 0 0 1px #f2a33a,0 2px 8px rgba(0,0,0,.4)}
+.node .hd{height:24px;display:flex;align-items:center;gap:6px;padding:0 8px;border-radius:6px 6px 0 0;cursor:grab;font-weight:500;white-space:nowrap;overflow:hidden}
+.frame .ft .ico{width:16px;height:16px;flex:none}
+.item .il{display:flex;align-items:center;gap:6px}.item .ico{width:16px;height:16px}
+.node .hd .ico{width:16px;height:16px;flex:none;object-fit:contain;margin:0 5px}
+.node .hd .nm{overflow:hidden;text-overflow:ellipsis}
+.node .hd .lock{display:flex;color:#8a8c93}
+.node .hd .k{font-size:10px;color:#9a9ca3;margin-left:auto}
+.node .row{height:18px;position:relative;font-size:11px;color:#b9bbc1;padding:0 12px;display:flex;align-items:center}
+.node .row.r{justify-content:flex-end}
+.node.locked .hd{background:#33353b}
+.node.step .hd{background:linear-gradient(90deg,rgba(242,163,58,.35) 0 4px,#34363c 4px)}
+.node.selnode .hd{background:linear-gradient(90deg,rgba(170,120,80,.8) 0 4px,#34363c 4px)}
+.node.falloff .hd{background:linear-gradient(90deg,rgba(180,160,230,.8) 0 4px,#34363c 4px)}
+.node.link .hd{background:linear-gradient(90deg,rgba(120,190,230,.8) 0 4px,#34363c 4px)}
+/* The step number sits inside the node, at its right end, centred on its header (Sylvain, 2026-12-21). */
+.node.step .hd{padding-right:34px}
+.node.compact .ord{top:50%;transform:translateY(-50%)}
+.node .ord{position:absolute;top:3px;right:8px;min-width:18px;height:18px;border-radius:9px;background:#f2a33a;color:#1b1c1f;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px}
+.dot{position:absolute;width:11px;height:11px;border:1.5px solid #1b1c1f;cursor:crosshair;z-index:2}
+.dot.hex{clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);border:0}
+.dot.tri{clip-path:polygon(0 0,100% 50%,0 100%);border:0}
+.dot.circ{border-radius:50%}
+.dot.sq{border-radius:1px}
+.dot.sqx{border-radius:1px;background-image:linear-gradient(45deg,transparent 44%,#1d1f23 44%,#1d1f23 56%,transparent 56%),linear-gradient(-45deg,transparent 44%,#1d1f23 44%,#1d1f23 56%,transparent 56%)}
+.dot.tri.v{clip-path:polygon(0 0,100% 0,50% 100%)}
+/* Port icons (Sylvain, 2026-12-21): one per type, values orange, meshes blue;
+   a port with no wire shows its icon faded, its dark background kept. */
+.dot.ico{width:14px;height:14px;border:0;background:none;clip-path:none;border-radius:0}
+.dot.ico svg{display:block;width:14px;height:14px;pointer-events:none}
+.dot.free svg .gl{opacity:.4}
+/* A node carrying a stack (folded): a solid blue border and a dashed one
+   just outside it, the double contour of image 2. */
+.node.stk{border:1.5px solid #6ea4d6;outline:1.5px dashed #6ea4d6;outline-offset:3px}
+.node .hd .fold{color:#f2a33a;cursor:pointer;font-size:12px;margin-right:-2px}
+.node .hd .k.n{color:#f2a33a;font-size:11px}
+.node .hd .gi,.ft .gi{flex:none;width:11px;height:11px;border:1.5px solid #f2a33a;border-radius:2px;cursor:pointer;position:relative;margin-left:6px}
+.node .hd .gi::after,.ft .gi::after{content:'';position:absolute;right:1px;top:1px;width:5px;height:5px;border-top:1.5px solid #f2a33a;border-right:1.5px solid #f2a33a}
+.node.compact .hd{height:100%;border-radius:6px}
+.node.pinned::after{content:'';position:absolute;inset:-5px;border:1.5px dashed #9a9ca3;border-radius:10px;pointer-events:none}
+.plab{position:absolute;width:64px;font-size:10.5px;color:#b9bbc1;text-align:center;white-space:nowrap;overflow:hidden;pointer-events:none}
+.val{position:absolute;font:10.5px ui-monospace,monospace;color:#d6d7db;background:rgba(27,28,31,.92);border:1px solid #4a4d55;border-radius:999px;padding:0 6px;white-space:nowrap;pointer-events:none;z-index:3}
+.minimap{position:absolute;right:10px;bottom:10px;width:190px;height:120px;background:rgba(27,28,31,.92);border:1px solid #4a4d55;border-radius:6px;overflow:hidden;cursor:crosshair;z-index:5}
+.minimap .mr{position:absolute;background:#5a5d66;border-radius:1px}
+.minimap .mv{position:absolute;border:1.5px solid #f2a33a;pointer-events:none}
+.side{width:290px;background:#232428;border-left:1px solid #3b3d43;display:flex;flex-direction:column;min-height:0}
+.side .sw{display:flex;border-bottom:1px solid #3b3d43}
+.side .sw div{flex:1;text-align:center;padding:7px 0;cursor:pointer;color:#9a9ca3}
+.side .sw div.on{color:#e4e5e8;box-shadow:inset 0 -2px 0 #f2a33a}
+.side .body{flex:1;overflow:auto;padding:8px 0}
+.lrow{padding:3px 12px;display:flex;gap:6px;align-items:center;white-space:nowrap}
+.lrow.sub{padding-left:30px;color:#b9bbc1;font-size:12px}
+.lrow.base{color:#9a9ca3;border-top:1px solid #33363c;margin-top:4px;padding-top:6px}
+.lrow.on{background:#3a3020}
+.note{padding:6px 12px 10px;line-height:1.45;border-bottom:1px solid #2e3035}
+.note b{color:#f2c27a}.note.q b{color:#8fc7ee}
+.note .tag{font-size:10px;padding:1px 5px;border-radius:3px;background:#34363c;color:#b7b9bf;margin-right:4px}
+.status{display:flex;gap:10px;align-items:center;padding:5px 12px;background:#26272b;border-top:1px solid #3b3d43;font:12px "JetBrains Mono",ui-monospace,monospace;color:#b9d98a;min-height:26px}
+.status .msg{font-family:Inter,system-ui,sans-serif;color:#c9cbd0}
+.status .err{color:#ff9a8a}
+.menu{position:absolute;z-index:20;width:250px;max-height:380px;display:flex;flex-direction:column;background:#2b2c31;border:1px solid #4a4d55;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.menu input{margin:8px;padding:6px 8px;border-radius:6px;border:1px solid #f2a33a;background:#1f2024;color:#e4e5e8;font:inherit;outline:none}
+.menu .list{overflow:auto;padding-bottom:6px}
+.menu .grp{padding:6px 10px 2px;font-size:10px;color:#8a8c93;text-transform:uppercase;letter-spacing:.5px}
+.menu .ent{padding:4px 14px;cursor:pointer;display:flex;justify-content:space-between}
+.menu .ent:hover,.menu .ent.hi{background:#3a3020;color:#ffd39a}
+.menu .ent small{color:#7d7f86}
+.prefs{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
+.prefs .win{width:520px;background:#2b2c31;border:1px solid #4a4d55;border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.6);display:flex;min-height:260px}
+.prefs .nav{width:150px;border-right:1px solid #3a3c42;padding:10px 0;font-size:12px;color:#8a8c93}
+.prefs .nav div{padding:5px 14px}.prefs .nav .on{background:#3a3020;color:#ffd39a}
+.prefs .pane{flex:1;padding:14px 18px;font-size:12px}
+.prefs h3{margin:0 0 12px;font-size:13px}
+.prefs .line{display:flex;align-items:center;justify-content:space-between;margin:8px 0}
+.prefs .note{color:#8a8c93;font-size:11px;line-height:1.5;margin-top:14px}
+.plus{position:absolute;display:none;align-items:center;gap:4px;font-size:11px;color:#d6d7db;white-space:nowrap;cursor:pointer;z-index:30;background:#000;border-radius:999px;padding:3px 8px 3px 3px;box-shadow:0 2px 6px rgba(0,0,0,.5)}
+.plus.before{padding:3px 3px 3px 8px}
+.plus.before{flex-direction:row-reverse}
+.plus i{width:14px;height:14px;box-sizing:border-box;border-radius:50%;border:1.5px solid #8a8d96;background:#000;position:relative;flex:none}
+.plus i::before,.plus i::after{content:'';position:absolute;left:50%;top:50%;background:#b9bbc1;transform:translate(-50%,-50%)}
+.plus i::before{width:7px;height:1.5px}.plus i::after{width:1.5px;height:7px}
+.plus:hover i{border-color:#f2a33a}.plus:hover{color:#ffd39a}
+.node:hover>.plus,.frame:hover>.plus,.plus.show{display:flex}
+.pill{position:absolute;display:none;height:18px;box-sizing:border-box;padding:0 6px;line-height:16px;font-size:11px;color:#d6d7db;background:#000;border:1px solid #4a4d55;border-radius:999px;white-space:nowrap;z-index:30;pointer-events:none;box-shadow:0 2px 6px rgba(0,0,0,.5)}
+.node:hover>.pill{display:block}
+.hpad{position:absolute;display:none}.node:hover>.hpad,.frame:hover>.hpad{display:block}
+.menu .mrow{justify-content:flex-start;gap:8px;align-items:center}
+.menu .mrow.out{flex-direction:row-reverse;justify-content:flex-end}
+.menu .mrow small{margin-left:auto}.menu .mrow.out small{margin-left:0;margin-right:auto}
+.menu .mrow.off{opacity:.4;cursor:default}
+.mdot{width:9px;height:9px;border-radius:50%;flex:none;cursor:crosshair;box-shadow:0 0 0 1.5px #1b1c1f}
+.mdot:hover{transform:scale(1.3)}
+.menu .hint{padding:2px 10px 6px;font-size:11px;color:#8a8c93}
+.frame{position:absolute;border:1px dashed #6b6e77;border-radius:8px;background:rgba(120,190,230,.05)}
+.frame .ft{position:absolute;left:0;bottom:calc(100% + 6px);height:24px;box-sizing:border-box;white-space:nowrap;width:max-content;padding:0 6px 0 10px;border-radius:999px;background:#34363c;border:1px solid #4a4d55;box-shadow:0 2px 6px rgba(0,0,0,.35);font-size:12px;display:flex;align-items:center;gap:6px;cursor:grab;z-index:4}
+.frame .ft.v{left:auto;right:calc(100% + 6px);bottom:auto;top:0;width:24px;height:auto;flex-direction:column;padding:10px 0 6px}
+.frame .ft.v .fn{writing-mode:vertical-rl;transform:rotate(180deg)}
+.mini{position:absolute;height:22px;border-radius:5px;background:#34363c;border:1px solid #4a4d55;font-size:11px;padding:0 6px;display:flex;align-items:center;white-space:nowrap;overflow:hidden}
+.box{position:absolute;border:1px solid #f2a33a;background:rgba(242,163,58,.08);pointer-events:none}
+.frame .bank{position:absolute;bottom:0;background:rgba(0,0,0,.18)}
+.frame .bank.l{left:0;border-right:1px solid #3a3c42;border-bottom-left-radius:8px}
+.frame .bank.t{left:0;right:0;border-bottom:1px solid #3a3c42}
+.frame .bank.b{left:0;right:0;bottom:0;border-top:1px solid #3a3c42;border-bottom-left-radius:8px;border-bottom-right-radius:8px}
+.frame .bank.r{right:0;border-left:1px solid #3a3c42;border-bottom-right-radius:8px}
+.blab{position:absolute;font-size:11px;color:#b9bbc1;height:16px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.frame.sel{border-style:solid;border-color:#f2a33a;box-shadow:0 0 0 1px #f2a33a}
+.frame.on{border-color:#f2a33a;background:rgba(242,163,58,.04)}
+.help{position:absolute;left:12px;bottom:10px;max-width:520px;font-size:11.5px;color:#8a8c93;line-height:1.5;pointer-events:none}
+kbd{font:11px ui-monospace,monospace;padding:0 4px;border:1px solid #4a4d55;border-radius:3px;color:#c9cbd0}
+/* ---- this page ---- */
+.app{display:grid;grid-template-columns:210px 1fr 300px;height:100vh}
+.side{background:#232428;border-right:1px solid #1c1d20;overflow:auto;padding:6px 0}
+.side h3,.formp h3{margin:4px 12px 8px;font-size:12px;font-weight:600;color:#9a9ca3;text-transform:uppercase;letter-spacing:.04em}
+.side .grp,.menu .grp{font-size:11px;color:#8a8c93;padding:8px 12px 2px}
+.side .item{display:flex;justify-content:space-between;padding:3px 12px 3px 18px;cursor:pointer}
+.side .item:hover{background:#2e3035}.side .item.on{background:#3a4a5c;color:#fff}
+.side .item small{color:#8a8c93;font-size:10px}
+.mid{display:flex;flex-direction:column;min-width:0}
+.crumb{padding:4px 12px;font-size:12px;color:#9a9ca3;background:#2a2b2f;border-bottom:1px solid #1c1d20}
+.crumb b{color:#e4e5e8}.crumb .ro{color:#f2a33a}
+#stage{position:relative;flex:1;overflow:hidden}
+.canvas{position:absolute;inset:0;background:#1f2023;background-image:radial-gradient(#2b2c30 1px,transparent 1px);background-size:20px 20px;outline:none}
+.layer{position:absolute;left:0;top:0;transform-origin:0 0}
+.wires{position:absolute;left:0;top:0;overflow:visible}
+.empty{position:absolute;top:40%;width:100%;text-align:center;color:#8a8c93}
+.banner{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:5;background:#3b3324;border:1px solid #6b5527;color:#f2c37a;border-radius:6px;padding:5px 10px;display:flex;gap:10px;align-items:center}
+.node .row{height:20.75px}
+.node .row .xp{width:12px;color:#55585f;cursor:pointer;margin-right:4px;font-size:10px}
+.node .row .xp.on{color:#f2a33a}
+.node .row .rl{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.node .row .rl.r{text-align:right}
+.node .row .rv{color:#e4e5e8;cursor:pointer;padding:0 4px;border-radius:3px}
+.node .row .rv:hover{background:#3a3c43}
+.node .row.note2{color:#8a8c93;font-size:10px}
+.node.ro .row .rv,.node.ro .row .xp{cursor:default}
+.node.toolnode .hd{background:linear-gradient(90deg,rgba(110,164,214,.85) 0 4px,#34363c 4px)}
+.node.presetnode .hd{background:linear-gradient(90deg,rgba(242,163,58,.85) 0 4px,#34363c 4px)}
+.menu{position:absolute;z-index:40;min-width:200px;background:#2b2c31;border:1px solid #4a4d55;border-radius:7px;box-shadow:0 10px 30px rgba(0,0,0,.55);padding:4px 0}
+.menu .ent{padding:4px 14px;cursor:pointer}.menu .ent:hover{background:#3a3c43}
+.menu .hint{padding:4px 14px;color:#8a8c93;font-size:12px}
+.formp{background:#232428;border-left:1px solid #1c1d20;overflow:auto;padding:6px 0 40px}
+#form .fh{display:flex;gap:6px;align-items:center;padding:4px 12px 8px}
+#form .fh b{flex:1}
+#form .sec{font-size:11px;color:#8a8c93;padding:10px 12px 3px;border-top:1px solid #2e3035;margin-top:6px}
+#form .frow{display:flex;align-items:center;gap:6px;padding:2px 12px;font-size:12px}
+#form .frow .fl{flex:1;color:#b9bbc1}
+#form .frow .fv{background:#1b1c1f;border:1px solid #3a3c43;border-radius:4px;padding:1px 8px;min-width:90px;cursor:pointer}
+#form .frow.off .fv{cursor:default;color:#9a9ca3}
+#form .frow.run .fv{border-color:#f2a33a}
+#form .xp{width:12px;color:#55585f;cursor:pointer;font-size:10px}#form .xp.on{color:#f2a33a}#form .xp0{width:12px}
+#form .lh{display:flex;gap:4px;align-items:center;padding:6px 12px 2px;font-weight:500}
+#form .lh span:first-child{flex:1}
+#form .lh .mv{cursor:pointer;color:#9a9ca3;padding:0 4px;border-radius:3px}#form .lh .mv:hover{background:#3a3c43;color:#fff}
+#form .lh.off .mv{opacity:.35;cursor:default}
+#form .lock{margin:4px 12px;color:#f2c37a;font-size:12px}
+#form select{background:#1b1c1f;color:#e4e5e8;border:1px solid #3a3c43;border-radius:4px}
+#status{position:fixed;left:0;right:0;bottom:0;height:22px;display:flex;gap:12px;align-items:center;padding:0 10px;background:#18191c;border-top:1px solid #2e3035;font-size:12px;z-index:60}
+#status span:first-child{color:#6fa8dc;font-family:ui-monospace,monospace}
+#status .err{color:#f08a7a}#status .msg{color:#b9bbc1}
+</style></head><body>
+<div class="app">
+  <div class="side"><h3>Tool Presets</h3><div id="list"></div></div>
+  <div class="mid"><div class="tabs" id="tabs"></div><div class="crumb" id="crumb"></div><div id="stage"></div></div>
+  <div class="formp"><h3>Preset</h3><div id="form"></div></div>
+</div>
+<div id="status"></div>
+<script>
+// ---------- Data ----------
+// Port colours and shapes as the app draws them (node_canvas/port_looks.rs).
+// Since 2026-12-21 (Sylvain) every value type is one orange and meshes and
+// selections blue; each type has its own icon (PORT_ICONS).
+const OR = '#f2a33a', BL = '#5aa8e0';
+const T = { number: [OR, 'circ'], integer: [OR, 'sq'], boolean: [OR, 'sq'], vector2: [OR, 'sq'], vector3: [OR, 'sq'], vector4: [OR, 'sq'], color3: [OR, 'sq'], color4: [OR, 'sq'], matrix: [OR, 'sqx'], text: [OR, 'circ'], shader: [OR, 'circ'], mesh: [BL, 'hex'], selection: [BL, 'tri'], falloff: [OR, 'tri'], curve: [BL, 'circ'], tool: [OR, 'hex'], kit: [OR, 'circ'] };
+// The port icons, 16 units square: Sylvain's sheet of 2026-12-21.
+const PORT_ICONS = (() => {
+  const bg = '<rect x="0.5" y="0.5" width="15" height="15" rx="3" fill="#1b1c1f"/>';
+  // float, int and bool sit on a dark disc, every other icon on a dark rounded square.
+  const ring = '<circle cx="8" cy="8" r="7.5" fill="#1b1c1f"/>';
+  const braces = '<path d="M5.2 2.5H4.4Q3.4 2.5 3.4 3.6V6.6L2.4 8L3.4 9.4V12.4Q3.4 13.5 4.4 13.5H5.2M10.8 2.5H11.6Q12.6 2.5 12.6 3.6V6.6L13.6 8L12.6 9.4V12.4Q12.6 13.5 11.6 13.5H10.8" fill="none" stroke="' + OR + '" stroke-width="1.3"/>';
+  const dots = (cols) => cols.map((c, i) => '<rect x="7.2" y="' + (8 - cols.length * 1.3 + i * 2.6 + 0.1) + '" width="1.6" height="1.6" fill="' + c + '"/>').join('');
+  const cube = (edge) => '<path d="M8 2.2L13 5V11L8 13.8L3 11V5Z M3 5L8 7.8L13 5" fill="none" stroke="' + BL + '" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 7.8V13.8" stroke="' + edge + '" stroke-width="1.4"/>' + (edge === OR ? '<path d="M13 5V11" stroke="' + OR + '" stroke-width="1.4"/>' : '');
+  const gear = (k) => '<g transform="translate(8 8)">' + [0, 45, 90, 135, 180, 225, 270, 315].map((a) => '<rect x="-1.2" y="-6.4" width="2.4" height="2.6" rx="0.5" fill="' + OR + '" transform="rotate(' + a + ')"/>').join('') + '<circle r="4.4" fill="' + OR + '"/><circle r="' + (k ? 3.2 : 2) + '" fill="#1b1c1f"/>' + (k ? '<text y="2.1" text-anchor="middle" font-size="5.6" font-weight="700" fill="' + OR + '" font-family="sans-serif">K</text>' : '') + '</g>';
+  // Every icon: its dark background, then its drawing (faded on a free port).
+  const svg = (back, body) => '<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">' + back + '<g class="gl">' + body + '</g></svg>';
+  const vec = (n) => svg(bg, braces + dots(Array(n).fill(OR)));
+  return {
+    number: svg(ring, '<circle cx="8" cy="8" r="4" fill="' + OR + '"/>'),
+    integer: svg(ring, '<rect x="4.6" y="4.6" width="6.8" height="6.8" rx="0.6" fill="' + OR + '"/>'),
+    boolean: svg(ring, '<rect x="4.6" y="4.6" width="6.8" height="6.8" rx="0.6" fill="' + OR + '"/>'),
+    vector2: vec(2), vector3: vec(3), vector4: vec(4),
+    color3: svg(bg, braces + dots(['#e0483a', '#4cb050', '#3a62d0'])),
+    color4: svg(bg, braces + dots(['#e0483a', '#4cb050', '#3a62d0', '#f0f0f0'])),
+    matrix: svg(bg, '<path d="M4.6 2.6H2.8V13.4H4.6M11.4 2.6H13.2V13.4H11.4" fill="none" stroke="' + OR + '" stroke-width="1.3"/>' + [5, 7.2, 9.4].map((x) => [5, 7.2, 9.4].map((y) => '<rect x="' + x + '" y="' + y + '" width="1.5" height="1.5" fill="' + OR + '"/>').join('')).join('')),
+    text: svg(bg, '<text x="8" y="10.6" text-anchor="middle" font-size="7.2" font-weight="700" fill="' + OR + '" font-family="sans-serif">str</text>'),
+    shader: svg(bg, '<defs><radialGradient id="shd" cx="0.55" cy="0.4" r="0.6"><stop offset="0" stop-color="' + OR + '"/><stop offset="1" stop-color="#2a2620"/></radialGradient></defs><circle cx="8" cy="8" r="5.6" fill="url(#shd)" stroke="#b9a37a" stroke-width="0.6"/>'),
+    mesh: svg(bg, cube(BL)),
+    selection: svg(bg, cube(OR)),
+    falloff: svg(bg, '<defs><linearGradient id="fof" x1="0" x2="1"><stop offset="0" stop-color="' + OR + '"/><stop offset="1" stop-color="' + OR + '" stop-opacity="0.15"/></linearGradient></defs><path d="M12.8 3.6L3.6 8L12.8 12.4" fill="none" stroke="url(#fof)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
+    curve: svg(bg, '<path d="M2.2 10.8Q4 12 5.4 10.6L8.4 6Q10 4.4 13.8 6" fill="none" stroke="' + BL + '" stroke-width="1.3" stroke-linecap="round"/><rect x="3.8" y="9.8" width="2.4" height="2.4" rx="0.5" fill="' + OR + '"/><rect x="9.4" y="4" width="2.4" height="2.4" rx="0.5" fill="' + OR + '"/>'),
+    tool: svg(bg, gear(false)),
+    kit: svg(bg, gear(true)),
+  };
+})();
+// A port's icon, centred on `pos` (page units); `free`: no wire on it.
+function portIcon(type, side, pos, free, attrs) {
+  const known = PORT_ICONS[type] ? type : 'kit';
+  const el = h('div', Object.assign({}, attrs, { cls: 'dot ico ' + side + (free ? ' free' : '') + (attrs && attrs.cls ? ' ' + attrs.cls : ''), style: 'left:' + (pos[0] - 7) + 'px;top:' + (pos[1] - 7) + 'px' }));
+  el.innerHTML = PORT_ICONS[known];
+  return el;
+}
+
+// ---------- Tool presets: the data (the app's factory table, core presets/factory-tool-presets.toml) ----------
+// A preset: label, id, group, factory or user, its layers in pipe order
+// (TP-03), the tool and its values. The graph (NG-289..294) and the form
+// (5.1) are two views of this one record.
+const SLOTS = {
+  action_center: { label: 'Action Center', values: [['center', 'Center', ['automatic', 'selection', 'selection_border', 'element', 'origin'], 'automatic']] },
+  action_axis: { label: 'Action Axis', values: [['axis', 'Axis', ['world', 'selection', 'selection_all', 'auto'], 'world']] },
+  falloff: { label: 'Falloff', values: [] },
+  snapping: { label: 'Snapping', values: [['target', 'Target', ['points'], 'points'], ['radius_px', 'Radius', 'px', 12]] },
+};
+const SLOT_ORDER = ['action_center', 'action_axis', 'falloff', 'snapping'];
+// A falloff layer's shape comes from the falloff node wired into it (NG-291).
+const FALLOFF_KINDS = ['linear', 'radial', 'selection', 'cylinder', 'soft_selection', 'element', 'screen'];
+const FALLOFF_VALUES = [['kind', 'Kind', FALLOFF_KINDS, 'linear'], ['shape', 'Shape', ['linear', 'ease_in', 'ease_out', 'smooth'], 'linear'], ['at_tool', 'Start at Tool', 'bool', false]];
+const TOOLS = {
+  Move: [], Rotate: [['angle_by_weight', 'Angle by Weight', 'bool', false], ['single_ring', 'Single Ring', 'bool', false]],
+  Scale: [], Transform: [], Push: [], Bend: [], Thicken: [['shift', 'Shift', 'm', 0], ['scale', 'Scale', '', 1], ['max_smoothing_angle', 'Max Smoothing Angle', '°', 90.1]],
+};
+const words = (v) => String(v).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+function preset(id, label, group, factory, tool, layers, toolValues) {
+  const p = { id, label, group, factory, tool, toolValues: toolValues || {}, layers: [], exposed: [], pos: {} };
+  for (const [slot, vals] of layers) p.layers.push({ slot, v: Object.assign({}, ...SLOTS[slot].values.map((x) => ({ [x[0]]: x[3] })), slot === 'falloff' ? Object.fromEntries(FALLOFF_VALUES.map((x) => [x[0], x[3]])) : {}, vals) });
+  return p;
+}
+function initialPresets() {
+  return [
+    preset('Flex', 'Flex', 'deform.move', true, 'Transform', [['action_center', { center: 'selection_border' }], ['action_axis', { axis: 'selection' }], ['falloff', { kind: 'selection' }]]),
+    preset('SoftSelectionMove', 'Soft Selection Move', 'deform.move', true, 'Move', [['action_center', { center: 'selection' }], ['action_axis', { axis: 'selection_all' }], ['falloff', { kind: 'soft_selection' }]]),
+    preset('xfrm.bend', 'Bend', 'deform.rotate', true, 'Bend', [['action_center', { center: 'automatic' }], ['action_axis', { axis: 'auto' }]]),
+    preset('xfrm.vortex', 'Vortex', 'deform.rotate', true, 'Rotate', [['action_center', { center: 'automatic' }], ['falloff', { kind: 'cylinder' }]], { angle_by_weight: true }),
+    preset('Flare', 'Flare', 'deform.scale', true, 'Push', [['action_center', { center: 'automatic' }], ['falloff', { kind: 'linear' }]]),
+    preset('Thicken', 'Thicken', 'mesh.edit', true, 'Thicken', [], { shift: 0, scale: 1, max_smoothing_angle: 90.1 }),
+    // A user copy of Flare, editable (5.1: Duplicate).
+    Object.assign(preset('my.flare', 'My Flare', 'deform.scale', false, 'Push', [['action_center', { center: 'automatic' }], ['action_axis', { axis: 'world' }], ['falloff', { kind: 'radial', shape: 'smooth', at_tool: true }]]), { exposed: ['falloff.shape'] }),
+  ];
+}
+
+// ---------- State, undo (every edit is one undo step, form or canvas: Sylvain, 2026-12-20) ----------
+let S = { presets: initialPresets(), picked: 'my.flare', tabs: [{ id: 'rig', name: 'Workspace', pin: true }], active: 'rig', selected: [], view: { x: 40, y: 60, z: 1 } };
+const undo = [], redo = [];
+let ui = { cmd: '', msg: '', err: false, menu: null, drag: null, hoverWire: -1, selWire: -1, run: false };
+const snap = () => JSON.stringify({ presets: S.presets, picked: S.picked });
+function begin() { undo.push(snap()); redo.length = 0; }
+function say(cmd, msg, err) { ui.cmd = cmd; ui.msg = msg; ui.err = !!err; }
+function cur() { return S.presets.find((p) => p.id === S.picked) || null; }
+function tabPreset() { const t = S.tabs.find((x) => x.id === S.active); return t && t.preset ? S.presets.find((p) => p.id === t.preset) : null; }
+const LOCKED = 'Factory presets are read only: Duplicate it to make your own';
+function save(p, msg) { say('operandi.toolPreset.save id:' + p.id + ' …', msg + ' Saved to tool-presets.toml; one undo step.'); }
+
+// ---------- Tabs: a preset opens like a stack (NG-451) ----------
+// Picking a preset in the Tool Presets list shows it in the unpinned preset
+// tab (opened if none), or brings forward the tab already showing it.
+function showPreset(id) {
+  S.picked = id;
+  let t = S.tabs.find((x) => x.preset === id);
+  if (!t) t = S.tabs.find((x) => x.preset && !x.pin);
+  if (!t) { t = { id: 'p' + Date.now() + Math.random(), pin: false }; S.tabs.push(t); }
+  t.preset = id; t.name = S.presets.find((p) => p.id === id).label;
+  S.active = t.id; S.selected = []; ui.selWire = -1;
+}
+
+// ---------- The graph built from the record (NG-290): Tool → layers → Preset ----------
+const HD = 24, RH = 20.75, NW = 176, GAPX = 60;
+function graph(p) {
+  const nodes = [], wires = [];
+  const tv = TOOLS[p.tool] || [];
+  nodes.push({ key: 'tool', kind: 'tool', label: p.tool, rows: [{ out: 'tool', label: 'tool' }, ...tv.map((x) => ({ in: valType(x), label: x[1], val: fmt(x, p.toolValues[x[0]]), vkey: 'tool.' + x[0], def: x }))] });
+  p.layers.forEach((l, i) => {
+    const sv = SLOTS[l.slot].values;
+    const rows = [{ in: 'tool', out: 'tool', label: 'tool' }];
+    if (l.slot === 'falloff') rows.push({ in: 'falloff', label: 'falloff' });
+    sv.forEach((x) => rows.push({ in: valType(x), label: x[1], val: fmt(x, l.v[x[0]]), vkey: l.slot + '.' + x[0], def: x, li: i }));
+    nodes.push({ key: 'layer:' + l.slot, kind: 'layer', slot: l.slot, li: i, label: SLOTS[l.slot].label, rows });
+    if (l.slot === 'falloff') {
+      nodes.push({ key: 'fo', kind: 'falloff', li: i, label: words(l.v.kind) + ' Falloff', rows: [{ out: 'falloff', label: 'falloff' }, ...FALLOFF_VALUES.map((x) => ({ in: valType(x), label: x[1], val: fmt(x, l.v[x[0]]), vkey: 'falloff.' + x[0], def: x, li: i }))] });
+      wires.push({ from: ['fo', 'falloff'], to: ['layer:falloff', 'falloff'] });
+    }
+  });
+  const unused = SLOT_ORDER.filter((s) => !p.layers.some((l) => l.slot === s)).map((s) => SLOTS[s].label);
+  const ex = p.exposed.map((k) => labelOf(p, k));
+  nodes.push({ key: 'preset', kind: 'preset', label: p.label, rows: [{ in: 'tool', label: 'tool' }, { note: 'From the user: ' + (unused.join(', ') || 'none') }, { note: 'Exposed: ' + (ex.join(', ') || 'none') }] });
+  const chainKeys = ['tool', ...p.layers.map((l) => 'layer:' + l.slot), 'preset'];
+  for (let i = 1; i < chainKeys.length; i++) wires.push({ from: [chainKeys[i - 1], 'tool'], to: [chainKeys[i], 'tool'], chain: i - 1 });
+  // Places: the saved one, else the chain on a row and falloff nodes under their layer.
+  chainKeys.forEach((k, i) => { const n = nodes.find((x) => x.key === k); n.x = (p.pos[k] || [i * (NW + GAPX), 0])[0]; n.y = (p.pos[k] || [0, 0])[1]; });
+  const fo = nodes.find((x) => x.key === 'fo');
+  if (fo) { const layer = nodes.find((x) => x.key === 'layer:falloff'); fo.x = (p.pos.fo || [layer.x - NW / 2 - GAPX / 2, 0])[0]; fo.y = (p.pos.fo || [0, height(layer) + 50])[1]; }
+  return { nodes, wires };
+}
+function valType(x) { return x[2] === 'bool' ? 'boolean' : Array.isArray(x[2]) ? 'integer' : 'number'; }
+function fmt(x, v) { if (x[2] === 'bool') return v ? 'On' : 'Off'; if (Array.isArray(x[2])) return words(v); return v + (x[2] ? ' ' + x[2] : ''); }
+function labelOf(p, k) { const [a, b] = k.split('.'); const defs = a === 'tool' ? TOOLS[p.tool] : a === 'falloff' ? FALLOFF_VALUES : SLOTS[a].values; const d = (defs || []).find((x) => x[0] === b); return d ? d[1] : k; }
+function height(n) { return HD + n.rows.length * RH + 4; }
+function portPos(n, name, side) { const i = n.rows.findIndex((r) => r[side] === name); return [n.x + (side === 'in' ? 0 : NW), n.y + HD + (i + 0.5) * RH]; }
+
+// ---------- Editing the record (canvas and form share these) ----------
+function setValue(p, vkey, raw) {
+  const [a, b] = vkey.split('.');
+  const target = a === 'tool' ? p.toolValues : p.layers.find((l) => l.slot === a).v;
+  begin(); target[b] = raw; save(p, labelOf(p, vkey) + ' set to ' + words(raw) + '.');
+}
+function toggleExposed(p, vkey) {
+  begin(); const i = p.exposed.indexOf(vkey);
+  if (i >= 0) p.exposed.splice(i, 1); else p.exposed.push(vkey);
+  save(p, labelOf(p, vkey) + (i >= 0 ? ' is fixed by the preset again.' : ' is exposed: it shows on the preset’s panel when it runs (NG-292).'));
+}
+function addLayer(p, slot, at) {
+  begin(); const l = { slot, v: Object.assign({}, ...SLOTS[slot].values.map((x) => ({ [x[0]]: x[3] })), slot === 'falloff' ? Object.fromEntries(FALLOFF_VALUES.map((x) => [x[0], x[3]])) : {}) };
+  const i = at == null ? p.layers.length : at; p.layers.splice(i, 0, l); p.pos = {};
+  save(p, SLOTS[slot].label + ' added to the chain' + (at == null ? ', before the Preset node' : ' where you clicked') + '; the chain is laid out again.');
+}
+function removeLayer(p, slot) { begin(); p.layers = p.layers.filter((l) => l.slot !== slot); p.exposed = p.exposed.filter((k) => !k.startsWith(slot + '.')); p.pos = {}; save(p, SLOTS[slot].label + ' removed; the user’s own ' + SLOTS[slot].label + ' applies when the preset runs (NG-290).'); }
+function moveLayer(p, slot, to) {
+  const from = p.layers.findIndex((l) => l.slot === slot); if (from < 0 || to === from) return;
+  begin(); const [l] = p.layers.splice(from, 1); p.layers.splice(to > from ? to - 1 : to, 0, l); p.pos = {};
+  save(p, SLOTS[slot].label + ' moved in the pipe order.');
+}
+
+// ---------- Rendering ----------
+const $ = (id) => document.getElementById(id);
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in attrs || {}) { const v = attrs[k]; if (k === 'cls') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v != null) e.setAttribute(k, v); }
+  for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+function svgEl(tag, attrs) { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; }
+function render() { renderList(); renderTabs(); renderStage(); renderForm(); renderStatus(); }
+
+function renderList() {
+  const box = $('list'); box.innerHTML = '';
+  const groups = {};
+  for (const p of S.presets) (groups[p.group] = groups[p.group] || []).push(p);
+  for (const g of Object.keys(groups).sort()) {
+    box.append(h('div', { cls: 'grp' }, g));
+    for (const p of groups[g]) box.append(h('div', { cls: 'item' + (p.id === S.picked ? ' on' : ''), onclick: () => { showPreset(p.id); render(); } }, h('span', {}, p.label), h('small', {}, p.factory ? 'factory' : 'user')));
+  }
+}
+const TAB_ICON = {
+  pin: '<path d="M6.5 2.5h7M8 2.5v5.5l-3.5 3.5h11L12 8V2.5" /><path d="M10 11.5v6" />',
+  close: '<path d="M5 5l10 10M15 5L5 15" />',
+};
+// Same tab icons as mesh-stack-mockup.html: upright and filled when pinned.
+function tabIcon(name, filled) {
+  const body = name === 'pin' && !filled ? '<g transform="rotate(40 10 10)">' + TAB_ICON[name] + '</g>' : TAB_ICON[name];
+  const e = document.createElement('span'); e.innerHTML = '<svg width="16" height="16" viewBox="0 0 20 20" fill="' + (filled ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + body + '</svg>'; return e.firstChild || e;
+}
+function renderTabs() {
+  const bar = $('tabs'); bar.innerHTML = '';
+  for (const t of S.tabs) {
+    const tab = h('div', { cls: 'tab' + (t.id === S.active ? ' on' : ''), onclick: () => { S.active = t.id; if (t.preset) S.picked = t.preset; render(); } });
+    tab.append(h('span', { cls: 'ti' + (t.pin ? ' pinon' : ''), title: t.pin ? 'Pinned: it keeps this preset' : 'Pin: keep this preset in this tab', onclick: (e) => { e.stopPropagation(); if (t.preset) { t.pin = !t.pin; render(); } } }, tabIcon('pin', t.pin)), t.name);
+    if (t.preset) tab.append(h('span', { cls: 'ti', title: 'Close', onclick: (e) => { e.stopPropagation(); S.tabs = S.tabs.filter((x) => x !== t); if (S.active === t.id) S.active = 'rig'; render(); } }, tabIcon('close', false)));
+    bar.append(tab);
+  }
+  const p = tabPreset();
+  $('crumb').innerHTML = ''; $('crumb').append(p ? h('span', {}, 'Tool Presets › ', h('b', {}, p.label), p.factory ? h('span', { cls: 'ro' }, ' read only') : null) : h('span', {}, 'Workspace (the rig: not part of this mockup)'));
+}
+
+function renderStage() {
+  const stage = $('stage'); stage.innerHTML = '';
+  const canvas = h('div', { cls: 'canvas', tabindex: '0' }); stage.append(canvas);
+  const p = tabPreset();
+  if (!p) { canvas.append(h('div', { cls: 'empty' }, 'Pick a preset in the Tool Presets list: it opens in a preset tab.')); return; }
+  if (p.factory) canvas.append(h('div', { cls: 'banner' }, LOCKED + ' ', h('span', { cls: 'tbx', onclick: () => duplicate(p) }, 'Duplicate')));
+  const g = graph(p); ui.g = g;
+  const layer = h('div', { cls: 'layer', style: 'transform:translate(' + S.view.x + 'px,' + S.view.y + 'px) scale(' + S.view.z + ')' });
+  const svg = svgEl('svg', { class: 'wires', width: 1, height: 1 }); layer.append(svg);
+  g.wires.forEach((w, i) => {
+    const a = portPos(g.nodes.find((n) => n.key === w.from[0]), w.from[1], 'out'), b = portPos(g.nodes.find((n) => n.key === w.to[0]), w.to[1], 'in');
+    const d = wirePath(a, b), col = w.from[1] === 'tool' ? '#f2a33a' : '#f2a33a';
+    const lit = ui.hoverWire === i || ui.selWire === i;
+    svg.append(svgEl('path', { d, stroke: lit ? '#ffd39a' : col, 'stroke-width': lit ? 3 : 2, fill: 'none', opacity: lit ? 1 : 0.85 }));
+    const hit = svgEl('path', { d, stroke: 'transparent', 'stroke-width': 12, fill: 'none', style: 'pointer-events:stroke;cursor:pointer' });
+    hit.addEventListener('mouseenter', () => { ui.hoverWire = i; renderStage(); });
+    hit.addEventListener('mouseleave', () => { ui.hoverWire = -1; renderStage(); });
+    hit.addEventListener('mousedown', (e) => { e.stopPropagation(); if (w.chain != null) { ui.selWire = i; S.selected = []; renderStage(); } });
+    hit.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); if (w.chain != null && !p.factory) openMenu(e, w.chain); });
+    svg.append(hit);
+  });
+  for (const n of g.nodes) layer.append(nodeEl(p, n));
+  canvas.append(layer);
+  canvas.addEventListener('mousedown', (e) => { if (e.button === 0) { S.selected = []; ui.selWire = -1; ui.menu = null; render(); } });
+  canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!p.factory) openMenu(e, null); else say('', LOCKED, true), renderStatus(); });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); S.view.z = Math.min(2, Math.max(0.4, S.view.z * (e.deltaY < 0 ? 1.1 : 1 / 1.1))); renderStage(); }, { passive: false });
+  if (ui.menu) stage.append(menuEl(p));
+}
+// Wire handles: half the distance along the flow, at least the Gap (NG-130b).
+function wirePath(a, b) { const k = Math.max(Math.abs(b[0] - a[0]) / 2, 24); return 'M' + a[0] + ' ' + a[1] + ' C' + (a[0] + k) + ' ' + a[1] + ',' + (b[0] - k) + ' ' + b[1] + ',' + b[0] + ' ' + b[1]; }
+
+function nodeEl(p, n) {
+  const cls = { tool: 'toolnode', layer: 'step', falloff: 'falloff', preset: 'locked presetnode' }[n.kind];
+  const el = h('div', { cls: 'node ' + cls + (S.selected.includes(n.key) ? ' sel' : '') + (p.factory ? ' ro' : ''), style: 'left:' + n.x + 'px;top:' + n.y + 'px;width:' + NW + 'px;height:' + height(n) + 'px' });
+  const hd = h('div', { cls: 'hd', onmousedown: (e) => nodeDown(e, p, n) }, h('span', { cls: 'nm' }, n.label));
+  if (n.kind === 'layer') hd.append(h('span', { cls: 'k' }, 'layer ' + (n.li + 1)));
+  if (n.kind === 'preset') hd.append(h('span', { cls: 'k' }, p.factory ? 'factory' : 'user'));
+  el.append(hd);
+  n.rows.forEach((r, i) => {
+    const y = HD + (i + 0.5) * RH;
+    if (r.note) { el.append(h('div', { cls: 'row note2' }, r.note)); return; }
+    const row = h('div', { cls: 'row' });
+    if (r.vkey) {
+      const on = p.exposed.includes(r.vkey);
+      row.append(h('span', { cls: 'xp' + (on ? ' on' : ''), title: on ? 'Exposed: shows on the preset’s panel when it runs. Click to fix it again.' : 'Expose: show it on the preset’s panel when it runs (NG-292)', onmousedown: (e) => { e.stopPropagation(); if (p.factory) return say('', LOCKED, true), renderStatus(); toggleExposed(p, r.vkey); render(); } }, '◉'),
+        h('span', { cls: 'rl' }, r.label), h('span', { cls: 'rv', title: p.factory ? LOCKED : 'Click to change', onmousedown: (e) => { e.stopPropagation(); if (p.factory) return say('', LOCKED, true), renderStatus(); cycleValue(p, r); render(); } }, r.val));
+    } else row.append(h('span', { cls: 'rl' + (r.out && !r.in ? ' r' : '') }, r.label));
+    el.append(row);
+    if (r.in) el.append(portIcon(r.in, 'in', [0, y], !isWired(n, r.in, 'in'), { onmousedown: (e) => portDown(e, p, n, r.in, 'in') }));
+    if (r.out) el.append(portIcon(r.out, 'out', [NW, y], !isWired(n, r.out, 'out'), { onmousedown: (e) => portDown(e, p, n, r.out, 'out') }));
+  });
+  return el;
+}
+function isWired(n, port, side) { return ui.g.wires.some((w) => (side === 'in' ? w.to : w.from)[0] === n.key && (side === 'in' ? w.to : w.from)[1] === port); }
+// A value row's value: a choice steps to the next option, on/off flips, a number asks.
+function cycleValue(p, r) {
+  const d = r.def, [a, b] = r.vkey.split('.');
+  const curV = a === 'tool' ? p.toolValues[b] : p.layers.find((l) => l.slot === a).v[b];
+  if (d[2] === 'bool') return setValue(p, r.vkey, !curV);
+  if (Array.isArray(d[2])) return setValue(p, r.vkey, d[2][(d[2].indexOf(curV) + 1) % d[2].length]);
+  const v = prompt(d[1], curV); if (v != null && v !== '' && !isNaN(+v)) setValue(p, r.vkey, +v);
+}
+
+// ---------- Gestures ----------
+function nodeDown(e, p, n) {
+  if (e.button !== 0) return; e.stopPropagation();
+  S.selected = [n.key]; ui.selWire = -1;
+  if (p.factory) { render(); return; }
+  const start = [e.clientX, e.clientY], at = [n.x, n.y]; let moved = false;
+  const mm = (ev) => { moved = true; const dx = (ev.clientX - start[0]) / S.view.z, dy = (ev.clientY - start[1]) / S.view.z; p.pos[n.key] = [at[0] + dx, at[1] + dy]; renderStage(); };
+  const mu = (ev) => {
+    removeEventListener('mousemove', mm); removeEventListener('mouseup', mu);
+    // A layer dropped on a chain wire moves there in the pipe order (as a
+    // Mesh Stack step does, S5).
+    if (moved && n.kind === 'layer') { const w = wireUnder(ev, n.key); if (w != null) { delete p.pos[n.key]; moveLayer(p, n.slot, w); } }
+    if (moved) say('graph.move', 'Moved. Only the chain sets the pipe order: drop a layer on a chain wire to move it there.');
+    render();
+  };
+  addEventListener('mousemove', mm); addEventListener('mouseup', mu); render();
+}
+function wireUnder(ev, self) {
+  const c = $('stage').getBoundingClientRect(), x = (ev.clientX - c.left - S.view.x) / S.view.z, y = (ev.clientY - c.top - S.view.y) / S.view.z;
+  const g = ui.g; let best = null, bd = 18;
+  g.wires.forEach((w) => {
+    if (w.chain == null || w.from[0] === self || w.to[0] === self) return;
+    const a = portPos(g.nodes.find((n) => n.key === w.from[0]), 'tool', 'out'), b = portPos(g.nodes.find((n) => n.key === w.to[0]), 'tool', 'in');
+    for (let t = 0; t <= 1; t += 0.05) { const px = a[0] + (b[0] - a[0]) * t, py = a[1] + (b[1] - a[1]) * t; const dd = Math.hypot(px - x, py - y); if (dd < bd) { bd = dd; best = w.chain; } }
+  });
+  return best;
+}
+// Dragging a wire from a port: the chain stays straight and typed (NG-293).
+function portDown(e, p, n, port, side) {
+  e.stopPropagation(); if (p.factory) { say('', LOCKED, true); renderStatus(); return; }
+  const up = (ev) => {
+    removeEventListener('mouseup', up);
+    const t = document.elementFromPoint(ev.clientX, ev.clientY), dot = t && t.closest('.dot');
+    if (!dot) { say('graph.connect', side === 'out' && port === 'tool' ? 'A preset is a straight chain: its tool output already feeds the next layer (NG-293). Right-click a chain wire to add a layer into it.' : 'Let go on a port to wire it.', side === 'out'); renderStatus(); return; }
+    const other = dot.parentElement, otherIn = dot.classList.contains('in');
+    if (otherIn === (side === 'in')) { say('graph.connect', 'Wire an output to an input.', true); renderStatus(); return; }
+    const otherType = [...dot.classList].includes('in') ? null : null;
+    say('graph.connect', port === 'falloff' ? 'A falloff layer reads only its own falloff node (one falloff per preset).' : 'Refused: a preset is a straight chain, Tool → layers → Preset, so a layer can’t feed two or take two (NG-293). Drop a layer on a chain wire to reorder it.', true);
+    renderStatus();
+    void other; void otherType;
+  };
+  addEventListener('mouseup', up);
+}
+
+// ---------- Add menu: right-click empty space (end of the chain) or a chain wire (into it) ----------
+function openMenu(e, chainIndex) { const c = $('stage').getBoundingClientRect(); ui.menu = { x: e.clientX - c.left, y: e.clientY - c.top, at: chainIndex }; renderStage(); }
+function menuEl(p) {
+  const free = SLOT_ORDER.filter((s) => !p.layers.some((l) => l.slot === s));
+  const m = h('div', { cls: 'menu', style: 'left:' + ui.menu.x + 'px;top:' + ui.menu.y + 'px', onmousedown: (e) => e.stopPropagation() });
+  m.append(h('div', { cls: 'grp' }, ui.menu.at == null ? 'Add a layer (end of the chain)' : 'Add a layer into this wire'));
+  if (!free.length) m.append(h('div', { cls: 'hint' }, 'Every slot is used: a preset has one layer per slot.'));
+  for (const s of free) m.append(h('div', { cls: 'ent', onclick: () => { const at = ui.menu.at; ui.menu = null; addLayer(p, s, at); render(); } }, SLOTS[s].label));
+  return m;
+}
+
+// ---------- The form (5.1), the same record ----------
+function renderForm() {
+  const box = $('form'); box.innerHTML = '';
+  const p = cur(); if (!p) return;
+  const ro = p.factory;
+  box.append(h('div', { cls: 'fh' }, h('b', {}, p.label), h('span', { cls: 'tbx', onclick: () => duplicate(p) }, 'Duplicate'), h('span', { cls: 'tbx' + (ro ? ' off' : ''), title: ro ? 'Factory presets can’t be deleted' : '', onclick: () => { if (!ro) del(p); } }, 'Delete'), h('span', { cls: 'tbx', onclick: () => { ui.run = !ui.run; render(); } }, 'Start')));
+  if (ro) box.append(h('div', { cls: 'lock' }, LOCKED));
+  const sec = (t) => box.append(h('div', { cls: 'sec' }, t));
+  const field = (label, value, onclick, vkey) => {
+    const on = vkey && p.exposed.includes(vkey);
+    box.append(h('div', { cls: 'frow' + (ro ? ' off' : '') }, vkey ? h('span', { cls: 'xp' + (on ? ' on' : ''), title: 'Exposed (NG-292)', onclick: () => { if (!ro) { toggleExposed(p, vkey); render(); } } }, '◉') : h('span', { cls: 'xp0' }), h('span', { cls: 'fl' }, label), h('span', { cls: 'fv', onclick: () => { if (!ro && onclick) { onclick(); render(); } } }, value)));
+  };
+  sec('Preset'); field('Label', p.label); field('ID', p.id); field('Group', p.group);
+  sec('Layers (pipe order)');
+  p.layers.forEach((l, i) => {
+    box.append(h('div', { cls: 'lh' + (ro ? ' off' : '') }, h('span', {}, (i + 1) + '. ' + SLOTS[l.slot].label),
+      h('span', { cls: 'mv', onclick: () => { if (!ro && i > 0) { moveLayer(p, l.slot, i - 1); render(); } } }, '↑'),
+      h('span', { cls: 'mv', onclick: () => { if (!ro && i < p.layers.length - 1) { moveLayer(p, l.slot, i + 2); render(); } } }, '↓'),
+      h('span', { cls: 'mv', onclick: () => { if (!ro) { removeLayer(p, l.slot); render(); } } }, '✕')));
+    const defs = l.slot === 'falloff' ? FALLOFF_VALUES : SLOTS[l.slot].values;
+    for (const d of defs) field(d[1], fmt(d, l.v[d[0]]), () => cycleValue(p, { def: d, vkey: l.slot + '.' + d[0] }), l.slot + '.' + d[0]);
+  });
+  const free = SLOT_ORDER.filter((s) => !p.layers.some((l) => l.slot === s));
+  if (free.length && !ro) { const sel = h('select', {}, h('option', { value: '' }, 'Add layer…'), ...free.map((s) => h('option', { value: s }, SLOTS[s].label))); sel.addEventListener('change', () => { if (sel.value) { addLayer(p, sel.value, null); render(); } }); box.append(h('div', { cls: 'frow' }, sel)); }
+  sec('Tool'); field('Tool', p.tool);
+  for (const d of TOOLS[p.tool] || []) field(d[1], fmt(d, p.toolValues[d[0]]), () => cycleValue(p, { def: d, vkey: 'tool.' + d[0] }), 'tool.' + d[0]);
+  if (ui.run) {
+    box.append(h('div', { cls: 'sec' }, 'When it runs: the preset’s panel'));
+    const ex = p.exposed; if (!ex.length) box.append(h('div', { cls: 'lock' }, 'Nothing exposed: the tool runs with the preset’s values only.'));
+    for (const k of ex) box.append(h('div', { cls: 'frow run' }, h('span', { cls: 'xp0' }), h('span', { cls: 'fl' }, labelOf(p, k)), h('span', { cls: 'fv' }, valueText(p, k))));
+  }
+}
+function valueText(p, k) { const [a, b] = k.split('.'); const defs = a === 'tool' ? TOOLS[p.tool] : a === 'falloff' ? FALLOFF_VALUES : SLOTS[a].values; const d = defs.find((x) => x[0] === b); const v = a === 'tool' ? p.toolValues[b] : p.layers.find((l) => l.slot === a).v[b]; return fmt(d, v); }
+function duplicate(p) {
+  begin(); const c = JSON.parse(JSON.stringify(p)); c.id = p.id + '.copy'; while (S.presets.some((x) => x.id === c.id)) c.id += '2';
+  c.label = p.label + ' Copy'; c.factory = false; S.presets.push(c); showPreset(c.id);
+  say('operandi.toolPreset.duplicate id:' + p.id, p.label + ' copied as ' + c.label + ', editable, opened in the preset tab. One undo step.'); render();
+}
+function del(p) { begin(); S.presets = S.presets.filter((x) => x !== p); S.tabs = S.tabs.filter((t) => t.preset !== p.id); S.active = 'rig'; S.picked = null; say('operandi.toolPreset.delete id:' + p.id, p.label + ' deleted; its tab closed. One undo step.'); render(); }
+
+function renderStatus() { const st = $('status'); st.innerHTML = ''; st.append(h('span', {}, ui.cmd), h('span', { cls: ui.err ? 'err' : 'msg' }, ui.msg)); }
+
+// ---------- Keys ----------
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault(); const from = e.shiftKey ? redo : undo, to = e.shiftKey ? undo : redo;
+    if (!from.length) return; to.push(snap()); const s = JSON.parse(from.pop()); S.presets = s.presets; S.picked = s.picked;
+    S.tabs = S.tabs.filter((t) => !t.preset || S.presets.some((p) => p.id === t.preset)); if (!S.tabs.some((t) => t.id === S.active)) S.active = 'rig';
+    say(e.shiftKey ? 'app.redo' : 'app.undo', 'The preset is back as it was; the file is written again.'); render(); return;
+  }
+  const p = tabPreset(); if (!p) return;
+  if ((e.key === 'Delete' || e.key === 'Backspace') && S.selected.length) {
+    const n = ui.g.nodes.find((x) => x.key === S.selected[0]);
+    if (p.factory) say('', LOCKED, true);
+    else if (n && n.kind === 'layer') removeLayer(p, n.slot);
+    else say('graph.delete', 'The Tool and Preset nodes are the chain’s two ends: they stay (NG-290).', true);
+    S.selected = []; render();
+  }
+  if (e.key === 'Tab') { e.preventDefault(); if (p.factory) { say('', LOCKED, true); renderStatus(); return; } const c = $('stage').getBoundingClientRect(); ui.menu = { x: c.width / 2 - 100, y: 80, at: ui.selWire >= 0 ? ui.g.wires[ui.selWire].chain : null }; renderStage(); }
+});
+showPreset(S.picked); say('', 'My Flare is a user preset: edit it on the graph or in the form. Pick a factory preset to see it read only.');
+render();
+</script></body></html>

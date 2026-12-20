@@ -1,6 +1,6 @@
 # Node graphs: domains
 
-**Draft 8, 2026-12-21** (the step badge and the small orange ▸ mark of the card look, NG-460, NG-465; a stack unfolds on the rig as an open group keeping its ports, NG-465; Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
+**Draft 9, 2026-12-20** (tool presets on the graph from the 5.2 mockup: a canvas beside the form, preset tabs, the chain's layout and edits, read-only factory presets, every edit an undo step, NG-294..299; the step badge and the small orange ▸ mark of the card look, NG-460, NG-465; a stack unfolds on the rig as an open group keeping its ports, NG-465; Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
 04 say what every node graph shares. This page says what each **domain**
 adds on top: its levels, node kinds, types, what a wire is in its data,
 when it evaluates, and what it refuses. Rules continue the numbering,
@@ -355,7 +355,7 @@ planned with the same format. The graph builds one recipe.
 | **A wire in data** | The order of the recipe's layers, and the tool's values. |
 | **Evaluates** | Never on its own: the preset runs when it's started, and the mesh changes when the user uses the tool in the 3D view. On edit, the domain only checks the recipe. |
 | **Failure** | A recipe that can't run (unknown tool, two layers in one slot) shows the reason on the Preset node; its button is greyed. |
-| **Other views** | A form (the preset editor), the preset's button. A **form first**: the canvas comes once falloffs are shared between presets (NG-294). |
+| **Other views** | The form (the 5.1 preset editor) beside the canvas, both showing the same record (NG-294); the preset's button. |
 | **Links** | Starting the preset from the graph's toolbar, to try it. |
 
 - **NG-289** **Ports.** Layer and tool values are channel ports on
@@ -368,17 +368,74 @@ planned with the same format. The graph builds one recipe.
 - **NG-291** **Falloff layers take a falloff.** A falloff layer node has
   a `falloff` input, so the same falloff nodes as the Mesh domain
   (NG-252) set its shape.
-- **NG-292** **Exposed values** (*provisional*). Any tool or layer value
-  can be marked **exposed**: it then shows on the preset's own panel when
-  the preset runs; the others are fixed by the recipe.
-- **NG-294** **Form first** (Sylvain, 2026-12-13, Q24). Tool presets are edited
-  in a **form** (the ordered layers, then the tool and its values)
-  before they get a canvas. The canvas is added once falloffs are shared
-  between presets and wiring them helps; the rules on this page describe
-  that canvas, and the form shows the same recipe (NG-251).
+- **NG-292** **Exposed values** (Sylvain, 2026-12-20, 5.2 mockup). Any
+  tool or layer value can be marked **exposed**: it then shows on the
+  preset's own panel when the preset runs; the others are fixed by the
+  recipe. Each value row, on a node and in the form, starts with an
+  **expose toggle** (◉, orange when exposed); clicking it is one undo
+  step. The Preset node lists the exposed values, and the form's
+  **Start** shows the panel the preset will open, with only those values.
+  Removing a layer drops its exposed values.
+- **NG-294** **Form and canvas, one record** (Sylvain, 2026-12-20, 5.2
+  mockup; the form came first, Q24). The **form** (5.1: the preset's
+  fields, its layers in pipe order with ↑ ↓ ✕ and Add layer…, then the
+  tool and its values) and the **canvas** are two views of one preset
+  record (NG-251): an edit in one shows in the other at once. Both sit
+  in the Tool Presets panel: the list of presets, the graph, the form.
 - **NG-293** **No branches.** A recipe is a straight chain, so the level
-  refuses branches (NG-251). Since a form can show the whole recipe, the
-  graph comes after the form for this domain (NG-294).
+  refuses branches (NG-251). The chain's wires are made by the recipe,
+  never drawn by hand: a wire dragged from a port is refused with the
+  reason "a preset is a straight chain, Tool → layers → Preset, so a
+  layer can't feed two or take two"; the order changes by moving a layer
+  (NG-297).
+- **NG-295** **A preset opens in a tab** (Sylvain, 2026-12-20). Picking a
+  preset in the Tool Presets list shows it the way a Mesh Stack shows
+  (NG-451): in the **unpinned preset tab**, opened if there is none; a
+  pinned tab keeps its preset, so another pick opens a new unpinned tab;
+  a preset that already has a tab brings that tab forward, so one preset
+  is never in two tabs. The breadcrumb reads `Tool Presets › <label>`,
+  with "read only" on a factory preset.
+- **NG-296** **Layout of the chain** (Sylvain, 2026-12-20). The canvas
+  lays the chain out from the recipe, in the page's flow (NG-44): the
+  tool node, then one node per layer in pipe order (its header names
+  the slot and its place, "layer 2"), then the Preset node. A falloff
+  layer's falloff node sits beside it, wired into its `falloff` input
+  (NG-291); it belongs to that layer (one per layer) and goes with it.
+  Nodes can be moved freely; a move changes the layout, never the
+  order. Adding, removing or moving a layer lays the chain out again.
+  A user preset saves its layout with the preset; a factory preset's
+  layout is kept per user (NG-83a).
+- **NG-297** **Changing the chain** (Sylvain, 2026-12-20), each one undo
+  step and the same edit as the form's:
+  - **Move**: drop a layer node on a chain wire; it moves there in the
+    pipe order, as a Mesh Stack step does (NG-461). The form's ↑ ↓ do
+    the same.
+  - **Add**: right-click empty space for an Add menu of the slots the
+    recipe doesn't use yet; the layer goes at the end of the chain, just
+    before the Preset node. Right-click a chain wire, or press Tab with
+    a chain wire selected, to put it into that wire. When every slot is
+    used the menu says so. The form's Add layer… is the same.
+  - **Remove**: Delete removes the selected layer (its falloff node
+    too); its slot goes back to the user (NG-290). The tool node and the
+    Preset node are the chain's two ends and can't be deleted; Delete on
+    one says so.
+  - **Values**: a value row is edited in place on its node as on other
+    levels (a choice, an on/off, a number), or in the form.
+- **NG-298** **Factory presets are read only** (Sylvain, 2026-12-20;
+  NG-83). A factory preset's level shows the banner "Factory presets are
+  read only: Duplicate it to make your own" with a **Duplicate** button.
+  Its nodes can be selected and looked at; every edit (a value, a
+  toggle, a move, the Add menu, Delete, a wire) is refused with that
+  sentence, and the form is greyed with Delete off. Duplicate makes an
+  editable user preset ("<label> Copy") and shows it in the preset tab.
+- **NG-299** **Every edit is an undo step** (Sylvain, 2026-12-20, 5.2).
+  Each change to a user preset, from the canvas or from the form, and
+  Duplicate and Delete, is one app undo step: it runs
+  `operandi.toolPreset.save` (or `duplicate` / `delete`) and writes
+  `tool-presets.toml` in the data folder. ⌘Z / ⇧⌘Z bring the preset back
+  and write the file again; a tab whose preset is gone closes. Closing
+  and reopening the app shows the preset as last saved. This includes
+  the form's edits, which weren't undoable before 5.2.
 
 ## 6. Between Mesh and Tool: one set of steps
 
@@ -410,7 +467,7 @@ give the same result from the same values.
   (NG-251). A group's members must form one unbroken stretch of the chain.
 - **NG-313** **Tool**: a group of layers on the chain, shown as a folder
   in the preset form; *provisional*, little use until recipes grow
-  (NG-294).
+  (a preset has at most one layer per slot).
 
 ## 7. The four side by side
 
