@@ -86,6 +86,52 @@ fn move_and_sew_respects_the_picked_uv_edge_side() {
 }
 
 #[test]
+fn uv_tear_off_313_move_respects_picked_seam() {
+    let rect = Rect::from_min_size(Pos2::ZERO, vec2(400., 400.));
+    let uv = UvView::default();
+    for (joined, picked, moved_corners) in [
+        (false, 0.4, vec![(0, 1), (0, 2)]),
+        (false, 0.5, vec![(1, 0), (1, 3)]),
+        (true, 0.4, vec![(0, 1), (0, 2), (1, 0), (1, 3)]),
+    ] {
+        let mut app = strip(joined);
+        app.run(Command::Mode(Mode::Edge));
+        app.uv_view_click(
+            rect,
+            &uv,
+            uv.to_screen(rect, DVec2::new(picked, 0.2)),
+            egui::Modifiers::NONE,
+        );
+        assert_eq!(app.editor.scene.selection.edges.as_slice(), &[(1, 4)]);
+        let before = app.editor.scene.active().unwrap().mesh.uv_maps[MAP].clone();
+        app.editor.dispatch(Command::Activate(Tool::Move)).unwrap();
+        app.editor
+            .dispatch(Command::UvToolSpace(Some(None)))
+            .unwrap();
+        let mut params = app.editor.session.live.as_ref().unwrap().params.clone();
+        params.delta.x = 0.25;
+        app.editor.dispatch(Command::Preview(params)).unwrap();
+        let after = &app.editor.scene.active().unwrap().mesh.uv_maps[MAP];
+        for (f, row) in before.iter().enumerate() {
+            for (c, original) in row.iter().enumerate() {
+                let delta = if moved_corners.contains(&(f, c)) {
+                    0.25
+                } else {
+                    0.
+                };
+                assert!(
+                    (after[f][c].unwrap() - original.unwrap() - DVec2::new(delta, 0.)).length()
+                        < 1e-9,
+                    "joined={joined}, picked={picked}, face={f}, corner={c}"
+                );
+            }
+        }
+        app.editor.dispatch(Command::Cancel).unwrap();
+        assert_eq!(app.editor.scene.active().unwrap().mesh.uv_maps[MAP], before);
+    }
+}
+
+#[test]
 fn uv_seam_partners_follow_the_picked_edge_and_point_copy() {
     let rect = Rect::from_min_size(Pos2::ZERO, vec2(400., 400.));
     let uv = UvView::default();

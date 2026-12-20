@@ -1270,16 +1270,17 @@ fn uv_tear_off_312_modifier_expires_after_drag_and_cancel_restores() {
 }
 
 #[test]
-fn uv_tear_off_313_component_picks_carry_their_whole_polygon() {
+fn uv_tear_off_313_component_picks_move_only_the_selected_uvs() {
     let ctx = Context::default();
     let mut a = uv_app(&ctx);
     uv_tear_off_strip(&mut a);
     let original = uvs(&a);
-    a.run(Command::UvTearOff(true));
-    for (mode, hit) in [
-        (Mode::Vertex, operandi_core::Component::Vertex(0)),
-        (Mode::Edge, operandi_core::Component::Edge(0, 3)),
+    for (mode, hit, corners) in [
+        (Mode::Vertex, operandi_core::Component::Vertex(0), vec![0]),
+        (Mode::Edge, operandi_core::Component::Edge(0, 3), vec![0, 3]),
     ] {
+        a.run(Command::Mode(Mode::Polygon));
+        a.run(Command::UvTearOff(true));
         a.run(Command::Mode(mode));
         uv_tear_off_pick(&mut a, hit);
         a.run(Command::Activate(Tool::Move));
@@ -1288,13 +1289,18 @@ fn uv_tear_off_313_component_picks_carry_their_whole_polygon() {
         params.delta.x = 0.25;
         a.run(Command::Preview(params));
         let moved = uvs(&a);
-        for (&after, &before) in moved[0].iter().zip(&original[0]) {
+        for (c, (&after, &before)) in moved[0].iter().zip(&original[0]).enumerate() {
+            let delta = if corners.contains(&c) { 0.25 } else { 0. };
             assert!(
-                (after - before - DVec2::new(0.25, 0.)).length() < 1e-9,
-                "{mode:?}"
+                (after - before - DVec2::new(delta, 0.)).length() < 1e-9,
+                "{mode:?}, corner {c}"
             );
         }
         assert_eq!(moved[1], original[1]);
+        assert!(!a.editor.uv_tear_off);
+        assert!(!a.run_ok(Command::UvTearOff(true)));
+        assert!(!a.editor.uv_tear_off);
+        assert_eq!(uvs(&a), moved);
         a.run(Command::Cancel);
         assert_eq!(uvs(&a), original);
     }

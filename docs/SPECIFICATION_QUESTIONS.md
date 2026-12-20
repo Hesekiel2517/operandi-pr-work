@@ -11384,7 +11384,7 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **UVP-Q03** Ctrl on one copy of a point selected whole leaves it whole. *Provisional.*
 - **UVP-09** A pick takes every copy of the point drawn on the same spot. *Provisional.*
 - **UVP-I1** A selection change that doesn't work by copy (Select All, Grow, mode change, mesh edits) turns copy picks into whole points; 3D clicks keep the other points' copy picks. Copy picks are not saved. *Provisional.*
-- **UVP-I2** Not built yet: UVP-12 (UV edge pick on one side of a seam) and the UV island/Set Value commands that read the selection outside the proxy (`uv_edit::plan`, allowlisted, needs a split first); they still treat a copy-picked point as whole. Follow-up.
+- **UVP-I2** UVP-12 (UV edge pick on one side of a seam) now works in the UV transform proxy (#1767). Still to build: the UV island/Set Value commands that read the selection outside the proxy (`uv_edit::plan`, allowlisted, needs a split first); they still treat a copy-picked point as whole. Follow-up.
 
 - **UVT-310, Stretch.** With a mapped mesh in a UV view, activate Stretch.
   Which existing tool or preset does this name refer to? Scale's U/V
