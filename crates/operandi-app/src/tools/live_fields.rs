@@ -2346,6 +2346,8 @@ fn twist_bevel_form(p: &Parameters, f: &mut Form) {
             |p| p.twist_bevel.bend_direction,
             |p, v| tb(p, |o| o.bend_direction = v),
         )
+        // #1823: with no Bend there is no curl to turn.
+        .enabled_if(o.bend != 0., "Bend Direction turns the curl; set a Bend first")
         .tip("Which way the tube curls, as an angle around the normal"),
     )
     // Three opt-ins from the TwistBevel notes (2026-11-25), off by default;

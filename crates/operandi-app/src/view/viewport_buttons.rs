@@ -753,6 +753,7 @@ mod corners;
 #[path = "viewport_buttons/glyphs.rs"]
 mod glyphs;
 use glyphs::*;
+pub(crate) use glyphs::{Glyph, paint_glyph};
 
 #[cfg(test)]
 #[path = "viewport_buttons/tests.rs"]

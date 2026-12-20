@@ -27,20 +27,16 @@ use theme::workspace as palette;
 
 /// An item picker: "(none)" plus `list` (id, name); a missing id shows
 /// "(missing)".
+/// "(mixed)" while several selected layers disagree (MLE-04).
 fn item_combo(ui: &mut Ui, salt: &str, slot: &mut Option<u64>, list: &[(u64, String)]) {
     let shown = slot.map_or("(none)".to_owned(), |id| {
         list.iter()
             .find(|(i, _)| *i == id)
             .map_or("(missing)".to_owned(), |(_, n)| n.clone())
     });
-    ComboBox::from_id_salt(salt)
-        .selected_text(shown)
-        .show_ui(ui, |ui| {
-            ui.selectable_value(slot, None, "(none)");
-            for (id, name) in list {
-                ui.selectable_value(slot, Some(*id), name);
-            }
-        });
+    let choices = std::iter::once((None, "(none)"))
+        .chain(list.iter().map(|(id, name)| (Some(*id), name.as_str())));
+    properties::mixed_pick(ui, salt, shown, slot, choices);
 }
 
 const BLEND: f32 = 34.;
@@ -438,6 +434,11 @@ mod image_colorspace_row;
 mod menus;
 #[cfg(test)]
 pub(crate) use menus::effect_cell_text;
+
+mod channel_rows;
+mod gang;
+mod locator_rows;
+mod multi_layer;
 
 #[path = "shading_panel/layer_rows.rs"]
 mod layer_rows;
