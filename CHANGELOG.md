@@ -5,6 +5,21 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Liquid pushes the Dynamic bodies it touches (Push Bodies, on for new
+  liquids): wood floats as deep as its density says, a stone sinks
+  slower than it falls, a wave carries a box along and what lies on the
+  floor comes up when it is lighter than the water. Scenes saved before
+  keep it off.
+- Liquid stays in a tank built of Collider bodies: it no longer drains
+  along the seam where a wall stands on the floor or slips through a
+  thin wall, and a body settling on the floor no longer blows the water
+  apart.
+- Smoke, fire and liquid simulate faster: a frame takes at most Max
+  Substeps steps (4 for new ones) at a CFL Number of 4, where fast
+  smoke and liquid took 6 to 8. A capped dam break runs more than twice
+  as fast, fire about 1.5 times. Scenes saved before keep their steps
+  and their look. Liquid also spreads its particles onto the grid on
+  all cores, and smoke its forces.
 - A physics body's and a Particle Emitter's settings are channels, like the
   solver's and a force's: key them, set them with `item.channel`, or wire
   them on the item's Schematic node (mass, friction, bounce, start
