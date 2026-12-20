@@ -483,7 +483,12 @@ fn ng280_a_dragged_step_follows_the_pointer_until_let_go() {
     assert!(b.movable, "steps move");
     let base = model.boxes.iter().find(|b| b.id.0 == "base").unwrap();
     assert!(base.movable, "the Base Mesh moves too (NG-459)");
-    assert!(b.title.starts_with("1 · "), "{}", b.title);
+    // Its place is on its corner badge, not in its title (mockup `.ord`).
+    assert_eq!(
+        b.look.badge,
+        Some(crate::node_canvas::model::Badge::Number(1))
+    );
+    assert!(!b.title.starts_with("1 · "), "{}", b.title);
 }
 
 #[test]
@@ -569,4 +574,42 @@ fn ng462_the_mesh_stack_list_shows_unplugged_steps_below_base_mesh() {
         "{}",
         app.status
     );
+}
+
+#[test]
+fn each_role_has_its_card_stripe_and_steps_their_order_badge() {
+    use super::schematic_look as look;
+    use super::stack_canvas::{badge, role_look};
+    use crate::node_canvas::model::Badge;
+    let node = |role: &'static str| operandi_core::stack_level::StackNode {
+        key: role.into(),
+        label: role.into(),
+        role,
+        kind: None,
+        locked: false,
+        enabled: true,
+        unplugged: false,
+        broken: None,
+        notes: vec![],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    let white = eframe::egui::Color32::WHITE;
+    // Mockup `.node.step`, `.selnode`, `.falloff`, `.link`, `.locked`.
+    for (role, stripe) in [
+        ("step", look::STEP_STRIPE),
+        ("selection", look::SELECTION_STRIPE),
+        ("falloff", look::FALLOFF_STRIPE),
+        ("item", look::LINK_STRIPE),
+    ] {
+        let l = role_look(&node(role), white);
+        assert_eq!((l.strip, l.header), (Some(stripe), Some(look::NODE_HEADER)));
+    }
+    for role in ["base", "result"] {
+        let l = role_look(&node(role), white);
+        assert_eq!((l.strip, l.header), (None, Some(look::LOCKED_HEADER)));
+    }
+    assert_eq!(badge(&node("step"), Some(0)), Some(Badge::Number(1)));
+    assert_eq!(badge(&node("step"), None), Some(Badge::Dash));
+    assert_eq!(badge(&node("base"), None), None);
 }

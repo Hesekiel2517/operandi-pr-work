@@ -176,8 +176,43 @@ pub(crate) struct BoxLook {
     /// A pin on the header: Arrange leaves the node where it is (NG-212e).
     pub pinned: bool,
     /// A thin strip along the header's top in the node family's colour
-    /// (NG-92); `None` draws none.
+    /// (NG-92); `None` draws none. With the card look
+    /// (`PaintStyle::card`) it is a stripe down the header's left end.
     pub strip: Option<Color32>,
+    /// A round count pill on the box's top-right corner (a Mesh Stack
+    /// step's place in the chain, NG-460); `None` draws none. Card look
+    /// only.
+    pub badge: Option<Badge>,
+    /// A mark drawn in the card's mark colour before the icon in a frame's title chip
+    /// (an unfolded stack's ▾ fold mark, NG-465). Card look only.
+    pub lead: Option<char>,
+    /// Room kept free at the header's right end, in page units, for a
+    /// mark the level draws there (a folded stack's `▸ 3 steps`): the
+    /// title is cut with "…" before it. Card look only.
+    pub end_room: f32,
+    /// A frame whose content is being edited in place (NG-465): with the
+    /// card look a faint accent tint over it, and while it isn't selected
+    /// its border in the accent at a lower strength (mockup `.frame.on`).
+    pub editing: bool,
+}
+
+/// What a box's corner pill reads (NG-460).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Badge {
+    /// A place, counted from 1.
+    Number(u32),
+    /// No place: a step off the chain (NG-462).
+    Dash,
+}
+
+impl Badge {
+    /// The pill's text.
+    pub(crate) fn text(self) -> String {
+        match self {
+            Badge::Number(n) => n.to_string(),
+            Badge::Dash => "–".to_owned(),
+        }
+    }
 }
 
 /// The icon of what a box stands for, drawn before its title at the

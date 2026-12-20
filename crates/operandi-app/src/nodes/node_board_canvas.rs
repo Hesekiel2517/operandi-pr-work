@@ -361,6 +361,7 @@ fn board_box(board: &Board, b: &NodeBox, at: Pos2, selected: bool) -> CanvasBox 
             // The board draws its own padlock (`paint_extras`).
             locked: false,
             pinned: false,
+            ..BoxLook::default()
         },
         selected,
         movable: true,

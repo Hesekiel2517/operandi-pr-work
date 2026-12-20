@@ -296,6 +296,31 @@ pub(crate) struct PaintStyle {
     pub pill_border: Color32,
     /// The text on those pills.
     pub pill_text: Color32,
+    /// The card look (NG-90, Sylvain 2026-12-21); `None` keeps the plain
+    /// look (the material board and the Node Material graph).
+    pub card: Option<CardLook>,
+}
+
+/// The node graph mockup's card look (`mesh-stack-mockup.html`; Sylvain,
+/// 2026-12-21, "mockup style"): nodes as cards with a soft shadow, a
+/// header band with the family stripe down its left end and the title
+/// after the icon; frames with a dashed border and their title in a chip
+/// at the top-left; an optional dot grid. The sizes are the mockup's and
+/// live in `paint_card.rs`; the colours here come from the level.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CardLook {
+    /// The nodes' soft drop shadow.
+    pub shadow: Color32,
+    /// The page's dot grid colour; `None` draws none.
+    pub grid: Option<Color32>,
+    /// A frame's title chip.
+    pub chip: Color32,
+    /// A frame's port banks, and the line along their inner side.
+    pub bank_fill: Color32,
+    pub bank_line: Color32,
+    /// The count badge's pill and a frame's lead mark (`BoxLook::badge`,
+    /// `BoxLook::lead`): marks, not the selection, so not the accent.
+    pub mark: Color32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -405,6 +430,7 @@ const PAINT: PaintStyle = PaintStyle {
     pill_fill: Color32::from_gray(24),
     pill_border: Color32::from_gray(90),
     pill_text: Color32::from_gray(214),
+    card: None,
 };
 
 impl Default for CanvasStyle {

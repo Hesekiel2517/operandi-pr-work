@@ -56,6 +56,7 @@ pub(crate) mod schematic_item_drop;
 pub(crate) mod schematic_item_drop_tests;
 #[cfg(test)]
 pub(crate) mod schematic_kit_wire_tests;
+pub(crate) mod schematic_look;
 #[cfg(test)]
 pub(crate) mod schematic_lost_drag_tests;
 pub(crate) mod schematic_menu_list;

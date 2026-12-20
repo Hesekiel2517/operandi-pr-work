@@ -69,6 +69,14 @@ editor uses yet, which fails the build once it is no longer needed.
   the "+" buttons' pills, the remove ✕ marks and the raised (expanded)
   box's shadow; `port_looks.rs` gives each port type a
   colour and dot shape (placeholder colours, NG-110).
+- `paint_card.rs` (NG-90b, Sylvain 2026-12-21): the node graph mockup's
+  card look, opt-in through `PaintStyle::card` (`CardLook`): node cards
+  with a shadow, the family stripe down the header's left end and a
+  left-aligned title cut before `BoxLook::end_room`; frames with a dashed
+  border and a title chip led by `BoxLook::lead`; the step badge
+  (`BoxLook::badge`); the dot grid. Only the rig Schematic and the Mesh
+  Stack level turn it on (`rigging/schematic_look.rs` has their colours);
+  the board and the Node Material graph keep the plain look.
 
 ## Gotchas
 

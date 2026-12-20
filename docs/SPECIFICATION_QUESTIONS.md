@@ -12449,3 +12449,29 @@ Readings taken where the measured spec leaves room; each needs an answer from th
 - **NGF-Q5 (open):** a nodegraph port's instances and notes keep their
   places when the flow switches (only nodes are arranged).
 
+
+## Node graph card look (NG-90b; Sylvain, 2026-12-21, branch ng-mock-look)
+
+- **NGL-Q1 (open, for Jason):** the rig Schematic, the Mesh Stack level and
+  their frames now draw in the node graph mockup's look (page 03, NG-90b):
+  grey cards with a left family stripe and a shadow, dashed frames with a
+  title chip, a dot grid, fixed mockup colours instead of the theme's. This
+  departs from the UI Bible's current node look (and from the theme tokens
+  NG-92 asks for), so it needs Jason's OK. The material board and the Node
+  Material graph keep the old look (`PaintStyle::card` off).
+- **NGL-Q2 (open, for Jason):** the step stripe, the step order badge and the
+  ▸ / ▾ unfold marks are the mockup's orange `#f2a33a`, which departs from
+  NG-101 / UIC-01 (orange means selection only). The selection itself keeps
+  the app's accent.
+- **NGL-Q3 (provisional):** the rig's header stays 22 units (core
+  `Metrics::head_h`), not the mockup's 24, so Arrange and the saved layouts
+  don't move; the Mesh Stack level already uses 24.
+- **NGL-Q4 (provisional):** a folded mesh node with a stack is widened on the
+  page (left-to-right flow only) to hold its icon, name and ▸ mark; Arrange
+  still spaces nodes by their usual width, so a very long name can bring it
+  close to its neighbour.
+- **NGL-Q5 (provisional):** the frame being edited in place takes a faint
+  accent tint; its fainter accent border shows only while its item isn't
+  selected (selecting a step selects the item, so it usually is). It no
+  longer counts as selected just for being edited: dragging it moves the
+  selection with it only when its item is selected.

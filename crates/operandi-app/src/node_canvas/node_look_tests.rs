@@ -20,10 +20,10 @@ use eframe::egui::{
     self, CentralPanel, Color32, Context, Frame, Pos2, Rect, TextureId, pos2, vec2,
 };
 
-const PANEL: Rect = Rect::from_min_max(Pos2::ZERO, pos2(800., 600.));
+pub(super) const PANEL: Rect = Rect::from_min_max(Pos2::ZERO, pos2(800., 600.));
 /// The black the rig gives its pills (NG-94, NG-115).
 const BLACK: Color32 = Color32::BLACK;
-const ICON: TextureId = TextureId::User(77);
+pub(super) const ICON: TextureId = TextureId::User(77);
 
 /// The style the rig paints with, as far as these tests care: a port fan,
 /// black pills, and the flow `o`.
@@ -37,7 +37,7 @@ fn style(o: Orientation) -> CanvasStyle {
     s
 }
 
-fn view(zoom: f32) -> super::view::Transform {
+pub(super) fn view(zoom: f32) -> super::view::Transform {
     CanvasView {
         zoom,
         ..CanvasView::default()
@@ -46,7 +46,12 @@ fn view(zoom: f32) -> super::view::Transform {
 }
 
 /// `model` drawn with `fan` up at `zoom`: the shapes in paint order.
-fn painted(model: &CanvasModel, style: &CanvasStyle, fan: &Fan, zoom: f32) -> Vec<Shape> {
+pub(super) fn painted(
+    model: &CanvasModel,
+    style: &CanvasStyle,
+    fan: &Fan,
+    zoom: f32,
+) -> Vec<Shape> {
     let ctx = Context::default();
     let raw = egui::RawInput {
         screen_rect: Some(PANEL),
@@ -82,7 +87,7 @@ fn flatten(shape: Shape, out: &mut Vec<Shape>) {
 }
 
 /// Every filled rect in `colour`, in paint order, with its index.
-fn rects_in(shapes: &[Shape], colour: Color32) -> Vec<(usize, Rect)> {
+pub(super) fn rects_in(shapes: &[Shape], colour: Color32) -> Vec<(usize, Rect)> {
     shapes
         .iter()
         .enumerate()
@@ -93,7 +98,7 @@ fn rects_in(shapes: &[Shape], colour: Color32) -> Vec<(usize, Rect)> {
         .collect()
 }
 
-fn text_at(shapes: &[Shape], text: &str) -> Option<Rect> {
+pub(super) fn text_at(shapes: &[Shape], text: &str) -> Option<Rect> {
     shapes.iter().find_map(|s| match s {
         Shape::Text(t) if t.galley.text() == text => {
             Some(Rect::from_min_size(t.pos, t.galley.size()))

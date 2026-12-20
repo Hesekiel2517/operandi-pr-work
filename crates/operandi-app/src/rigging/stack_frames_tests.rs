@@ -386,8 +386,9 @@ fn ng465_delete_in_the_frame_deletes_the_stack_step() {
         .unwrap()
         .label
         .clone();
-    // Steps are numbered in chain order (NG-460).
-    let at = text(&mut rig, &format!("1 · {step}"));
+    // The step, its place on its corner badge (NG-460, mockup `.ord`).
+    assert_eq!(texts(&mut rig, "1").len(), 2, "the badge's bold pair");
+    let at = text(&mut rig, &step);
     click(&mut rig, at);
     assert!(
         rig.s
@@ -594,4 +595,92 @@ fn ng212h_arrange_takes_an_unfolded_stack_as_one_block() {
             "{k} at {corner:?} is on the frame {frame:?}"
         );
     }
+}
+
+/// The text shape reading `t`: where it reads and its format.
+fn text_shape(shapes: &[Shape], t: &str) -> (eframe::egui::Rect, eframe::egui::TextFormat) {
+    shapes
+        .iter()
+        .find_map(|s| match s {
+            Shape::Text(x) if x.galley.text() == t => Some((
+                x.visual_bounding_rect(),
+                x.galley.job.sections[0].format.clone(),
+            )),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no \"{t}\" on the canvas"))
+}
+
+#[test]
+fn the_unfold_mark_reads_after_the_name_small_and_in_the_mark_colour() {
+    let (mut rig, id) = rig();
+    let name = rig.s.a.editor.scene.item(id).unwrap().name.clone();
+    let zoom = rig.s.a.schematic.view(rig.s.a.schematic.page.unwrap()).1;
+    let (shapes, _) = rig.frame(vec![]);
+    let (title, _) = text_shape(&shapes, &name);
+    let (mark, format) = text_shape(&shapes, "▸ 1 step");
+    // Mockup `.hd .k`: 10 px, `#f2a33a`, at the header's right, after the
+    // name, never over it (Sylvain's QA, 2026-12-21).
+    assert!(title.right() < mark.left(), "{title:?} {mark:?}");
+    assert!((title.center().y - mark.center().y).abs() < 4.);
+    assert!((format.font_id.size - 10. * zoom).abs() < 0.01);
+    assert_eq!(format.color, super::schematic_look::MARK);
+}
+
+#[test]
+fn a_cut_title_still_stops_before_the_mark_in_either_flow() {
+    use super::stack_frames::{mark_rect, mark_room};
+    use crate::node_canvas::model::{BoxLook, CanvasBox};
+    use crate::node_canvas::paint_card::{header_rect, title_span};
+    for (w, display) in [(120., Display::Compact), (170., Display::Expanded)] {
+        let b = CanvasBox {
+            rect: [0., 0., w, 28.],
+            header_h: 22.,
+            opens: true,
+            display,
+            look: BoxLook {
+                end_room: mark_room("▸ 12 steps"),
+                ..BoxLook::default()
+            },
+            ..CanvasBox::default()
+        };
+        for zoom in [0.5, 1., 2.] {
+            let r = eframe::egui::Rect::from_min_size(Pos2::ZERO, vec2(w, 28.) * zoom);
+            let (_, end) = title_span(&b, header_rect(&b, r, zoom), zoom);
+            let mark = mark_rect(&b, r, zoom, "▸ 12 steps");
+            assert!(
+                end < mark.left(),
+                "{display:?} at {zoom}: {end} vs {mark:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_stack_frame_leads_its_chip_with_the_fold_mark_and_tints_while_edited() {
+    let (mut rig, id) = rig();
+    unfold(&mut rig, id);
+    let name = stack_title(&rig, id);
+    let (shapes, _) = rig.frame(vec![]);
+    // Mockup `.ft`: ▾ in the mark colour leads the title in its chip.
+    let (lead, format) = text_shape(&shapes, "▾");
+    let (title, _) = text_shape(&shapes, &name);
+    assert_eq!(format.color, super::schematic_look::MARK);
+    assert!(lead.right() < title.left() && (lead.center().y - title.center().y).abs() < 4.);
+    // A click inside edits that stack in place (mockup `.frame.on`): its
+    // border dashed in a fainter accent, no selected ring round it.
+    let tint = crate::theme::orange().gamma_multiply(0.04);
+    let tinted = |shapes: &[Shape]| {
+        shapes
+            .iter()
+            .any(|s| matches!(s, Shape::Rect(r) if r.fill == tint && r.rect.width() > 200.))
+    };
+    assert!(!tinted(&shapes));
+    // A click on a step edits that stack in place (mockup `.frame.on`):
+    // the frame takes a faint tint.
+    let base = text(&mut rig, "Base Mesh");
+    click(&mut rig, base);
+    assert_eq!(rig.s.a.schematic.frame.item, Some(id));
+    let (shapes, _) = rig.frame(vec![]);
+    assert!(tinted(&shapes));
 }

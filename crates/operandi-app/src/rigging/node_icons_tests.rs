@@ -101,7 +101,7 @@ fn ng90a_rig_item_nodes_show_their_icon_before_their_name_and_pieces_none() {
         assert!(
             icons
                 .iter()
-                .any(|r| (r.right() + 4. - at.x).abs() < 0.5 && r.top() < at.y + 13.),
+                .any(|r| (r.right() + 6. - at.x).abs() < 0.5 && r.top() < at.y + 13.),
             "{} has its icon just before its name: {icons:?} {at:?}",
             n.label
         );
@@ -110,7 +110,7 @@ fn ng90a_rig_item_nodes_show_their_icon_before_their_name_and_pieces_none() {
     let piece = nodes.iter().find(|n| n.piece).expect("the Math piece");
     let at = named(&piece.label).expect("its name");
     assert!(
-        !icons.iter().any(|r| (r.right() + 4. - at.x).abs() < 0.5),
+        !icons.iter().any(|r| (r.right() + 6. - at.x).abs() < 0.5),
         "a piece has no icon"
     );
 }
