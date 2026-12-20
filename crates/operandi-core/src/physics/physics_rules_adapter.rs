@@ -32,6 +32,8 @@ fn desc(scene: &Scene, r: &SimRule, label: &str, out: &SolverSetup) -> Result<op
         op::rules::RuleTarget::Particles(op::ParticleSystemId(id))
     } else if setup.mpms.iter().any(|m| m.id.0 == id) {
         op::rules::RuleTarget::Material(op::MpmId(id))
+    } else if setup.cloths.iter().any(|c| c.id.0 == id) {
+        op::rules::RuleTarget::Cloth(op::ClothId(id))
     } else {
         let name = scene
             .item(id)

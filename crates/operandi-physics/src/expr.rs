@@ -3,7 +3,9 @@
 //! own state (`@x`, `@vy`, `@age`, ...), `frame`, `time`, `dt`, `pi`,
 //! arithmetic, comparisons (1 true, 0 false), `&&`, `||`, `!`, and a few
 //! functions (`abs`, `min`, `max`, `clamp`, `sqrt`, `sin`, `cos`,
-//! `floor`, `smoothstep`, `rand()`, `near(Item)`).
+//! `floor`, `smoothstep`, `if`, `rand()`, `near(Item)`, and
+//! `around(@name, radius)`: the largest `@name` of the other elements of
+//! the same list within `radius` metres, which is how a value spreads).
 //!
 //! The language is Operandi's own and *provisional* (PHYS-Q30).
 
@@ -32,6 +34,8 @@ pub enum Expr {
     /// `near(Item)`: distance to the point, by its index in
     /// [`Parsed::points`].
     Near(usize),
+    /// `around(@name, radius)`, by its index in [`Parsed::arounds`].
+    Around(usize),
     Rand,
     Unary(Op1, Box<Expr>),
     Binary(Op2, Box<Expr>, Box<Expr>),
@@ -81,6 +85,7 @@ pub enum Func {
     Cos,
     Floor,
     Smoothstep,
+    If,
 }
 
 impl Func {
@@ -95,6 +100,7 @@ impl Func {
             "cos" => (Func::Cos, 1),
             "floor" => (Func::Floor, 1),
             "smoothstep" => (Func::Smoothstep, 3),
+            "if" => (Func::If, 3),
             _ => return None,
         })
     }
@@ -108,6 +114,8 @@ pub struct Parsed {
     pub values: Vec<String>,
     /// The items `near()` names, each once.
     pub points: Vec<String>,
+    /// The values and radii `around()` reads, each pair once.
+    pub arounds: Vec<(String, f32)>,
 }
 
 /// Why a text isn't an expression, with where.
@@ -214,6 +222,7 @@ struct Parser {
     end: usize,
     values: Vec<String>,
     points: Vec<String>,
+    arounds: Vec<(String, f32)>,
     depth: usize,
 }
 
@@ -231,6 +240,7 @@ pub fn parse(text: &str) -> Result<Parsed, ParseError> {
         end: text.chars().count(),
         values: Vec::new(),
         points: Vec::new(),
+        arounds: Vec::new(),
         depth: 0,
     };
     if p.tokens.is_empty() {
@@ -247,6 +257,7 @@ pub fn parse(text: &str) -> Result<Parsed, ParseError> {
         expr,
         values: p.values,
         points: p.points,
+        arounds: p.arounds,
     })
 }
 
@@ -416,6 +427,7 @@ impl Parser {
                 self.expect(")")?;
                 Ok(Expr::Near(index_of(&mut self.points, &item)))
             }
+            "around" => self.around(),
             _ => {
                 let (func, count) = Func::of(name).ok_or(unknown)?;
                 let mut args = Vec::new();
@@ -432,6 +444,35 @@ impl Parser {
                 Ok(Expr::Call(func, args))
             }
         }
+    }
+}
+
+impl Parser {
+    /// The rest of `around(@name, radius)` after its `(`: the radius is a
+    /// number above 0, so the neighbours can be found once for all.
+    fn around(&mut self) -> Result<Expr, ParseError> {
+        let wrong = "around( ) takes a value and a radius: around(@name, 0.05)";
+        let name = match self.peek().cloned() {
+            Some(Token::At(n)) if !OWN.contains(&n.as_str()) => n,
+            _ => return Err(self.error(wrong)),
+        };
+        self.at += 1;
+        self.expect(",")?;
+        let radius = match self.peek().cloned() {
+            Some(Token::Number(r)) if r > 0.0 && r.is_finite() => r,
+            _ => return Err(self.error(wrong)),
+        };
+        self.at += 1;
+        self.expect(")")?;
+        let key = (name, radius);
+        let k = match self.arounds.iter().position(|a| *a == key) {
+            Some(k) => k,
+            None => {
+                self.arounds.push(key);
+                self.arounds.len() - 1
+            }
+        };
+        Ok(Expr::Around(k))
     }
 }
 
@@ -455,6 +496,7 @@ pub trait Scope {
     fn value(&self, k: usize) -> f32;
     fn global(&self, g: Global) -> f32;
     fn near(&self, k: usize) -> f32;
+    fn around(&self, k: usize) -> f32;
     fn rand(&self) -> f32;
 }
 
@@ -471,6 +513,7 @@ pub fn eval(e: &Expr, scope: &dyn Scope) -> f32 {
         Expr::Value(k) => scope.value(*k),
         Expr::Global(g) => scope.global(*g),
         Expr::Near(k) => scope.near(*k),
+        Expr::Around(k) => scope.around(*k),
         Expr::Rand => scope.rand(),
         Expr::Unary(Op1::Neg, a) => -eval(a, scope),
         Expr::Unary(Op1::Not, a) => truth(eval(a, scope) == 0.0),
@@ -521,6 +564,13 @@ fn call(f: Func, a: &[f32]) -> f32 {
         Func::Smoothstep => {
             let t = ((a[2] - a[0]) / (a[1] - a[0])).clamp(0.0, 1.0);
             t * t * (3.0 - 2.0 * t)
+        }
+        Func::If => {
+            if a[0] != 0.0 {
+                a[1]
+            } else {
+                a[2]
+            }
         }
     }
 }

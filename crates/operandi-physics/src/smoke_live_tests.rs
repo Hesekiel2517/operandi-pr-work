@@ -12,6 +12,7 @@ use crate::mpm_tests::{block, slab};
 use crate::opsim_tests::scratch;
 use crate::smoke_tests::{bytes, centroid, domain, run, scene, smoke};
 use crate::test_scenes::*;
+use crate::values::REMOVE;
 use crate::*;
 
 const SYSTEM: u64 = 100;
@@ -355,4 +356,48 @@ fn a_following_source_resumes_bit_for_bit() {
     assert_eq!(bytes(&loaded, 1..=10), bytes(&straight, 1..=10));
     assert_eq!(bytes(&run(setup(), 10), 1..=10), bytes(&straight, 1..=10));
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A source by a value emits only from the cloth triangles whose corners
+/// have it, and nothing from burnt ones.
+#[test]
+fn a_source_by_a_value_emits_only_where_the_value_is() {
+    let (points, triangles) = grid(9, 0.4, [0.0, 0.5, 0.0], false);
+    let mut cloth = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    cloth.gravity_scale = 0.0;
+    cloth.collide = false;
+    let mut source = cold(SmokeFrom::Cloth {
+        cloth: ClothId(CLOTH),
+        thickness: 0.03,
+    });
+    source.by_value = Some("fire".into());
+    let mut setup = scene(still(source), 4);
+    setup.cloths.push(cloth);
+    let on = |name: &str, when: &str| crate::rules::RuleDesc {
+        name: name.into(),
+        target: crate::rules::RuleTarget::Cloth(ClothId(CLOTH)),
+        when: when.into(),
+        set: name.into(),
+        to: "1".into(),
+        points: Vec::new(),
+    };
+    // Fire on the -x half; the far -x strip is burnt away.
+    setup.rules = vec![on("fire", "@x < 0"), on(REMOVE, "@x < -0.15")];
+    let f = smoke(&run(setup.clone(), 4), 4);
+    assert!(
+        near(&f, [-0.07, 0.5, 0.0], 0.04) > 0.0,
+        "smoke where it burns"
+    );
+    assert_eq!(
+        near(&f, [0.12, 0.5, 0.0], 0.05),
+        0.0,
+        "none where it doesn't"
+    );
+    assert_eq!(
+        near(&f, [-0.19, 0.5, 0.0], 0.02),
+        0.0,
+        "none where it burnt away"
+    );
+    setup.rules.clear();
+    assert_eq!(smoky(&smoke(&run(setup, 4), 4)), 0, "no value, no smoke");
 }

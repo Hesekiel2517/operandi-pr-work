@@ -200,3 +200,49 @@ fn values_rows_draw_on_emitter_and_material_tabs() {
     );
     draw(&mut a, &ctx, SIZE, vec![]);
 }
+
+/// The Cloth tab shows a cloth's values, and its rows go to cloth.set;
+/// the Smoke Source tab's Emit by Value goes to sourceSet.
+#[test]
+fn cloth_values_and_emit_by_value_draw() {
+    let (mut a, _) = app();
+    a.run(Command::NewMesh);
+    let flag = a.editor.scene.active().unwrap().id;
+    a.editor.scene.active_mut().unwrap().mesh =
+        operandi_core::cube_geometry(DVec3::ZERO, DVec3::splat(0.4))
+            .unwrap()
+            .into();
+    for line in [
+        format!("operandi.physics.cloth.make item:{flag}"),
+        format!("operandi.physics.cloth.set item:{flag} attr:value name:burn value:0"),
+    ] {
+        a.run_command_line(&line);
+    }
+    let cloth = a.editor.scene.item(flag).unwrap().cloth().unwrap();
+    assert_eq!(cloth.values.get("burn"), Some(&0.0));
+    for label in ["burn", "Add Value", "New Value"] {
+        assert_eq!(
+            physics_ui::control_command(physics_cloth_ui::CLOTH_TAB, label),
+            Some("operandi.physics.cloth.set")
+        );
+    }
+    a.editor.scene.select_item(Some(flag));
+    let _ = Context::default().run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| a.physics_cloth_tab(ui));
+    });
+    assert_eq!(
+        physics_ui::control_command(physics_smoke_ui::SOURCE_TAB, "Emit by Value"),
+        Some("operandi.physics.smoke.sourceSet")
+    );
+    a.run(Command::Undo);
+    assert!(
+        a.editor
+            .scene
+            .item(flag)
+            .unwrap()
+            .cloth()
+            .unwrap()
+            .values
+            .is_empty()
+    );
+}

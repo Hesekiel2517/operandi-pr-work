@@ -285,6 +285,10 @@ fn source_edit(a: &Args) -> Result<SourceEdit> {
         "end" => SourceEdit::End(optional_frame(a)?),
         "emitFrom" => SourceEdit::EmitFrom(optional_id(a)?),
         "inherit" => SourceEdit::Inherit(number(a)?),
+        "byValue" => SourceEdit::ByValue(match text(a)?.trim() {
+            "" | "none" => None,
+            name => Some(name.to_string()),
+        }),
         other => return Err(format!("Unknown smoke source setting {other}")),
     })
 }

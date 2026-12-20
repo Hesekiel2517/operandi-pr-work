@@ -250,6 +250,11 @@ pub struct SmokeSource {
     /// (native version 161).
     #[serde(skip_serializing_if = "is_zero")]
     pub inherit: f64,
+    /// With Emit From: a simulation value of what it emits from that
+    /// says how much each particle or point emits, 0 to 1 (native version
+    /// 164). `None`: all alike.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_value: Option<String>,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -278,6 +283,7 @@ impl SmokeSource {
             end: None,
             emit_from: None,
             inherit: 0.0,
+            by_value: None,
         }
     }
 }
@@ -425,6 +431,7 @@ pub enum SourceEdit {
     End(Option<i32>),
     EmitFrom(Option<u64>),
     Inherit(f64),
+    ByValue(Option<String>),
 }
 
 impl SourceEdit {
@@ -442,6 +449,7 @@ impl SourceEdit {
             SourceEdit::End(_) => "Source End",
             SourceEdit::EmitFrom(_) => "Emit From",
             SourceEdit::Inherit(_) => "Inherit Motion",
+            SourceEdit::ByValue(_) => "Emit by Value",
         }
     }
     pub fn check(&self) -> Result<()> {
@@ -453,6 +461,7 @@ impl SourceEdit {
             SourceEdit::Radius(v) => between("Radius", *v, 0.001, 1.0e3),
             SourceEdit::Thickness(v) => between("Thickness", *v, 0.001, 1.0e3),
             SourceEdit::Inherit(v) => between("Inherit Motion", *v, 0.0, 1.0),
+            SourceEdit::ByValue(Some(name)) => crate::physics_values::check(name, None),
             _ => Ok(()),
         }
     }
@@ -470,6 +479,7 @@ impl SourceEdit {
             SourceEdit::End(v) => s.end = *v,
             SourceEdit::EmitFrom(v) => s.emit_from = *v,
             SourceEdit::Inherit(v) => s.inherit = *v,
+            SourceEdit::ByValue(v) => s.by_value = v.clone(),
         }
     }
 }

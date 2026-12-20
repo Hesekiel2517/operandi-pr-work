@@ -22,6 +22,7 @@ use crate::smoke_advect::Dims;
 use crate::smoke_world::{
     Moment, array, cell_range, covered, fill, for_cells, source_pose, vector,
 };
+use crate::values::Values;
 
 /// What following sources read besides the frames: the triangles of each
 /// cloth a source follows, where each body a source rides starts, and how
@@ -97,37 +98,42 @@ pub(crate) fn cover(d: &Dims, s: &SmokeSource, live: &Live, at: &Moment) -> Cove
             let Some(p) = at.now.particles.iter().find(|p| p.system == *system) else {
                 return Cover::none();
             };
+            let weight = weights(s, &p.values, p.positions.len());
             let sized = p.positions.iter().zip(&p.velocities).zip(&p.scales);
             balls(
                 d,
                 moved,
-                sized.map(|((x, v), scale)| (put_back(*x, *v, back), radius * scale, *v)),
+                (sized.zip(weight))
+                    .map(|(((x, v), scale), w)| (put_back(*x, *v, back), radius * scale, *v, w)),
             )
         }
         Some(SmokeFrom::Material { mpm, radius }) => {
             let Some(m) = at.now.mpms.iter().find(|m| m.mpm == *mpm) else {
                 return Cover::none();
             };
-            let points = m.positions.iter().zip(&m.velocities);
+            let weight = weights(s, &m.values, m.positions.len());
+            let points = m.positions.iter().zip(&m.velocities).zip(weight);
             balls(
                 d,
                 moved,
-                points.map(|(x, v)| (put_back(*x, *v, back), *radius, *v)),
+                points.map(|((x, v), w)| (put_back(*x, *v, back), *radius, *v, w)),
             )
         }
         Some(SmokeFrom::Liquid { flip, radius }) => {
             let Some(f) = at.now.flips.iter().find(|f| f.flip == *flip) else {
                 return Cover::none();
             };
+            // Liquids carry no values: a source by a value emits nothing.
+            let w = if s.by_value.is_some() { 0.0 } else { 1.0 };
             let points = f.positions.iter().zip(&f.velocities);
             balls(
                 d,
                 moved,
-                points.map(|(x, v)| (put_back(*x, *v, back), *radius, *v)),
+                points.map(|(x, v)| (put_back(*x, *v, back), *radius, *v, w)),
             )
         }
         Some(SmokeFrom::Cloth { cloth, thickness }) => {
-            cloth_cover(d, (*cloth, *thickness), moved, live, at)
+            cloth_cover(d, s, (*cloth, *thickness), moved, live, at)
         }
     }
 }
@@ -137,18 +143,33 @@ fn put_back(x: Vec3, v: Vec3, back: f32) -> Vec3 {
     [0, 1, 2].map(|a| x[a] - v[a] * back)
 }
 
-/// The voxels within each ball `(centre, radius, motion)`.
-fn balls(d: &Dims, moved: bool, balls: impl Iterator<Item = (Vec3, f32, Vec3)>) -> Cover {
+/// How much each of `len` elements emits: 1 each without `by_value`,
+/// else that value of theirs held to 0 to 1 (0 where they don't have it).
+fn weights(s: &SmokeSource, values: &Values, len: usize) -> Vec<f32> {
+    match &s.by_value {
+        None => vec![1.0; len],
+        Some(name) => (0..len)
+            .map(|i| values.value(name, i).clamp(0.0, 1.0))
+            .collect(),
+    }
+}
+
+/// The voxels within each ball `(centre, radius, motion, weight)`, each
+/// as full as the ball covers it times its weight.
+fn balls(d: &Dims, moved: bool, balls: impl Iterator<Item = (Vec3, f32, Vec3, f32)>) -> Cover {
     let half = 0.5 * d.dx;
     let mut hits = Vec::new();
     let mut motions = Vec::new();
-    for (at, radius, motion) in balls {
+    for (at, radius, motion, weight) in balls {
+        if weight <= 0.0 {
+            continue;
+        }
         let reach = radius + half;
         let centre = vector(at);
         if let Some(range) = cell_range(d, at.map(|v| v - reach), at.map(|v| v + reach)) {
             let n = motions.len() as u32;
             for_cells(d, range, |cell, p| {
-                let w = fill(d, radius - (vector(p) - centre).length());
+                let w = weight * fill(d, radius - (vector(p) - centre).length());
                 if w > 0.0 {
                     hits.push((cell, w, n));
                 }
@@ -160,9 +181,10 @@ fn balls(d: &Dims, moved: bool, balls: impl Iterator<Item = (Vec3, f32, Vec3)>) 
 }
 
 /// The voxels within `thickness` of a cloth's triangles as they are at
-/// `at`.
+/// `at`, leaving out the triangles with a burnt point.
 fn cloth_cover(
     d: &Dims,
+    s: &SmokeSource,
     (cloth, thickness): (ClothId, f32),
     moved: bool,
     live: &Live,
@@ -181,6 +203,8 @@ fn cloth_cover(
         );
         Some((put_back(*x, *v, back), *v))
     };
+    let weight = weights(s, &frame.values, frame.positions.len());
+    let removed = frame.removed();
     let half = 0.5 * d.dx;
     let mut hits = Vec::new();
     let mut motions = Vec::new();
@@ -188,6 +212,13 @@ fn cloth_cover(
         let [Some(a), Some(b), Some(c)] = tri.map(point) else {
             continue;
         };
+        if tri.iter().any(|&i| removed.get(i as usize) == Some(&true)) {
+            continue;
+        }
+        let w_tri = tri.iter().map(|&i| weight[i as usize]).sum::<f32>() / 3.0;
+        if w_tri <= 0.0 {
+            continue;
+        }
         let (pa, pb, pc) = (vector(a.0), vector(b.0), vector(c.0));
         let lo = array(pa.min(pb).min(pc)).map(|v| v - thickness - half);
         let hi = array(pa.max(pb).max(pc)).map(|v| v + thickness + half);
@@ -195,10 +226,11 @@ fn cloth_cover(
             let triangle = Triangle::new(pa, pb, pc);
             let n = motions.len() as u32;
             for_cells(d, range, |cell, p| {
-                let w = fill(
-                    d,
-                    thickness - triangle.distance_to_local_point(vector(p), true),
-                );
+                let w = w_tri
+                    * fill(
+                        d,
+                        thickness - triangle.distance_to_local_point(vector(p), true),
+                    );
                 if w > 0.0 {
                     hits.push((cell, w, n));
                 }

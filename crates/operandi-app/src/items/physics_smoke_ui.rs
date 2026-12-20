@@ -112,9 +112,13 @@ impl Operandi {
         crate::form::rows::section(ui, "Source", false, |ui| {
             source_rows(ui, item.id, shell, &mut next, &domains);
         });
+        let mut typing = None;
         crate::form::rows::section(ui, "Emit From", false, |ui| {
-            emit_from_rows(ui, item.id, &mut next, &emitters);
+            typing = emit_from_rows(ui, item.id, &mut next, &emitters);
         });
+        if let Some(field) = typing {
+            self.text_editors.insert(field);
+        }
         if crate::option_row::button(ui, "Remove Smoke").clicked() {
             self.run(Command::Physics(PhysicsCommand::Smoke(
                 SmokeCommand::Remove {
@@ -361,8 +365,14 @@ fn fire_rows(ui: &mut Ui, next: &mut SmokeDomain) {
 
 /// Enable, Domain, Density, Temperature, Fuel, Velocity, Radius or
 /// Thickness, Start, End.
-/// Emit From and Inherit Motion.
-fn emit_from_rows(ui: &mut Ui, id: u64, next: &mut SmokeSource, items: &[(Option<u64>, String)]) {
+/// Emit From, Inherit Motion and Emit by Value.
+/// Gives the Emit by Value field's id, for the shortcuts to leave it be.
+fn emit_from_rows(
+    ui: &mut Ui,
+    id: u64,
+    next: &mut SmokeSource,
+    items: &[(Option<u64>, String)],
+) -> Option<egui::Id> {
     let choices: Vec<(Option<u64>, &str)> = items.iter().map(|(i, n)| (*i, n.as_str())).collect();
     crate::option_row::choice(
         ui,
@@ -379,6 +389,7 @@ fn emit_from_rows(ui: &mut Ui, id: u64, next: &mut SmokeSource, items: &[(Option
         next.emit_from.is_some(),
         "Choose an item in Emit From first",
     );
+    let mut field = None;
     ui.gated_ui(why, |ui| {
         number(
             ui,
@@ -389,7 +400,46 @@ fn emit_from_rows(ui: &mut Ui, id: u64, next: &mut SmokeSource, items: &[(Option
             "",
             "How much of the motion of what it emits from the air takes (0 to 1)",
         );
+        field = Some(by_value_row(ui, id, next));
     });
+    field
+}
+
+/// Width of the Emit by Value name field, points.
+const VALUE_NAME_WIDTH: f32 = 120.;
+
+/// Emit by Value: a simulation value's name, committed with Enter; empty
+/// emits from every particle or point alike.
+fn by_value_row(ui: &mut Ui, id: u64, next: &mut SmokeSource) -> egui::Id {
+    let key = egui::Id::new(("smoke-by-value", id));
+    let shown = next.by_value.clone().unwrap_or_default();
+    let mut text: String = ui.data_mut(|d| d.get_temp(key).unwrap_or(shown));
+    let mut field = key;
+    crate::option_row::row(ui, "Emit by Value", |ui| {
+        let r = ui.add(
+            crate::controls::field_edit::singleline(&mut text)
+                .desired_width(VALUE_NAME_WIDTH)
+                .hint_text("all alike"),
+        );
+        crate::numeric_tab::register(ui, &r, Some(&text));
+        field = r.id;
+        if r.changed() {
+            ui.data_mut(|d| d.insert_temp(key, text.clone()));
+        }
+        if r.lost_focus() {
+            ui.data_mut(|d| d.remove::<String>(key));
+            if crate::numeric_tab::accepted(&r) {
+                let name = text.trim();
+                next.by_value = (!name.is_empty()).then(|| name.to_owned());
+            }
+        }
+    })
+    .response
+    .on_hover_text(
+        "A simulation value (0 to 1) that says how much each particle or point emits, \
+         for example fire set by a rule; empty emits from all alike",
+    );
+    field
 }
 
 /// `shell`: Thickness (a mesh's or a cloth's surface) instead of Radius.
@@ -525,6 +575,7 @@ fn source_change(old: &SmokeSource, new: &SmokeSource) -> Option<SourceEdit> {
         (old.end != new.end).then_some(SourceEdit::End(new.end)),
         (old.emit_from != new.emit_from).then_some(SourceEdit::EmitFrom(new.emit_from)),
         (old.inherit != new.inherit).then_some(SourceEdit::Inherit(new.inherit)),
+        (old.by_value != new.by_value).then_some(SourceEdit::ByValue(new.by_value.clone())),
     ];
     edits.into_iter().flatten().next()
 }

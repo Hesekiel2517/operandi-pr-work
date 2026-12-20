@@ -21,11 +21,12 @@ use crate::error::{PhysicsError, Result};
 use crate::flip::FlipFrame;
 use crate::mpm::MpmFrame;
 use crate::opsim::{
-    CLOTHS_FORMAT, CODEC_STORED, CODEC_ZSTD, FLAG_ASLEEP, FLAG_ONLY_WHITEWATER, FLAG_STALE,
-    FLIPS_FORMAT, FLIPS_FORMAT_NO_AFFINE, FLIPS_FORMAT_NO_INTERIOR, FLIPS_FORMAT_NO_REST, MAGIC,
-    MPMS_FORMAT, MPMS_FORMAT_NO_REST, MPMS_FORMAT_NO_VALUES, PARTICLES_FORMAT,
-    PARTICLES_FORMAT_NO_VALUES, PATH_CPU, PATH_GPU, SMOKES_FORMAT, TAG_BROKEN, TAG_CHECKPOINT,
-    TAG_FRAMES, TAG_MADE_BY, VERSION, WHITEWATERS_FORMAT,
+    CLOTHS_FORMAT, CLOTHS_FORMAT_NO_VALUES, CODEC_STORED, CODEC_ZSTD, FLAG_ASLEEP,
+    FLAG_ONLY_WHITEWATER, FLAG_STALE, FLIPS_FORMAT, FLIPS_FORMAT_NO_AFFINE,
+    FLIPS_FORMAT_NO_INTERIOR, FLIPS_FORMAT_NO_REST, MAGIC, MPMS_FORMAT, MPMS_FORMAT_NO_REST,
+    MPMS_FORMAT_NO_VALUES, PARTICLES_FORMAT, PARTICLES_FORMAT_NO_VALUES, PATH_CPU, PATH_GPU,
+    SMOKES_FORMAT, TAG_BROKEN, TAG_CHECKPOINT, TAG_FRAMES, TAG_MADE_BY, VERSION,
+    WHITEWATERS_FORMAT,
 };
 use crate::particles::ParticleFrame;
 use crate::results::{BodyState, Contact, FrameState};
@@ -487,6 +488,16 @@ fn read_kind<R: Read>(
                 put(cache, keep, frame, |state| state.cloths = list)
             })
         }
+        Kind::Cloths if format == CLOTHS_FORMAT_NO_VALUES => each_pair::<ClothFrameNoValues, _, _>(
+            &mut pairs,
+            what,
+            |frame, list: Vec<ClothFrame>| {
+                if list.iter().any(|c| !c.is_consistent()) {
+                    return format_error("a cloth frame's lists differ in length");
+                }
+                put(cache, keep, frame, |state| state.cloths = list)
+            },
+        ),
         Kind::Flips => {
             each_flip_pair(format, &mut pairs, |frame, list| {
                 if list.iter().any(|f| !f.is_consistent()) {
@@ -576,6 +587,25 @@ pub(crate) fn flip_frames(format: u8, body: &[u8]) -> Result<Option<FlipFrames>>
         Ok(())
     })?;
     Ok(known.then_some(frames))
+}
+
+/// A cloth frame as format 1 wrote it, before simulation values.
+#[derive(serde::Deserialize)]
+struct ClothFrameNoValues {
+    cloth: crate::cloth::ClothId,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+}
+
+impl From<ClothFrameNoValues> for ClothFrame {
+    fn from(f: ClothFrameNoValues) -> ClothFrame {
+        ClothFrame {
+            cloth: f.cloth,
+            positions: f.positions,
+            velocities: f.velocities,
+            values: crate::values::Values::default(),
+        }
+    }
 }
 
 /// A particle frame as format 1 wrote it, before simulation values.

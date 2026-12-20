@@ -62,7 +62,8 @@ pub(crate) const PARTICLES_FORMAT_NO_VALUES: u8 = 1;
 /// Every frame's cloth (stage 6), laid out like the particles; only
 /// written when there is cloth.
 const TAG_CLOTHS: [u8; 4] = *b"CLTH";
-pub(crate) const CLOTHS_FORMAT: u8 = 1;
+pub(crate) const CLOTHS_FORMAT: u8 = 2;
+pub(crate) const CLOTHS_FORMAT_NO_VALUES: u8 = 1;
 /// Every frame's material points (stage 8), laid out like the particles;
 /// only written when there are material bodies.
 const TAG_MPMS: [u8; 4] = *b"MPMS";

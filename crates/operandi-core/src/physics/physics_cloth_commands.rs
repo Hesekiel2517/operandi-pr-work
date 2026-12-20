@@ -5,7 +5,6 @@
 //!
 //! The names are Operandi's own placeholders (docs/COMMAND_NAMES.md);
 //! placement and defaults are *provisional* (PHYS-Q15).
-use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
@@ -179,27 +178,29 @@ impl Editor {
             if points.len() != item.mesh.vertices.len() {
                 continue;
             }
-            frozen.push((id, local_points(points, self.scene.world_matrix(id)?)));
+            let burnt = simulated.cloth_points.burnt(id).cloned();
+            frozen.push((
+                id,
+                local_points(points, self.scene.world_matrix(id)?),
+                burnt,
+            ));
         }
         drop(simulated);
         if frozen.is_empty() {
             return Err("Simulate the cloth first: nothing is simulated at this frame".into());
         }
         let before = self.scene.clone();
-        for (id, points) in &frozen {
+        for (id, points, burnt) in &frozen {
             if let Some(item) = self.scene.item_mut(*id) {
                 item.mesh.vertices = points.clone();
+                if let Some(burnt) = burnt {
+                    crate::physics_cloth::drop_burnt(&mut item.mesh, burnt)?;
+                }
                 item.common.physics = None;
             }
         }
-        let rest: BTreeMap<u64, _> = self
-            .scene
-            .cloth_points
-            .iter()
-            .filter(|(id, _)| !frozen.iter().any(|(f, _)| f == id))
-            .map(|(id, p)| (id, p.clone()))
-            .collect();
-        self.scene.cloth_points = crate::physics_cloth::ClothPoints::new(rest);
+        let gone: Vec<u64> = frozen.iter().map(|f| f.0).collect();
+        self.scene.cloth_points = self.scene.cloth_points.without(&gone);
         self.record("Freeze Simulation".into(), before);
         Ok(())
     }
@@ -262,6 +263,10 @@ fn cloth_edit(a: &Args) -> Result<ClothEdit> {
         "massPerLength" => ClothEdit::MassPerLength(number(a)?),
         "substeps" => ClothEdit::Substeps(whole(a, "substeps")?),
         "passes" => ClothEdit::Passes(whole(a, "passes")?),
+        "value" => {
+            let (name, v) = crate::physics_values::args(a)?;
+            ClothEdit::Value(name, v)
+        }
         "method" => {
             let name = a.get("value").and_then(|v| v.as_str()).unwrap_or_default();
             ClothEdit::Method(
