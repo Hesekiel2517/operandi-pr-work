@@ -8,7 +8,8 @@
 //! What stays as it was: a handle under the pointer still wins; a press
 //! on something already selected drags the whole selection; a press on
 //! empty space drags the tool and keeps the selection (a live tool never
-//! clears it there); presses with Shift, Ctrl or Alt keep their tool jobs.
+//! clears it there). Shift or Ctrl on an element adds or removes it
+//! (Jason, 2026-12-20); in empty space they keep their tool jobs.
 //!
 //! This deliberately differs from the reference, where a press on empty
 //! space drops the tool in component modes (Jason, 2026-12-19: "lets
@@ -17,9 +18,10 @@ use super::pointer_press::Press;
 use super::*;
 
 impl Operandi {
-    /// The Select Through press, when it applies: selects the unselected
-    /// thing under the pointer, brings the tool back on it and starts the
-    /// tool's drag. None leaves the press to the tool as usual.
+    /// The Select Through press, when it applies: a plain press selects
+    /// the unselected thing under the pointer, brings the tool back on it
+    /// and starts the tool's drag; Shift or Ctrl on an element adds or
+    /// removes it (Jason, 2026-12-20). None leaves the press to the tool.
     pub(super) fn select_through_press(
         &mut self,
         l: &operandi_core::Live,
@@ -27,32 +29,43 @@ impl Operandi {
         continues: bool,
         screen_rule: bool,
     ) -> Option<input::GestureKind> {
+        let m = press.modifiers;
+        let add_or_remove = !m.alt && !m.mac_cmd && (m.shift != m.ctrl);
         if !self.selection_preferences.select_through
-            || !press.modifiers.is_none()
-            || continues
+            || !(m.is_none() || add_or_remove)
             || !l.tool.transforms_items()
             || self.handle_hit(press.pos, press.r).is_some()
         {
             return None;
         }
         let (item, hit) = self.pick_component(press.pos, press.r)?;
-        if self.hit_is_selected(item, hit) {
+        if add_or_remove {
+            // Over an element only; in empty space Shift and Ctrl keep
+            // their drag jobs (continue, constrain).
+            self.select_through_pick(l.tool, press, m);
+            return Some(input::GestureKind::Blocked);
+        }
+        if continues || self.hit_is_selected(item, hit) {
             return None;
         }
-        let tool = l.tool;
-        // The step made so far is kept, as a Drop keeps it; the new
-        // selection is its own undo step, then the tool starts again on it.
-        self.run(Command::Drop);
-        self.run(Command::BeginSelection);
-        let picked = self.click_at(None, press.pos, press.r, egui::Modifiers::NONE);
-        self.run(Command::EndSelection { cancel: false });
-        self.activate(tool);
-        let live = self.editor.session.live.clone()?;
-        if !picked {
+        if !self.select_through_pick(l.tool, press, egui::Modifiers::NONE) {
             // Only the active mesh picks here; the status line says why.
             return Some(input::GestureKind::Blocked);
         }
+        let live = self.editor.session.live.clone()?;
         Some(self.live_transform_press(&live, press, false, screen_rule))
+    }
+
+    /// The step made so far is kept, as a Drop keeps it; the click (with
+    /// `mods`: replace, Shift adds, Ctrl removes) is its own undo step,
+    /// then `tool` starts again on the new selection. True when it picked.
+    fn select_through_pick(&mut self, tool: Tool, press: Press, mods: egui::Modifiers) -> bool {
+        self.run(Command::Drop);
+        self.run(Command::BeginSelection);
+        let picked = self.click_at(None, press.pos, press.r, mods);
+        self.run(Command::EndSelection { cancel: false });
+        self.activate(tool);
+        picked
     }
 
     /// Whether `hit` on `item` is already part of the selection.

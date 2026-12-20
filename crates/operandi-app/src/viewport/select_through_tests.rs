@@ -133,3 +133,81 @@ fn the_command_toggles_the_switch() {
     a.execute_line("Select Through");
     assert!(!a.selection_preferences.select_through);
 }
+
+/// Presses and lets go at `at` with `mods` held, without moving.
+fn click_held(a: &mut Operandi, ctx: &Context, at: Pos2, mods: Modifiers) {
+    let event = |pressed| Event::PointerButton {
+        pos: at,
+        pressed,
+        modifiers: mods,
+        button: PointerButton::Primary,
+    };
+    crate::tests::draw_held(a, ctx, SIZE, vec![Event::PointerMoved(at)], mods);
+    crate::tests::draw_held(a, ctx, SIZE, vec![event(true)], mods);
+    crate::tests::draw_held(a, ctx, SIZE, vec![event(false)], mods);
+}
+
+/// Spots over two different points of the box, off the Move handle.
+fn two_points(a: &Operandi) -> (Pos2, Pos2) {
+    let r = a.viewport_rect;
+    let mut found: Vec<(Pos2, Component)> = Vec::new();
+    let mut y = r.top();
+    while y < r.bottom() && found.len() < 2 {
+        let mut x = r.left();
+        while x < r.right() && found.len() < 2 {
+            let p = pos2(x, y);
+            if let Some((_, hit @ Component::Vertex(_))) = a.pick_component(p, r)
+                && a.handle_hit(p, r).is_none()
+                && found.iter().all(|(_, h)| *h != hit)
+            {
+                found.push((p, hit));
+            }
+            x += 3.;
+        }
+        y += 3.;
+    }
+    assert_eq!(found.len(), 2, "two points in view");
+    (found[0].0, found[1].0)
+}
+
+fn selected_points(a: &Operandi) -> usize {
+    let id = a.editor.scene.active().unwrap().id;
+    a.editor.scene.selection.vertices_of(id).len()
+}
+
+/// Jason, 2026-12-20: Shift on an element adds it, Ctrl removes it; the
+/// tool stays on.
+#[test]
+fn shift_adds_and_ctrl_removes_on_elements() {
+    let ctx = Context::default();
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Vertex));
+    a.selection_preferences.select_through = true;
+    a.activate(Tool::Move);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let (first, second) = two_points(&a);
+    click_held(&mut a, &ctx, first, Modifiers::NONE);
+    assert_eq!(selected_points(&a), 1, "{}", a.status);
+    click_held(&mut a, &ctx, second, Modifiers::SHIFT);
+    assert_eq!(selected_points(&a), 2, "{}", a.status);
+    click_held(&mut a, &ctx, first, Modifiers::CTRL);
+    assert_eq!(selected_points(&a), 1, "{}", a.status);
+    assert_eq!(
+        a.editor.session.live.as_ref().map(|l| l.tool),
+        Some(Tool::Move)
+    );
+}
+
+/// In empty space Ctrl keeps its drag job: the selection stays.
+#[test]
+fn ctrl_in_empty_space_keeps_the_selection() {
+    let ctx = Context::default();
+    let mut a = app(true);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let at = on_top(&a);
+    press_drag(&mut a, &ctx, at);
+    let picked = selected_faces(&a);
+    let empty = a.viewport_rect.min + vec2(60., 120.);
+    click_held(&mut a, &ctx, empty, Modifiers::CTRL);
+    assert_eq!(selected_faces(&a), picked, "{}", a.status);
+}
