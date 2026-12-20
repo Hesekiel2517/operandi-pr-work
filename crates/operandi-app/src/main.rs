@@ -15,7 +15,7 @@ use files::{
     about, app_environment, bug_report, bug_report_capture, file_chooser, file_commands,
     image_decode, image_viewer, image_viewer_ui, import, import_into, interchange_ui,
     open_documents, project_files, project_ui, recent_scenes, report_bug_dialog, resource_write,
-    scenes, system_open, update_check, update_check_ui, usd_import_dialog,
+    scenes, system_open, update_check, update_check_ui, update_install, usd_import_dialog,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -3897,6 +3897,9 @@ impl eframe::App for Operandi {
         // Last, with everything saved: the scenes need not be freed one
         // polygon at a time (background_drop.rs, review B5).
         self.forget_scenes_on_quit();
+        // A downloaded update installs once this process has ended
+        // (update_install.rs); everything above is saved by now.
+        self.install_update_on_exit();
         files::out_of_memory::disarm();
     }
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {

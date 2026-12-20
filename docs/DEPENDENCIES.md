@@ -1638,3 +1638,14 @@ The kit worker uses the already locked libloading 0.8.9 (ISC) to open the
 reviewed library inside its child process. Core uses tempfile 3.27.0
 (MIT OR Apache-2.0) for private staging and zip 9.9.0 (MIT) for
 bounded inspection and decompression of API 4 packages and wheels.
+
+## Built-in updater (2026-12-19, `crates/operandi-app/src/files/update_install.rs`)
+
+The app names **sha2 0.10.9** (MIT OR Apache-2.0, RustCrypto) to check a
+downloaded update against the SHA-256 GitHub publishes for it before it is
+installed. It brings **digest 0.10.7**, **block-buffer 0.10.4**,
+**crypto-common 0.1.7**, **generic-array 0.14.7** and **cpufeatures
+0.2.17**, all MIT OR Apache-2.0; typenum and version_check were already in
+the tree. Downloading, unzipping and the Mac signature check use the
+system's own tools (`curl`, `ditto`, `hdiutil`, `codesign`, Windows'
+`tar.exe` and PowerShell), as the update check already does with `curl`.
