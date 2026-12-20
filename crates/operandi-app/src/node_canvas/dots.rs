@@ -15,7 +15,7 @@
 //!
 //! Sides are chosen from the boxes' places in the model, not where a drag
 //! shows them, so a dot never changes side during a drag (NG-79).
-use super::model::{BoxId, CanvasBox, CanvasModel, Display, ModelIndex, PortRef, Side};
+use super::model::{BoxId, CanvasBox, CanvasModel, Display, ModelIndex, Port, PortRef, Side};
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -343,14 +343,14 @@ fn frame_dots(input: &DotInput, b: &CanvasBox, r: Rect, dots: &mut DotLayout) {
     // Each bank's port names, once each (a port has two halves).
     let mut names = [HashMap::new(), HashMap::new()];
     for port in b.ports.iter().filter(|p| !p.button) {
-        let list = &mut names[usize::from(!port.name.starts_with("in:"))];
+        let list = &mut names[usize::from(!bank_upstream(port))];
         let next = list.len();
         list.entry(port.name.as_str()).or_insert(next);
     }
     let body_top = r.top() + (b.header_h * zoom).min(r.height());
     for port in &b.ports {
         let at = PortRef::new(b.id.0.clone(), port.name.clone(), port.side);
-        let upstream = port.name.starts_with("in:");
+        let upstream = bank_upstream(port);
         if port.button {
             // Placed as a node's, by the flow (NG-115, NG-127e).
             let (pos, edge) = button_spot(r, input.orientation, upstream, 0);
@@ -382,14 +382,30 @@ fn frame_dots(input: &DotInput, b: &CanvasBox, r: Rect, dots: &mut DotLayout) {
             Edge::Bottom => pos2(mid_x, r.bottom() - d),
         };
         let other = PortRef::new(b.id.0.clone(), port.name.clone(), port.side.other());
+        // A port with one half (an unfolded mesh's channel, NG-465) has
+        // no other side to count.
+        let paired = port.name.starts_with("in:") || port.name.starts_with("out:");
         dots.push(Dot {
-            wired: input.index.wired(&at) || input.index.wired(&other),
+            wired: input.index.wired(&at) || (paired && input.index.wired(&other)),
             port: at,
             pos,
             edge: if inside { edge.opposite() } else { edge },
             fan: false,
             button: false,
         });
+    }
+}
+
+/// Whether a frame's port sits in its upstream bank: `in:` ports, and
+/// one-half ports on the input side (an unfolded mesh's channels and its
+/// IN button, NG-465); `out:` ports downstream.
+fn bank_upstream(port: &Port) -> bool {
+    if port.name.starts_with("in:") {
+        true
+    } else if port.name.starts_with("out:") {
+        false
+    } else {
+        port.side == Side::Input
     }
 }
 

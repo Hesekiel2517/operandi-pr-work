@@ -564,7 +564,7 @@ impl Operandi {
         let mut style = rig_style(ui);
         style.orientation = self.schematic_orientation();
         let frames = &self.schematic.frames;
-        let accepts = |a: &PortRef, b: &PortRef| super::stack_frames::accepts(frames, a, b);
+        let accepts = |a: &PortRef, b: &PortRef| super::stack_frame_events::accepts(frames, a, b);
         let input = CanvasInput {
             model: &built.model,
             style: &style,
@@ -596,7 +596,6 @@ impl Operandi {
             let key = |g: Option<u64>| g.map(graph_groups_key);
             (key(enter), key(leave))
         });
-        let unfolded = self.schematic.unfolded.clone();
         let mut extras = |ui: &mut Ui, f: BoxFrame| {
             if let Some((enter, leave)) = &drop {
                 if enter.as_deref() == Some(f.canvas_box.id.0.as_str()) {
@@ -606,7 +605,7 @@ impl Operandi {
                 }
             }
             super::schematic_groups::paint_mark(&f);
-            super::stack_frames::paint_mark(&f, &unfolded);
+            super::stack_frames::paint_mark(&f);
             paint_detail(&f, &details, &metrics, weak);
             if let Some(ring) = rings.get(f.canvas_box.id.0.as_str()) {
                 super::schematic_ng_ports::paint_ring(&f, *ring, vertical);

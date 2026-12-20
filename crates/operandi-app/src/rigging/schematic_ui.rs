@@ -77,6 +77,10 @@ pub(crate) struct SchematicView {
     /// The frames drawn this frame, and the nodes unfolded on the page.
     pub(super) frames: Vec<super::stack_frames::Frame>,
     pub(super) unfolded: BTreeSet<String>,
+    /// Each folded stack's frame as it would open (NG-212h), and the
+    /// nodes each unfolding pushed away, to put back when it folds.
+    pub(super) would_open: std::collections::BTreeMap<u64, eframe::egui::Rect>,
+    pub(super) pushed: std::collections::BTreeMap<u64, Vec<super::stack_frame_push::Pushed>>,
     /// The rig page the shared toolbar acts on this frame (NG-452).
     pub(super) bar: super::schematic_bar_groups::RigBar,
     pub(super) selected_wires: BTreeSet<WireSelection>,

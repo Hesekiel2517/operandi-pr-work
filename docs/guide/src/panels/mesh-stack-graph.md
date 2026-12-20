@@ -13,8 +13,8 @@ the list.
 - On the Schematic, a mesh item whose stack has steps has a go-in mark in
   its header's corner: double-click the mark.
 
-- On a rig page, click the **▸** beside that go-in mark to unfold the
-  stack right there, under the mesh's node (see
+- On a rig page, click the **▸** beside that go-in mark to open the
+  stack right there, in the mesh node's place (see
   [Unfolded on a rig page](#unfolded-on-a-rig-page)).
 - Pick the mesh in the Items list: its stack shows in the Schematic's
   unpinned stack tab (see [Tabs](../rigging/schematic.md#tabs)).
@@ -95,30 +95,47 @@ The Schematic's toolbar (see [The toolbar](../rigging/schematic.md#the-toolbar))
 ## Unfolded on a rig page
 
 On a rig page, a mesh whose stack has steps has a **▸** in its header,
-beside the go-in mark. Click it and the stack unfolds in a frame hanging
-under the mesh's node, titled **Cube Stack**. The node stays where it is
-with its rig wires, and the frame goes with it when you move it. Click
-**▾** on the node or on the frame's title band to fold it back. Unfolding
-and folding are one undo step each and are saved with the page; the
-stack itself doesn't change.
+beside the go-in mark. Click it and the node opens like a group: it
+becomes a frame in its place, titled **Cube Stack**, with the stack's
+nodes inside. The frame keeps the node's ports, its inputs in a bank on
+the upstream side (left, or top when the flow runs down) and its outputs
+on the downstream side, so its rig wires stay connected. Drag the title
+band to move the frame and everything in it. Click **▾** on the title
+band to fold it back into the node.
+
+When the frame opens over other nodes, they're pushed across the flow
+past it (down when the flow runs right, right when it runs down),
+keeping the safe zone; folding puts them back where they were, unless
+you've moved them since. Unfolding and folding are one undo step each,
+the pushed nodes included, and are saved with the page; the stack itself
+doesn't change.
 
 Inside the frame the stack edits as in its own tab (see
 [Changing it](#changing-it)): click a box to select it and show the mesh
-at that step, drag wires, move boxes, right-click or press **Tab** to add
-a step, **Delete** to delete. Clicking in a frame makes its stack the one
-you're editing: the frame is outlined and the breadcrumb ends with
-**Cube Stack (unfolded)**. Click outside the frames to go back to the rig.
-Double-click the frame's title band to open the stack in its own tab.
+at that step, drag wires, move boxes, **Delete** to delete. Right-click
+empty space in the frame, or press **Tab** with the pointer over it, to
+open the stack's **Add Mesh Operation** browser (never the page's menu).
+Clicking in a frame makes its stack the one you're editing: the frame is
+outlined and the breadcrumb ends with **editing Cube Stack in place**.
+Click outside the frames to go back to the rig. Double-click the frame's
+title band to open the stack in its own tab.
 
-Several stacks can be unfolded on one page. When a stack reads another
-mesh (a Boolean's driver, Merge Meshes' sources) and that mesh's node is
-on the page, a wire runs from its node into the linked box in the frame,
-so you see which meshes feed which.
+**Meshes feeding a stack.** A mesh with a stack has a **mesh** output
+(its result), and a mesh input for each step setting that reads another
+mesh, named after it (Merge Meshes' **sources**, a Boolean's
+**driver**), whether it's folded or open. When the mesh it reads has a
+node on the page, a wire runs from that node's **mesh** output into the
+input, so several stacks show together. Drag from a **mesh** output to a
+stack's mesh input (or the other way) to add that mesh to the step; drag
+the wire off the input and let go on empty space to take it out. On an
+open frame, the input's inner dot is wired to the step that reads it,
+and **Result** feeds the **mesh** output's inner dot.
 
-A few things stay on the rig side for now: a wire can't go between a
-frame and the rig, or between two frames; box select and Cut on the rig
-leave the frames alone; and **Arrange** and **Fit** don't take the frames
-into account yet, so a frame can sit over other nodes.
+A few things stay for later: a wire can't go between a frame's inside
+and the rig; box select and Cut on the rig leave the frames alone; and
+**Arrange** doesn't take the frames into account yet. What an unfolding
+pushed away is remembered until you quit: after reopening the scene,
+folding leaves those nodes where they are.
 
 Scripts do the same with `operandi.graph.unfold workspace:<id>
 nodes:item:<id>` (add `on:true` or `on:false`; without it, it toggles).

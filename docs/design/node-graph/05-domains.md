@@ -243,10 +243,14 @@ second view of that stack.
     its own tab (NG-451). Unfolding and folding are layout of the rig
     page (NG-40), saved with it, one undo step each; edits inside the
     frame belong to the stack, as in its tab.
-  *Built (plan 4.9, provisional, to be redone on this model):* the frame
-  hangs under the mesh node instead of taking its place, follows it a
-  frame late, and right-click and Tab inside it still open the page's
-  menu; the rework replaces them.
+  *Built (plan 4.9, 2026-12-21):* the node's box becomes the frame in
+  its place (same key, so rig wires and moves stay the rig's), with the
+  mesh ports and banks above; right-click and Tab inside open the
+  stack's Add menu; mesh wires link and unlink on the rig; unfolding
+  pushes covered nodes across the flow and folding puts them back.
+  *Provisional:* the stack's inside and the nodes wired to it aren't
+  re-arranged on open yet, Arrange on the page doesn't treat frames as
+  blocks yet, and what was pushed is remembered for the session only.
 - **NG-466** **Stack levels use the shared canvas** (Sylvain, 2026-12-19).
   The toolbar (page 03, NG-452), the Add menu (page 04, NG-170, NG-457,
   NG-458), link hover and selection (NG-454, NG-456) and the right
