@@ -59,6 +59,16 @@ pub struct PresetRow {
     /// (`false`). Unset: the tool's own `[[tool]]` row, else on.
     #[serde(default)]
     pub auto_activate: Option<bool>,
+    /// NG-292: the values shown on the preset's own panel when it runs,
+    /// each `tool.<key>` or `<slot>.<key>` (`falloff.shape`); the others
+    /// are fixed by the recipe. Written by the Tool Presets graph.
+    #[serde(default)]
+    pub exposed: Vec<String>,
+    /// NG-296: where a user preset's graph nodes sit, by node key
+    /// (`tool`, `layer:falloff`, `falloff`, `preset`), in page units. A
+    /// node without one is laid out from the chain.
+    #[serde(default)]
+    pub layout: std::collections::BTreeMap<String, [f32; 2]>,
 }
 
 /// CS-05: the Auto-Activate flag of a plain tool (one picked without a
@@ -403,6 +413,16 @@ impl Layer {
             Self::Snapping { .. } => Slot::Snapping,
         }
     }
+
+    /// The slot's word in the table (`slot = "falloff"`).
+    pub fn slot_key(&self) -> &'static str {
+        match self {
+            Self::ActionCenter { .. } => "action_center",
+            Self::ActionAxis { .. } => "action_axis",
+            Self::Falloff { .. } => "falloff",
+            Self::Snapping { .. } => "snapping",
+        }
+    }
 }
 
 #[cfg(test)]
@@ -465,6 +485,17 @@ pub(crate) fn check_row(row: &PresetRow) -> std::result::Result<(), String> {
             return Err(format!("preset {}: one layer per slot", row.id));
         }
         slots.push(layer.slot());
+    }
+    for value in &row.exposed {
+        let known = value.split_once('.').is_some_and(|(part, key)| {
+            !key.is_empty() && (part == "tool" || row.layers.iter().any(|l| l.slot_key() == part))
+        });
+        if !known {
+            return Err(format!(
+                "preset {}: exposed {value} names no value of its tool or layers",
+                row.id
+            ));
+        }
     }
     Ok(())
 }

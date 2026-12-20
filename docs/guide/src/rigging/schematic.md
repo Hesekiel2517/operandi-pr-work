@@ -34,6 +34,8 @@ Each tab has a **pin** on its left, then its name, then a **close** cross. Drag 
 
 **Picking a mesh in the Items list** shows its Mesh Stack: the tab that already shows it comes to the front; if none does, the unpinned stack tab switches to it; if there's no unpinned stack tab, a new one opens. The unpinned stack tab stays only while its mesh is picked in the list: pick another item and it closes (or switches to that item's stack). Pin it to keep it. Clicking a node in a graph selects its item but doesn't change the tabs.
 
+**Picking a preset in the Tool Presets panel** shows its graph the same way, in the unpinned preset tab: see [Tool Presets](../panels/tool-presets.md#the-preset-as-a-graph).
+
 ## The toolbar
 
 One toolbar sits above the tabs. It's the same on every tab, whether it shows a rig page, a Mesh Stack or a material, and it always shows the settings of the tab in front. Most controls are small icons: point at one to see its name and what it does. A choice is a row of joined icons, the one in use lit in the highlight colour. From left to right:

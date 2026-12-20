@@ -41,6 +41,7 @@ fn strip(app: &mut crate::Operandi) -> Vec<String> {
                 Tab::Rig(_) => "rig".to_string(),
                 Tab::Stack(id) => format!("stack {id}"),
                 Tab::Material(_) => "material".into(),
+                Tab::Preset(id) => format!("preset {id}"),
             };
             format!(
                 "{}{}{what}",

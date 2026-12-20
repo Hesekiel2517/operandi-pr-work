@@ -30,23 +30,23 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("layout.window hash:uvEditor")
         .ui(),
     // Tool presets (node graph plan 5.1, #1409): the Tool Presets panel's
-    // lines. User presets live in the data folder, not the scene, so
-    // these are not undo steps.
+    // lines. User presets live in the data folder, not the scene, but each
+    // change is still one undo step (plan 5.2, NG-299).
     script("operandi.toolPreset.duplicate", Presets, "Makes an editable user copy of tool preset preset: (factory presets are read only) and selects it in the Tool Presets panel.")
         .operandi()
         .args(&[arg("preset", TEXT, N)])
         .example("operandi.toolPreset.duplicate preset:xfrm.magnet")
-        .ui(),
+        .undo(),
     script("operandi.toolPreset.save", Presets, "Replaces user tool preset preset: with row: (the whole preset as JSON, in the factory table's keys: id, label, layers, actor ...). Refused, unchanged, when the row doesn't read or its names are taken.")
         .operandi()
         .args(&[arg("preset", TEXT, N), arg("row", ArgType::Json, N)])
         .example("operandi.toolPreset.save preset:user.magnet row:{\"id\":\"user.magnet\",\"label\":\"My Soft Move\",\"actor\":{\"tool\":\"Move\"}}")
-        .ui(),
+        .undo(),
     script("operandi.toolPreset.delete", Presets, "Deletes user tool preset preset: (factory presets can't be deleted).")
         .operandi()
         .args(&[arg("preset", TEXT, N)])
         .example("operandi.toolPreset.delete preset:user.magnet")
-        .ui(),
+        .undo(),
     script("operandi.layout.togglePalettes", View, "Hides every open palette, or shows them all again (Layout > Windows/Palettes > Toggle Palettes, `; LAY-53).")
         .operandi()
         .ui(),

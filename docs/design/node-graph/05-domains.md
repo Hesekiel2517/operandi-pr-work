@@ -371,17 +371,20 @@ planned with the same format. The graph builds one recipe.
 - **NG-292** **Exposed values** (Sylvain, 2026-12-20, 5.2 mockup). Any
   tool or layer value can be marked **exposed**: it then shows on the
   preset's own panel when the preset runs; the others are fixed by the
-  recipe. Each value row, on a node and in the form, starts with an
-  **expose toggle** (◉, orange when exposed); clicking it is one undo
-  step. The Preset node lists the exposed values, and the form's
-  **Start** shows the panel the preset will open, with only those values.
-  Removing a layer drops its exposed values.
+  recipe. On the graph an exposed value's row is written orange, and
+  clicking a row opens its editor with an **Exposed** check box (as the
+  mockup's ◉); the form has an **Exposed** section listing every value
+  with its check box. Each toggle is one undo step. The Preset node lists
+  the exposed values. Removing a layer drops its exposed values. *The app
+  (5.2) saves and shows them; the running tool's panel doesn't filter by
+  them yet (NGL-Q10).*
 - **NG-294** **Form and canvas, one record** (Sylvain, 2026-12-20, 5.2
   mockup; the form came first, Q24). The **form** (5.1: the preset's
   fields, its layers in pipe order with ↑ ↓ ✕ and Add layer…, then the
   tool and its values) and the **canvas** are two views of one preset
-  record (NG-251): an edit in one shows in the other at once. Both sit
-  in the Tool Presets panel: the list of presets, the graph, the form.
+  record (NG-251): an edit in one shows in the other at once. The list
+  and the form are the Tool Presets panel; the graph shows on the
+  Schematic, in a preset tab (NG-295), as a Mesh Stack's graph does.
 - **NG-293** **No branches.** A recipe is a straight chain, so the level
   refuses branches (NG-251). The chain's wires are made by the recipe,
   never drawn by hand: a wire dragged from a port is refused with the
@@ -396,15 +399,16 @@ planned with the same format. The graph builds one recipe.
   is never in two tabs. The breadcrumb reads `Tool Presets › <label>`,
   with "read only" on a factory preset.
 - **NG-296** **Layout of the chain** (Sylvain, 2026-12-20). The canvas
-  lays the chain out from the recipe, in the page's flow (NG-44): the
-  tool node, then one node per layer in pipe order (its header names
-  the slot and its place, "layer 2"), then the Preset node. A falloff
+  lays the chain out from the recipe, running right (the page's flow,
+  NG-44, comes later: NGL-Q11): the tool node, then one node per layer
+  in pipe order (its header names the slot, its badge its place), then
+  the Preset node. A falloff
   layer's falloff node sits beside it, wired into its `falloff` input
   (NG-291); it belongs to that layer (one per layer) and goes with it.
   Nodes can be moved freely; a move changes the layout, never the
   order. Adding, removing or moving a layer lays the chain out again.
   A user preset saves its layout with the preset; a factory preset's
-  layout is kept per user (NG-83a).
+  nodes don't move (NG-298). **Arrange** lays the chain out again.
 - **NG-297** **Changing the chain** (Sylvain, 2026-12-20), each one undo
   step and the same edit as the form's:
   - **Move**: drop a layer node on a chain wire; it moves there in the
@@ -419,8 +423,9 @@ planned with the same format. The graph builds one recipe.
     too); its slot goes back to the user (NG-290). The tool node and the
     Preset node are the chain's two ends and can't be deleted; Delete on
     one says so.
-  - **Values**: a value row is edited in place on its node as on other
-    levels (a choice, an on/off, a number), or in the form.
+  - **Values**: clicking a value row opens a small editor at the
+    pointer (a choice, an on/off, a number, and Exposed); a number is
+    saved when its drag or typing ends. Or in the form.
 - **NG-298** **Factory presets are read only** (Sylvain, 2026-12-20;
   NG-83). A factory preset's level shows the banner "Factory presets are
   read only: Duplicate it to make your own" with a **Duplicate** button.

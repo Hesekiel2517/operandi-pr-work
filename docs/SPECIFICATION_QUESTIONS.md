@@ -12502,6 +12502,15 @@ Readings taken where the measured spec leaves room; each needs an answer from th
   tool properties.
 - **NGL-Q9 (provisional):** Undo and Redo left the Schematic toolbar
   (Sylvain, 2026-12-21); they stay in the Edit menu and on ⌘Z / ⇧⌘Z.
+- **NGL-Q10 (provisional, plan 5.2):** exposed values (NG-292) are saved
+  with the preset and shown on its graph and form, but starting the
+  preset still shows the tool's usual panel: no panel yet shows only the
+  exposed values. That changes Tool Properties, outside the Schematic,
+  so it waits for a decision.
+- **NGL-Q11 (provisional, plan 5.2):** a preset's graph always runs
+  right; the toolbar's Flow buttons are greyed there (NG-296 says the
+  page's flow). A factory preset's nodes don't move, so NG-296's "kept
+  per user" layout for them has nothing to keep yet.
 
 ## Selection switches left of Vertices (SMB, 2026-12-20)
 
