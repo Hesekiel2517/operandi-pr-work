@@ -989,6 +989,7 @@ operandi_state! {
     button_variants: button_variants::State,
     name: String,
     command: String,
+    arcade: commands::wormandi::Arcade,
     /// The Command History: records, logs and its panel (command_history.rs).
     /// Boxed: the app state is near the stack limit.
     history: Box<command_history::CommandHistory>,
@@ -3008,6 +3009,7 @@ impl Operandi {
     /// it when it refuses an edit).
     fn open_dialog(&self) -> Option<&'static str> {
         let open = [
+            (self.arcade.active(), "arcade"),
             (self.choosing.is_some(), "file chooser"),
             (self.layouts.dialog.is_some(), "layout dialog"),
             (self.import_job.is_some(), "import progress"),
@@ -3125,6 +3127,7 @@ impl Operandi {
             || egui::Popup::is_any_open(ctx)
             || self.corner.properties.owns_input();
         self.modal_owned_input = self.has_modal();
+        self.arcade.show(ctx);
         self.editor_owned_input = self.text_editor_focused(ctx)
             || self.escape_left_a_field(ctx)
             || self.menu_owned_input
