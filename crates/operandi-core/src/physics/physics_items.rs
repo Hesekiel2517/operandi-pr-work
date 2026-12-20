@@ -198,7 +198,7 @@ pub struct PhysicsBody {
     /// on the shape the body had in it, with a weight map `hit` on the
     /// polygons that touched something, and the body takes the result as
     /// its shape
-    /// (operandi-physics reshape.rs). Native version 166.
+    /// (operandi-physics reshape.rs). Native version 167.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reshape: bool,
     /// The collision groups it is in (bits) and those it hits.

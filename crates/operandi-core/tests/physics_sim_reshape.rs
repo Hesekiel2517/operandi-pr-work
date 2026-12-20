@@ -1,6 +1,6 @@
 //! Reshape Each Frame, core side: the setting's command, query and undo,
 //! a body that grows where it touches the floor, a body whose stack has
-//! nothing to do keeping its shape, and save and reopen as version 166.
+//! nothing to do keeping its shape, and save and reopen as version 167.
 //! Names and defaults are Operandi's own provisional ones (PHYS-Q33).
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
@@ -141,20 +141,20 @@ fn a_body_whose_stack_does_nothing_keeps_its_shape() {
 }
 
 #[test]
-fn reshape_saves_as_version_166_and_older_files_refuse_it() {
+fn reshape_saves_as_version_167_and_older_files_refuse_it() {
     let mut e = Editor::default();
     let id = add_box(&mut e, "Box", DVec3::ZERO, DVec3::ONE);
     ok(&mut e, &format!("operandi.physics.makeDynamic item:{id}"));
-    assert!(version(&e).0 < 166);
+    assert!(version(&e).0 < 167);
     ok(
         &mut e,
         &format!("operandi.physics.set item:{id} attr:reshape value:on"),
     );
     let (v, mut doc, bytes) = version(&e);
-    assert_eq!(v, 166);
+    assert_eq!(v, 167);
     let back = persistence::decode(&bytes).unwrap();
     assert!(back.item(id).unwrap().physics_body().unwrap().reshape);
     doc["version"] = 165.into();
     let older = serde_json::to_vec(&doc).unwrap();
-    assert!(persistence::decode(&older).unwrap_err().contains("166"));
+    assert!(persistence::decode(&older).unwrap_err().contains("167"));
 }
