@@ -54,8 +54,10 @@ fn frame_text(a: &mut Operandi) -> String {
         }
     }
     let ctx = Context::default();
-    let mut input = egui::RawInput::default();
-    input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(900., 600.)));
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900., 600.))),
+        ..Default::default()
+    };
     let output = ctx.run(input, |ctx| {
         CentralPanel::default().show(ctx, |ui| a.preset_browser_body(ui, false));
     });
