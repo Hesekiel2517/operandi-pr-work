@@ -13,9 +13,10 @@ use files::kit_structure_ui;
 #[allow(unused_imports)]
 use files::{
     about, app_environment, bug_report, bug_report_capture, file_chooser, file_commands,
-    image_decode, image_viewer, image_viewer_ui, import, import_into, interchange_ui,
-    open_documents, project_files, project_ui, recent_scenes, report_bug_dialog, resource_write,
-    scenes, system_open, update_check, update_check_ui, update_install, usd_import_dialog,
+    image_decode, image_preview, image_viewer, image_viewer_ui, import, import_into,
+    interchange_ui, open_documents, project_files, project_ui, recent_scenes, report_bug_dialog,
+    resource_write, scenes, system_open, update_check, update_check_ui, update_install,
+    usd_import_dialog,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -616,6 +617,8 @@ operandi_state! {
     render: render_ui::RenderState,
     /// The Preview window (F8; preview_ui.rs).
     preview: preview_ui::PreviewState,
+    /// The Image Preview window: a texture on its own (image_preview.rs).
+    image_preview: image_preview::ImagePreview,
     camera: Camera,
     /// The pointer's last position, for keys that act at it (NAV-12).
     nav_pointer: Option<eframe::egui::Pos2>,
@@ -3748,6 +3751,7 @@ impl Operandi {
         self.close_panel_requests();
         self.zone_requests();
         self.render_window(ctx);
+        self.image_preview_window(ctx);
         self.node_view_frame();
         self.schematic_extra_windows(ctx);
         self.preview_window(ctx);
