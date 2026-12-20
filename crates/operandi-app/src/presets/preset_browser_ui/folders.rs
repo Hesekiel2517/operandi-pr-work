@@ -23,13 +23,6 @@ pub(crate) struct FolderTile {
     pub parent: bool,
 }
 
-/// `operandi.pbview.layout`'s handler.
-pub(crate) fn register(r: &mut crate::command_handlers::Commands) {
-    crate::command_handlers::on_words(r, &["operandi.pbview.layout"], |a, c| {
-        a.browser_layout_command(c.rest)
-    });
-}
-
 impl PresetBrowser {
     /// Every root in the tree's order: the user's, the Basics, then the
     /// online libraries that are on.
@@ -300,7 +293,7 @@ impl Operandi {
     /// `operandi.pbview.layout layout:<tree|folders>`; `?` answers with
     /// the name, bare toggles.
     pub(crate) fn browser_layout_command(&mut self, rest: &str) {
-        let tokens = match crate::command::tokens(rest) {
+        let tokens = match operandi_core::command_line::tokens(rest) {
             Ok(t) => t,
             Err(e) => {
                 self.status = e.to_string();
