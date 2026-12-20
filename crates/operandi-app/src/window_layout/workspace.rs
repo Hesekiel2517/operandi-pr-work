@@ -1336,6 +1336,8 @@ impl Operandi {
             self.muscle_item_properties(ui, item);
         } else {
             self.subdivision_properties(ui, item);
+            // CP-27, CP-28: the mesh's own render rows (camera_motion_ui.rs).
+            self.mesh_render_rows(ui, item);
         }
     }
 
