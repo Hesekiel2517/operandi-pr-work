@@ -5648,6 +5648,13 @@ Provisional material, lighting and overlay choices are recorded under
   tiles before the files, "(parent)" first below a root, a path drop-down
   at the top left; remembered in `preset-browser.json`. The gear's Options
   gain **Online Libraries**, the same rows (and stored settings) as
-  Preferences. `presets/preset_browser_ui/folders.rs`. Toggle picture and
-  "(parent)" arrow are code-drawn placeholders until the icon studio
-  renders them. GUI check: `docs/PRESET_BROWSER_GUI_QA.md`.
+  Preferences. `presets/preset_browser_ui/folders.rs`. The toggle
+  (`preset-browser-folder-tiles`: a 2x2 grid, top-left tile a folder) and
+  the "(parent)" tile (`preset-browser-parent-folder`: a folder with an up
+  arrow) are satin icon studio renders (`studio/preset_browser.rs`).
+  GUI check: `docs/PRESET_BROWSER_GUI_QA.md`.
+- 2026-12-19 Built-in updater (Install Updates, on by default): OK on
+  Update Available downloads the build, checks GitHub's SHA-256 (and the
+  Mac signature), and swaps it in when Operandi quits or restarts; a
+  failed swap puts the old copy back and the next launch says so.
+  `files/update_install.rs`. GUI check: `docs/UPDATE_CHECK_GUI_QA.md`.

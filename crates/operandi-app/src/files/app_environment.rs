@@ -459,6 +459,11 @@ impl AppPaths {
     pub fn update_preferences(&self) -> PathBuf {
         self.data_root.join("update-preferences.json")
     }
+    /// Downloaded updates waiting to be installed, and the last install's
+    /// report (update_install.rs). Cleared at every launch.
+    pub fn updates(&self) -> PathBuf {
+        self.data_root.join("Updates")
+    }
     /// View > Layout's Lock Thumb / Divider Dragging (panel_dot.rs).
     pub fn layout_locks(&self) -> PathBuf {
         self.data_root.join("layout-locks.json")

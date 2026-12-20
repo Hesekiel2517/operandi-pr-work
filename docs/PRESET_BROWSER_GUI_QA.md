@@ -149,15 +149,17 @@ Use a fresh data folder (`OPERANDI_DEV_DATA`) and add
 ## Folder Tiles layout and Online Libraries in Options (branch preset-browser-folder-view)
 
 1. **Toggle.** Open the browser (F6). At the bottom right, left of the gear,
-   a small grid button (placeholder picture until the studio icon) is
+   a small button with a 2x2 grid of tiles (the top-left one a folder) is
    unlit. Hover: its tooltip names Folder Tiles and
-   `operandi.pbview.layout`. Click it: it lights in the accent, the tree
+   `operandi.pbview.layout`. Click it: its background fills with the
+   accent and the icon keeps its colours, the tree
    disappears and the contents fill the whole browser.
 2. **Tiles.** In a top-level folder with subfolders: the subfolders come
    first as big folder tiles with the name on top, then the files. No
    "(parent)" tile at the top level.
 3. **Down and up.** Double-click a folder tile: it opens; the first tile is
-   "(parent)" with an up arrow. Double-click "(parent)": you're back up and
+   "(parent)": a folder like the others with an up arrow on it, sharp at
+   every thumbnail size. Double-click "(parent)": you're back up and
    the folder you came from is highlighted.
 4. **Path drop-down.** Top left shows the folder's name. Open it: the
    folders from the top down to here (indented), the other roots (Basics,

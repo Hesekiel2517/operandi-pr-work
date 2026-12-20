@@ -9,11 +9,18 @@
 //! highlights it, right-click has the folder's menu (PB-121), and items or
 //! materials dragged onto one save there (PB-120).
 //!
-//! Placeholder icons (AGENTS.md, "Icons"): the layout toggle and the
-//! "(parent)" tile's arrow are drawn in code until the icon studio renders
-//! them. The folder picture is the existing `TreeFolder` icon, drawn large.
+//! Icons (AGENTS.md, "Icons"): the layout toggle and the "(parent)" tile
+//! are icon studio renders (`preset-browser-folder-tiles`,
+//! `preset-browser-parent-folder`); the other folder tiles draw the
+//! existing `TreeFolder` icon large.
 use super::*;
 use crate::preset_browser::{BrowserLayout, PresetBrowser};
+
+/// The layout toggle's icon size, points: the toolbar's small icon size,
+/// clamped to the footer row's height.
+const LAYOUT_ICON: f32 = 16.;
+/// The corner rounding of the lit toggle's accent fill, points.
+const LIT_CORNER: f32 = 2.;
 
 /// One folder tile before the files in the Folders layout.
 #[derive(Clone, Debug, PartialEq)]
@@ -186,7 +193,7 @@ impl Operandi {
     }
 
     /// One folder tile in `rect`: its name on top (UIC-86 tile text), the
-    /// folder picture below; "(parent)" carries an up arrow. Double-click
+    /// folder picture below; "(parent)" has its own folder with an up arrow. Double-click
     /// opens it, a click highlights it, right-click has the folder's menu.
     pub(super) fn folder_tile(
         &mut self,
@@ -207,10 +214,12 @@ impl Operandi {
             );
         }
         let art = Rect::from_center_size(picture.center(), picture.size() * 0.8);
-        crate::icons::paint(ui, art, crate::icons::Icon::TreeFolder);
-        if tile.parent {
-            paint_up_arrow(ui, art);
-        }
+        let icon = if tile.parent {
+            crate::icons::Icon::PresetBrowserParentFolder
+        } else {
+            crate::icons::Icon::TreeFolder
+        };
+        crate::icons::paint(ui, art, icon);
         let name = if tile.parent {
             "(parent)".to_owned()
         } else {
@@ -263,17 +272,23 @@ impl Operandi {
         }
     }
 
-    /// The footer's layout toggle (UIC-24 toggle, lit in the accent while
-    /// the Folders layout is on, UIC-23; tooltip UIC-04).
+    /// The footer's layout toggle (UIC-24 toggle, its button filled with
+    /// the accent while the Folders layout is on, UIC-23; tooltip UIC-04).
+    /// The rendered icon keeps its own colours (UIC-23: the theme supplies
+    /// the active background).
     pub(super) fn browser_layout_toggle(&mut self, ui: &mut Ui) {
         let on = self.preset_browser.layout == BrowserLayout::Folders;
         let response = tree_list::toggle_button(ui, "", on);
-        let color = if on {
-            theme::chrome::active()
-        } else {
-            theme::text()
-        };
-        paint_layout_icon(ui, response.rect, color);
+        if on {
+            ui.painter().rect_filled(
+                response.rect.shrink(1.),
+                LIT_CORNER,
+                theme::chrome::active(),
+            );
+        }
+        let side = LAYOUT_ICON.min(response.rect.height());
+        let art = Rect::from_center_size(response.rect.center(), vec2(side, side));
+        crate::icons::paint(ui, art, crate::icons::Icon::PresetBrowserFolderTiles);
         let tip = if on {
             "Folder Tiles: folders are tiles across the whole browser. Click for the folder tree \
              (operandi.pbview.layout)"
@@ -330,36 +345,6 @@ impl Operandi {
         };
         self.preset_browser.set_layout(next);
     }
-}
-
-/// Placeholder for the studio icon: an up arrow over the "(parent)"
-/// tile's folder.
-fn paint_up_arrow(ui: &Ui, art: Rect) {
-    let c = art.center() + vec2(0., art.height() * 0.08);
-    let h = art.height() * 0.22;
-    let stroke = Stroke::new((art.height() * 0.07).max(1.5), theme::text());
-    ui.painter()
-        .line_segment([c + vec2(0., h), c - vec2(0., h)], stroke);
-    ui.painter()
-        .line_segment([c - vec2(0., h), c + vec2(-h * 0.7, -h * 0.3)], stroke);
-    ui.painter()
-        .line_segment([c - vec2(0., h), c + vec2(h * 0.7, -h * 0.3)], stroke);
-}
-
-/// Placeholder for the studio icon: a grid of four tiles, the top-left
-/// one a folder tab, drawn like the view buttons' pictures.
-fn paint_layout_icon(ui: &Ui, rect: Rect, color: Color32) {
-    let r = Rect::from_center_size(rect.center(), vec2(11., 11.));
-    let stroke = Stroke::new(1_f32, color);
-    let cell = 5.;
-    for (x, y) in [(0., 0.), (6., 0.), (0., 6.), (6., 6.)] {
-        let tile = Rect::from_min_size(r.min + vec2(x, y), vec2(cell, cell));
-        ui.painter()
-            .rect_stroke(tile, 0.5, stroke, StrokeKind::Inside);
-    }
-    // The folder tab on the first tile.
-    ui.painter()
-        .line_segment([r.min + vec2(0.5, -1.), r.min + vec2(2.5, -1.)], stroke);
 }
 
 #[cfg(test)]

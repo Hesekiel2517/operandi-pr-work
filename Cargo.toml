@@ -59,6 +59,23 @@ opt-level = 3
 [profile.dev.package.faer]
 opt-level = 3
 
+# Same for physics: the sand, liquid and rigid-body tests step whole
+# simulations, and unoptimised they took ~17 minutes of the Linux CI job and
+# pushed it past its 60-minute limit (12-19). Optimised the whole physics
+# suite runs in under a minute. Rust never reorders float maths, so results
+# are the same at any optimisation level.
+[profile.dev.package.operandi-physics]
+opt-level = 3
+
+[profile.dev.package.rapier3d]
+opt-level = 3
+
+[profile.dev.package.parry3d]
+opt-level = 3
+
+[profile.dev.package.nalgebra]
+opt-level = 3
+
 # QA builds for Jason (scripts/bundle-dev.sh): fully optimised like release,
 # but incremental and split into many small pieces, so after a small change
 # only the changed pieces recompile. The code can run a little slower than a
