@@ -1045,8 +1045,13 @@ pub(crate) fn check(ui: &mut Ui, label: &str, value: &mut bool) -> Response {
 /// A full-width button with no left label (UIC-116). A trailing "▾" in
 /// `label` marks a pop-up button.
 pub(crate) fn button(ui: &mut Ui, label: &str) -> Response {
+    button_with_key(ui, label, label)
+}
+
+/// A panel button with its own key when several rows have the same label.
+pub(crate) fn button_with_key(ui: &mut Ui, key: &str, label: &str) -> Response {
     let (rects, _) = frame(ui, None, "");
-    let row = Row::button(label, label);
+    let row = Row::button(key, label);
     let mut v = Value::None;
     field(ui, rects.field, &row, &mut v, false)
 }

@@ -412,6 +412,124 @@ mod tests {
     use super::*;
 
     #[test]
+    fn renderer_library_choose_buttons_open_their_own_folder_panels() {
+        use crate::file_chooser::{HeldAnswer, Purpose};
+        use operandi_core::kit_folder::{self, KitState};
+
+        let _turn = crate::render_kit_tests::TABLE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut a = crate::Operandi::empty();
+        let paths = a.environment.paths();
+        let kit = paths.kits().join("choose_test");
+        std::fs::create_dir_all(kit.join("plugins")).unwrap();
+        std::fs::write(
+            kit.join("kit.toml"),
+            r#"
+[kit]
+id = "choose_test"
+name = "Choose Test"
+version = "1.0.0"
+api_version = 3
+licence = "MIT"
+
+[hydra]
+plugins = "plugins"
+
+[[hydra.library]]
+name = "Install"
+pref = "choose_install"
+file = { macos = "bin/install.lib", linux = "bin/install.lib", windows = "bin/install.lib" }
+
+[[hydra.library]]
+name = "Lib"
+pref = "choose_lib"
+file = { macos = "lib/render.lib", linux = "lib/render.lib", windows = "lib/render.lib" }
+"#,
+        )
+        .unwrap();
+        let mut state = KitState::default();
+        state.set_on(&kit_folder::discover(&paths.kits())[0], true);
+        state.write(&paths.kit_state()).unwrap();
+        a.reload_kits();
+
+        let answer: HeldAnswer = Default::default();
+        a.held_panel = Some(answer.clone());
+        let ctx = egui::Context::default();
+        let frame = |a: &mut crate::Operandi, events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(800., 1000.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        crate::form::rows::scope(ui, "Rendering", |ui| {
+                            a.render_window_preferences(ui);
+                            a.kit_library_preferences_ui(ui);
+                        });
+                    });
+                },
+            )
+        };
+        let _ = frame(&mut a, vec![]);
+        for (button, purpose) in [
+            (2, Purpose::KitLibraryFolder(1)),
+            (1, Purpose::KitLibraryFolder(0)),
+            (0, Purpose::RecentFramesFolder),
+        ] {
+            let output = frame(&mut a, vec![]);
+            let buttons: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == "Choose..." => {
+                        Some(t.visual_bounding_rect().center())
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(buttons.len(), 3);
+            let at = buttons[button];
+            let _ = frame(&mut a, vec![egui::Event::PointerMoved(at)]);
+            for pressed in [true, false] {
+                let _ = frame(
+                    &mut a,
+                    vec![egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                );
+            }
+            assert_eq!(a.choosing.as_ref().map(|p| &p.purpose), Some(&purpose));
+            if let Purpose::KitLibraryFolder(index) = purpose {
+                let pref = ["choose_install", "choose_lib"][index];
+                let folder = a.environment.paths().data_root().join(pref);
+                std::fs::create_dir_all(&folder).unwrap();
+                *answer.borrow_mut() = Some(Some(folder.clone()));
+                a.poll_choice(&ctx);
+                assert_eq!(
+                    crate::kits::kit_library_preferences::load_folders(a.environment.paths())
+                        .get(pref),
+                    Some(&folder)
+                );
+                assert!(a.render.prefs.recent_frames_folder.is_none());
+            } else {
+                *answer.borrow_mut() = Some(None);
+                a.poll_choice(&ctx);
+            }
+        }
+        operandi_core::kits::kit_hydra::set_library_folders(Default::default());
+        operandi_core::kits::kit_hydra::helper_env(&[], &KitState::default());
+    }
+
+    #[test]
     fn threads_and_roundtrip() {
         let d = RenderPreferences::default();
         assert_eq!(d.render_threads(), 0, "every core");
