@@ -449,6 +449,7 @@ impl Operandi {
             &mut model,
         );
         let mut style = rig_style(ui);
+        style.wire_spread = self.wire_spread_of();
         // Only the box under the pointer moves: its place is what's saved.
         style.group_moves = false;
         let accepts = |from: &PortRef, to: &PortRef| {

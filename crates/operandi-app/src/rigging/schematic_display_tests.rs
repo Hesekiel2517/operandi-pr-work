@@ -417,3 +417,11 @@ fn ng157_switching_compact_and_expanded_is_saved_with_the_page() {
         rig.s.a.status
     );
 }
+
+#[test]
+fn ng130b_the_shortest_wire_handle_is_the_users_gap() {
+    let mut app = crate::tests::box_app();
+    assert_eq!(app.wire_spread_of(), 24.);
+    app.ui_preferences.arrange_safe_zone = 40;
+    assert_eq!(app.wire_spread_of(), 40.);
+}

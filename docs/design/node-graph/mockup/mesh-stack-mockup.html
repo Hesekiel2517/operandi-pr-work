@@ -663,8 +663,14 @@ function renderStage() {
   canvas.focus({ preventScroll: true });
 }
 
+// A wire's handles (NG-130b, Sylvain 2026-12-21): they run along the flow only, as
+// long as half the distance between the two ports *along the flow* (h' = h/2),
+// never shorter than Arrange's Gap. Distance across the flow doesn't lengthen
+// them, so nodes far apart sideways get a straight diagonal with short bends
+// at each end instead of a wide loop.
 function ctrl(x1, y1, x2, y2) {
-  const k = Math.max(40, Math.hypot(x2 - x1, y2 - y1) / 2.2);
+  const along = vset().V ? y2 - y1 : x2 - x1;
+  const k = Math.max(Math.abs(along) / 2, S.prefs.safe);
   return vset().V ? [x1, y1 + k, x2, y2 - k] : [x1 + k, y1, x2 - k, y2];
 }
 function wirePath(x1, y1, x2, y2) {

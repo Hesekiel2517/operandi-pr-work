@@ -1,6 +1,6 @@
 # Node graphs: canvas and drawing
 
-**Draft 31, 2026-12-21** (toolbar laid out as Sylvain drew it: name, icon segments, domain buttons at the right end, no Undo/Redo, NG-452; one icon per port type on a dark disc or rounded square, values orange and meshes blue, unwired ports faded, NG-110, NG-111; a node carrying a stack has a double contour, ▸ before its icon, its steps count and a go-in mark, NG-90b; the mockup's card look for the rig, Mesh Stack level and frames, NG-90b; port names on hover in black pills that never overlap, NG-91, NG-94; a node shows its item's or operation's icon instead of its kind word, NG-90a; the + IN / + OUT buttons follow the flow, keep their screen size and sit on a black pill, NG-115; the toolbar loses the domain default and moves Arrange after Flow, NG-452, NG-452a; an unfolded stack frame shows its item's + buttons, NG-127e; tabs for open pages and stacks, pinned and unpinned tabs, one toolbar for every domain, one panel kind with several windows, links light up under the pointer: NG-450..454; read-only layout saved per user; group C settled: families, type colours, live values, notes, elbows, pinned sides; port links; nodegraph port instances; unused mapped ports get a ✕; hover "+" on compact nodes; array inputs as pills; locked rig wires; connected channels not editable; channel rows are Properties rows; one expanded node at a time; expanded nodes on top with a shadow; pin mark; group frames keep room for port labels; ✕ on unused group ports; minimap move and resize; minimap, Q13 settled; double-click expands a node, Q43 settled; node dims behind its port fan; pill port labels; reference nodes; values centred in their rows; selected nodes expand; port fan; wire arrows; gesture overlays; closing in place; drop feedback; looks for the domain types; groups; targets; channel mapping; orientation, compact nodes, free port sides). Part of the node graph specification. It says how
+**Draft 32, 2026-12-21** (wire handles capped by h/2 along the port, at least the Gap, NG-130b; toolbar laid out as Sylvain drew it: name, icon segments, domain buttons at the right end, no Undo/Redo, NG-452; one icon per port type on a dark disc or rounded square, values orange and meshes blue, unwired ports faded, NG-110, NG-111; a node carrying a stack has a double contour, ▸ before its icon, its steps count and a go-in mark, NG-90b; the mockup's card look for the rig, Mesh Stack level and frames, NG-90b; port names on hover in black pills that never overlap, NG-91, NG-94; a node shows its item's or operation's icon instead of its kind word, NG-90a; the + IN / + OUT buttons follow the flow, keep their screen size and sit on a black pill, NG-115; the toolbar loses the domain default and moves Arrange after Flow, NG-452, NG-452a; an unfolded stack frame shows its item's + buttons, NG-127e; tabs for open pages and stacks, pinned and unpinned tabs, one toolbar for every domain, one panel kind with several windows, links light up under the pointer: NG-450..454; read-only layout saved per user; group C settled: families, type colours, live values, notes, elbows, pinned sides; port links; nodegraph port instances; unused mapped ports get a ✕; hover "+" on compact nodes; array inputs as pills; locked rig wires; connected channels not editable; channel rows are Properties rows; one expanded node at a time; expanded nodes on top with a shadow; pin mark; group frames keep room for port labels; ✕ on unused group ports; minimap move and resize; minimap, Q13 settled; double-click expands a node, Q43 settled; node dims behind its port fan; pill port labels; reference nodes; values centred in their rows; selected nodes expand; port fan; wire arrows; gesture overlays; closing in place; drop feedback; looks for the domain types; groups; targets; channel mapping; orientation, compact nodes, free port sides). Part of the node graph specification. It says how
 every node graph is drawn: the panel, levels and pages, nodes, ports,
 wires, stubs and their states. What gestures do comes in the interaction
 page. The words come from `02-glossary-data-model.md`; rules continue its
@@ -706,9 +706,21 @@ sizes are *provisional* and belong to the theme, not to this page.
 
 - **NG-130** A wire is a curve that leaves and arrives **straight out of
   the edges its dots are on**: horizontal tangents on left/right edges,
-  vertical on top/bottom (at least 40 canvas units long), so a wire can
-  leave sideways and arrive from the top (NG-77). *(SC-33: horizontal in
+  vertical on top/bottom, so a wire can leave sideways and arrive from
+  the top (NG-77). How long the straight start is: NG-130b. *(SC-33: horizontal in
   both editors today.)* Wires are drawn under nodes.
+- **NG-130b** **Capped wire handles** (Sylvain, 2026-12-21). A wire is a
+  cubic curve from A (its output) to B (its input) with handles A′ and B′
+  running straight out of their edges. Let h be the distance between A
+  and B **along the handle's direction** (in y for a top or bottom
+  edge, in x for a left or right edge). Each handle is h′ = h / 2 long,
+  but never shorter than Arrange's **Gap**, the safe zone (NG-212f).
+  The distance across that direction doesn't lengthen the handles, so
+  nodes far apart sideways get a near-straight diagonal with a short
+  bend at each end, never a wide loop. A wire running backward (B before
+  A along the flow) keeps a loop of about h / 2. A wire with elbows
+  (NG-184b) follows the rule on each piece. The wire being dragged
+  follows it too.
 - **NG-130a** **Direction arrow** (Sylvain, 2026-12-13): every wire
   carries a small arrowhead at its **middle**, pointing from the output
   to the input, in the wire's colour, so the direction reads even where

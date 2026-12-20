@@ -47,9 +47,11 @@ const PORT_HIT: f32 = 10.;
 /// How close (screen points) the pointer must be to a wire to pick it
 /// (widened after Sylvain's QA, 2026-12-18).
 const WIRE_HIT: f32 = 10.;
-/// A wire leaves its port horizontally by half the distance between its
-/// ends, but at least this many page units (SC-33).
-pub(super) const WIRE_SPREAD: f32 = 40.;
+/// A wire's handles run along the flow, half the distance between its
+/// ends along the flow, but at least Arrange's safe zone (NG-130b,
+/// Sylvain 2026-12-21; SC-33): the default here, the user's Gap at the
+/// call sites (`wire_spread_of`).
+pub(super) const WIRE_SPREAD: f32 = operandi_core::rigging::graph_group_arrange::SAFE_ZONE;
 /// Wires are 1.5 points at zoom 1, kept between 0.6 and 2.5.
 const WIRE_WIDTH: WireWidth = WireWidth::Clamped {
     base: 1.5,
@@ -568,6 +570,7 @@ impl Operandi {
             .map(|only| self.schematic_fit_bounds(view, &metrics, only));
         let mut style = rig_style(ui);
         style.orientation = self.schematic_orientation();
+        style.wire_spread = self.wire_spread_of();
         let frames = &self.schematic.frames;
         let accepts = |a: &PortRef, b: &PortRef| super::stack_frame_events::accepts(frames, a, b);
         let input = CanvasInput {
@@ -1185,5 +1188,13 @@ impl Operandi {
         } else {
             lines.extend(super::schematic_select::folded("Move Nodes", step));
         }
+    }
+}
+
+impl Operandi {
+    /// The shortest wire handle: the user's Gap, Arrange's safe zone
+    /// (NG-130b), so far-apart nodes sideways get short bends, not loops.
+    pub(super) fn wire_spread_of(&self) -> f32 {
+        f32::from(self.ui_preferences.arrange_safe_zone)
     }
 }
