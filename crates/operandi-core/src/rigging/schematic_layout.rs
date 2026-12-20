@@ -27,14 +27,18 @@ pub const ADD: &str = "+";
 
 /// A compact node's least height, in page units (NG-75: a header only).
 pub const COMPACT_H: f32 = 28.;
-/// A compact node is as wide as its name, within these, in page units
-/// (NG-91).
+/// A compact node is never narrower than this, in page units (NG-91);
+/// past it, as wide as its whole name (NG-75a).
 const COMPACT_MIN_W: f32 = 80.;
-const COMPACT_MAX_W: f32 = 170.;
-/// About how wide a title character is at 13 units, and the room either
-/// side of the name, in page units.
-const TITLE_CHAR_W: f32 = 7.;
-const COMPACT_PAD: f32 = 14.;
+/// Room either side of a compact node's header contents, and the room an
+/// item's icon takes before its name (icon, 5 units each side and the gap
+/// to the name), in page units: the app's `paint_card` `TITLE_PAD`,
+/// `ICON_ROOM`, `ICON` and `TITLE_GAP`.
+pub const COMPACT_TITLE_PAD: f32 = 8.;
+pub const COMPACT_ICON_ROOM: f32 = 32.;
+/// A little more, so rounding to pixels at small zooms never cuts the
+/// name (NG-75a).
+const NAME_MARGIN: f32 = 2.;
 /// Space between a compact node's declared ports along its edge, in page
 /// units: room for a dot and a little air, so every port shows and can be
 /// grabbed (Sylvain, 2026-12-15).
@@ -86,19 +90,27 @@ fn pill_edge(names: &[String], across: bool) -> f32 {
 /// their name pills need (NG-94), never below the design minimum
 /// (Sylvain, 2026-12-17): left to right, as wide as its name and as tall
 /// as its ports need; when the flow runs down (`vertical`), every node is
-/// the same height and as wide as its ports need (a longer name is cut
-/// with "…").
+/// the same height and as wide as its ports or its whole name need. The
+/// name is never cut (NG-75a).
 pub fn compact_size(n: &Node, vertical: bool) -> [f32; 2] {
-    let name = (n.label.chars().count() as f32 * TITLE_CHAR_W + 2. * COMPACT_PAD)
-        .clamp(COMPACT_MIN_W, COMPACT_MAX_W);
+    let name = compact_name_width(&n.label, !n.piece);
     let ports = n.inputs.len().max(n.outputs.len()) as f32;
     let span = (ports + 1.) * COMPACT_PORT_STEP;
     let pills = pill_edge(&n.inputs, vertical).max(pill_edge(&n.outputs, vertical));
     if vertical {
-        [span.max(COMPACT_MIN_W).max(pills), COMPACT_H]
+        [span.max(name).max(pills), COMPACT_H]
     } else {
         [name, span.max(COMPACT_H).max(pills)]
     }
+}
+
+/// The width a compact node needs for its whole `label`, after its icon
+/// when it has one (`icon`: item nodes), and never under the design
+/// minimum (NG-75a, NG-91).
+pub fn compact_name_width(label: &str, icon: bool) -> f32 {
+    let icon = if icon { COMPACT_ICON_ROOM } else { 0. };
+    let whole = crate::rigging::title_metrics::title_width(label) + NAME_MARGIN;
+    (2. * COMPACT_TITLE_PAD + icon + whole).max(COMPACT_MIN_W)
 }
 
 /// Node sizes and spacing, in points.

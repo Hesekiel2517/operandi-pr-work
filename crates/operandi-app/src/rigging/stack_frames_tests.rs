@@ -754,7 +754,10 @@ fn ng465_compact_stack_nodes_are_wide_enough_for_their_names() {
     };
     for n in &g.nodes {
         let [w, _] = super::stack_frame_flow::inner_size(n, flow);
-        let need = n.label.chars().count() as f32 * 7. + 52.;
-        assert!(w >= need.min(200.), "{} is {w} wide", n.label);
+        // Its icon and whole name, with the card's padding (NG-75a).
+        let need = operandi_core::title_metrics::title_width(&n.label)
+            + 2. * operandi_core::schematic_layout::COMPACT_TITLE_PAD
+            + operandi_core::schematic_layout::COMPACT_ICON_ROOM;
+        assert!(w >= need, "{} is {w} wide", n.label);
     }
 }

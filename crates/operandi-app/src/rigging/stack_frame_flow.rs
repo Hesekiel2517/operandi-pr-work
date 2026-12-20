@@ -11,7 +11,7 @@
 //! bottom in the frame.
 
 use super::stack_canvas::{BOX_W, box_height};
-use super::stack_frames::{Frame, frame_banks_for, frame_geometry};
+use super::stack_frames::{Frame, frame_banks_for, frame_geometry, rig_compact_size};
 use crate::node_canvas::model::{CanvasModel, Display};
 use crate::*;
 use eframe::egui::{Pos2, Vec2, pos2, vec2};
@@ -61,22 +61,8 @@ pub(super) fn inner_size(n: &StackNode, flow: FrameFlow) -> [f32; 2] {
         broken: false,
         column: 1,
     };
-    let [w, h] = compact_size(&node, flow.vertical);
-    [w.max(name_width(&n.label)), h]
-}
-
-/// About how wide one character of a node's title reads, the card's
-/// padding, icon and gap round it, and the widest a compact stack node
-/// grows for its name.
-const NAME_CHAR_W: f32 = 7.;
-const NAME_ROOM: f32 = 52.;
-const NAME_MAX_W: f32 = 200.;
-
-/// The width a compact stack node needs to show its whole title after
-/// its icon (the rig's compact size counts neither the icon nor, flowing
-/// down, the name; Sylvain's QA, 2026-12-21: "Ba…", "Ca…").
-fn name_width(label: &str) -> f32 {
-    (label.chars().count() as f32 * NAME_CHAR_W + NAME_ROOM).min(NAME_MAX_W)
+    // Its whole title after its icon, in both flows (NG-75a).
+    compact_size(&node, flow.vertical)
 }
 
 /// The stack's boxes laid along the flow: places turned, sized and drawn
@@ -135,6 +121,11 @@ pub(super) fn inside_plan(
     (out, size)
 }
 
+/// One ` sizes:` entry, `key@w/h` in whole page units.
+fn size_entry(key: &str, [w, h]: [f32; 2]) -> String {
+    format!("{key}@{}/{}", w.round(), h.round())
+}
+
 /// `operandi.meshStack.place item:<item> place:{...}`.
 pub(super) fn place_line(item: u64, places: &[(String, [f32; 2])]) -> String {
     let list: Vec<String> = places
@@ -181,19 +172,34 @@ impl Operandi {
                 lines.push(place_line(f.item, &places));
             }
             let size = frame_size(&f.names, content, flow);
-            sizes.push(format!(
-                "{}@{}/{}",
-                stack_level::item_key(f.item),
-                size.x.round(),
-                size.y.round()
-            ));
+            sizes.push(size_entry(&stack_level::item_key(f.item), [size.x, size.y]));
         }
+        sizes.extend(self.folded_stack_sizes(flow));
         let arg = if sizes.is_empty() {
             String::new()
         } else {
             format!(" sizes:{{{}}}", sizes.join(","))
         };
         (lines, arg)
+    }
+
+    /// Compact nodes carrying a folded stack are wider than core sizes
+    /// them (their ▸, step count and go-in square, NG-75a): their sizes
+    /// for Arrange, so it makes room for what is drawn.
+    fn folded_stack_sizes(&self, flow: FrameFlow) -> Vec<String> {
+        let Some(view) = self.schematic.shown_page_view().filter(|_| flow.compact) else {
+            return Vec::new();
+        };
+        let scene = &self.editor.scene;
+        view.schematic
+            .nodes
+            .iter()
+            .filter(|n| !n.piece && !self.schematic.frames.iter().any(|f| f.item == n.id))
+            .filter_map(|n| {
+                let size = rig_compact_size(scene, n, flow.vertical);
+                (size != compact_size(n, flow.vertical)).then(|| size_entry(&n.key, size))
+            })
+            .collect()
     }
 
     /// The edited stack's inside arranged along the page's flow (Arrange

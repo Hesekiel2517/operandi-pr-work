@@ -53,7 +53,7 @@ pub(super) struct NodePlace {
 impl NodeLook<'_> {
     /// A compact node's size: its ports set the side across the flow.
     fn compact_size(&self, n: &Node) -> [f32; 2] {
-        operandi_core::schematic_layout::compact_size(n, self.vertical)
+        super::stack_frames::rig_compact_size(self.scene, n, self.vertical)
     }
 
     /// The node `n` saved (or shown) with its top-left at `at`: compact on

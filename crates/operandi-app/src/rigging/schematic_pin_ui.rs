@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use eframe::egui::{self, Ui};
 use operandi_core::rigging::graph_group_arrange::SAFE_ZONE;
 use operandi_core::rigging::schematic_flow;
-use operandi_core::rigging::schematic_layout::{self, Metrics};
+use operandi_core::rigging::schematic_layout::Metrics;
 use operandi_core::rigging::schematic_pages::{self, PageId, PageView};
 use operandi_core::rigging::schematic_pin;
 
@@ -135,7 +135,9 @@ impl Operandi {
         let compact = self.page_display(page) == schematic_flow::Display::Compact;
         let vertical = self.page_flow(page) == schematic_flow::Flow::Vertical;
         let size = |k: &str| match view.schematic.nodes.iter().find(|n| n.key == k) {
-            Some(n) if compact => schematic_layout::compact_size(n, vertical),
+            Some(n) if compact => {
+                super::stack_frames::rig_compact_size(&self.editor.scene, n, vertical)
+            }
             Some(n) => [m.node_w, m.height(n)],
             None => [m.node_w, m.head_h],
         };
