@@ -1,6 +1,7 @@
 //! The Form Editor's pie editing (UIC-308..313): a ring-shaped preview of
-//! the selected pie, its eight slots placed as the pie opens them. Click a
-//! slot to edit it below (command line typed or from the Command History,
+//! the selected pie, its eight slots placed as the pie opens them, drawn
+//! in the middle column. Click a slot to edit it in the Inspector on the
+//! right (command line typed or from the Command History,
 //! label, icon, sub-pie, a panel popover, or empty); drag a slot onto
 //! another to swap them.
 //! Assign Key opens the Input Map on the pie's line (UIC-311), Export Pie
@@ -51,15 +52,11 @@ fn kind_of(c: Option<&Control>) -> Kind {
 }
 
 impl Operandi {
-    /// The selected pie's ring preview and slot editor, in place of the
-    /// add-control rows other forms have.
-    pub(super) fn pie_form_editor(&mut self, ui: &mut Ui, form: &Form) {
+    /// A pie's own tools in the Form Editor's Inspector: its key and
+    /// Assign Key (UIC-311), Export Pie and Open Pie. The ring itself is
+    /// drawn in the middle column (form_editor_canvas.rs).
+    pub(super) fn pie_form_tools(&mut self, ui: &mut Ui, form: &Form) {
         let id = form.id.clone();
-        let selected = match &self.form_editor.selected {
-            Some((f, Some(i))) if *f == id && *i < SLOTS => Some(*i),
-            _ => None,
-        };
-        // UIC-311: the pie's key, and Assign Key.
         let line = pie_menu::line(&id);
         let key = self
             .bindings
@@ -78,16 +75,6 @@ impl Operandi {
                 self.execute(&format!("operandi.pie.assignKey {id}"));
             }
         });
-        ui.add_space(4.);
-        self.pie_ring(ui, form, selected);
-        ui.add_space(4.);
-        match selected {
-            Some(i) => self.pie_slot_editor(ui, form, i),
-            None => {
-                ui.weak("Click a slot to edit it; drag one onto another to swap them.");
-            }
-        }
-        ui.add_space(4.);
         ui.horizontal(|ui| {
             if ui
                 .button("Export Pie…")
@@ -117,7 +104,7 @@ impl Operandi {
 
     /// The ring preview: the pie's name in the centre and its slots around
     /// it (UIC-313); click selects, drag onto another swaps.
-    fn pie_ring(&mut self, ui: &mut Ui, form: &Form, selected: Option<usize>) {
+    pub(super) fn pie_ring(&mut self, ui: &mut Ui, form: &Form, selected: Option<usize>) {
         let id = form.id.clone();
         let width = ui.available_width().max(200.);
         let s = (width / RING.x).min(1.);
@@ -220,7 +207,7 @@ impl Operandi {
     }
 
     /// Slot `i`'s editor: what it holds and its label and icon.
-    fn pie_slot_editor(&mut self, ui: &mut Ui, form: &Form, i: usize) {
+    pub(super) fn pie_slot_editor(&mut self, ui: &mut Ui, form: &Form, i: usize) {
         let id = form.id.clone();
         let control = form.controls.get(i).cloned();
         let kind = kind_of(control.as_ref());

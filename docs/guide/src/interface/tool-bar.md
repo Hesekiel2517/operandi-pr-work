@@ -135,10 +135,10 @@ At first **Compact** uses **Icons only** and **Collapsed** uses **Icons +
 Text**. To change them:
 
 1. Open **System > Form Editor**.
-2. Select one of the toolbox's forms (any tab, for example
-   **toolbox.create**), or nothing at all.
-3. Under **Tool Bar Buttons**, pick a style for **Compact** and one for
-   **Collapsed**.
+2. Open one of the toolbox's forms in the Library (any tab, for example
+   **Create**), or open nothing at all.
+3. In the Inspector's **Look** section, under **Tool Bar Buttons**, pick a
+   style for **Compact** and one for **Collapsed**.
 
 With names, **Compact** widens to fit the longest name in your tabs; with
 **Icons only** it is one icon wide again. In **Collapsed**, **Icons

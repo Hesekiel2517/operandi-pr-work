@@ -52,7 +52,6 @@
 314 crates/operandi-app/src/viewport/handles.rs all_handles
 154 crates/operandi-app/src/window_layout/form/command_form.rs add_form
 164 crates/operandi-app/src/window_layout/form/dialog.rs contents
-164 crates/operandi-app/src/window_layout/form_editor.rs form_properties
 164 crates/operandi-app/src/window_layout/layout.rs layout_input
 212 crates/operandi-app/src/window_layout/layouts_edit.rs content_menu
 220 crates/operandi-app/src/window_layout/layouts_edit.rs layout_command

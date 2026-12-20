@@ -1364,6 +1364,24 @@ pub(crate) fn section<R>(
     (!folded).then(|| add(ui))
 }
 
+/// A section like [`section`], titled `title` but folded under its own
+/// `key`, for a window whose section names repeat other panels' (the Form
+/// Editor's "Look" is not the Item properties' "Look").
+pub(crate) fn section_keyed<R>(
+    ui: &mut Ui,
+    key: &str,
+    title: &str,
+    folded_by_default: bool,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
+    let folded = is_folded(key, folded_by_default);
+    let width = ui.available_width();
+    if section_bar(ui, width, title, !folded).clicked() {
+        flip(key);
+    }
+    (!folded).then(|| add(ui))
+}
+
 /// A section's bar with its fold triangle (UIC-105/106, UIC-120: 18 high).
 /// Returns true when clicked.
 pub(crate) fn section_bar(ui: &mut Ui, width: f32, name: &str, open: bool) -> Response {
