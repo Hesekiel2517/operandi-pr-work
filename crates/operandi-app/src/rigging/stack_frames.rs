@@ -27,13 +27,14 @@ use super::stack_frame_flow::FrameFlow;
 use crate::node_canvas::model::{
     Banks, BoxId, BoxLook, CanvasBox, CanvasModel, Display, Port, PortRef, Side, Wire,
 };
+use crate::node_canvas::paint_chip::{CHIP_ROOM, ChipPart, chip_part_rect};
 use crate::node_canvas::port_looks::{port_look, wire_colour};
 use crate::node_canvas::view::Transform;
 use crate::*;
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
 use operandi_core::nodes::graph_model::PortType;
 use operandi_core::rigging::graph_group_arrange::{
-    BANK_GAP, BANK_MIN, BANK_PAD, BANK_ROW, CHAR_W, HEADER_H, MARGIN, PORT_STEP,
+    BANK_GAP, BANK_MIN, BANK_PAD, BANK_ROW, CHAR_W, MARGIN, PORT_STEP,
 };
 use operandi_core::rigging::schematic_pages::PageId;
 use operandi_core::rigging::schematic_unfold;
@@ -78,6 +79,8 @@ pub(crate) struct Frame {
     /// The names in its two banks, upstream then downstream: what its
     /// size in another flow needs.
     pub(crate) names: [Vec<String>; 2],
+    /// Each node it holds (stack key) and its rect on the rig page.
+    pub(crate) inner: Vec<(String, Rect)>,
 }
 
 impl Frame {
@@ -212,7 +215,7 @@ pub(super) fn mark_room(text: &str) -> f32 {
 /// its title chip, drawn by the canvas.
 pub(super) fn mark_rect(b: &CanvasBox, r: Rect, zoom: f32, text: &str) -> Rect {
     if is_frame(b) {
-        return crate::node_canvas::paint_card::chip_lead_rect(r, zoom);
+        return chip_part_rect(b, r, zoom, ChipPart::Lead).unwrap_or(Rect::NOTHING);
     }
     let header = (b.header_h * zoom).min(r.height());
     let go_in = crate::node_canvas::geometry::go_in_mark(r, header);
@@ -282,6 +285,20 @@ pub(super) fn on_mark(
     mark_rect(b, r, t.zoom, &mark_text(b, steps))
         .contains(at)
         .then(|| b.id.0.clone())
+}
+
+/// The item whose frame's go-in mark (in its title chip) is at screen
+/// point `at`: it opens the stack in its own tab (mockup `.fo`).
+pub(super) fn on_open(built: &RigModel, node: &BoxId, t: Transform, at: Pos2) -> Option<u64> {
+    let b = built.model.boxes.iter().find(|b| &b.id == node)?;
+    if !is_frame(b) {
+        return None;
+    }
+    let r = t.rect_to_screen(b.page_rect());
+    chip_part_rect(b, r, t.zoom, ChipPart::Open)?
+        .contains(at)
+        .then(|| item_of(&b.id.0))
+        .flatten()
 }
 
 /// A mesh port, in a mesh's colour and shape.
@@ -377,35 +394,45 @@ pub(super) fn frame_geometry(
 ) -> (Rect, Pos2) {
     let [din, dout] = banks.depth;
     let need = busiest as f32 * banks.step + 2. * MARGIN;
+    let corner = corner + chip_offset(vertical);
     if vertical {
         let w = (size.x + 2. * PAD_ACROSS).max(need);
-        let h = HEADER_H + din + PAD_ALONG + size.y + PAD_ALONG + dout;
+        let h = din + PAD_ALONG + size.y + PAD_ALONG + dout;
         let rect = Rect::from_min_size(corner, vec2(w, h));
-        (
-            rect,
-            corner + vec2((w - size.x) / 2., HEADER_H + din + PAD_ALONG),
-        )
+        (rect, corner + vec2((w - size.x) / 2., din + PAD_ALONG))
     } else {
         let w = din + PAD_ALONG + size.x + PAD_ALONG + dout;
-        let h = HEADER_H + (size.y + 2. * PAD_ACROSS).max(need);
+        let h = (size.y + 2. * PAD_ACROSS).max(need);
         let rect = Rect::from_min_size(corner, vec2(w, h));
-        let across = HEADER_H + (h - HEADER_H - size.y) / 2.;
-        (rect, corner + vec2(din + PAD_ALONG, across))
+        (rect, corner + vec2(din + PAD_ALONG, (h - size.y) / 2.))
+    }
+}
+
+/// How far a frame sits from its mesh node's corner: its title chip's
+/// room above it, or left of it when the page flows down (mockup
+/// `PILLR`). The chip stays at the node's corner, and the frame with it
+/// goes as one block in Arrange and the pushes.
+pub(super) fn chip_offset(vertical: bool) -> Vec2 {
+    if vertical {
+        vec2(CHIP_ROOM, 0.)
+    } else {
+        vec2(0., CHIP_ROOM)
     }
 }
 
 /// Turns a mesh node's box into its frame: the card look's dashed frame
 /// with ▾ leading its title chip (mockup `.frame`), the node's ports in
 /// the banks and its mesh ports in two halves (the outside one for rig
-/// wires, the inside one wired to the stack). The title band's height
-/// stays the frame's hit area.
+/// wires, the inside one wired to the stack). No title band: its title
+/// chip, outside it, is the frame's hit area.
 fn into_frame(b: &mut CanvasBox, title: String, fields: &[(String, String)]) {
     b.display = Display::Frame;
-    b.header_h = HEADER_H;
+    b.header_h = 0.;
     b.title = title;
     b.raised = false;
     b.look = BoxLook {
         lead: Some(FOLD_MARK),
+        chip_open: true,
         ..super::schematic_look::frame_look(b.look.text)
     };
     frame_ports(b, fields);
@@ -612,9 +639,23 @@ impl Operandi {
         // its item isn't selected (selecting a step selects the item, so
         // it usually is).
         b.look.editing = editing;
+        b.look.chip_left = vertical;
+        // The node's place is its chip's corner, above (or left of) the
+        // frame drawn: a frame moved on the canvas saves it from there.
+        let d = chip_offset(vertical);
+        let off = built.offsets.entry(key.clone()).or_insert([0., 0.]);
+        off[0] += d.x;
+        off[1] += d.y;
         let offset = at - bounds.min;
         let (boxes, wires) = inner_model(item, g, model, offset);
-        let carried = boxes.iter().map(|b| b.id.clone()).collect();
+        let carried: Vec<BoxId> = boxes.iter().map(|b| b.id.clone()).collect();
+        let inner = boxes
+            .iter()
+            .filter_map(|b| Some((split(&b.id.0)?.1.to_owned(), b.page_rect())))
+            .collect();
+        // A stack's wires all run along its chain: its ports keep the
+        // flow's sides (the mockup's Fixed sides on a stack).
+        built.model.fixed_sides.extend(carried.iter().cloned());
         built.model.carries.insert(BoxId::new(&key), carried);
         built.model.boxes.extend(boxes);
         for w in wires {
@@ -627,6 +668,7 @@ impl Operandi {
             graph: g.clone(),
             flow,
             names,
+            inner,
         });
     }
 

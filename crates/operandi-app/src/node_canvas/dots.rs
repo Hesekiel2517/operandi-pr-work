@@ -418,6 +418,13 @@ fn page_centre(model: &CanvasModel, i: usize) -> Pos2 {
 fn port_edges(input: &DotInput, i: usize, at: &PortRef) -> BTreeSet<Edge> {
     let m = input.model;
     let mut edges = BTreeSet::new();
+    // Fixed sides: one dot on the flow's edge for that side, if any wire.
+    if m.fixed_sides.contains(&m.boxes[i].id) {
+        if !input.index.peers(at).is_empty() || input.index.stub(at).is_some() {
+            edges.insert(Edge::default_for(at.side, input.orientation));
+        }
+        return edges;
+    }
     for other in input.index.peers(at) {
         let edge = match input
             .index

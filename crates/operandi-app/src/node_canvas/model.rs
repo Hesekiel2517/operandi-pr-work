@@ -194,6 +194,13 @@ pub(crate) struct BoxLook {
     /// card look a faint accent tint over it, and while it isn't selected
     /// its border in the accent at a lower strength (mockup `.frame.on`).
     pub editing: bool,
+    /// A frame's title chip sits left of the frame, at its top, as a
+    /// column (a page flowing down), instead of above its top-left
+    /// corner (mockup `.frame .ft.v`). Card look only.
+    pub chip_left: bool,
+    /// A frame's title chip ends with a go-in mark (NG-81): the level
+    /// opens the frame's content from it. Card look only.
+    pub chip_open: bool,
 }
 
 /// What a box's corner pill reads (NG-460).
@@ -345,6 +352,10 @@ pub(crate) struct CanvasModel {
     /// Boxes that move along with another (a group's frame carries its
     /// members, NG-127): dragging the first moves the others too.
     pub carries: std::collections::BTreeMap<BoxId, Vec<BoxId>>,
+    /// Compact boxes whose dots keep the flow's sides, inputs upstream and
+    /// outputs downstream, whatever their wires face (a Mesh Stack's
+    /// nodes: every wire runs along the chain; the mockup's Fixed sides).
+    pub fixed_sides: std::collections::BTreeSet<BoxId>,
 }
 
 /// Lookups for one immutable canvas model. The model's vectors still

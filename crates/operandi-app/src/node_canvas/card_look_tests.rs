@@ -7,7 +7,7 @@ use super::dots::Fan;
 use super::geometry_tests::node;
 use super::model::{Badge, BoxIcon, BoxLook, CanvasBox, CanvasModel, Display};
 use super::node_look_tests::{ICON, painted, rects_in, text_at};
-use super::paint_card::{chip_lead_rect, chip_width};
+use super::paint_chip::{CHIP_ROOM, ChipPart, chip_part_rect, chip_rect};
 use super::style::{CanvasStyle, CardLook};
 use eframe::egui::epaint::Shape;
 use eframe::egui::{Color32, Rect, pos2, vec2};
@@ -148,20 +148,28 @@ fn a_step_badge_pokes_out_of_the_top_right_corner() {
 fn a_frame_has_a_dashed_border_and_its_title_in_a_chip() {
     let mut f = card("f", [100., 100., 400., 200.], Display::Frame, "Mesh Stack");
     f.look.lead = Some('▾');
+    f.look.chip_open = true;
     f.look.header = None;
+    f.header_h = 0.;
     let shapes = painted(&one(f.clone()), &card_style(), &Fan::None, 1.);
-    let chip = rects_in(&shapes, CHIP)[0].1;
-    // Mockup `.ft`: inset 8, 3; 20 high; as wide as what it holds.
-    assert_eq!(chip.min, pos2(108., 103.));
-    assert_eq!(chip.height(), 20.);
+    // Sylvain, 2026-12-21: one pill above the frame's top-left corner,
+    // outside it, holding ▾, the title and the go-in mark.
+    let chip = chip_rect(&f, f.page_rect(), 1.).unwrap();
+    assert_eq!(chip.min, pos2(100., 100. - CHIP_ROOM));
+    assert!(chip.bottom() < 100.);
+    assert!(chip.width() < 200.);
     let title = text_at(&shapes, "Mesh Stack").unwrap();
-    assert!(chip.width() < 200. && (chip.right() - 8. - title.right()).abs() < 0.5);
     let lead = text_at(&shapes, "▾").unwrap();
+    assert!(chip.contains(title.center()) && chip.contains(lead.center()));
     assert!(lead.right() < title.left());
-    assert!(chip_lead_rect(f.page_rect(), 1.).contains(lead.center()));
+    let at = |part| chip_part_rect(&f, f.page_rect(), 1., part).unwrap();
+    assert!(at(ChipPart::Lead).contains(lead.center()));
+    assert!(at(ChipPart::Open).left() > title.center().x);
     assert!(rects_in(&shapes, HEADER).is_empty(), "no title band");
     // Dashed: line pieces, no solid outline.
-    let solid = |s: &Shape| matches!(s, Shape::Rect(r) if r.stroke.width > 0.);
+    // (The go-in mark in the chip is drawn with strokes of its own.)
+    let solid =
+        |s: &Shape| matches!(s, Shape::Rect(r) if r.stroke.width > 0. && !chip.intersects(r.rect));
     assert!(!shapes.iter().any(solid));
     assert!(
         shapes
@@ -200,9 +208,29 @@ fn a_frame_edited_in_place_is_tinted_with_a_fainter_border() {
 }
 
 #[test]
-fn the_chip_never_grows_past_the_frame() {
-    assert_eq!(chip_width(100., 500., 1.), 84.);
-    assert_eq!(chip_width(400., 50., 1.), 66.);
+fn a_frame_on_a_page_flowing_down_has_its_chip_left_of_it_as_a_column() {
+    let mut f = card("f", [100., 100., 200., 400.], Display::Frame, "Mesh Stack");
+    f.look.lead = Some('▾');
+    f.look.chip_open = true;
+    f.look.chip_left = true;
+    f.header_h = 0.;
+    let chip = chip_rect(&f, f.page_rect(), 1.).unwrap();
+    assert_eq!(chip.min, pos2(100. - CHIP_ROOM, 100.));
+    assert!(chip.right() < 100. && chip.height() > chip.width());
+    let at = |part| chip_part_rect(&f, f.page_rect(), 1., part).unwrap();
+    assert!(at(ChipPart::Lead).center().y < at(ChipPart::Title).center().y);
+    assert!(at(ChipPart::Title).center().y < at(ChipPart::Open).center().y);
+    // The title reads upward, turned a quarter.
+    let shapes = painted(&one(f), &card_style(), &Fan::None, 1.);
+    let turned = |s: &Shape| matches!(s, Shape::Text(t) if t.angle != 0.);
+    assert_eq!(shapes.iter().filter(|s| turned(s)).count(), 1);
+}
+
+#[test]
+fn a_frame_without_title_or_marks_has_no_chip() {
+    let mut f = card("f", [0., 0., 100., 100.], Display::Frame, "");
+    f.look.lead = None;
+    assert!(chip_rect(&f, f.page_rect(), 1.).is_none());
 }
 
 #[test]

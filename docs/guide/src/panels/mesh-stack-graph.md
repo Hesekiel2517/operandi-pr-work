@@ -103,13 +103,23 @@ On a rig page, a mesh whose stack has steps shows a small orange
 its name and beside the go-in mark; the node is wide enough for both
 (a very long name is cut with "…" first). Click it and the
 node opens like a group: it
-becomes a frame in its place, a dashed outline with **▾ Cube Stack** in a
-small label at its top-left, and the stack's nodes inside. The frame
+becomes a frame in its place, a dashed outline with the stack's nodes
+inside. Its name sits in a rounded label just outside the frame, above
+its top-left corner (left of its top, reading upward, when the page
+flows down): the orange **▾**, the icon, **Cube Stack** and a go-in
+mark. The frame
 keeps the node's ports, its inputs in a darker bank on
 the upstream side (left, or top when the flow runs down) and its outputs
-on the downstream side, so its rig wires stay connected. Drag the frame's
-top edge, where its label is, to move the frame and everything in it.
-Click the orange **▾** in the label to fold it back into the node.
+on the downstream side, so its rig wires stay connected. Drag the label
+to move the frame and everything in it. Click the orange **▾** in the
+label to fold it back into the node, or its go-in mark to open the stack
+in its own tab. Open groups have the same label.
+
+Inside the frame the stack's ports stay on the flow's sides: inputs on
+the upstream edge, outputs on the downstream one. Move a node past the
+frame's left or top edge and the frame grows that way, the other nodes
+staying put; past its right or bottom edge it grows there. Compact nodes
+inside are wide enough for their whole name.
 
 Inside the frame the stack runs the page's way: left to right on a page
 that flows right, top to bottom on a page that flows down. Its nodes are
@@ -143,8 +153,7 @@ empty space in the frame, or press **Tab** with the pointer over it, to
 open the stack's **Add Mesh Operation** browser (never the page's menu).
 Clicking in a frame makes its stack the one you're editing: the frame
 takes a faint tint and the breadcrumb ends with **editing Cube Stack in
-place**. Click outside the frames to go back to the rig. Double-click the
-frame's top edge to open the stack in its own tab.
+place**. Click outside the frames to go back to the rig.
 
 **Meshes feeding a stack.** A mesh with a stack has a **mesh** output
 (its result), and a mesh input for each step setting that reads another

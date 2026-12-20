@@ -34,6 +34,7 @@ pub(crate) mod node_look_tests;
 pub(crate) mod paint;
 pub(crate) mod paint_banks;
 pub(crate) mod paint_card;
+pub(crate) mod paint_chip;
 pub(crate) mod paint_fan;
 pub(crate) mod paint_note;
 #[cfg(test)]

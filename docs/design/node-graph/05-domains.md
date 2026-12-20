@@ -215,8 +215,14 @@ second view of that stack.
     down) and its outputs in the bank downstream, so the wires to the
     other nodes of the page, or of the group it's in, stay connected.
     The frame's title band shows ▾ and "*Cube* Stack"; in the card look
-    (NG-90b) they sit in its title chip, ▾ in orange first, then the
-    icon and the title, and a click on ▾ folds it. Inside are the
+    (NG-90b) they sit in its title chip outside the frame (above it, or
+    left of it flowing down), ▾ in orange first, then the icon, the
+    title and the go-in mark; a click on ▾ folds it, one on the go-in
+    mark opens the stack in its own tab. A node moved inside past the
+    frame's left or top edge grows the frame that way: the mesh node's
+    corner moves with it in the same undo step, so the other nodes stay
+    put (Sylvain, 2026-12-21, no sliding). Compact nodes inside are wide
+    enough for their icon and whole name. Inside are the
     stack's own nodes, edited exactly like its tab: add, wire, move,
     delete, insert into a link, arrange its picked nodes (NG-459..464).
     A mesh the stack reads comes in through its input port: the linked

@@ -8,7 +8,7 @@
 //!   family stripe down its left end (`BoxLook::strip`), the icon and the
 //!   title left-aligned after it. A compact node is all header.
 //! - A frame has a dashed border, no title band: its title sits in a chip
-//!   at the top-left, as wide as what it holds.
+//!   outside it (`paint_chip`).
 //! - A box may carry a round count badge on its top-right corner.
 use super::model::{Badge, CanvasBox, Display};
 use super::style::{CardLook, PaintStyle};
@@ -54,17 +54,6 @@ const EDITING_TINT: f32 = 0.04;
 /// "lower strength" for mockup `.frame.on`, so it doesn't read as
 /// selected).
 const EDITING_STRENGTH: f32 = 0.6;
-/// The title chip (mockup `.frame .ft`): inset from the frame's corner,
-/// height, padding, gap, corner and text size.
-const CHIP_INSET: [f32; 2] = [8., 3.];
-const CHIP_H: f32 = 20.;
-const CHIP_PAD: f32 = 8.;
-const CHIP_GAP: f32 = 6.;
-const CHIP_CORNER: f32 = 6.;
-const CHIP_TEXT: f32 = 12.;
-/// About how wide the lead mark (▾) is at the chip's text size: the
-/// level hit-tests it without fonts (`chip_lead_rect`).
-const LEAD_W: f32 = 9.;
 /// The count badge (mockup `.node .ord`): height, padding, text size,
 /// and how far it pokes out past the box's right and top edges.
 const BADGE_H: f32 = 18.;
@@ -284,7 +273,7 @@ pub(super) fn paint_frame(
             (DASH_GAP * zoom).max(1.),
         ));
     }
-    paint_chip(painter, zoom, p, card, b, r);
+    super::paint_chip::paint_chip(painter, zoom, p, card, b, r);
 }
 
 /// The outline of `r` with corners of `radius`, closed, clockwise from
@@ -308,76 +297,6 @@ fn round_rect_points(r: Rect, radius: f32) -> Vec<Pos2> {
         points.push(first);
     }
     points
-}
-
-/// The title chip's top-left corner, for a frame drawn at `r`.
-fn chip_origin(r: Rect, zoom: f32) -> Pos2 {
-    r.min + vec2(CHIP_INSET[0], CHIP_INSET[1]) * zoom
-}
-
-/// Where a frame's lead mark (`BoxLook::lead`) sits in its title chip,
-/// on screen, with a little room round it: the level's hit area for it.
-pub(crate) fn chip_lead_rect(r: Rect, zoom: f32) -> Rect {
-    Rect::from_min_size(
-        chip_origin(r, zoom),
-        vec2((CHIP_PAD + LEAD_W + CHIP_GAP / 2.) * zoom, CHIP_H * zoom),
-    )
-}
-
-/// The chip's width for content `inner` points wide, kept inside the
-/// frame (mockup `.ft`: `width: max-content; max-width: 100% - 16px`).
-pub(crate) fn chip_width(frame_w: f32, inner: f32, zoom: f32) -> f32 {
-    let most = (frame_w - 2. * CHIP_INSET[0] * zoom).max(0.);
-    (inner + 2. * CHIP_PAD * zoom).min(most)
-}
-
-/// The chip: the lead mark in the card's mark colour, the icon, the
-/// title.
-fn paint_chip(
-    painter: &Painter,
-    zoom: f32,
-    p: &PaintStyle,
-    card: &CardLook,
-    b: &CanvasBox,
-    r: Rect,
-) {
-    if p.title.at(zoom).is_none() || (b.title.is_empty() && b.look.lead.is_none()) {
-        return;
-    }
-    let size = CHIP_TEXT * zoom;
-    let gap = CHIP_GAP * zoom;
-    let lead = b
-        .look
-        .lead
-        .map(|c| painter.layout_no_wrap(c.to_string(), FontId::proportional(size), card.mark));
-    let icon = b.icon.map(|_| ICON * zoom);
-    let before = lead.as_ref().map_or(0., |g| g.size().x + gap) + icon.map_or(0., |s| s + gap);
-    let most = chip_width(r.width(), f32::INFINITY, zoom) - 2. * CHIP_PAD * zoom;
-    let title = cut_text(painter, &b.title, size, b.look.text, most - before);
-    let inner = before
-        + if b.title.is_empty() {
-            0.
-        } else {
-            title.size().x
-        };
-    let o = chip_origin(r, zoom);
-    let chip = Rect::from_min_size(o, vec2(chip_width(r.width(), inner, zoom), CHIP_H * zoom));
-    painter.rect_filled(chip, CHIP_CORNER * zoom, card.chip);
-    let painter = painter.with_clip_rect(chip.intersect(painter.clip_rect()));
-    let mid = chip.center().y;
-    let mut x = chip.left() + CHIP_PAD * zoom;
-    if let Some(g) = lead {
-        let w = g.size().x;
-        painter.galley(pos2(x, mid - g.size().y / 2.), g, card.mark);
-        x += w + gap;
-    }
-    if let (Some(side), Some(i)) = (icon, b.icon) {
-        let uv = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
-        let at = Rect::from_min_size(pos2(x, mid - side / 2.), vec2(side, side));
-        painter.image(i.texture, at, uv, i.tint);
-        x += side + gap;
-    }
-    painter.galley(pos2(x, mid - title.size().y / 2.), title, b.look.text);
 }
 
 /// Badge `badge`'s pill for a box drawn at `r`, `text_w` points of text

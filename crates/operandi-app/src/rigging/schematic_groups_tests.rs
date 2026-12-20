@@ -27,7 +27,7 @@ impl Rig {
     fn on_title(&mut self, a: &str, b: &str) -> Pos2 {
         let frame = self.frame_rect(a, b);
         let top = self.canvas().top();
-        if frame.min.y < top + 4. {
+        if frame.min.y < top + 40. {
             let from = self.canvas().left_bottom() + vec2(10., -10.);
             let to = from + vec2(0., top - frame.min.y + 40.);
             for events in [
@@ -41,8 +41,11 @@ impl Rig {
                 self.frame(events);
             }
         }
+        // The title chip sits above the frame's top-left corner, outside
+        // it (Sylvain, 2026-12-21): a point on its title.
         let frame = self.frame_rect(a, b);
-        pos2(frame.center().x, frame.min.y + 6.)
+        let zoom = self.s.a.schematic.transform.expect("drawn").zoom;
+        pos2(frame.min.x + 30. * zoom, frame.min.y - 13. * zoom)
     }
 
     /// A point inside a frame, below its members: canvas, not the frame.
@@ -652,9 +655,12 @@ fn ng216_the_go_in_mark_shows_only_the_groups_nodes_and_going_out_brings_the_res
     assert!(rig.drawn(&outside).is_some(), "{b} on the page");
     rig.on_title(&a, &piece);
     let close = rig.drawn("▾").expect("an open frame's ▾");
+    let _ = close;
     let zoom = rig.s.a.schematic.transform.expect("drawn").zoom;
-    // The go-in mark sits left of the ▾, one title band's height along.
-    rig.click_at(close - vec2(22. * zoom, 0.));
+    // The go-in mark ends the title chip, after the name.
+    let title = rig.drawn(&name).expect("the chip's title");
+    let len = name.chars().count() as f32 * 12. * 0.58;
+    rig.click_at(title + vec2((len / 2. + 11.) * zoom, 0.));
     assert_eq!(rig.s.a.schematic.inside, Some(id), "gone in");
     for _ in 0..3 {
         rig.frame(vec![]);

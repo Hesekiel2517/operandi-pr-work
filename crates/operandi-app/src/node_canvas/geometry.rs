@@ -4,6 +4,7 @@ use super::dots::{self, Dot, DotInput, DotLayout, Edge};
 use super::model::{
     BoxId, CanvasBox, CanvasModel, Display, ModelIndex, Port, PortRef, Side, Stub, Wire,
 };
+use super::paint_chip::ChipPart;
 use super::style::{CanvasStyle, PortPick, StubStyle, WirePick};
 use super::view::Transform;
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
@@ -600,27 +601,38 @@ impl<'a> ScreenGeometry<'a> {
         let id = self.box_at(p)?;
         let i = self.index.box_index(&id)?;
         let b = &self.model.boxes[i];
-        (b.opens && go_in_mark(self.rects[i], b.header_h * self.zoom).contains(p)).then_some(id)
+        let mark = if b.display == Display::Frame && b.look.chip_open {
+            super::paint_chip::chip_part_rect(b, self.rects[i], self.zoom, ChipPart::Open)
+        } else {
+            Some(go_in_mark(self.rects[i], b.header_h * self.zoom))
+        };
+        (b.opens && mark.is_some_and(|m| m.contains(p))).then_some(id)
     }
 
     /// The topmost shown box containing `p`. A frame counts only by its
-    /// title band: its inside is canvas, so a box or lasso can start
-    /// there (Sylvain's QA, 2026-12-16).
+    /// title band, or its title chip outside it (the card look): its
+    /// inside is canvas, so a box or lasso can start there (Sylvain's QA,
+    /// 2026-12-16).
     pub(crate) fn box_at(&self, p: Pos2) -> Option<BoxId> {
         self.model
             .boxes
             .iter()
             .zip(&self.rects)
             .rev()
-            .find(|(b, r)| {
-                let hit = if b.display == Display::Frame {
-                    Rect::from_min_size(r.min, vec2(r.width(), b.header_h * self.zoom))
-                } else {
-                    **r
-                };
-                !b.hidden && hit.contains(p)
-            })
+            .find(|(b, r)| !b.hidden && self.hits_box(b, **r, p))
             .map(|(b, _)| b.id.clone())
+    }
+
+    /// Whether `p` is on box `b` drawn at `r` (see [`Self::box_at`]).
+    fn hits_box(&self, b: &CanvasBox, r: Rect, p: Pos2) -> bool {
+        if b.display != Display::Frame {
+            return r.contains(p);
+        }
+        let band = Rect::from_min_size(r.min, vec2(r.width(), b.header_h * self.zoom));
+        let chip = (b.look.lead.is_some() || b.look.chip_open)
+            .then(|| super::paint_chip::chip_rect(b, r, self.zoom))
+            .flatten();
+        band.contains(p) || chip.is_some_and(|c| c.contains(p))
     }
 
     /// The port of a shown box under `p`, within its side's hit radius:

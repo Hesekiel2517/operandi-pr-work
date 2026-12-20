@@ -333,3 +333,20 @@ fn a_compact_nodes_dots_follow_where_their_wires_go() {
     );
     assert!(b.y < a.y, "a {a:?} b {b:?}");
 }
+
+#[test]
+fn ng77_a_box_with_fixed_sides_keeps_its_dots_on_the_flows_edges() {
+    // A stack's nodes in a frame keep the flow's sides (the mockup's
+    // Fixed sides): flowing right, the input on the left edge even when
+    // its source is below, and the output on the right.
+    let mut model = compact_trio();
+    let style = CanvasStyle::default();
+    let geo = ScreenGeometry::new(&model, &style, &at(1.));
+    assert_eq!(dots_of(&geo, "below", "in")[0].1, Edge::Top, "free");
+    model.fixed_sides.insert(BoxId::new("below"));
+    model.fixed_sides.insert(BoxId::new("src"));
+    let geo = ScreenGeometry::new(&model, &style, &at(1.));
+    let edges = |n, p| -> Vec<Edge> { dots_of(&geo, n, p).iter().map(|d| d.1).collect() };
+    assert_eq!(edges("below", "in"), [Edge::Left]);
+    assert_eq!(edges("src", "out"), [Edge::Right]);
+}

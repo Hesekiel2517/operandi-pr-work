@@ -315,6 +315,7 @@ pub(crate) fn board_model(board: &Board, selected: Option<&str>) -> CanvasModel 
         stubs,
         links: vec![],
         carries: Default::default(),
+        fixed_sides: Default::default(),
     }
 }
 

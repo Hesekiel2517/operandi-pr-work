@@ -61,7 +61,22 @@ pub(super) fn inner_size(n: &StackNode, flow: FrameFlow) -> [f32; 2] {
         broken: false,
         column: 1,
     };
-    compact_size(&node, flow.vertical)
+    let [w, h] = compact_size(&node, flow.vertical);
+    [w.max(name_width(&n.label)), h]
+}
+
+/// About how wide one character of a node's title reads, the card's
+/// padding, icon and gap round it, and the widest a compact stack node
+/// grows for its name.
+const NAME_CHAR_W: f32 = 7.;
+const NAME_ROOM: f32 = 42.;
+const NAME_MAX_W: f32 = 200.;
+
+/// The width a compact stack node needs to show its whole title after
+/// its icon (the rig's compact size counts neither the icon nor, flowing
+/// down, the name; Sylvain's QA, 2026-12-21: "Ba…", "Ca…").
+fn name_width(label: &str) -> f32 {
+    (label.chars().count() as f32 * NAME_CHAR_W + NAME_ROOM).min(NAME_MAX_W)
 }
 
 /// The stack's boxes laid along the flow: places turned, sized and drawn
@@ -136,9 +151,11 @@ pub(super) fn place_line(item: u64, places: &[(String, [f32; 2])]) -> String {
 /// `names` (upstream, downstream), on a page drawn as `flow` says.
 pub(super) fn frame_size(names: &[Vec<String>; 2], content: Vec2, flow: FrameFlow) -> Vec2 {
     let (banks, busiest) = frame_banks_for(names, flow.vertical);
+    // From the node's corner: the title chip's room included.
     frame_geometry(Pos2::ZERO, content, &banks, busiest, flow.vertical)
         .0
-        .size()
+        .max
+        .to_vec2()
 }
 
 impl Operandi {

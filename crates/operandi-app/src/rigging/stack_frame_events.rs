@@ -165,6 +165,45 @@ impl Operandi {
             .map_or(p, |f| f.to_stack(p))
     }
 
+    /// When node `key` of `item`'s frame ends a move at rig corner `to`
+    /// past the frame's content: the line moving the frame's corner (the
+    /// mesh node) the same way, so the frame grows where the node went
+    /// and the others stay put (Sylvain, 2026-12-21), instead of the
+    /// frame growing right or down and its content sliding.
+    pub(super) fn stack_frame_grow(
+        &self,
+        item: u64,
+        key: &str,
+        to: &[f32; 2],
+        page: PageId,
+    ) -> Option<String> {
+        let PageId::Saved(ws) = page else {
+            return None;
+        };
+        let f = self.schematic.frames.iter().find(|f| f.item == item)?;
+        let bounds = |moved: bool| {
+            f.inner.iter().fold(Rect::NOTHING, |r, (k, b)| {
+                let b = if moved && k == key {
+                    Rect::from_min_size(Pos2::new(to[0], to[1]), b.size())
+                } else {
+                    *b
+                };
+                r.union(b)
+            })
+        };
+        let d = bounds(true).min - bounds(false).min;
+        if d.length() < 0.5 {
+            return None;
+        }
+        let corner = f.rect.min - super::stack_frames::chip_offset(f.flow.vertical) + d;
+        Some(format!(
+            "operandi.rig.schematicPlace workspace:{ws} place:{}@{}/{}",
+            stack_level::item_key(item),
+            corner.x.round(),
+            corner.y.round()
+        ))
+    }
+
     /// [`Self::stack_frame_back`] for a corner given as `[x, y]`.
     fn stack_frame_corner(&self, item: u64, to: &[f32; 2]) -> [f32; 2] {
         let p = self.stack_frame_back(item, Pos2::new(to[0], to[1]));
@@ -198,7 +237,13 @@ impl Operandi {
                     to: self.stack_frame_corner(item, to),
                     end: *end,
                 };
-                self.stack_frame_event(item, event);
+                let grow = self.stack_frame_grow(item, key, to, page);
+                self.stack_frame_run(item, |a, f, lines| {
+                    let level = stack_level::address(item);
+                    a.stack_event(&f.graph, &level, item, event, lines);
+                    // The same undo step as the move.
+                    lines.extend(grow.filter(|_| !lines.is_empty()));
+                });
             }
             CanvasEvent::MoveStarted { id, .. } => return in_frame(&id.0),
             CanvasEvent::OpenLevel(id) => {
@@ -276,6 +321,13 @@ impl Operandi {
             && let Some(key) = on_mark(built, &self.schematic.steps, node, t, at)
         {
             lines.extend(self.stack_unfold_lines(ws, &key, built));
+            return true;
+        }
+        if let (Some(node), Some(at)) = (&h.node, at)
+            && h.port.is_none()
+            && let Some(item) = super::stack_frames::on_open(built, node, t, at)
+        {
+            lines.push(format!("operandi.graph.openLevel level:stack:{item}"));
             return true;
         }
         let frames = &self.schematic.frames;

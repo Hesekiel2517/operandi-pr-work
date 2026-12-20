@@ -229,7 +229,7 @@ pub(super) struct RigModel {
     /// Nodes drawn somewhere other than their saved top-left (the node
     /// expanded on a compact page grows around its centre, NG-76a): the
     /// drawn corner minus the saved one, in page units.
-    offsets: BTreeMap<String, [f32; 2]>,
+    pub(super) offsets: BTreeMap<String, [f32; 2]>,
     /// Per wire, by index: the lines cutting it runs instead of unwiring
     /// its rig wire (a stretch beside a group port keeps the port with
     /// its other side, NG-127e).

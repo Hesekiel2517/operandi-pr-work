@@ -684,3 +684,73 @@ fn the_stack_frame_leads_its_chip_with_the_fold_mark_and_tints_while_edited() {
     let (shapes, _) = rig.frame(vec![]);
     assert!(tinted(&shapes));
 }
+
+#[test]
+fn ng465_a_node_moved_past_the_frames_left_grows_the_frame_that_way() {
+    let (mut rig, id) = rig();
+    unfold(&mut rig, id);
+    let page = rig.s.a.schematic.page.unwrap();
+    let f = rig.s.a.schematic.frames[0].clone();
+    let (key, r) = f.inner.iter().find(|(k, _)| k == "base").unwrap().clone();
+    // Left by 50: the frame's corner (the mesh node) goes 50 left with
+    // it, so the frame grows that way and the other nodes stay put
+    // (Sylvain, 2026-12-21).
+    let line = rig
+        .s
+        .a
+        .stack_frame_grow(id, &key, &[r.min.x - 50., r.min.y], page)
+        .expect("a place line for the mesh node");
+    let corner = f.rect.min - super::stack_frames::chip_offset(false);
+    assert!(
+        line.ends_with(&format!(
+            "place:item:{id}@{}/{}",
+            (corner.x - 50.).round(),
+            corner.y.round()
+        )),
+        "{line}"
+    );
+    // Moved inside the content's bounds: nothing to grow.
+    let (rkey, rr) = f.inner.iter().find(|(k, _)| k == "result").unwrap().clone();
+    assert_eq!(
+        rig.s
+            .a
+            .stack_frame_grow(id, &rkey, &[rr.min.x - 5., rr.min.y], page),
+        None
+    );
+}
+
+#[test]
+fn ng465_the_go_in_mark_in_the_frames_title_chip_opens_the_stack() {
+    let (mut rig, id) = rig();
+    unfold(&mut rig, id);
+    let name = stack_title(&rig, id);
+    let title = text(&mut rig, &name);
+    // The chip sits above the frame, outside it.
+    let f = rig.s.a.schematic.frames[0].clone();
+    let t = rig.s.a.schematic.transform.expect("drawn");
+    assert!(title.y < t.rect_to_screen(f.rect).top(), "{title:?}");
+    let len = name.chars().count() as f32 * 12. * 0.58;
+    let lines = click(&mut rig, title + vec2((len / 2. + 11.) * t.zoom, 0.));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l == &format!("operandi.graph.openLevel level:stack:{id}")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn ng465_compact_stack_nodes_are_wide_enough_for_their_names() {
+    let (mut rig, id) = rig();
+    unfold(&mut rig, id);
+    let g = rig.s.a.schematic.frames[0].graph.clone();
+    let flow = super::stack_frame_flow::FrameFlow {
+        vertical: true,
+        compact: false,
+    };
+    for n in &g.nodes {
+        let [w, _] = super::stack_frame_flow::inner_size(n, flow);
+        let need = n.label.chars().count() as f32 * 7. + 42.;
+        assert!(w >= need.min(200.), "{} is {w} wide", n.label);
+    }
+}

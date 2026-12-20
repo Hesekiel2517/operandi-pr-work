@@ -138,7 +138,11 @@ svg.wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .mdot:hover{transform:scale(1.3)}
 .menu .hint{padding:2px 10px 6px;font-size:11px;color:#8a8c93}
 .frame{position:absolute;border:1px dashed #6b6e77;border-radius:8px;background:rgba(120,190,230,.05)}
-.frame .ft{position:absolute;left:8px;right:8px;top:3px;height:20px;overflow:hidden;white-space:nowrap;width:max-content;max-width:calc(100% - 16px);padding:0 8px;border-radius:6px;background:#34363c;font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer}
+.frame .ft{position:absolute;left:0;bottom:calc(100% + 6px);height:24px;box-sizing:border-box;white-space:nowrap;width:max-content;padding:0 6px 0 10px;border-radius:999px;background:#34363c;border:1px solid #4a4d55;box-shadow:0 2px 6px rgba(0,0,0,.35);font-size:12px;display:flex;align-items:center;gap:6px;cursor:grab;z-index:4}
+.frame .ft.v{left:auto;right:calc(100% + 6px);bottom:auto;top:0;width:24px;height:auto;flex-direction:column;padding:10px 0 6px}
+.frame .ft.v .fn{writing-mode:vertical-rl;transform:rotate(180deg)}
+.frame .ft .fo{width:18px;height:18px;display:flex;align-items:center;justify-content:center;border-radius:4px;color:#b9bbc1;cursor:pointer}
+.frame .ft .fo:hover{background:#45474e;color:#fff}
 .mini{position:absolute;height:22px;border-radius:5px;background:#34363c;border:1px solid #4a4d55;font-size:11px;padding:0 6px;display:flex;align-items:center;white-space:nowrap;overflow:hidden}
 .box{position:absolute;border:1px solid #f2a33a;background:rgba(242,163,58,.08);pointer-events:none}
 .frame .bank{position:absolute;bottom:0;background:rgba(0,0,0,.18)}
@@ -698,7 +702,10 @@ function dot(n, p, side, m) {
 // on the left and outputs in a bank on the right, so the rig's wires still
 // reach it; the stack's own nodes are inside. A mesh the stack reads comes
 // in through an input port, as any wire into a group does.
-const FPAD = 18, FHEAD = 26, BANK = 84, BSTEP = 22;
+// FHEAD: room for a title band inside the frame. None since the title is a
+// pill outside the frame (Sylvain, 2026-12-21): above its top-left corner
+// when the flow runs right, left of its top when it runs down.
+const FPAD = 18, FHEAD = 0, BANK = 84, BSTEP = 22;
 // In a downward flow the banks are rows: inputs along the top, under the
 // title band, outputs along the bottom, each row spread out from the
 // frame's middle (Sylvain, 2026-12-20). The frame is wide enough that the
@@ -816,7 +823,13 @@ function rigPortPos(k) {
   });
   return out;
 }
-function rigSize(k) { const r = rigRect(k); return [r.w, r.h]; }
+// An open frame's title pill sits outside it (above, or left when the flow
+// runs down): Arrange and the pushes count it as part of the frame.
+const PILLR = 30;
+function blockOff(k) { return S.rig.open[k] ? (vset().V ? [PILLR, 0] : [0, PILLR]) : [0, 0]; }
+function rigBlock(k) { const r = rigRect(k), [ox, oy] = blockOff(k); return { key: k, x: r.x - ox, y: r.y - oy, w: r.w + ox, h: r.h + oy }; }
+function setBlockPos(k, x, y) { const [ox, oy] = blockOff(k); setRigPos(k, x + ox, y + oy); }
+function rigSize(k) { const r = rigBlock(k); return [r.w, r.h]; }
 function setRigPos(k, x, y) {
   if (S.rig.open[k]) { const r = rigRect(k), o = S.rig.off[k]; o.x += x - r.x; o.y += y - r.y; }
   else { S.rig.nodes[k].x = x; S.rig.nodes[k].y = y; }
@@ -847,9 +860,14 @@ function rigDot(pos, type, side, cls, k, port) {
 function rigFrame(layer, svg, k, inner) {
   const r = rigRect(k), o = S.rig.off[k], st = S.stacks[k], name = meshName(k), pp = rigPortPos(k);
   const fr = h('div', { cls: 'frame' + (ui.ctx === k ? ' on' : '') + (S.rigSel.includes(k) ? ' sel' : ''), style: 'left:' + r.x + 'px;top:' + r.y + 'px;width:' + r.w + 'px;height:' + r.h + 'px', onmousedown: () => { ui.ctxHit = true; ui.ctx = k; } },
-    h('div', { cls: 'ft', title: 'Drag to move the stack; double-click to open it in its tab', onmousedown: (e) => rigDown(e, k) },
-      h('span', { style: 'color:#f2a33a;cursor:pointer', title: 'Fold it back into one node', onmousedown: (e) => { e.stopPropagation(); begin(); const back = closeArranged(k); commit('Fold', 'graph.unfold workspace:1 nodes:item:' + meshId(k) + ' on:false', name + '’s stack folded into its node' + (back ? '; the ' + back + ' node(s) opening it moved went back where they were' : '') + '. One undo step.'); render(); } }, '▾'),
-      ico(listIcon('mesh-stack')), name + ' Stack', h('span', { style: 'color:#8a8c93' }, '· an open group: its ports stay on the edges')),
+    // The title pill (Sylvain, 2026-12-21): fold, icon, name and open-in-tab
+    // as one object outside the frame; drag it to move the stack.
+    h('div', { cls: 'ft' + (vset().V ? ' v' : ''), title: 'Drag to move the stack; double-click to open it in its tab', onmousedown: (e) => rigDown(e, k) },
+      h('span', { style: 'color:#f2a33a;cursor:pointer', title: 'Fold it back into one node', onmousedown: (e) => { e.stopPropagation(); begin(); const back = closeArranged(k); commit('Fold', 'graph.unfold workspace:1 nodes:item:' + meshId(k) + ' on:false', name + '’s stack folded into its node' + (back ? '; the ' + back + ' node(s) opening it moved went back where they were' : '') + '. One undo step.'); render(); } }, vset().V ? '▸' : '▾'),
+      ...(vset().V
+        ? [h('span', { cls: 'fn' }, name + ' Stack'), ico(listIcon('mesh-stack'))]
+        : [ico(listIcon('mesh-stack')), h('span', { cls: 'fn' }, name + ' Stack')]),
+      h('span', { cls: 'fo', title: 'Open the stack in its tab', onmousedown: (e) => { e.stopPropagation(); openStackTab(k, meshName(k) + '’s stack opens in the unpinned stack tab.'); render(); } }, vset().V ? '↗' : '↘')),
     ...(vset().V
       ? [h('div', { cls: 'bank t', style: 'top:' + FHEAD + 'px;height:' + BANKH + 'px' }), h('div', { cls: 'bank b', style: 'height:' + BANKH + 'px' })]
       : [h('div', { cls: 'bank l', style: 'top:' + FHEAD + 'px;width:' + BANK + 'px' }), h('div', { cls: 'bank r', style: 'top:' + FHEAD + 'px;width:' + BANK + 'px' })]));
@@ -1727,7 +1745,7 @@ function arrange(cmd) {
   const pos = rig ? rigLayout(gapA, gapX) : stackLayout(g, gapA, gapX, inFrame); // [along, across]
   // Work along / across the flow: x and y swap when the flow runs down.
   const toAA = (x, y) => V ? [y, x] : [x, y];
-  const items = rig ? RIG.map(([k]) => { const r = rigRect(k); return { k, at: toAA(r.x, r.y), size: toAA(r.w, r.h), pin: false }; })
+  const items = rig ? RIG.map(([k]) => { const r = rigBlock(k); return { k, at: toAA(r.x, r.y), size: toAA(r.w, r.h), pin: false }; })
     : g.nodes.filter((n) => pos[n.key]).map((n) => { const q = geo(n); return { k: n.key, n, at: toAA(n.x, n.y), size: toAA(q.w, q.h), pin: !!n.pin }; });
   const pins = items.filter((it) => it.pin);
   const moving = items.filter((it) => !it.pin && (rig || S.selected.length < 2 || S.selected.includes(it.k)));
@@ -1764,7 +1782,7 @@ function arrange(cmd) {
   }
   for (const it of moving) {
     const [x, y] = V ? [it.to[1], it.to[0]] : it.to;
-    if (rig) setRigPos(it.k, Math.round(x), Math.round(y)); else { it.n.x = Math.round(x); it.n.y = Math.round(y); }
+    if (rig) setBlockPos(it.k, Math.round(x), Math.round(y)); else { it.n.x = Math.round(x); it.n.y = Math.round(y); }
   }
   const left = items.length - moving.length - pins.length;
   commit('Arrange', cmd, 'Arranged ' + moving.length + (rig ? ' rig items (unfolded stacks move as one)' : ' nodes') + ' along the flow'
@@ -1889,23 +1907,23 @@ function openArranged(k) {
   const keys = [...group];
   const size = (x) => { const [w, h] = rigSize(x); return V ? [h, w] : [w, h]; };
   const pos = layered(keys, edges.filter(([a, b]) => group.has(a) && group.has(b)), size, gapA, gapX);
-  const r0 = rigRect(k), at = (x) => V ? [pos[x][1], pos[x][0]] : pos[x];
+  const r0 = rigBlock(k), at = (x) => V ? [pos[x][1], pos[x][0]] : pos[x];
   const dx = r0.x - at(k)[0], dy = r0.y - at(k)[1];
-  for (const x of keys) if (x !== k) setRigPos(x, Math.round(at(x)[0] + dx), Math.round(at(x)[1] + dy));
+  for (const x of keys) if (x !== k) setBlockPos(x, Math.round(at(x)[0] + dx), Math.round(at(x)[1] + dy));
   // The rest: out of the way of what was just placed.
   // The wider gap only across the flow; along it, the plain safe zone.
   const mx = V ? gapX : safe, my = V ? safe : gapX;
   const hit = (a2, b2) => a2.x < b2.x + b2.w + mx && b2.x < a2.x + a2.w + mx && a2.y < b2.y + b2.h + my && b2.y < a2.y + a2.h + my;
-  const placed = keys.map(rigRect);
+  const placed = keys.map(rigBlock);
   const rest = RIG.map(([x]) => x).filter((x) => !group.has(x)).sort((p, q) => (V ? rigRect(p).x - rigRect(q).x : rigRect(p).y - rigRect(q).y));
   let moved = keys.length - 1;
   for (const x of rest) {
     for (let guard = 0; guard < 20; guard++) {
-      const r = rigRect(x), f = placed.find((q) => hit(q, r)); if (!f) break;
-      if (V) setRigPos(x, f.x + f.w + gapX, r.y); else setRigPos(x, r.x, f.y + f.h + gapX);
+      const r = rigBlock(x), f = placed.find((q) => hit(q, r)); if (!f) break;
+      if (V) setBlockPos(x, f.x + f.w + gapX, r.y); else setBlockPos(x, r.x, f.y + f.h + gapX);
       moved++;
     }
-    placed.push(rigRect(x));
+    placed.push(rigBlock(x));
   }
   S.rig.memo = S.rig.memo || {};
   S.rig.memo[k] = { pre, post: rigPlaces() };

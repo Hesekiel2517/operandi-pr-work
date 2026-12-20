@@ -96,6 +96,11 @@ sizes are *provisional* and belong to the theme, not to this page.
   - a port gets **one dot per side it has wires on** (an output feeding a
     node to its right and one below has two dots, one on each edge), and
     never more; an unwired port has no dot on the canvas;
+  - the nodes of an unfolded stack (page 05, NG-465) have **fixed
+    sides** whatever the page's Sides setting: a stack's wires all run
+    along its chain, so its inputs stay on the upstream edge and its
+    outputs on the downstream one (Sylvain's QA, 2026-12-21: no looping
+    wires after Arrange flowing down);
   - a port can be **pinned** to one side on one node (Sylvain, 2026-12-13,
     Q44): right-click its dot → *Pin to side*, among the sides the flow
     allows (upstream edges for an input, downstream for an output).
@@ -290,11 +295,17 @@ sizes are *provisional* and belong to the theme, not to this page.
   - **Frame** (open group, NG-127; unfolded stack, page 05 NG-465):
     1-point **dashed** border `#6b6e77`, corners 8, fill
     `rgba(120,190,230,.05)`; no title band is drawn: the title sits in a
-    **chip** 8 in and 3 down from the corner, 20 high, `#34363c`, corners
-    6, padding 8, as wide as what it holds (never past the frame less 8
-    each side): an unfolded stack's orange ▾, the icon, the title in 12
-    points. The band's height stays the frame's hit area (click, drag,
-    double-click), as before. Banks: black at 18% with a 1-point `#3a3c42`
+    **chip outside the frame** (Sylvain, 2026-12-21: one pill-shaped
+    object), 18 high, fully rounded, `#34363c`, padding 7, gap 5, as long
+    as what it holds: the orange ▾ (fold), the icon, the title in 12
+    points and the go-in mark (NG-81). Flowing right it sits 4 above the
+    frame, its left end on the frame's left edge; flowing down it is a
+    column 4 left of the frame, its top on the frame's top, the title
+    turned to read upward. The chip is the frame's hit area (click,
+    drag, double-click); ▾ folds or closes it, the go-in mark opens its
+    content (a stack in its own tab, a group gone into). Its room (22,
+    the core's title room) is part of the frame's block for Arrange and
+    the pushes (NG-212h), so nothing lands on it. Banks: black at 18% with a 1-point `#3a3c42`
     line on their inner side. Selected: solid accent border and ring. The
     stack being edited in place: a faint accent tint (4%) and, while its
     item isn't selected, its dashed border in the accent at 60%.
