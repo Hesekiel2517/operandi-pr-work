@@ -57,6 +57,7 @@ pub(crate) mod startup_log;
 pub(crate) mod system_open;
 pub(crate) mod update_check;
 pub(crate) mod update_check_ui;
+pub(crate) mod update_install;
 pub(crate) mod usd_import_dialog;
 pub(crate) mod usd_overrides_ui;
 pub(crate) mod usd_payloads_ui;

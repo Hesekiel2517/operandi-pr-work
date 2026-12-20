@@ -1064,7 +1064,9 @@ impl Operandi {
                 .expect("UV tool")
                 .params
                 .clone();
-            let tear = (mods.command || mods.ctrl) && mods.shift;
+            let tear = (mods.command || mods.ctrl)
+                && mods.shift
+                && self.editor.scene.selection.mode == Mode::Polygon;
             if let Some(space) = params.uv.as_mut()
                 && tear
                 && !space.tear_off

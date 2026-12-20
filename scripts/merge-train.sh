@@ -52,6 +52,12 @@ fi
 
 NAME=$(git config user.name)
 EMAIL=$(git config user.email)
+# Every train merge carries this email, and GitHub credits it to whoever owns
+# it: a placeholder like "x@x" put a stranger on the contributor list (12-19).
+if ! scripts/check-commit-emails.sh --email "$EMAIL"; then
+    echo "merge-train: set a real git email first (git config user.email 3344262+manfriday@users.noreply.github.com)." >&2
+    exit 1
+fi
 TIP=$(git rev-parse origin/main)
 LANDED=""
 for want in "$@"; do

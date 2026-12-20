@@ -382,6 +382,14 @@ impl AppPaths {
     pub fn ui_preferences(&self) -> PathBuf {
         self.data_root.join("ui-preferences.json")
     }
+    /// The chosen icon pack (icon_packs.rs).
+    pub fn icon_pack_preference(&self) -> PathBuf {
+        self.data_root.join("icon-pack.json")
+    }
+    /// The icon pack folders (icon_packs.rs).
+    pub fn icon_packs(&self) -> PathBuf {
+        self.data_root.join(crate::icon_packs::FOLDER)
+    }
     /// Defaults > Mesh Items (mesh_items_preferences.rs).
     pub fn mesh_items_preferences(&self) -> PathBuf {
         self.data_root.join("mesh-items-preferences.json")
@@ -450,6 +458,11 @@ impl AppPaths {
     /// Update channel, launch check and skipped build (update_check.rs).
     pub fn update_preferences(&self) -> PathBuf {
         self.data_root.join("update-preferences.json")
+    }
+    /// Downloaded updates waiting to be installed, and the last install's
+    /// report (update_install.rs). Cleared at every launch.
+    pub fn updates(&self) -> PathBuf {
+        self.data_root.join("Updates")
     }
     /// View > Layout's Lock Thumb / Divider Dragging (panel_dot.rs).
     pub fn layout_locks(&self) -> PathBuf {

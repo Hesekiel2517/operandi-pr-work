@@ -45,15 +45,16 @@ impl Tab {
     pub const ALL: [Tab; 5] = [
         Tab::Drawing,
         Tab::Visibility,
-        Tab::Advanced,
         Tab::Active,
         Tab::Inactive,
+        // Lux Options sits last, just above Cycles Options (Jason 12-19).
+        Tab::Advanced,
     ];
     pub fn label(self) -> &'static str {
         match self {
             Tab::Drawing => "Drawing and Control",
             Tab::Visibility => "Visibility",
-            Tab::Advanced => "Advanced Options",
+            Tab::Advanced => "Lux Options",
             Tab::Active => "Active Meshes",
             Tab::Inactive => "Inactive Meshes",
             Tab::Cycles => "Cycles Options",
@@ -640,13 +641,14 @@ impl Operandi {
                     if !saved.is_empty() {
                         ui.separator();
                     }
+                    a.add_preset_to_pie_menu(ui);
                     if ui.button("Save Preset…").clicked() {
                         a.open_save_viewport_preset();
                         a.close_view_properties();
                         ui.close();
                     }
                     if ui.button("Revert to Default").clicked() {
-                        a.display = view_display::ViewDisplay::default();
+                        a.display = a.new_view_display();
                         a.status = "Viewport properties reverted to defaults".into();
                         ui.close();
                     }

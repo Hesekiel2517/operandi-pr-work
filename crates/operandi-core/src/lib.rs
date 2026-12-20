@@ -128,7 +128,7 @@ pub use meshops::{
     meshop_deformer_influence, meshop_effector, meshop_effector_controls, meshop_effector_settings,
     meshop_lattice, meshop_screw, meshop_selection, meshop_selection_items, meshop_stash,
     meshop_tool_chain, meshop_tool_pipe, meshop_types, meshop_uv_transform, meshop_wrap,
-    procedural, screw_parts, script_mesh, splat_stack, stack_level,
+    procedural, screw_parts, script_mesh, splat_stack, stack_level, stack_steps,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{
@@ -155,9 +155,9 @@ pub use scene_items::{
     item_delete, item_extras, item_groups, item_list, item_merge, item_put, item_query,
     item_reference, item_shear, item_target, item_transform_ops, kept_records, kit_item, last_mesh,
     polygon_groups, profile, profile_preset, project, project_paths, scene, scene_index,
-    scene_time, splat_bake_sequence, splat_item, static_mesh, statistics, statistics_edit,
-    transform_stack, transform_stack_commands, usd_origin, vdb_write, vertex_map_order, volume,
-    volume_bricks, volume_sequence,
+    scene_time, splat_bake_sequence, splat_item, stamped_items, static_mesh, statistics,
+    statistics_edit, transform_stack, transform_stack_commands, usd_origin, vdb_write,
+    vertex_map_order, volume, volume_bricks, volume_sequence,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};
@@ -295,7 +295,7 @@ pub(crate) use duplication::duplicate_hierarchy;
 #[allow(unused_imports)]
 pub use duplication::{
     duplicate, duplicate_copier, duplicate_items, duplicate_sweep, duplicate_transform,
-    merge_instance, mesh_instance, radial, replicator, transform_duplicate,
+    merge_instance, mesh_instance, radial, replica_carry, replicator, transform_duplicate,
 };
 pub use editor_color::EditorColor;
 pub use polygon_part::*;

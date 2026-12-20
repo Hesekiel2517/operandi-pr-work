@@ -80,7 +80,7 @@ impl ToolFields for LiveFields {
                 .clone(),
             centre: live.action_frame.map(|frame| frame.center),
             auto_axis: app.editor.auto_axis,
-            uv_tear_off: app.editor.uv_tear_off,
+            uv_tear_off: app.editor.uv_tear_off && app.editor.scene.selection.mode == Mode::Polygon,
             uv_symmetry: app.editor.uv_symmetry,
             channels: app
                 .channel_rows()
@@ -231,6 +231,11 @@ fn uv_transform_options(app: &Operandi, tool: Tool, form: &mut ToolForm<LiveP>) 
         .tip(format!(
             "Tear Off{shortcut} · Split the selected polygons' UVs from their neighbours. {modifier}+Shift-drag overrides it for one Move, Rotate, Scale or Transform drag."
         ))
+        // UIC-117: keep the row visible with the reason it is unavailable.
+        .enabled_if(
+            app.editor.scene.selection.mode == Mode::Polygon,
+            "This option only applies in polygon selection mode.",
+        )
         .command(|app, p| app.run(Command::UvTearOff(p.uv_tear_off))),
     )
     .field(

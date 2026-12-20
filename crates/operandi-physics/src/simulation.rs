@@ -149,6 +149,13 @@ impl Simulation {
         self.shapes.len()
     }
 
+    /// The steps the next frame takes from where the solver is now: each
+    /// smoke domain's, then each liquid's.
+    #[cfg(test)]
+    pub(crate) fn next_steps(&self) -> (Vec<u32>, Vec<u32>) {
+        (self.stepper.as_ref()).map_or_else(Default::default, Stepper::next_steps)
+    }
+
     pub fn setup(&self) -> &SimSetup {
         &self.setup
     }

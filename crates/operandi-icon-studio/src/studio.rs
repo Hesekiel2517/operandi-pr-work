@@ -25,6 +25,7 @@ mod channels;
 mod frame_modes;
 mod panels;
 mod picker;
+mod preset_browser;
 mod uv;
 
 use uv::{
@@ -1519,10 +1520,15 @@ pub enum Sample {
     PivotMode,
     /// Colour picker eyedropper: a glass dropper with a dark bulb.
     Eyedropper,
+    /// Preset browser Folder Tiles toggle: a 2x2 grid of tiles, the
+    /// top-left one a folder.
+    PresetBrowserFolderTiles,
+    /// Preset browser "(parent)" tile: a folder with an up arrow.
+    PresetBrowserParentFolder,
 }
 
 impl Sample {
-    pub const ALL: [Sample; 610] = [
+    pub const ALL: [Sample; 612] = [
         Sample::Cube,
         Sample::SelectedFace,
         Sample::Sphere,
@@ -2133,6 +2139,8 @@ impl Sample {
         Sample::CenterMode,
         Sample::PivotMode,
         Sample::Eyedropper,
+        Sample::PresetBrowserFolderTiles,
+        Sample::PresetBrowserParentFolder,
     ];
 
     /// File stem and icon slug.

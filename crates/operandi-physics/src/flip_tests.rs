@@ -256,8 +256,8 @@ fn projected_velocity_is_divergence_free() {
     for frame in 2..=8 {
         world.step(
             &mut particles,
-            &state,
-            &state,
+            (&state, &state),
+            Vec::new(),
             frame,
             &crate::abort::Abort::never(),
         );

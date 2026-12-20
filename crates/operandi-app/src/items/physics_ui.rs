@@ -508,14 +508,17 @@ impl Operandi {
             return;
         };
         let mut next = body.clone();
+        // UIC-112: each row but the solver and goal links is a channel
+        // (physics_body_channels.rs).
+        let light = |names: &[&str], changed: bool| self.physics_row_light(names, changed);
         crate::form::rows::section(ui, "Body", false, |ui| {
-            body_role_rows(ui, item.id, &mut next);
+            body_role_rows(ui, item.id, &mut next, &light);
         });
         crate::form::rows::section(ui, "Mass and Contact", false, |ui| {
-            mass_rows(ui, item.id, &mut next);
+            mass_rows(ui, item.id, &mut next, &light);
         });
         crate::form::rows::section(ui, "Start Motion", false, |ui| {
-            motion_rows(ui, &mut next, item.can_be_body() && !item.is_mesh());
+            motion_rows(ui, &mut next, item.can_be_body() && !item.is_mesh(), &light);
         });
         let goals: Vec<(Option<u64>, String)> = self
             .editor
@@ -528,7 +531,7 @@ impl Operandi {
         // An Instancer's copies have no goal (stage 5): each would need its own.
         if item.replicator.is_none() {
             crate::form::rows::section(ui, "Goal", false, |ui| {
-                crate::physics_force_ui::goal_rows(ui, item.id, &mut next, &goals);
+                crate::physics_force_ui::goal_rows(ui, item.id, &mut next, &goals, &light);
             });
         }
         let solvers: Vec<(Option<u64>, String)> = std::iter::once((None, "First Solver".into()))
@@ -794,7 +797,9 @@ impl Operandi {
 }
 
 /// Type and Collision Shape.
-fn body_role_rows(ui: &mut Ui, id: u64, next: &mut PhysicsBody) {
+fn body_role_rows(ui: &mut Ui, id: u64, next: &mut PhysicsBody, light: RowLights) {
+    let new = PhysicsBody::default();
+    light(&["bodyType"], next.role != new.role);
     let roles: Vec<(BodyRole, &str)> = BodyRole::ALL
         .into_iter()
         .map(|r| (r, &r.make_label()["Make ".len()..]))
@@ -806,6 +811,7 @@ fn body_role_rows(ui: &mut Ui, id: u64, next: &mut PhysicsBody) {
         .into_iter()
         .map(|c| (c, c.label()))
         .collect();
+    light(&["bodyShape"], next.shape != new.shape);
     crate::option_row::choice(
         ui,
         &format!("physics-shape-{id}"),
@@ -818,8 +824,10 @@ fn body_role_rows(ui: &mut Ui, id: u64, next: &mut PhysicsBody) {
 }
 
 /// Mass Mode, Density, Mass, Friction, Bounce, Margin.
-fn mass_rows(ui: &mut Ui, id: u64, next: &mut PhysicsBody) {
+fn mass_rows(ui: &mut Ui, id: u64, next: &mut PhysicsBody, light: RowLights) {
+    let new = PhysicsBody::default();
     let modes = [(MassMode::Density, "Density"), (MassMode::Mass, "Mass")];
+    light(&["bodyMassMode"], next.mass_mode != new.mass_mode);
     crate::option_row::choice(
         ui,
         &format!("physics-mass-mode-{id}"),
@@ -830,6 +838,7 @@ fn mass_rows(ui: &mut Ui, id: u64, next: &mut PhysicsBody) {
     .response
     .on_hover_text("Weigh the body by its density and volume, or give its mass");
     let by_density = next.mass_mode == MassMode::Density;
+    light(&["bodyDensity"], next.density != new.density);
     number(
         ui,
         "Density",
@@ -837,6 +846,7 @@ fn mass_rows(ui: &mut Ui, id: u64, next: &mut PhysicsBody) {
         (!by_density).then_some(MASS_MODE_ONLY),
         "kg/m³",
     );
+    light(&["bodyMass"], next.mass != new.mass);
     number(
         ui,
         "Mass",
@@ -844,6 +854,7 @@ fn mass_rows(ui: &mut Ui, id: u64, next: &mut PhysicsBody) {
         by_density.then_some(MASS_MODE_ONLY),
         "kg",
     );
+    light(&["bodyFriction"], next.friction != new.friction);
     number(
         ui,
         "Friction",
@@ -851,6 +862,7 @@ fn mass_rows(ui: &mut Ui, id: u64, next: &mut PhysicsBody) {
         None,
         "0 slides freely; 1 grips",
     );
+    light(&["bodyBounce"], next.restitution != new.restitution);
     number(
         ui,
         "Bounce",
@@ -858,6 +870,7 @@ fn mass_rows(ui: &mut Ui, id: u64, next: &mut PhysicsBody) {
         None,
         "0 stops dead; 1 bounces back fully",
     );
+    light(&["bodyMargin"], next.margin != new.margin);
     crate::option_row::field_row(ui, "Collision Margin", |ui| {
         ui.add(
             crate::numeric_tab::DragValue::new(&mut next.margin)
@@ -870,14 +883,23 @@ fn mass_rows(ui: &mut Ui, id: u64, next: &mut PhysicsBody) {
 }
 
 /// Start Velocity, Start Spin, Allow Sleep, Collider Size.
-fn motion_rows(ui: &mut Ui, next: &mut PhysicsBody, locator: bool) {
+fn motion_rows(ui: &mut Ui, next: &mut PhysicsBody, locator: bool, light: RowLights) {
+    let new = PhysicsBody::default();
     let dynamic = next.role == BodyRole::Dynamic;
     ui.gated_ui((!dynamic).then_some(DYNAMIC_ONLY), |ui| {
+        light(
+            &["bodyVelocityX", "bodyVelocityY", "bodyVelocityZ"],
+            next.velocity != new.velocity,
+        );
         vector(
             ui,
             "Start Velocity",
             &mut next.velocity,
             "Speed at the first frame, m/s",
+        );
+        light(
+            &["bodySpinX", "bodySpinY", "bodySpinZ"],
+            next.spin != new.spin,
         );
         vector(
             ui,
@@ -885,12 +907,15 @@ fn motion_rows(ui: &mut Ui, next: &mut PhysicsBody, locator: bool) {
             &mut next.spin,
             "Turning speed at the first frame, radians/s",
         );
+        light(&["bodyMaySleep"], next.may_sleep != new.may_sleep);
         crate::option_row::check(ui, "Allow Sleep", &mut next.may_sleep)
             .on_hover_text("A body at rest stops being simulated until something touches it");
+        light(&["bodyStartAsleep"], next.start_asleep != new.start_asleep);
         crate::option_row::check(ui, "Start Asleep", &mut next.start_asleep)
             .on_hover_text("It stays where it is, even in the air, until something hits it");
     });
     ui.gated_ui((!locator).then_some(LOCATOR_ONLY), |ui| {
+        light(&["bodySize"], next.size != new.size);
         crate::option_row::field_row(ui, "Collider Size", |ui| {
             ui.add(
                 crate::numeric_tab::DragValue::new(&mut next.size)

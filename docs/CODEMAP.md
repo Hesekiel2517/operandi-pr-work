@@ -130,6 +130,7 @@ at the top of `src/`.
 | Action centre, falloff, symmetry, snapping layers | `action_center.rs`, `selection_axes.rs` (Selection axes, Selection Border), `pivot_service.rs`, `item_pivots.rs` (Item mode's frames and channel edits), `falloff.rs`, `symmetry*.rs` (core); `snapping.rs` (app) |
 | App start-up, module list, top-level frame loop | `operandi-app/src/main.rs` |
 | Toolbox buttons, icons and tooltips per tool | `operandi-app/src/tools/tool_info.rs`, `toolbox.rs`, `icons.rs` |
+| Icon packs (user SVG/PNG icons replacing built-in ones, Defaults > UI > Icon Pack) | `operandi-app/src/controls/icon_packs.rs` (loading, template), `settings/icon_pack_preference.rs` (saved choice, Preferences rows) |
 | Tool Properties panel | `operandi-app/src/tools/live_fields.rs` (live tools), `tool_form.rs` (field lists), `form/` (shared rows) |
 | Viewport input, drags, handles | `operandi-app/src/viewport.rs`, `viewport/*_handles.rs`, `input.rs` |
 | Viewport drawing on the GPU | `operandi-app/src/graphics/gpu.rs`, `gpu_scene.rs`, `material_gpu.rs` |
