@@ -62,8 +62,11 @@ pub const MAX_TRANSPARENT_ROUGHNESS: f64 = 1.0;
 pub enum SamplingPattern {
     /// Blue noise: pure blue noise in final renders, blue noise on the
     /// first sample in the live Preview (smooth while navigating).
-    #[default]
     Automatic,
+    /// The default: Cycles' own socket default, what every render used
+    /// before this row, so old scenes and reference renders keep their
+    /// noise (an Automatic default failed a reference render test, #1843).
+    #[default]
     TabulatedSobol,
     BlueNoise,
 }
@@ -376,11 +379,12 @@ mod tests {
     }
 
     #[test]
-    fn automatic_pattern_is_blue_noise_and_first_sample_in_the_preview() {
+    fn sampling_pattern_defaults_to_tabulated_sobol() {
         let c = CyclesExtras::default();
         assert!(!c.has_placement_rows());
-        assert_eq!(c.sampling_pattern.cycles_code(false), 2);
-        assert_eq!(c.sampling_pattern.cycles_code(true), 3);
+        assert_eq!(c.sampling_pattern.cycles_code(false), 1);
+        assert_eq!(SamplingPattern::Automatic.cycles_code(false), 2);
+        assert_eq!(SamplingPattern::Automatic.cycles_code(true), 3);
         assert_eq!(SamplingPattern::TabulatedSobol.cycles_code(true), 1);
         assert_eq!(c.direct_light_sampling.cycles_code(), 0);
         assert_eq!(c.scrambling_distance, 1.0);

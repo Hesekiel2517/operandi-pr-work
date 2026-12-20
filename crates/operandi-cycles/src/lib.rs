@@ -6110,7 +6110,8 @@ mod tests {
         assert_eq!(rays.max_bounces, 8);
     }
 
-    /// CP-01, CP-02: Automatic is pure blue noise in final renders and
+    /// CP-01, CP-02: Tabulated Sobol is the default (what renders always
+    /// used); Automatic is pure blue noise in final renders and
     /// blue noise on the first sample in the Preview; Scrambling Distance
     /// only reaches Cycles with Tabulated Sobol in a final render.
     #[test]
@@ -6118,6 +6119,7 @@ mod tests {
         use operandi_core::render_settings::{RenderSettings, SamplingPattern};
         let mut r = RenderSettings::new_scene();
         r.cycles.scrambling_distance = 0.3;
+        r.cycles.sampling_pattern = SamplingPattern::Automatic;
         let rays = Rays::from_render(&r);
         assert_eq!((rays.sampling_pattern, rays.scrambling_distance), (2, 1.0));
         let preview = rays.for_preview(&r);
