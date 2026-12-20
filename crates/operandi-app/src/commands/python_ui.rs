@@ -142,6 +142,7 @@ fn words(rest: &str) -> std::result::Result<Vec<(String, String)>, String> {
 
 /// The app's script commands (UIC-160: every action is a command).
 pub(crate) fn register(r: &mut Commands) {
+    crate::project_query::register(r);
     crate::view_camera::register(r);
     r.add_host_command(
         table::script(

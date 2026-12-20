@@ -396,6 +396,14 @@ def view_camera():
     follows the viewport. Only the app answers it."""
     return query("operandi.view.camera")
 
+
+def project_paths():
+    """The active project, read-only, as a dict: name, root and folders
+    (renders, cache, sourceimages, exports, ...) as full paths; None
+    without a project. For a kit that saves renders or caches where the
+    project keeps them. Only the app answers it."""
+    return query("operandi.project.paths")
+
 # -- kits (kit API 2, docs/KITS.md) ------------------------------------------
 
 import collections as _collections
