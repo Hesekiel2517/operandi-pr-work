@@ -613,8 +613,49 @@ impl SimSetup {
         }
         for smoke in &self.smokes {
             crate::smoke::validate_smoke(smoke, pose_ok)?;
+            for (n, source) in smoke.sources.iter().enumerate() {
+                if let Some(missing) = self.missing_followed(source, bodies) {
+                    return invalid(format!(
+                        "smoke {}, source {n} follows missing {missing}",
+                        smoke.id.0
+                    ));
+                }
+            }
         }
         Ok(())
+    }
+
+    /// What a smoke source follows, when the setup hasn't got it.
+    fn missing_followed(
+        &self,
+        source: &crate::smoke::SmokeSource,
+        bodies: &[BodyId],
+    ) -> Option<String> {
+        use crate::smoke::SmokeFrom;
+        let (kind, id, there) = match source.from.as_ref()? {
+            SmokeFrom::Particles { system, .. } => (
+                "particle system",
+                system.0,
+                self.particle_ids().binary_search(system).is_ok(),
+            ),
+            SmokeFrom::Material { mpm, .. } => (
+                "material body",
+                mpm.0,
+                self.mpm_ids().binary_search(mpm).is_ok(),
+            ),
+            SmokeFrom::Liquid { flip, .. } => (
+                "liquid",
+                flip.0,
+                self.flip_ids().binary_search(flip).is_ok(),
+            ),
+            SmokeFrom::Cloth { cloth, .. } => (
+                "cloth",
+                cloth.0,
+                self.cloth_ids().binary_search(cloth).is_ok(),
+            ),
+            SmokeFrom::Body { body } => ("body", body.0, bodies.binary_search(body).is_ok()),
+        };
+        (!there).then(|| format!("{kind} {id}"))
     }
 
     fn cloth_ids(&self) -> Vec<crate::cloth::ClothId> {
