@@ -9,10 +9,7 @@
 //! highlights it, right-click has the folder's menu (PB-121), and items or
 //! materials dragged onto one save there (PB-120).
 //!
-//! Icons (AGENTS.md, "Icons"): the layout toggle and the "(parent)" tile
-//! are icon studio renders (`preset-browser-folder-tiles`,
-//! `preset-browser-parent-folder`); the other folder tiles draw the
-//! existing `TreeFolder` icon large.
+//! The two tile renders share a silhouette. Selection stays on the tile background (UIC-23).
 use super::*;
 use crate::preset_browser::{BrowserLayout, PresetBrowser};
 
@@ -217,7 +214,7 @@ impl Operandi {
         let icon = if tile.parent {
             crate::icons::Icon::PresetBrowserParentFolder
         } else {
-            crate::icons::Icon::TreeFolder
+            crate::icons::Icon::PresetBrowserFolder
         };
         crate::icons::paint(ui, art, icon);
         let name = if tile.parent {
@@ -324,9 +321,13 @@ impl Operandi {
                     return;
                 }
             };
+        // The browser on screen: the zone's when it last drew in one.
+        let zone = self.preset_browser.last_in_zone;
+        self.preset_browser.set_in_zone(zone);
         let now = self.preset_browser.layout;
         let next = match args[0] {
             Some("?") => {
+                self.preset_browser.set_in_zone(false);
                 self.status = now.script_name().into();
                 return;
             }
@@ -337,6 +338,7 @@ impl Operandi {
             Some(v) => match BrowserLayout::from_script(v) {
                 Some(l) => l,
                 None => {
+                    self.preset_browser.set_in_zone(false);
                     self.status =
                         "operandi.pbview.layout: layout is tree (0) or folders (1)".into();
                     return;
@@ -344,6 +346,7 @@ impl Operandi {
             },
         };
         self.preset_browser.set_layout(next);
+        self.preset_browser.set_in_zone(false);
     }
 }
 

@@ -1030,10 +1030,16 @@ pub(crate) fn check(ui: &mut Ui, label: &str, value: &mut bool) -> Response {
     let (rects, _) = frame(ui, None, "");
     let row = Row::check(label, label, false);
     let mut v = Value::Bool(*value);
-    let mixed = take_mixed();
+    let (mixed, layers) = crate::value_display::take_mixed_layers();
     let mut response = field(ui, rects.field, &row, &mut v, mixed);
     if let Value::Bool(on) = v {
         *value = on;
+    }
+    // MLE-07: a click on a mixed box over several Shader Tree layers
+    // turns it on for all of them.
+    if mixed && layers && response.changed() {
+        *value = true;
+        crate::value_display::note_mixed_commit();
     }
     if is_overridden(label) {
         response = widgets::hover(response, OVERRIDDEN_TIP);

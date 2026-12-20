@@ -11,11 +11,11 @@ use std::cell::RefCell;
 /// The action name of the mode button and its key (4).
 pub(crate) const ACTION: &str = "Materials";
 
-/// The modes bar icon for each tag type (batch 9 icons).
+/// The modes bar icon for each tag type.
 pub(crate) fn tag_kind_icon(kind: PolygonTagKind) -> icons::Icon {
     match kind {
-        PolygonTagKind::Material => icons::Icon::TagMaterial,
-        PolygonTagKind::Part => icons::Icon::TagPart,
+        PolygonTagKind::Material => icons::Icon::ModeMaterial,
+        PolygonTagKind::Part => icons::Icon::ModePart,
         PolygonTagKind::SmoothingGroup => icons::Icon::TagSmoothingGroup,
         PolygonTagKind::SelectionSet => icons::Icon::TagSelectionSet,
     }
@@ -338,8 +338,8 @@ mod tests {
         assert_eq!(
             icons,
             [
-                icons::Icon::TagMaterial,
-                icons::Icon::TagPart,
+                icons::Icon::ModeMaterial,
+                icons::Icon::ModePart,
                 icons::Icon::TagSmoothingGroup,
                 icons::Icon::TagSelectionSet,
             ]

@@ -70,6 +70,11 @@ for group in $(cut -d " " -f 1 "$GROUPS_FILE" | sort -u); do
         # shellcheck disable=SC2086
         "$BIN" render $scenes --studio tools/icon-studio/satin-silver.opscene --out "$OUT" --charcoal-outline $OPTIONS
         cp "$OUT/contact-sheet.png" "$OUT/contact-sheet-satin-charcoal.png"
+    elif [ "$group" = satin-wires ]; then
+        # Reused Animate scenes keep their charcoal masks under the control's own slug.
+        # shellcheck disable=SC2086
+        "$BIN" render $scenes --studio tools/icon-studio/satin-silver.opscene --out "$OUT" --no-outline --wires $OPTIONS
+        cp "$OUT/contact-sheet.png" "$OUT/contact-sheet-satin-wires.png"
     elif [ "$group" = studio ]; then
         # shellcheck disable=SC2086
         "$BIN" render $scenes --studio "$STUDIO" --out "$OUT" $OPTIONS
