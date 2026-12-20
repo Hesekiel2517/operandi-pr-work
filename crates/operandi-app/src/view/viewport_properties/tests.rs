@@ -521,7 +521,7 @@ fn o_shows_advanced_and_cycles_options_without_switching_the_view_renderer() {
     let at = a.corner.areas[&view].center();
     press_o(&mut a, &ctx, at);
     settle(&mut a, &ctx);
-    let advanced_tab = "tab Advanced Options";
+    let advanced_tab = "tab Lux Options";
     let cycles_tab = "tab Cycles Options";
     let advanced = a.corner.properties.rows[advanced_tab].center();
     assert_eq!(

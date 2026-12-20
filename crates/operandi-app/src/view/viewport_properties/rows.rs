@@ -234,9 +234,9 @@ pub(super) fn panel_tabs(camera: bool, cameras: &[String]) -> Vec<panel::Tab> {
     vec![
         drawing_tab(camera, cameras),
         visibility_tab(),
-        advanced_tab(),
         active_tab(),
         inactive_tab(),
+        advanced_tab(),
     ]
 }
 
