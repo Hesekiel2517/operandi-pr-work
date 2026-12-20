@@ -631,7 +631,7 @@ impl Preset {
     }
     /// This preset with its active group's wire overlay set to `overlay`.
     fn with_overlay(mut self, overlay: Overlay) -> Self {
-        if let Some(g) = &mut self.active {
+        for g in [&mut self.active, &mut self.inactive].into_iter().flatten() {
             g.overlay = overlay;
         }
         self
@@ -651,39 +651,27 @@ pub const STARTING_PRESET: &str = "Quick";
 
 pub fn built_in() -> Vec<Preset> {
     use crate::view::advanced_view::Preset as Lux;
-    let style = |name: &str, style: Style, lux: Option<Lux>| Preset {
-        name: name.into(),
-        drawing: None,
-        active: Some(Group {
+    // Every built-in sets the active and inactive meshes alike, so the
+    // whole view takes one look (Jason 2026-12-19).
+    let style = |name: &str, style: Style, lux: Option<Lux>| {
+        let group = Some(Group {
             style,
             ..Group::default()
-        }),
-        inactive: None,
-        lux,
+        });
+        Preset {
+            name: name.into(),
+            drawing: None,
+            active: group,
+            inactive: group,
+            lux,
+        }
     };
     vec![
-        Preset {
-            inactive: Some(Group {
-                style: Style::Wireframe,
-                overlay: Overlay::Uniform,
-                ..Group::default()
-            }),
-            ..style("Wireframe", Style::Wireframe, None)
-        }
-        .with_overlay(Overlay::Uniform),
+        style("Wireframe", Style::Wireframe, None).with_overlay(Overlay::Uniform),
         style("Vertex Map", Style::VertexMap, None),
         style("Matcap", Style::Reflection, None),
         style("Random", Style::Random, None),
-        // Inactive meshes too, so they hide what's behind them as well.
-        Preset {
-            inactive: Some(Group {
-                style: Style::HiddenLine,
-                overlay: Overlay::Colored,
-                ..Group::default()
-            }),
-            ..style("Hidden Line", Style::HiddenLine, None)
-        }
-        .with_overlay(Overlay::Colored),
+        style("Hidden Line", Style::HiddenLine, None).with_overlay(Overlay::Colored),
         style("Lux", Style::Advanced, Some(Lux::Quality)),
         // Quick (Jason 2026-12-19, was "Simple"): Lux at its Simple level.
         style("Quick", Style::Advanced, Some(Lux::Simple)),

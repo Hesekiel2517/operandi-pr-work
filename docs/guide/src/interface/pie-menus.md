@@ -105,7 +105,7 @@ edges behind them),
 **Lux** (everything on), **Materials** (turns image, normal and bump
 maps on or off together), **Quick** (Lux with only basic lighting, for
 speed), **Random** (a different colour per item), **VMap** and
-**Matcap**. A preset changes only how things draw. The view's direction,
+**Matcap**. Each one restyles selected and unselected meshes alike. A preset changes only how things draw. The view's direction,
 perspective or orthographic, stays as it is.
 
 ### Putting your own viewport preset on a pie
