@@ -293,7 +293,14 @@ pub fn show(ui: &mut Ui, rgb: &mut [f64; 3], options: Options) -> FieldResponse 
         out.gesture = Some(next_gesture());
     }
 
-    paint_swatch(ui, rect, rgb, options);
+    // UIC-118, MLE-04: selected layers disagree on any component: the
+    // whole colour shows mixed.
+    let mixed = crate::value_display::take_mixed();
+    if mixed {
+        paint_mixed(ui, rect);
+    } else {
+        paint_swatch(ui, rect, rgb, options);
+    }
     if response.hovered() && state.press.is_none() {
         ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
     }
@@ -389,6 +396,44 @@ fn paint_swatch(ui: &Ui, rect: Rect, rgb: &[f64; 3], options: Options) {
             format(rgb[i], options.encoded),
             font.clone(),
             ink,
+        );
+    }
+}
+
+/// Squares of the mixed field's checker pattern, in points.
+const MIXED_CHECKER: f32 = 6.;
+
+/// A mixed colour (MLE-04): a grey checker pattern for the swatch and
+/// "..." for each number.
+fn paint_mixed(ui: &Ui, rect: Rect) {
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 2., Color32::from_gray(150));
+    let dark = Color32::from_gray(110);
+    let (cols, rows) = (
+        (rect.width() / MIXED_CHECKER).ceil() as usize,
+        (rect.height() / MIXED_CHECKER).ceil() as usize,
+    );
+    for row in 0..rows {
+        for col in (row % 2..cols).step_by(2) {
+            let min = rect.min + vec2(col as f32, row as f32) * MIXED_CHECKER;
+            let square = Rect::from_min_size(min, vec2(MIXED_CHECKER, MIXED_CHECKER));
+            painter.rect_filled(square.intersect(rect), 0., dark);
+        }
+    }
+    painter.rect_stroke(
+        rect,
+        2.,
+        Stroke::new(1_f32, crate::theme::border()),
+        egui::StrokeKind::Inside,
+    );
+    let font = FontId::proportional(11.5);
+    for zone in zones(rect) {
+        painter.text(
+            zone.center(),
+            Align2::CENTER_CENTER,
+            "...",
+            font.clone(),
+            Color32::from_gray(20),
         );
     }
 }
