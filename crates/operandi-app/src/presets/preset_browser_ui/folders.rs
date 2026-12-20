@@ -321,9 +321,13 @@ impl Operandi {
                     return;
                 }
             };
+        // The browser on screen: the zone's when it last drew in one.
+        let zone = self.preset_browser.last_in_zone;
+        self.preset_browser.set_in_zone(zone);
         let now = self.preset_browser.layout;
         let next = match args[0] {
             Some("?") => {
+                self.preset_browser.set_in_zone(false);
                 self.status = now.script_name().into();
                 return;
             }
@@ -334,6 +338,7 @@ impl Operandi {
             Some(v) => match BrowserLayout::from_script(v) {
                 Some(l) => l,
                 None => {
+                    self.preset_browser.set_in_zone(false);
                     self.status =
                         "operandi.pbview.layout: layout is tree (0) or folders (1)".into();
                     return;
@@ -341,6 +346,7 @@ impl Operandi {
             },
         };
         self.preset_browser.set_layout(next);
+        self.preset_browser.set_in_zone(false);
     }
 }
 
