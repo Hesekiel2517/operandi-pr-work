@@ -2053,6 +2053,10 @@ only say "adjacent". Now:
   changed"). Research: confirm where the reference stops and whether the
   terminating triangle is included in a polygon loop.
 
+  Update (#1772): edge loops continue through closed triangle fans with an
+  even number of spokes, taking the opposite spoke in fan order. This closes
+  a meridian on the default Globe sphere. Odd fans still end the loop.
+
 ## Next / Previous Loop (select-tab, 2026-11-05), provisional
 
 SEL-Q-LOOP-02 (SEL-057, SEL-LP-02/03/04, SEL-B2-01). Built for polygons and
