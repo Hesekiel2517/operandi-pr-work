@@ -1143,6 +1143,8 @@ operandi_state! {
     /// has the keyboard), and when one last had it (floating_level.rs).
     floating_on_top: bool,
     floating_focused_at: Option<f64>,
+    /// A dialog was open in the main window last frame (floating_level.rs).
+    floating_dialog: bool,
     viewport_rect: Rect = Rect::NOTHING,
     /// The views (views.rs): their layout, each view's camera and rect, the
     /// active one (whose camera is `camera`), and the one being drawn.
