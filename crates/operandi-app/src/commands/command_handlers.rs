@@ -1955,6 +1955,9 @@ fn history_and_view_phrases(r: &mut Commands) {
         a.display.settings.active.overlay = view_display::Overlay::Colored;
     });
     on(r, &["toggle x-ray"], |a, _| a.toggle_xray());
+    on(r, &[viewport_properties::TOGGLE_ORBIT_SELECTED], |a, _| {
+        a.view3d_canonical(viewport_properties::TOGGLE_ORBIT_SELECTED_LINE);
+    });
     on(r, &["vertices"], |a, _| a.run(Command::Mode(Mode::Vertex)));
     on(r, &["edges"], |a, _| a.run(Command::Mode(Mode::Edge)));
     on(r, &["polygons"], |a, _| a.run(Command::Mode(Mode::Polygon)));
