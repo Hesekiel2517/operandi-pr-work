@@ -7,7 +7,7 @@
 346 crates/operandi-app/src/commands/command.rs canonical_command
 211 crates/operandi-app/src/commands/command.rs command_help
 163 crates/operandi-app/src/commands/command.rs command_tool_attr
-196 crates/operandi-app/src/commands/command_handlers.rs menu_commands
+190 crates/operandi-app/src/commands/command_handlers.rs menu_commands
 269 crates/operandi-app/src/commands/command_handlers.rs tables
 156 crates/operandi-app/src/controls/colour_field.rs show
 172 crates/operandi-app/src/create_tools/primitive_input.rs update_primitive

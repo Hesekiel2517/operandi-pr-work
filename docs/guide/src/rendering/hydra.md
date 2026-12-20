@@ -310,6 +310,23 @@ shows Wireframe. The choice isn't saved with the scene or the layout.
 `operandi.view.hydra on:true` (or `on:false`; bare toggles) does the
 same from a script for the active view.
 
+### Other kits' live renderers
+
+A renderer kit whose renderer runs live (it says `live = true` in its
+`kit.toml`, see [Renderers](../kits/renderers.md#live-sessions)) is
+listed in the Display menu right under Storm, by its own name, as soon
+as the kit is installed and on and its helper runs on this computer. It
+draws the view the same way Storm does: Operandi's grid, selection and
+handles on top, its status in the lower-left corner, a Restart button if
+it stops. Picking it in a view that shows Storm swaps the renderer;
+turning its kit off puts the view back to its shading style.
+`operandi.view.hydra on:true renderer:<kit id>.<name>` picks it from a
+script.
+
+Arnold and 3Delight, which draw through the Hydra kit, are listed the
+same way once their own kits are installed (Get Arnold Kit…, Get
+3Delight Kit…), and not before.
+
 Storm in the viewport works on the Mac and on Linux, and on Windows where
 the kit is installed; with the Hydra kit turned off, or where Storm can't
 run, the Display menu doesn't list it.
