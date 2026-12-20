@@ -12,7 +12,6 @@ use operandi_core::rigging::schematic_layout::{self, Metrics};
 use operandi_core::rigging::schematic_pages::{self, PageId, PageView};
 use operandi_core::rigging::schematic_pin;
 
-use crate::controls::unavailable::Gate;
 use crate::*;
 
 use crate::settings::node_graph_preferences::SAFE_ZONE_RANGE;
@@ -88,10 +87,10 @@ impl Operandi {
         let why = selected
             .is_empty()
             .then_some("Select nodes to pin them (NG-212e)");
-        let clicked = ui
-            .gated(why, egui::Button::new("Pin"))
-            .on_hover_text("Pin or unpin the selected nodes: Arrange leaves pinned nodes where they are (P, NG-212e)\noperandi.graph.pin")
-            .clicked();
+        let tip = "Pin: pin or unpin the selected nodes; Arrange leaves pinned nodes where they are (P, NG-212e)\noperandi.graph.pin";
+        let glyph = crate::nodes::schematic_bar_widgets::BarGlyph::Pin;
+        let clicked =
+            crate::nodes::schematic_bar_widgets::bar_icon(ui, glyph, false, why, tip).clicked();
         if requested || clicked {
             if selected.is_empty() {
                 self.schematic.note = Some("Select nodes to pin them".into());

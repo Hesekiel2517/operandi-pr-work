@@ -28,10 +28,20 @@ fn ng452a_a_narrow_bar_folds_the_least_used_groups_first() {
 }
 
 #[test]
-fn ng452a_undo_and_redo_never_fold() {
+fn ng452a_the_panel_name_never_folds() {
     let all = folded(&WIDTHS, 0.);
     assert_eq!(all, FOLD_ORDER);
-    assert!(!all.contains(&Group::History));
+    assert!(!all.contains(&Group::Title));
+}
+
+#[test]
+fn ng452_the_domain_buttons_come_last_and_there_is_no_undo() {
+    // Sylvain's toolbar (2026-12-20): name first, domain buttons at the
+    // right end; Undo and Redo stay in the Edit menu.
+    use super::schematic_toolbar::ORDER;
+    assert_eq!(ORDER[0], Group::Title);
+    assert_eq!(ORDER[ORDER.len() - 1], Group::Domain);
+    assert_eq!(ORDER[5..7], [Group::Frame, Group::Show]);
 }
 
 /// A mesh with a two-step stack, shown on its stack level; its id and

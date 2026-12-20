@@ -3,8 +3,8 @@
 //! toolbar itself (`nodes/schematic_toolbar.rs`) lays the groups out and
 //! folds them; each control runs its command (NG-350).
 
+use crate::nodes::schematic_bar_widgets::{BarGlyph, bar_icon, bar_label};
 use crate::nodes::schematic_toolbar::Group;
-use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::rigging::schematic_pages::{self, PageId, PageView};
 
@@ -25,7 +25,7 @@ impl Operandi {
     pub(crate) fn rig_bar_group(&mut self, ui: &mut Ui, group: Group, lines: &mut Vec<String>) {
         let bar = std::mem::take(&mut self.schematic.bar);
         match group {
-            Group::History => {}
+            Group::Title => {}
             Group::Flow => {
                 self.rig_bar_flow(ui, lines);
                 self.rig_bar_arrange(ui, &bar, lines);
@@ -81,14 +81,17 @@ impl Operandi {
     /// NG-452).
     fn rig_bar_arrange(&mut self, ui: &mut Ui, bar: &RigBar, lines: &mut Vec<String>) {
         let Some(page) = bar.page else {
-            ui.gated(Some("Open a rig page first"), egui::Button::new("Arrange"));
+            bar_icon(
+                ui,
+                BarGlyph::Arrange,
+                false,
+                Some("Open a rig page first"),
+                "",
+            );
             return;
         };
-        if ui
-            .button("Arrange")
-            .on_hover_text("Lay out the selected nodes by data flow, or the whole page when nothing is selected (NG-212d)\noperandi.rig.schematicArrange")
-            .clicked()
-        {
+        let tip = "Arrange: lay out the selected nodes by data flow, or the whole page when nothing is selected (NG-212d)\noperandi.rig.schematicArrange";
+        if bar_icon(ui, BarGlyph::Arrange, false, None, tip).clicked() {
             // Editing a stack in place: only its inside (its frame stays put).
             if let Some(line) = self.frame_arrange_line() {
                 lines.push(line);
@@ -106,7 +109,7 @@ impl Operandi {
     /// Pin (NG-212e).
     fn rig_bar_pin(&mut self, ui: &mut Ui, bar: &RigBar, lines: &mut Vec<String>) {
         let Some(page) = bar.page else {
-            ui.gated(Some("Open a rig page first"), egui::Button::new("Pin"));
+            bar_icon(ui, BarGlyph::Pin, false, Some("Open a rig page first"), "");
             return;
         };
         self.schematic_pin_buttons(ui, page, &bar.view, lines);
@@ -115,15 +118,21 @@ impl Operandi {
     /// Fit All and Fit Selected (SC-66; Shift+click Fit frames the
     /// selection).
     fn rig_bar_fit(&mut self, ui: &mut Ui, lines: &mut Vec<String>) {
-        for (name, selected, action) in [
-            ("Fit All", false, "Frame All"),
-            ("Fit Selected", true, "Frame Selection"),
+        bar_label(ui, "Fit");
+        for (glyph, name, selected, action) in [
+            (BarGlyph::FitAll, "Fit All", false, "Frame All"),
+            (
+                BarGlyph::FitSelected,
+                "Fit Selected",
+                true,
+                "Frame Selection",
+            ),
         ] {
             let tip = format!(
-                "{}\noperandi.rig.schematicFit selected:{selected}",
+                "{name}: {}\noperandi.rig.schematicFit selected:{selected}",
                 self.schematic_frame_hint(action)
             );
-            if ui.button(name).on_hover_text(tip).clicked() {
+            if bar_icon(ui, glyph, false, None, &tip).clicked() {
                 lines.push(format!("operandi.rig.schematicFit selected:{selected}"));
             }
         }

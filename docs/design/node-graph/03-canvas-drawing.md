@@ -1,6 +1,6 @@
 # Node graphs: canvas and drawing
 
-**Draft 30, 2026-12-21** (one icon per port type on a dark disc or rounded square, values orange and meshes blue, unwired ports faded, NG-110, NG-111; a node carrying a stack has a double contour, ▸ before its icon, its steps count and a go-in mark, NG-90b; the mockup's card look for the rig, Mesh Stack level and frames, NG-90b; port names on hover in black pills that never overlap, NG-91, NG-94; a node shows its item's or operation's icon instead of its kind word, NG-90a; the + IN / + OUT buttons follow the flow, keep their screen size and sit on a black pill, NG-115; the toolbar loses the domain default and moves Arrange after Flow, NG-452, NG-452a; an unfolded stack frame shows its item's + buttons, NG-127e; tabs for open pages and stacks, pinned and unpinned tabs, one toolbar for every domain, one panel kind with several windows, links light up under the pointer: NG-450..454; read-only layout saved per user; group C settled: families, type colours, live values, notes, elbows, pinned sides; port links; nodegraph port instances; unused mapped ports get a ✕; hover "+" on compact nodes; array inputs as pills; locked rig wires; connected channels not editable; channel rows are Properties rows; one expanded node at a time; expanded nodes on top with a shadow; pin mark; group frames keep room for port labels; ✕ on unused group ports; minimap move and resize; minimap, Q13 settled; double-click expands a node, Q43 settled; node dims behind its port fan; pill port labels; reference nodes; values centred in their rows; selected nodes expand; port fan; wire arrows; gesture overlays; closing in place; drop feedback; looks for the domain types; groups; targets; channel mapping; orientation, compact nodes, free port sides). Part of the node graph specification. It says how
+**Draft 31, 2026-12-21** (toolbar laid out as Sylvain drew it: name, icon segments, domain buttons at the right end, no Undo/Redo, NG-452; one icon per port type on a dark disc or rounded square, values orange and meshes blue, unwired ports faded, NG-110, NG-111; a node carrying a stack has a double contour, ▸ before its icon, its steps count and a go-in mark, NG-90b; the mockup's card look for the rig, Mesh Stack level and frames, NG-90b; port names on hover in black pills that never overlap, NG-91, NG-94; a node shows its item's or operation's icon instead of its kind word, NG-90a; the + IN / + OUT buttons follow the flow, keep their screen size and sit on a black pill, NG-115; the toolbar loses the domain default and moves Arrange after Flow, NG-452, NG-452a; an unfolded stack frame shows its item's + buttons, NG-127e; tabs for open pages and stacks, pinned and unpinned tabs, one toolbar for every domain, one panel kind with several windows, links light up under the pointer: NG-450..454; read-only layout saved per user; group C settled: families, type colours, live values, notes, elbows, pinned sides; port links; nodegraph port instances; unused mapped ports get a ✕; hover "+" on compact nodes; array inputs as pills; locked rig wires; connected channels not editable; channel rows are Properties rows; one expanded node at a time; expanded nodes on top with a shadow; pin mark; group frames keep room for port labels; ✕ on unused group ports; minimap move and resize; minimap, Q13 settled; double-click expands a node, Q43 settled; node dims behind its port fan; pill port labels; reference nodes; values centred in their rows; selected nodes expand; port fan; wire arrows; gesture overlays; closing in place; drop feedback; looks for the domain types; groups; targets; channel mapping; orientation, compact nodes, free port sides). Part of the node graph specification. It says how
 every node graph is drawn: the panel, levels and pages, nodes, ports,
 wires, stubs and their states. What gestures do comes in the interaction
 page. The words come from `02-glossary-data-model.md`; rules continue its
@@ -183,35 +183,53 @@ sizes are *provisional* and belong to the theme, not to this page.
   linked mesh (page 05, NG-281) opens its stack as the Items list does.
   There is no Follow selection switch for stacks: the pin is the switch.
   (Follow selection stays for material panels, step 5A.)
-- **NG-452** **One toolbar for every domain** (Sylvain, 2026-12-19). One
-  toolbar above the tabs holds every display control of the workspace,
-  the same on every tab and domain, as switch bars and icon buttons;
-  pages have no toolbar of their own. From left to right: Undo, Redo;
-  **Flow** → / ↓ (NG-156: picking one arranges the whole graph along
-  it), then **Arrange** and its **safe zone** (NG-212, NG-212f) right
-  after it (Sylvain, 2026-12-20); **Nodes** Compact / Expanded (NG-157);
-  **Sides** Free / Fixed (NG-77); **Dots** by type or by direction;
-  **Select** Box / Lasso (NG-162); Show values (NG-137), nodegraph port
-  links, minimap (NG-135a); Pin (NG-212e); Fit All, Fit Selected and the
-  zoom readout (NG-151, NG-152). The domain's **default** flow is not in
-  the toolbar: it's a preference (page 02, NG-44). It always shows the
-  active tab's settings. Flow and Nodes
-  belong to each graph (saved with it, one undo step); Show values is
-  per page; the rest are user preferences. Icons come from the icon
-  studio (UIC rules); the mockup uses labelled placeholders.
-  *Built (plan 4.8, provisional):* Sides and Dots aren't in the app yet,
-  so the toolbar leaves them out; Flow and Nodes are saved per rig page
-  (2026-12-20, branch ng-flow-arrange; a Mesh Stack graph still flows left
-  to right, its Flow greyed); on a stack level only Arrange
-  (its moved nodes go back to the automatic layout), Fit and the zoom
-  work, the rest is greyed with the reason; the rig's page list and New
-  Workspace… moved to the tabs' +; labels stand in for icons.
+- **NG-452** **One toolbar for every domain** (Sylvain, 2026-12-19;
+  laid out again 2026-12-21). One toolbar above the tabs holds every
+  display control of the workspace, the same on every tab and domain;
+  pages have no toolbar of their own. From left to right:
+  - the panel's name, **Schematic**;
+  - **Flow** → / ↓ (NG-156: picking one arranges the whole graph along
+    it), then **Arrange** and its safe zone, shown as **Gap** *n*
+    (NG-212, NG-212f), right after it (Sylvain, 2026-12-20);
+  - **Mode** Compact / Expanded (NG-157);
+  - **Select** Box / Lasso (NG-162), then **Cut** (NG-184a);
+  - **Pin** (NG-212e);
+  - **Fit** All / Selected (NG-151), then the zoom readout (NG-152), a
+    framed pill: a click sets 100%;
+  - **Show ▾**: a menu with Values (NG-137), Port links (NG-127d) and
+    Minimap (NG-135a);
+  - at the **right end**, the domain's own buttons (the rig's Add ▾, Add
+    Selected, Add Rig, Delete), then Preferences… and New Window.
+
+  A group's name is a small dim label before its controls. A choice
+  (Flow, Mode, Select, Fit) is a row of **joined icon segments**; the
+  chosen one is filled in the accent with dark ink (UIC-23, UIC-89).
+  Arrange, Cut, Pin and Show are single icon buttons; Cut is lit while
+  it is armed. Every control's tooltip starts with its name. A control
+  that can't act yet stays in place, greyed, with the reason on hover
+  (UIC-92, UIC-160): Delete is greyed until nodes or wires are selected,
+  so the buttons at the right end never shift. **Undo and Redo are not
+  in the toolbar**: they live in the Edit menu and on ⌘Z / ⇧⌘Z. Port
+  **Sides** and **Dots** colours are preferences (Preferences › Node
+  Graph), not toolbar controls. The domain's **default** flow is a
+  preference too (page 02, NG-44). The toolbar always shows the active
+  tab's settings. Flow and Mode belong to each graph (saved with it, one
+  undo step); Values is per page; the rest are user preferences. The
+  icons are **placeholders** drawn by the canvas until Jason decides
+  whether they stay or the icon studio replaces them (NGL-Q8).
+  *Built (plan 4.8, provisional):* Sides and Dots aren't in the app yet;
+  Flow and Mode are saved per rig page (2026-12-20, branch
+  ng-flow-arrange; a Mesh Stack graph still flows left to right, its
+  Flow greyed); on a stack level only Arrange (its moved nodes go back to
+  the automatic layout), Fit and the zoom work, the rest is greyed with
+  the reason; the rig's page list and New Workspace… moved to the tabs'
+  +.
 - **NG-452a** **A narrow toolbar folds into ⋯** (Sylvain, 2026-12-19). The
   toolbar stays on one line. When the panel is too narrow, whole groups
-  move into a ⋯ button at its end, least used first: Sides, Dots,
-  Select, Pin, the view toggles and framing, Nodes, then Flow with
-  Arrange and the safe zone, which fold together (Sylvain, 2026-12-20).
-  Undo and Redo never fold.
+  move into a ⋯ button, least used first: Select with Cut, Pin, Show,
+  Fit with the zoom, Mode, then Flow with Arrange and the safe zone,
+  which fold together (Sylvain, 2026-12-20); the domain's own buttons
+  last. The panel's name never folds.
 - **NG-453** **One kind of panel, several windows** (Sylvain, 2026-12-19).
   Every domain lives in the one node graph panel (today's Schematic),
   with its tabs and toolbar; there is no separate stack graph panel.

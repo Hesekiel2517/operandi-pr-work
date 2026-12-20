@@ -1,14 +1,18 @@
 //! The Schematic panel's one toolbar (node graph plan 4.8, #1763; spec
 //! page 03, NG-452, NG-452a, NG-466).
 //!
-//! Left to right: Undo, Redo; Flow → / ↓ with Arrange and its safe zone
-//! right after (Sylvain, 2026-12-20); Nodes; Select; Show; Pin; Fit All,
-//! Fit Selected and the zoom; then the domain's own buttons and
-//! Preferences… (Node Graph). A control the active graph doesn't have yet
-//! is greyed with the reason on hover (UIC-160). When the panel is too
-//! narrow, whole groups fold into ⋯, least used first; Undo and Redo
-//! never fold. Every control runs its command (NG-350).
+//! Left to right (Sylvain's toolbar, 2026-12-20): the panel's name; Flow
+//! → / ↓ with Arrange and its safe zone right after; Mode (Compact,
+//! Expanded); Select (Box, Lasso) and Cut; Pin; Fit (All, Selected) and
+//! the zoom; Show ▾; then, at the right end, the domain's own buttons,
+//! Preferences… (Node Graph) and New Window. Undo and Redo live in the
+//! Edit menu and ⌘Z / ⇧⌘Z, not here. Choices are joined icon segments
+//! (`schematic_bar_widgets`, placeholder icons). A control the active
+//! graph doesn't have yet is greyed with the reason on hover (UIC-160).
+//! When the panel is too narrow, whole groups fold into ⋯, least used
+//! first; the name never folds. Every control runs its command (NG-350).
 
+use super::schematic_bar_widgets::{BarGlyph, bar_icon, bar_label};
 use super::schematic_instances::Domain;
 use crate::unavailable::Gate;
 use crate::*;
@@ -16,32 +20,33 @@ use crate::*;
 /// The toolbar's groups, left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Group {
-    History,
+    /// The panel's name ("Schematic").
+    Title,
     /// Flow, then Arrange and the safe zone (NG-452).
     Flow,
     Nodes,
     Select,
-    Show,
     Pin,
     Frame,
+    Show,
     Domain,
 }
 
 pub(crate) const ORDER: [Group; 8] = [
-    Group::History,
+    Group::Title,
     Group::Flow,
     Group::Nodes,
     Group::Select,
-    Group::Show,
     Group::Pin,
     Group::Frame,
+    Group::Show,
     Group::Domain,
 ];
 
 /// Folded first to last when the panel is narrow (NG-452a; Sylvain,
 /// 2026-12-20): (Sides and Dots, not built yet,) Select, Pin, the view
 /// toggles and framing, Nodes, then Flow with Arrange and the safe zone,
-/// which fold together; the domain's own buttons last. History never
+/// which fold together; the domain's own buttons last. The name never
 /// folds.
 pub(crate) const FOLD_ORDER: [Group; 7] = [
     Group::Select,
@@ -100,26 +105,41 @@ impl Operandi {
         let id = self.schematic_salt("toolbar widths");
         let mut widths: [f32; 8] = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
         let fold = folded(&widths, ui.available_width());
+        let last = ORDER.len() - 1;
         ui.horizontal(|ui| {
             for (i, &g) in ORDER.iter().enumerate() {
-                if fold.contains(&g) {
+                if fold.contains(&g) || g == Group::Domain {
                     continue;
                 }
                 let drawn = ui.horizontal(|ui| self.toolbar_group(ui, g, domain, &mut lines));
                 widths[i] = drawn.response.rect.width() + GAP;
-                ui.separator();
+                if ORDER.get(i + 1) != Some(&Group::Domain) {
+                    ui.separator();
+                }
             }
-            if fold.is_empty() {
+            if !fold.is_empty() {
+                let more = ui
+                    .button("⋯")
+                    .on_hover_text("More controls: the panel is too narrow to show them all");
+                egui::Popup::menu(&more).show(|ui| {
+                    for g in ORDER.into_iter().filter(|g| fold.contains(g)) {
+                        ui.horizontal(|ui| self.toolbar_group(ui, g, domain, &mut lines));
+                    }
+                });
+            }
+            if fold.contains(&Group::Domain) {
                 return;
             }
-            let more = ui
-                .button("⋯")
-                .on_hover_text("More controls: the panel is too narrow to show them all");
-            egui::Popup::menu(&more).show(|ui| {
-                for g in ORDER.into_iter().filter(|g| fold.contains(g)) {
-                    ui.horizontal(|ui| self.toolbar_group(ui, g, domain, &mut lines));
-                }
-            });
+            // The domain's buttons sit at the right end (Sylvain,
+            // 2026-12-20), measured last frame.
+            // Nothing measured yet (first frame): no room is left.
+            let spare = ui.available_width() - widths[last];
+            if widths[last] > 0. && spare > 0. {
+                ui.add_space(spare);
+            }
+            let drawn =
+                ui.horizontal(|ui| self.toolbar_group(ui, Group::Domain, domain, &mut lines));
+            widths[last] = drawn.response.rect.width() + GAP;
         });
         ui.ctx().data_mut(|d| d.insert_temp(id, widths));
         if !lines.is_empty() {
@@ -136,7 +156,9 @@ impl Operandi {
         lines: &mut Vec<String>,
     ) {
         match (group, domain) {
-            (Group::History, _) => toolbar_history(ui, lines),
+            (Group::Title, _) => {
+                ui.label(egui::RichText::new("Schematic").strong());
+            }
             (Group::Domain, _) => self.toolbar_domain(ui, domain, lines),
             (g, Domain::Rig) => self.rig_bar_group(ui, g, lines),
             (Group::Flow, Domain::Stack) => {
@@ -154,9 +176,7 @@ impl Operandi {
         let why = line
             .is_none()
             .then_some("Every node is where the layout puts it");
-        if ui
-            .gated(why, egui::Button::new("Arrange"))
-            .on_hover_text("Put the selected nodes, or every node, back where the layout puts them (NG-212d)\noperandi.meshStack.place forget")
+        if bar_icon(ui, BarGlyph::Arrange, false, why, "Arrange: put the selected nodes, or every node, back where the layout puts them (NG-212d)\noperandi.meshStack.place forget")
             .clicked()
             && let Some(line) = line
         {
@@ -168,10 +188,15 @@ impl Operandi {
 
     /// Fit All, Fit Selected and the zoom on a stack level.
     fn stack_bar_frame(&mut self, ui: &mut Ui) {
-        if ui
-            .button("Fit All")
-            .on_hover_text("Frame every node (Frame All)")
-            .clicked()
+        bar_label(ui, "Fit");
+        if bar_icon(
+            ui,
+            BarGlyph::FitAll,
+            false,
+            None,
+            "Fit All: frame every node (Frame All)",
+        )
+        .clicked()
         {
             self.schematic.stack.fit(false);
         }
@@ -181,10 +206,14 @@ impl Operandi {
             .selected
             .is_empty()
             .then_some("Select nodes first");
-        if ui
-            .gated(why, egui::Button::new("Fit Selected"))
-            .on_hover_text("Frame the selected nodes (Frame Selection)")
-            .clicked()
+        if bar_icon(
+            ui,
+            BarGlyph::FitSelected,
+            false,
+            why,
+            "Fit Selected: frame the selected nodes (Frame Selection)",
+        )
+        .clicked()
         {
             self.schematic.stack.fit(true);
         }
@@ -232,35 +261,27 @@ impl Operandi {
     }
 }
 
-/// Undo and Redo, never folded.
-fn toolbar_history(ui: &mut Ui, lines: &mut Vec<String>) {
-    for (name, line) in [("Undo", "app.undo"), ("Redo", "app.redo")] {
-        if ui.button(name).on_hover_text(line).clicked() {
-            lines.push(line.into());
-        }
-    }
-}
-
-/// The zoom readout; true when clicked (back to 100%).
+/// The zoom readout, a framed pill; true when clicked (back to 100%).
 pub(crate) fn toolbar_zoom(ui: &mut Ui, zoom: f32) -> bool {
     const PERCENT: f32 = 100.;
-    ui.add(egui::Button::new(format!("{:.0}%", zoom * PERCENT)).frame(false))
+    ui.add(egui::Button::new(format!("{:.0}%", zoom * PERCENT)))
         .on_hover_text("The zoom. Click for 100%")
         .clicked()
 }
 
 /// A group the active graph doesn't have yet, greyed with the reason.
 fn toolbar_greyed(ui: &mut Ui, group: Group, domain: Domain) {
-    let labels: &[&str] = match (group, domain) {
+    use BarGlyph as G;
+    let (label, glyphs): (&str, &[BarGlyph]) = match (group, domain) {
         // A stack level has its own Arrange, drawn after these.
-        (Group::Flow, Domain::Stack) => &["Flow: →", "↓"],
-        (Group::Flow, _) => &["Flow: →", "↓", "Arrange"],
-        (Group::Nodes, _) => &["Nodes: Compact", "Expanded"],
-        (Group::Select, _) => &["Select: Box", "Lasso", "Cut"],
-        (Group::Show, _) => &["Show ▾"],
-        (Group::Pin, _) => &["Pin"],
-        (Group::Frame, _) => &["Fit All", "Fit Selected"],
-        (Group::History | Group::Domain, _) => &[],
+        (Group::Flow, Domain::Stack) => ("Flow", &[G::FlowRight, G::FlowDown]),
+        (Group::Flow, _) => ("Flow", &[G::FlowRight, G::FlowDown, G::Arrange]),
+        (Group::Nodes, _) => ("Mode", &[G::Compact, G::Expanded]),
+        (Group::Select, _) => ("Select", &[G::Box, G::Lasso, G::Cut]),
+        (Group::Show, _) => ("", &[G::Show]),
+        (Group::Pin, _) => ("", &[G::Pin]),
+        (Group::Frame, _) => ("Fit", &[G::FitAll, G::FitSelected]),
+        (Group::Title | Group::Domain, _) => ("", &[]),
     };
     let what = match group {
         Group::Flow if domain == Domain::Stack => "Flow",
@@ -272,7 +293,10 @@ fn toolbar_greyed(ui: &mut Ui, group: Group, domain: Domain) {
         _ => "Framing",
     };
     let why = not_here(domain, what);
-    for label in labels {
-        ui.gated(why.as_deref(), egui::Button::new(*label));
+    if !label.is_empty() {
+        bar_label(ui, label);
+    }
+    for &g in glyphs {
+        bar_icon(ui, g, false, why.as_deref(), "");
     }
 }

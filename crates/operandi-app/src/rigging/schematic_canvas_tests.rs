@@ -466,7 +466,8 @@ impl Log {
             .iter()
             // Step 5B: the toolbar's Delete covers every selected wire and
             // node (it was "Delete Wire" for the one picked wire).
-            .any(|s| matches!(s, Shape::Text(t) if t.galley.text() == "Delete"));
+            // It stays drawn, greyed, while nothing is selected (UIC-92).
+            .any(|s| matches!(s, Shape::Text(t) if t.galley.text() == "Delete" && t.override_text_color.unwrap_or(t.fallback_color).a() == 255));
         let piece = rig.piece_key();
         let at = rig.node_screen(&piece);
         let zoom = shapes.iter().find_map(|s| match s {

@@ -337,40 +337,42 @@ impl Operandi {
     /// The toolbar's selection controls (NG-162, NG-184a, NG-200): the
     /// Box / Lasso switch, Cut, and Delete when something is selected.
     pub(super) fn schematic_select_buttons(&mut self, ui: &mut Ui, lines: &mut Vec<String>) {
+        use crate::nodes::schematic_bar_widgets::{BarGlyph, bar_icon, bar_label, bar_segments};
         let lasso = self.ui_preferences.graph_lasso;
-        ui.label("Select:");
-        for (on, name, value) in [(!lasso, "Box", "box"), (lasso, "Lasso", "lasso")] {
-            if ui
-                .selectable_label(on, name)
-                .on_hover_text(format!(
-                    "Left-drag on empty space selects with a {value}\noperandi.graph.tool value:{value}"
-                ))
-                .clicked()
-            {
-                lines.push(format!("operandi.graph.tool value:{value}"));
-            }
-        }
-        if ui
-            .selectable_label(self.schematic.cut_armed, "Cut")
-            .on_hover_text(
-                "Drag across wires to cut them (X; middle-drag cuts too)\noperandi.graph.tool value:cut",
+        bar_label(ui, "Select");
+        let tip = |value: &str| {
+            format!(
+                "{value}: left-drag on empty space selects with a {value}\noperandi.graph.tool value:{value}"
             )
-            .clicked()
-        {
+        };
+        let (b, l) = (tip("box"), tip("lasso"));
+        let items = [
+            (BarGlyph::Box, !lasso, b.as_str()),
+            (BarGlyph::Lasso, lasso, l.as_str()),
+        ];
+        if let Some(i) = bar_segments(ui, &items, None) {
+            let value = ["box", "lasso"][i];
+            lines.push(format!("operandi.graph.tool value:{value}"));
+        }
+        let tip = "Cut: drag across wires to cut them (X; middle-drag cuts too)\noperandi.graph.tool value:cut";
+        if bar_icon(ui, BarGlyph::Cut, self.schematic.cut_armed, None, tip).clicked() {
             lines.push("operandi.graph.tool value:cut".into());
         }
     }
 
-    /// Delete, while nodes or wires are selected (NG-200).
+    /// Delete (NG-200), greyed in place until nodes or wires are
+    /// selected (UIC-92), so the buttons at the bar's right end never
+    /// shift.
     pub(super) fn schematic_delete_button(&mut self, ui: &mut Ui) {
+        use crate::controls::unavailable::Gate;
         let selected = self.schematic.selected_nodes.len() + self.schematic.selected_wires.len();
-        if selected > 0
-            && ui
-                .button("Delete")
-                .on_hover_text(
-                    "Disconnect the selected wires and take the selected nodes off this page (Delete)",
-                )
-                .clicked()
+        let why = (selected == 0).then_some("Select nodes or wires to delete them");
+        if ui
+            .gated(why, egui::Button::new("Delete"))
+            .on_hover_text(
+                "Disconnect the selected wires and take the selected nodes off this page (Delete)",
+            )
+            .clicked()
         {
             self.schematic.delete_requested = true;
         }

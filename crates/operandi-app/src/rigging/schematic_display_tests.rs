@@ -316,14 +316,13 @@ fn ng156_the_flow_buttons_arrange_the_page_in_one_undo_step() {
     assert!(horizontal.x > horizontal.y.abs(), "{horizontal:?}");
     let before = rig.s.a.editor.scene.animation.rig.clone();
     let undo_steps = rig.s.a.editor.history.undo.len();
-    for (arrow, value) in [("↓", "vertical"), ("→", "horizontal")] {
-        let at = rig
-            .texts()
-            .into_iter()
-            .find(|(t, _)| t == arrow)
-            .expect("flow button")
-            .1
-            .center();
+    use crate::nodes::schematic_bar_widgets::{BarGlyph, glyph_rect};
+    for (glyph, value) in [
+        (BarGlyph::FlowDown, "vertical"),
+        (BarGlyph::FlowRight, "horizontal"),
+    ] {
+        rig.frame(vec![]);
+        let at = glyph_rect(&rig.ctx, glyph).expect("flow button").center();
         rig.frame(vec![Event::PointerMoved(at)]);
         rig.frame(vec![button(at, LEFT, true, Modifiers::NONE)]);
         let (_, lines) = rig.frame(vec![button(at, LEFT, false, Modifiers::NONE)]);

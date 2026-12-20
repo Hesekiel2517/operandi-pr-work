@@ -36,18 +36,20 @@ Each tab has a **pin** on its left, then its name, then a **close** cross. Drag 
 
 ## The toolbar
 
-One toolbar sits above the tabs. It's the same on every tab, whether it shows a rig page, a Mesh Stack or a material, and it always shows the settings of the tab in front. From left to right:
+One toolbar sits above the tabs. It's the same on every tab, whether it shows a rig page, a Mesh Stack or a material, and it always shows the settings of the tab in front. Most controls are small icons: point at one to see its name and what it does. A choice is a row of joined icons, the one in use lit in the highlight colour. From left to right:
 
-- **Undo** and **Redo**.
-- **Flow: → / ↓** (see [The flow](#the-flow)), then **Arrange** and **Gap**, the room Arrange leaves between nodes (see [Arrange](#arrange)).
-- **Nodes: Compact / Expanded** (see [Compact and expanded nodes](#compact-and-expanded-nodes)).
-- **Select: Box / Lasso**, and **Cut** (see [Select, move and cut](#select-move-and-cut)).
-- **Show ▾**: the minimap, port links and values.
+- The panel's name, **Schematic**.
+- **Flow** → or ↓ (see [The flow](#the-flow)), then **Arrange** and **Gap**, the room Arrange leaves between nodes (see [Arrange](#arrange)).
+- **Mode**: compact or expanded nodes (see [Compact and expanded nodes](#compact-and-expanded-nodes)).
+- **Select**: box or lasso, then **Cut** (see [Select, move and cut](#select-move-and-cut)).
 - **Pin** (see [Arrange](#arrange)).
-- **Fit All**, **Fit Selected**, and the zoom: click the zoom to go back to 100%.
-- Then what belongs to the graph in front: on a rig page **Add ▾**, **Add Selected**, **Add Rig** and **Delete**; on a material **Follow selection**; and **Preferences…** (it opens **Preferences > Node Graph**) and **New Window** on every tab.
+- **Fit**: all or selected, then the zoom: click the zoom to go back to 100%.
+- **Show** (the eye): a menu with the minimap, port links and values.
+- At the right end, what belongs to the graph in front: on a rig page **Add ▾**, **Add Selected**, **Add Rig** and **Delete** (greyed until something is selected); on a material **Follow selection**; then **Preferences…** (it opens **Preferences > Node Graph**) and **New Window** on every tab.
 
-A control the graph in front doesn't have yet is greyed; point at it to see why. When the panel is too narrow for the whole toolbar, groups move into a **⋯** button at its end, the least used first: Select, then Pin, Show and the framing, Nodes, then Flow with Arrange and Gap (they go together), and last the graph's own buttons. Undo and Redo always stay.
+Undo and Redo aren't in the toolbar: use **Edit > Undo** and **Edit > Redo**, or ⌘Z and ⇧⌘Z.
+
+A control the graph in front doesn't have yet is greyed; point at it to see why. When the panel is too narrow for the whole toolbar, groups move into a **⋯** button, the least used first: Select, then Pin, Show and Fit, Mode, then Flow with Arrange and Gap (they go together), and last the graph's own buttons. The name always stays.
 
 ## More than one Schematic
 
@@ -96,11 +98,11 @@ The port under the pointer lights up with a ring, so you can see what a press wi
 - Pointing at an item's node (compact or expanded) also shows its two **+** buttons, **(+) IN** and **OUT (+)**, each on a black label drawn over any node nearby. When the flow runs left to right they sit under the node, IN at its left corner and OUT at its right; when it runs downward they sit on its right, IN near the top and OUT near the bottom (on a node too short for both, one above the other around its middle). They stay the same size and the same small distance from the node at any zoom, and moving the pointer from the node onto them keeps them up. Constraints and modifiers have none.
 - Drag from a port to wire it. While you drag a wire, every node labels the ports that can take it and shows its **+** buttons.
 - Double-click a node to **expand** it and see every port with its value; double-click it again to shrink it back. One node is expanded at a time: expanding another shrinks the first. An expanded node grows from its middle and sits on top of the others, with a shadow.
-- **Nodes: Compact / Expanded** in the toolbar switches the page in front between the two looks. Each page keeps its own, saved with the scene, and switching is one undo step. When the new sizes would leave two nodes closer than the safe zone (or on top of each other), the whole page is arranged again in that same step; otherwise every node stays where it is. Expanding one node by double-click never arranges anything. A new page starts the way **Preferences > Node Graph > Default Nodes** says.
+- **Mode** in the toolbar (compact or expanded) switches the page in front between the two looks. Each page keeps its own, saved with the scene, and switching is one undo step. When the new sizes would leave two nodes closer than the safe zone (or on top of each other), the whole page is arranged again in that same step; otherwise every node stays where it is. Expanding one node by double-click never arranges anything. A new page starts the way **Preferences > Node Graph > Default Nodes** says.
 
 ## The flow
 
-Each rig page has its own **flow**: left to right, or top to bottom. **Flow: → / ↓** in the toolbar sets the flow of the page in front and at once arranges the whole page along it (open groups too: each inside first, then the page), whatever is selected. The new flow and every node's new place are one undo step: Undo gives back the old flow and the old layout. Your selection stays as it was. Clicking the flow the page already has does nothing. The flow is saved with the page in the scene.
+Each rig page has its own **flow**: left to right, or top to bottom. **Flow** (→ or ↓) in the toolbar sets the flow of the page in front and at once arranges the whole page along it (open groups too: each inside first, then the page), whatever is selected. The new flow and every node's new place are one undo step: Undo gives back the old flow and the old layout. Your selection stays as it was. Clicking the flow the page already has does nothing. The flow is saved with the page in the scene.
 
 A new page starts with the rig's **default flow**, set in **Preferences > Node Graph > Default Flow** (the **Preferences…** button in the toolbar opens it). Changing the default never changes pages you already have. Mesh Stack graphs flow left to right for now, so Flow is greyed on their tabs.
 
@@ -124,7 +126,7 @@ The Schematic moves like an orthographic 3D view, with the same keys from your n
 - The preset's pan and zoom drags work here. With the Operandi preset, Alt+Shift+drag pans and Alt+Ctrl+drag zooms. The orbit drag pans too, since a page can't turn.
 - Right-dragging also pans. Dragging empty space selects instead (see below), and middle-dragging cuts wires, unless your preset uses those drags.
 - With the pointer over the Schematic, **A** runs **Frame All** and **Shift+A** runs **Frame Selection**. These are the same editable Input Map actions as in the 3D views.
-- **Fit All** in the toolbar frames every node on the page, and **Fit Selected** frames the selected nodes.
+- **Fit** in the toolbar: its first icon (Fit All) frames every node on the page, its second (Fit Selected) frames the selected nodes.
 
 ### The minimap
 
@@ -208,7 +210,7 @@ A group gathers several nodes in a frame so a big rig reads in parts. Grouping o
 ## Select, move and cut
 
 - Click a node or a wire to select only it. Shift-click or Cmd-click (Ctrl-click on Windows and Linux) adds it to the selection, or takes it out if it's already selected. Click empty space to clear the selection; the items whose nodes are on this page are deselected in the scene too, and other items stay selected.
-- Drag on empty space to select every node the box touches, with the wires between them. **Select: Box / Lasso** in the toolbar switches to a lasso, which selects the nodes whose middle you draw around. Hold Shift to add to the selection, or Cmd (Ctrl) to switch nodes in or out. Your choice of box or lasso is kept for next time.
+- Drag on empty space to select every node the box touches, with the wires between them. **Select** in the toolbar switches from the box to the lasso, which selects the nodes whose middle you draw around. Hold Shift to add to the selection, or Cmd (Ctrl) to switch nodes in or out. Your choice of box or lasso is kept for next time.
 - Selecting an item's node selects the item in the scene too. Selecting a rig piece changes nothing in the scene.
 - Drag any selected node to move the whole selection, as one undo step.
 - Shift-drag a node to move it with every node it drives, further down the chain. Cmd+Shift-drag (Ctrl+Shift-drag) moves it with every node that drives it.

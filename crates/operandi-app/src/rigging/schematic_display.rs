@@ -435,37 +435,46 @@ impl Operandi {
     /// The toolbar's Nodes switch (NG-75, NG-157); it runs its command
     /// (every button is a command, NG-350).
     pub(super) fn schematic_nodes_buttons(&mut self, ui: &mut Ui, lines: &mut Vec<String>) {
-        ui.label("Nodes:");
+        use crate::nodes::schematic_bar_widgets::{BarGlyph, bar_label, bar_segments};
+        bar_label(ui, "Mode");
         let compact = self.schematic_compact();
-        for (on, name, value) in [
-            (compact, "Compact", "compact"),
-            (!compact, "Expanded", "expanded"),
-        ] {
-            let tip = format!(
-                "Draw this page's nodes {value}, saved with it (one undo step; arranged again if nodes end up closer than the safe zone). Double-click a compact node to expand it\noperandi.graph.display display:{value}"
-            );
-            if ui.selectable_label(on, name).on_hover_text(tip).clicked() {
-                lines.push(format!("operandi.graph.display display:{value}"));
-            }
+        let tip = |value: &str| {
+            format!(
+                "{value}: draw this page's nodes {value}, saved with it (one undo step; arranged again if nodes end up closer than the safe zone). Double-click a compact node to expand it\noperandi.graph.display display:{value}"
+            )
+        };
+        let (c, e) = (tip("compact"), tip("expanded"));
+        let items = [
+            (BarGlyph::Compact, compact, c.as_str()),
+            (BarGlyph::Expanded, !compact, e.as_str()),
+        ];
+        if let Some(i) = bar_segments(ui, &items, None) {
+            let value = ["compact", "expanded"][i];
+            lines.push(format!("operandi.graph.display display:{value}"));
         }
     }
 
     /// The toolbar's Flow switch (NG-44, NG-156).
     pub(super) fn schematic_flow_buttons(&mut self, ui: &mut Ui, lines: &mut Vec<String>) {
-        ui.label("Flow:");
+        use crate::nodes::schematic_bar_widgets::{BarGlyph, bar_label, bar_segments};
+        bar_label(ui, "Flow");
         let vertical = self.schematic_vertical();
-        for (on, name, flow) in [
-            (!vertical, "→", Flow::Horizontal),
-            (vertical, "↓", Flow::Vertical),
-        ] {
-            let value = flow.name();
-            let tip = format!(
-                "This page's data flows {}: picking it arranges the whole page along the new flow (saved with the page, one undo step). New pages start with Preferences › Node Graph › Default Flow\noperandi.graph.orientation value:{value}",
-                flow_words(flow)
-            );
-            if ui.selectable_label(on, name).on_hover_text(tip).clicked() {
-                lines.push(format!("operandi.graph.orientation value:{value}"));
-            }
+        let flows = [Flow::Horizontal, Flow::Vertical];
+        let tip = |flow: Flow| {
+            format!(
+                "This page's data flows {}: picking it arranges the whole page along the new flow (saved with the page, one undo step). New pages start with Preferences › Node Graph › Default Flow\noperandi.graph.orientation value:{}",
+                flow_words(flow),
+                flow.name()
+            )
+        };
+        let (h, v) = (tip(flows[0]), tip(flows[1]));
+        let items = [
+            (BarGlyph::FlowRight, !vertical, h.as_str()),
+            (BarGlyph::FlowDown, vertical, v.as_str()),
+        ];
+        if let Some(i) = bar_segments(ui, &items, None) {
+            let value = flows[i].name();
+            lines.push(format!("operandi.graph.orientation value:{value}"));
         }
     }
 }

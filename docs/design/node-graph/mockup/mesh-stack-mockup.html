@@ -29,6 +29,19 @@ button{font:inherit;color:inherit}
 .more{position:absolute;right:8px;top:100%;margin-top:3px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px;background:#2b2c31;border:1px solid #4a4d55;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.55);z-index:40}
 .more .tg{border:0;padding:0}
 .toolbar select{font:inherit;color:#e4e5e8;background:#22242a;border:1px solid #474a52;border-radius:6px;padding:3px 4px}
+.tbt{font-weight:600;color:#e4e5e8;white-space:nowrap}
+.tl{font-size:11px;color:#9a9ca3;white-space:nowrap}
+.icg{display:flex}
+.ic{width:26px;height:22px;display:flex;align-items:center;justify-content:center;background:#4c4c4c;border:1px solid #303030;color:#dedede;cursor:pointer;box-sizing:border-box}
+.icg .ic+.ic{border-left:0}
+.icg .ic:first-child{border-radius:4px 0 0 4px}.icg .ic:last-child{border-radius:0 4px 4px 0}
+.ic.solo{border-radius:4px}
+.ic:hover{background:#555}.ic.on{background:#f89a2b;color:#000}
+.ic.off{color:#888;cursor:default}.ic.off:hover{background:#4c4c4c}
+.tbx{padding:2px 8px;border:1px solid #303030;border-radius:4px;background:#4c4c4c;color:#dedede;cursor:pointer;white-space:nowrap}
+.tbx:hover{background:#555}.tbx.off{opacity:.4;cursor:default}.tbx.off:hover{background:#4c4c4c}
+.showmenu{position:absolute;top:100%;margin-top:3px;display:flex;flex-direction:column;gap:6px;padding:8px 10px;background:#2b2c31;border:1px solid #4a4d55;border-radius:6px;box-shadow:0 10px 30px rgba(0,0,0,.55);z-index:41}
+.showmenu label{display:flex;gap:6px;align-items:center;cursor:pointer;white-space:nowrap}
 .zoom{padding:3px 8px;border:1px solid #474a52;border-radius:6px;color:#c9cbd0;cursor:pointer;font-variant-numeric:tabular-nums;min-width:54px;text-align:center}
 .crumbbar{display:flex;align-items:center;gap:12px;padding:4px 12px;background:#2f3036;border-bottom:1px solid #3b3d43;min-height:28px}
 .crumb{font-weight:600;white-space:nowrap}.crumb span{color:#9a9ca3;font-weight:400}
@@ -1539,75 +1552,102 @@ function dispState() {
   return { orient: g.orient || 'dom', domainOrient: P.domOrient[domOf()], display: g.display, sides: P.sides, dots: P.dots, selMode: P.selMode, mini: P.mini, values: !!g.values, portLinks: P.portLinks, safe: P.safe, zoom: g.view.z, canUndo: undo.length > 0, canRedo: redo.length > 0 };
 }
 // ---------- Toolbar: the workspace's display controls, for every domain (S10) ----------
-// Icons are labelled placeholders (UIC: real icons come from the icon studio).
+// Icons are labelled placeholders (UIC: real icons come from the icon studio; NGL-Q8).
 const ICON = {
-  undo: '<path d="M5 7H11a4 4 0 0 1 0 8H8" /><path d="M8 4L5 7l3 3" />',
-  redo: '<path d="M15 7H9a4 4 0 0 0 0 8h3" /><path d="M12 4l3 3-3 3" />',
+  flowR: '<path d="M3 10h14M12 5l5 5-5 5" />',
+  flowD: '<path d="M10 3v14M5 12l5 5 5-5" />',
+  compact: '<rect x="3" y="7" width="14" height="6" rx="1" />',
+  expanded: '<rect x="4" y="2" width="12" height="16" rx="1" /><path d="M7 8h6M7 11h6M7 14h6" />',
+  box: '<rect x="3" y="4" width="14" height="12" stroke-dasharray="2 2" />',
+  lasso: '<ellipse cx="10" cy="8" rx="7" ry="5" /><path d="M7 12l-1 6" />',
+  cut: '<circle cx="5" cy="15" r="2.5" /><circle cx="15" cy="15" r="2.5" /><path d="M6.5 13L16 3M13.5 13L4 3" />',
+  show: '<path d="M2 10c3-5 13-5 16 0c-3 5-13 5-16 0z" /><circle cx="10" cy="10" r="2" fill="currentColor" />',
   values: '<rect x="3" y="6" width="14" height="8" rx="4" /><path d="M7 10h6" />',
   links: '<circle cx="5" cy="10" r="2" /><circle cx="15" cy="10" r="2" /><path d="M7 10h6" stroke-dasharray="2 2" />',
   mini: '<rect x="3" y="4" width="14" height="12" rx="2" /><rect x="10" y="10" width="5" height="4" />',
   arrange: '<rect x="2" y="8" width="4" height="4" /><rect x="8" y="8" width="4" height="4" /><rect x="14" y="8" width="4" height="4" /><path d="M6 10h2M12 10h2" />',
-  pin: '<rect x="4" y="4" width="12" height="12" rx="2" stroke-dasharray="2 2" /><rect x="7" y="7" width="6" height="6" rx="1" />',
+  pin: '<rect x="7" y="2" width="6" height="7" fill="currentColor" /><path d="M3 10h14M10 10v8" />',
   frameAll: '<path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" />',
   frameSel: '<path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" /><rect x="7" y="7" width="6" height="6" />',
   follow: '<path d="M10 3v5M6 8h8l-1 4H7z" /><path d="M10 12v5" />',
 };
 function icon(name) { return '<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + ICON[name] + '</svg>'; }
-function tbSeg(label, title, opts, cur, key) {
-  const box = h('div', { cls: 'seg', title });
-  if (label) box.append(h('span', { cls: 'sl' }, label));
-  const sw = h('div', { cls: 'sw2' });
-  for (const [v, text, tip] of opts) sw.append(h('div', { cls: 'so' + (cur === v ? ' on' : ''), title: tip || '', onmousedown: (e) => { e.stopPropagation(); if (cur !== v) act(key, v); } }, text));
-  box.append(sw); return box;
+// Sylvain's toolbar (2026-12-20): the panel's name; Flow → ↓, Arrange, Gap;
+// Mode; Select and Cut; Pin; Fit and the zoom; Show ▾; the domain's own
+// buttons at the right end. Choices are joined icon segments, the chosen
+// one in the accent (UIC-23, UIC-89). Undo/Redo stay in the Edit menu.
+function icSeg(label, opts, cur, key) {
+  const box = h('div', { cls: 'seg' });
+  if (label) box.append(h('span', { cls: 'tl' }, label));
+  const grp = h('div', { cls: 'icg' });
+  for (const [v, ic, tip] of opts) { const c = h('div', { cls: 'ic' + (cur === v ? ' on' : ''), title: tip, onmousedown: (e) => { e.stopPropagation(); if (cur !== v) act(key, v); } }); c.innerHTML = icon(ic); grp.append(c); }
+  box.append(grp); return box;
 }
-function tbBtn(name, title, run, on, why) {
-  const b = h('div', { cls: 'ib' + (on ? ' on' : '') + (why ? ' off' : ''), title: why ? title + ' — ' + why : title, onmousedown: (e) => { e.stopPropagation(); if (!why) run(); } });
+function icBtn(name, title, run, on, why) {
+  const b = h('div', { cls: 'ic solo' + (on ? ' on' : '') + (why ? ' off' : ''), title: why ? title + ' — ' + why : title, onmousedown: (e) => { e.stopPropagation(); if (!why) run(); } });
   b.innerHTML = icon(name); return b;
+}
+function tbText(text, title, run, why) {
+  return h('div', { cls: 'tbx' + (why ? ' off' : ''), title: why ? title + ' — ' + why : title, onmousedown: (e) => { e.stopPropagation(); if (!why) run(); } }, text);
 }
 function renderToolbar() {
   const bar = $('toolbar'); bar.innerHTML = '';
-  const D = dispState(), dom = domOf(), F = false, stack = !!cur(), nSel = S.selected.length;
-  const HV = (o) => o === 'h' ? 'H' : 'V';
-  // Each group folds into ⋯ when the panel is too narrow: highest number first (S10).
+  const D = dispState(), nSel = S.selected.length, stack = !!cur();
   const groups = [];
   const grp = (fold) => { const g = h('div', { cls: 'tg' }); g.fold = fold; groups.push(g); bar.append(g); return g; };
   let g = grp(0);
-  g.append(tbBtn('undo', 'Undo (⌘Z)', () => act('undo'), false, D.canUndo ? '' : 'nothing to undo'), tbBtn('redo', 'Redo (⇧⌘Z)', () => act('redo'), false, D.canRedo ? '' : 'nothing to redo'));
-  g = grp(1);
+  g.append(h('span', { cls: 'tbt' }, 'Schematic'));
+  g = grp(6);
   // This graph's flow; a new graph starts with the domain's default, set in
   // Preferences › Node Graph (S16). Changing it rearranges the whole graph.
-  g.append(tbSeg('Flow', 'Orientation of this graph: changing it arranges the whole graph along the new flow (saved with it, one undo step)', [['h', '→', 'Horizontal'], ['v', '↓', 'Vertical']], orientOf(gr()), 'orient'));
-  // Arrange and its safe zone right after Flow (Sylvain, 2026-12-20).
-  g.append(tbBtn('arrange', (nSel > 1 ? 'Arrange the selected nodes' : 'Arrange') + ' (L)', () => act('arrange')));
-  const sel = h('select', { title: 'Arrange safe zone: the smallest gap between nodes (a preference)', 'aria-label': 'Arrange safe zone' });
-  for (const v of [12, 16, 24, 32, 48]) { const o = h('option', { value: v }, String(v)); if (v === D.safe) o.setAttribute('selected', ''); sel.append(o); }
+  g.append(icSeg('Flow', [['h', 'flowR', 'Horizontal: arranges the whole graph along it (one undo step)'], ['v', 'flowD', 'Vertical: arranges the whole graph along it (one undo step)']], orientOf(gr()), 'orient'));
+  g.append(icBtn('arrange', (nSel > 1 ? 'Arrange the selected nodes' : 'Arrange') + ' (L)', () => act('arrange')));
+  const sel = h('select', { title: 'Gap: Arrange’s safe zone, the smallest gap between nodes (a preference)', 'aria-label': 'Arrange safe zone' });
+  for (const v of [12, 16, 24, 32, 48]) { const o = h('option', { value: v }, 'Gap ' + v); if (v === D.safe) o.setAttribute('selected', ''); sel.append(o); }
   sel.addEventListener('change', () => act('safe', +sel.value)); sel.addEventListener('mousedown', (e) => e.stopPropagation());
   g.append(sel);
-  g = grp(2);
-  g.append(tbSeg('Nodes', 'Node display of this graph (saved with it, one undo step)', [['compact', 'Compact'], ['expanded', 'Expanded']], D.display, 'display'));
-  g = grp(7);
-  g.append(tbSeg('Sides', 'Port sides of compact nodes (a preference)', [['free', 'Free'], ['fixed', 'Fixed']], D.sides, 'sides'));
-  g = grp(6);
-  g.append(tbSeg('Dots', 'Port dot colours (a preference)', [['type', 'Type'], ['dir', 'Direction']], D.dots, 'dots'));
   g = grp(5);
-  g.append(tbSeg('Select', 'What a left-drag on empty space draws (a preference)', [['box', '▭ Box'], ['lasso', '◌ Lasso']], D.selMode, 'selMode'));
-  g = grp(3);
-  g.append(tbBtn('values', 'Show values beside every output', () => act('values', !D.values), D.values),
-    tbBtn('links', 'Nodegraph port links', () => act('portLinks', !D.portLinks), D.portLinks),
-    tbBtn('mini', 'Minimap', () => act('mini', !D.mini), D.mini));
+  g.append(icSeg('Mode', [['compact', 'compact', 'Compact nodes'], ['expanded', 'expanded', 'Expanded nodes']], D.display, 'display'));
+  g = grp(1);
+  g.append(icSeg('Select', [['box', 'box', 'Box: a left-drag on empty space draws a box'], ['lasso', 'lasso', 'Lasso: a left-drag on empty space draws a lasso']], D.selMode, 'selMode'));
+  g.append(icBtn('cut', 'Cut: drag across wires to cut them (X)', () => { ui.cut = !ui.cut; say('graph.tool value:cut', ui.cut ? 'Drag across wires to cut them.' : ''); render(); }, !!ui.cut));
+  g = grp(2);
+  g.append(icBtn('pin', 'Pin / unpin the selected nodes (P): Arrange leaves them in place', () => act('pin'), false, !stack ? 'pin stack nodes in their tab' : nSel ? '' : 'nothing selected'));
   g = grp(4);
-  g.append(tbBtn('pin', 'Pin / unpin the selected nodes (P): Arrange leaves them in place', () => act('pin'), false, F ? '' : !stack ? 'pin stack nodes in their tab' : nSel ? '' : 'nothing selected'));
-  g = grp(3);
-  g.append(tbBtn('frameAll', 'Fit All (A)', () => act('frameAll'), false, F ? 'use the zoom button in this tab' : ''),
-    tbBtn('frameSel', 'Fit Selected (Shift+A)', () => act('frameSel'), false, F ? 'use the zoom button in this tab' : nSel ? '' : 'nothing selected'),
-    h('div', { cls: 'zoom', title: 'Zoom. Click for 100%.', onmousedown: (e) => { e.stopPropagation(); act('zoomReset'); } }, Math.round(D.zoom * 100) + '%'));
+  const fit = h('div', { cls: 'seg' }, h('span', { cls: 'tl' }, 'Fit'));
+  const fg = h('div', { cls: 'icg' });
+  for (const [ic, key, tip, why] of [['frameAll', 'frameAll', 'Fit All (A)', ''], ['frameSel', 'frameSel', 'Fit Selected (Shift+A)', nSel ? '' : 'nothing selected']]) { const c = h('div', { cls: 'ic' + (why ? ' off' : ''), title: why ? tip + ' — ' + why : tip, onmousedown: (e) => { e.stopPropagation(); if (!why) act(key); } }); c.innerHTML = icon(ic); fg.append(c); }
+  fit.append(fg);
+  g.append(fit, h('div', { cls: 'zoom', title: 'Zoom. Click for 100%.', onmousedown: (e) => { e.stopPropagation(); act('zoomReset'); } }, Math.round(D.zoom * 100) + '%'));
+  g = grp(3); g.style.position = 'relative';
+  const show = icBtn('show', 'Show: values, port links, minimap', () => { ui.show = !ui.show; render(); }, !!ui.show);
+  g.append(show);
+  if (ui.show) {
+    const m = h('div', { cls: 'showmenu', onmousedown: (e) => e.stopPropagation() });
+    for (const [k, label, on] of [['values', 'Values', D.values], ['portLinks', 'Port links', D.portLinks], ['mini', 'Minimap', D.mini]]) {
+      const cb = h('input', { type: 'checkbox' }); if (on) cb.setAttribute('checked', '');
+      cb.addEventListener('change', () => act(k, !on));
+      m.append(h('label', {}, cb, label));
+    }
+    g.append(m);
+  }
   const more = h('div', { cls: 'ib' + (ui.more ? ' on' : ''), title: 'More controls (folded because the panel is narrow)', onmousedown: (e) => { e.stopPropagation(); ui.more = !ui.more; render(); } }, '⋯');
-  bar.append(h('div', { style: 'margin-left:auto' }), more);
-  // Fold groups until the bar fits on one line.
+  bar.append(more);
+  // The domain's own buttons, at the right end. Delete stays, greyed, while
+  // nothing is selected, so these never shift (UIC-92).
+  const dom = h('div', { cls: 'tg', style: 'margin-left:auto;border-right:0;padding-right:0' }); dom.fold = 7; groups.push(dom); bar.append(dom);
+  const notRig = domOf() === 'Rig' ? '' : 'rig pages only';
+  dom.append(tbText('Add ▾', 'Add a modifier to this page', () => say('rig.modifierAdd', 'The Add menu lists the value nodes.'), notRig),
+    tbText('Add Selected', 'Put the selected items on this page', () => say('rig.schematicPlace', ''), notRig),
+    tbText('Add Rig', 'Add a rig', () => say('rig.add', ''), notRig),
+    tbText('Delete', 'Delete the selected nodes and wires (Delete)', () => act('delete'), nSel ? '' : 'select nodes or wires to delete them'),
+    tbText('Preferences…', 'Preferences › Node Graph', () => { ui.prefs = true; render(); }),
+    tbText('New Window', 'Open this level in another Schematic window', () => say('graph.newWindow', 'Another Schematic window opens on this level.')));
+  // Fold groups until the bar fits on one line; the name never folds.
   const folded = [];
   while (bar.scrollWidth > bar.clientWidth + 1) {
     const left = groups.filter((x) => x.fold > 0 && !folded.includes(x)); if (!left.length) break;
-    const pickG = left.reduce((a, b) => (b.fold > a.fold ? b : a)); folded.push(pickG); bar.removeChild(pickG);
+    const pickG = left.reduce((a, b) => (b.fold < a.fold ? b : a)); folded.push(pickG); bar.removeChild(pickG);
   }
   if (!folded.length) { bar.removeChild(more); ui.more = false; return; }
   if (ui.more) { const box = h('div', { cls: 'more', onmousedown: (e) => e.stopPropagation() }); folded.sort((a, b) => groups.indexOf(a) - groups.indexOf(b)).forEach((x) => box.append(x)); bar.append(box); }
@@ -1626,19 +1666,27 @@ function renderPrefs() {
     for (const [v, t] of [['h', '→ Horizontal'], ['v', '↓ Vertical']]) sw.append(h('div', { cls: 'so' + (P.domOrient[dom] === v ? ' on' : ''), onmousedown: () => { P.domOrient[dom] = v; say('pref.set nodeGraph.flow.' + dom.toLowerCase() + ' value:' + HV(v), 'New ' + label + ' graphs start ' + HV(v) + '. Graphs already made keep their own flow (a preference, not an undo step).'); render(); } }, t));
     return h('div', { cls: 'line' }, h('span', {}, label), sw);
   };
+  const prefSw = (label, key, opts) => {
+    const sw = h('div', { cls: 'sw2' });
+    for (const [v, t] of opts) sw.append(h('div', { cls: 'so' + (P[key] === v ? ' on' : ''), onmousedown: () => { act(key, v); } }, t));
+    return h('div', { cls: 'line' }, h('span', {}, label), sw);
+  };
   const box = h('div', { cls: 'prefs', onmousedown: (e) => { if (e.target === box) { ui.prefs = false; render(); } } },
     h('div', { cls: 'win' },
       h('div', { cls: 'nav' }, h('div', {}, 'General'), h('div', {}, 'Input'), h('div', {}, 'Display'), h('div', { cls: 'on' }, 'Node Graph'), h('div', {}, 'Rendering')),
       h('div', { cls: 'pane' }, h('h3', {}, 'Node Graph'),
         h('div', { style: 'color:#9a9ca3;margin-bottom:4px' }, 'Default flow'),
         row('Rig', 'Rig'), row('Stack', 'Mesh Stack'),
+        h('div', { style: 'color:#9a9ca3;margin:12px 0 4px' }, 'Compact nodes'),
+        prefSw('Port sides', 'sides', [['free', 'Free'], ['fixed', 'Fixed']]),
+        prefSw('Dot colours', 'dots', [['type', 'Type'], ['dir', 'Direction']]),
         h('div', { cls: 'note' }, 'The flow a new graph starts with. Each graph then keeps its own, changed with the Flow buttons of the node graph’s toolbar, which arrange the whole graph along it.'),
         h('div', { style: 'text-align:right;margin-top:16px' }, h('span', { cls: 'so on', style: 'padding:4px 14px;border-radius:6px;cursor:pointer', onmousedown: () => { ui.prefs = false; render(); } }, 'Close')))));
   document.body.append(box);
 }
 // Clicking the Items list's empty space selects nothing.
 document.getElementById('itemsbox').addEventListener('click', (e) => { if (e.target.id === 'itemsbox' || e.target.tagName === 'H4') pickItem(null); });
-window.addEventListener('mousedown', () => { if (ui.more || ui.tabMenu || ui.plusMenu) { ui.more = false; ui.tabMenu = null; ui.plusMenu = null; render(); } });
+window.addEventListener('mousedown', () => { if (ui.more || ui.show || ui.tabMenu || ui.plusMenu) { ui.more = false; ui.show = false; ui.tabMenu = null; ui.plusMenu = null; render(); } });
 
 // The commands a toolbar control runs (the app's own names; dot colours and port sides are still proposals).
 function cmdFor(key, v) {

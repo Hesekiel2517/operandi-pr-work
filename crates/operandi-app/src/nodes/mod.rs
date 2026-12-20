@@ -27,6 +27,7 @@ pub(crate) mod node_view_open;
 pub(crate) mod node_view_open_tests;
 #[cfg(test)]
 pub(crate) mod node_view_panel_tests;
+pub(crate) mod schematic_bar_widgets;
 pub(crate) mod schematic_editor;
 #[cfg(test)]
 pub(crate) mod schematic_editor_tests;

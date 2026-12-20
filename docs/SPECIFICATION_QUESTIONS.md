@@ -12486,3 +12486,13 @@ Readings taken where the measured spec leaves room; each needs an answer from th
   look and the half-filled look of an input driven part by part (NG-111,
   NG-29a) have no icon form yet; both show at full strength like any
   connected port until Sylvain draws them.
+- **NGL-Q8 (open, for Jason):** the Schematic toolbar (NG-452, Sylvain's
+  layout of 2026-12-21) uses icon buttons and joined icon segments for
+  Flow, Arrange, Mode, Select, Cut, Pin, Fit and Show. No studio icon
+  exists for them, so the canvas draws flat placeholder glyphs
+  (`nodes/schematic_bar_widgets.rs`). Keep them (an exception like
+  UIC-197's tool set glyphs) or render studio icons? The toolbar also
+  uses joined segments in a panel, which UIC-113 keeps for dialogs and
+  tool properties.
+- **NGL-Q9 (provisional):** Undo and Redo left the Schematic toolbar
+  (Sylvain, 2026-12-21); they stay in the Edit menu and on ⌘Z / ⇧⌘Z.
