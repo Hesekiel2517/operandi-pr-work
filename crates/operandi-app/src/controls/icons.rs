@@ -320,6 +320,8 @@ pub enum Icon {
     ImageFlatten,
     /// Window zones' content strip: the Images panel (#1743).
     ImagesPanel,
+    /// Window zones' content strip: the Preset Browser.
+    PresetBrowserPanel,
     LayoutPaint,
     // Duplicate tab path tools (batch 20, Jason approved 2026-11-17).
     CurveExtrudePath,
@@ -1255,6 +1257,7 @@ icon_files! {
     Guides => "guides",
     TimelineClock => "timeline-clock",
     ImagesPanel => "images-panel",
+    PresetBrowserPanel => "preset-browser-panel",
     FirstFrame => "first-frame",
     LastFrame => "last-frame",
     PreviousFrame => "previous-frame",

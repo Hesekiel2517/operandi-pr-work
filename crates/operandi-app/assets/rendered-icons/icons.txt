@@ -440,6 +440,7 @@ post-behaviour PostBehaviour
 pre-behaviour PreBehaviour
 preset-browser-folder PresetBrowserFolder
 preset-browser-folder-tiles PresetBrowserFolderTiles
+preset-browser-panel PresetBrowserPanel
 preset-browser-parent-folder PresetBrowserParentFolder
 previous-frame PreviousFrame
 previous-key PreviousKey
