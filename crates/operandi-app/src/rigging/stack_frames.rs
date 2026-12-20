@@ -543,14 +543,19 @@ impl Operandi {
             .map(String::as_str)
             .collect();
         let row = self.stack_selected_row(item);
-        stack_model(
+        let mut model = stack_model(
             ui,
             g,
             if editing { &st.selected } else { &none },
             row.as_deref(),
             st.drag.as_ref().filter(|_| editing),
             &lit,
-        )
+        );
+        // NG-90a: the stack's nodes show their icons in the frame too, at
+        // the rig page's zoom.
+        let zoom = self.schematic.page.map_or(1., |p| self.schematic.view(p).1);
+        super::node_icons::add_stack_icons(ui, &self.editor.scene, &g.nodes, zoom, &mut model);
+        model
     }
 
     /// `<mesh> Stack`, the frame's title.
