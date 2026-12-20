@@ -209,6 +209,18 @@ impl crate::Operandi {
         }
         display
     }
+    /// At launch, after the layout opened: every 3D view starts on the
+    /// new-view look (Quick, or the user's own "Default for 3D Viewport"),
+    /// whatever look its layout was saved with (Jason 2026-12-20: a heavy
+    /// scene must never open straight into Lux). Switching layouts later
+    /// in the session still brings their saved looks.
+    pub(crate) fn start_views_on_new_look(&mut self) {
+        let fresh = self.new_view_display();
+        self.display = fresh.clone();
+        for display in self.displays.values_mut() {
+            *display = fresh.clone();
+        }
+    }
     /// Hand what core reads (new names, Backdrop sizing) and the new-view
     /// lens to their owners, at launch and whenever a preference changes.
     pub(crate) fn apply_user_defaults(&self) {
