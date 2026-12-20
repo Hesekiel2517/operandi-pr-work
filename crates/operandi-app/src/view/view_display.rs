@@ -40,10 +40,15 @@ pub enum Style {
     /// Each mesh item in its own flat colour, lightly shaded so its shape
     /// reads (an Operandi extra, Jason 2026-12-19, provisional).
     Random,
+    /// Hidden Line: a wireframe you can't see through. Surfaces fill with
+    /// the view's background colour and the wire draws on top, so edges
+    /// behind surfaces don't show (Jason 2026-12-19, from his reference
+    /// picture).
+    HiddenLine,
 }
 impl Style {
     /// The Display menu's order.
-    pub const ALL: [Style; 11] = [
+    pub const ALL: [Style; 12] = [
         Style::Wireframe,
         Style::Solid,
         Style::VertexMap,
@@ -55,6 +60,7 @@ impl Style {
         Style::Cel,
         Style::Reflection,
         Style::Random,
+        Style::HiddenLine,
     ];
     /// The styles the Display menu offers (the viewport-modes trial,
     /// 2026-12-19): the others stay for saved views, scripts and
@@ -82,6 +88,7 @@ impl Style {
             Style::Default => "Default",
             Style::Advanced => "Lux",
             Style::Random => "Random",
+            Style::HiddenLine => "Hidden Line",
         }
     }
     /// The style's earlier name, still accepted by commands and the MCP
@@ -115,6 +122,7 @@ impl Style {
             Style::Default => 8,
             Style::Advanced => 9,
             Style::Random => 10,
+            Style::HiddenLine => 11,
         }
     }
     /// Whether this style casts and receives shadows.
@@ -606,7 +614,7 @@ pub struct Preset {
 }
 impl Preset {
     /// `settings` with this preset's groups applied.
-    fn apply_to(&self, mut settings: Settings) -> Settings {
+    pub fn apply_to(&self, mut settings: Settings) -> Settings {
         if let Some(d) = self.drawing {
             settings.drawing = d;
         }
@@ -638,6 +646,9 @@ impl Preset {
 /// viewport-modes trial (2026-12-19) they are the shading modes
 /// themselves, each for this view's active meshes, so a pie slot or key
 /// can run them by name (`Viewport Preset <name>`).
+/// The built-in preset new views draw with.
+pub const STARTING_PRESET: &str = "Quick";
+
 pub fn built_in() -> Vec<Preset> {
     use crate::view::advanced_view::Preset as Lux;
     let style = |name: &str, style: Style, lux: Option<Lux>| Preset {
@@ -663,8 +674,19 @@ pub fn built_in() -> Vec<Preset> {
         style("Vertex Map", Style::VertexMap, None),
         style("Matcap", Style::Reflection, None),
         style("Random", Style::Random, None),
+        // Inactive meshes too, so they hide what's behind them as well.
+        Preset {
+            inactive: Some(Group {
+                style: Style::HiddenLine,
+                overlay: Overlay::Colored,
+                ..Group::default()
+            }),
+            ..style("Hidden Line", Style::HiddenLine, None)
+        }
+        .with_overlay(Overlay::Colored),
         style("Lux", Style::Advanced, Some(Lux::Quality)),
-        style("Simple", Style::Advanced, Some(Lux::Simple)),
+        // Quick (Jason 2026-12-19, was "Simple"): Lux at its Simple level.
+        style("Quick", Style::Advanced, Some(Lux::Simple)),
     ]
 }
 
@@ -959,6 +981,7 @@ mod tests {
                 "Cel Shading",
                 "Matcap",
                 "Random",
+                "Hidden Line",
             ]
         );
     }

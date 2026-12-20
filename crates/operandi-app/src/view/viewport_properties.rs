@@ -647,7 +647,7 @@ impl Operandi {
                         ui.close();
                     }
                     if ui.button("Revert to Default").clicked() {
-                        a.display = view_display::ViewDisplay::default();
+                        a.display = a.new_view_display();
                         a.status = "Viewport properties reverted to defaults".into();
                         ui.close();
                     }

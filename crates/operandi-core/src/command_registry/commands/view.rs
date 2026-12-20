@@ -150,6 +150,7 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "lux",
                 "matcap",
                 "random",
+                "hidden line",
             ]),
             N,
         )])
@@ -175,6 +176,7 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "lux",
                 "matcap",
                 "random",
+                "hidden line",
             ]),
             N,
         )])
@@ -202,9 +204,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         )])
         .ui()
         .example("toggle grid"),
-    // Any viewport preset by name, built-in (Lux, Simple, Matcap ...) or
+    // Any viewport preset by name, built-in (Lux, Quick, Matcap ...) or
     // the user's own, so a pie slot or key can hold it (Jason 2026-12-19).
-    action("Viewport Preset", ViewportOptions, "Applies the viewport preset named name: to this view: a built-in (Wireframe, Vertex Map, Matcap, Random, Lux, Simple) or one you saved.")
+    action("Viewport Preset", ViewportOptions, "Applies the viewport preset named name: to this view: a built-in (Wireframe, Vertex Map, Matcap, Random, Hidden Line, Lux, Quick) or one you saved.")
         .operandi()
         .args(&[arg("name", ArgType::Text, N)])
         .ui()

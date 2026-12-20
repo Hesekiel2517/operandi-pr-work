@@ -987,7 +987,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 
 | Command | What it does | Example |
 |---|---|---|
-| `Inactive Shading style:wireframe\|shaded\|advanced\|texture\|default\|gooch\|vertex map\|reflection\|solid\|cel\|lux\|matcap\|random` | Sets this view's inactive meshes' drawing style, turning Make Inactive Invisible and Inactive Same As Active off. Needs the window. | `inactive shading wireframe` |
+| `Inactive Shading style:wireframe\|shaded\|advanced\|texture\|default\|gooch\|vertex map\|reflection\|solid\|cel\|lux\|matcap\|random\|hidden line` | Sets this view's inactive meshes' drawing style, turning Make Inactive Invisible and Inactive Same As Active off. Needs the window. | `inactive shading wireframe` |
 | `Inactive Transparency Ghost` | This view's inactive meshes in Ghost. Needs the window. | `Inactive Transparency Ghost` |
 | `Inactive Transparency Normal` | This view's inactive meshes drawn solid. Needs the window. | `Inactive Transparency Normal` |
 | `Inactive Transparency X-Ray` | This view's inactive meshes in X-Ray. Needs the window. | `Inactive Transparency X-Ray` |
@@ -997,13 +997,13 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Pie: Shading Style` | Opens the Shading Style pie. Needs the window. | `Pie: Shading Style` |
 | `Pie: Viewport Toggles` | Opens the Viewport Toggles pie. Needs the window. | `Pie: Viewport Toggles` |
 | `Shaded View` | Shaded drawing style. Needs the window. | `Shaded View` |
-| `Shading style:wireframe\|shaded\|advanced\|texture\|default\|gooch\|vertex map\|reflection\|solid\|cel\|lux\|matcap\|random` | Sets the active meshes' drawing style. Needs the window. | `shading shaded` |
+| `Shading style:wireframe\|shaded\|advanced\|texture\|default\|gooch\|vertex map\|reflection\|solid\|cel\|lux\|matcap\|random\|hidden line` | Sets the active meshes' drawing style. Needs the window. | `shading shaded` |
 | `Show Vertices` | Toggles vertex display. Needs the window. | `Show Vertices` |
 | `Toggle option:lights\|cameras\|wireframe overlay\|show verts\|grid\|background gradient\|texture locators\|locators\|inactive invisible\|inactive same as active\|show weightmaps\|materials` | Toggles a viewport display option. Needs the window. | `toggle grid` |
 | `Transparency Ghost` | This view's active meshes in Ghost: polygons facing you see-through and tinted. Needs the window. | `Transparency Ghost` |
 | `Transparency Normal` | This view's active meshes drawn solid (Transparency Overrides off). Needs the window. | `Transparency Normal` |
 | `Transparency X-Ray` | This view's active meshes in X-Ray: polygons facing you clear. Needs the window. | `Transparency X-Ray` |
-| `Viewport Preset name:text` | Applies the viewport preset named name: to this view: a built-in (Wireframe, Vertex Map, Matcap, Random, Lux, Simple) or one you saved. Needs the window. | `viewport preset Lux` |
+| `Viewport Preset name:text` | Applies the viewport preset named name: to this view: a built-in (Wireframe, Vertex Map, Matcap, Random, Hidden Line, Lux, Quick) or one you saved. Needs the window. | `viewport preset Lux` |
 | `Viewport Properties` | Opens the view's Properties popover. Needs the window. | `Viewport Properties` |
 | `Wireframe Overlay Colored` | Coloured wireframe over active meshes. Needs the window. | `Wireframe Overlay Colored` |
 | `Wireframe Overlay None` | No wireframe over active meshes. Needs the window. | `Wireframe Overlay None` |

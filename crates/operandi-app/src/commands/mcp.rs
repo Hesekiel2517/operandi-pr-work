@@ -1079,6 +1079,7 @@ fn shading_name(style: view_display::Style) -> &'static str {
         Style::Default => "default",
         Style::Advanced => "lux",
         Style::Random => "random",
+        Style::HiddenLine => "hidden line",
         Style::Gooch => "gooch",
         Style::Cel => "cel",
         Style::Reflection => "matcap",

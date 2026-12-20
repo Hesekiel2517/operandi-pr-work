@@ -113,7 +113,7 @@ impl Operandi {
         } else {
             storm_label.as_deref().filter(|_| storm_on)
         };
-        let shown = renderer.unwrap_or_else(|| self.display.menu_label());
+        let shown = renderer.unwrap_or_else(|| self.shading_button_label());
         let button = Button::new(shown).min_size(vec2(widest + padding, 0.));
         let tip = renderer.map_or_else(
             || format!(

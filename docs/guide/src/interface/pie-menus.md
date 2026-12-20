@@ -99,9 +99,11 @@ either draw like the active ones or in their own inactive style. The view's grad
 ### The Shading Style pie
 
 **Control+2** switches the look of the view under the pointer. Each slot
-is a viewport preset. Clockwise from the top: **Wire**, an empty slot,
+is a viewport preset. Clockwise from the top: **Wire**, **Hidden Line** (a wireframe you
+can't see through: surfaces take the background colour and hide the
+edges behind them),
 **Lux** (everything on), **Materials** (turns image, normal and bump
-maps on or off together), **Simple** (Lux with only basic lighting, for
+maps on or off together), **Quick** (Lux with only basic lighting, for
 speed), **Random** (a different colour per item), **VMap** and
 **Matcap**. A preset changes only how things draw. The view's direction,
 perspective or orthographic, stays as it is.
@@ -114,8 +116,8 @@ perspective or orthographic, stays as it is.
    slot. The slot now runs your preset, and the old entry is gone from
    your copy of that pie.
 
-The shipped presets (**Wireframe**, **Vertex Map**, **Matcap**,
-**Random**, **Lux**, **Simple**) can't be deleted. A preset of your own
+The shipped presets (**Wireframe**, **Hidden Line**, **Vertex Map**,
+**Matcap**, **Random**, **Lux**, **Quick**) can't be deleted. A preset of your own
 with the same name takes their place until you delete it. In the
 **Form Editor** a slot runs a preset with the command
 `Viewport Preset <name>`.

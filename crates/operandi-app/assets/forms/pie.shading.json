@@ -10,7 +10,8 @@
       "label": "Wire"
     },
     {
-      "space": 0
+      "command": "Viewport Preset Hidden Line",
+      "label": "Hidden Line"
     },
     {
       "command": "Viewport Preset Lux",
@@ -21,8 +22,8 @@
       "label": "Materials"
     },
     {
-      "command": "Viewport Preset Simple",
-      "label": "Simple"
+      "command": "Viewport Preset Quick",
+      "label": "Quick"
     },
     {
       "command": "Viewport Preset Random",

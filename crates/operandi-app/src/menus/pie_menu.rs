@@ -645,6 +645,7 @@ fn style_named(name: &str) -> Option<view_display::Style> {
         "vertex map" => Style::VertexMap,
         "reflection" | "matcap" => Style::Reflection,
         "random" => Style::Random,
+        "hidden line" => Style::HiddenLine,
         "solid" => Style::Solid,
         "cel" => Style::Cel,
         _ => return None,

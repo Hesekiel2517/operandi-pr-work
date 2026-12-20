@@ -17,6 +17,17 @@ impl Operandi {
         s.active.style == Style::Advanced && simple == (preset == Preset::Simple)
     }
 
+    /// The Display button's word: Quick when the view is Lux at the
+    /// Simple level (Jason 2026-12-19: it read Lux or Default there), else
+    /// the active meshes' style.
+    pub(crate) fn shading_button_label(&self) -> &'static str {
+        if self.lux_preset_is(Preset::Simple) {
+            "Quick"
+        } else {
+            self.display.menu_label()
+        }
+    }
+
     /// The viewport preset named `name` (any case, quotes allowed), built-in
     /// or the user's.
     pub(crate) fn viewport_preset_named(&self, name: &str) -> Option<view_display::Preset> {

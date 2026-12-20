@@ -74,6 +74,9 @@ impl ViewBasis {
 const GREY: f32 = 204.;
 /// Solid: flat, unlit, #999999 for the default grey (VS-3).
 pub const SOLID: f32 = 153. / GREY;
+/// Hidden Line's fill on the CPU previews (they have no view background):
+/// the default view background's grey.
+pub const HIDDEN_LINE_FILL: f32 = 0.2;
 /// The lit styles' (ambient, diffuse) as fractions of the material colour
 /// (VS-3): Shaded 29 + 184, Texture 22 + 139, Default 98 + 117 for the
 /// default grey.
@@ -328,6 +331,10 @@ fn shade_s(style: i32, c: vec3<f32>, map: vec3<f32>, n: vec3<f32>, to_eye: vec3<
   } else if (style == 10) {
     // Random: the colour fill_rgb picked for the item, lit like Vertex Map.
     rgb = c * ({vmap_a} + {vmap_d} * l);
+  } else if (style == 11) {
+    // Hidden Line: surfaces in the view's background colour (gpu.rs puts
+    // it in look.cool), so only the wire in front shows.
+    rgb = look.cool.rgb;
   }
   return clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
 }
@@ -444,6 +451,7 @@ pub fn shade(
         // The CPU previews have no item, so they show the plain colour lit
         // as Random lights its colours.
         Style::Random => c * (VERTEX_MAP.0 + VERTEX_MAP.1 * l),
+        Style::HiddenLine => Vec3::splat(HIDDEN_LINE_FILL),
         Style::Gooch => {
             let t = n.dot(view.to_world(GOOCH_LIGHT)).abs();
             Vec3::from(k.gooch_cool).lerp(Vec3::from(k.gooch_warm), t)

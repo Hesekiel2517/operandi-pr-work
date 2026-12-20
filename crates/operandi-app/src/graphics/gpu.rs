@@ -296,6 +296,19 @@ impl Look {
         self.tinted_bytes([0.; 4])
     }
 
+    /// The live display-style colours; Hidden Line reads the view's
+    /// background from the first row instead (Gooch's cool colour, unused
+    /// by it), so its surfaces hide what's behind them in the background's
+    /// colour (Jason 2026-12-19, like his reference picture).
+    fn style_rows(&self) -> [[f32; 4]; 2] {
+        let mut rows = crate::display_shading::StyleColors::live().uniform_rows();
+        if self.style == crate::view_display::Style::HiddenLine {
+            let [r, g, b] = crate::display_shading::unit(crate::theme::viewport::background());
+            rows[0] = [r, g, b, 1.];
+        }
+        rows
+    }
+
     fn tinted_bytes(&self, hover_tint: [f32; 4]) -> Vec<u8> {
         let wire = self.colored.to_array();
         let rgb = |c: Color32| {
@@ -324,12 +337,7 @@ impl Look {
             1.,
         ]
         .into_iter()
-        .chain(
-            crate::display_shading::StyleColors::live()
-                .uniform_rows()
-                .into_iter()
-                .flatten(),
-        )
+        .chain(self.style_rows().into_iter().flatten())
         .chain(hover_tint)
         .chain(plain)
         .chain(inactive)

@@ -82,7 +82,12 @@ fn advanced_options_roundtrip_the_layout_and_keep_older_views() {
         curvature_mode: CurvatureMode::Geometric,
         curvature_intensity: 75,
         occlusion: Default::default(),
-        simple: Default::default(),
+        // New views start on the Simple preset, which sets these.
+        simple: crate::view::advanced_view::SimpleLevels {
+            ambient: crate::view::advanced_view::SIMPLE_DEFAULT_LOOK.0,
+            key: crate::view::advanced_view::SIMPLE_DEFAULT_LOOK.1,
+            smooth: true,
+        },
     };
     assert_eq!(app.display.settings.drawing.advanced, expected);
     set(&mut app, "advancedShadowResolution", "99");

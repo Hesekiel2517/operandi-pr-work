@@ -59,8 +59,7 @@ fn new_and_old_names_reach_the_styles() {
     assert_eq!(Style::Advanced.old_label(), Some("Advanced"));
 }
 
-/// The shading pie holds the trial's slots, Hidden Line's place left
-/// empty until its behaviour is specified.
+/// The shading pie holds the trial's slots.
 #[test]
 fn shading_pie_has_the_trial_slots() {
     let pie = crate::Operandi::empty()
@@ -71,10 +70,10 @@ fn shading_pie_has_the_trial_slots() {
         .collect();
     let want = [
         Some("Wire"),
-        None,
+        Some("Hidden Line"),
         Some("Lux"),
         Some("Materials"),
-        Some("Simple"),
+        Some("Quick"),
         Some("Random"),
         Some("VMap"),
         Some("Matcap"),
@@ -97,11 +96,11 @@ fn shading_pie_has_the_trial_slots() {
 fn viewport_preset_slots_apply_and_mark_built_ins() {
     let mut a = box_app();
     a.camera.view = crate::view::camera::View::Left;
-    a.execute("Viewport Preset Simple");
+    a.execute("Viewport Preset Quick");
     assert_eq!(a.display.settings.active.style, Style::Advanced);
     assert_eq!(a.display.settings.drawing.advanced.detail, Detail::Simple);
     assert_eq!(
-        a.pie_status("Viewport Preset Simple").mark,
+        a.pie_status("Viewport Preset Quick").mark,
         Mark::Choice(true)
     );
     assert_eq!(
@@ -146,4 +145,39 @@ fn a_user_preset_replaces_a_shipped_slot() {
     assert_eq!(a.display.settings.active.style, Style::Gooch);
     assert!(!a.view_presets.delete("Lux"));
     assert!(a.view_presets.all().iter().any(|p| p.name == "Lux"));
+}
+
+/// New views start on the Quick preset (Jason 2026-12-19), not Default.
+#[test]
+fn new_views_start_on_simple() {
+    let a = crate::Operandi::empty();
+    let d = a.new_view_display();
+    assert_eq!(d.settings.active.style, Style::Advanced);
+    assert_eq!(d.settings.drawing.advanced.detail, Detail::Simple);
+    assert_eq!(d.applied, None);
+}
+
+/// The view's Display button says Quick, not Lux, at the Simple level.
+#[test]
+fn display_button_names_simple() {
+    let mut a = box_app();
+    a.execute("Viewport Preset Quick");
+    assert_eq!(a.shading_button_label(), "Quick");
+    a.execute("Viewport Preset Lux");
+    assert_eq!(a.shading_button_label(), "Lux");
+}
+
+/// Hidden Line: one flat fill whatever the item's colour, wire on top.
+#[test]
+fn hidden_line_fills_flat_with_the_wire_on() {
+    let mut a = box_app();
+    a.execute("Viewport Preset Hidden Line");
+    let g = a.display.settings.active;
+    assert_eq!(g.style, Style::HiddenLine);
+    assert_eq!(g.overlay, crate::view::view_display::Overlay::Colored);
+    assert_eq!(
+        a.pie_status("Viewport Preset Hidden Line").mark,
+        Mark::Choice(true)
+    );
+    assert_eq!(a.pie_status("Shading Hidden Line").mark, Mark::Choice(true));
 }
