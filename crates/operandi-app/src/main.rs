@@ -1637,6 +1637,7 @@ impl Operandi {
             profile_browser::ProfileBrowser::load(&app.environment.paths().profile_browser());
         app.reload_profiles();
         app.finish_layout_migration(&cc.egui_ctx);
+        app.start_views_on_new_look();
         app.load_projects();
         app.load_recent_scenes();
         app.read_recovery();

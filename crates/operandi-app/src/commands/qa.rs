@@ -103,6 +103,7 @@ fn start_like_the_app(
     app.load_palettes();
     app.load_form_groups();
     app.finish_layout_migration(ctx);
+    app.start_views_on_new_look();
     // On macOS Operandi::new puts File…Help in the system menu bar
     // (native_menu::install) and the window's top row leaves them out.
     // Offscreen there is no AppKit menu to install, so follow the same rule
