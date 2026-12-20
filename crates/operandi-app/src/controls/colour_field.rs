@@ -293,34 +293,7 @@ pub fn show(ui: &mut Ui, rgb: &mut [f64; 3], options: Options) -> FieldResponse 
         out.gesture = Some(next_gesture());
     }
 
-    // Draw: fill, then the numbers.
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 2., fill_color(*rgb, options.encoded));
-    painter.rect_stroke(
-        rect,
-        2.,
-        Stroke::new(1_f32, crate::theme::border()),
-        egui::StrokeKind::Inside,
-    );
-    // Text contrast follows the fill as drawn.
-    let fill = fill_color(*rgb, options.encoded);
-    let drawn = [fill.r(), fill.g(), fill.b()]
-        .map(|c| operandi_core::colour_math::srgb_to_linear(f64::from(c) / 255.));
-    let ink = if light_text_over(drawn) {
-        Color32::from_gray(235)
-    } else {
-        Color32::from_gray(20)
-    };
-    let font = FontId::proportional(11.5);
-    for (i, zone) in zones(rect).into_iter().enumerate() {
-        painter.text(
-            zone.center(),
-            Align2::CENTER_CENTER,
-            format(rgb[i], options.encoded),
-            font.clone(),
-            ink,
-        );
-    }
+    paint_swatch(ui, rect, rgb, options);
     if response.hovered() && state.press.is_none() {
         ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
     }
@@ -385,6 +358,39 @@ pub fn show(ui: &mut Ui, rgb: &mut [f64; 3], options: Options) -> FieldResponse 
          Click: color picker",
     );
     out
+}
+
+/// Draws the field: its fill in the colour, then the three numbers in an
+/// ink that reads over it.
+fn paint_swatch(ui: &Ui, rect: Rect, rgb: &[f64; 3], options: Options) {
+    // Draw: fill, then the numbers.
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 2., fill_color(*rgb, options.encoded));
+    painter.rect_stroke(
+        rect,
+        2.,
+        Stroke::new(1_f32, crate::theme::border()),
+        egui::StrokeKind::Inside,
+    );
+    // Text contrast follows the fill as drawn.
+    let fill = fill_color(*rgb, options.encoded);
+    let drawn = [fill.r(), fill.g(), fill.b()]
+        .map(|c| operandi_core::colour_math::srgb_to_linear(f64::from(c) / 255.));
+    let ink = if light_text_over(drawn) {
+        Color32::from_gray(235)
+    } else {
+        Color32::from_gray(20)
+    };
+    let font = FontId::proportional(11.5);
+    for (i, zone) in zones(rect).into_iter().enumerate() {
+        painter.text(
+            zone.center(),
+            Align2::CENTER_CENTER,
+            format(rgb[i], options.encoded),
+            font.clone(),
+            ink,
+        );
+    }
 }
 
 #[cfg(test)]

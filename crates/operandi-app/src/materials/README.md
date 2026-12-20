@@ -8,8 +8,8 @@ formula the viewport uses for each display style. The data is core's
 ## Start here
 
 - `shading_panel.rs` with `shading_panel/` (`events.rs`, `layer_rows.rs`,
-  `menus.rs`, `properties.rs`, `commands.rs`, `widgets.rs`): the Shading
-  tab, split by job.
+  `channel_rows.rs`, `locator_rows.rs`, `menus.rs`, `properties.rs`,
+  `commands.rs`, `widgets.rs`): the Shading tab, split by job.
 - `display_shading.rs`: how each viewport display style colours a
   surface. One formula, written for the CPU and for the GPU.
 - `material_layout.rs`: where Material rows go in Properties.
