@@ -35,6 +35,13 @@ back to the rig.
   Mesh through each step to the Result. Only the wires set the order;
   where a box sits doesn't. Each step on the chain has its place as a
   number in its title ("2 · Bevel").
+- Each box shows an icon before its title, the same one the rest of the
+  app uses: a step its Mesh Stack list icon, **Base Mesh** the mesh
+  icon, **Result** the icon of a mesh with a stack, a linked mesh its
+  own Items list icon, a selection node the selection set icon and a
+  falloff node the falloff icon. A step with no icon of its own yet
+  shows none. The icon fades with a step that's turned off or
+  unplugged.
 - An **unplugged** step sits off the chain: it keeps its settings but
   isn't worked out, so the mesh goes past it. It's drawn faded with "–"
   instead of a number, and the Mesh Stack panel lists it below Base Mesh
