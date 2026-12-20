@@ -1834,6 +1834,43 @@ pub(crate) fn mode_bar_button(
     button.small().min_size(vec2(0., 22.))
 }
 
+/// UIC-330: a mode bar button whose text changes with its state. It is
+/// always as wide as the longest of `labels` (and `label`), with the icon
+/// at the left and the text centred in the rest, so the button and the
+/// parts after it never move when the text changes.
+pub(crate) fn steady_mode_bar_button(
+    ui: &Ui,
+    icon: Icon,
+    label: &str,
+    labels: &[&str],
+) -> Button<'static> {
+    let mut font = FontSelection::Default.resolve(ui.style());
+    font.size = MODE_BAR_LABEL_SIZE;
+    let widest = labels
+        .iter()
+        .chain([&label])
+        .map(|text| {
+            ui.fonts_mut(|f| {
+                f.layout_no_wrap((*text).to_owned(), font.clone(), Color32::WHITE)
+                    .size()
+                    .x
+            })
+        })
+        .fold(0., f32::max);
+    let text = RichText::new(label).size(MODE_BAR_LABEL_SIZE);
+    let Some(image) = image(ui, icon, 20.) else {
+        return mode_bar_button(ui, icon, label);
+    };
+    // Image, gap, text and the two growing spacers either side of the text:
+    // three gaps between four atoms (the spacers are zero wide at rest).
+    let gap = ui.spacing().icon_spacing;
+    let padding = ui.spacing().button_padding.x;
+    let width = 2. * padding + 20. + 3. * gap + widest;
+    Button::new((image, Atom::grow(), text, Atom::grow()))
+        .small()
+        .min_size(vec2(width.ceil(), 22.))
+}
+
 /// Keep the toolkit's button/menu/focus/disabled behavior and original art colors.
 /// 16 logical pixels fits the existing compact 22-pixel context toolbar row.
 pub fn button(ui: &Ui, icon: Icon, label: &str) -> Button<'static> {
@@ -1888,6 +1925,37 @@ mod tests {
         assert!(out.shapes.iter().any(|s| matches!(&s.shape, Shape::Text(t)
             if t.galley.text() == "Falloff" && t.galley.job.sections[0].format.font_id.size == 11.)));
         assert_eq!(sizes, [vec2(20., 20.); 2]);
+    }
+
+    /// UIC-330: a steady mode bar button is as wide whatever text it shows,
+    /// and only a little wider than its plain version with its longest text.
+    #[test]
+    fn steady_mode_bar_buttons_keep_one_width() {
+        let ctx = Context::default();
+        crate::theme::install(&ctx);
+        let labels = ["Falloff", "Map", "Curvature"];
+        let _ = ctx.run(RawInput::default(), |ctx| {
+            CentralPanel::default().show(ctx, |ui| {
+                let widths: Vec<f32> = labels
+                    .iter()
+                    .map(|label| {
+                        let button = steady_mode_bar_button(ui, Icon::Falloff, label, &labels);
+                        ui.add(button).rect.width()
+                    })
+                    .collect();
+                assert!(widths.iter().all(|w| *w == widths[0]), "{widths:?}");
+                let plain = ui.add(mode_bar_button(ui, Icon::Falloff, "Curvature"));
+                assert!(
+                    widths[0] >= plain.rect.width(),
+                    "{widths:?} {}",
+                    plain.rect.width()
+                );
+                // The two centring spacers cost one icon gap each, and the
+                // width is rounded up.
+                let spare = 2. * ui.spacing().icon_spacing + 1.;
+                assert!(widths[0] <= plain.rect.width() + spare, "{widths:?}");
+            });
+        });
     }
 
     /// A screen showing many icons (a big scene's Items list, the toolbox

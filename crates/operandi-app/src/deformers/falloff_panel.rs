@@ -1910,3 +1910,15 @@ impl Operandi {
         }
     }
 }
+
+/// The Falloff button's text: one word for the type, "Falloff" when there
+/// is none (Jason, 2026-12-20). The two-word types shorten to their first
+/// telling word; the menu keeps the full names.
+pub(crate) fn falloff_word(falloff: Option<Falloff>) -> &'static str {
+    match falloff {
+        None => "Falloff",
+        Some(Falloff::VertexMap(_)) => "Map",
+        Some(Falloff::SoftSelection(_)) => "Soft",
+        Some(kind) => kind.label(),
+    }
+}
