@@ -56,6 +56,8 @@ impl Operandi {
                         [camera.resolution.width, camera.resolution.height];
                 }
                 crate::import::item_mode_after_import(&mut imported.scene);
+                // Its textures are copied into the active project.
+                self.adopt_scene_files(&mut imported.scene);
                 self.make_room_for_document();
                 self.import_structure.pending = None;
                 self.editor = Editor {

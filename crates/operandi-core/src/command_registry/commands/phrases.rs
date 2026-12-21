@@ -305,8 +305,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("edge.collapse").undo(),
     action("Edge Remove", Modeling, "Removes the selected edges.")
         .modo("edge.remove").undo(),
-    action("Edges To Curves", Modeling, "Makes curves from the selected edges.")
-        .modo("edges.toCurve").undo(),
+    action("Edges To Curves", Modeling, "Makes curves of a chosen Curve Type from the selected edges (opens its dialog).")
+        .modo("pmodel.edgeToCurveCMD").undo(),
     action("Unbevel", Modeling, "Unbevels the selected edges.")
         .modo("edge.unbevel").undo(),
     action("New Vertex", Modeling, "Opens Create New Vertex.")
@@ -354,6 +354,6 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless("Swap which elements of the active mesh are hidden, one undo step.", &[])
         .undo(),
     script("unhide", Modeling, "Shows every hidden element.")
-        .headless("Show every hidden element of the selected meshes (every mesh when none is selected), one undo step.", &[])
+        .headless("Show every hidden element of the selected meshes (every mesh in Item mode or when no mesh is selected), one undo step.", &[])
         .undo(),
 ];

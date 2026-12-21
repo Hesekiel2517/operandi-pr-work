@@ -220,6 +220,7 @@ fn painted(model: &CanvasModel, style: &CanvasStyle, zoom: f32) -> Vec<Shape> {
                 accepts: &accepts,
                 tool: None,
                 outside_wire: None,
+                pinned: None,
             };
             show(ui, &mut state, &mut view, &input);
         });

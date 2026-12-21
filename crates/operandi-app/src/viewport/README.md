@@ -33,6 +33,8 @@ The owner file `../viewport.rs` declares the files and shared helpers.
   with a left press off the handle and with a right press (UIC-318,
   UIC-320). `press_placement.rs`: the rule both share (depth, main axis,
   5 mm step).
+  `center_hover.rs`: what the pointer shows before that press (Automatic's
+  snap marker, Element's polygon highlight; #1844).
 - `pick.rs`, `pick_glyphs.rs`, `select_click.rs`, `lasso_select.rs`:
   picking and clicking.
 - `gesture.rs`, `nav_cursor.rs`: navigation gestures and the pointer they

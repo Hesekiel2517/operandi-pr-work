@@ -198,3 +198,59 @@ fn built_in_presets_set_inactive_meshes_too() {
     let d = a.new_view_display();
     assert_eq!(d.settings.inactive.style, Style::Advanced);
 }
+
+/// Lux with settings that aren't the Lux preset's reads "Lux*", so the
+/// button never claims a look the view doesn't have (Jason 2026-12-20).
+#[test]
+fn lux_with_its_own_settings_reads_lux_star() {
+    let mut a = box_app();
+    a.execute("Viewport Preset Lux");
+    assert_eq!(a.shading_button_label(), "Lux");
+    a.display.settings.drawing.advanced.shadow_cascades =
+        crate::view::advanced_view::ShadowCascades::Off;
+    assert_eq!(a.shading_button_label(), "Lux*");
+}
+
+/// The Lux preset lights with the scene's lights (and the environment), so
+/// shadows follow a scene light's direction (Jason 2026-12-20).
+#[test]
+fn lux_preset_uses_scene_lights() {
+    use crate::view::advanced_view::Lighting;
+    let mut a = box_app();
+    a.execute("Viewport Preset Lux");
+    let d = &a.display.settings.drawing;
+    assert_eq!(d.advanced.lighting, Some(Lighting::SceneEnvironment));
+    assert!(d.shadows);
+    // Lux shows the HDRI behind; Quick goes back to the plain background.
+    use crate::view::view_display::Background;
+    assert_eq!(d.background, Background::Environment);
+    a.execute("Viewport Preset Quick");
+    assert_eq!(a.display.settings.drawing.background, Background::None);
+}
+
+/// A relaunch starts every view on Quick, even when the layout was saved
+/// with Lux (Jason 2026-12-20: a heavy scene must never open in Lux).
+/// Switching layouts in the session still brings their saved look.
+#[test]
+fn a_relaunch_starts_on_quick_whatever_the_layout_saved() {
+    use crate::window_layout::layouts_tests::{data_root, frames, launch};
+    let root = data_root();
+    let ctx = eframe::egui::Context::default();
+    let mut a = launch(&root, &ctx);
+    a.execute("Viewport Preset Lux");
+    assert_eq!(a.shading_button_label(), "Lux");
+    frames(&mut a, &ctx, 2);
+    let saved = a.display.settings;
+
+    let ctx2 = eframe::egui::Context::default();
+    let mut b = launch(&root, &ctx2);
+    assert_eq!(b.display.settings, saved, "the layout kept the Lux look");
+    b.start_views_on_new_look();
+    assert_eq!(b.shading_button_label(), "Quick");
+    assert_eq!(b.display.settings, b.new_view_display().settings);
+    assert!(
+        b.displays
+            .values()
+            .all(|d| d.settings == b.new_view_display().settings)
+    );
+}

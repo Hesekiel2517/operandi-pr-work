@@ -170,7 +170,10 @@ report a problem.
     it pivots (**Action Center**), how its effect fades (**Falloff**),
     mirroring (**Symmetry**), sticking to a surface (**Mesh Constraint**),
     **Snapping**, the **Work Plane**, and what happens when you drop a
-    tool (**Drop Action**).
+    tool (**Drop Action**). **Action Center** and **Falloff** show one
+    word for the choice in use (for example **Border** or **Radial**) and
+    their own name when off. These buttons keep one width whatever they
+    read, so the bar never shifts.
 23. **Render and Preview**: make a finished picture of your scene
     (**F9**), or open a live preview of it (**F8**).
 

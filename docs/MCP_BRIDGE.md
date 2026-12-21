@@ -1143,9 +1143,22 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.rig.schematicArrange`** — Lay out a workspace's nodes left to right (or top to bottom with vertical:true) by data flow, ordered to cut wire crossings, one undo step. Pinned nodes (operandi.graph.pin) never move: the rest lines up with them and slides past them (NG-212e). With nodes, just those (even hand-placed ones); without, every node not moved by hand since the last Arrange, placed below the hand-placed ones.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `nodes` (string): Node keys to arrange, comma-separated (item:<id>, piece:<id>).
-  - `vertical` (boolean): Lay the nodes out top to bottom, for a Schematic whose flow runs down (NG-212); groups go as blocks either way (NG-212c).
-  - `compact` (boolean): Space the nodes for their compact size, for a Schematic that draws them compact (NG-212a).
+  - `vertical` (boolean): Lay the nodes out top to bottom, for a Schematic whose flow runs down (NG-212); groups go as blocks either way (NG-212c). Left out: the page's own flow.
+  - `compact` (boolean): Space the nodes for their compact size, for a Schematic that draws them compact (NG-212a). Left out: the page's own display.
   - `safeZone` (number): The smallest gap between two nodes, in page units (NG-212f; default 24).
+  - `sizes` (string): Nodes drawn bigger than their node, key@width/height comma-separated (item:3@420/260): an unfolded Mesh Stack's frame, arranged as one block (NG-212h); a closed group (group:2@120/28), as one node-sized block.
+- **`operandi.rig.schematicDisplay`** — Set the page's node display, one undo step. When the new node sizes bring two nodes closer than the safe zone, or make them overlap, the whole page is arranged again in the same step; otherwise every node keeps its place.
+  - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
+  - `display` (string, required): compact or expanded.
+  - `vertical` (boolean): The flow, for a page that has none saved yet (the rig's default flow).
+  - `safeZone` (number): The smallest gap between two nodes, in page units (NG-212f; default 24).
+  - `sizes` (string): Nodes drawn bigger than their node, key@width/height comma-separated (item:3@420/260): an unfolded Mesh Stack's frame, arranged as one block (NG-212h); a closed group (group:2@120/28), as one node-sized block.
+- **`operandi.rig.schematicFlow`** — Set the page's flow and arrange every node on it along the new flow (open groups inside first, then the page), one undo step: undo gives back the old flow and every node's old place. Picking the flow the page has does nothing.
+  - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
+  - `flow` (string, required): horizontal or vertical.
+  - `compact` (boolean): The display, for a page that has none saved yet: arrange for compact nodes.
+  - `safeZone` (number): The smallest gap between two nodes, in page units (NG-212f; default 24).
+  - `sizes` (string): Nodes drawn bigger than their node, key@width/height comma-separated (item:3@420/260): an unfolded Mesh Stack's frame, arranged as one block (NG-212h); a closed group (group:2@120/28), as one node-sized block.
 - **`operandi.rig.schematicChannels`** — Map channels on their items' nodes, one undo step: each channel's item comes onto the page (at at:, else arranged below) and the channel is mapped as an output (as:input for an input), the same on every page. Channels already shown there are left as they are.
   - `workspace` (integer, required): The workspace id.
   - `channels` (string, required): item:name pairs, comma-separated: 3:pos.X,3:rot.Y.
@@ -1193,6 +1206,10 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.graph.pin`** — Pin or unpin the nodes, one undo step: a layout flag on the page, never a change to the rig. Toggle pins them all unless every one is pinned.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `nodes` (string, required): Node keys, comma-separated (item:<id>, piece:<id>).
+  - `on` (string): true, false or toggle (the default).
+- **`operandi.graph.unfold`** — Unfold or fold the mesh nodes' stacks, one undo step: a layout flag on the page, never a change to the stack. Toggle unfolds them all unless every one is unfolded.
+  - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
+  - `nodes` (string, required): Mesh node keys, comma-separated (item:<id>); each needs a Mesh Stack to unfold.
   - `on` (string): true, false or toggle (the default).
 - **`operandi.graph.wireElbows`** — Set the wire's elbows on the workspace, one undo step: layout only, never a change to the rig. No points clears them.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
@@ -1334,6 +1351,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.rig.workspaceAdd`** — Add a Schematic workspace, one undo step. place puts nodes on it at once (key@x/y pairs, as schematicPlace). The new workspace is the last in operandi.rig.workspaces.
   - `name` (string): The name (default Workspace).
   - `place` (string): key@x/y pairs, comma-separated.
+  - `flow` (string): The page's own flow, horizontal or vertical (NG-44: the app gives the rig's default flow).
+  - `display` (string): How the page draws its nodes, compact or expanded (NG-75).
 - **`operandi.rig.workspaceClear`** — Remove every node from a workspace, one undo step; nothing in the scene changes.
   - `workspace` (integer, required): The workspace id.
 - **`operandi.rig.workspaceRemove`** — Delete a workspace page, one undo step; nothing in the scene changes.
@@ -1544,7 +1563,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.remove`** — Remove the physics body from the selected (or given) items; they are ordinary items again. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.set`** — Set one setting of the selected (or given) physics bodies. One undo step.
-  - `attr` (string, required): type, shape, massMode, density, mass, friction, bounce, margin, velocity, spin, sleep, asleep (start asleep until hit), group, filter, size or solver.
+  - `attr` (string, required): type, shape, massMode, density, mass, friction, bounce, margin, velocity, spin, sleep, asleep (start asleep until hit), reshape (the Mesh Stack runs on its shape after every frame), group, filter, size or solver.
   - `value` (any, required): The new value: a word, a number, on/off, or [x, y, z] for velocity and spin. SI units (kg/m³, kg, m, m/s, rad/s); solver 0 is the scene's first solver.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.solver.add`** — Add a Dynamics Solver item and select it. One undo step. No arguments.
@@ -1552,6 +1571,20 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `attr` (string, required): enable, start, end, substeps, iterations, gravity, seed, checkpoint, method or compute.
   - `value` (any, required): The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s², method rapier or avbd, compute cpu or gpu (particles on the graphics card).
   - `item` (integer): The solver; default the selected one, else the scene's first.
+- **`operandi.physics.rule.add`** — Add a rule to a Dynamics Solver: once a frame, on every particle of a Particles item, point of a Material Body or point of a cloth where its condition holds, it sets a value or a velocity component. One undo step.
+  - `target` (integer): The Particles item, sand, snow, soil or slurry Material Body, or cloth it changes.
+  - `when` (string): The condition, an expression; empty applies everywhere. Reads @name values, @x @y @z @vx @vy @vz @speed @age @id, frame, time, dt, pi, rand(), near(Item), around(@name, radius) (the largest @name among the other elements within radius m); compares with < <= > >= == !=, joins with && || !.
+  - `set` (string): The value it sets (letters, digits and _), or vx, vy, vz for the velocity; default heat.
+  - `to` (string): The new value, an expression like the condition (abs, min, max, clamp, sqrt, sin, cos, floor, smoothstep, if(condition, then, else)); default 1.
+  - `item` (integer): The Dynamics Solver; default the selected one, else the scene's first.
+- **`operandi.physics.rule.set`** — Set one part of a Dynamics Solver's rule: enable, target, when, set or to. One undo step.
+  - `index` (integer, required): The rule's number, from 1 (as the Solver tab and the query list them).
+  - `attr` (string, required): enable, target, when, set or to.
+  - `value` (any, required): The new value: on/off (enable), an item id or none (target), or the text (when, set, to).
+  - `item` (integer): The Dynamics Solver; default the selected one, else the scene's first.
+- **`operandi.physics.rule.remove`** — Delete a Dynamics Solver's rule; the ones after it move up. One undo step.
+  - `index` (integer, required): The rule's number, from 1 (as the Solver tab and the query list them).
+  - `item` (integer): The Dynamics Solver; default the selected one, else the scene's first.
 - **`operandi.physics.constraint.add`** — Add a Dynamics Constraint (fixed, ball, hinge, slider or spring) joining body A to body B, or to the world when only one body is selected; it is placed between their centres with the world's axes (a hinge turns about its X axis) and selected. One undo step.
   - `type` (string): fixed (glue), ball, hinge, slider or spring; default fixed.
   - `bodyA` (integer): The body that moves; default the first selected body.
@@ -1566,18 +1599,18 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.glue`** — Join every pair of the selected physics bodies whose bounding boxes touch (or are at most distance apart) with a fixed constraint; pairs glued already are skipped. One undo step.
   - `distance` (number): How far apart two bodies may be and still be glued, metres; default 0.001.
 - **`operandi.physics.force.add`** — Add a Dynamics Force of the given type at the middle of the selection (or position), its axis along world Y; it pushes every dynamic body of every solver until its falloff or body list says otherwise. One undo step.
-  - `type` (string): directional, wind, radial, newton, drag, vortex or turbulence; default directional.
+  - `type` (string): directional, wind, radial, newton, drag, vortex, turbulence or surface; default directional.
   - `position` (array): Where it goes, [x, y, z] in metres; default the middle of the selection, else the origin.
 - **`operandi.physics.force.set`** — Set one setting of the selected (or given) Dynamics Forces. One undo step.
-  - `attr` (string, required): type, strength, ignoreMass, speed, softening, spinDrag, inward, frequency, octaves, seed, falloff, falloffSize, curve, invert, bodies or enable.
-  - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of body item ids (or all) for bodies. SI units: strength in N (m/s² with ignoreMass; wind 1/s), speed m/s, sizes m.
+  - `attr` (string, required): type, strength, ignoreMass, speed, softening, spinDrag, inward, frequency, octaves, seed, falloff, falloffSize, curve, invert, bodies, enable or surface.
+  - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of body item ids (or all) for bodies, a mesh item id (or none) for surface. SI units: strength in N (m/s² with ignoreMass; wind 1/s), speed m/s, sizes m; softening is where a Surface force fades out near the surface.
   - `item` (integer): The force; default the selected ones.
 - **`operandi.physics.particles.add`** — Add a Particles item (its points are the simulated particles) and a Particle Emitter of the given type at the middle of the selection (or position), shooting along world Y; a surface emitter emits from the selected mesh. Adds a Dynamics Solver when the scene has none. One undo step.
   - `type` (string): point, sphere, box, disc, surface (a mesh's polygons), impacts (where bodies hit), hits or deaths (of particles), breaks (where constraints break); default point.
   - `position` (array): Where the emitter goes, [x, y, z] in metres; default the middle of the selection, else the origin.
   - `surface` (integer): A surface emitter's mesh item; default the selected mesh.
 - **`operandi.physics.particles.set`** — Set one setting of the selected (or given) Particles items. One undo step.
-  - `attr` (string, required): enable, solver, radius, mass, drag, gravityScale, collide, bounce, friction, roll, dieOnHit, maxParticles, prototypes or seed.
+  - `attr` (string, required): enable, solver, radius, mass, drag, gravityScale, collide, bounce, friction, roll, dieOnHit, keepApart, maxParticles, prototypes or seed.
   - `value` (any, required): The new value: a number, on/off, or an item id (solver; none for the first). SI units: radius m, mass kg, drag 1/s.
   - `item` (integer): The Particles item; default the selected ones.
 - **`operandi.physics.particles.replicate`** — Add a Replicator whose Point Source is the selected (or given) Particles item and whose prototypes are the other selected meshes; with several, each particle picks one (the item's Prototypes is set to their number). Copies turn and scale with their particles. One undo step.
@@ -1590,8 +1623,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `surface` (integer): A surface emitter's mesh item; default the selected mesh.
   - `system` (integer): The Particles item it feeds; default the selected one, else the first.
 - **`operandi.physics.emitter.set`** — Set one setting of the selected (or given) Particle Emitters. One undo step.
-  - `attr` (string, required): enable, system, type, size, surface, eventSystem, minImpulse, rate, burst, start, end, speed, speedRandom, spread, inherit, lifetime, lifetimeRandom, particleSize, sizeRandom, spin or randomRotation.
-  - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for size, an item id (none to clear), a frame or auto for start and end. Rate per second (per event for impacts, hits, deaths, breaks), speed m/s, spread degrees, lifetime s, spin rad/s.
+  - `attr` (string, required): enable, system, type, size, surface, eventSystem, minImpulse, rate, burst, start, end, speed, speedRandom, spread, inherit, lifetime, lifetimeRandom, particleSize, sizeRandom, spin, randomRotation or value.
+  - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for size, an item id (none to clear), a frame or auto for start and end. Rate per second (per event for impacts, hits, deaths, breaks), speed m/s, spread degrees, lifetime s, spin rad/s; value a number or none (with name).
+  - `name` (string): With attr:value: the simulation value's name, letters, digits and _ (stick, sleep, remove or one of your own); value none takes it away.
   - `item` (integer): The emitter; default the selected ones.
 - **`operandi.physics.cloth.make`** — Make the selected (or given) meshes cloth: their polygons stretch, bend, fall and collide with the physics bodies, their lines (polylines, two-point polygons) hang as ropes, and points in their Pin map follow the item. preset:softBody starts them as soft bodies that keep their shape. Adds a Dynamics Solver when the scene has none. One undo step.
   - `preset` (string): cloth (default) or softBody: Keep Shape 0.5, stiffer bend and stretch.
@@ -1599,8 +1633,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.cloth.remove`** — Take the cloth settings off the selected (or given) meshes; their Pin maps stay. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.cloth.set`** — Set one setting of the selected (or given) cloth meshes. One undo step.
-  - `attr` (string, required): enable, solver, mass, stretch, bend, strainLimit, tethers, pressure, drag, dragAlong, damping, gravityScale, collide, thickness, friction, selfCollide, substeps, shape or massPerLength.
-  - `value` (any, required): The new value: a number, on/off, or an item id (solver; none for the first). SI units: mass kg/m², stretch and bend m/N, thickness m; strainLimit and pressure 0 for off; shape (Keep Shape) 0 to 1, massPerLength kg/m for lines.
+  - `attr` (string, required): enable, solver, mass, stretch, bend, strainLimit, tethers, pressure, drag, dragAlong, damping, gravityScale, collide, thickness, friction, selfCollide, substeps, shape, massPerLength or value.
+  - `value` (any, required): The new value: a number, on/off, or an item id (solver; none for the first). SI units: mass kg/m², stretch and bend m/N, thickness m; strainLimit and pressure 0 for off; shape (Keep Shape) 0 to 1, massPerLength kg/m for lines; value a number or none (with name).
+  - `name` (string): With attr:value: the simulation value's name, letters, digits and _ (stick, sleep, remove or one of your own); value none takes it away.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.cloth.pin`** — Pin (or with pinned:false unpin) the selected (or given) points of a mesh: weight 1 in its Pin weight map, which cloth reads. One undo step.
   - `item` (integer): The mesh; default the one whose points are selected.
@@ -1614,8 +1649,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.continuum.remove`** — Take the material settings off the selected (or given) meshes. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.continuum.set`** — Set one setting of the selected (or given) sand, snow, soil or liquid meshes. One undo step.
-  - `attr` (string, required): enable, solver, type, preset, resolution, domainMargin, domain, grow, velocity, gravityScale, collide, pushBodies, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension, narrowBand, cfl, maxSubsteps, method or iterations.
-  - `value` (any, required): The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), poissonRatio 0 to 0.49, criticalCompression and criticalStretch shares of 1 (snow), hardening (snow), bulkModulus Pa (slurry) (these five: own for the type's own value), viscosity Pa·s, surfaceTension N/m; splash 0 calm to 1 lively; narrowBand 0 (off) or 2 to 16 voxels; cfl 0.5 to 16 voxels a step and maxSubsteps 1 to 64 steps a frame (liquid); method mls or positionBased (sand, snow, soil, slurry); iterations 1 to 64 (positionBased). preset fills the type and every material value: drySand, gravel, fineSand, packedSnow, powderSnow, wetSnow, crustySnow, dampSoil, wetSand, clay, slurry, mud, honey or water.
+  - `attr` (string, required): enable, solver, type, preset, resolution, domainMargin, domain, grow, velocity, gravityScale, collide, pushBodies, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension, narrowBand, cfl, maxSubsteps, method, iterations or value.
+  - `value` (any, required): The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), poissonRatio 0 to 0.49, criticalCompression and criticalStretch shares of 1 (snow), hardening (snow), bulkModulus Pa (slurry) (these five: own for the type's own value), viscosity Pa·s, surfaceTension N/m; splash 0 calm to 1 lively; narrowBand 0 (off) or 2 to 16 voxels; cfl 0.5 to 16 voxels a step and maxSubsteps 1 to 64 steps a frame (liquid); method mls or positionBased (sand, snow, soil, slurry); iterations 1 to 64 (positionBased); value a number or none (with name). preset fills the type and every material value: drySand, gravel, fineSand, packedSnow, powderSnow, wetSnow, crustySnow, dampSoil, wetSand, clay, slurry, mud, honey or water.
+  - `name` (string): With attr:value: the simulation value's name, letters, digits and _ (stick, sleep, remove or one of your own); value none takes it away.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.shatter`** — Shatter a closed mesh: Voronoi pieces of it (seeds placed evenly or crowded around an impact point) become Dynamic mesh items under a new group, and every two pieces that share a cut face are glued by a Fixed Dynamics Constraint with a Break Force. Cut faces get the material Shatter Inside. The mesh is hidden. Adds a Dynamics Solver when the scene has none. One undo step.
   - `item` (integer): The mesh; default the selected one.
@@ -1645,8 +1681,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `type` (string): smoke (default) or fire (fuel that burns).
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.smoke.sourceSet`** — Set one setting of the selected (or given) smoke and fire sources. One undo step.
-  - `attr` (string, required): enable, domain, density, temperature, fuel, velocity, radius, thickness, start or end.
-  - `value` (any, required): The new value: a number, on/off, [x, y, z] (velocity, m/s in the item's space), an item id (domain; none for every domain), or a frame or auto (start, end). density and fuel per second, temperature kelvin above ambient, radius and thickness m.
+  - `attr` (string, required): enable, domain, density, temperature, fuel, velocity, radius, thickness, start, end, emitFrom, inherit or byValue.
+  - `value` (any, required): The new value: a number, on/off, [x, y, z] (velocity, m/s in the item's space), an item id (domain; none for every domain; emitFrom: a simulated Particles item, Material Body, cloth or rigid body, none for the source itself), or a frame or auto (start, end). density and fuel per second, temperature kelvin above ambient, radius and thickness m, inherit 0 to 1; byValue a simulation value's name (each element of what it emits from emits as much as that value, 0 to 1) or none.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.surface.add`** — Add a Particle Surface around each selected (or given) Particles item, sand, snow, soil or liquid mesh, or any mesh's points: a new mesh item that shows a closed, smooth surface around the simulated particles at every frame (a field from the particles, meshed on a voxel grid), so it renders, exports and freezes like any mesh. Radius and Voxel Size start from the source's particle size; the polygons take the source's material. Selects the new surface. One undo step.
   - `item` (integer): The item; default the selected items.
@@ -1655,6 +1691,12 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.surface.set`** — Set one setting of the selected (or given) Particle Surfaces. One undo step.
   - `attr` (string, required): enable, source, radius, voxelSize, reach, smoothing, useSizes or material.
   - `value` (any, required): The new value: a number, on/off, an item id (source) or a material name. SI units: radius and voxelSize m; reach is a multiple of the radius (1 to 8); smoothing is a pass count (0 to 50).
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.whitewater.add`** — Add a Whitewater for each selected (or given) liquid (a material body of type Liquid): a new mesh item that shows spray, foam and bubbles as points at every simulated frame. They are made from the liquid's own frames where it traps air, breaks at a wave crest or runs fast, and never act back on the liquid, so changing a Whitewater leaves the liquid's frames as they are and only the whitewater is made again. Each point's member says which kind it is (0 spray, 1 foam, 2 bubble), so a Replicator on the item can show each kind as another mesh. Selects the last one added. One undo step.
+  - `item` (integer): The item; default the selected items.
+- **`operandi.physics.whitewater.set`** — Set one setting of the selected (or given) Whitewater items. One undo step.
+  - `attr` (string, required): enable, source, waveCrestRate, trappedAirRate, waveCrestFrom, waveCrestTo, trappedAirFrom, trappedAirTo, speedFrom, speedTo, foamLifetimeFrom, foamLifetimeTo, buoyancy, bubbleDrag, sprayDrag, maxParticles or seed.
+  - `value` (any, required): The new value: a number, on/off or an item id (source: a liquid). SI units: the rates are particles a voxel makes a second (0 to 100000); the From and To of trappedAir and speed are m/s; waveCrest From and To are a crest's sharpness (0 flat, about 3 a thin sheet's edge); foamLifetime seconds; buoyancy times gravity (-100 to 100); the drags 1/s; maxParticles at most 16000000. A From above its To moves the To with it, and the other way round.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.simulate`** — Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.
   - `frame` (integer): Simulate up to this frame; default each solver's last.
@@ -2506,7 +2548,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`hide.sel`** — Hide the selected elements of the active mesh (everything when nothing is selected), one undo step; hidden polygons drop out of the UV tools. No arguments.
 - **`hide.unsel`** — Hide the elements of the active mesh that aren't selected, one undo step. No arguments.
 - **`hide.invert`** — Swap which elements of the active mesh are hidden, one undo step. No arguments.
-- **`unhide`** — Show every hidden element of the selected meshes (every mesh when none is selected), one undo step. No arguments.
+- **`unhide`** — Show every hidden element of the selected meshes (every mesh in Item mode or when no mesh is selected), one undo step. No arguments.
 - **`operandi.falloff.setCurve`** — Choose Shape Curve and replace its keys in one undo step.
   - `keys` (array, required): Ordered [position, weight] pairs from position 0 to 1.
   - `layer` (integer): Layer index. 0 is the first layer and the default.

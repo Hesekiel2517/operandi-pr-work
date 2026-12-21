@@ -20,6 +20,20 @@ rendered through it) and `src/main.rs` (the `operandi-icon-studio` command:
 the Cycles renders, outline and contact sheet). The app ships only the
 finished PNGs.
 
+## Gold & Ice
+
+The app ships the reviewed Gold & Ice PNGs for 740 registered icons.
+Both outline folders carry the same inset ink. Keep `-16@2x.png` and
+`-32.png` separate even though both are 32 pixels wide. Controls with
+compact list artwork use paired `-14.png` and `-28.png` files. The
+`mesh-stack` folder holds complete violet alternatives for operations
+that also have a direct editing icon. The icon pack lookup comes first.
+
+The original modeling scenes and older recipes below predate this pass.
+Rendering every old scene will replace approved artwork. Render individual
+changes into a fresh output folder and compare the result at both densities
+before installing it. Use the same naming scheme for new stack alternatives.
+
 ## Satin silver
 
 Use `satin-silver.opscene` as the starting scene for matching artwork.
@@ -321,6 +335,10 @@ has 46 dedicated scenes, including 11 based on Items artwork. Duplicate,
 Instance and Snaps and Precision keep their shared icons. Other forms and
 the timeline keep their existing art.
 
+Controls reusing Animate artwork under another name use `satin-wires` in
+`satin-studios.txt`. Keep a copy of the masks under the new name in `wires/`
+so the render script can apply them with `--no-outline --wires`.
+
 The satin studio applies the masks in `wires/animate-*/` automatically.
 They add charcoal inside the silhouette and along visible seams. At 32 px
 the seams are 0.85 px wide and inside borders are 0.5 px. The cube and
@@ -424,10 +442,16 @@ scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/{select-
 
 ## Preset browser
 
-`preset-browser-folder-tiles` (the footer's Folder Tiles toggle) and
-`preset-browser-parent-folder` (the "(parent)" tile) use the satin studio
-with no automatic outline. Each piece sits on a slightly larger Ink
-backing for a charcoal border. The folders keep `tree-folder`'s Selected
-colour so "(parent)" matches the other folder tiles; the up arrow is
-silver (Clay). The scenes come from `studio/preset_browser.rs`
-(`operandi-icon-studio sample <slug> <out.opscene>`).
+The Folder Tiles layout uses `preset-browser-folder` and
+`preset-browser-parent-folder`. Both share a blue tab, silver paper
+and an ice blue pocket. The parent tile adds an Ink up arrow. Keep
+the tree icon and the footer toggle (`preset-browser-folder-tiles`)
+separate. All three browser scenes come from `studio/preset_browser.rs`
+and use the satin studio without automatic outlines (UIC-22, UIC-23).
+
+```sh
+for slug in preset-browser-folder preset-browser-parent-folder; do
+    target/qa/operandi-icon-studio sample "$slug" "tools/icon-studio/icons/$slug.opscene"
+done
+scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/{preset-browser-folder,preset-browser-parent-folder}.opscene
+```

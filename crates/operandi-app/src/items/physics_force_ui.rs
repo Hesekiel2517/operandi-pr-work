@@ -73,11 +73,21 @@ impl Operandi {
             })
             .map(|i| (i.id, i.name.clone()))
             .collect();
+        let meshes: Vec<(Option<u64>, String)> = std::iter::once((None, "None".to_string()))
+            .chain(
+                (self.editor.scene.items.iter())
+                    .filter(|i| i.is_mesh() && i.id != item.id)
+                    .map(|i| (Some(i.id), i.name.clone())),
+            )
+            .collect();
         let mut next = old.clone();
         // UIC-112: each row is a channel (physics_channels.rs).
         let light = |names: &[&str], changed: bool| self.physics_row_light(names, changed);
         crate::form::rows::section(ui, "Force", false, |ui| {
             force_rows(ui, item.id, &mut next, &light);
+            if next.kind == ForceType::Surface {
+                surface_row(ui, item.id, &mut next, &meshes);
+            }
         });
         crate::form::rows::section(ui, "Falloff", false, |ui| {
             falloff_rows(ui, item.id, &mut next, &light);
@@ -150,7 +160,7 @@ fn force_glyph(frame: glam::DMat4, f: &PhysicsForce, half: f64) -> Vec<Mark> {
         ]));
     };
     match f.kind {
-        ForceType::Radial | ForceType::Newton => {
+        ForceType::Radial | ForceType::Newton | ForceType::Surface => {
             // Out for a radial push, in for a pull (Newton, or a negative
             // radial strength).
             let outward = f.kind == ForceType::Radial && f.strength >= 0.0;
@@ -321,7 +331,8 @@ fn force_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, light: RowLights) {
     .response
     .on_hover_text(
         "Directional pushes along Y; Wind pulls bodies to its speed; Radial pushes out; \
-             Newton pulls in; Drag slows; Vortex turns around Y; Turbulence pushes at random",
+             Newton pulls in; Drag slows; Vortex turns around Y; Turbulence pushes at random; \
+             Surface pulls to a mesh",
     );
     let unit = format!(" {}", next.kind.strength_unit(next.per_mass));
     light(&["forceStrength"], next.strength != new.strength);
@@ -348,7 +359,7 @@ fn force_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, light: RowLights) {
                 " m/s",
             );
         }
-        ForceType::Newton => {
+        ForceType::Newton | ForceType::Surface => {
             light(&["forceSoftening"], next.softening != new.softening);
             crate::option_row::field_row(ui, "Softening", |ui| {
                 ui.add(
@@ -357,7 +368,11 @@ fn force_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, light: RowLights) {
                         .range(0.0..=1.0e4)
                         .distance(),
                 )
-                .on_hover_text("Keeps the pull finite near the centre");
+                .on_hover_text(if next.kind == ForceType::Surface {
+                    "Within this distance of the surface the pull fades out, so things settle on it"
+                } else {
+                    "Keeps the pull finite near the centre"
+                });
             });
         }
         ForceType::Drag => {
@@ -412,6 +427,20 @@ fn force_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, light: RowLights) {
         }
         ForceType::Directional | ForceType::Radial => {}
     }
+}
+
+/// Surface: the mesh a Surface force pulls to.
+fn surface_row(ui: &mut Ui, id: u64, next: &mut PhysicsForce, meshes: &[(Option<u64>, String)]) {
+    let choices: Vec<(Option<u64>, &str)> = meshes.iter().map(|(i, n)| (*i, n.as_str())).collect();
+    crate::option_row::choice(
+        ui,
+        &format!("force-surface-{id}"),
+        "Surface",
+        &mut next.surface,
+        &choices,
+    )
+    .response
+    .on_hover_text("The mesh it pulls particles and bodies to, as it is at the start frame");
 }
 
 /// Falloff, Size, Curve, Invert.
@@ -591,6 +620,7 @@ fn force_change(old: &PhysicsForce, new: &PhysicsForce) -> Option<ForceEdit> {
         (old.curve != new.curve).then_some(ForceEdit::Curve(new.curve)),
         (old.invert != new.invert).then_some(ForceEdit::Invert(new.invert)),
         (old.bodies != new.bodies).then_some(ForceEdit::Bodies(new.bodies.clone())),
+        (old.surface != new.surface).then_some(ForceEdit::Surface(new.surface)),
     ];
     edits.into_iter().flatten().next()
 }

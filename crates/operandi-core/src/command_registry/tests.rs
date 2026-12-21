@@ -281,7 +281,11 @@ fn headless_entries_carry_their_arguments() {
     // operandi.nodes.addToPage / removeFromPage (material board pages, #1398).
     // deformer.stash (node graph 4.5, the Stash step).
     // operandi.meshStack.place / unplug (node graph 4.6, stack graph layout).
-    assert_eq!(crate::command_exec::specs().count(), 644);
+    // operandi.graph.unfold (node graph 4.9, stacks unfolded on the rig).
+    // operandi.rig.schematicFlow / schematicDisplay (NG-156, NG-157).
+    // operandi.physics.whitewater.add / set (whitewater).
+    // operandi.physics.rule.add / set / remove (simulation rules).
+    assert_eq!(crate::command_exec::specs().count(), 652);
 }
 
 #[test]

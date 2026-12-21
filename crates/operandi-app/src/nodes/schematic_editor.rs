@@ -20,7 +20,7 @@
 //! `panels`.
 use super::schematic_instances::{Domain, FIRST, Host, InstanceId};
 use super::schematic_path::{
-    Crumb, DEFAULT_PAGE, GROUP, LevelAddress, LevelPath, MATERIAL, MTLX, RIG, SCENE, STACK,
+    Crumb, DEFAULT_PAGE, GROUP, LevelAddress, LevelPath, MATERIAL, MTLX, PRESET, RIG, SCENE, STACK,
     word_arg,
 };
 use crate::*;
@@ -97,11 +97,21 @@ impl Operandi {
         if self.schematics.current_mut().domain == Domain::Material && self.schematic_follows() {
             self.node_view_follow_selection();
         }
+        // NG-452, NG-450, NG-451: the toolbar, the tabs, then the
+        // breadcrumb of the tab shown.
+        self.schematic_tabs_frame();
+        self.schematic_toolbar(ui);
+        self.schematic_tab_strip(ui);
+        if self.schematics.current_mut().tabs.list.is_empty() {
+            self.schematic_tabs_empty_hint(ui);
+            return;
+        }
         let path = self.schematic_path();
         self.schematic_bar(ui, &path);
         match self.schematics.current_mut().domain {
             Domain::Rig => self.schematic_panel(ui),
             Domain::Stack => self.stack_level_body(ui),
+            Domain::Preset => self.preset_level_body(ui),
             Domain::Material => {
                 self.schematic_remember_view(&path);
                 let rect = ui.available_rect_before_wrap();
@@ -133,6 +143,31 @@ impl Operandi {
             .map_or(Domain::Rig, |i| i.domain);
         if domain == Domain::Rig {
             crumbs.extend(self.schematic_group_crumbs());
+            // NG-465: the stack being edited in a frame on the page.
+            if let Some((item, label)) = self.stack_frame_crumb() {
+                crumbs.push(Crumb {
+                    address: LevelAddress::of(STACK, item),
+                    label,
+                });
+            }
+            return LevelPath(crumbs);
+        }
+        if domain == Domain::Preset {
+            // NG-295: `Tool Presets › <label>`, "read only" on a factory one.
+            if let Some(id) = &self.schematic.preset.id {
+                let label = operandi_core::tool_preset_user::source(id)
+                    .and_then(|t| t.get("label").and_then(|v| v.as_str()).map(str::to_owned))
+                    .unwrap_or_else(|| id.clone());
+                let lock = if operandi_core::tool_preset_user::is_user(id) {
+                    ""
+                } else {
+                    " (read only)"
+                };
+                crumbs.push(Crumb {
+                    address: LevelAddress::named(PRESET, id),
+                    label: format!("Tool Presets › {label}{lock}"),
+                });
+            }
             return LevelPath(crumbs);
         }
         if domain == Domain::Stack {
@@ -213,32 +248,11 @@ impl Operandi {
             if read_only {
                 ui.weak("Read only");
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                self.schematic_bar_buttons(ui);
-            });
         });
         if let Some(address) = go
             && let Err(e) = self.schematic_open_level(&address, None)
         {
             self.status = e;
-        }
-    }
-
-    fn schematic_bar_buttons(&mut self, ui: &mut Ui) {
-        if ui
-            .small_button("New Window")
-            .on_hover_text("Open this level in another Schematic window, which keeps it\noperandi.graph.newWindow")
-            .clicked()
-        {
-            self.schematic_new_window();
-        }
-        let mut follow = self.schematic_follows();
-        if ui
-            .checkbox(&mut follow, "Follow selection")
-            .on_hover_text("On: this panel follows the Shader Tree selection, and Node View and Show as Nodes may show their material here. Off: it keeps its level\noperandi.graph.followSelection")
-            .changed()
-        {
-            self.schematics.current_mut().follow = follow;
         }
     }
 
@@ -308,6 +322,17 @@ impl Operandi {
                 // Plan 4.1: a mesh item's Mesh Stack.
                 self.schematics.current_mut().domain = Domain::Stack;
                 self.schematic.stack.open(item);
+            }
+            (PRESET, _)
+                if level
+                    .id()
+                    .is_some_and(|id| operandi_core::tool_preset_user::source(id).is_some()) =>
+            {
+                // Plan 5.2: a tool preset's graph (NG-295).
+                let id = level.id().unwrap_or_default().to_owned();
+                self.schematics.current_mut().domain = Domain::Preset;
+                self.schematic.preset.open(&id);
+                self.tool_presets.selected = Some(id);
             }
             (MTLX, Some(graph)) if tree.node_graphs.get(graph).is_some() => {
                 let within = self.graph_window.group;

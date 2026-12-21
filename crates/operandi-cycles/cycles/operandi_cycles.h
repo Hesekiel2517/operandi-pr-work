@@ -59,7 +59,7 @@ extern "C" {
 /* v34 (viewport quality): OcSettings.texture_size_limit caps uploaded images. */
 /* v35 (Antialiasing Filter, RS-S05): OcSettings.pixel_filter and
  * filter_width at its end. Before, Cycles' own 1 px Box was used. */
-#define OC_ABI_VERSION 39
+#define OC_ABI_VERSION 42
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -477,6 +477,15 @@ typedef struct OcMesh {
    * (0 for an ordinary mesh). An Instancer gives each copy its own
    * (RP2-Q12). */
   uint32_t random_id;
+  /* Motion blur (CP-27, CP-28; ABI 40): motion_steps samples across the
+   * shutter, open to close (odd; the middle one is the shutter's middle),
+   * or 0. NULL, or a row-major 3x4 transform per sample (motion_steps * 12
+   * floats); NULL, or the points at each sample (motion_steps *
+   * vertex_count * 3 floats; the mesh is then this render's own,
+   * geometry_key 0). */
+  const float *motion_transforms;
+  const float *motion_positions;
+  uint32_t motion_steps;
 } OcMesh;
 
 /* One scene light. kind: 0 sun, 1 point, 2 spot, 3 area, 4 portal (an
@@ -764,7 +773,54 @@ typedef struct OcSettings {
   /* 1 = only the best graphics card renders; 0 = every allowed card of its
    * kind (OptiX, CUDA, HIP...) shares each picture. CPU renders ignore it. */
   uint32_t single_gpu;
+  /* Motion blur (CP-21..CP-25; ABI 40): 1 = on. The shutter stays open
+   * shutter_time frames; motion_position is Cycles' MotionPosition (0
+   * start, 1 center, 2 end on the frame); rolling_shutter 1 = read out top
+   * to bottom, each line exposed for rolling_shutter_duration of the
+   * shutter. camera_motion: NULL, or the camera at camera_motion_steps
+   * samples across the shutter (odd; middle = shutter's middle), 12 floats
+   * each: right, up, forward and position like camera_* above. */
+  uint32_t motion_blur;
+  float shutter_time;
+  uint32_t motion_position;
+  uint32_t rolling_shutter;
+  float rolling_shutter_duration;
+  const float *camera_motion;
+  uint32_t camera_motion_steps;
+  /* Placement-spec rows (CP-01..CP-17; ABI 41). sampling_pattern is
+   * Cycles' SamplingPattern code (1 Tabulated Sobol, 2 Blue Noise, 3 Blue
+   * Noise on the first sample); scrambling_distance 1 = off. Minimum
+   * bounces and minimum transparent bounces; volume_biased 1 = ray
+   * marching; direct_light_sampling is Cycles' DirectLightSamplingType;
+   * transparent_glass 1 = see-through surfaces smoother than
+   * transparent_roughness show the transparent film. */
+  uint32_t sampling_pattern;
+  float scrambling_distance;
+  uint32_t min_bounces;
+  uint32_t min_transparent_bounces;
+  uint32_t volume_biased;
+  uint32_t direct_light_sampling;
+  uint32_t transparent_glass;
+  float transparent_roughness;
+  /* Denoising (ABI 42). denoiser: OC_DENOISER_*, the computer's
+   * Preferences choice (CP-42). denoise_on_gpu 0 = always on the CPU
+   * (CP-43). Quality, passes and prefilter are Cycles' DenoiserQuality,
+   * DenoiserPassMask bits and DenoiserPrefilter (CP-32..CP-34); quality
+   * and prefilter only apply to Open Image Denoise. */
+  uint32_t denoiser;
+  uint32_t denoise_on_gpu;
+  uint32_t denoise_quality;
+  uint32_t denoise_passes;
+  uint32_t denoise_prefilter;
 } OcSettings;
+
+/* OcSettings.denoiser. Automatic: OptiX when a card has it, otherwise
+ * Open Image Denoise. */
+enum {
+  OC_DENOISER_AUTOMATIC = 0,
+  OC_DENOISER_OIDN = 1,
+  OC_DENOISER_OPTIX = 2,
+};
 
 /* OcSettings.pixel_filter, in Cycles' FilterType order. */
 enum {
@@ -886,6 +942,9 @@ OC_API int oc_session_render(OcSession *session,
 
 /* Cycles version string, e.g. "5.1.0". */
 OC_API const char *oc_cycles_version(void);
+
+/* 1 when this computer has a card Cycles' OptiX denoiser runs on. */
+OC_API uint32_t oc_has_optix(void);
 
 /* OC_ABI_VERSION as this library was built. */
 OC_API uint32_t oc_abi_version(void);

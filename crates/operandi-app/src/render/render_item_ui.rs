@@ -495,8 +495,9 @@ fn cycles_rows(
         crate::render::render_item_cycles_ui::ray_depth_rows(ui, s, defaults, note);
     });
     crate::render::render_item_cycles_ui::volumes_section(ui, s, defaults, note);
-    // RI-12: the rows the spec keeps under More start folded.
-    crate::form::rows::section(ui, "More", true, |ui| {
+    // RI-12: the rows the spec keeps under More start folded; renamed
+    // Advanced Sampling (Cycles placement spec J3, Jason 2026-12-20).
+    crate::form::rows::section(ui, "Advanced Sampling", true, |ui| {
         note(number_d(
             ui,
             "Maximum Radiance",

@@ -10,10 +10,18 @@ pub(crate) mod bind_dialog_ui;
 pub(crate) mod bind_map_dialog_ui;
 pub(crate) mod character_rig_ui;
 #[cfg(test)]
+mod compact_name_tests;
+#[cfg(test)]
 pub(crate) mod graph_edit_history_tests;
 pub(crate) mod influence_dialog_ui;
 pub(crate) mod muscle_live_ui;
+pub(crate) mod node_icons;
+#[cfg(test)]
+pub(crate) mod node_icons_tests;
 pub(crate) mod pose_tool_ui;
+pub(crate) mod preset_canvas;
+#[cfg(test)]
+pub(crate) mod preset_canvas_tests;
 #[cfg(test)]
 pub(crate) mod rig_tab_tests;
 #[cfg(test)]
@@ -22,6 +30,7 @@ pub(crate) mod rig_user_channels_ui;
 pub(crate) mod schematic_arrange;
 #[cfg(test)]
 pub(crate) mod schematic_arrange_tests;
+pub(crate) mod schematic_bar_groups;
 pub(crate) mod schematic_canvas;
 #[cfg(test)]
 pub(crate) mod schematic_canvas_tests;
@@ -37,7 +46,6 @@ pub(crate) mod schematic_display_tests;
 #[cfg(test)]
 pub(crate) mod schematic_elbows_tests;
 pub(crate) mod schematic_elbows_ui;
-pub(crate) mod schematic_flow_turn;
 pub(crate) mod schematic_group_cuts;
 pub(crate) mod schematic_group_drag;
 pub(crate) mod schematic_group_level;
@@ -53,6 +61,7 @@ pub(crate) mod schematic_item_drop;
 pub(crate) mod schematic_item_drop_tests;
 #[cfg(test)]
 pub(crate) mod schematic_kit_wire_tests;
+pub(crate) mod schematic_look;
 #[cfg(test)]
 pub(crate) mod schematic_lost_drag_tests;
 pub(crate) mod schematic_menu_list;
@@ -85,7 +94,14 @@ pub(crate) mod schematic_values_ui;
 pub(crate) mod skeleton_tool_tests;
 pub(crate) mod skeleton_tool_ui;
 mod stack_add;
+mod stack_bar;
 pub(crate) mod stack_canvas;
 #[cfg(test)]
 pub(crate) mod stack_canvas_tests;
+mod stack_frame_events;
+mod stack_frame_flow;
+mod stack_frame_push;
+mod stack_frames;
+#[cfg(test)]
+mod stack_frames_tests;
 mod stack_menu;

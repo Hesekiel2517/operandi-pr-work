@@ -22,6 +22,7 @@ use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
 use crate::Result;
+use crate::physics_values::GivenValues;
 // The presets live in their own file; other crates reach them here.
 pub use crate::physics::physics_continua_presets::{
     CONTINUUM_PRESETS, ContinuumPreset, MaterialValues, continuum_preset,
@@ -258,6 +259,10 @@ pub struct ContinuumSettings {
     /// Relaxations a substep with the position-based method.
     #[serde(skip_serializing_if = "is_default_iterations")]
     pub iterations: u32,
+    /// Simulation values every point starts with (physics_values.rs,
+    /// native version 162); sand, snow, soil and slurry only.
+    #[serde(skip_serializing_if = "GivenValues::is_empty")]
+    pub values: GivenValues,
 }
 
 fn is_mls(value: &ContinuumMethod) -> bool {
@@ -317,6 +322,7 @@ impl Default for ContinuumSettings {
             bulk_modulus: None,
             method: ContinuumMethod::Mls,
             iterations: DEFAULT_ITERATIONS,
+            values: GivenValues::new(),
         }
     }
 }
@@ -442,6 +448,8 @@ pub enum ContinuumEdit {
     BulkModulus(Option<f64>),
     Method(ContinuumMethod),
     Iterations(u32),
+    /// A simulation value, or `None` to take it away.
+    Value(String, Option<f64>),
     /// Fills the type and every material value from a preset
     /// (`physics_continua_presets.rs`); the values stay editable.
     Preset(&'static ContinuumPreset),
@@ -505,6 +513,7 @@ impl ContinuumEdit {
             ContinuumEdit::Method(_) => "Material Method",
             ContinuumEdit::Iterations(_) => "Iterations",
             ContinuumEdit::Preset(_) => "Material Preset",
+            ContinuumEdit::Value(..) => "Material Value",
         }
     }
 
@@ -561,6 +570,7 @@ impl ContinuumEdit {
             ContinuumEdit::Iterations(v) if !(1..=MAX_ITERATIONS).contains(v) => {
                 Err(format!("Iterations must be between 1 and {MAX_ITERATIONS}"))
             }
+            ContinuumEdit::Value(name, v) => crate::physics_values::check(name, *v),
             _ => Ok(()),
         }
     }
@@ -606,6 +616,7 @@ impl ContinuumEdit {
             ContinuumEdit::Method(v) => c.method = *v,
             ContinuumEdit::Iterations(v) => c.iterations = *v,
             ContinuumEdit::Preset(p) => p.apply(c),
+            ContinuumEdit::Value(name, v) => crate::physics_values::set(&mut c.values, name, *v),
         }
     }
 }
@@ -633,10 +644,10 @@ impl Item {
     pub fn is_continuum(&self) -> bool {
         self.continuum().is_some()
     }
-    /// Whether the simulation shows it as points (a Particles item or a
-    /// material body).
+    /// Whether the simulation shows it as points (a Particles item, a
+    /// material body or a Whitewater).
     pub fn shows_simulated_points(&self) -> bool {
-        self.is_particles() || self.is_continuum()
+        self.is_particles() || self.is_continuum() || self.is_whitewater()
     }
 }
 

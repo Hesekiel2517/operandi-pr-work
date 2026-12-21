@@ -68,10 +68,13 @@ pub(crate) fn scene(desc: ClothDesc, frames: i32) -> SimSetup {
         forces: Vec::new(),
         goals: Vec::new(),
         hook_key: None,
+        shape_hook_key: None,
         particles: Vec::new(),
         cloths: vec![desc],
         mpms: Vec::new(),
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
+        rules: Vec::new(),
     }
 }
 
@@ -276,6 +279,7 @@ fn a_force_naming_the_cloth_pushes_it() {
         falloff: None,
         bodies: Some(vec![BodyId(CLOTH)]),
         track: None,
+        surface: None,
     });
     let blown = run(setup, SECOND);
     let z = |sim: &Simulation| cloth(sim, SECOND).positions[143][2];
@@ -372,7 +376,7 @@ fn a_damaged_cloth_cache_is_refused_on_resume() {
     let mut damaged = Simulation::new(setup).unwrap();
     damaged.cache = half.cache.clone();
     for f in damaged.cache.frames.values_mut() {
-        for c in &mut f.solved.state.cloths {
+        for c in &mut f.solved_mut().state.cloths {
             c.positions.truncate(3);
             c.velocities.truncate(3);
         }

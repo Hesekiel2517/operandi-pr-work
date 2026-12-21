@@ -149,7 +149,13 @@ impl Operandi {
         crate::form::rows::section(ui, "New Particles", false, |ui| {
             birth_rows(ui, &mut next, &light);
         });
-        if let Some(edit) = emitter_change(&old, &next) {
+        let mut value = None;
+        crate::form::rows::section(ui, "Values", false, |ui| {
+            value = self.sim_value_rows(ui, item.id, &old.values, None);
+        });
+        if let Some(edit) = (value.map(|(name, v)| EmitterEdit::Value(name, v)))
+            .or_else(|| emitter_change(&old, &next))
+        {
             self.run(Command::Physics(PhysicsCommand::Particles(
                 ParticleCommand::EditEmitter {
                     items: self.editor.scene.picked_items(),
@@ -503,7 +509,7 @@ fn system_rows(ui: &mut Ui, id: u64, next: &mut ParticleSystem, solvers: &[(Opti
     whole(ui, "Seed", &mut next.seed, 1.0, (0, u32::MAX));
 }
 
-/// Collide, Bounce, Friction, Roll, Die on Hit.
+/// Collide, Bounce, Friction, Roll, Die on Hit, Keep Apart.
 fn collision_rows(ui: &mut Ui, next: &mut ParticleSystem) {
     crate::option_row::check(ui, "Collide", &mut next.collide)
         .on_hover_text("Bounce off bodies; off, particles pass through them");
@@ -515,6 +521,8 @@ fn collision_rows(ui: &mut Ui, next: &mut ParticleSystem) {
         crate::option_row::check(ui, "Die on Hit", &mut next.die_on_hit)
             .on_hover_text("A particle dies the moment it hits a body");
     });
+    crate::option_row::check(ui, "Keep Apart", &mut next.keep_apart)
+        .on_hover_text("Particles push each other apart to their size instead of passing through");
 }
 
 /// Enable, Particles, Type, Size, Surface, Event System, Min Impulse.
@@ -762,6 +770,7 @@ fn system_change(old: &ParticleSystem, new: &ParticleSystem) -> Option<SystemEdi
         (old.friction != new.friction).then_some(SystemEdit::Friction(new.friction)),
         (old.roll != new.roll).then_some(SystemEdit::Roll(new.roll)),
         (old.die_on_hit != new.die_on_hit).then_some(SystemEdit::DieOnHit(new.die_on_hit)),
+        (old.keep_apart != new.keep_apart).then_some(SystemEdit::KeepApart(new.keep_apart)),
         (old.max_particles != new.max_particles)
             .then_some(SystemEdit::MaxParticles(new.max_particles)),
         (old.prototypes != new.prototypes).then_some(SystemEdit::Prototypes(new.prototypes)),

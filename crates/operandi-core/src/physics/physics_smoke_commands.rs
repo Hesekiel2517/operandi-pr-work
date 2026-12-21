@@ -95,6 +95,8 @@ impl Editor {
                                 thickness: old.thickness,
                                 start: old.start,
                                 end: old.end,
+                                emit_from: old.emit_from,
+                                inherit: old.inherit,
                                 ..SmokeSource::of(kind)
                             },
                             None => SmokeSource::of(kind),
@@ -159,6 +161,17 @@ impl Editor {
                     return Err("That item isn't a Smoke Domain".into());
                 }
                 let items = self.smoke_items(items, |i| i.smoke_source().is_some())?;
+                if let SourceEdit::EmitFrom(Some(id)) = edit {
+                    if items.contains(&id) {
+                        return Err("A source can't emit from itself".into());
+                    }
+                    if !self.scene.item(id).is_some_and(|i| i.can_emit_smoke()) {
+                        return Err(
+                            "Emit From takes a Particles item, a Material Body, a cloth or a rigid body"
+                                .into(),
+                        );
+                    }
+                }
                 let before = self.scene.clone();
                 for id in items {
                     if let Some(s) = self.scene.item_mut(id).and_then(|i| i.smoke_source_mut()) {
@@ -270,6 +283,12 @@ fn source_edit(a: &Args) -> Result<SourceEdit> {
         "thickness" => SourceEdit::Thickness(number(a)?),
         "start" => SourceEdit::Start(optional_frame(a)?),
         "end" => SourceEdit::End(optional_frame(a)?),
+        "emitFrom" => SourceEdit::EmitFrom(optional_id(a)?),
+        "inherit" => SourceEdit::Inherit(number(a)?),
+        "byValue" => SourceEdit::ByValue(match text(a)?.trim() {
+            "" | "none" => None,
+            name => Some(name.to_string()),
+        }),
         other => return Err(format!("Unknown smoke source setting {other}")),
     })
 }
@@ -392,6 +411,8 @@ pub fn query(e: &Editor) -> (Vec<Value>, Vec<Value>) {
                 "thickness": s.thickness,
                 "start": s.start,
                 "end": s.end,
+                "emitFrom": s.emit_from,
+                "inherit": s.inherit,
             })
         })
         .collect();

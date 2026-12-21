@@ -36,6 +36,7 @@
 use rapier3d::math::Vector;
 use rapier3d::parry::query::Ray;
 
+use crate::abort::Abort;
 use crate::error::{PhysicsError, Result};
 use crate::flip::{
     FlipDesc, FlipFrame, FlipTransfer, InteriorCell, MAX_FLIP_SUBSTEPS, MAX_FLIP_VOXELS,
@@ -252,20 +253,25 @@ impl FlipWorld {
     /// Steps every domain from the frame before into `frame`. `before` and
     /// `now` are the bodies at those frames, `movers` the dynamic ones as
     /// the solver left them. Returns how far the liquid pushed them, to be
-    /// done in order.
+    /// done in order. Told to give up by `abort`, it leaves between two
+    /// steps with the state part-way.
     pub fn step(
         &self,
         state: &mut [FlipFrame],
         (before, now): (&FrameState, &FrameState),
         mut movers: Vec<Mover>,
         frame: i32,
+        abort: &Abort,
     ) -> Vec<Pushed> {
         let mut pushes = Vec::new();
         // The next liquid meets the bodies where this one left them.
         let mut now = std::borrow::Cow::Borrowed(now);
         for (run, particles) in self.runs.iter().zip(state.iter_mut()) {
             let mut afloat = self.carry(run, particles, (before, &now), &movers);
-            self.step_run(run, particles, (before, &now), frame, &mut afloat);
+            self.step_run(run, particles, (before, &now), (frame, abort), &mut afloat);
+            if abort.gave_up() {
+                break;
+            }
             let pushed = carry::pushes(&afloat.carried, &movers, |m| self.wakes_at(run, m));
             if !pushed.is_empty() {
                 carry::move_on(&pushed, &mut movers, now.to_mut());
@@ -285,12 +291,15 @@ impl FlipWorld {
         run: &FlipRun,
         particles: &mut FlipFrame,
         (before, now): (&FrameState, &FrameState),
-        frame: i32,
+        (frame, abort): (i32, &Abort),
         afloat: &mut Afloat,
     ) {
         let steps = self.steps_for(run, particles);
         let h = self.frame_seconds / steps as f32;
         for k in 0..steps {
+            if abort.asked() {
+                return;
+            }
             let t = (k + 1) as f32 / steps as f32;
             let time = StepTime {
                 frame,

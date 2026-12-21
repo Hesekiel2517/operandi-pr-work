@@ -210,7 +210,7 @@ fn bonded_cubes_are_pushed_as_one() {
 both_solvers! {
     fn the_supports_carry_the_weight() {
         let sim = run(scene_without(vec![ground(), cube([0.0, 0.2, 0.0], 0.4, 500.0)]), 5);
-        let movers = sim.solver.movers();
+        let movers = sim.stepper.as_ref().unwrap().solver.movers();
         let held: f32 = movers[0].supports.iter().map(|s| s.force).sum();
         let weight = 500.0 * 0.4f32.powi(3) * 9.81;
         assert!((held - weight).abs() < 0.1 * weight, "{held} of {weight}");

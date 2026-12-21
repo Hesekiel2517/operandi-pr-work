@@ -84,6 +84,7 @@ struct Level {
     events: Vec<CanvasEvent>,
     /// When false the frame shows something else instead of the canvas.
     shown: bool,
+    pinned: Option<(BoxId, Rect)>,
 }
 
 impl Level {
@@ -95,6 +96,7 @@ impl Level {
             view: CanvasView::default(),
             events: vec![],
             shown: true,
+            pinned: None,
         }
     }
 
@@ -119,6 +121,7 @@ impl Level {
                     accepts: &accepts,
                     tool: None,
                     outside_wire: None,
+                    pinned: self.pinned.clone(),
                 };
                 out = Some(show(ui, &mut self.state, &mut self.view, &input));
             });
@@ -322,6 +325,37 @@ fn the_output_reports_the_transform_after_the_view_changed() {
     assert_eq!(out.hover, Default::default());
 }
 
+#[test]
+fn ng126_a_pinned_box_keeps_its_screen_place_while_the_view_pans() {
+    // A group's inside port bars stay on the panel's edges in the very
+    // frame the view moves, not a frame later (Sylvain's QA video,
+    // 2026-12-21: the bars trailed the nodes while scrolling).
+    let ctx = Context::default();
+    let held = Rect::from_min_max(pos2(20., 420.), pos2(140., 480.));
+    let mut model = editable();
+    model.boxes[2].ports.push(port("out", Side::Output, 30.));
+    let mut level = Level::new(model);
+    level.pinned = Some((BoxId::new("c"), held));
+    level.drag(&ctx, EMPTY, EMPTY + vec2(30., 10.));
+    assert_eq!(level.view.pan, vec2(30., 10.));
+    let on_pin = level.move_to(&ctx, held.center()).unwrap();
+    assert_eq!(on_pin.hover.node, Some(BoxId::new("c")));
+    // Where `c` would sit, unpinned, after the pan: nothing there.
+    let unpinned = level.move_to(&ctx, pos2(380., 340.)).unwrap();
+    assert_ne!(unpinned.hover.node, Some(BoxId::new("c")));
+    // Its ports moved with it, on the held rectangle's edges, the right
+    // one too (the right bar's dots stayed inside the panel while
+    // zooming: Sylvain's second video).
+    let left = level
+        .move_to(&ctx, pos2(held.min.x, held.min.y + 30.))
+        .unwrap();
+    assert_eq!(left.hover.port.map(|p| p.port), Some("in".to_string()));
+    let right = level
+        .move_to(&ctx, pos2(held.max.x, held.min.y + 30.))
+        .unwrap();
+    assert_eq!(right.hover.port.map(|p| p.port), Some("out".to_string()));
+}
+
 /// Boxes, ports, wires and stubs with missing or odd parts.
 fn odd_model() -> CanvasModel {
     let mut m = editable();
@@ -430,6 +464,7 @@ fn labelled_box() -> CanvasModel {
                 text,
                 locked: false,
                 pinned: false,
+                ..BoxLook::default()
             },
             ..CanvasBox::default()
         }],
@@ -457,6 +492,7 @@ fn paint_once(model: &CanvasModel, style: &CanvasStyle, zoom: f32) -> Vec<Shape>
                 accepts: &accepts,
                 tool: None,
                 outside_wire: None,
+                pinned: None,
             };
             show(ui, &mut CanvasState::default(), &mut view, &input);
         });
@@ -592,6 +628,7 @@ fn show_fitting_frames_before_the_frame() {
                 accepts: &accepts,
                 tool: None,
                 outside_wire: None,
+                pinned: None,
             };
             let out = show_fitting(
                 ui,

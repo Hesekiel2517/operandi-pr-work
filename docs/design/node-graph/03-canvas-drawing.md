@@ -1,6 +1,6 @@
 # Node graphs: canvas and drawing
 
-**Draft 27, 2026-12-19** (tabs for open pages and stacks, one following tab, one toolbar for every domain, one panel kind with several windows, links light up under the pointer: NG-450..454; read-only layout saved per user; group C settled: families, type colours, live values, notes, elbows, pinned sides; port links; nodegraph port instances; unused mapped ports get a ✕; hover "+" on compact nodes; array inputs as pills; locked rig wires; connected channels not editable; channel rows are Properties rows; one expanded node at a time; expanded nodes on top with a shadow; pin mark; group frames keep room for port labels; ✕ on unused group ports; minimap move and resize; minimap, Q13 settled; double-click expands a node, Q43 settled; node dims behind its port fan; pill port labels; reference nodes; values centred in their rows; selected nodes expand; port fan; wire arrows; gesture overlays; closing in place; drop feedback; looks for the domain types; groups; targets; channel mapping; orientation, compact nodes, free port sides). Part of the node graph specification. It says how
+**Draft 36, 2026-12-21** (a closed group is drawn like any node: a compact node's size and port places, ▸ before its name, go-in square at its header's right end, the double contour the only difference, NG-75b, NG-90b; **Draft 35, 2026-12-21**: an expanded node fits its whole name too, NG-75a; the go-in mark is Sylvain's open-in-a-tab icon, NG-81; **Draft 34, 2026-12-20**: a compact node, group or stack is as wide as its whole name, NG-75a; expanded port rows 20.75, NG-75; one orange go-in square on closed and open groups and stacks, NG-90b; wire handles capped by h/2 along the port, at least the Gap, NG-130b; toolbar laid out as Sylvain drew it: name, icon segments, domain buttons at the right end, no Undo/Redo, NG-452; one icon per port type on a dark disc or rounded square, values orange and meshes blue, unwired ports faded, NG-110, NG-111; a node carrying a stack has a double contour, ▸ before its icon, its steps count and a go-in mark, NG-90b; the mockup's card look for the rig, Mesh Stack level and frames, NG-90b; port names on hover in black pills that never overlap, NG-91, NG-94; a node shows its item's or operation's icon instead of its kind word, NG-90a; the + IN / + OUT buttons follow the flow, keep their screen size and sit on a black pill, NG-115; the toolbar loses the domain default and moves Arrange after Flow, NG-452, NG-452a; an unfolded stack frame shows its item's + buttons, NG-127e; tabs for open pages and stacks, pinned and unpinned tabs, one toolbar for every domain, one panel kind with several windows, links light up under the pointer: NG-450..454; read-only layout saved per user; group C settled: families, type colours, live values, notes, elbows, pinned sides; port links; nodegraph port instances; unused mapped ports get a ✕; hover "+" on compact nodes; array inputs as pills; locked rig wires; connected channels not editable; channel rows are Properties rows; one expanded node at a time; expanded nodes on top with a shadow; pin mark; group frames keep room for port labels; ✕ on unused group ports; minimap move and resize; minimap, Q13 settled; double-click expands a node, Q43 settled; node dims behind its port fan; pill port labels; reference nodes; values centred in their rows; selected nodes expand; port fan; wire arrows; gesture overlays; closing in place; drop feedback; looks for the domain types; groups; targets; channel mapping; orientation, compact nodes, free port sides). Part of the node graph specification. It says how
 every node graph is drawn: the panel, levels and pages, nodes, ports,
 wires, stubs and their states. What gestures do comes in the interaction
 page. The words come from `02-glossary-data-model.md`; rules continue its
@@ -51,7 +51,9 @@ sizes are *provisional* and belong to the theme, not to this page.
 - **NG-75** **Two node displays** (Sylvain, 2026-12-12). The page sets
   the default, and each node can be switched on its own (NG-76a, Q43):
   - **expanded**: header plus one labelled row per port, with inline
-    values and the composed switch on the node (NG-90..95, NG-120);
+    values and the composed switch on the node (NG-90..95, NG-120). A
+    port row is 20.75 units high, 15% roomier than the first 18
+    (Sylvain, 2026-12-21), on rig pages and Mesh Stack graphs alike;
   - **compact**: a header with the node's name and **bare dots** on its
     edges. Port names, own values, the composed switch and the mapping
     (NG-17) live in the node's **properties** (NG-221a), one row per port.
@@ -59,6 +61,29 @@ sizes are *provisional* and belong to the theme, not to this page.
     flag (Sylvain, 2026-12-13, Q11).
 
   Vertical orientation defaults to compact; horizontal to expanded.
+- **NG-75a** **A box fits its whole name** (Sylvain, 2026-12-20; in
+  expanded mode too, 2026-12-21). In compact and expanded mode a node,
+  a closed group or a node carrying a stack is as wide as it needs to
+  show its whole name in the header (with its icon, ▸ mark, step count
+  and go-in button), never cut short with "…"; the usual compact or
+  expanded width is the least it takes. The name is never
+  shortened at any zoom: the box scales with the page. Its ports still
+  spread along its edges as NG-77 places them. A rename, or a name a
+  channel drives, changes the width at once and moves nothing else, so
+  Arrange (NG-212) is how the neighbours make room.
+- **NG-75b** **A closed group or a stack is drawn like any node**
+  (Sylvain, 2026-12-20; plan 1.11). A closed group (NG-127a) and a node
+  carrying a folded stack (page 05, NG-465) take the compact size of a
+  plain node with the same ports (NG-75, NG-91: as tall as their ports
+  and pills need flowing right, the shared compact height flowing down)
+  and place their ports the same way, on the flow's edges (NG-44,
+  NG-77). Their header reads like a node's: the ▸ before the name, the
+  whole name (NG-75a), the go-in square at the right end (NG-81). Only
+  the double dashed contour (NG-90b) tells them apart. A closed group
+  stays compact on an expanded page. Arrange (NG-212) takes a closed
+  group as one block of that size, its members gathered at the block's
+  corner, where the closed node is drawn, so switching Compact /
+  Expanded or the flow (NG-157) arranges it as it does nodes.
 - **NG-76** **Expanded nodes have fixed sides**: inputs on the upstream
   edge, outputs on the downstream edge (left/right when horizontal,
   top/bottom when vertical), because their labelled rows need the width.
@@ -96,6 +121,11 @@ sizes are *provisional* and belong to the theme, not to this page.
   - a port gets **one dot per side it has wires on** (an output feeding a
     node to its right and one below has two dots, one on each edge), and
     never more; an unwired port has no dot on the canvas;
+  - the nodes of an unfolded stack (page 05, NG-465) have **fixed
+    sides** whatever the page's Sides setting: a stack's wires all run
+    along its chain, so its inputs stay on the upstream edge and its
+    outputs on the downstream one (Sylvain's QA, 2026-12-21: no looping
+    wires after Arrange flowing down);
   - a port can be **pinned** to one side on one node (Sylvain, 2026-12-13,
     Q44): right-click its dot → *Pin to side*, among the sides the flow
     allows (upstream edges for an input, downstream for an output).
@@ -142,7 +172,11 @@ sizes are *provisional* and belong to the theme, not to this page.
      *Changed (Sylvain, 2026-12-19): one general toolbar serves every
      domain (NG-452); a domain only adds its own buttons at its end.*
 - **NG-81** A node that **opens another level** (NG-50) shows a small
-  "go in" mark in its header corner. The breadcrumb always shows where you
+  "go in" mark in its header corner: an orange square with a thick
+  outline and an arrow from its middle out to its top-right corner
+  (Sylvain's icon, 2026-12-21), the same on compact and expanded nodes,
+  closed groups, folded stacks and open frames' title chips; clicking it
+  opens that level in a tab. The breadcrumb always shows where you
   are, even on the top level (`Scene`).
 - **NG-82** Each level and page keeps **its own view** (pan, zoom) for the
   session (NG-43). Going back up restores the view you left.
@@ -151,47 +185,86 @@ sizes are *provisional* and belong to the theme, not to this page.
   wire as locked (NG-105).
 - **NG-450** **Tabs: one per open page or graph** (Sylvain, 2026-12-19).
   Above the canvas, a strip of tabs, one per page or graph you opened:
-  each rig page (Workspace, your own pages) and each Mesh Stack you open
-  (Cube Stack, Sphere Stack…), so several can sit side by side. A tab
-  names its domain. Rig page tabs stay; any other tab closes with ×,
-  which only closes the view, never the graph. A ▾ at the end of the
-  strip lists every page and graph that can be opened (the page picker,
-  with New Page…). **Going into a group stays in the same tab** (NG-153),
-  with the breadcrumb to come back out; a group never opens a tab.
-- **NG-451** **One tab follows the selection** (Sylvain, 2026-12-19). With
-  **Follow selection** on (📌 in the toolbar), one stack tab, marked 📌,
-  always shows the stack of the selected mesh, and comes to the front
-  when the selection changes to a mesh with a stack; selecting anything
-  else leaves the graph where it is. **⇱** on that tab keeps the stack it
-  shows in a tab of its own, and double-clicking a mesh node or a linked
-  mesh (page 05, NG-281) also opens a tab of its own; the 📌 tab goes on
-  following. Turning Follow selection off removes the following tab.
-  `graph.followSelection` already runs it.
-- **NG-452** **One toolbar for every domain** (Sylvain, 2026-12-19). One
-  toolbar above the tabs holds every display control of the workspace,
-  the same on every tab and domain, as switch bars and icon buttons;
-  pages have no toolbar of their own. From left to right: Undo, Redo;
-  **Flow** (→, ↓, or the domain default) and the domain default itself
-  (NG-156); **Nodes** Compact / Expanded (NG-157); **Sides** Free / Fixed
-  (NG-77); **Dots** by type or by direction; **Select** Box / Lasso
-  (NG-162); Show values (NG-137), nodegraph port links, minimap
-  (NG-135a); Arrange, the safe zone (NG-212f) and Pin (NG-212e); Fit All,
-  Fit Selected and the zoom readout (NG-151, NG-152); Follow selection
-  (NG-451). It always shows the active tab's settings. Flow and Nodes
-  belong to each graph (saved with it, one undo step); Show values is
-  per page; the rest are user preferences. Icons come from the icon
-  studio (UIC rules); the mockup uses labelled placeholders.
+  a rig page (**Workspace** is there by default, and your own pages), a
+  Mesh Stack (Cube Stack…) or a material. Every tab has, in this order,
+  a **pin** button, its name and a **close** button. The strip looks like
+  the app's panel tabs (UIC-155): the active tab has the accent line on
+  top and its name in the accent colour. Tabs **drag to reorder**. A tab
+  goes away only when you click its close button, rig pages included;
+  closing never changes what it showed. With every tab closed the panel
+  is empty and says what opens one. **+** at the end of the strip opens a
+  rig page (with New Page…) or a Mesh Stack. **Never two tabs on the
+  same page or graph**: opening one that has a tab brings that tab
+  forward. **Going into a group stays in the same tab** (NG-153), with
+  the breadcrumb to come back out; a group never opens a tab.
+- **NG-451** **Pinned and unpinned tabs** (Sylvain, 2026-12-19). A
+  **pinned** tab keeps what it shows until you close it; the pin is
+  filled and upright, unpinned it is hollow and tilted. Picking, **in the
+  Items list**, a mesh that has a Mesh Stack shows its stack: the tab
+  already showing it comes forward if there is one; otherwise the
+  **unpinned stack tab** takes it; otherwise a new unpinned stack tab
+  opens. There is at most one unpinned stack tab (unpinning one pins the
+  other), and it shows only while its mesh is the one picked: picking
+  another item in the list (one without a stack too) closes it. Picking
+  a node in a graph selects its item but changes no tab. **+** opens a
+  new pinned tab, unless the active tab is unpinned and of the same kind,
+  which then takes the new content. Double-clicking a mesh node or a
+  linked mesh (page 05, NG-281) opens its stack as the Items list does.
+  There is no Follow selection switch for stacks: the pin is the switch.
+  (Follow selection stays for material panels, step 5A.)
+- **NG-452** **One toolbar for every domain** (Sylvain, 2026-12-19;
+  laid out again 2026-12-21). One toolbar above the tabs holds every
+  display control of the workspace, the same on every tab and domain;
+  pages have no toolbar of their own. From left to right:
+  - the panel's name, **Schematic**;
+  - **Flow** → / ↓ (NG-156: picking one arranges the whole graph along
+    it), then **Arrange** and its safe zone, shown as **Gap** *n*
+    (NG-212, NG-212f), right after it (Sylvain, 2026-12-20);
+  - **Mode** Compact / Expanded (NG-157);
+  - **Select** Box / Lasso (NG-162), then **Cut** (NG-184a);
+  - **Pin** (NG-212e);
+  - **Fit** All / Selected (NG-151), then the zoom readout (NG-152), a
+    framed pill: a click sets 100%;
+  - **Show ▾**: a menu with Values (NG-137), Port links (NG-127d) and
+    Minimap (NG-135a);
+  - at the **right end**, the domain's own buttons (the rig's Add ▾, Add
+    Selected, Add Rig, Delete), then Preferences… and New Window.
+
+  A group's name is a small dim label before its controls. A choice
+  (Flow, Mode, Select, Fit) is a row of **joined icon segments**; the
+  chosen one is filled in the accent with dark ink (UIC-23, UIC-89).
+  Arrange, Cut, Pin and Show are single icon buttons; Cut is lit while
+  it is armed. Every control's tooltip starts with its name. A control
+  that can't act yet stays in place, greyed, with the reason on hover
+  (UIC-92, UIC-160): Delete is greyed until nodes or wires are selected,
+  so the buttons at the right end never shift. **Undo and Redo are not
+  in the toolbar**: they live in the Edit menu and on ⌘Z / ⇧⌘Z. Port
+  **Sides** and **Dots** colours are preferences (Preferences › Node
+  Graph), not toolbar controls. The domain's **default** flow is a
+  preference too (page 02, NG-44). The toolbar always shows the active
+  tab's settings. Flow and Mode belong to each graph (saved with it, one
+  undo step); Values is per page; the rest are user preferences. The
+  icons are **placeholders** drawn by the canvas until Jason decides
+  whether they stay or the icon studio replaces them (NGL-Q8).
+  *Built (plan 4.8, provisional):* Sides and Dots aren't in the app yet;
+  Flow and Mode are saved per rig page (2026-12-20, branch
+  ng-flow-arrange; a Mesh Stack graph still flows left to right, its
+  Flow greyed); on a stack level only Arrange (its moved nodes go back to
+  the automatic layout), Fit and the zoom work, the rest is greyed with
+  the reason; the rig's page list and New Workspace… moved to the tabs'
+  +.
 - **NG-452a** **A narrow toolbar folds into ⋯** (Sylvain, 2026-12-19). The
   toolbar stays on one line. When the panel is too narrow, whole groups
-  move into a ⋯ button at its end, least used first: Sides, Dots,
-  Select, Arrange and safe zone, the view toggles and framing, Nodes,
-  Flow. Undo, Redo and Follow selection never fold.
+  move into a ⋯ button, least used first: Select with Cut, Pin, Show,
+  Fit with the zoom, Mode, then Flow with Arrange and the safe zone,
+  which fold together (Sylvain, 2026-12-20); the domain's own buttons
+  last. The panel's name never folds.
 - **NG-453** **One kind of panel, several windows** (Sylvain, 2026-12-19).
   Every domain lives in the one node graph panel (today's Schematic),
-  with its tabs, toolbar and Follow selection; there is no separate
-  stack graph panel. More than one can be open (`graph.newWindow`), each
-  docked where the user likes, for example one beside the Mesh Stack list
-  following the selection. Each window has its own tabs and view.
+  with its tabs and toolbar; there is no separate stack graph panel.
+  More than one can be open (`graph.newWindow`), each docked where the
+  user likes, for example one beside the Mesh Stack list with its
+  unpinned stack tab. Each window has its own tabs and view.
 - **NG-83a** **Layout on a read-only level** (Sylvain, 2026-12-13, Q18). The data
   can't be edited, but the user may still move nodes, open or close
   groups and composed ports, and pin or arrange, to read the graph
@@ -210,6 +283,102 @@ sizes are *provisional* and belong to the theme, not to this page.
     inputs aligned to the upstream edge, outputs to the downstream edge.
     A channel is never both on one node (NG-17b), so each row has one
     dot.
+- **NG-90a** **The icon of what a node stands for** (Sylvain,
+  2026-12-20). A node that stands for an **item** or a **mesh
+  operation** shows that item's or operation's **icon** before its label,
+  at the label's height (16 points), the same icon the rest of the app
+  uses for it, so the node reads the same as its row elsewhere:
+  - an **item** takes its Items list icon (a list row reads type icon
+    then name, UIC-139; the node does the same), from the icon set that reads on the panel's colour
+    (light outlines on a dark theme): a mesh, a mesh with a Mesh Stack, a
+    locator, a camera, each kind of light, a falloff item…;
+  - a **mesh operation** (a stack step) takes its Mesh Stack list icon;
+  - on a stack level, **Base Mesh** takes the mesh icon, **Result** and a
+    **linked mesh** the icon of a mesh with a stack (a linked mesh with no
+    stack, the mesh icon), a **selection** node the selection set icon,
+    a **falloff** node the falloff icon;
+  - an unfolded stack's **frame** (page 05, NG-465) shows the mesh with a
+    stack icon before its title.
+  The icon replaces the **kind word**: no "locator", "camera", "linked
+  mesh", "selection" or "falloff" after the name. A node with no item or
+  operation behind it (a constraint, a modifier, a value node) has no
+  icon and keeps its kind in its detail line (NG-115). An operation or
+  item kind with no icon of its own yet shows none, never a stand-in
+  drawn for the graph: new icons come from the icon studio. A locked
+  node (NG-105) shows the **padlock** at its header's right instead of
+  the word "locked". The icon follows its node's state (dimmed when the
+  node is disabled or faded, NG-100, NG-113) and is never coloured by
+  the selection: selection colours the box, not the icon.
+- **NG-90b** **The card look** (Sylvain, 2026-12-21, "mockup style":
+  the app draws the rig Schematic, the Mesh Stack level, group frames and
+  unfolded stack frames as `mockup/mesh-stack-mockup.html` does; the
+  material board and the Node Material graph keep their look). Sizes in
+  canvas units at 100%:
+  - **Page**: `#222327` with a 1-point dot grid in `#34363c` every 20
+    units, panning and zooming with the page (every other dot goes once
+    they come closer than 14 points).
+  - **Node**: body `#2e3035`, 1-point border `#4a4d55`, corners 7, a soft
+    shadow (2 down, 6 blur, black at 35%). Header band `#34363c`, the
+    rig's 22 units tall (24 on a Mesh Stack level), with the **family
+    stripe** (NG-92) 4 units wide down its left end. The icon (NG-90a)
+    sits 8 in from the left with 5 units of room before and after it
+    (Sylvain, 2026-12-21: clear of the ports), the label 6 after that, left-aligned and
+    centred on the header, cut with "…" before the marks at the right
+    (go-in mark, padlock, ▸ mark). A **compact** node is all header: the
+    band fills the box and the stripe runs its height; its label is
+    left-aligned too, not centred. Port row names `#b9bbc1`, 11 points,
+    12 in from the edge their dot sits on.
+  - **Selected**: the border in the accent, plus a 1-point ring of it
+    outside (NG-100).
+  - **Mesh Stack level stripes**: step orange at 35%
+    (`rgba(242,163,58,.35)`), selection `rgba(170,120,80,.8)`, falloff
+    `rgba(180,160,230,.8)`, linked mesh `rgba(120,190,230,.8)`; Base Mesh
+    and Result a plainer header `#33353b`, no stripe, the padlock. On the
+    rig a mesh with a stack takes the linked mesh's blue; every other rig
+    node keeps its family colour.
+  - **Step order badge** (NG-460, NG-462): a round pill 18 units high (at
+    least as wide), in orange `#f2a33a`, **inside the step** at its right
+    end, 8 in from the edge and centred on its height (on an expanded
+    step, on its header, clear of the port rows; Sylvain, 2026-12-21),
+    its place in dark `#1b1c1f` bold 10-point text, "–" off the chain;
+    the title is cut with "…" before it. It replaces the old "2 · Bevel"
+    title prefix.
+  - **A node carrying a stack** (folded, page 05 NG-465; Sylvain,
+    2026-12-21, image 2), and **a closed group** the same way with no
+    step count (NG-75b): a **double contour**, a 1.5-unit solid border
+    `#6ea4d6` on the card and a 1.5-unit **dashed** outline of the same
+    blue 3 units outside it. In its header, left to right: the orange
+    **▸** (12 points; a click unfolds the stack), the icon, the name, the
+    number of steps in orange 11-point text at the right ("3 steps",
+    "1 step", "stack" when it has none), then the **go-in mark**: an
+    orange-outlined square with an arrow, which opens the stack in its
+    own tab. The name is cut with "…" before the steps text.
+  - **Frame** (open group, NG-127; unfolded stack, page 05 NG-465):
+    1-point **dashed** border `#6b6e77`, corners 8, fill
+    `rgba(120,190,230,.05)`; no title band is drawn: the title sits in a
+    **chip outside the frame** (Sylvain, 2026-12-21: one pill-shaped
+    object), 18 high, fully rounded, `#34363c`, padding 7, gap 5, as long
+    as what it holds: the orange ▾ (fold), the icon, the title in 12
+    points and the go-in mark (NG-81), the **same** orange-outlined square
+    with an arrow, at the same size (0.7 of the header), as on the closed
+    node, doing the same thing (Sylvain, 2026-12-21). In the card look
+    every go-in mark, on a closed group, a folded stack or a frame's
+    chip, is that orange square. Flowing right it sits 4 above the
+    frame, its left end on the frame's left edge; flowing down it is a
+    column 4 left of the frame, its top on the frame's top, the title
+    turned to read upward. The chip is the frame's hit area (click,
+    drag, double-click); ▾ folds or closes it, the go-in mark opens its
+    content (a stack in its own tab, a group gone into). Its room (22,
+    the core's title room) is part of the frame's block for Arrange and
+    the pushes (NG-212h), so nothing lands on it. Banks: black at 18% with a 1-point `#3a3c42`
+    line on their inner side. Selected: solid accent border and ring. The
+    stack being edited in place: a faint accent tint (4%) and, while its
+    item isn't selected, its dashed border in the accent at 60%.
+  *Provisional* (docs/SPECIFICATION_QUESTIONS.md, "Node graph card
+  look"): the whole look departs from the UI Bible's current node look
+  and waits for Jason's OK; the orange badge, ▸ / ▾ marks and step stripe
+  depart from NG-101 (they're marks, not the selection; the app's accent
+  stays the selection colour).
 - **NG-91** All **expanded** nodes share one **width**, wide enough for a
   label and a value cell; a node grows taller, never wider, as it gains
   rows (in vertical orientation, it's their height that's shared). A
@@ -218,7 +387,8 @@ sizes are *provisional* and belong to the theme, not to this page.
   2026-12-17): flowing right, every compact node is as wide as its name
   (within a minimum and maximum) and as tall as its ports need; flowing
   down, every compact node has the same height and is as wide as its
-  ports need, a longer name being cut with "…".
+  ports need, a longer name being cut with "…". "What its ports need"
+  includes the room for their name pills (NG-94; Sylvain, 2026-12-20).
   *Provisional:* 180 canvas units (today 170 on the rig, 190 on the board),
   header 22 (+14 with a detail line), rows 18.
 - **NG-92** **Header tint by family.** The header carries a thin strip in
@@ -228,7 +398,8 @@ sizes are *provisional* and belong to the theme, not to this page.
   and can't add a family or a colour (Sylvain, 2026-12-13, Q8). The list
   itself is still *provisional*: Item, Constraint, Link/Modifier,
   Texture, Math, Input, Material layer, Output, Kit. The body fill is the
-  same for every family.
+  same for every family. In the card look (NG-90b) the strip is a 4-unit
+  stripe down the header's left end instead of along its top.
 - **NG-93** **Stored and reference nodes** (NG-12) look alike except for one
   cue: reference nodes have a plain (untinted) header strip and show what
   they point at in their tooltip ("Layer 'Base Coat' of Wood Material").
@@ -240,7 +411,25 @@ sizes are *provisional* and belong to the theme, not to this page.
   Labels drawn **outside** a node (the port fan on a compact node, NG-78,
   and a closed group's ports) sit in a **rounded pill with a thin
   border** (theme tokens for fill and border), so they read over wires
-  and the grid. Sylvain, 2026-12-13.
+  and the grid. Sylvain, 2026-12-13. *Kept and made precise (Sylvain,
+  2026-12-20):* while the pointer is over a node that doesn't write its
+  port names in rows (a compact node, or a node whose display shows no
+  rows in a vertical flow), each of its ports shows its name in a pill
+  beside its dot, away from the box: inputs before their dot (or above
+  it when the flow runs down), outputs after it (or below). The pill has
+  a **black fill** like the + buttons (NG-115), 11-point text, sits
+  5 points from its dot and keeps that size and distance on screen at
+  any zoom; it's drawn above nearby nodes and never takes the pointer, so
+  the dot under it can still start a wire.
+  **Labels never overlap** (Sylvain, 2026-12-20). A node gives its ports
+  room for their pills (NG-91): on a side edge (flow running right),
+  neighbouring ports are at least a pill's height plus 2 points apart
+  (20 points); on a top or bottom edge (flow running down), half the
+  widest pill plus 6 points (Sylvain, 2026-12-21: ports closer together),
+  so a compact node flowing down still grows with its longest names.
+  Where ports come closer on screen than their pills are big (flowing
+  down, or zoomed out), the pills of one edge spread from their middle to
+  the gaps they need, so they never overlap at any zoom.
 - **NG-95** **A channel row is a Properties row** (Sylvain, 2026-12-13;
   replaces the earlier centred value cell). In an expanded node, every
   channel port is drawn **from the channel's own definition, exactly as
@@ -280,7 +469,7 @@ sizes are *provisional* and belong to the theme, not to this page.
 
   | State | Look | Today |
   |---|---|---|
-  | Selected | Accent outline, 2 px (UIC-01) | Same on both |
+  | Selected | Accent outline, 2 px (UIC-01); in the card look (NG-90b) a 1 px accent border plus a 1 px accent ring outside it | Same on both |
   | Lit (its item is selected in the 3D view) | Accent outline, 1 px | Rig only |
   | Locked | Padlock mark; the node can't be deleted or rewired, but can be moved | Board (mixing nodes) |
   | Broken | Body tinted with the error colour, warning mark; tooltip gives the reason | Rig (loops), board (unsupported, error header) |
@@ -290,38 +479,49 @@ sizes are *provisional* and belong to the theme, not to this page.
 
 - **NG-101** Accent (orange) means **selection only**. No node family,
   port type or state other than selection and hover uses the accent colour
-  (UIC-01).
+  (UIC-01). *Departure, provisional* (Sylvain, 2026-12-21, mockup style):
+  the card look (NG-90b) draws the Mesh Stack step stripe, the step order
+  badge and the ▸ / ▾ unfold marks in the mockup's orange `#f2a33a`, a
+  fixed colour rather than the theme's accent; to confirm with Jason.
 
 ## 4. Ports
 
-- **NG-110** **A port's dot shows its type** by colour *and* shape, so the
-  type reads without relying on colour alone. The colours are
-  **Operandi's own**, written fresh from theme tokens, not borrowed from
-  another node editor (Sylvain, 2026-12-13, Q9); the values below are still
-  placeholders:
+- **NG-110** **A port shows its type by an icon** (Sylvain, 2026-12-21,
+  his icon sheet; replaces the coloured dot shapes of 2026-12-13). Each
+  type has its own icon, drawn on a **dark background** `#1b1c1f`: a
+  **disc** for `number`, `integer` and `boolean`, a **rounded square**
+  (corners 3 of 16) for every other type. **One orange** `#f2a33a` for
+  every value type, **blue** `#5aa8e0` for `mesh` and `selection` (and
+  the line of `curve`). The icon is 14 units square at 100%, centred on
+  the port's place on the node's edge (NG-77, NG-91), and keeps that size
+  in canvas units (it zooms with the page).
 
-  | Type | Shape | Colour (*provisional*, from the theme) |
-  |---|---|---|
-  | `number` | circle | grey |
-  | `integer` | circle | teal |
-  | `boolean` | circle | red-pink |
-  | `vector3` | square | violet |
-  | `color3` | square | yellow |
-  | `matrix` | square with a cross | blue |
-  | `text` | circle | white-grey |
-  | `shader` | diamond | green |
-  | `mesh` | hexagon | light blue |
-  | `selection` | triangle | brown (never the accent, NG-101) |
-  | `falloff` | wedge (a triangle lying on its side) | lavender |
-  | `curve` | rounded bar | mint |
-  | `tool` | hexagon with a dot | sand |
+  | Type | Icon |
+  |---|---|
+  | `number` (float) | an orange dot on a dark disc |
+  | `integer`, `boolean` | an orange square on a dark disc (one icon for both) |
+  | `vector2`, `vector3`, `vector4` | orange braces `{ }` round 2, 3 or 4 orange dots in a column |
+  | `color3` | orange braces round a red, a green and a blue dot |
+  | `color4` | orange braces round red, green, blue and white dots |
+  | `matrix` | orange brackets `[ ]` round a 3 × 3 grid of orange dots |
+  | `text` | "str" in orange bold |
+  | `shader` | a sphere lit orange, fading to dark, with a thin light rim |
+  | `mesh` | a blue cube in outline |
+  | `selection` | the blue cube with its front edges orange |
+  | `falloff` | an orange "<" fading toward its open side |
+  | `curve` | a blue curve between two orange square handles |
+  | `tool` | an orange gear |
+  | a kit's type (NG-21b) | an orange gear with a K, unless the kit brings its own icon |
 
-  Circles are single values, squares composed types (NG-27), the diamond
-  surfaces, and the other shapes the domain types of NG-21a. A wire that
-  carries a whole mesh (`mesh`) is drawn **thicker** than value wires, so
-  the main flow of a stack stands out. A type added by a domain or kit
-  (NG-21b) brings its own shape and colour token. A component row uses its component's type (`pos.x` is a grey
-  circle).
+  Shapes, not colour, tell the types apart (NG-139). A wire takes its
+  type's colour (orange or blue); a wire carrying a whole mesh is drawn
+  **thicker** than value wires, so the main flow of a stack stands out.
+  A component row uses its component's type (`pos.x` shows the float
+  icon). The sheet names the matrix icon "matrix3 or quaternion": the
+  app's `matrix` is a whole transform (position, rotation, scale) and it
+  has no quaternion type, so the icon stands for `matrix`. With the
+  **Dots by direction** setting (NG-157) ports keep plain dots instead,
+  grey for inputs and yellow for outputs.
 - **NG-110a** **Array inputs** (Sylvain, 2026-12-13, NG-31a) are drawn as
   a **pill** instead of a dot: as wide as a normal dot, and as long as it
   needs for its wires, one slot per wire plus one empty slot at the end.
@@ -337,12 +537,18 @@ sizes are *provisional* and belong to the theme, not to this page.
     **reorders** it.
   - Hovering a slot shows its place and source ("[2] ← Camera 1 ·
     pos.x"). An empty array shows a pill of one empty slot.
-- **NG-111** A **connected** port has a filled dot; an **unconnected**
-  port a hollow ring of the same colour and shape. A connected **input**
+- **NG-111** A **connected** port shows its icon at full strength; an
+  **unconnected** one (declared or mapped, no wire) shows the icon's
+  drawing at 40% over its background, which stays opaque so the port
+  reads on any node (Sylvain, 2026-12-21). *Before the icons*: a
+  connected port had a filled dot and an unconnected one a hollow ring
+  of the same colour and shape. A connected **input**
   is drawn **taken** (Sylvain, 2026-12-17): filled in the text colour
   inside an outline of its type's colour, since it can take no other
   wire (NG-182). An input that's driven
-  part by part (NG-29a) shown composed has a **half-filled** dot.
+  part by part (NG-29a) shown composed has a **half-filled** dot. How
+  these two states show on an icon isn't settled yet (*provisional*:
+  full strength, as any connected port; NGL-Q7).
 - **NG-112** A port that **leads to a stub** (NG-52) gets an extra outer
   ring. *(SC-14 does this on the rig today.)*
 - **NG-113** While a wire is being dragged, ports it **can't connect to**
@@ -356,16 +562,37 @@ sizes are *provisional* and belong to the theme, not to this page.
 - **NG-115** A node whose target has channels it doesn't map (NG-17)
   has an **IN** and an **OUT** "+" button; clicking one opens the
   channel picker (NG-176) for that side. Like the rig's `+` port today,
-  it's a UI affordance, not a port (NG-26). On a compact node and on an
-  expanded one alike, the buttons appear only while the pointer is over
-  the node, under it (an expanded node's always under it; a compact
-  node's on its right when the flow runs downward), beside the port fan
-  (NG-78); while a wire is dragged they show on every node that can
-  take it, as the **add connector** (NG-178): let go on one and the
-  picker opens to choose the channel the wire ends on (Sylvain,
-  2026-12-16). Its header shows the target's name, and the
-  kind in its detail line when the two differ ("Left Hand · Position
-  constraint").
+  it's a UI affordance, not a port (NG-26). A piece node (a constraint,
+  a modifier) has none. The buttons appear only while the pointer is
+  over the node, beside the port fan (NG-78); while a wire is dragged
+  they show on every node that can take it, as the **add connector**
+  (NG-178): let go on one and the picker opens to choose the channel the
+  wire ends on (Sylvain, 2026-12-16). Where they sit (Sylvain,
+  2026-12-20; replaces "an expanded node's always under it"):
+  - **The same in compact and expanded display**, set by the flow only.
+    Horizontal flow: **under** the node, IN at its left corner, OUT at
+    its right corner. Vertical flow: on its **right**, IN near its top,
+    OUT near its bottom.
+  - **Close to the node**: 5 points between the node's edge and the
+    button's pill, 8 points in from the corner.
+  - **The same on screen at any zoom**: their size, their distance to
+    the node and their inset from its corner are screen points, not
+    canvas units, so zooming out never pushes them onto the node or
+    zooming in far from it.
+  - **Never on top of each other**: on a node too short for both in a
+    vertical flow (a compact one), they centre on the node's middle, one
+    above the other, at least 4 points apart, even if they then reach
+    past its top and bottom.
+  - **Always readable and reachable**: each button (circled "+" and its
+    word) sits on a **black pill** with a soft shadow, drawn above every
+    nearby node, dot and wire. Moving the pointer from the node to its
+    buttons, across the gap, keeps them up.
+  - **Room for them** (page 04, NG-212f): on the rig, Arrange keeps the
+    room they take beside each node free.
+
+  Its header shows the target's icon (NG-90a) and name; a piece node,
+  which has no icon, shows its kind in its detail line when the two
+  differ ("Left Hand · Position constraint").
 
 ### 4.1 The composed / decomposed switch
 
@@ -418,6 +645,9 @@ sizes are *provisional* and belong to the theme, not to this page.
   (NG-125) at the frame's top-left corner; the closed node's ▸ mark, or a
   double-click, opens it again. Wires inside a closed group are hidden,
   not removed. This is page layout (NG-40), not a scene change.
+  Opening arranges the group's inside and what's wired to it, and
+  closing puts back what the opening moved (page 04, NG-212h; Sylvain,
+  2026-12-20).
 - **NG-127b** **Drop feedback while moving nodes in or out** (NG-218).
   While a member is dragged with the take-out modifier, or an outside
   node with the add modifier, every open frame **stays where it was**
@@ -483,7 +713,10 @@ sizes are *provisional* and belong to the theme, not to this page.
   closed group shows **IN** (left) and **OUT** (right) "+" buttons under
   it while the pointer is over it, which take wires like the banks
   (NG-178a), and a click on one makes a port on that side with nothing
-  wired (`none`, until it's wired).
+  wired (`none`, until it's wired). An **unfolded Mesh Stack frame**
+  (page 05, NG-465) does show its item's IN and OUT buttons, placed as
+  on a node (NG-115), since its outer ports are the item's channels
+  (Sylvain, 2026-12-20). An open group still has none: its banks take the wires that make its ports (Sylvain, 2026-12-20, Q58).
 - **NG-128a** **Removing an unused port** (Sylvain, 2026-12-13). On an
   open group, a port that **nothing inside uses any more** (an input that
   feeds no member, an output that no member feeds) shows a small round
@@ -507,9 +740,21 @@ sizes are *provisional* and belong to the theme, not to this page.
 
 - **NG-130** A wire is a curve that leaves and arrives **straight out of
   the edges its dots are on**: horizontal tangents on left/right edges,
-  vertical on top/bottom (at least 40 canvas units long), so a wire can
-  leave sideways and arrive from the top (NG-77). *(SC-33: horizontal in
+  vertical on top/bottom, so a wire can leave sideways and arrive from
+  the top (NG-77). How long the straight start is: NG-130b. *(SC-33: horizontal in
   both editors today.)* Wires are drawn under nodes.
+- **NG-130b** **Capped wire handles** (Sylvain, 2026-12-21). A wire is a
+  cubic curve from A (its output) to B (its input) with handles A′ and B′
+  running straight out of their edges. Let h be the distance between A
+  and B **along the handle's direction** (in y for a top or bottom
+  edge, in x for a left or right edge). Each handle is h′ = h / 2 long,
+  but never shorter than Arrange's **Gap**, the safe zone (NG-212f).
+  The distance across that direction doesn't lengthen the handles, so
+  nodes far apart sideways get a near-straight diagonal with a short
+  bend at each end, never a wide loop. A wire running backward (B before
+  A along the flow) keeps a loop of about h / 2. A wire with elbows
+  (NG-184b) follows the rule on each piece. The wire being dragged
+  follows it too.
 - **NG-130a** **Direction arrow** (Sylvain, 2026-12-13): every wire
   carries a small arrowhead at its **middle**, pointing from the output
   to the input, in the wire's colour, so the direction reads even where
@@ -632,8 +877,8 @@ sizes are *provisional* and belong to the theme, not to this page.
 | NG-92 family tint | Item vs piece fill | Role tint (free orange, mix/layer grey) | Free nodes use the accent colour (breaks NG-101) |
 | NG-95 inline values | None | Yes | Rig needs typed values first (NG-21) |
 | NG-100 states | Selected, lit, broken | Selected, locked, broken, dimmed | Disabled not shown |
-| NG-110 port colour + shape | One orange dot | One port colour | New |
-| NG-111 filled / hollow | No | Faded untargeted inputs | New |
+| NG-110 port icons | One orange dot | One port colour | New (icons, 2026-12-21) |
+| NG-111 full / faded | No | Faded untargeted inputs | New |
 | NG-113 fade incompatible ports while dragging | No | Red wire on mismatch only | New |
 | NG-120 composed switch | No (always split) | No (always whole) | New |
 | NG-131 wire colour by type | Text colour | Orange / grey | New |

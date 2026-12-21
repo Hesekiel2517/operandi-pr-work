@@ -2210,6 +2210,15 @@ fn smart_inset_form(p: &Parameters, f: &mut Form) {
                     |p, v| p.smart_inset.merge_distance = v.max(0.),
                 )
                 .enabled_if(p.smart_inset.merge, "Turn on Merge first"),
+            )
+            .field(
+                check(
+                    "smart_inset_group",
+                    "Group",
+                    |p| p.smart_inset.group,
+                    |p, on| p.smart_inset.group = on,
+                )
+                .tip("Inset selected polygons that share edges as one group instead of one by one"),
             );
         }
         SmartInsetMode::Padding => {
@@ -2346,6 +2355,8 @@ fn twist_bevel_form(p: &Parameters, f: &mut Form) {
             |p| p.twist_bevel.bend_direction,
             |p, v| tb(p, |o| o.bend_direction = v),
         )
+        // #1823: with no Bend there is no curl to turn.
+        .enabled_if(o.bend != 0., "Bend Direction turns the curl; set a Bend first")
         .tip("Which way the tube curls, as an angle around the normal"),
     )
     // Three opt-ins from the TwistBevel notes (2026-11-25), off by default;

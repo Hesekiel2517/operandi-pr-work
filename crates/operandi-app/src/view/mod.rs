@@ -47,6 +47,9 @@ pub(crate) mod duplicate_view;
 pub(crate) mod extend_handles_tests;
 #[cfg(test)]
 pub(crate) mod fit_empty_scene_tests;
+pub(crate) mod fixed_grid_overlay;
+#[cfg(test)]
+pub(crate) mod fixed_grid_overlay_tests;
 #[cfg(test)]
 pub(crate) mod frame_selection_tests;
 #[cfg(test)]
@@ -79,6 +82,8 @@ pub(crate) mod rotate_ring_tests;
 pub(crate) mod selection_normals;
 pub(crate) mod slice_view;
 pub(crate) mod snap_kinds;
+#[cfg(test)]
+pub(crate) mod snap_mesh_stack_tests;
 #[cfg(test)]
 pub(crate) mod snap_occluder_tests;
 pub(crate) mod snap_service;

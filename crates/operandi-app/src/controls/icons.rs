@@ -320,6 +320,8 @@ pub enum Icon {
     ImageFlatten,
     /// Window zones' content strip: the Images panel (#1743).
     ImagesPanel,
+    /// Window zones' content strip: the Preset Browser.
+    PresetBrowserPanel,
     LayoutPaint,
     // Duplicate tab path tools (batch 20, Jason approved 2026-11-17).
     CurveExtrudePath,
@@ -799,6 +801,8 @@ pub enum Icon {
     SelectItem,
     /// Colour picker: the eyedropper button.
     Eyedropper,
+    /// Preset browser subfolder tile.
+    PresetBrowserFolder,
     /// Preset browser footer: the Folder Tiles layout toggle.
     PresetBrowserFolderTiles,
     /// Preset browser Folders layout: the "(parent)" tile's folder.
@@ -1253,6 +1257,7 @@ icon_files! {
     Guides => "guides",
     TimelineClock => "timeline-clock",
     ImagesPanel => "images-panel",
+    PresetBrowserPanel => "preset-browser-panel",
     FirstFrame => "first-frame",
     LastFrame => "last-frame",
     PreviousFrame => "previous-frame",
@@ -1629,6 +1634,7 @@ icon_files! {
     RenderPreview => "render-preview",
     SelectItem => "select-item",
     Eyedropper => "eyedropper",
+    PresetBrowserFolder => "preset-browser-folder",
     PresetBrowserFolderTiles => "preset-browser-folder-tiles",
     PresetBrowserParentFolder => "preset-browser-parent-folder",
 }
@@ -1657,7 +1663,13 @@ fn rasterize(icon: Icon, pixels: u32) -> Result<ColorImage, String> {
 
 /// Icon, pixels, outline set (rendered icons) and the icon pack's
 /// generation (icon_packs.rs), so choosing a pack redraws every icon.
-type CacheKey = (Icon, u32, Option<crate::rendered_icons::IconSet>, u64);
+type CacheKey = (
+    Icon,
+    u32,
+    Option<crate::rendered_icons::IconSet>,
+    crate::rendered_icons::Variant,
+    u64,
+);
 
 /// Textures by icon, pixel size, outline set and pack, each with the frame
 /// it was last drawn in.
@@ -1718,6 +1730,15 @@ pub fn disclosure_in(ui: &Ui, rect: Rect, openness: f32, tint: Color32) {
     );
 }
 fn paint_tinted(ui: &Ui, rect: Rect, icon: Icon, angle: f32, tint: Color32) {
+    paint_variant(ui, rect, icon, angle, tint, false);
+}
+
+/// UIC-139. Operations may share a command icon but have their own violet artwork.
+pub(crate) fn paint_role(ui: &Ui, rect: Rect, icon: Icon, stack: bool) {
+    paint_variant(ui, rect, icon, 0., Color32::WHITE, stack);
+}
+
+fn paint_variant(ui: &Ui, rect: Rect, icon: Icon, angle: f32, tint: Color32, stack: bool) {
     if !ui.is_rect_visible(rect) {
         return;
     }
@@ -1726,7 +1747,7 @@ fn paint_tinted(ui: &Ui, rect: Rect, icon: Icon, angle: f32, tint: Color32) {
     let pixels = (rect.width().max(rect.height()) * ppp)
         .round()
         .clamp(1., 256.) as u32;
-    let Some(texture) = texture(ui, icon, pixels) else {
+    let Some(texture) = texture_for_role(ui, icon, pixels, stack) else {
         return;
     };
     Image::new(&texture)
@@ -1754,12 +1775,18 @@ pub fn snap_to_pixels(rect: Rect, pixels_per_point: f32) -> Rect {
 
 /// Shared texture source for painted glyphs and native egui icon+label controls.
 fn texture(ui: &Ui, icon: Icon, pixels: u32) -> Option<TextureHandle> {
+    texture_for_role(ui, icon, pixels, false)
+}
+
+fn texture_for_role(ui: &Ui, icon: Icon, pixels: u32, stack: bool) -> Option<TextureHandle> {
+    let variant =
+        crate::rendered_icons::Variant::new(pixels as f32 / ui.ctx().pixels_per_point(), stack);
     // The chosen icon pack's picture first (icon_packs.rs); then rendered
     // icons (rendered_icons.rs) from the outline set; the rest are the
     // generator's SVGs.
     let set = crate::rendered_icons::slug(icon).map(|_| crate::rendered_icons::current_set());
     let pack = crate::icon_packs::generation();
-    let key = (icon, pixels, set, pack);
+    let key = (icon, pixels, set, variant, pack);
     let id = Id::new("svg icon textures");
     let frame = ui.ctx().cumulative_frame_nr();
     let cached = ui
@@ -1769,7 +1796,11 @@ fn texture(ui: &Ui, icon: Icon, pixels: u32) -> Option<TextureHandle> {
         Some(texture) => texture,
         None => {
             let image = match crate::icon_packs::rasterize(icon, pixels)
-                .or_else(|| set.and_then(|set| crate::rendered_icons::rasterize(icon, set, pixels)))
+                .or_else(|| {
+                    set.and_then(|set| {
+                        crate::rendered_icons::rasterize_variant(icon, set, pixels, variant)
+                    })
+                })
                 .unwrap_or_else(|| rasterize(icon, pixels))
             {
                 Ok(image) => image,
@@ -1801,6 +1832,13 @@ pub fn image(ui: &Ui, icon: Icon, size: f32) -> Option<Image<'static>> {
     texture(ui, icon, pixels).map(|t| Image::new((t.id(), vec2(size, size))))
 }
 
+/// `icon`'s texture for `size` points on screen, for code that paints with
+/// a `Painter` (the node canvas's headers, NG-90a).
+pub fn texture_id(ui: &Ui, icon: Icon, size: f32, stack: bool) -> Option<eframe::egui::TextureId> {
+    let pixels = (size * ui.ctx().pixels_per_point()).ceil().clamp(1., 256.) as u32;
+    texture_for_role(ui, icon, pixels, stack).map(|t| t.id())
+}
+
 /// Mode bar labels only. Other controls keep the platform standard.
 pub(crate) const MODE_BAR_LABEL_SIZE: f32 = 11.;
 
@@ -1826,6 +1864,43 @@ pub(crate) fn mode_bar_button(
         None => Button::new(label),
     };
     button.small().min_size(vec2(0., 22.))
+}
+
+/// UIC-330: a mode bar button whose text changes with its state. It is
+/// always as wide as the longest of `labels` (and `label`), with the icon
+/// at the left and the text centred in the rest, so the button and the
+/// parts after it never move when the text changes.
+pub(crate) fn steady_mode_bar_button(
+    ui: &Ui,
+    icon: Icon,
+    label: &str,
+    labels: &[&str],
+) -> Button<'static> {
+    let mut font = FontSelection::Default.resolve(ui.style());
+    font.size = MODE_BAR_LABEL_SIZE;
+    let widest = labels
+        .iter()
+        .chain([&label])
+        .map(|text| {
+            ui.fonts_mut(|f| {
+                f.layout_no_wrap((*text).to_owned(), font.clone(), Color32::WHITE)
+                    .size()
+                    .x
+            })
+        })
+        .fold(0., f32::max);
+    let text = RichText::new(label).size(MODE_BAR_LABEL_SIZE);
+    let Some(image) = image(ui, icon, 20.) else {
+        return mode_bar_button(ui, icon, label);
+    };
+    // Image, gap, text and the two growing spacers either side of the text:
+    // three gaps between four atoms (the spacers are zero wide at rest).
+    let gap = ui.spacing().icon_spacing;
+    let padding = ui.spacing().button_padding.x;
+    let width = 2. * padding + 20. + 3. * gap + widest;
+    Button::new((image, Atom::grow(), text, Atom::grow()))
+        .small()
+        .min_size(vec2(width.ceil(), 22.))
 }
 
 /// Keep the toolkit's button/menu/focus/disabled behavior and original art colors.
@@ -1882,6 +1957,37 @@ mod tests {
         assert!(out.shapes.iter().any(|s| matches!(&s.shape, Shape::Text(t)
             if t.galley.text() == "Falloff" && t.galley.job.sections[0].format.font_id.size == 11.)));
         assert_eq!(sizes, [vec2(20., 20.); 2]);
+    }
+
+    /// UIC-330: a steady mode bar button is as wide whatever text it shows,
+    /// and only a little wider than its plain version with its longest text.
+    #[test]
+    fn steady_mode_bar_buttons_keep_one_width() {
+        let ctx = Context::default();
+        crate::theme::install(&ctx);
+        let labels = ["Falloff", "Map", "Curvature"];
+        let _ = ctx.run(RawInput::default(), |ctx| {
+            CentralPanel::default().show(ctx, |ui| {
+                let widths: Vec<f32> = labels
+                    .iter()
+                    .map(|label| {
+                        let button = steady_mode_bar_button(ui, Icon::Falloff, label, &labels);
+                        ui.add(button).rect.width()
+                    })
+                    .collect();
+                assert!(widths.iter().all(|w| *w == widths[0]), "{widths:?}");
+                let plain = ui.add(mode_bar_button(ui, Icon::Falloff, "Curvature"));
+                assert!(
+                    widths[0] >= plain.rect.width(),
+                    "{widths:?} {}",
+                    plain.rect.width()
+                );
+                // The two centring spacers cost one icon gap each, and the
+                // width is rounded up.
+                let spare = 2. * ui.spacing().icon_spacing + 1.;
+                assert!(widths[0] <= plain.rect.width() + spare, "{widths:?}");
+            });
+        });
     }
 
     /// A screen showing many icons (a big scene's Items list, the toolbox

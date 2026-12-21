@@ -23,7 +23,10 @@ workbenches, per-layout keys, viewport zones and the Windows pie.
 - `layouts_edit.rs`, `layout_keys.rs`, `palettes.rs`, `workbench.rs`,
   `window_pie.rs`: layouts stages 2-7; `zone_toggles.rs`: the top bar's
   buttons for the Left, Lower and Right Viewport (#809).
-- `form_editor.rs`, `form_editor_pie.rs`, `form_icons.rs`: the Form Editor.
+- `form_editor.rs` (top bar, commands), `form_editor_library.rs` (left),
+  `form_editor_canvas.rs` (middle: the form drawn and edited),
+  `form_editor_inspector.rs` (right), `form_editor_pie.rs`, `form_icons.rs`:
+  the Form Editor (UIC-213).
 - `toolbar_mode.rs`, `toolbar_collapsed.rs`: the three-mode tool bar.
   `toolbox_flick.rs`: the tool list's drag and flick scrolling;
   `toolbar_scroll_bars.rs`: the opt-in Tool Bar Scroll Bars preference.

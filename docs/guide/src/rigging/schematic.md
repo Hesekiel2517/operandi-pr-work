@@ -1,4 +1,4 @@
-<!-- help-ids: Schematic, operandi.rig.schematicView, operandi.rig.workspaceAdd, operandi.rig.workspaceRename, operandi.rig.workspaceClear, operandi.rig.workspaceRemove, operandi.rig.workspaces, operandi.rig.schematicPlace, operandi.rig.schematicRemove, operandi.rig.schematicArrange, operandi.rig.schematicFit, operandi.rig.schematic, operandi.graph.openLevel, operandi.graph.levelUp, operandi.graph.followSelection, operandi.graph.newWindow, operandi.graph.panels, operandi.graph.tool, operandi.graph.pin, operandi.graph.pinSelection, operandi.graph.arrangeSafeZone, operandi.nodes.removeFromPage, operandi.nodes.addToPage ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: Schematic, operandi.rig.schematicView, operandi.rig.workspaceAdd, operandi.rig.workspaceRename, operandi.rig.workspaceClear, operandi.rig.workspaceRemove, operandi.rig.workspaces, operandi.rig.schematicPlace, operandi.rig.schematicRemove, operandi.rig.schematicArrange, operandi.rig.schematicFit, operandi.rig.schematic, operandi.graph.openLevel, operandi.graph.levelUp, operandi.graph.followSelection, operandi.graph.newWindow, operandi.graph.panels, operandi.graph.tool, operandi.graph.pin, operandi.graph.pinSelection, operandi.graph.arrangeSafeZone, operandi.nodes.removeFromPage, operandi.nodes.addToPage, operandi.rig.schematicFlow, operandi.rig.schematicDisplay, operandi.graph.orientation, operandi.graph.display ; template: panel ; since: 0.1.0 -->
 # Schematic
 
 The Schematic shows your rig as boxes and wires: items and rig pieces (constraints, relationship links, modifiers) as nodes, and the channels they pass between them as wires. A plain link, where one channel simply copies another, is just a wire from one item to the other; delete the wire to remove the link. Open it with Animate > Schematic, or show it in a viewport zone (see [Viewport zones](../interface/windows-pie.md)).
@@ -16,15 +16,48 @@ The Schematic is one editor for every kind of box and wire in a scene. It shows 
 
 The bar at the top of every Schematic shows where you are, as a trail such as **Scene › Wood › Grain**. Click a part of the trail to go back to that level. With the pointer over the Schematic, **Ctrl+Up** (Cmd+Up on a Mac) goes up one level. A level you can't change says **Read only** in the bar.
 
-A box that opens a level, such as a Material Group inside the one you're in or a Node Material layer with a graph, has a small go-in mark in the corner of its header. Double-click the mark, or right-click the box and choose **Open**, to go in.
+A box that opens a level, such as a Material Group inside the one you're in or a Node Material layer with a graph, has a small go-in mark in the corner of its header: an orange square with an arrow pointing out of its top-right corner, the same on compact and expanded nodes. Double-click the mark, or right-click the box and choose **Open**, to go in.
 
 Each level remembers where you were looking, so going out and back in again brings you back to the same view.
 
+## Tabs
+
+Above the trail, a row of **tabs** holds every page and graph you've opened in this Schematic, so you can keep several at hand and switch with one click:
+
+- **Workspace** (and your other rig pages). The Workspace tab is there when you start.
+- **Cube Stack**: a mesh's Mesh Stack (see [The Mesh Stack as a graph](../panels/mesh-stack-graph.md)).
+- **Wood**: a Material Group or a node graph.
+
+Each tab has a **pin** on its left, then its name, then a **close** cross. Drag a tab along the row to put it somewhere else. Click its close cross to close it: only the tab goes, never the page or the graph, and a tab never goes away any other way. **+** at the end of the row opens a rig page, **New Page…**, or a Mesh Stack. There's never more than one tab on the same page or graph: opening one that already has a tab brings that tab to the front. Going into a group stays in the same tab, with the trail to come back out.
+
+**Pinned tabs** keep what they show. Click a tab's pin to pin it (the pin stands up, filled) or unpin it (it tilts, hollow).
+
+**Picking a mesh in the Items list** shows its Mesh Stack: the tab that already shows it comes to the front; if none does, the unpinned stack tab switches to it; if there's no unpinned stack tab, a new one opens. The unpinned stack tab stays only while its mesh is picked in the list: pick another item and it closes (or switches to that item's stack). Pin it to keep it. Clicking a node in a graph selects its item but doesn't change the tabs.
+
+**Picking a preset in the Tool Presets panel** shows its graph the same way, in the unpinned preset tab: see [Tool Presets](../panels/tool-presets.md#the-preset-as-a-graph).
+
+## The toolbar
+
+One toolbar sits above the tabs. It's the same on every tab, whether it shows a rig page, a Mesh Stack or a material, and it always shows the settings of the tab in front. Most controls are small icons: point at one to see its name and what it does. A choice is a row of joined icons, the one in use lit in the highlight colour. From left to right:
+
+- The panel's name, **Schematic**.
+- **Flow** → or ↓ (see [The flow](#the-flow)), then **Arrange** and **Gap**, the room Arrange leaves between nodes (see [Arrange](#arrange)).
+- **Mode**: compact or expanded nodes (see [Compact and expanded nodes](#compact-and-expanded-nodes)).
+- **Select**: box or lasso, then **Cut** (see [Select, move and cut](#select-move-and-cut)).
+- **Pin** (see [Arrange](#arrange)).
+- **Fit**: all or selected, then the zoom: click the zoom to go back to 100%.
+- **Show** (the eye): a menu with the minimap, port links and values.
+- At the right end, what belongs to the graph in front: on a rig page **Add ▾**, **Add Selected**, **Add Rig** and **Delete** (greyed until something is selected); on a material **Follow selection**; then **Preferences…** (it opens **Preferences > Node Graph**) and **New Window** on every tab.
+
+Undo and Redo aren't in the toolbar: use **Edit > Undo** and **Edit > Redo**, or ⌘Z and ⇧⌘Z.
+
+A control the graph in front doesn't have yet is greyed; point at it to see why. When the panel is too narrow for the whole toolbar, groups move into a **⋯** button, the least used first: Select, then Pin, Show and Fit, Mode, then Flow with Arrange and Gap (they go together), and last the graph's own buttons. The name always stays.
+
 ## More than one Schematic
 
-Click **New Window** in the bar to open the level you're on in another Schematic window. Each Schematic keeps its own level and view, so you can watch a material and the rig side by side. Extra windows close with their window and aren't saved with the layout.
+Click **New Window** in the toolbar to open the level you're on in another Schematic window. Each Schematic keeps its own tabs, level and view, so you can watch a material and the rig side by side. Extra windows close with their window and aren't saved with the layout.
 
-**Follow selection** in the bar decides whether a Schematic follows what you select in the Shader Tree. On, it shows the material you select, and Node View and Show as Nodes may open their material in it. Off, it stays on its level; those commands open a new window instead. New windows start with it off.
+**Follow selection** shows in the toolbar of a Schematic that shows a material. On, it shows the material you select in the Shader Tree, and Node View and Show as Nodes may open their material in it. Off, it stays on its level; those commands open a new window instead. New windows start with it off.
 
 The Node View tab of earlier layouts is a Schematic too, so saved layouts open as before.
 
@@ -32,8 +65,8 @@ The Node View tab of earlier layouts is a Schematic too, so saved layouts open a
 
 A big rig is easier to read in pieces, so the Schematic shows one **workspace** at a time: a named page that holds only the nodes put on it, at the places you put them. Workspaces are saved with the scene.
 
-- Pick a workspace from the list at the top left.
-- **New Workspace…** adds an empty page and asks for its name.
+- Each workspace you open has its own tab (see [Tabs](#tabs)); **+** at the end of the tabs lists them all.
+- **+ > New Page…** adds an empty page and asks for its name.
 - Right-click empty space for **Rename Workspace…**, **Clear Workspace** (takes every node off the page) and **Delete Workspace**. None of these change the scene: the items and pieces stay.
 
 A scene with a rig but no workspace yet shows everything on one page called **Workspace**, laid out for you. It is saved as a real workspace the first time you move a node or change the page. When workspaces exist, rig pieces that are on none of them show on a page called **Unplaced**.
@@ -59,25 +92,33 @@ A port with a ring around it has a wire to a node that isn't on this page. Hover
 
 ## Compact and expanded nodes
 
-Nodes start **compact**: just a coloured strip for their kind (items, constraints, links, maths) and their name. Each port on the node has a dot on its edge, wired or not: inputs on the left (top when the flow runs downward), outputs on the right (bottom), and a node with many ports grows to fit them: taller when the flow runs left to right, wider when it runs downward. That size depends only on how many ports the busier edge has, and never goes below the standard size. Along the flow every compact node keeps the same size; when the flow runs downward, a name too long for its node ends in "…". A wired port's dot sits on the edge facing the node at the other end. Wires take the colour of what they carry and have an arrow in the middle that points the way the value flows. A port with no wire has a hollow dot. An input takes only one wire: once it has one, its dot is filled light inside its coloured outline, to show it's taken. That holds on every page the node is on, even when the wire comes from a node on another page.
+Nodes start **compact**: a small grey card with a coloured stripe down its left end for its kind (items, constraints, links, maths; a mesh with a Mesh Stack is blue) and its name on the left. A selected node has an outline in the selection colour. The page has a faint dot grid. An item's node shows the item's icon before its name, the same icon as in the Items list (a mesh, a mesh with a Mesh Stack, a locator, a camera, each kind of light, a falloff…); constraints and modifiers have no icon. Each port on the node has a small icon on its edge, wired or not, that shows what it carries: a dot on a dark disc for a single number, a square for a whole number or an on/off value, braces with dots for a vector (2, 3 or 4 dots) or a colour (red, green and blue dots), brackets round a grid for a transform, "str" for text, a cube for a mesh (with orange edges for a selection), a "<" for a falloff, a curve, a gear for a tool, a gear with a K for a type a kit adds. Values are orange, meshes and selections blue. Inputs sit on the left (top when the flow runs downward), outputs on the right (bottom), and a node with many ports grows to fit them: taller when the flow runs left to right, wider when it runs downward, with enough room between ports for their names to show side by side without touching. That size depends only on the ports of the busier edge and their names, and never goes below the standard size. A node, compact or expanded, is also always wide enough to show its whole name, after its icon and before its step count and open button, in both flows and at any zoom: a long name makes the node wider, never shorter text with "…". Renaming a node changes its width at once without moving other nodes; **Arrange** makes room for it. A wired port's icon sits on the edge facing the node at the other end. Wires take the colour of what they carry (orange or blue) and have an arrow in the middle that points the way the value flows. A port with no wire shows its icon faded, on its dark background. An input takes only one wire.
 
 The port under the pointer lights up with a ring, so you can see what a press will grab.
 
-- Hover a compact node to see each port's name beside its dot (outputs on the right, inputs on the left), and two buttons under the node: **(+) IN** and **OUT (+)** (on the node's right when the flow runs downward). An expanded node shows the same two buttons under it when you point at it, IN on the left and OUT on the right, whichever way the flow runs. Drag from a port to wire it. While you drag a wire, every node labels the ports that can take it and shows its **+** buttons.
+- Hover a compact node to see each port's name in a black label beside its dot, away from the node: outputs after their dot, inputs before it (above and below when the flow runs downward). The labels keep the same size at any zoom and never overlap: zoomed far out, the labels of one edge spread apart so each stays readable. They're drawn over neighbouring nodes and don't block the pointer, so you can still drag from the dot under a label.
+- Pointing at an item's node (compact or expanded) also shows its two **+** buttons, **(+) IN** and **OUT (+)**, each on a black label drawn over any node nearby. When the flow runs left to right they sit under the node, IN at its left corner and OUT at its right; when it runs downward they sit on its right, IN near the top and OUT near the bottom (on a node too short for both, one above the other around its middle). They stay the same size and the same small distance from the node at any zoom, and moving the pointer from the node onto them keeps them up. Constraints and modifiers have none.
+- Drag from a port to wire it. While you drag a wire, every node labels the ports that can take it and shows its **+** buttons.
 - Double-click a node to **expand** it and see every port with its value; double-click it again to shrink it back. One node is expanded at a time: expanding another shrinks the first. An expanded node grows from its middle and sits on top of the others, with a shadow.
-- **Nodes: Compact / Expanded** in the toolbar switches every page between the two looks. **Flow: → / ↓** turns the layout of every page so it reads left to right or top to bottom; turning it is one undo step, and switching back gives the layout you had. Both choices are kept for next time.
+- **Mode** in the toolbar (compact or expanded) switches the page in front between the two looks. Each page keeps its own, saved with the scene, and switching is one undo step. When the new sizes would leave two nodes closer than the safe zone (or on top of each other), the whole page is arranged again in that same step; otherwise every node stays where it is. Expanding one node by double-click never arranges anything. A new page starts the way **Preferences > Node Graph > Default Nodes** says.
+
+## The flow
+
+Each rig page has its own **flow**: left to right, or top to bottom. **Flow** (→ or ↓) in the toolbar sets the flow of the page in front and at once arranges the whole page along it (open groups too: each inside first, then the page), whatever is selected. The new flow and every node's new place are one undo step: Undo gives back the old flow and the old layout. Your selection stays as it was. Clicking the flow the page already has does nothing. The flow is saved with the page in the scene.
+
+A new page starts with the rig's **default flow**, set in **Preferences > Node Graph > Default Flow** (the **Preferences…** button in the toolbar opens it). Changing the default never changes pages you already have. Mesh Stack graphs flow left to right for now, so Flow is greyed on their tabs.
 
 ## Arrange
 
-**Arrange** lays nodes out by data flow. Sources sit on the left in horizontal flow and at the top in vertical flow. Each modifier sits between its inputs and the item it drives, ordered to cross as few wires as it can. Nodes are spaced for the size they're drawn at, so compact nodes sit close together with short wires. With two or more nodes picked on the Schematic it lays out only those, centred where they were; with nothing picked it lays out the whole page. Items selected in the item list or the viewport don't count. With one node selected it does nothing and the status bar says why. Arrange is one undo step.
+**Arrange** lays nodes out by data flow, along the page's flow. A node with no input wired sits in the column just before the first node that reads it, so its wire stays short. Each modifier sits between its inputs and the item it drives, ordered to cross as few wires as it can, taking into account which port each wire reaches, so wires into one node's ports don't cross. A node narrower than its column sits at the column's far end when it feeds the next column, and at the near end when it only reads. Nodes with no wire at all go after the rest: in a row under everything when the flow runs left to right, in a column beside everything when it runs down, two gaps away. Nodes are spaced for the size they're drawn at, so compact nodes sit close together with short wires. With two or more nodes picked on the Schematic it lays out only those, centred where they were; with nothing picked it lays out the whole page. Items selected in the item list or the viewport don't count. With one node selected it does nothing and the status bar says why. Arrange is one undo step.
 
-Groups are laid out as blocks: each group's inside is arranged first, with the nodes fed from outside upstream and the ones feeding out downstream, then the group is placed as one block the size of its frame, so frames never overlap other nodes and members never leave their group. A closed group takes the room its open frame would, so opening it later doesn't run into its neighbours. Selecting a group (or every node in it) arranges it as a block; selecting some members of a group arranges only those, inside it, where they were. Inside a group, Arrange with nothing selected lays out that group's nodes.
+Groups are laid out as blocks: each group's inside is arranged first, with the nodes fed from outside upstream and the ones feeding out downstream, then the group is placed as one block the size of its frame, so frames never overlap other nodes and members never leave their group. A closed group goes as a block the size of its node, like any node; opening it later arranges its inside and pushes what's wired to it aside. Selecting a group (or every node in it) arranges it as a block; selecting some members of a group arranges only those, inside it, where they were. Inside a group, Arrange with nothing selected lays out that group's nodes.
 
 After Arrange, the status bar says how many wires crossed before and after.
 
 **Pin** (or **P** with the pointer over the Schematic) pins the selected nodes; press it again to unpin them. A pinned node has a second, dashed border just outside its own. You can still drag it, but Arrange never moves it: the rest of the layout lines up with the pins, and nodes that would land on a pin slide past it. A group with a pinned member is laid out around that member. The status bar says how many pinned nodes stayed. Pin and Unpin are one undo step each.
 
-**Gap**, next to Pin, is the safe zone: the smallest space Arrange leaves between two nodes (24 by default). Columns sit two gaps apart, plus a little room for the wires, and lining nodes up with their neighbours never leaves more than two gaps between them. It's your preference, kept for next time and never saved in the scene; the next Arrange uses it.
+**Gap**, next to Arrange, is the safe zone: the smallest space Arrange leaves between two nodes (24 by default; **Preferences > Node Graph** sets it too). Columns sit two gaps apart, plus a little room for the wires. Across the flow, nodes also keep room for the **+ IN** / **+ OUT** buttons that show beside a node: 25 more under each node when the flow runs left to right, 56 more on its right when it runs down, so one node's buttons never cover the next. Lining nodes up with their neighbours never leaves more than one extra gap between them. A node that slides past a pin only moves for pins in its own column. It's your preference, kept for next time and never saved in the scene; the next Arrange uses it. The Gap is also the shortest bend at each end of a wire: a wire leaves its port straight for half the distance to the other port along the flow, never less than the Gap. Two nodes far apart sideways are joined by an almost straight wire, not a wide loop.
 
 ## Move around
 
@@ -87,7 +128,7 @@ The Schematic moves like an orthographic 3D view, with the same keys from your n
 - The preset's pan and zoom drags work here. With the Operandi preset, Alt+Shift+drag pans and Alt+Ctrl+drag zooms. The orbit drag pans too, since a page can't turn.
 - Right-dragging also pans. Dragging empty space selects instead (see below), and middle-dragging cuts wires, unless your preset uses those drags.
 - With the pointer over the Schematic, **A** runs **Frame All** and **Shift+A** runs **Frame Selection**. These are the same editable Input Map actions as in the 3D views.
-- **Fit** frames every node on the page. Shift-click it to frame the selected nodes.
+- **Fit** in the toolbar: its first icon (Fit All) frames every node on the page, its second (Fit Selected) frames the selected nodes.
 
 ### The minimap
 
@@ -113,7 +154,7 @@ A note is a block of text on the page that explains part of the rig. It only cha
 - Double-click a note to type in it again. Its text wraps inside it.
 - Drag a note to move it. Drag its bottom-right corner (the pointer changes) to resize it.
 - Click a note to select it, or catch it in a box or lasso with the nodes; Delete removes the selected notes.
-- Notes sit under the wires and nodes. Arrange leaves them where they are, and switching the flow turns them with the rest of the page.
+- Notes sit under the wires and nodes. Arrange and switching the flow leave them where they are.
 
 Each of these is one undo step (`operandi.graph.noteAdd`, `noteSet`, `noteRemove`). The Unplaced page has no notes: save it as a page first.
 
@@ -125,7 +166,7 @@ An elbow is a point a wire passes through, so you can lead a wire around nodes i
 - Drag an elbow to move it. Double-click an elbow to remove it, or click it (it turns the highlight colour) and press Delete.
 - When you move both nodes a wire joins together, its elbows move with them. Moving only one end leaves the elbows where they are.
 - **Arrange** clears the elbows of the wires it lays out again, and leads a wire around a node in its way with two elbows on a free lane.
-- Deleting or cutting a wire removes its elbows, and switching the flow turns them with the rest of the page.
+- Deleting or cutting a wire removes its elbows. Switching the flow arranges the page, so it clears and routes elbows as Arrange does.
 
 Each change is one undo step (`operandi.graph.wireElbows`). The Unplaced page has no elbows: save it as a page first.
 
@@ -155,13 +196,13 @@ A nodegraph port carries the value of one output across the page, so other nodes
 A group gathers several nodes in a frame so a big rig reads in parts. Grouping only changes how the page looks: the rig itself and its wires stay exactly as they were.
 
 - Select two or more nodes and press **Cmd+G** (Ctrl+G on Windows and Linux) to group them, in one undo step. With fewer than two nodes selected, the status bar says why. Groups can hold other groups.
-- An open group is drawn as a frame around its members, with its name in a title band at the top. Each wire that comes in from outside gets one port on the frame's upstream edge, and each value a member sends out gets one port on its downstream edge; the ports sit in the middle of their edge. The wires run through those ports.
+- An open group is drawn as a dashed frame around its members, with its name in a small label at its top-left corner. The strip along the frame's top edge, where the label sits, is its title band: it isn't drawn, but it's where you click and drag the frame. Each wire that comes in from outside gets one port on the frame's upstream edge, and each value a member sends out gets one port on its downstream edge; the ports sit in the middle of their edge. The wires run through those ports.
 - Only the title band picks the group: click it to select the group. Inside the frame is ordinary canvas, so a box or lasso drag can start there to pick members. A box or lasso picks the group itself only when it takes in the whole frame.
 - Drag the title band to move the group with everything inside. Moving a member resizes the frame around it as you drag.
-- Double-click the title band to close the group: it becomes one compact node with its ports, and its members are hidden on this workspace. Double-click it again to open it. Each workspace remembers which groups are closed.
+- Double-click the title band to close the group: it becomes one compact node with its ports, and its members are hidden on this workspace. A closed group looks and sizes like any compact node, as wide as its whole name, with its ports on the same edges; only its double dashed blue outline tells it apart. Double-click it again to open it. Each workspace remembers which groups are closed.
 - Select a group and press **Cmd+Shift+G** to ungroup it: its members stay where they are.
-- The **▾** at the right of a frame's title band closes the group; the **▸** on a closed group opens it again.
-- **Going inside:** click the go-in mark left of the ▾ (or ▸) to go into the group. Only its nodes show, and its ports become two bars along the canvas's edges, inputs on the left and outputs on the right, which stay there as you pan. Wire to and from them as you would to the banks. The trail at the top shows the group (**Scene › Legs**); click **Scene**, or press Ctrl+Up (Cmd+Up on a Mac), to come back out, to the view you left. Scripts go in with `operandi.graph.openLevel level:group:<id>`.
+- The **▾** at the right of a frame's title band closes the group; the **▸** before a closed group's name opens it again.
+- **Going inside:** click the go-in mark (the orange square at the end of a frame's label, or at the right end of a closed group's header) to open the group in a new tab, named after its page and the group (or bring that tab to the front if one is open). Only its nodes show, and its ports become two bars along the canvas's edges, inputs on the left and outputs on the right, which stay there as you pan. Wire to and from them as you would to the banks. The trail at the top shows the group (**Scene › Legs**); click **Scene**, or press Ctrl+Up (Cmd+Up on a Mac), to come back out, to the view you left. Scripts go in with `operandi.graph.openLevel level:group:<id>`.
 - **Moving nodes in and out:** a plain drag only moves a node, and its frame grows to keep it. Hold **Cmd** (Ctrl on Windows and Linux) while you drag to change its group: let go with the node over an open frame and it joins that group, let go outside its frame and it leaves, and it can go straight from one group into another. While Cmd is held the frames stay put; the frame it would enter gets an accent outline and "drop to move in", the one it would leave a dashed outline and "drop to move out". Moving changes no result: the wires stay, and the group ports follow them. A group left empty is removed.
 - **Wiring a group:** you can wire any two nodes, even in different groups: the wire runs through a port on every group edge it crosses, and the ports it needs are made for it. A group's port, though, only wires to the nodes that see it (its members from inside, its neighbours from outside); anything else is refused, and the status bar says why. Wiring through a port: from outside onto an input port feeds every member that port feeds; from inside, drag from an input port to more members, or from a member's output to an output port. To make a new port, let go of a wire on a bank's background: a wire from outside or a member's input on the input bank, a member's output or an input outside on the output bank. The port is made there and wired in one step. A closed group shows **IN** and **OUT** "+" buttons under it when you point at it; they take wires the same way, and a click on one adds a port with nothing wired.
 - **Port banks:** an open group's ports sit in a darker column on each side (a row at the top and bottom when the flow runs downward). Each port's name is in the bank, with a dot on each side: the outer dot on the frame's edge takes the wires from outside, the inner dot takes the members' wires. A port nothing uses has a faded name. A port is named after the node it's wired to inside the group (or, with only a node outside wired, that one); double-click the name to edit it right where it is, then press Enter or click anywhere else to keep it (Esc cancels). Leave it empty to go back to the default: **none**, or the name of what it's wired to. A port can be wired outside only, inside only, or both: cut the wire on one side of a port and the port stays, with the other side, until you remove it (✕ in the group's box). A port with nothing wired is called **none** until you wire it, and then takes the name of what it's wired to. A side with no ports still has a narrow bank to drop wires on.
@@ -171,7 +212,7 @@ A group gathers several nodes in a frame so a big rig reads in parts. Grouping o
 ## Select, move and cut
 
 - Click a node or a wire to select only it. Shift-click or Cmd-click (Ctrl-click on Windows and Linux) adds it to the selection, or takes it out if it's already selected. Click empty space to clear the selection; the items whose nodes are on this page are deselected in the scene too, and other items stay selected.
-- Drag on empty space to select every node the box touches, with the wires between them. **Select: Box / Lasso** in the toolbar switches to a lasso, which selects the nodes whose middle you draw around. Hold Shift to add to the selection, or Cmd (Ctrl) to switch nodes in or out. Your choice of box or lasso is kept for next time.
+- Drag on empty space to select every node the box touches, with the wires between them. **Select** in the toolbar switches from the box to the lasso, which selects the nodes whose middle you draw around. Hold Shift to add to the selection, or Cmd (Ctrl) to switch nodes in or out. Your choice of box or lasso is kept for next time.
 - Selecting an item's node selects the item in the scene too. Selecting a rig piece changes nothing in the scene.
 - Drag any selected node to move the whole selection, as one undo step.
 - Shift-drag a node to move it with every node it drives, further down the chain. Cmd+Shift-drag (Ctrl+Shift-drag) moves it with every node that drives it.
@@ -231,7 +272,8 @@ The same scripts can change the graph. Each of these commands is one undo step, 
 - `operandi.graph.set port:item:3.pos.Z value:0.5` gives an item's channel its value, the same edit as typing it in Properties.
 - `operandi.graph.setting node:piece:7 name:operation value:multiply` changes a Math node's operation; `name:expression` changes an Expression node's formula.
 - `operandi.graph.delete nodes:{item:3,piece:7} page:Main` does what Delete does on the canvas: an item's node leaves the page with its wires and the item stays in the scene; a rig node, group or note is deleted.
-- `operandi.graph.place page:Main nodes:{item:3,piece:7} along:{0,240} across:{0,0}` puts nodes at places; `operandi.graph.removeFromPage` takes nodes off a page; `operandi.graph.arrange page:Main` arranges it (add `vertical:true` or `compact:true` to arrange it as the Schematic shows it).
+- `operandi.graph.place page:Main nodes:{item:3,piece:7} along:{0,240} across:{0,0}` puts nodes at places; `operandi.graph.removeFromPage` takes nodes off a page; `operandi.graph.arrange page:Main` arranges it along the page's own flow and display (`vertical:` or `compact:` override them).
+- `operandi.rig.schematicFlow workspace:<id> flow:vertical` sets a page's flow and arranges it, as the Flow buttons do; `operandi.rig.schematicDisplay workspace:<id> display:expanded` sets its node display, as the Nodes buttons do. `operandi.graph.orientation value:vertical` runs the first on the page in front; `operandi.graph.orientation scope:rig value:vertical` sets the rig's default flow for new pages.
 - `operandi.graph.pageAdd name:Arms`, `operandi.graph.pageRename page:Arms name:Legs` and `operandi.graph.pageRemove page:Legs` manage pages.
 
 The older `operandi.rig.*` commands keep working.
@@ -243,6 +285,7 @@ Each mesh item with a Mesh Stack is a level of its own too, `stack:<item id>` (`
 - `operandi.graph.query level:stack:12` lists **Base Mesh** (`base`), then each step (`op:<id>`) in stack order, then **Result** (`result`). The `mesh` wires between them are the stack order. A step that's turned off says `enabled: false`; one that failed gives its reason under `broken`. Other mesh items a step reads (a Boolean's driver, Merge Meshes' sources) are linked item nodes (`item:<id>`) wired into that step's item inputs (`driver`, `sources`).
 - Rewiring the chain moves a step, in one undo step, as dragging its row in the Mesh Stack list does: `operandi.graph.connect level:stack:12 from:op:5.mesh to:op:2.mesh` puts step 5 right after step 2, `from:base.mesh to:op:5.mesh` makes step 5 the first, and `from:op:5.mesh to:result.mesh` the last.
 - `operandi.graph.connect level:stack:12 from:item:9.mesh to:op:5.driver` makes step 5 read item 9; `operandi.graph.disconnect level:stack:12 to:op:5.driver` stops it. Merge Meshes' `sources` take several items: add `from:item:9.mesh` to say which one to take away.
+- On a rig page, a mesh's stack can also be unfolded in a frame under its node and edited there: `operandi.graph.unfold workspace:40 nodes:item:12` unfolds or folds it, one undo step, saved with the page (see [Unfolded on a rig page](../panels/mesh-stack-graph.md#unfolded-on-a-rig-page)).
 - `operandi.graph.delete level:stack:12 nodes:{op:5}` deletes a step. Deleting a linked item's node stops every step reading it; the item stays in the scene. Base Mesh and Result can't be deleted.
 - A step can't read another step of its own stack: the list couldn't show that branch, so it's refused. Wire in another mesh item instead.
 

@@ -47,6 +47,8 @@ mod ac_rules_step5_workplane;
 mod ac_rules_step6;
 #[path = "ac_rules_step7.rs"]
 mod ac_rules_step7;
+#[path = "ac_snap_memory_1844.rs"]
+mod ac_snap_memory_1844;
 #[path = "ac_symmetry_rulebook.rs"]
 mod ac_symmetry_rulebook;
 #[path = "acs3_aim.rs"]
@@ -356,6 +358,8 @@ mod edge_slide_measured;
 mod edge_slide_stop;
 #[path = "edge_zip_spec.rs"]
 mod edge_zip_spec;
+#[path = "edges_to_curves.rs"]
+mod edges_to_curves;
 #[path = "editor_color.rs"]
 mod editor_color;
 #[path = "effector_items.rs"]
@@ -837,6 +841,8 @@ mod meshop_weight_ops;
 mod mid_tool_undo;
 #[path = "mode_availability.rs"]
 mod mode_availability;
+#[path = "motion_blur.rs"]
+mod motion_blur;
 #[path = "multi_active_meshes.rs"]
 mod multi_active_meshes;
 #[path = "multi_active_tools.rs"]
@@ -946,6 +952,10 @@ mod performance_invariants;
 mod physics_activation;
 #[path = "physics_bond_strength.rs"]
 mod physics_bond_strength;
+#[path = "physics_build.rs"]
+mod physics_build;
+#[path = "physics_cache_budget.rs"]
+mod physics_cache_budget;
 #[path = "physics_channels.rs"]
 mod physics_channels;
 #[path = "physics_cloth.rs"]
@@ -960,18 +970,26 @@ mod physics_continua_ground;
 mod physics_continua_values;
 #[path = "physics_core.rs"]
 mod physics_core;
+#[path = "physics_events.rs"]
+mod physics_events;
 #[path = "physics_forces.rs"]
 mod physics_forces;
 #[path = "physics_gpu.rs"]
 mod physics_gpu;
 #[path = "physics_grinder.rs"]
 mod physics_grinder;
+#[path = "physics_job.rs"]
+mod physics_job;
+#[path = "physics_pace.rs"]
+mod physics_pace;
 #[path = "physics_particles.rs"]
 mod physics_particles;
 #[path = "physics_replicas.rs"]
 mod physics_replicas;
 #[path = "physics_rope.rs"]
 mod physics_rope;
+#[path = "physics_save.rs"]
+mod physics_save;
 #[path = "physics_shatter.rs"]
 mod physics_shatter;
 #[path = "physics_shatter_crumbs.rs"]
@@ -982,14 +1000,32 @@ mod physics_shatter_hit;
 mod physics_shatter_levels;
 #[path = "physics_shatter_look.rs"]
 mod physics_shatter_look;
+#[path = "physics_shown.rs"]
+mod physics_shown;
+#[path = "physics_sim_fields.rs"]
+mod physics_sim_fields;
+#[path = "physics_sim_reshape.rs"]
+mod physics_sim_reshape;
+#[path = "physics_sim_rules.rs"]
+mod physics_sim_rules;
+#[path = "physics_sim_spacing.rs"]
+mod physics_sim_spacing;
+#[path = "physics_sim_values.rs"]
+mod physics_sim_values;
 #[path = "physics_smoke.rs"]
 mod physics_smoke;
+#[path = "physics_smoke_emit_from.rs"]
+mod physics_smoke_emit_from;
 #[path = "physics_solver_uses.rs"]
 mod physics_solver_uses;
 #[path = "physics_surface.rs"]
 mod physics_surface;
 #[path = "physics_surface_cache.rs"]
 mod physics_surface_cache;
+#[path = "physics_test_scenes.rs"]
+mod physics_test_scenes;
+#[path = "physics_whitewater.rs"]
+mod physics_whitewater;
 #[path = "pick_order.rs"]
 mod pick_order;
 #[cfg(operandi_specs)]
@@ -1143,6 +1179,8 @@ mod scene_transfer;
 mod schematic_channels;
 #[path = "schematic_elbows.rs"]
 mod schematic_elbows;
+#[path = "schematic_flow.rs"]
+mod schematic_flow;
 #[path = "schematic_layout.rs"]
 mod schematic_layout;
 #[path = "schematic_notes.rs"]
@@ -1264,6 +1302,8 @@ mod stack_graph_layout;
 mod stack_level;
 #[path = "stack_steps.rs"]
 mod stack_steps;
+#[path = "stack_unfold.rs"]
+mod stack_unfold;
 #[path = "static_mesh.rs"]
 mod static_mesh;
 #[path = "statistics.rs"]
@@ -1305,6 +1345,8 @@ mod tool_card;
 mod tool_list;
 #[path = "tool_preset_golden.rs"]
 mod tool_preset_golden;
+#[path = "tool_preset_undo.rs"]
+mod tool_preset_undo;
 #[path = "tool_presets.rs"]
 mod tool_presets;
 #[path = "tool_speed_probe.rs"]
@@ -1317,6 +1359,8 @@ mod tool_switch_drop;
 mod tool_uvs;
 #[path = "tools_arent_modal.rs"]
 mod tools_arent_modal;
+#[path = "tools_with_curves_1868.rs"]
+mod tools_with_curves_1868;
 #[path = "topology_cleanup.rs"]
 mod topology_cleanup;
 #[path = "topology_pen.rs"]

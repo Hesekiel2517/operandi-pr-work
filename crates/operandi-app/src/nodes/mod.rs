@@ -27,6 +27,7 @@ pub(crate) mod node_view_open;
 pub(crate) mod node_view_open_tests;
 #[cfg(test)]
 pub(crate) mod node_view_panel_tests;
+pub(crate) mod schematic_bar_widgets;
 pub(crate) mod schematic_editor;
 #[cfg(test)]
 pub(crate) mod schematic_editor_tests;
@@ -34,5 +35,11 @@ pub(crate) mod schematic_instances;
 pub(crate) mod schematic_path;
 #[cfg(test)]
 pub(crate) mod schematic_path_tests;
+pub(crate) mod schematic_tabs;
+#[cfg(test)]
+pub(crate) mod schematic_tabs_tests;
+pub(crate) mod schematic_toolbar;
+#[cfg(test)]
+pub(crate) mod schematic_toolbar_tests;
 #[cfg(test)]
 pub(crate) mod shader_layer_menu_tests;

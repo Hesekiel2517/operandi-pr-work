@@ -369,6 +369,15 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   Update (2026-12-17): the zone buttons at the bar's right end reserve
   their room first and never move into the **»** menu; the tool set
   segment at the left end has its own ▾ (UIC-197).
+- **UIC-330** A mode bar button whose text changes with its state is
+  always as wide as its longest text, so it and the parts after it never
+  move or resize. The icon stays at the left; the text is centred in the
+  rest. Action Center and Falloff show one word: "Action Center" or
+  "Falloff" when off, otherwise the centre's or type's name (Selection
+  Border reads "Border"; Selection Center Auto Axis "Selection"; the
+  Pivot and Item modes "Pivot"; Vertex Map "Map"; Soft Selection "Soft").
+  Their menus keep the full names. Symmetry is left as it is.
+  [The maintainer's OK, 2026-12-20]
 - **UIC-73** Floating windows (where they are, what's in them) survive
   restarts. [ref]
 - **UIC-74** Dropping files onto the app [ref]:
@@ -1247,9 +1256,17 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   to set label, tooltip, icon, width, style, proficiency; dividers with
   labels make collapsible sections; add the current tool chain as a preset.
   Any form can be made a workbench. [ref]
-- **UIC-213** Form Editor (System > Form Editor): tree of groups, forms and
-  controls; search; Find Form by clicking the UI; properties; preview; save
-  a form to its own file. [ref]
+- **UIC-213** Form Editor (System > Form Editor): a top bar (search, Find
+  on Screen by clicking the UI, one + New for a menu, tool bar, toolbox
+  form, pie or group) over three columns. Left, the Library: groups of
+  forms by name with the id in grey, sub-forms indented under their
+  parent. Middle, the canvas: the selected form drawn the way it shows,
+  edited on the drawing (click selects, drag moves, double-click opens a
+  sub-form, an Add row inserts after the selection), with its path, Undo
+  Edit, Revert to Shipped and Try It above. Right, the Inspector: the
+  selection's settings in folding sections; save a form to its own file.
+  Controls are not listed in the Library. (Redesigned 2026-12-20 with the
+  maintainer's OK; was a tree of groups, forms and controls.) [ref]
 - **UIC-214** Head and tail slots: a form can add itself to the start or
   end of any other form, in sort order, without editing it. [ref]
 - **UIC-215** A form or section can be shown only while a named command is

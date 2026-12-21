@@ -384,6 +384,16 @@ Octane bridge renders through it by default, at the render's width and
 the view's aspect, so Octane follows while you navigate. Code:
 `operandi-app/src/commands/view_camera.rs`.
 
+**Saving into the project.** `operandi.project.paths`, in Python
+`operandi.project_paths()`, answers the active project read-only: its
+`name`, `root` and `folders` by kind (`renders`, `cache`,
+`sourceimages`, `exports`, ... as full paths), or `null` without one.
+A kit that writes renders or caches puts them in `folders["renders"]` or
+`folders["cache"]` when there is a project (making the folder if it is
+missing), and falls back to its own place otherwise. Kits can't make,
+set or change a project. Only the app answers it. Code:
+`operandi-app/src/commands/project_query.rs`.
+
 ## Kit UI: `[[menu]]` and `[[panel]]` (API 2)
 
 Kits describe their UI as data and Operandi draws it (KIT-4); both parts

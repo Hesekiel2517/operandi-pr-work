@@ -33,10 +33,9 @@ use crate::node_canvas::canvas::{CanvasInput, show_fitting};
 use crate::node_canvas::events::{CanvasEvent, WireDrop};
 use crate::node_canvas::gesture::CanvasState;
 use crate::node_canvas::model::{
-    BoxId, BoxLook, CanvasBox, CanvasModel, Display, Interaction, Port, PortDrag, PortRef, Side,
-    Wire,
+    Badge, BoxId, BoxLook, CanvasBox, CanvasModel, Display, Interaction, Port, PortDrag, PortRef,
+    Side, Wire,
 };
-use crate::node_canvas::port_looks::{port_look, wire_colour};
 use crate::node_canvas::view::CanvasView;
 use crate::*;
 use eframe::egui::{Pos2, Rect};
@@ -47,10 +46,11 @@ use std::collections::BTreeSet;
 use super::stack_add::{AddTo, wire_id};
 
 /// A box's width, in page units.
-const BOX_W: f32 = 150.;
-/// The header's height, and each port row's, in page units.
+pub(super) const BOX_W: f32 = 150.;
+/// The header's height, in page units.
 const HEADER_H: f32 = 24.;
-const ROW_H: f32 = 18.;
+/// An expanded step's port rows: the rig's (`Metrics::row_h`, NG-75).
+const ROW_H: f32 = 20.75;
 /// From one chain node's left edge to the next one's.
 pub(super) const STEP_X: f32 = 210.;
 /// How far above the chain linked items sit, one row each.
@@ -74,7 +74,7 @@ pub(crate) struct StackLevel {
     canvas: CanvasState,
     view: CanvasView,
     /// Selected nodes, by key (`op:5`, `item:9`).
-    pub(super) selected: BTreeSet<String>,
+    pub(crate) selected: BTreeSet<String>,
     /// The open right-click menu: the node under it (None on the
     /// background) and where it opened, on screen (NG-288).
     pub(super) menu: Option<(Option<String>, Pos2)>,
@@ -92,9 +92,27 @@ pub(crate) struct StackLevel {
     pub(super) pointer: Pos2,
     /// The pointer on the page this frame: where Tab adds (NG-457).
     pub(super) pointer_page: Pos2,
+    /// The next fit frames only the selected nodes (Fit Selected).
+    fit_selected: bool,
 }
 
 impl StackLevel {
+    /// Fit All or Fit Selected on the next frame (NG-151, NG-152).
+    pub(crate) fn fit(&mut self, selected: bool) {
+        self.view.fitted = false;
+        self.fit_selected = selected && !self.selected.is_empty();
+    }
+
+    /// The view's zoom, 1 at 100%.
+    pub(crate) fn zoom(&self) -> f32 {
+        self.view.zoom
+    }
+
+    /// Back to 100%, keeping the pan.
+    pub(crate) fn zoom_reset(&mut self) {
+        self.view.zoom = 1.;
+    }
+
     /// Show item `item`'s stack: a fresh view, fitted on first show.
     pub(crate) fn open(&mut self, item: u64) {
         if self.item != Some(item) {
@@ -196,7 +214,7 @@ fn laid_out(g: &StackGraph) -> Vec<Pos2> {
 }
 
 fn port(p: &StackPort, side: Side, row: usize, drag: PortDrag) -> Port {
-    let (colour, shape) = port_look(&p.ty);
+    let (colour, shape) = crate::node_canvas::port_icons::card_look(&p.ty);
     Port {
         name: p.name.clone(),
         side,
@@ -215,7 +233,7 @@ fn port(p: &StackPort, side: Side, row: usize, drag: PortDrag) -> Port {
 }
 
 /// A node's box height, in page units: its header and a row per port.
-fn box_height(n: &StackNode) -> f32 {
+pub(super) fn box_height(n: &StackNode) -> f32 {
     HEADER_H + ROW_H * n.inputs.len().max(n.outputs.len()).max(1) as f32
 }
 
@@ -254,7 +272,7 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
             .enumerate()
             .map(|(i, p)| port(p, Side::Output, i, PortDrag::StartWire)),
     );
-    let mut fill = visuals.widgets.noninteractive.bg_fill;
+    let mut fill = super::schematic_look::NODE_FILL;
     let mut text = visuals.text_color();
     if n.broken.is_some() {
         fill = crate::theme::error().gamma_multiply(0.35);
@@ -267,12 +285,6 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
         (None, false) => format!("{} (off)", n.label),
         _ => n.label.clone(),
     };
-    // Each step's place in the chain; "–" off it (NG-460, NG-462).
-    match number {
-        Some(i) => title = format!("{} · {title}", i + 1),
-        None if n.unplugged => title = format!("– · {title}"),
-        None => {}
-    }
     // What a Symmetry or Work Plane step below sets for it (NG-285).
     for note in &n.notes {
         title.push_str(&format!(" · {note}"));
@@ -285,19 +297,13 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
         ports,
         hidden: false,
         title,
+        icon: None,
         header_h: HEADER_H,
         look: BoxLook {
             fill,
-            header: None,
-            outline: visuals.widgets.noninteractive.bg_stroke.color,
-            text,
             locked: n.locked,
-            pinned: false,
-            strip: Some(crate::theme::orange().gamma_multiply(if n.role == "step" {
-                0.8
-            } else {
-                0.3
-            })),
+            badge: badge(n, number),
+            ..role_look(n, text)
         },
         selected,
         // Every node moves freely; where it sits isn't the order (NG-459).
@@ -307,6 +313,36 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
         raised: false,
         banks: None,
         resize_min: None,
+    }
+}
+
+/// A node's card by its role (mockup `.node.step`, `.selnode`,
+/// `.falloff`, `.link`, `.locked`): the role's stripe down the header's
+/// left; Base Mesh and Result a plainer header and no stripe.
+pub(super) fn role_look(n: &StackNode, text: Color32) -> BoxLook {
+    use super::schematic_look as look;
+    let stripe = match n.role {
+        "step" => look::STEP_STRIPE,
+        "selection" => look::SELECTION_STRIPE,
+        "falloff" => look::FALLOFF_STRIPE,
+        "item" => look::LINK_STRIPE,
+        _ => {
+            return BoxLook {
+                header: Some(look::LOCKED_HEADER),
+                ..look::node_look(text, None)
+            };
+        }
+    };
+    look::node_look(text, Some(stripe))
+}
+
+/// A step's place in the chain on its corner badge, "–" off it (NG-460,
+/// NG-462; mockup `.ord`); none on other nodes.
+pub(super) fn badge(n: &StackNode, number: Option<usize>) -> Option<Badge> {
+    match number {
+        Some(i) => Some(Badge::Number(i as u32 + 1)),
+        None if n.role == "step" => Some(Badge::Dash),
+        None => None,
     }
 }
 
@@ -350,7 +386,7 @@ pub(crate) fn stack_model(
                 id,
                 from: PortRef::new(&w.from, &w.from_port, Side::Output),
                 to: PortRef::new(&w.to, &w.to_port, Side::Input),
-                colour: wire_colour(&wire_type(g, w)),
+                colour: crate::node_canvas::port_icons::card_colour(&wire_type(g, w)),
                 ..Wire::default()
             }
         })
@@ -397,7 +433,7 @@ impl Operandi {
             .flatten()
             .map(String::as_str)
             .collect();
-        let model = stack_model(
+        let mut model = stack_model(
             ui,
             &g,
             &state.selected,
@@ -405,7 +441,16 @@ impl Operandi {
             state.drag.as_ref(),
             &lit,
         );
+        // NG-90a: each node shows the icon of its step or item.
+        super::node_icons::add_stack_icons(
+            ui,
+            &self.editor.scene,
+            &g.nodes,
+            state.view.zoom,
+            &mut model,
+        );
         let mut style = rig_style(ui);
+        style.wire_spread = self.wire_spread_of();
         // Only the box under the pointer moves: its place is what's saved.
         style.group_moves = false;
         let accepts = |from: &PortRef, to: &PortRef| {
@@ -423,9 +468,11 @@ impl Operandi {
             accepts: &accepts,
             tool: None,
             outside_wire: None,
+            pinned: None,
         };
         let state = &mut self.schematic.stack;
-        let fit = (!state.view.fitted).then(|| fit_bounds(&model));
+        let only = std::mem::take(&mut state.fit_selected).then_some(&state.selected);
+        let fit = (!state.view.fitted).then(|| fit_bounds(&model, only));
         let out = show_fitting(ui, &mut state.canvas, &mut state.view, &input, fit);
         state.view.fitted = true;
         if let Some(key) = out.hover.node.as_ref()
@@ -645,7 +692,7 @@ impl Operandi {
     }
 
     /// The node of the Mesh Stack row selected on `item`, by key.
-    fn stack_selected_row(&self, item: u64) -> Option<String> {
+    pub(super) fn stack_selected_row(&self, item: u64) -> Option<String> {
         let row = self.editor.meshop_row.filter(|r| r.item == item)?;
         Some(match row.op {
             Some(op) => stack_level::op_key(op),
@@ -654,9 +701,9 @@ impl Operandi {
     }
 }
 
-/// The page area Fit frames.
-fn fit_bounds(model: &CanvasModel) -> Rect {
-    let bounds = model.page_bounds(|_| true);
+/// The page area Fit frames: every node, or only `only`'s.
+fn fit_bounds(model: &CanvasModel, only: Option<&BTreeSet<String>>) -> Rect {
+    let bounds = model.page_bounds(|b| only.is_none_or(|keys| keys.contains(&b.id.0)));
     if bounds.is_negative() {
         Rect::from_min_max(Pos2::ZERO, Pos2::ZERO)
     } else {

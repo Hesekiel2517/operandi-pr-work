@@ -14,7 +14,7 @@ reasons, user-facing text rules, typography and branding.
 - `scrub.rs`, `detents.rs`, `numeric_tab.rs`, `range_labels.rs`: number
   fields.
 - `icons.rs`: the `Icon` enum and the icon table. `rendered_icons.rs`
-  picks the rendered (icon studio) set. `icon_packs.rs`: user icon packs
+  picks Icon Studio artwork by role, control size and display density. `icon_packs.rs`: user icon packs
   (a folder of SVG/PNG files by icon name) drawn before the built-in art.
 - `dropdown.rs`: every drop-down list (`ComboBox`, use it instead of the
   toolkit's): press opens it, slide and let go picks (UIC-88).

@@ -207,6 +207,50 @@ fn an_edit_every_instance_shows_patches_the_one_build() {
     assert!(a.fill == fresh(&source));
 }
 
+/// Mesh Instances of a small mesh share one build too (`shares_own_space`):
+/// an edit of the mesh builds its instances once, not once each (1,250
+/// instances of a 4,000-triangle mesh built 3 GB of lists on a first
+/// edit; huge-scene nightly, 2026-12-20).
+#[test]
+fn instances_of_a_small_mesh_share_one_build_after_an_edit() {
+    let mut source = source_and_instance().1;
+    source.mesh = wavy_grid(4).into();
+    assert!(source.mesh.polygon_count() < OWN_SPACE_POLYGONS);
+    let instances: Vec<Item> = (1..=4)
+        .map(|k| {
+            let mut i = source.clone();
+            i.id = source.id + k;
+            i.instance_of = Some(source.id);
+            i
+        })
+        .collect();
+    let s = SmoothingSettings::default();
+    let mut resident = Resident::default();
+    let place = |k: usize| DMat4::from_translation(DVec3::new(k as f64 * 2., 0., 0.));
+    let edited = showing(&source, &nudged(&source.mesh));
+    let shown: Vec<Item> = instances.iter().map(|i| showing(i, &edited.mesh)).collect();
+    let mut all: Vec<&Item> = vec![&edited];
+    all.extend(shown.iter());
+    begin(&mut resident, &all, source.id, &[source.id]);
+    resident.item_placed(&edited, DMat4::IDENTITY, None, None, &s, false);
+    let builds = resident.builds();
+    let lists: Vec<_> = shown
+        .iter()
+        .enumerate()
+        .map(|(k, i)| {
+            resident
+                .item_placed(i, place(k + 1), None, None, &s, false)
+                .0
+        })
+        .collect();
+    assert!(lists.iter().all(|l| Arc::ptr_eq(l, &lists[0])));
+    assert_eq!(
+        resident.builds() - builds,
+        1,
+        "one build for every instance"
+    );
+}
+
 #[test]
 fn a_drag_on_one_instance_leaves_the_others_as_they_were() {
     let (_, source, instance) = source_and_instance();

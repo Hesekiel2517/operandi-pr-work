@@ -2705,11 +2705,54 @@ Transform mesh_transform(const OcMesh &src)
       m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11]);
 }
 
+/* A camera's matrix from its right, up and forward axes and eye position.
+ * Cycles' camera looks down its local +Z with +Y up, so the columns are
+ * simply right, up, forward and the eye. Its panoramas look down camera
+ * +X with +Z up, and the picture runs toward camera -Y left to right:
+ * columns forward, -right, up. */
+Transform camera_frame(
+    const float right[3], const float up[3], const float forward[3], const float eye[3], bool panorama)
+{
+  if (panorama) {
+    return make_transform(forward[0], -right[0], up[0], eye[0],
+                          forward[1], -right[1], up[1], eye[1],
+                          forward[2], -right[2], up[2], eye[2]);
+  }
+  return make_transform(right[0], up[0], forward[0], eye[0],
+                        right[1], up[1], forward[1], eye[1],
+                        right[2], up[2], forward[2], eye[2]);
+}
+
+/* Motion blur's shutter (CP-21..CP-25): set every render so a kept session
+ * forgets an earlier render's. The camera's own motion places it at each
+ * sample, its matrix at the shutter's middle. */
+void sync_camera_motion(Camera *cam, const OcSettings &s, bool panorama)
+{
+  const bool blur = s.motion_blur != 0;
+  cam->set_shuttertime(blur && s.shutter_time > 0.0f ? s.shutter_time : 1.0f);
+  cam->set_motion_position(blur && s.motion_position <= MOTION_POSITION_END ?
+                               MotionPosition(s.motion_position) :
+                               MOTION_POSITION_CENTER);
+  cam->set_rolling_shutter_type(blur && s.rolling_shutter != 0 ? Camera::ROLLING_SHUTTER_TOP :
+                                                                 Camera::ROLLING_SHUTTER_NONE);
+  cam->set_rolling_shutter_duration(blur ? s.rolling_shutter_duration : 0.1f);
+  array<Transform> motion;
+  if (blur && s.camera_motion != nullptr && s.camera_motion_steps > 1) {
+    motion.resize(s.camera_motion_steps);
+    for (uint32_t k = 0; k < s.camera_motion_steps; k++) {
+      const float *c = s.camera_motion + size_t(k) * 12;
+      motion[k] = camera_frame(c, c + 3, c + 6, c + 9, panorama);
+    }
+    cam->set_matrix(motion[s.camera_motion_steps / 2]);
+  }
+  cam->set_motion(motion);
+}
+
 void sync_camera(Scene *scene, const OcSettings &s)
 {
-  /* Camera. Cycles' camera looks down its local +Z with +Y up, so the
-   * matrix columns are simply right, up, forward and the eye position.
-   * Displaced meshes are diced as seen through the same camera. */
+  /* Camera (camera_frame). Displaced meshes are diced as seen through the
+   * same camera. Motion blur is the render camera's (CP-21). */
+  scene->integrator->set_motion_blur(s.motion_blur != 0);
   for (Camera *cam : {scene->camera, scene->dicing_camera}) {
     cam->set_full_width(int(s.width));
     cam->set_full_height(int(s.height));
@@ -2720,21 +2763,9 @@ void sync_camera(Scene *scene, const OcSettings &s)
     cam->set_fov(s.fov);
     cam->set_nearclip(s.clip_near > 0.0f ? s.clip_near : 0.01f);
     cam->set_farclip(s.clip_far > s.clip_near ? s.clip_far : 1.0e5f);
+    cam->set_matrix(camera_frame(
+        s.camera_right, s.camera_up, s.camera_forward, s.camera_position, panorama));
     if (panorama) {
-      /* Cycles' panoramas look down camera +X with +Z up, and the picture
-       * runs toward camera -Y left to right: columns forward, -right, up. */
-      cam->set_matrix(make_transform(s.camera_forward[0],
-                                     -s.camera_right[0],
-                                     s.camera_up[0],
-                                     s.camera_position[0],
-                                     s.camera_forward[1],
-                                     -s.camera_right[1],
-                                     s.camera_up[1],
-                                     s.camera_position[1],
-                                     s.camera_forward[2],
-                                     -s.camera_right[2],
-                                     s.camera_up[2],
-                                     s.camera_position[2]));
       if (s.panorama == 1) {
         cam->set_panorama_type(PANORAMA_EQUIRECTANGULAR);
         cam->set_longitude_min(s.panorama_range[0]);
@@ -2750,20 +2781,7 @@ void sync_camera(Scene *scene, const OcSettings &s)
         cam->set_central_cylindrical_range_v_max(s.panorama_range[3]);
       }
     }
-    else {
-      cam->set_matrix(make_transform(s.camera_right[0],
-                                     s.camera_up[0],
-                                     s.camera_forward[0],
-                                     s.camera_position[0],
-                                     s.camera_right[1],
-                                     s.camera_up[1],
-                                     s.camera_forward[1],
-                                     s.camera_position[1],
-                                     s.camera_right[2],
-                                     s.camera_up[2],
-                                     s.camera_forward[2],
-                                     s.camera_position[2]));
-    }
+    sync_camera_motion(cam, s, panorama);
     /* Depth of field (renders only, CP-Q6). */
     cam->set_aperturesize(s.aperture_size > 0.0f ? s.aperture_size : 0.0f);
     cam->set_focaldistance(s.focal_distance > 0.0f ? s.focal_distance : 10.0f);
@@ -2828,6 +2846,10 @@ void sync_default_surface(Kept &kept, Scene *scene, const OcSettings &s)
 void sync_world(Kept &kept, Scene *scene, const OcSettings &s)
 {
   scene->background->set_transparent(s.transparent_film != 0);
+  /* CP-16, CP-17: Transparent Glass and its Roughness Threshold. */
+  scene->background->set_transparent_glass(s.transparent_glass != 0);
+  scene->background->set_transparent_roughness_threshold(
+      s.transparent_roughness > 0.0f ? s.transparent_roughness : 0.0f);
   scene->background->set_visibility(s.world_hidden_from_diffuse != 0 ?
                                         PATH_RAY_VISIBILITY_ALL & ~PATH_RAY_VISIBILITY_DIFFUSE :
                                         PATH_RAY_VISIBILITY_ALL);
@@ -3212,6 +3234,45 @@ void fill_mesh(Mesh *mesh, const OcMesh &src)
   mesh->tag_shader_modified();
 }
 
+/* Motion blur (CP-27, CP-28): the object's place at each shutter sample
+ * (its matrix at the shutter's middle), and, for points of this render's
+ * own (key 0, not displaced), the points at each sample. Set every render
+ * so a kept object forgets an earlier render's motion. Cycles drops
+ * corner normals that don't move with the points and shades the moving
+ * mesh with its own averaged normals (Mesh::add_vertex_normals). */
+void sync_mesh_motion(Object *object, Mesh *mesh, const OcMesh &src, bool own_points)
+{
+  const uint32_t n = src.motion_steps;
+  array<Transform> motion;
+  if (n > 1 && n <= Object::MAX_MOTION_STEPS && src.motion_transforms != nullptr) {
+    motion.resize(n);
+    for (uint32_t k = 0; k < n; k++) {
+      const float *m = src.motion_transforms + size_t(k) * 12;
+      motion[k] = make_transform(
+          m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11]);
+    }
+    object->set_tfm(motion[n / 2]);
+  }
+  object->set_motion(motion);
+  if (!own_points || n < 2 || n > Geometry::MAX_MOTION_STEPS ||
+      src.motion_positions == nullptr)
+  {
+    return;
+  }
+  mesh->set_motion_steps(n);
+  mesh->set_use_motion_blur(true);
+  Attribute *attr_P = mesh->attributes.find(ATTR_STD_POSITION);
+  attr_P->add_motion(mesh);
+  for (uint32_t k = 0; k < n; k++) {
+    packed_float3 *p = attr_P->data_for_write<packed_float3>(
+        attr_P->time_step_to_attr_step(int(k), int(n)));
+    const float *q = src.motion_positions + size_t(k) * src.vertex_count * 3;
+    for (uint32_t i = 0; i < src.vertex_count; i++) {
+      p[i] = make_float3(q[i * 3], q[i * 3 + 1], q[i * 3 + 2]);
+    }
+  }
+}
+
 /* The meshes: each surface built once (by key) and shared by every mesh
  * that uses it, each mesh's points sent once (by key) and placed by its
  * object's transform, so equal meshes are instances of one. */
@@ -3365,6 +3426,7 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     slot++;
     object->set_geometry(mesh);
     object->set_tfm(tfm);
+    sync_mesh_motion(object, mesh, src, !displaced && src.geometry_key == 0);
     set_visibility(object, src, s.direct_caustics != 0, s.lamps_only != 0);
     /* Cryptomatte names and the Segment ID colour. Cycles rehashes the
      * object name only when the asset name changes, so a kept object
@@ -3632,16 +3694,39 @@ std::string reported_device_ids(const DeviceInfo &device)
   return ids;
 }
 
-/* The render device when it can denoise itself, otherwise the CPU: a GPU
- * without OpenImageDenoise's back end for it (OIDN loads those at run time)
- * still gets a denoised picture. */
-DeviceInfo pick_denoise_device(const DeviceInfo &device)
+/* Where and with which denoiser a picture is cleaned up (CP-42, CP-43).
+ * Denoise on Graphics Card off, or a CPU render: Open Image Denoise on the
+ * CPU. Otherwise OptiX when the render's card has it (Automatic or OptiX),
+ * or another OptiX card when OptiX was asked for by name; else Open Image
+ * Denoise on the render's card when its back end is there (OIDN loads those
+ * at run time), and on the CPU when not, so a GPU without one still gets a
+ * denoised picture. */
+struct DenoisePick {
+  DeviceInfo device;
+  DenoiserType type;
+};
+
+DenoisePick pick_denoiser(const DeviceInfo &device, const OcSettings &s)
 {
-  if (device.denoisers & DENOISER_OPENIMAGEDENOISE) {
-    return device;
-  }
   const vector<DeviceInfo> cpus = Device::available_devices(DEVICE_MASK_CPU);
-  return cpus.empty() ? device : cpus.front();
+  const DeviceInfo cpu = cpus.empty() ? device : cpus.front();
+  if (s.denoise_on_gpu == 0 || device.type == DEVICE_CPU) {
+    return {cpu, DENOISER_OPENIMAGEDENOISE};
+  }
+  if (s.denoiser != OC_DENOISER_OIDN && (device.denoisers & DENOISER_OPTIX)) {
+    return {device, DENOISER_OPTIX};
+  }
+  if (s.denoiser == OC_DENOISER_OPTIX) {
+    for (const DeviceInfo &optix : Device::available_devices(DEVICE_MASK_OPTIX)) {
+      if (optix.denoisers & DENOISER_OPTIX) {
+        return {optix, DENOISER_OPTIX};
+      }
+    }
+  }
+  if (device.denoisers & DENOISER_OPENIMAGEDENOISE) {
+    return {device, DENOISER_OPENIMAGEDENOISE};
+  }
+  return {cpu, DENOISER_OPENIMAGEDENOISE};
 }
 
 }  // namespace
@@ -3719,7 +3804,8 @@ int render(OcSession &state,
   if (!on_gpu && control && control->on_device) {
     control->on_device(control->user, nullptr, device.id.c_str(), 0, 0);
   }
-  const DeviceInfo denoiser = pick_denoise_device(device);
+  const DenoisePick denoise_pick = pick_denoiser(device, s);
+  const DeviceInfo &denoiser = denoise_pick.device;
   const bool denoise = s.denoise && denoiser.denoisers != 0;
 
   SessionParams session_params;
@@ -3843,6 +3929,19 @@ int render(OcSession &state,
     integrator->set_volume_max_steps(s.volume_max_steps > 0 ? int(s.volume_max_steps) : 1024);
     integrator->set_sample_clamp_indirect(s.sample_clamp_indirect > 0.0f ? s.sample_clamp_indirect
                                                                          : 0.0f);
+    /* CP-01..CP-10: placement-spec rows, set every render like the rest. */
+    integrator->set_sampling_pattern(
+        s.sampling_pattern >= 1 && s.sampling_pattern <= 3 ? SamplingPattern(s.sampling_pattern) :
+                                                             SAMPLING_PATTERN_BLUE_NOISE_PURE);
+    integrator->set_scrambling_distance(
+        s.scrambling_distance > 0.0f && s.scrambling_distance < 1.0f ? s.scrambling_distance : 1.0f);
+    integrator->set_min_bounce(int(s.min_bounces));
+    integrator->set_transparent_min_bounce(int(s.min_transparent_bounces));
+    integrator->set_volume_ray_marching(s.volume_biased != 0);
+    integrator->set_direct_light_sampling_type(
+        s.direct_light_sampling < DIRECT_LIGHT_SAMPLING_NUM ?
+            DirectLightSamplingType(s.direct_light_sampling) :
+            DIRECT_LIGHT_SAMPLING_MIS);
     integrator->set_caustics_reflective(s.caustics_reflective != 0);
     integrator->set_caustics_refractive(s.caustics_refractive != 0);
     {
@@ -3857,9 +3956,20 @@ int render(OcSession &state,
       integrator->set_adaptive_threshold(s.adaptive_threshold);
     }
     if (denoise) {
-      integrator->set_denoiser_type(DENOISER_OPENIMAGEDENOISE);
+      integrator->set_denoiser_type(denoise_pick.type);
       integrator->set_denoise_use_gpu(denoiser.type != DEVICE_CPU);
-      integrator->set_denoiser_quality(DENOISER_QUALITY_HIGH);
+      /* CP-32..CP-34: Final Color's rows (the Preview sends Cycles'
+       * defaults). Out-of-range codes fall back to those defaults. */
+      integrator->set_denoiser_quality(
+          s.denoise_quality >= DENOISER_QUALITY_HIGH && s.denoise_quality < DENOISER_QUALITY_NUM ?
+              DenoiserQuality(s.denoise_quality) :
+              DENOISER_QUALITY_HIGH);
+      integrator->set_denoiser_passes(
+          int(s.denoise_passes & (DENOISER_PASS_ALBEDO | DENOISER_PASS_NORMAL)));
+      integrator->set_denoiser_prefilter(s.denoise_prefilter >= DENOISER_PREFILTER_NONE &&
+                                                 s.denoise_prefilter < DENOISER_PREFILTER_NUM ?
+                                             DenoiserPrefilter(s.denoise_prefilter) :
+                                             DENOISER_PREFILTER_ACCURATE);
     }
     /* Passes stay while the same ones are asked for; only where their
      * pictures go changes. */
@@ -4205,6 +4315,16 @@ extern "C" const char *oc_cycles_version(void)
   return CYCLES_VERSION_STRING;
 }
 
+extern "C" uint32_t oc_has_optix(void)
+{
+  for (const DeviceInfo &info : Device::available_devices(DEVICE_MASK_OPTIX)) {
+    if (info.denoisers & DENOISER_OPTIX) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 /* Structs without pointers have the same size everywhere; pin them so an
  * edit that changes one fails here first, as a reminder to bump
  * OC_ABI_VERSION. (Rust compares every struct's size at run time.) */
@@ -4218,7 +4338,7 @@ static_assert(sizeof(void *) != 8 || sizeof(OcEnvironment) == 176,
               "OcEnvironment changed: bump OC_ABI_VERSION");
 static_assert(sizeof(void *) != 8 || sizeof(OcEnvLayer) == 80,
               "OcEnvLayer changed: bump OC_ABI_VERSION");
-static_assert(sizeof(void *) != 8 || sizeof(OcMesh) == 208, "OcMesh changed: bump OC_ABI_VERSION");
+static_assert(sizeof(void *) != 8 || sizeof(OcMesh) == 232, "OcMesh changed: bump OC_ABI_VERSION");
 static_assert(sizeof(OcReport) == 140, "OcReport changed: bump OC_ABI_VERSION");
 static_assert(OC_INPUT_COUNT == 27, "Principled inputs changed: bump OC_ABI_VERSION");
 

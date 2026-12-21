@@ -102,7 +102,7 @@ fn indirect_section(
 }
 
 /// Caustics (Direct Caustics spec v1). Indirect Caustics moved here from
-/// Settings ▸ More (DC-Q05).
+/// Settings ▸ Advanced Sampling (was More) (DC-Q05).
 fn caustics_section(
     ui: &mut Ui,
     s: &mut RenderSettings,

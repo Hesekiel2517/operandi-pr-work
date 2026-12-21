@@ -15,7 +15,7 @@ The **Select** tool tab holds every command that changes the selection. Each but
 | **Invert Connected** |  | Inverts the selection only inside the pieces it touches. |
 | **Grow** | **Shift+Up Arrow** | Adds every neighbour of the selection, all the way round. |
 | **Shrink** | **Shift+Down Arrow** | Takes away the selection's outer edge. |
-| **More** | **Up Arrow** | Continues the pattern: adds the next element along the line through the last two you picked. |
+| **More** | **Up Arrow** | Continues the pattern: adds the next element along the line through the last two you picked. Hold the key to keep adding elements. |
 | **Less** | **Down Arrow** | Takes back the last element **More** added. |
 | Convert buttons | **Alt+1**, **Alt+2**, **Alt+3** | Turn the selection into points, edges or polygons. |
 | **Boundary** |  | Selects the edge round the outside of the selection. |

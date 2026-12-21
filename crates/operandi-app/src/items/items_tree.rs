@@ -677,6 +677,10 @@ impl Operandi {
                         self.run(Command::SelectItems(selected));
                     }
                 }
+                // NG-451: the Schematic's unpinned stack tab follows the
+                // list's pick, not picks made elsewhere.
+                let picked = self.editor.scene.selection.item;
+                self.schematics.list_picked(picked);
                 self.focus_scene_list(ui, crate::panel_registry::PanelKind::Items);
             }
         }

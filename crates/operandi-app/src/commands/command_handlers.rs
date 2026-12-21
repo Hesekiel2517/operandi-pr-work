@@ -204,6 +204,10 @@ fn answers(r: &mut Commands) {
     selection_answers(r);
     deform_answers(r);
     toggle_answers(r);
+    r.answer("operandi.topology.tool", |a, c| {
+        CommandState::lit(a.topology_tool_lit(c.rest))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
     crate::rigging::acs3_rig_clay_ui::answers(r);
     r.answer("operandi.view3d.advancedDetail", |a, call| {
         use crate::view::advanced_view::Detail;
@@ -531,7 +535,7 @@ fn create_answers(r: &mut Commands) {
     for (name, state) in lit {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));
     }
-    for name in ["Ruler", "Protractor", "Dimensions"] {
+    for name in ["Ruler", "Protractor", "Dimensions", "Retopo Sketch"] {
         r.answer(name, |a, c| {
             CommandState::lit(a.utility.is_some_and(|u| u.label() == c.entry.name))
         })
@@ -811,6 +815,10 @@ impl Operandi {
     /// takes it (the older parsers in `execute` do).
     pub(crate) fn run_registered(&mut self, text: &str) -> bool {
         let line = text.trim();
+        // Simulate runs on its worker in the window (physics_ui.rs).
+        if self.ask_simulate(line) {
+            return true;
+        }
         // Kit commands bind their own arguments (kit_command_run.rs).
         if self.run_kit_line(line) {
             return true;
@@ -2305,6 +2313,9 @@ fn retopo_and_polygon_phrases(r: &mut Commands) {
     on_words(r, &["poly.skeleton"], |a, c| {
         a.kit_dialog_line(taz_kits_dialog::KitDialogKind::Skeleton, c.rest)
     });
+    on_words(r, &[edges_to_curves_ui::VERB], |a, c| {
+        a.edges_to_curves_line(c.rest)
+    });
     on(r, &["select.shortestPath"], |a, _| a.shortest_path());
     on(r, &["select.conditionalLoop"], |a, _| a.conditional_loop());
     on(r, &["select.lazyState"], |a, _| {
@@ -2792,6 +2803,12 @@ fn edge_row(a: &mut Operandi, c: &Call<'_>) {
         .iter()
         .find(|&&c| edge_panel::edge_action(c).eq_ignore_ascii_case(&line))
     {
+        // E2C-01: the Edges To Curves button and menu entry run the full
+        // command (its dialog); `edges.toCurve` stays the Polyline one.
+        if command == EdgeCommand::ToCurves {
+            a.edges_to_curves_line("");
+            return;
+        }
         a.run_edge_command(command);
     }
 }

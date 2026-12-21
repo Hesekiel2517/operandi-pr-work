@@ -38,6 +38,7 @@ use rapier3d::parry::query::PointQueryWithLocation;
 use rapier3d::prelude::{SharedShape, TriMeshFlags};
 use rayon::prelude::*;
 
+use crate::abort::Abort;
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceField, Probe};
 use crate::mpm::{
@@ -54,6 +55,7 @@ use crate::results::FrameState;
 use crate::setup::{BodyId, ColliderShape, IDENTITY_QUAT, SimSetup};
 use crate::shape_cache::ShapeCache;
 use crate::smoke::GROW_REACH;
+use crate::values::{SLEEP, Values};
 
 #[cfg(feature = "gpu")]
 #[path = "mpm_world_gpu.rs"]
@@ -197,20 +199,25 @@ impl MpmWorld {
     /// Steps every material body from the frame before into `frame`.
     /// `before` and `now` are the bodies at those frames, `movers` the
     /// dynamic ones as the solver left them. Returns how far the material
-    /// pushed them, to be done in order.
+    /// pushed them, to be done in order. Told to give up by `abort`, it
+    /// leaves between two substeps with the state part-way.
     pub fn step(
         &self,
         state: &mut [MpmFrame],
         (before, now): (&FrameState, &FrameState),
         mut movers: Vec<Mover>,
         frame: i32,
+        abort: &Abort,
     ) -> Vec<Pushed> {
         let mut pushes = Vec::new();
         // The next material meets the bodies where this one left them.
         let mut now = std::borrow::Cow::Borrowed(now);
         for (run, points) in self.runs.iter().zip(state.iter_mut()) {
             let mut carried = self.carry(run, points, (before, &now), &movers);
-            self.step_run(run, points, (before, &now), frame, &mut carried);
+            self.step_run(run, points, (before, &now), (frame, abort), &mut carried);
+            if abort.gave_up() {
+                break;
+            }
             let pushed = self.pushes(&carried, &movers);
             if !pushed.is_empty() {
                 couple::move_on(&pushed, &mut movers, now.to_mut());
@@ -260,11 +267,17 @@ impl MpmWorld {
         run: &MpmRun,
         points: &mut MpmFrame,
         (before, now): (&FrameState, &FrameState),
-        frame: i32,
+        (frame, abort): (i32, &Abort),
         carried: &mut [Carried],
     ) {
+        if abort.asked() {
+            return;
+        }
         #[cfg(feature = "gpu")]
-        if carried.is_empty() && self.step_on_gpu(run, points, before, now) {
+        if carried.is_empty()
+            && points.values.is_empty()
+            && self.step_on_gpu(run, points, before, now)
+        {
             return;
         }
         let d = &run.desc;
@@ -277,10 +290,14 @@ impl MpmWorld {
         let dt = self.frame_seconds / substeps as f32;
         let mls = d.solver == MpmSolver::Mls;
         let mut s = State::from_frame(points, &run.law, mls);
+        let held = Held::of(points, &s);
         let mut grid = Grid::new(d);
         let mut reached = Reached::new(grid.size);
         let mut posed = Vec::new();
         for k in 0..substeps {
+            if abort.asked() {
+                return;
+            }
             let t = (k + 1) as f32 / substeps as f32;
             if !self.forces.is_empty() {
                 self.push_with_forces(run, &mut s, frame, t, dt);
@@ -332,6 +349,7 @@ impl MpmWorld {
             self.keep_out_of_bodies(run, &mut s, &posed);
             self.move_carried(run, &mut s, carried, &own, dt);
             grid.keep_inside(&mut s.x);
+            held.put_back(&mut s);
             advance_rest(run, &s, points, dt);
         }
         s.write_to(points, &run.law);
@@ -463,6 +481,35 @@ impl State {
             Vec::new()
         };
         p.plastic = self.plastic;
+    }
+}
+
+/// The points whose `sleep` is above 0.5, as they were at the frame's
+/// start: each substep puts them back, still. Others still land on them.
+struct Held {
+    points: Vec<(usize, Vector, Matrix, f32)>,
+}
+
+impl Held {
+    fn of(p: &MpmFrame, s: &State) -> Held {
+        let Some(sleep) = p.values.get(SLEEP) else {
+            return Held { points: Vec::new() };
+        };
+        let points = (sleep.iter().enumerate())
+            .filter(|(_, v)| **v > 0.5)
+            .map(|(i, _)| (i, s.x[i], s.f[i], s.plastic[i]))
+            .collect();
+        Held { points }
+    }
+
+    fn put_back(&self, s: &mut State) {
+        for &(i, x, f, plastic) in &self.points {
+            s.x[i] = x;
+            s.v[i] = Vector::ZERO;
+            s.c[i] = Matrix::ZERO;
+            s.f[i] = f;
+            s.plastic[i] = plastic;
+        }
     }
 }
 
@@ -1213,8 +1260,12 @@ fn prepare(desc: MpmDesc, seed: u64) -> Result<MpmRun> {
         plastic: vec![1.0; n],
         rest: Vec::new(),
         rest_distortion: Vec::new(),
+        values: Values::default(),
     };
     let mut start = start;
+    for (name, v) in &desc.values {
+        *start.values.channel_mut(name, n) = vec![*v; n];
+    }
     if let Some(settings) = &desc.rest {
         for &p in &start.positions {
             rest::start(settings, p, &mut start.rest, &mut start.rest_distortion);

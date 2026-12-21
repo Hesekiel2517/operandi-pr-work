@@ -49,9 +49,10 @@ pub use physics::{
     physics_bond_strength, physics_cloth, physics_cloth_commands, physics_commands,
     physics_constraint_commands, physics_constraints, physics_continua, physics_continua_commands,
     physics_force_commands, physics_forces, physics_items, physics_particle_commands,
-    physics_particles, physics_replicas, physics_runtime, physics_shatter, physics_shatter_presets,
-    physics_smoke, physics_smoke_commands, physics_surface, physics_surface_cache,
-    physics_surface_commands, physics_surface_mesh,
+    physics_particles, physics_replicas, physics_rules, physics_runtime, physics_shatter,
+    physics_shatter_presets, physics_smoke, physics_smoke_commands, physics_surface,
+    physics_surface_cache, physics_surface_commands, physics_surface_mesh, physics_values,
+    physics_whitewater, physics_whitewater_commands,
 };
 mod splats;
 #[allow(unused_imports)]
@@ -82,9 +83,9 @@ pub use align_tools::{
 #[allow(unused_imports)]
 pub use curve_tools::{
     contour, curve_boolean, curve_commands, curve_convert, curve_edge_pieces, curve_edit,
-    curve_fit, curve_ops, curves, patch, patch_live, path_tools, pen, pen_interactive, sketch,
-    sketch_extrude, solid_sketch_editor, solid_sketch_store, solid_sketch_symmetry, text,
-    topology_pen,
+    curve_fit, curve_ops, curves, edges_to_curves, patch, patch_live, path_tools, pen,
+    pen_interactive, sketch, sketch_extrude, solid_sketch_editor, solid_sketch_store,
+    solid_sketch_symmetry, text, topology_pen,
 };
 mod commands;
 #[allow(unused_imports)]
@@ -185,15 +186,15 @@ pub use render::ocio_config;
 #[allow(unused_imports)]
 pub use render::{
     backdrop, camera_light, camera_light_defaults, camera_props, environment,
-    light_path_expressions, locator, locator_shape, per_light_outputs, photometry, physical_sun,
-    post_effects, render_outputs, render_passes, render_settings,
+    light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs, photometry,
+    physical_sun, post_effects, render_outputs, render_passes, render_settings,
 };
 mod tools;
 pub use tools::kit_tool;
 #[allow(unused_imports)]
 pub use tools::{
     active_task, channel_haul_session, click_start, drop_action, haul, numeric, scaffold,
-    tool_card, tool_preset, tool_preset_user,
+    tool_card, tool_preset, tool_preset_graph, tool_preset_user,
 };
 #[allow(unused_imports)]
 pub(crate) use tools::{
@@ -308,6 +309,7 @@ pub use rigging::{
     ik_joint, ik_switch, muscle, muscle_commands, muscle_rig, pose_tool, rig, rig_commands,
     rig_eval, rig_expression, rig_list, rig_schematic, rig_user_set, schematic_layout,
     schematic_pages, skeleton, skin, skin_bind, skin_commands, skin_influence, skin_weights,
+    title_metrics,
 };
 pub mod command_registry;
 pub use absolute_scaling::*;

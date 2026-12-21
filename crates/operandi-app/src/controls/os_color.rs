@@ -120,6 +120,13 @@ pub(crate) fn open_dialog_for(owner: Id, rgb: [f64; 3]) -> SystemDialog {
     }
 }
 
+/// Close the system panel, if a field has it open (its field is gone).
+pub(crate) fn close_system() {
+    if OWNER.with(|o| o.take()).is_some() {
+        color_panel::close();
+    }
+}
+
 /// Whether the system panel is open for `owner`.
 pub(crate) fn system_open_for(owner: Id) -> bool {
     OWNER.with(Cell::get) == Some(owner)

@@ -147,6 +147,7 @@ pub(crate) fn board_canvas(
         accepts: &accepts,
         tool: None,
         outside_wire: None,
+        pinned: None,
     };
     // Value cells and padlocks are drawn with each box, so a box above
     // covers them as it covers the box (as the board did before the move).
@@ -315,6 +316,7 @@ pub(crate) fn board_model(board: &Board, selected: Option<&str>) -> CanvasModel 
         stubs,
         links: vec![],
         carries: Default::default(),
+        fixed_sides: Default::default(),
     }
 }
 
@@ -350,6 +352,7 @@ fn board_box(board: &Board, b: &NodeBox, at: Pos2, selected: bool) -> CanvasBox 
         ports: inputs.chain(outputs).collect(),
         hidden: b.hidden,
         title: b.title.clone(),
+        icon: None,
         header_h: HEADER_H,
         look: BoxLook {
             strip: None,
@@ -360,6 +363,7 @@ fn board_box(board: &Board, b: &NodeBox, at: Pos2, selected: bool) -> CanvasBox 
             // The board draws its own padlock (`paint_extras`).
             locked: false,
             pinned: false,
+            ..BoxLook::default()
         },
         selected,
         movable: true,

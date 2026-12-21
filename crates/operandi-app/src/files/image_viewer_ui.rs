@@ -757,7 +757,8 @@ impl Operandi {
 
     /// Load Image... (IV-38): ask for a file.
     fn ask_load_path(&mut self) {
-        let folder = crate::render_ui::render_folder()
+        let folder = self
+            .renders_folder()
             .ok()
             .filter(|f| f.is_dir())
             .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
@@ -816,33 +817,6 @@ impl Operandi {
         self.render.viewer.fit();
         self.render.texture_stale = true;
         self.status = format!("Loaded {}", path.display());
-    }
-
-    /// Show the picture file at `path` in the Render window (material
-    /// editing items 5/6). A slot loaded earlier from the same, unchanged
-    /// file is shown again; otherwise the file is loaded as a new Loaded
-    /// slot, as Load Image... does (IV-38).
-    pub(crate) fn show_image_in_viewer(&mut self, path: &Path) {
-        self.render.open = true;
-        self.render.focus = true;
-        let modified = std::fs::metadata(path)
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_secs());
-        let earlier = self
-            .render
-            .history
-            .slots
-            .iter()
-            .find(|s| {
-                s.kind == SlotKind::Loaded && s.saved.as_deref() == Some(path) && s.time >= modified
-            })
-            .map(|s| s.id);
-        match earlier {
-            Some(id) => self.click_slot(id, false),
-            None => self.viewer_load(path),
-        }
     }
 
     /// Run what the viewer's keys asked for.

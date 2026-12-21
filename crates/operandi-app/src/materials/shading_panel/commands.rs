@@ -204,6 +204,8 @@ impl Operandi {
                         self.resident_cache.reload_image(path);
                         self.sky_cache.forget(path);
                     }
+                    // IP-09: the Image Preview shows the new pixels too.
+                    self.image_preview.reloaded(&paths);
                     self.status = format!("Reloaded {}", paths.join(", "));
                 }
             }
