@@ -33,6 +33,8 @@ pub(crate) enum Entry {
     SelectSourceOfInstance,
     /// IS-20: the selected sources' instances.
     SelectInstances,
+    /// Our own: the selected instances take the last-picked mesh as source.
+    ChangeSourceOfInstance,
     /// Not in Operandi yet: shown disabled.
     Missing(&'static str),
     Separator,
@@ -49,6 +51,7 @@ impl Entry {
             JoinPoints => Some("Join"),
             SelectSourceOfInstance => Some("Select Source of Instance"),
             SelectInstances => Some("Select Instances"),
+            ChangeSourceOfInstance => Some("Change Source of Instance"),
             Separator => None,
         }
     }
@@ -158,6 +161,7 @@ pub(crate) fn entries(mode: Mode) -> (&'static str, &'static [Entry]) {
                 Separator,
                 SelectSourceOfInstance,
                 SelectInstances,
+                ChangeSourceOfInstance,
                 Missing("Select Input Items"),
                 Missing("Select Output Items"),
             ],
@@ -235,6 +239,9 @@ impl Operandi {
                 operandi_core::instance_select::can_select_instances(&self.editor.scene),
                 "Select an item that has instances",
             ),
+            ChangeSourceOfInstance => {
+                return operandi_core::instance_source::plan_selection(&self.editor.scene).err();
+            }
             Missing(_) => Some("Not available in Operandi yet"),
             Separator => Some(""),
         };
@@ -258,6 +265,7 @@ impl Operandi {
             ParentToGroupLocator => self.run(Command::ParentToGroupLocator),
             SelectSourceOfInstance => self.run_command_line("select.itemSourceSelected"),
             SelectInstances => self.run_command_line("select.itemInstances"),
+            ChangeSourceOfInstance => self.run_command_line("item.instanceSource"),
             Missing(_) | Separator => {}
         }
     }
@@ -739,6 +747,33 @@ mod tests {
         assert!(a.entry_enabled(SelectSourceOfInstance));
         a.run_entry(SelectSourceOfInstance);
         assert_eq!(a.editor.scene.selected_items(), vec![source]);
+    }
+
+    /// Change Source of Instance: greyed until an instance and a new
+    /// source are picked; re-points the instances.
+    #[test]
+    fn change_source_of_instance_entry() {
+        let mut a = box_app();
+        a.run(Command::Mode(Mode::Item));
+        let first = a.editor.scene.items[0].id;
+        a.run(Command::NewMesh);
+        let copy = a.editor.scene.selection.item.unwrap();
+        a.editor.scene.item_mut(copy).unwrap().instance_of = Some(first);
+        a.run(Command::NewMesh);
+        let other = a.editor.scene.selection.item.unwrap();
+        a.run(Command::SelectItems(vec![copy, other]));
+        assert!(
+            !a.entry_enabled(ChangeSourceOfInstance),
+            "the instance was picked last"
+        );
+        a.run(Command::SelectItems(vec![other, copy]));
+        assert!(a.entry_enabled(ChangeSourceOfInstance));
+        a.run_entry(ChangeSourceOfInstance);
+        assert_eq!(a.editor.scene.instance_source(copy), Some(other));
+        assert!(
+            !a.entry_enabled(ChangeSourceOfInstance),
+            "nothing left to change"
+        );
     }
 
     /// GL-04: Item Operations > Parent to Group Locator is greyed with no

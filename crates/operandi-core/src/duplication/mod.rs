@@ -14,6 +14,7 @@ pub mod duplicate_transform;
 pub mod generator;
 pub mod instance_lod;
 pub mod instance_override;
+pub mod instance_source;
 pub mod instance_time;
 pub(crate) mod instancer_commands;
 pub mod merge_instance;

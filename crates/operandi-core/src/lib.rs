@@ -295,7 +295,8 @@ pub(crate) use duplication::duplicate_hierarchy;
 #[allow(unused_imports)]
 pub use duplication::{
     duplicate, duplicate_copier, duplicate_items, duplicate_sweep, duplicate_transform,
-    merge_instance, mesh_instance, radial, replica_carry, replicator, transform_duplicate,
+    instance_source, merge_instance, mesh_instance, radial, replica_carry, replicator,
+    transform_duplicate,
 };
 pub use editor_color::EditorColor;
 pub use polygon_part::*;

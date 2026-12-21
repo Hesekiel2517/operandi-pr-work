@@ -516,6 +516,8 @@ mod instance_lod;
 mod instance_override;
 #[path = "instance_select.rs"]
 mod instance_select;
+#[path = "instance_source.rs"]
+mod instance_source;
 #[path = "instance_time.rs"]
 mod instance_time;
 #[path = "item_gimbal_rings.rs"]
