@@ -47,6 +47,8 @@ mod ac_rules_step5_workplane;
 mod ac_rules_step6;
 #[path = "ac_rules_step7.rs"]
 mod ac_rules_step7;
+#[path = "ac_snap_memory_1844.rs"]
+mod ac_snap_memory_1844;
 #[path = "ac_symmetry_rulebook.rs"]
 mod ac_symmetry_rulebook;
 #[path = "acs3_aim.rs"]
@@ -244,6 +246,8 @@ mod curve_extrude_carry;
 mod curve_fill_uvs;
 #[path = "curve_generator.rs"]
 mod curve_generator;
+#[path = "curve_in_mesh_tools_1868.rs"]
+mod curve_in_mesh_tools_1868;
 #[path = "curve_point_delete.rs"]
 mod curve_point_delete;
 #[path = "cylinder_quad_grid.rs"]
@@ -356,6 +360,8 @@ mod edge_slide_measured;
 mod edge_slide_stop;
 #[path = "edge_zip_spec.rs"]
 mod edge_zip_spec;
+#[path = "edges_to_curves.rs"]
+mod edges_to_curves;
 #[path = "editor_color.rs"]
 mod editor_color;
 #[path = "effector_items.rs"]
@@ -508,8 +514,14 @@ mod inset_shift_tools;
 mod instance_lod;
 #[path = "instance_override.rs"]
 mod instance_override;
+#[path = "instance_select.rs"]
+mod instance_select;
+#[path = "instance_source.rs"]
+mod instance_source;
 #[path = "instance_time.rs"]
 mod instance_time;
+#[path = "instance_to_mesh.rs"]
+mod instance_to_mesh;
 #[path = "item_gimbal_rings.rs"]
 mod item_gimbal_rings;
 #[path = "item_groups.rs"]
@@ -978,6 +990,8 @@ mod physics_grinder;
 mod physics_job;
 #[path = "physics_pace.rs"]
 mod physics_pace;
+#[path = "physics_particle_display.rs"]
+mod physics_particle_display;
 #[path = "physics_particles.rs"]
 mod physics_particles;
 #[path = "physics_replicas.rs"]

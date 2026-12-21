@@ -162,7 +162,7 @@ fn embed_rendered_icons() {
     let dir = std::path::Path::new("assets/rendered-icons");
     let index = dir.join("icons.txt");
     println!("cargo:rerun-if-changed={}", index.display());
-    for set in ["dark-outline", "light-outline"] {
+    for set in ["dark-outline", "light-outline", "mesh-stack"] {
         println!("cargo:rerun-if-changed={}", dir.join(set).display());
     }
     let text = std::fs::read_to_string(&index).expect("assets/rendered-icons/icons.txt");
@@ -187,19 +187,32 @@ fn embed_rendered_icons() {
     }
     const LIST_PIXELS: [u32; 2] = [14, 28];
     out.push_str(&format!(
-        "];\nconst LIST_PIXELS: [u32; 2] = {LIST_PIXELS:?};\n"
+        "];\n#[cfg(test)] const LIST_PIXELS: [u32; 2] = {LIST_PIXELS:?};\n"
     ));
-    out.push_str("\nstatic FILES: &[(&str, &str, u32, &[u8])] = &[\n");
-    let root = std::env::var("CARGO_MANIFEST_DIR").unwrap();
-    for (slug, _) in &entries {
-        for set in ["dark-outline", "light-outline"] {
-            let list = LIST_PIXELS
-                .into_iter()
-                .filter(|_| slug.starts_with("item-list-"));
-            for px in RENDERED_PIXELS.into_iter().chain(list) {
+    out.push_str("\nstatic FILES: &[Picture] = &[\n");
+    // Keep the index sorted for binary search. Each 32 px entry includes
+    // both the 32 pt artwork and the separately composed 16 pt Retina art.
+    for set in ["dark-outline", "light-outline", "mesh-stack"] {
+        let folder = dir.join(set).canonicalize().expect("rendered icon folder");
+        for (slug, _) in &entries {
+            let asset = |suffix: &str| folder.join(format!("{slug}-{suffix}.png"));
+            if set == "mesh-stack" && !asset("16").exists() {
+                continue;
+            }
+            let mut sizes = RENDERED_PIXELS.to_vec();
+            if slug.starts_with("item-list-") || asset("14").exists() {
+                sizes.extend(LIST_PIXELS);
+                sizes.sort_unstable();
+            }
+            for px in sizes {
+                let retina = if px == 32 {
+                    format!("Some(include_bytes!({:?}))", asset("16@2x"))
+                } else {
+                    "None".into()
+                };
                 out.push_str(&format!(
-                    "    ({set:?}, {slug:?}, {px}, include_bytes!({:?})),\n",
-                    format!("{root}/assets/rendered-icons/{set}/{slug}-{px}.png")
+                    "    Picture {{ key: ({set:?}, {slug:?}, {px}), png: include_bytes!({:?}), retina: {retina} }},\n",
+                    asset(&px.to_string())
                 ));
             }
         }

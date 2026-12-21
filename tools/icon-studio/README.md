@@ -20,6 +20,20 @@ rendered through it) and `src/main.rs` (the `operandi-icon-studio` command:
 the Cycles renders, outline and contact sheet). The app ships only the
 finished PNGs.
 
+## Gold & Ice
+
+The app ships the reviewed Gold & Ice PNGs for 740 registered icons.
+Both outline folders carry the same inset ink. Keep `-16@2x.png` and
+`-32.png` separate even though both are 32 pixels wide. Controls with
+compact list artwork use paired `-14.png` and `-28.png` files. The
+`mesh-stack` folder holds complete violet alternatives for operations
+that also have a direct editing icon. The icon pack lookup comes first.
+
+The original modeling scenes and older recipes below predate this pass.
+Rendering every old scene will replace approved artwork. Render individual
+changes into a fresh output folder and compare the result at both densities
+before installing it. Use the same naming scheme for new stack alternatives.
+
 ## Satin silver
 
 Use `satin-silver.opscene` as the starting scene for matching artwork.

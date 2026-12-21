@@ -58,6 +58,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # A release event checks out the release's tag, whose script can be
+          # old: the 2026-12-21 repost ran the pre-fix copy. Always use main's.
+          ref: main
           sparse-checkout: |
             scripts/discord-updates.py
             scripts/discord-changelog.py

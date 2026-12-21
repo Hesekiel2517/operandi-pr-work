@@ -302,3 +302,43 @@ fn keep_apart_and_a_surface_force_draw() {
     let f = a.editor.scene.item(force).unwrap().physics_force().unwrap();
     assert_eq!(f.surface, None);
 }
+
+/// Display Size draws the particles bigger or smaller, only on screen:
+/// the radius the graphics card gets and the largest ball grow with it,
+/// and its row runs the set command.
+#[test]
+fn display_size_scales_only_the_drawn_balls() {
+    let (mut a, ctx) = app();
+    a.run_command_line("operandi.physics.particles.add position:[0,3,0]");
+    let s = a.editor.scene.active().unwrap().id;
+    a.run_command_line("operandi.physics.simulate frame:12");
+    a.run_command_line("operandi.time.set frame:12");
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let drawn = |a: &Operandi| {
+        let draw = physics_particle_ui::point_draws(&a.editor.scene)
+            .find(|d| d.item == s)
+            .expect("the particles draw");
+        let p = draw
+            .payload
+            .downcast_ref::<crate::particle_gpu::Payload>()
+            .unwrap();
+        (p.radius, p.screen_radius)
+    };
+    let (radius, [lo, hi]) = drawn(&a);
+    a.run_command_line(&format!(
+        "operandi.physics.particles.set item:{s} attr:displaySize value:2.5"
+    ));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let (bigger, [lo2, hi2]) = drawn(&a);
+    assert!((bigger - radius * 2.5).abs() < 1e-12, "{radius} {bigger}");
+    assert_eq!(lo2, lo, "far balls keep their smallest size");
+    assert!((hi2 - hi * 2.5).abs() < 1e-4, "{hi} {hi2}");
+    assert_eq!(
+        physics_ui::control_command(physics_particle_ui::PARTICLES_TAB, "Display Size"),
+        Some("operandi.physics.particles.set")
+    );
+    a.editor.scene.select_item(Some(s));
+    let _ = Context::default().run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| a.physics_particles_tab(ui));
+    });
+}

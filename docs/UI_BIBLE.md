@@ -1218,6 +1218,13 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   UIC-04); the picture takes the button's text colour, so the current
   set is highlighted like a selected label. The ▾ menu lists picture and
   name. These glyphs are the one exception to studio-rendered icons.
+  Update (the maintainer, 2026-12-20, "make room for more buttons"):
+  docked at the top, the mode bar takes two rows. The selection switches
+  through the zone buttons sit on their own top row, centred in the
+  window; the set buttons stay on the row under it, over the toolbox
+  column, and the rest of that row is free for buttons to come. When the
+  top row doesn't fit, it starts at the left and overflows as UIC-323
+  says. Docked at the bottom the bar keeps its single row.
 - **UIC-198** Every way of switching runs one command, `layout.restore`.
   Switching back shows a layout exactly as it was left. [ref]
 - **UIC-199** Changes are remembered automatically. Save Layout, Save

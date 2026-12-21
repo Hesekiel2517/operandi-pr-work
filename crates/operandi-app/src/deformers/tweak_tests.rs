@@ -1089,8 +1089,8 @@ fn click(a: &mut Operandi, ctx: &Context, at: Pos2) -> egui::FullOutput {
     draw(a, ctx, SIZE, vec![])
 }
 
-/// The Symmetry button's Toggle row and a bound shortcut both work with a
-/// tool open, and the tool stays open.
+/// A click on the Symmetry button (it toggles, Jason 2026-12-21) and a
+/// bound shortcut both work with a tool open, and the tool stays open.
 #[test]
 fn symmetry_button_and_shortcut_work_with_a_tool_open() {
     for tool in [Tool::Move, Tool::Rotate, Tool::Tweak, Tool::Bevel] {
@@ -1101,8 +1101,7 @@ fn symmetry_button_and_shortcut_work_with_a_tool_open() {
         let out = draw(&mut a, &ctx, SIZE, vec![]);
         let button = find_text(&out, "Symmetry: Off").expect("Symmetry button");
         let out = click(&mut a, &ctx, button);
-        let toggle = find_text(&out, "Toggle Symmetry").expect("menu open");
-        click(&mut a, &ctx, toggle);
+        assert!(find_text(&out, "Toggle Symmetry").is_none(), "no menu");
         assert_eq!(a.editor.symmetry.axis, Some(0), "{tool:?}: {}", a.status);
         assert_eq!(a.editor.session.live.as_ref().map(|l| l.tool), Some(tool));
 

@@ -28,8 +28,8 @@ pub use painting::{
 mod selections;
 #[allow(unused_imports)]
 pub use selections::{
-    click_select, element_state, multi_active, select_conditional, select_tools, selection,
-    selection_inference, selection_sets, tag_selection, uv_copy_selection,
+    click_select, element_state, instance_select, multi_active, select_conditional, select_tools,
+    selection, selection_inference, selection_sets, tag_selection, uv_copy_selection,
 };
 #[allow(unused_imports)]
 pub(crate) use selections::{
@@ -83,9 +83,9 @@ pub use align_tools::{
 #[allow(unused_imports)]
 pub use curve_tools::{
     contour, curve_boolean, curve_commands, curve_convert, curve_edge_pieces, curve_edit,
-    curve_fit, curve_ops, curves, patch, patch_live, path_tools, pen, pen_interactive, sketch,
-    sketch_extrude, solid_sketch_editor, solid_sketch_store, solid_sketch_symmetry, text,
-    topology_pen,
+    curve_fit, curve_ops, curves, edges_to_curves, patch, patch_live, path_tools, pen,
+    pen_interactive, sketch, sketch_extrude, solid_sketch_editor, solid_sketch_store,
+    solid_sketch_symmetry, text, topology_pen,
 };
 mod commands;
 #[allow(unused_imports)]
@@ -157,7 +157,7 @@ pub use scene_items::{
     polygon_groups, profile, profile_preset, project, project_paths, scene, scene_index,
     scene_time, splat_bake_sequence, splat_item, stamped_items, static_mesh, statistics,
     statistics_edit, transform_stack, transform_stack_commands, usd_origin, vdb_write,
-    vertex_map_order, volume, volume_bricks, volume_sequence,
+    vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};
@@ -295,7 +295,8 @@ pub(crate) use duplication::duplicate_hierarchy;
 #[allow(unused_imports)]
 pub use duplication::{
     duplicate, duplicate_copier, duplicate_items, duplicate_sweep, duplicate_transform,
-    merge_instance, mesh_instance, radial, replica_carry, replicator, transform_duplicate,
+    instance_source, instance_to_mesh, merge_instance, mesh_instance, radial, replica_carry,
+    replicator, transform_duplicate,
 };
 pub use editor_color::EditorColor;
 pub use polygon_part::*;
@@ -309,6 +310,7 @@ pub use rigging::{
     ik_joint, ik_switch, muscle, muscle_commands, muscle_rig, pose_tool, rig, rig_commands,
     rig_eval, rig_expression, rig_list, rig_schematic, rig_user_set, schematic_layout,
     schematic_pages, skeleton, skin, skin_bind, skin_commands, skin_influence, skin_weights,
+    title_metrics,
 };
 pub mod command_registry;
 pub use absolute_scaling::*;

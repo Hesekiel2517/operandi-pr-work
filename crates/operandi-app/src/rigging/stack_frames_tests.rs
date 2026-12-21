@@ -724,6 +724,62 @@ fn ng465_a_node_moved_past_the_frames_left_grows_the_frame_that_way() {
 }
 
 #[test]
+fn ng465_dragging_a_node_left_and_up_grows_the_frame_that_way_live() {
+    // Sylvain's QA, 2026-12-21: the frame acts like a group's, its edges
+    // following the node in every direction while the others stay put,
+    // during the drag and after the drop.
+    let (mut rig, id) = rig();
+    unfold(&mut rig, id);
+    let grab = text(&mut rig, "Base Mesh");
+    click(&mut rig, grab);
+    let before = rig.s.a.schematic.frames[0].clone();
+    let rect_of = |f: &super::stack_frames::Frame, k: &str| {
+        f.inner.iter().find(|(key, _)| key == k).unwrap().1
+    };
+    let result = rect_of(&before, "result");
+    let step = vec2(-30., -20.);
+    rig.frame(vec![Event::PointerMoved(grab)]);
+    rig.frame(vec![button(grab, LEFT, true, Modifiers::NONE)]);
+    for i in 1..=4 {
+        rig.frame(vec![Event::PointerMoved(grab + step * i as f32)]);
+    }
+    let during = rig.s.a.schematic.frames[0].clone();
+    let close = |a: Pos2, b: Pos2| (a - b).length() < 0.6;
+    assert!(
+        close(rect_of(&during, "result").min, result.min),
+        "result slid"
+    );
+    assert!(
+        during.rect.left() < before.rect.left() - 60.,
+        "{:?}",
+        during.rect
+    );
+    assert!(
+        during.rect.top() < before.rect.top() - 40.,
+        "{:?}",
+        during.rect
+    );
+    let end = grab + step * 4.;
+    rig.frame(vec![button(end, LEFT, false, Modifiers::NONE)]);
+    rig.frame(vec![]);
+    rig.frame(vec![]);
+    let after = rig.s.a.schematic.frames[0].clone();
+    assert!(
+        close(rect_of(&after, "result").min, result.min),
+        "result moved on drop"
+    );
+    // The frame's corner went as far as the node did (the base node is
+    // its content's top-left), its far corner stayed.
+    assert!(
+        close(after.rect.min, before.rect.min + step * 4.),
+        "{:?}",
+        after.rect
+    );
+    assert!(close(after.rect.max, before.rect.max), "{:?}", after.rect);
+    assert!(rig.s.a.schematic.frame_held.is_none());
+}
+
+#[test]
 fn ng465_the_go_in_mark_in_the_frames_title_chip_opens_the_stack() {
     let (mut rig, id) = rig();
     unfold(&mut rig, id);
@@ -754,7 +810,35 @@ fn ng465_compact_stack_nodes_are_wide_enough_for_their_names() {
     };
     for n in &g.nodes {
         let [w, _] = super::stack_frame_flow::inner_size(n, flow);
-        let need = n.label.chars().count() as f32 * 7. + 52.;
-        assert!(w >= need.min(200.), "{} is {w} wide", n.label);
+        // Its icon and whole name, with the card's padding (NG-75a).
+        let need = operandi_core::title_metrics::title_width(&n.label)
+            + 2. * operandi_core::schematic_layout::COMPACT_TITLE_PAD
+            + operandi_core::schematic_layout::COMPACT_ICON_ROOM;
+        assert!(w >= need, "{} is {w} wide", n.label);
     }
+}
+
+/// Node graph 4.12 (NG-287a): in a frame on the rig, clicking a step while
+/// another item is selected makes the frame's mesh the active item, so
+/// Properties shows the step.
+#[test]
+fn ng287a_a_step_in_a_frame_selects_its_mesh_and_shows_the_step() {
+    let (mut rig, id) = rig();
+    unfold(&mut rig, id);
+    let other = rig.s.ids[1];
+    rig.s.a.execute(&format!("select.item {other}"));
+    rig.frame(vec![]);
+    let g = stack_level::build(&rig.s.a.editor, id).unwrap();
+    let step = g.nodes.iter().find(|n| n.role == "step").unwrap();
+    let op: u64 = step.key[3..].parse().unwrap();
+    let at = text(&mut rig, &step.label);
+    let lines = click(&mut rig, at);
+    assert_eq!(
+        lines.last(),
+        Some(&format!("select.item item:op:{id}:{op}")),
+        "{lines:?}"
+    );
+    assert_eq!(rig.s.a.editor.scene.active().map(|i| i.id), Some(id));
+    let (mesh, picked) = rig.s.a.selected_mesh_op().expect("Properties shows a step");
+    assert_eq!((mesh.id, picked), (id, op));
 }

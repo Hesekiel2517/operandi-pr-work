@@ -347,6 +347,7 @@ impl Operandi {
             accepts: &accepts,
             tool: None,
             outside_wire: None,
+            pinned: None,
         };
         let state = &mut self.schematic.preset;
         let only = std::mem::take(&mut state.fit_selected)

@@ -20,7 +20,7 @@
 //! here is Operandi's own and *provisional* (PHYS-Q21 in
 //! docs/SPECIFICATION_QUESTIONS.md).
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glam::DVec3;
@@ -607,6 +607,23 @@ impl std::fmt::Debug for SmokeFiles {
 
 /// The scene with every simulated domain's volume reading its current
 /// frame's file; `None` when nothing is simulated (`meshops/evaluate.rs`).
+/// A domain's volume as it shows simulated frame `file`: read from that
+/// file, as it was written.
+pub fn shown_volume(volume: &crate::volume::Volume, file: &Path) -> crate::volume::Volume {
+    let mut v = volume.clone();
+    v.file = file.to_string_lossy().into_owned();
+    v.sequence = false;
+    // Warm smoke also has temperature. Only burning fuel emits by
+    // default, unless the artist picks a different grid.
+    if v.temperature_grid.is_empty() {
+        v.temperature_grid = "flame".into();
+    }
+    v.center = false;
+    v.unit_scale = 1.0;
+    v.axis_order = crate::volume::AxisOrder::Xyz;
+    v
+}
+
 pub fn with_smoke(scene: &Scene) -> Option<Scene> {
     if scene.smoke_files.is_empty() {
         return None;
@@ -633,16 +650,7 @@ pub fn with_smoke(scene: &Scene) -> Option<Scene> {
             item.transform.shear = Default::default();
         }
         if let Some(v) = item.volume.as_deref_mut() {
-            v.file = file.to_string_lossy().into_owned();
-            v.sequence = false;
-            // Warm smoke also has temperature. Only burning fuel emits
-            // by default, unless the artist picks a different grid.
-            if v.temperature_grid.is_empty() {
-                v.temperature_grid = "flame".into();
-            }
-            v.center = false;
-            v.unit_scale = 1.0;
-            v.axis_order = crate::volume::AxisOrder::Xyz;
+            *v = shown_volume(v, file);
             let (lo, hi) = domain.local_box();
             v.bounds = Some([lo, hi]);
             changed = true;

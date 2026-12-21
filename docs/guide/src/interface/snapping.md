@@ -36,7 +36,7 @@ Tick the types you want. When several are ticked, the candidate nearest the poin
 ## Tips
 
 - **Inner Range** is how close (in screen pixels) a target must be to snap; **Outer Range** is how close it must be to show the pre-highlight marker.
-- A drag constrained to one arrow stops at the point on that arrow nearest the target.
+- A drag constrained to one arrow stops at the point on that arrow nearest the target. While you drag, the snap aim follows your pointer, not the arrow, so you can point at a target beside the arrow and the handle lines up with it. This works the same for Move's arrows, a primitive's side and arrow handles, falloff axis handles and other one-axis handles.
 
 ## Related
 

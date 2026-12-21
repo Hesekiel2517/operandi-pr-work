@@ -48,6 +48,9 @@ const CONTOUR_W: f32 = 1.5;
 const CONTOUR_OUT: f32 = 3.;
 /// A node's lead mark (▸): its room and text size.
 const NODE_LEAD_W: f32 = 9.;
+/// The room the lead mark takes before the icon, its gap included, in
+/// page units.
+pub(crate) const NODE_LEAD_ROOM: f32 = NODE_LEAD_W + TITLE_GAP;
 const NODE_LEAD_TEXT: f32 = 12.;
 /// A frame's corner (mockup `.frame`: `border-radius: 8px`).
 const FRAME_CORNER: f32 = 8.;
@@ -203,7 +206,7 @@ pub(crate) fn node_lead_rect(header: Rect, zoom: f32) -> Rect {
 /// The room a node's lead mark takes before its icon, in page units.
 fn lead_room(b: &CanvasBox) -> f32 {
     if b.look.lead.is_some() && b.display != Display::Frame {
-        NODE_LEAD_W + TITLE_GAP
+        NODE_LEAD_ROOM
     } else {
         0.
     }

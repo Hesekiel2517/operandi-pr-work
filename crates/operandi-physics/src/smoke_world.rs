@@ -23,6 +23,7 @@
 //! checkpoint, so a resumed run gives exactly the frames of a straight one.
 
 use rapier3d::math::{Pose as RPose, Vector};
+use rapier3d::parry::bounding_volume::BoundingVolume;
 use rapier3d::parry::query::PointQuery;
 use rapier3d::parry::shape::Triangle;
 use rapier3d::prelude::SharedShape;
@@ -333,7 +334,7 @@ impl SmokeWorld {
             velocity: vec![[0.0; 3]; d.cells()],
         };
         if run.desc.collide && !self.colliders.is_empty() {
-            mark_solids(&self.colliders, d, at.before, at.now, at.t, &mut solids);
+            mark_solid_shells(&self.colliders, d, at.before, at.now, at.t, &mut solids);
         }
         let box_ = StepBox {
             run,
@@ -581,6 +582,47 @@ pub(crate) fn mark_solids(
     t: f32,
     out: &mut Solids,
 ) {
+    mark_within(colliders, d, [before, now], t, 0.0, out);
+}
+
+/// [`mark_solids`] for smoke, which also walls off thin and mesh bodies
+/// (#1922): a body thinner than [`THIN`] voxels (a plate, a disc) holds
+/// no voxel centre, and a mesh collider has no inside for parry to test,
+/// so the air passed through both. For those, every voxel whose centre
+/// lies within [`SHELL`] of the surface is solid too. Half a voxel is the
+/// least that leaves no gap between face neighbours, which are what the
+/// air moves through, however the surface is turned. Thicker bodies keep
+/// the voxels inside them only, as before.
+pub(crate) fn mark_solid_shells(
+    colliders: &[SmokeCollider],
+    d: &Dims,
+    before: &FrameState,
+    now: &FrameState,
+    t: f32,
+    out: &mut Solids,
+) {
+    mark_within(colliders, d, [before, now], t, SHELL * d.dx, out);
+}
+
+/// Voxels: a body whose smallest side is under this is walled off by its
+/// surface (`mark_solid_shells`).
+const THIN: f32 = 2.0;
+/// Voxels around a thin or mesh body's surface that turn solid: half a
+/// voxel and a little, so a surface on a voxel face (both neighbours
+/// exactly half a voxel off) still gives a wall.
+const SHELL: f32 = 0.51;
+
+/// The voxels whose centres are inside a body at `t` between the two
+/// states, and for a thin or mesh body those within `shell` of its
+/// surface.
+fn mark_within(
+    colliders: &[SmokeCollider],
+    d: &Dims,
+    [before, now]: [&FrameState; 2],
+    t: f32,
+    shell: f32,
+    out: &mut Solids,
+) {
     out.solid.fill(false);
     out.velocity.fill([0.0; 3]);
     for c in colliders {
@@ -590,7 +632,11 @@ pub(crate) fn mark_solids(
         let a = before.body(c.body).unwrap_or(b);
         let body_pose = blend(a, b, t);
         let pose = body_pose * c.offset;
-        let aabb = c.shape.compute_aabb(&pose);
+        let local = c.shape.compute_local_aabb();
+        let thinnest = local.extents().min_element();
+        let walled = shell > 0.0 && (c.shape.as_trimesh().is_some() || thinnest < THIN * d.dx);
+        let shell = if walled { shell } else { 0.0 };
+        let aabb = c.shape.compute_aabb(&pose).loosened(shell);
         let lo = [aabb.mins.x, aabb.mins.y, aabb.mins.z];
         let hi = [aabb.maxs.x, aabb.maxs.y, aabb.maxs.z];
         let Some(range) = cell_range(d, lo, hi) else {
@@ -600,7 +646,12 @@ pub(crate) fn mark_solids(
         let ang = vector(b.velocity.angular);
         for_cells(d, range, |cell, p| {
             let p = vector(p);
-            if c.shape.contains_point(&pose, p) {
+            let hit = if shell > 0.0 {
+                c.shape.distance_to_point(&pose, p, true) <= shell
+            } else {
+                c.shape.contains_point(&pose, p)
+            };
+            if hit {
                 out.solid[cell] = true;
                 out.velocity[cell] = array(lin + ang.cross(p - body_pose.translation));
             }

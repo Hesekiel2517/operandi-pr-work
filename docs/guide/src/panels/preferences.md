@@ -81,7 +81,9 @@ selection looks in the views:
   material colour stays visible, which helps while you assign materials.
 - **Selection Fill Opacity**: how strongly the tint covers the selection.
   100% (the default) is the full selection colour; lower values mix it
-  with the polygons' own colour. While a polygon is selected, its image or
+  with the polygons' own colour. In the UV view, 100% gives a translucent
+  tint with 40% opacity so the texture and tool handles stay visible.
+  While a polygon is selected in the 3D view, its image or
   pattern shows as its base colour. Greyed with **Wires Only**.
 - **Item Highlight**: how a selected item shows in Item mode.
   **Outline** (the default) draws only the item's outer silhouette in the
@@ -378,6 +380,10 @@ button is grey while no tool remembers anything. To reset only the tool
 you have picked, press **Ctrl+D**.
 
 ## Icon packs
+
+The built-in Gold & Ice icons use the same charcoal edges on light and dark
+panels. Some tools have a violet version for their Mesh Stack operation.
+Operandi chooses the artwork for the size of the control and your display.
 
 An icon pack swaps Operandi's icons for pictures of your own. You can
 replace every icon or just a few. Any icon the pack doesn't include

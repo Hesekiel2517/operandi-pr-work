@@ -10,6 +10,8 @@ pub(crate) mod bind_dialog_ui;
 pub(crate) mod bind_map_dialog_ui;
 pub(crate) mod character_rig_ui;
 #[cfg(test)]
+mod compact_name_tests;
+#[cfg(test)]
 pub(crate) mod graph_edit_history_tests;
 pub(crate) mod influence_dialog_ui;
 pub(crate) mod muscle_live_ui;

@@ -28,11 +28,24 @@ const GLYPH: Vec2 = vec2(14., 11.);
 /// How much of the glyph's window the zone's side takes.
 const SIDE_SHARE: f32 = 0.34;
 
+/// The toggles' width in a row with `spacing` between items.
+pub(crate) fn width(spacing: f32) -> f32 {
+    ORDER.len() as f32 * BUTTON + spacing * (ORDER.len() - 1) as f32
+}
+
 impl Operandi {
     /// The three toggles, drawn right to left so they end at the bar's
     /// right edge; `ui` is a right-to-left layout.
     pub(crate) fn zone_toggles(&mut self, ui: &mut Ui) {
         for zone in ORDER.into_iter().rev() {
+            self.zone_toggle(ui, zone);
+        }
+    }
+
+    /// The three toggles in a left-to-right layout: at the end of the top
+    /// bar's centred row (Jason, 2026-12-20).
+    pub(crate) fn zone_toggles_left_to_right(&mut self, ui: &mut Ui) {
+        for zone in ORDER {
             self.zone_toggle(ui, zone);
         }
     }

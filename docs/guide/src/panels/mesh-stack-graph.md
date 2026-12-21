@@ -118,9 +118,10 @@ label to fold it back into the node, or its go-in mark to open the stack
 in its own tab. Open groups have the same label.
 
 Inside the frame the stack's ports stay on the flow's sides: inputs on
-the upstream edge, outputs on the downstream one. Move a node past the
-frame's left or top edge and the frame grows that way, the other nodes
-staying put; past its right or bottom edge it grows there. Compact nodes
+the upstream edge, outputs on the downstream one. The frame follows a
+node you drag like a group's frame does: drag it past any edge and the
+frame grows that way while you drag, the other nodes staying where they
+are; drag it back in and the frame shrinks again. Compact nodes
 inside are wide enough for their whole name.
 
 Inside the frame the stack runs the page's way: left to right on a page
@@ -222,7 +223,11 @@ nodes:item:<id>` (add `on:true` or `on:false`; without it, it toggles).
 - **Select a wire:** click it; it's drawn in the highlight colour.
 - **Select a step:** click it. Its row is selected in the Mesh Stack
   panel, and the 3D view shows the mesh at that step, as clicking the row
-  does. Click Base Mesh to select its row.
+  does. If its mesh isn't the selected item (a pinned tab showing another
+  mesh's stack, or a stack unfolded on a rig page), the mesh becomes the
+  selected item, so the **Properties** panel shows the step's settings.
+  Click Base Mesh to select its row and see the mesh's own properties.
+  Clicking empty canvas leaves the selection as it is.
 - **Delete:** select a step and press Delete. Deleting a linked mesh's,
   selection's or falloff's node unlinks it from the steps; the item
   itself stays in the scene.

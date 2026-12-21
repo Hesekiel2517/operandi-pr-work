@@ -189,7 +189,7 @@ use view::rotate_ring_tests;
 use view::{
     ac_item_press_tests, ac_local_walls_tests, ac_press_tests, ac_rules_step1_tests,
     ac_rules_step3_tests, active_mesh_pick_tests, camera_view_settle_tests, extend_handles_tests,
-    gizmo_grab_tests, handle_tips_tests, perf_view_tests, placement_snap_tests,
+    gizmo_grab_tests, handle_tips_tests, perf_view_tests, pivot_snap_tests, placement_snap_tests,
     plane_handles_tests, snap_mesh_stack_tests, snap_occluder_tests, snap_service_tests,
     snapping_tests, snaps_panel_tests, viewport_center_tests, zoom_to_surface_tests,
 };
@@ -283,7 +283,7 @@ use slicing::{add_loop_slide_options_tests, path_slice_tools_tests, slice_tools_
 use slicing::{boolean_dialog, cut_dialogs, drill_dialog, path_slice_panel, path_tool_panel};
 mod edges;
 #[allow(unused_imports)]
-use edges::{bridge_panel, edge_panel, vertex_panel};
+use edges::{bridge_panel, edge_panel, edges_to_curves_ui, vertex_panel};
 #[cfg(test)]
 #[allow(unused_imports)]
 use edges::{edge_loop_delete_tests, edge_tab_tests, vertex_panel_tests};
@@ -616,6 +616,17 @@ operandi_state! {
     /// real app; off in the test app, so older tests see tools start at
     /// once (click_start_tests.rs turns it on).
     click_to_start: bool,
+    /// `operandi.physics.simulate` from a typed line, a menu or the MCP
+    /// bridge starts Simulate on its worker thread, so the window stays
+    /// usable and the run can be cancelled (physics_ui.rs). On in the real
+    /// app; off in the test app, whose tests read the frames right after.
+    simulate_in_background: bool = !cfg!(test),
+    /// A Simulate asked for by a line (`simulate_in_background`), started
+    /// at the next redraw, and how the last one ended (physics_ui.rs).
+    physics_ask: physics_ui::SimulateAsk,
+    /// Keeps macOS from napping the app while a Simulate runs
+    /// (physics_awake.rs).
+    physics_awake: crate::items::physics_awake::Awake,
     /// Window > MCP Bridge (mcp.rs).
     mcp: mcp::McpState,
     /// File > Render Viewport (Cycles) (render_ui.rs).
@@ -692,6 +703,8 @@ operandi_state! {
     pointer_held: bool,
     /// MN-02: a tool key held down, and whether it has been used yet.
     key_hold: Option<key_toggles::KeyHold>,
+    /// The Drop key held down after it suspended a tool (drop_hold.rs).
+    drop_hold: Option<input_devices::drop_hold::DropHold>,
     /// Status when this frame began, and whether `run` dispatched an action in
     /// this frame. Together they identify feedback an action (for example a
     /// Commands-row refusal) produced earlier in the same frame, so a numeric
@@ -1115,6 +1128,10 @@ operandi_state! {
     snap_service: snap_service::SnapService,
     /// The pre-highlighted target (SN-08) and whether the handle is on it.
     snap_marker: Option<(glam::DVec3, bool)>,
+    /// The kind of target the last snap search snapped to, if any.
+    snap_target_kind: Option<crate::snap_kinds::Kind>,
+    /// AS-02's hover marker before a click places the centre (#1844).
+    center_hover: viewport::center_hover::CenterHover,
     /// The snap search's hiding surface without what moves, and what it
     /// was built from (`build_snap_session`).
     snap_occluder: Option<crate::snapping::SnapOccluder>,
@@ -1252,6 +1269,9 @@ operandi_state! {
     /// The current selection press landed on something (an item in Item
     /// mode). Only such a press carries items to the Items list (#82).
     select_press_hit: bool,
+    /// Select Through's paint drag dropped this tool; the release (or a
+    /// cancel) turns it back on (select_through.rs).
+    select_through_resume: Option<Tool>,
     /// A Shift press that missed every component (empty_expand.rs), so a
     /// second one there makes Expand Selection.
     last_empty_shift_press: Option<(f64, Pos2)>,
@@ -3196,6 +3216,7 @@ impl Operandi {
     fn keyboard(&mut self, ctx: &Context) {
         // MN-02: a held tool key's release, before anything can return.
         self.key_hold_frame(ctx);
+        self.drop_hold_frame(ctx);
         let held_tab = std::mem::take(&mut self.held_tab);
         // The quick layout switcher owns the keys while it is open (UIC-18).
         if self.switcher_input(ctx, &held_tab) {
@@ -3519,6 +3540,11 @@ impl Operandi {
             let before = self.editor.session.active_task();
             self.execute_from(operandi_core::Source::Key, &c);
             if let Some(&(_, key)) = command_keys.iter().find(|(a, _)| *a == c) {
+                if c == "Drop" {
+                    self.note_drop_hold(key, before);
+                } else {
+                    self.drop_hold_key_used();
+                }
                 self.note_key_hold(key, before);
             }
             ctx.request_repaint();

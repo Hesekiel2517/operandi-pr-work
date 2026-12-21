@@ -613,3 +613,70 @@ fn each_role_has_its_card_stripe_and_steps_their_order_badge() {
     assert_eq!(badge(&node("step"), None), Some(Badge::Dash));
     assert_eq!(badge(&node("base"), None), None);
 }
+
+/// Node graph 4.12 (NG-287a): clicking a step while another item is
+/// selected (a pinned stack tab, or a frame unfolded on the rig) makes its
+/// mesh the active item and picks the step, so Properties shows that step;
+/// Base Mesh shows the mesh; empty canvas leaves the selection alone.
+#[test]
+fn ng287a_clicking_a_step_selects_its_mesh_and_shows_the_step() {
+    let (mut app, id, ops) = stacked(2);
+    app.editor.scene.new_mesh().unwrap();
+    let other = app.editor.scene.items.last().unwrap().id;
+    app.editor.scene.select_item(Some(other));
+    let click = |app: &mut crate::Operandi, node: Option<&str>| {
+        event(
+            app,
+            id,
+            CanvasEvent::Clicked(Hits {
+                node: node.map(BoxId::new),
+                ..Hits::default()
+            }),
+        )
+    };
+    click(&mut app, Some(&format!("op:{}", ops[1])));
+    assert_eq!(
+        app.editor.scene.active().map(|i| i.id),
+        Some(id),
+        "{}",
+        app.status
+    );
+    let (mesh, op) = app.selected_mesh_op().expect("Properties shows a step");
+    assert_eq!((mesh.id, op), (id, ops[1]));
+    // Empty canvas: the selection stays as it is.
+    click(&mut app, None);
+    assert_eq!(app.editor.scene.active().map(|i| i.id), Some(id));
+    assert_eq!(app.selected_mesh_op().map(|(_, op)| op), Some(ops[1]));
+    // Base Mesh: the mesh's own properties (no step picked).
+    app.editor.scene.select_item(Some(other));
+    click(&mut app, Some("base"));
+    assert_eq!(app.editor.scene.active().map(|i| i.id), Some(id));
+    assert_eq!(
+        app.editor.meshop_row.map(|r| (r.item, r.op)),
+        Some((id, None))
+    );
+    assert!(app.selected_mesh_op().is_none());
+}
+
+/// Node graph 4.12: with the step's mesh already active, a click picks the
+/// step and leaves the rest of the item selection as it was, as picking
+/// its row in the list does.
+#[test]
+fn ng287a_a_step_of_the_active_mesh_keeps_the_item_selection() {
+    let (mut app, id, ops) = stacked(1);
+    app.editor.scene.new_mesh().unwrap();
+    let other = app.editor.scene.items.last().unwrap().id;
+    app.editor.scene.select_item(Some(other));
+    app.run_command_line(&format!("select.item {id} mode:add"));
+    let before = app.editor.scene.selected_items();
+    event(
+        &mut app,
+        id,
+        CanvasEvent::Clicked(Hits {
+            node: Some(BoxId::new(format!("op:{}", ops[0]))),
+            ..Hits::default()
+        }),
+    );
+    assert_eq!(app.editor.scene.selected_items(), before);
+    assert_eq!(app.selected_mesh_op().map(|(_, op)| op), Some(ops[0]));
+}

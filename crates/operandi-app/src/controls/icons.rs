@@ -1663,7 +1663,13 @@ fn rasterize(icon: Icon, pixels: u32) -> Result<ColorImage, String> {
 
 /// Icon, pixels, outline set (rendered icons) and the icon pack's
 /// generation (icon_packs.rs), so choosing a pack redraws every icon.
-type CacheKey = (Icon, u32, Option<crate::rendered_icons::IconSet>, u64);
+type CacheKey = (
+    Icon,
+    u32,
+    Option<crate::rendered_icons::IconSet>,
+    crate::rendered_icons::Variant,
+    u64,
+);
 
 /// Textures by icon, pixel size, outline set and pack, each with the frame
 /// it was last drawn in.
@@ -1724,6 +1730,15 @@ pub fn disclosure_in(ui: &Ui, rect: Rect, openness: f32, tint: Color32) {
     );
 }
 fn paint_tinted(ui: &Ui, rect: Rect, icon: Icon, angle: f32, tint: Color32) {
+    paint_variant(ui, rect, icon, angle, tint, false);
+}
+
+/// UIC-139. Operations may share a command icon but have their own violet artwork.
+pub(crate) fn paint_role(ui: &Ui, rect: Rect, icon: Icon, stack: bool) {
+    paint_variant(ui, rect, icon, 0., Color32::WHITE, stack);
+}
+
+fn paint_variant(ui: &Ui, rect: Rect, icon: Icon, angle: f32, tint: Color32, stack: bool) {
     if !ui.is_rect_visible(rect) {
         return;
     }
@@ -1732,7 +1747,7 @@ fn paint_tinted(ui: &Ui, rect: Rect, icon: Icon, angle: f32, tint: Color32) {
     let pixels = (rect.width().max(rect.height()) * ppp)
         .round()
         .clamp(1., 256.) as u32;
-    let Some(texture) = texture(ui, icon, pixels) else {
+    let Some(texture) = texture_for_role(ui, icon, pixels, stack) else {
         return;
     };
     Image::new(&texture)
@@ -1760,12 +1775,18 @@ pub fn snap_to_pixels(rect: Rect, pixels_per_point: f32) -> Rect {
 
 /// Shared texture source for painted glyphs and native egui icon+label controls.
 fn texture(ui: &Ui, icon: Icon, pixels: u32) -> Option<TextureHandle> {
+    texture_for_role(ui, icon, pixels, false)
+}
+
+fn texture_for_role(ui: &Ui, icon: Icon, pixels: u32, stack: bool) -> Option<TextureHandle> {
+    let variant =
+        crate::rendered_icons::Variant::new(pixels as f32 / ui.ctx().pixels_per_point(), stack);
     // The chosen icon pack's picture first (icon_packs.rs); then rendered
     // icons (rendered_icons.rs) from the outline set; the rest are the
     // generator's SVGs.
     let set = crate::rendered_icons::slug(icon).map(|_| crate::rendered_icons::current_set());
     let pack = crate::icon_packs::generation();
-    let key = (icon, pixels, set, pack);
+    let key = (icon, pixels, set, variant, pack);
     let id = Id::new("svg icon textures");
     let frame = ui.ctx().cumulative_frame_nr();
     let cached = ui
@@ -1775,7 +1796,11 @@ fn texture(ui: &Ui, icon: Icon, pixels: u32) -> Option<TextureHandle> {
         Some(texture) => texture,
         None => {
             let image = match crate::icon_packs::rasterize(icon, pixels)
-                .or_else(|| set.and_then(|set| crate::rendered_icons::rasterize(icon, set, pixels)))
+                .or_else(|| {
+                    set.and_then(|set| {
+                        crate::rendered_icons::rasterize_variant(icon, set, pixels, variant)
+                    })
+                })
                 .unwrap_or_else(|| rasterize(icon, pixels))
             {
                 Ok(image) => image,
@@ -1809,9 +1834,9 @@ pub fn image(ui: &Ui, icon: Icon, size: f32) -> Option<Image<'static>> {
 
 /// `icon`'s texture for `size` points on screen, for code that paints with
 /// a `Painter` (the node canvas's headers, NG-90a).
-pub fn texture_id(ui: &Ui, icon: Icon, size: f32) -> Option<eframe::egui::TextureId> {
+pub fn texture_id(ui: &Ui, icon: Icon, size: f32, stack: bool) -> Option<eframe::egui::TextureId> {
     let pixels = (size * ui.ctx().pixels_per_point()).ceil().clamp(1., 256.) as u32;
-    texture(ui, icon, pixels).map(|t| t.id())
+    texture_for_role(ui, icon, pixels, stack).map(|t| t.id())
 }
 
 /// Mode bar labels only. Other controls keep the platform standard.
