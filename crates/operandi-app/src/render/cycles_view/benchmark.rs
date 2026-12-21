@@ -67,16 +67,21 @@ fn converged(cycles: &CyclesView) -> bool {
             .is_some_and(|picture| [picture.width, picture.height] == SIZE)
 }
 
-/// The shown picture belongs to the newest request handed to Cycles.
-fn newest(cycles: &CyclesView) -> bool {
-    cycles.picture_generation.is_some()
-        && cycles.picture_generation == cycles.sent.last().and_then(|job| job.generation)
+/// The shown picture is of the current camera pose (any size: a slow
+/// navigation picture can outlast the settle delay, after which the view
+/// asks for the whole view instead).
+fn this_pose(cycles: &CyclesView) -> bool {
+    let wanted = cycles.wanted.as_ref().map(|(w, _)| &w.preview.view);
+    cycles
+        .picture_job()
+        .is_some_and(|job| Some(&job.wanted.preview.view) == wanted)
 }
 
 fn set_navigation(app: &mut Operandi, navigation: Navigation) {
     app.render_preferences.cycles_viewport.quality.navigation = navigation;
 }
 
+/// One fixed-size navigation pose: the first picture of the new pose.
 fn navigation_frame(app: &mut Operandi, ctx: &egui::Context, divider: u32) -> Duration {
     set_navigation(
         app,
@@ -89,12 +94,7 @@ fn navigation_frame(app: &mut Operandi, ctx: &egui::Context, divider: u32) -> Du
         },
     );
     app.camera.yaw += ORBIT_STEP;
-    wait_for_frame(app, ctx, |cycles| {
-        newest(cycles)
-            && cycles.picture.as_ref().is_some_and(|picture| {
-                [picture.width, picture.height] == SIZE.map(|n| n.div_ceil(divider))
-            })
-    })
+    wait_for_frame(app, ctx, this_pose)
 }
 
 /// One Auto orbit pose: wait for the first picture of this pose (Cycles'
@@ -107,7 +107,7 @@ fn auto_frame(app: &mut Operandi, ctx: &egui::Context) -> Duration {
     let before = key(app);
     app.camera.yaw += ORBIT_STEP;
     wait_for_frame(app, ctx, |cycles| {
-        newest(cycles)
+        this_pose(cycles)
             && cycles
                 .picture
                 .as_ref()
@@ -179,6 +179,20 @@ fn cycles_view_navigation_timings() {
             app.camera.pitch = 0.55;
             app.camera.distance = 5.;
             app.render_preferences.cycles_viewport.quality = quality;
+            // BENCH_DENOISE=0 times the view without denoising.
+            if std::env::var("BENCH_DENOISE").is_ok_and(|v| v == "0") {
+                app.render_preferences.cycles_viewport.quality.denoise = false;
+            }
+            // BENCH_START=n times another Denoise Start Sample.
+            if let Some(start) = std::env::var("BENCH_START")
+                .ok()
+                .and_then(|v| v.parse().ok())
+            {
+                app.render_preferences
+                    .cycles_viewport
+                    .quality
+                    .denoise_start_sample = start;
+            }
             set_device_choice(device);
             app.storm_views.cycles = Some(CyclesView::new(app.active_view));
             let label = format!("[{device_name}] {} tris, {quality_name}", 2 * n * n);
@@ -192,7 +206,11 @@ fn cycles_view_navigation_timings() {
                     navigation_frame(&mut app, &ctx, divider);
                 }
                 let fps = f64::from(ORBIT_FRAMES) / start.elapsed().as_secs_f64();
-                println!("{label}: 1/{divider}: first {first:?}, orbit {fps:.1} FPS");
+                let cycles = app.storm_views.cycles.as_ref().unwrap();
+                let shown = cycles.picture.as_ref().map_or(0, |p| p.pixel_size);
+                println!(
+                    "{label}: 1/{divider}: first {first:?}, orbit {fps:.1} FPS (last picture 1/{shown})"
+                );
             }
             wait_for_frame(&mut app, &ctx, converged);
 
