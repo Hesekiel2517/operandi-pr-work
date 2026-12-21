@@ -272,3 +272,85 @@ fn edited_frames_round_trip_through_native_and_lxo_files() {
         assert!(actual.abs_diff_eq(e.scene.item_frame(id, mode).unwrap(), 1e-6));
     }
 }
+
+#[test]
+fn duplicate_and_instance_keep_imported_item_frames() {
+    use operandi_core::transform_duplicate::TransformDuplicate;
+    use operandi_core::{interchange, lxo};
+
+    let (mut e, id) = mesh();
+    let item = e.scene.item_mut(id).unwrap();
+    item.mesh = Mesh::box_mesh(DVec3::X, DVec3::splat(2.), 0)
+        .unwrap()
+        .into();
+    item.transform.rotation.y = 0.5;
+    line(&mut e, "Pivot");
+    preview(&mut e, Tool::Move, DVec3::X * 0.75);
+    e.dispatch(Command::Drop).unwrap();
+
+    let path = std::env::temp_dir().join(format!(
+        "operandi-copy-imported-frames-{}.lxo",
+        std::process::id()
+    ));
+    interchange::export(&path, &e.scene, interchange::ExportFormat::Lxo).unwrap();
+    let loaded = lxo::load(&path, &mut lxo::Control::new(&mut |_| true))
+        .unwrap()
+        .strict()
+        .unwrap();
+    std::fs::remove_file(path).unwrap();
+
+    e.scene = loaded.scene;
+    let source = e.scene.active().unwrap().id;
+    e.dispatch(Command::Mode(Mode::Item)).unwrap();
+    let center = e.scene.item_frame(source, Mode::Center).unwrap();
+    let pivot = e.scene.item_frame(source, Mode::Pivot).unwrap();
+    assert!(!center.abs_diff_eq(pivot, 1e-6));
+    let points = world_points(&e.scene, source);
+    let original = e.scene.clone();
+    for command in [
+        Command::DuplicateItem,
+        Command::InstanceItems,
+        Command::DuplicateHierarchy,
+        Command::DuplicateForDrag(TransformDuplicate::Duplicate),
+        Command::DuplicateForDrag(TransformDuplicate::Instance),
+    ] {
+        let mut e = Editor {
+            scene: original.clone(),
+            ..Default::default()
+        };
+        e.dispatch(command).unwrap();
+        let copy = e.scene.active().unwrap().id;
+        assert_ne!(copy, source);
+        assert!(
+            e.scene
+                .item_frame(copy, Mode::Center)
+                .unwrap()
+                .abs_diff_eq(center, 1e-9)
+        );
+        assert!(
+            e.scene
+                .item_frame(copy, Mode::Pivot)
+                .unwrap()
+                .abs_diff_eq(pivot, 1e-9)
+        );
+        for (a, b) in points.iter().zip(world_points(&e.scene, copy)) {
+            close(*a, b);
+        }
+        e.dispatch(Command::Undo).unwrap();
+        assert!(e.scene.item(copy).is_none());
+        assert!(!e.scene.animation.rig.pivots.contains_key(&copy));
+        e.dispatch(Command::Redo).unwrap();
+        assert!(
+            e.scene
+                .item_frame(copy, Mode::Center)
+                .unwrap()
+                .abs_diff_eq(center, 1e-9)
+        );
+        assert!(
+            e.scene
+                .item_frame(copy, Mode::Pivot)
+                .unwrap()
+                .abs_diff_eq(pivot, 1e-9)
+        );
+    }
+}
