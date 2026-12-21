@@ -41,6 +41,10 @@ Hide the source if you only want to see the surface. The source keeps simulating
 - A hidden surface (its eye off, or hidden in the 3D views) isn't built for the viewport at all. Renders and exports still build it.
 - If playback still skips frames on a heavy surface, turn off **Play Real Time** in the timeline's options: then every frame is shown, only more slowly.
 
+## Animate and wire the settings
+
+**Enable**, **Radius**, **Voxel Size**, **Reach**, **Smoothing** and **Use Particle Size** are channels (`surfaceRadius`, `surfaceReach`…): key them, set them with `item.channel`, or map them on the surface's node in the **Schematic**. The surface is built for each frame you see, so a keyed Radius grows or shrinks it as the animation plays.
+
 ## Scripts
 
 `operandi.physics.surface.add` (on the selected source), `operandi.physics.surface.set attr:<setting> value:<v>` (enable, source, radius, voxelSize, reach, smoothing, useSizes, material) and `operandi.physics.surface.freeze`. `operandi.physics.query` lists the surfaces under `particleSurfaces`.

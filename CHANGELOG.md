@@ -5,6 +5,12 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Every other physics item's settings are channels too: Particles,
+  constraints, cloth, sand/snow/liquid Material Bodies, Smoke Domains and
+  Sources and Particle Surfaces. Key them, set them with `item.channel`,
+  or wire them on the item's Schematic node (cloth stiffness, motor speed,
+  friction angle, buoyancy, fuel…). Properties rows show key lights for
+  them. A keyed Particle Surface radius changes from frame to frame.
 - Liquid pushes the Dynamic bodies it touches (Push Bodies, on for new
   liquids): wood floats as deep as its density says, a stone sinks
   slower than it falls, a wave carries a box along and what lies on the

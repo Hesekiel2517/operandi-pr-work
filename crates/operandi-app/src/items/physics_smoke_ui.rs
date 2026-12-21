@@ -7,6 +7,7 @@
 //! Every edit goes through `Command::Physics(PhysicsCommand::Smoke)`, the
 //! same operations `operandi.physics.smoke.*` run (UIC-225). Labels and
 //! defaults are provisional (PHYS-Q21).
+use crate::physics_force_ui::RowLights;
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
@@ -38,11 +39,14 @@ impl Operandi {
             )
             .collect();
         let mut next = old.clone();
+        // UIC-112: each row that is a channel shows its key light
+        // (physics/*_channels.rs).
+        let light = |names: &[&str], changed: bool| self.physics_row_light(names, changed);
         crate::form::rows::section(ui, "Domain", false, |ui| {
-            domain_rows(ui, item.id, &mut next, &solvers);
+            domain_rows(ui, item.id, &mut next, &solvers, &light);
         });
-        crate::form::rows::section(ui, "Air", false, |ui| air_rows(ui, &mut next));
-        crate::form::rows::section(ui, "Fire", false, |ui| fire_rows(ui, &mut next));
+        crate::form::rows::section(ui, "Air", false, |ui| air_rows(ui, &mut next, &light));
+        crate::form::rows::section(ui, "Fire", false, |ui| fire_rows(ui, &mut next, &light));
         let [x, y, z] = next.dims();
         ui.weak(format!("{x} × {y} × {z} voxels"));
         if crate::option_row::button(ui, "Export VDB Sequence…")
@@ -112,12 +116,15 @@ impl Operandi {
             None => item.is_mesh(),
         };
         let mut next = old.clone();
+        // UIC-112: each row that is a channel shows its key light
+        // (physics/*_channels.rs).
+        let light = |names: &[&str], changed: bool| self.physics_row_light(names, changed);
         crate::form::rows::section(ui, "Source", false, |ui| {
-            source_rows(ui, item.id, shell, &mut next, &domains);
+            source_rows(ui, item.id, shell, &mut next, &domains, &light);
         });
         let mut typing = None;
         crate::form::rows::section(ui, "Emit From", false, |ui| {
-            typing = emit_from_rows(ui, item.id, &mut next, &emitters);
+            typing = emit_from_rows(ui, item.id, &mut next, &emitters, &light);
         });
         if let Some(field) = typing {
             self.text_editors.insert(field);
@@ -199,7 +206,15 @@ fn distance(ui: &mut Ui, label: &str, value: &mut f64, range: (f64, f64), tip: &
 
 /// Enable, Solver, Voxel Size, Size, Grow, Substeps, Max Substeps, CFL
 /// Number.
-fn domain_rows(ui: &mut Ui, id: u64, next: &mut SmokeDomain, solvers: &[(Option<u64>, String)]) {
+fn domain_rows(
+    ui: &mut Ui,
+    id: u64,
+    next: &mut SmokeDomain,
+    solvers: &[(Option<u64>, String)],
+    light: RowLights,
+) {
+    let new = SmokeDomain::default();
+    light(&["smokeEnable"], next.enabled != new.enabled);
     crate::option_row::check(ui, "Enable", &mut next.enabled)
         .on_hover_text("Off leaves the domain empty without simulating it");
     let choices: Vec<(Option<u64>, &str)> = solvers.iter().map(|(i, n)| (*i, n.as_str())).collect();
@@ -212,12 +227,17 @@ fn domain_rows(ui: &mut Ui, id: u64, next: &mut SmokeDomain, solvers: &[(Option<
     )
     .response
     .on_hover_text("The Dynamics Solver that simulates this smoke");
+    light(&["smokeVoxelSize"], next.voxel_size != new.voxel_size);
     distance(
         ui,
         "Voxel Size",
         &mut next.voxel_size,
         (0.001, 10.0),
         "Smaller is finer and much slower: half the size is eight times the voxels",
+    );
+    light(
+        &["smokeSizeX", "smokeSizeY", "smokeSizeZ"],
+        next.size != new.size,
     );
     crate::option_row::vector(
         ui,
@@ -233,9 +253,11 @@ fn domain_rows(ui: &mut Ui, id: u64, next: &mut SmokeDomain, solvers: &[(Option<
             );
         },
     );
+    light(&["smokeGrow"], next.grow != new.grow);
     crate::option_row::check(ui, "Grow", &mut next.grow).on_hover_text(
         "The box grows with the smoke past its open sides; off, smoke that leaves the box is gone",
     );
+    light(&["smokeSubsteps"], next.substeps != new.substeps);
     let mut steps = f64::from(next.substeps);
     number(
         ui,
@@ -249,6 +271,7 @@ fn domain_rows(ui: &mut Ui, id: u64, next: &mut SmokeDomain, solvers: &[(Option<
     next.substeps = steps.round() as u32;
     // The fewest steps are never more than the most (as `DomainEdit` has it).
     next.max_substeps = next.max_substeps.max(next.substeps);
+    light(&["smokeMaxSubsteps"], next.max_substeps != new.max_substeps);
     let mut most = f64::from(next.max_substeps);
     number(
         ui,
@@ -261,6 +284,7 @@ fn domain_rows(ui: &mut Ui, id: u64, next: &mut SmokeDomain, solvers: &[(Option<
     );
     next.max_substeps = most.round() as u32;
     next.substeps = next.substeps.min(next.max_substeps);
+    light(&["smokeCfl"], next.cfl != new.cfl);
     number(
         ui,
         "CFL Number",
@@ -274,7 +298,9 @@ fn domain_rows(ui: &mut Ui, id: u64, next: &mut SmokeDomain, solvers: &[(Option<
 }
 
 /// Buoyancy, Weight, Fade, Cooling, Swirl, Collide, Closed Floor.
-fn air_rows(ui: &mut Ui, next: &mut SmokeDomain) {
+fn air_rows(ui: &mut Ui, next: &mut SmokeDomain, light: RowLights) {
+    let new = SmokeDomain::default();
+    light(&["smokeBuoyancy"], next.buoyancy != new.buoyancy);
     number(
         ui,
         "Buoyancy",
@@ -284,6 +310,7 @@ fn air_rows(ui: &mut Ui, next: &mut SmokeDomain) {
         "",
         "How fast hot air rises (m/s² per kelvin)",
     );
+    light(&["smokeWeight"], next.weight != new.weight);
     number(
         ui,
         "Weight",
@@ -293,6 +320,7 @@ fn air_rows(ui: &mut Ui, next: &mut SmokeDomain) {
         "",
         "How much thick smoke sinks",
     );
+    light(&["smokeFade"], next.fade != new.fade);
     number(
         ui,
         "Fade",
@@ -302,6 +330,7 @@ fn air_rows(ui: &mut Ui, next: &mut SmokeDomain) {
         " /s",
         "Share of the smoke lost per second",
     );
+    light(&["smokeCooling"], next.cooling != new.cooling);
     number(
         ui,
         "Cooling",
@@ -311,6 +340,7 @@ fn air_rows(ui: &mut Ui, next: &mut SmokeDomain) {
         " /s",
         "Share of the heat lost per second",
     );
+    light(&["smokeSwirl"], next.swirl != new.swirl);
     number(
         ui,
         "Swirl",
@@ -320,14 +350,18 @@ fn air_rows(ui: &mut Ui, next: &mut SmokeDomain) {
         "",
         "How much small curls are kept",
     );
+    light(&["smokeCollide"], next.collide != new.collide);
     crate::option_row::check(ui, "Collide", &mut next.collide)
         .on_hover_text("Rigid bodies block the smoke");
+    light(&["smokeClosedFloor"], next.closed_floor != new.closed_floor);
     crate::option_row::check(ui, "Closed Floor", &mut next.closed_floor)
         .on_hover_text("The floor is a wall the smoke spreads along; the other sides are open");
 }
 
 /// Ignition, Burn Rate, Flame Heat, Flame Smoke.
-fn fire_rows(ui: &mut Ui, next: &mut SmokeDomain) {
+fn fire_rows(ui: &mut Ui, next: &mut SmokeDomain, light: RowLights) {
+    let new = SmokeDomain::default();
+    light(&["smokeIgnition"], next.ignition != new.ignition);
     number(
         ui,
         "Ignition",
@@ -337,6 +371,7 @@ fn fire_rows(ui: &mut Ui, next: &mut SmokeDomain) {
         " K",
         "Fuel this much hotter than the air catches fire",
     );
+    light(&["smokeBurnRate"], next.burn_rate != new.burn_rate);
     number(
         ui,
         "Burn Rate",
@@ -346,6 +381,7 @@ fn fire_rows(ui: &mut Ui, next: &mut SmokeDomain) {
         " /s",
         "Fuel burned per second",
     );
+    light(&["smokeFlameHeat"], next.flame_heat != new.flame_heat);
     number(
         ui,
         "Flame Heat",
@@ -355,6 +391,7 @@ fn fire_rows(ui: &mut Ui, next: &mut SmokeDomain) {
         " K",
         "Heat from each unit of fuel burned",
     );
+    light(&["smokeFlameSmoke"], next.flame_smoke != new.flame_smoke);
     number(
         ui,
         "Flame Smoke",
@@ -375,7 +412,9 @@ fn emit_from_rows(
     id: u64,
     next: &mut SmokeSource,
     items: &[(Option<u64>, String)],
+    light: RowLights,
 ) -> Option<egui::Id> {
+    let new = SmokeSource::default();
     let choices: Vec<(Option<u64>, &str)> = items.iter().map(|(i, n)| (*i, n.as_str())).collect();
     crate::option_row::choice(
         ui,
@@ -394,6 +433,7 @@ fn emit_from_rows(
     );
     let mut field = None;
     ui.gated_ui(why, |ui| {
+        light(&["smokeSourceInherit"], next.inherit != new.inherit);
         number(
             ui,
             "Inherit Motion",
@@ -452,7 +492,10 @@ fn source_rows(
     shell: bool,
     next: &mut SmokeSource,
     domains: &[(Option<u64>, String)],
+    light: RowLights,
 ) {
+    let new = SmokeSource::default();
+    light(&["smokeSourceEnable"], next.enabled != new.enabled);
     crate::option_row::check(ui, "Enable", &mut next.enabled);
     let choices: Vec<(Option<u64>, &str)> = domains.iter().map(|(i, n)| (*i, n.as_str())).collect();
     crate::option_row::choice(
@@ -464,6 +507,7 @@ fn source_rows(
     )
     .response
     .on_hover_text("The Smoke Domain it fills");
+    light(&["smokeSourceDensity"], next.density != new.density);
     number(
         ui,
         "Density",
@@ -472,6 +516,10 @@ fn source_rows(
         (0.0, 1.0e4),
         " /s",
         "Smoke added per second",
+    );
+    light(
+        &["smokeSourceTemperature"],
+        next.temperature != new.temperature,
     );
     number(
         ui,
@@ -482,6 +530,7 @@ fn source_rows(
         " K",
         "How much hotter than the air it makes it",
     );
+    light(&["smokeSourceFuel"], next.fuel != new.fuel);
     number(
         ui,
         "Fuel",
@@ -490,6 +539,14 @@ fn source_rows(
         (0.0, 1.0e4),
         " /s",
         "Fuel added per second; it burns once hot enough",
+    );
+    light(
+        &[
+            "smokeSourceVelocityX",
+            "smokeSourceVelocityY",
+            "smokeSourceVelocityZ",
+        ],
+        next.velocity != new.velocity,
     );
     crate::option_row::vector(
         ui,
@@ -506,6 +563,7 @@ fn source_rows(
         },
     );
     if shell {
+        light(&["smokeSourceThickness"], next.thickness != new.thickness);
         distance(
             ui,
             "Thickness",
@@ -514,6 +572,7 @@ fn source_rows(
             "How thick the shell around the mesh's or cloth's surface is",
         );
     } else {
+        light(&["smokeSourceRadius"], next.radius != new.radius);
         distance(
             ui,
             "Radius",

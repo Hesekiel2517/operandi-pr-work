@@ -16,8 +16,10 @@ pub mod physics_channels;
 pub mod physics_cloth;
 #[cfg(feature = "physics")]
 pub mod physics_cloth_adapter;
+pub mod physics_cloth_channels;
 pub mod physics_cloth_commands;
 pub mod physics_commands;
+pub mod physics_constraint_channels;
 pub mod physics_constraint_commands;
 pub mod physics_constraints;
 pub mod physics_continua;
@@ -25,6 +27,7 @@ pub mod physics_continua;
 pub mod physics_continua_adapter;
 pub mod physics_continua_commands;
 pub mod physics_continua_presets;
+pub mod physics_continuum_channels;
 pub mod physics_emitter_channels;
 #[cfg(feature = "physics")]
 pub(crate) mod physics_event_scan;
@@ -38,6 +41,7 @@ pub mod physics_pace;
 pub mod physics_particle_adapter;
 pub mod physics_particle_commands;
 pub mod physics_particles;
+pub mod physics_particles_channels;
 #[cfg(feature = "physics")]
 pub mod physics_replica_adapter;
 pub mod physics_replicas;
@@ -64,12 +68,14 @@ pub mod physics_simulated_now;
 pub mod physics_smoke;
 #[cfg(feature = "physics")]
 pub mod physics_smoke_adapter;
+pub mod physics_smoke_channels;
 pub mod physics_smoke_commands;
 #[cfg(feature = "physics")]
 pub mod physics_smoke_output;
 pub mod physics_solver_uses;
 pub mod physics_surface;
 pub mod physics_surface_cache;
+pub mod physics_surface_channels;
 pub mod physics_surface_commands;
 pub mod physics_surface_mesh;
 pub(crate) mod physics_surface_nets;
