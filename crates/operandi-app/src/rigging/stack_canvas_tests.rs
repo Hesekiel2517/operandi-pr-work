@@ -673,7 +673,7 @@ fn ng287a_a_step_of_the_active_mesh_keeps_the_item_selection() {
         &mut app,
         id,
         CanvasEvent::Clicked(Hits {
-            node: Some(BoxId::new(&format!("op:{}", ops[0]))),
+            node: Some(BoxId::new(format!("op:{}", ops[0]))),
             ..Hits::default()
         }),
     );
