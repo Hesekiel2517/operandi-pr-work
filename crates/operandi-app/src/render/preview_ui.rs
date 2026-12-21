@@ -1786,7 +1786,10 @@ impl Operandi {
         }
         let preview = ui
             .add(
+                // UIC-01 / UIC-23: lit while the Preview window is open
+                // (Jason, 2026-12-21). A click still opens or raises it.
                 crate::icons::mode_bar_button(ui, crate::icons::Icon::RenderPreview, "Preview")
+                    .selected(self.preview.open)
                     .wrap_mode(egui::TextWrapMode::Extend),
             )
             .on_hover_text(format!("Preview{}", self.shortcut_hint("Preview")));
