@@ -960,7 +960,10 @@ impl crate::Operandi {
         };
         let selection = &scene.selection;
         let selected = selection.item == Some(item) || selection.also.contains(&item);
+        // #1905 PS-04: a pivot being moved snaps to selected and unselected
+        // meshes alike, whatever Layers says.
         let by_layer = match self.snapping.layers {
+            _ if selection.mode == operandi_core::Mode::Pivot => false,
             Layers::Both => false,
             Layers::Active => !selected,
             Layers::Background => selected,
@@ -1071,16 +1074,26 @@ impl crate::Operandi {
         let (base, scene) = (&live.base, &self.editor.scene);
         let active = base.selection.item;
         let item_mode = base.selection.mode.is_item_selection();
+        // #1905 PS-01..03: moving a pivot moves nothing in the world, so the
+        // item's own points, edges and polygons are targets; its own pivot
+        // (an item target) is what moves, so those stay out. A centre move
+        // counter-moves the mesh and still leaves the item out (PS-06).
+        let pivot_mode = base.selection.mode == operandi_core::Mode::Pivot;
         let mut moved_items = std::collections::BTreeSet::new();
         for item in &base.items {
             let same = match (base.world_matrix(item.id), scene.world_matrix(item.id)) {
                 (Ok(a), Ok(b)) => a == b,
                 _ => false,
             };
-            if !same || (item_mode && Some(item.id) == active) {
+            if !same || (item_mode && !pivot_mode && Some(item.id) == active) {
                 moved_items.insert(item.id);
             }
         }
+        let selected: std::collections::BTreeSet<u64> = if pivot_mode {
+            base.selected_items().into_iter().collect()
+        } else {
+            Default::default()
+        };
         let now = scene.active().filter(|i| Some(i.id) == active);
         let moved = &self.snap_session.moved;
         let (world, occluder) = self.snap_session.targets.as_ref()?;
@@ -1103,6 +1116,9 @@ impl crate::Operandi {
             };
             if moved_items.contains(&item) || self.geometry_skip(base, world, owner) {
                 return true;
+            }
+            if pivot_mode {
+                return matches!(owner, Owner::Item(_)) && selected.contains(&item);
             }
             if Some(item) != active {
                 return false;
@@ -1514,6 +1530,11 @@ fn occluding_scene(
     moved: &std::collections::BTreeSet<u32>,
 ) -> operandi_core::Scene {
     let mut occluding = base.clone();
+    // #1905: a pivot move leaves every mesh in place, so all of them hide
+    // what's behind them (PS-01: the own corner nearest the viewer wins).
+    if base.selection.mode == operandi_core::Mode::Pivot {
+        return occluding;
+    }
     if base.selection.mode.is_item_selection() {
         let mut gone: std::collections::BTreeSet<u64> = base.selected_items().into_iter().collect();
         loop {
