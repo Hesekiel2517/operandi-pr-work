@@ -636,11 +636,11 @@ fn a_big_mesh_out_of_view_is_not_drawn_and_the_picture_is_the_same() {
     let draw = |reference: bool| {
         crate::gpu_scene::set_reference_drawing(reference);
         let made = app(3).map(|(mut a, ctx, _, made)| {
-            // Two instances far off to the sides. The third, 1.4 to the
-            // right of the source, is just past the view's right edge too:
-            // the 3D view is taller than wide here (460 x 528 since the
-            // top row went, 2026-12-17) and the camera keeps its vertical
-            // field of view, so the horizontal one is narrower.
+            // All three instances far off to the sides. The third used to
+            // stay at 1.4 to the right of the source, just past the view's
+            // right edge; how far the view reaches sideways follows its
+            // shape, which changes with the bars above it (the mode bar's
+            // own row, 2026-12-20), so it is moved well out instead.
             a.editor
                 .scene
                 .item_mut(made[0])
@@ -648,6 +648,13 @@ fn a_big_mesh_out_of_view_is_not_drawn_and_the_picture_is_the_same() {
                 .transform
                 .translation
                 .x = 400.;
+            a.editor
+                .scene
+                .item_mut(made[1])
+                .unwrap()
+                .transform
+                .translation
+                .x = 350.;
             a.editor
                 .scene
                 .item_mut(made[2])
