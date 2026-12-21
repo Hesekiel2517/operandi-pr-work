@@ -2210,6 +2210,15 @@ fn smart_inset_form(p: &Parameters, f: &mut Form) {
                     |p, v| p.smart_inset.merge_distance = v.max(0.),
                 )
                 .enabled_if(p.smart_inset.merge, "Turn on Merge first"),
+            )
+            .field(
+                check(
+                    "smart_inset_group",
+                    "Group",
+                    |p| p.smart_inset.group,
+                    |p, on| p.smart_inset.group = on,
+                )
+                .tip("Inset selected polygons that share edges as one group instead of one by one"),
             );
         }
         SmartInsetMode::Padding => {

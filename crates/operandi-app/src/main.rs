@@ -195,10 +195,11 @@ use view::{
 };
 #[allow(unused_imports)]
 use view::{
-    action_center_click, camera, cursor_wrap, duplicate_view, handle_ids, handle_tips, haul_view,
-    orbit_selected, orbit_throw, path_slice_view, path_tool_view, picking, selection_normals,
-    slice_view, snap_kinds, snap_service, snapping, snaps_panel, subdivision_view, trackball_offer,
-    view_display, view_display_ui, view_fov, view_nav, viewport_buttons, viewport_properties,
+    action_center_click, camera, cursor_wrap, duplicate_view, fixed_grid_overlay, handle_ids,
+    handle_tips, haul_view, orbit_selected, orbit_throw, path_slice_view, path_tool_view, picking,
+    selection_normals, slice_view, snap_kinds, snap_service, snapping, snaps_panel,
+    subdivision_view, trackball_offer, view_display, view_display_ui, view_fov, view_nav,
+    viewport_buttons, viewport_properties,
 };
 mod menus;
 #[allow(unused_imports)]
@@ -234,8 +235,8 @@ use render::usd_render_tests;
 use render::{
     backdrop_ui, background_ui, bake_dialogs, camera_light_handles, camera_light_ui,
     camera_motion_ui, camera_props_ui, environment_preset_ui, environment_ui, exr_multilayer,
-    light_tier2_ui, light_tier3_ui, lpe_rows, pass_group_tree_ui, post_effects_ui, preview,
-    preview_ui, render_finish, render_item_ui, render_motion, render_passes_ui, render_ui,
+    light_preview, light_tier2_ui, light_tier3_ui, lpe_rows, pass_group_tree_ui, post_effects_ui,
+    preview, preview_ui, render_finish, render_item_ui, render_motion, render_passes_ui, render_ui,
     storm_view,
 };
 #[cfg(test)]
@@ -556,6 +557,9 @@ operandi_state! {
     /// A camera/light Properties number being dragged or typed: item, field
     /// key and shown value (camera_light_ui.rs).
     locator_draft: Option<(u64, &'static str, f64)>,
+    /// The light edit that draft stands for, so the viewport shows the
+    /// light changing during the drag (light_preview.rs).
+    light_preview: Option<light_preview::LightPreview>,
     /// Saved Film Back presets and a "(new preset)" name being typed
     /// (camera_props_ui.rs).
     film_backs: camera_props_ui::FilmBackPresets,
@@ -3999,6 +4003,7 @@ impl eframe::App for Operandi {
         let zoom = ctx.zoom_factor();
         ctx.input(|i| self.main_window.observe_zoomed(i.viewport(), zoom));
         colour_field::begin_frame();
+        colour_field::close_pickers_left_behind();
         // Selection Fill Opacity / Selection Style for every view's drawing.
         theme::set_selection_fill(self.selection_preferences.fill_percent());
         self.sync_tag_shader_selection();

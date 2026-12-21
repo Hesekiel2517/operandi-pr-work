@@ -305,6 +305,39 @@ fn self_intersecting_driver_is_refused() {
 }
 
 #[test]
+fn boolean_cuts_overlapping_or_touching_target_islands() {
+    for (lo, hi, removed) in [
+        (DVec3::splat(0.5), DVec3::splat(2.5), 3.375),
+        (DVec3::splat(-0.5), DVec3::splat(1.5), 3.375),
+        (DVec3::new(1., -1., -1.), DVec3::new(3., 1., 1.), 1.),
+    ] {
+        for (op, expected) in [
+            (BooleanOp::Subtract, 15. - removed),
+            (BooleanOp::Intersect, 1. + removed),
+        ] {
+            let (mut e, ids) = reference();
+            let item = e.scene.active_mut().unwrap();
+            let mut m = (*item.mesh).clone();
+            append_mesh(&mut m, cube_mesh(lo, hi, "C")).unwrap();
+            item.mesh = m.into();
+            e.synchronize_identities().unwrap();
+            assert!(
+                e.boolean_problem(&BooleanOptions {
+                    op,
+                    ..Default::default()
+                })
+                .is_none()
+            );
+            run(&mut e, op).unwrap();
+            let m = mesh(&e, ids[0]);
+            assert!(close(volume(m), expected), "{op:?}: {}", volume(m));
+            assert!(watertight(m));
+            assert_eq!(operandi_core::item_merge::pieces(m).len(), 2);
+        }
+    }
+}
+
+#[test]
 fn several_drivers_act_as_one() {
     // BOOL-07: two corner cubes subtracted at once.
     let (mut e, ids) = scene(&[

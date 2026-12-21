@@ -1477,4 +1477,85 @@ mod tests {
         let (_, _, picture) = app.viewport_gpu.as_ref().unwrap().read_views().remove(0);
         assert!(!picture.as_chunks::<4>().0.contains(&[0, 255, 0, 255]));
     }
+
+    /// Jason 2026-12-20: with a backdrop in the scene, Storm's meshes looked
+    /// see-through, because the backdrop drew over Storm's picture with no
+    /// depth test. Storm's meshes now cover it; its empty background still
+    /// shows it (BD-10).
+    #[test]
+    fn storm_meshes_cover_backdrops() {
+        let Some(gpu) = crate::performance_tests::headless_gpu() else {
+            eprintln!("Skipped Storm backdrop readback: no graphics adapter");
+            return;
+        };
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut app = Operandi::empty();
+        app.viewport_gpu = Some(crate::gpu::ViewportGpu::new(gpu));
+        // The live picture is Perspective only: look down at the Top backdrop.
+        app.camera.pitch = 1.3;
+        app.camera.distance = 6.;
+        app.display.settings.drawing.grid = false;
+        app.display.settings.drawing.grid_axes = false;
+        let dir = std::env::temp_dir().join(format!("operandi-storm-bd-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("orange.png");
+        image::RgbImage::from_pixel(8, 8, image::Rgb([255, 128, 0]))
+            .save(&path)
+            .unwrap();
+        app.backdrop_from_file(&path, operandi_core::backdrop::Projection::Top);
+        let backdrops = app.editor.scene.items.iter();
+        assert!(
+            backdrops.filter(|i| i.backdrop.is_some()).count() == 1,
+            "{}",
+            app.status
+        );
+        let size = vec2(800., 600.);
+        enable_test_view(&mut app);
+        draw(&mut app, &ctx, size, vec![]);
+        let view = app.active_view;
+        let ([w, h], plain) = app.viewport_gpu.as_ref().unwrap().read_view(view).unwrap();
+        let centre = |bytes: &[u8]| bytes.as_chunks::<4>().0[((h / 2) * w + w / 2) as usize];
+        assert!(
+            centre(&plain)[0] > 200,
+            "the backdrop is in the middle of the view"
+        );
+        // Storm's picture, all one thing: a mesh near the camera, or its
+        // empty background (no distance).
+        const MESH: [u8; 4] = [0, 0, 255, 255];
+        const EMPTY: [u8; 4] = [90, 90, 90, 255];
+        let mut storm_shows = |colour: [u8; 4], z: f32, key: u64| {
+            let pixels = (w * h) as usize;
+            let rgba = colour.repeat(pixels);
+            let depth = z.to_le_bytes().repeat(pixels);
+            let cycles = app.storm_views.cycles.as_mut().unwrap();
+            cycles.picture = Some(ViewportPicture {
+                key,
+                pixel_size: 1,
+                hide_overlays: false,
+                width: w,
+                height: h,
+                rgba: Arc::new(rgba),
+                depth: Some(Arc::new(depth)),
+                perspective: false,
+                near_or_range: 100.,
+            });
+            // At this pose and full size: Operandi's overlays draw with it
+            // (otherwise the view shows only the picture).
+            cycles.picture_current = true;
+            draw(&mut app, &ctx, size, vec![]);
+            let (_, bytes) = app.viewport_gpu.as_ref().unwrap().read_view(view).unwrap();
+            centre(&bytes)
+        };
+        assert_eq!(
+            storm_shows(MESH, 1., 1),
+            MESH,
+            "Storm's mesh covers the backdrop"
+        );
+        assert_ne!(
+            storm_shows(EMPTY, f32::INFINITY, 2),
+            EMPTY,
+            "the backdrop shows over the background"
+        );
+    }
 }

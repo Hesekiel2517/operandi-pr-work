@@ -484,6 +484,9 @@ pub mod viewport {
     /// SN2-43: the pre-highlight marker before it snaps (provisional
     /// colour).
     pub const SNAP_UNSNAPPED: Color32 = swatch([0.55, 0.8, 1.0]);
+    /// SN2-24 Show Grid: the fixed snap grid. A light magenta, as the
+    /// spec describes, so it reads apart from the view's own grey grid.
+    pub const FIXED_GRID: Color32 = swatch([0.95, 0.55, 0.9]);
     /// Slice tools (Operandi's own colours): Loop Slice's slider bar and
     /// Polygon Slice's line, the cut points and handles, and Edge Slice's
     /// first point when the pointer is on it (the loop would close).
@@ -750,6 +753,9 @@ pub mod viewport {
     }
     pub fn snap_unsnapped() -> Color32 {
         color(ColorId::SnapUnsnapped)
+    }
+    pub fn fixed_grid() -> Color32 {
+        color(ColorId::FixedGrid)
     }
     pub fn slice_bar() -> Color32 {
         color(ColorId::SliceBar)
@@ -1063,6 +1069,7 @@ colors! {
         GhostMesh "viewport.ghost_mesh" "Ghosted Mesh" = viewport::GHOST_MESH;
         SelectionOps "viewport.selection_ops" "Selection Operations" = viewport::SELECTION_OPS;
         SnapUnsnapped "viewport.snap_unsnapped" "Unsnapped" = viewport::SNAP_UNSNAPPED;
+        FixedGrid "viewport.fixed_grid" "Fixed Snap Grid" = viewport::FIXED_GRID;
         SliceBar "viewport.slice_bar" "Slice Bar and Line" = viewport::SLICE_BAR;
         SlicePoint "viewport.slice_point" "Slice Points" = viewport::SLICE_POINT;
         SliceClose "viewport.slice_close" "Slice Closing Point" = viewport::SLICE_CLOSE;

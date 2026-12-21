@@ -12,6 +12,7 @@
     - [Channels](panels/channels.md)
     - [The Color Picker](interface/color-picker.md)
     - [Action Centers](interface/action-centers.md)
+    - [Snapping](interface/snapping.md)
     - [Dragging tool values (hauling)](interface/hauling.md)
     - [Properties panel](panels/properties.md)
     - [Falloffs in the Mesh Stack](panels/mesh-stack-falloffs.md)

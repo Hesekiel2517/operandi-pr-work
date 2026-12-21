@@ -45,6 +45,8 @@ pub(super) struct WorldFrame<'a> {
     pub orbit_items: &'a super::orbit_items::OrbitItems,
     /// The scene as this view shows it (a tool preview or Mesh Stack result, else the scene).
     pub display_scene: &'a operandi_core::Scene,
+    /// A light Properties drag the view's lighting shows (light_preview.rs).
+    pub light_preview: Option<&'a crate::light_preview::LightPreview>,
     /// The view's rectangle.
     pub r: Rect,
     pub ctx: &'a Context,
@@ -261,11 +263,12 @@ impl<'a> WorldFrame<'a> {
                 forward.as_vec3(),
             )
             .headlight();
-            crate::graphics::viewport_lighting::lights(
+            crate::graphics::viewport_lighting::lights_shown(
                 display_scene,
                 advanced.lighting,
                 drawing.scene_lighting,
                 head,
+                self.light_preview,
             )
         } else {
             Vec::new()

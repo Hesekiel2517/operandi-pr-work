@@ -275,6 +275,15 @@ one card free, for example the one driving your screens. It is greyed
 out while **Render Device** is **CPU**. The Render window's **Device**
 statistics then read like "2 x NVIDIA GeForce RTX 4090 (OptiX)".
 
+**Denoiser** picks what cleans up a render's noise when a Final Color
+output's **Denoising** is on. **Automatic** (the default) uses OptiX on
+a computer with an NVIDIA RTX card and Open Image Denoise everywhere
+else. **OptiX** is listed only on computers that have it.
+**Denoise on Graphics Card** (on by default) denoises on the render's
+graphics card, which is much faster; turn it off to denoise on the
+processor and keep graphics memory free for big scenes. It is greyed
+out while **Render Device** is **CPU**.
+
 If a graphics card fails partway (a driver too old, not enough memory),
 Cycles finishes on the CPU and stays there until you restart Operandi.
 The Render window's **Device** statistics show what rendered each
