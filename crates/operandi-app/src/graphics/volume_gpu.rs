@@ -458,8 +458,13 @@ fn scene_distance(pixel: vec2<i32>, dir: vec3<f32>) -> f32 {
     light = pow(max(light, vec3<f32>(0.0)), vec3<f32>(1.0 / max(0.1, vol.smoke.w)));
   }
   if (alpha < 0.002 && max(light.r, max(light.g, light.b)) < 0.002) { discard; }
-  // The target holds gamma-encoded colour; premultiplied alpha.
-  return vec4<f32>(srgb(light), clamp(alpha, 0.0, 1.0));
+  // The target holds gamma-encoded colour; premultiplied alpha. The
+  // colour is encoded before it is multiplied by its coverage: encoding
+  // the premultiplied light lifted thin smoke many times over, so over a
+  // bright surface it summed to a flat white. Fire may give more light
+  // than the smoke covers; it is then encoded against its own brightness.
+  let a = clamp(max(alpha, max(light.r, max(light.g, light.b))), 1e-4, 1.0);
+  return vec4<f32>(srgb(light / a) * a, clamp(alpha, 0.0, 1.0));
 }
 "#;
 
