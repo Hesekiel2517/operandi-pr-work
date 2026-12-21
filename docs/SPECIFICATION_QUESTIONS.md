@@ -2653,10 +2653,9 @@ Linking (LP-30..32) is **not built**: Operandi has no item groups yet
   ring (Pivot) or a cross (Center) at the item's origin. Operandi items have
   no separate pivot point yet, so both mark the origin. Lock refuses them.
 - **LPROP-Q29 Draw Options on meshes.** Enable, Wireframe and Wireframe
-  Color recolour camera and light glyphs now. Meshes keep the view's wire
-  colour: a per-item wire colour needs the GPU wire shader to take one per
-  item (not built). Background Light / Dark use the view's light and dark
-  line colours.
+  Color recolour camera and light glyphs and the mesh's plain wire in the
+  view (#1866). Background Light / Dark use the view's light and dark line
+  colours.
 - **LPROP-Q29, #954 Fill scope (provisional).** On a Locator or Group Locator,
   set Shape to Custom, turn Solid on and choose a Fill mode in Display >
   Draw Options. Fill colours the lit faces and selection uses the selection
