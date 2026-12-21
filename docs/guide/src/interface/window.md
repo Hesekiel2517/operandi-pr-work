@@ -175,7 +175,8 @@ report a problem.
     their own name when off. These buttons keep one width whatever they
     read, so the bar never shifts. A button that is on (**Action Center**,
     **Falloff**, **Symmetry**, **Mesh Constraint**, **Snapping**, a fixed
-    **Work Plane**, or a **Drop Action** other than None) is lit in the
+    **Work Plane**, a **Drop Action** other than None, or **Preview** while its
+    window is open) is lit in the
     accent colour with dark text. Click **Symmetry** or **Mesh
     Constraint** to turn it on or off (**Symmetry** comes back on with
     its last axis, **X** the first time). Hold **Option**: they read

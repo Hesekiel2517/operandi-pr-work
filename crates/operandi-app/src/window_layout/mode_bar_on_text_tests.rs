@@ -1,6 +1,6 @@
 //! UIC-01 / UIC-23 on the mode bar (Jason, 2026-12-21): a lit button
 //! carries the on-accent text colour (black by default), an unlit one the
-//! normal text colour; Falloff and Drop Action light up while set. The
+//! normal text colour; Falloff and Drop Action light up while set, Preview while its window is open. The
 //! Symmetry button toggles on a click and shows "Options" with Option held,
 //! like Mesh Constraint.
 use crate::tests::{draw, draw_held, pointer};
@@ -50,14 +50,17 @@ fn lit_mode_bar_buttons_take_the_on_accent_text_colour() {
     let off = settle(&mut a, &ctx);
     assert_eq!(text_colour(&off, "Falloff"), Some(theme::text()));
     assert_eq!(text_colour(&off, "Drop Action"), Some(theme::text()));
+    assert_eq!(text_colour(&off, "Preview"), Some(theme::text()));
 
     a.run(Command::SpatialFalloff(Some(Falloff::Linear(
         LinearFalloff::default(),
     ))));
     a.drop_action.action = DropAction::Parent;
+    a.preview.open = true;
     let on = settle(&mut a, &ctx);
     assert_eq!(text_colour(&on, "Linear"), Some(theme::on_orange()));
     assert_eq!(text_colour(&on, "Drop Action"), Some(theme::on_orange()));
+    assert_eq!(text_colour(&on, "Preview"), Some(theme::on_orange()));
 }
 
 /// The centre of the first drawn text that starts with `needle`.
