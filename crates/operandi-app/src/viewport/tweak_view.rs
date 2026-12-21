@@ -163,17 +163,17 @@ impl Operandi {
         self.element_pick_among(p, r, mode, &ids, &self.pick_only())
     }
 
-    /// C-ELEM's pick: the polygon, edge or point under the pointer on any
-    /// mesh the view shows, active or not, selected or not. Every shown
-    /// item can hide what is behind it.
-    pub(crate) fn element_pick_any(&self, p: Pos2, r: Rect) -> Option<TweakPick> {
+    /// C-ELEM's pick: the polygon, edge or point under the pointer on the
+    /// active mesh only, selected or not (AS-10 / RC-07, #1844; the "Pick
+    /// Other Meshes" preference doesn't widen it). Every shown item can
+    /// still hide what is behind it, so a press on another item picks
+    /// nothing.
+    pub(crate) fn element_pick_active(&self, p: Pos2, r: Rect) -> Option<TweakPick> {
         let scene = &self.editor.scene;
-        let ids: Vec<u64> = scene
-            .items
-            .iter()
-            .filter(|i| i.is_mesh() && scene.shows(i))
-            .map(|i| i.id)
-            .collect();
+        let mut ids = scene.shown_active_meshes();
+        if ids.is_empty() {
+            ids.extend(scene.active().filter(|i| scene.shows(i)).map(|i| i.id));
+        }
         self.element_pick_among(p, r, TweakMode::AutoCenter, &ids, &[])
     }
 

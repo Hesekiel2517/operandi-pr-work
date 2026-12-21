@@ -891,6 +891,11 @@ impl crate::Operandi {
         };
         let grid = targets.grid.then(|| self.grid_hit(handle, at, r)).flatten();
         let target = self.pick_snap(found, grid);
+        self.snap_target_kind = match (target, found) {
+            (Some(t), Some(f)) if t == f.hit => Some(f.kind),
+            (Some(_), _) => Some(crate::snap_kinds::Kind::Grid),
+            (None, _) => None,
+        };
         self.snap_marker = match (target, found) {
             (Some(t), _) => Some((t.point, true)),
             // SN2-30: Pre-highlight off shows no marker until it snaps.

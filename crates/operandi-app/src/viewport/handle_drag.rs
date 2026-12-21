@@ -459,8 +459,8 @@ impl Operandi {
         }
     }
     /// C-ELEM's press with transform tool `tool` on: the polygon, edge or
-    /// point under the pointer becomes the Element pick (any shown mesh,
-    /// selected or not; the selection stays as it is), and the same press
+    /// point under the pointer becomes the Element pick (the active mesh
+    /// only, AS-10; selected or not; the selection stays as it is), and the same press
     /// drags the tool. A press on empty space changes nothing. What was
     /// done before the press is kept as its own step, as for a placed
     /// centre.
@@ -474,7 +474,7 @@ impl Operandi {
     /// (UIC-320, RB-02). False only when the pick was refused; a press on
     /// empty space changes nothing and is not a refusal.
     pub(super) fn pick_element_center(&mut self, tool: Tool, pos: Pos2, r: Rect) -> bool {
-        let picked = self.element_pick_any(pos, r).and_then(|pick| {
+        let picked = self.element_pick_active(pos, r).and_then(|pick| {
             operandi_core::element_frame(&self.editor.scene, pick.grab.item, pick.grab.element).ok()
         });
         let context = match picked {
