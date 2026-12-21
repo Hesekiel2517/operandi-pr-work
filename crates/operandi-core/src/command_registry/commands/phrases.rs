@@ -354,6 +354,6 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless("Swap which elements of the active mesh are hidden, one undo step.", &[])
         .undo(),
     script("unhide", Modeling, "Shows every hidden element.")
-        .headless("Show every hidden element of the selected meshes (every mesh when none is selected), one undo step.", &[])
+        .headless("Show every hidden element of the selected meshes (every mesh in Item mode or when no mesh is selected), one undo step.", &[])
         .undo(),
 ];

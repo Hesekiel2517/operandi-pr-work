@@ -624,23 +624,39 @@ impl Operandi {
         let shown = show_with_box_extras(ui, state, &mut canvas_view, &input, fit, &mut extras);
         self.schematic
             .set_view(page, canvas_view.pan, canvas_view.zoom);
-        self.schematic_after_view(ui, &shown, &built.model, page, lines);
+        self.schematic_after_canvas(ui, &shown, &built, (page, view), &metrics, bars_view, lines);
+    }
+
+    /// Everything the canvas reported this frame, acted on in order: the
+    /// view, drops, wires, events, popups, hover and the side panels.
+    #[allow(clippy::too_many_arguments)]
+    fn schematic_after_canvas(
+        &mut self,
+        ui: &mut Ui,
+        shown: &CanvasOutput,
+        built: &RigModel,
+        (page, view): (PageId, &PageView),
+        metrics: &Metrics,
+        bars_view: Option<crate::node_canvas::view::Transform>,
+        lines: &mut Vec<String>,
+    ) {
+        self.schematic_after_view(ui, shown, &built.model, page, lines);
         // The port bars were placed with the view as it stood; when the
         // canvas ended on another one (a fit, a zoom), draw again now
         // rather than at the next pointer move (NG-126).
         if self.schematic.inside.is_some() && bars_view != Some(shown.transform) {
             ui.ctx().request_repaint();
         }
-        self.schematic_dropped_channels(ui, &shown, &built, page, view, lines);
-        self.schematic_dropped_items(ui, &shown, page, view, lines);
-        self.schematic_add_pressed(&shown, &view.schematic);
+        self.schematic_dropped_channels(ui, shown, built, page, view, lines);
+        self.schematic_dropped_items(ui, shown, page, view, lines);
+        self.schematic_add_pressed(shown, &view.schematic);
         self.schematic.wire_target =
             self.schematic.menu_wire.as_ref().and_then(|w| {
                 super::schematic_menu_wire::wire_target(w, shown.hover.port.as_ref())
             });
-        self.schematic_events(&shown, &built, page, view, &metrics, lines);
+        self.schematic_events(shown, built, page, view, metrics, lines);
         self.stack_frames_popups(ui, shown.transform, shown.response.hovered());
-        self.schematic_hover(&shown, view, &built.model);
+        self.schematic_hover(shown, view, &built.model);
         self.schematic.port_hover = shown
             .hover
             .node
@@ -653,7 +669,7 @@ impl Operandi {
         if shown.response.hovered() {
             self.schematic_group_keys(ui, lines);
         }
-        self.schematic_note(ui, &shown);
+        self.schematic_note(ui, shown);
         self.schematic_note_editor(ui, shown.transform, lines);
         let mid = shown.transform.to_page(shown.response.rect.center());
         self.schematic.centre = [mid.x, mid.y];

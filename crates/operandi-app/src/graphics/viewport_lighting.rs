@@ -128,22 +128,36 @@ fn scene_light(light: &LightSettings, world: DMat4) -> Option<Light> {
     })
 }
 
-/// Legacy layouts use scene lighting with a headlight fallback. Explicit
-/// source settings make the scene, built-in light and IBL independent.
+/// `lights_shown` with no light drag running (tests).
+#[cfg(test)]
 pub(crate) fn lights(
     scene: &Scene,
     source: Option<Lighting>,
     legacy_scene: bool,
     head: Vec3,
 ) -> Vec<Light> {
+    lights_shown(scene, source, legacy_scene, head, None)
+}
+
+/// Legacy layouts use scene lighting with a headlight fallback. Explicit
+/// source settings make the scene, built-in light and IBL independent.
+/// A light Properties drag `preview` lights the view as the light will be
+/// on release (light_preview.rs).
+pub(crate) fn lights_shown(
+    scene: &Scene,
+    source: Option<Lighting>,
+    legacy_scene: bool,
+    head: Vec3,
+    preview: Option<&crate::light_preview::LightPreview>,
+) -> Vec<Light> {
     let mut lights = Vec::new();
     if source.map_or(legacy_scene, Lighting::scene) {
         lights.extend(scene.items.iter().filter_map(|item| {
-            let light = item.light.as_ref()?;
+            let light = crate::light_preview::shown(preview, item.id, item.light.as_ref()?);
             if !light.renders(scene.shows(item)) {
                 return None;
             }
-            scene_light(light, scene.world_matrix(item.id).ok()?)
+            scene_light(&light, scene.world_matrix(item.id).ok()?)
         }));
     }
     let builtin = match source {

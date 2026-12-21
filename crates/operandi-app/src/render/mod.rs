@@ -14,6 +14,7 @@ pub(crate) mod environment_preset_ui;
 pub(crate) mod environment_ui;
 pub(crate) mod exr_multilayer;
 pub(crate) mod item_icons;
+pub(crate) mod light_preview;
 pub(crate) mod light_tier2_ui;
 pub(crate) mod light_tier3_ui;
 pub(crate) mod locator_shape_ui;
@@ -40,6 +41,8 @@ pub(crate) mod environment_image_tests;
 pub(crate) mod environment_preset_tests;
 #[cfg(test)]
 pub(crate) mod environment_ui_tests;
+#[cfg(test)]
+pub(crate) mod light_preview_tests;
 #[cfg(test)]
 pub(crate) mod light_properties_tests;
 #[cfg(test)]
