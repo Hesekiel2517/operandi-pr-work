@@ -817,3 +817,28 @@ fn ng465_compact_stack_nodes_are_wide_enough_for_their_names() {
         assert!(w >= need, "{} is {w} wide", n.label);
     }
 }
+
+/// Node graph 4.12 (NG-287a): in a frame on the rig, clicking a step while
+/// another item is selected makes the frame's mesh the active item, so
+/// Properties shows the step.
+#[test]
+fn ng287a_a_step_in_a_frame_selects_its_mesh_and_shows_the_step() {
+    let (mut rig, id) = rig();
+    unfold(&mut rig, id);
+    let other = rig.s.ids[1];
+    rig.s.a.execute(&format!("select.item {other}"));
+    rig.frame(vec![]);
+    let g = stack_level::build(&rig.s.a.editor, id).unwrap();
+    let step = g.nodes.iter().find(|n| n.role == "step").unwrap();
+    let op: u64 = step.key[3..].parse().unwrap();
+    let at = text(&mut rig, &step.label);
+    let lines = click(&mut rig, at);
+    assert_eq!(
+        lines.last(),
+        Some(&format!("select.item item:op:{id}:{op}")),
+        "{lines:?}"
+    );
+    assert_eq!(rig.s.a.editor.scene.active().map(|i| i.id), Some(id));
+    let (mesh, picked) = rig.s.a.selected_mesh_op().expect("Properties shows a step");
+    assert_eq!((mesh.id, picked), (id, op));
+}
