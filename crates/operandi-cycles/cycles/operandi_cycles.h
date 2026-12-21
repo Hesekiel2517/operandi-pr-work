@@ -61,8 +61,8 @@ extern "C" {
  * filter_width at its end. Before, Cycles' own 1 px Box was used. */
 /* v43 (live viewport): oc_live_new / oc_live_update / oc_live_free, a
  * running interactive session; OcControl.on_live at its end and the
- * OC_LIVE_* states; OcSettings.denoise_start_sample and
- * live_fixed_resolution at its end. oc_render and oc_session_render
+ * OC_LIVE_* states; OcSettings.denoise_start_sample,
+ * live_fixed_resolution and lights_rig_key at its end. oc_render and oc_session_render
  * ignore the new fields and render exactly as in v42. */
 #define OC_ABI_VERSION 43
 
@@ -825,6 +825,10 @@ typedef struct OcSettings {
    * starts at full size; 0 lets Cycles pick its start resolution. */
   uint32_t denoise_start_sample;
   uint32_t live_fixed_resolution;
+  /* lights_key without the studio sun's direction (ABI 43): equal while
+   * only that sun turns with the camera, so a kept session turns the sun
+   * instead of building the lights again. 0 always rebuilds. */
+  uint64_t lights_rig_key;
 } OcSettings;
 
 /* OcSettings.denoiser. Automatic: OptiX when a card has it, otherwise

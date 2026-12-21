@@ -4565,6 +4565,8 @@ mod ffi {
         transparent_roughness: f32,
         /// OcSettings.denoiser .. live_fixed_resolution (ABI 42, 43).
         denoising: OcDenoising,
+        /// lights_key without the studio sun's direction (ABI 43).
+        lights_rig_key: u64,
     }
 
     /// The last seven OcSettings fields, flat in C (seven `uint32_t`, so
@@ -4769,6 +4771,20 @@ mod ffi {
         let mut h = std::hash::DefaultHasher::new();
         format!("{value:?}").hash(&mut h);
         h.finish().max(1)
+    }
+
+    /// The lights' content key without the studio sun's direction: equal
+    /// while only that sun turns with the camera, which a kept session
+    /// does in place. The world's importance sampling (HDRI stage 5) is
+    /// built with the lights, so it is part of the key.
+    fn lights_rig_key(s: &crate::Settings) -> u64 {
+        debug_key(&(
+            &s.lights,
+            s.sun_strength,
+            s.light_paths.shadows,
+            s.rays.direct_caustics,
+            super::world_samples_image(&s.world),
+        ))
     }
 
     /// `bytes_of` for plain number arrays: their memory as bytes.
@@ -5512,16 +5528,7 @@ mod ffi {
             direct_caustics: s.rays.direct_caustics as u32,
             time_limit: s.time_limit.max(0.0),
             world_key: debug_key(&(&s.world, s.dome)),
-            // The world's importance sampling (HDRI stage 5) is built
-            // with the lights, so it is part of their key.
-            lights_key: debug_key(&(
-                &s.lights,
-                s.sun_direction,
-                s.sun_strength,
-                s.light_paths.shadows,
-                s.rays.direct_caustics,
-                super::world_samples_image(&s.world),
-            )),
+            lights_key: debug_key(&(lights_rig_key(s), s.sun_direction)),
             value_passes: value_codes.as_ptr(),
             value_out: value_out_ptrs.as_ptr(),
             value_count: value_codes.len() as u32,
@@ -5565,6 +5572,7 @@ mod ffi {
             transparent_glass: s.rays.transparent_glass.0 as u32,
             transparent_roughness: s.rays.transparent_glass.1,
             denoising: OcDenoising::new(s.denoise_options),
+            lights_rig_key: lights_rig_key(s),
         }
     }
 

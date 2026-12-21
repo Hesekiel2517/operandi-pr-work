@@ -2613,6 +2613,17 @@ ShaderOutput *environment_stack(ShaderGraph *graph, const OcEnvironment &env)
  * look each piece up by a key, build it only when missing, and delete
  * whatever the new scene no longer uses. Objects are kept by position, so
  * when nothing moved their setters change nothing and Cycles does no work. */
+/* Scene::delete_nodes tags its manager even for an empty set (objects:
+ * OBJECT_REMOVED, which makes Cycles rebuild every mesh's BVH and
+ * attributes). Delete only when there is something to delete, so a kept
+ * session whose scene didn't change does no geometry work. */
+template<typename T> void delete_any(Scene *scene, const set<T *> &nodes)
+{
+  if (!nodes.empty()) {
+    scene->delete_nodes(nodes);
+  }
+}
+
 struct Kept {
   /* Surfaces by full key (shader_key), meshes by geometry key and surface. */
   std::map<uint64_t, Shader *> shaders;
@@ -2628,6 +2639,10 @@ struct Kept {
   uint64_t world_key = 0;
   bool lights_built = false;
   uint64_t lights_key = 0;
+  uint64_t lights_rig_key = 0;
+  /* The studio sun (no scene lights), turned in place while only its
+   * direction changes (lights_rig_key). */
+  Object *view_sun = nullptr;
   bool default_light_built = false;
   set<Object *> light_objects;
   set<Geometry *> light_geometry;
@@ -2962,12 +2977,26 @@ void sync_lights(Kept &kept, Scene *scene, const OcSettings &s)
   if (kept.lights_built && s.lights_key != 0 && s.lights_key == kept.lights_key) {
     return;
   }
+  if (kept.lights_built && kept.view_sun != nullptr && s.lights_rig_key != 0 &&
+      s.lights_rig_key == kept.lights_rig_key)
+  {
+    /* Only the studio sun turned (it follows the camera): turn it rather
+     * than replace it, which would add and remove objects. */
+    kept.lights_key = s.lights_key;
+    kept.view_sun->set_tfm(aim_along(f3(s.sun_direction)));
+    if (kept.view_sun->is_modified()) {
+      kept.view_sun->tag_update(scene);
+    }
+    return;
+  }
   kept.lights_built = true;
   kept.lights_key = s.lights_key;
+  kept.lights_rig_key = s.lights_rig_key;
+  kept.view_sun = nullptr;
   /* Out with the old lights, then note every node the new ones add. */
-  scene->delete_nodes(kept.light_objects);
-  scene->delete_nodes(kept.light_geometry);
-  scene->delete_nodes(kept.light_shaders);
+  delete_any(scene, kept.light_objects);
+  delete_any(scene, kept.light_geometry);
+  delete_any(scene, kept.light_shaders);
   kept.light_objects.clear();
   kept.light_geometry.clear();
   kept.light_shaders.clear();
@@ -3158,6 +3187,7 @@ void sync_lights(Kept &kept, Scene *scene, const OcSettings &s)
     sun_object->set_geometry(sun);
     sun_object->set_tfm(aim_along(f3(s.sun_direction)));
     sun_object->set_visibility(PATH_RAY_VISIBILITY_ALL & ~PATH_RAY_VISIBILITY_CAMERA);
+    kept.view_sun = sun_object;
   }
 
   if (any_portal || world_image) {
@@ -3445,12 +3475,21 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     if (surface != scene->default_surface && src.material_name != nullptr) {
       surface->name = ustring(src.material_name);
     }
+    /* Tell Cycles what changed, as its Hydra delegate does: setters only
+     * mark sockets, and an untagged change (a moved item) would keep the
+     * old BVH. Nothing changed, nothing tagged, no geometry work. */
+    if (mesh->is_modified()) {
+      mesh->tag_update(scene, true);
+    }
+    if (object->is_modified()) {
+      object->tag_update(scene);
+    }
   }
   /* Drop what the new scene doesn't use: spare objects first, then the
    * geometry and surfaces nothing points at any more. */
   if (slot < kept.objects.size()) {
     set<Object *> spare(kept.objects.begin() + slot, kept.objects.end());
-    scene->delete_nodes(spare);
+    delete_any(scene, spare);
     kept.objects.resize(slot);
   }
   set<Geometry *> unused_geometry = kept.loose_geometry;
@@ -3463,14 +3502,14 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
       unused_geometry.insert(mesh);
     }
   }
-  scene->delete_nodes(unused_geometry);
+  delete_any(scene, unused_geometry);
   set<Shader *> unused_shaders = kept.loose_shaders;
   for (const auto &[key, shader] : kept.shaders) {
     if (shaders.find(key) == shaders.end()) {
       unused_shaders.insert(shader);
     }
   }
-  scene->delete_nodes(unused_shaders);
+  delete_any(scene, unused_shaders);
   kept.shaders = std::move(shaders);
   kept.meshes = std::move(kept_meshes);
   kept.loose_shaders = std::move(loose_shaders);
@@ -4020,7 +4059,7 @@ void sync_passes(Kept &kept,
   const std::string passes_wanted = pass_signature(s);
   const bool new_passes = kept.passes.empty() || passes_wanted != kept.pass_signature;
   if (new_passes) {
-    scene->delete_nodes(kept.passes);
+    delete_any(scene, kept.passes);
     kept.passes.clear();
     kept.pass_signature = passes_wanted;
     Pass *pass = scene->create_node<Pass>();
