@@ -132,6 +132,11 @@ impl ViewRequest {
         let mut live = self.clone();
         if block > 1 {
             live.preview = block_request(live.preview, block);
+            // One undenoised sample per pose: Cycles then stops, so the
+            // next pose restarts at once instead of waiting for further
+            // samples of a pose already left behind.
+            live.preview.samples = 1;
+            live.preview.denoise = false;
         }
         (live, block, fixed)
     }
@@ -225,6 +230,9 @@ pub(crate) struct CyclesView {
     export_time: Duration,
     // The live session renders on a graphics card (its last report).
     gpu: bool,
+    // Benchmark only: our own Auto block sizes on the processor too.
+    #[cfg(test)]
+    blocks_on_cpu: bool,
     // Auto navigation's block size on a graphics card.
     divider: u32,
     note: Option<&'static str>,
@@ -267,6 +275,8 @@ impl CyclesView {
             error: None,
             export_time: Duration::ZERO,
             gpu: false,
+            #[cfg(test)]
+            blocks_on_cpu: false,
             divider: INITIAL_DIVIDER,
             note: None,
         }
@@ -351,7 +361,8 @@ impl CyclesView {
         if edited && last.is_some() && !self.motion && !remaining.is_zero() {
             return None;
         }
-        let (live, block, fixed) = wanted.live(self.motion, self.gpu.then_some(self.divider));
+        let (live, block, fixed) =
+            wanted.live(self.motion, self.own_blocks().then_some(self.divider));
         if last.is_some_and(|j| j.request == live) {
             return None;
         }
@@ -401,6 +412,15 @@ impl CyclesView {
 
     /// Takes in what the worker and the live session sent: restarts the
     /// session took, errors, and the newest picture.
+    /// Auto navigation uses our own block sizes (a graphics card).
+    fn own_blocks(&self) -> bool {
+        #[cfg(test)]
+        if self.blocks_on_cpu {
+            return true;
+        }
+        self.gpu
+    }
+
     fn take_picture(&mut self, ctx: &egui::Context, now: Instant) -> Option<ViewportPicture> {
         let Some(worker) = &self.worker else {
             return self.picture.clone();
@@ -462,7 +482,7 @@ impl CyclesView {
         }
         let view_width = job.wanted.preview.width;
         let first_of_job = self.picture_generation != Some(picture.generation);
-        if self.gpu
+        if self.own_blocks()
             && job.block > 1
             && first_of_job
             && job.wanted.quality.navigation == Navigation::Auto
@@ -818,7 +838,7 @@ mod tests {
             [moving.preview.width, moving.preview.height],
             PIXELS.map(|n| n.div_ceil(16))
         );
-        assert_eq!(moving.preview.samples, request.preview.samples);
+        assert_eq!(moving.preview.samples, 1);
         took(cycles, (moving, block, fixed));
         let later = settled(cycles);
         assert_eq!(cycles.ready(later, &ctx), Some((request, 1, true)));
@@ -998,11 +1018,14 @@ mod tests {
         );
         assert_eq!(settings.rays.caustics, [true; 2]);
         assert_eq!(settings.texture_size_limit, 512);
-        // Fixed navigation blocks keep every setting but the size.
+        // Fixed navigation blocks keep every setting but the size, and take
+        // one undenoised sample per pose.
         let (blocks, block, _) = request.live(true, None);
         assert_eq!(block, 16);
         let nav = blocks.settings(scene);
-        assert_eq!(nav.samples, 37);
+        assert_eq!(nav.samples, 1);
+        assert!(!nav.denoise);
+        assert_eq!(nav.rays.max_bounces, 6);
         assert_eq!([nav.width, nav.height], PIXELS.map(|n| n / 16));
     }
 
@@ -1021,6 +1044,8 @@ mod tests {
         assert!(limit >= 2);
         let (moving, block, fixed) = request.live(true, Some(limit));
         assert_eq!((block, fixed), (limit, true));
+        assert_eq!(moving.preview.samples, 1);
+        assert!(!moving.preview.denoise);
         assert_eq!(moving.preview.width, PIXELS[0].div_ceil(limit));
         assert_eq!(request.live(true, Some(64)).1, limit);
         let (settled, block, fixed) = request.live(false, Some(limit));

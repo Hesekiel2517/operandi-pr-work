@@ -194,7 +194,10 @@ fn cycles_view_navigation_timings() {
                     .denoise_start_sample = start;
             }
             set_device_choice(device);
-            app.storm_views.cycles = Some(CyclesView::new(app.active_view));
+            let mut view = CyclesView::new(app.active_view);
+            // BENCH_CPU_BLOCKS=1 times our Auto block sizes on the processor.
+            view.blocks_on_cpu = std::env::var("BENCH_CPU_BLOCKS").is_ok_and(|v| v == "1");
+            app.storm_views.cycles = Some(view);
             let label = format!("[{device_name}] {} tris, {quality_name}", 2 * n * n);
             let warm = wait_for_frame(&mut app, &ctx, converged);
             println!("{label}: initial (export + load + converge) {warm:?}");
