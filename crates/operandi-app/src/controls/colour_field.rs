@@ -17,7 +17,7 @@ use crate::colour_picker;
 use crate::unavailable::Gate;
 use crate::value_display;
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Response, Sense, Stroke, Ui, vec2,
+    self, Align2, Color32, CursorIcon, FontId, Id, Pos2, Rect, Response, Sense, Stroke, Ui, vec2,
 };
 use operandi_core::colour_math::{DragStart, SwatchDrag, light_text_over};
 use std::cell::Cell;
@@ -32,6 +32,45 @@ thread_local! {
     static CLIPBOARD: Cell<Option<[f64; 3]>> = const { Cell::new(None) };
     /// The last field change this frame: its gesture and swatch drag.
     static FRAME_CHANGE: Cell<Option<(u64, Option<GangDrag>)>> = const { Cell::new(None) };
+    /// Whether the field that owns Operandi's picker, and the one the
+    /// system colour panel is open for, were drawn since the last check.
+    static OWNERS_DRAWN: Cell<OwnersDrawn> = const { Cell::new(OwnersDrawn { picker: false, system: false }) };
+}
+
+#[derive(Clone, Copy)]
+struct OwnersDrawn {
+    picker: bool,
+    system: bool,
+}
+
+/// Once a frame, before anything is drawn: close the colour picker (ours or
+/// the system panel) when the field that opened it wasn't drawn last
+/// frame, because the panel, popover or window holding it closed (Jason
+/// 2026-12-20). A picker left behind edited a field nobody could see, and
+/// popped back up when the panel reopened.
+pub fn close_pickers_left_behind() {
+    let drawn = OWNERS_DRAWN.with(|d| {
+        d.replace(OwnersDrawn {
+            picker: false,
+            system: false,
+        })
+    });
+    if colour_picker::is_open() && !drawn.picker {
+        colour_picker::close();
+    }
+    if !drawn.system {
+        crate::os_color::close_system();
+    }
+}
+
+/// The field `id` was drawn this frame: a picker it owns stays open.
+fn note_drawn(id: Id) {
+    OWNERS_DRAWN.with(|d| {
+        let mut now = d.get();
+        now.picker |= colour_picker::is_open_for(id);
+        now.system |= crate::os_color::system_open_for(id);
+        d.set(now);
+    });
 }
 
 /// Start of a frame: forget the previous frame's change.
@@ -352,6 +391,7 @@ pub fn show(ui: &mut Ui, rgb: &mut [f64; 3], options: Options) -> FieldResponse 
         out.changed = true;
         out.gesture = Some(gesture);
     }
+    note_drawn(id);
 
     ui.data_mut(|d| d.insert_temp(id, state));
     if out.changed {
@@ -628,6 +668,32 @@ mod tests {
         assert!(colour_picker::is_open());
         assert_eq!(rgb, [0.5; 3]);
         colour_picker::close();
+    }
+
+    /// The picker closes with the panel that opened it: it stays open
+    /// while its field is drawn each frame, and closes once a frame goes
+    /// by without the field (Jason 2026-12-20).
+    #[test]
+    fn the_picker_closes_when_its_field_is_no_longer_drawn() {
+        let ctx = Context::default();
+        let mut rgb = [0.5; 3];
+        let (rect, _) = frame(&ctx, RawInput::default(), &mut rgb);
+        close_pickers_left_behind();
+        let p = rect.center();
+        press_release(&ctx, &mut rgb, p, p);
+        assert!(colour_picker::is_open());
+        // The panel is still up: the field drew, so the picker stays.
+        close_pickers_left_behind();
+        frame(&ctx, RawInput::default(), &mut rgb);
+        close_pickers_left_behind();
+        assert!(colour_picker::is_open());
+        // The panel closed: a frame without the field.
+        let _ = ctx.run(RawInput::default(), |_| {});
+        close_pickers_left_behind();
+        assert!(!colour_picker::is_open());
+        // Reopening the panel doesn't bring the picker back.
+        frame(&ctx, RawInput::default(), &mut rgb);
+        assert!(!colour_picker::is_open());
     }
 
     /// A press that moves further than 3 points before release is not a

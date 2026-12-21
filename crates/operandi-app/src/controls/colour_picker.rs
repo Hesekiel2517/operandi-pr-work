@@ -238,6 +238,10 @@ pub fn close() {
 pub fn is_open() -> bool {
     OPEN.with(|o| o.borrow().is_some())
 }
+/// Whether the picker is open for field `owner`.
+pub fn is_open_for(owner: Id) -> bool {
+    OPEN.with(|o| o.borrow().as_ref().is_some_and(|o| o.owner == owner))
+}
 
 /// Draw the popover when field `owner` opened it. Returns the gesture of a
 /// change made in it this frame.
