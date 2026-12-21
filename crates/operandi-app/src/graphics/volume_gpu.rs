@@ -88,6 +88,16 @@ const MOVING_SAMPLES: f64 = 4.0e7;
 /// Fewest view-ray steps a budget leaves.
 const FEWEST_STEPS: f64 = 24.0;
 
+/// The window is busy (playback, scrubbing, a running Simulate, the
+/// pointer held down, the view being turned): volumes draw with the
+/// moving budget, so each redraw is quick and the window answers at once.
+static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Set before each viewport frame (view_world.rs).
+pub(crate) fn set_busy(busy: bool) {
+    BUSY.store(busy, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// A volume's steps and shadow steps for this frame: its own, or fewer
 /// when they would take more than `samples`. `covered` is how many pixels
 /// its box covers, `deepest` how many steps a ray through it takes at
@@ -878,13 +888,17 @@ impl Renderer {
                 )
                 .create_view(&Default::default())
         };
-        let atlas_bytes: Vec<u8> = b
-            .atlas
-            .iter()
-            .flat_map(|[d, t]| [d.to_le_bytes(), t.to_le_bytes()].concat())
-            .collect();
-        let indirection_bytes: Vec<u8> =
-            b.indirection.iter().flat_map(|s| s.to_le_bytes()).collect();
+        // Written straight into one buffer: a small Vec per voxel made a
+        // new smoke frame cost the window about half its time in playback.
+        let mut atlas_bytes = Vec::with_capacity(b.atlas.len() * 4);
+        for [d, t] in &b.atlas {
+            atlas_bytes.extend_from_slice(&d.to_le_bytes());
+            atlas_bytes.extend_from_slice(&t.to_le_bytes());
+        }
+        let mut indirection_bytes = Vec::with_capacity(b.indirection.len() * 4);
+        for slot in &b.indirection {
+            indirection_bytes.extend_from_slice(&slot.to_le_bytes());
+        }
         Resident {
             atlas: texture(
                 "Operandi VDB brick atlas",
@@ -910,7 +924,8 @@ impl KindRenderer for Renderer {
 
     fn prepare(&mut self, frame: &Frame<'_>, _encoder: &mut wgpu::CommandEncoder) {
         self.frame += 1;
-        let moving = (self.prepared.get(&frame.view)).is_some_and(|p| p.camera != *frame.camera);
+        let moving = BUSY.load(std::sync::atomic::Ordering::Relaxed)
+            || (self.prepared.get(&frame.view)).is_some_and(|p| p.camera != *frame.camera);
         let samples = if moving {
             MOVING_SAMPLES
         } else {
