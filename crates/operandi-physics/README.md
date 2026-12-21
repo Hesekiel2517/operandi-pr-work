@@ -164,6 +164,33 @@ Simulation::load(&path, solver_key, setup)?;     // another setup hash: all fram
 sim.to_usda();                                   // transform time samples
 ```
 
+A frame can also be stepped away from its simulation, so a host that
+keeps the simulation behind a lock holds it only to hand the frame out
+and to take it back, and reads the cache in between:
+
+```rust
+if let Some(step) = sim.begin_frame(48)? {       // the next missing frame up to 48
+    let stepped = step.run(&last, &abort);       // on any thread, without `sim`
+    match sim.end_frame(stepped)? {
+        FrameEnd::Stepped(frame) => {}           // in the cache, with its checkpoint if due
+        FrameEnd::GaveUp => {}                   // `abort` was set: nothing kept, made again later
+        FrameEnd::Outdated => {}                 // the setup changed meanwhile: thrown away
+    }
+}
+```
+
+`advance_to` is this loop. `last` asks for a checkpoint after this frame
+(a run that stops here resumes here); `abort` is looked at between the
+substeps of every solver that loops on the processor (particles, cloth,
+material points, smoke, liquid), so a heavy frame ends within one
+substep. The rigid solver's own step and a frame of material points on
+the graphics card are not interrupted. A frame that is given up goes back to the frame
+before when a small snapshot was taken for it (`stepper.rs`,
+`ROLLBACK_ROOM`), otherwise to the checkpoint before. One step is out at
+a time: `begin_frame` gives `None` and `advance_to` an error while one
+is. `update_setup`, `set_hook` and dropping the simulation tell a step
+that is out to give up, and what it brings back is `Outdated`.
+
 `update_setup` keeps frames before `from_frame` valid only when nothing
 but kinematic tracks (or the last frame) changed; any other change makes
 every frame after the start stale. Stale frames stay visible until they

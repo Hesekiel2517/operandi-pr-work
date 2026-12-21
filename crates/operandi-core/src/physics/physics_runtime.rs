@@ -35,6 +35,10 @@ use crate::{Editor, Result, Scene};
 /// File extension of the simulation cache beside a scene.
 pub const CACHE_EXTENSION: &str = "opsim";
 
+/// A second Simulate was started while the first one runs.
+const ALREADY_RUNNING: &str = "A simulation of this scene is running already; \
+    wait for it or cancel it";
+
 /// One solver's simulation and what is needed to show it.
 struct SolverRun {
     sim: op::Simulation,
@@ -161,6 +165,23 @@ pub struct PhysicsRuntime {
     building: Arc<Building>,
     /// `save_in_background`.
     saves_in_background: Arc<AtomicBool>,
+    /// Counts the times every Simulate was told to end (Clear Cache,
+    /// another scene): a job made before the last of them stops at its
+    /// next look, instead of simulating the cleared range again.
+    ends: Arc<AtomicU64>,
+    /// A Simulate is running (`claim_run`). One at a time steps a scene:
+    /// a second is refused, and live play leaves the stepping to it.
+    running: Arc<AtomicBool>,
+}
+
+/// A Simulate's claim on its runtime, given back when it ends, however
+/// it ends.
+struct RunSlot(Arc<AtomicBool>);
+
+impl Drop for RunSlot {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 /// The longest a worker waits for the window between frames: about a
@@ -276,11 +297,28 @@ impl PhysicsRuntime {
             .collect();
         Some(ParticlePoints::new(points))
     }
-    /// Forgets every simulation (a new or opened scene).
+    /// Forgets every simulation (a new or opened scene). A Simulate
+    /// that runs ends; the frame it is stepping is given up.
     pub fn reset(&self) {
         self.forget_builds();
+        self.end_jobs();
         *self.lock() = State::default();
         self.bump();
+    }
+    /// Every Simulate made so far ends at its next look.
+    fn end_jobs(&self) {
+        self.ends.fetch_add(1, Ordering::Relaxed);
+    }
+    /// Claims the runtime for one Simulate; `None` while another runs.
+    fn claim_run(&self) -> Option<RunSlot> {
+        (self.running)
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| RunSlot(self.running.clone()))
+    }
+    /// Whether a Simulate is running.
+    pub fn simulating(&self) -> bool {
+        self.running.load(Ordering::Acquire)
     }
     /// Setups being built are of the scene that goes: they are thrown
     /// away, and the next scene's first build is timed anew.
@@ -612,7 +650,7 @@ fn step_to(state: &mut State, frame: i64) -> bool {
             continue;
         }
         let frame = frame.min(end) as i32;
-        if run.sim.frame_status(frame) != FrameStatus::Valid {
+        if run.sim.frame_status(frame) != FrameStatus::Valid && !run.sim.stepping() {
             // A failed step leaves the frame missing; it shows its setup.
             let _ = run.sim.advance_to(frame, &AtomicBool::new(false), |_| {});
             stepped = true;
@@ -979,7 +1017,8 @@ impl Editor {
         {
             return;
         }
-        if step && step_to(&mut state, frame) {
+        // A Simulate that runs steps the frames; play waits for them.
+        if step && !runtime.simulating() && step_to(&mut state, frame) {
             runtime.bump();
         }
         let (mut key, items) = shown_key(&state, frame);
@@ -1224,6 +1263,7 @@ impl Editor {
             })
             .collect();
         Ok(SimulateJob {
+            ends: self.physics.ends.load(Ordering::Relaxed),
             runtime: self.physics.clone(),
             targets,
             smoke_origins,
@@ -1283,10 +1323,12 @@ impl Editor {
     }
 
     /// `operandi.physics.clearCache`: every frame of every solver is
-    /// missing again.
+    /// missing again. A Simulate that runs ends, and the frame it is
+    /// stepping is given up: it would only simulate the range again.
     pub(crate) fn physics_clear_cache(&mut self) -> Result<()> {
         self.physics_sync_now();
         let runtime = self.physics.clone();
+        runtime.end_jobs();
         let mut state = runtime.lock();
         state.epoch = new_epoch();
         for run in state.runs.values_mut() {
@@ -1423,9 +1465,11 @@ pub fn cache_path(scene_path: &Path) -> PathBuf {
     scene_path.with_extension(CACHE_EXTENSION)
 }
 
-/// A whole-range simulation that can run on another thread: it locks the
-/// runtime one frame at a time, so the viewport keeps reading the cache
-/// while it runs.
+/// A whole-range simulation that can run on another thread. It holds the
+/// runtime only to take a frame's step out and to put the frame into the
+/// cache; the step itself runs with the runtime free, so the viewport
+/// reads the cache, and the document changes the setups, while a heavy
+/// frame is on its way.
 pub struct SimulateJob {
     runtime: PhysicsRuntime,
     /// (solver, last frame to reach).
@@ -1433,6 +1477,8 @@ pub struct SimulateJob {
     /// Each Smoke Domain's origin in the world: the worker writes the
     /// frames' `.vdb` files as it steps them, so showing a frame needn't.
     smoke_origins: BTreeMap<u64, DVec3>,
+    /// `PhysicsRuntime::ends` when it was made.
+    ends: u64,
 }
 
 /// How far a job has come: how many of the frames up to its targets are
@@ -1441,6 +1487,28 @@ pub struct SimulateJob {
 pub struct JobProgress {
     pub done: u32,
     pub total: u32,
+}
+
+/// How a Simulate ended (`SimulateJob::run_until`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JobEnd {
+    /// Every solver reached its target.
+    Finished,
+    /// It was told to stop; the frames it finished are kept.
+    Stopped,
+    /// Clear Cache or another scene ended it.
+    Ended,
+}
+
+/// What one turn of a job did.
+enum Turn {
+    /// Nothing is left to step, or it was told to stop.
+    Done,
+    /// It stepped on the way to a frame, or for a setup that changed
+    /// meanwhile: the next turn looks again.
+    Again,
+    /// A frame is simulated.
+    Stepped(SteppedFrame),
 }
 
 impl SimulateJob {
@@ -1474,68 +1542,131 @@ impl SimulateJob {
     /// frame, solver by solver in the scene's order; checks `cancel`
     /// between frames. A cancelled run keeps every frame it finished.
     ///
-    /// Each turn steps the earliest frame that isn't simulated, with the
-    /// runtime locked for that frame alone. So a setup changed under a
-    /// long run starts again at its first stale frame, the window reads
-    /// the cache between any two frames, and `cancel` stops it there too.
-    pub fn run(&self, cancel: &AtomicBool, mut progress: impl FnMut(JobProgress)) -> Result<()> {
-        while !cancel.load(Ordering::Relaxed) {
-            self.runtime.let_window_read();
-            let Some(stepped) = self.step_next(cancel)? else {
-                break;
-            };
-            // Written with the state free, so the window keeps drawing.
-            self.write_smoke(stepped.frame, stepped.smoke);
-            self.runtime.bump();
-            progress(stepped.progress);
-        }
-        // Whatever a cancelled turn left behind is read once more.
-        self.runtime.bump();
+    /// Each turn steps the earliest frame that isn't simulated in one
+    /// solver. So a setup changed under a long run starts again at its
+    /// first stale frame, the window reads the cache at any time, and
+    /// `cancel` stops it after the frame on its way.
+    pub fn run(&self, cancel: &AtomicBool, progress: impl FnMut(JobProgress)) -> Result<()> {
+        self.run_until(cancel, &AtomicBool::new(false), progress)?;
         Ok(())
     }
 
-    /// Steps the earliest frame any solver still misses (in every solver
-    /// that misses it). `None` when all have reached their target, or
-    /// `cancel` stopped a solver on its way there.
-    fn step_next(&self, cancel: &AtomicBool) -> Result<Option<SteppedFrame>> {
-        let mut state = self.runtime.lock();
+    /// `run` that `abort` stops at once: the frame on its way is given
+    /// up between two steps of its solver (a substep of material points,
+    /// liquid, smoke, cloth or particles) and made again by the next run.
+    /// Clear Cache and another scene end it the same way. One job runs
+    /// at a time: a second is refused while the first one runs.
+    pub fn run_until(
+        &self,
+        cancel: &AtomicBool,
+        abort: &AtomicBool,
+        mut progress: impl FnMut(JobProgress),
+    ) -> Result<JobEnd> {
+        let Some(_slot) = self.runtime.claim_run() else {
+            return Err(ALREADY_RUNNING.into());
+        };
+        let result = self.turns(cancel, abort, &mut progress);
+        // Whatever a cancelled turn left behind is read once more.
+        self.runtime.bump();
+        result
+    }
+
+    fn turns(
+        &self,
+        cancel: &AtomicBool,
+        abort: &AtomicBool,
+        progress: &mut impl FnMut(JobProgress),
+    ) -> Result<JobEnd> {
+        let told = || cancel.load(Ordering::Relaxed) || abort.load(Ordering::Relaxed);
+        loop {
+            if self.ended() {
+                return Ok(JobEnd::Ended);
+            }
+            if told() {
+                return Ok(JobEnd::Stopped);
+            }
+            self.runtime.let_window_read();
+            match self.step_next(cancel, abort)? {
+                Turn::Done if self.ended() => return Ok(JobEnd::Ended),
+                Turn::Done if told() => return Ok(JobEnd::Stopped),
+                Turn::Done => return Ok(JobEnd::Finished),
+                Turn::Again => {}
+                Turn::Stepped(stepped) => {
+                    // Written with the state free, so the window keeps drawing.
+                    self.write_smoke(stepped.frame, stepped.smoke);
+                    self.runtime.bump();
+                    progress(stepped.progress);
+                }
+            }
+        }
+    }
+
+    /// Whether Clear Cache or another scene ended it.
+    fn ended(&self) -> bool {
+        self.runtime.ends.load(Ordering::Relaxed) != self.ends
+    }
+
+    /// The earliest frame a solver still misses on the way to its target,
+    /// and the first solver in the scene's order that misses it.
+    fn next_in(&self, state: &State) -> Option<(u64, i32)> {
         let next = |run: &SolverRun, end: i32| {
             let s = &run.sim.setup().settings;
             let valid = |f: &i32| run.sim.frame_status(*f) == FrameStatus::Valid;
             // The setup may have changed under a long run: its range now.
             (s.frame_start + 1..=end.min(s.frame_end)).find(|f| !valid(f))
         };
-        let pending = |state: &State| -> Vec<(u64, i32)> {
-            let runs = self.targets.iter();
-            runs.filter_map(|&(id, end)| Some((id, next(state.runs.get(&id)?, end)?)))
-                .collect()
-        };
-        let waiting = pending(&state);
-        let Some(frame) = waiting.iter().map(|&(_, f)| f).min() else {
-            return Ok(None);
-        };
-        let mut smoke = Vec::new();
-        for &(solver, _) in waiting.iter().filter(|&&(_, f)| f == frame) {
+        (self.targets.iter())
+            .filter_map(|&(id, end)| Some((next(state.runs.get(&id)?, end)?, id)))
+            .min_by_key(|&(frame, _)| frame)
+            .map(|(frame, id)| (id, frame))
+    }
+
+    /// Steps one frame of one solver: the earliest frame any solver
+    /// still misses, or a simulated frame on the way there (after a
+    /// resume from a checkpoint). The runtime is held to take the step
+    /// out and to put the frame back, not while it is stepped.
+    fn step_next(&self, cancel: &AtomicBool, abort: &AtomicBool) -> Result<Turn> {
+        let (solver, frame, step) = {
+            let mut state = self.runtime.lock();
+            let Some((solver, frame)) = self.next_in(&state) else {
+                return Ok(Turn::Done);
+            };
             let Some(run) = state.runs.get_mut(&solver) else {
-                continue;
+                return Ok(Turn::Done);
             };
-            let done = (run.sim.advance_to(frame, cancel, |_| {})).map_err(|e| e.to_string())?;
-            if done.outcome == op::Outcome::Cancelled {
-                return Ok(None);
+            match run.sim.begin_frame(frame).map_err(|e| e.to_string())? {
+                Some(step) => (solver, frame, step),
+                None => return Err(ALREADY_RUNNING.into()),
             }
-            let Some(view) = run
-                .sim
-                .frame(frame)
-                .filter(|v| v.status == FrameStatus::Valid)
-            else {
-                return Err(format!("Frame {frame} could not be simulated"));
-            };
-            let hash = run.sim.setup_hash();
-            smoke.extend(view.state.smokes.iter().map(|f| (hash, f.clone())));
+        };
+        let stepped = step.run(cancel, abort);
+        let mut state = self.runtime.lock();
+        // A solver that is gone, or has another setup now: its frame is
+        // thrown away and the next turn looks again.
+        let Some(run) = state.runs.get_mut(&solver) else {
+            return Ok(Turn::Again);
+        };
+        match run.sim.end_frame(stepped).map_err(|e| e.to_string())? {
+            op::FrameEnd::Stepped(done) if done == frame => {}
+            op::FrameEnd::Stepped(_) | op::FrameEnd::Outdated => return Ok(Turn::Again),
+            // `abort` gave it up; `turns` reads that and stops.
+            op::FrameEnd::GaveUp if abort.load(Ordering::Relaxed) => return Ok(Turn::Done),
+            op::FrameEnd::GaveUp => return Ok(Turn::Again),
         }
+        let Some(view) = run
+            .sim
+            .frame(frame)
+            .filter(|v| v.status == FrameStatus::Valid)
+        else {
+            return Err(format!("Frame {frame} could not be simulated"));
+        };
+        let hash = run.sim.setup_hash();
+        let smoke = (view.state.smokes.iter())
+            .map(|f| (hash, f.clone()))
+            .collect();
         let left: u32 = self.frames_left(&state);
         let total = self.total_in(&state);
-        Ok(Some(SteppedFrame {
+        Ok(Turn::Stepped(SteppedFrame {
             frame,
             smoke,
             progress: JobProgress {
@@ -1573,7 +1704,7 @@ impl SimulateJob {
     }
 }
 
-/// One turn of `SimulateJob::run`.
+/// A frame a turn of `SimulateJob::run` simulated.
 struct SteppedFrame {
     frame: i32,
     /// The smoke it stepped, each with its run's setup hash.

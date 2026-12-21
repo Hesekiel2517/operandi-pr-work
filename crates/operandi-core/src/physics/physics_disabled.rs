@@ -26,6 +26,9 @@ impl PhysicsRuntime {
     pub fn building(&self) -> bool {
         false
     }
+    pub fn simulating(&self) -> bool {
+        false
+    }
     pub fn cache_size_text(&self) -> Option<String> {
         None
     }
@@ -60,6 +63,13 @@ pub struct JobProgress {
     pub total: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JobEnd {
+    Finished,
+    Stopped,
+    Ended,
+}
+
 pub struct SimulateJob;
 
 impl SimulateJob {
@@ -70,6 +80,14 @@ impl SimulateJob {
         JobProgress::default()
     }
     pub fn run(&self, _: &AtomicBool, _: impl FnMut(JobProgress)) -> Result<()> {
+        Err(NO_PHYSICS.into())
+    }
+    pub fn run_until(
+        &self,
+        _: &AtomicBool,
+        _: &AtomicBool,
+        _: impl FnMut(JobProgress),
+    ) -> Result<JobEnd> {
         Err(NO_PHYSICS.into())
     }
 }

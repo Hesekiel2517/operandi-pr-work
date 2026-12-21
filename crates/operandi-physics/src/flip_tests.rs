@@ -252,7 +252,13 @@ fn projected_velocity_is_divergence_free() {
     };
     let mut particles = world.start(&state);
     for frame in 2..=8 {
-        world.step(&mut particles, (&state, &state), Vec::new(), frame);
+        world.step(
+            &mut particles,
+            (&state, &state),
+            Vec::new(),
+            frame,
+            &crate::abort::Abort::never(),
+        );
     }
     let run = &world.runs[0];
     let d = run.d;

@@ -150,7 +150,13 @@ pub(crate) fn step_world(setup: &SimSetup, frames: i32) -> (SmokeWorld, Vec<Vec<
     let state = still_state(&setup);
     let mut grids = world.start();
     for frame in 2..=frames {
-        world.step(&mut grids, &state, &state, frame);
+        world.step(
+            &mut grids,
+            &state,
+            &state,
+            frame,
+            &crate::abort::Abort::never(),
+        );
     }
     (world, grids)
 }
