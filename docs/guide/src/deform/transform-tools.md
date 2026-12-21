@@ -37,8 +37,9 @@ Some rows show their value in grey until they are measured: **Morph**, **Pivot**
 
 Select the UV polygons you want to move away from their neighbours. In
 the UV view, turn on **Tear Off** in **Tool Properties**, then drag a
-handle. The polygons come away at their shared UV edges. If you select
-points or edges, the polygons using them come away.
+handle. The polygons come away at their shared UV edges. Tear Off is
+available in Polygon mode only. Switching to another selection mode
+turns it off. A UV-picked edge or point moves only its selected UV copy.
 
 **Tear Off** starts off and keeps its value when you switch UV transform
 tools. With the pointer over the UV view, press Shift+D to toggle it.

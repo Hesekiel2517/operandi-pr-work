@@ -47,10 +47,12 @@ pub enum ForceType {
     Vortex,
     /// A smooth random push that drifts along Y.
     Turbulence,
+    /// Towards the nearest point of a mesh's surface.
+    Surface,
 }
 
 impl ForceType {
-    pub const ALL: [ForceType; 7] = [
+    pub const ALL: [ForceType; 8] = [
         ForceType::Directional,
         ForceType::Wind,
         ForceType::Radial,
@@ -58,6 +60,7 @@ impl ForceType {
         ForceType::Drag,
         ForceType::Vortex,
         ForceType::Turbulence,
+        ForceType::Surface,
     ];
     pub fn word(self) -> &'static str {
         match self {
@@ -68,6 +71,7 @@ impl ForceType {
             ForceType::Drag => "drag",
             ForceType::Vortex => "vortex",
             ForceType::Turbulence => "turbulence",
+            ForceType::Surface => "surface",
         }
     }
     pub fn label(self) -> &'static str {
@@ -79,6 +83,7 @@ impl ForceType {
             ForceType::Drag => "Drag",
             ForceType::Vortex => "Vortex",
             ForceType::Turbulence => "Turbulence",
+            ForceType::Surface => "Surface",
         }
     }
     pub fn from_word(word: &str) -> Option<Self> {
@@ -229,6 +234,9 @@ pub struct PhysicsForce {
     pub bodies: Vec<u64>,
     /// Switched off without deleting it.
     pub enabled: bool,
+    /// Surface: the mesh item it pulls to (native version 165).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surface: Option<u64>,
 }
 
 impl Default for PhysicsForce {
@@ -250,6 +258,7 @@ impl Default for PhysicsForce {
             invert: false,
             bodies: Vec::new(),
             enabled: true,
+            surface: None,
         }
     }
 }
@@ -279,6 +288,10 @@ impl PhysicsForce {
                 f.strength = 10.0;
                 f.speed = 1.0;
             }
+            ForceType::Surface => {
+                f.strength = 10.0;
+                f.softening = 0.05;
+            }
         }
         f
     }
@@ -303,6 +316,8 @@ pub enum ForceEdit {
     Invert(bool),
     Bodies(Vec<u64>),
     Enabled(bool),
+    /// Surface: the mesh item it pulls to.
+    Surface(Option<u64>),
 }
 
 impl ForceEdit {
@@ -324,6 +339,7 @@ impl ForceEdit {
             ForceEdit::Invert(_) => "Invert Falloff",
             ForceEdit::Bodies(_) => "Force Bodies",
             ForceEdit::Enabled(_) => "Force Enabled",
+            ForceEdit::Surface(_) => "Force Surface",
         }
     }
 
@@ -381,6 +397,7 @@ impl ForceEdit {
                 f.bodies = v;
             }
             ForceEdit::Enabled(v) => f.enabled = *v,
+            ForceEdit::Surface(v) => f.surface = *v,
         }
     }
 }

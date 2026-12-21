@@ -59,6 +59,10 @@ pub struct NodeBox {
     pub role: Role,
     pub inputs: Vec<Socket>,
     pub outputs: Vec<String>,
+    /// The type its `out` carries when wires may leave it (NE-08): a free
+    /// node's MaterialX type, a kit node's port type (#1412). `None` for
+    /// boxes that stack in the Shader Tree.
+    pub output_type: Option<String>,
     /// NE-05: a mixing node.
     pub locked: bool,
     /// NE-14: a free node feeding nothing.
@@ -146,6 +150,34 @@ fn numbers(text: &str) -> Vec<f64> {
 }
 
 impl ShaderTree {
+    /// What the board's page shows (NG-201): [`ShaderTree::board`] without
+    /// the boxes taken off the page. Their links stay, so the boxes left
+    /// behind show stubs for them.
+    pub fn page_board(&self, group: NodeId) -> Option<Board> {
+        let mut board = self.board(group)?;
+        if let Some(g) = self.group_nodes(group) {
+            board.boxes.retain(|b| !g.removed.contains(&b.name));
+        }
+        Some(board)
+    }
+
+    /// The boxes taken off the board's page, with their titles, for Add to
+    /// Page (NG-201).
+    pub fn removed_boxes(&self, group: NodeId) -> Vec<(String, String)> {
+        let Some(g) = self.group_nodes(group).filter(|g| !g.removed.is_empty()) else {
+            return Vec::new();
+        };
+        self.board(group)
+            .map(|b| {
+                b.boxes
+                    .into_iter()
+                    .filter(|b| g.removed.contains(&b.name))
+                    .map(|b| (b.name, b.title))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// Material Group `group`'s node view, `None` when it isn't one.
     pub fn board(&self, group: NodeId) -> Option<Board> {
         let gnode = self.get(group)?;
@@ -156,6 +188,7 @@ impl ShaderTree {
         let g = self.group_nodes(group).unwrap_or(&empty);
         let mut board = Board::default();
         let (below, shader) = self.stack_boxes(group, g, &mut board);
+        board.boxes.extend(self.nested_kit_boxes(group, g));
         board
             .boxes
             .push(output_box(g, &below, &shader, &mut board.links));
@@ -179,8 +212,18 @@ impl ShaderTree {
         let mut shader: Option<String> = None;
         for node in layers.iter().rev() {
             let name = node_view::layer_name(node.id);
+            if self.is_kit_node(node.id) {
+                // A kit node (#1412): its ports, and no mixing node.
+                board.boxes.push(self.kit_node_box(g, node));
+                continue;
+            }
             let (inputs, stacks) = match &node.kind {
-                NodeKind::Material(m) => (self.channel_rows(g, node.id, m), true),
+                NodeKind::Material(m) => {
+                    // A kit material's ports follow its channels (#1412).
+                    let mut rows = self.channel_rows(g, node.id, m);
+                    rows.extend(self.kit_rows(g, node.id));
+                    (rows, true)
+                }
                 NodeKind::Texture(t) => (self.texture_rows(g, node.id, t), true),
                 NodeKind::Group(_) | NodeKind::Folder | NodeKind::NodeMaterial(_) => {
                     (Vec::new(), true)
@@ -200,6 +243,7 @@ impl ShaderTree {
                 role: Role::Layer(node.id),
                 inputs,
                 outputs: vec!["out".into()],
+                output_type: None,
                 locked: false,
                 dimmed: !node.layer.enable,
                 hidden: g.hidden.contains(&name),
@@ -372,6 +416,7 @@ fn mix_box(
         role: Role::Mix(node.id),
         inputs,
         outputs: vec!["out".into()],
+        output_type: None,
         locked: true,
         dimmed: !node.layer.enable,
         hidden: g.hidden.contains(&mix),
@@ -414,6 +459,7 @@ fn output_box(
         role: Role::Output,
         inputs,
         outputs: Vec::new(),
+        output_type: None,
         locked: false,
         dimmed: false,
         hidden: g.hidden.contains(OUTPUT),
@@ -454,6 +500,7 @@ fn free_boxes(g: &GroupNodes) -> Vec<NodeBox> {
                 role: Role::Free,
                 inputs,
                 outputs: vec!["out".into()],
+                output_type: Some(n.ty.clone()),
                 locked: false,
                 dimmed: !g.feeds(&n.name),
                 hidden: g.hidden.contains(&n.name),

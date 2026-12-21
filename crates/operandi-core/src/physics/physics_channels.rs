@@ -1,5 +1,6 @@
 //! `item.channel` tables for physics items (pilot: the Dynamics Solver and
-//! the Dynamics Force). Their settings become channels like a light's:
+//! the Dynamics Force; bodies and emitters in their own files). Their
+//! settings become channels like a light's:
 //! they hold keys (animation.rs), show in the Channels list, can be mapped
 //! on a Schematic item node with a typed port (rig_port_types.rs), and
 //! scripts read and set them by name.
@@ -24,6 +25,7 @@ use crate::physics_commands::PhysicsCommand;
 use crate::physics_force_commands::ForceCommand;
 use crate::physics_forces::{FalloffCurve, FalloffKind, ForceEdit, ForceType, PhysicsForce};
 use crate::physics_items::{DynamicsSolver, SolverCompute, SolverEdit, SolverMethod};
+use crate::physics_particle_commands::ParticleCommand;
 use crate::{Command, Scene};
 
 /// The words of each choice, in the order of its `ALL` (checked by a test).
@@ -37,6 +39,7 @@ pub(crate) const FORCE_TYPE_WORDS: &[&str] = &[
     "drag",
     "vortex",
     "turbulence",
+    "surface",
 ];
 pub(crate) const FALLOFF_WORDS: &[&str] = &["none", "sphere", "box", "cylinder", "linear"];
 pub(crate) const CURVE_WORDS: &[&str] = &["linear", "easeIn", "easeOut", "smooth"];
@@ -269,6 +272,12 @@ pub(crate) fn pose(scene: &mut Scene, command: PhysicsCommand) -> Result<()> {
             }
             Ok(())
         }
+        PhysicsCommand::EditBody { items, edit } => {
+            super::physics_body_channels::pose(scene, &items, &edit)
+        }
+        PhysicsCommand::Particles(ParticleCommand::EditEmitter { items, edit }) => {
+            super::physics_emitter_channels::pose(scene, &items, &edit)
+        }
         _ => Err("This channel can't hold keys yet".into()),
     }
 }
@@ -278,7 +287,10 @@ pub(crate) fn posable(command: &Command) -> bool {
     matches!(
         command,
         Command::Physics(
-            PhysicsCommand::EditSolver { .. } | PhysicsCommand::Force(ForceCommand::Edit { .. })
+            PhysicsCommand::EditSolver { .. }
+                | PhysicsCommand::Force(ForceCommand::Edit { .. })
+                | PhysicsCommand::EditBody { .. }
+                | PhysicsCommand::Particles(ParticleCommand::EditEmitter { .. })
         )
     )
 }
@@ -288,7 +300,7 @@ pub(crate) fn posable(command: &Command) -> bool {
 const NOT_A_SOLVER: &str = "Not a Dynamics Solver";
 const NOT_A_FORCE: &str = "Not a Dynamics Force";
 
-fn item_id(target: Target) -> Option<u64> {
+pub(super) fn item_id(target: Target) -> Option<u64> {
     match target {
         Target::Item(id) => Some(id),
         _ => None,
@@ -326,7 +338,7 @@ fn force_command(target: Target, edit: ForceEdit) -> Result<Command> {
     )))
 }
 
-fn float(v: ChannelValue) -> Result<f64> {
+pub(super) fn float(v: ChannelValue) -> Result<f64> {
     match v {
         ChannelValue::Float(f) => Ok(f),
         ChannelValue::Int(i) => Ok(i as f64),
@@ -334,7 +346,7 @@ fn float(v: ChannelValue) -> Result<f64> {
     }
 }
 
-fn whole(v: ChannelValue) -> Result<u32> {
+pub(super) fn whole(v: ChannelValue) -> Result<u32> {
     match v {
         ChannelValue::Int(i) => {
             u32::try_from(i).map_err(|_| "Expected a whole number 0 or more".into())
@@ -343,7 +355,7 @@ fn whole(v: ChannelValue) -> Result<u32> {
     }
 }
 
-fn boolean(v: ChannelValue) -> Result<bool> {
+pub(super) fn boolean(v: ChannelValue) -> Result<bool> {
     match v {
         ChannelValue::Bool(b) => Ok(b),
         _ => Err("Expected true or false".into()),
@@ -351,7 +363,7 @@ fn boolean(v: ChannelValue) -> Result<bool> {
 }
 
 /// The choice at a channel's index.
-fn pick<T: Copy>(all: &[T], v: ChannelValue) -> Result<T> {
+pub(super) fn pick<T: Copy>(all: &[T], v: ChannelValue) -> Result<T> {
     match v {
         ChannelValue::Enum(i) => all.get(i).copied().ok_or_else(|| "No such choice".into()),
         _ => Err("Expected a choice".into()),
@@ -359,7 +371,7 @@ fn pick<T: Copy>(all: &[T], v: ChannelValue) -> Result<T> {
 }
 
 /// A choice's index for its channel.
-fn index_of<T: PartialEq>(all: &[T], value: T) -> usize {
+pub(super) fn index_of<T: PartialEq>(all: &[T], value: T) -> usize {
     all.iter().position(|t| *t == value).unwrap_or(0)
 }
 

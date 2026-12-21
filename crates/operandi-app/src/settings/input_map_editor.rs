@@ -716,7 +716,7 @@ impl Operandi {
             ui.label("Keys for");
             let layout = format!("This layout ({})", self.layouts.current);
             let before = self.input_map_ui.scope;
-            egui::ComboBox::from_id_salt("input-map-scope")
+            crate::controls::dropdown::ComboBox::from_id_salt("input-map-scope")
                 .selected_text(match before {
                     Scope::Global => "Global".to_owned(),
                     Scope::Layout => layout.clone(),
@@ -772,7 +772,7 @@ impl Operandi {
                 .iter()
                 .find(|(m, _)| Some(*m) == self.input_map_ui.mode)
                 .map_or("All modes", |(_, name)| name);
-            egui::ComboBox::from_id_salt("input-map-mode")
+            crate::controls::dropdown::ComboBox::from_id_salt("input-map-mode")
                 .selected_text(label)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.input_map_ui.mode, None, "All modes");

@@ -59,6 +59,9 @@ pub(crate) mod material_gpu;
 pub(crate) mod material_gpu_tests;
 pub(crate) mod memory_readout;
 pub(crate) mod outline;
+#[cfg(test)]
+pub(crate) mod particle_draw_tests;
+pub(crate) mod particle_gpu;
 pub(crate) mod process_memory;
 pub(crate) mod session_draw;
 #[cfg(test)]
@@ -87,4 +90,8 @@ pub(crate) mod volume_deform_cache;
 #[cfg(test)]
 pub(crate) mod volume_draw_tests;
 pub(crate) mod volume_gpu;
+pub(crate) mod volume_light;
+pub(crate) mod wire_crowd;
+#[cfg(test)]
+pub(crate) mod wire_fade_tests;
 pub(crate) mod wire_pull;

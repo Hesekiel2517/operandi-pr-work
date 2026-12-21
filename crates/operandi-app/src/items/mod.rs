@@ -61,6 +61,8 @@ pub(crate) mod meshblend_strip_pick;
 pub(crate) mod meshblend_strip_pick_tests;
 pub(crate) mod meshblend_strip_start;
 pub(crate) mod meshblend_ui;
+pub(crate) mod meshop_stash_ui;
+pub(crate) mod physics_awake;
 pub(crate) mod physics_cloth_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_cloth_ui_tests;
@@ -71,9 +73,12 @@ pub(crate) mod physics_continua_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_continua_ui_tests;
 pub(crate) mod physics_force_ui;
+#[cfg(all(test, feature = "physics"))]
+pub(crate) mod physics_job_ui_tests;
 pub(crate) mod physics_particle_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_particle_ui_tests;
+pub(crate) mod physics_rules_ui;
 pub(crate) mod physics_smoke_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_smoke_ui_tests;
@@ -84,6 +89,10 @@ pub(crate) mod physics_surface_ui_tests;
 pub(crate) mod physics_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_ui_tests;
+pub(crate) mod physics_values_ui;
+pub(crate) mod physics_whitewater_ui;
+#[cfg(all(test, feature = "physics"))]
+pub(crate) mod physics_whitewater_ui_tests;
 pub(crate) mod push_apart_ui;
 pub(crate) mod python_meshop_ui;
 pub(crate) mod replica_rows;

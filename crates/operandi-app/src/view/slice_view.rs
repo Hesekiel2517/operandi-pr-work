@@ -465,6 +465,21 @@ impl Operandi {
         r: Rect,
         mods: Modifiers,
     ) -> Option<SliceDrag> {
+        if mods.shift && !p.slice.edge_slice.points.is_empty() {
+            // ESS-01/03: Shift starts a new chain, Multi Slice on or off.
+            // The completed path is kept and frozen (ESS-04); the new one
+            // starts from its resulting mesh. UIC-161: the normal tool
+            // commands and remembered options.
+            if !self.run_ok(Command::Drop) || !self.run_ok(Command::Activate(Tool::EdgeSlice)) {
+                return None;
+            }
+            p = self.slice_params()?;
+            // ESS-05: the new chain's first point cuts nothing on its own.
+            p.slice.edge_slice.new_chain = true;
+            if !self.slice_publish(p.clone()) {
+                return None;
+            }
+        }
         let o = &p.slice.edge_slice;
         // A press on a placed point: the first one closes the loop; any
         // point can be dragged along its edge.
@@ -561,11 +576,18 @@ impl Operandi {
         let Some((item, matrix)) = self.slice_base_item() else {
             return true;
         };
-        let project = |q: DVec3| -> Option<glam::DVec2> {
-            let (at, _) = self.camera.project(matrix.transform_point3(q), r)?;
-            Some(glam::DVec2::new(f64::from(at.x), f64::from(at.y)))
+        let project = |q: DVec3| -> Option<(glam::DVec2, f64)> {
+            let (at, depth) = self.camera.project(matrix.transform_point3(q), r)?;
+            Some((glam::DVec2::new(f64::from(at.x), f64::from(at.y)), depth))
         };
-        match operandi_core::multi_slice::multi_slice_route(&item.mesh, &project, &last, &new) {
+        let perspective = self.camera.view == View::Perspective;
+        match operandi_core::multi_slice::multi_slice_route(
+            &item.mesh,
+            &project,
+            perspective,
+            &last,
+            &new,
+        ) {
             Ok(route) => {
                 p.slice.edge_slice.points.extend(route);
                 true
@@ -1102,7 +1124,7 @@ impl Operandi {
             }
             at
         } else {
-            hover.filter(|&h| r.contains(h))
+            hover.filter(|&h| r.contains(h) && !painter.ctx().input(|i| i.modifiers.shift))
         };
         if let (Some(last), Some(target)) = (last, target) {
             painter.extend(egui::Shape::dashed_line(

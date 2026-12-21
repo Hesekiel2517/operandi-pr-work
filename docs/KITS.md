@@ -58,6 +58,7 @@ when it has a command: kit commands and Python run any command line.
 | Hydra render-delegate plug-ins | Yes | `[hydra]` | `kits/kit_hydra.rs` |
 | Item kinds | Yes | `[[item]]` | `kits/kit_items.rs` |
 | Shader Tree materials | Yes | `[[material]]` | `kits/kit_materials.rs` |
+| Material board nodes and port types | Yes | `[[material]]` | `nodes/kit_links.rs` |
 | Worker runtimes | Yes | `[runtime]` | `kits/kit_worker_package.rs` |
 | Channel drivers and Schematic channel modifiers | Yes | `[[channel_driver]]` | `kits/kit_driver_package.rs` |
 | API 4 worker callbacks | Planned | - | `kits/kit_contract.rs` |
@@ -382,6 +383,16 @@ view's eye for that camera meanwhile. Only the app answers it, since it needs th
 Octane bridge renders through it by default, at the render's width and
 the view's aspect, so Octane follows while you navigate. Code:
 `operandi-app/src/commands/view_camera.rs`.
+
+**Saving into the project.** `operandi.project.paths`, in Python
+`operandi.project_paths()`, answers the active project read-only: its
+`name`, `root` and `folders` by kind (`renders`, `cache`,
+`sourceimages`, `exports`, ... as full paths), or `null` without one.
+A kit that writes renders or caches puts them in `folders["renders"]` or
+`folders["cache"]` when there is a project (making the folder if it is
+missing), and falls back to its own place otherwise. Kits can't make,
+set or change a project. Only the app answers it. Code:
+`operandi-app/src/commands/project_query.rs`.
 
 ## Kit UI: `[[menu]]` and `[[panel]]` (API 2)
 

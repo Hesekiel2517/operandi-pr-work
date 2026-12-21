@@ -705,7 +705,16 @@ fn sc72_workspaces_and_node_places_come_in_with_their_names_and_order() {
     assert_eq!(at(0, &a), (-10. * s, 4. * s));
     assert!(at(0, &b).1 > at(0, &a).1 + 40., "pushed below A");
     assert_eq!(at(1, &a), (0., 0.));
-    assert_eq!(at(1, &b), (5. * s, 8. * s));
+    // B's place (5, 8) overlaps A, whose rows grew 15% (Sylvain,
+    // 2026-12-21): it goes just below A, keeping its x.
+    let m = operandi_core::rigging::schematic_layout::Metrics::default();
+    let a_bottom = m.head_h + m.row_h + 6.;
+    assert_eq!(at(1, &b).0, 5. * s);
+    assert!(
+        at(1, &b).1 > a_bottom && at(1, &b).1 < a_bottom + 10.,
+        "{:?}",
+        at(1, &b)
+    );
     assert_eq!(ws[0].nodes.len(), 2);
     let notes = c.report.notes.join("\n");
     assert!(notes.contains("2 workspaces with 4 node places"), "{notes}");

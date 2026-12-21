@@ -1274,10 +1274,11 @@ impl Operandi {
             }
             (_, Some(light)) if through_light != Some(item.id) => {
                 let world = scene.world_matrix(item.id).ok()?;
+                let light = crate::light_preview::shown(self.light_preview(), item.id, light);
                 if grow == 1. {
-                    light_marks(world, light, selected)
+                    light_marks(world, &light, selected)
                 } else {
-                    let mut grown = light.clone();
+                    let mut grown = light.into_owned();
                     grown.stored.display_size *= grow;
                     light_marks(world, &grown, selected)
                 }
@@ -1430,35 +1431,8 @@ impl Operandi {
                     } else {
                         theme::viewport::locator()
                     };
-                    let corner = |i: usize| {
-                        world.transform_point3(DVec3::new(
-                            if i & 1 == 0 { lo.x } else { hi.x },
-                            if i & 2 == 0 { lo.y } else { hi.y },
-                            if i & 4 == 0 { lo.z } else { hi.z },
-                        ))
-                    };
-                    for a in 0..8usize {
-                        for bit in [1, 2, 4] {
-                            if a & bit != 0 {
-                                continue;
-                            }
-                            if let (Some((p, _)), Some((q, _))) = (
-                                projector.project(corner(a)),
-                                projector.project(corner(a | bit)),
-                            ) {
-                                if dashed {
-                                    painter.extend(egui::Shape::dashed_line(
-                                        &[p, q],
-                                        Stroke::new(1.0f32, color),
-                                        4.0,
-                                        3.0,
-                                    ));
-                                } else {
-                                    painter.line_segment([p, q], Stroke::new(1.0f32, color));
-                                }
-                            }
-                        }
-                    }
+                    let stroke = Stroke::new(1.0f32, color);
+                    self.draw_box_edges(painter, r, [lo, hi], world, stroke, dashed);
                 }
                 continue;
             }
@@ -1471,6 +1445,9 @@ impl Operandi {
                     .is_broken(item.id)
             {
                 continue;
+            }
+            if item.continuum().is_some() {
+                self.draw_material_domain(painter, r, item);
             }
             let Some(marks) = self.glyph_marks_posed(item, r, &posed) else {
                 continue;
@@ -1505,6 +1482,43 @@ impl Operandi {
                 continue;
             }
             paint_marks(painter, &projector, marks, &look);
+        }
+    }
+
+    /// The twelve edges of the box `lo`..`hi` in `world`'s space: a missing
+    /// kit's, a volume's, a cloud's or a material body's domain.
+    pub(crate) fn draw_box_edges(
+        &self,
+        painter: &egui::Painter,
+        r: Rect,
+        [lo, hi]: [DVec3; 2],
+        world: glam::DMat4,
+        stroke: Stroke,
+        dashed: bool,
+    ) {
+        let corner = |i: usize| {
+            world.transform_point3(DVec3::new(
+                if i & 1 == 0 { lo.x } else { hi.x },
+                if i & 2 == 0 { lo.y } else { hi.y },
+                if i & 4 == 0 { lo.z } else { hi.z },
+            ))
+        };
+        for a in 0..8usize {
+            for bit in [1, 2, 4] {
+                if a & bit != 0 {
+                    continue;
+                }
+                // An edge running past the eye keeps its visible part.
+                let Some((p, q)) = self.camera.project_segment(corner(a), corner(a | bit), r)
+                else {
+                    continue;
+                };
+                if dashed {
+                    painter.extend(egui::Shape::dashed_line(&[p, q], stroke, 4.0, 3.0));
+                } else {
+                    painter.line_segment([p, q], stroke);
+                }
+            }
         }
     }
 
@@ -1996,6 +2010,7 @@ impl Operandi {
             .inner;
         if response.changed() {
             self.locator_draft = Some((item, key, shown));
+            self.preview_light_row(key, make(shown / scale));
         }
         let finished = response.drag_stopped()
             || response.lost_focus()
@@ -2006,6 +2021,7 @@ impl Operandi {
             && k == key
         {
             self.locator_draft = None;
+            self.light_preview = None;
             if (v / scale - value).abs() > 1e-12 {
                 self.run_light(make(v / scale));
             }

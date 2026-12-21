@@ -328,7 +328,7 @@ impl Bridge {
                 json!({"type": "object", "properties": {
                     "view": {"enum": VIEW_NAMES, "description": "camera = look through a camera (the camera argument, else the active camera, else the newest)."},
                     "camera": {"type": "integer", "description": "Camera item id to look through (implies view camera). A light item id looks through that light instead (Light view; navigating then moves the light)."},
-                    "shading": {"enum": SHADING_STYLES, "description": "Shading style of the view's active meshes: wireframe (edges only), solid (flat unlit), vertex_map, shaded (lit), texture (material colour unlit), default (shaded plus image maps; new views start here), advanced (default plus shadows), gooch, cel, matcap (the view's matcap; its old name reflection works too). The Display menu's names (\"Vertex Map\", \"Gooch Tone Shading\") are accepted too."},
+                    "shading": {"enum": SHADING_STYLES, "description": "Shading style of the view's active meshes: wireframe (edges only), solid (flat unlit), vertex_map, shaded (lit), texture (material colour unlit), default (shaded plus image maps; new views start here), lux (the full viewport engine; its old name advanced works too), gooch, cel, matcap (the view's matcap; its old name reflection works too), random (each mesh its own colour), hidden line (a wireframe you can't see through). The Display menu's names (\"Vertex Map\", \"Gooch Tone Shading\") are accepted too."},
                     "viewport": {"type": "integer", "minimum": 0, "description": "Which viewport, by index in the layout (0 = first; the answer's viewports gives the count). Default the active viewport."}
                 }, "additionalProperties": false}),
             ),
@@ -350,7 +350,7 @@ impl Bridge {
                 "panel_show",
                 "Running app only: bring a side panel to the front of its tab group so a viewport_capture or a screen shot shows it, as clicking its tab does; a panel that was closed is added back to its group (Properties to the lower group, the others to the upper). Panel layout only: no undo step, no scene change, never opens a dialog. Answers each group's tabs and which is in front.",
                 json!({"type": "object", "properties": {
-                    "panel": {"enum": PANEL_NAMES, "description": "items (Items list), shader_tree (Shader Tree), groups, properties, mesh_stack (Mesh Stack), preset_browser (Preset Browser), uv_maps (UV Maps), vertex_maps (Vertex Maps), command_history (Command History), vertex_normal_tools (Vertex Normal Tools), statistics (Statistics), import_structure (Import Structure), render_passes (Render Passes), tool_properties (Tool Properties), node_view (Node View), schematic (Schematic), preview (Preview), render (Render)."}
+                    "panel": {"enum": PANEL_NAMES, "description": "items (Items list), shader_tree (Shader Tree), groups, properties, mesh_stack (Mesh Stack), images (Images), preset_browser (Preset Browser), uv_maps (UV Maps), vertex_maps (Vertex Maps), command_history (Command History), vertex_normal_tools (Vertex Normal Tools), statistics (Statistics), tool_presets (Tool Presets), import_structure (Import Structure), render_passes (Render Passes), tool_properties (Tool Properties), node_view (Node View), schematic (Schematic), preview (Preview), render (Render)."}
                 }, "required": ["panel"], "additionalProperties": false}),
             ),
             def(
@@ -1065,27 +1065,30 @@ pub const VIEW_NAMES: [&str; 9] = [
 
 /// Shading styles `view_set shading` names, in the Display menu's order (the
 /// app's `view_display::Style::ALL`; a test there keeps the two alike).
-pub const SHADING_STYLES: [&str; 10] = [
+pub const SHADING_STYLES: [&str; 12] = [
     "wireframe",
     "solid",
     "vertex_map",
     "shaded",
     "texture",
     "default",
-    "advanced",
+    "lux",
     "gooch",
     "cel",
     "matcap",
+    "random",
+    "hidden line",
 ];
 
 /// Side panels `panel_show` names (the app's panel registry; a test there
 /// keeps the two alike).
-pub const PANEL_NAMES: [&str; 19] = [
+pub const PANEL_NAMES: [&str; 21] = [
     "items",
     "shader_tree",
     "groups",
     "properties",
     "mesh_stack",
+    "images",
     "uv_maps",
     "vertex_maps",
     "channels",
@@ -1093,6 +1096,7 @@ pub const PANEL_NAMES: [&str; 19] = [
     "command_history",
     "vertex_normal_tools",
     "statistics",
+    "tool_presets",
     "import_structure",
     "render_passes",
     "tool_properties",

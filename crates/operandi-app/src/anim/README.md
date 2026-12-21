@@ -18,8 +18,8 @@ are in core's [`anim/`](../../../operandi-core/src/anim/README.md).
 - `channels_list_ui.rs`: the Channels panel (spec CHL-xx), every channel
   of the selected items on the shared tree list. Its row building is in
   `channels_list_rows.rs`, flat value text in `channels_list_values.rs`,
-  the Haul column in `channels_list_haul.rs` and the painted (placeholder)
-  header icons and S marks in `channels_list_icons.rs`.
+  the Haul column in `channels_list_haul.rs` and the rendered header icons,
+  shared haul marks and painted S marks in `channels_list_icons.rs`.
 - `channels_list_menu.rs`: the Channels panel's right-click menu (CHL-80..95);
   its user channel entries come from `channels_list_user.rs` (lane C:
   the add row, Create / Edit / Change Type dialogs, Delete Channel).

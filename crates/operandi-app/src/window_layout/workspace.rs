@@ -34,7 +34,7 @@ impl Operandi {
     ) -> Response {
         // Wide enough for the base and every variant, so a held key never
         // reflows the bar (MB: the button keeps its width).
-        let font = crate::typography::standard_font();
+        let font = FontId::proportional(icons::MODE_BAR_LABEL_SIZE);
         // The label alone: no "[1]" key hint on the mode buttons (Jason,
         // 2026-12-14; the tooltip still names the key, button_variants.rs).
         let label_text = |_: &Self, shown: &button_variants::Shown| shown.label.to_string();
@@ -59,29 +59,22 @@ impl Operandi {
             button_variants::ButtonAction::Mode(mode) => mode,
             _ => Mode::Polygon,
         };
-        // Items has no icon yet (none in the studio set; Jason, 2026-12-17:
-        // the icon thread renders one), so its label stands alone.
+        // UIC-22, UIC-23. Keep the same icon slot for every mode and
+        // leave the active colour to the button background.
         let icon = match mode {
-            Mode::Vertex => Some(icons::Icon::Vertex),
-            Mode::Edge => Some(icons::Icon::Edge),
-            Mode::Item => None,
-            _ => Some(icons::Icon::Polygon),
+            Mode::Vertex => icons::Icon::Vertex,
+            Mode::Edge => icons::Icon::Edge,
+            Mode::Item => icons::Icon::SelectItem,
+            _ => icons::Icon::Polygon,
         };
-        if let Some(icon) = icon {
-            icons::paint(
-                ui,
-                Rect::from_min_size(rect.min + vec2(2., 1.), vec2(20., 20.)),
-                icon,
-            );
-        }
-        let (at, align) = if icon.is_some() {
-            (rect.left_center() + vec2(25., 0.), Align2::LEFT_CENTER)
-        } else {
-            (rect.center(), Align2::CENTER_CENTER)
-        };
+        icons::paint(
+            ui,
+            Rect::from_min_size(rect.min + vec2(2., 1.), vec2(20., 20.)),
+            icon,
+        );
         ui.painter().text(
-            at,
-            align,
+            rect.left_center() + vec2(25., 0.),
+            Align2::LEFT_CENTER,
             &text,
             font,
             if !enabled {
@@ -647,6 +640,14 @@ impl Operandi {
         {
             tabs.push(crate::items::physics_surface_ui::SURFACE_TAB);
         }
+        if self
+            .editor
+            .scene
+            .active()
+            .is_some_and(|i| i.is_whitewater())
+        {
+            tabs.push(crate::items::physics_whitewater_ui::WHITEWATER_TAB);
+        }
         if let Some(i) = self.editor.scene.active() {
             if i.smoke_domain().is_some() {
                 tabs.push(crate::physics_smoke_ui::DOMAIN_TAB);
@@ -1184,6 +1185,10 @@ impl Operandi {
             self.particle_surface_tab(ui);
             return;
         }
+        if tab == crate::items::physics_whitewater_ui::WHITEWATER_TAB {
+            self.whitewater_tab(ui);
+            return;
+        }
         if tab == crate::physics_smoke_ui::DOMAIN_TAB {
             self.smoke_domain_tab(ui);
             return;
@@ -1331,6 +1336,8 @@ impl Operandi {
             self.muscle_item_properties(ui, item);
         } else {
             self.subdivision_properties(ui, item);
+            // CP-27, CP-28: the mesh's own render rows (camera_motion_ui.rs).
+            self.mesh_render_rows(ui, item);
         }
     }
 
@@ -1596,6 +1603,11 @@ impl Operandi {
                 {
                     self.command = command.clone();
                 }
+                if self.arcade.launch(&command) {
+                    response.surrender_focus();
+                    ui.ctx().request_repaint();
+                    return;
+                }
                 // HIS-60: the line joins the history (and the undo list
                 // when undoable) as typed.
                 self.remember_typed(&command);
@@ -1632,25 +1644,37 @@ impl Operandi {
     /// (mode_bar_overflow.rs).
     pub(crate) fn action_center_button(&mut self, ui: &mut Ui) {
         // N31 (Jason, 2026-11-17): the button names the action centre in use
-        // and is lit (UIC-01) whenever it isn't None. AC-RULES v6 section
-        // 3: the label is the centre, plus the axis when it isn't the
-        // centre's own; the menu is core's one table of modes
-        // (`action_center_menu.rs`).
+        // and is lit (UIC-01) whenever it isn't None. Jason 2026-12-20: one
+        // word, at a fixed width (UIC-330); the menu is core's one table of
+        // modes with the full names (`action_center_menu.rs`).
         let set = self.editor.action_context != ActionContext::default();
         let label = self.action_center_label();
+        let words = crate::view::action_center_menu::action_center_words();
         egui::containers::menu::MenuButton::from_button(
-            icons::button(ui, icons::Icon::ActionCenter, &label).selected(set),
+            icons::steady_mode_bar_button(ui, icons::Icon::ActionCenter, label, &words)
+                .selected(set),
         )
         .ui(ui, |ui| self.action_center_menu(ui));
     }
 
     /// The mode bar's Falloff button and menu.
     pub(crate) fn falloff_button(&mut self, ui: &mut Ui) {
-        let label = format!(
-            "Falloff: {}",
-            self.editor.spatial_falloff.map_or("None", |f| f.label())
-        );
-        let response = ui.add(icons::button(ui, icons::Icon::Falloff, &label));
+        use crate::deformers::falloff_panel::falloff_word;
+        // Jason 2026-12-20: one word for the type, "Falloff" when off, at a
+        // fixed width (UIC-330); the menu keeps the full names.
+        let label = falloff_word(self.editor.spatial_falloff);
+        let mut words: Vec<_> = self
+            .falloff_types()
+            .into_iter()
+            .map(|(kind, _)| falloff_word(Some(kind)))
+            .collect();
+        words.extend([falloff_word(None), "Invert"]);
+        let response = ui.add(icons::steady_mode_bar_button(
+            ui,
+            icons::Icon::Falloff,
+            label,
+            &words,
+        ));
         #[cfg(test)]
         self.layouts
             .mode_bar_rects
@@ -1666,8 +1690,9 @@ impl Operandi {
         let options = ui.input(|i| i.modifiers.alt);
         // Jason (2026-11-14): the label stays "Snapping" so the toolbar
         // doesn't grow; on/off is the button's accent colour (UIC-23), and
-        // Option swaps it to Options (UIC-27).
-        let label = if options { "Options" } else { "Snapping" };
+        // Option swaps it to Options (UIC-27), at the same width (UIC-330).
+        const SNAPPING_LABELS: [&str; 2] = ["Snapping", "Options"];
+        let label = SNAPPING_LABELS[usize::from(options)];
         // UIC-04: name and shortcut, the usage hint and the Option
         // alternate, then the active targets one per line.
         let active = self.snapping.active(self.editor.scene.selection.mode);
@@ -1694,7 +1719,7 @@ impl Operandi {
         );
         let snapping = ui
             .add(
-                icons::button(ui, icons::Icon::Snapping, label)
+                icons::steady_mode_bar_button(ui, icons::Icon::Snapping, label, &SNAPPING_LABELS)
                     .selected(self.snapping.enabled && !options),
             )
             .on_hover_text(tip);
@@ -1720,8 +1745,8 @@ impl Operandi {
     pub(crate) fn work_plane_button(&mut self, ui: &mut Ui) {
         let settings = ui.input(|i| i.modifiers.alt);
         let fixed = self.editor.scene.workplane.fixed;
-        let workplane =
-            icons::button(ui, icons::Icon::Workplane, "Work Plane").selected(fixed && !settings);
+        let workplane = icons::mode_bar_button(ui, icons::Icon::Workplane, "Work Plane")
+            .selected(fixed && !settings);
         let tip = if fixed {
             "Work plane fixed · click: back to automatic (follows the view)"
         } else {
@@ -1854,7 +1879,7 @@ impl Operandi {
         // UIC-01/UIC-23: lit in the accent colour while Symmetry is on, like
         // the Snapping button (Jason, 2026-11-14).
         egui::containers::menu::MenuButton::from_button(
-            icons::button(ui, icons::Icon::Symmetry, &label).selected(current.axis.is_some()),
+            icons::mode_bar_button(ui, icons::Icon::Symmetry, &label).selected(current.axis.is_some()),
         )
         .ui(ui, |ui| {
             self.menu_owned_input = true;

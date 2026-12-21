@@ -93,8 +93,15 @@ without adding a new one.
 
 With **Multi Slice** on, press and drag along the edge to place a new
 endpoint. The dashed line follows the endpoint as you drag. Release to
-add the point and cut the edges the line crosses. If you release at a
-corner, you can continue the cut across any polygon that meets there.
+add the point and cut the edges the line crosses. Where polygons overlap
+on screen, the cut prefers the nearer path that reaches the endpoint. If
+you release at a corner, you can continue the cut across any polygon that
+meets there.
+
+Hold **Shift** while placing the first point of another cut, with Multi
+Slice on or off. This keeps the previous cut as it is and starts a new
+path with the same tool settings. The new point isn't joined to the old
+path, and on its own it adds nothing: the cut starts with the next click.
 
 ### Edge Slice properties
 
@@ -118,6 +125,17 @@ corner, you can continue the cut across any polygon that meets there.
   joined to the outer polygon's corners by two new edges.
 - Turn on **Add Support Edges** to keep a mesh in quads for subdivision.
   The cut's neighbours that pick up a point on their edge are tidied too.
+
+## Polygon Axis Slice
+
+1. Pick **Polygon Axis Slice** and set **Number** for each axis.
+   Nothing is cut yet.
+2. Click in the viewport to cut, or drag to slide the cuts (Offset).
+3. Drop the tool to keep the cuts.
+
+The tool remembers Number and Offset. When you pick it again it cuts
+nothing until you click or drag: a click cuts at the remembered values,
+and a drag carries on from the remembered Offset. The earlier cuts stay.
 
 ## Related
 

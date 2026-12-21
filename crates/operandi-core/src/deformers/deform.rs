@@ -56,7 +56,7 @@ impl DeformPreset {
         }
     }
     pub fn row(self) -> &'static crate::PresetRow {
-        crate::tool_preset::row(self.id()).expect("every Deform preset has a row")
+        crate::tool_preset::factory_row(self.id()).expect("every Deform preset has a row")
     }
     pub fn label(self) -> &'static str {
         &self.row().label

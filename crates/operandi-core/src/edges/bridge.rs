@@ -562,7 +562,7 @@ pub fn bridge_geometry(
     p: BridgeParameters,
 ) -> Result<BridgeResult> {
     source.validate()?;
-    source.require_surface_elements()?;
+    source.require_no_curves_in(selected)?;
     if selected.iter().any(|&i| i as usize >= source.faces.len()) {
         return Err("Bridge selection names a missing polygon".into());
     }

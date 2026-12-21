@@ -3,9 +3,14 @@
 //! under the menu bar, with the logo, is gone, so the views gain its
 //! height.
 //!
+//! Each button shows its set's flat glyph instead of its name (Jason,
+//! 2026-12-18); the name is in the tooltip (UIC-04), and the glyph takes
+//! the button's text colour, so the current set reads like a selected
+//! label (UIC-197).
+//!
 //! The buttons sit in a segment as wide as the docked toolbox column, so
 //! they stand right above the toolbox and the selection modes after them
-//! start at the 3D view's left edge. A column too narrow for every label
+//! start at the 3D view's left edge. A column too narrow for every glyph
 //! first tightens the buttons' padding, then moves the sets that still
 //! don't fit into a "▾" menu at the segment's end, like the tab row's
 //! overflow (UIC-155). With no toolbox column under the bar (the toolbox
@@ -23,11 +28,16 @@ use crate::*;
 const TIGHT_PADDING: f32 = 3.;
 /// The overflow button's glyph (as the tab row's, UIC-155).
 const OVERFLOW_GLYPH: &str = "▾";
+/// A tool set glyph's size in points: inside the mode bar's 22-point row,
+/// the same height as the selection modes' 20-point pictures once the
+/// flat glyph's own 1-point margin is counted (Jason, 2026-12-18: "small,
+/// match the row").
+pub(crate) const ICON_SIZE: f32 = 18.;
 /// How far the toolbox column's left edge may sit from the bar's left
 /// edge and still count as the column under the bar (panel margins).
 const COLUMN_SLACK: f32 = 16.;
 
-/// How many of the buttons, in order, fit in `room` when their labels are
+/// How many of the buttons, in order, fit in `room` when their glyphs are
 /// `labels` wide, each with `padding` on both sides and `spacing` between
 /// them, keeping `overflow` (plus one `spacing`) for the "▾" button when
 /// they don't all fit.
@@ -67,10 +77,7 @@ impl Operandi {
             .toolbox_column_right(ui)
             .map(|right| right - start - spacing)
             .filter(|&room| room > 0.);
-        let labels: Vec<f32> = ToolSet::ALL
-            .iter()
-            .map(|set| label_width(ui, set.label()))
-            .collect();
+        let labels = vec![ICON_SIZE; ToolSet::ALL.len()];
         let normal = ui.spacing().button_padding.x;
         let overflow = label_width(ui, OVERFLOW_GLYPH) + 2. * TIGHT_PADDING;
         let (padding, shown) = match room {
@@ -86,7 +93,7 @@ impl Operandi {
         ui.scope(|ui| {
             ui.spacing_mut().button_padding.x = padding;
             for &set in &ToolSet::ALL[..shown] {
-                self.tool_set_button(ui, set);
+                self.tool_set_button(ui, set, false);
             }
             if shown < ToolSet::ALL.len() {
                 self.tool_set_overflow(ui, &ToolSet::ALL[shown..]);
@@ -110,15 +117,31 @@ impl Operandi {
         }
     }
 
-    fn tool_set_button(&mut self, ui: &mut Ui, set: ToolSet) {
+    /// A set's button: its glyph on the bar, its name in the tooltip
+    /// (UIC-04); in the "▾" menu, glyph and name (`named`).
+    fn tool_set_button(&mut self, ui: &mut Ui, set: ToolSet, named: bool) {
         let line = format!("operandi.toolbox.set {}", set.label());
         let on = self
             .commands
             .state(self, &line)
             .is_some_and(|state| state.on);
-        let response = ui.add(Button::selectable(on, set.label()));
+        // `Button::new` keeps the glyph at its full size (the image
+        // constructors cap it at the font height).
+        let button = match crate::icons::image(ui, set.icon(), ICON_SIZE) {
+            Some(image) if named => Button::selectable(on, (image, set.label())),
+            Some(image) => Button::selectable(on, image),
+            // No picture (it failed to load): the name stands in.
+            None => Button::selectable(on, set.label()),
+        };
+        let response = ui.add(button.image_tint_follows_text_color(true));
+        response.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, on, set.label()));
         #[cfg(test)]
         self.layouts.tool_set_rects.push((set, response.rect));
+        let response = if named {
+            response
+        } else {
+            response.on_hover_text(set.label())
+        };
         if response.clicked() {
             self.execute(&line);
         }
@@ -136,7 +159,7 @@ impl Operandi {
         }
         egui::Popup::menu(&response).show(|ui| {
             for &set in hidden {
-                self.tool_set_button(ui, set);
+                self.tool_set_button(ui, set, true);
             }
         });
     }

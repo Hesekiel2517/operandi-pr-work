@@ -245,6 +245,7 @@ impl Editor {
                 .undo
                 .push(std::sync::Arc::new(crate::Checkpoint {
                     falloff: first.falloff,
+                    tool_presets: first.tool_presets,
                     identity_before: first.identity_before,
                     identity_after: None,
                     label: first.label,

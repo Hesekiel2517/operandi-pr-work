@@ -202,8 +202,8 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
             jopt(
                 "item",
-                "integer",
-                "Item id; omit to clear the item selection.",
+                "item reference",
+                "Item id; omit to clear the item selection. op:<item>:<op> selects a Mesh Stack row, op:<item>:base its Base Mesh row.",
             ),
             jopt(
                 "mode",
@@ -300,7 +300,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless(
             "Parent an item to another (or to the scene root).",
             &[
-            JSON_ITEM,
+            jopt(
+                "item",
+                "item reference",
+                "Item id (default the active item), or a mesh operation op:<item>:<op> to move it in its Mesh Stack (with position).",
+            ),
             jopt(
                 "parent",
                 "integer",
@@ -483,6 +487,48 @@ pub(super) const COMMANDS: &[Entry] = &[
             )],
         )
         .example("deformer.rebind deformer:op:2:5"),
+    // A Stash step's buttons as a command (NG-288a, meshop_stash.rs);
+    // Operandi's own name.
+    script("deformer.stash", Modeling, "Stores the mesh coming into a Stash step now, so it passes that copy on; clear:true forgets it.")
+        .operandi()
+        .undo()
+        .headless(
+            "Store the mesh coming into a Stash step now (its Stash and Update Stash buttons): the step then passes that stored copy on, so the steps below can change without the steps above recomputing. With clear, forget it and pass the live mesh. Refuses when the op isn't a Stash step or a step below it failed. One undo step.",
+            &[
+            jopt(
+                "deformer",
+                "string",
+                "The Stash step, op:<item>:<op>; default the selected one.",
+            ),
+            jopt("clear", "boolean", "Forget the stored mesh; default false."),
+        ],
+        )
+        .example("deformer.stash deformer:op:2:5"),
+    // A Mesh Stack graph level's layout and unplugged steps (node graph
+    // plan 4.6, NG-459, NG-462; meshops/stack_layout.rs); Operandi's own names.
+    script("operandi.meshStack.place", Modeling, "Moves nodes on a Mesh Stack's graph level (key@x/y), or forgets their places.")
+        .operandi()
+        .undo()
+        .headless(
+            "Place nodes on a mesh item's Mesh Stack graph level (stack:<item>), saved with the stack: base, result, op:<id>, sel:<id>, falloff:<id> or item:<id>, each key@x/y as drawn. forget drops nodes' places (a selection or falloff node no step uses leaves the level). Layout only, never the result. One undo step.",
+            &[
+                jreq("item", "integer", "The mesh item whose stack it is."),
+                jopt("place", "string", "Places, key@x/y,... (op:3@120/40)."),
+                jopt("forget", "string", "Keys whose places to forget, key,..."),
+            ],
+        )
+        .example("operandi.meshStack.place item:2 place:{op:5@220/120,base@20/120}"),
+    script("operandi.meshStack.unplug", Modeling, "Takes a Mesh Stack step off the chain (kept, not evaluated), or puts it back.")
+        .operandi()
+        .undo()
+        .headless(
+            "Take a step off its Mesh Stack's chain: it keeps its settings but isn't evaluated, so the mesh passes through, and it moves to the top of the op list, shown under Unplugged. unplugged:false puts it back where it stands now (move it with item.parent first). One undo step.",
+            &[
+                jopt("deformer", "string", "The step, op:<item>:<op>; default the selected one."),
+                jopt("unplugged", "boolean", "Off the chain (default true) or back on it."),
+            ],
+        )
+        .example("operandi.meshStack.unplug deformer:op:2:5"),
     // Effector items (meshop_effector.rs, MFP-05), Operandi's own names.
     script("operandi.effector.mode", Modeling, "Sets an effector item's Deformation Mode: world, local, localYZ, localXZ or localXY.")
         .on_editor(
@@ -752,7 +798,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless(
             "Add a selection operation (index.selop.item, selbyrange.selop.item, pattern.selop.item, previous.selop, operandi.selset.selop, or operandi.group.selop for a new, empty selection group) on top of a mesh operation's Selection input, or of a selection group's rows.",
             &[
-                jreq("type", "string", "The selection operation's type."),
+                jopt("type", "string", "The selection operation's type; required unless existing is given."),
+                jopt("existing", "integer", "Link this selection item, already in the scene, instead of making a new one."),
                 jopt("item", "string", "The op, op:<item>:<op>; default the selected one."),
                 jopt("group", "integer", "A selection group's item id: work on that group's rows instead of the op's own."),
             ],

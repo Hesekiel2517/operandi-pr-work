@@ -68,6 +68,12 @@ permissive notice (both in LICENSES/MIT-avbd-demo3d.txt). The AVBD solver
 is ported from its solver.cpp, manifold.cpp and maths.h, and the AVBD
 joints (avbd_joints.rs) from its joint.cpp and spring.cpp.
 
+pbmpm (https://github.com/electronicarts/pbmpm), commit 61749b6
+Copyright (c) 2024 Electronic Arts Inc. All rights reserved. BSD-3-Clause
+licence (LICENSES/BSD-3-Clause-pbmpm.txt). Position-based MPM
+(crates/operandi-physics/src/mpm_pb.rs and the position-based substep in
+mpm_world.rs) is adapted from its shaders/g2p2g.wgsl.
+
 PolyPartition (https://github.com/ivanfratric/polypartition), commit b000a4a
 Copyright (c) 2011-2021 Ivan Fratric and contributors. MIT licence
 (LICENSES/MIT-polypartition.txt). The optimal convex partition behind CDT

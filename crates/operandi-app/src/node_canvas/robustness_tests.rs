@@ -827,6 +827,7 @@ fn frame(
                 accepts: &accepts,
                 tool: None,
                 outside_wire: None,
+                pinned: None,
             };
             hover = show(ui, state, view, &input).hover;
         });

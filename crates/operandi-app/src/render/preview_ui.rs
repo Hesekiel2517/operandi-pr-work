@@ -1121,7 +1121,7 @@ impl Operandi {
             );
             ui.menu_button("Options", |ui| self.preview_options_menu(ui));
             let effect = self.preview.effect;
-            egui::ComboBox::from_id_salt("preview-effect")
+            crate::controls::dropdown::ComboBox::from_id_salt("preview-effect")
                 .selected_text(format!("Effect: {}", effect.label()))
                 .truncate()
                 .width(130.)
@@ -1157,7 +1157,7 @@ impl Operandi {
                 self.preview_lock(ctrl);
             }
             let lut = self.preview.lut;
-            egui::ComboBox::from_id_salt("preview-lut")
+            crate::controls::dropdown::ComboBox::from_id_salt("preview-lut")
                 .selected_text(format!("LUT: {}", lut.label()))
                 .width(90.)
                 .show_ui(ui, |ui| {
@@ -1182,7 +1182,7 @@ impl Operandi {
             let name = chosen
                 .and_then(|id| cameras.iter().find(|(c, _)| *c == id))
                 .map_or("(Render Camera)".to_string(), |(_, n)| n.clone());
-            egui::ComboBox::from_id_salt("preview-camera")
+            crate::controls::dropdown::ComboBox::from_id_salt("preview-camera")
                 .selected_text(name)
                 .truncate()
                 .width(150.)
@@ -1202,7 +1202,7 @@ impl Operandi {
                     }
                 });
             let shading = self.preview.shading;
-            egui::ComboBox::from_id_salt("preview-shading")
+            crate::controls::dropdown::ComboBox::from_id_salt("preview-shading")
                 .selected_text(match shading {
                     Shading::Full => "Shading: Full",
                     Shading::Fast => "Shading: Fast",
@@ -1777,7 +1777,7 @@ impl Operandi {
         // when the bar is short of room (Jason's QA).
         let render = ui
             .add(
-                crate::icons::button_with(ui, crate::icons::Icon::Render, job.into())
+                crate::icons::mode_bar_button(ui, crate::icons::Icon::Render, job)
                     .wrap_mode(egui::TextWrapMode::Extend),
             )
             .on_hover_text(format!("Render{}", self.shortcut_hint("Render")));
@@ -1786,7 +1786,7 @@ impl Operandi {
         }
         let preview = ui
             .add(
-                crate::icons::button(ui, crate::icons::Icon::Sphere, "Preview")
+                crate::icons::mode_bar_button(ui, crate::icons::Icon::RenderPreview, "Preview")
                     .wrap_mode(egui::TextWrapMode::Extend),
             )
             .on_hover_text(format!("Preview{}", self.shortcut_hint("Preview")));

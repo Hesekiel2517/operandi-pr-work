@@ -118,6 +118,12 @@ fn before_replicators(
         Purpose::Pick => shown,
         _ => crate::physics_cloth::with_cloth(shown.as_ref().unwrap_or(scene)).or(shown),
     };
+    // Reshaped bodies (physics stage 6) as their simulated shapes.
+    let shown = match purpose {
+        Purpose::Pick => shown,
+        _ => crate::physics::physics_shown::with_body_shapes(shown.as_ref().unwrap_or(scene))
+            .or(shown),
+    };
     // Particle Surfaces (physics stage 11) around the particles above.
     match purpose {
         Purpose::Pick => shown,
@@ -202,6 +208,16 @@ impl crate::Editor {
             Some(view) => view.apply(shown),
             None => shown,
         }
+    }
+    /// The scene as `purpose` sees it at `time` instead of the current
+    /// time: the document posed there (keys, then rig and Mesh Stacks).
+    /// Motion blur reads the scene across the shutter through this.
+    /// Physics shows its current state at every time.
+    pub fn evaluated_at(&self, time: crate::time_tick::Tick, purpose: Purpose) -> Scene {
+        let mut posed = self.scene.clone();
+        posed.time.current = time;
+        crate::animation::pose(&mut posed, time);
+        evaluate(&posed, &self.mesh_stack, &self.eval, time, purpose).into_owned()
     }
     /// The shown scene just before copy expansion. Picking reads the same
     /// point sources as the viewport, and destructive edits use current results.

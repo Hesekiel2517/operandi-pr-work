@@ -54,6 +54,9 @@ image = { version = "=0.25.10", default-features = false, features = ["png", "jp
 # OpenEXR multilayer render saves (Cryptomatte); the version `image` uses.
 exr = { version = "=1.74.3", default-features = false }
 sysinfo = { version = "0.40.3", default-features = false, features = ["system"] }
+# Checks a downloaded update against GitHub's SHA-256 before installing it
+# (files/update_install.rs); MIT OR Apache-2.0, RustCrypto.
+sha2 = "0.10"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 # Reading the graphics card's memory through Vulkan (gpu_memory.rs). Already
@@ -87,7 +90,7 @@ windows = { version = "=0.58.0", default-features = false, features = ["Win32_Gr
 libc = "=0.2.191"
 objc2 = "=0.5.3"
 objc2-app-kit = { version = "=0.2.2", default-features = false, features = ["NSApplication", "NSEvent", "NSMenu", "NSMenuItem", "NSCell", "NSColor", "NSColorPanel", "NSColorSpace", "NSPanel", "NSWindow", "NSResponder", "NSScreen", "NSAttributedString", "NSFont", "NSParagraphStyle", "NSStringDrawing", "NSText"] }
-objc2-foundation = { version = "=0.2.2", default-features = false, features = ["NSThread", "NSArray", "NSGeometry", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSString", "NSURL", "NSAttributedString", "NSDictionary", "NSRange"] }
+objc2-foundation = { version = "=0.2.2", default-features = false, features = ["NSThread", "NSArray", "NSGeometry", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSString", "NSURL", "NSAttributedString", "NSDictionary", "NSRange", "NSProcessInfo"] }
 
 # 3D mice (space_mouse/): raw HID, read on a background thread. macOS and
 # Windows for now; Linux needs libudev and comes with a later stage.

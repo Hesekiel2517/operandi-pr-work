@@ -35,6 +35,7 @@ Click **Render** at the top of the Shader Tree, then click **Global Illumination
 |---|---|---|
 | **Light Tree** | Samples each light by how much it matters where it lands. Much cleaner with many lights. | On |
 | **Light Threshold** | Lights dimmer than this where they land are skipped, which is faster with many weak lights. 0 is off. | 0 |
+| **Direct Light Sampling** | How light reaching a point straight from a light is found. **Multiple Importance** combines aiming at lights and following bounces, and suits most scenes; **Forward Path Tracing** only follows bounces, **Next Event Estimation** only aims at lights. | Multiple Importance |
 
 ### Path Guiding
 

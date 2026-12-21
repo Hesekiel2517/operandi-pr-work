@@ -696,6 +696,10 @@ impl Operandi {
                     self.zone_toggles(ui);
                     ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
                         ui.shrink_clip_rect(ui.max_rect());
+                        // UIC-323: leave room for the 20-point icons and 11-point
+                        // labels before moving whole groups to the overflow menu.
+                        ui.spacing_mut().button_padding.x = 2.;
+                        ui.spacing_mut().item_spacing.x = 2.;
                         self.mode_bar_parts(ui);
                     });
                 });
@@ -1246,9 +1250,10 @@ mod history_widget_tests {
         assert!(a.layouts.menu_bar_rect.is_some());
         assert!(texts.iter().any(|(t, _)| t == "File"));
         let menu = a.layouts.menu_bar_rect.unwrap();
-        let model = texts.iter().find(|(t, _)| t == "Model").expect("Model").1;
+        // The set buttons show pictures, not names (Jason, 2026-12-18).
+        let (_, model) = a.layouts.tool_set_rects[0];
         assert!(
-            model.y > menu.bottom() + 100.,
+            model.top() > menu.bottom() + 100.,
             "the tool sets went down with the mode bar: {texts:?}"
         );
 

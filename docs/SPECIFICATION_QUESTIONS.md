@@ -1,5 +1,9 @@
 # Specification questions and deferred combinations
 
+- **Node graph 4.9 (#1764), NG-465.** A mesh node whose stack has a step gets a ▸ beside its go-in mark; ▸ runs `operandi.graph.unfold` (one undo step, saved as `Placement::unfolded`, native version 160, 158 on its branch) and the stack shows in a frame hanging under the node, not in its place: the node keeps its rig wires, and the frame follows it when it moves. ▾ on the node or on the frame's title band folds it. Frames show on saved rig pages only. Arrange and Fit don't know about frames yet, so a frame can sit over other nodes. One stack is edited at a time per panel (a second stack state, kept apart from the panel's own stack level): clicking in a frame makes it that stack, clicking outside the frames lets it go. The rig's box select and Cut leave the frames alone; boxes in a frame move one at a time. A wire between a frame and the rig, or between two frames, is refused. A mesh a stack reads is wired from its rig node (when that node is on the page) into its box in the frame, display only; it doesn't start from the other stack's frame. *Provisional.*
+- **Node graph 4.8 (#1763), NG-452, NG-452a, NG-466.** One toolbar above the tabs on every domain. Sides and Dots don't exist in the app yet, so they aren't on it. Flow and Nodes stay one user preference for the rig (the spec has them per graph). On a Mesh Stack level, Arrange forgets the places of the selected nodes (all when none is selected) so they go back to the automatic layout; a loose selection or falloff node keeps its place, since forgetting it would take it off the level; Pin, Flow, Nodes, Lasso/Cut and Show are greyed there, with the reason. Material graphs get Undo/Redo, New Window and Follow selection; the rest is greyed. The domain's own buttons (rig: Add ▾, Add Selected, Add Rig, Delete) fold last, after Flow. The rig's page list and New Workspace… are gone from the bar: the tabs and their + cover them. Text labels stand in for icons until the icon studio has them. *Provisional.*
+- **Node graph 4.7 (#1762), NG-450, NG-451, NG-453.** Tabs are session state per Schematic panel, nothing saved. Only a pick on an Items list row moves the unpinned stack tab; the list has no "click empty space to pick nothing", so that case isn't reachable from the list yet, and a pick in the 3D view changes no tab. A rig or material tab added by navigating (the trail, a script) opens pinned; a stack shown by navigating goes in the unpinned stack tab. Follow selection now shows only on material panels, which keep following the Shader Tree as before (5A). The pin and close drawings are placeholders until the icon studio has those icons. The strip doesn't scroll yet when its tabs are wider than the panel. *Provisional.*
+- **Node graph 4.6, NG-170..173, NG-280, NG-456..463.** The Mesh Stack graph, reworked on the rules settled with Sylvain (2026-12-19; spec pages 03-05). Calls made: the Add menu is the Mesh Stack's own Add Mesh Operation browser (search first), without Q17's Recent group; MeshBlend and the retired stack-wide Falloff step aren't offered. Unplugged steps are kept at the end of the op list, so the chain's places are the list indices (`MeshOp::unplugged`, not evaluated through `MeshOp::live`); the Mesh Stack list shows them below Base Mesh as "Unplugged · name" rows rather than under a group row. A step's place shows as "2 · " in its title, not a corner badge. Places are saved per stack (`MeshStack::layout`, native version 157); a node without one is laid out from the chain. Pulling a step's chain wire off unplugs it (let go on empty space); letting it go on another node's output to plug it in there (NG-462's second half) isn't done: the canvas keeps a lifted wire's output end fixed, so it's wired from the output instead. A wire forward along the chain skips the steps in between, which come off it where they are (Sylvain, 2026-12-19: A→B→C→D, wired B→D, leaves C unplugged); a wire back down the chain moves the source step right below the target. Selections and falloffs aren't in the Add menu yet (a placed one stays on the level through its place). Right-drag pan waits on Q14a. Escape doesn't cancel a drag (no canvas turns it on). *Provisional.*
 - **Advanced viewport §§1–2, light sampling and variants.** With an HDR image and one area light, change Environment Sampling and Area Light Samples. What do they change, and what sample counts are offered? Operandi keeps its existing environment sampling and provisionally allows 1–64 samples per area or cylinder light. Confirm dome, physical sun, mesh and photometric behaviour with one light at a time. Mesh and photometric lights provisionally keep a punctual approximation.
 - **Advanced viewport §3, per-light shadows and softness.** With two visible light items, change each light’s Shadow Type independently, then increase the point radius or area dimensions. Which viewport shadows change? Operandi provisionally uses Shadow Type to enable the map and filters its edges. Area and cylinder shadows use the emitter centre. Light size affects lighting, with penumbra behaviour still open.
 - **Advanced viewport §5, screen-space reflection coverage.** In an Advanced view with opaque objects above a mirror floor, orbit until an object crosses the viewport edge and switch between Fast and Blurry. What hit range, edge fade and roughness response are expected, and can transparent objects reflect or appear in reflections? Provisional: trace the visible opaque mesh depth over a bounded screen distance, fade near the edge, soften accepted hits by material roughness, and keep the existing environment response on misses.
@@ -12,6 +16,11 @@
 - **#884, Mesh Stack geometric selection space.** Open an older scene with a transformed host and a geometric selection row. The previous evaluator measured local points. **World (Legacy)** provisionally keeps those picks, while explicit **World** measures transformed points. Should older rows instead be labeled **Model**?
 - **#903, UIC-39.** Double-click a Mesh Stack or selection operation row to open inline rename, as requested. UIC-39 reserves double-click for a distinct action and uses a paused second click to rename. Both triggers work on these rows. *Decided (Jason, 2026-12-09): keep double-click rename on these rows; UIC-39 notes the exception.*
 - **#1301, SEL-017/018.** Select two vertices, switch to Edge mode, and select an edge. Should the remembered vertices highlight alongside the edge? Provisional: the viewport highlights only the current component mode's selection and restores each mode's highlight when you switch back. The tool inference highlight (SI-B01) still applies.
+- **Node graph 4.2 (#1404), curve item links.** The op table types an item link only as Item or Items, so the Mesh Stack level reads a field whose key starts with `curve` (the Spline deformer's and Curve Constraint's `curveItem`) as a `curve` input and every other one as `mesh`. Should op types declare the type of each item link? *Provisional.*
+- **Node graph 5.1 (#1409), NG-294.** Sylvain, 2026-12-19: user tool presets are saved in the user data folder (`tool-presets.toml`, the factory table's row format, kept as written so keys the form doesn't show survive), and the form lives in a Tool Presets panel. Calls made: a copy's id is `user.<last part of the original id>` (a number added if taken) and its group is User; edits to user presets are saved at once and aren't undo steps; a preset's name may not clash with another preset's name or phrase; user presets get no toolbox button yet; exposing values on the preset's node (NG-292) is not done here. *Provisional.*
+- **Node graph 4.5 (#1407), NG-288a.** The Stash step is Operandi's own (no reference type): type id `operandi.stash.meshop`, command `deformer.stash` (beside `deformer.freeze`). What it stores is the level's mesh as the viewport shows it, as Freeze bakes it: named groups that Select by Previous Operation reads are not kept. A failed step below refuses Stash, as it refuses Freeze. The stored mesh is on the step (`MeshOp::stash`), not in its values, so a stack run doesn't parse it. *Provisional.*
+- **Node graph 4.4 (#1406), NG-288.** Page 05 calls the action *Bake into Base Mesh*; the Mesh Stack list already has it as **Freeze** (`deformer.freeze`: that step and those below it, later steps live, one undo step). The graph's menu uses the list's name, Freeze, so one action has one name, with "Bake into Base Mesh" in its tooltip; Result's **Freeze All** freezes the top step. Sylvain, 2026-12-19: keep Freeze. A level whose stack is frozen or deleted away goes back out to the page it came from (Sylvain, 2026-12-19).
+- **Node graph 4.3 (#1405), NG-285.** Sylvain, 2026-12-18: no reach band. On the graph, mirroring a selection is a Symmetric selection row in the step's chain (`operandi.symmetric.selop`, already in the selection menu), and mirroring a mesh is the Mirror step (Slice at plane asked in #1701). The Symmetry tool pipe step stays for existing scenes; the steps it mirrors, and those Set Work Plane places, carry a note in their title. Whether to retire the Symmetry step (as the Falloff step was) is for Jason. *Provisional.*
 
 Open questions and product decisions, oldest first. Entries from before
 2026-11-05 that quoted specs since removed were taken
@@ -2048,6 +2057,10 @@ only say "adjacent". Now:
   changed"). Research: confirm where the reference stops and whether the
   terminating triangle is included in a polygon loop.
 
+  Update (#1772): edge loops continue through closed triangle fans with an
+  even number of spokes, taking the opposite spoke in fan order. This closes
+  a meridian on the default Globe sphere. Odd fans still end the loop.
+
 ## Next / Previous Loop (select-tab, 2026-11-05), provisional
 
 SEL-Q-LOOP-02 (SEL-057, SEL-LP-02/03/04, SEL-B2-01). Built for polygons and
@@ -2643,10 +2656,9 @@ Linking (LP-30..32) is **not built**: Operandi has no item groups yet
   ring (Pivot) or a cross (Center) at the item's origin. Operandi items have
   no separate pivot point yet, so both mark the origin. Lock refuses them.
 - **LPROP-Q29 Draw Options on meshes.** Enable, Wireframe and Wireframe
-  Color recolour camera and light glyphs now. Meshes keep the view's wire
-  colour: a per-item wire colour needs the GPU wire shader to take one per
-  item (not built). Background Light / Dark use the view's light and dark
-  line colours.
+  Color recolour camera and light glyphs and the mesh's plain wire in the
+  view (#1866). Background Light / Dark use the view's light and dark line
+  colours.
 - **LPROP-Q29, #954 Fill scope (provisional).** On a Locator or Group Locator,
   set Shape to Custom, turn Solid on and choose a Fill mode in Display >
   Draw Options. Fill colours the lit faces and selection uses the selection
@@ -2899,7 +2911,7 @@ Polygon Slice (Shift+C).
   polygon to polygon. Provisional: the line is straight ON SCREEN and the
   points sit where it meets each edge (O1, O2); a line through a corner is
   not special-cased (O3); no preview of the middle points (O4); Shift+click
-  to start a separate chain is not built (one chain per cut); the walk
+  keeps the previous cut and starts a separate chain (#1671); the walk
   stops with a status if the line leaves the mesh (a sphere's far side).
   Always Raycast off lets wireframe views pick edges behind the surface.
   Snap Value also keeps a point one step off the edge ends. A Ctrl or Split
@@ -5413,8 +5425,10 @@ The spec's VM-Q01..Q12 stand; these are the builds chosen.
   yet. Mid-stack ghosting (MO-26) isn't built.
 - **MOQ-10 What still reads the Base Mesh.** Viewport drawing, picking,
   polygon counts, Cycles render and preview, and OBJ/STL/glTF/LXO export
-  use the result. Frame/Fit bounds, measuring, snapping to a procedural
-  mesh, MCP mesh queries and LXO stack round-trips still see the Base
+  use the result. Snapping uses the result too (#1815), except on the
+  active meshes in a component mode, which keep their Base Mesh because
+  the tool edits those points by number [provisional]. Frame/Fit bounds,
+  measuring, MCP mesh queries and LXO stack round-trips still see the Base
   Mesh (the spec's full `.mesh` audit is later work).
 - **MOQ-11 Bevel on a whole closed mesh.** With no Select by Index and
   Group Polygons on, a closed mesh has no region edge, so the op bevels
@@ -9266,9 +9280,17 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
 - **MOQ-44 Curve Boolean op driver, provisional.** Driver = unselected
   curves; no Selection = all cut each other. Close/Trim/Offset/Self
   Intersection kept, not built.
-- **MOQ-45 Edges to Curves op lists, provisional.** Curve Type Polyline /
-  Curve / Bezier, Mode Continuous / Separate, Delete Geometry removes the
-  polygons the edges belong to; Bezier Tangent Weight kept, not shown.
+- **MOQ-45 Edges to Curves op lists: answered 2026-12-20** by spec
+  edges-to-curves-types v1.1 (E2C-30..34): Curve Type Polyline / Spline
+  Curve / Bezier Curve / B-Spline Curve, Curve Mode Single Curve / Curve
+  Per Edge, Bezier Tangent Weight shapes the handles, no Selection uses
+  every edge. Bezier always works, per edge too (E2C-Q1, Jason).
+- **MOQ-45b Edges To Curves command, provisional.** Selection afterwards
+  is measured (E2C-40..42). Still open: the dialog's first Curve Type
+  before anything is remembered (E2C-Q2; the form's first row, Polyline,
+  until answered). Branch points are answered (E2C-54, Jason: the
+  straightest pair joins). A new Curve Mesh made from a mesh under a parent gets
+  the source's world place in its points (it is top level, E2C-40).
 - **MOQ-46 Curve Rebuild op, provisional.** Evenly spaced by length along
   the drawn shape; result a Curve (lines stay lines). Rebuild Spans
   built 2026-11-27 (MOQ-69).
@@ -10283,9 +10305,11 @@ Built from BEHAVIOR-TOPOLOGY-PEN (2026-11-20) on branch topology-pen. These are 
 - RP-Q2 (provisional): Freeze Replicator puts one Mesh Instance per copy (Density's share) into the Replicator's group, named "proto (2)", "proto (3)", …; the Replicator and its point cloud (when it's in the same group) go; the group is selected.
 - RP-Q3 (provisional): Point Source reads points only (Vertices); Surface mode isn't built. (2026-12-06: Surface built, see RP2-Q05.)
 - RP-Q4 (provisional): Replica Source builds Active Item only; Specific Item, All Background Meshes, Mesh Layer Preset and Random Presets are listed greyed. Parent Selected puts the group under the replicated item. The path tools (Curve/Bezier/B-Spline Replica, Pen Replicate) have no Replica section yet and always use Active Item / Scene.
+- RP-Q5 (provisional; Leo, 2026-12-18): the Instancer's own transform moves, turns and scales its copies. Every item above counts once: copies are placed by the Instancer's world matrix × the point source's matrix within the nearest item the two share (itself or a parent), so a group that holds both, or a cloud parented to the Instancer, isn't applied twice. Same for Surface Generator sources. Not specified anywhere: what should happen when the source is in an unrelated, moved hierarchy (here both moves apply).
 - Storage: each point is a copy's pivot; its rotation (XYZ angles, radians) and scale (mirror = negative X) are vector maps "Replica Rotation" / "Replica Scale" on the cloud. The placement's own rotation and scale go into the point, the prototype's own rotation and scale don't; Use Source Transforms on multiplies them in. Random values are uniform in ±range per point and channel from the Seed (Blender's Instance on Points + Random Value), applied on top of the point's transform; Uniform Scale uses Random Scale X for all axes. Default Seed 401.
 - The evaluated scene shows copies as Mesh Instances (ids out of the document's range); picking ignores them. Viewport: wire boxes by default; the view's Replicators option (None / Selected / All) shades them. Cycles builds one render mesh per prototype and places copies by matrix (the session then shares one Cycles mesh); USD export always writes a Replicator's copies as a PointInstancer (mirrored copies stay Xforms). Native version 58 (live patches took 57).
 - Mesh Paint Replica: one Replicator per stroke; with several background meshes each dab's pick is kept per point ("Replica Member" map, Replicator `members`). It's the Ctrl variant of the Mesh Paint button and a "Create Replicator" switch in its panel; Parent doesn't apply.
+- RP-Q6 (provisional): crowded sharp edges fade in the viewport (wire_crowd.rs): a neighbourhood of 8 stroke lengths holding 6 times its size in sharp edges counts as a crowd; crowded strokes fade as if 0.4 of their length.
 - Icons: the Replica buttons have no icons of their own yet (the Instance buttons in those flyouts have none either; Mesh Paint Replica borrows mesh-paint-instance). For the icon studio: replica-clone, curve-replica, bezier-replica, bspline-replica, pen-replicate, replica-scatter, replica-array, replica-radial-array, replica-mirror, mesh-paint-replica.
 
 ## Q and Esc as general keys (SC-078, SC-080) — 2026-11-21 (branch claude/project-thread-s4394q)
@@ -10997,7 +11021,7 @@ Based on the public LWSC version 3 scene document and measurements of generated 
 
 ## Hydra kit, Arnold (2026-12-01, branch hydra-h6, provisional)
 
-- HY-Q02 **Arnold in the live view.** Start: Arnold's plug-in built into the kit, a live session (`operandi-hydra live`) with `OPERANDI_KIT_RENDERER=arnold`. Actions: the first picture comes red with depth; then the view (camera) changes. Arnold's log shows it rendering the new view, but the colour and depth buffers the helper reads stay empty and say converged. Unclear whether arnold-usd needs something else from the engine after a free-camera change. Built: the Display menu's live mode stays Storm only; Arnold is F9 and Render Range only. The test is `a_live_arnold_session_draws_the_red_cube_and_follows_the_camera` (ignored). *Provisional.*
+- HY-Q02 **Arnold in the live view.** Start: Arnold's plug-in built into the kit, a live session (`operandi-hydra live`) with `OPERANDI_KIT_RENDERER=arnold`. Actions: the first picture comes red with depth; then the view (camera) changes. Arnold's log shows it rendering the new view, but the colour and depth buffers the helper reads stay empty and say converged. Unclear whether arnold-usd needs something else from the engine after a free-camera change. Built: the Display menu's live mode stays Storm only; Arnold is F9 and Render Range only. Update 2026-12-20 (the maintainer): the Display menu now lists every live kit renderer, Arnold included once its kit is installed, so this blank view can show there. The test is `a_live_arnold_session_draws_the_red_cube_and_follows_the_camera` (ignored). *Provisional.*
 - HY-Q03 **Arnold's licence check.** Each Arnold render (and the first live picture) waits about 10 s for Autodesk's licensing before rendering with a watermark. Not changed (setting ARNOLD_LICENSE_ORDER=none would skip it but is the user's licence choice). *Provisional.*
 - HY-Q04 **Another Arnold version than the kit's** (branch hydra-arnold-kit). Start: the Arnold kit (built for 7.5) on, Arnold Folder pointing at a 7.4 or 7.6 install. Provisional: the library is still loaded and Preferences warns ("This is Arnold 7.4…; the Arnold kit was built for Arnold 7.5. It may not load."); a crash only stops the helper. Alternative: refuse a different major.minor outright.
 - HY-Q05 **Get Arnold Kit… picks the newest release with a package for this computer**, not the newest Operandi can load; a kit for a newer kit API is then refused by the Install Kit dialog. Provisional until releases carry a minimum Operandi version.
@@ -11338,12 +11362,19 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **PHYS-Q10** The Dynamics Solver gets a **Method** row (Rapier, AVBD; command argument `method`, words `rapier` / `avbd`), Rapier by default; left out of the file and the setup hash when it is Rapier. AVBD has no joints yet; its bounce is a velocity pass after each substep (average of both colliders' Bounce, none below the speed gravity adds in two substeps). Names and bounce rule *provisional*.
 - **PHYS-Q11** Stage 2 constraints: a Dynamics Constraint locator item (native version 97) whose place and turn are the joint frame; hinge and slider use its X axis; angles, limits and motors measure Body A against Body B (first pick A, second B; one pick holds A to the world). Types Fixed (Glue), Ball, Hinge, Slider, Spring; Glue joins selected bodies whose boxes are 1 mm apart or closer. New constraints sit between the bodies' box centres with world axes; Collide Connected off; break force/torque off; spring 1000 N/m, 10 N·s/m, rest at the start distance; motor 1 rad/s, 1000 N·m. Commands `operandi.physics.constraint.add/set`, `operandi.physics.glue`. Rapier reads a joint's force from its last solver pass, so a short knock may not break it where AVBD would. All names and defaults *provisional*.
 - **PHYS-Q12** Stage 3 forces, goals and events: a Dynamics Force locator item (native version 98); its Y axis is the direction (vortex axis), its place the centre, its scale stretches the falloff. Types Directional, Wind, Radial, Newton, Drag, Vortex, Turbulence; strength in m/s² with Ignore Mass on (default), N off; wind and drag in 1/s. Falloff None, Sphere, Box, Cylinder, Linear with Linear, Ease In, Ease Out, Smooth curves and Invert. A force is applied as a velocity change before each substep at the body's centre of mass (no torque except drag's spin). Goals are implicit damped springs on the body's origin (100 1/s², 20 1/s), position only unless Goal Turns. Events are impacts of at least 1 N·s (summed per body pair and frame) and broken constraints, read from the cache. A step hook API exists in the physics crate; the Python bridge for it is not built. All names and defaults *provisional*.
-- **PHYS-Q24** Physics settings as channels (pilot: Dynamics Solver and Dynamics Force, `physics_channels.rs`): every setting but the solver's Start and End Frame and a force's body list is an `item.channel` name (`solverSubsteps`, `solverGravityY`, `forceStrength`, `forceFalloffSizeX`...), keyable and mappable on a Schematic item node with a typed port. A keyed force Strength is sampled on every frame of the solver's range; every other keyed setting (solver and force) is read at the solver's start frame, as the rest of the setup is. A key change makes the whole cache out of date (not only from the first changed frame). Body, constraint, particle, cloth, continuum and smoke channels follow once the pattern is settled. Names, prefixes and which settings change during a run are our own, *provisional*.
+- **PHYS-Q27** Whitewater (beyond the handoff spec; asked for by Leo, 2026-12-19): a mesh item with `PhysicsData::Whitewater` (native version 160) names a liquid (a material body of type Liquid) and shows spray, foam and bubbles as points at every simulated frame. Its solver makes them from the liquid's own frames, after Ihmsen et al. 2012 on the liquid's voxels: a voxel makes particles by how hard liquid runs into itself there (trapped air), by whether it is a crest moving outward, and by its speed; a particle is spray, foam or a bubble by how deep in the liquid it is and changes as it moves; bodies keep it out. It never acts back on the liquid, so a change to a Whitewater leaves the liquid's frames and only the whitewater is made again. Each point's member says its kind (0 spray, 1 foam, 2 bubble) for an Instancer. Tab **Whitewater**, sections Whitewater (Enable, Liquid), Where It Forms (Wave Crest Rate, Crest Sharpness From / To, Trapped Air Rate, Trapped Air From / To, Speed From / To), Behaviour (Foam Lifetime From / To, Buoyancy, Bubble Drag, Spray Drag), Amount (Most Particles, Seed); **Add Whitewater** on a liquid's Material Body tab and in Animate > Dynamics; commands `operandi.physics.whitewater.add` / `set`; cache chunk `WHWT`. The item, the tab, every label, default, range and command name are our own, *provisional*.
+- **PHYS-Q33** Bodies that change their shape during the run (beyond the handoff spec; asked for by Leo, 2026-12-20, for the scene of a ball that extrudes where it touches the floor; Leo chose that the ball's own polygons extrude): a body's **Reshape Each Frame** (`PhysicsBody::reshape`, `attr:reshape` on `operandi.physics.set`, native version 167) runs the item's Mesh Stack after every simulated frame on the shape the body had in it, and the body takes the result as its next shape (`operandi-physics/src/reshape.rs`, core `physics_reshape.rs`). The stack gets a weight map `hit`: 1 on every point of a polygon that touches something, where a polygon touches when its outward normal is within 60 degrees of a contact's normal toward the other body and its nearest point lies within a quarter of the mean edge length (at least 1 cm) of the contact's plane, no farther from the contact than the shape is wide. The stack sees the shape turned the way the body lies in the world (scale taken out after turning, exact for a uniform scale), so Extent Y below 0 grows downward. The body collides as the convex hull of its shape (whatever its Collision Shape says); its mass and centre follow the new hull. A frame's shapes are cached (`FrameState::shapes`, the opsim chunk `SHPS`) and shown as the item's mesh, in its first polygon's material, without UVs. The setup records the stacks' key, so a changed stack turns the frames stale. Every name and default is our own, *provisional*. Not covered: a non-convex collider for a reshaped body, keeping UVs, materials and part tags through the stack, contacts beyond the deepest one per pair, non-uniform scale, reshaping on the graphics card, and a Collider (static) body that reshapes.
+- **PHYS-Q32** Particles that keep apart and the Surface force (beyond the handoff spec; asked for by Leo, 2026-12-20, for the scene of cubes spreading over a torus): a Particles item's **Keep Apart** (`ParticleSystem::keep_apart`, `attr:keepApart` on `operandi.physics.particles.set`, native version 165) pushes overlapping particles apart to the sum of their radii after every step, position-based: 4 passes, each moving a particle by the mean of its pair pushes, neighbours through a grid of cells twice the largest radius, two particles on one spot part in a direction picked from their ids, and 0.2 of the move kept as velocity. Asleep or stuck particles don't move but push others. It runs on the processor only (a Particles item with Keep Apart never goes to the graphics card). It has no friction between particles, so particles don't pile into heaps. A **Surface** force (`ForceType::Surface`, `PhysicsForce::surface` names a mesh item, native version 165) pulls towards the nearest point of that mesh's surface at the start frame, from inside and outside, with strength fading over Softening metres near the surface; it pulls a body at its position. A Surface force without a mesh is a problem of the solver. Every name and default is our own, *provisional*. Not covered: friction between particles, keep apart on the graphics card, a surface that moves or deforms during the run.
+- **PHYS-Q31** Simulation values and rules on cloth, `around`, and Emit by Value (beyond the handoff spec; asked for by Leo, 2026-12-20): a cloth can give its points named values (`ClothSettings::values`, native version 164; Values section on the Cloth tab; `attr:value name:` on `operandi.physics.cloth.set`), and a rule may target a cloth (`@id` is the point index, `@age` 0). A cloth point whose `remove` is above 0.5 is burnt: the triangles and lines on it leave the solver (rebuilt from the rest shape, so a resumed frame matches), the point stays where it was, a point left with no triangle or line keeps its mass and falls loose, and the shown mesh and Freeze Simulation drop every polygon with a burnt point. Expressions gain `around(@name, radius)` (the largest value among the other elements of the same target within radius m, 0 when none; radius a number literal; neighbours through a grid of radius cells) and `if(c, a, b)`. A smoke source's **Emit by Value** (`by_value`, `attr:byValue` on `operandi.physics.smoke.sourceSet`) scales each particle's, point's or cloth triangle's emission by that value held to 0 to 1 (a triangle takes the mean of its corners, burnt triangles emit nothing, liquids emit nothing). The cache's cloth chunk moves to format 2 with values; format 1 is still read. Every name and rule is our own, *provisional*. Not covered: tearing by stretch, fields (sampling smoke temperature in a rule), transfer between different targets, values on liquids and rigid bodies.
+- **PHYS-Q30** Simulation rules (beyond the handoff spec; asked for by Leo, 2026-12-20): a Dynamics Solver holds a list of rules (`DynamicsSolver::rules`, native version 163). Each has a Target (a Particles item or a non-liquid Material Body), When (a condition, empty for everywhere), Set (a value name or vx, vy, vz) and To (the new value). They run once a frame, after the particles and material points step and at the start frame, in their order; a later rule sees what an earlier one set. The expression language (operandi-physics expr.rs) reads `@name` values and `@x @y @z @vx @vy @vz @speed @age @id`, `frame`, `time`, `dt`, `pi`, `rand()` (per element and frame, repeatable) and `near(Item)` (distance to an item's world position, sampled per frame), with arithmetic, comparisons, `&& || !` and `abs min max clamp sqrt sin cos floor smoothstep`; division by zero and other non-numbers give 0. A **Rules** section on the Dynamics Solver tab; commands `operandi.physics.rule.add`, `rule.set`, `rule.remove`. Every name, the language and the timing (per frame, not per substep) are our own, *provisional*; the concept puts rules in a graph layer of the Schematic later. Not covered: rules per substep, on liquids, cloth and rigid bodies, events (hit, torn), fields, transfer from other elements, and distance to a mesh's surface.
+- **PHYS-Q29** Simulation values (beyond the handoff spec; asked for by Leo, 2026-12-20): a Particle Emitter and a Material Body can give every particle or point it makes named numbers (`values`, native version 162) that travel with it through the simulation and its cache. The solvers read **stick** (0 to 1; at 1 a particle stays where it first touches a body and rides it, between 0 and 1 its relative motion there is damped), **sleep** (above 0.5 it holds still; material points are put back each substep but still carry what lands on them) and **remove** (above 0.5 a particle is taken out), and write **stuck** and **stuckX/Y/Z** (the body touched and where on it). Any other name of letters, digits and _ is kept for later stages (rules, transfer between solvers). A **Values** section on the Particle Emitter and Material Body tabs (rows per value with ✕, **Add Value**, **New Value**); attribute `value` with `name` on `operandi.physics.emitter.set` and `operandi.physics.continuum.set`. Every name, threshold and default is our own, *provisional*. Not covered: values on liquids, cloth and rigid bodies; values that change during the simulation (rules); particles with values run on the processor only.
+- **PHYS-Q28** Smoke from a simulation (beyond the handoff spec; asked for by Leo, 2026-12-20): a smoke source's **Emit From** (`SmokeSource::emit_from`, native version 161) names a simulated item of the same solver. Particles and Material Bodies emit from a ball of Radius around each point (times a particle's scale), a cloth from a shell of Thickness around its triangles in that frame, and a rigid body carries the source's own ball or mesh from where it sat on the body at the start. Within a step, points are put back along their velocity. **Inherit Motion** (`inherit`, 0 to 1) lets the air the source holds take that share of the followed motion on top of the source's Velocity; with points or a cloth the Velocity is in world axes. A section **Emit From** on the Smoke Source tab (rows Emit From, with **Itself** as the default, and Inherit Motion, greyed until an item is picked); attributes `emitFrom` and `inherit` of `operandi.physics.smoke.sourceSet`. Every label, default and range is our own, *provisional*. Not covered: emitters, forces and colliders that read simulated items, and a body's own collider as the shape.
+- **PHYS-Q24** Physics settings as channels (pilot: Dynamics Solver and Dynamics Force, `physics_channels.rs`): every setting but the solver's Start and End Frame and a force's body list is an `item.channel` name (`solverSubsteps`, `solverGravityY`, `forceStrength`, `forceFalloffSizeX`...), keyable and mappable on a Schematic item node with a typed port. A keyed force Strength is sampled on every frame of the solver's range; every other keyed setting (solver and force) is read at the solver's start frame, as the rest of the setup is. A key change makes the whole cache out of date (not only from the first changed frame). Bodies (`physics_body_channels.rs`, `bodyMass`, `bodyVelocityY`...) and Particle Emitters (`physics_emitter_channels.rs`, `emitterRate`, `emitterSizeX`...) follow the same pattern; a keyed emitter Rate is also sampled on every frame (`EmitterDesc::rates`). Constraint, particle system, cloth, continuum and smoke channels follow. Names, prefixes and which settings change during a run are our own, *provisional*.
 - **PHYS-Q23** Liquid quality (FLIP, Material Body tab, Liquid only; native version 117 when changed from defaults): **Keep Swirls** (APIC transfer; on by default, also for liquids in older scenes; Splashiness greyed while it is on), **Even Particles** (reseeding to a quarter share inside, thinning above twice the share, and bridging holes in thin stretching sheets; on by default), **Surface Tension** (N/m, 0 by default, at most 10), **Narrow Band** (0 off, else 2 to 16 voxels of particles under the surface; deeper liquid kept on the grid and shown as eight stand-in points per voxel with ids from 2^63). The free surface is a ghost-fluid level set, bodies cut voxel faces by how open they are, and over-packed liquid gets a divergence target. Commands `operandi.physics.continuum.set attr:apic/reseed/surfaceTension/narrowBand`; the liquid cache chunk is format 4 (the narrow band's deep cells; format 1 to 3 files still read). APIC itself comes from #1006. Names, defaults and thresholds are our own, *provisional*.
 - **PHYS-Q22** Stage 11 Particle Surface: a mesh item with `PhysicsData::ParticleSurface` (native version 115) names a source (Particles item, material body, or any mesh's points). The shown scene replaces its own (empty) mesh with a closed quad surface around the source's particles at the shown frame: a sparse grid (8³ blocks near particles, lattice anchored at the world origin), the averaged-position field |x − x̄| − r̄ with weights (1 − d²/R²)³, R = Reach × radius, then tangled cells untangled by moving the nearest outside corner just inside, surface nets, and Taubin smoothing (λ 0.5, μ −0.53). A simulated source away from its simulated frames gives an empty surface. Defaults: radius = the Particles item's radius, or 0.6 × a material body's Resolution; Voxel Size = radius / 2; Reach 2; Smoothing 4; Use Particle Size on; material = the source's most used material. Freeze Particle Surface writes the surface at the current frame (simulating to it when uncached) into the mesh and ends the block. Commands `operandi.physics.surface.add/set/freeze`, tab Particle Surface. No velocity or other maps on the surface, no UVs, no motion blur vectors, no adaptive grid, no thin-sheet preservation. Built surfaces are kept per frame in memory (keyed by a hash of particles, settings, world matrix and material; 1 GiB, least recently used goes first), a worker builds frames after the current one while idle (up to 3/4 of the budget), and a surface hidden in the views isn't built for the viewport. Our own method, names and values, *provisional*.
 - **PHYS-Q21** Stage 9 in the scene: a Smoke Domain is a VDB Volume item with `PhysicsData::SmokeDomain` (box Size X×Z around the item, Y up from it; Size times the item's scale, rotation ignored, smoke shown unscaled (#860); voxel 0.05 m, 2×3×2 m; closed floor, other walls open). Smoke and fire sources (`PhysicsData::SmokeSource`) are meshes (a shell of Thickness around the surface) or plain Locators (a ball of Radius); fire = fuel, and a domain burns when any of its sources has fuel. Each shown frame is written as a .vdb (density, temperature, flame, fuel) into a temporary folder per setup and the evaluated volume reads it; Export VDB Sequence writes all frames. Commands `operandi.physics.smoke.*`, tabs Smoke Domain and Smoke Source, native version 104. Not in Cycles yet. Our own model, names and values, *provisional*.
 - **PHYS-Q20** Stages 8 and 10 in the scene: a closed mesh item gets `PhysicsData::Continuum` (sand, snow, soil, slurry on MLS-MPM; liquid on FLIP). Its inside fills at the solver's start frame; from the first stepped frame the shown scene replaces the mesh with one point per grain (particle maps, so a Replicator instances them). Domain: mesh bounds + 1 m margin, reaching down to the highest Collider/Kinematic body below the material (#859), or explicit corners; walls on every side, Liquid can open its top. Defaults: resolution 0.05 m, friction angle 30° (soil 35°), cohesion 2 kPa, slurry viscosity 1 Pa·s, splashiness 0.95. Commands `operandi.physics.continuum.*`, tab Material Body, native version 103. One-way coupling. A separate Particle Surface item meshes the points (PHYS-Q22). Material values (native version 116): Poisson's ratio, snow's critical compression/stretch/hardening and slurry's bulk modulus are optional settings (absent = the type's own, so older scenes simulate unchanged); the tab's Material Values section shows every law number with the type's own filled in, and Material Preset (`attr:preset`, `physics_continua_presets.rs`: 14 presets, the first of each type its own values; snow variations after Stomakhin et al. 2013) writes the type and all values, which stay editable. Beyond Modo (Modo has no MPM). Our own model, names and values, *provisional*.
-- **PHYS-Q19** Stage 8b bonds (`ConstraintKind::Bond`, constraint type Bond, made by Shatter): on Rapier, dynamic bodies joined by bonds are one compound body until bonds break. After every substep each piece's contact force (contact impulse / substep) is scaled by the share of its body's total contact force past the body's weight (mass × |g|), so resting never breaks; a piece shares its force evenly over its living bonds, and the load reaches 3 pieces further, halving per piece. A bond breaks for good past its Break Force (Break Torque ignored). An island that falls away keeps the velocity its points had. Bonds to a non-dynamic body or the world, and every bond on AVBD, are fixed joints with joint-force breaking. Other constraints on a piece stay on the compound's original body after a split. Shatter presets (`physics_shatter_presets.rs`): glass, ceramic, ice, concrete, stone (pieces, pattern, break force, density). Our own model and values, *provisional*.
+- **PHYS-Q19** Stage 8b bonds (`ConstraintKind::Bond`, constraint type Bond, made by Shatter): on Rapier, dynamic bodies joined by bonds are one compound body until bonds break. After every substep each piece's contact force (contact impulse / substep) is scaled by the share of its body's total contact force past the body's weight (mass × |g|), so resting never breaks; a piece shares its force evenly over its living bonds, and the load reaches 3 pieces further, halving per piece. A bond breaks for good past its Break Force (Break Torque ignored). Force fields load bonds too: each piece's field force minus its mass share of the field force on its whole compound counts as that piece's force for the frame, so an even push breaks nothing. An island that falls away keeps the velocity its points had. Bonds to a non-dynamic body or the world, and every bond on AVBD, are fixed joints with joint-force breaking. Other constraints on a piece stay on the compound's original body after a split. Shatter presets (`physics_shatter_presets.rs`): glass, ceramic, ice, concrete, stone (pieces, pattern, break force, density). Our own model and values, *provisional*.
 - **PHYS-Q18** Stage 8 fracture, Shatter (`operandi.physics.shatter`, Animate > Dynamics > Shatter and Shatter (Impact)): Voronoi pieces of a closed mesh, seeds from a fixed SplitMix64 sequence placed inside it (uniform, or impact: random directions at reach × u³ from the impact point), each cell the mesh trimmed by every seed's half-way plane that still crosses it (Manifold), islands split into pieces, pieces under minVolume × volume dropped. Pieces are triangle mesh items centred on their middle under "<name> Pieces", Dynamic with the automatic (convex) shape; pieces of neighbouring cells with overlapping faces on their plane get a Fixed constraint (collide off) under "Bonds" with Break Force 500 N; cut faces get material "Shatter Inside"; the source is hidden and loses its body. Defaults pieces 20, seed 1. Not yet: breaking on impact (procedural mode), compound bodies with a bond graph, pieces breaking again, UVs on pieces, merged polygons, Replicator shatter, presets. Names and defaults *provisional*.
 - **PHYS-Q18c** Secondary Shatter (`levels` 1-3, `subPieces` 2-50, default 1/6; Animate > Dynamics > Shatter (Secondary) = levels:2): each piece re-shattered uniform with a seed from seed/level/piece index; inner bonds Break Force × 2 per level; parent bonds handed down to child pairs whose faces overlap on the parent cut (else the two children nearest the old bond); a piece that can't break stays whole; about pieces × subPieces^(levels-1) capped at 2000. Operandi's own; strength factor and limits *provisional*. `impact:hit` (Shatter (Impact) menu): a scratch copy of the scene, the mesh made one Dynamic body, is simulated over the frame range; the earliest new contact on it at least half as hard as the hardest gives the impact point, carried back to the current pose. Not yet: fracture while simulating (bodies added mid-run). `crumbs` (0-1000, default 0): a "<name> Crumbs" Particles item (radius 0.12 × cube root of the mean piece volume, clamped 2-50 mm; mass from the pieces' density, default 1000 kg/m³; bounce 0.1, friction 0.8) and a Bond Breaks emitter (new emitter type, native version 105; rate = crumbs per broken constraint at its joint point carried by body A, velocity of A at that point × Inherit 1, spread 180°, speed 0.5 m/s, lifetime until the end). Beyond Modo (fracture to grains): Jason to confirm. Not yet: pieces turning wholly into grains. Start Asleep (`asleep`, native version 106): a dynamic body starts asleep on both solvers and wakes on contact (Rapier's own wake; AVBD wakes on a fast contact); Leo counts it as an improvement of Modo's activation. Bond strength (`operandi.physics.constraint.strength factor:`, 0.001-1000; Animate > Dynamics > Weaken/Strengthen Bonds (Falloff) = 0.5/2): break force and torque × lerp(1, factor, w), w the active falloff at the bond (position-only layers: Linear, Radial, Cylinder, Noise, Invert; no falloff w = 1); targets bonds among, under or joined to the selection. Bond view: bonds coloured red (weakest of their group) to blue (strongest), log scale, only when strengths differ; broken bonds hidden unless selected. Operandi's own; *provisional*. Not yet: weight maps on the source mesh.
 - **PHYS-Q17** Stage 6b ropes and soft bodies, in the cloth solver: a cloth mesh's polylines and two-point polygons are ropes (each span keeps its length, a bend joins each point that two spans share, **Mass per Length** default 0.05 kg/m split to the span's ends). **Keep Shape** (0 to 1, default 0) pulls the points toward their start shape after every small step by shape matching (Müller 2005, rotation by Müller 2016's iteration), the share per step chosen so a frame matches the setting at any substep count. **Make Soft Body** (`operandi.physics.cloth.make preset:softBody`) is cloth with Keep Shape 0.5, bend 1, stretch 0.001, 1 kg/m². Both fields stay out of the file at their defaults (no version bump). No volume tetrahedra (a soft body is its surface), no rope twist or thickness. Stage 6c: after the points, each triangle and rope span is pushed out of bodies it comes closer to than Thickness (parry contact, the push shared by barycentric weight and inverse mass, friction like a point's), so thin bodies can't pass between points. Names, labels and defaults *provisional*.
@@ -11380,7 +11411,7 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **UVP-Q03** Ctrl on one copy of a point selected whole leaves it whole. *Provisional.*
 - **UVP-09** A pick takes every copy of the point drawn on the same spot. *Provisional.*
 - **UVP-I1** A selection change that doesn't work by copy (Select All, Grow, mode change, mesh edits) turns copy picks into whole points; 3D clicks keep the other points' copy picks. Copy picks are not saved. *Provisional.*
-- **UVP-I2** Not built yet: UVP-12 (UV edge pick on one side of a seam) and the UV island/Set Value commands that read the selection outside the proxy (`uv_edit::plan`, allowlisted, needs a split first); they still treat a copy-picked point as whole. Follow-up.
+- **UVP-I2** UVP-12 (UV edge pick on one side of a seam) now works in the UV transform proxy (#1767). Still to build: the UV island/Set Value commands that read the selection outside the proxy (`uv_edit::plan`, allowlisted, needs a split first); they still treat a copy-picked point as whole. Follow-up.
 
 - **UVT-310, Stretch.** With a mapped mesh in a UV view, activate Stretch.
   Which existing tool or preset does this name refer to? Scale's U/V
@@ -12375,3 +12406,203 @@ Sources: Maxon's Cinema 4D help (UV Straighten and its settings: Auto Align, Kee
 - **STR-D1** Each UV-space chain is straightened on its own; loops and branches are skipped. Only the chain's UVs move, not the rest of the island.
 - **STR-D2** Defaults: Auto Align on, Keep Length off, Equidistant off. An aligned line runs through the ends' midpoint, and a kept length is centred there.
 - **STR-D3** The button is plain, with Shift for Keep Length and Alt for Auto Align off. Equidistant is on the command line only for now.
+
+## Kit nodes on the material board (#1412, 2026-12-18)
+
+Sylvain's model (#1283): every board node is a scene item, so a kit's node is a Shader Tree layer, not a kit node kind of its own.
+
+- **KN-D1 (provisional) Node kinds are Folders.** A `[[material]]` with `output` adds a Folder layer carrying the kit's values, so it never shades in Cycles or the 3D view and is never a material's `kit_layer`. Research: should Operandi show it with a kit icon or a node type of its own in the Shader Tree?
+- **KN-D2 (provisional) Kit port types are the kit's own** (`<kit id>.<name>`) and connect only to themselves (NG-21b). A kit can't yet declare how its types convert or what they look like (NG-110). Shared types (`color3`, `float`) on kit ports are not offered, because only the kit's renderer reads these wires.
+- **KN-D3 (provisional) Ports keep their value.** A `port` field keeps its own value, used when nothing is wired. A link-only pin (no value) has no field kind yet; a kit uses a `text` field for now.
+- **KN-D4 (provisional) Wires stay in one Material Group**, and kit nodes in Folders inside the group are on its board. Nodes in a nested Material Group belong to that group's board.
+- **KN-D5 Native version 151** holds wires from a layer.
+
+## Taller toolbox rows (TBH-01..07, 2026-12-18)
+
+Readings taken where the measured spec leaves room; each needs an answer from the spec side before it counts as parity.
+
+- **TBH-Q1 Which rows are command rows.** Operandi treats every non-tool button under a heading or divider labelled "Commands" as a command row (TBH-04), including buttons whose form look is natural, plain button or flat (Split, Flip, Spin Quad). Tools listed there stay 32 pt tool rows. A checkbox there (Vertex tab, Show Vertices) keeps its checkbox look. Question: are checkbox rows in the Commands section 20 pt too?
+- **TBH-Q2 Group edges.** *Answered (measured, 2026-12-19): the extra 1 pt at each end of a group is painted button. A group's first and last rows are 1 pt taller (a lone row 2 pt); painted rows are 12 pt apart across a divider (6 + 1 + 5) and 4 pt from a header.* Built that way.
+- **TBH-Q3 Space before a header.** The shipped forms' `space` items directly before a heading were taken out, since a header now carries its own 4 pt. A `space` elsewhere is still added as written. Text-only rows outside a Commands section keep their 22 pt height.
+
+## Polygon Axis Slice re-pick (#1694, 2026-12-18)
+
+- **AXR-Q1 (open):** whether the planes are drawn right after a re-pick was
+  not measured. Ours draws them only once a click or drag has cut, so the
+  drawing always matches what Drop keeps.
+- **AXR-Q3 (open):** values after quitting and relaunching the app were not
+  measured; ours keeps the usual tool memory.
+
+## Edge Slice Shift new chain (#1671, 2026-12-18)
+
+- **ESS-Q1 (open):** Shift on a press-and-drag (placing a new chain's
+  first point by dragging along its edge) was not measured. Ours places
+  the point and lets the drag slide it, as a plain press does.
+- **ESS-Q2 (open):** whether undo after a Shift-click removes one chain or
+  one cut was not measured. Ours keeps the old chain as its own step.
+
+## Images list (#1743 part 3, 2026-12-19)
+
+- **MIT-CMD (open):** the reference command names for renaming, deleting
+  and replacing an image were not measured. Ours are Operandi names
+  (`operandi.clip.rename`, `operandi.clip.delete`, `operandi.clip.replace`)
+  until research gives the reference ones; they can then become aliases.
+- **MIT-ICON (open):** the Images tab in the right side panel uses the
+  Add Color Texture studio icon until the icon studio renders its own.
+- Open hand checks O-1..O-9 from the research spec (missing-file look,
+  Ctrl+G on an image, drops onto the list) are not built; the list
+  takes no drops yet.
+
+## Node graph flow and Arrange (NG-44, NG-156, NG-157, NG-212f/g; 2026-12-20, branch ng-flow-arrange)
+
+- **NGF-Q1 (provisional):** "each nodegraph has its own flow" is built per
+  rig page (`Workspace::flow`), since pages are where layouts live. A page
+  saved before has no flow and shows the rig's default until Flow is
+  clicked; an unsaved page (Workspace, Unplaced) is saved first, in the
+  same undo step.
+- **NGF-Q2 (provisional):** Mesh Stack graphs are drawn left to right only,
+  so their Flow stays greyed and Preferences › Node Graph has no Mesh Stack
+  default yet; `graph.orientation scope:mesh` says so.
+- **NGF-Q3 (provisional):** the Nodes switch is per page too (NG-452), so a
+  new page needs a starting display: Preferences › Node Graph › Default
+  Nodes (not in the spec; the old preference, compact by default).
+- **NGF-Q4 (provisional):** unwired nodes sit two *across gaps* after the
+  rest (safe zone plus the + buttons' room, as the mockup's `rigGapX`), not
+  two bare safe zones, so the + buttons of the last row never reach them.
+- **NGF-Q5 (open):** a nodegraph port's instances and notes keep their
+  places when the flow switches (only nodes are arranged).
+
+
+## Node graph card look (NG-90b; Sylvain, 2026-12-21, branch ng-mock-look)
+
+- **NGL-Q1 (open, for Jason):** the rig Schematic, the Mesh Stack level and
+  their frames now draw in the node graph mockup's look (page 03, NG-90b):
+  grey cards with a left family stripe and a shadow, dashed frames with a
+  title chip, a dot grid, fixed mockup colours instead of the theme's. This
+  departs from the UI Bible's current node look (and from the theme tokens
+  NG-92 asks for), so it needs Jason's OK. The material board and the Node
+  Material graph keep the old look (`PaintStyle::card` off).
+- **NGL-Q2 (open, for Jason):** the step stripe, the step order badge and the
+  ▸ / ▾ unfold marks are the mockup's orange `#f2a33a`, which departs from
+  NG-101 / UIC-01 (orange means selection only). The selection itself keeps
+  the app's accent.
+- **NGL-Q3 (provisional):** the rig's header stays 22 units (core
+  `Metrics::head_h`), not the mockup's 24, so Arrange and the saved layouts
+  don't move; the Mesh Stack level already uses 24.
+- **NGL-Q4 (provisional):** a folded mesh node with a stack is widened on the
+  page (left-to-right flow only) to hold its icon, name and ▸ mark; Arrange
+  still spaces nodes by their usual width, so a very long name can bring it
+  close to its neighbour.
+- **NGL-Q5 (provisional):** the frame being edited in place takes a faint
+  accent tint; its fainter accent border shows only while its item isn't
+  selected (selecting a step selects the item, so it usually is). It no
+  longer counts as selected just for being edited: dragging it moves the
+  selection with it only when its item is selected.
+- **NGL-Q6 (open, for Jason):** port types show as icons on a dark disc or
+  rounded square (page 03, NG-110; Sylvain's sheet, 2026-12-21), every
+  value type in one orange and meshes and selections in blue, instead of
+  NG-110's coloured shapes from theme tokens; unwired ports show their
+  icon faded (NG-111); a node carrying a stack has a double blue contour
+  (NG-90b). A UI Bible departure, like NGL-Q1. The icons must come from
+  the icon studio before they ship; the mockup draws them by hand.
+- **NGL-Q7 (provisional):** with the icons, a connected input's "taken"
+  look and the half-filled look of an input driven part by part (NG-111,
+  NG-29a) have no icon form yet; both show at full strength like any
+  connected port until Sylvain draws them.
+- **NGL-Q8 (open, for Jason):** the Schematic toolbar (NG-452, Sylvain's
+  layout of 2026-12-21) uses icon buttons and joined icon segments for
+  Flow, Arrange, Mode, Select, Cut, Pin, Fit and Show. No studio icon
+  exists for them, so the canvas draws flat placeholder glyphs
+  (`nodes/schematic_bar_widgets.rs`). Keep them (an exception like
+  UIC-197's tool set glyphs) or render studio icons? The toolbar also
+  uses joined segments in a panel, which UIC-113 keeps for dialogs and
+  tool properties.
+- **NGL-Q9 (provisional):** Undo and Redo left the Schematic toolbar
+  (Sylvain, 2026-12-21); they stay in the Edit menu and on ⌘Z / ⇧⌘Z.
+- **NGL-Q10 (provisional, plan 5.2):** exposed values (NG-292) are saved
+  with the preset and shown on its graph and form, but starting the
+  preset still shows the tool's usual panel: no panel yet shows only the
+  exposed values. That changes Tool Properties, outside the Schematic,
+  so it waits for a decision.
+- **NGL-Q11 (provisional, plan 5.2):** a preset's graph always runs
+  right; the toolbar's Flow buttons are greyed there (NG-296 says the
+  page's flow). A factory preset's nodes don't move, so NG-296's "kept
+  per user" layout for them has nothing to keep yet.
+
+## Selection switches left of Vertices (SMB, 2026-12-20)
+
+- **SMB-08 (open, provisional):** whether the switches survive a restart
+  was not measured. Select Through, Shortest Path Mode and Auto Select are
+  saved with the selection preferences; Lasso Partial keeps today's
+  behaviour.
+- **SMB-45/46 (open):** Auto Select acts only on a plain click with no
+  tool live. Shift/Ctrl clicks, double-clicks, lassos and presses while a
+  tool is live (including the Select Through path) keep today's behaviour
+  until research measures them.
+- **SMB-11 (Jason, 2026-12-19):** no Preferences row for Select Through,
+  unlike the spec; the button and the command are its only switches.
+
+## Several Shader Tree layers edited at once (MLE, 2026-12-20)
+
+- **MLE-Q2 (open, provisional):** dragging a "(mixed)" number field was
+  not measured. Over several layers such a field is typed only: its body
+  and arrows don't drag while it reads "(mixed)".
+- **MLE-04 checkbox look (open):** the spec saw a "?" in a mixed checkbox.
+  Operandi's mixed checkbox already shows a dash for items, cameras and
+  lights (UIC-118), so layers use the same dash; changing all of them is
+  Jason's call.
+- **MLE-06 / MLE-Q3:** an open mixed list ticks nothing (Operandi's
+  choice; which value the reference ticks wasn't measured).
+- **Provisional calls made while building:** a Render Output section with
+  more than one output asks for one output to be selected before its
+  output settings show (they are written one output at a time); the
+  Image Map **Browse…** button, the Gradient window and Node Material
+  inputs act on the last selected layer of the type; Gradient keys and
+  Variation settings write the whole list to every layer of the type and
+  don't show "(mixed)". Material and Shader sections follow MLE-Q4: a
+  Material section shows only while the last selected layer is a
+  Material, and then other types get only the shared block.
+
+## Snapping Show Grid (SN2-24, GitHub #1856, 2026-12-20)
+
+- **SNG-Q1 (provisional):** when the fixed grid overlay draws. SN2-24 says
+  Show Grid draws the fixed grid but not whether it needs Use Fixed Grid
+  or snapping to be on. Operandi draws it only while Use Fixed Grid and
+  Show Grid are ticked and Grid snapping is active, so it never shows a
+  grid that isn't the one being snapped to. Its row is greyed out, like
+  Grid Size, until Use Fixed Grid is on.
+- **SNG-Q2 (provisional):** extent. "Centred in the view": Operandi draws
+  24 squares each way around where the view's middle meets the plane, and
+  nothing when a square would be under 4 points on screen.
+
+## Action Center hover marker, resets and Element pick (AS, GitHub #1844, 2026-12-21)
+
+Not built; each waits for research (no guessed behaviour):
+
+- **AS-Q1:** the hover marker's look (AS-02 measured a ~12 px filled
+  light-blue square; Operandi shows the snapping marker, a filled ring)
+  and what edge and grid targets show on hover. Only vertex targets mark
+  on hover; polygon targets show nothing, as measured.
+- **AS-Q2:** Element's hover highlight in Vertices and Edges mode, and
+  when the pick would be an edge or a point. Only Polygons mode
+  highlights, and only when the pick is a polygon.
+- **AS-Q3 / AS-08 for Move:** measured "the centre stayed at the placed
+  point" after a handle drag. Operandi's Move handle travels with what it
+  moved (it never goes back to the selection's middle). Whether Modo's
+  stays put in world space under Move is open.
+- **AS-10 / RC-07 "a click elsewhere keeps the last centre and resets the
+  axis":** which axes it resets to isn't stated, so a click on empty space
+  or another item still changes nothing.
+- **AS-02 under (none):** measured under Automatic only, so the hover
+  marker shows under Automatic only (a (none) click snaps the same way).
+
+## Tools with a curve in the mesh (GitHub #1868, CM-06..CM-21, 2026-12-21)
+
+- **CMB-Q1 (answered, Jason 2026-12-21, CM-16):** Spike's tip for a curve
+  borrows the normal of the face spiked just before it in the reference
+  (a leftover). Operandi keeps it flat (no offset); revisit if users ask.
+- **CMB-Q2 (refused until measured, CM-Q8):** Vertex Bevel on a point of
+  a closed curve.
+- **CMB-Q3 (answered, Jason 2026-12-21, CM-09/CM-21):** the cap where
+  Vertex Bevel cuts a point a curve shares is a curve in the reference;
+  Operandi makes it a normal face from the polygons' cut points.

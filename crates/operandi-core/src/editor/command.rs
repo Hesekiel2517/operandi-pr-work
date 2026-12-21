@@ -907,6 +907,12 @@ pub enum Command {
     },
     /// ME-C01..C13 one-shot Edge command rows on the selected edges.
     EdgeCommand(crate::EdgeCommand),
+    /// E2C-01..17 Edges To Curves (`pmodel.edgeToCurveCMD`) on the
+    /// selected edges: curves of `kind`, in place or in a new mesh item.
+    EdgesToCurves {
+        kind: crate::edges_to_curves::EdgeCurveType,
+        new_mesh: bool,
+    },
     /// CMD-B3-01 Subdivide with a Count (intervals, at least 2) or, with
     /// Count 1, a Percent along each edge.
     SubdivideEdges {
@@ -1020,6 +1026,25 @@ pub enum Command {
     },
     /// Freeze the selected mesh's whole stack (`mesh.freeze`).
     MeshOpFreezeAll,
+    /// A Stash step holds `stored` from now on, `None` to forget it
+    /// (`deformer.stash`, NG-288a; made by `meshop_stash::stash_command`).
+    MeshOpStash {
+        op: crate::mesh_stack_editor::OpRef,
+        stored: Option<crate::Shared<crate::Mesh>>,
+    },
+    /// Move nodes on a stack's graph level and forget others' places
+    /// (`operandi.meshStack.place`, NG-459; meshops/stack_layout.rs).
+    MeshStackPlace {
+        item: u64,
+        place: Vec<(String, [f32; 2])>,
+        forget: Vec<String>,
+    },
+    /// Take a step off the chain or put it back
+    /// (`operandi.meshStack.unplug`, NG-462).
+    MeshStackUnplug {
+        op: crate::mesh_stack_editor::OpRef,
+        on: bool,
+    },
     /// Edit Base Mesh on or off (`deformer.selectBaseMesh`).
     MeshOpEditBase {
         item: u64,

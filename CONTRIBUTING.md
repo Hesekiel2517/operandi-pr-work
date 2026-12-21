@@ -165,6 +165,12 @@ Signed-off-by: Your Name <you@example.com>
 `git commit -s` adds it for you. A check on every pull request makes sure
 each commit has one.
 
+Use a real email address for your commits: your own, or your GitHub
+noreply address (`12345+name@users.noreply.github.com`, shown in your
+GitHub email settings). GitHub credits each commit to whichever account has
+that email, so a made-up address such as `x@x` credits a stranger. A second
+check refuses commits with placeholder emails.
+
 By signing off, you certify the
 [Developer Certificate of Origin 1.1](https://developercertificate.org).
 You also confirm two things:
@@ -284,7 +290,8 @@ A few things that trip up a first pull request from Windows:
    `Co-Authored-By: Claude <noreply@anthropic.com>`) and name the tool in
    the pull request.
 10. Open a pull request and fill in its checklist. Jason reviews and merges;
-   `main` only changes through reviewed pull requests.
+   `main` only changes through pull requests. Exception: area owners
+   (below) merge their own area's pull requests once the checks are green.
 
 ### What you don't need to wait for
 
@@ -299,11 +306,29 @@ Make the call yourself, note it in the pull request, and keep going:
 - pushing your branch to your own fork.
 
 What does need the maintainer: merging into `main` (only the maintainer
-can push there), adding a dependency or code whose licence isn't clearly
+can push there, apart from the area owners below), adding a dependency or code whose licence isn't clearly
 GPL-3.0-compatible, and anything touching the Modo rules above. Those
 limits don't bend: GPL-3.0-or-later with a DCO sign-off on every commit,
 nothing from reverse engineering Modo or copied from it, and no Foundry
 material.
+
+### Area owners
+
+Two contributors own an area and merge their own pull requests there
+without waiting for Jason, once the cloud checks are green and the Mac
+merge check (`scripts/merge-check.sh`, see
+[docs/agents/CHECKS.md](docs/agents/CHECKS.md)) has passed with zero
+failures on their own Mac. Put its last lines in the pull request.
+
+- **Leo** (`@Hesekiel2517`): physics and kits.
+- **Sylvain** (`@SylvainBergeon`): the Schematic view.
+
+The folders are listed in [.github/CODEOWNERS](.github/CODEOWNERS), and
+reviews for them go to the owner. Small hooks into shared code (a
+command, an item, a menu entry) count as part of the area. Changes to how
+other tools behave, the scene file format version, rendering outside the
+area, new dependencies or licences, and anything touching the Modo rules
+still go to Jason.
 
 **Making a kit** (an optional add-on, such as an importer for a new file
 type, a renderer, a new kind of item or a renderer's own material) doesn't need a change to Operandi at all: a kit lives in its own

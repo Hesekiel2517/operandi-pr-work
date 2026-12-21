@@ -111,14 +111,16 @@ fn islands(count: usize, bonds: &[BondSlot], alive: &[bool]) -> Vec<usize> {
     (0..count).map(|i| find(&mut parent, i)).collect()
 }
 
-/// After a substep: loads the bonds with the pieces' contact forces,
-/// breaks the overloaded ones and splits compounds that fell apart.
-/// Returns whether any bond broke.
+/// After a substep: loads the bonds with the pieces' contact forces and
+/// `pulled`, what forces pull each piece apart from its compound (N, see
+/// [`piece_strain`]), breaks the overloaded ones and splits compounds that
+/// fell apart. Returns whether any bond broke.
 pub(crate) fn break_bonds(
     world: &mut PhysicsWorld,
     slots: &mut [BodySlot],
     bonds: &[BondSlot],
     alive: &mut [bool],
+    pulled: &[f32],
 ) -> bool {
     if !bonds
         .iter()
@@ -127,7 +129,10 @@ pub(crate) fn break_bonds(
     {
         return false;
     }
-    let forces = hit_forces(world, slots);
+    let mut forces = hit_forces(world, slots);
+    for (f, p) in forces.iter_mut().zip(pulled) {
+        *f += p;
+    }
     if forces.iter().all(|&f| f <= 0.0) {
         return false;
     }
@@ -198,6 +203,44 @@ fn without_weight(world: &PhysicsWorld, slots: &[BodySlot], forces: &mut [f32]) 
             0.0
         };
     }
+}
+
+/// How hard forces pull each piece of a compound apart from the rest (N):
+/// the piece's own push (`pushes[i]`, a velocity change over `h` for a
+/// piece of `masses[i]` kg) less its share by mass of the whole
+/// compound's. A force that pushes every piece alike (gravity, a far
+/// wind) strains nothing; an explosion in the middle pulls them apart.
+/// Pieces on a body of their own get 0.
+pub(crate) fn piece_strain(
+    slots: &[BodySlot],
+    pushes: &[[f32; 3]],
+    masses: &[f32],
+    h: f32,
+) -> Vec<f32> {
+    let mut totals: Vec<(RigidBodyHandle, [f32; 3], f32, usize)> = Vec::new();
+    for ((slot, p), &m) in slots.iter().zip(pushes).zip(masses) {
+        let f = p.map(|v| v * m / h);
+        match totals.iter_mut().find(|t| t.0 == slot.handle) {
+            Some(t) => {
+                t.1 = [t.1[0] + f[0], t.1[1] + f[1], t.1[2] + f[2]];
+                t.2 += m;
+                t.3 += 1;
+            }
+            None => totals.push((slot.handle, f, m, 1)),
+        }
+    }
+    (slots.iter().zip(pushes).zip(masses))
+        .map(|((slot, p), &m)| {
+            let Some(&(_, total, mass, count)) = totals.iter().find(|t| t.0 == slot.handle) else {
+                return 0.0;
+            };
+            if count < 2 || mass <= 0.0 {
+                return 0.0;
+            }
+            let d = [0, 1, 2].map(|a| p[a] * m / h - total[a] * m / mass);
+            (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+        })
+        .collect()
 }
 
 /// Every bond's load (N) from the pieces' forces.

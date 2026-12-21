@@ -18,6 +18,18 @@ locators, groups) as a tree, with children under their parents. It is the
 | Target column | Next to the eye. In **Vertices**, **Edges** and **Polygons** mode it shows four squares on each mesh: the orange one is the active mesh, the one component tools work on. In **Items** mode it shows a cross on every item: the orange one is the transform target, the item the tools put their handle on and turn about. Click another to change it. |
 | Name column | The items, as a tree. The scene itself is the top row. |
 
+## Reading the icons
+
+An ice blue cube marks a mesh. Two offset cubes and an italic name mark
+a mesh instance. A gear on the cube means the mesh has operations.
+
+Look for the green four-handle icon to find an effector you can move.
+An ordinary locator has three colored axes. Violet marks an **Instancer**,
+**Curve Generator**, **Surface Generator** or **Push Apart**. A muscle
+is coral. Lights have warm details and a different shape for each type.
+
+Selecting an item highlights its name and row. Its icon keeps its color.
+
 ## Common tasks
 
 - **Select an item**: click its name. **Shift**-click selects a range;

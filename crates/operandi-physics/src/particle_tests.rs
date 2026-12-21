@@ -48,10 +48,13 @@ fn scene(at: Vec3, frames: i32, emitter: impl FnOnce(&mut EmitterDesc)) -> SimSe
         forces: Vec::new(),
         goals: Vec::new(),
         hook_key: None,
+        shape_hook_key: None,
         particles: vec![system],
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
+        rules: Vec::new(),
     }
 }
 
@@ -96,6 +99,25 @@ both_solvers! {
         assert!((rest.positions[0][1] - r).abs() < 0.01, "{:?}", rest.positions[0]);
         assert!(rest.velocities[0][1].abs() < 0.1, "{:?}", rest.velocities[0]);
         assert!((2..=3 * SECOND).any(|f| !particles(&sim, f, SYSTEM).hits.is_empty()));
+    }
+
+    fn a_fast_small_particle_does_not_pass_a_thin_plate() {
+        // A 2 cm plate high above the ground; a 1 cm particle dropped from
+        // 3 m moves about 30 cm a frame when it gets there.
+        let mut setup = one_particle([0.0, 4.0, 0.0], 2 * SECOND);
+        setup.particles[0].radius = 0.005;
+        setup.particles[0].bounce = 0.0;
+        setup.particles[0].drag = 0.0;
+        let id = 7;
+        setup.bodies.push(body(id, BodyKind::Static, [0.0, 1.0, 0.0]));
+        let plate = ColliderShape::Box {
+            half_extents: [1.0, 0.01, 1.0],
+        };
+        setup.colliders.push(collider(BodyId(id), plate));
+        let sim = run(setup, 2 * SECOND);
+        let rest = particles(&sim, 2 * SECOND, SYSTEM);
+        let y = rest.positions[0][1];
+        assert!((y - 1.015).abs() < 0.01, "it lies at {y}, not on the plate");
     }
 
     fn a_bouncy_particle_comes_back_up() {
@@ -192,6 +214,7 @@ both_solvers! {
             falloff: None,
             bodies: Some(vec![BodyId(SYSTEM)]),
             track: None,
+            surface: None,
         };
         setup.forces.push(push.clone());
         let sim = run(setup.clone(), SECOND);

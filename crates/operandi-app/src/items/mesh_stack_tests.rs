@@ -350,6 +350,9 @@ fn every_op_icon_name_is_a_generator_icon() {
         "prim.teapot.item",
         // Relax Mesh is a small text button with no icon (DEFORM §1).
         "sculpt.relaxMesh.item",
+        // Stash (NG-288a) is Operandi's own step with no tool to borrow
+        // an icon from; the cube stands in until the icon studio makes one.
+        "operandi.stash.meshop",
     ];
     for d in operandi_core::mesh_stack::op_defs() {
         if d.id().starts_with("test.") || generic.contains(&d.id()) {

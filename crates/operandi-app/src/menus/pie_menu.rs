@@ -638,14 +638,26 @@ fn style_named(name: &str) -> Option<view_display::Style> {
     Some(match name {
         "wireframe" => Style::Wireframe,
         "shaded" => Style::Shaded,
-        "advanced" => Style::Advanced,
+        "advanced" | "lux" => Style::Advanced,
         "texture" => Style::Texture,
         "default" => Style::Default,
         "gooch" => Style::Gooch,
         "vertex map" => Style::VertexMap,
-        "reflection" => Style::Reflection,
+        "reflection" | "matcap" => Style::Reflection,
+        "random" => Style::Random,
+        "hidden line" => Style::HiddenLine,
         "solid" => Style::Solid,
         "cel" => Style::Cel,
+        _ => return None,
+    })
+}
+
+/// The Lux presets the shading pie offers (`lux preset <name>`).
+fn lux_preset_named(name: &str) -> Option<crate::view::advanced_view::Preset> {
+    use crate::view::advanced_view::Preset;
+    Some(match name {
+        "quality" => Preset::Quality,
+        "simple" => Preset::Simple,
         _ => return None,
     })
 }
@@ -770,6 +782,24 @@ impl Operandi {
             .and_then(style_named)
         {
             return (None, Mark::Choice(self.inactive_style_is(style)));
+        }
+        if let Some(preset) = lowered
+            .strip_prefix("lux preset ")
+            .and_then(lux_preset_named)
+        {
+            return (None, Mark::Choice(self.lux_preset_is(preset)));
+        }
+        if let Some(name) = lowered.strip_prefix("viewport preset ") {
+            return match self.viewport_preset_named(name) {
+                Some(p) => {
+                    let lux = p.lux.is_none_or(|l| self.lux_preset_is(l));
+                    (None, Mark::Choice(lux && p.matches(&self.display.settings)))
+                }
+                None => (
+                    Some(format!("No viewport preset named {}", name.trim())),
+                    Mark::Plain,
+                ),
+            };
         }
         if let Some(on) = lowered
             .strip_prefix("toggle ")
@@ -900,6 +930,7 @@ impl Operandi {
             "inactive invisible" => d.inactive_invisible,
             "inactive same as active" => d.inactive_same_as_active,
             "show weightmaps" => d.weights,
+            "materials" => d.advanced.textures,
             _ => return None,
         })
     }
@@ -945,6 +976,17 @@ impl Operandi {
             self.set_inactive_style(style);
             return true;
         }
+        if let Some(preset) = lowered
+            .strip_prefix("lux preset ")
+            .and_then(lux_preset_named)
+        {
+            self.apply_lux_preset(preset);
+            return true;
+        }
+        if let Some(name) = lowered.strip_prefix("viewport preset ") {
+            self.apply_viewport_preset(name);
+            return true;
+        }
         if let Some(rest) = lowered.strip_prefix("toggle ")
             && let Some(on) = self.toggle_state(rest)
         {
@@ -969,6 +1011,10 @@ impl Operandi {
                 "inactive invisible" => d.inactive_invisible = !on,
                 "inactive same as active" => d.inactive_same_as_active = !on,
                 "show weightmaps" => d.weights = !on,
+                "materials" => {
+                    let a = &mut d.advanced;
+                    (a.textures, a.normal_maps, a.bump_maps) = (!on, !on, !on);
+                }
                 _ => {
                     d.background = if on {
                         view_display::Background::None

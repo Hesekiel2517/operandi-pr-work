@@ -68,8 +68,8 @@ The entries of the **Geometry** menu, in order. A **▸** opens a submenu. Keys 
   - **Symmetrize** · `Symmetrize`
   - **Tack Tool** · `Tack Tool`
   - **Paste** · `Paste Tool`
-  - **Duplicate** · `Duplicate Item`
-  - **Duplicate Hierarchy** · `Duplicate Hierarchy`
+  - **Duplicate** (**Control+Alt+D**) · `Duplicate Item`
+  - **Duplicate Hierarchy** (**Ctrl+D**) · `Duplicate Hierarchy`
 
 ## Related
 

@@ -809,7 +809,7 @@ impl Operandi {
                     crate::option_row::label(ui, "Projection Type");
                     crate::option_row::fill(ui, |ui| {
                         let mut p = b.projection;
-                        egui::ComboBox::from_id_salt(("backdrop-projection", id))
+                        ComboBox::from_id_salt(("backdrop-projection", id))
                             .selected_text(p.label())
                             .show_ui(ui, |ui| {
                                 for option in Projection::ALL {

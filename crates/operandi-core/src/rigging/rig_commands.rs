@@ -7,6 +7,7 @@
 //!
 //! `compensate` defaults to the editor's Compensation (RG-11/RG-30).
 use crate::animation::{self, AnimChannel, ChannelKey};
+use crate::nodes::value_nodes::MATH_OPS;
 use crate::rig::{self, Piece};
 use crate::{Command, Editor, Scene};
 use glam::{DMat4, DQuat};
@@ -1169,9 +1170,10 @@ fn rig_modifier_add(e: &mut Editor, name: &str, a: &Args) -> Out {
     }
     let op = text_arg(a, "op")?.map(str::to_owned);
     if let Some(o) = &op
-        && !rig::MATH_OPS.contains(&o.as_str())
+        && !MATH_OPS.iter().any(|m| m.name == o)
     {
-        return Err(format!("op is one of {}", rig::MATH_OPS.join(", ")));
+        let names: Vec<&str> = MATH_OPS.iter().map(|m| m.name).collect();
+        return Err(format!("op is one of {}", names.join(", ")));
     }
     let owner = match (&output, piece) {
         (Some(k), _) => k.item,

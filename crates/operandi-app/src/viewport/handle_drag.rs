@@ -7,6 +7,15 @@ use super::*;
 /// "measured" (DP-11) and jump the ring back out.
 const RADIAL_DRAG_MIN_RADIUS: f64 = 1e-4;
 
+/// Honor Negative Scale while keeping an item's scale invertible (IT-04).
+pub(super) fn clamp_drag_scale(value: f64, floor: f64, negative_scale: bool) -> f64 {
+    if negative_scale {
+        value.abs().max(floor).copysign(value)
+    } else {
+        value.max(floor)
+    }
+}
+
 impl Operandi {
     /// Where a Radial Align Radius drag starts: the typed Radius, or the
     /// radius the tool measures when it is 0 (DP-11), from the session's
@@ -47,7 +56,7 @@ impl Operandi {
         Some(frame.center + self.move_axes(tool, frame.basis) * delta)
     }
 
-    /// The least a Scale handle goes: 0 % for components (GitHub #24),
+    /// The least magnitude a Scale handle allows: 0 % for components (GitHub #24),
     /// 0.1 % for items, whose scale can't be zero (IT-04).
     pub(crate) fn scale_floor(&self) -> f64 {
         if self.editor.scene.selection.mode == Mode::Item {
@@ -251,14 +260,23 @@ impl Operandi {
             // ratio to keep, so it grows all three from 0 together.
             let floor = self.scale_floor();
             if params.delta.abs().max_element() <= 1e-9 {
-                params.delta = DVec3::splat((pixels * FREE_SCALE_PER_PX).max(floor));
+                params.delta = DVec3::splat(clamp_drag_scale(
+                    pixels * FREE_SCALE_PER_PX,
+                    floor,
+                    params.negative_scale,
+                ));
             } else {
-                let least = params.delta.min_element();
-                let factor = (1. + pixels * FREE_SCALE_PER_PX).max(if least > 0. {
-                    floor / least
+                let least = if params.negative_scale {
+                    params.delta.abs().min_element()
                 } else {
-                    0.
-                });
+                    params.delta.min_element()
+                };
+                let factor_floor = if least > 0. { floor / least } else { 0. };
+                let factor = clamp_drag_scale(
+                    1. + pixels * FREE_SCALE_PER_PX,
+                    factor_floor,
+                    params.negative_scale,
+                );
                 params.delta *= factor;
             }
             self.run(Command::Preview(params));
@@ -388,7 +406,11 @@ impl Operandi {
     fn scale_axis_drag(&self, axis: usize, pixels: f64, params: &mut Parameters) {
         // #24: an axis handle reaches 0% (it stopped at 0.1%).
         let floor = self.scale_floor();
-        let scaled = (params.delta[axis] + pixels * 0.01).max(floor);
+        let scaled = clamp_drag_scale(
+            params.delta[axis] + pixels * 0.01,
+            floor,
+            params.negative_scale,
+        );
         if self.handle_constrain {
             // HM-30: Ctrl on one axis handle scales all three axes by
             // the same factor (equal when they start equal). From 0
@@ -397,7 +419,8 @@ impl Operandi {
                 params.delta = DVec3::splat(scaled);
             } else {
                 let factor = scaled / params.delta[axis];
-                params.delta = (params.delta * factor).max(DVec3::splat(floor));
+                params.delta = (params.delta * factor)
+                    .map(|v| clamp_drag_scale(v, floor, params.negative_scale));
             }
         } else {
             params.delta[axis] = scaled;
@@ -459,8 +482,8 @@ impl Operandi {
         }
     }
     /// C-ELEM's press with transform tool `tool` on: the polygon, edge or
-    /// point under the pointer becomes the Element pick (any shown mesh,
-    /// selected or not; the selection stays as it is), and the same press
+    /// point under the pointer becomes the Element pick (the active mesh
+    /// only, AS-10; selected or not; the selection stays as it is), and the same press
     /// drags the tool. A press on empty space changes nothing. What was
     /// done before the press is kept as its own step, as for a placed
     /// centre.
@@ -474,7 +497,7 @@ impl Operandi {
     /// (UIC-320, RB-02). False only when the pick was refused; a press on
     /// empty space changes nothing and is not a refusal.
     pub(super) fn pick_element_center(&mut self, tool: Tool, pos: Pos2, r: Rect) -> bool {
-        let picked = self.element_pick_any(pos, r).and_then(|pick| {
+        let picked = self.element_pick_active(pos, r).and_then(|pick| {
             operandi_core::element_frame(&self.editor.scene, pick.grab.item, pick.grab.element).ok()
         });
         let context = match picked {
@@ -482,7 +505,11 @@ impl Operandi {
             None => self.editor.action_context,
         };
         if context != self.editor.action_context {
-            if self.editor.session.live.as_ref().is_some_and(|l| l.applied) {
+            // Extend keeps editing its current extension when its frame
+            // changes, as when choosing an Action Center from the menu.
+            if tool != Tool::EdgeExtend
+                && self.editor.session.live.as_ref().is_some_and(|l| l.applied)
+            {
                 self.run(Command::Drop);
                 self.activate(tool);
             }

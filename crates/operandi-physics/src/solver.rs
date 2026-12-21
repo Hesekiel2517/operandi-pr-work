@@ -4,6 +4,7 @@
 //! the same trait (`SolverSettings::method`), and later solvers follow.
 
 use crate::error::Result;
+use crate::mpm_world::{Mover, Pushed};
 use crate::results::{Contact, FrameState};
 use crate::setup::{SimSetup, SolverMethod};
 use crate::shape_cache::ShapeCache;
@@ -48,6 +49,11 @@ pub trait Solver: Send {
     }
     /// Advances one whole frame (all its substeps) to `frame`.
     fn step_frame(&mut self, frame: i32) -> Result<SolvedFrame>;
+    /// The dynamic bodies as they are now, for a material that may push
+    /// them.
+    fn movers(&self) -> Vec<Mover>;
+    /// Moves bodies on by what a material did to them, in order.
+    fn push(&mut self, pushes: &[Pushed]);
     /// The state as it is now, labelled `frame`.
     fn current(&self, frame: i32) -> SolvedFrame;
     /// Attaches (or takes away) the user's step hook (hooks.rs).
@@ -56,6 +62,16 @@ pub trait Solver: Send {
     fn snapshot(&self) -> Result<Vec<u8>>;
     /// Goes back to a snapshot this solver (with the same setup) made.
     fn restore(&mut self, snapshot: &[u8]) -> Result<()>;
+    /// Gives a body (one with `BodyDesc::reshape`) the convex hull of
+    /// `points`, in its own frame, as its collider, with its mass spread
+    /// as the setup says. Only Rapier can.
+    fn reshape(&mut self, body: crate::setup::BodyId, points: &[crate::setup::Vec3]) -> Result<()> {
+        let _ = points;
+        Err(crate::error::PhysicsError::Solver(format!(
+            "body {} changes its shape, which only the Rapier solver can do",
+            body.0
+        )))
+    }
 }
 
 /// The solver the setup asks for, at its start frame.

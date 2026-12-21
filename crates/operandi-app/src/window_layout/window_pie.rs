@@ -15,9 +15,9 @@
 //! A zone is a pane of the main window's dock tree beside the view area,
 //! never inside its frame tree (LAY-Q11): any registry panel (#1454; the
 //! strip's quick ones are Preview, Render, Mesh Stack, Schematic, Node
-//! View, Shader Tree, Items and Timeline, the rest come from the strip's
-//! ⏷ menu, zone_menu.rs) as a dock tab whose slot says which zone it is,
-//! or a 3D or UV view. Every change
+//! View, Shader Tree, Items, Images, Preset Browser and Timeline, the
+//! rest come from the strip's ⏷ menu, zone_menu.rs) as a dock tab whose
+//! slot says which zone it is, or a 3D or UV view. Every change
 //! takes the zones out (each one's room going back to what it was taken
 //! from, operandi-layout `edge_dock.rs`) and puts the open ones back in
 //! the order Lower, Left, Right, so the views are exactly their old size
@@ -154,7 +154,7 @@ pub enum Content {
 }
 
 /// The contents a zone offers, in strip order: name and icon slug.
-pub const CONTENTS: [(Content, &str, &str); 10] = [
+pub const CONTENTS: [(Content, &str, &str); 12] = [
     (Content::View3d, "3D View", "cube"),
     (Content::Uv, "UV View", "uv-unwrap"),
     (Content::Panel(PanelKind::Preview), "Preview", "eye"),
@@ -180,6 +180,16 @@ pub const CONTENTS: [(Content, &str, &str); 10] = [
         "tree-shader",
     ),
     (Content::Panel(PanelKind::Items), "Items", "hierarchy"),
+    // #1743. Icon: a framed picture from the icon studio.
+    (Content::Panel(PanelKind::Images), "Images", "images-panel"),
+    // Jason 2026-12-20: the Preset Browser opens in a zone on Folder
+    // Tiles (preset_browser.rs `zone_layout`). Icon: a folder and a
+    // preset ball from the icon studio.
+    (
+        Content::Panel(PanelKind::PresetBrowser),
+        "Preset Browser",
+        "preset-browser-panel",
+    ),
     (
         Content::Panel(PanelKind::Timeline),
         "Timeline",

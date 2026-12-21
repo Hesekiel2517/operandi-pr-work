@@ -7,9 +7,12 @@
 //! Every edit goes through `Command::Physics(PhysicsCommand::Smoke)`, the
 //! same operations `operandi.physics.smoke.*` run (UIC-225). Labels and
 //! defaults are provisional (PHYS-Q21).
+use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
-use operandi_core::physics_smoke::{DomainEdit, SmokeDomain, SmokeSource, SourceEdit};
+use operandi_core::physics_smoke::{
+    DomainEdit, MAX_CFL, MAX_SUBSTEPS, MIN_CFL, SmokeDomain, SmokeSource, SourceEdit,
+};
 use operandi_core::physics_smoke_commands::SmokeCommand;
 
 /// The Properties tab of a Smoke Domain.
@@ -48,7 +51,10 @@ impl Operandi {
         {
             self.choose(
                 crate::file_chooser::Choose::Folder {
-                    folder: Default::default(),
+                    // The project's cache folder, else the panel's own.
+                    folder: self
+                        .project_folder(crate::project_files::CACHE)
+                        .unwrap_or_default(),
                     title: "Choose the folder for the .vdb files",
                 },
                 crate::file_chooser::Purpose::SmokeExport(item.id),
@@ -90,10 +96,32 @@ impl Operandi {
                     .map(|d| (Some(d.id), d.name.clone())),
             )
             .collect();
+        let scene = &self.editor.scene;
+        let emitters: Vec<(Option<u64>, String)> = std::iter::once((None, "Itself".into()))
+            .chain(
+                (scene.items.iter())
+                    .filter(|i| i.id != item.id && i.can_emit_smoke())
+                    .map(|i| (Some(i.id), i.name.clone())),
+            )
+            .collect();
+        // A shell around a cloth or a mesh, a ball around anything else.
+        let shell = match old.emit_from.and_then(|id| scene.item(id)) {
+            Some(from) if from.cloth().is_some() => true,
+            Some(from) if from.physics_body().is_some() => item.is_mesh(),
+            Some(_) => false,
+            None => item.is_mesh(),
+        };
         let mut next = old.clone();
         crate::form::rows::section(ui, "Source", false, |ui| {
-            source_rows(ui, item.id, item.is_mesh(), &mut next, &domains);
+            source_rows(ui, item.id, shell, &mut next, &domains);
         });
+        let mut typing = None;
+        crate::form::rows::section(ui, "Emit From", false, |ui| {
+            typing = emit_from_rows(ui, item.id, &mut next, &emitters);
+        });
+        if let Some(field) = typing {
+            self.text_editors.insert(field);
+        }
         if crate::option_row::button(ui, "Remove Smoke").clicked() {
             self.run(Command::Physics(PhysicsCommand::Smoke(
                 SmokeCommand::Remove {
@@ -169,7 +197,8 @@ fn distance(ui: &mut Ui, label: &str, value: &mut f64, range: (f64, f64), tip: &
     });
 }
 
-/// Enable, Solver, Voxel Size, Size, Substeps.
+/// Enable, Solver, Voxel Size, Size, Grow, Substeps, Max Substeps, CFL
+/// Number.
 fn domain_rows(ui: &mut Ui, id: u64, next: &mut SmokeDomain, solvers: &[(Option<u64>, String)]) {
     crate::option_row::check(ui, "Enable", &mut next.enabled)
         .on_hover_text("Off leaves the domain empty without simulating it");
@@ -204,6 +233,9 @@ fn domain_rows(ui: &mut Ui, id: u64, next: &mut SmokeDomain, solvers: &[(Option<
             );
         },
     );
+    crate::option_row::check(ui, "Grow", &mut next.grow).on_hover_text(
+        "The box grows with the smoke past its open sides; off, smoke that leaves the box is gone",
+    );
     let mut steps = f64::from(next.substeps);
     number(
         ui,
@@ -215,6 +247,30 @@ fn domain_rows(ui: &mut Ui, id: u64, next: &mut SmokeDomain, solvers: &[(Option<
         "The fewest steps per frame",
     );
     next.substeps = steps.round() as u32;
+    // The fewest steps are never more than the most (as `DomainEdit` has it).
+    next.max_substeps = next.max_substeps.max(next.substeps);
+    let mut most = f64::from(next.max_substeps);
+    number(
+        ui,
+        "Max Substeps",
+        &mut most,
+        1.0,
+        (1.0, f64::from(MAX_SUBSTEPS)),
+        "",
+        "The most steps per frame, however fast the air: fewer is faster, more is finer",
+    );
+    next.max_substeps = most.round() as u32;
+    next.substeps = next.substeps.min(next.max_substeps);
+    number(
+        ui,
+        "CFL Number",
+        &mut next.cfl,
+        0.1,
+        (MIN_CFL, MAX_CFL),
+        "",
+        "Fast air takes more steps, up to Max Substeps: none moves it further \
+         than this many voxels. Higher is faster and coarser",
+    );
 }
 
 /// Buoyancy, Weight, Fade, Cooling, Swirl, Collide, Closed Floor.
@@ -266,9 +322,8 @@ fn air_rows(ui: &mut Ui, next: &mut SmokeDomain) {
     );
     crate::option_row::check(ui, "Collide", &mut next.collide)
         .on_hover_text("Rigid bodies block the smoke");
-    crate::option_row::check(ui, "Closed Floor", &mut next.closed_floor).on_hover_text(
-        "The box's floor is a wall the smoke spreads along; the other sides are open",
-    );
+    crate::option_row::check(ui, "Closed Floor", &mut next.closed_floor)
+        .on_hover_text("The floor is a wall the smoke spreads along; the other sides are open");
 }
 
 /// Ignition, Burn Rate, Flame Heat, Flame Smoke.
@@ -313,10 +368,88 @@ fn fire_rows(ui: &mut Ui, next: &mut SmokeDomain) {
 
 /// Enable, Domain, Density, Temperature, Fuel, Velocity, Radius or
 /// Thickness, Start, End.
+/// Emit From, Inherit Motion and Emit by Value.
+/// Gives the Emit by Value field's id, for the shortcuts to leave it be.
+fn emit_from_rows(
+    ui: &mut Ui,
+    id: u64,
+    next: &mut SmokeSource,
+    items: &[(Option<u64>, String)],
+) -> Option<egui::Id> {
+    let choices: Vec<(Option<u64>, &str)> = items.iter().map(|(i, n)| (*i, n.as_str())).collect();
+    crate::option_row::choice(
+        ui,
+        &format!("smoke-emit-from-{id}"),
+        "Emit From",
+        &mut next.emit_from,
+        &choices,
+    )
+    .response
+    .on_hover_text(
+        "A simulated item it emits from as it moves: particles, a Material Body, a cloth or a rigid body",
+    );
+    let why = crate::unavailable::unless(
+        next.emit_from.is_some(),
+        "Choose an item in Emit From first",
+    );
+    let mut field = None;
+    ui.gated_ui(why, |ui| {
+        number(
+            ui,
+            "Inherit Motion",
+            &mut next.inherit,
+            0.01,
+            (0.0, 1.0),
+            "",
+            "How much of the motion of what it emits from the air takes (0 to 1)",
+        );
+        field = Some(by_value_row(ui, id, next));
+    });
+    field
+}
+
+/// Width of the Emit by Value name field, points.
+const VALUE_NAME_WIDTH: f32 = 120.;
+
+/// Emit by Value: a simulation value's name, committed with Enter; empty
+/// emits from every particle or point alike.
+fn by_value_row(ui: &mut Ui, id: u64, next: &mut SmokeSource) -> egui::Id {
+    let key = egui::Id::new(("smoke-by-value", id));
+    let shown = next.by_value.clone().unwrap_or_default();
+    let mut text: String = ui.data_mut(|d| d.get_temp(key).unwrap_or(shown));
+    let mut field = key;
+    crate::option_row::row(ui, "Emit by Value", |ui| {
+        let r = ui.add(
+            crate::controls::field_edit::singleline(&mut text)
+                .desired_width(VALUE_NAME_WIDTH)
+                .hint_text("all alike"),
+        );
+        crate::numeric_tab::register(ui, &r, Some(&text));
+        field = r.id;
+        if r.changed() {
+            ui.data_mut(|d| d.insert_temp(key, text.clone()));
+        }
+        if r.lost_focus() {
+            ui.data_mut(|d| d.remove::<String>(key));
+            if crate::numeric_tab::accepted(&r) {
+                let name = text.trim();
+                next.by_value = (!name.is_empty()).then(|| name.to_owned());
+            }
+        }
+    })
+    .response
+    .on_hover_text(
+        "A simulation value (0 to 1) that says how much each particle or point emits, \
+         for example fire set by a rule; empty emits from all alike",
+    );
+    field
+}
+
+/// `shell`: Thickness (a mesh's or a cloth's surface) instead of Radius.
 fn source_rows(
     ui: &mut Ui,
     id: u64,
-    mesh: bool,
+    shell: bool,
     next: &mut SmokeSource,
     domains: &[(Option<u64>, String)],
 ) {
@@ -362,7 +495,7 @@ fn source_rows(
         ui,
         "Velocity",
         &["X", "Y", "Z"],
-        "m/s it blows at, in the item's own axes",
+        "m/s it blows at, in the item's own axes (world axes when it emits from points or a cloth)",
         |ui, k| {
             ui.add(
                 crate::numeric_tab::DragValue::new(&mut next.velocity[k])
@@ -372,13 +505,13 @@ fn source_rows(
             );
         },
     );
-    if mesh {
+    if shell {
         distance(
             ui,
             "Thickness",
             &mut next.thickness,
             (0.001, 1.0e3),
-            "How thick the shell around the mesh's surface is",
+            "How thick the shell around the mesh's or cloth's surface is",
         );
     } else {
         distance(
@@ -386,7 +519,7 @@ fn source_rows(
             "Radius",
             &mut next.radius,
             (0.001, 1.0e3),
-            "The ball it emits from",
+            "The ball it emits from, or the ball around each point it emits from",
         );
     }
     frame_row(ui, "Start", &mut next.start);
@@ -413,12 +546,15 @@ fn domain_change(old: &SmokeDomain, new: &SmokeDomain) -> Option<DomainEdit> {
         (old.voxel_size != new.voxel_size).then_some(DomainEdit::VoxelSize(new.voxel_size)),
         (old.size != new.size).then_some(DomainEdit::Size(new.size)),
         (old.substeps != new.substeps).then_some(DomainEdit::Substeps(new.substeps)),
+        (old.max_substeps != new.max_substeps).then_some(DomainEdit::MaxSubsteps(new.max_substeps)),
+        (old.cfl != new.cfl).then_some(DomainEdit::Cfl(new.cfl)),
         (old.buoyancy != new.buoyancy).then_some(DomainEdit::Buoyancy(new.buoyancy)),
         (old.weight != new.weight).then_some(DomainEdit::Weight(new.weight)),
         (old.fade != new.fade).then_some(DomainEdit::Fade(new.fade)),
         (old.cooling != new.cooling).then_some(DomainEdit::Cooling(new.cooling)),
         (old.swirl != new.swirl).then_some(DomainEdit::Swirl(new.swirl)),
         (old.collide != new.collide).then_some(DomainEdit::Collide(new.collide)),
+        (old.grow != new.grow).then_some(DomainEdit::Grow(new.grow)),
         (old.closed_floor != new.closed_floor).then_some(DomainEdit::ClosedFloor(new.closed_floor)),
         (old.ignition != new.ignition).then_some(DomainEdit::Ignition(new.ignition)),
         (old.burn_rate != new.burn_rate).then_some(DomainEdit::BurnRate(new.burn_rate)),
@@ -440,6 +576,9 @@ fn source_change(old: &SmokeSource, new: &SmokeSource) -> Option<SourceEdit> {
         (old.thickness != new.thickness).then_some(SourceEdit::Thickness(new.thickness)),
         (old.start != new.start).then_some(SourceEdit::Start(new.start)),
         (old.end != new.end).then_some(SourceEdit::End(new.end)),
+        (old.emit_from != new.emit_from).then_some(SourceEdit::EmitFrom(new.emit_from)),
+        (old.inherit != new.inherit).then_some(SourceEdit::Inherit(new.inherit)),
+        (old.by_value != new.by_value).then_some(SourceEdit::ByValue(new.by_value.clone())),
     ];
     edits.into_iter().flatten().next()
 }

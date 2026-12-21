@@ -21,7 +21,289 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = ELBOWS_VERSION;
+const CURRENT_VERSION: u32 = RESHAPE_VERSION;
+
+/// Version 166 (161 to 165 are taken by open branches; renumber at merge):
+/// a camera's Motion Blur rows or a mesh's own motion blur rows
+/// (motion_blur.rs, CP-21..CP-28). Older builds refuse the unknown fields;
+/// a scene with neither keeps its older number.
+const MOTION_BLUR_VERSION: u32 = 166;
+
+/// Version 167: the Render item's placement-spec Cycles rows (Sampling
+/// Pattern, Scrambling Distance, minimum bounces, Biased volumes, Direct
+/// Light Sampling, Transparent Glass; cycles_extras.rs CP-01..CP-17).
+/// Older builds refuse the unknown fields.
+const CYCLES_PLACEMENT_VERSION: u32 = 167;
+
+fn has_cycles_placement_rows(scene: &Scene) -> bool {
+    scene.render.cycles.has_placement_rows()
+}
+
+/// Version 168: Final Color's Denoise Quality, Guides and Prefilter
+/// (cycles_extras.rs CP-32..CP-34). Older builds refuse the unknown fields.
+const DENOISE_ROWS_VERSION: u32 = 168;
+
+fn has_denoise_rows(scene: &Scene) -> bool {
+    scene.render.cycles.has_denoise_rows()
+}
+
+fn has_motion_blur_rows(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.common.motion.is_some()
+            || i.camera
+                .as_ref()
+                .is_some_and(|c| !c.motion_blur.is_default())
+    })
+}
+
+/// Version 170 (167 on its branch; renumbered at merge after main took
+/// 166 to 168 and Whitewater moved to 169): bodies that
+/// reshape each frame (`PhysicsBody::reshape`). An older build would keep
+/// their start shape.
+const RESHAPE_VERSION: u32 = 170;
+
+fn has_reshape(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| {
+        matches!(
+            item.common.physics.as_deref(),
+            Some(crate::physics_items::PhysicsData::Body(b)) if b.reshape
+        )
+    })
+}
+
+/// Version 165: particles that keep apart and the Surface force
+/// (physics_particles.rs, physics_forces.rs). An older build would let
+/// the particles pass through each other and refuse the force type.
+const KEEP_APART_VERSION: u32 = 165;
+
+fn has_keep_apart(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| {
+        item.particles().is_some_and(|s| s.keep_apart)
+            || item.physics_force().is_some_and(|f| {
+                f.kind == crate::physics_forces::ForceType::Surface || f.surface.is_some()
+            })
+    })
+}
+
+/// Version 164: simulation values on a cloth, a smoke source's Emit by
+/// Value, and rules on a cloth (physics_cloth.rs, physics_smoke.rs,
+/// physics_rules.rs). An older build would drop the values and emit
+/// from everything alike.
+const SIM_FIELDS_VERSION: u32 = 164;
+
+fn has_sim_fields(scene: &Scene) -> bool {
+    let cloth = |id: u64| scene.item(id).is_some_and(|i| i.is_cloth());
+    (scene.items.iter()).any(|item| {
+        item.cloth().is_some_and(|c| !c.values.is_empty())
+            || item.smoke_source().is_some_and(|s| s.by_value.is_some())
+            || item
+                .dynamics_solver()
+                .is_some_and(|s| s.rules.iter().any(|r| r.target.is_some_and(cloth)))
+    })
+}
+
+/// Version 163: simulation rules on a Dynamics Solver
+/// (physics_rules.rs). An older build would drop them.
+const SIM_RULES_VERSION: u32 = 163;
+
+fn has_sim_rules(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| item.dynamics_solver().is_some_and(|s| !s.rules.is_empty()))
+}
+
+/// Version 162: simulation values on a Particle Emitter or a Material
+/// Body (physics_values.rs). An older build would drop them, so particles
+/// would neither stick, sleep nor go away.
+const SIM_VALUES_VERSION: u32 = 162;
+
+fn has_sim_values(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| {
+        item.particle_emitter()
+            .is_some_and(|e| !e.values.is_empty())
+            || item.continuum().is_some_and(|c| !c.values.is_empty())
+    })
+}
+
+/// Version 161: a smoke source's Emit From and Inherit Motion
+/// (physics_smoke.rs). An older build would drop them and emit from the
+/// source's own ball or mesh where it stands.
+const EMIT_FROM_VERSION: u32 = 161;
+
+fn has_emit_from(scene: &Scene) -> bool {
+    let follows = |s: &crate::physics_smoke::SmokeSource| s.emit_from.is_some() || s.inherit != 0.0;
+    (scene.items.iter()).any(|item| item.smoke_source().is_some_and(follows))
+}
+
+/// Version 160 (158 on its branch; renumbered at merge after the Step
+/// Cap took 158 and Liquid Push 159): Mesh Stacks unfolded on a Schematic page
+/// (`Placement::unfolded`, schematic_unfold.rs, NG-465), and each page's
+/// own flow and node display (`Workspace::flow`, `Workspace::display`,
+/// schematic_flow.rs, NG-44, NG-157; same branch, same number). Older
+/// builds refuse the unknown fields; a scene without any keeps its older
+/// number.
+const UNFOLDED_STACKS_VERSION: u32 = 160;
+
+fn has_unfolded_stacks(scene: &Scene) -> bool {
+    let rig = &scene.animation.rig;
+    rig.workspaces
+        .iter()
+        .flat_map(|w| &w.nodes)
+        .any(|n| n.unfolded)
+        || rig
+            .workspaces
+            .iter()
+            .any(|w| w.flow.is_some() || w.display.is_some())
+}
+
+/// Version 169 (160 on its branch; renumbered at merge after main took
+/// 160 for unfolded stacks and 166 to 168): Whitewater items (`PhysicsData::Whitewater`,
+/// physics_whitewater.rs). Older builds refuse the unknown kind of
+/// physics item; a scene without one keeps its older number.
+const WHITEWATER_VERSION: u32 = 169;
+
+fn has_whitewaters(scene: &Scene) -> bool {
+    scene.items.iter().any(|item| item.is_whitewater())
+}
+
+/// Version 157: a Mesh Stack's node graph layout and its unplugged steps
+/// (`MeshStack::layout`, `MeshOp::unplugged`, meshops/stack_layout.rs,
+/// NG-459, NG-462). Older builds refuse the unknown fields; a scene
+/// without either keeps its older number.
+const STACK_GRAPH_VERSION: u32 = 157;
+
+fn has_stack_graph(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.mesh_stack
+            .as_ref()
+            .is_some_and(|s| !s.layout.is_empty() || s.ops.iter().any(|o| o.unplugged))
+    })
+}
+
+/// Version 159 (158 on its branch; renumbered at merge after the Mesh
+/// Stack graph took 157): a Liquid's Push Bodies (physics_continua.rs).
+/// A v158 build would leave the rigid bodies alone. Builds from 156 on wrote the
+/// setting for liquids too without using it, so in an older file it is
+/// taken as off ([`hold_old_liquids`]) instead of refused.
+const LIQUID_PUSH_VERSION: u32 = 159;
+
+fn has_liquid_push(scene: &Scene) -> bool {
+    let pushes = |c: &crate::physics_continua::ContinuumSettings| c.push_bodies && c.kind.is_flip();
+    (scene.items.iter()).any(|item| item.continuum().is_some_and(pushes))
+}
+
+/// A liquid from before version 159 leaves the bodies alone, as it did
+/// when it was saved.
+fn hold_old_liquids(doc: &mut Document) {
+    if doc.version >= LIQUID_PUSH_VERSION {
+        return;
+    }
+    for item in &mut doc.scene.items {
+        if let Some(c) = item.continuum_mut()
+            && c.kind.is_flip()
+        {
+            c.push_bodies = false;
+        }
+    }
+}
+
+/// Version 158 (157 on its branch): a Smoke Domain's or Liquid's CFL
+/// Number and Max Substeps (physics_smoke.rs and physics_continua.rs). A
+/// v157 build would drop them and take fine steps, as many as it takes.
+const STEP_CAP_VERSION: u32 = 158;
+
+fn has_step_cap(scene: &Scene) -> bool {
+    use crate::physics_smoke::{OLD_CFL, OLD_MAX_SUBSTEPS};
+    let old = |cfl: f64, most: u32| cfl == OLD_CFL && most == OLD_MAX_SUBSTEPS;
+    scene.items.iter().any(|item| {
+        item.smoke_domain()
+            .is_some_and(|d| !old(d.cfl, d.max_substeps))
+            || item
+                .continuum()
+                .is_some_and(|c| c.kind.is_flip() && !old(c.cfl, c.max_substeps))
+    })
+}
+
+/// Version 156: a Material Body's Push Bodies (physics_continua.rs). A
+/// v155 build would drop it and leave the rigid bodies alone.
+const PUSH_BODIES_VERSION: u32 = 156;
+
+fn has_push_bodies(scene: &Scene) -> bool {
+    // Liquid (FLIP) leaves the setting aside.
+    let pushes =
+        |c: &crate::physics_continua::ContinuumSettings| c.push_bodies && !c.kind.is_flip();
+    (scene.items.iter()).any(|item| item.continuum().is_some_and(pushes))
+}
+
+/// Version 155: a Smoke Domain's or Material Body's Grow (the solver
+/// follows it past the domain, physics_smoke.rs and physics_continua.rs).
+/// A v154 build would drop it and hold the simulation in the box.
+const GROWING_DOMAIN_VERSION: u32 = 155;
+
+fn has_growing_domain(scene: &Scene) -> bool {
+    scene.items.iter().any(|item| {
+        item.smoke_domain().is_some_and(|d| d.grow) || item.continuum().is_some_and(|c| c.grow)
+    })
+}
+
+/// Version 154: a Stash step's stored mesh (`MeshOp::stash`,
+/// meshop_stash.rs, NG-288a). Older builds refuse the unknown field; a
+/// scene without one keeps its older number. (Main took 150 to 153 while
+/// this branch waited.)
+const STASH_VERSION: u32 = 154;
+
+fn has_stash(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.mesh_stack
+            .as_ref()
+            .is_some_and(|s| s.ops.iter().any(|o| o.stash.is_some()))
+    })
+}
+
+/// Version 153: a cloth's Method and Passes (Vertex Block Descent,
+/// physics_cloth.rs). A v152 build would drop them and simulate XPBD.
+const CLOTH_METHOD_VERSION: u32 = 153;
+
+fn has_cloth_method(scene: &Scene) -> bool {
+    use crate::physics::physics_cloth::{ClothMethod, PASSES};
+    scene
+        .items
+        .iter()
+        .filter_map(|item| item.cloth())
+        .any(|c| c.method != ClothMethod::Xpbd || c.passes != PASSES)
+}
+
+/// Version 152: a Material Body's Method and Iterations (position-based
+/// MPM, physics_continua.rs). A v151 build would refuse the unknown
+/// fields.
+const MPM_METHOD_VERSION: u32 = 152;
+
+fn has_mpm_method(scene: &Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .filter_map(|item| item.continuum())
+        .any(|c| {
+            c.method != crate::physics_continua::ContinuumMethod::Mls
+                || c.iterations != crate::physics_continua::DEFAULT_ITERATIONS
+        })
+}
+
+/// Version 151: wires from a kit node layer into a kit layer's port on a
+/// material board (`nodes/kit_links.rs`, #1412). Older builds refuse a
+/// wire from a layer; a scene without any keeps its older number.
+const KIT_LAYER_WIRES_VERSION: u32 = 151;
+
+/// Version 150: boxes taken off a material board's page
+/// (`GroupNodes::removed`, node_view.rs, NG-201). Older builds refuse the
+/// unknown field; a scene without any keeps its older number.
+const BOARD_PAGE_VERSION: u32 = 150;
+
+fn has_board_page_removals(scene: &Scene) -> bool {
+    scene
+        .shader_tree
+        .node_views
+        .values()
+        .any(|g| !g.removed.is_empty())
+}
 
 /// Version 149: wire elbows on Schematic pages (`Workspace::elbows`,
 /// schematic_elbows.rs, NG-135c). Older builds refuse the unknown field; a
@@ -1660,7 +1942,31 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 51] = [
+    let checks: [(VersionCheck, u32); 72] = [
+        (has_reshape, RESHAPE_VERSION),
+        (has_keep_apart, KEEP_APART_VERSION),
+        (has_sim_fields, SIM_FIELDS_VERSION),
+        (has_sim_rules, SIM_RULES_VERSION),
+        (has_sim_values, SIM_VALUES_VERSION),
+        (has_emit_from, EMIT_FROM_VERSION),
+        (has_whitewaters, WHITEWATER_VERSION),
+        (has_denoise_rows, DENOISE_ROWS_VERSION),
+        (has_cycles_placement_rows, CYCLES_PLACEMENT_VERSION),
+        (has_motion_blur_rows, MOTION_BLUR_VERSION),
+        (has_unfolded_stacks, UNFOLDED_STACKS_VERSION),
+        (has_liquid_push, LIQUID_PUSH_VERSION),
+        (has_step_cap, STEP_CAP_VERSION),
+        (has_stack_graph, STACK_GRAPH_VERSION),
+        (has_push_bodies, PUSH_BODIES_VERSION),
+        (has_growing_domain, GROWING_DOMAIN_VERSION),
+        (has_stash, STASH_VERSION),
+        (has_cloth_method, CLOTH_METHOD_VERSION),
+        (has_mpm_method, MPM_METHOD_VERSION),
+        (
+            |s: &Scene| crate::kit_links::has_layer_wires(&s.shader_tree),
+            KIT_LAYER_WIRES_VERSION,
+        ),
+        (has_board_page_removals, BOARD_PAGE_VERSION),
         (crate::rigging::schematic_elbows::has_elbows, ELBOWS_VERSION),
         (crate::rigging::schematic_notes::has_notes, NOTES_VERSION),
         (has_show_values, SHOW_VALUES_VERSION),
@@ -2155,6 +2461,7 @@ fn decode_json(
         return Err("Unsupported Operandi scene format/version; existing scene preserved".into());
     }
     take_journal_parts(&mut doc, journal_parts)?;
+    hold_old_liquids(&mut doc);
     check_newer_features(&doc)?;
     check_features_from_28(&doc)?;
     for item in &doc.scene.items {
@@ -2487,9 +2794,21 @@ fn settle_document(
     Ok((scene, doc.preset))
 }
 
-/// `check_newer_features` for the Render item's rows (versions 122 to 125).
+/// `check_newer_features` for the Render item's rows (versions 122 to 125)
+/// and the motion blur rows (166).
 fn check_newer_render_rows(doc: &Document) -> Result<()> {
-    let rows: [(VersionCheck, u32, &str); 4] = [
+    let rows: [(VersionCheck, u32, &str); 7] = [
+        (has_denoise_rows, DENOISE_ROWS_VERSION, "Denoise rows"),
+        (
+            has_cycles_placement_rows,
+            CYCLES_PLACEMENT_VERSION,
+            "Cycles rows",
+        ),
+        (
+            has_motion_blur_rows,
+            MOTION_BLUR_VERSION,
+            "Motion Blur rows",
+        ),
         (
             has_render_performance_rows,
             RENDER_PERFORMANCE_VERSION,
@@ -2512,8 +2831,87 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
     }
 }
 
-/// [`check_newer_features`] for versions 120 and later.
-fn check_features_from_120(doc: &Document) -> Result<()> {
+/// [`check_newer_features`] for simulation rules and values, Emit From, Whitewater items, growing domains and the
+/// cloth and Material Body methods.
+fn check_simulation_methods(doc: &Document) -> Result<()> {
+    if doc.version < RESHAPE_VERSION && has_reshape(&doc.scene) {
+        return Err(format!(
+            "Reshape Each Frame on a physics body requires native version {RESHAPE_VERSION}"
+        ));
+    }
+    if doc.version < KEEP_APART_VERSION && has_keep_apart(&doc.scene) {
+        return Err(format!(
+            "Keep Apart on particles and the Surface force require native version {KEEP_APART_VERSION}"
+        ));
+    }
+    if doc.version < SIM_FIELDS_VERSION && has_sim_fields(&doc.scene) {
+        return Err(format!(
+            "Simulation values on a cloth, Emit by Value and rules on a cloth require native version {SIM_FIELDS_VERSION}"
+        ));
+    }
+    if doc.version < SIM_RULES_VERSION && has_sim_rules(&doc.scene) {
+        return Err(format!(
+            "Simulation rules on a Dynamics Solver require native version {SIM_RULES_VERSION}"
+        ));
+    }
+    if doc.version < SIM_VALUES_VERSION && has_sim_values(&doc.scene) {
+        return Err(format!(
+            "Simulation values on an emitter or Material Body require native version {SIM_VALUES_VERSION}"
+        ));
+    }
+    if doc.version < EMIT_FROM_VERSION && has_emit_from(&doc.scene) {
+        return Err(format!(
+            "A smoke source's Emit From or Inherit Motion requires native version {EMIT_FROM_VERSION}"
+        ));
+    }
+    if doc.version < WHITEWATER_VERSION && has_whitewaters(&doc.scene) {
+        return Err(format!(
+            "Whitewater items require native version {WHITEWATER_VERSION}"
+        ));
+    }
+    if doc.version < STEP_CAP_VERSION && has_step_cap(&doc.scene) {
+        return Err(format!(
+            "A CFL Number or Max Substeps on smoke or liquid requires native version {STEP_CAP_VERSION}"
+        ));
+    }
+    if doc.version < PUSH_BODIES_VERSION && has_push_bodies(&doc.scene) {
+        return Err(format!(
+            "Material that pushes bodies requires native version {PUSH_BODIES_VERSION}"
+        ));
+    }
+    if doc.version < GROWING_DOMAIN_VERSION && has_growing_domain(&doc.scene) {
+        return Err(format!(
+            "Growing simulation domains require native version {GROWING_DOMAIN_VERSION}"
+        ));
+    }
+    if doc.version < CLOTH_METHOD_VERSION && has_cloth_method(&doc.scene) {
+        return Err(format!(
+            "Cloth methods require native version {CLOTH_METHOD_VERSION}"
+        ));
+    }
+    if doc.version < MPM_METHOD_VERSION && has_mpm_method(&doc.scene) {
+        return Err(format!(
+            "Material Body methods require native version {MPM_METHOD_VERSION}"
+        ));
+    }
+    Ok(())
+}
+
+/// Material board and Schematic page features (versions 145 to 151), in the
+/// order [`check_features_from_120`] has always checked them.
+fn check_graph_page_features(doc: &Document) -> Result<()> {
+    if doc.version < KIT_LAYER_WIRES_VERSION
+        && crate::kit_links::has_layer_wires(&doc.scene.shader_tree)
+    {
+        return Err(format!(
+            "Wires between kit layers on a material board require native version {KIT_LAYER_WIRES_VERSION}"
+        ));
+    }
+    if doc.version < BOARD_PAGE_VERSION && has_board_page_removals(&doc.scene) {
+        return Err(format!(
+            "Nodes taken off a material board's page require native version {BOARD_PAGE_VERSION}"
+        ));
+    }
     if doc.version < ELBOWS_VERSION && crate::rigging::schematic_elbows::has_elbows(&doc.scene) {
         return Err(format!(
             "Schematic wire elbows require native version {ELBOWS_VERSION}"
@@ -2539,6 +2937,23 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
             "Group ports wired on one side require native version {GROUP_PORT_SIDES_VERSION}"
         ));
     }
+    Ok(())
+}
+
+/// [`check_newer_features`] for versions 120 and later.
+fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < STACK_GRAPH_VERSION && has_stack_graph(&doc.scene) {
+        return Err(format!(
+            "Mesh Stack graph layouts and unplugged steps require native version {STACK_GRAPH_VERSION}"
+        ));
+    }
+    if doc.version < STASH_VERSION && has_stash(&doc.scene) {
+        return Err(format!(
+            "Stash steps' stored meshes require native version {STASH_VERSION}"
+        ));
+    }
+    check_simulation_methods(doc)?;
+    check_graph_page_features(doc)?;
     if doc.version < MAP_ORDER_VERSION && has_map_order(&doc.scene) {
         return Err(format!(
             "Vertex map order requires native version {MAP_ORDER_VERSION}"

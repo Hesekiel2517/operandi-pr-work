@@ -156,6 +156,15 @@ fn reach() -> Vec<Reach> {
                 "pub struct KitMaterialKind",
             ),
         ),
+        r(
+            "Material board nodes and port types",
+            Yes,
+            "[[material]]",
+            (
+                "crates/operandi-core/src/nodes/kit_links.rs",
+                "pub fn is_kit_node",
+            ),
+        ),
         include!("kit_reach/worker_runtime.rs"),
         include!("kit_reach/channel_driver.rs"),
         r(

@@ -58,6 +58,11 @@ pub struct GroupNodes {
     /// Boxes hidden in the view only (NE-07).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub hidden: BTreeSet<String>,
+    /// Boxes taken off the board's page (NG-201, #1398): not drawn, their
+    /// wires kept and shown as stubs; Add to Page brings them back. Native
+    /// version 150.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub removed: BTreeSet<String>,
 }
 impl GroupNodes {
     pub fn is_empty(&self) -> bool {
@@ -65,6 +70,7 @@ impl GroupNodes {
             && self.wires.is_empty()
             && self.places.is_empty()
             && self.hidden.is_empty()
+            && self.removed.is_empty()
     }
     pub fn node(&self, name: &str) -> Option<&FreeNode> {
         self.free.iter().find(|n| n.name == name)
@@ -431,6 +437,9 @@ pub enum NodeEdit {
     Hide(Vec<String>),
     Show(Vec<String>),
     ShowAll,
+    /// NG-201: take boxes off the page (their wires stay), or put them back.
+    RemoveFromPage(Vec<String>),
+    AddToPage(Vec<String>),
 }
 
 /// What [`ShaderTree::edit_nodes`] did, for the undo name and folding.
@@ -531,6 +540,10 @@ impl ShaderTree {
                     // NE-08: no wires between materials.
                     return Err("Wires stay inside one material".into());
                 }
+                // A kit layer's ports (#1412, kit_links.rs).
+                if let Some(field) = crate::kit_links::kit_field(key) {
+                    return self.kit_target_type(*layer, field);
+                }
                 // A texture layer's plain colour or value settings take
                 // wires too (NE-03, node_view_settings.rs).
                 if let Some(ty) = crate::node_view_settings::setting_type(&node.kind, key) {
@@ -581,6 +594,8 @@ impl ShaderTree {
             NodeEdit::Hide(names) => self.hide_boxes(group, &mut g, names)?,
             NodeEdit::Show(names) => show_boxes(&mut g, names),
             NodeEdit::ShowAll => show_all_boxes(&mut g)?,
+            NodeEdit::RemoveFromPage(names) => self.remove_from_page(group, &mut g, names)?,
+            NodeEdit::AddToPage(names) => add_to_page(&mut g, names)?,
         };
         if g.is_empty() {
             self.node_views.remove(&group);
@@ -627,6 +642,7 @@ impl ShaderTree {
                 });
                 g.places.remove(name);
                 g.hidden.remove(name);
+                g.removed.remove(name);
                 deleted.push(name.clone());
             } else {
                 return Err(format!("No node named {name}"));
@@ -647,19 +663,14 @@ impl ShaderTree {
         output: String,
         to: Target,
     ) -> crate::Result<String> {
-        let src = g
-            .node(&from)
-            .ok_or_else(|| format!("Only free nodes' outputs take wires yet ({from})"))?;
-        if output != "out" {
-            return Err(format!("{from} has no output {output}"));
-        }
+        // A free node, or a kit node layer's output (#1412, kit_links.rs).
+        let src = self.source_type(group, g, &from, &output)?;
         let want = self.target_type(group, g, &to)?;
-        if !compatible(&src.ty, &want) {
-            return Err(format!("A {} output can't drive a {want} input", src.ty));
+        if !compatible(&src, &want) {
+            return Err(format!("A {src} output can't drive a {want} input"));
         }
-        if let Target::Free { node, .. } = &to
-            && (node == &from || reaches(g, node, &from))
-        {
+        let into = crate::kit_links::target_box(&to);
+        if into == from || reaches(g, &into, &from) {
             return Err("That wire would make a loop".into());
         }
         let label = format!("Connect {from} > {}", Self::target_label(&to));
@@ -705,6 +716,34 @@ impl ShaderTree {
         Ok("Hide Node".into())
     }
 
+    /// [`NodeEdit::RemoveFromPage`] (NG-201): layers and free nodes leave
+    /// the page; their wires stay in the data. The mixing nodes and the
+    /// Output belong to the material and stay (NE-05, NG-203).
+    fn remove_from_page(
+        &self,
+        group: NodeId,
+        g: &mut GroupNodes,
+        names: Vec<String>,
+    ) -> crate::Result<String> {
+        if names.is_empty() {
+            return Err("Select nodes to remove from the page".into());
+        }
+        for name in &names {
+            self.check_view_name(group, g, name)?;
+            if name == OUTPUT || matches!(layer_of(name), Some((_, true))) {
+                return Err(format!(
+                    "{} belongs to the material and stays on the page",
+                    self.view_label(name)
+                ));
+            }
+        }
+        for name in names {
+            g.hidden.remove(&name);
+            g.removed.insert(name);
+        }
+        Ok("Remove from Page".into())
+    }
+
     fn check_view_name(&self, group: NodeId, g: &GroupNodes, name: &str) -> crate::Result<()> {
         let ok = match layer_of(name) {
             Some((id, _)) => self.material_group_of(id) == Some(group),
@@ -732,7 +771,16 @@ impl ShaderTree {
                 |id: NodeId| matches!(self.get(id).map(|n| &n.kind), Some(NodeKind::Material(_)));
             let g = self.node_views.get(&group).expect("listed").clone();
             let mut next = g.clone();
+            let source_inside = |from: &str| match layer_of(from) {
+                Some((id, _)) => inside(id),
+                None => true,
+            };
             next.wires.retain(|w| match &w.to {
+                Target::Layer { layer, channel }
+                    if crate::kit_links::kit_field(channel).is_some() =>
+                {
+                    inside(*layer) && source_inside(&w.from) && self.keeps_kit_wire(*layer, channel)
+                }
                 Target::Layer { layer, channel } => {
                     inside(*layer)
                         && (material(*layer)
@@ -748,6 +796,7 @@ impl ShaderTree {
             };
             next.places.retain(|n, _| keep(n));
             next.hidden.retain(keep);
+            next.removed.retain(keep);
             if next != g {
                 if next.is_empty() {
                     self.node_views.remove(&group);
@@ -773,7 +822,7 @@ impl ShaderTree {
                 }
             }
             for w in &g.wires {
-                if g.node(&w.from).is_none() {
+                if !crate::kit_links::valid_source(self, g, &w.from) {
                     return Err(format!("A wire from a missing node '{}'", w.from));
                 }
                 if let Target::Free { node, .. } = &w.to
@@ -888,7 +937,19 @@ fn show_all_boxes(g: &mut GroupNodes) -> crate::Result<String> {
     Ok("Show All Nodes".into())
 }
 
-/// Whether free node `from` feeds `to`, directly or through others.
+/// [`NodeEdit::AddToPage`] (NG-201): boxes taken off the page come back.
+fn add_to_page(g: &mut GroupNodes, names: Vec<String>) -> crate::Result<String> {
+    if !names.iter().any(|n| g.removed.contains(n)) {
+        return Err("Those nodes are on the page already".into());
+    }
+    for name in &names {
+        g.removed.remove(name);
+    }
+    Ok("Add to Page".into())
+}
+
+/// Whether box `from` feeds box `to`, directly or through others (free
+/// nodes, and kit nodes wired into kit layers, #1412).
 fn reaches(g: &GroupNodes, from: &str, to: &str) -> bool {
     let mut seen = BTreeSet::new();
     let mut stack = vec![from.to_string()];
@@ -897,12 +958,11 @@ fn reaches(g: &GroupNodes, from: &str, to: &str) -> bool {
             continue;
         }
         for w in g.wires.iter().filter(|w| w.from == n) {
-            if let Target::Free { node, .. } = &w.to {
-                if node == to {
-                    return true;
-                }
-                stack.push(node.clone());
+            let next = crate::kit_links::target_box(&w.to);
+            if next == to {
+                return true;
             }
+            stack.push(next);
         }
     }
     false

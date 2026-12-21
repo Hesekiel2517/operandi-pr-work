@@ -23,7 +23,9 @@
 //! icon can't drift from the shared look by editing its own copy.
 mod channels;
 mod frame_modes;
+mod panels;
 mod picker;
+mod preset_browser;
 mod uv;
 
 use uv::{
@@ -943,6 +945,11 @@ pub enum Sample {
     AddDisplacementTexture,
     /// Add Mask Texture: black and white bands and a plus.
     AddMaskTexture,
+    /// Images panel (#1743): a framed landscape picture, mountains and sun.
+    ImagesPanel,
+    /// Preset Browser on the zones' content strip: a folder holding a
+    /// gold preset ball.
+    PresetBrowserPanel,
     /// Invert: a tile and its inverse.
     ImageInvert,
     /// Clear: a painted tile crossed out.
@@ -1516,10 +1523,17 @@ pub enum Sample {
     PivotMode,
     /// Colour picker eyedropper: a glass dropper with a dark bulb.
     Eyedropper,
+    /// Preset browser subfolder tile.
+    PresetBrowserFolder,
+    /// Preset browser Folder Tiles toggle: a 2x2 grid of tiles, the
+    /// top-left one a folder.
+    PresetBrowserFolderTiles,
+    /// Preset browser "(parent)" tile: a folder with an up arrow.
+    PresetBrowserParentFolder,
 }
 
 impl Sample {
-    pub const ALL: [Sample; 609] = [
+    pub const ALL: [Sample; 614] = [
         Sample::Cube,
         Sample::SelectedFace,
         Sample::Sphere,
@@ -1841,6 +1855,8 @@ impl Sample {
         Sample::AddColorTexture,
         Sample::AddDisplacementTexture,
         Sample::AddMaskTexture,
+        Sample::ImagesPanel,
+        Sample::PresetBrowserPanel,
         Sample::ImageInvert,
         Sample::ImageClear,
         Sample::ImageExpandSeams,
@@ -2129,6 +2145,9 @@ impl Sample {
         Sample::CenterMode,
         Sample::PivotMode,
         Sample::Eyedropper,
+        Sample::PresetBrowserFolder,
+        Sample::PresetBrowserFolderTiles,
+        Sample::PresetBrowserParentFolder,
     ];
 
     /// File stem and icon slug.
@@ -11413,7 +11432,15 @@ fn fit_to_picture(mesh: Mesh) -> Mesh {
 
 /// The studio with a sample's geometry added.
 pub fn sample_scene(sample: Sample) -> Result<Scene> {
-    let mut scene = studio_scene()?;
+    // The editable tiles need the same Blue and Mesh Ice materials as the renders.
+    let mut scene = match sample {
+        Sample::PresetBrowserFolder | Sample::PresetBrowserParentFolder => {
+            operandi_core::persistence::decode(include_bytes!(
+                "../../../tools/icon-studio/satin-silver.opscene"
+            ))?
+        }
+        _ => studio_scene()?,
+    };
     let mesh = fit_to_picture(sample_mesh(sample)?);
     scene.new_mesh_named(Some(sample.slug().into()))?;
     let item = scene.items.last_mut().ok_or("no mesh item")?;
@@ -11463,12 +11490,12 @@ pub fn render_scene(studio: &Scene, icon: &Scene) -> Result<Scene> {
 }
 
 /// The tags in `icon` that name no studio material.
-pub fn unknown_tags(icon: &Scene) -> Vec<String> {
+pub fn unknown_tags(studio: &Scene, icon: &Scene) -> Vec<String> {
     let mut unknown: Vec<String> = icon
         .items
         .iter()
         .flat_map(|i| i.mesh.faces.iter().map(|f| f.material.clone()))
-        .filter(|t| !t.is_empty() && !MATERIALS.iter().any(|m| m.tag == t))
+        .filter(|t| !t.is_empty() && t != CLAY && studio.shader_tree.material_for_tag(t).is_none())
         .collect();
     unknown.sort();
     unknown.dedup();

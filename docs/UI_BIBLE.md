@@ -155,6 +155,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
 - **UIC-25** Pop-up buttons (a button with a list or panel behind it) carry
   a small triangle in their lower-right corner. Right-click, or press and
   hold, opens the list. A quick plain click runs the button itself [OP][Q].
+  The press that opened the list by holding can keep going: slide onto an
+  option and let go to pick it; letting go anywhere else picks nothing. A
+  press that moves before the list opens is a drag (e.g. scrolling the
+  tool list), never a hold [OP, Jason 2026-12-19].
   Viewport-header buttons for view type and shading open their choices on
   right-click. [ref]
 - **UIC-26** A preference sets pop-up transparency as a percentage, applied
@@ -365,6 +369,15 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   Update (2026-12-17): the zone buttons at the bar's right end reserve
   their room first and never move into the **»** menu; the tool set
   segment at the left end has its own ▾ (UIC-197).
+- **UIC-330** A mode bar button whose text changes with its state is
+  always as wide as its longest text, so it and the parts after it never
+  move or resize. The icon stays at the left; the text is centred in the
+  rest. Action Center and Falloff show one word: "Action Center" or
+  "Falloff" when off, otherwise the centre's or type's name (Selection
+  Border reads "Border"; Selection Center Auto Axis "Selection"; the
+  Pivot and Item modes "Pivot"; Vertex Map "Map"; Soft Selection "Soft").
+  Their menus keep the full names. Symmetry is left as it is.
+  [The maintainer's OK, 2026-12-20]
 - **UIC-73** Floating windows (where they are, what's in them) survive
   restarts. [ref]
 - **UIC-74** Dropping files onto the app [ref]:
@@ -578,7 +591,10 @@ showing its key. Nothing else.
   UIC-50 (dark square off; accent square with dark tick on). [ref]
 - **UIC-88** **Choice from a list:** a full-width dark field showing the
   current choice on the left and a small down-triangle on the right; click
-  opens the list (long lists get the filter of UIC-42). [ref]
+  opens the list (long lists get the filter of UIC-42). [ref] A press
+  opens it at once, so one gesture can pick: press, slide onto an entry,
+  let go. Letting go off the list closes it, picking nothing (as UIC-25's
+  press-drag pick) [OP, Jason 2026-12-19].
 - **UIC-89** **Choice from a few short options** (2–4, like X / Y / Z):
   a full-width row of equal joined segments; the chosen one is filled in
   accent (UIC-01), the rest are plain field colour. [ref]
@@ -669,6 +685,11 @@ small header row at the top holds the preset pop-ups.
   Viewport Properties uses the toolbox's wheel and drag scrolling without
   scrollbars. In a short window, the tab strip scrolls independently of
   the settings. [Owner-approved, 2026-12-10]
+  The tool bar's tool list (and the Collapsed pop-out) has no scroll bar
+  either, unless Preferences > Defaults > UI > **Tool Bar Scroll Bars**
+  is on (off by default): then a thin bar shows beside the tools when they
+  overflow, with room of its own so nothing sits under it; Compact and the
+  pop-out widen by that room. [the maintainer, 2026-12-19]
 - **UIC-103** Header row at the top of the content, right-aligned: three
   small text pop-ups, each a word plus ▾: **Presets**, **One Tab**,
   **All Tabs**. [ref] They hold **presets** for the panel's values
@@ -1192,6 +1213,11 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   view's left edge. Sets that don't fit the column go into a ▾ menu at
   the segment's end (as UIC-155). The zone buttons end the mode bar,
   always shown.
+  Update (the maintainer, 2026-12-18): each set button shows a small flat
+  single-tone picture instead of its name (the name is in its tooltip,
+  UIC-04); the picture takes the button's text colour, so the current
+  set is highlighted like a selected label. The ▾ menu lists picture and
+  name. These glyphs are the one exception to studio-rendered icons.
 - **UIC-198** Every way of switching runs one command, `layout.restore`.
   Switching back shows a layout exactly as it was left. [ref]
 - **UIC-199** Changes are remembered automatically. Save Layout, Save
@@ -1223,9 +1249,17 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   to set label, tooltip, icon, width, style, proficiency; dividers with
   labels make collapsible sections; add the current tool chain as a preset.
   Any form can be made a workbench. [ref]
-- **UIC-213** Form Editor (System > Form Editor): tree of groups, forms and
-  controls; search; Find Form by clicking the UI; properties; preview; save
-  a form to its own file. [ref]
+- **UIC-213** Form Editor (System > Form Editor): a top bar (search, Find
+  on Screen by clicking the UI, one + New for a menu, tool bar, toolbox
+  form, pie or group) over three columns. Left, the Library: groups of
+  forms by name with the id in grey, sub-forms indented under their
+  parent. Middle, the canvas: the selected form drawn the way it shows,
+  edited on the drawing (click selects, drag moves, double-click opens a
+  sub-form, an Add row inserts after the selection), with its path, Undo
+  Edit, Revert to Shipped and Try It above. Right, the Inspector: the
+  selection's settings in folding sections; save a form to its own file.
+  Controls are not listed in the Library. (Redesigned 2026-12-20 with the
+  maintainer's OK; was a tree of groups, forms and controls.) [ref]
 - **UIC-214** Head and tail slots: a form can add itself to the start or
   end of any other form, in sort order, without editing it. [ref]
 - **UIC-215** A form or section can be shown only while a named command is

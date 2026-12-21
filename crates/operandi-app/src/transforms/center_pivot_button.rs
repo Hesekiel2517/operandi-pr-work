@@ -150,7 +150,8 @@ impl Operandi {
         for (mode, label, icon) in MODES {
             let text = format!("{label}{}", self.shortcut(label));
             let button = icons::button(ui, icon, &text).selected(current == mode);
-            if ui.add(button).clicked() {
+            let (row, slid) = crate::controls::press_hold::slide_row(ui, |ui| ui.add(button));
+            if row.clicked() || slid {
                 chosen = Some(mode);
             }
         }

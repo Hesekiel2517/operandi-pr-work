@@ -290,6 +290,7 @@ fn field_check(field: &Field, v: &Value) -> Result<()> {
             max,
             choices,
             hint: None,
+            port: None,
         },
         v,
     )

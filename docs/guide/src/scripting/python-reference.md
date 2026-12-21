@@ -124,6 +124,10 @@ The evaluated scene for a bridge to an outside renderer, as a dict: time, render
 
 The active 3D view's eye, in the shape scene_snapshot() gives the render camera (world rows, horizontal fov, projection, ortho_width), with the view's aspect, size and name: for a bridge whose renderer follows the viewport. Only the app answers it.
 
+### `operandi.project_paths()`
+
+The active project, read-only, as a dict: name, root and folders (renders, cache, sourceimages, exports, ...) as full paths; None without a project. For a kit that saves renders or caches where the project keeps them. Only the app answers it.
+
 ### `operandi.post(fn, label="Kit", kit=None)`
 
 Runs fn() on Operandi's turn, as its own undo step named label. Any thread may post (a socket thread, a timer); fn itself may call everything in this module. Inside a kit's code kit= is known.
@@ -199,7 +203,7 @@ The commands behind the **Script Console** and **System > Run Script…**. You c
 |---|---|
 | `operandi.python.console [open:toggle\|true\|false]` | Shows or hides the Script Console. |
 | `operandi.python.run [code:text] [file:path]` | Runs Python: code:{...} or file:&lt;path.py>. The script is one undo step; its output goes to the Script Console. |
-| `operandi.python.runScript` | Run Script…: chooses a .py file (starting in the Scripts folder) and runs it. |
+| `operandi.python.runScript` | Run Script…: chooses a .py file (starting in the project's scripts folder, else the Scripts folder) and runs it. |
 | `operandi.python.stop` | Stops the running script (KeyboardInterrupt); Ctrl+C in the Script Console does the same. |
 
 The bulk mesh write that `operandi.mesh_set` makes is also a command of its own, for the test bridge and typed lines:

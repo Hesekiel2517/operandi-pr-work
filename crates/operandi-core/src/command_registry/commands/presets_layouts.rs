@@ -29,6 +29,24 @@ pub(super) const COMMANDS: &[Entry] = &[
         ])
         .example("layout.window hash:uvEditor")
         .ui(),
+    // Tool presets (node graph plan 5.1, #1409): the Tool Presets panel's
+    // lines. User presets live in the data folder, not the scene, but each
+    // change is still one undo step (plan 5.2, NG-299).
+    script("operandi.toolPreset.duplicate", Presets, "Makes an editable user copy of tool preset preset: (factory presets are read only) and selects it in the Tool Presets panel.")
+        .operandi()
+        .args(&[arg("preset", TEXT, N)])
+        .example("operandi.toolPreset.duplicate preset:xfrm.magnet")
+        .undo(),
+    script("operandi.toolPreset.save", Presets, "Replaces user tool preset preset: with row: (the whole preset as JSON, in the factory table's keys: id, label, layers, actor ...). Refused, unchanged, when the row doesn't read or its names are taken.")
+        .operandi()
+        .args(&[arg("preset", TEXT, N), arg("row", ArgType::Json, N)])
+        .example("operandi.toolPreset.save preset:user.magnet row:{\"id\":\"user.magnet\",\"label\":\"My Soft Move\",\"actor\":{\"tool\":\"Move\"}}")
+        .undo(),
+    script("operandi.toolPreset.delete", Presets, "Deletes user tool preset preset: (factory presets can't be deleted).")
+        .operandi()
+        .args(&[arg("preset", TEXT, N)])
+        .example("operandi.toolPreset.delete preset:user.magnet")
+        .undo(),
     script("operandi.layout.togglePalettes", View, "Hides every open palette, or shows them all again (Layout > Windows/Palettes > Toggle Palettes, `; LAY-53).")
         .operandi()
         .ui(),
@@ -181,9 +199,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("sub", TEXT, N), opt("form", TEXT, N, None), opt("index", INT, N, None)])
         .example("operandi.form.addForm sub:toolbox.uv.ops form:toolbox.uv")
         .ui(),
-    script("operandi.form.addDivider", View, "Adds a divider (a labelled one starts a section) at the end of form:.")
+    script("operandi.form.addDivider", View, "Adds a divider (a labelled one starts a section) to form: (at index:, else the end).")
         .operandi()
-        .args(&[opt("label", TEXT, N, None), opt("form", TEXT, N, None)])
+        .args(&[opt("label", TEXT, N, None), opt("form", TEXT, N, None), opt("index", INT, N, None)])
         .ui(),
     script("operandi.form.move", View, "Moves control from: of form: to place to: (the Form Editor's drag).")
         .operandi()
@@ -486,9 +504,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         ])
         .example("operandi.view.cyclesSettings preset:fast shadows:false")
         .ui(),
-    script("operandi.view.hydra", ViewportOptions, "Draws the active view live with Storm, the Hydra kit's renderer (Hydra H4); bare toggles.")
+    script("operandi.view.hydra", ViewportOptions, "Draws the active view live with Storm, the Hydra kit's renderer (Hydra H4), or with another kit renderer whose kit says live = true (renderer:<kit id>.<name>); bare toggles.")
         .operandi()
-        .args(&[opt("on", BOOL, N, None)])
+        .args(&[opt("on", BOOL, N, None), opt("renderer", TEXT, N, None)])
         .example("operandi.view.hydra on:true")
         .ui(),
     script("operandi.view.showLocked", ViewportOptions, "Shows locked mesh items in a colour of their own; bare toggles.")

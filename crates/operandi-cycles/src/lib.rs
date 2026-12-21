@@ -12,6 +12,7 @@ use operandi_core::Result;
 
 pub mod kit_outputs;
 pub mod kit_renderer;
+pub mod motion_samples;
 mod normal_depth_outputs;
 mod outputs;
 pub mod render_card;
@@ -84,6 +85,21 @@ pub struct RenderMesh {
     /// was compiled from it (`None`: the studio clay). Cycles doesn't read
     /// it; render snapshots take their materials from it (KIT-2).
     pub principled: Option<std::sync::Arc<Principled>>,
+    /// Motion blur samples across the shutter (motion_samples.rs); empty
+    /// without motion blur.
+    pub motion: MeshMotion,
+}
+
+/// A mesh's places (and shapes) across an open shutter, for Cycles'
+/// motion blur: Cycles' odd number of samples, evenly spaced from shutter
+/// open to shutter close; the middle one is the shutter's middle.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MeshMotion {
+    /// `transform` at each sample; empty: the mesh doesn't move.
+    pub transforms: Vec<[f32; 12]>,
+    /// The points at each sample (each as many as `positions`); empty:
+    /// the shape doesn't change (or Deformation Blur is off).
+    pub positions: Vec<Vec<[f32; 3]>>,
 }
 
 impl RenderMesh {
@@ -1706,17 +1722,8 @@ pub fn light_volumes(scene: &Scene) -> Result<Vec<RenderMesh>> {
         } else {
             close(&mut positions, &mut triangles, v.sphere_radius, 0, true);
         }
-        if bottom {
-            close(&mut positions, &mut triangles, last_z, last, false);
-        } else {
-            close(
-                &mut positions,
-                &mut triangles,
-                -v.sphere_radius,
-                last,
-                false,
-            );
-        }
+        let cap_z = if bottom { last_z } else { -v.sphere_radius };
+        close(&mut positions, &mut triangles, cap_z, last, false);
         let smooth = vec![0; triangles.len()];
         out.push(RenderMesh {
             positions,
@@ -1727,6 +1734,7 @@ pub fn light_volumes(scene: &Scene) -> Result<Vec<RenderMesh>> {
             material_name: item.name.clone(),
             segment_color: operandi_core::render_outputs::segment_color(item.id, ""),
             item_id: item.id,
+            motion: MeshMotion::default(),
             shader: Some(RenderShader {
                 ops: Vec::new(),
                 inputs: [-1; Input::COUNT],
@@ -2113,8 +2121,13 @@ pub struct Settings {
     /// CPU, follows the user's choice (`render_device`); false keeps this
     /// render on the CPU whatever the choice.
     pub gpu: bool,
-    /// Clean up the remaining noise with OpenImageDenoise.
+    /// Clean up the remaining noise (the denoiser is the computer's
+    /// Preferences choice, `render_device::denoiser`).
     pub denoise: bool,
+    /// Final Color's Denoise Quality, Guides and Prefilter (CP-32..CP-34)
+    /// as Cycles codes. Only final renders take the scene's; the Preview
+    /// keeps these defaults (Cycles' own, what it always used).
+    pub denoise_options: DenoiseOptions,
     /// The scene's lights. When set they replace the studio sun.
     pub lights: Option<Vec<SceneLight>>,
     /// LP-DM-01: dome lights' even world radiance (`scene_dome`).
@@ -2159,6 +2172,52 @@ pub struct Settings {
     /// Group D: only light items light the scene, glowing surfaces light
     /// nothing (the Illumination (Unshadowed) helper render, RO-Q19).
     pub lamps_only: bool,
+    /// CP-21..CP-25: motion blur through the render camera; `None` renders
+    /// one instant (motion_samples.rs).
+    pub motion: Option<CameraMotion>,
+}
+
+/// Cycles' denoise settings: `DenoiserQuality`, `DenoiserPassMask` bits and
+/// `DenoiserPrefilter` codes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DenoiseOptions {
+    pub quality: u32,
+    pub passes: u32,
+    pub prefilter: u32,
+}
+
+impl Default for DenoiseOptions {
+    fn default() -> Self {
+        Self::from_render(&operandi_core::render_settings::RenderSettings::default())
+    }
+}
+
+impl DenoiseOptions {
+    /// The Final Color output's denoise rows.
+    pub fn from_render(r: &operandi_core::render_settings::RenderSettings) -> Self {
+        Self {
+            quality: r.cycles.denoise_quality.cycles_code(),
+            passes: r.cycles.denoise_guides.cycles_passes(),
+            prefilter: r.cycles.denoise_prefilter.cycles_code(),
+        }
+    }
+}
+
+/// A final render's shutter (the render camera's Motion Blur rows) and the
+/// camera at each of its samples across it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CameraMotion {
+    /// How long the shutter is open, in frames.
+    pub shutter: f32,
+    /// Cycles' `MotionPosition`: 0 start, 1 center, 2 end on the frame.
+    pub position: u32,
+    /// Rolling Shutter Top to Bottom, and the part of the shutter each
+    /// line takes.
+    pub rolling: bool,
+    pub rolling_duration: f32,
+    /// The camera at each sample, shutter open to close (odd count; the
+    /// middle one is the shutter's middle). Fewer than 2: it doesn't move.
+    pub views: Vec<View>,
 }
 
 /// Kinds of light a render traces. Off means: no light casts shadows, or
@@ -2233,6 +2292,19 @@ pub struct Rays {
     pub volume_steps: (f32, u32),
     /// Tiling (RS-C54): on, and the tile size in pixels.
     pub tiles: (bool, u32),
+    /// Sampling Pattern (CP-01) as Cycles' `SamplingPattern` code, and the
+    /// Scrambling Distance Cycles gets (CP-02; 1 unless Tabulated Sobol,
+    /// as the Cycles add-on does).
+    pub sampling_pattern: u32,
+    pub scrambling_distance: f32,
+    /// Minimum Bounces and Minimum Transparent Bounces (CP-03, CP-04).
+    pub min_bounces: (u32, u32),
+    /// Biased volumes: ray marching (CP-09).
+    pub volume_biased: bool,
+    /// Direct Light Sampling (CP-10) as Cycles' code.
+    pub direct_light_sampling: u32,
+    /// Transparent Glass (CP-16) and its Roughness Threshold (CP-17).
+    pub transparent_glass: (bool, f32),
 }
 
 impl Default for Rays {
@@ -2270,7 +2342,25 @@ impl Rays {
             ),
             volume_steps: (r.cycles.volume_step_rate as f32, r.cycles.max_volume_steps),
             tiles: (r.cycles.use_tiling, r.cycles.tile_size),
+            sampling_pattern: r.cycles.sampling_pattern.cycles_code(false),
+            scrambling_distance: scrambling_distance(&r.cycles, false),
+            min_bounces: (r.cycles.min_bounces, r.cycles.min_transparent_bounces),
+            volume_biased: r.cycles.volume_biased,
+            direct_light_sampling: r.cycles.direct_light_sampling.cycles_code(),
+            transparent_glass: (
+                r.cycles.transparent_glass,
+                r.cycles.transparent_roughness as f32,
+            ),
         }
+    }
+
+    /// The live Preview's version of the rows: Automatic Sampling Pattern
+    /// uses blue noise on the first sample only, and Scrambling Distance
+    /// stays off (the Cycles add-on's viewport defaults, blender/sync.cpp).
+    pub fn for_preview(mut self, r: &operandi_core::render_settings::RenderSettings) -> Self {
+        self.sampling_pattern = r.cycles.sampling_pattern.cycles_code(true);
+        self.scrambling_distance = scrambling_distance(&r.cycles, true);
+        self
     }
 
     /// A scene's Render item rows at its current frame: Animate Seed adds
@@ -2279,6 +2369,17 @@ impl Rays {
         let mut rays = Self::from_render(&scene.render);
         rays.seed = scene.render.cycles.seed_at(scene.time.current_frame());
         rays
+    }
+}
+
+/// The Scrambling Distance Cycles gets: the row with Tabulated Sobol in a
+/// final render, otherwise 1 (no effect), as the Cycles add-on does.
+fn scrambling_distance(c: &operandi_core::render_settings::CyclesExtras, preview: bool) -> f32 {
+    use operandi_core::render_settings::SamplingPattern;
+    if c.sampling_pattern == SamplingPattern::TabulatedSobol && !preview {
+        c.scrambling_distance as f32
+    } else {
+        1.0
     }
 }
 
@@ -2544,6 +2645,8 @@ impl Settings {
             world_lights_diffuse: true,
             world_lightgroup: None,
             lamps_only: false,
+            motion: None,
+            denoise_options: DenoiseOptions::default(),
         }
     }
 
@@ -2611,6 +2714,7 @@ pub fn final_settings(
     settings.samples = r.samples;
     // RI-Q05: the Final Color output's Denoising row.
     settings.denoise = scene.render_denoise();
+    settings.denoise_options = DenoiseOptions::from_render(r);
     settings.adaptive_threshold = r.adaptive_threshold as f32;
     settings.rays = Rays::for_scene(scene);
     // RS-C03: the final render's Time Limit (the Preview has its own).
@@ -3094,6 +3198,7 @@ pub fn light_meshes(scene: &Scene, render_level: bool) -> Result<Vec<RenderMesh>
                     random_id: 0,
                     item_id: item.id,
                     principled: None,
+                    motion: MeshMotion::default(),
                 });
             }
             LightKind::Mesh => {
@@ -3671,6 +3776,21 @@ pub fn available() -> bool {
     cfg!(feature = "cycles")
 }
 
+/// Whether this computer has a card Cycles' OptiX denoiser runs on (CP-42:
+/// the OptiX choice shows only then). Asked once; false without Cycles or
+/// when the library is out of date.
+pub fn has_optix() -> bool {
+    #[cfg(feature = "cycles")]
+    {
+        static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *HAS.get_or_init(|| ffi::check_abi().is_ok() && ffi::has_optix())
+    }
+    #[cfg(not(feature = "cycles"))]
+    {
+        false
+    }
+}
+
 /// Cycles' version, when it's included.
 pub fn cycles_version() -> Option<String> {
     #[cfg(feature = "cycles")]
@@ -3752,6 +3872,20 @@ fn validate_meshes(meshes: &[RenderMesh]) -> Result<()> {
             || m.triangles.iter().flatten().any(|&v| v as u64 >= n)
         {
             return Err("Render mesh has an invalid triangle".into());
+        }
+        // Motion blur: one place and/or one set of points per sample,
+        // the same number of each, every set as many points as the mesh.
+        let motion = &m.motion;
+        let steps = motion_samples::steps_of(motion);
+        if (!motion.transforms.is_empty() && motion.transforms.len() != steps)
+            || (!motion.positions.is_empty() && motion.positions.len() != steps)
+            || motion
+                .positions
+                .iter()
+                .any(|p| p.len() != m.positions.len())
+            || steps > operandi_core::motion_blur::samples_for_steps(u32::MAX) as usize
+        {
+            return Err("Render mesh has invalid motion blur samples".into());
         }
     }
     Ok(())
@@ -3992,7 +4126,14 @@ mod abi {
     /// v37: OcSettings volume steps and tiling (RS-C44, C45, C54).
     /// v38: OcSettings.single_gpu (several graphics cards share a render).
     /// v39: OcSurface.image_raw takes OC_IMAGE_SPACE_* codes (RP-02).
-    pub const OC_ABI_VERSION: u32 = 39;
+    /// v40: motion blur (CP-21..CP-28): OcMesh.motion_*, OcSettings
+    /// shutter, rolling shutter and camera_motion.
+    /// v41: OcSettings sampling pattern, scrambling distance, minimum
+    /// bounces, biased volumes, direct light sampling, transparent glass
+    /// (CP-01..CP-17).
+    /// v42: OcSettings denoiser, denoise_on_gpu and denoise quality,
+    /// passes and prefilter (CP-32..CP-34, CP-42, CP-43).
+    pub const OC_ABI_VERSION: u32 = 42;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4073,6 +4214,9 @@ mod ffi {
         material_name: *const c_char,
         segment_color: [f32; 3],
         random_id: u32,
+        motion_transforms: *const f32,
+        motion_positions: *const f32,
+        motion_steps: u32,
     }
 
     #[repr(C)]
@@ -4397,6 +4541,48 @@ mod ffi {
         use_tiling: u32,
         tile_size: u32,
         single_gpu: u32,
+        motion_blur: u32,
+        shutter_time: f32,
+        motion_position: u32,
+        rolling_shutter: u32,
+        rolling_shutter_duration: f32,
+        camera_motion: *const f32,
+        camera_motion_steps: u32,
+        sampling_pattern: u32,
+        scrambling_distance: f32,
+        min_bounces: u32,
+        min_transparent_bounces: u32,
+        volume_biased: u32,
+        direct_light_sampling: u32,
+        transparent_glass: u32,
+        transparent_roughness: f32,
+        /// OcSettings.denoiser .. denoise_prefilter (ABI 42).
+        denoising: OcDenoising,
+    }
+
+    /// The last five OcSettings fields, flat in C (five `uint32_t`, so the
+    /// same layout): the computer's denoiser choice (CP-42, CP-43) and
+    /// Final Color's rows (CP-32..CP-34).
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct OcDenoising {
+        denoiser: u32,
+        denoise_on_gpu: u32,
+        denoise_quality: u32,
+        denoise_passes: u32,
+        denoise_prefilter: u32,
+    }
+
+    impl OcDenoising {
+        fn new(o: crate::DenoiseOptions) -> Self {
+            Self {
+                denoiser: crate::render_device::denoiser().ffi_code(),
+                denoise_on_gpu: crate::render_device::denoise_on_gpu() as u32,
+                denoise_quality: o.quality,
+                denoise_passes: o.passes,
+                denoise_prefilter: o.prefilter,
+            }
+        }
     }
 
     /// Collects Cycles' Cryptomatte manifests (`manifest_user` is a
@@ -4628,6 +4814,7 @@ mod ffi {
             error_len: usize,
         ) -> i32;
         fn oc_cycles_version() -> *const c_char;
+        fn oc_has_optix() -> u32;
         fn oc_abi_version() -> u32;
         fn oc_struct_size(which: u32) -> usize;
     }
@@ -4676,6 +4863,12 @@ mod ffi {
             Some(message) => Err(message),
             None => Ok(()),
         }
+    }
+
+    pub fn has_optix() -> bool {
+        // SAFETY: takes nothing and returns a plain integer; the library
+        // lists its devices behind its own lock.
+        unsafe { oc_has_optix() != 0 }
     }
 
     pub fn version() -> String {
@@ -4849,13 +5042,15 @@ mod ffi {
         surfaces: &[Option<OcSurface>],
         names: &[[CString; 3]],
         geometry_keys: Option<&[u64]>,
+        motion_points: &[Vec<f32>],
     ) -> Vec<OcMesh> {
         meshes
             .iter()
             .zip(surfaces)
             .zip(names)
+            .zip(motion_points)
             .enumerate()
-            .map(|(index, ((m, surface), names))| OcMesh {
+            .map(|(index, (((m, surface), names), points))| OcMesh {
                 name: names[0].as_ptr(),
                 asset_name: names[1].as_ptr(),
                 material_name: names[2].as_ptr(),
@@ -4887,7 +5082,24 @@ mod ffi {
                 transform: m
                     .transform
                     .unwrap_or([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
-                geometry_key: geometry_keys.map_or_else(|| geometry_key(m), |keys| keys[index]),
+                // Points that change across the shutter are this render's
+                // own: never kept or shared (key 0).
+                geometry_key: if points.is_empty() {
+                    geometry_keys.map_or_else(|| geometry_key(m), |keys| keys[index])
+                } else {
+                    0
+                },
+                motion_transforms: if m.motion.transforms.is_empty() {
+                    std::ptr::null()
+                } else {
+                    m.motion.transforms.as_ptr().cast()
+                },
+                motion_positions: if points.is_empty() {
+                    std::ptr::null()
+                } else {
+                    points.as_ptr()
+                },
+                motion_steps: crate::motion_samples::steps_of(&m.motion) as u32,
                 // The material name is the Cryptomatte Material id, so
                 // equal surfaces of different materials stay apart.
                 surface_key: m
@@ -5184,6 +5396,8 @@ mod ffi {
         /// The `Vec<(u32, String)>` `on_manifest` fills.
         manifest_user: *mut c_void,
         world_group: &'a Option<CString>,
+        /// The camera at each shutter sample (`camera_motion_rows`).
+        camera_motion: &'a [f32],
     }
 
     /// The render settings as the C side reads them.
@@ -5200,6 +5414,7 @@ mod ffi {
             value_out_ptrs,
             manifest_user,
             world_group,
+            camera_motion,
         } = parts;
         let aspect = s.width as f64 / s.height.max(1) as f64;
         // Cycles' orthographic view plane is sized by its shorter side.
@@ -5319,7 +5534,55 @@ mod ffi {
             use_tiling: s.rays.tiles.0 as u32,
             tile_size: s.rays.tiles.1,
             single_gpu: !crate::render_device::combine_cards() as u32,
+            motion_blur: s.motion.is_some() as u32,
+            shutter_time: s.motion.as_ref().map_or(0.0, |m| m.shutter),
+            motion_position: s.motion.as_ref().map_or(1, |m| m.position),
+            rolling_shutter: s.motion.as_ref().is_some_and(|m| m.rolling) as u32,
+            rolling_shutter_duration: s.motion.as_ref().map_or(0.0, |m| m.rolling_duration),
+            camera_motion: camera_motion.as_ptr(),
+            camera_motion_steps: (camera_motion.len() / 12) as u32,
+            sampling_pattern: s.rays.sampling_pattern,
+            scrambling_distance: s.rays.scrambling_distance,
+            min_bounces: s.rays.min_bounces.0,
+            min_transparent_bounces: s.rays.min_bounces.1,
+            volume_biased: s.rays.volume_biased as u32,
+            direct_light_sampling: s.rays.direct_light_sampling,
+            transparent_glass: s.rays.transparent_glass.0 as u32,
+            transparent_roughness: s.rays.transparent_glass.1,
+            denoising: OcDenoising::new(s.denoise_options),
         }
+    }
+
+    /// Each mesh's points at its shutter samples, one after another (empty
+    /// without deformation blur), kept alive for the call.
+    fn motion_points(meshes: &[RenderMesh]) -> Vec<Vec<f32>> {
+        meshes
+            .iter()
+            .map(|m| {
+                m.motion
+                    .positions
+                    .iter()
+                    .flat_map(|step| step.iter().flatten().copied())
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The camera at each shutter sample: right, up, forward and position,
+    /// 12 floats each (empty when the camera stays put or without motion
+    /// blur).
+    fn camera_motion_rows(s: &Settings) -> Vec<f32> {
+        let Some(m) = s.motion.as_ref().filter(|m| m.views.len() > 1) else {
+            return Vec::new();
+        };
+        m.views
+            .iter()
+            .flat_map(|v| {
+                [v.right, v.up, v.forward, v.position]
+                    .into_iter()
+                    .flat_map(vec3f)
+            })
+            .collect()
     }
 
     /// The Cryptomatte manifests the C side reported, by type.
@@ -5362,7 +5625,9 @@ mod ffi {
             .map(|((m, o), group)| oc_surface(m, o, group))
             .collect();
         let names = mesh_names(meshes);
-        let raw = oc_meshes(meshes, &surfaces, &names, geometry_keys);
+        let motion_points = motion_points(meshes);
+        let raw = oc_meshes(meshes, &surfaces, &names, geometry_keys, &motion_points);
+        let camera_motion = camera_motion_rows(s);
         // Keep the C string alive for the whole call.
         let resources = super::resource_path()
             .and_then(|p| CString::new(p.to_string_lossy().into_owned()).ok());
@@ -5411,6 +5676,7 @@ mod ffi {
                 value_out_ptrs: &value_out_ptrs,
                 manifest_user: (&mut manifests as *mut Vec<(u32, String)>).cast(),
                 world_group: &world_group,
+                camera_motion: &camera_motion,
             },
         );
         let mut report = OcReport {
@@ -5927,6 +6193,54 @@ mod tests {
         let rays = Rays::from_render(&r);
         assert_eq!(rays.depths, [0, 4, 8]);
         assert_eq!(rays.max_bounces, 8);
+    }
+
+    /// CP-01, CP-02: Tabulated Sobol is the default (what renders always
+    /// used); Automatic is pure blue noise in final renders and
+    /// blue noise on the first sample in the Preview; Scrambling Distance
+    /// only reaches Cycles with Tabulated Sobol in a final render.
+    #[test]
+    fn sampling_pattern_and_scrambling_reach_cycles() {
+        use operandi_core::render_settings::{RenderSettings, SamplingPattern};
+        let mut r = RenderSettings::new_scene();
+        r.cycles.scrambling_distance = 0.3;
+        r.cycles.sampling_pattern = SamplingPattern::Automatic;
+        let rays = Rays::from_render(&r);
+        assert_eq!((rays.sampling_pattern, rays.scrambling_distance), (2, 1.0));
+        let preview = rays.for_preview(&r);
+        assert_eq!(preview.sampling_pattern, 3);
+        r.cycles.sampling_pattern = SamplingPattern::TabulatedSobol;
+        r.cycles.min_bounces = 2;
+        r.cycles.transparent_glass = true;
+        let rays = Rays::from_render(&r);
+        assert_eq!((rays.sampling_pattern, rays.scrambling_distance), (1, 0.3));
+        assert_eq!(rays.for_preview(&r).scrambling_distance, 1.0);
+        assert_eq!(rays.min_bounces, (2, 0));
+        assert_eq!(rays.transparent_glass, (true, 0.0));
+    }
+
+    /// CP-32..CP-34: final renders take Final Color's denoise rows; the
+    /// Preview's studio settings keep Cycles' defaults.
+    #[test]
+    fn denoise_rows_reach_final_renders_only() {
+        use operandi_core::render_settings::{DenoiseGuides, DenoiseQuality};
+        let mut scene = Scene::default();
+        scene.render.cycles.denoise_quality = DenoiseQuality::Fast;
+        scene.render.cycles.denoise_guides = DenoiseGuides::None;
+        let s = final_settings(&scene, 8, 8, view(), &[]);
+        assert_eq!(
+            (s.denoise_options.quality, s.denoise_options.passes),
+            (3, 0)
+        );
+        let studio = Settings::studio(8, 8, view());
+        assert_eq!(studio.denoise_options, DenoiseOptions::default());
+        assert_eq!(
+            (
+                studio.denoise_options.quality,
+                studio.denoise_options.passes
+            ),
+            (1, 5)
+        );
     }
 
     /// RS-S05: every scene, old ones included, renders with Gaussian

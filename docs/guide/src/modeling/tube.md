@@ -49,7 +49,7 @@ settings (**Sides**, **Radius** and the rest) are the ones you used last.
 
 ## Tips
 
-- Right-drag in the **3D view**, away from the handles: left and right change **Sides**, up and down change **Segments**.
+- Right-drag in the **3D view**, away from the handles: left and right change **Segments**, up and down change **Sides**.
 
 ## Related
 

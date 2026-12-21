@@ -832,6 +832,13 @@ impl Operandi {
         }
     }
 
+    /// At launch, once the view properties loaded: the old layout files'
+    /// migration, then every view on the new-view look (Quick).
+    pub(super) fn finish_layouts_at_launch(&mut self, ctx: &Context) {
+        self.finish_layout_migration(ctx);
+        self.start_views_on_new_look();
+    }
+
     /// Before the side panels draw: widths from a layout just opened.
     pub(super) fn apply_layout_side(&mut self, ctx: &Context) {
         if !std::mem::take(&mut self.layouts.side_pending) {
@@ -1536,7 +1543,18 @@ impl Operandi {
             self.status = format!("{target} layout");
             return Ok(());
         }
-        if self.editor.session.live.is_some() || self.pointer_held {
+        if self.pointer_held || self.editor.session.tweak_held {
+            return Err("Finish the drag before switching layouts".into());
+        }
+        // UIC-195/198: transform tools stay active between completed drags,
+        // so switching the window arrangement can keep their session intact.
+        if self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|live| !live.tool.is_transform())
+        {
             return Err("Drop the tool before switching layouts".into());
         }
         // The layout being left keeps its file up to date, then its state.

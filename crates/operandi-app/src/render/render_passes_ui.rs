@@ -127,7 +127,7 @@ impl Operandi {
             ui.selectable_value(&mut self.passes_ui.combinations, true, "Combinations")
                 .on_hover_text("Combine one pass of each of several groups and render them");
             ui.separator();
-            egui::ComboBox::from_id_salt("passes-group")
+            crate::controls::dropdown::ComboBox::from_id_salt("passes-group")
                 .selected_text(current.as_ref().map_or("(no group)", |c| c.1.as_str()))
                 .show_ui(ui, |ui| {
                     for (id, name, output) in &groups {
@@ -907,7 +907,7 @@ impl Operandi {
                 if pick.is_none_or(|p| g.pass(p).is_none()) {
                     *pick = g.passes.first().map(|p| p.id);
                 }
-                egui::ComboBox::from_id_salt(("combo-pick", *gid))
+                crate::controls::dropdown::ComboBox::from_id_salt(("combo-pick", *gid))
                     .selected_text(
                         pick.and_then(|p| g.pass(p))
                             .map_or("—", |p| p.name.as_str()),

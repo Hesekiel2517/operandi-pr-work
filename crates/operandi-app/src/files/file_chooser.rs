@@ -166,6 +166,10 @@ pub(crate) enum Purpose {
     CameraBackground(u64),
     /// The picture for shader tree Image Map layer `0`.
     ShaderImage(u64),
+    /// Images panel > Load Image…: a picture added to the scene's images.
+    ClipLoad,
+    /// Images panel > Replace… on scene image `0` (MIT-41).
+    ClipReplace(u64),
     /// Load Image… on environment item `0`: its image layer's picture.
     EnvironmentImage(u64),
     /// VDB File > Browse… on VDB Volume item `0`.
@@ -531,6 +535,8 @@ fn image_panel_options(purpose: &Purpose) -> (&'static str, &'static str, Vec<St
     let supported = crate::image_viewer::LOAD_EXTENSIONS;
     let (title, filter, extensions): (_, _, &[&str]) = match purpose {
         Purpose::ShaderImage(_) => ("Load Image Map", "Pictures", supported),
+        Purpose::ClipLoad => ("Load Image", "Pictures", supported),
+        Purpose::ClipReplace(_) => ("Replace Image", "Pictures", supported),
         Purpose::BackdropImage(_) => ("Load Backdrop Image", "Pictures", supported),
         _ => (
             "Load Backdrop Image",
@@ -800,6 +806,7 @@ impl crate::Operandi {
     /// its typed-path dialog instead). The answer arrives through `chosen`,
     /// now for a stand-in, or from `poll_choice` for the native sheet.
     pub(crate) fn choose(&mut self, request: Choose, purpose: Purpose) -> bool {
+        let request = self.start_in_project(request, &purpose);
         #[cfg(test)]
         if let Some(answer) = &self.held_panel {
             if self.choosing.is_none() {
@@ -936,6 +943,9 @@ impl crate::Operandi {
                 let path = self.adopt_file(SOURCE_IMAGES, &path);
                 self.shader_image_chosen(node, path)
             }
+            // Copied into the project on the way (images_panel.rs).
+            Purpose::ClipLoad => self.clip_file_chosen(None, &path),
+            Purpose::ClipReplace(image) => self.clip_file_chosen(Some(image), &path),
             Purpose::EnvironmentImage(item) => {
                 let path = self.adopt_file(SOURCE_IMAGES, &path);
                 self.environment_image_chosen(Some(item), &path);

@@ -59,6 +59,9 @@ pub(crate) mod panels;
 pub(crate) mod part_center_menu;
 #[cfg(test)]
 pub(crate) mod reset_layout_dock_tests;
+pub(crate) mod selection_toggles;
+#[cfg(test)]
+pub(crate) mod selection_toggles_tests;
 pub(crate) mod side_copies;
 pub(crate) mod side_tabs;
 pub(crate) mod tool_form;
@@ -82,6 +85,9 @@ pub(crate) mod toolbar_collapsed_tests;
 pub(crate) mod toolbar_mode;
 #[cfg(test)]
 pub(crate) mod toolbar_mode_tests;
+pub(crate) mod toolbar_scroll_bars;
+#[cfg(test)]
+pub(crate) mod toolbar_scroll_bars_tests;
 #[cfg(test)]
 pub(crate) mod toolbar_width_tests;
 pub(crate) mod toolbox;
@@ -91,6 +97,11 @@ pub(crate) mod toolbox_flick_tests;
 pub(crate) mod toolbox_form;
 #[cfg(test)]
 pub(crate) mod toolbox_form_tests;
+#[cfg(test)]
+pub(crate) mod toolbox_press_drag_tests;
+pub(crate) mod toolbox_rhythm;
+#[cfg(test)]
+pub(crate) mod toolbox_rhythm_tests;
 #[cfg(test)]
 pub(crate) mod toolbox_sets_tests;
 #[cfg(test)]

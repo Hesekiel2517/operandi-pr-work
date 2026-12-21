@@ -38,5 +38,8 @@ The editable input map itself (shortcuts and the Input Map editor) is in
   map. Never hard-code a key in a label.
 - Shift+symbol keys arrive as the symbol on some platforms
   (`shifted_key_tests.rs`).
+- On macOS a press inside one of our windows makes Operandi the active
+  app (`native.rs`, `activate_on_click`): some pen tablet drivers let the
+  pen draw in our window while another app keeps the keyboard.
 - Keypad digits are told apart from main-row digits by our patched
   `vendor/egui-winit`.

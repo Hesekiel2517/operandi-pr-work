@@ -26,6 +26,7 @@ use crate::rigging::graph_query::{level_arg, nodes_arg, page_arg, split_port};
 use crate::rigging::{graph_connect, graph_delete, graph_names, rig, schematic_elbows};
 use crate::schematic_layout::Metrics;
 use crate::schematic_pages::{self, PageId};
+use crate::stack_level;
 
 type Args = serde_json::Map<String, Value>;
 
@@ -131,6 +132,10 @@ pub fn plan(e: &Editor, name: &str, a: &Args) -> Option<Result<Plan, String>> {
     if !NAMES.contains(&name) {
         return None;
     }
+    // Plan 4.1: a mesh item's Mesh Stack level.
+    if let Some(item) = stack_level::level_of(a) {
+        return Some(item.and_then(|item| stack_plan(e, name, a, item)));
+    }
     if let Err(reason) = level_arg(a) {
         return Some(Err(reason));
     }
@@ -149,6 +154,93 @@ pub fn plan(e: &Editor, name: &str, a: &Args) -> Option<Result<Plan, String>> {
         "operandi.graph.setting" => setting(e, a),
         _ => layout(e, name, a),
     })
+}
+
+/// An edit on a Mesh Stack level (`stack:<item>`): the stack's own lines.
+fn stack_plan(e: &Editor, name: &str, a: &Args, item: u64) -> Result<Plan, String> {
+    let port = |k: &str| text(a, k)?.ok_or_else(|| format!("Give {k} (<node>.<port>)"));
+    let ends: Vec<&str> = ["from", "to", "nodes"]
+        .iter()
+        .filter_map(|k| a.get(*k).and_then(Value::as_str))
+        .collect();
+    let g = stack_level::build(e, item)?.with_item_ends(e, &ends);
+    let (label, lines) = match name {
+        "operandi.graph.connect" => stack_level::connect(&g, port("from")?, port("to")?)?,
+        "operandi.graph.disconnect" => stack_level::disconnect(&g, text(a, "from")?, port("to")?)?,
+        "operandi.graph.delete" => {
+            let keys = nodes_arg(a).ok_or("Give nodes:{<key>,...}")?;
+            stack_level::delete(&g, &keys)?
+        }
+        // Plan 4.6: a new step of an op type (NG-170, NG-457, NG-458).
+        "operandi.graph.add" => {
+            let kind = text(a, "kind")?.ok_or("Give kind:<op type> (graph.kinds lists them)")?;
+            let at = match (a.get("along"), a.get("across")) {
+                (Some(x), Some(y)) => {
+                    Some([number(x, "along")? as f32, number(y, "across")? as f32])
+                }
+                (None, None) => None,
+                _ => return Err("Give both along and across, or neither".into()),
+            };
+            let places = text(a, "place")?
+                .map(|p| {
+                    p.trim_matches(|c| c == '{' || c == '}')
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|k| !k.is_empty())
+                        .map(String::from)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let to = crate::stack_steps::AddAt {
+                after: text(a, "after")?,
+                at,
+                places,
+            };
+            crate::stack_steps::add(&g, kind, to)?
+        }
+        // NG-459: places as drawn, saved with the stack.
+        "operandi.graph.place" => stack_place(&g, a)?,
+        _ => {
+            return Err(format!(
+                "{} isn't available on a Mesh Stack level yet: use the Mesh Stack list or meshop.* there",
+                name.trim_start_matches("operandi.graph.")
+            ));
+        }
+    };
+    if lines.is_empty() {
+        return Err("That changes nothing".into());
+    }
+    Ok(Plan::new(&label, lines))
+}
+
+/// `graph.place` on a stack level: one `key@x/y` per node.
+fn stack_place(g: &stack_level::StackGraph, a: &Args) -> Result<(String, Vec<String>), String> {
+    let nodes = nodes_arg(a).ok_or("Give nodes ({op:3,base})")?;
+    let along = numbers(a, "along")?.ok_or("Give along (one per node)")?;
+    let across = numbers(a, "across")?.ok_or("Give across (one per node)")?;
+    if along.len() != nodes.len() || across.len() != nodes.len() {
+        return Err("Give one along and one across per node".into());
+    }
+    if let Some(k) = nodes.iter().find(|k| g.node(k).is_none()) {
+        return Err(format!("No node {k} on {}", stack_level::address(g.item)));
+    }
+    let places: Vec<String> = nodes
+        .iter()
+        .zip(along.iter().zip(&across))
+        .filter(|(k, (x, y))| g.layout.get(k.as_str()) != Some(&[**x as f32, **y as f32]))
+        .map(|(k, (x, y))| format!("{k}@{x}/{y}"))
+        .collect();
+    let line = format!(
+        "operandi.meshStack.place item:{} place:{}",
+        g.item,
+        braced(&places)
+    );
+    let lines = if places.is_empty() {
+        Vec::new()
+    } else {
+        vec![line]
+    };
+    Ok(("Place Nodes".into(), lines))
 }
 
 /// The page edits: place, arrange, removeFromPage and the page commands.

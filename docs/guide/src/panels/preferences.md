@@ -15,7 +15,7 @@ kept between sessions. On a Mac it is also in the application menu,
 | **Input** | **Remapping**, **Selection**, **Distance Units**, **Grid and Work Plane**, **3D Mouse** |
 | **Display** | **Colors**, **Tool Handles**, **3D Information Overlays** |
 | **Defaults** | **Application**, **Auto-Save**, **Mesh Items**, **UI**, **Tool Settings**, **Scene Save/Export**, **Default Tools** |
-| Others | **File I/O**, **Rendering**, **Images & Painting** |
+| Others | **File I/O**, **Node Graph**, **Rendering**, **Images & Painting** |
 
 The **Input** page sets **Mouse Navigation** (which mouse gestures orbit,
 pan and zoom; the rows under it show the current ones), opens the **Input
@@ -275,6 +275,15 @@ one card free, for example the one driving your screens. It is greyed
 out while **Render Device** is **CPU**. The Render window's **Device**
 statistics then read like "2 x NVIDIA GeForce RTX 4090 (OptiX)".
 
+**Denoiser** picks what cleans up a render's noise when a Final Color
+output's **Denoising** is on. **Automatic** (the default) uses OptiX on
+a computer with an NVIDIA RTX card and Open Image Denoise everywhere
+else. **OptiX** is listed only on computers that have it.
+**Denoise on Graphics Card** (on by default) denoises on the render's
+graphics card, which is much faster; turn it off to denoise on the
+processor and keep graphics memory free for big scenes. It is greyed
+out while **Render Device** is **CPU**.
+
 If a graphics card fails partway (a driver too old, not enough memory),
 Cycles finishes on the CPU and stays there until you restart Operandi.
 The Render window's **Device** statistics show what rendered each
@@ -293,6 +302,9 @@ such kit that is on, this section has a **<name> Folder** row (**Arnold
 Folder**) showing where Operandi found it, with:
 
 - **Choose...**: pick the folder yourself (the one with `bin` in it).
+  The folder panel shows folders only, not files. Picking the folder the
+  library sits in (`bin` or `lib`) works too: Operandi uses the folder
+  above it.
 - **Automatic**: forget your choice and look in the usual install places
   again.
 - A note with the version found, or what's wrong ("wasn't found", "has
@@ -337,6 +349,25 @@ and picked its direction.
   adds Inset or a miter by accident; a real diagonal still changes both.
   Set both to 0 to turn it off.
 
+## Node Graph
+
+**Node Graph** holds what the [Schematic](../rigging/schematic.md) starts
+new graphs with:
+
+- **Default Flow > Rig Flow**: whether a new rig page runs left to right
+  (**→ Horizontal**, the default) or top to bottom (**↓ Vertical**).
+- **Default Nodes > Rig Nodes**: whether a new rig page draws its nodes
+  **Compact** (the default) or **Expanded**.
+- **Arrange > Safe Zone**: the smallest gap Arrange leaves between two
+  nodes (24 by default); the **Gap** field next to **Arrange** in the
+  Schematic's toolbar sets the same value.
+
+Each page keeps its own flow and node display once it is made: change
+them with the **Flow** and **Nodes** buttons of the Schematic's toolbar.
+Changing a default here never changes a page you already have. Mesh Stack
+graphs flow left to right for now. The Schematic's toolbar has a
+**Preferences…** button that opens this page.
+
 ## Forget the tools' settings
 
 Tools remember the settings you last used, across restarts (see [Tools
@@ -345,6 +376,39 @@ remember their settings](tool-properties.md#tools-remember-their-settings)).
 every tool forget them and start from its starting values again. The
 button is grey while no tool remembers anything. To reset only the tool
 you have picked, press **Ctrl+D**.
+
+## Icon packs
+
+The built-in Gold & Ice icons use the same charcoal edges on light and dark
+panels. Some tools have a violet version for their Mesh Stack operation.
+Operandi chooses the artwork for the size of the control and your display.
+
+An icon pack swaps Operandi's icons for pictures of your own. You can
+replace every icon or just a few. Any icon the pack doesn't include
+stays built-in.
+
+1. On **Defaults > UI**, press **New Pack from Built-in Icons**. Operandi
+   copies every built-in icon into a new pack called **My Icons** and
+   switches to it.
+2. Press **Open Icon Packs Folder** and open the **My Icons** folder.
+3. Edit or replace the pictures you want to change. Delete any you want
+   to keep built-in.
+4. Press **Reload Icon Pack** to see your changes.
+
+A pack is a folder inside the **Icon Packs** folder. Each picture is an
+SVG or a PNG file, named after the icon it replaces (for example
+`eye.svg` or `auto-key.png`). If a folder has both an SVG and a PNG for
+the same icon, the SVG is used. SVGs stay sharp at any size. PNGs are
+scaled to fit, so 128 × 128 pixels or bigger looks best. A picture that
+isn't square is fitted inside the square, not stretched.
+
+Use **Icon Pack** to switch between packs, or choose **Built-in** to go
+back to the standard icons. If a picture can't be read, its built-in
+icon is shown in its place. If you delete or rename the pack you are
+using, Operandi goes back to the built-in icons the next time it starts.
+Each icon has one picture in a pack, whichever colour scheme you use.
+Small one-colour icons, such as the arrows in lists, take on the
+interface's text colour, so draw those in white.
 
 ## Common tasks
 

@@ -25,6 +25,9 @@ type Respond = Box<dyn FnOnce(Option<Value>) + Send>;
 /// How long a viewport capture waits for its frame before giving up (the
 /// window may be hidden, so no frame is drawn).
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
+/// The longest a `command_run` of `operandi.physics.simulate` waits for
+/// the run before it answers "still simulating".
+const SIMULATE_WAIT: Duration = Duration::from_secs(3600);
 /// A render call's wait when it names none, seconds.
 const RENDER_WAIT: f64 = 120.;
 
@@ -73,6 +76,12 @@ pub(crate) enum Wait {
     },
     /// Answered once a `pointer_stroke`'s last frame has been handled.
     Stroke,
+    /// `operandi.physics.simulate` through `command_run`: answered when
+    /// the Simulate it started on the worker ends (physics_ui.rs
+    /// `SimulateAsk`), or at `deadline` with "still simulating".
+    Simulate {
+        deadline: Instant,
+    },
 }
 
 /// A viewport capture in flight.
@@ -308,6 +317,19 @@ impl Operandi {
                     "note": "still rendering; render_status reports it when done",
                 }))),
                 Wait::Stroke if !self.mcp_stroke_running() => Some(Ok(self.mcp_stroke_answer())),
+                Wait::Simulate { .. }
+                    if self.physics_ask.waiting.is_none() && !self.physics_ask.running =>
+                {
+                    Some(match self.physics_ask.ended.take() {
+                        Some(Ok(status)) => Ok(json!({ "status": status })),
+                        Some(Err(e)) => Err(e),
+                        None => Ok(json!({ "status": "Simulation ended" })),
+                    })
+                }
+                Wait::Simulate { deadline } if now >= *deadline => Some(Ok(json!({
+                    "status": "simulating",
+                    "note": "still simulating; operandi.physics.query reports the cache",
+                }))),
                 Wait::Capture(c) if now.duration_since(c.started) > CAPTURE_TIMEOUT => {
                     Some(Err("No frame was drawn for the capture; is the Operandi window hidden or minimised?".to_string()))
                 }
@@ -488,6 +510,15 @@ impl Operandi {
                 Err(e) => Now(Some(protocol::refusal(&message, &e))),
             },
             "render_status" => Now(Some(self.mcp_render_status(&message, args))),
+            "command_run" if self.simulate_in_background => match simulate_call(args)? {
+                Ok(to) => {
+                    self.physics_ask.waiting = Some(to);
+                    self.status = "Simulating… (MCP)".into();
+                    let deadline = Instant::now() + SIMULATE_WAIT;
+                    McpAnswer::Later(message, Wait::Simulate { deadline })
+                }
+                Err(e) => Now(Some(protocol::refusal(&message, &e))),
+            },
             _ => return None,
         })
     }
@@ -930,7 +961,9 @@ impl Operandi {
         }
         let path = match args.get("path").and_then(Value::as_str) {
             Some(p) => PathBuf::from(p),
-            None => crate::render_ui::numbered_path(None, "Viewport", "png")?,
+            None => {
+                crate::render_ui::numbered_path(Some(&self.renders_folder()?), "Viewport", "png")?
+            }
         };
         if !path
             .extension()
@@ -1053,6 +1086,23 @@ impl Operandi {
 }
 
 #[cfg(any(unix, windows))]
+/// A `command_run` of `operandi.physics.simulate`: the frame to simulate
+/// to (`None`: every solver's last frame), or why it is refused. `None`
+/// for any other command, which goes through the bridge.
+fn simulate_call(args: &Value) -> Option<std::result::Result<Option<i64>, String>> {
+    let entry = operandi_core::command_registry::find(args.get("command")?.as_str()?)?;
+    if entry.name != "operandi.physics.simulate" {
+        return None;
+    }
+    Some(match args.get("args").and_then(|a| a.get("frame")) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| "frame is a whole number".to_string()),
+    })
+}
+
 fn request_line(request: &operandi_mcp::server::Request) -> String {
     request.line.clone()
 }
@@ -1077,7 +1127,9 @@ fn shading_name(style: view_display::Style) -> &'static str {
         Style::Shaded => "shaded",
         Style::Texture => "texture",
         Style::Default => "default",
-        Style::Advanced => "advanced",
+        Style::Advanced => "lux",
+        Style::Random => "random",
+        Style::HiddenLine => "hidden line",
         Style::Gooch => "gooch",
         Style::Cel => "cel",
         Style::Reflection => "matcap",
@@ -1134,6 +1186,8 @@ fn panel_name(kind: panel_registry::PanelKind) -> &'static str {
         PanelKind::Preview => "preview",
         PanelKind::Render => "render",
         PanelKind::Timeline => "timeline",
+        PanelKind::ToolPresets => "tool_presets",
+        PanelKind::Images => "images",
         // A layout's tab of a kind this build lacks (LAY-49).
         PanelKind::Missing(_) => "missing",
     }

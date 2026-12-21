@@ -22,14 +22,16 @@ report a problem.
    for the left, lower and right zones around the views. They are always
    there, so a hidden zone comes back with one click. See
    [Windows pie](windows-pie.md).
-2. **Tool sets**: the set buttons (**Model**, **UV**, **Brush**,
-   **Setup**, **Animation**, **Workbench**, **Game**) at the left end of
-   the **Mode bar**, right above the **Toolbox**. Click one to fill the
-   **Tool Tabs** with that kind of work's tools. The rest of the window
-   stays as it is. When the toolbox column is too narrow for every set,
-   the ones that don't fit (at the default width, **Workbench** and
-   **Game**) move into a **▾** button at the end of the sets: click it to
-   pick one. To switch to the next set at once, press **Option+Tab**
+2. **Tool sets**: the set buttons at the left end of the **Mode bar**,
+   right above the **Toolbox**, one small picture each: a cube for
+   **Model**, an unfolded cube for **UV**, a brush for **Brush**, a bone
+   for **Setup**, a stopwatch for **Animation**, a wrench for
+   **Workbench** and a game controller for **Game**. Hover a button to
+   see its set's name; the current set's button is highlighted. Click one
+   to fill the **Tool Tabs** with that kind of work's tools. The rest of
+   the window stays as it is. When the toolbox column is too narrow for
+   every set, the ones that don't fit move into a **▾** button at the end
+   of the sets: click it to pick one. To switch to the next set at once, press **Option+Tab**
    on a Mac or **Control+Page Down** on Windows and Linux. For the
    previous set, press **Option+Shift+Tab** or **Control+Page Up**. Both
    wrap round at the ends.
@@ -155,8 +157,11 @@ report a problem.
     button per line, which work just as they do in the bar.
 21. **Selection modes**: choose what you click on in the 3D view: points
     (**Vertices**, key **1**), **Edges** (**2**) or **Polygons** (**3**).
-    **Items**, right after **Polygons**, selects whole items, the same as
-    key **5**. The button to the right of **Materials** selects item frames: it shows
+    The dot, line and face on the cube show which part you can select.
+    The plain cube selects whole **Items** (**5**). The tag beside it
+    lets you select by **Material** (circle), **Part** (square),
+    **Smoothing Group** (waves) or **Selection Set** (four dots).
+    The next button selects item frames. It shows
     **Center** or **Pivot**, whichever you used last. Right-click it, hold
     it down or click its **▾** to switch between them. See
     [Centers and Pivots](../modeling/center-pivot.md).
@@ -164,7 +169,10 @@ report a problem.
     it pivots (**Action Center**), how its effect fades (**Falloff**),
     mirroring (**Symmetry**), sticking to a surface (**Mesh Constraint**),
     **Snapping**, the **Work Plane**, and what happens when you drop a
-    tool (**Drop Action**).
+    tool (**Drop Action**). **Action Center** and **Falloff** show one
+    word for the choice in use (for example **Border** or **Radial**) and
+    their own name when off. These buttons keep one width whatever they
+    read, so the bar never shifts.
 23. **Render and Preview**: make a finished picture of your scene
     (**F9**), or open a live preview of it (**F8**).
 
@@ -242,6 +250,12 @@ Subdivision settings, the UV tab's buttons, the UV map lists and the
 still don't select while a tool is on: select first, then pick the tool.
 
 ## Common tasks
+
+### Pick from a drop-down list
+
+Click a drop-down to open its list, then click the entry you want. Or do it
+in one go: press the drop-down, slide onto the entry and let go. Letting go
+anywhere off the list closes it without changing anything.
 
 ### Check a camera’s framing
 
@@ -414,8 +428,14 @@ can use a compact wireframe representation that draws the same edges.
 
 With **Fade Wireframe on Small Polygons** on (Preferences > Display),
 wireframe edges only a few points long on screen fade out, so a dense mesh
-doesn't turn solid with lines. Its sharp edges and open borders stay, and
-a smooth mesh too small on screen to show its wireframe draws none at all.
+doesn't turn solid with lines. The fade is gradual and works edge by edge:
+paving keeps its lines near you and loses them toward the horizon, also
+where you look along a surface and its lines close up. Sharp edges and open
+borders stay, so a dense mesh keeps its outline, unless many of them stand
+close together, as on cobblestones or brickwork: those fade too. The wire
+boxes and shaded copies of Instancers fade the same way (boxes down to a
+faint grey). A smooth mesh too small on screen to show its wireframe draws
+none at all.
 
 **Wireframe Opacity** (Viewport Properties, the **Active Meshes** and
 **Inactive Meshes** tabs) sets how strongly the wire shows over the

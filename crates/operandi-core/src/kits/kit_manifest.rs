@@ -169,6 +169,12 @@ pub struct MaterialKindDecl {
     /// Its values, in Properties order.
     #[serde(default, rename = "field")]
     pub fields: Vec<MeshOpField>,
+    /// Makes it a **node kind** (NG-21c, #1412): a Shader Tree item that
+    /// doesn't shade on its own (an Octane texture). Its output, of this
+    /// kit port type (`<kit id>.<name>`), wires into other kit layers'
+    /// ports on the material board.
+    #[serde(default)]
+    pub output: Option<String>,
 }
 
 fn default_material_color() -> [f64; 3] {
@@ -967,6 +973,11 @@ pub struct MeshOpField {
     /// A sentence of help, shown as the field's tooltip.
     #[serde(default)]
     pub hint: Option<String>,
+    /// `[[material.field]]` only: the kit port type (`<kit id>.<name>`,
+    /// NG-21b) a node kind's output wires into it with on the material
+    /// board (#1412). The value stays for when nothing is wired.
+    #[serde(default)]
+    pub port: Option<String>,
 }
 
 /// The kinds a field may be.
@@ -1180,6 +1191,36 @@ impl KitManifest {
                 &m.fields,
                 &MATERIAL_FIELD_KINDS,
             )?;
+            self.check_material_ports(m)?;
+        }
+        Ok(())
+    }
+
+    /// A `[[material]]`'s `output` and its fields' `port`s name kit port
+    /// types of this kit (`<kit id>.<name>`, NG-21b).
+    fn check_material_ports(&self, m: &MaterialKindDecl) -> Result<()> {
+        let own = |ty: &str| {
+            ty.strip_prefix(&self.kit.id)
+                .and_then(|rest| rest.strip_prefix('.'))
+                .is_some_and(|name| {
+                    !name.is_empty()
+                        && name.len() <= MAX_ID_LEN
+                        && name.starts_with(|ch: char| ch.is_ascii_lowercase())
+                        && name.chars().all(|ch| ch.is_ascii_alphanumeric())
+                })
+        };
+        let named = m.output.iter().map(|t| ("output", t)).chain(
+            m.fields
+                .iter()
+                .filter_map(|f| f.port.as_ref().map(|t| (f.key.as_str(), t))),
+        );
+        for (what, ty) in named {
+            if !own(ty) {
+                return Err(format!(
+                    "Material kind {}: {what} port \"{ty}\" must be {}.<name>, a lower-case name of letters and digits",
+                    m.name, self.kit.id
+                ));
+            }
         }
         Ok(())
     }
@@ -1616,6 +1657,12 @@ fn check_fields(owner: &str, fields: &[MeshOpField], kinds: &[&str]) -> Result<(
         }
         if field.kind == "choice" && field.choices.is_empty() {
             return Err(format!("{owner}: choice {} lists no choices", field.key));
+        }
+        if field.port.is_some() && kinds != MATERIAL_FIELD_KINDS {
+            return Err(format!(
+                "{owner}: {} has a port; only [[material.field]] values take wires",
+                field.key
+            ));
         }
         if let Err(reason) = crate::kit_fields::default_value(field) {
             return Err(format!(

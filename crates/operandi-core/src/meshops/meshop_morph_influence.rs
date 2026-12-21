@@ -69,6 +69,8 @@ impl crate::mesh_stack::MeshStack {
                 kind,
                 selection: vec![],
                 falloffs: vec![],
+                stash: None,
+                unplugged: false,
             },
         );
         Ok(id)

@@ -1030,10 +1030,16 @@ pub(crate) fn check(ui: &mut Ui, label: &str, value: &mut bool) -> Response {
     let (rects, _) = frame(ui, None, "");
     let row = Row::check(label, label, false);
     let mut v = Value::Bool(*value);
-    let mixed = take_mixed();
+    let (mixed, layers) = crate::value_display::take_mixed_layers();
     let mut response = field(ui, rects.field, &row, &mut v, mixed);
     if let Value::Bool(on) = v {
         *value = on;
+    }
+    // MLE-07: a click on a mixed box over several Shader Tree layers
+    // turns it on for all of them.
+    if mixed && layers && response.changed() {
+        *value = true;
+        crate::value_display::note_mixed_commit();
     }
     if is_overridden(label) {
         response = widgets::hover(response, OVERRIDDEN_TIP);
@@ -1045,8 +1051,13 @@ pub(crate) fn check(ui: &mut Ui, label: &str, value: &mut bool) -> Response {
 /// A full-width button with no left label (UIC-116). A trailing "▾" in
 /// `label` marks a pop-up button.
 pub(crate) fn button(ui: &mut Ui, label: &str) -> Response {
+    button_with_key(ui, label, label)
+}
+
+/// A panel button with its own key when several rows have the same label.
+pub(crate) fn button_with_key(ui: &mut Ui, key: &str, label: &str) -> Response {
     let (rects, _) = frame(ui, None, "");
-    let row = Row::button(label, label);
+    let row = Row::button(key, label);
     let mut v = Value::None;
     field(ui, rects.field, &row, &mut v, false)
 }
@@ -1077,7 +1088,7 @@ pub(crate) fn popup_button<R: Default>(
     crate::ui_inventory::row(shown);
     let (rects, _) = frame(ui, None, "");
     let (inner, _) = in_field(ui, rects.field, |ui| {
-        let combo = eframe::egui::ComboBox::from_id_salt(id)
+        let combo = crate::controls::dropdown::ComboBox::from_id_salt(id)
             .width(ui.available_width().max(40.))
             .height(320.)
             .truncate()
@@ -1354,6 +1365,24 @@ pub(crate) fn section<R>(
     let width = ui.available_width();
     if section_bar(ui, width, name, !folded).clicked() {
         flip(name);
+    }
+    (!folded).then(|| add(ui))
+}
+
+/// A section like [`section`], titled `title` but folded under its own
+/// `key`, for a window whose section names repeat other panels' (the Form
+/// Editor's "Look" is not the Item properties' "Look").
+pub(crate) fn section_keyed<R>(
+    ui: &mut Ui,
+    key: &str,
+    title: &str,
+    folded_by_default: bool,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
+    let folded = is_folded(key, folded_by_default);
+    let width = ui.available_width();
+    if section_bar(ui, width, title, !folded).clicked() {
+        flip(key);
     }
     (!folded).then(|| add(ui))
 }
