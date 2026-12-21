@@ -259,11 +259,32 @@ fn compact_nodes_grow_across_the_flow_only() {
     let (a, b) = (compact_size(&few, true), compact_size(&many, true));
     assert_eq!((a[1], b[1]), (COMPACT_H, COMPACT_H));
     assert!(b[0] > a[0], "{a:?} {b:?}");
-    // That side depends only on the ports, never below the minimum: a
-    // long name doesn't widen a downward node.
-    let long = compact_node("A very long item name indeed", 1);
-    assert_eq!(compact_size(&long, true)[0], a[0]);
     assert_eq!(compact_size(&compact_node("S", 0), false)[1], COMPACT_H);
+}
+
+#[test]
+fn ng75a_a_compact_node_fits_its_whole_name_in_both_flows() {
+    use operandi_core::schematic_layout::{
+        COMPACT_ICON_ROOM, COMPACT_TITLE_PAD, compact_name_width, compact_size,
+    };
+    use operandi_core::title_metrics::title_width;
+    let name = "A very long item name indeed, with no cap at all";
+    let long = compact_node(name, 1);
+    let room = 2. * COMPACT_TITLE_PAD + COMPACT_ICON_ROOM;
+    for vertical in [false, true] {
+        let w = compact_size(&long, vertical)[0];
+        assert!(w >= room + title_width(name), "{vertical}: {w}");
+        assert!(w > 170., "no 170 cap any more: {w}");
+    }
+    // A short name keeps the least width; a piece has no icon to make
+    // room for.
+    assert_eq!(compact_size(&compact_node("S", 0), false)[0], 80.);
+    let mut piece = compact_node("Expression of a long name", 0);
+    piece.piece = true;
+    assert_eq!(
+        compact_size(&piece, false)[0] + COMPACT_ICON_ROOM,
+        compact_name_width(&piece.label, true)
+    );
 }
 
 #[test]

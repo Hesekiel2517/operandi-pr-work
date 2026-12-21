@@ -8,6 +8,7 @@ pub(crate) mod canvas;
 pub(crate) mod canvas_tests;
 #[cfg(test)]
 pub(crate) mod card_look_tests;
+pub(crate) mod compact_fit;
 pub(crate) mod dots;
 #[cfg(test)]
 pub(crate) mod dots_tests;

@@ -242,6 +242,7 @@ pub(crate) struct NameStyle {
 pub(crate) enum RowIcon {
     None,
     Icon(icons::Icon),
+    Operation(icons::Icon),
     /// Texture locator and texture group glyphs.
     Locator(camera_light_ui::LocatorGlyph),
     /// A one-letter type tag until the type has an icon.
@@ -1679,6 +1680,7 @@ fn row_head<K: Copy + Eq + Hash + Debug + 'static>(
             icons::paint_faded(ui, icon, i)
         }
         RowIcon::Icon(i) => icons::paint(ui, icon, i),
+        RowIcon::Operation(i) => crate::icons::paint_role(ui, icon, i, true),
         RowIcon::Locator(glyph) => camera_light_ui::paint_glyph(
             ui,
             icon,

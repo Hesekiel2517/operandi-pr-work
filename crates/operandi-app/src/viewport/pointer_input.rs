@@ -169,6 +169,8 @@ impl Operandi {
                 _ => {}
             }
         }
+        // AS-02 (#1844): the vertex a click would snap the centre to.
+        self.update_center_hover(response.hover_pos(), r);
         if response.hovered()
             && !self.editor_owned_input
             && !egui::Popup::is_any_open(ui.ctx())

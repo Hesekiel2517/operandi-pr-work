@@ -83,9 +83,9 @@ pub use align_tools::{
 #[allow(unused_imports)]
 pub use curve_tools::{
     contour, curve_boolean, curve_commands, curve_convert, curve_edge_pieces, curve_edit,
-    curve_fit, curve_ops, curves, patch, patch_live, path_tools, pen, pen_interactive, sketch,
-    sketch_extrude, solid_sketch_editor, solid_sketch_store, solid_sketch_symmetry, text,
-    topology_pen,
+    curve_fit, curve_ops, curves, edges_to_curves, patch, patch_live, path_tools, pen,
+    pen_interactive, sketch, sketch_extrude, solid_sketch_editor, solid_sketch_store,
+    solid_sketch_symmetry, text, topology_pen,
 };
 mod commands;
 #[allow(unused_imports)]
@@ -309,6 +309,7 @@ pub use rigging::{
     ik_joint, ik_switch, muscle, muscle_commands, muscle_rig, pose_tool, rig, rig_commands,
     rig_eval, rig_expression, rig_list, rig_schematic, rig_user_set, schematic_layout,
     schematic_pages, skeleton, skin, skin_bind, skin_commands, skin_influence, skin_weights,
+    title_metrics,
 };
 pub mod command_registry;
 pub use absolute_scaling::*;

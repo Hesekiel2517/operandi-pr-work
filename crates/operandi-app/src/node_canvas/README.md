@@ -70,6 +70,9 @@ editor uses yet, which fails the build once it is no longer needed.
   box's shadow; `port_icons.rs` gives each port type its icon and
   colour (NG-110, NG-111: Sylvain's sheet, drawn by the canvas; issue
   #1804); `paint_chip.rs` draws a frame's title chip outside it.
+- `compact_fit.rs` (NG-75a): a last pass that widens a compact box to
+  its title as the UI font lays it out, should the core width table fall
+  short; the box grows to the right.
 - `paint_card.rs` (NG-90b, Sylvain 2026-12-21): the node graph mockup's
   card look, opt-in through `PaintStyle::card` (`CardLook`): node cards
   with a shadow, the family stripe down the header's left end and a

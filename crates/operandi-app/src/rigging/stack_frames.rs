@@ -27,16 +27,19 @@ use super::stack_frame_flow::FrameFlow;
 use crate::node_canvas::model::{
     Banks, BoxId, BoxLook, CanvasBox, CanvasModel, Display, Port, PortRef, Side, Wire,
 };
+use crate::node_canvas::paint_card;
 use crate::node_canvas::paint_chip::{CHIP_ROOM, ChipPart, chip_part_rect};
 use crate::node_canvas::view::Transform;
 use crate::*;
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
 use operandi_core::nodes::graph_model::PortType;
+use operandi_core::rig_schematic::Node;
 use operandi_core::rigging::graph_group_arrange::{
     BANK_GAP, BANK_MIN, BANK_PAD, BANK_ROW, CHAR_W, MARGIN, PORT_STEP,
 };
 use operandi_core::rigging::schematic_pages::PageId;
 use operandi_core::rigging::schematic_unfold;
+use operandi_core::schematic_layout::{self, Metrics};
 use operandi_core::stack_level::{self, StackGraph};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -82,7 +85,34 @@ pub(crate) struct Frame {
     pub(crate) inner: Vec<(String, Rect)>,
 }
 
+/// A frame held while one of its nodes is dragged (Sylvain's QA,
+/// 2026-12-21: "it should act like the groups, resizing in every
+/// direction"): its stack-to-page offset, its content's top-left and its
+/// own rect's top-left on the rig page when the drag began.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FrameHeld {
+    pub(crate) item: u64,
+    pub(crate) offset: Vec2,
+    pub(crate) min: Pos2,
+    pub(crate) rect_min: Pos2,
+}
+
 impl Frame {
+    /// The frame held as it stands: its offset and content's corner.
+    pub(crate) fn held(&self) -> FrameHeld {
+        let min = self
+            .inner
+            .iter()
+            .fold(Rect::NOTHING, |r, (_, b)| r.union(*b))
+            .min;
+        FrameHeld {
+            item: self.item,
+            offset: self.offset,
+            min,
+            rect_min: self.rect.min,
+        }
+    }
+
     /// A rig page point as a point on the stack's own page.
     pub(crate) fn to_stack(&self, p: Pos2) -> Pos2 {
         self.flow.turn(p - self.offset)
@@ -192,11 +222,57 @@ pub(super) fn mark_text(b: &CanvasBox, steps: &BTreeMap<String, usize>) -> Strin
         return FOLD_MARK.into();
     }
     // ▸ itself leads the header, before the icon (NG-90b).
-    match steps.get(&b.id.0).copied().unwrap_or(0) {
+    steps_text(steps.get(&b.id.0).copied().unwrap_or(0))
+}
+
+/// The mark's text for a stack of `steps` steps.
+fn steps_text(steps: usize) -> String {
+    match steps {
         0 => "stack".into(),
         1 => "1 step".into(),
         n => format!("{n} steps"),
     }
+}
+
+/// The room a node carrying a folded stack of `steps` steps takes past
+/// its icon and name, in page units: its ▸ lead, its `N steps` mark and
+/// its go-in square (NG-90b, NG-465, NG-75a).
+fn stack_node_room(steps: usize) -> f32 {
+    paint_card::NODE_LEAD_ROOM + mark_room(&steps_text(steps)) + Metrics::default().head_h
+}
+
+/// A rig node's compact `[width, height]` (NG-75, NG-75a): the core size
+/// (whole name after its icon, ports), and for an item carrying a Mesh
+/// Stack the room its ▸, step count and go-in square take too. Drawing
+/// and Arrange (` sizes:`) both use it, so Arrange makes room for what
+/// is drawn.
+pub(crate) fn rig_compact_size(scene: &Scene, n: &Node, vertical: bool) -> [f32; 2] {
+    let mut size = schematic_layout::compact_size(n, vertical);
+    size[0] = size[0].max(stack_name_width(scene, n));
+    size
+}
+
+/// A rig node's expanded `[width, height]` (NG-75a): the usual width,
+/// wider for its whole name and, carrying a Mesh Stack, its ▸, step count
+/// and go-in square.
+pub(crate) fn rig_expanded_size(scene: &Scene, n: &Node, m: &Metrics) -> [f32; 2] {
+    let mut size = schematic_layout::expanded_size(n, m);
+    size[0] = size[0].max(stack_name_width(scene, n));
+    size
+}
+
+/// The width an item carrying a Mesh Stack needs for its icon, whole name
+/// and stack marks; 0 for any other node.
+fn stack_name_width(scene: &Scene, n: &Node) -> f32 {
+    let steps = (!n.piece)
+        .then(|| scene.item(n.id))
+        .flatten()
+        .and_then(|i| i.mesh_stack.as_ref())
+        .map_or(0, |s| s.ops.len());
+    if steps == 0 {
+        return 0.;
+    }
+    schematic_layout::name_room(&n.label, true) + stack_node_room(steps)
 }
 
 /// The ▸ mark's width at 100%, in page units, as `text` reads.
@@ -253,8 +329,9 @@ pub(super) fn paint_mark(
 /// Gives folded mesh node `b` room for its ▸ mark: its title stops
 /// before the mark, and in a left-to-right flow the node widens to hold
 /// its icon, whole title and mark side by side (Sylvain's QA, 2026-12-21:
-/// the mark ran over the name). In a downward flow the node is already
-/// wide; a long name is cut with "…" before the mark.
+/// the mark ran over the name). In a downward flow an expanded node is
+/// already wide; a compact one is sized for its whole name
+/// (`rig_compact_size`, NG-75a) and checked by `fit_titles`.
 fn fold_mark_room(ui: &Ui, b: &mut CanvasBox, text: &str, vertical: bool, title_size: f32) {
     b.look.end_room = mark_room(text);
     if vertical {
@@ -266,7 +343,7 @@ fn fold_mark_room(ui: &Ui, b: &mut CanvasBox, text: &str, vertical: bool, title_
         .fonts_mut(|f| f.layout_no_wrap(b.title.clone(), font, egui::Color32::WHITE))
         .size()
         .x;
-    b.rect[2] = b.rect[2].max(crate::node_canvas::paint_card::card_width(b, title_w));
+    b.rect[2] = b.rect[2].max(paint_card::card_width(b, title_w));
 }
 
 /// The mesh node or frame whose ▸ / ▾ mark is at screen point `at`.
@@ -639,7 +716,20 @@ impl Operandi {
         into_frame(b, title, &mesh_fields(g));
         let names = bank_names(b);
         let (banks, busiest) = frame_banks(b, vertical);
-        let (rect, at) = frame_geometry(corner, bounds.size(), &banks, busiest, vertical);
+        let (mut rect, mut at) = frame_geometry(corner, bounds.size(), &banks, busiest, vertical);
+        // A node being dragged: the others keep their places on the page
+        // and the frame moves its edges round them all, as a group's does
+        // (the drop moves the mesh node's corner the same way,
+        // `stack_frame_grow`).
+        if let Some(held) = self
+            .schematic
+            .frame_held
+            .filter(|h| h.item == item && editing)
+        {
+            let shift = (bounds.min + held.offset) - at;
+            rect = rect.translate(shift);
+            at += shift;
+        }
         b.banks = Some(banks);
         b.rect = [rect.min.x, rect.min.y, rect.width(), rect.height()];
         // The stack being edited in place shows as such (mockup

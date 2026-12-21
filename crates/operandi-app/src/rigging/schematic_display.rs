@@ -53,14 +53,14 @@ pub(super) struct NodePlace {
 impl NodeLook<'_> {
     /// A compact node's size: its ports set the side across the flow.
     fn compact_size(&self, n: &Node) -> [f32; 2] {
-        operandi_core::schematic_layout::compact_size(n, self.vertical)
+        super::stack_frames::rig_compact_size(self.scene, n, self.vertical)
     }
 
     /// The node `n` saved (or shown) with its top-left at `at`: compact on
     /// a compact page; expanded around the compact box's centre when it's
     /// the expanded node, so it grows in every direction (NG-76a).
     pub fn place(&self, n: &Node, at: [f32; 2]) -> NodePlace {
-        let full = [self.metrics.node_w, self.metrics.height(n)];
+        let full = super::stack_frames::rig_expanded_size(self.scene, n, self.metrics);
         if !self.compact {
             return NodePlace {
                 rect: [at[0], at[1], full[0], full[1]],

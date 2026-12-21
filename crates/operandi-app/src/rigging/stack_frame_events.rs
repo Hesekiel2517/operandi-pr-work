@@ -191,11 +191,17 @@ impl Operandi {
                 r.union(b)
             })
         };
-        let d = bounds(true).min - bounds(false).min;
+        // Measured from where the content sat when the drag began: the
+        // frame drawn during it already shows the other nodes in place.
+        let (start, rect_min) = match self.schematic.frame_held {
+            Some(h) if h.item == item => (h.min, h.rect_min),
+            _ => (bounds(false).min, f.rect.min),
+        };
+        let d = bounds(true).min - start;
         if d.length() < 0.5 {
             return None;
         }
-        let corner = f.rect.min - super::stack_frames::chip_offset(f.flow.vertical) + d;
+        let corner = rect_min - super::stack_frames::chip_offset(f.flow.vertical) + d;
         Some(format!(
             "operandi.rig.schematicPlace workspace:{ws} place:{}@{}/{}",
             stack_level::item_key(item),
@@ -224,6 +230,10 @@ impl Operandi {
                 return self.stack_frames_clicked(h, built, (page, t, at), lines);
             }
             CanvasEvent::BoxMoved { id, to } if let Some((item, key)) = split(&id.0) => {
+                if self.schematic.frame_held.is_none_or(|h| h.item != item) {
+                    let f = self.schematic.frames.iter().find(|f| f.item == item);
+                    self.schematic.frame_held = f.map(Frame::held);
+                }
                 let to = self.stack_frame_corner(item, to);
                 let id = BoxId::new(key);
                 self.stack_frame_event(item, CanvasEvent::BoxMoved { id, to });
@@ -238,6 +248,7 @@ impl Operandi {
                     end: *end,
                 };
                 let grow = self.stack_frame_grow(item, key, to, page);
+                self.schematic.frame_held = None;
                 self.stack_frame_run(item, |a, f, lines| {
                     let level = stack_level::address(item);
                     a.stack_event(&f.graph, &level, item, event, lines);

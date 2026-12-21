@@ -64,8 +64,11 @@ pub(crate) fn stack_node_icon(scene: &Scene, n: &StackNode) -> Option<Icon> {
 
 /// `icon` loaded for a box at `zoom`, dimmed when `faded`.
 pub(crate) fn box_icon(ui: &Ui, icon: Icon, zoom: f32, faded: bool) -> Option<BoxIcon> {
+    box_art(ui, icon, zoom, faded, false)
+}
+fn box_art(ui: &Ui, icon: Icon, zoom: f32, faded: bool, stack: bool) -> Option<BoxIcon> {
     let size = ((ICON_PT * zoom) / SIZE_STEP).ceil().max(1.) * SIZE_STEP;
-    let texture = crate::controls::icons::texture_id(ui, icon, size)?;
+    let texture = crate::controls::icons::texture_id(ui, icon, size, stack)?;
     let tint = if faded {
         Color32::WHITE.gamma_multiply(OFF_ALPHA)
     } else {
@@ -111,6 +114,6 @@ pub(crate) fn add_stack_icons(
             continue;
         };
         b.icon = stack_node_icon(scene, n)
-            .and_then(|icon| box_icon(ui, icon, zoom, !n.enabled || n.unplugged));
+            .and_then(|icon| box_art(ui, icon, zoom, !n.enabled || n.unplugged, n.role == "step"));
     }
 }

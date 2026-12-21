@@ -9279,9 +9279,17 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
 - **MOQ-44 Curve Boolean op driver, provisional.** Driver = unselected
   curves; no Selection = all cut each other. Close/Trim/Offset/Self
   Intersection kept, not built.
-- **MOQ-45 Edges to Curves op lists, provisional.** Curve Type Polyline /
-  Curve / Bezier, Mode Continuous / Separate, Delete Geometry removes the
-  polygons the edges belong to; Bezier Tangent Weight kept, not shown.
+- **MOQ-45 Edges to Curves op lists: answered 2026-12-20** by spec
+  edges-to-curves-types v1.1 (E2C-30..34): Curve Type Polyline / Spline
+  Curve / Bezier Curve / B-Spline Curve, Curve Mode Single Curve / Curve
+  Per Edge, Bezier Tangent Weight shapes the handles, no Selection uses
+  every edge. Bezier always works, per edge too (E2C-Q1, Jason).
+- **MOQ-45b Edges To Curves command, provisional.** Selection afterwards
+  is measured (E2C-40..42). Still open: the dialog's first Curve Type
+  before anything is remembered (E2C-Q2; the form's first row, Polyline,
+  until answered). Branch points are answered (E2C-54, Jason: the
+  straightest pair joins). A new Curve Mesh made from a mesh under a parent gets
+  the source's world place in its points (it is top level, E2C-40).
 - **MOQ-46 Curve Rebuild op, provisional.** Evenly spaced by length along
   the drawn shape; result a Curve (lines stay lines). Rebuild Spans
   built 2026-11-27 (MOQ-69).
@@ -12565,6 +12573,27 @@ Readings taken where the measured spec leaves room; each needs an answer from th
 - **SNG-Q2 (provisional):** extent. "Centred in the view": Operandi draws
   24 squares each way around where the view's middle meets the plane, and
   nothing when a square would be under 4 points on screen.
+
+## Action Center hover marker, resets and Element pick (AS, GitHub #1844, 2026-12-21)
+
+Not built; each waits for research (no guessed behaviour):
+
+- **AS-Q1:** the hover marker's look (AS-02 measured a ~12 px filled
+  light-blue square; Operandi shows the snapping marker, a filled ring)
+  and what edge and grid targets show on hover. Only vertex targets mark
+  on hover; polygon targets show nothing, as measured.
+- **AS-Q2:** Element's hover highlight in Vertices and Edges mode, and
+  when the pick would be an edge or a point. Only Polygons mode
+  highlights, and only when the pick is a polygon.
+- **AS-Q3 / AS-08 for Move:** measured "the centre stayed at the placed
+  point" after a handle drag. Operandi's Move handle travels with what it
+  moved (it never goes back to the selection's middle). Whether Modo's
+  stays put in world space under Move is open.
+- **AS-10 / RC-07 "a click elsewhere keeps the last centre and resets the
+  axis":** which axes it resets to isn't stated, so a click on empty space
+  or another item still changes nothing.
+- **AS-02 under (none):** measured under Automatic only, so the hover
+  marker shows under Automatic only (a (none) click snaps the same way).
 
 ## Tools with a curve in the mesh (GitHub #1868, CM-06..CM-21, 2026-12-21)
 
