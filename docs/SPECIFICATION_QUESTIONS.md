@@ -12594,3 +12594,14 @@ Not built; each waits for research (no guessed behaviour):
   or another item still changes nothing.
 - **AS-02 under (none):** measured under Automatic only, so the hover
   marker shows under Automatic only (a (none) click snaps the same way).
+
+## Tools with a curve in the mesh (GitHub #1868, CM-06..CM-21, 2026-12-21)
+
+- **CMB-Q1 (answered, Jason 2026-12-21, CM-16):** Spike's tip for a curve
+  borrows the normal of the face spiked just before it in the reference
+  (a leftover). Operandi keeps it flat (no offset); revisit if users ask.
+- **CMB-Q2 (refused until measured, CM-Q8):** Vertex Bevel on a point of
+  a closed curve.
+- **CMB-Q3 (answered, Jason 2026-12-21, CM-09/CM-21):** the cap where
+  Vertex Bevel cuts a point a curve shares is a curve in the reference;
+  Operandi makes it a normal face from the polygons' cut points.

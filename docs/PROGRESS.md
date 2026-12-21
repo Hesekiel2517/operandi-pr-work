@@ -5693,6 +5693,11 @@ Provisional material, lighting and overlay choices are recorded under
   Mac signature), and swaps it in when Operandi quits or restarts; a
   failed swap puts the old copy back and the next launch says so.
   `files/update_install.rs`. GUI check: `docs/UPDATE_CHECK_GUI_QA.md`.
+- 2026-12-21 #1868 part 2: Spike works on curves (CM-06); Vertex Bevel
+  cuts inner curve points and leaves a shared point on the curve (CM-08/09);
+  Vertex Extrude extrudes a shared corner and leaves the curve (CM-10);
+  Sketch Extrude skips a selected curve (CM-11); Tear treats a curve like
+  any polygon (CM-12). Extrude/Bridge on curves (CM-05/07/13-15) follow.
 - 2026-12-20 Edges To Curves curve types (#1796, spec E2C-01..34): the
   Edge tab button, Edge menu and Curves tab button run
   `pmodel.edgeToCurveCMD` (dialog: Polyline / Spline Curve / Bezier Curve
