@@ -265,6 +265,17 @@ impl<'a> ScreenGeometry<'a> {
         self
     }
 
+    /// The same, with box `id` drawn over the page rectangle `page`, its
+    /// ports laid out again along it: the inside port bars held to the
+    /// panel (`CanvasInput::pinned`, NG-126).
+    pub(super) fn with_rect(mut self, id: &BoxId, page: Rect) -> Self {
+        if let Some(i) = self.index.box_index(id) {
+            self.rects[i] = self.t.rect_to_screen(page);
+            self.lay_out_dots();
+        }
+        self
+    }
+
     /// The union of what frame `i` carries on screen, when it's a frame
     /// that carries shown boxes.
     fn carried_rect(&self, i: usize) -> Option<Rect> {

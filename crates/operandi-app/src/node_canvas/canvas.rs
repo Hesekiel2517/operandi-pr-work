@@ -232,8 +232,7 @@ fn pin<'g>(geo: ScreenGeometry<'g>, input: &CanvasInput, t: &Transform) -> Scree
         return geo;
     };
     let page = Rect::from_min_max(t.to_page(screen.min), t.to_page(screen.max));
-    geo.with_moves([(id, [page.min.x, page.min.y])])
-        .with_size(id, [page.width(), page.height()])
+    geo.with_rect(id, page)
 }
 
 /// The fans up this frame: the boxes that can take a wire drawn from

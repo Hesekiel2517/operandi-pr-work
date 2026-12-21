@@ -332,7 +332,9 @@ fn ng126_a_pinned_box_keeps_its_screen_place_while_the_view_pans() {
     // 2026-12-21: the bars trailed the nodes while scrolling).
     let ctx = Context::default();
     let held = Rect::from_min_max(pos2(20., 420.), pos2(140., 480.));
-    let mut level = Level::new(editable());
+    let mut model = editable();
+    model.boxes[2].ports.push(port("out", Side::Output, 30.));
+    let mut level = Level::new(model);
     level.pinned = Some((BoxId::new("c"), held));
     level.drag(&ctx, EMPTY, EMPTY + vec2(30., 10.));
     assert_eq!(level.view.pan, vec2(30., 10.));
@@ -341,6 +343,17 @@ fn ng126_a_pinned_box_keeps_its_screen_place_while_the_view_pans() {
     // Where `c` would sit, unpinned, after the pan: nothing there.
     let unpinned = level.move_to(&ctx, pos2(380., 340.)).unwrap();
     assert_ne!(unpinned.hover.node, Some(BoxId::new("c")));
+    // Its ports moved with it, on the held rectangle's edges, the right
+    // one too (the right bar's dots stayed inside the panel while
+    // zooming: Sylvain's second video).
+    let left = level
+        .move_to(&ctx, pos2(held.min.x, held.min.y + 30.))
+        .unwrap();
+    assert_eq!(left.hover.port.map(|p| p.port), Some("in".to_string()));
+    let right = level
+        .move_to(&ctx, pos2(held.max.x, held.min.y + 30.))
+        .unwrap();
+    assert_eq!(right.hover.port.map(|p| p.port), Some("out".to_string()));
 }
 
 /// Boxes, ports, wires and stubs with missing or odd parts.
