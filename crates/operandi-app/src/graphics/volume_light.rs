@@ -25,6 +25,8 @@ pub(crate) fn grid_size(dims: glam::DVec3) -> [u32; 3] {
 pub(crate) struct Made {
     /// The bricks' and deformation field's addresses.
     pub(crate) sources: [usize; 2],
+    /// The grid's cells per axis (`grid_size`).
+    pub(crate) size: [u32; 3],
     /// The settings that shade it: box size, density, shadow strength and
     /// reach, light direction, rest box, field.
     pub(crate) settings: Vec<u32>,
@@ -121,21 +123,20 @@ impl LightGrids {
         }
     }
 
-    /// Item `item`'s grid of `size` cells, made again on `encoder` when
-    /// `made` differs from what it was made from.
+    /// Item `item`'s grid, made again on `encoder` when `made` differs
+    /// from what it was made from.
     pub(crate) fn grid(
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         item: u64,
-        size: [u32; 3],
         made: Made,
         sources: Sources<'_>,
         frame: u64,
     ) -> &wgpu::TextureView {
         let current = self.grids.get(&item).is_some_and(|g| g.made == made);
         if !current {
-            let view = self.make(device, encoder, size, sources);
+            let view = self.make(device, encoder, made.size, sources);
             self.grids.insert(
                 item,
                 Grid {

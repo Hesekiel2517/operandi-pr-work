@@ -508,22 +508,22 @@ fn scene_depth(p: vec2<i32>) -> f32 { return textureLoad(depth_texture, p, 0); }
 "#;
 
 /// What volume `p`'s light grid is made from, read off its settings rows
-/// (`uniform`), and the grid's size.
-fn light_made(rows: &[u8], p: &Payload) -> (Made, [u32; 3]) {
+/// (`uniform`), with the grid's size.
+fn light_made(rows: &[u8], p: &Payload) -> Made {
     let word = |i: usize| u32::from_le_bytes(rows[i * 4..i * 4 + 4].try_into().unwrap());
     let float = |i: usize| f32::from_bits(word(i));
     // dims, density, shadow strength, steps and reach, light, rest box,
     // field.
     let used = (32..35).chain([45, 48, 49, 50]).chain(52..55).chain(68..76);
-    let made = Made {
+    let dims = glam::DVec3::new(float(32).into(), float(33).into(), float(34).into());
+    Made {
         sources: [
             Arc::as_ptr(&p.bricks) as usize,
             p.field.as_ref().map_or(0, |f| Arc::as_ptr(f) as usize),
         ],
+        size: crate::graphics::volume_light::grid_size(dims),
         settings: used.map(word).collect(),
-    };
-    let dims = glam::DVec3::new(float(32).into(), float(33).into(), float(34).into());
-    (made, crate::graphics::volume_light::grid_size(dims))
+    }
 }
 
 /// Uniform bytes for one volume.
@@ -1025,12 +1025,11 @@ impl KindRenderer for Renderer {
                     usage: wgpu::BufferUsages::UNIFORM,
                 });
             let field = field.unwrap_or(&self.no_field);
-            let (made, size) = light_made(&rows, p);
+            let made = light_made(&rows, p);
             let light = self.light.grid(
                 frame.device,
                 encoder,
                 draw.item,
-                size,
                 made,
                 Sources {
                     settings: &settings,
