@@ -73,11 +73,14 @@ impl Operandi {
             )
             .collect();
         let mut next = old.clone();
+        // UIC-112: each row that is a channel shows its key light
+        // (physics/*_channels.rs).
+        let light = |names: &[&str], changed: bool| self.physics_row_light(names, changed);
         crate::form::rows::section(ui, "Particles", false, |ui| {
-            system_rows(ui, item.id, &mut next, &solvers);
+            system_rows(ui, item.id, &mut next, &solvers, &light);
         });
         crate::form::rows::section(ui, "Collisions", false, |ui| {
-            collision_rows(ui, &mut next);
+            collision_rows(ui, &mut next, &light);
         });
         let shown = self
             .editor
@@ -460,7 +463,15 @@ fn whole(ui: &mut Ui, label: &str, value: &mut u32, speed: f64, range: (u32, u32
 
 /// Enable, Solver, Radius, Mass, Drag, Gravity Scale, Max Particles,
 /// Prototypes, Seed.
-fn system_rows(ui: &mut Ui, id: u64, next: &mut ParticleSystem, solvers: &[(Option<u64>, String)]) {
+fn system_rows(
+    ui: &mut Ui,
+    id: u64,
+    next: &mut ParticleSystem,
+    solvers: &[(Option<u64>, String)],
+    light: RowLights,
+) {
+    let new = ParticleSystem::default();
+    light(&["particlesEnable"], next.enabled != new.enabled);
     crate::option_row::check(ui, "Enable", &mut next.enabled)
         .on_hover_text("Off leaves the particles in the scene without simulating them");
     let choices: Vec<(Option<u64>, &str)> = solvers.iter().map(|(i, n)| (*i, n.as_str())).collect();
@@ -473,6 +484,7 @@ fn system_rows(ui: &mut Ui, id: u64, next: &mut ParticleSystem, solvers: &[(Opti
     )
     .response
     .on_hover_text("The Dynamics Solver that simulates these particles");
+    light(&["particlesRadius"], next.radius != new.radius);
     crate::option_row::field_row(ui, "Radius", |ui| {
         ui.add(
             crate::numeric_tab::DragValue::new(&mut next.radius)
@@ -482,8 +494,14 @@ fn system_rows(ui: &mut Ui, id: u64, next: &mut ParticleSystem, solvers: &[(Opti
         )
         .on_hover_text("How big a particle of size 1 is when it collides");
     });
+    light(&["particlesMass"], next.mass != new.mass);
     number(ui, "Mass", &mut next.mass, 0.01, (1.0e-9, 1.0e9), " kg");
+    light(&["particlesDrag"], next.drag != new.drag);
     number(ui, "Drag", &mut next.drag, 0.01, (0.0, 1.0e4), " 1/s");
+    light(
+        &["particlesGravityScale"],
+        next.gravity_scale != new.gravity_scale,
+    );
     number(
         ui,
         "Gravity Scale",
@@ -492,6 +510,10 @@ fn system_rows(ui: &mut Ui, id: u64, next: &mut ParticleSystem, solvers: &[(Opti
         (-1.0e3, 1.0e3),
         "",
     );
+    light(
+        &["particlesMaxCount"],
+        next.max_particles != new.max_particles,
+    );
     whole(
         ui,
         "Max Particles",
@@ -499,6 +521,7 @@ fn system_rows(ui: &mut Ui, id: u64, next: &mut ParticleSystem, solvers: &[(Opti
         100.0,
         (1, MAX_ALIVE),
     );
+    light(&["particlesPrototypes"], next.prototypes != new.prototypes);
     whole(
         ui,
         "Prototypes",
@@ -506,21 +529,29 @@ fn system_rows(ui: &mut Ui, id: u64, next: &mut ParticleSystem, solvers: &[(Opti
         0.05,
         (1, MAX_PROTOTYPES),
     );
+    light(&["particlesSeed"], next.seed != new.seed);
     whole(ui, "Seed", &mut next.seed, 1.0, (0, u32::MAX));
 }
 
 /// Collide, Bounce, Friction, Roll, Die on Hit, Keep Apart.
-fn collision_rows(ui: &mut Ui, next: &mut ParticleSystem) {
+fn collision_rows(ui: &mut Ui, next: &mut ParticleSystem, light: RowLights) {
+    let new = ParticleSystem::default();
+    light(&["particlesCollide"], next.collide != new.collide);
     crate::option_row::check(ui, "Collide", &mut next.collide)
         .on_hover_text("Bounce off bodies; off, particles pass through them");
     ui.gated_ui((!next.collide).then_some(COLLIDE_OFF), |ui| {
+        light(&["particlesBounce"], next.bounce != new.bounce);
         number(ui, "Bounce", &mut next.bounce, 0.01, (0.0, 1.0), "");
+        light(&["particlesFriction"], next.friction != new.friction);
         number(ui, "Friction", &mut next.friction, 0.01, (0.0, 1.0e3), "");
+        light(&["particlesRoll"], next.roll != new.roll);
         crate::option_row::check(ui, "Roll", &mut next.roll)
             .on_hover_text("Friction turns particles so they roll instead of only sliding");
+        light(&["particlesDieOnHit"], next.die_on_hit != new.die_on_hit);
         crate::option_row::check(ui, "Die on Hit", &mut next.die_on_hit)
             .on_hover_text("A particle dies the moment it hits a body");
     });
+    light(&["particlesKeepApart"], next.keep_apart != new.keep_apart);
     crate::option_row::check(ui, "Keep Apart", &mut next.keep_apart)
         .on_hover_text("Particles push each other apart to their size instead of passing through");
 }

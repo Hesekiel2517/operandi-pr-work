@@ -73,6 +73,8 @@ Pick one with **Add Value**, or type a name of your own in **New Value** and pre
 
 The tab also says how many particles there are at the current frame.
 
+Every Particles setting but **Solver** is a channel too (`particlesDrag`, `particlesRadius`, `particlesMaxCount`…): key it, set it with `item.channel`, or map it on the item's node in the **Schematic**. They are read at the solver's **Start Frame**.
+
 ## Forces
 
 Every [force](rigid-body-physics.md#push-bodies-with-forces) pushes particles as well as bodies. A force whose **All Dynamic Bodies** is off can list a Particles item too.
