@@ -83,6 +83,8 @@ mod instancer_move_tests;
 pub(crate) mod item_outline_tests;
 #[cfg(test)]
 pub(crate) mod item_rollover_tests;
+#[cfg(test)]
+mod lasso_select_tests;
 pub(crate) mod meshop_handles;
 #[cfg(test)]
 pub(crate) mod meshop_handles_tests;
