@@ -616,6 +616,14 @@ operandi_state! {
     /// real app; off in the test app, so older tests see tools start at
     /// once (click_start_tests.rs turns it on).
     click_to_start: bool,
+    /// `operandi.physics.simulate` from a typed line, a menu or the MCP
+    /// bridge starts Simulate on its worker thread, so the window stays
+    /// usable and the run can be cancelled (physics_ui.rs). On in the real
+    /// app; off in the test app, whose tests read the frames right after.
+    simulate_in_background: bool = !cfg!(test),
+    /// A Simulate asked for by a line (`simulate_in_background`), started
+    /// at the next redraw, and how the last one ended (physics_ui.rs).
+    physics_ask: physics_ui::SimulateAsk,
     /// Window > MCP Bridge (mcp.rs).
     mcp: mcp::McpState,
     /// File > Render Viewport (Cycles) (render_ui.rs).

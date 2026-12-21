@@ -274,6 +274,38 @@ pub(crate) fn physics_answers(r: &mut crate::command_handlers::Commands) {
     }
 }
 
+/// `operandi.physics.simulate` asked for by a line while the window runs
+/// (`Operandi::simulate_in_background`): started on the worker at the next
+/// redraw, where the window's context is at hand.
+#[derive(Default)]
+pub(crate) struct SimulateAsk {
+    /// Waiting to start: the frame to simulate to (`None`: each solver's
+    /// last frame).
+    pub(crate) waiting: Option<Option<i64>>,
+    /// How the last asked-for Simulate ended (its status line), or why it
+    /// couldn't start: the MCP bridge answers with it.
+    pub(crate) ended: Option<std::result::Result<String, String>>,
+    /// An asked-for Simulate is running.
+    pub(crate) running: bool,
+}
+
+/// The frame of an `operandi.physics.simulate` line: `Some(None)` for the
+/// whole range, `Some(Some(frame))` with `frame:`, `None` for any other
+/// line or a `frame:` that isn't a whole number (the core parser then
+/// reports it).
+pub(crate) fn simulate_line(line: &str) -> Option<Option<i64>> {
+    let mut words = line.split_whitespace();
+    if words.next()? != "operandi.physics.simulate" {
+        return None;
+    }
+    let mut to = None;
+    for word in words {
+        let value = word.strip_prefix("frame:")?;
+        to = Some(value.parse::<i64>().ok()?);
+    }
+    Some(to)
+}
+
 /// A Simulate running on its worker thread, kept in egui's memory.
 #[derive(Clone)]
 pub(crate) struct RunningJob {
@@ -425,6 +457,7 @@ impl Operandi {
             match done {
                 Some(result) => {
                     ctx.data_mut(|d| d.remove::<RunningJob>(job_id()));
+                    let failed = result.is_err();
                     match result {
                         Ok(JobEnd::Finished) => self.status = "Simulation done".into(),
                         Ok(JobEnd::Stopped) => {
@@ -434,10 +467,15 @@ impl Operandi {
                         Ok(JobEnd::Ended) => {}
                         Err(e) => self.status = e,
                     }
+                    if std::mem::take(&mut self.physics_ask.running) {
+                        let said = self.status.clone();
+                        self.physics_ask.ended = Some(if failed { Err(said) } else { Ok(said) });
+                    }
                 }
                 None => ctx.request_repaint_after(JOB_REPAINT),
             }
         }
+        self.start_asked_simulate(ctx);
         let scene = &self.editor.scene;
         if scene.dynamics_solvers().next().is_none() && scene.physics_poses.is_empty() {
             return;
@@ -778,11 +816,22 @@ impl Operandi {
     /// Starts Simulate on a worker thread: over every solver's frame
     /// range, or, `for_play`, for as long as playback goes on.
     pub(crate) fn start_physics_job(&mut self, ctx: &Context, for_play: bool) {
-        let job = match self.editor.physics_job(None) {
+        self.start_physics_job_to(ctx, for_play, None);
+    }
+
+    /// Starts Simulate on a worker thread up to `to` (`None`: every
+    /// solver's last frame). Whether it started.
+    pub(crate) fn start_physics_job_to(
+        &mut self,
+        ctx: &Context,
+        for_play: bool,
+        to: Option<i64>,
+    ) -> bool {
+        let job = match self.editor.physics_job(to) {
             Ok(job) => job,
             Err(e) => {
                 self.status = e;
-                return;
+                return false;
             }
         };
         let running = RunningJob::new(for_play, job.progress());
@@ -805,8 +854,53 @@ impl Operandi {
             Ok(_) => {
                 keep_job(ctx, running);
                 self.status = "Simulating…".into();
+                true
             }
-            Err(e) => self.status = format!("Couldn't start the simulation: {e}"),
+            Err(e) => {
+                self.status = format!("Couldn't start the simulation: {e}");
+                false
+            }
+        }
+    }
+
+    /// An `operandi.physics.simulate` line in the window: kept for the
+    /// worker (`SimulateAsk`), so the window stays usable and the run can
+    /// be cancelled. Whether it was one.
+    pub(crate) fn ask_simulate(&mut self, line: &str) -> bool {
+        if !self.simulate_in_background {
+            return false;
+        }
+        let Some(to) = simulate_line(line) else {
+            return false;
+        };
+        self.physics_ask.waiting = Some(to);
+        self.status = "Simulating…".into();
+        true
+    }
+
+    /// Starts the Simulate a line asked for (`SimulateAsk`). A Simulate
+    /// that Play started gives way to it; one already running for the
+    /// whole range is the one asked for.
+    fn start_asked_simulate(&mut self, ctx: &Context) {
+        let Some(to) = self.physics_ask.waiting.take() else {
+            return;
+        };
+        self.physics_ask.ended = None;
+        if let Some(job) = running_job(ctx) {
+            if !job.for_play {
+                self.physics_ask.ended = Some(Err("A simulation is already running".into()));
+                return;
+            }
+            // Play's simulation stops; the line's starts once it has.
+            job.stop();
+            self.physics_ask.waiting = Some(to);
+            ctx.request_repaint_after(JOB_REPAINT);
+            return;
+        }
+        if self.start_physics_job_to(ctx, false, to) {
+            self.physics_ask.running = true;
+        } else {
+            self.physics_ask.ended = Some(Err(self.status.clone()));
         }
     }
 }
