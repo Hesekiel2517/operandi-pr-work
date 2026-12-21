@@ -12568,9 +12568,9 @@ Readings taken where the measured spec leaves room; each needs an answer from th
 
 ## Tools with a curve in the mesh (GitHub #1868, CM-06..CM-21, 2026-12-21)
 
-- **CMB-Q1 (Jason's call, CM-16):** Spike's tip for a curve borrows the
-  normal of the face spiked just before it (a leftover). Built flat (no
-  offset), research's recommendation, until Jason answers.
+- **CMB-Q1 (answered, Jason 2026-12-21, CM-16):** Spike's tip for a curve
+  borrows the normal of the face spiked just before it in the reference
+  (a leftover). Operandi keeps it flat (no offset); revisit if users ask.
 - **CMB-Q2 (refused until measured, CM-Q8):** Vertex Bevel on a point of
   a closed curve.
 - **CMB-Q3 (answered, Jason 2026-12-21, CM-09/CM-21):** the cap where
