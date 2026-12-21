@@ -14,7 +14,8 @@
 //!   plug it back in;
 //! - click a wire to select it (NG-456); a hovered wire lights up;
 //! - click a step to select its row: the 3D view shows the mesh at that
-//!   step, as in the list (NG-287); click Base Mesh for its row;
+//!   step, as in the list (NG-287), and its mesh becomes the active item
+//!   so Properties shows the step (NG-287a); click Base Mesh for its row;
 //! - right-click on empty canvas or a wire, Tab, or a chain wire let go
 //!   on empty space adds a step from the Add Operator list; any box
 //!   moves freely and stays put (plan 4.6, `stack_add.rs`);
@@ -631,6 +632,14 @@ impl Operandi {
                     _ => None,
                 };
                 if let Some(row) = row {
+                    // Node graph 4.12: the step's mesh becomes the active
+                    // item first, so Properties shows the step (or, for
+                    // Base Mesh, the mesh), as picking the mesh then its
+                    // row in the list does; a mesh already active keeps
+                    // the rest of the selection.
+                    if self.editor.stack_owner().map(|i| i.id) != Some(item) {
+                        lines.push(format!("select.item {item}"));
+                    }
                     lines.push(format!("select.item item:{row}"));
                 }
             }
