@@ -59,7 +59,7 @@ extern "C" {
 /* v34 (viewport quality): OcSettings.texture_size_limit caps uploaded images. */
 /* v35 (Antialiasing Filter, RS-S05): OcSettings.pixel_filter and
  * filter_width at its end. Before, Cycles' own 1 px Box was used. */
-#define OC_ABI_VERSION 41
+#define OC_ABI_VERSION 42
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -802,7 +802,25 @@ typedef struct OcSettings {
   uint32_t direct_light_sampling;
   uint32_t transparent_glass;
   float transparent_roughness;
+  /* Denoising (ABI 42). denoiser: OC_DENOISER_*, the computer's
+   * Preferences choice (CP-42). denoise_on_gpu 0 = always on the CPU
+   * (CP-43). Quality, passes and prefilter are Cycles' DenoiserQuality,
+   * DenoiserPassMask bits and DenoiserPrefilter (CP-32..CP-34); quality
+   * and prefilter only apply to Open Image Denoise. */
+  uint32_t denoiser;
+  uint32_t denoise_on_gpu;
+  uint32_t denoise_quality;
+  uint32_t denoise_passes;
+  uint32_t denoise_prefilter;
 } OcSettings;
+
+/* OcSettings.denoiser. Automatic: OptiX when a card has it, otherwise
+ * Open Image Denoise. */
+enum {
+  OC_DENOISER_AUTOMATIC = 0,
+  OC_DENOISER_OIDN = 1,
+  OC_DENOISER_OPTIX = 2,
+};
 
 /* OcSettings.pixel_filter, in Cycles' FilterType order. */
 enum {
@@ -924,6 +942,9 @@ OC_API int oc_session_render(OcSession *session,
 
 /* Cycles version string, e.g. "5.1.0". */
 OC_API const char *oc_cycles_version(void);
+
+/* 1 when this computer has a card Cycles' OptiX denoiser runs on. */
+OC_API uint32_t oc_has_optix(void);
 
 /* OC_ABI_VERSION as this library was built. */
 OC_API uint32_t oc_abi_version(void);

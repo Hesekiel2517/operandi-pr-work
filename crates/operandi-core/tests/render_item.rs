@@ -509,3 +509,28 @@ fn placement_spec_cycles_rows_save_and_reopen() {
         assert!(e.dispatch(Command::SetRenderSettings(bad)).is_err());
     }
 }
+
+#[test]
+fn denoise_rows_save_and_reopen() {
+    use operandi_core::render_settings::{
+        CyclesExtras, DenoiseGuides, DenoisePrefilter, DenoiseQuality,
+    };
+    let mut e = new_scene();
+    let tuned = RenderSettings {
+        denoise: true,
+        cycles: CyclesExtras {
+            denoise_quality: DenoiseQuality::Balanced,
+            denoise_guides: DenoiseGuides::Albedo,
+            denoise_prefilter: DenoisePrefilter::Fast,
+            ..Default::default()
+        },
+        ..e.scene.render.clone()
+    };
+    e.dispatch(Command::SetRenderSettings(tuned.clone()))
+        .unwrap();
+    let bytes = persistence::encode(&e.scene).unwrap();
+    assert_eq!(version(&bytes), 168);
+    assert_eq!(persistence::decode(&bytes).unwrap().render, tuned);
+    let err = persistence::decode(&as_version(&bytes, 167)).unwrap_err();
+    assert!(err.contains("version 168"), "{err}");
+}

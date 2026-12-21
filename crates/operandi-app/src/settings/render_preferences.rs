@@ -47,6 +47,39 @@ impl RenderDevice {
     }
 }
 
+/// Denoiser (CP-42, Jason 2026-12-20): per computer, like Render Device.
+/// Automatic is OptiX when this computer has an OptiX card, otherwise Open
+/// Image Denoise.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Denoiser {
+    #[default]
+    Automatic,
+    OpenImageDenoise,
+    Optix,
+}
+impl Denoiser {
+    pub const ALL: [Denoiser; 3] = [
+        Denoiser::Automatic,
+        Denoiser::OpenImageDenoise,
+        Denoiser::Optix,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Denoiser::Automatic => "Automatic",
+            Denoiser::OpenImageDenoise => "Open Image Denoise",
+            Denoiser::Optix => "OptiX",
+        }
+    }
+    fn cycles(self) -> operandi_cycles::render_device::DenoiserChoice {
+        use operandi_cycles::render_device::DenoiserChoice;
+        match self {
+            Denoiser::Automatic => DenoiserChoice::Automatic,
+            Denoiser::OpenImageDenoise => DenoiserChoice::OpenImageDenoise,
+            Denoiser::Optix => DenoiserChoice::Optix,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RenderPreferences {
@@ -57,6 +90,11 @@ pub struct RenderPreferences {
     /// Use Every Graphics Card: every matching card shares each picture.
     /// Default on; files saved before it load as on.
     pub every_graphics_card: bool,
+    /// Denoiser (CP-42). Default Automatic.
+    pub denoiser: Denoiser,
+    /// Denoise on Graphics Card (CP-43): off denoises on the CPU. Default
+    /// on (what renders did so far: the render's card when it can).
+    pub denoise_on_gpu: bool,
     /// Automatic Render Threads: every core. Provisional: on.
     pub automatic_threads: bool,
     /// Render Threads when not automatic. Provisional: 4.
@@ -83,6 +121,8 @@ impl Default for RenderPreferences {
             version: 1,
             render_device: RenderDevice::Automatic,
             every_graphics_card: true,
+            denoiser: Denoiser::Automatic,
+            denoise_on_gpu: true,
             automatic_threads: true,
             threads: 4,
             block_sleep: true,
@@ -109,6 +149,46 @@ impl crate::prefs_file::PrefsFile for RenderPreferences {
     fn valid(&self) -> bool {
         self.version == 1 && THREAD_RANGE.contains(&self.threads) && self.cycles_viewport.valid()
     }
+}
+
+/// Final Rendering's Denoiser and Denoise on Graphics Card (CP-42, CP-43).
+/// OptiX is offered only on a computer that has it, or when already picked
+/// (a render falls back to Open Image Denoise then).
+fn denoise_rows(ui: &mut egui::Ui, p: &mut RenderPreferences, d: &RenderPreferences) {
+    use crate::form::rows;
+    let has_optix = operandi_cycles::has_optix();
+    let options: Vec<_> = Denoiser::ALL
+        .iter()
+        .filter(|&&k| k != Denoiser::Optix || has_optix || p.denoiser == Denoiser::Optix)
+        .map(|&k| (k, k.label()))
+        .collect();
+    rows::choice_d(
+        ui,
+        "Denoiser",
+        &mut p.denoiser,
+        &d.denoiser,
+        &options,
+        "What cleans up a render's noise when Denoising is on. Automatic: OptiX on \
+         a computer with an NVIDIA RTX card, otherwise Open Image Denoise. OptiX \
+         is offered only where it runs",
+    );
+    // UIC-92: greyed in place while the CPU renders.
+    ui.gated_ui(
+        crate::unavailable::unless(
+            p.render_device != RenderDevice::Cpu,
+            "Set Render Device to Automatic or Graphics Card first",
+        ),
+        |ui| {
+            rows::check_d(
+                ui,
+                "Denoise on Graphics Card",
+                &mut p.denoise_on_gpu,
+                d.denoise_on_gpu,
+                "Denoise on the render's graphics card, which is much faster. Off \
+                 denoises on the processor, which saves graphics memory on big scenes",
+            );
+        },
+    );
 }
 
 /// Block System Sleep While Rendering: a `caffeinate` child that holds an
@@ -280,6 +360,10 @@ impl crate::Operandi {
         operandi_cycles::render_device::set_combine_cards(
             self.render_preferences.every_graphics_card,
         );
+        operandi_cycles::render_device::set_denoiser(
+            self.render_preferences.denoiser.cycles(),
+            self.render_preferences.denoise_on_gpu,
+        );
     }
 
     /// Preferences > Rendering.
@@ -323,6 +407,7 @@ impl crate::Operandi {
                     );
                 },
             );
+            denoise_rows(ui, p, &d);
             rows::check_d(
                 ui,
                 "Automatic Render Threads",

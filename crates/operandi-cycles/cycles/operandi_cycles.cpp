@@ -3694,16 +3694,39 @@ std::string reported_device_ids(const DeviceInfo &device)
   return ids;
 }
 
-/* The render device when it can denoise itself, otherwise the CPU: a GPU
- * without OpenImageDenoise's back end for it (OIDN loads those at run time)
- * still gets a denoised picture. */
-DeviceInfo pick_denoise_device(const DeviceInfo &device)
+/* Where and with which denoiser a picture is cleaned up (CP-42, CP-43).
+ * Denoise on Graphics Card off, or a CPU render: Open Image Denoise on the
+ * CPU. Otherwise OptiX when the render's card has it (Automatic or OptiX),
+ * or another OptiX card when OptiX was asked for by name; else Open Image
+ * Denoise on the render's card when its back end is there (OIDN loads those
+ * at run time), and on the CPU when not, so a GPU without one still gets a
+ * denoised picture. */
+struct DenoisePick {
+  DeviceInfo device;
+  DenoiserType type;
+};
+
+DenoisePick pick_denoiser(const DeviceInfo &device, const OcSettings &s)
 {
-  if (device.denoisers & DENOISER_OPENIMAGEDENOISE) {
-    return device;
-  }
   const vector<DeviceInfo> cpus = Device::available_devices(DEVICE_MASK_CPU);
-  return cpus.empty() ? device : cpus.front();
+  const DeviceInfo cpu = cpus.empty() ? device : cpus.front();
+  if (s.denoise_on_gpu == 0 || device.type == DEVICE_CPU) {
+    return {cpu, DENOISER_OPENIMAGEDENOISE};
+  }
+  if (s.denoiser != OC_DENOISER_OIDN && (device.denoisers & DENOISER_OPTIX)) {
+    return {device, DENOISER_OPTIX};
+  }
+  if (s.denoiser == OC_DENOISER_OPTIX) {
+    for (const DeviceInfo &optix : Device::available_devices(DEVICE_MASK_OPTIX)) {
+      if (optix.denoisers & DENOISER_OPTIX) {
+        return {optix, DENOISER_OPTIX};
+      }
+    }
+  }
+  if (device.denoisers & DENOISER_OPENIMAGEDENOISE) {
+    return {device, DENOISER_OPENIMAGEDENOISE};
+  }
+  return {cpu, DENOISER_OPENIMAGEDENOISE};
 }
 
 }  // namespace
@@ -3781,7 +3804,8 @@ int render(OcSession &state,
   if (!on_gpu && control && control->on_device) {
     control->on_device(control->user, nullptr, device.id.c_str(), 0, 0);
   }
-  const DeviceInfo denoiser = pick_denoise_device(device);
+  const DenoisePick denoise_pick = pick_denoiser(device, s);
+  const DeviceInfo &denoiser = denoise_pick.device;
   const bool denoise = s.denoise && denoiser.denoisers != 0;
 
   SessionParams session_params;
@@ -3932,9 +3956,20 @@ int render(OcSession &state,
       integrator->set_adaptive_threshold(s.adaptive_threshold);
     }
     if (denoise) {
-      integrator->set_denoiser_type(DENOISER_OPENIMAGEDENOISE);
+      integrator->set_denoiser_type(denoise_pick.type);
       integrator->set_denoise_use_gpu(denoiser.type != DEVICE_CPU);
-      integrator->set_denoiser_quality(DENOISER_QUALITY_HIGH);
+      /* CP-32..CP-34: Final Color's rows (the Preview sends Cycles'
+       * defaults). Out-of-range codes fall back to those defaults. */
+      integrator->set_denoiser_quality(
+          s.denoise_quality >= DENOISER_QUALITY_HIGH && s.denoise_quality < DENOISER_QUALITY_NUM ?
+              DenoiserQuality(s.denoise_quality) :
+              DENOISER_QUALITY_HIGH);
+      integrator->set_denoiser_passes(
+          int(s.denoise_passes & (DENOISER_PASS_ALBEDO | DENOISER_PASS_NORMAL)));
+      integrator->set_denoiser_prefilter(s.denoise_prefilter >= DENOISER_PREFILTER_NONE &&
+                                                 s.denoise_prefilter < DENOISER_PREFILTER_NUM ?
+                                             DenoiserPrefilter(s.denoise_prefilter) :
+                                             DENOISER_PREFILTER_ACCURATE);
     }
     /* Passes stay while the same ones are asked for; only where their
      * pictures go changes. */
@@ -4278,6 +4313,16 @@ extern "C" int oc_render(const OcMesh *meshes,
 extern "C" const char *oc_cycles_version(void)
 {
   return CYCLES_VERSION_STRING;
+}
+
+extern "C" uint32_t oc_has_optix(void)
+{
+  for (const DeviceInfo &info : Device::available_devices(DEVICE_MASK_OPTIX)) {
+    if (info.denoisers & DENOISER_OPTIX) {
+      return 1;
+    }
+  }
+  return 0;
 }
 
 /* Structs without pointers have the same size everywhere; pin them so an

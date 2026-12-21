@@ -72,6 +72,8 @@ The **Performance** tab holds rows that change how fast a render runs and how mu
 
 A Render Output in the Shader Tree keeps all its rows on one **Render Output** tab, in groups split by thin lines: the file and switches, then **Denoising** (Final Color only), exposure, input levels and clamping, tone mapping, colour adjustments, output levels, vignette, and last the numbers the file holds (**Gamma**, **Colorspace**).
 
+Under **Denoising**, Final Color has three more rows for final renders (the Preview keeps its own): **Denoise Quality** (**High**, **Balanced**, **Fast**; default High) sets how carefully Open Image Denoise works; **Denoise Guides** (**None**, **Albedo**, **Albedo + Normal**; default Albedo + Normal) sets which helper pictures the denoiser reads to keep texture and edges sharp; and **Denoise Prefilter** (**None**, **Fast**, **Accurate**; default Accurate) cleans noisy guide pictures first. They are greyed while Denoising is None, and Denoise Prefilter while Denoise Guides is None. Which denoiser runs is set per computer in **Preferences > Rendering**.
+
 Rows only some outputs use appear only on those outputs: **Cryptomatte Type** and **Levels** on a Cryptomatte output, the **Light Path Expression** rows on a Light Path Expressions output, **Remap Pixel Values**, **Normalize** and **Maximum Depth** on a Depth output, **Occlusion Range** on an Ambient Occlusion output, and **Normalize** and **Normal Space** on the normal outputs. A row that needs another row turned on is greyed until it is, such as **Clamp Threshold** under **Clamp Colors**, or **Film Speed (ISO)** until **Exposure Control** is **Photographic**.
 
 Depth and normal pictures for image generators:
