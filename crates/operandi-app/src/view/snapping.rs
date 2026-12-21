@@ -212,6 +212,8 @@ pub struct SnappingPreferences {
     /// of the grid the view shows.
     pub use_fixed_grid: bool,
     pub grid_size: f64,
+    /// SN2-24 Show Grid: draw the fixed grid over the view (off by default).
+    pub show_grid: bool,
     /// Geometry options (SN2-30).
     pub layers: Layers,
     pub only_selected: bool,
@@ -247,6 +249,7 @@ impl Default for SnappingPreferences {
             grid_distance: 1.,
             use_fixed_grid: false,
             grid_size: 0.2,
+            show_grid: false,
             layers: Layers::Both,
             only_selected: false,
             depth_limit: false,
@@ -686,40 +689,7 @@ impl crate::Operandi {
                 let shown = s.global.union(*s.ticks_mut(mode));
                 use crate::snap_kinds::Kind;
                 if shown.grid {
-                    rows::section(ui, "Grid Options", false, |ui| {
-                        rows::check_d(
-                            ui,
-                            "Use Fixed Grid",
-                            &mut s.use_fixed_grid,
-                            d.use_fixed_grid,
-                            "Crossings every Grid Size from the world origin, instead of the \
-                             grid the view shows",
-                        );
-                        ui.gated_ui(
-                            crate::unavailable::unless(s.use_fixed_grid, "Turn on Use Fixed Grid"),
-                            |ui| {
-                                rows::number_d(
-                                    ui,
-                                    "Grid Size",
-                                    &mut s.grid_size,
-                                    d.grid_size,
-                                    Unit::Distance,
-                                    LENGTH,
-                                    "The fixed grid's square size",
-                                );
-                            },
-                        );
-                        rows::number_d(
-                            ui,
-                            "Distance",
-                            &mut s.grid_distance,
-                            d.grid_distance,
-                            Unit::Factor,
-                            GRID_DISTANCE,
-                            "100 % snaps to the nearest grid crossing everywhere; less snaps \
-                             only near a crossing",
-                        );
-                    });
+                    grid_options_section(ui, s, &d);
                 }
                 let geometry = [
                     Kind::Vertex,
@@ -731,63 +701,7 @@ impl crate::Operandi {
                     Kind::Box,
                 ];
                 if geometry.iter().any(|&k| shown.get(k)) {
-                    rows::section(ui, "Geometry Options", false, |ui| {
-                        let layers: Vec<(Layers, &str)> =
-                            Layers::ALL.iter().map(|l| (*l, l.label())).collect();
-                        rows::choice_d(
-                            ui,
-                            "Layers",
-                            &mut s.layers,
-                            &d.layers,
-                            &layers,
-                            "Which meshes give targets: Active (selected), Background (not \
-                             selected) or Both",
-                        );
-                        rows::check_d(
-                            ui,
-                            "Pre Highlight",
-                            &mut s.pre_highlight,
-                            d.pre_highlight,
-                            "Mark the target a handle would snap to before it snaps",
-                        );
-                        rows::check_d(
-                            ui,
-                            "Only Selected",
-                            &mut s.only_selected,
-                            d.only_selected,
-                            "Only the selected polygons of the active mesh, with their edges \
-                             and vertices, give targets",
-                        );
-                        rows::check_d(
-                            ui,
-                            "Depth Limitation",
-                            &mut s.depth_limit,
-                            d.depth_limit,
-                            "Ignore targets farther from the camera than Depth",
-                        );
-                        ui.gated_ui(
-                            crate::unavailable::unless(s.depth_limit, "Turn on Depth Limitation"),
-                            |ui| {
-                                rows::number_d(
-                                    ui,
-                                    "Depth",
-                                    &mut s.depth,
-                                    d.depth,
-                                    Unit::Distance,
-                                    0.0..=1e6,
-                                    "How far from the camera targets still count",
-                                );
-                            },
-                        );
-                        rows::check_d(
-                            ui,
-                            "Constraint Snapping",
-                            &mut s.constraint_snapping,
-                            d.constraint_snapping,
-                            "On an axis arrow, the handle takes the target's position along the \
-                             axis (it works the same either way for now)",
-                        );
-                    });
+                    geometry_options_section(ui, s, &d);
                 }
                 if shown.pivot {
                     rows::section(ui, "Pivot Options", false, |ui| {
@@ -803,75 +717,7 @@ impl crate::Operandi {
                         s.pivot_snap_size = s.pivot_snap_size.round();
                     });
                 }
-                ui.separator();
-                rows::number_d(
-                    ui,
-                    "Inner Range (pixels)",
-                    &mut s.inner_range,
-                    d.inner_range,
-                    Unit::Count,
-                    RANGE_PX,
-                    "A snapping handle jumps onto a target this close on screen",
-                );
-                s.inner_range = s.inner_range.round();
-                rows::number_d(
-                    ui,
-                    "Outer Range (pixels)",
-                    &mut s.outer_range,
-                    d.outer_range,
-                    Unit::Count,
-                    RANGE_PX,
-                    "Targets this close are highlighted",
-                );
-                s.outer_range = s.outer_range.round();
-                ui.separator();
-                let factory = crate::units_preferences::UnitsPreferences::default();
-                let roundings: Vec<(crate::units_preferences::Rounding, &str)> =
-                    crate::units_preferences::Rounding::ALL
-                        .iter()
-                        .map(|r| (*r, r.label()))
-                        .collect();
-                rows::choice_d(
-                    ui,
-                    "Coordinate Rounding",
-                    &mut units.rounding,
-                    &factory.rounding,
-                    &roundings,
-                    "How a pointer position on the work plane becomes a coordinate when \
-                     nothing snaps (the same setting as Preferences > Units)",
-                );
-                use crate::units_preferences::Rounding;
-                let fixed = matches!(units.rounding, Rounding::Fixed | Rounding::ForcedFixed);
-                // UIC-92/93: greyed in place unless rounding is Fixed.
-                ui.gated_ui(
-                    crate::unavailable::unless(
-                        fixed,
-                        "Set Coordinate Rounding to Fixed or Force Fixed",
-                    ),
-                    |ui| {
-                        rows::number_d(
-                            ui,
-                            "Fixed Increment",
-                            &mut units.fixed_increment,
-                            factory.fixed_increment,
-                            Unit::Distance,
-                            1e-6..=1e6,
-                            "The rounding step with Fixed and Force Fixed rounding (the same \
-                             setting as Preferences > Units)",
-                        );
-                    },
-                );
-                let hd = crate::handle_preferences::HandlePreferences::default();
-                rows::number_d(
-                    ui,
-                    "Snap Angle",
-                    &mut handles.rotation_snap,
-                    hd.rotation_snap,
-                    Unit::Angle,
-                    crate::handle_preferences::SNAP_ANGLE_RANGE,
-                    "The step Rotate's rings jump by when constrained (the same setting as \
-                     Rotation Snap Angle)",
-                );
+                range_and_rounding_rows(ui, s, &d, units, handles);
             });
         });
         self.snapping_mode = mode;
@@ -1816,6 +1662,195 @@ fn snap_types_section(
     *mode_io = mode;
     *step_io = step;
     *note_io = note;
+}
+
+/// SN2-24: the Grid Options group of the Snapping popover.
+fn grid_options_section(ui: &mut egui::Ui, s: &mut SnappingPreferences, d: &SnappingPreferences) {
+    use crate::form::{Unit, rows};
+    rows::section(ui, "Grid Options", false, |ui| {
+        rows::check_d(
+            ui,
+            "Use Fixed Grid",
+            &mut s.use_fixed_grid,
+            d.use_fixed_grid,
+            "Crossings every Grid Size from the world origin, instead of the \
+             grid the view shows",
+        );
+        ui.gated_ui(
+            crate::unavailable::unless(s.use_fixed_grid, "Turn on Use Fixed Grid"),
+            |ui| {
+                rows::number_d(
+                    ui,
+                    "Grid Size",
+                    &mut s.grid_size,
+                    d.grid_size,
+                    Unit::Distance,
+                    LENGTH,
+                    "The fixed grid's square size",
+                );
+                rows::check_d(
+                    ui,
+                    "Show Grid",
+                    &mut s.show_grid,
+                    d.show_grid,
+                    "Draw the fixed grid over the view, so you can see where it snaps",
+                );
+            },
+        );
+        rows::number_d(
+            ui,
+            "Distance",
+            &mut s.grid_distance,
+            d.grid_distance,
+            Unit::Factor,
+            GRID_DISTANCE,
+            "100 % snaps to the nearest grid crossing everywhere; less snaps \
+             only near a crossing",
+        );
+    });
+}
+
+/// SN2-30: the Geometry Options group of the Snapping popover.
+fn geometry_options_section(
+    ui: &mut egui::Ui,
+    s: &mut SnappingPreferences,
+    d: &SnappingPreferences,
+) {
+    use crate::form::{Unit, rows};
+    rows::section(ui, "Geometry Options", false, |ui| {
+        let layers: Vec<(Layers, &str)> = Layers::ALL.iter().map(|l| (*l, l.label())).collect();
+        rows::choice_d(
+            ui,
+            "Layers",
+            &mut s.layers,
+            &d.layers,
+            &layers,
+            "Which meshes give targets: Active (selected), Background (not \
+             selected) or Both",
+        );
+        rows::check_d(
+            ui,
+            "Pre Highlight",
+            &mut s.pre_highlight,
+            d.pre_highlight,
+            "Mark the target a handle would snap to before it snaps",
+        );
+        rows::check_d(
+            ui,
+            "Only Selected",
+            &mut s.only_selected,
+            d.only_selected,
+            "Only the selected polygons of the active mesh, with their edges \
+             and vertices, give targets",
+        );
+        rows::check_d(
+            ui,
+            "Depth Limitation",
+            &mut s.depth_limit,
+            d.depth_limit,
+            "Ignore targets farther from the camera than Depth",
+        );
+        ui.gated_ui(
+            crate::unavailable::unless(s.depth_limit, "Turn on Depth Limitation"),
+            |ui| {
+                rows::number_d(
+                    ui,
+                    "Depth",
+                    &mut s.depth,
+                    d.depth,
+                    Unit::Distance,
+                    0.0..=1e6,
+                    "How far from the camera targets still count",
+                );
+            },
+        );
+        rows::check_d(
+            ui,
+            "Constraint Snapping",
+            &mut s.constraint_snapping,
+            d.constraint_snapping,
+            "On an axis arrow, the handle takes the target's position along the \
+             axis (it works the same either way for now)",
+        );
+    });
+}
+
+/// The popover's last rows: the snap ranges, then the shared Coordinate
+/// Rounding, Fixed Increment and Snap Angle settings (SN2-39/40).
+fn range_and_rounding_rows(
+    ui: &mut egui::Ui,
+    s: &mut SnappingPreferences,
+    d: &SnappingPreferences,
+    units: &mut crate::units_preferences::UnitsPreferences,
+    handles: &mut crate::handle_preferences::HandlePreferences,
+) {
+    use crate::form::{Unit, rows};
+    ui.separator();
+    rows::number_d(
+        ui,
+        "Inner Range (pixels)",
+        &mut s.inner_range,
+        d.inner_range,
+        Unit::Count,
+        RANGE_PX,
+        "A snapping handle jumps onto a target this close on screen",
+    );
+    s.inner_range = s.inner_range.round();
+    rows::number_d(
+        ui,
+        "Outer Range (pixels)",
+        &mut s.outer_range,
+        d.outer_range,
+        Unit::Count,
+        RANGE_PX,
+        "Targets this close are highlighted",
+    );
+    s.outer_range = s.outer_range.round();
+    ui.separator();
+    let factory = crate::units_preferences::UnitsPreferences::default();
+    let roundings: Vec<(crate::units_preferences::Rounding, &str)> =
+        crate::units_preferences::Rounding::ALL
+            .iter()
+            .map(|r| (*r, r.label()))
+            .collect();
+    rows::choice_d(
+        ui,
+        "Coordinate Rounding",
+        &mut units.rounding,
+        &factory.rounding,
+        &roundings,
+        "How a pointer position on the work plane becomes a coordinate when \
+         nothing snaps (the same setting as Preferences > Units)",
+    );
+    use crate::units_preferences::Rounding;
+    let fixed = matches!(units.rounding, Rounding::Fixed | Rounding::ForcedFixed);
+    // UIC-92/93: greyed in place unless rounding is Fixed.
+    ui.gated_ui(
+        crate::unavailable::unless(fixed, "Set Coordinate Rounding to Fixed or Force Fixed"),
+        |ui| {
+            rows::number_d(
+                ui,
+                "Fixed Increment",
+                &mut units.fixed_increment,
+                factory.fixed_increment,
+                Unit::Distance,
+                1e-6..=1e6,
+                "The rounding step with Fixed and Force Fixed rounding (the same \
+                 setting as Preferences > Units)",
+            );
+        },
+    );
+    let hd = crate::handle_preferences::HandlePreferences::default();
+    rows::number_d(
+        ui,
+        "Snap Angle",
+        &mut handles.rotation_snap,
+        hd.rotation_snap,
+        Unit::Angle,
+        crate::handle_preferences::SNAP_ANGLE_RANGE,
+        "The step Rotate's rings jump by when constrained (the same setting as \
+         Rotation Snap Angle)",
+    );
 }
 
 #[cfg(test)]

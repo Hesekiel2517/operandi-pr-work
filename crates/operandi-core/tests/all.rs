@@ -1145,6 +1145,8 @@ mod scene_transfer;
 mod schematic_channels;
 #[path = "schematic_elbows.rs"]
 mod schematic_elbows;
+#[path = "schematic_flow.rs"]
+mod schematic_flow;
 #[path = "schematic_layout.rs"]
 mod schematic_layout;
 #[path = "schematic_notes.rs"]
@@ -1266,6 +1268,8 @@ mod stack_graph_layout;
 mod stack_level;
 #[path = "stack_steps.rs"]
 mod stack_steps;
+#[path = "stack_unfold.rs"]
+mod stack_unfold;
 #[path = "static_mesh.rs"]
 mod static_mesh;
 #[path = "statistics.rs"]
@@ -1307,6 +1311,8 @@ mod tool_card;
 mod tool_list;
 #[path = "tool_preset_golden.rs"]
 mod tool_preset_golden;
+#[path = "tool_preset_undo.rs"]
+mod tool_preset_undo;
 #[path = "tool_presets.rs"]
 mod tool_presets;
 #[path = "tool_speed_probe.rs"]

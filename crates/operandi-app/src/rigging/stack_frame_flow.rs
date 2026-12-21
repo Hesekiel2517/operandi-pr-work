@@ -1,0 +1,208 @@
+//! An unfolded Mesh Stack follows its rig page's flow (NG-465, NG-212h;
+//! Sylvain's QA, 2026-12-21, after the mockup): its nodes are laid out
+//! along the page's flow, drawn compact when the page is compact or runs
+//! down (their ports then sit on the edges facing their wires, NG-77),
+//! and arranged again whenever the frame opens or the page is arranged.
+//!
+//! The stack keeps one set of places (`MeshStack::layout`, shared with
+//! its tab), read as **along / across the flow**: on a page flowing
+//! right they're the tab's own x and y; on a page flowing down x and y
+//! swap, so the chain that reads left to right in its tab reads top to
+//! bottom in the frame.
+
+use super::stack_canvas::{BOX_W, box_height};
+use super::stack_frames::{Frame, frame_banks_for, frame_geometry};
+use crate::node_canvas::model::{CanvasModel, Display};
+use crate::*;
+use eframe::egui::{Pos2, Vec2, pos2, vec2};
+use operandi_core::rig_schematic::Node;
+use operandi_core::rigging::graph_group_arrange::{Shape, Sizes, flow_layout};
+use operandi_core::schematic_layout::{Metrics, compact_size};
+use operandi_core::stack_level::{self, StackGraph, StackNode, StackPort};
+
+/// How a rig page draws the stacks it unfolds.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct FrameFlow {
+    /// The page flows down.
+    pub(crate) vertical: bool,
+    /// The page draws its nodes compact (NG-75).
+    pub(crate) compact: bool,
+}
+
+impl FrameFlow {
+    /// A stack place (along, across) as a point on the page before the
+    /// frame's offset, and back: the axes swap when the flow runs down.
+    pub(crate) fn turn(self, p: Pos2) -> Pos2 {
+        if self.vertical { pos2(p.y, p.x) } else { p }
+    }
+
+    /// The frame's nodes are drawn compact.
+    fn compact_boxes(self) -> bool {
+        self.vertical || self.compact
+    }
+}
+
+/// The `[width, height]` stack node `n` is drawn at inside a frame: its
+/// tab's size, or a rig node's compact size for its ports (NG-75, NG-91).
+pub(super) fn inner_size(n: &StackNode, flow: FrameFlow) -> [f32; 2] {
+    if !flow.compact_boxes() {
+        return [BOX_W, box_height(n)];
+    }
+    let names = |list: &[StackPort]| list.iter().map(|p| p.name.clone()).collect();
+    let node = Node {
+        key: n.key.clone(),
+        label: n.label.clone(),
+        id: 0,
+        piece: false,
+        kind: None,
+        detail: None,
+        inputs: names(&n.inputs),
+        outputs: names(&n.outputs),
+        broken: false,
+        column: 1,
+    };
+    let [w, h] = compact_size(&node, flow.vertical);
+    [w.max(name_width(&n.label)), h]
+}
+
+/// About how wide one character of a node's title reads, the card's
+/// padding, icon and gap round it, and the widest a compact stack node
+/// grows for its name.
+const NAME_CHAR_W: f32 = 7.;
+const NAME_ROOM: f32 = 52.;
+const NAME_MAX_W: f32 = 200.;
+
+/// The width a compact stack node needs to show its whole title after
+/// its icon (the rig's compact size counts neither the icon nor, flowing
+/// down, the name; Sylvain's QA, 2026-12-21: "Ba…", "Ca…").
+fn name_width(label: &str) -> f32 {
+    (label.chars().count() as f32 * NAME_CHAR_W + NAME_ROOM).min(NAME_MAX_W)
+}
+
+/// The stack's boxes laid along the flow: places turned, sized and drawn
+/// compact when the page is.
+pub(super) fn shape_inner(model: &mut CanvasModel, g: &StackGraph, flow: FrameFlow) {
+    for b in &mut model.boxes {
+        let Some(n) = g.node(&b.id.0) else {
+            continue;
+        };
+        let at = flow.turn(pos2(b.rect[0], b.rect[1]));
+        let [w, h] = inner_size(n, flow);
+        b.rect = [at.x, at.y, w, h];
+        if flow.compact_boxes() {
+            b.display = Display::Compact;
+            b.header_h = h;
+        }
+    }
+}
+
+/// The frame's inside laid out along the flow (NG-212, NG-212f, at the
+/// safe zone `safe`): places as the stack keeps them, `[along, across]`,
+/// and the content's size on the page. Linked meshes aren't in the frame
+/// (they come in through its bank), so they aren't placed.
+pub(super) fn inside_plan(
+    g: &StackGraph,
+    flow: FrameFlow,
+    safe: f32,
+) -> (Vec<(String, [f32; 2])>, Vec2) {
+    let held: Vec<&StackNode> = g.nodes.iter().filter(|n| n.role != "item").collect();
+    let keys: Vec<String> = held.iter().map(|n| n.key.clone()).collect();
+    let sizes: Sizes = held
+        .iter()
+        .map(|n| (n.key.clone(), inner_size(n, flow)))
+        .collect();
+    let edges: Vec<(String, String)> = g
+        .wires
+        .iter()
+        .map(|w| (w.from.clone(), w.to.clone()))
+        .collect();
+    let shape = Shape {
+        vertical: flow.vertical,
+        compact: flow.compact,
+        safe: Some(safe),
+        buttons: false,
+    };
+    let places = flow_layout(&keys, &edges, &sizes, shape, &Metrics::default());
+    let mut size = Vec2::ZERO;
+    let mut out = Vec::with_capacity(places.len());
+    for (k, p) in places {
+        let p = [p[0].round(), p[1].round()];
+        let [w, h] = sizes.get(&k).copied().unwrap_or_default();
+        let corner = flow.turn(pos2(p[0], p[1]));
+        size = size.max(vec2(corner.x + w, corner.y + h));
+        out.push((k, p));
+    }
+    (out, size)
+}
+
+/// `operandi.meshStack.place item:<item> place:{...}`.
+pub(super) fn place_line(item: u64, places: &[(String, [f32; 2])]) -> String {
+    let list: Vec<String> = places
+        .iter()
+        .map(|(k, p)| format!("{k}@{}/{}", p[0], p[1]))
+        .collect();
+    format!(
+        "operandi.meshStack.place item:{item} place:{{{}}}",
+        list.join(",")
+    )
+}
+
+/// The size a frame takes round content of `content` with banks for
+/// `names` (upstream, downstream), on a page drawn as `flow` says.
+pub(super) fn frame_size(names: &[Vec<String>; 2], content: Vec2, flow: FrameFlow) -> Vec2 {
+    let (banks, busiest) = frame_banks_for(names, flow.vertical);
+    // From the node's corner: the title chip's room included.
+    frame_geometry(Pos2::ZERO, content, &banks, busiest, flow.vertical)
+        .0
+        .max
+        .to_vec2()
+}
+
+impl Operandi {
+    /// How the rig page shown draws its unfolded stacks.
+    pub(crate) fn frame_flow(&self) -> FrameFlow {
+        FrameFlow {
+            vertical: self.schematic_vertical(),
+            compact: self.schematic_compact(),
+        }
+    }
+
+    /// Before the rig page is arranged as `flow` says: each unfolded
+    /// stack's inside arranged along it, and the frames' sizes for
+    /// Arrange (` sizes:{item:3@w/h,...}`), so each goes as one block
+    /// (NG-212h, the mockup's Arrange).
+    pub(super) fn frames_for_arrange(&self, flow: FrameFlow) -> (Vec<String>, String) {
+        let safe = f32::from(self.ui_preferences.arrange_safe_zone);
+        let mut lines = Vec::new();
+        let mut sizes = Vec::new();
+        for f in &self.schematic.frames {
+            let (places, content) = inside_plan(&f.graph, flow, safe);
+            if !places.is_empty() {
+                lines.push(place_line(f.item, &places));
+            }
+            let size = frame_size(&f.names, content, flow);
+            sizes.push(format!(
+                "{}@{}/{}",
+                stack_level::item_key(f.item),
+                size.x.round(),
+                size.y.round()
+            ));
+        }
+        let arg = if sizes.is_empty() {
+            String::new()
+        } else {
+            format!(" sizes:{{{}}}", sizes.join(","))
+        };
+        (lines, arg)
+    }
+
+    /// The edited stack's inside arranged along the page's flow (Arrange
+    /// while a stack is being edited in place: its frame stays put).
+    pub(super) fn frame_arrange_line(&self) -> Option<String> {
+        let item = self.schematic.frame.item?;
+        let f: &Frame = self.schematic.frames.iter().find(|f| f.item == item)?;
+        let safe = f32::from(self.ui_preferences.arrange_safe_zone);
+        let (places, _) = inside_plan(&f.graph, self.frame_flow(), safe);
+        (!places.is_empty()).then(|| place_line(item, &places))
+    }
+}

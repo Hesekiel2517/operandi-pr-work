@@ -56,14 +56,28 @@ editor uses yet, which fails the build once it is no longer needed.
   edge for each `Port::declared` port with no wire, plus the hover fan (`Fan`,
   NG-78) of every port, or the ports that accept the wire being drawn:
   a fan port with a dot on the box gets a fan dot on top of it (the
-  painter labels it), the others are buttons under the box (`Dot::button`,
-  the "+" affordances). `CanvasInput::outside_wire` fans and hovers for a
+  painter labels it), the others are buttons (`Dot::button`, the "+"
+  affordances) placed by `button_spot` (NG-115): by the flow only, in
+  screen points (`PLUS_*`), the same for compact, expanded and frame
+  boxes. An expanded box with buttons fans them on hover. `CanvasInput::outside_wire` fans and hovers for a
   wire the level drags from outside the canvas (the rig's channel menu).
   `ScreenGeometry::with_fan` / `port_dot` / `end_dot` read them; a wire
   leaves straight out of its dot's edge (`curve_between`, NG-130).
-- `paint.rs`: drawing. `paint_fan.rs` draws the fan's pills, the
-  remove ✕ marks and the raised (expanded) box's shadow; `port_looks.rs` gives each port type a
-  colour and dot shape (placeholder colours, NG-110).
+- `paint.rs`: drawing; a box's `icon` (NG-90a, a texture its level
+  loads) goes before its title. `paint_fan.rs` draws the fan's black
+  name pills (screen-sized, spread apart when they'd overlap, NG-94),
+  the "+" buttons' pills, the remove ✕ marks and the raised (expanded)
+  box's shadow; `port_icons.rs` gives each port type its icon and
+  colour (NG-110, NG-111: Sylvain's sheet, drawn by the canvas; issue
+  #1804); `paint_chip.rs` draws a frame's title chip outside it.
+- `paint_card.rs` (NG-90b, Sylvain 2026-12-21): the node graph mockup's
+  card look, opt-in through `PaintStyle::card` (`CardLook`): node cards
+  with a shadow, the family stripe down the header's left end and a
+  left-aligned title cut before `BoxLook::end_room`; frames with a dashed
+  border and a title chip led by `BoxLook::lead`; the step badge
+  (`BoxLook::badge`); the dot grid. Only the rig Schematic and the Mesh
+  Stack level turn it on (`rigging/schematic_look.rs` has their colours);
+  the board and the Node Material graph keep the plain look.
 
 ## Gotchas
 

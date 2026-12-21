@@ -122,6 +122,7 @@ pub(crate) fn graph_model(g: &StoredGraph, selected: Option<usize>) -> CanvasMod
         stubs: vec![],
         links: vec![],
         carries: Default::default(),
+        fixed_sides: Default::default(),
     }
 }
 
@@ -148,6 +149,7 @@ fn graph_box(g: &StoredGraph, i: usize, n: &GraphNode, at: Pos2, selected: bool)
         ports: ports.collect(),
         hidden: false,
         title: n.name.clone(),
+        icon: None,
         header_h: HEADER_H,
         look: BoxLook {
             strip: None,
@@ -157,6 +159,7 @@ fn graph_box(g: &StoredGraph, i: usize, n: &GraphNode, at: Pos2, selected: bool)
             text: theme::text(),
             locked: false,
             pinned: false,
+            ..BoxLook::default()
         },
         selected,
         movable: false,

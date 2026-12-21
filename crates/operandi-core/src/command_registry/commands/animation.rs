@@ -577,15 +577,46 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
             jreq("workspace", "integer", "The workspace id (operandi.rig.workspaces)."),
             jopt("nodes", "string", "Node keys to arrange, comma-separated (item:<id>, piece:<id>)."),
-            jopt("vertical", "boolean", "Lay the nodes out top to bottom, for a Schematic whose flow runs down (NG-212); groups go as blocks either way (NG-212c)."),
-            jopt("compact", "boolean", "Space the nodes for their compact size, for a Schematic that draws them compact (NG-212a)."),
+            jopt("vertical", "boolean", "Lay the nodes out top to bottom, for a Schematic whose flow runs down (NG-212); groups go as blocks either way (NG-212c). Left out: the page's own flow."),
+            jopt("compact", "boolean", "Space the nodes for their compact size, for a Schematic that draws them compact (NG-212a). Left out: the page's own display."),
             jopt("safeZone", "number", "The smallest gap between two nodes, in page units (NG-212f; default 24)."),
+            jopt("sizes", "string", "Nodes drawn bigger than their node, key@width/height comma-separated (item:3@420/260): an unfolded Mesh Stack's frame, arranged as one block (NG-212h)."),
         ],
             crate::schematic_pages::run,
         )
         .undo()
         .operandi()
         .example("operandi.rig.schematicArrange workspace:40"),
+    script("operandi.rig.schematicDisplay", Items, "Sets how a Schematic workspace draws its nodes, compact or expanded, saved with the page (NG-75, NG-157).")
+        .on_editor(
+            "Set the page's node display, one undo step. When the new node sizes bring two nodes closer than the safe zone, or make them overlap, the whole page is arranged again in the same step; otherwise every node keeps its place.",
+            &[
+            jreq("workspace", "integer", "The workspace id (operandi.rig.workspaces)."),
+            jreq("display", "string", "compact or expanded."),
+            jopt("vertical", "boolean", "The flow, for a page that has none saved yet (the rig's default flow)."),
+            jopt("safeZone", "number", "The smallest gap between two nodes, in page units (NG-212f; default 24)."),
+            jopt("sizes", "string", "Nodes drawn bigger than their node, key@width/height comma-separated (item:3@420/260): an unfolded Mesh Stack's frame, arranged as one block (NG-212h)."),
+        ],
+            crate::rigging::schematic_flow::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.rig.schematicDisplay workspace:40 display:expanded"),
+    script("operandi.rig.schematicFlow", Items, "Sets a Schematic workspace's own flow, left to right or top to bottom, and arranges the whole page along it (NG-44, NG-156).")
+        .on_editor(
+            "Set the page's flow and arrange every node on it along the new flow (open groups inside first, then the page), one undo step: undo gives back the old flow and every node's old place. Picking the flow the page has does nothing.",
+            &[
+            jreq("workspace", "integer", "The workspace id (operandi.rig.workspaces)."),
+            jreq("flow", "string", "horizontal or vertical."),
+            jopt("compact", "boolean", "The display, for a page that has none saved yet: arrange for compact nodes."),
+            jopt("safeZone", "number", "The smallest gap between two nodes, in page units (NG-212f; default 24)."),
+            jopt("sizes", "string", "Nodes drawn bigger than their node, key@width/height comma-separated (item:3@420/260): an unfolded Mesh Stack's frame, arranged as one block (NG-212h)."),
+        ],
+            crate::rigging::schematic_flow::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.rig.schematicFlow workspace:40 flow:vertical"),
     script("operandi.rig.schematicChannels", Items, "Maps channels on their items' Schematic nodes, putting items not on the workspace yet at the drop (#54, NG-177: channels dragged from Properties).")
         .on_editor(
             "Map channels on their items' nodes, one undo step: each channel's item comes onto the page (at at:, else arranged below) and the channel is mapped as an output (as:input for an input), the same on every page. Channels already shown there are left as they are.",
@@ -740,6 +771,19 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.graph.pin workspace:40 nodes:item:3 on:true"),
+    script("operandi.graph.unfold", Items, "Unfolds or folds a mesh node's Mesh Stack on a Schematic workspace: unfolded, the stack shows in a frame under the node and edits there as in its own tab (node graph, NG-465).")
+        .on_editor(
+            "Unfold or fold the mesh nodes' stacks, one undo step: a layout flag on the page, never a change to the stack. Toggle unfolds them all unless every one is unfolded.",
+            &[
+            jreq("workspace", "integer", "The workspace id (operandi.rig.workspaces)."),
+            jreq("nodes", "string", "Mesh node keys, comma-separated (item:<id>); each needs a Mesh Stack to unfold."),
+            jopt("on", "string", "true, false or toggle (the default)."),
+        ],
+            crate::rigging::schematic_unfold::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.unfold workspace:40 nodes:item:3 on:true"),
     script("operandi.graph.wireElbows", Items, "Sets the elbows a wire passes through on a Schematic workspace, so it can be routed around nodes (node graph, NG-135c, NG-184b).")
         .on_editor(
             "Set the wire's elbows on the workspace, one undo step: layout only, never a change to the rig. No points clears them.",
@@ -1183,6 +1227,8 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
             jopt("name", "string", "The name (default Workspace)."),
             jopt("place", "string", "key@x/y pairs, comma-separated."),
+            jopt("flow", "string", "The page's own flow, horizontal or vertical (NG-44: the app gives the rig's default flow)."),
+            jopt("display", "string", "How the page draws its nodes, compact or expanded (NG-75)."),
         ],
             crate::schematic_pages::run,
         )

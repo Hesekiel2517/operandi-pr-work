@@ -397,6 +397,21 @@ impl Operandi {
         }
     }
 
+    /// Storm draws the scene's environment as its sky. It shows only when
+    /// the view's Background is Environment (Lux sets it, Quick doesn't);
+    /// otherwise the view's own background shows behind Storm's surfaces,
+    /// as in every other style (Jason 2026-12-21).
+    fn storm_shows_own_sky(&self, view: u32) -> bool {
+        let display = if view == self.active_view {
+            Some(&self.display)
+        } else {
+            self.displays.get(&view)
+        };
+        display.is_some_and(|d| {
+            d.settings.drawing.background == crate::view_display::Background::Environment
+        })
+    }
+
     /// Once per frame for the view being drawn: send its camera and any
     /// scene change, take in a new picture, and return the one to show.
     /// `r` is the view's rect in points, `pixels` its size in pixels.
@@ -479,6 +494,7 @@ impl Operandi {
         if ctx.data_mut(|d| d.remove_temp::<bool>(restart_id(view))) == Some(true) {
             self.restart_storm(view);
         }
+        let own_sky = self.storm_shows_own_sky(view);
         let v = self.storm_views.views.get_mut(&view)?;
         if v.session.is_none() && v.stopped.is_none() {
             v.start();
@@ -546,6 +562,7 @@ impl Operandi {
                 depth: Some(Arc::new(frame.depth)),
                 perspective: v.perspective,
                 near_or_range: v.near_or_range,
+                own_sky,
             });
         }
         // Pictures come in on their own: keep looking while the helper

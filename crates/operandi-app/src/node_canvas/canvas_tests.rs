@@ -430,6 +430,7 @@ fn labelled_box() -> CanvasModel {
                 text,
                 locked: false,
                 pinned: false,
+                ..BoxLook::default()
             },
             ..CanvasBox::default()
         }],

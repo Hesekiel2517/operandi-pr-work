@@ -19,6 +19,7 @@ pub mod kit_request;
 mod live_tool;
 mod parameters;
 mod point_copy_drag;
+pub mod preset_history;
 mod preview;
 mod preview_deform;
 mod preview_edges;
@@ -67,6 +68,8 @@ pub struct Checkpoint {
     /// A tool falloff edit's runtime settings, when this step changed them.
     #[doc(hidden)]
     pub falloff: Option<falloff_history::FalloffChange>,
+    /// The user tool presets' change, when this step made one (NG-299).
+    pub tool_presets: Option<preset_history::PresetChange>,
     pub identity_before: Option<crate::IdentityScene>,
     pub identity_after: Option<crate::IdentityScene>,
     pub label: String,

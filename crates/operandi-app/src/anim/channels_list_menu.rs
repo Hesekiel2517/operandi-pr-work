@@ -306,7 +306,10 @@ impl Operandi {
             }
             _ => {
                 self.schematic.after_save.push(line);
-                self.schematic_run(vec!["operandi.rig.workspaceAdd name:Workspace".into()]);
+                let looks = self.new_page_looks();
+                self.schematic_run(vec![format!(
+                    "operandi.rig.workspaceAdd name:Workspace{looks}"
+                )]);
             }
         }
     }

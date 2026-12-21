@@ -17,6 +17,7 @@ use super::schematic_canvas::RigModel;
 use crate::node_canvas::model::{
     Banks, BoxId, BoxLook, CanvasBox, Display, Port, PortDrag, PortRef, Side, Wire,
 };
+use crate::node_canvas::paint_chip::{ChipPart, chip_part_rect};
 use crate::*;
 use operandi_core::rigging::graph_groups::{self, GraphGroup};
 use operandi_core::schematic_pages::{PageId, PageView};
@@ -33,8 +34,6 @@ const CLOSED_STEP: f32 = 14.;
 const CLOSED_MIN: [f32; 2] = [90., 28.];
 /// The ▾ / ▸ mark's text size, in page units (NG-127a).
 const MARK_SIZE: f32 = 14.;
-/// How strongly a frame's fill shows, over the canvas.
-const FRAME_FILL: f32 = 0.35;
 
 /// One port's name on a box: `in:<node>|<channel>` or `out:<…>`.
 fn port_name(input: bool, source: &str) -> String {
@@ -159,8 +158,8 @@ fn banks(p: &graph_groups::Ports, vertical: bool) -> Banks {
     }
 }
 
-/// An open group's frame round its members' `content`: the title band
-/// and a bank on each side, long enough for the busier bank's ports.
+/// An open group's frame round its members' `content`: a bank on each
+/// side (its title chip sits outside, in the room Arrange keeps for it), long enough for the busier bank's ports.
 fn frame_rect(content: Rect, banks: &Banks, p: &graph_groups::Ports, vertical: bool) -> Rect {
     let [din, dout] = banks.depth;
     // A bank with ports keeps the members a wire's bend away from it.
@@ -168,16 +167,16 @@ fn frame_rect(content: Rect, banks: &Banks, p: &graph_groups::Ports, vertical: b
     let need = p.inputs.len().max(p.outputs.len()) as f32 * banks.step;
     if vertical {
         let r = Rect::from_min_max(
-            content.min - vec2(MARGIN, HEADER_H + din + rin),
+            content.min - vec2(MARGIN, din + rin),
             content.max + vec2(MARGIN, dout + rout),
         );
         r.expand2(vec2(((need - r.width()) / 2.).max(0.), 0.))
     } else {
         let mut r = Rect::from_min_max(
-            content.min - vec2(din + rin, HEADER_H + MARGIN),
+            content.min - vec2(din + rin, MARGIN),
             content.max + vec2(dout + rout, MARGIN),
         );
-        r.max.y = r.max.y.max(r.min.y + HEADER_H + need + 2. * MARGIN);
+        r.max.y = r.max.y.max(r.min.y + need + 2. * MARGIN);
         r
     }
 }
@@ -256,7 +255,6 @@ fn group_box(
         s.declared = false;
         list.push(s);
     }
-    let fill = visuals.widgets.noninteractive.bg_fill;
     CanvasBox {
         display: if closed {
             Display::Compact
@@ -269,19 +267,24 @@ fn group_box(
         ports: list,
         hidden: false,
         title: g.name.clone(),
-        header_h: if closed { rect.height() } else { HEADER_H },
-        look: BoxLook {
-            strip: None,
-            fill: if closed {
-                fill
-            } else {
-                fill.gamma_multiply(FRAME_FILL)
-            },
-            header: (!closed).then(|| visuals.widgets.inactive.bg_fill.gamma_multiply(FRAME_FILL)),
-            outline: visuals.widgets.noninteractive.bg_stroke.color,
-            text: colour,
-            locked: false,
-            pinned: false,
+        icon: None,
+        header_h: if closed { rect.height() } else { 0. },
+        // The card look (Sylvain, 2026-12-21): a closed group is a node
+        // card whose title stops before its ▸ and go-in marks (two header
+        // squares, `mark_rect`, `go_in_rect`); an open one a dashed frame
+        // with its ▾, title and go-in mark in a chip outside it.
+        look: if closed {
+            BoxLook {
+                end_room: 2. * HEADER_H.min(rect.height()),
+                ..super::schematic_look::node_look(colour, None)
+            }
+        } else {
+            BoxLook {
+                lead: Some('▾'),
+                chip_open: true,
+                chip_left: s.vertical,
+                ..super::schematic_look::frame_look(colour)
+            }
         },
         selected,
         movable: true,
@@ -434,6 +437,8 @@ pub(super) fn add_groups(
 /// fill or outline of its own, and it can't be picked or moved.
 fn bars(b: &mut CanvasBox) {
     b.title.clear();
+    b.look.lead = None;
+    b.look.chip_open = false;
     b.header_h = 0.;
     b.look.fill = Color32::TRANSPARENT;
     b.look.header = None;
@@ -613,17 +618,25 @@ impl Operandi {
     }
 }
 
-/// NG-127a's mark on a group's box (screen rect `r`): the square at the
-/// right end of an open frame's title band, or of a closed group's node.
-fn mark_rect(r: Rect, zoom: f32) -> Rect {
+/// NG-127a's mark on group box `b` (screen rect `r`): the ▾ in an open
+/// frame's title chip, or the square at the right end of a closed
+/// group's node.
+fn mark_rect(b: &CanvasBox, r: Rect, zoom: f32) -> Rect {
+    if b.display == Display::Frame {
+        return chip_part_rect(b, r, zoom, ChipPart::Lead).unwrap_or(Rect::NOTHING);
+    }
     let side = (HEADER_H * zoom).min(r.height());
     Rect::from_min_size(pos2(r.right() - side, r.top()), vec2(side, side))
 }
 
-/// NG-81's go-in mark on a group's box (screen rect `r`): left of its
-/// ▾ / ▸ mark, a little smaller.
-fn go_in_rect(r: Rect, zoom: f32) -> Rect {
-    let m = mark_rect(r, zoom);
+/// NG-81's go-in mark on group box `b` (screen rect `r`): the last part
+/// of an open frame's title chip, or left of a closed group's ▸, a
+/// little smaller.
+fn go_in_rect(b: &CanvasBox, r: Rect, zoom: f32) -> Rect {
+    if b.display == Display::Frame {
+        return chip_part_rect(b, r, zoom, ChipPart::Open).unwrap_or(Rect::NOTHING);
+    }
+    let m = mark_rect(b, r, zoom);
     Rect::from_center_size(m.center() - vec2(m.width(), 0.), m.size() * 0.6)
 }
 
@@ -634,19 +647,22 @@ pub(super) fn paint_mark(f: &crate::node_canvas::canvas::BoxFrame) {
     if graph_groups::parse_key(&f.canvas_box.id.0).is_none() || !f.canvas_box.movable {
         return;
     }
+    // An open group's marks are in its title chip, drawn by the canvas.
+    if f.canvas_box.display == Display::Frame {
+        return;
+    }
     let zoom = f.transform.zoom;
-    let open = f.canvas_box.display == Display::Frame;
-    let m = mark_rect(f.rect, zoom);
+    let m = mark_rect(f.canvas_box, f.rect, zoom);
     f.painter.text(
         m.center(),
         egui::Align2::CENTER_CENTER,
-        if open { "▾" } else { "▸" },
+        "▸",
         egui::FontId::proportional(MARK_SIZE * zoom),
         f.canvas_box.look.text,
     );
     crate::node_canvas::paint::paint_go_in(
         f.painter,
-        go_in_rect(f.rect, zoom),
+        go_in_rect(f.canvas_box, f.rect, zoom),
         f.canvas_box.look.text,
     );
 }
@@ -664,7 +680,7 @@ pub(super) fn on_go_in(
         .boxes
         .iter()
         .find(|b| &b.id == node && b.movable)?;
-    go_in_rect(t.rect_to_screen(b.page_rect()), t.zoom)
+    go_in_rect(b, t.rect_to_screen(b.page_rect()), t.zoom)
         .expand(2.)
         .contains(at)
         .then_some(id)
@@ -683,5 +699,5 @@ pub(super) fn on_mark(
     let Some(b) = built.model.boxes.iter().find(|b| &b.id == node) else {
         return false;
     };
-    mark_rect(t.rect_to_screen(b.page_rect()), t.zoom).contains(at)
+    mark_rect(b, t.rect_to_screen(b.page_rect()), t.zoom).contains(at)
 }

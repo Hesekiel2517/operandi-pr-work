@@ -1,5 +1,8 @@
 # Specification questions and deferred combinations
 
+- **Node graph 4.9 (#1764), NG-465.** A mesh node whose stack has a step gets a ▸ beside its go-in mark; ▸ runs `operandi.graph.unfold` (one undo step, saved as `Placement::unfolded`, native version 160, 158 on its branch) and the stack shows in a frame hanging under the node, not in its place: the node keeps its rig wires, and the frame follows it when it moves. ▾ on the node or on the frame's title band folds it. Frames show on saved rig pages only. Arrange and Fit don't know about frames yet, so a frame can sit over other nodes. One stack is edited at a time per panel (a second stack state, kept apart from the panel's own stack level): clicking in a frame makes it that stack, clicking outside the frames lets it go. The rig's box select and Cut leave the frames alone; boxes in a frame move one at a time. A wire between a frame and the rig, or between two frames, is refused. A mesh a stack reads is wired from its rig node (when that node is on the page) into its box in the frame, display only; it doesn't start from the other stack's frame. *Provisional.*
+- **Node graph 4.8 (#1763), NG-452, NG-452a, NG-466.** One toolbar above the tabs on every domain. Sides and Dots don't exist in the app yet, so they aren't on it. Flow and Nodes stay one user preference for the rig (the spec has them per graph). On a Mesh Stack level, Arrange forgets the places of the selected nodes (all when none is selected) so they go back to the automatic layout; a loose selection or falloff node keeps its place, since forgetting it would take it off the level; Pin, Flow, Nodes, Lasso/Cut and Show are greyed there, with the reason. Material graphs get Undo/Redo, New Window and Follow selection; the rest is greyed. The domain's own buttons (rig: Add ▾, Add Selected, Add Rig, Delete) fold last, after Flow. The rig's page list and New Workspace… are gone from the bar: the tabs and their + cover them. Text labels stand in for icons until the icon studio has them. *Provisional.*
+- **Node graph 4.7 (#1762), NG-450, NG-451, NG-453.** Tabs are session state per Schematic panel, nothing saved. Only a pick on an Items list row moves the unpinned stack tab; the list has no "click empty space to pick nothing", so that case isn't reachable from the list yet, and a pick in the 3D view changes no tab. A rig or material tab added by navigating (the trail, a script) opens pinned; a stack shown by navigating goes in the unpinned stack tab. Follow selection now shows only on material panels, which keep following the Shader Tree as before (5A). The pin and close drawings are placeholders until the icon studio has those icons. The strip doesn't scroll yet when its tabs are wider than the panel. *Provisional.*
 - **Node graph 4.6, NG-170..173, NG-280, NG-456..463.** The Mesh Stack graph, reworked on the rules settled with Sylvain (2026-12-19; spec pages 03-05). Calls made: the Add menu is the Mesh Stack's own Add Mesh Operation browser (search first), without Q17's Recent group; MeshBlend and the retired stack-wide Falloff step aren't offered. Unplugged steps are kept at the end of the op list, so the chain's places are the list indices (`MeshOp::unplugged`, not evaluated through `MeshOp::live`); the Mesh Stack list shows them below Base Mesh as "Unplugged · name" rows rather than under a group row. A step's place shows as "2 · " in its title, not a corner badge. Places are saved per stack (`MeshStack::layout`, native version 157); a node without one is laid out from the chain. Pulling a step's chain wire off unplugs it (let go on empty space); letting it go on another node's output to plug it in there (NG-462's second half) isn't done: the canvas keeps a lifted wire's output end fixed, so it's wired from the output instead. A wire forward along the chain skips the steps in between, which come off it where they are (Sylvain, 2026-12-19: A→B→C→D, wired B→D, leaves C unplugged); a wire back down the chain moves the source step right below the target. Selections and falloffs aren't in the Add menu yet (a placed one stays on the level through its place). Right-drag pan waits on Q14a. Escape doesn't cancel a drag (no canvas turns it on). *Provisional.*
 - **Advanced viewport §§1–2, light sampling and variants.** With an HDR image and one area light, change Environment Sampling and Area Light Samples. What do they change, and what sample counts are offered? Operandi keeps its existing environment sampling and provisionally allows 1–64 samples per area or cylinder light. Confirm dome, physical sun, mesh and photometric behaviour with one light at a time. Mesh and photometric lights provisionally keep a punctual approximation.
 - **Advanced viewport §3, per-light shadows and softness.** With two visible light items, change each light’s Shadow Type independently, then increase the point radius or area dimensions. Which viewport shadows change? Operandi provisionally uses Shadow Type to enable the map and filters its edges. Area and cylinder shadows use the emitter centre. Light size affects lighting, with penumbra behaviour still open.
@@ -12434,6 +12437,82 @@ Readings taken where the measured spec leaves room; each needs an answer from th
   Ctrl+G on an image, drops onto the list) are not built; the list
   takes no drops yet.
 
+## Node graph flow and Arrange (NG-44, NG-156, NG-157, NG-212f/g; 2026-12-20, branch ng-flow-arrange)
+
+- **NGF-Q1 (provisional):** "each nodegraph has its own flow" is built per
+  rig page (`Workspace::flow`), since pages are where layouts live. A page
+  saved before has no flow and shows the rig's default until Flow is
+  clicked; an unsaved page (Workspace, Unplaced) is saved first, in the
+  same undo step.
+- **NGF-Q2 (provisional):** Mesh Stack graphs are drawn left to right only,
+  so their Flow stays greyed and Preferences › Node Graph has no Mesh Stack
+  default yet; `graph.orientation scope:mesh` says so.
+- **NGF-Q3 (provisional):** the Nodes switch is per page too (NG-452), so a
+  new page needs a starting display: Preferences › Node Graph › Default
+  Nodes (not in the spec; the old preference, compact by default).
+- **NGF-Q4 (provisional):** unwired nodes sit two *across gaps* after the
+  rest (safe zone plus the + buttons' room, as the mockup's `rigGapX`), not
+  two bare safe zones, so the + buttons of the last row never reach them.
+- **NGF-Q5 (open):** a nodegraph port's instances and notes keep their
+  places when the flow switches (only nodes are arranged).
+
+
+## Node graph card look (NG-90b; Sylvain, 2026-12-21, branch ng-mock-look)
+
+- **NGL-Q1 (open, for Jason):** the rig Schematic, the Mesh Stack level and
+  their frames now draw in the node graph mockup's look (page 03, NG-90b):
+  grey cards with a left family stripe and a shadow, dashed frames with a
+  title chip, a dot grid, fixed mockup colours instead of the theme's. This
+  departs from the UI Bible's current node look (and from the theme tokens
+  NG-92 asks for), so it needs Jason's OK. The material board and the Node
+  Material graph keep the old look (`PaintStyle::card` off).
+- **NGL-Q2 (open, for Jason):** the step stripe, the step order badge and the
+  ▸ / ▾ unfold marks are the mockup's orange `#f2a33a`, which departs from
+  NG-101 / UIC-01 (orange means selection only). The selection itself keeps
+  the app's accent.
+- **NGL-Q3 (provisional):** the rig's header stays 22 units (core
+  `Metrics::head_h`), not the mockup's 24, so Arrange and the saved layouts
+  don't move; the Mesh Stack level already uses 24.
+- **NGL-Q4 (provisional):** a folded mesh node with a stack is widened on the
+  page (left-to-right flow only) to hold its icon, name and ▸ mark; Arrange
+  still spaces nodes by their usual width, so a very long name can bring it
+  close to its neighbour.
+- **NGL-Q5 (provisional):** the frame being edited in place takes a faint
+  accent tint; its fainter accent border shows only while its item isn't
+  selected (selecting a step selects the item, so it usually is). It no
+  longer counts as selected just for being edited: dragging it moves the
+  selection with it only when its item is selected.
+- **NGL-Q6 (open, for Jason):** port types show as icons on a dark disc or
+  rounded square (page 03, NG-110; Sylvain's sheet, 2026-12-21), every
+  value type in one orange and meshes and selections in blue, instead of
+  NG-110's coloured shapes from theme tokens; unwired ports show their
+  icon faded (NG-111); a node carrying a stack has a double blue contour
+  (NG-90b). A UI Bible departure, like NGL-Q1. The icons must come from
+  the icon studio before they ship; the mockup draws them by hand.
+- **NGL-Q7 (provisional):** with the icons, a connected input's "taken"
+  look and the half-filled look of an input driven part by part (NG-111,
+  NG-29a) have no icon form yet; both show at full strength like any
+  connected port until Sylvain draws them.
+- **NGL-Q8 (open, for Jason):** the Schematic toolbar (NG-452, Sylvain's
+  layout of 2026-12-21) uses icon buttons and joined icon segments for
+  Flow, Arrange, Mode, Select, Cut, Pin, Fit and Show. No studio icon
+  exists for them, so the canvas draws flat placeholder glyphs
+  (`nodes/schematic_bar_widgets.rs`). Keep them (an exception like
+  UIC-197's tool set glyphs) or render studio icons? The toolbar also
+  uses joined segments in a panel, which UIC-113 keeps for dialogs and
+  tool properties.
+- **NGL-Q9 (provisional):** Undo and Redo left the Schematic toolbar
+  (Sylvain, 2026-12-21); they stay in the Edit menu and on ⌘Z / ⇧⌘Z.
+- **NGL-Q10 (provisional, plan 5.2):** exposed values (NG-292) are saved
+  with the preset and shown on its graph and form, but starting the
+  preset still shows the tool's usual panel: no panel yet shows only the
+  exposed values. That changes Tool Properties, outside the Schematic,
+  so it waits for a decision.
+- **NGL-Q11 (provisional, plan 5.2):** a preset's graph always runs
+  right; the toolbar's Flow buttons are greyed there (NG-296 says the
+  page's flow). A factory preset's nodes don't move, so NG-296's "kept
+  per user" layout for them has nothing to keep yet.
+
 ## Selection switches left of Vertices (SMB, 2026-12-20)
 
 - **SMB-08 (open, provisional):** whether the switches survive a restart
@@ -12467,3 +12546,15 @@ Readings taken where the measured spec leaves room; each needs an answer from th
   don't show "(mixed)". Material and Shader sections follow MLE-Q4: a
   Material section shows only while the last selected layer is a
   Material, and then other types get only the shared block.
+
+## Snapping Show Grid (SN2-24, GitHub #1856, 2026-12-20)
+
+- **SNG-Q1 (provisional):** when the fixed grid overlay draws. SN2-24 says
+  Show Grid draws the fixed grid but not whether it needs Use Fixed Grid
+  or snapping to be on. Operandi draws it only while Use Fixed Grid and
+  Show Grid are ticked and Grid snapping is active, so it never shows a
+  grid that isn't the one being snapped to. Its row is greyed out, like
+  Grid Size, until Use Fixed Grid is on.
+- **SNG-Q2 (provisional):** extent. "Centred in the view": Operandi draws
+  24 squares each way around where the view's middle meets the plane, and
+  nothing when a square would be under 4 points on screen.

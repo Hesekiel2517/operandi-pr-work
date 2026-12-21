@@ -404,7 +404,7 @@ pub(crate) static GROUPS: &[Group] = &[
     ),
     group!(
         "ui",
-        [Ui],
+        [Ui, NodeGraph],
         ui_preferences,
         ui_preferences::UiPreferences,
         // The UI page takes effect at once (popup transparency, icon size,

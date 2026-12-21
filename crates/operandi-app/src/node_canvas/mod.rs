@@ -6,6 +6,8 @@
 pub(crate) mod canvas;
 #[cfg(test)]
 pub(crate) mod canvas_tests;
+#[cfg(test)]
+pub(crate) mod card_look_tests;
 pub(crate) mod dots;
 #[cfg(test)]
 pub(crate) mod dots_tests;
@@ -27,13 +29,17 @@ pub(crate) mod model;
 pub(crate) mod nav;
 #[cfg(test)]
 pub(crate) mod nav_tests;
+#[cfg(test)]
+pub(crate) mod node_look_tests;
 pub(crate) mod paint;
 pub(crate) mod paint_banks;
+pub(crate) mod paint_card;
+pub(crate) mod paint_chip;
 pub(crate) mod paint_fan;
 pub(crate) mod paint_note;
 #[cfg(test)]
 pub(crate) mod paint_tests;
-pub(crate) mod port_looks;
+pub(crate) mod port_icons;
 #[cfg(test)]
 pub(crate) mod rig_options_tests;
 #[cfg(test)]

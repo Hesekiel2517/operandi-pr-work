@@ -258,6 +258,17 @@ fn check_with_app(line: &str, mut a: Operandi) -> std::result::Result<bool, Fail
         ));
     }
     if after == before {
+        // A step that changed the user's tool presets (kept outside the
+        // scene, NG-299) is a real step with nothing in the scene to undo.
+        let outside = added == 1
+            && a.editor
+                .history
+                .undo
+                .last()
+                .is_some_and(|c| c.tool_presets.is_some());
+        if outside {
+            return Ok(false);
+        }
         // Nothing to undo; that's fine when the setup gives it nothing to
         // work on, and the step count must say so too.
         return match added {

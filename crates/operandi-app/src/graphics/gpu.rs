@@ -3473,6 +3473,7 @@ impl ViewportGpu {
         if let Some(sky) = &sky {
             self.raster.sky.draw(pass, sky);
         }
+        let storm_depth = picture.as_ref().is_some_and(|frame| frame.writes_depth);
         if let Some(frame) = picture.as_ref().filter(|frame| frame.writes_depth) {
             self.raster.storm.draw(pass, frame);
         }
@@ -3489,6 +3490,14 @@ impl ViewportGpu {
             // Backdrop Overlay (BD-72): they draw in the wire pass, over
             // the meshes; the grid draws after the solids as with none.
             Some(backdrops) if backdrops.overlay => {}
+            // Storm drew its meshes with their depth and Operandi draws no
+            // fill of its own over them (storm_raster_look): the grid is
+            // depth-tested and the backdrops show only over Storm's empty
+            // background, so its meshes still cover both (BD-10).
+            Some(backdrops) if storm_depth => {
+                self.raster.grid.draw_with(pass, grids, true);
+                self.raster.backdrops.draw_behind(pass, backdrops);
+            }
             // Backdrops cover the grid; every mesh covers them (BD-10).
             Some(backdrops) => {
                 self.raster.grid.draw(pass, grids);

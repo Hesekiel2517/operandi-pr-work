@@ -40,22 +40,64 @@ const COMPACT_PAD: f32 = 14.;
 /// grabbed (Sylvain, 2026-12-15).
 const COMPACT_PORT_STEP: f32 = 14.;
 
+/// Room for the port name pills a hovered compact node shows (NG-94,
+/// NG-91; Sylvain, 2026-12-20; the mockup's `pillW` and `edgeFor`): a pill
+/// is about `PILL_CHAR_W` per character of its name plus `PILL_PAD_W`
+/// wide; neighbouring ports on a side edge sit a pill's height plus 2
+/// apart, on a top or bottom edge the widest pill plus `PILL_SPACE`, so
+/// their pills never overlap at zoom 1.
+const PILL_CHAR_W: f32 = 6.6;
+const PILL_PAD_W: f32 = 14.;
+const PILL_STEP: f32 = 20.;
+const PILL_SPACE: f32 = 6.;
+/// Ports side by side on a top or bottom edge (the flow running down) sit
+/// half as far apart as their widest pill needs (Sylvain, 2026-12-21);
+/// the hover pills spread apart when they'd overlap (NG-94).
+const ACROSS_SPACING: f32 = 0.5;
+
+/// About how wide a port's name pill is, in page units at zoom 1.
+pub fn pill_width(name: &str) -> f32 {
+    name.chars().count() as f32 * PILL_CHAR_W + PILL_PAD_W
+}
+
+/// The length an edge needs for ports `names` spaced evenly along it
+/// (at (i+1)/(n+1)) so their pills don't touch: `across` for a top or
+/// bottom edge (pills side by side), else a side edge (pills stacked). A
+/// single port on a side edge needs no more than the node already has.
+fn pill_edge(names: &[String], across: bool) -> f32 {
+    let Some(widest) = names.iter().map(|n| pill_width(n)).reduce(f32::max) else {
+        return 0.;
+    };
+    let step = if across {
+        (widest + PILL_SPACE) * ACROSS_SPACING
+    } else {
+        PILL_STEP
+    };
+    if names.len() > 1 || across {
+        step * (names.len() + 1) as f32
+    } else {
+        0.
+    }
+}
+
 /// A compact node's `[width, height]` (NG-75, NG-91). Its ports sit one
 /// step apart on the edges across the flow, and that side's length
-/// depends only on how many ports its busier edge shows, never below the
-/// design minimum (Sylvain, 2026-12-17): left to right, as wide as its
-/// name and as tall as its ports need; when the flow runs down
-/// (`vertical`), every node is the same height and as wide as its ports
-/// need (a longer name is cut with "…").
+/// depends only on how many ports its busier edge shows and the room
+/// their name pills need (NG-94), never below the design minimum
+/// (Sylvain, 2026-12-17): left to right, as wide as its name and as tall
+/// as its ports need; when the flow runs down (`vertical`), every node is
+/// the same height and as wide as its ports need (a longer name is cut
+/// with "…").
 pub fn compact_size(n: &Node, vertical: bool) -> [f32; 2] {
     let name = (n.label.chars().count() as f32 * TITLE_CHAR_W + 2. * COMPACT_PAD)
         .clamp(COMPACT_MIN_W, COMPACT_MAX_W);
     let ports = n.inputs.len().max(n.outputs.len()) as f32;
     let span = (ports + 1.) * COMPACT_PORT_STEP;
+    let pills = pill_edge(&n.inputs, vertical).max(pill_edge(&n.outputs, vertical));
     if vertical {
-        [span.max(COMPACT_MIN_W), COMPACT_H]
+        [span.max(COMPACT_MIN_W).max(pills), COMPACT_H]
     } else {
-        [name, span.max(COMPACT_H)]
+        [name, span.max(COMPACT_H).max(pills)]
     }
 }
 
@@ -85,7 +127,9 @@ impl Default for Metrics {
             node_w: 170.,
             head_h: 22.,
             detail_h: 14.,
-            row_h: 18.,
+            // An expanded node's port rows, 15% roomier than the first
+            // 18 (Sylvain, 2026-12-21; NG-75).
+            row_h: 20.75,
             gap_x: 110.,
             gap_y: 14.,
             group_gap: 40.,
@@ -221,11 +265,35 @@ pub fn layout_sized(s: &Schematic, m: &Metrics, sizes: &BTreeMap<String, [f32; 2
     }
     let mut out = Layout::default();
     let mut top = 0f32;
+    let mut lone = Vec::new();
     for group in groups(s.nodes.len(), &edges) {
+        if group.len() == 1 {
+            lone.extend(group);
+            continue;
+        }
         let bottom = layout_group(s, (m, sizes), &edges, &group, top, &mut out);
         top = bottom + m.group_gap;
     }
+    // NG-212g (Sylvain, 2026-12-20): nodes with no wire at all go after
+    // the rest, in one row along the flow, two gaps across past it.
+    let row = if out.positions.is_empty() {
+        0.
+    } else {
+        top - m.group_gap + 2. * m.gap_y
+    };
+    let mut along = 0.;
+    for i in lone {
+        let key = &s.nodes[i].key;
+        out.positions.insert(key.clone(), [along, row]);
+        along += node_width(s, (m, sizes), i) + m.gap_x;
+    }
     out
+}
+
+/// Node `i`'s size along the flow: its own size when it has one (a
+/// group's block, a compact node), else the expanded width.
+fn node_width(s: &Schematic, (m, sizes): (&Metrics, &BTreeMap<String, [f32; 2]>), i: usize) -> f32 {
+    sizes.get(&s.nodes[i].key).map_or(m.node_w, |size| size[0])
 }
 
 /// The connected groups, each in node order, ordered by their first node.
@@ -301,8 +369,17 @@ fn layout_group(
         bottom = bottom.max(ty + height(k));
         match *slot {
             Slot::Node(i) => {
-                out.positions
-                    .insert(s.nodes[i].key.clone(), [x(lanes.slot_column[k]), ty]);
+                // NG-212g: a node shorter than its column sits at its far
+                // end when it feeds the next column, so its wire stays
+                // short; at the near end when it only reads.
+                let c = lanes.slot_column[k];
+                let feeds = edges.iter().any(|e| e.from == i);
+                let at = if feeds {
+                    x(c) + widths[c] - node_width(s, (m, sizes), i)
+                } else {
+                    x(c)
+                };
+                out.positions.insert(s.nodes[i].key.clone(), [at, ty]);
             }
             Slot::Bend { edge, step } => {
                 let row = ty + half_row;
@@ -407,20 +484,20 @@ fn lanes(group: &[usize], edges: &[Edge], column: &BTreeMap<usize, usize>, half_
 }
 
 /// Each column's width (its widest node: a group's block is wider,
-/// NG-212c) and where it starts along the flow.
+/// NG-212c; a compact node narrower) and where it starts along the flow.
 fn column_starts(
     s: &Schematic,
     (m, sizes): (&Metrics, &BTreeMap<String, [f32; 2]>),
     lanes: &Lanes,
     columns_n: usize,
 ) -> (Vec<f32>, Vec<f32>) {
-    let mut widths = vec![m.node_w; columns_n];
+    // Each column as wide as its widest node (NG-212a: real sizes), so
+    // compact nodes pack as tight as they are drawn.
+    let mut widths = vec![0f32; columns_n];
     for (k, slot) in lanes.slots.iter().enumerate() {
-        if let Slot::Node(i) = *slot
-            && let Some(size) = sizes.get(&s.nodes[i].key)
-        {
+        if let Slot::Node(i) = *slot {
             let c = lanes.slot_column[k];
-            widths[c] = widths[c].max(size[0]);
+            widths[c] = widths[c].max(node_width(s, (m, sizes), i));
         }
     }
     let starts = widths

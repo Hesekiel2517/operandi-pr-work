@@ -1,4 +1,4 @@
-<!-- help-ids: ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: operandi.graph.unfold ; template: panel ; since: 0.1.0 -->
 # The Mesh Stack as a graph
 
 A mesh's **Mesh Stack** can also be shown as boxes and wires on the
@@ -13,7 +13,16 @@ the list.
 - On the Schematic, a mesh item whose stack has steps has a go-in mark in
   its header's corner: double-click the mark.
 
-The breadcrumb at the top of the Schematic reads **Scene › Cube Stack**.
+- On a rig page, click the **▸** beside that go-in mark to open the
+  stack right there, in the mesh node's place (see
+  [Unfolded on a rig page](#unfolded-on-a-rig-page)).
+- Pick the mesh in the Items list: its stack shows in the Schematic's
+  unpinned stack tab (see [Tabs](../rigging/schematic.md#tabs)).
+- In the Schematic's tab row, **+** lists every Mesh Stack.
+
+A stack shows in a tab named after its mesh (**Cube Stack**); see
+[Tabs](../rigging/schematic.md#tabs). The breadcrumb at the top of the
+Schematic reads **Scene › Cube Stack**.
 Click **Scene**, or press Cmd+Up (Ctrl+Up on Windows and Linux), to go
 back to the rig.
 
@@ -25,10 +34,21 @@ back to the rig.
 - The wires between them are the stack order: the mesh goes from the Base
   Mesh through each step to the Result. Only the wires set the order;
   where a box sits doesn't. Each step on the chain has its place as a
-  number in its title ("2 · Bevel").
+  number in a small orange badge inside the box, at its right end.
+- Each box's header has a coloured stripe down its left end: orange for
+  a step, brown for a selection node, lilac for a falloff node, blue for
+  a linked mesh. **Base Mesh** and **Result** have a plain header and a
+  padlock.
+- Each box shows an icon before its title, the same one the rest of the
+  app uses: a step its Mesh Stack list icon, **Base Mesh** the mesh
+  icon, **Result** the icon of a mesh with a stack, a linked mesh its
+  own Items list icon, a selection node the selection set icon and a
+  falloff node the falloff icon. A step with no icon of its own yet
+  shows none. The icon fades with a step that's turned off or
+  unplugged.
 - An **unplugged** step sits off the chain: it keeps its settings but
   isn't worked out, so the mesh goes past it. It's drawn faded with "–"
-  instead of a number, and the Mesh Stack panel lists it below Base Mesh
+  on its badge instead of a number, and the Mesh Stack panel lists it below Base Mesh
   as "Unplugged · …".
 - A step that's turned off (its eye in the list) is drawn faded with
   "(off)"; it passes the mesh through.
@@ -67,6 +87,95 @@ joins two ports of the same type:
   `curve` output.
 - **selection**: which points, edges or polygons a step works on.
 - **falloff**: how strongly a step acts across the mesh.
+
+## The toolbar on a Mesh Stack
+
+The Schematic's toolbar (see [The toolbar](../rigging/schematic.md#the-toolbar)) works on a stack too:
+
+- **Arrange** puts the selected boxes, or every box when none is selected, back where the graph lays them out by itself, forgetting where you moved them. It's one undo step. A selection or falloff box no step uses keeps its place, since it's only on the graph because of it.
+- **Fit** frames every box (Fit All) or the selected ones (Fit Selected), and the zoom goes back to 100% when you click it.
+- Flow, Mode, Select and Cut, Show and Pin are greyed for now: they work on rig pages.
+
+## Unfolded on a rig page
+
+On a rig page, a mesh with a stack has a double blue outline (a solid
+border and a dashed one just outside it). Its header starts with an
+orange **▸** before its icon and name, and ends with its number of steps
+in orange (**3 steps**) and an orange go-in mark that opens the stack in
+its own tab; the node is wide enough for all of it (a very long name is
+cut with "…" first). Click **▸** (or the steps) and the
+node opens like a group: it
+becomes a frame in its place, a dashed outline with the stack's nodes
+inside. Its name sits in a rounded label just outside the frame, above
+its top-left corner (left of its top, reading upward, when the page
+flows down): the orange **▾**, the icon, **Cube Stack** and the same
+orange go-in mark as on the folded node. The frame
+keeps the node's ports, its inputs in a darker bank on
+the upstream side (left, or top when the flow runs down) and its outputs
+on the downstream side, so its rig wires stay connected. Drag the label
+to move the frame and everything in it. Click the orange **▾** in the
+label to fold it back into the node, or its go-in mark to open the stack
+in its own tab. Open groups have the same label.
+
+Inside the frame the stack's ports stay on the flow's sides: inputs on
+the upstream edge, outputs on the downstream one. Move a node past the
+frame's left or top edge and the frame grows that way, the other nodes
+staying put; past its right or bottom edge it grows there. Compact nodes
+inside are wide enough for their whole name.
+
+Inside the frame the stack runs the page's way: left to right on a page
+that flows right, top to bottom on a page that flows down. Its nodes are
+drawn compact when the page is compact or flows down. When the frame
+opens:
+
+- the stack's nodes are arranged along the flow, Base Mesh first and
+  Result last;
+- the nodes wired to the stack, directly or through others, are
+  arranged round the frame the way **Arrange** does; the frame stays
+  where the node was;
+- any other node the frame now covers moves across the flow past it
+  (down when the flow runs right, right when it runs down), keeping the
+  safe zone, and pushes on any node it lands on.
+
+Folding puts back every node the unfolding moved, unless you've moved it
+since. Unfolding and folding are one undo step each, the moved nodes
+included, and are saved with the page. The places the stack's nodes get
+are the stack's own, so its tab shows them too.
+
+**Arrange** on a page with unfolded stacks arranges each stack's inside
+first, then lays the page out with each frame as one block, so no node
+lands on a frame. Switching the page's flow or node size does the same.
+While you're editing a stack in its frame, **Arrange** arranges only
+that stack's inside, and its frame stays put.
+
+Inside the frame the stack edits as in its own tab (see
+[Changing it](#changing-it)): click a box to select it and show the mesh
+at that step, drag wires, move boxes, **Delete** to delete. Right-click
+empty space in the frame, or press **Tab** with the pointer over it, to
+open the stack's **Add Mesh Operation** browser (never the page's menu).
+Clicking in a frame makes its stack the one you're editing: the frame
+takes a faint tint and the breadcrumb ends with **editing Cube Stack in
+place**. Click outside the frames to go back to the rig.
+
+**Meshes feeding a stack.** A mesh with a stack has a **mesh** output
+(its result), and a mesh input for each step setting that reads another
+mesh, named after it (Merge Meshes' **sources**, a Boolean's
+**driver**), whether it's folded or open. When the mesh it reads has a
+node on the page, a wire runs from that node's **mesh** output into the
+input, so several stacks show together. Drag from a **mesh** output to a
+stack's mesh input (or the other way) to add that mesh to the step; drag
+the wire off the input and let go on empty space to take it out. On an
+open frame, the input's inner dot is wired to the step that reads it,
+and **Result** feeds the **mesh** output's inner dot.
+
+A few things stay for later: a wire can't go between a frame's inside
+and the rig; box select and Cut on the rig leave the frames alone; and
+**Arrange** doesn't take the frames into account yet. What an unfolding
+pushed away is remembered until you quit: after reopening the scene,
+folding leaves those nodes where they are.
+
+Scripts do the same with `operandi.graph.unfold workspace:<id>
+nodes:item:<id>` (add `on:true` or `on:false`; without it, it toggles).
 
 ## Changing it
 

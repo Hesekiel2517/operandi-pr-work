@@ -14,6 +14,11 @@ tab and the Schematic window. Core is
   core's `PageView` each frame, draws the detail lines with each node
   (`show_with_box_extras`), and turns canvas events into the same
   `operandi.rig.*` lines as before.
+- `schematic_look.rs`: the card look's colours (NG-90b, the node graph
+  mockup's) for the rig, the Mesh Stack level and their frames: node
+  cards, role stripes, frames, the page and its dot grid, the orange
+  marks.
+- `preset_canvas.rs`: a tool preset as a graph level (`preset:<id>`, plan 5.2): the chain Tool → layers → Preset, edited and undone like the Tool Presets form
 - `stack_canvas.rs`: a mesh's Mesh Stack as a graph level (`stack:<id>`)
   on the Schematic panel, drawn on the shared node canvas from core's
   `stack_level` (node graph plan 4.1) with the Schematic's style; edits
