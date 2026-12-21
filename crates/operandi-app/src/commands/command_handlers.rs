@@ -815,6 +815,10 @@ impl Operandi {
     /// takes it (the older parsers in `execute` do).
     pub(crate) fn run_registered(&mut self, text: &str) -> bool {
         let line = text.trim();
+        // Simulate runs on its worker in the window (physics_ui.rs).
+        if self.ask_simulate(line) {
+            return true;
+        }
         // Kit commands bind their own arguments (kit_command_run.rs).
         if self.run_kit_line(line) {
             return true;
