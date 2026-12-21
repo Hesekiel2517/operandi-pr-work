@@ -12606,3 +12606,14 @@ Not built; each waits for research (no guessed behaviour):
 - **CMB-Q3 (answered, Jason 2026-12-21, CM-09/CM-21):** the cap where
   Vertex Bevel cuts a point a curve shares is a curve in the reference;
   Operandi makes it a normal face from the polygons' cut points.
+
+## Mirror centre snapping (MS-01..05, GitHub #1917, 2026-12-21)
+
+- **MS supersedes MR-30/MR-31:** measured 2026-12-21, a click away from the
+  grips places the centre (MR-30 kept it put) and the centre grip follows
+  the pointer on the work plane (MR-31 slid it along the plane's facing).
+  Built to MS-01/02; the old tests now check the new rules.
+- **MS-Q2 (open, unchanged):** what Snap to World Axis does for Mirror.
+  MR-33 is kept as it was, and only applies when no target snapped.
+- **MS-Q1 (open, not built):** modifier-constrained centre drags, Free
+  Rotation and Three Points handles, Left/Up handle snapping.
