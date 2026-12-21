@@ -394,23 +394,6 @@ impl PreviewState {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn test_picture_sender(&mut self) -> impl Fn(Image) -> bool + use<> {
-        let (tx, rx) = mpsc::channel();
-        self.job = Some(Job {
-            control: Arc::new(RenderControl::default()),
-            rx,
-            full: true,
-            seen: 0,
-        });
-        move |image| tx.send(Message::Done(Ok(image))).is_ok()
-    }
-
-    #[cfg(test)]
-    pub(super) fn test_control(&self) -> Arc<RenderControl> {
-        Arc::clone(&self.job.as_ref().unwrap().control)
-    }
-
     /// Stop the render thread (it finishes on its own) and forget it.
     pub(super) fn drop_job(&mut self) {
         if let Some(job) = self.job.take() {

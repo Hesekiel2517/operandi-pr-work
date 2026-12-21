@@ -9810,7 +9810,7 @@ mod outputs_d_render_tests;
 #[cfg(test)]
 mod session_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cycles"))]
 mod live_tests;
 
 #[cfg(test)]

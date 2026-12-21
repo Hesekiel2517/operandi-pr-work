@@ -61,7 +61,6 @@ fn mean_difference(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum::<f32>() / a.len() as f32
 }
 
-#[cfg(feature = "cycles")]
 #[test]
 fn live_session_converges_to_the_final_render_and_restarts_in_place() {
     let meshes = boxes();
@@ -104,7 +103,6 @@ fn live_session_converges_to_the_final_render_and_restarts_in_place() {
 
 /// While the camera moves Cycles starts each update coarse (its start
 /// resolution); a fixed navigation size starts at the size asked for.
-#[cfg(feature = "cycles")]
 #[test]
 fn live_session_starts_coarse_unless_the_size_is_fixed() {
     let meshes = boxes();
@@ -129,7 +127,6 @@ fn live_session_starts_coarse_unless_the_size_is_fixed() {
 }
 
 /// Denoising follows each update's settings (the view's Denoise switch).
-#[cfg(feature = "cycles")]
 #[test]
 fn live_session_denoise_follows_the_settings() {
     let meshes = boxes();

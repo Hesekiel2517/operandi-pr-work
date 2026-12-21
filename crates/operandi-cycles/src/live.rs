@@ -14,13 +14,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// `OcControl.on_live` (operandi_cycles.h): user, generation, rgba, width,
 /// height, samples done, samples total, state, message.
+#[cfg_attr(not(feature = "cycles"), allow(dead_code))]
 pub(crate) type OnLive =
     unsafe extern "C" fn(*mut c_void, u64, *const f32, u32, u32, u32, u32, u32, *const c_char);
 
 /// `OC_LIVE_*` states.
-pub(crate) const PICTURE: u32 = 0;
-pub(crate) const DONE: u32 = 2;
-pub(crate) const FAILED: u32 = 3;
+pub const PICTURE: u32 = 0;
+pub const DONE: u32 = 2;
+pub const FAILED: u32 = 3;
 
 /// A picture from the live session: linear RGBA floats, top row first.
 /// While the camera moves it can be smaller than the view (Cycles' start
@@ -92,7 +93,8 @@ impl LiveFeed {
     }
 
     /// Keeps `rgba` (width * height * 4 floats) as the newest picture.
-    pub(crate) fn receive_picture(&self, generation: u64, rgba: &[f32], width: u32, height: u32) {
+    /// The session calls it; a caller's tests may too.
+    pub fn receive_picture(&self, generation: u64, rgba: &[f32], width: u32, height: u32) {
         {
             let mut state = self.lock();
             if generation < state.progress.generation {
@@ -115,7 +117,9 @@ impl LiveFeed {
         self.wake();
     }
 
-    pub(crate) fn receive_progress(
+    /// Records how far `generation` is (`live_state`: `OC_LIVE_*`). The
+    /// session calls it; a caller's tests may too.
+    pub fn receive_progress(
         &self,
         generation: u64,
         samples_done: u32,
@@ -140,6 +144,7 @@ impl LiveFeed {
     }
 
     /// Forgets pictures and progress (a fresh session starts at 0).
+    #[cfg_attr(not(feature = "cycles"), allow(dead_code))]
     fn clear(&self) {
         *self.lock() = FeedState::default();
     }
@@ -194,16 +199,9 @@ impl LiveSession {
     }
 
     /// Which native session runs (tests check updates keep it).
-    #[cfg(test)]
+    #[cfg(all(test, feature = "cycles"))]
     pub(crate) fn native_id(&self) -> usize {
-        #[cfg(feature = "cycles")]
-        {
-            self.raw.as_ref().map_or(0, |r| r.id())
-        }
-        #[cfg(not(feature = "cycles"))]
-        {
-            0
-        }
+        self.raw.as_ref().map_or(0, |r| r.id())
     }
 
     /// True while a Cycles session runs.
