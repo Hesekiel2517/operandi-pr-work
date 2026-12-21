@@ -998,6 +998,8 @@ mod physics_shatter_levels;
 mod physics_shatter_look;
 #[path = "physics_shown.rs"]
 mod physics_shown;
+#[path = "physics_sim_rules.rs"]
+mod physics_sim_rules;
 #[path = "physics_sim_values.rs"]
 mod physics_sim_values;
 #[path = "physics_smoke.rs"]
@@ -1010,6 +1012,8 @@ mod physics_solver_uses;
 mod physics_surface;
 #[path = "physics_surface_cache.rs"]
 mod physics_surface_cache;
+#[path = "physics_test_scenes.rs"]
+mod physics_test_scenes;
 #[path = "physics_whitewater.rs"]
 mod physics_whitewater;
 #[path = "pick_order.rs"]

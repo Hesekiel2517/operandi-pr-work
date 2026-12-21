@@ -59,6 +59,7 @@ pub(crate) fn scene(desc: SmokeDesc, frames: i32) -> SimSetup {
         mpms: Vec::new(),
         smokes: vec![desc],
         whitewaters: Vec::new(),
+        rules: Vec::new(),
     }
 }
 

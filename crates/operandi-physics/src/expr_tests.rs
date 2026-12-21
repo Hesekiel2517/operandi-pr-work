@@ -1,0 +1,137 @@
+//! Rule expressions (expr.rs): what parses, what each part gives, and
+//! the messages for text that doesn't parse.
+
+use crate::expr::{Global, OWN, Scope, eval, parse};
+
+/// An element at (1, 2, 3) moving (0, -4, 0), age 0.5, id 7, with
+/// values heat = 0.25 and fuel = 2, at frame 10 of 24 per second, 3 m
+/// from point 0.
+struct Fixed;
+
+impl Scope for Fixed {
+    fn own(&self, k: usize) -> f32 {
+        match OWN[k] {
+            "x" => 1.0,
+            "y" => 2.0,
+            "z" => 3.0,
+            "vy" => -4.0,
+            "speed" => 4.0,
+            "age" => 0.5,
+            "id" => 7.0,
+            _ => 0.0,
+        }
+    }
+    fn value(&self, k: usize) -> f32 {
+        [0.25, 2.0][k]
+    }
+    fn global(&self, g: Global) -> f32 {
+        match g {
+            Global::Frame => 10.0,
+            Global::Time => 10.0 / 24.0,
+            Global::Dt => 1.0 / 24.0,
+            Global::Pi => std::f32::consts::PI,
+        }
+    }
+    fn near(&self, _: usize) -> f32 {
+        3.0
+    }
+    fn rand(&self) -> f32 {
+        0.75
+    }
+}
+
+fn value(text: &str) -> f32 {
+    let p = parse(text).unwrap_or_else(|e| panic!("{text}: {e}"));
+    eval(&p.expr, &Fixed)
+}
+
+#[test]
+fn arithmetic_follows_the_usual_order() {
+    for (text, want) in [
+        ("1 + 2 * 3", 7.0),
+        ("(1 + 2) * 3", 9.0),
+        ("2 ^ 3 ^ 2", 512.0),
+        ("-2 ^ 2", -4.0),
+        ("7 % 4", 3.0),
+        ("10 / 4 - 1", 1.5),
+        ("1.5e1 + .5", 15.5),
+    ] {
+        assert_eq!(value(text), want, "{text}");
+    }
+}
+
+#[test]
+fn comparisons_and_logic_give_one_or_zero() {
+    for (text, want) in [
+        ("@y > 1", 1.0),
+        ("@y <= 1", 0.0),
+        ("@id == 7 && @age < 1", 1.0),
+        ("@id != 7 || @vy < 0", 1.0),
+        ("!(@x == 1)", 0.0),
+        ("@heat >= 0.25", 1.0),
+    ] {
+        assert_eq!(value(text), want, "{text}");
+    }
+}
+
+#[test]
+fn names_read_the_element_values_and_the_frame() {
+    assert_eq!(value("@x + @y + @z"), 6.0);
+    assert_eq!(value("@speed"), 4.0);
+    assert_eq!(value("@heat + @fuel"), 2.25);
+    assert_eq!(value("frame"), 10.0);
+    assert!((value("time") - 10.0 / 24.0).abs() < 1e-6);
+    assert!((value("dt * 24") - 1.0).abs() < 1e-6);
+    assert_eq!(value("near(Ember) + near(\"Big Ember\")"), 6.0);
+    assert_eq!(value("rand()"), 0.75);
+    let p = parse("@heat + @fuel + @heat + near(A) + near(A)").unwrap();
+    assert_eq!(p.values, ["heat", "fuel"]);
+    assert_eq!(p.points, ["A"]);
+}
+
+#[test]
+fn functions_work_and_nothing_gives_a_non_number() {
+    for (text, want) in [
+        ("abs(-3)", 3.0),
+        ("min(2, 5) + max(2, 5)", 7.0),
+        ("clamp(@heat + 1, 0, 1)", 1.0),
+        ("sqrt(16)", 4.0),
+        ("floor(2.7)", 2.0),
+        ("smoothstep(0, 1, 0.5)", 0.5),
+        ("sin(0) + cos(0)", 1.0),
+        ("1 / 0", 0.0),
+        ("sqrt(-1)", 0.0),
+    ] {
+        assert_eq!(value(text), want, "{text}");
+    }
+}
+
+#[test]
+fn bad_text_says_what_and_where() {
+    for (text, says, at) in [
+        ("", "empty", 0),
+        ("1 +", "ends too soon", 3),
+        ("@", "needs a name", 0),
+        ("heat > 1", "heat isn't known", 0),
+        ("@heat = 1", "use ==", 6),
+        ("foo(1)", "foo isn't known", 0),
+        ("min(1)", "min takes 2", 6),
+        ("near(1)", "near( ) takes an item", 5),
+        ("(1 + 2", ") expected", 6),
+        ("1 $ 2", "$ isn't understood", 2),
+        ("\"open", "quote isn't closed", 0),
+        ("1 2", "isn't understood here", 2),
+    ] {
+        let e = parse(text).expect_err(text);
+        assert!(e.message.contains(says), "{text}: {e}");
+        assert_eq!(e.at, at, "{text}: {e}");
+    }
+    let deep = format!("{}1{}", "(".repeat(100), ")".repeat(100));
+    assert!(parse(&deep).unwrap_err().message.contains("nested"));
+    assert!(
+        parse(&"1+".repeat(1500))
+            .unwrap_err()
+            .message
+            .contains("at most")
+    );
+}

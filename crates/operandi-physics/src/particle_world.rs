@@ -145,6 +145,8 @@ impl ParticleWorld {
                     gpu.is_some()
                         && !forces.reaches(BodyId(sys.id.0))
                         && sys.emitters.iter().all(|e| e.values.is_empty())
+                        && !(setup.rules.iter())
+                            .any(|r| r.target == crate::rules::RuleTarget::Particles(sys.id))
                         && (!sys.collide || colliders.iter().all(|c| c.gpu.is_some()))
                 })
                 .collect();

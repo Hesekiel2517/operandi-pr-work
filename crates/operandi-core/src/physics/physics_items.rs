@@ -364,6 +364,10 @@ pub struct DynamicsSolver {
     /// Left out of the scene file while it is the CPU.
     #[serde(skip_serializing_if = "SolverCompute::is_default")]
     pub compute: SolverCompute,
+    /// Rules run on its particles and material points once a frame
+    /// (physics_rules.rs, native version 163).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<crate::physics_rules::SimRule>,
 }
 
 impl Default for DynamicsSolver {
@@ -379,6 +383,7 @@ impl Default for DynamicsSolver {
             checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
             method: SolverMethod::Rapier,
             compute: SolverCompute::Cpu,
+            rules: Vec::new(),
         }
     }
 }
@@ -511,6 +516,8 @@ pub enum SolverEdit {
     CheckpointInterval(u32),
     Method(SolverMethod),
     Compute(SolverCompute),
+    /// The whole list of rules.
+    Rules(Vec<crate::physics_rules::SimRule>),
 }
 
 impl SolverEdit {
@@ -526,6 +533,7 @@ impl SolverEdit {
             SolverEdit::CheckpointInterval(_) => "Checkpoint Interval",
             SolverEdit::Method(_) => "Solver Method",
             SolverEdit::Compute(_) => "Solver Compute",
+            SolverEdit::Rules(_) => "Simulation Rules",
         }
     }
 
@@ -557,11 +565,16 @@ impl SolverEdit {
             {
                 Err("That frame is out of range".into())
             }
+            SolverEdit::Rules(rules) => crate::physics_rules::check(rules),
             _ => Ok(()),
         }
     }
 
     pub fn apply(&self, solver: &mut DynamicsSolver) {
+        if let SolverEdit::Rules(rules) = self {
+            solver.rules = rules.clone();
+            return;
+        }
         match *self {
             SolverEdit::Enabled(v) => solver.enabled = v,
             SolverEdit::Start(v) => solver.start = v,
@@ -573,6 +586,7 @@ impl SolverEdit {
             SolverEdit::CheckpointInterval(v) => solver.checkpoint_interval = v,
             SolverEdit::Method(v) => solver.method = v,
             SolverEdit::Compute(v) => solver.compute = v,
+            SolverEdit::Rules(_) => {}
         }
     }
 }

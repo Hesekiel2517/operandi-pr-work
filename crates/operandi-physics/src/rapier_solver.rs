@@ -51,6 +51,9 @@ pub struct RapierSolver {
     /// The bonds inside compounds and which still hold (rapier_bonds.rs).
     bonds: Vec<BondSlot>,
     alive: Vec<bool>,
+    /// What the forces of the last substep pulled each piece apart from
+    /// its compound, N, by body slot (rapier_bonds.rs `piece_strain`).
+    pulled: Vec<f32>,
     /// The fixed body joints to the world hang on, if any.
     anchor: Option<RigidBodyHandle>,
     /// Forces and goals (forces.rs).
@@ -150,6 +153,7 @@ impl RapierSolver {
             joints,
             bonds,
             alive,
+            pulled: Vec::new(),
             anchor,
             field: ForceField::new(
                 &setup.forces,
@@ -214,6 +218,7 @@ impl RapierSolver {
             });
         }
         let t = (substep + 1) as f32 / self.substeps as f32;
+        self.pulled = self.strain(frame, t, h);
         let pushes = self.field.pushes(&probes, frame, t, h);
         for (handle, push) in slots.into_iter().zip(pushes) {
             let Some(body) = self.world.bodies.get_mut(handle) else {
@@ -227,6 +232,42 @@ impl RapierSolver {
             body.set_linvel(linvel, true);
             body.set_angvel(angvel, true);
         }
+    }
+
+    /// What the forces pull every piece of a compound apart from it, N;
+    /// empty when no bond holds.
+    fn strain(&self, frame: i32, t: f32, h: f32) -> Vec<f32> {
+        if !self.alive.iter().any(|&a| a) {
+            return Vec::new();
+        }
+        let mut probes = Vec::with_capacity(self.bodies.len());
+        let mut masses = Vec::with_capacity(self.bodies.len());
+        for slot in &self.bodies {
+            let Some(body) = self.world.bodies.get(slot.handle) else {
+                return Vec::new();
+            };
+            let mass: f32 = (slot.colliders.iter())
+                .filter_map(|&c| self.world.colliders.get(c))
+                .map(|c| c.mass())
+                .sum();
+            let pose = *body.position() * rapier_pose(slot.local);
+            let com = pose * vector(slot.com);
+            let q = pose.rotation;
+            probes.push(Probe {
+                id: slot.id,
+                com: array(com),
+                origin: array(pose.translation),
+                rotation: [q.x, q.y, q.z, q.w],
+                linear: array(body.linvel()),
+                angular: array(body.angvel()),
+                mass: mass.max(f32::MIN_POSITIVE),
+            });
+            masses.push(mass);
+        }
+        let pushes: Vec<[f32; 3]> = (self.field.pushes(&probes, frame, t, h).iter())
+            .map(|p| p.linear)
+            .collect();
+        crate::rapier_bonds::piece_strain(&self.bodies, &pushes, &masses, h)
     }
 
     fn frame_state(&self, frame: i32) -> FrameState {
@@ -370,6 +411,7 @@ impl Solver for RapierSolver {
                 &mut self.bodies,
                 &self.bonds,
                 &mut self.alive,
+                &self.pulled,
             );
             if split {
                 let bodies = &self.bodies;

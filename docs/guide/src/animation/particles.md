@@ -54,7 +54,7 @@ The **Values** section gives every particle the emitter makes a few numbers the 
 - **sleep**: above 0.5 a particle holds still where it was made, until something changes the value.
 - **remove**: above 0.5 the particle is taken out.
 
-Pick one with **Add Value**, or type a name of your own in **New Value** and press Enter; your own values travel with the particles for later steps to read. The ✕ takes a value away. Particles with values are simulated on the processor, not the graphics card. In scripts: `operandi.physics.emitter.set attr:value name:stick value:1` (and `value:none` to take it away).
+Pick one with **Add Value**, or type a name of your own in **New Value** and press Enter; your own values travel with the particles for [rules](simulation-rules.md) to read and change. The ✕ takes a value away. Particles with values are simulated on the processor, not the graphics card. In scripts: `operandi.physics.emitter.set attr:value name:stick value:1` (and `value:none` to take it away).
 
 ## Particles settings
 

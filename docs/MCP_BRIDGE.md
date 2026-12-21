@@ -1571,6 +1571,20 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `attr` (string, required): enable, start, end, substeps, iterations, gravity, seed, checkpoint, method or compute.
   - `value` (any, required): The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s², method rapier or avbd, compute cpu or gpu (particles on the graphics card).
   - `item` (integer): The solver; default the selected one, else the scene's first.
+- **`operandi.physics.rule.add`** — Add a rule to a Dynamics Solver: once a frame, on every particle of a Particles item or point of a Material Body where its condition holds, it sets a value or a velocity component. One undo step.
+  - `target` (integer): The Particles item or sand, snow, soil or slurry Material Body it changes.
+  - `when` (string): The condition, an expression; empty applies everywhere. Reads @name values, @x @y @z @vx @vy @vz @speed @age @id, frame, time, dt, pi, rand(), near(Item); compares with < <= > >= == !=, joins with && || !.
+  - `set` (string): The value it sets (letters, digits and _), or vx, vy, vz for the velocity; default heat.
+  - `to` (string): The new value, an expression like the condition (abs, min, max, clamp, sqrt, sin, cos, floor, smoothstep); default 1.
+  - `item` (integer): The Dynamics Solver; default the selected one, else the scene's first.
+- **`operandi.physics.rule.set`** — Set one part of a Dynamics Solver's rule: enable, target, when, set or to. One undo step.
+  - `index` (integer, required): The rule's number, from 1 (as the Solver tab and the query list them).
+  - `attr` (string, required): enable, target, when, set or to.
+  - `value` (any, required): The new value: on/off (enable), an item id or none (target), or the text (when, set, to).
+  - `item` (integer): The Dynamics Solver; default the selected one, else the scene's first.
+- **`operandi.physics.rule.remove`** — Delete a Dynamics Solver's rule; the ones after it move up. One undo step.
+  - `index` (integer, required): The rule's number, from 1 (as the Solver tab and the query list them).
+  - `item` (integer): The Dynamics Solver; default the selected one, else the scene's first.
 - **`operandi.physics.constraint.add`** — Add a Dynamics Constraint (fixed, ball, hinge, slider or spring) joining body A to body B, or to the world when only one body is selected; it is placed between their centres with the world's axes (a hinge turns about its X axis) and selected. One undo step.
   - `type` (string): fixed (glue), ball, hinge, slider or spring; default fixed.
   - `bodyA` (integer): The body that moves; default the first selected body.

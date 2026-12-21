@@ -372,6 +372,10 @@ pub struct SimSetup {
     /// after them each frame. Left out while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub whitewaters: Vec<crate::whitewater::WhitewaterDesc>,
+    /// Rules run on the particles and material points after they step,
+    /// once a frame, in order. Left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<crate::rules::RuleDesc>,
 }
 
 impl SimSetup {
@@ -476,7 +480,11 @@ impl SimSetup {
         self.validate_flips(&ids)?;
         self.validate_mpms(&ids)?;
         self.validate_smokes(&ids)?;
-        self.validate_whitewaters(&ids)
+        self.validate_whitewaters(&ids)?;
+        crate::rules::validate(&self.rules, |t| match t {
+            crate::rules::RuleTarget::Particles(id) => self.particles.iter().any(|p| p.id == id),
+            crate::rules::RuleTarget::Material(id) => self.mpms.iter().any(|m| m.id == id),
+        })
     }
 
     /// Every whitewater has an id of its own (no other whitewater's, nor

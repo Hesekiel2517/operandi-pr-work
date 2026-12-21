@@ -206,6 +206,52 @@ const SET_ARGS: &[JsonArg] = &[
     ),
     ITEM,
 ];
+/// The solver of the rule commands.
+const RULE_SOLVER: JsonArg = jopt(
+    "item",
+    "integer",
+    "The Dynamics Solver; default the selected one, else the scene's first.",
+);
+/// The rule's number, from 1.
+const RULE_INDEX: JsonArg = jreq(
+    "index",
+    "integer",
+    "The rule's number, from 1 (as the Solver tab and the query list them).",
+);
+const RULE_ADD_ARGS: &[JsonArg] = &[
+    jopt(
+        "target",
+        "integer",
+        "The Particles item or sand, snow, soil or slurry Material Body it changes.",
+    ),
+    jopt(
+        "when",
+        "string",
+        "The condition, an expression; empty applies everywhere. Reads @name values, @x @y @z @vx @vy @vz @speed @age @id, frame, time, dt, pi, rand(), near(Item); compares with < <= > >= == !=, joins with && || !.",
+    ),
+    jopt(
+        "set",
+        "string",
+        "The value it sets (letters, digits and _), or vx, vy, vz for the velocity; default heat.",
+    ),
+    jopt(
+        "to",
+        "string",
+        "The new value, an expression like the condition (abs, min, max, clamp, sqrt, sin, cos, floor, smoothstep); default 1.",
+    ),
+    RULE_SOLVER,
+];
+const RULE_SET_ARGS: &[JsonArg] = &[
+    RULE_INDEX,
+    jreq("attr", "string", "enable, target, when, set or to."),
+    jreq(
+        "value",
+        "any",
+        "The new value: on/off (enable), an item id or none (target), or the text (when, set, to).",
+    ),
+    RULE_SOLVER,
+];
+const RULE_REMOVE_ARGS: &[JsonArg] = &[RULE_INDEX, RULE_SOLVER];
 const SOLVER_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
@@ -416,6 +462,33 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.solver.set attr:substeps value:8"),
+    script("operandi.physics.rule.add", Items, "Adds a simulation rule to a Dynamics Solver.")
+        .on_editor(
+            "Add a rule to a Dynamics Solver: once a frame, on every particle of a Particles item or point of a Material Body where its condition holds, it sets a value or a velocity component. One undo step.",
+            RULE_ADD_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.rule.add when:\"near(Ember) < 0.05\" set:sleep to:0"),
+    script("operandi.physics.rule.set", Items, "Sets one part of a simulation rule.")
+        .on_editor(
+            "Set one part of a Dynamics Solver's rule: enable, target, when, set or to. One undo step.",
+            RULE_SET_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.rule.set index:1 attr:to value:\"@heat + dt\""),
+    script("operandi.physics.rule.remove", Items, "Deletes a simulation rule.")
+        .on_editor(
+            "Delete a Dynamics Solver's rule; the ones after it move up. One undo step.",
+            RULE_REMOVE_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.rule.remove index:1"),
     script("operandi.physics.constraint.add", Items, "Adds a Dynamics Constraint between the two selected bodies, or one body and the world.")
         .on_editor(
             "Add a Dynamics Constraint (fixed, ball, hinge, slider or spring) joining body A to body B, or to the world when only one body is selected; it is placed between their centres with the world's axes (a hinge turns about its X axis) and selected. One undo step.",

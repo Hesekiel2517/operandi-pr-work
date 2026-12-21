@@ -235,6 +235,53 @@ fn the_solver_tab_draws_its_parts_and_changes_nothing() {
     }
 }
 
+/// The Rules section draws a solver's rules; its rows run the rule
+/// commands, and a rule added there is one undo step.
+#[test]
+fn the_solver_tab_lists_rules() {
+    let (mut a, ctx, _body) = setup();
+    a.run_command_line("operandi.physics.particles.add position:[0,2,0]");
+    let system = a.editor.scene.particle_systems().next().unwrap().id;
+    let solver = a.editor.scene.dynamics_solvers().next().unwrap().id;
+    a.run_command_line(&format!(
+        "operandi.physics.rule.add item:{solver} target:{system} when:\"@y > 1\" set:heat to:1"
+    ));
+    let rules = |a: &Operandi| {
+        a.editor
+            .scene
+            .item(solver)
+            .unwrap()
+            .dynamics_solver()
+            .unwrap()
+            .rules
+            .clone()
+    };
+    assert_eq!(rules(&a).len(), 1);
+    a.editor.scene.select_item(Some(solver));
+    let _ = Context::default().run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| a.dynamics_solver_tab(ui));
+    });
+    assert_eq!(rules(&a).len(), 1, "drawing changes nothing");
+    for (label, command) in [
+        ("Rule 1", "operandi.physics.rule.set"),
+        ("Target", "operandi.physics.rule.set"),
+        ("When", "operandi.physics.rule.set"),
+        ("To", "operandi.physics.rule.set"),
+        ("Add Rule", "operandi.physics.rule.add"),
+    ] {
+        assert_eq!(
+            physics_ui::control_command(physics_ui::SOLVER_TAB, label),
+            Some(command),
+            "{label}"
+        );
+    }
+    a.run_command_line("operandi.physics.rule.remove index:1");
+    assert!(rules(&a).is_empty());
+    a.run(Command::Undo);
+    assert_eq!(rules(&a)[0].when, "@y > 1");
+    draw(&mut a, &ctx, SIZE, vec![]);
+}
+
 /// The channel names (no item) of the rows a tab draws.
 fn row_channels(a: &mut Operandi, ctx: &Context, tab: fn(&mut Operandi, &mut Ui)) -> Vec<String> {
     let mut seen = Vec::new();

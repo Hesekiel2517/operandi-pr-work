@@ -41,6 +41,9 @@ pub mod physics_particles;
 #[cfg(feature = "physics")]
 pub mod physics_replica_adapter;
 pub mod physics_replicas;
+pub mod physics_rules;
+#[cfg(feature = "physics")]
+pub(crate) mod physics_rules_adapter;
 #[cfg(feature = "physics")]
 pub mod physics_runtime;
 #[cfg(not(feature = "physics"))]

@@ -284,7 +284,8 @@ fn headless_entries_carry_their_arguments() {
     // operandi.graph.unfold (node graph 4.9, stacks unfolded on the rig).
     // operandi.rig.schematicFlow / schematicDisplay (NG-156, NG-157).
     // operandi.physics.whitewater.add / set (whitewater).
-    assert_eq!(crate::command_exec::specs().count(), 649);
+    // operandi.physics.rule.add / set / remove (simulation rules).
+    assert_eq!(crate::command_exec::specs().count(), 652);
 }
 
 #[test]
