@@ -1083,26 +1083,37 @@ fn find_text(out: &egui::FullOutput, want: &str) -> Option<Pos2> {
 }
 
 fn click(a: &mut Operandi, ctx: &Context, at: Pos2) -> egui::FullOutput {
-    draw(a, ctx, SIZE, vec![Event::PointerMoved(at)]);
-    draw(a, ctx, SIZE, vec![pointer(at, true, Modifiers::NONE)]);
-    draw(a, ctx, SIZE, vec![pointer(at, false, Modifiers::NONE)]);
-    draw(a, ctx, SIZE, vec![])
+    click_in(a, ctx, at, SIZE)
+}
+
+/// `click` in a window `size` big.
+fn click_in(a: &mut Operandi, ctx: &Context, at: Pos2, size: Vec2) -> egui::FullOutput {
+    draw(a, ctx, size, vec![Event::PointerMoved(at)]);
+    draw(a, ctx, size, vec![pointer(at, true, Modifiers::NONE)]);
+    draw(a, ctx, size, vec![pointer(at, false, Modifiers::NONE)]);
+    draw(a, ctx, size, vec![])
 }
 
 /// The Symmetry button's Toggle row and a bound shortcut both work with a
 /// tool open, and the tool stays open.
 #[test]
 fn symmetry_button_and_shortcut_work_with_a_tool_open() {
+    // Wide enough for the whole mode bar: since it shares its one row with
+    // the tool sets again (2026-12-21), a 1200-wide window sends Symmetry
+    // into the "»" menu.
+    const WIDE: Vec2 = vec2(2000., 800.);
     for tool in [Tool::Move, Tool::Rotate, Tool::Tweak, Tool::Bevel] {
         let (mut a, ctx) = grid_app(View::Front);
         a.run(Command::Mode(Mode::Polygon));
         a.run(Command::Selection(SelectionOperation::All));
         a.activate(tool);
-        let out = draw(&mut a, &ctx, SIZE, vec![]);
+        // The centred bar settles once its parts have been measured.
+        draw(&mut a, &ctx, WIDE, vec![]);
+        let out = draw(&mut a, &ctx, WIDE, vec![]);
         let button = find_text(&out, "Symmetry: Off").expect("Symmetry button");
-        let out = click(&mut a, &ctx, button);
+        let out = click_in(&mut a, &ctx, button, WIDE);
         let toggle = find_text(&out, "Toggle Symmetry").expect("menu open");
-        click(&mut a, &ctx, toggle);
+        click_in(&mut a, &ctx, toggle, WIDE);
         assert_eq!(a.editor.symmetry.axis, Some(0), "{tool:?}: {}", a.status);
         assert_eq!(a.editor.session.live.as_ref().map(|l| l.tool), Some(tool));
 
@@ -1113,8 +1124,8 @@ fn symmetry_button_and_shortcut_work_with_a_tool_open() {
             .unwrap();
         a.bindings.insert("Toggle Symmetry".into(), free.into());
         let c = a.viewport_rect.center();
-        draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(c)]);
-        draw(&mut a, &ctx, SIZE, vec![key(Key::from_name(free).unwrap())]);
+        draw(&mut a, &ctx, WIDE, vec![Event::PointerMoved(c)]);
+        draw(&mut a, &ctx, WIDE, vec![key(Key::from_name(free).unwrap())]);
         assert_eq!(a.editor.symmetry.axis, None, "{tool:?}: {}", a.status);
         assert_eq!(a.editor.session.live.as_ref().map(|l| l.tool), Some(tool));
     }
