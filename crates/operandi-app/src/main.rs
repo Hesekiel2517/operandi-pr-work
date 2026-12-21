@@ -624,6 +624,9 @@ operandi_state! {
     /// A Simulate asked for by a line (`simulate_in_background`), started
     /// at the next redraw, and how the last one ended (physics_ui.rs).
     physics_ask: physics_ui::SimulateAsk,
+    /// Keeps macOS from napping the app while a Simulate runs
+    /// (physics_awake.rs).
+    physics_awake: crate::items::physics_awake::Awake,
     /// Window > MCP Bridge (mcp.rs).
     mcp: mcp::McpState,
     /// File > Render Viewport (Cycles) (render_ui.rs).

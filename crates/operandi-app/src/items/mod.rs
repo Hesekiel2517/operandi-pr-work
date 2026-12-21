@@ -62,6 +62,7 @@ pub(crate) mod meshblend_strip_pick_tests;
 pub(crate) mod meshblend_strip_start;
 pub(crate) mod meshblend_ui;
 pub(crate) mod meshop_stash_ui;
+pub(crate) mod physics_awake;
 pub(crate) mod physics_cloth_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_cloth_ui_tests;

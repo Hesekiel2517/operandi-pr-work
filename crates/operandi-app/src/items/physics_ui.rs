@@ -476,6 +476,7 @@ impl Operandi {
             }
         }
         self.start_asked_simulate(ctx);
+        self.physics_awake.hold(running_job(ctx).is_some());
         let scene = &self.editor.scene;
         if scene.dynamics_solvers().next().is_none() && scene.physics_poses.is_empty() {
             return;

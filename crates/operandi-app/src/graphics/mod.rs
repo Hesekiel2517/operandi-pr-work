@@ -90,6 +90,7 @@ pub(crate) mod volume_deform_cache;
 #[cfg(test)]
 pub(crate) mod volume_draw_tests;
 pub(crate) mod volume_gpu;
+pub(crate) mod volume_light;
 pub(crate) mod wire_crowd;
 #[cfg(test)]
 pub(crate) mod wire_fade_tests;
