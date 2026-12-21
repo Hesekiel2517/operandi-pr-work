@@ -15,6 +15,15 @@
 //! Unlike the Modo kit, the ray stops at the scene's depth, so meshes in
 //! front of or inside the smoke cover the right part of it.
 //!
+//! Every volume has a budget of samples per frame (`budget`): what its
+//! box covers of the view, times its steps, times one plus its shadow
+//! steps. Past it the shadow rays take fewer steps first, then the view
+//! ray (its steps grow longer, the opacity follows). A smoke that fills
+//! the view at full size cost seconds of the graphics card per frame,
+//! which froze the window and, held that long, garbled the whole UI
+//! (#1892, #1893). While the view moves the budget is smaller still; the
+//! first frame after it stops draws at the full budget again.
+//!
 //! A deformed volume (volume_stack.rs in the core) draws its deformation
 //! field's box instead, and each sample first reads the field (8 texel
 //! loads, trilinear) for the texel it came from, then the bricks there.
@@ -51,6 +60,9 @@ struct Resident {
 
 struct Prepared {
     groups: Vec<wgpu::BindGroup>,
+    /// The view's camera when they were made: a view whose camera moved
+    /// since draws with the moving budget.
+    camera: [f32; 24],
 }
 
 pub struct Renderer {
@@ -66,6 +78,83 @@ pub struct Renderer {
     no_field: wgpu::TextureView,
     prepared: HashMap<u32, Prepared>,
     frame: u64,
+}
+
+/// Samples one volume may take in a frame while the view stands still
+/// (`budget`): a few tenths of a second on a laptop's graphics card.
+const STILL_SAMPLES: f64 = 3.0e8;
+/// The same while the view moves, so orbiting stays smooth.
+const MOVING_SAMPLES: f64 = 4.0e7;
+/// Fewest view-ray steps a budget leaves.
+const FEWEST_STEPS: f64 = 24.0;
+
+/// A volume's steps and shadow steps for this frame: its own, or fewer
+/// when they would take more than `samples`. `covered` is how many pixels
+/// its box covers, `deepest` how many steps a ray through it takes at
+/// most at its own step length.
+fn budget(
+    steps: u32,
+    shadow_steps: u32,
+    shadowed: bool,
+    covered: f64,
+    deepest: f64,
+    samples: f64,
+) -> (u32, u32) {
+    let along = f64::from(steps).min(deepest.max(1.0));
+    let cost = |along: f64, shadow: u32| {
+        let per_sample = 1.0 + if shadowed { f64::from(shadow) } else { 0.0 };
+        covered * along * per_sample
+    };
+    let mut shadow = shadow_steps;
+    while shadow > 1 && cost(along, shadow) > samples {
+        shadow -= 1;
+    }
+    if cost(along, shadow) <= samples {
+        return (steps, shadow);
+    }
+    let fit = samples / cost(1.0, shadow);
+    let fewer = fit.clamp(FEWEST_STEPS, along).floor();
+    (fewer as u32, shadow)
+}
+
+/// How many pixels of a `size` view the box `box_to_world` (texel box of
+/// `dims`) covers: its corners' screen rectangle, or the whole view when
+/// one is behind a perspective eye.
+fn covered_pixels(
+    camera: &[f32; 24],
+    size: [u32; 2],
+    box_to_world: glam::DMat4,
+    dims: glam::DVec3,
+) -> f64 {
+    let v =
+        |i: usize| glam::DVec3::new(camera[i].into(), camera[i + 1].into(), camera[i + 2].into());
+    let (eye, right, up, forward) = (v(0), v(4), v(8), v(12));
+    let (sx, sy, perspective) = (
+        f64::from(camera[16]),
+        f64::from(camera[17]),
+        camera[18] > 0.5,
+    );
+    let whole = f64::from(size[0]) * f64::from(size[1]);
+    let (mut lo, mut hi) = (glam::DVec2::splat(f64::MAX), glam::DVec2::splat(f64::MIN));
+    for corner in 0..8 {
+        let at = glam::DVec3::new(
+            if corner & 1 == 0 { 0.0 } else { dims.x },
+            if corner & 2 == 0 { 0.0 } else { dims.y },
+            if corner & 4 == 0 { 0.0 } else { dims.z },
+        );
+        let rel = box_to_world.transform_point3(at) - eye;
+        let depth = if perspective { rel.dot(forward) } else { 1.0 };
+        if depth <= 1e-6 {
+            return whole;
+        }
+        let ndc = glam::DVec2::new(sx * rel.dot(right) / depth, sy * rel.dot(up) / depth);
+        lo = lo.min(ndc);
+        hi = hi.max(ndc);
+    }
+    let lo = lo.clamp(glam::DVec2::splat(-1.0), glam::DVec2::splat(1.0));
+    let hi = hi.clamp(glam::DVec2::splat(-1.0), glam::DVec2::splat(1.0));
+    let share = ((hi.x - lo.x) * (hi.y - lo.y) / 4.0).clamp(0.0, 1.0);
+    share * whole
 }
 
 const SHADER: &str = r#"
@@ -384,7 +473,12 @@ fn scene_depth(p: vec2<i32>) -> f32 { return textureLoad(depth_texture, p, 0); }
 "#;
 
 /// Uniform bytes for one volume.
-fn uniform(frame: &Frame<'_>, draw: &crate::item_kinds_gpu::KindDraw, p: &Payload) -> Vec<u8> {
+fn uniform(
+    frame: &Frame<'_>,
+    draw: &crate::item_kinds_gpu::KindDraw,
+    p: &Payload,
+    samples: f64,
+) -> Vec<u8> {
     let b = &p.bricks;
     let v = &p.volume;
     let rest_dims = b.texel_dims();
@@ -408,6 +502,16 @@ fn uniform(frame: &Frame<'_>, draw: &crate::item_kinds_gpu::KindDraw, p: &Payloa
     let light = item_to_box
         .transform_vector3(glam::DVec3::from_array(v.light_dir))
         .normalize_or(glam::DVec3::Y);
+    let deepest = dims.length() / v.step_scale.max(0.05);
+    let covered = covered_pixels(frame.camera, frame.size, box_to_world, dims);
+    let (steps, shadow_steps) = budget(
+        v.steps,
+        v.shadow_steps,
+        v.shadow > 0.0,
+        covered,
+        deepest,
+        samples,
+    );
     let [t_lo, t_hi] = p.hot_range.unwrap_or(b.temperature_range);
     let span = (t_hi - t_lo).max(1e-5);
     let rows: Vec<f32> = [
@@ -424,7 +528,7 @@ fn uniform(frame: &Frame<'_>, draw: &crate::item_kinds_gpu::KindDraw, p: &Payloa
             frame.size[0] as f32,
             frame.size[1] as f32,
             if v.jitter { 1.0 } else { 0.0 },
-            v.steps as f32,
+            steps as f32,
         ],
         vec![
             v.step_scale.max(0.05) as f32,
@@ -436,7 +540,7 @@ fn uniform(frame: &Frame<'_>, draw: &crate::item_kinds_gpu::KindDraw, p: &Payloa
         ],
         vec![
             v.shadow as f32,
-            v.shadow_steps as f32,
+            shadow_steps as f32,
             (v.shadow_reach / stride).max(1.0) as f32,
             v.ambient.clamp(0.0, 1.0) as f32,
         ],
@@ -769,6 +873,12 @@ impl KindRenderer for Renderer {
 
     fn prepare(&mut self, frame: &Frame<'_>, _encoder: &mut wgpu::CommandEncoder) {
         self.frame += 1;
+        let moving = (self.prepared.get(&frame.view)).is_some_and(|p| p.camera != *frame.camera);
+        let samples = if moving {
+            MOVING_SAMPLES
+        } else {
+            STILL_SAMPLES
+        };
         let camera = frame
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -809,7 +919,7 @@ impl KindRenderer for Renderer {
                 .device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("Operandi VDB volume settings"),
-                    contents: &uniform(frame, draw, p),
+                    contents: &uniform(frame, draw, p, samples),
                     usage: wgpu::BufferUsages::UNIFORM,
                 });
             groups.push(frame.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -853,7 +963,9 @@ impl KindRenderer for Renderer {
                 ],
             }));
         }
-        self.prepared.insert(frame.view, Prepared { groups });
+        let camera = *frame.camera;
+        self.prepared
+            .insert(frame.view, Prepared { groups, camera });
         // Volumes not drawn in any view for a while leave the card.
         let now = self.frame;
         self.resident
@@ -916,6 +1028,62 @@ fn field_texture(device: &wgpu::Device, queue: &wgpu::Queue, f: &DeformField) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_small_volume_keeps_its_steps_and_a_view_filling_one_gets_fewer() {
+        // A quarter of a 1080p view: within the still budget as set.
+        let small = budget(
+            192,
+            6,
+            true,
+            0.25 * 1920.0 * 1080.0 / 4.0,
+            400.0,
+            STILL_SAMPLES,
+        );
+        assert_eq!(small, (192, 6));
+        // The whole view: the shadow rays go down first, then the view ray,
+        // and the cost ends within the budget.
+        let whole = 1920.0 * 1080.0;
+        let (steps, shadow) = budget(192, 6, true, whole, 400.0, STILL_SAMPLES);
+        assert!(shadow < 6 && steps < 192, "{steps} {shadow}");
+        let cost = whole * f64::from(steps) * (1.0 + f64::from(shadow));
+        assert!(cost <= STILL_SAMPLES * 1.01, "{cost}");
+        // Moving takes fewer still, never below the floor.
+        let (moving, _) = budget(192, 6, true, whole, 400.0, MOVING_SAMPLES);
+        assert!(
+            moving < steps && f64::from(moving) >= FEWEST_STEPS,
+            "{moving}"
+        );
+        // Without shadow rays their steps cost nothing and stay.
+        assert_eq!(
+            budget(192, 6, false, 1000.0, 400.0, STILL_SAMPLES),
+            (192, 6)
+        );
+    }
+
+    #[test]
+    fn a_box_covers_its_screen_rectangle_or_the_whole_view_behind_the_eye() {
+        use glam::{DMat4, DVec3};
+        // Eye at z = 5 looking down -z, 90° wide: x/z and y/z are the NDC.
+        let mut camera = [0f32; 24];
+        camera[0..3].copy_from_slice(&[0.0, 0.0, 5.0]);
+        camera[4..7].copy_from_slice(&[1.0, 0.0, 0.0]);
+        camera[8..11].copy_from_slice(&[0.0, 1.0, 0.0]);
+        camera[12..15].copy_from_slice(&[0.0, 0.0, -1.0]);
+        camera[16..19].copy_from_slice(&[1.0, 1.0, 1.0]);
+        let size = [1000, 1000];
+        // A unit box 4 to 5 units away, centred: its near face spans an
+        // eighth of each axis, 1/64 of the view.
+        let at = DMat4::from_translation(DVec3::new(-0.5, -0.5, 0.0));
+        let covered = covered_pixels(&camera, size, at, DVec3::ONE);
+        assert!((covered - 1.0e6 / 64.0).abs() < 1.0, "{covered}");
+        // The eye inside the box: all of it.
+        let around = DMat4::from_translation(DVec3::new(-1.0, -1.0, 4.0));
+        assert_eq!(
+            covered_pixels(&camera, size, around, DVec3::splat(2.0)),
+            1.0e6
+        );
+    }
 
     #[test]
     fn the_blackbody_ramp_runs_from_dark_red_to_white() {
