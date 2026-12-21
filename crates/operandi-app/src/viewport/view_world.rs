@@ -308,7 +308,15 @@ impl<'a> WorldFrame<'a> {
             topology,
             kinds: Vec::new(),
         };
-        // VDB Volumes whose voxels are read (volume_ui.rs).
+        // VDB Volumes whose voxels are read (volume_ui.rs), drawn quickly
+        // while the window is busy.
+        crate::volume_gpu::set_busy(
+            self.navigation.is_some()
+                || self.editor.anim.playing.is_some()
+                || self.anim_ui.time_moved
+                || ctx.input(|input| input.pointer.any_down())
+                || crate::physics_ui::running_job(ctx).is_some(),
+        );
         draw.kinds = crate::volume_ui::volume_draws(
             self.volumes,
             display_scene,
