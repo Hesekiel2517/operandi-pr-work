@@ -23,6 +23,8 @@ use glam::{DMat4, DVec3, IVec3};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+use crate::volume_memory::DenseVolume;
+
 /// Voxels along a brick's edge (OpenVDB's leaf size).
 pub const BRICK: i32 = 8;
 const BRICK_VOXELS: usize = (BRICK * BRICK * BRICK) as usize;
@@ -168,6 +170,13 @@ const TEMPERATURE_NAMES: &[&str] = &["temperature", "flames", "flame", "heat", "
 
 /// Read the volume in `path`.
 pub fn load(path: &Path, options: &LoadOptions) -> Result<Bricks, String> {
+    // A simulated frame still in memory skips unzipping and parsing.
+    if let Some(volume) = crate::volume_memory::voxels(path) {
+        let read = read_dense(&volume, options)?;
+        // The dense copy is the biggest part: gone before the bricks are made.
+        drop(volume);
+        return bake(read, options);
+    }
     let file =
         std::fs::File::open(path).map_err(|e| format!("Can't open {}: {e}", path.display()))?;
     // A safety net under vdb-rs's own checks: an unexpected panic on a
@@ -310,6 +319,49 @@ impl Voxels {
         Self { leaves, tiles }
     }
 
+    /// The voxels `vdb_write` keeps of a dense grid (x fastest): its 8³
+    /// leaves with any value further than `cutoff` from 0, and the box of
+    /// their voxels that aren't 0 (the file's active box), if any.
+    fn of_dense(dims: [u32; 3], values: &[f32], cutoff: f32) -> (Self, Option<(IVec3, IVec3)>) {
+        let [dx, dy, dz] = dims.map(|d| d as usize);
+        let mut leaves = HashMap::new();
+        let mut active: Option<(IVec3, IVec3)> = None;
+        for bz in (0..dz).step_by(8) {
+            for by in (0..dy).step_by(8) {
+                for bx in (0..dx).step_by(8) {
+                    let mut leaf = Box::new([0f32; BRICK_VOXELS]);
+                    let mut keep = false;
+                    let (mut lo, mut hi) = (IVec3::MAX, IVec3::MIN);
+                    for z in bz..(bz + 8).min(dz) {
+                        for y in by..(by + 8).min(dy) {
+                            let row = (z * dy + y) * dx;
+                            for x in bx..(bx + 8).min(dx) {
+                                let v = values[row + x];
+                                // As `write_vdb`: NaN is far from anything.
+                                keep |= v.is_nan() || v.abs() > cutoff;
+                                if v != 0.0 {
+                                    let c = IVec3::new(x as i32, y as i32, z as i32);
+                                    (lo, hi) = (lo.min(c), hi.max(c));
+                                }
+                                let at = ((z - bz) * 64) + ((y - by) * 8) + (x - bx);
+                                leaf[at] = if v.is_finite() { v } else { 0.0 };
+                            }
+                        }
+                    }
+                    if !keep {
+                        continue;
+                    }
+                    if lo.cmple(hi).all() {
+                        active = Some(active.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
+                    }
+                    leaves.insert(IVec3::new(bx as i32, by as i32, bz as i32), leaf);
+                }
+            }
+        }
+        let tiles = Vec::new();
+        (Self { leaves, tiles }, active)
+    }
+
     /// The value at index-space voxel `c`.
     fn at(&self, c: IVec3) -> f32 {
         let origin = c & IVec3::splat(!(BRICK - 1));
@@ -401,6 +453,66 @@ fn read_grids(
     Ok(Read {
         density: Voxels::of(&density),
         active_box,
+        temperature,
+        index_to_world: to_world,
+        density_grid,
+        temperature_grid,
+        grids,
+        guessed,
+    })
+}
+
+/// [`read_grids`] for voxels still in memory (volume_memory.rs): what
+/// reading the file `vdb_write::write_vdb` makes of them gives.
+fn read_dense(volume: &DenseVolume, options: &LoadOptions) -> Result<Read, String> {
+    let want = volume.dims.iter().map(|&d| d as usize).product::<usize>();
+    if let Some((name, _)) = volume.grids.iter().find(|g| g.1.len() != want) {
+        return Err(format!("The grid {name} doesn't fill its box"));
+    }
+    let mut grids: Vec<String> = volume.grids.iter().map(|g| g.0.clone()).collect();
+    grids.sort();
+    // As `find_grid`: every grid here is a float grid.
+    let find = |names: &[&str]| {
+        names
+            .iter()
+            .find_map(|want| grids.iter().find(|g| g.eq_ignore_ascii_case(want)).cloned())
+    };
+    let named =
+        |name: &str| find(&[name]).ok_or(format!("The file has no float grid called {name}"));
+    let (density_grid, guessed) = if !options.density_grid.is_empty() {
+        (named(&options.density_grid)?, false)
+    } else if let Some(g) = find(DENSITY_NAMES) {
+        (g, false)
+    } else {
+        let first = grids.first().cloned();
+        (
+            first.ok_or("The file has no float grid to show as density")?,
+            true,
+        )
+    };
+    let temperature_grid = if options.temperature_grid.is_empty() {
+        find(TEMPERATURE_NAMES)
+    } else {
+        Some(named(&options.temperature_grid)?)
+    }
+    .filter(|t| *t != density_grid);
+    let voxels = |name: &str| {
+        let values = &volume.grids.iter().find(|g| g.0 == name)?.1;
+        Some(Voxels::of_dense(volume.dims, values, volume.cutoff))
+    };
+    let Some((density, active)) = voxels(&density_grid) else {
+        return Err(format!("The file has no float grid called {density_grid}"));
+    };
+    let vs = volume.voxel_size;
+    let to_world = DMat4::from_translation(volume.origin + DVec3::splat(0.5 * vs))
+        * DMat4::from_scale(DVec3::splat(vs));
+    // The file's header box: its active voxels, or an empty box at 0.
+    let (lo, hi) = active.unwrap_or((IVec3::ZERO, IVec3::NEG_ONE));
+    let active_box = world_box(to_world, lo.as_dvec3() - 0.5, hi.as_dvec3() + 0.5);
+    let temperature = temperature_grid.as_deref().and_then(voxels).map(|t| t.0);
+    Ok(Read {
+        density,
+        active_box: Some(active_box),
         temperature,
         index_to_world: to_world,
         density_grid,
