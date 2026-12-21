@@ -534,8 +534,9 @@ $result = {result}
 $work = {work}
 try {{ Wait-Process -Id {pid} -Timeout 120 -ErrorAction SilentlyContinue }} catch {{}}
 $ok = $false; $why = ''
-# Windows may hold the old files a moment after Operandi ends.
-for ($i = 0; $i -lt 20 -and -not $ok; $i++) {{
+# Windows (and virus scanners) may hold the old files a while after
+# Operandi ends: up to {tries} tries, half a second apart.
+for ($i = 0; $i -lt {tries} -and -not $ok; $i++) {{
     try {{
         if (Test-Path -LiteralPath $backup) {{ Remove-Item -LiteralPath $backup -Recurse -Force }}
         Rename-Item -LiteralPath $target -NewName {backup_name}
@@ -557,7 +558,7 @@ if ($ok) {{
     Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
     Set-Content -LiteralPath $result -Value ('ok ' + $target)
 }} else {{
-    Set-Content -LiteralPath $result -Value ('failed ' + $why)
+    Set-Content -LiteralPath $result -Value ('failed ' + $why + ' Close every Operandi window and anything open in its folder, then check for updates again.')
 }}
 Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 if ({relaunch}) {{ Start-Process -FilePath (Join-Path $target 'Operandi.exe') }}
@@ -570,12 +571,23 @@ if ({relaunch}) {{ Start-Process -FilePath (Join-Path $target 'Operandi.exe') }}
         backup_name = ps_quote(Path::new(backup_name)),
         target_name = ps_quote(Path::new(target_name)),
         relaunch = if relaunch { "$true" } else { "$false" },
+        tries = WINDOWS_MOVE_TRIES,
     )
 }
+
+/// How many times the Windows helper tries to move the old folder aside.
+const WINDOWS_MOVE_TRIES: u32 = 60;
 
 /// Writes the helper into the update's folder and starts it on its own,
 /// so it outlives Operandi. Called as Operandi quits.
 pub fn spawn_helper(staged: &Staged, relaunch: bool, updates: &Path) -> std::io::Result<()> {
+    helper_command(staged, relaunch, updates)?
+        .spawn()
+        .map(|_| ())
+}
+
+/// The helper, ready to start: its script written, its folder set.
+fn helper_command(staged: &Staged, relaunch: bool, updates: &Path) -> std::io::Result<Command> {
     let result = updates.join(RESULT_FILE);
     let _ = std::fs::remove_file(&result);
     let pid = std::process::id();
@@ -610,12 +622,17 @@ pub fn spawn_helper(staged: &Staged, relaunch: bool, updates: &Path) -> std::io:
         }
         c
     };
+    // Not Operandi's own working folder (often the install folder, as
+    // Explorer starts programs there): Windows won't rename a folder that
+    // is any process's working folder, so the helper sitting in it made
+    // every Windows install fail and reopen the old copy (#1908). Not the
+    // update's own folder either: the helper deletes that at the end.
     command
+        .current_dir(updates)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map(|_| ())
+        .stderr(std::process::Stdio::null());
+    Ok(command)
 }
 
 /// How long a download nobody installed is kept (another Operandi still
@@ -862,6 +879,28 @@ mod tests {
         assert!(left.exists());
         clear_leftovers(&updates, std::time::Duration::ZERO);
         assert!(!left.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_helper_never_runs_inside_the_folder_it_replaces() {
+        // #1908: on Windows the helper inherited Operandi's working folder
+        // (the install folder), which Windows then refused to rename.
+        let root = std::env::temp_dir().join(format!("operandi-helper-{}", std::process::id()));
+        let updates = root.join("Updates");
+        let work = updates.join("x");
+        std::fs::create_dir_all(&work).unwrap();
+        for platform in [Platform::Windows, Platform::Mac, Platform::Linux] {
+            let mut s = staged(platform, "/Apps/Operandi", "/Updates/x/new");
+            s.work = work.clone();
+            let command = helper_command(&s, true, &updates).unwrap();
+            assert_eq!(command.get_current_dir(), Some(updates.as_path()));
+        }
+        let ps = std::fs::read_to_string(work.join("install.ps1")).unwrap();
+        assert!(
+            ps.contains(&format!("$i -lt {WINDOWS_MOVE_TRIES} ")),
+            "{ps}"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -211,6 +211,66 @@ fn smoke_rises_and_shows_through_the_domains_volume() {
     );
 }
 
+/// Playback reads a simulated frame from the cache, not back from its
+/// file: the same bricks, even with the file gone, until the cache has
+/// the frame no more.
+#[test]
+fn a_shown_frame_is_read_from_the_cache_while_it_holds_it() {
+    let (mut e, d, _) = simulated("fire");
+    // A setup of its own: the frame files are named by the setup, and the
+    // other tests read theirs at the same time.
+    ok(
+        &mut e,
+        &format!("operandi.physics.smoke.set item:{d} attr:size value:[1,1.4,1]"),
+    );
+    ok(&mut e, "operandi.physics.simulate frame:10");
+    go_to(&mut e, 10);
+    let file = e.scene.smoke_files.get(d).expect("frame 10").clone();
+    let opts = volume_bricks::LoadOptions::default();
+    let from_cache = volume_bricks::load(&file, &opts).unwrap();
+    // A fresh copy of the file, read through vdb-rs.
+    let copy = file.with_extension("copy.vdb");
+    std::fs::copy(&file, &copy).unwrap();
+    assert_eq!(volume_bricks::load(&copy, &opts).unwrap(), from_cache);
+    std::fs::remove_file(&copy).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(volume_bricks::load(&file, &opts).unwrap(), from_cache);
+    ok(&mut e, "operandi.physics.clearCache");
+    assert!(
+        volume_bricks::load(&file, &opts).is_err(),
+        "nothing holds it"
+    );
+}
+
+/// #1931: a frame shown while stale after a setup change keeps its old
+/// smoke out of the new setup's folder, so the next Simulate shows the
+/// new smoke there too.
+#[test]
+fn a_frame_shown_while_stale_shows_the_new_smoke_after_simulate() {
+    let (mut e, d, _) = simulated("smoke");
+    go_to(&mut e, 10);
+    let grown = e.scene.smoke_files.get(d).expect("frame 10").clone();
+    let grown_top = volume_bricks::file_bounds(&grown, "").unwrap()[1];
+    assert!(grown_top.x > 0.5, "it grew past the box: {grown_top}");
+    ok(
+        &mut e,
+        &format!("operandi.physics.smoke.set item:{d} attr:grow value:off"),
+    );
+    // Frame 10 is on screen, stale, while nothing is simulated yet.
+    go_to(&mut e, 9);
+    go_to(&mut e, 10);
+    let stale = e.scene.smoke_files.get(d).expect("stale frame 10").clone();
+    ok(&mut e, "operandi.physics.simulate frame:10");
+    go_to(&mut e, 10);
+    let held = e.scene.smoke_files.get(d).expect("frame 10").clone();
+    assert_ne!(held, stale, "the stale frame has a file of its own");
+    let [lo, hi] = volume_bricks::file_bounds(&held, "").unwrap();
+    assert!(
+        lo.x >= -0.5 - 1e-6 && hi.x <= 0.5 + 1e-6,
+        "the new smoke stays in the box: {lo} {hi}"
+    );
+}
+
 #[test]
 fn warm_smoke_does_not_emit_as_fire_with_the_automatic_grid() {
     let (mut e, d, _) = simulated("smoke");

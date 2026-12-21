@@ -176,7 +176,11 @@ impl Operandi {
         match self.editor.scene.selection.mode {
             Mode::Polygon => {
                 for (index, face) in item.mesh.faces.iter().enumerate() {
-                    if accepts(&face.vertices) && unhidden(center(&face.vertices)) {
+                    // A polygon never hides its own centre (Quad Ball).
+                    let shown = |at| {
+                        !cull || surface.polygon_visible(&self.camera, at, r, item.id, index as u32)
+                    };
+                    if accepts(&face.vertices) && shown(center(&face.vertices)) {
                         hits.push(Component::Polygon(index as u32));
                     }
                 }

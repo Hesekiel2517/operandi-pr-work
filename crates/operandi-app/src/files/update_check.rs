@@ -733,7 +733,13 @@ impl UpdateCheck {
         let me = ThisBuild::current();
         let verdict =
             fetched.and_then(|json| evaluate(running.channel, &json, &me, Platform::current()));
-        self.show = decide(verdict, running.manual, &self.prefs.skipped);
+        let next = decide(verdict, running.manual, &self.prefs.skipped);
+        // A dialog still waiting wins (#1908: the launch check's offer
+        // replaced the report of a failed install, so the update looked
+        // like it never happened and was offered again in a loop).
+        if self.show.is_none() {
+            self.show = next;
+        }
     }
 }
 

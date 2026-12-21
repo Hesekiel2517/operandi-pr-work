@@ -1831,6 +1831,32 @@ impl Surface {
     /// `visible` with only `only`'s surfaces able to hide `world` when
     /// it is set.
     pub fn visible_in(&self, camera: &Camera, world: DVec3, r: Rect, only: Option<&[u64]>) -> bool {
+        self.visible_unless(camera, world, r, only, None)
+    }
+    /// `visible` for a point on polygon `face` of `item`: that polygon
+    /// never hides its own point. A four-sided polygon that isn't flat (a
+    /// Quad Ball's) is drawn as two triangles, and the average of its
+    /// corners can sit just under them, so it hid itself and a lasso
+    /// skipped about half of a Quad Ball's polygons in a checkerboard
+    /// (Greg's video, 2026-12-21).
+    pub fn polygon_visible(
+        &self,
+        camera: &Camera,
+        world: DVec3,
+        r: Rect,
+        item: u64,
+        face: u32,
+    ) -> bool {
+        self.visible_unless(camera, world, r, None, Some((item, face)))
+    }
+    fn visible_unless(
+        &self,
+        camera: &Camera,
+        world: DVec3,
+        r: Rect,
+        only: Option<&[u64]>,
+        own: Option<(u64, u32)>,
+    ) -> bool {
         if camera.project(world, r).is_none() {
             return false;
         }
@@ -1854,7 +1880,7 @@ impl Surface {
         let tolerance = 1e-5_f64.max(depth.abs() * 1e-6);
         self.query_in(o, d, only)
             .0
-            .is_none_or(|(_, _, t)| t + tolerance >= depth)
+            .is_none_or(|(item, face, t)| own == Some((item, face)) || t + tolerance >= depth)
     }
     /// Every triangle as (scene-order rank, item, face, corners).
     #[cfg(test)]

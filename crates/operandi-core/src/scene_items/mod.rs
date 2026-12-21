@@ -52,4 +52,5 @@ pub mod vertex_map_order;
 pub mod volume;
 pub mod volume_bricks;
 pub(crate) mod volume_channels;
+pub mod volume_memory;
 pub mod volume_sequence;

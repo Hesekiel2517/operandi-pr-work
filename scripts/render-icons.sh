@@ -102,6 +102,8 @@ for set in dark-outline light-outline; do
                 cp "$from/$slug-14.png" "$ASSETS/$set/$slug-14.png"
                 cp "$from/$slug-14@2x.png" "$ASSETS/$set/$slug-28.png" ;;
         esac
+        # The 16 pt Retina composition can differ from the native 32 pt one.
+        cp "$from/$slug-16@2x.png" "$ASSETS/$set/$slug-16@2x.png"
         cp "$from/$slug-16.png" "$ASSETS/$set/$slug-16.png"
         cp "$from/$slug-20.png" "$ASSETS/$set/$slug-20.png"
         cp "$from/$slug-24.png" "$ASSETS/$set/$slug-24.png"

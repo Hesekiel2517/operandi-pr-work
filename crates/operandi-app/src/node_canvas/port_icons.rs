@@ -110,7 +110,7 @@ pub(crate) fn paint_port_icon(painter: &Painter, at: Pos2, side: f32, g: PortGly
     if on_disc(g) {
         painter.circle_filled(at, side / 2., BACK);
     } else {
-        painter.rect_filled(box_, 3. * d.unit, BACK);
+        painter.add(unsnapped(box_, 3. * d.unit, BACK));
     }
     match g {
         PortGlyph::Number => d.disc(8., 8., 4., ORANGE),
@@ -163,7 +163,8 @@ impl Draw<'_> {
 
     fn square(&self, x: f32, y: f32, side: f32, c: Color32) {
         let r = Rect::from_center_size(self.at(x, y), vec2(side, side) * self.unit);
-        self.painter.rect_filled(r, 0.6 * self.unit, self.colour(c));
+        self.painter
+            .add(unsnapped(r, 0.6 * self.unit, self.colour(c)));
     }
 
     fn line(&self, points: &[[f32; 2]], width: f32, c: Color32) {
@@ -354,3 +355,10 @@ fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
 #[cfg(test)]
 #[path = "port_icons_tests.rs"]
 mod tests;
+
+/// A filled rounded rect that egui doesn't snap to pixels on its own: an
+/// icon's parts (its discs and strokes aren't snapped either) then keep
+/// their places on each other while the page zooms.
+fn unsnapped(r: Rect, corner: f32, colour: Color32) -> eframe::egui::epaint::RectShape {
+    eframe::egui::epaint::RectShape::filled(r, corner, colour).with_round_to_pixels(false)
+}

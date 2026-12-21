@@ -515,8 +515,13 @@ impl Operandi {
         let r = items.r;
         let faces = self.projected_faces(items);
         let clay = self.view_clay_marks(items.display_scene, hover_pos, r);
+        // AS-09 (#1844): under Element with a transform tool live, the
+        // rollover is the polygon a click would pick.
+        let element_hover = self.element_hover_shows();
         let (hover, instancer) = if clay.is_some() {
             (None, None)
+        } else if element_hover {
+            (self.element_hover(hover_pos, items.r), None)
         } else {
             self.view_hover(hover_pos, items)
         };
@@ -546,7 +551,10 @@ impl Operandi {
         // tint; the Style choices keep the fill and selection wire.
         let item_style = self.selection_preferences.item_highlight.style();
         let item_outline = self.selection_preferences.item_highlight.outline();
-        let polygon_rollovers = polygon_rollovers && self.editor.scene.selection.mode != Mode::Item;
+        // A live tool hides the selection rollover; Element's own shows.
+        let polygon_rollovers = polygon_rollovers
+            && self.editor.scene.selection.mode != Mode::Item
+            && (self.editor.session.live.is_none() || element_hover);
         let strips =
             clay.unwrap_or_else(|| self.view_strip_marks(items.display_scene, hover_pos, r));
         let (triangles, outlines) = self.projected_geometry(

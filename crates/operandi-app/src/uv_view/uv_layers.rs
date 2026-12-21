@@ -224,7 +224,7 @@ fn selection_layers(data: &UvData, sel: &operandi_core::Selection) -> Arc<Layer>
             Mode::Item | Mode::Center | Mode::Pivot => SelectedComponents::Item,
         },
         colours: [
-            palette::selection_fill(),
+            palette::uv_selection_fill(),
             palette::selection(),
             palette::uv_seam_partner(),
         ],

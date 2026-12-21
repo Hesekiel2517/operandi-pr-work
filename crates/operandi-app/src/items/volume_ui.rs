@@ -458,7 +458,9 @@ fn volume_shading_sections(ui: &mut Ui, next: &mut Volume) {
                         .range(0..=operandi_core::volume::MAX_SHADOW_STEPS)
                         .speed(0.2),
                 )
-                .on_hover_text("Samples along each shadow ray");
+                .on_hover_text(
+                    "How finely shadows are sampled: more catches thinner wisps, fewer is faster",
+                );
             });
         });
         number(
@@ -469,7 +471,7 @@ fn volume_shading_sections(ui: &mut Ui, next: &mut Volume) {
             0.1,
             " vox",
             1,
-            "How far a shadow ray reaches, in voxels: larger is softer",
+            "How far a shadow reaches through the smoke, in voxels: shorter gives lighter smoke",
         );
     });
     crate::form::rows::section(ui, "Light", true, |ui| {

@@ -24,6 +24,7 @@
 use super::schematic_instances::Domain;
 use super::schematic_path::{LevelAddress, PRESET, STACK};
 use crate::*;
+use operandi_core::rigging::graph_groups;
 use operandi_core::schematic_pages::{self, PageId};
 
 /// The strip's height, as the panel groups' tab rows (UIC-155).
@@ -38,6 +39,9 @@ const PAD: f32 = 6.;
 pub(crate) enum Tab {
     /// A rig page.
     Rig(PageId),
+    /// A rig page seen from inside one of its node groups, opened by the
+    /// group's go-in mark (NG-81; Sylvain, 2026-12-21).
+    Group(PageId, u64),
     /// A mesh item's Mesh Stack.
     Stack(u64),
     /// A material level, by its outermost address.
@@ -121,6 +125,18 @@ impl Tabs {
             self.list.push(Entry { tab: here, pinned });
             self.active = self.list.len() - 1;
         }
+    }
+
+    /// A go-in mark opened `tab`: its tab if one shows it, else a new
+    /// pinned tab (NG-81: "open in a new tab").
+    pub(crate) fn open_new(&mut self, tab: Tab) {
+        if let Some(i) = self.position(&tab) {
+            self.active = i;
+            return;
+        }
+        self.emptied = None;
+        self.list.push(Entry { tab, pinned: true });
+        self.active = self.list.len() - 1;
     }
 
     /// The + button opened `tab`: its tab if one shows it; else the active tab takes
@@ -244,7 +260,10 @@ impl Operandi {
                 let outer = path.0.get(1).or(path.here());
                 Tab::Material(outer.map_or_else(LevelAddress::rig, |c| c.address.clone()))
             }
-            _ => Tab::Rig(self.schematic_rig_page()),
+            _ => match self.schematic.inside {
+                Some(group) => Tab::Group(self.schematic_rig_page(), group),
+                None => Tab::Rig(self.schematic_rig_page()),
+            },
         }
     }
 
@@ -272,11 +291,15 @@ impl Operandi {
         let (serial, picked) = self.schematics.list_pick;
         let pages = schematic_pages::pages(&self.editor.scene);
         let stacks = self.schematic_stacks();
+        let scene = &self.editor.scene;
         let tabs = &mut self.schematics.current_mut().tabs;
         tabs.retain(|t| match t {
             // With no page yet the rig shows everything (SC-74).
             Tab::Rig(p) => {
                 pages.iter().any(|(q, _)| q == p) || (pages.is_empty() && *p == PageId::All)
+            }
+            Tab::Group(p, g) => {
+                pages.iter().any(|(q, _)| q == p) && graph_groups::group(scene, *g).is_some()
             }
             Tab::Stack(i) => stacks.contains(i),
             Tab::Material(_) => true,
@@ -331,6 +354,12 @@ impl Operandi {
                 .into_iter()
                 .find(|(q, _)| q == p)
                 .map_or_else(|| "Workspace".into(), |(_, n)| n),
+            Tab::Group(p, g) => {
+                let page = self.schematic_tab_label(&Tab::Rig(*p));
+                let group = graph_groups::group(&self.editor.scene, *g)
+                    .map_or_else(|| format!("group {g}"), |g| g.name.clone());
+                format!("{page} › {group}")
+            }
             Tab::Stack(i) => {
                 let name = self.editor.scene.item(*i).map(|i| i.name.clone());
                 format!("{} Stack", name.unwrap_or_else(|| format!("item {i}")))
@@ -572,6 +601,12 @@ impl Operandi {
             Tab::Rig(page) => {
                 let r = self.schematic_open_level(&LevelAddress::rig(), None);
                 self.schematic.page = Some(*page);
+                r
+            }
+            Tab::Group(page, group) => {
+                let r = self.schematic_open_level(&LevelAddress::rig(), None);
+                self.schematic.page = Some(*page);
+                self.schematic_go_to_group(Some(*group));
                 r
             }
             Tab::Stack(item) => self.schematic_open_level(&LevelAddress::of(STACK, *item), None),

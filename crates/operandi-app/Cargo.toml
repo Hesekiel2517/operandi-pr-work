@@ -90,7 +90,7 @@ windows = { version = "=0.58.0", default-features = false, features = ["Win32_Gr
 libc = "=0.2.191"
 objc2 = "=0.5.3"
 objc2-app-kit = { version = "=0.2.2", default-features = false, features = ["NSApplication", "NSEvent", "NSMenu", "NSMenuItem", "NSCell", "NSColor", "NSColorPanel", "NSColorSpace", "NSPanel", "NSWindow", "NSResponder", "NSScreen", "NSAttributedString", "NSFont", "NSParagraphStyle", "NSStringDrawing", "NSText"] }
-objc2-foundation = { version = "=0.2.2", default-features = false, features = ["NSThread", "NSArray", "NSGeometry", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSString", "NSURL", "NSAttributedString", "NSDictionary", "NSRange"] }
+objc2-foundation = { version = "=0.2.2", default-features = false, features = ["NSThread", "NSArray", "NSGeometry", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSString", "NSURL", "NSAttributedString", "NSDictionary", "NSRange", "NSProcessInfo"] }
 
 # 3D mice (space_mouse/): raw HID, read on a background thread. macOS and
 # Windows for now; Linux needs libudev and comes with a later stage.

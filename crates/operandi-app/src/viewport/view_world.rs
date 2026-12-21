@@ -70,6 +70,8 @@ pub(super) struct WorldFrame<'a> {
     pub muscle_wire: &'a std::collections::BTreeMap<u64, Color32>,
     /// The polygon under the pointer: item, polygon, distance.
     pub hover: Option<(u64, u32, f64)>,
+    /// The hovered polygon draws pre-highlighted: no tool is live, or it
+    /// is Element's pick (AS-09).
     pub polygon_rollovers: bool,
     /// Symmetry: the mirror half of the selection.
     pub mirror_vertices: &'a std::collections::BTreeSet<u32>,
@@ -308,7 +310,15 @@ impl<'a> WorldFrame<'a> {
             topology,
             kinds: Vec::new(),
         };
-        // VDB Volumes whose voxels are read (volume_ui.rs).
+        // VDB Volumes whose voxels are read (volume_ui.rs), drawn quickly
+        // while the window is busy.
+        crate::volume_gpu::set_busy(
+            self.navigation.is_some()
+                || self.editor.anim.playing.is_some()
+                || self.anim_ui.time_moved
+                || ctx.input(|input| input.pointer.any_down())
+                || crate::physics_ui::running_job(ctx).is_some(),
+        );
         draw.kinds = crate::volume_ui::volume_draws(
             self.volumes,
             display_scene,
@@ -1152,7 +1162,6 @@ impl<'a> WorldFrame<'a> {
         };
         if let Some((id, f, _)) = hover
             && id == item.id
-            && self.editor.session.live.is_none()
             && polygon_rollovers
         {
             draw.overlay_look = group;

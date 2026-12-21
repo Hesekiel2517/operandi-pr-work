@@ -39,6 +39,7 @@ fn strip(app: &mut crate::Operandi) -> Vec<String> {
         .map(|(i, e)| {
             let what = match &e.tab {
                 Tab::Rig(_) => "rig".to_string(),
+                Tab::Group(_, g) => format!("group {g}"),
                 Tab::Stack(id) => format!("stack {id}"),
                 Tab::Material(_) => "material".into(),
                 Tab::Preset(id) => format!("preset {id}"),

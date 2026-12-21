@@ -169,7 +169,7 @@ impl Default for Volume {
             ambient: 0.25,
             shadow: 1.0,
             shadow_steps: 6,
-            shadow_reach: 24.0,
+            shadow_reach: 256.0,
             emission: 0.3,
             temp_min: 0.0,
             temp_max: 1.0,
