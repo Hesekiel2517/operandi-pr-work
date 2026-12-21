@@ -20,7 +20,7 @@
 //! `panels`.
 use super::schematic_instances::{Domain, FIRST, Host, InstanceId};
 use super::schematic_path::{
-    Crumb, DEFAULT_PAGE, GROUP, LevelAddress, LevelPath, MATERIAL, MTLX, RIG, SCENE, STACK,
+    Crumb, DEFAULT_PAGE, GROUP, LevelAddress, LevelPath, MATERIAL, MTLX, PRESET, RIG, SCENE, STACK,
     word_arg,
 };
 use crate::*;
@@ -111,6 +111,7 @@ impl Operandi {
         match self.schematics.current_mut().domain {
             Domain::Rig => self.schematic_panel(ui),
             Domain::Stack => self.stack_level_body(ui),
+            Domain::Preset => self.preset_level_body(ui),
             Domain::Material => {
                 self.schematic_remember_view(&path);
                 let rect = ui.available_rect_before_wrap();
@@ -147,6 +148,24 @@ impl Operandi {
                 crumbs.push(Crumb {
                     address: LevelAddress::of(STACK, item),
                     label,
+                });
+            }
+            return LevelPath(crumbs);
+        }
+        if domain == Domain::Preset {
+            // NG-295: `Tool Presets › <label>`, "read only" on a factory one.
+            if let Some(id) = &self.schematic.preset.id {
+                let label = operandi_core::tool_preset_user::source(id)
+                    .and_then(|t| t.get("label").and_then(|v| v.as_str()).map(str::to_owned))
+                    .unwrap_or_else(|| id.clone());
+                let lock = if operandi_core::tool_preset_user::is_user(id) {
+                    ""
+                } else {
+                    " (read only)"
+                };
+                crumbs.push(Crumb {
+                    address: LevelAddress::named(PRESET, id),
+                    label: format!("Tool Presets › {label}{lock}"),
                 });
             }
             return LevelPath(crumbs);
@@ -303,6 +322,17 @@ impl Operandi {
                 // Plan 4.1: a mesh item's Mesh Stack.
                 self.schematics.current_mut().domain = Domain::Stack;
                 self.schematic.stack.open(item);
+            }
+            (PRESET, _)
+                if level
+                    .id()
+                    .is_some_and(|id| operandi_core::tool_preset_user::source(id).is_some()) =>
+            {
+                // Plan 5.2: a tool preset's graph (NG-295).
+                let id = level.id().unwrap_or_default().to_owned();
+                self.schematics.current_mut().domain = Domain::Preset;
+                self.schematic.preset.open(&id);
+                self.tool_presets.selected = Some(id);
             }
             (MTLX, Some(graph)) if tree.node_graphs.get(graph).is_some() => {
                 let within = self.graph_window.group;

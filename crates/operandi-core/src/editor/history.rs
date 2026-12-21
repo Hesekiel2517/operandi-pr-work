@@ -67,6 +67,9 @@ impl Editor {
             if let Some(change) = &c.falloff {
                 change.before.restore(self);
             }
+            if let Some(change) = &c.tool_presets {
+                change.undo();
+            }
             let _undone = std::mem::replace(&mut self.scene, c.before.clone());
             // TK-05: undo never changes the current time.
             crate::animation::keep_time(&_undone, &mut self.scene);
@@ -130,6 +133,9 @@ impl Editor {
             if let Some(change) = &c.falloff {
                 change.after.restore(self);
             }
+            if let Some(change) = &c.tool_presets {
+                change.redo();
+            }
             let _redone = std::mem::replace(&mut self.scene, c.after.clone());
             crate::animation::keep_time(&_redone, &mut self.scene);
             crate::paint::carry_images(&_redone, &mut self.scene);
@@ -159,7 +165,20 @@ impl Editor {
         before: Scene,
         falloff: Option<super::falloff_history::FalloffChange>,
     ) {
-        let scene_changed = falloff.is_none() || before != self.scene;
+        self.record_step_with(label, before, falloff, None);
+    }
+
+    /// A step that may also change state kept outside the scene: the tool
+    /// falloff, or the user tool presets (NG-299).
+    pub(super) fn record_step_with(
+        &mut self,
+        label: String,
+        before: Scene,
+        falloff: Option<super::falloff_history::FalloffChange>,
+        tool_presets: Option<super::preset_history::PresetChange>,
+    ) {
+        let outside = falloff.is_some() || tool_presets.is_some();
+        let scene_changed = !outside || before != self.scene;
         if scene_changed {
             let explicit_kit_plan = self
                 .history
@@ -171,7 +190,7 @@ impl Editor {
         }
         // One gesture, one step: a later edit of the same gesture replaces
         // the previous step's result when nothing came in between.
-        if falloff.is_none()
+        if !outside
             && let Some(gesture) = self.history.undo_fold
             && self.history.redo.is_empty()
             && let Some(last) = self.history.undo.last_mut().map(std::sync::Arc::make_mut)
@@ -191,9 +210,10 @@ impl Editor {
             self.i2_branch();
         }
         self.history.history_mark += 1;
-        let fold = self.history.undo_fold.filter(|_| falloff.is_none());
+        let fold = self.history.undo_fold.filter(|_| !outside);
         self.history.undo.push(std::sync::Arc::new(Checkpoint {
             falloff,
+            tool_presets,
             identity_before: self.identities.record_before.clone(),
             identity_after: None,
             label,

@@ -1311,6 +1311,8 @@ mod tool_card;
 mod tool_list;
 #[path = "tool_preset_golden.rs"]
 mod tool_preset_golden;
+#[path = "tool_preset_undo.rs"]
+mod tool_preset_undo;
 #[path = "tool_presets.rs"]
 mod tool_presets;
 #[path = "tool_speed_probe.rs"]
