@@ -644,11 +644,23 @@ impl Operandi {
                 != button.label
         });
         crate::ui_text::note_cut(&response, cut.then_some(button.label));
+        // Jason, 2026-11-29: Compact's buttons show no keys unless the
+        // form asks for them.
+        // The Collapsed pop-out never draws keys on its buttons: a cell
+        // has no room beside its icon, nor a named row beside a long name
+        // (Sylvain, 2026-11-30); they stay in the tooltips.
+        let keys = !self.toolbar.drawing_popout
+            && (!self.toolbar.drawing_compact || self.toolbar.compact_keys);
+        let binding = button
+            .shortcut
+            .filter(|_| keys)
+            .and_then(|action| self.bindings.get(action))
+            .filter(|b| !b.is_empty());
         match button.style {
             ButtonStyle::Cell(icon) => {
                 paint_icon(
                     ui,
-                    Rect::from_center_size(rect.center(), vec2(cell_icon(), cell_icon())),
+                    cell_rect(rect, cell_icon(), icon, binding.is_some()),
                     icon,
                 );
             }
@@ -702,18 +714,6 @@ impl Operandi {
                 );
             }
         }
-        // Jason, 2026-11-29: Compact's buttons show no keys unless the
-        // form asks for them.
-        // The Collapsed pop-out never draws keys on its buttons: a cell
-        // has no room beside its icon, nor a named row beside a long name
-        // (Sylvain, 2026-11-30); they stay in the tooltips.
-        let keys = !self.toolbar.drawing_popout
-            && (!self.toolbar.drawing_compact || self.toolbar.compact_keys);
-        let binding = button
-            .shortcut
-            .filter(|_| keys)
-            .and_then(|action| self.bindings.get(action))
-            .filter(|b| !b.is_empty());
         if let Some(binding) = binding {
             // A natural or plain button drawn as a command row (TBH-04)
             // keeps its key in its name, so a screen reader still hears it.
@@ -1623,5 +1623,45 @@ impl Operandi {
             return label;
         }
         c.label()
+    }
+}
+
+// Leave room for the lower-right chord beside the key diamond (UIC-23).
+fn cell_rect(cell: Rect, side: f32, icon: icons::Icon, chord: bool) -> Rect {
+    let centered = Rect::from_center_size(cell.center(), Vec2::splat(side));
+    if chord
+        && matches!(
+            icon,
+            icons::Icon::AnimateKeyItems
+                | icons::Icon::AnimateKeyPosition
+                | icons::Icon::AnimateKeyRotation
+        )
+    {
+        let margin = 3.;
+        let spare = (centered.left() - cell.left() - margin).max(0.);
+        return centered.translate(vec2(-spare.min(side * 0.45), 0.));
+    }
+    centered
+}
+
+#[test]
+fn key_diamonds_clear_shortcuts() {
+    for side in [24., 32.] {
+        let cell = Rect::from_min_size(Pos2::ZERO, vec2(59., 35.));
+        for icon in [
+            icons::Icon::AnimateKeyItems,
+            icons::Icon::AnimateKeyPosition,
+            icons::Icon::AnimateKeyRotation,
+        ] {
+            let at = cell_rect(cell, side, icon, true);
+            assert!(cell.contains_rect(at));
+            assert!(at.left() + side * 0.38 < 21.);
+            assert_eq!(cell_rect(cell, side, icon, false).center(), cell.center());
+            let narrow = Rect::from_min_size(Pos2::ZERO, Vec2::splat(side + 2.));
+            assert_eq!(
+                cell_rect(narrow, side, icon, true).center(),
+                narrow.center()
+            );
+        }
     }
 }

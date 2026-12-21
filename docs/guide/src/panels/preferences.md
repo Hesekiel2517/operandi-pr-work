@@ -379,6 +379,10 @@ you have picked, press **Ctrl+D**.
 
 ## Icon packs
 
+The built-in Gold & Ice icons use the same charcoal edges on light and dark
+panels. Some tools have a violet version for their Mesh Stack operation.
+Operandi chooses the artwork for the size of the control and your display.
+
 An icon pack swaps Operandi's icons for pictures of your own. You can
 replace every icon or just a few. Any icon the pack doesn't include
 stays built-in.
