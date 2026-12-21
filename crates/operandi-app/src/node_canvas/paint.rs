@@ -783,7 +783,17 @@ fn paint_overlay(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, overla
 pub(crate) fn paint_go_in(painter: &Painter, mark: Rect, colour: Color32) {
     let side = mark.width();
     let stroke = Stroke::new((side * GO_IN_WEIGHT).max(GO_IN_STROKE), colour);
-    painter.rect_stroke(mark, side * GO_IN_ROUND, stroke, StrokeKind::Inside);
+    // Not snapped to pixels on its own, so the square and its arrow move
+    // together while the page zooms.
+    painter.add(
+        eframe::egui::epaint::RectShape::stroke(
+            mark,
+            side * GO_IN_ROUND,
+            stroke,
+            StrokeKind::Inside,
+        )
+        .with_round_to_pixels(false),
+    );
     let at = |[x, y]: [f32; 2]| mark.min + vec2(x, y) * side;
     painter.line_segment([at(GO_IN_TAIL), at(GO_IN_NECK)], stroke);
     painter.add(Shape::convex_polygon(

@@ -586,6 +586,12 @@ impl Operandi {
             accepts: &accepts,
             tool: Some(self.schematic_tool()),
             outside_wire: self.schematic.menu_wire.as_ref().map(|w| w.from.clone()),
+            // NG-126: the inside bars keep to the panel's edges at the view
+            // the canvas ends on.
+            pinned: self.schematic.inside.map(|id| {
+                let panel = ui.available_rect_before_wrap();
+                super::schematic_group_level::inside_pin(id, panel)
+            }),
         };
         let (pan, zoom) = self.schematic.view(page);
         let mut canvas_view = CanvasView {
@@ -631,8 +637,9 @@ impl Operandi {
         self.schematic
             .set_view(page, canvas_view.pan, canvas_view.zoom);
         self.schematic_after_view(ui, &shown, &built.model, page, lines);
-        // The port bars were placed with the view as it stood; when the
-        // canvas ended on another one (a fit, a zoom), draw again now
+        // The port bars were laid out with the view as it stood; the canvas
+        // pins their box to the final view (`pinned`), and when that view
+        // changed (a fit, a zoom) the rest of the layout catches up at once
         // rather than at the next pointer move (NG-126).
         if self.schematic.inside.is_some() && bars_view != Some(shown.transform) {
             ui.ctx().request_repaint();
@@ -676,9 +683,11 @@ impl Operandi {
         Option<crate::node_canvas::view::Transform>,
         Option<(u64, Rect)>,
     ) {
+        // Snapped as the canvas draws (`Transform::snapped`), so an unmoved
+        // view compares equal to the one the canvas ends on.
         let bars_view = self.schematic.transform.map(|last| {
             let (pan, zoom) = self.schematic.view(page);
-            crate::node_canvas::view::Transform { pan, zoom, ..last }
+            crate::node_canvas::view::Transform { pan, zoom, ..last }.snapped()
         });
         let inside = bars_view.and_then(|t| {
             super::schematic_group_level::inside_frame(
@@ -1035,7 +1044,10 @@ impl Operandi {
         if let (Some(node), Some(at)) = (&hits.node, at)
             && let Some(id) = super::schematic_groups::on_go_in(built, node, transform, at)
         {
-            self.schematic_go_to_group(Some(id));
+            // NG-81: the go-in mark opens the group in a new tab.
+            let tab = crate::nodes::schematic_tabs::Tab::Group(page, id);
+            self.schematics.current_mut().tabs.open_new(tab.clone());
+            self.schematic_show_tab(&tab);
             return true;
         }
         matches!((&hits.node, at), (Some(node), Some(at))

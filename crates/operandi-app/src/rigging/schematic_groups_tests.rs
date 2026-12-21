@@ -660,11 +660,22 @@ fn ng216_the_go_in_mark_shows_only_the_groups_nodes_and_going_out_brings_the_res
     // The go-in mark ends the title chip, after the name.
     let title = rig.drawn(&name).expect("the chip's title");
     let len = name.chars().count() as f32 * 12. * 0.58;
+    use crate::nodes::schematic_tabs::Tab;
+    let before = rig.s.a.schematics.current_mut().tabs.tabs();
     rig.click_at(title + vec2((len / 2. + 11.) * zoom, 0.));
     assert_eq!(rig.s.a.schematic.inside, Some(id), "gone in");
     for _ in 0..3 {
         rig.frame(vec![]);
     }
+    // NG-81: in a new tab of its own, added to the tabs there were.
+    let page = rig.s.a.schematic.page.unwrap();
+    let mut want = before;
+    want.push(Tab::Group(page, id));
+    assert_eq!(rig.s.a.schematics.current_mut().tabs.tabs(), want);
+    assert_eq!(
+        rig.s.a.schematics.current_mut().tabs.active_tab(),
+        Some(&Tab::Group(page, id))
+    );
     assert!(rig.drawn(&outside).is_none(), "{b} is outside the group");
     let la = rig.label_of(&a);
     assert!(rig.drawn(&la).is_some(), "{a} is inside");
