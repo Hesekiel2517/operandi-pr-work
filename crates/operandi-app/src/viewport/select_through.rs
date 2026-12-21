@@ -1,27 +1,33 @@
 //! Select Through (Jason, 2026-12-19, from Greg's Discord ask): a global
-//! switch. While it is on and Move, Rotate, Scale or Transform is live, a
-//! plain left press on an item (Item mode) or a point, edge or polygon
-//! (component modes) that isn't selected selects it, and the same drag
-//! moves it with the tool. The tool never has to be dropped to pick
-//! something else.
+//! switch. While it is on and Move, Rotate, Scale or Transform is live,
+//! the tool never has to be dropped to pick something else.
 //!
-//! What stays as it was: a handle under the pointer still wins; a press
-//! on something already selected drags the whole selection; a press on
-//! empty space drags the tool and keeps the selection (a live tool never
-//! clears it there). Shift or Ctrl on an element adds or removes it
-//! (Jason, 2026-12-20); in empty space they keep their tool jobs.
+//! Component modes (Jason, 2026-12-21): a press on the working mesh's
+//! geometry (the mesh holding the selection) selects exactly as it does
+//! with no tool on: a click picks, a drag paints more elements on, Shift
+//! adds and Ctrl removes. Nothing moves. The tool moves the selection only
+//! through its handles, or by a drag that starts off the working mesh
+//! (empty space or another mesh), which keeps the selection. When the
+//! selection drag ends the tool comes back on the new selection.
+//!
+//! Item mode (unchanged, 2026-12-19): a plain press on an item that isn't
+//! selected selects it and the same drag moves it; a press on a selected
+//! item drags the selection; Shift or Ctrl add or remove (2026-12-20).
+//!
+//! A handle under the pointer always wins. In empty space Shift and Ctrl
+//! keep their tool jobs.
 //!
 //! This deliberately differs from the reference, where a press on empty
 //! space drops the tool in component modes (Jason, 2026-12-19: "lets
-//! build it the way he wants").
+//! build it the way he wants"; 2026-12-21: "improvements over modo").
 use super::pointer_press::Press;
 use super::*;
 
 impl Operandi {
-    /// The Select Through press, when it applies: a plain press selects
-    /// the unselected thing under the pointer, brings the tool back on it
-    /// and starts the tool's drag; Shift or Ctrl on an element adds or
-    /// removes it (Jason, 2026-12-20). None leaves the press to the tool.
+    /// The Select Through press, when it applies (see the module notes):
+    /// component modes paint-select on the working mesh; Item mode picks
+    /// an unselected item and starts the tool's drag on it, and Shift or
+    /// Ctrl add or remove. None leaves the press to the tool.
     pub(super) fn select_through_press(
         &mut self,
         l: &operandi_core::Live,
@@ -39,6 +45,13 @@ impl Operandi {
             return None;
         }
         let (item, hit) = self.pick_component(press.pos, press.r)?;
+        if !self.editor.scene.selection.mode.is_item_selection() {
+            // Off the working mesh the tool keeps the press.
+            if !self.editor.scene.shown_active_meshes().contains(&item) {
+                return None;
+            }
+            return Some(self.select_through_paint(l.tool, press));
+        }
         if add_or_remove {
             // Over an element only; in empty space Shift and Ctrl keep
             // their drag jobs (continue, constrain).
@@ -54,6 +67,18 @@ impl Operandi {
         }
         let live = self.editor.session.live.clone()?;
         Some(self.live_transform_press(&live, press, false, screen_rule))
+    }
+
+    /// Component modes: the step made so far is kept, as a Drop keeps it,
+    /// and the press starts the selection drag a press with no tool starts
+    /// (click picks, drag paints, Shift adds, Ctrl removes). The release
+    /// brings `tool` back (`select_through_resume`).
+    fn select_through_paint(&mut self, tool: Tool, press: Press) -> input::GestureKind {
+        self.run(Command::Drop);
+        self.run(Command::BeginSelection);
+        self.select_press_hit = self.click_at(None, press.pos, press.r, press.modifiers);
+        self.select_through_resume = Some(tool);
+        input::GestureKind::Select
     }
 
     /// The step made so far is kept, as a Drop keeps it; the click (with
