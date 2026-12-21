@@ -59,7 +59,12 @@ extern "C" {
 /* v34 (viewport quality): OcSettings.texture_size_limit caps uploaded images. */
 /* v35 (Antialiasing Filter, RS-S05): OcSettings.pixel_filter and
  * filter_width at its end. Before, Cycles' own 1 px Box was used. */
-#define OC_ABI_VERSION 42
+/* v43 (live viewport): oc_live_new / oc_live_update / oc_live_free, a
+ * running interactive session; OcControl.on_live at its end and the
+ * OC_LIVE_* states; OcSettings.denoise_start_sample and
+ * live_fixed_resolution at its end. oc_render and oc_session_render
+ * ignore the new fields and render exactly as in v42. */
+#define OC_ABI_VERSION 43
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -812,6 +817,14 @@ typedef struct OcSettings {
   uint32_t denoise_quality;
   uint32_t denoise_passes;
   uint32_t denoise_prefilter;
+  /* Live viewport (ABI 43). denoise_start_sample: the sample the live
+   * view starts denoising at (CP-46); 0 keeps Cycles' default. Final
+   * renders denoise once, at the end, and ignore it.
+   * live_fixed_resolution: 1 when the caller sizes the picture itself
+   * while the camera moves (a fixed Navigation Resolution), so Cycles
+   * starts at full size; 0 lets Cycles pick its start resolution. */
+  uint32_t denoise_start_sample;
+  uint32_t live_fixed_resolution;
 } OcSettings;
 
 /* OcSettings.denoiser. Automatic: OptiX when a card has it, otherwise
@@ -900,7 +913,26 @@ typedef struct OcControl {
   /* CPU (NULL name), or a GPU with working kernels before the bulk scene upload. */
   void (*on_device)(void *user, const char *gpu_name, const char *device_id,
                     uint64_t metal_registry_id, uint64_t estimated_peak);
+  /* Live viewport only (ABI 43): `generation` is the oc_live_update the
+   * call belongs to. With state OC_LIVE_PICTURE, rgba holds the picture
+   * shown now: width * height * 4 linear floats, top row first, borrowed
+   * for the call; while the camera moves it can be smaller than the view
+   * (Cycles' start resolution), to be stretched over it. Otherwise rgba
+   * is NULL and samples_done / samples_total tell the progress; state
+   * OC_LIVE_DONE means no more work until the next update, and
+   * OC_LIVE_FAILED comes with a message. */
+  void (*on_live)(void *user, uint64_t generation, const float *rgba, uint32_t width,
+                  uint32_t height, uint32_t samples_done, uint32_t samples_total,
+                  uint32_t state, const char *message);
 } OcControl;
+
+/* OcControl.on_live states. */
+enum {
+  OC_LIVE_PICTURE = 0,
+  OC_LIVE_RENDERING = 1,
+  OC_LIVE_DONE = 2,
+  OC_LIVE_FAILED = 3,
+};
 
 /* Renders and fills rgba_out (width * height * 4 linear floats,
  * top row first). With a region, only the region's pixels are written and
@@ -939,6 +971,34 @@ OC_API int oc_session_render(OcSession *session,
                              OcReport *report,
                              char *error,
                              size_t error_len);
+
+/* The live viewport: one interactive Cycles session that keeps running,
+ * as Blender's viewport does. Its render thread starts with the first
+ * update and waits for work once the picture converges. */
+typedef struct OcLive OcLive;
+
+OC_API OcLive *oc_live_new(void);
+/* Cancels the live render, waits for its thread to stop and frees it. */
+OC_API void oc_live_free(OcLive *live);
+
+/* Syncs the scene, settings, camera and size into the live session and
+ * restarts sampling, under `generation` (increasing). Pictures and
+ * progress arrive through control->on_live on Cycles' threads, tagged with
+ * the generation they belong to; one picture of the previous generation
+ * may still arrive after this returns. control must stay valid until the
+ * next update or oc_live_free. Meshes and settings are only read during
+ * the call. report gets the device and whether it denoises (samples 0).
+ * Returns 0, or 1 with a message in error; after an error the next update
+ * starts a fresh session. */
+OC_API int oc_live_update(OcLive *live,
+                          uint64_t generation,
+                          const OcMesh *meshes,
+                          uint32_t mesh_count,
+                          const OcSettings *settings,
+                          OcControl *control,
+                          OcReport *report,
+                          char *error,
+                          size_t error_len);
 
 /* Cycles version string, e.g. "5.1.0". */
 OC_API const char *oc_cycles_version(void);
