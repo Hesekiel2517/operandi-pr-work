@@ -1,6 +1,6 @@
 # Node graphs: domains
 
-**Draft 9, 2026-12-20** (tool presets on the graph from the 5.2 mockup: a canvas beside the form, preset tabs, the chain's layout and edits, read-only factory presets, every edit an undo step, NG-294..299; the step badge and the small orange ▸ mark of the card look, NG-460, NG-465; a stack unfolds on the rig as an open group keeping its ports, NG-465; Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
+**Draft 10, 2026-12-21** (a step node makes its mesh the active item and Properties shows the step, NG-287a; **Draft 9, 2026-12-20**: tool presets on the graph from the 5.2 mockup: a canvas beside the form, preset tabs, the chain's layout and edits, read-only factory presets, every edit an undo step, NG-294..299; the step badge and the small orange ▸ mark of the card look, NG-460, NG-465; a stack unfolds on the rig as an open group keeping its ports, NG-465; Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
 04 say what every node graph shares. This page says what each **domain**
 adds on top: its levels, node kinds, types, what a wire is in its data,
 when it evaluates, and what it refuses. Rules continue the numbering,
@@ -314,6 +314,18 @@ second view of that stack.
 - **NG-287** **Picking on the result at a step.** Selecting a step node
   shows the mesh at that step in the 3D view, as selecting its row does
   today.
+- **NG-287a** **A step node selects its mesh and shows the step in
+  Properties** (Sylvain, 2026-12-20; plan 4.12). Clicking a step node, on
+  a Mesh Stack graph or in a stack frame unfolded on a rig page (NG-465),
+  picks its row (NG-287) and makes its **mesh** the active item when it
+  isn't already, as picking the mesh then the row does: the **Properties**
+  panel shows the step, the same rows as when it's picked in the list.
+  Steps aren't scene items, so the mesh is what the Items list shows
+  selected. A mesh already active keeps the rest of the item selection.
+  Clicking **Base Mesh** makes the mesh active with no step picked, so
+  Properties shows the mesh; clicking empty canvas leaves the selection
+  as it is. The lines of one click run as one step, as on the list. A
+  step picked in the list lights its node, as before.
 - **NG-288** **Bake into Base Mesh** (Sylvain, 2026-12-13, Q25). On a step,
   *Bake into Base Mesh* turns that step and every step before it into
   plain geometry in the Base Mesh, and removes them from the stack;

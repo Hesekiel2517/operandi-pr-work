@@ -790,13 +790,9 @@ impl crate::Operandi {
         let hunt = match constraint {
             Some(MoveConstraint::Axis {
                 base_delta, moved, ..
-            }) => {
-                let start = frame.center + basis * base_delta;
-                self.camera
-                    .project(start, r)
-                    .and_then(|(q, _)| view_plane_point(&self.camera, start, q + moved, r))
-                    .unwrap_or(handle)
-            }
+            }) => self
+                .snap_aim(frame.center + basis * base_delta, moved, r)
+                .unwrap_or(handle),
             _ => handle,
         };
         if let Some(point) = self.snap_point(hunt, None, r) {
@@ -818,6 +814,32 @@ impl crate::Operandi {
             }
         }
         params
+    }
+    /// SN2-30b for every axis-locked drag, not only Move's arrows: where
+    /// the snap search looks. The aim follows the pointer from where the
+    /// handle started (`moved` screen pixels on from it), on the
+    /// view-facing plane through the handle, so it roams off the handle's
+    /// line and finds targets beside it (#1919). None when the start is
+    /// out of view.
+    pub(crate) fn snap_aim(&self, start: DVec3, moved: egui::Vec2, r: egui::Rect) -> Option<DVec3> {
+        let (q, _) = self.camera.project(start, r)?;
+        view_plane_point(&self.camera, start, q + moved, r)
+    }
+    /// A point that stays on the line through `on_line` along unit
+    /// `direction` (a side or arrow haul), snapped the way Move's arrows
+    /// snap: the search is at `aim` (`snap_aim`; None: at `on_line`), and
+    /// the target found there lands on the line at its nearest point.
+    /// `on_line` unchanged when snapping is off or nothing is in range.
+    pub(crate) fn snap_along_line(
+        &mut self,
+        on_line: DVec3,
+        aim: Option<DVec3>,
+        direction: DVec3,
+        r: egui::Rect,
+    ) -> DVec3 {
+        let line = Some((on_line, direction));
+        self.snap_draw_point(aim.unwrap_or(on_line), &[], &[], line, r)
+            .unwrap_or(on_line)
     }
     /// Snap one dragged world point (a tool handle or Tweak's grab point):
     /// the target it lands on, if any, and the pre-highlight marker.
@@ -961,7 +983,10 @@ impl crate::Operandi {
         };
         let selection = &scene.selection;
         let selected = selection.item == Some(item) || selection.also.contains(&item);
+        // #1905 PS-04: a pivot being moved snaps to selected and unselected
+        // meshes alike, whatever Layers says.
         let by_layer = match self.snapping.layers {
+            _ if selection.mode == operandi_core::Mode::Pivot => false,
             Layers::Both => false,
             Layers::Active => !selected,
             Layers::Background => selected,
@@ -1088,6 +1113,11 @@ impl crate::Operandi {
         let base = if placing_center { scene } else { &live.base };
         let active = base.selection.item;
         let item_mode = base.selection.mode.is_item_selection();
+        // #1905 PS-01..03: moving a pivot moves nothing in the world, so the
+        // item's own points, edges and polygons are targets; its own pivot
+        // (an item target) is what moves, so those stay out. A centre move
+        // counter-moves the mesh and still leaves the item out (PS-06).
+        let pivot_mode = base.selection.mode == operandi_core::Mode::Pivot;
         let mut moved_items = std::collections::BTreeSet::new();
         if !placing_center {
             for item in &base.items {
@@ -1095,11 +1125,16 @@ impl crate::Operandi {
                     (Ok(a), Ok(b)) => a == b,
                     _ => false,
                 };
-                if !same || (item_mode && Some(item.id) == active) {
+                if !same || (item_mode && !pivot_mode && Some(item.id) == active) {
                     moved_items.insert(item.id);
                 }
             }
         }
+        let selected: std::collections::BTreeSet<u64> = if pivot_mode {
+            base.selected_items().into_iter().collect()
+        } else {
+            Default::default()
+        };
         let now = scene.active().filter(|i| Some(i.id) == active);
         let moved = &self.snap_session.moved;
         let (world, occluder) = self.snap_session.targets.as_ref()?;
@@ -1125,6 +1160,9 @@ impl crate::Operandi {
             };
             if moved_items.contains(&item) || self.geometry_skip(base, world, owner) {
                 return true;
+            }
+            if pivot_mode {
+                return matches!(owner, Owner::Item(_)) && selected.contains(&item);
             }
             if Some(item) != active {
                 return false;
@@ -1250,20 +1288,15 @@ impl crate::Operandi {
         target
     }
 
-    /// SN2-41 / VX-CR02: a point a placement tool (a primitive's corner or
-    /// side, Create's point) puts down, snapped to the active targets in
-    /// the scene before the tool's preview; `own` are the tool's earlier
-    /// points, targets too. With `line` (origin, unit direction) the point
-    /// stays on that line (a side haul). Unchanged when snapping is off or
-    /// nothing is in range. Typed values never come here (SN2-03).
-    pub(crate) fn snap_placement(
-        &mut self,
-        point: DVec3,
-        own: &[DVec3],
-        line: Option<(DVec3, DVec3)>,
-        r: egui::Rect,
-    ) -> DVec3 {
-        self.snap_draw_point(point, &[], own, line, r)
+    /// SN2-41 / VX-CR02: a point a placement tool (a primitive's corner,
+    /// Create's point) puts down, snapped to the active targets in the
+    /// scene before the tool's preview; `own` are the tool's earlier
+    /// points, targets too. A point locked to a line (a side haul) goes
+    /// through `snap_along_line` instead, so its aim follows the pointer
+    /// (#1919). Unchanged when snapping is off or nothing is in range.
+    /// Typed values never come here (SN2-03).
+    pub(crate) fn snap_placement(&mut self, point: DVec3, own: &[DVec3], r: egui::Rect) -> DVec3 {
+        self.snap_draw_point(point, &[], own, None, r)
             .unwrap_or(point)
     }
 
@@ -1536,6 +1569,11 @@ fn occluding_scene(
     moved: &std::collections::BTreeSet<u32>,
 ) -> operandi_core::Scene {
     let mut occluding = base.clone();
+    // #1905: a pivot move leaves every mesh in place, so all of them hide
+    // what's behind them (PS-01: the own corner nearest the viewer wins).
+    if base.selection.mode == operandi_core::Mode::Pivot {
+        return occluding;
+    }
     if base.selection.mode.is_item_selection() {
         let mut gone: std::collections::BTreeSet<u64> = base.selected_items().into_iter().collect();
         loop {

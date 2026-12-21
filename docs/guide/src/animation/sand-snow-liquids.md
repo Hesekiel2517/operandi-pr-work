@@ -98,6 +98,10 @@ The first preset of each type holds the type's own values. Changing the type alo
 
 **Remove Material** takes the material off and leaves the mesh.
 
+## Animate and wire the settings
+
+The Material Body tab's settings are channels (`continuumFrictionAngle`, `continuumCohesion`, `continuumViscosity`…): key them, set them with `item.channel`, or map them on the item's node in the **Schematic**. Keyed values are read at the solver's **Start Frame**. The domain corners, the preset and the **Material Values** rows aren't channels.
+
 ## Scripts
 
 `operandi.physics.continuum.make type:sand` (or snow, soil, slurry, liquid), `operandi.physics.continuum.set attr:<setting> value:<v>` and `operandi.physics.continuum.remove`. `attr:preset value:wetSnow` applies a preset; `poissonRatio`, `criticalCompression`, `criticalStretch`, `hardening` and `bulkModulus` take `value:own` to go back to the type's own value. `attr:method value:positionBased` (or `mls`) and `attr:iterations value:6` set the method. `attr:cfl value:4` and `attr:maxSubsteps value:4` set a liquid's steps. `operandi.physics.query` lists the material bodies under `continua`.

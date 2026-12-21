@@ -72,6 +72,10 @@ With **Temperature Grid** set to **(automatic)**, the simulation uses its `flame
 
 **Export VDB Sequence…** on the Smoke Domain tab writes every simulated frame into a folder you pick, as `<domain>/<domain>.0001.vdb` and so on. Each file has `density`, `temperature`, `flame` and `fuel` grids. You can open the files in other programs that support OpenVDB or in a VDB Volume item with **Sequence** on.
 
+## Animate and wire the settings
+
+A Smoke Domain's settings (`smokeBuoyancy`, `smokeSwirl`, `smokeBurnRate`…) and a source's (`smokeSourceDensity`, `smokeSourceFuel`, `smokeSourceTemperature`…) are channels: key them, set them with `item.channel`, or map them on the item's node in the **Schematic**. Keyed values are read at the solver's **Start Frame**. A source's frame range and **Emit From** aren't channels.
+
 ## Scripts
 
 - `operandi.physics.smoke.add`

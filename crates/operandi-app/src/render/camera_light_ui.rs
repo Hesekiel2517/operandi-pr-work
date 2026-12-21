@@ -1380,6 +1380,9 @@ impl Operandi {
                 self.draw_texture_locator(painter, &projector, item, &shown_locators);
                 continue;
             }
+            if self.draw_grown_smoke_domain(painter, r, item) {
+                continue;
+            }
             // KIT-1: an item whose kit is missing draws as its bounding
             // box, dashed, under Show Locators (provisional). A VDB Volume
             // draws its box while selected, and dashed while its voxels

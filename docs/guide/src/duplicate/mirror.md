@@ -11,8 +11,9 @@ With a fixed work plane, **Axis**, **Center** and **Free Rotation** use the work
 
 1. Select what you want to copy: polygons, or nothing for the whole mesh.
 2. Click **Mirror** on the **Duplicate** tool tab.
-3. Click in the view to start the tool, then set the copies in **Tool
-   Properties** or drag the handles.
+3. Click in the view to start the tool. The plane's centre goes where you
+   click (with snapping on, onto the nearest target). Then set the copies
+   in **Tool Properties** or drag the handles.
    Drag the plane's handles to move or turn it.
 4. Press **Q**, or click **Drop Tool**, to keep the copies. **Cancel** takes
    them back.
@@ -21,14 +22,14 @@ With a fixed work plane, **Axis**, **Center** and **Free Rotation** use the work
 
 | Handle | Drag it to |
 |---|---|
-| **Cube** at the plane's corner | Move the plane freely in the view, using the active snap targets when snapping is on. |
+| **Cube** at the plane's corner | Move the plane's centre with the pointer, on the work plane. With snapping on it snaps to points, edges, polygons or the grid, including the mesh you are mirroring (unless **Layers** is set to **Background**). |
 | **Cross** at the plane's top edge | Turn the plane about its hinge (**Angle**). |
 
 ## Properties
 
 | Name | What it does | Default |
 |---|---|---|
-| **Axis** | The axis the plane faces along. The cube can move in any direction in the view. | X |
+| **Axis** | The axis the plane faces along. | X |
 | **Angle** | Turns the plane about its centre. | 0° |
 | **Mode** | **Axis** sets the plane from **Axis**; **Free Rotation** lets you type its direction. | Axis |
 | **Center** | Where the plane passes. | 0 m |

@@ -71,6 +71,8 @@ pub(crate) mod path_tool_view;
 pub(crate) mod perf_view_tests;
 pub(crate) mod picking;
 #[cfg(test)]
+pub(crate) mod pivot_snap_tests;
+#[cfg(test)]
 pub(crate) mod placement_snap_tests;
 #[cfg(test)]
 pub(crate) mod plane_handles_tests;

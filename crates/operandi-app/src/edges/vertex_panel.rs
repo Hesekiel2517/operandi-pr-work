@@ -449,7 +449,7 @@ impl Operandi {
         // VX-CR02: a placed point snaps (after Coordinate Rounding); the
         // points placed so far are targets too.
         self.snap_session = Default::default();
-        let point = self.snap_placement(point, &params.sketch_path, None, r);
+        let point = self.snap_placement(point, &params.sketch_path, r);
         params.sketch_path.push(point);
         let succeeded = self.run_ok(Command::Preview(params));
         self.clear_fields();

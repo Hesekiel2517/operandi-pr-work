@@ -223,7 +223,11 @@ nodes:item:<id>` (add `on:true` or `on:false`; without it, it toggles).
 - **Select a wire:** click it; it's drawn in the highlight colour.
 - **Select a step:** click it. Its row is selected in the Mesh Stack
   panel, and the 3D view shows the mesh at that step, as clicking the row
-  does. Click Base Mesh to select its row.
+  does. If its mesh isn't the selected item (a pinned tab showing another
+  mesh's stack, or a stack unfolded on a rig page), the mesh becomes the
+  selected item, so the **Properties** panel shows the step's settings.
+  Click Base Mesh to select its row and see the mesh's own properties.
+  Clicking empty canvas leaves the selection as it is.
 - **Delete:** select a step and press Delete. Deleting a linked mesh's,
   selection's or falloff's node unlinks it from the steps; the item
   itself stays in the scene.

@@ -290,6 +290,38 @@ impl VolumeCache {
         state
     }
 
+    /// What [`shown_simulated`](Self::shown_simulated) shows for the
+    /// simulated frame `file` of `volume`, without starting any read: the
+    /// frame when read, else the read frame of the same domain and setup
+    /// that holds the screen meanwhile (outlines).
+    pub fn peek_simulated(&self, volume: &Volume, file: &str) -> Option<Arc<Bricks>> {
+        let source = VolumeSource {
+            file: file.to_string(),
+            ..volume.source_key()
+        };
+        if let Some(VolumeState::Ready(b)) = self.peek(&source) {
+            return Some(b.clone());
+        }
+        let folder = Path::new(file).parent()?;
+        let now = SequenceName::split(file).map(|n| n.number);
+        self.entries
+            .iter()
+            .filter_map(|(key, entry)| match &entry.state {
+                VolumeState::Ready(b)
+                    if Path::new(&key.file).parent() == Some(folder)
+                        && key.density_grid == source.density_grid
+                        && key.temperature_grid == source.temperature_grid
+                        && key.cutoff_bits == source.cutoff_bits
+                        && key.max_memory == source.max_memory =>
+                {
+                    Some((key, b))
+                }
+                _ => None,
+            })
+            .min_by_key(|(key, _)| held_rank(now, &key.file))
+            .map(|(_, b)| b.clone())
+    }
+
     /// `shown` without starting any read (outlines, the HUD).
     pub fn peek_shown(&self, volume: &Volume, frame: i64) -> Option<VolumeState> {
         let range = self.known_range(volume);
