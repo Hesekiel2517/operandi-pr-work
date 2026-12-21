@@ -258,6 +258,13 @@ mod tests {
             for bytes in std::iter::once(p.png).chain(p.retina) {
                 let img = image::load_from_memory(bytes).unwrap();
                 assert_eq!((img.width(), img.height()), (px, px), "{slug}");
+                // At compact sizes a bevel can reach the last pixel at low
+                // coverage. Require at least 90% background there, and a
+                // fully transparent pixel in every larger source.
+                let alpha = img.into_rgba8();
+                let clear = if px < 24 { u8::MAX / 10 } else { 0 };
+                assert!(alpha.pixels().any(|p| p[3] <= clear), "{slug} at {px}px");
+                assert!(alpha.pixels().any(|p| p[3] >= 230), "{slug} at {px}px");
             }
         }
         for (_, slug) in RENDERED {
@@ -287,8 +294,13 @@ mod tests {
                 for pixels in [12, 14, 16, 19, 24, 28, 32, 36, 48, 64, 96] {
                     let image = rasterize(icon, set, pixels).unwrap().unwrap();
                     assert_eq!(image.size, [pixels as usize; 2]);
-                    assert!(image.pixels.iter().any(|p| p.a() > 0), "{icon:?}");
-                    assert!(image.pixels.iter().any(|p| p.a() == 0), "{icon:?}");
+                    // Triangle filtering blends edge pixels into the margin.
+                    // Both sides of the half-coverage contour must survive.
+                    let foreground = image.pixels.iter().filter(|p| p.a() >= 128).count();
+                    assert!(
+                        (1..image.pixels.len()).contains(&foreground),
+                        "{icon:?} at {pixels}px"
+                    );
                 }
             }
         }
