@@ -504,7 +504,8 @@ use crate::rigging::graph_group_arrange::Sizes;
 
 /// `sizes:item:3@420/260,...`: nodes drawn bigger than Arrange would
 /// size them, `[width, height]` in page units: an unfolded Mesh Stack's
-/// frame, which the app sizes round the stack it holds (NG-212h).
+/// frame, which the app sizes round the stack it holds (NG-212h), or a
+/// closed group, drawn like a node (Node graph 1.11).
 pub(crate) fn arrange_sizes(a: &Args) -> Result<Sizes, String> {
     let Some(list) = text(a, "sizes")? else {
         return Ok(Sizes::new());

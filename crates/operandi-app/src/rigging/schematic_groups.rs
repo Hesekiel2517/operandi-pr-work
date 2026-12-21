@@ -26,14 +26,12 @@ use std::collections::{BTreeMap, BTreeSet};
 // A frame's sizes come from core, so Arrange's blocks are as big as the
 // frames drawn round them (NG-212c).
 use operandi_core::rigging::graph_group_arrange::{
-    CHAR_W, HEADER_H, MARGIN, bank_depth, bank_room, bank_step,
+    HEADER_H, MARGIN, bank_depth, bank_room, bank_step,
 };
-/// A closed group's height for each port on its busier side, and its
-/// least size, in page units.
+use operandi_core::rigging::schematic_layout;
+/// A closed group's ports' rows, in page units: only their order counts,
+/// the canvas spreads a compact box's dots by the flow (NG-77).
 const CLOSED_STEP: f32 = 14.;
-const CLOSED_MIN: [f32; 2] = [90., 28.];
-/// The ▾ / ▸ mark's text size, in page units (NG-127a).
-const MARK_SIZE: f32 = 14.;
 
 /// One port's name on a box: `in:<node>|<channel>` or `out:<…>`.
 fn port_name(input: bool, source: &str) -> String {
@@ -133,16 +131,29 @@ fn rects(
         }
         let p = ports.get(&g.id).cloned().unwrap_or_default();
         let rect = if s.closed(g.id) {
-            let busy = p.inputs.len().max(p.outputs.len()) as f32;
-            let w = (g.name.chars().count() as f32 * CHAR_W + 2. * MARGIN).max(CLOSED_MIN[0]);
-            let h = ((busy + 1.) * CLOSED_STEP).max(CLOSED_MIN[1]);
-            Rect::from_min_size(content.min, vec2(w, h))
+            Rect::from_min_size(content.min, closed_size(g, &p, s.vertical))
         } else {
             frame_rect(content, &banks(&p, s.vertical), &p, s.vertical)
         };
         out.insert(g.id, rect);
     }
     out
+}
+
+/// A closed group's size (NG-1.11, NG-75, NG-91; Sylvain, 2026-12-20):
+/// a compact node's for its ports and its header's ▸, whole name and
+/// go-in square, so it is drawn like any node; Arrange takes the same.
+pub(crate) fn closed_size(g: &GraphGroup, p: &graph_groups::Ports, vertical: bool) -> Vec2 {
+    let names = |set: &[graph_groups::PortView]| set.iter().map(port_label).collect::<Vec<_>>();
+    let header = schematic_layout::name_room(&g.name, false)
+        + crate::node_canvas::paint_card::NODE_LEAD_ROOM
+        + HEADER_H;
+    let [w, h] = schematic_layout::compact_box_size(
+        header,
+        [&names(&p.inputs), &names(&p.outputs)],
+        vertical,
+    );
+    vec2(w, h)
 }
 
 /// A frame's banks (NG-127e): deep enough for the longest name with a dot
@@ -220,6 +231,8 @@ fn group_box(
             let text = port_label(p);
             if closed {
                 let side = if input { Side::Input } else { Side::Output };
+                // The canvas spreads a compact box's dots by the flow
+                // (NG-77), as on any node.
                 let y = (k as f32 + 1.) * CLOSED_STEP;
                 list.push(group_port(name, side, y, None, colour));
                 continue;
@@ -268,14 +281,16 @@ fn group_box(
         hidden: false,
         title: g.name.clone(),
         icon: None,
-        header_h: if closed { rect.height() } else { 0. },
-        // The card look (Sylvain, 2026-12-21): a closed group is a node
-        // card whose title stops before its ▸ and go-in marks (two header
-        // squares, `mark_rect`, `go_in_rect`); an open one a dashed frame
-        // with its ▾, title and go-in mark in a chip outside it.
+        header_h: if closed { HEADER_H } else { 0. },
+        // The card look (Sylvain, 2026-12-21): a closed group is drawn
+        // like any node, the double contour of a folded stack the only
+        // difference (Node graph 1.11): ▸ before its name, the go-in
+        // square at its header's right end (`opens`); an open one a dashed
+        // frame with its ▾, title and go-in mark in a chip outside it.
         look: if closed {
             BoxLook {
-                end_room: 2. * HEADER_H.min(rect.height()),
+                lead: Some('▸'),
+                contour: Some(super::schematic_look::STACK_CONTOUR),
                 ..super::schematic_look::node_look(colour, None)
             }
         } else {
@@ -288,7 +303,8 @@ fn group_box(
         },
         selected,
         movable: true,
-        opens: false,
+        // Its go-in square, drawn by the canvas as on a folded stack.
+        opens: closed,
         banks: (!closed).then(|| banks(ports, s.vertical)),
         resize_min: None,
     }
@@ -619,52 +635,24 @@ impl Operandi {
 }
 
 /// NG-127a's mark on group box `b` (screen rect `r`): the ▾ in an open
-/// frame's title chip, or the square at the right end of a closed
-/// group's node.
+/// frame's title chip, or the ▸ before a closed group's name, where the
+/// canvas draws it (`BoxLook::lead`).
 fn mark_rect(b: &CanvasBox, r: Rect, zoom: f32) -> Rect {
     if b.display == Display::Frame {
         return chip_part_rect(b, r, zoom, ChipPart::Lead).unwrap_or(Rect::NOTHING);
     }
-    let side = (HEADER_H * zoom).min(r.height());
-    Rect::from_min_size(pos2(r.right() - side, r.top()), vec2(side, side))
+    let header = crate::node_canvas::paint_card::header_rect(b, r, zoom);
+    crate::node_canvas::paint_card::node_lead_rect(header, zoom)
 }
 
 /// NG-81's go-in mark on group box `b` (screen rect `r`): the last part
-/// of an open frame's title chip, or left of a closed group's ▸, a
-/// little smaller.
+/// of an open frame's title chip, or the square at a closed group's
+/// header's right end, where the canvas draws it (`CanvasBox::opens`).
 fn go_in_rect(b: &CanvasBox, r: Rect, zoom: f32) -> Rect {
     if b.display == Display::Frame {
         return chip_part_rect(b, r, zoom, ChipPart::Open).unwrap_or(Rect::NOTHING);
     }
-    let m = mark_rect(b, r, zoom);
-    Rect::from_center_size(m.center() - vec2(m.width(), 0.), m.size() * 0.6)
-}
-
-/// Draws ▾ on an open group's title band, ▸ on a closed group, and the
-/// go-in mark beside it (NG-216).
-pub(super) fn paint_mark(f: &crate::node_canvas::canvas::BoxFrame) {
-    // The port bars inside a group have no marks (NG-126).
-    if graph_groups::parse_key(&f.canvas_box.id.0).is_none() || !f.canvas_box.movable {
-        return;
-    }
-    // An open group's marks are in its title chip, drawn by the canvas.
-    if f.canvas_box.display == Display::Frame {
-        return;
-    }
-    let zoom = f.transform.zoom;
-    let m = mark_rect(f.canvas_box, f.rect, zoom);
-    f.painter.text(
-        m.center(),
-        egui::Align2::CENTER_CENTER,
-        "▸",
-        egui::FontId::proportional(MARK_SIZE * zoom),
-        f.canvas_box.look.text,
-    );
-    crate::node_canvas::paint::paint_go_in(
-        f.painter,
-        go_in_rect(f.canvas_box, f.rect, zoom),
-        f.canvas_box.look.text,
-    );
+    crate::node_canvas::geometry::go_in_mark(r, b.header_h * zoom)
 }
 
 /// The group whose go-in mark is at screen point `at`, if any (NG-216).

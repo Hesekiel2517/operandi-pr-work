@@ -19,7 +19,9 @@ use crate::*;
 use eframe::egui::{Pos2, Vec2, pos2, vec2};
 use operandi_core::rig_schematic::Node;
 use operandi_core::rigging::graph_group_arrange::{Shape, Sizes, flow_layout};
+use operandi_core::rigging::graph_groups;
 use operandi_core::schematic_layout::{Metrics, compact_size, expanded_size};
+use operandi_core::schematic_pages::PageId;
 use operandi_core::stack_level::{self, StackGraph, StackNode, StackPort};
 
 /// How a rig page draws the stacks it unfolds.
@@ -179,6 +181,7 @@ impl Operandi {
             sizes.push(size_entry(&stack_level::item_key(f.item), [size.x, size.y]));
         }
         sizes.extend(self.folded_stack_sizes(flow));
+        sizes.extend(self.closed_group_sizes(flow));
         let arg = if sizes.is_empty() {
             String::new()
         } else {
@@ -210,6 +213,25 @@ impl Operandi {
                     (rig_expanded_size(scene, n, &m), expanded_size(n, &m))
                 };
                 (drawn != core).then(|| size_entry(&n.key, drawn))
+            })
+            .collect()
+    }
+
+    /// Closed groups are drawn like nodes (Node graph 1.11): their sizes
+    /// for Arrange, so each goes as one node-sized block instead of its
+    /// open frame's.
+    fn closed_group_sizes(&self, flow: FrameFlow) -> Vec<String> {
+        let Some((PageId::Saved(ws), view)) = self.schematic.shown_page() else {
+            return Vec::new();
+        };
+        let scene = &self.editor.scene;
+        graph_groups::groups(scene)
+            .iter()
+            .filter(|g| g.closed.contains(&ws) && self.schematic.inside != Some(g.id))
+            .map(|g| {
+                let p = graph_groups::ports(scene, &view.schematic, g.id);
+                let size = super::schematic_groups::closed_size(g, &p, flow.vertical);
+                size_entry(&graph_groups::group_key(g.id), [size.x, size.y])
             })
             .collect()
     }

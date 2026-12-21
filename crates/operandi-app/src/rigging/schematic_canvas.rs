@@ -625,7 +625,6 @@ impl Operandi {
                     super::schematic_group_drag::paint_drop(ui, &f, false);
                 }
             }
-            super::schematic_groups::paint_mark(&f);
             super::stack_frames::paint_mark(&f, &steps);
             paint_detail(&f, &details, &metrics, weak);
             if let Some(ring) = rings.get(f.canvas_box.id.0.as_str()) {

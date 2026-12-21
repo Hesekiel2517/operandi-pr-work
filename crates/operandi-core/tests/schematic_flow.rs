@@ -441,3 +441,35 @@ fn ng212h_flow_layout_lays_a_chain_along_the_flow() {
         assert_eq!(p["base"], [0., 0.], "the block starts at the origin");
     }
 }
+
+/// Node graph 1.11: a closed group is drawn like a node, so Arrange takes
+/// the size the app gives it (`group:<id>@w/h`) as one node-sized block,
+/// its members gathered at the block's corner (where the closed box is
+/// drawn), with no room kept for the open frame's banks.
+#[test]
+fn ng1_11_a_closed_group_goes_as_a_node_sized_block() {
+    let left = |sizes: &str| {
+        let mut e = Editor::default();
+        let [a, b, c, l1, l2] = fan(&mut e);
+        let ws = page(&mut e, &[&a, &b, &c, &l1, &l2]);
+        ok(
+            &mut e,
+            &format!("operandi.graph.group nodes:{b},{c} name:Arm"),
+        );
+        let g = e.scene.animation.rig.graph_groups[0].id;
+        let sizes = sizes.replace("{g}", &g.to_string());
+        arrange_all(&mut e, ws, &[&a, &b, &c, &l1, &l2], &sizes);
+        let x = |k: &str| {
+            let n = workspace(&e, ws).nodes.iter().find(|n| n.key == k).unwrap();
+            n.x
+        };
+        (x(&b).min(x(&c)), x(&l1).max(x(&l2)))
+    };
+    let (open, links) = left("");
+    let (closed, links_closed) = left(" sizes:{group:{g}@120/28}");
+    let (gap_open, gap_closed) = (open - links, closed - links_closed);
+    assert!(
+        gap_closed < gap_open,
+        "a closed group's members start at its block's corner ({gap_closed} past the links), not past an open frame's bank ({gap_open})"
+    );
+}

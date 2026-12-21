@@ -580,7 +580,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt("vertical", "boolean", "Lay the nodes out top to bottom, for a Schematic whose flow runs down (NG-212); groups go as blocks either way (NG-212c). Left out: the page's own flow."),
             jopt("compact", "boolean", "Space the nodes for their compact size, for a Schematic that draws them compact (NG-212a). Left out: the page's own display."),
             jopt("safeZone", "number", "The smallest gap between two nodes, in page units (NG-212f; default 24)."),
-            jopt("sizes", "string", "Nodes drawn bigger than their node, key@width/height comma-separated (item:3@420/260): an unfolded Mesh Stack's frame, arranged as one block (NG-212h)."),
+            jopt("sizes", "string", "Nodes drawn bigger than their node, key@width/height comma-separated (item:3@420/260): an unfolded Mesh Stack's frame, arranged as one block (NG-212h); a closed group (group:2@120/28), as one node-sized block."),
         ],
             crate::schematic_pages::run,
         )
@@ -595,7 +595,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jreq("display", "string", "compact or expanded."),
             jopt("vertical", "boolean", "The flow, for a page that has none saved yet (the rig's default flow)."),
             jopt("safeZone", "number", "The smallest gap between two nodes, in page units (NG-212f; default 24)."),
-            jopt("sizes", "string", "Nodes drawn bigger than their node, key@width/height comma-separated (item:3@420/260): an unfolded Mesh Stack's frame, arranged as one block (NG-212h)."),
+            jopt("sizes", "string", "Nodes drawn bigger than their node, key@width/height comma-separated (item:3@420/260): an unfolded Mesh Stack's frame, arranged as one block (NG-212h); a closed group (group:2@120/28), as one node-sized block."),
         ],
             crate::rigging::schematic_flow::run,
         )
@@ -610,7 +610,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jreq("flow", "string", "horizontal or vertical."),
             jopt("compact", "boolean", "The display, for a page that has none saved yet: arrange for compact nodes."),
             jopt("safeZone", "number", "The smallest gap between two nodes, in page units (NG-212f; default 24)."),
-            jopt("sizes", "string", "Nodes drawn bigger than their node, key@width/height comma-separated (item:3@420/260): an unfolded Mesh Stack's frame, arranged as one block (NG-212h)."),
+            jopt("sizes", "string", "Nodes drawn bigger than their node, key@width/height comma-separated (item:3@420/260): an unfolded Mesh Stack's frame, arranged as one block (NG-212h); a closed group (group:2@120/28), as one node-sized block."),
         ],
             crate::rigging::schematic_flow::run,
         )

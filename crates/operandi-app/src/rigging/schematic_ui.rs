@@ -249,6 +249,11 @@ impl SchematicView {
         self.cache.as_ref().map(|(_, _, v)| v)
     }
 
+    /// The shown page and its view, as last worked out.
+    pub(crate) fn shown_page(&self) -> Option<(PageId, &PageView)> {
+        self.cache.as_ref().map(|(_, p, v)| (*p, v))
+    }
+
     pub(super) fn view(&self, page: PageId) -> (Vec2, f32) {
         self.views.get(&page).copied().unwrap_or((Vec2::ZERO, 1.))
     }

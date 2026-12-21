@@ -93,10 +93,22 @@ fn pill_edge(names: &[String], across: bool) -> f32 {
 /// the same height and as wide as its ports or its whole name need. The
 /// name is never cut (NG-75a).
 pub fn compact_size(n: &Node, vertical: bool) -> [f32; 2] {
-    let name = compact_name_width(&n.label, !n.piece);
-    let ports = n.inputs.len().max(n.outputs.len()) as f32;
+    compact_box_size(
+        compact_name_width(&n.label, !n.piece),
+        [&n.inputs, &n.outputs],
+        vertical,
+    )
+}
+
+/// A compact box's `[width, height]` for a header `name` page units wide
+/// (its whole name and marks) and the port names on its upstream and
+/// downstream edges: a node's, and a closed group's, which is drawn like
+/// any node (NG-75, NG-91; Sylvain, 2026-12-20).
+pub fn compact_box_size(name: f32, [inputs, outputs]: [&[String]; 2], vertical: bool) -> [f32; 2] {
+    let name = name.max(COMPACT_MIN_W);
+    let ports = inputs.len().max(outputs.len()) as f32;
     let span = (ports + 1.) * COMPACT_PORT_STEP;
-    let pills = pill_edge(&n.inputs, vertical).max(pill_edge(&n.outputs, vertical));
+    let pills = pill_edge(inputs, vertical).max(pill_edge(outputs, vertical));
     if vertical {
         [span.max(name).max(pills), COMPACT_H]
     } else {

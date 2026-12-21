@@ -290,9 +290,21 @@ fn lay_out(c: &Ctx, units: &BTreeSet<String>, edges: bool) -> Inside {
             Some(id) => {
                 let inner: BTreeSet<String> = direct_units(c, id);
                 let inside = lay_out(c, &inner, true);
-                let r = room(c.scene, c.model, id, c.shape.vertical);
-                let h = (inside.size[1] + r.top + r.bottom).max(r.min_h);
-                sizes.insert(u.clone(), [inside.size[0] + r.left + r.right, h]);
+                let r = match c.sizes.get(u) {
+                    // A closed group (Node graph 1.11): a node-sized block,
+                    // its members gathered at its corner, where the app
+                    // draws the closed box.
+                    Some(size) => {
+                        sizes.insert(u.clone(), *size);
+                        Room::default()
+                    }
+                    None => {
+                        let r = room(c.scene, c.model, id, c.shape.vertical);
+                        let h = (inside.size[1] + r.top + r.bottom).max(r.min_h);
+                        sizes.insert(u.clone(), [inside.size[0] + r.left + r.right, h]);
+                        r
+                    }
+                };
                 s.nodes.push(stand_in(u.clone()));
                 insides.insert(u.clone(), (inside, r));
             }
