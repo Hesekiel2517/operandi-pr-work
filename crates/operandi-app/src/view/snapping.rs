@@ -830,7 +830,7 @@ impl crate::Operandi {
         r: egui::Rect,
     ) -> Option<DVec3> {
         let at = self.camera.project(handle, r).map(|(at, _)| at);
-        self.snap_point_at(handle, at, moved, r)
+        self.snap_point_at(handle, at, moved, false, r)
     }
     /// An Action Center being placed by a press at `at` (C-AUTO's press,
     /// GitHub #39): the target under the pointer, if any. Unlike a dragged
@@ -847,7 +847,7 @@ impl crate::Operandi {
     ) -> Option<DVec3> {
         // Its own search, so the drag that follows builds the usual one.
         self.snap_session = Default::default();
-        let target = self.snap_point_at(point, Some(at), Some(Default::default()), r);
+        let target = self.snap_dragged_center(point, at, r);
         self.snap_session = Default::default();
         target
     }
@@ -861,7 +861,7 @@ impl crate::Operandi {
         at: egui::Pos2,
         r: egui::Rect,
     ) -> Option<DVec3> {
-        self.snap_point_at(point, Some(at), Some(Default::default()), r)
+        self.snap_point_at(point, Some(at), None, true, r)
     }
     /// `snap_point` with the search at screen point `at` (none: `handle`
     /// is out of view).
@@ -870,6 +870,7 @@ impl crate::Operandi {
         handle: DVec3,
         at: Option<egui::Pos2>,
         moved: Option<std::collections::BTreeSet<u32>>,
+        placing_center: bool,
         r: egui::Rect,
     ) -> Option<DVec3> {
         self.snap_marker = None;
@@ -884,8 +885,8 @@ impl crate::Operandi {
         self.snap_reticle = Some(handle);
         let at = at?;
         let found = if targets.any_service() {
-            self.build_snap_session(moved);
-            self.snap_handle_target(at, targets, r)
+            self.build_snap_session(moved, placing_center);
+            self.snap_handle_target(at, targets, placing_center, r)
         } else {
             None
         };
@@ -1001,14 +1002,22 @@ impl crate::Operandi {
     }
     /// SN-09: every visible target of every visible mesh when the drag
     /// started, and the active mesh's points the tool moves.
-    fn build_snap_session(&mut self, moved: Option<std::collections::BTreeSet<u32>>) {
+    fn build_snap_session(
+        &mut self,
+        moved: Option<std::collections::BTreeSet<u32>>,
+        placing_center: bool,
+    ) {
         if self.snap_session.targets.is_some() {
             return;
         }
         let Some(live) = self.editor.session.live.as_ref() else {
             return;
         };
-        let base = &live.base;
+        let base = if placing_center {
+            &self.editor.scene
+        } else {
+            &live.base
+        };
         // #1815: targets on Mesh Stack results, as drawn.
         let shown = self.snap_scene(base);
         let scene = shown.as_ref().unwrap_or(base);
@@ -1021,6 +1030,12 @@ impl crate::Operandi {
             )),
             ..Default::default()
         };
+        // UIC-318: placing the centre leaves all geometry in place, so
+        // selected items can supply and occlude targets in Item mode too.
+        if placing_center {
+            self.snap_session = session;
+            return;
+        }
         if let Some(moved) = moved {
             session.moved = moved;
         } else if !base.selection.mode.is_item_selection()
@@ -1064,21 +1079,25 @@ impl crate::Operandi {
         &self,
         at: Pos2,
         targets: Targets,
+        placing_center: bool,
         r: egui::Rect,
     ) -> Option<crate::snap_service::SnapHit> {
         use crate::snap_service::Owner;
         let live = self.editor.session.live.as_ref()?;
-        let (base, scene) = (&live.base, &self.editor.scene);
+        let scene = &self.editor.scene;
+        let base = if placing_center { scene } else { &live.base };
         let active = base.selection.item;
         let item_mode = base.selection.mode.is_item_selection();
         let mut moved_items = std::collections::BTreeSet::new();
-        for item in &base.items {
-            let same = match (base.world_matrix(item.id), scene.world_matrix(item.id)) {
-                (Ok(a), Ok(b)) => a == b,
-                _ => false,
-            };
-            if !same || (item_mode && Some(item.id) == active) {
-                moved_items.insert(item.id);
+        if !placing_center {
+            for item in &base.items {
+                let same = match (base.world_matrix(item.id), scene.world_matrix(item.id)) {
+                    (Ok(a), Ok(b)) => a == b,
+                    _ => false,
+                };
+                if !same || (item_mode && Some(item.id) == active) {
+                    moved_items.insert(item.id);
+                }
             }
         }
         let now = scene.active().filter(|i| Some(i.id) == active);
@@ -1094,6 +1113,9 @@ impl crate::Operandi {
             original.is_none() || now.and_then(|i| i.mesh.vertices.get(v as usize)) != original
         };
         let skip = |owner: &Owner| {
+            if placing_center {
+                return self.geometry_skip(base, world, owner);
+            }
             let item = match *owner {
                 Owner::None => return false,
                 Owner::Point { item, .. }
