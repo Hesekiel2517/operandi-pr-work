@@ -214,7 +214,13 @@ impl Operandi {
             return point;
         };
         let points = draft.points();
-        let moving = dragged.and_then(|i| points.get(i).copied());
+        // The dragged point is left out of `own` by its index. It is never
+        // a mesh point either (the draft isn't in the scene the targets are
+        // built from), so nothing else has to be skipped for it. Passing its
+        // current place as `moving` made a mesh point it had just snapped
+        // onto skip itself on the next frame, so the point flickered between
+        // the target and the pointer while dragged.
+        let moving = None;
         let own: Vec<DVec3> = points
             .iter()
             .enumerate()

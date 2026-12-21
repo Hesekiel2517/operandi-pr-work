@@ -6,6 +6,7 @@
 //! Every edit goes through `Command::Physics(PhysicsCommand::Surface)`,
 //! the same operations `operandi.physics.surface.*` run (UIC-225).
 //! Labels and defaults are provisional (PHYS-Q22).
+use crate::physics_force_ui::RowLights;
 use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
 use operandi_core::physics_surface::{
@@ -46,11 +47,14 @@ impl Operandi {
         }
         let choices = Choices { sources, materials };
         let mut next = old.clone();
+        // UIC-112: each row that is a channel shows its key light
+        // (physics/*_channels.rs).
+        let light = |names: &[&str], changed: bool| self.physics_row_light(names, changed);
         crate::form::rows::section(ui, "Surface", false, |ui| {
-            surface_rows(ui, item.id, &mut next, &choices);
+            surface_rows(ui, item.id, &mut next, &choices, &light);
         });
         crate::form::rows::section(ui, "Shape", false, |ui| {
-            shape_rows(ui, &mut next);
+            shape_rows(ui, &mut next, &light);
         });
         if crate::option_row::button(ui, "Freeze Surface")
             .on_hover_text(
@@ -150,7 +154,15 @@ struct Choices {
 }
 
 /// Enable, Source, Material.
-fn surface_rows(ui: &mut Ui, id: u64, next: &mut ParticleSurface, choices: &Choices) {
+fn surface_rows(
+    ui: &mut Ui,
+    id: u64,
+    next: &mut ParticleSurface,
+    choices: &Choices,
+    light: RowLights,
+) {
+    let new = ParticleSurface::default();
+    light(&["surfaceEnable"], next.enabled != new.enabled);
     crate::option_row::check(ui, "Enable", &mut next.enabled)
         .on_hover_text("Off shows the mesh's own polygons instead of the surface");
     let sources: Vec<(Option<u64>, &str)> = (choices.sources.iter())
@@ -180,21 +192,26 @@ fn surface_rows(ui: &mut Ui, id: u64, next: &mut ParticleSurface, choices: &Choi
 }
 
 /// Particle Radius, Use Particle Size, Voxel Size, Reach, Smoothing.
-fn shape_rows(ui: &mut Ui, next: &mut ParticleSurface) {
+fn shape_rows(ui: &mut Ui, next: &mut ParticleSurface, light: RowLights) {
+    let new = ParticleSurface::default();
+    light(&["surfaceRadius"], next.radius != new.radius);
     distance(
         ui,
         "Particle Radius",
         &mut next.radius,
         "How big a lone particle's ball is",
     );
+    light(&["surfaceUseSizes"], next.use_sizes != new.use_sizes);
     crate::option_row::check(ui, "Use Particle Size", &mut next.use_sizes)
         .on_hover_text("Each particle's own size scales its radius");
+    light(&["surfaceVoxelSize"], next.voxel_size != new.voxel_size);
     distance(
         ui,
         "Voxel Size",
         &mut next.voxel_size,
         "The grid the surface is built on: smaller is finer and slower (half the size, about eight times the work)",
     );
+    light(&["surfaceReach"], next.reach != new.reach);
     crate::option_row::field_row(ui, "Reach", |ui| {
         ui.add(
             crate::numeric_tab::DragValue::new(&mut next.reach)
@@ -205,6 +222,7 @@ fn shape_rows(ui: &mut Ui, next: &mut ParticleSurface) {
         )
         .on_hover_text("How far each particle pulls the surface, times its radius: more joins particles farther apart into one sheet");
     });
+    light(&["surfaceSmoothing"], next.smoothing != new.smoothing);
     crate::option_row::field_row(ui, "Smoothing", |ui| {
         ui.add(
             crate::numeric_tab::DragValue::new(&mut next.smoothing)

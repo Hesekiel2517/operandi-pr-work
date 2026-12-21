@@ -81,7 +81,19 @@ pub struct ParticleSystem {
     /// 165), so they spread out side by side.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub keep_apart: bool,
+    /// How big the viewport draws the particles, times their size
+    /// (native version 171). Only the drawing: the simulation doesn't
+    /// read it, so changing it keeps the cache.
+    #[serde(skip_serializing_if = "is_one")]
+    pub display_size: f64,
 }
+
+fn is_one(v: &f64) -> bool {
+    *v == 1.0
+}
+
+/// The smallest and largest Display Size.
+pub const DISPLAY_SIZE_RANGE: (f64, f64) = (0.01, 100.0);
 
 impl Default for ParticleSystem {
     fn default() -> Self {
@@ -101,6 +113,7 @@ impl Default for ParticleSystem {
             prototypes: 1,
             seed: 0,
             keep_apart: false,
+            display_size: 1.0,
         }
     }
 }
@@ -313,6 +326,7 @@ pub enum SystemEdit {
     Roll(bool),
     DieOnHit(bool),
     KeepApart(bool),
+    DisplaySize(f64),
     MaxParticles(u32),
     Prototypes(u32),
     Seed(u32),
@@ -341,6 +355,7 @@ impl SystemEdit {
             SystemEdit::Roll(_) => "Particle Roll",
             SystemEdit::DieOnHit(_) => "Die on Hit",
             SystemEdit::KeepApart(_) => "Keep Apart",
+            SystemEdit::DisplaySize(_) => "Particle Display Size",
             SystemEdit::MaxParticles(_) => "Max Particles",
             SystemEdit::Prototypes(_) => "Prototypes",
             SystemEdit::Seed(_) => "Particle Seed",
@@ -356,6 +371,10 @@ impl SystemEdit {
             SystemEdit::GravityScale(v) => between("Gravity Scale", *v, -1.0e3, 1.0e3),
             SystemEdit::Bounce(v) => between("Bounce", *v, 0.0, 1.0),
             SystemEdit::Friction(v) => between("Friction", *v, 0.0, 1.0e3),
+            SystemEdit::DisplaySize(v) => {
+                let (lo, hi) = DISPLAY_SIZE_RANGE;
+                between("Display Size", *v, lo, hi)
+            }
             SystemEdit::MaxParticles(v) if !(1..=MAX_ALIVE).contains(v) => {
                 Err(format!("Max Particles must be between 1 and {MAX_ALIVE}"))
             }
@@ -380,6 +399,7 @@ impl SystemEdit {
             SystemEdit::Roll(v) => s.roll = *v,
             SystemEdit::DieOnHit(v) => s.die_on_hit = *v,
             SystemEdit::KeepApart(v) => s.keep_apart = *v,
+            SystemEdit::DisplaySize(v) => s.display_size = *v,
             SystemEdit::MaxParticles(v) => s.max_particles = *v,
             SystemEdit::Prototypes(v) => s.prototypes = *v,
             SystemEdit::Seed(v) => s.seed = *v,

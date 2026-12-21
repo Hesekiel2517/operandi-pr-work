@@ -761,7 +761,14 @@ impl Operandi {
         let window_right = ui.max_rect().right();
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             self.zone_toggles(ui);
-            self.mode_bar_part(ui, ModeBarPart::Timeline);
+            let clock = ui.scope(|ui| self.mode_bar_part(ui, ModeBarPart::Timeline));
+            #[cfg(test)]
+            self.layouts.mode_bar_rects.insert(
+                format!("part:{}", ModeBarPart::Timeline.name()),
+                clock.response.rect,
+            );
+            #[cfg(not(test))]
+            let _ = clock;
             ui.separator();
             ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
                 ui.shrink_clip_rect(ui.max_rect());

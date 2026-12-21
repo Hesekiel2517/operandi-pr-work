@@ -10,6 +10,7 @@ use operandi_physics as op;
 
 use crate::Result;
 use crate::vdb_write::{DenseGrid, write_vdb};
+use crate::volume_memory::DenseVolume;
 
 /// Voxels below this count as empty in the written files.
 const CUTOFF: f32 = 1.0e-4;
@@ -20,12 +21,7 @@ const CUTOFF: f32 = 1.0e-4;
 pub(crate) fn write_frame(frame: &op::SmokeFrame, item_origin: DVec3, path: &Path) -> Result<()> {
     let dims = frame.active_dims();
     let vs = f64::from(frame.voxel_size);
-    let near = DVec3::from_array(frame.origin.map(f64::from))
-        + DVec3::new(
-            f64::from(frame.active_min[0]),
-            f64::from(frame.active_min[1]),
-            f64::from(frame.active_min[2]),
-        ) * vs;
+    let near = active_corner(frame);
     let grids = [
         DenseGrid {
             name: "density",
@@ -57,6 +53,32 @@ pub(crate) fn write_frame(frame: &op::SmokeFrame, item_origin: DVec3, path: &Pat
             .map_err(|e| format!("Can't make {}: {e}", folder.display()))?;
     }
     write_vdb(path, near - item_origin, vs, &grids, CUTOFF)
+}
+
+/// The near corner of `frame`'s active box, world space.
+fn active_corner(frame: &op::SmokeFrame) -> DVec3 {
+    let min = frame.active_min.map(f64::from);
+    DVec3::from_array(frame.origin.map(f64::from))
+        + DVec3::from_array(min) * f64::from(frame.voxel_size)
+}
+
+/// What [`write_frame`] writes, as voxels in memory: the viewport reads a
+/// simulated frame from the cache with it (volume_memory.rs) instead of
+/// reading its file back.
+pub(crate) fn dense(frame: &op::SmokeFrame, item_origin: DVec3) -> DenseVolume {
+    let grids = [
+        ("density", &frame.density),
+        ("temperature", &frame.temperature),
+        ("flame", &frame.flame),
+        ("fuel", &frame.fuel),
+    ];
+    DenseVolume {
+        dims: frame.active_dims(),
+        origin: active_corner(frame) - item_origin,
+        voxel_size: f64::from(frame.voxel_size),
+        grids: grids.map(|(n, v)| (n.to_string(), v.clone())).into(),
+        cutoff: CUTOFF,
+    }
 }
 
 /// The file of `frame` in `folder`: `<stem>.0042.vdb`.

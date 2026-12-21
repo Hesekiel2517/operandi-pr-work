@@ -290,8 +290,9 @@ fn headless_entries_carry_their_arguments() {
     // operandi.rig.schematicFlow / schematicDisplay (NG-156, NG-157).
     // operandi.physics.whitewater.add / set (whitewater).
     // operandi.physics.rule.add / set / remove (simulation rules).
-    // select.itemInstances / itemSource / itemSourceSelected (instance-select), item.instanceSource.
-    assert_eq!(crate::command_exec::specs().count(), 656);
+    // select.itemInstances / itemSource / itemSourceSelected (instance-select), item.instanceSource,
+    // item.instanceToMesh.
+    assert_eq!(crate::command_exec::specs().count(), 657);
 }
 
 #[test]

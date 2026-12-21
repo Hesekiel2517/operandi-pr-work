@@ -1,5 +1,5 @@
-<!-- help-ids: Select Source of Instance, Select Instances, Change Source of Instance, select.itemSourceSelected, select.itemInstances, select.itemSource, item.instanceSource ; template: concept ; since: 0.1.0 -->
-# Select source and instances, change source
+<!-- help-ids: Select Source of Instance, Select Instances, Change Source of Instance, Convert to Mesh, select.itemSourceSelected, select.itemInstances, select.itemSource, item.instanceSource, item.instanceToMesh ; template: concept ; since: 0.1.0 -->
+# Instances: select, change source, convert to mesh
 
 A **Mesh Instance** shows another mesh item's mesh, so editing either one changes both. Two entries in the **Item Operations** menu (the right-click menu in **Items** mode) jump between an instance and its source.
 
@@ -35,6 +35,15 @@ Each instance keeps its own position, rotation, scale, name, parent and visibili
 - Selected items that aren't instances are left as they are; they are not turned into instances.
 - It is greyed out when no selected item is an instance, or when they already use that source.
 
+## Convert to Mesh
+
+Turns the selected instances into ordinary, independent meshes.
+
+- The item looks and sits exactly as before: same name, parent, place in its parent's list, visibility, position, rotation, scale and polygon materials. It holds its own copy of the source's mesh, so editing it no longer changes the source or the other instances.
+- The source and its other instances are untouched and stay linked.
+- Only instances are converted. Other selected items are left as they are, and they stay selected. The converted items end up last in the selection.
+- It is greyed out until a selected item is an instance.
+
 ## Commands
 
 | Command | What it does |
@@ -43,6 +52,7 @@ Each instance keeps its own position, rotation, scale, name, parent and visibili
 | `select.itemInstances [item:id] [mode:add]` | **Select Instances**; with `item`, that source's instances; `mode:add` keeps the current selection |
 | `select.itemSource item:id [mode:add]` | the source of one named instance; `mode:add` keeps the current selection |
 | `item.instanceSource [item:id] [items:ids]` | **Change Source of Instance**; `item` is the new source (default the last-picked item), `items` the instances (default the other selected items) |
+| `item.instanceToMesh [items:ids]` | **Convert to Mesh**; `items` names the instances (default the selected ones) |
 
 ## Related
 

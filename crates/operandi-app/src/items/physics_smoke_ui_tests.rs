@@ -166,3 +166,46 @@ fn emit_from_lists_simulated_items_and_its_rows_draw() {
     }
     draw(&mut a, &ctx, SIZE, vec![]);
 }
+
+/// A domain that grows with its smoke (the default) no longer draws its
+/// Size box once it shows smoke: the box the smoke fills, and its floor.
+/// Before any smoke, and with Grow off, it draws as before.
+#[test]
+fn a_grown_domain_outlines_its_smoke_not_its_start_box() {
+    let (mut a, ctx, _, domain) = app_with_fire();
+    let item = |a: &Operandi| a.editor.scene.item(domain).unwrap().clone();
+    let painter = egui::Painter::new(
+        ctx.clone(),
+        egui::LayerId::background(),
+        Rect::from_min_size(Pos2::ZERO, SIZE),
+    );
+    let r = Rect::from_min_size(Pos2::ZERO, SIZE);
+    assert!(
+        !a.draw_grown_smoke_domain(&painter, r, &item(&a)),
+        "no smoke yet"
+    );
+    a.run_command_line("operandi.physics.simulate frame:8");
+    a.run_command_line("operandi.time.set frame:8");
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let file = a
+        .editor
+        .scene
+        .smoke_files
+        .get(domain)
+        .expect("frame 8")
+        .clone();
+    let volume = item(&a).volume.as_deref().unwrap().clone();
+    let shown = operandi_core::physics_smoke::shown_volume(&volume, &file);
+    // What the view's draw reads (no graphics card in tests).
+    let Some(crate::volume_cache::VolumeState::Ready(_)) =
+        a.volumes.get_blocking(&shown.source_key())
+    else {
+        panic!("frame 8 did not load");
+    };
+    a.editor.scene.select_item(Some(domain));
+    assert!(a.draw_grown_smoke_domain(&painter, r, &item(&a)));
+    a.run_command_line(&format!(
+        "operandi.physics.smoke.set item:{domain} attr:grow value:off"
+    ));
+    assert!(!a.draw_grown_smoke_domain(&painter, r, &item(&a)));
+}
