@@ -465,3 +465,47 @@ fn performance_and_volume_rows_save_and_reopen() {
     let err = persistence::decode(&as_version(&bytes, 124)).unwrap_err();
     assert!(err.contains("version 125"), "{err}");
 }
+
+#[test]
+fn placement_spec_cycles_rows_save_and_reopen() {
+    use operandi_core::render_settings::{CyclesExtras, DirectLightSampling, SamplingPattern};
+    let mut e = new_scene();
+    let tuned = RenderSettings {
+        cycles: CyclesExtras {
+            sampling_pattern: SamplingPattern::BlueNoise,
+            scrambling_distance: 0.25,
+            min_bounces: 2,
+            min_transparent_bounces: 3,
+            volume_biased: true,
+            direct_light_sampling: DirectLightSampling::NextEventEstimation,
+            transparent_background: true,
+            transparent_glass: true,
+            transparent_roughness: 0.1,
+            ..Default::default()
+        },
+        ..e.scene.render.clone()
+    };
+    e.dispatch(Command::SetRenderSettings(tuned.clone()))
+        .unwrap();
+    let bytes = persistence::encode(&e.scene).unwrap();
+    assert_eq!(version(&bytes), 167);
+    assert_eq!(persistence::decode(&bytes).unwrap().render, tuned);
+    let err = persistence::decode(&as_version(&bytes, 166)).unwrap_err();
+    assert!(err.contains("version 167"), "{err}");
+    for bad in [
+        CyclesExtras {
+            scrambling_distance: 2.0,
+            ..tuned.cycles.clone()
+        },
+        CyclesExtras {
+            transparent_roughness: f64::NAN,
+            ..tuned.cycles.clone()
+        },
+    ] {
+        let bad = RenderSettings {
+            cycles: bad,
+            ..tuned.clone()
+        };
+        assert!(e.dispatch(Command::SetRenderSettings(bad)).is_err());
+    }
+}

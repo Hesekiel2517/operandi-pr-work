@@ -4,10 +4,12 @@
 //! so speed and quality controls aren't left out.
 //!
 //! Homes: Settings ▸ Ray Depth (Volume Depth, Transparency Depth, Total
-//! Bounces), Settings ▸ More (Minimum Samples, Seed, Animate Seed, Clamp
+//! Bounces, Minimum Bounces, Minimum Transparent Bounces), Settings ▸
+//! Advanced Sampling (Sampling Pattern, Scrambling Distance, Minimum Samples, Seed, Animate Seed, Clamp
 //! Direct, Time Limit), Global Illumination ▸ Lights (Light Tree, Light
-//! Threshold), ▸ Caustics (Filter Glossy) and ▸ Path Guiding; Frame
-//! (Transparent Background), Settings ▸ Volumes and the Performance tab
+//! Threshold, Direct Light Sampling), ▸ Caustics (Filter Glossy) and ▸ Path Guiding; Frame
+//! (Transparent Background, Transparent Glass), Settings ▸ Volumes
+//! (Biased, Step Rate, Max Steps) and the Performance tab
 //! (Tiling, Tile Size, Texture Size Limit).
 //!
 //! `Default` is what a scene saved before these rows rendered with
@@ -44,6 +46,90 @@ pub const DEFAULT_TILE_SIZE: u32 = 2048;
 pub const TILE_SIZE_RANGE: std::ops::RangeInclusive<u32> = 8..=16_384;
 /// Most Texture Size Limit takes, pixels.
 pub const MAX_TEXTURE_LIMIT: u32 = 16_384;
+/// Cycles' Scrambling Distance default (1 = full randomness between
+/// pixels; Cycles `Integrator` socket `scrambling_distance`).
+pub const DEFAULT_SCRAMBLING_DISTANCE: f64 = 1.0;
+/// Most Scrambling Distance and Transparent Roughness Threshold take
+/// (the Cycles add-on's ranges).
+pub const MAX_SCRAMBLING_DISTANCE: f64 = 1.0;
+pub const MAX_TRANSPARENT_ROUGHNESS: f64 = 1.0;
+
+/// CP-01 Sampling Pattern: how each pixel's random numbers are drawn. The
+/// three the Cycles add-on offers outside its developer mode (Cycles
+/// 3eb35f85 `SamplingPattern`; Blender `blender/sync.cpp` allows Tabulated
+/// Sobol and pure Blue Noise as picked, and resolves Automatic).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SamplingPattern {
+    /// Blue noise: pure blue noise in final renders, blue noise on the
+    /// first sample in the live Preview (smooth while navigating).
+    Automatic,
+    /// The default: Cycles' own socket default, what every render used
+    /// before this row, so old scenes and reference renders keep their
+    /// noise (an Automatic default failed a reference render test, #1843).
+    #[default]
+    TabulatedSobol,
+    BlueNoise,
+}
+
+impl SamplingPattern {
+    pub const ALL: [Self; 3] = [Self::Automatic, Self::TabulatedSobol, Self::BlueNoise];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Automatic => "Automatic",
+            Self::TabulatedSobol => "Tabulated Sobol",
+            Self::BlueNoise => "Blue Noise",
+        }
+    }
+
+    /// Cycles' `SamplingPattern` code for a final render or the Preview:
+    /// 1 Tabulated Sobol, 2 Blue Noise (pure), 3 Blue Noise (first).
+    pub fn cycles_code(self, preview: bool) -> u32 {
+        match (self, preview) {
+            (Self::TabulatedSobol, _) => 1,
+            (Self::BlueNoise, _) | (Self::Automatic, false) => 2,
+            (Self::Automatic, true) => 3,
+        }
+    }
+}
+
+/// CP-10 Direct Light Sampling: how light reaching a point directly is
+/// sampled (Cycles `DirectLightSamplingType`, same order and codes).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DirectLightSampling {
+    /// Combine aiming at lights and following bounces (Cycles' default).
+    #[default]
+    MultipleImportance,
+    /// Only follow bounces until they hit a light.
+    ForwardPathTracing,
+    /// Only aim rays at lights.
+    NextEventEstimation,
+}
+
+impl DirectLightSampling {
+    pub const ALL: [Self; 3] = [
+        Self::MultipleImportance,
+        Self::ForwardPathTracing,
+        Self::NextEventEstimation,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::MultipleImportance => "Multiple Importance",
+            Self::ForwardPathTracing => "Forward Path Tracing",
+            Self::NextEventEstimation => "Next Event Estimation",
+        }
+    }
+
+    /// Cycles' `DirectLightSamplingType` code.
+    pub fn cycles_code(self) -> u32 {
+        match self {
+            Self::MultipleImportance => 0,
+            Self::ForwardPathTracing => 1,
+            Self::NextEventEstimation => 2,
+        }
+    }
+}
 
 /// The Cycles-only rows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -96,6 +182,24 @@ pub struct CyclesExtras {
     /// RS-C56 (Performance tab): final renders shrink images bigger than
     /// this many pixels a side; 0 keeps full size.
     pub texture_limit: u32,
+    /// CP-01, CP-02 (Settings ▸ Advanced Sampling): the noise pattern, and
+    /// how much it is shared between nearby pixels (Tabulated Sobol only).
+    pub sampling_pattern: SamplingPattern,
+    pub scrambling_distance: f64,
+    /// CP-03, CP-04 (Settings ▸ Ray Depth): bounces every path takes before
+    /// it may stop early.
+    pub min_bounces: u32,
+    pub min_transparent_bounces: u32,
+    /// CP-09 (Settings ▸ Volumes): ray marching instead of Cycles' default
+    /// null scattering; Step Rate and Max Steps only apply with it on.
+    pub volume_biased: bool,
+    /// CP-10 (Global Illumination ▸ Lights).
+    pub direct_light_sampling: DirectLightSampling,
+    /// CP-16, CP-17 (Frame, under Transparent Background): see-through
+    /// surfaces show the transparent background, except those rougher
+    /// than the threshold.
+    pub transparent_glass: bool,
+    pub transparent_roughness: f64,
 }
 
 impl Default for CyclesExtras {
@@ -122,6 +226,14 @@ impl Default for CyclesExtras {
             use_tiling: true,
             tile_size: DEFAULT_TILE_SIZE,
             texture_limit: 0,
+            sampling_pattern: SamplingPattern::default(),
+            scrambling_distance: DEFAULT_SCRAMBLING_DISTANCE,
+            min_bounces: 0,
+            min_transparent_bounces: 0,
+            volume_biased: false,
+            direct_light_sampling: DirectLightSampling::default(),
+            transparent_glass: false,
+            transparent_roughness: 0.0,
         }
     }
 }
@@ -152,6 +264,28 @@ impl CyclesExtras {
         )
     }
 
+    /// Whether a placement-spec row (CP-01..04, 09, 10, 16, 17; native
+    /// version 167) leaves its default.
+    pub fn has_placement_rows(&self) -> bool {
+        let d = Self::default();
+        (
+            self.sampling_pattern,
+            self.min_bounces,
+            self.min_transparent_bounces,
+            self.volume_biased,
+            self.direct_light_sampling,
+            self.transparent_glass,
+        ) != (
+            d.sampling_pattern,
+            d.min_bounces,
+            d.min_transparent_bounces,
+            d.volume_biased,
+            d.direct_light_sampling,
+            d.transparent_glass,
+        ) || self.scrambling_distance != d.scrambling_distance
+            || self.transparent_roughness != d.transparent_roughness
+    }
+
     /// The seed Cycles renders `frame` with.
     pub fn seed_at(&self, frame: i64) -> u32 {
         if self.animate_seed {
@@ -169,7 +303,16 @@ impl CyclesExtras {
     pub fn validate(&self) -> crate::Result<()> {
         let in_range = |v: f64, hi: f64| v.is_finite() && (0.0..=hi).contains(&v);
         let max_depth = crate::render_settings::MAX_DEPTH;
-        let checks: [(bool, String); 10] = [
+        let checks: [(bool, String); 12] = [
+            (
+                in_range(self.scrambling_distance, MAX_SCRAMBLING_DISTANCE)
+                    && in_range(self.transparent_roughness, MAX_TRANSPARENT_ROUGHNESS),
+                "Scrambling Distance and Roughness Threshold must be 0 to 1".into(),
+            ),
+            (
+                self.min_bounces <= max_depth && self.min_transparent_bounces <= max_depth,
+                format!("Minimum bounces must be 0 to {max_depth}"),
+            ),
             (
                 self.volume_step_rate.is_finite()
                     && VOLUME_STEP_RATE_RANGE.contains(&self.volume_step_rate),
@@ -236,6 +379,23 @@ mod tests {
     }
 
     #[test]
+    fn sampling_pattern_defaults_to_tabulated_sobol() {
+        let c = CyclesExtras::default();
+        assert!(!c.has_placement_rows());
+        assert_eq!(c.sampling_pattern.cycles_code(false), 1);
+        assert_eq!(SamplingPattern::Automatic.cycles_code(false), 2);
+        assert_eq!(SamplingPattern::Automatic.cycles_code(true), 3);
+        assert_eq!(SamplingPattern::TabulatedSobol.cycles_code(true), 1);
+        assert_eq!(c.direct_light_sampling.cycles_code(), 0);
+        assert_eq!(c.scrambling_distance, 1.0);
+        let changed = CyclesExtras {
+            volume_biased: true,
+            ..Default::default()
+        };
+        assert!(changed.has_placement_rows());
+    }
+
+    #[test]
     fn animate_seed_adds_the_frame() {
         let c = CyclesExtras {
             seed: 5,
@@ -271,6 +431,18 @@ mod tests {
             },
             CyclesExtras {
                 volume_step_rate: 0.0,
+                ..Default::default()
+            },
+            CyclesExtras {
+                scrambling_distance: 1.5,
+                ..Default::default()
+            },
+            CyclesExtras {
+                transparent_roughness: -0.1,
+                ..Default::default()
+            },
+            CyclesExtras {
+                min_bounces: 129,
                 ..Default::default()
             },
         ] {

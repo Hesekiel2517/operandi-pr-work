@@ -59,7 +59,7 @@ extern "C" {
 /* v34 (viewport quality): OcSettings.texture_size_limit caps uploaded images. */
 /* v35 (Antialiasing Filter, RS-S05): OcSettings.pixel_filter and
  * filter_width at its end. Before, Cycles' own 1 px Box was used. */
-#define OC_ABI_VERSION 40
+#define OC_ABI_VERSION 41
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -787,6 +787,21 @@ typedef struct OcSettings {
   float rolling_shutter_duration;
   const float *camera_motion;
   uint32_t camera_motion_steps;
+  /* Placement-spec rows (CP-01..CP-17; ABI 41). sampling_pattern is
+   * Cycles' SamplingPattern code (1 Tabulated Sobol, 2 Blue Noise, 3 Blue
+   * Noise on the first sample); scrambling_distance 1 = off. Minimum
+   * bounces and minimum transparent bounces; volume_biased 1 = ray
+   * marching; direct_light_sampling is Cycles' DirectLightSamplingType;
+   * transparent_glass 1 = see-through surfaces smoother than
+   * transparent_roughness show the transparent film. */
+  uint32_t sampling_pattern;
+  float scrambling_distance;
+  uint32_t min_bounces;
+  uint32_t min_transparent_bounces;
+  uint32_t volume_biased;
+  uint32_t direct_light_sampling;
+  uint32_t transparent_glass;
+  float transparent_roughness;
 } OcSettings;
 
 /* OcSettings.pixel_filter, in Cycles' FilterType order. */

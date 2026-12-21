@@ -2261,6 +2261,19 @@ pub struct Rays {
     pub volume_steps: (f32, u32),
     /// Tiling (RS-C54): on, and the tile size in pixels.
     pub tiles: (bool, u32),
+    /// Sampling Pattern (CP-01) as Cycles' `SamplingPattern` code, and the
+    /// Scrambling Distance Cycles gets (CP-02; 1 unless Tabulated Sobol,
+    /// as the Cycles add-on does).
+    pub sampling_pattern: u32,
+    pub scrambling_distance: f32,
+    /// Minimum Bounces and Minimum Transparent Bounces (CP-03, CP-04).
+    pub min_bounces: (u32, u32),
+    /// Biased volumes: ray marching (CP-09).
+    pub volume_biased: bool,
+    /// Direct Light Sampling (CP-10) as Cycles' code.
+    pub direct_light_sampling: u32,
+    /// Transparent Glass (CP-16) and its Roughness Threshold (CP-17).
+    pub transparent_glass: (bool, f32),
 }
 
 impl Default for Rays {
@@ -2298,7 +2311,25 @@ impl Rays {
             ),
             volume_steps: (r.cycles.volume_step_rate as f32, r.cycles.max_volume_steps),
             tiles: (r.cycles.use_tiling, r.cycles.tile_size),
+            sampling_pattern: r.cycles.sampling_pattern.cycles_code(false),
+            scrambling_distance: scrambling_distance(&r.cycles, false),
+            min_bounces: (r.cycles.min_bounces, r.cycles.min_transparent_bounces),
+            volume_biased: r.cycles.volume_biased,
+            direct_light_sampling: r.cycles.direct_light_sampling.cycles_code(),
+            transparent_glass: (
+                r.cycles.transparent_glass,
+                r.cycles.transparent_roughness as f32,
+            ),
         }
+    }
+
+    /// The live Preview's version of the rows: Automatic Sampling Pattern
+    /// uses blue noise on the first sample only, and Scrambling Distance
+    /// stays off (the Cycles add-on's viewport defaults, blender/sync.cpp).
+    pub fn for_preview(mut self, r: &operandi_core::render_settings::RenderSettings) -> Self {
+        self.sampling_pattern = r.cycles.sampling_pattern.cycles_code(true);
+        self.scrambling_distance = scrambling_distance(&r.cycles, true);
+        self
     }
 
     /// A scene's Render item rows at its current frame: Animate Seed adds
@@ -2307,6 +2338,17 @@ impl Rays {
         let mut rays = Self::from_render(&scene.render);
         rays.seed = scene.render.cycles.seed_at(scene.time.current_frame());
         rays
+    }
+}
+
+/// The Scrambling Distance Cycles gets: the row with Tabulated Sobol in a
+/// final render, otherwise 1 (no effect), as the Cycles add-on does.
+fn scrambling_distance(c: &operandi_core::render_settings::CyclesExtras, preview: bool) -> f32 {
+    use operandi_core::render_settings::SamplingPattern;
+    if c.sampling_pattern == SamplingPattern::TabulatedSobol && !preview {
+        c.scrambling_distance as f32
+    } else {
+        1.0
     }
 }
 
@@ -4038,7 +4080,10 @@ mod abi {
     /// v39: OcSurface.image_raw takes OC_IMAGE_SPACE_* codes (RP-02).
     /// v40: motion blur (CP-21..CP-28): OcMesh.motion_*, OcSettings
     /// shutter, rolling shutter and camera_motion.
-    pub const OC_ABI_VERSION: u32 = 40;
+    /// v41: OcSettings sampling pattern, scrambling distance, minimum
+    /// bounces, biased volumes, direct light sampling, transparent glass
+    /// (CP-01..CP-17).
+    pub const OC_ABI_VERSION: u32 = 41;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4453,6 +4498,14 @@ mod ffi {
         rolling_shutter_duration: f32,
         camera_motion: *const f32,
         camera_motion_steps: u32,
+        sampling_pattern: u32,
+        scrambling_distance: f32,
+        min_bounces: u32,
+        min_transparent_bounces: u32,
+        volume_biased: u32,
+        direct_light_sampling: u32,
+        transparent_glass: u32,
+        transparent_roughness: f32,
     }
 
     /// Collects Cycles' Cryptomatte manifests (`manifest_user` is a
@@ -5404,6 +5457,14 @@ mod ffi {
             rolling_shutter_duration: s.motion.as_ref().map_or(0.0, |m| m.rolling_duration),
             camera_motion: camera_motion.as_ptr(),
             camera_motion_steps: (camera_motion.len() / 12) as u32,
+            sampling_pattern: s.rays.sampling_pattern,
+            scrambling_distance: s.rays.scrambling_distance,
+            min_bounces: s.rays.min_bounces.0,
+            min_transparent_bounces: s.rays.min_bounces.1,
+            volume_biased: s.rays.volume_biased as u32,
+            direct_light_sampling: s.rays.direct_light_sampling,
+            transparent_glass: s.rays.transparent_glass.0 as u32,
+            transparent_roughness: s.rays.transparent_glass.1,
         }
     }
 
@@ -6047,6 +6108,30 @@ mod tests {
         let rays = Rays::from_render(&r);
         assert_eq!(rays.depths, [0, 4, 8]);
         assert_eq!(rays.max_bounces, 8);
+    }
+
+    /// CP-01, CP-02: Tabulated Sobol is the default (what renders always
+    /// used); Automatic is pure blue noise in final renders and
+    /// blue noise on the first sample in the Preview; Scrambling Distance
+    /// only reaches Cycles with Tabulated Sobol in a final render.
+    #[test]
+    fn sampling_pattern_and_scrambling_reach_cycles() {
+        use operandi_core::render_settings::{RenderSettings, SamplingPattern};
+        let mut r = RenderSettings::new_scene();
+        r.cycles.scrambling_distance = 0.3;
+        r.cycles.sampling_pattern = SamplingPattern::Automatic;
+        let rays = Rays::from_render(&r);
+        assert_eq!((rays.sampling_pattern, rays.scrambling_distance), (2, 1.0));
+        let preview = rays.for_preview(&r);
+        assert_eq!(preview.sampling_pattern, 3);
+        r.cycles.sampling_pattern = SamplingPattern::TabulatedSobol;
+        r.cycles.min_bounces = 2;
+        r.cycles.transparent_glass = true;
+        let rays = Rays::from_render(&r);
+        assert_eq!((rays.sampling_pattern, rays.scrambling_distance), (1, 0.3));
+        assert_eq!(rays.for_preview(&r).scrambling_distance, 1.0);
+        assert_eq!(rays.min_bounces, (2, 0));
+        assert_eq!(rays.transparent_glass, (true, 0.0));
     }
 
     /// RS-S05: every scene, old ones included, renders with Gaussian

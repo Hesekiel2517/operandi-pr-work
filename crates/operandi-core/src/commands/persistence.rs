@@ -21,13 +21,23 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = MOTION_BLUR_VERSION;
+const CURRENT_VERSION: u32 = CYCLES_PLACEMENT_VERSION;
 
 /// Version 166 (160 to 165 are taken by open branches; renumber at merge):
 /// a camera's Motion Blur rows or a mesh's own motion blur rows
 /// (motion_blur.rs, CP-21..CP-28). Older builds refuse the unknown fields;
 /// a scene with neither keeps its older number.
 const MOTION_BLUR_VERSION: u32 = 166;
+
+/// Version 167: the Render item's placement-spec Cycles rows (Sampling
+/// Pattern, Scrambling Distance, minimum bounces, Biased volumes, Direct
+/// Light Sampling, Transparent Glass; cycles_extras.rs CP-01..CP-17).
+/// Older builds refuse the unknown fields.
+const CYCLES_PLACEMENT_VERSION: u32 = 167;
+
+fn has_cycles_placement_rows(scene: &Scene) -> bool {
+    scene.render.cycles.has_placement_rows()
+}
 
 fn has_motion_blur_rows(scene: &Scene) -> bool {
     scene.items.iter().any(|i| {
@@ -1816,7 +1826,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 62] = [
+    let checks: [(VersionCheck, u32); 63] = [
+        (has_cycles_placement_rows, CYCLES_PLACEMENT_VERSION),
         (has_motion_blur_rows, MOTION_BLUR_VERSION),
         (has_liquid_push, LIQUID_PUSH_VERSION),
         (has_step_cap, STEP_CAP_VERSION),
@@ -2661,7 +2672,12 @@ fn settle_document(
 /// `check_newer_features` for the Render item's rows (versions 122 to 125)
 /// and the motion blur rows (166).
 fn check_newer_render_rows(doc: &Document) -> Result<()> {
-    let rows: [(VersionCheck, u32, &str); 5] = [
+    let rows: [(VersionCheck, u32, &str); 6] = [
+        (
+            has_cycles_placement_rows,
+            CYCLES_PLACEMENT_VERSION,
+            "Cycles rows",
+        ),
         (
             has_motion_blur_rows,
             MOTION_BLUR_VERSION,
