@@ -980,7 +980,7 @@ pub(crate) fn node_size(
     }
     match view.schematic.nodes.iter().find(|n| n.key == k) {
         Some(n) if shape.compact => schematic_layout::compact_size(n, shape.vertical),
-        Some(n) => [m.node_w, m.height(n)],
+        Some(n) => schematic_layout::expanded_size(n, m),
         None => [m.node_w, m.head_h + m.row_h],
     }
 }

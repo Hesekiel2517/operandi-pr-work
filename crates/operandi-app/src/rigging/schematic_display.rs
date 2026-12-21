@@ -60,7 +60,7 @@ impl NodeLook<'_> {
     /// a compact page; expanded around the compact box's centre when it's
     /// the expanded node, so it grows in every direction (NG-76a).
     pub fn place(&self, n: &Node, at: [f32; 2]) -> NodePlace {
-        let full = [self.metrics.node_w, self.metrics.height(n)];
+        let full = super::stack_frames::rig_expanded_size(self.scene, n, self.metrics);
         if !self.compact {
             return NodePlace {
                 rect: [at[0], at[1], full[0], full[1]],

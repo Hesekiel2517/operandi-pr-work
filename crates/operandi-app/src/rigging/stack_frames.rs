@@ -248,16 +248,31 @@ fn stack_node_room(steps: usize) -> f32 {
 /// is drawn.
 pub(crate) fn rig_compact_size(scene: &Scene, n: &Node, vertical: bool) -> [f32; 2] {
     let mut size = schematic_layout::compact_size(n, vertical);
+    size[0] = size[0].max(stack_name_width(scene, n));
+    size
+}
+
+/// A rig node's expanded `[width, height]` (NG-75a): the usual width,
+/// wider for its whole name and, carrying a Mesh Stack, its ▸, step count
+/// and go-in square.
+pub(crate) fn rig_expanded_size(scene: &Scene, n: &Node, m: &Metrics) -> [f32; 2] {
+    let mut size = schematic_layout::expanded_size(n, m);
+    size[0] = size[0].max(stack_name_width(scene, n));
+    size
+}
+
+/// The width an item carrying a Mesh Stack needs for its icon, whole name
+/// and stack marks; 0 for any other node.
+fn stack_name_width(scene: &Scene, n: &Node) -> f32 {
     let steps = (!n.piece)
         .then(|| scene.item(n.id))
         .flatten()
         .and_then(|i| i.mesh_stack.as_ref())
         .map_or(0, |s| s.ops.len());
-    if steps > 0 {
-        let whole = schematic_layout::compact_name_width(&n.label, true) + stack_node_room(steps);
-        size[0] = size[0].max(whole);
+    if steps == 0 {
+        return 0.;
     }
-    size
+    schematic_layout::name_room(&n.label, true) + stack_node_room(steps)
 }
 
 /// The ▸ mark's width at 100%, in page units, as `text` reads.
@@ -316,7 +331,7 @@ pub(super) fn paint_mark(
 /// its icon, whole title and mark side by side (Sylvain's QA, 2026-12-21:
 /// the mark ran over the name). In a downward flow an expanded node is
 /// already wide; a compact one is sized for its whole name
-/// (`rig_compact_size`, NG-75a) and checked by `fit_compact_titles`.
+/// (`rig_compact_size`, NG-75a) and checked by `fit_titles`.
 fn fold_mark_room(ui: &Ui, b: &mut CanvasBox, text: &str, vertical: bool, title_size: f32) {
     b.look.end_room = mark_room(text);
     if vertical {

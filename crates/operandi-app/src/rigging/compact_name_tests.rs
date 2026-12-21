@@ -60,13 +60,19 @@ const LONG: &str = "Left Arm Upper Twist Controller Long Name";
 /// The rig page compact, flowing as `flow` says, with the first item
 /// renamed to [`LONG`].
 fn compact_rig(flow: &str) -> Rig {
+    rig_shown("compact", flow)
+}
+
+/// The rig page shown as `display` says, flowing as `flow` says, with the
+/// first item renamed to [`LONG`].
+fn rig_shown(display: &str, flow: &str) -> Rig {
     let mut rig = Rig::new();
     let id = rig.s.ids[0];
     let a = &mut rig.s.a;
     a.editor.scene.item_mut(id).unwrap().name = LONG.into();
     let ws = a.editor.scene.animation.rig.workspaces[0].id;
     a.execute(&format!(
-        "operandi.rig.schematicDisplay workspace:{ws} display:compact"
+        "operandi.rig.schematicDisplay workspace:{ws} display:{display}"
     ));
     a.execute(&format!(
         "operandi.rig.schematicFlow workspace:{ws} flow:{flow}"
@@ -120,4 +126,27 @@ fn ng75a_a_short_name_keeps_the_least_compact_width() {
     use operandi_core::schematic_layout::compact_name_width;
     assert_eq!(compact_name_width("S", true), 80.);
     assert!(compact_name_width(LONG, true) > 170.);
+}
+
+#[test]
+fn ng75a_a_long_name_shows_whole_on_an_expanded_page_too() {
+    use operandi_core::schematic_layout::{Metrics, expanded_size, name_room};
+    for flow in ["horizontal", "vertical"] {
+        let mut rig = rig_shown("expanded", flow);
+        assert_eq!(drawn(&mut rig, LONG), Some(false), "{flow}: cut or missing");
+    }
+    // A short name keeps the usual expanded width.
+    let m = Metrics::default();
+    assert!(name_room("Mesh", true) < m.node_w);
+    assert!(name_room(LONG, true) > m.node_w);
+    let mut rig = rig_shown("expanded", "horizontal");
+    let view = rig.s.a.schematic.shown_page_view().unwrap().clone();
+    let n = view
+        .schematic
+        .nodes
+        .iter()
+        .find(|n| n.label == LONG)
+        .unwrap();
+    assert_eq!(expanded_size(n, &m)[0], name_room(LONG, true));
+    rig.frame(vec![]);
 }

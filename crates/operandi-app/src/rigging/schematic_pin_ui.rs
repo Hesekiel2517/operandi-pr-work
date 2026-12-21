@@ -138,7 +138,7 @@ impl Operandi {
             Some(n) if compact => {
                 super::stack_frames::rig_compact_size(&self.editor.scene, n, vertical)
             }
-            Some(n) => [m.node_w, m.height(n)],
+            Some(n) => super::stack_frames::rig_expanded_size(&self.editor.scene, n, &m),
             None => [m.node_w, m.head_h],
         };
         let pins = pinned_keys(&self.editor.scene, PageId::Saved(ws));

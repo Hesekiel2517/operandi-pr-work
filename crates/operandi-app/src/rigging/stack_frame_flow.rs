@@ -11,13 +11,15 @@
 //! bottom in the frame.
 
 use super::stack_canvas::{BOX_W, box_height};
-use super::stack_frames::{Frame, frame_banks_for, frame_geometry, rig_compact_size};
+use super::stack_frames::{
+    Frame, frame_banks_for, frame_geometry, rig_compact_size, rig_expanded_size,
+};
 use crate::node_canvas::model::{CanvasModel, Display};
 use crate::*;
 use eframe::egui::{Pos2, Vec2, pos2, vec2};
 use operandi_core::rig_schematic::Node;
 use operandi_core::rigging::graph_group_arrange::{Shape, Sizes, flow_layout};
-use operandi_core::schematic_layout::{Metrics, compact_size};
+use operandi_core::schematic_layout::{Metrics, compact_size, expanded_size};
 use operandi_core::stack_level::{self, StackGraph, StackNode, StackPort};
 
 /// How a rig page draws the stacks it unfolds.
@@ -46,7 +48,9 @@ impl FrameFlow {
 /// tab's size, or a rig node's compact size for its ports (NG-75, NG-91).
 pub(super) fn inner_size(n: &StackNode, flow: FrameFlow) -> [f32; 2] {
     if !flow.compact_boxes() {
-        return [BOX_W, box_height(n)];
+        // As wide as its whole name after its icon (NG-75a).
+        let room = operandi_core::schematic_layout::name_room(&n.label, true);
+        return [BOX_W.max(room), box_height(n)];
     }
     let names = |list: &[StackPort]| list.iter().map(|p| p.name.clone()).collect();
     let node = Node {
@@ -183,21 +187,29 @@ impl Operandi {
         (lines, arg)
     }
 
-    /// Compact nodes carrying a folded stack are wider than core sizes
-    /// them (their ▸, step count and go-in square, NG-75a): their sizes
-    /// for Arrange, so it makes room for what is drawn.
+    /// Nodes carrying a folded stack are wider than core sizes them
+    /// (their ▸, step count and go-in square, NG-75a): their sizes for
+    /// Arrange, so it makes room for what is drawn, compact or expanded.
     fn folded_stack_sizes(&self, flow: FrameFlow) -> Vec<String> {
-        let Some(view) = self.schematic.shown_page_view().filter(|_| flow.compact) else {
+        let Some(view) = self.schematic.shown_page_view() else {
             return Vec::new();
         };
+        let m = Metrics::default();
         let scene = &self.editor.scene;
         view.schematic
             .nodes
             .iter()
             .filter(|n| !n.piece && !self.schematic.frames.iter().any(|f| f.item == n.id))
             .filter_map(|n| {
-                let size = rig_compact_size(scene, n, flow.vertical);
-                (size != compact_size(n, flow.vertical)).then(|| size_entry(&n.key, size))
+                let (drawn, core) = if flow.compact {
+                    (
+                        rig_compact_size(scene, n, flow.vertical),
+                        compact_size(n, flow.vertical),
+                    )
+                } else {
+                    (rig_expanded_size(scene, n, &m), expanded_size(n, &m))
+                };
+                (drawn != core).then(|| size_entry(&n.key, drawn))
             })
             .collect()
     }

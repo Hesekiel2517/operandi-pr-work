@@ -108,9 +108,22 @@ pub fn compact_size(n: &Node, vertical: bool) -> [f32; 2] {
 /// when it has one (`icon`: item nodes), and never under the design
 /// minimum (NG-75a, NG-91).
 pub fn compact_name_width(label: &str, icon: bool) -> f32 {
+    name_room(label, icon).max(COMPACT_MIN_W)
+}
+
+/// What a node's header needs for its padding, its icon (`icon`) and its
+/// whole `label`, in page units, with no minimum.
+pub fn name_room(label: &str, icon: bool) -> f32 {
     let icon = if icon { COMPACT_ICON_ROOM } else { 0. };
     let whole = crate::rigging::title_metrics::title_width(label) + NAME_MARGIN;
-    (2. * COMPACT_TITLE_PAD + icon + whole).max(COMPACT_MIN_W)
+    2. * COMPACT_TITLE_PAD + icon + whole
+}
+
+/// An expanded node's `[width, height]`: the usual width, wider when its
+/// whole name needs it (NG-75a, Sylvain 2026-12-21: "also in expanded
+/// mode"), and as tall as its rows.
+pub fn expanded_size(n: &Node, m: &Metrics) -> [f32; 2] {
+    [name_room(&n.label, !n.piece).max(m.node_w), m.height(n)]
 }
 
 /// Node sizes and spacing, in points.
@@ -305,7 +318,10 @@ pub fn layout_sized(s: &Schematic, m: &Metrics, sizes: &BTreeMap<String, [f32; 2
 /// Node `i`'s size along the flow: its own size when it has one (a
 /// group's block, a compact node), else the expanded width.
 fn node_width(s: &Schematic, (m, sizes): (&Metrics, &BTreeMap<String, [f32; 2]>), i: usize) -> f32 {
-    sizes.get(&s.nodes[i].key).map_or(m.node_w, |size| size[0])
+    let n = &s.nodes[i];
+    sizes
+        .get(&n.key)
+        .map_or_else(|| expanded_size(n, m)[0], |size| size[0])
 }
 
 /// The connected groups, each in node order, ordered by their first node.

@@ -1,6 +1,6 @@
 # Node graphs: canvas and drawing
 
-**Draft 34, 2026-12-20** (a compact node, group or stack is as wide as its whole name, NG-75a; expanded port rows 20.75, NG-75; one orange go-in square on closed and open groups and stacks, NG-90b; wire handles capped by h/2 along the port, at least the Gap, NG-130b; toolbar laid out as Sylvain drew it: name, icon segments, domain buttons at the right end, no Undo/Redo, NG-452; one icon per port type on a dark disc or rounded square, values orange and meshes blue, unwired ports faded, NG-110, NG-111; a node carrying a stack has a double contour, ▸ before its icon, its steps count and a go-in mark, NG-90b; the mockup's card look for the rig, Mesh Stack level and frames, NG-90b; port names on hover in black pills that never overlap, NG-91, NG-94; a node shows its item's or operation's icon instead of its kind word, NG-90a; the + IN / + OUT buttons follow the flow, keep their screen size and sit on a black pill, NG-115; the toolbar loses the domain default and moves Arrange after Flow, NG-452, NG-452a; an unfolded stack frame shows its item's + buttons, NG-127e; tabs for open pages and stacks, pinned and unpinned tabs, one toolbar for every domain, one panel kind with several windows, links light up under the pointer: NG-450..454; read-only layout saved per user; group C settled: families, type colours, live values, notes, elbows, pinned sides; port links; nodegraph port instances; unused mapped ports get a ✕; hover "+" on compact nodes; array inputs as pills; locked rig wires; connected channels not editable; channel rows are Properties rows; one expanded node at a time; expanded nodes on top with a shadow; pin mark; group frames keep room for port labels; ✕ on unused group ports; minimap move and resize; minimap, Q13 settled; double-click expands a node, Q43 settled; node dims behind its port fan; pill port labels; reference nodes; values centred in their rows; selected nodes expand; port fan; wire arrows; gesture overlays; closing in place; drop feedback; looks for the domain types; groups; targets; channel mapping; orientation, compact nodes, free port sides). Part of the node graph specification. It says how
+**Draft 35, 2026-12-21** (an expanded node fits its whole name too, NG-75a; the go-in mark is Sylvain's open-in-a-tab icon, NG-81; **Draft 34, 2026-12-20**: a compact node, group or stack is as wide as its whole name, NG-75a; expanded port rows 20.75, NG-75; one orange go-in square on closed and open groups and stacks, NG-90b; wire handles capped by h/2 along the port, at least the Gap, NG-130b; toolbar laid out as Sylvain drew it: name, icon segments, domain buttons at the right end, no Undo/Redo, NG-452; one icon per port type on a dark disc or rounded square, values orange and meshes blue, unwired ports faded, NG-110, NG-111; a node carrying a stack has a double contour, ▸ before its icon, its steps count and a go-in mark, NG-90b; the mockup's card look for the rig, Mesh Stack level and frames, NG-90b; port names on hover in black pills that never overlap, NG-91, NG-94; a node shows its item's or operation's icon instead of its kind word, NG-90a; the + IN / + OUT buttons follow the flow, keep their screen size and sit on a black pill, NG-115; the toolbar loses the domain default and moves Arrange after Flow, NG-452, NG-452a; an unfolded stack frame shows its item's + buttons, NG-127e; tabs for open pages and stacks, pinned and unpinned tabs, one toolbar for every domain, one panel kind with several windows, links light up under the pointer: NG-450..454; read-only layout saved per user; group C settled: families, type colours, live values, notes, elbows, pinned sides; port links; nodegraph port instances; unused mapped ports get a ✕; hover "+" on compact nodes; array inputs as pills; locked rig wires; connected channels not editable; channel rows are Properties rows; one expanded node at a time; expanded nodes on top with a shadow; pin mark; group frames keep room for port labels; ✕ on unused group ports; minimap move and resize; minimap, Q13 settled; double-click expands a node, Q43 settled; node dims behind its port fan; pill port labels; reference nodes; values centred in their rows; selected nodes expand; port fan; wire arrows; gesture overlays; closing in place; drop feedback; looks for the domain types; groups; targets; channel mapping; orientation, compact nodes, free port sides). Part of the node graph specification. It says how
 every node graph is drawn: the panel, levels and pages, nodes, ports,
 wires, stubs and their states. What gestures do comes in the interaction
 page. The words come from `02-glossary-data-model.md`; rules continue its
@@ -61,11 +61,12 @@ sizes are *provisional* and belong to the theme, not to this page.
     flag (Sylvain, 2026-12-13, Q11).
 
   Vertical orientation defaults to compact; horizontal to expanded.
-- **NG-75a** **A compact box fits its whole name** (Sylvain, 2026-12-20).
-  In compact mode a node, a closed group or a node carrying a stack is
-  as wide as it needs to show its whole name in the header (with its
-  icon, ▸ mark, step count and go-in button), never cut short with "…";
-  the usual compact width is the least it takes. The name is never
+- **NG-75a** **A box fits its whole name** (Sylvain, 2026-12-20; in
+  expanded mode too, 2026-12-21). In compact and expanded mode a node,
+  a closed group or a node carrying a stack is as wide as it needs to
+  show its whole name in the header (with its icon, ▸ mark, step count
+  and go-in button), never cut short with "…"; the usual compact or
+  expanded width is the least it takes. The name is never
   shortened at any zoom: the box scales with the page. Its ports still
   spread along its edges as NG-77 places them. A rename, or a name a
   channel drives, changes the width at once and moves nothing else, so
@@ -158,7 +159,11 @@ sizes are *provisional* and belong to the theme, not to this page.
      *Changed (Sylvain, 2026-12-19): one general toolbar serves every
      domain (NG-452); a domain only adds its own buttons at its end.*
 - **NG-81** A node that **opens another level** (NG-50) shows a small
-  "go in" mark in its header corner. The breadcrumb always shows where you
+  "go in" mark in its header corner: an orange square with a thick
+  outline and an arrow from its middle out to its top-right corner
+  (Sylvain's icon, 2026-12-21), the same on compact and expanded nodes,
+  closed groups, folded stacks and open frames' title chips; clicking it
+  opens that level in a tab. The breadcrumb always shows where you
   are, even on the top level (`Scene`).
 - **NG-82** Each level and page keeps **its own view** (pan, zoom) for the
   session (NG-43). Going back up restores the view you left.

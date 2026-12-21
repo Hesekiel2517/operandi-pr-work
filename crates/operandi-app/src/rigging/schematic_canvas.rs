@@ -560,8 +560,8 @@ impl Operandi {
         self.schematic_bank_hide(&mut built);
         // NG-465: the page's unfolded Mesh Stacks, in frames.
         self.stack_frames_add(ui, page, &mut built);
-        // NG-75a: every compact box shows its whole name.
-        crate::node_canvas::compact_fit::fit_compact_titles(
+        // NG-75a: every node shows its whole name, compact or expanded.
+        crate::node_canvas::compact_fit::fit_titles(
             ui,
             &mut built.model,
             rig_style(ui).paint.title.size,
