@@ -111,6 +111,21 @@ impl ViewRequest {
         settings
     }
 
+    /// The request as the live session gets it on this device. On the
+    /// processor Cycles' live denoise runs after every update from the
+    /// start sample on (each a whole-view denoise), which finished ~1 s
+    /// later than the old viewport: there it denoises once, at the end.
+    fn for_device(&self, on_gpu: bool) -> Self {
+        let mut request = self.clone();
+        if !on_gpu {
+            request.quality.denoise_start_sample = request
+                .quality
+                .denoise_start_sample
+                .max(request.preview.samples);
+        }
+        request
+    }
+
     /// What the live session renders for this request now: the request
     /// itself, or while navigating with a fixed Navigation Resolution (or
     /// Auto on a graphics card, `gpu_divider`), its blocks at that size
@@ -394,7 +409,7 @@ impl CyclesView {
         });
         worker.send(Job {
             id,
-            request: request.clone(),
+            request: request.for_device(self.gpu),
             scene,
             fixed_resolution: fixed,
         });
@@ -1054,6 +1069,26 @@ mod tests {
         // On the processor Cycles keeps choosing (not a fixed size).
         let (_, block, fixed) = request.live(true, None);
         assert_eq!((block, fixed), (1, false));
+    }
+
+    /// On the processor the live view denoises once, when the picture is
+    /// done; on a graphics card from the Denoise Start Sample on.
+    #[test]
+    fn cpu_live_view_denoises_at_the_end() {
+        let mut app = app();
+        enable_test_view(&mut app);
+        let ctx = egui::Context::default();
+        app.cycles_frame(&ctx, app.active_view, PIXELS);
+        let request = requested(&app);
+        let scene = &app.editor.scene;
+        let samples = request.preview.samples;
+        assert!(samples > 2);
+        let start = |on_gpu| {
+            let live = request.for_device(on_gpu);
+            live.settings(scene).denoise_options.start_sample
+        };
+        assert_eq!(start(true), 2);
+        assert_eq!(start(false), samples);
     }
 
     #[test]

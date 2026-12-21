@@ -20,8 +20,9 @@ occlusion. Selection outlines and tool handles appear over the settled picture.
 Cycles keeps rendering the view while you work. When you
 orbit, pan or zoom, or change a setting, it starts the picture again from
 the new view: first at a low resolution, then sharper as it adds samples.
-It denoises from the **Denoise Start Sample** on and stops once the
-picture is finished. The last picture stays visible until the new one
+On a graphics card it denoises from the **Denoise Start Sample** on; on
+the processor it denoises once, when the picture is finished. It stops
+once the picture is finished. The last picture stays visible until the new one
 arrives. With **Navigation Resolution** on **Auto**, Cycles chooses how
 coarse to start on the processor. On a graphics card, Auto instead picks
 a block size that keeps the view moving at about 30–60 pictures per
@@ -53,7 +54,7 @@ renderer.
 | **Samples** | Caps samples per pixel once the view settles. The scene's **Convergence Target** and **Max Render Time** can stop the render sooner. |
 | **Noise Threshold** | Higher values let Cycles stop sampling sooner and can leave more grain. Zero disables adaptive sampling. |
 | **Denoise** | Removes grain as the picture refines. The viewport uses a quicker denoise than final renders. |
-| **Denoise Start Sample** | The sample at which denoising starts (2 by default, so the quick pictures shown while you move skip the denoiser). A later start shows the raw picture longer, but Cycles denoises less often. Greyed while **Denoise** is off. |
+| **Denoise Start Sample** | The sample at which denoising starts (2 by default, so the quick pictures shown while you move skip the denoiser). A later start shows the raw picture longer, but Cycles denoises less often. On the processor the view denoises once, when the picture is finished, which is quicker there. Greyed while **Denoise** is off. |
 | **Shadows** | Toggles shadows from light items. |
 | **Reflections** and **Refraction** | Toggle indirect glossy and transmission rays. |
 | **Total Bounces**, **Diffuse Bounces**, **Glossy Bounces** and **Transmission Bounces** | Limit the number of ray bounces. **Full** uses the scene's render depths until you edit a limit. |
