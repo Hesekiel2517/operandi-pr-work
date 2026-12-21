@@ -312,7 +312,7 @@ fn vertex_bevel_on_a_shared_inner_curve_point_cuts_both_cm21() {
     assert_eq!(c.len(), 4);
     assert!((c[1].distance(SHARED_CORNER) - 0.1).abs() < EPS);
     assert!((c[2].distance(SHARED_CORNER) - 0.1).abs() < EPS);
-    // The cube's corner is capped by a face (pending Jason's CM-09 call).
+    // The cube's corner is capped by a face (Jason's call on CM-09/21, 2026-12-21).
     assert_eq!(out.surface_faces().len(), 7);
 }
 

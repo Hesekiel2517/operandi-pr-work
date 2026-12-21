@@ -12573,6 +12573,6 @@ Readings taken where the measured spec leaves room; each needs an answer from th
   offset), research's recommendation, until Jason answers.
 - **CMB-Q2 (refused until measured, CM-Q8):** Vertex Bevel on a point of
   a closed curve.
-- **CMB-Q3 (Jason's call, CM-09/CM-21):** the cap where Vertex Bevel cuts
-  a point a curve shares is a curve in the reference. Built as a face from
-  the polygons' cut points (recommended) until Jason answers.
+- **CMB-Q3 (answered, Jason 2026-12-21, CM-09/CM-21):** the cap where
+  Vertex Bevel cuts a point a curve shares is a curve in the reference;
+  Operandi makes it a normal face from the polygons' cut points.
