@@ -763,6 +763,17 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (item reference): Item id; omit to clear the item selection. op:<item>:<op> selects a Mesh Stack row, op:<item>:base its Base Mesh row.
   - `mode` (string): set (default: the only selected item), add (to the item selection, as the primary item), remove (from it) or toggle; 0-3 name the same, in that order.
   - `mask` (string): Accepted, not used yet (the map's mask).
+- **`select.itemInstances`** — Select all instances of the selected source items, sources in selection order and each one's instances in the order they were made. The sources themselves and other selected items are dropped. Works in any selection mode.
+  - `item` (item reference): One source item; omit to use the selected items.
+  - `mode` (string): set (default: replace the selection) or add (keep the selection and add the instances).
+- **`select.itemSource`** — Select the source of the instance item. Works in any selection mode.
+  - `item` (item reference, required): The instance.
+  - `mode` (string): set (default: replace the selection) or add (keep the selection and add the source).
+- **`select.itemSourceSelected`** — Replace each selected instance by its source (once, however many instances share it); selected items that are not instances stay, listed first. Needs an instance selected. Works in any selection mode.
+  - `mode` (string): set (default) or add.
+- **`item.instanceSource`** — Make the selected instances (or items:) instances of another mesh. The new source is item: or the last-picked item; an instance given as the source stands for its own source, so there are no chains. Selected items that aren't instances are left alone. Refused when the source isn't a mesh or nothing would change.
+  - `item` (item reference): The new source mesh (default the last-picked item).
+  - `items` (string): Instance ids, comma-separated (default the other selected items).
 - **`item.delete`** — Delete the active item; with `item`, that item whatever is selected (the rest of the selection stays); with only `children`, every selected item.
   - `children` (string): "delete" deletes their child items too; "root" moves them to the scene root in place (default).
   - `item` (item reference): The item to delete (an item id), or a mesh operation written op:<item>:<op> (Mesh Stack).

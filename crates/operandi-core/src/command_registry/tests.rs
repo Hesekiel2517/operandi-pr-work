@@ -104,7 +104,9 @@ fn map_names() -> BTreeSet<String> {
 /// freeze-transforms-2026-11-14 (section 8); layout.restore by
 /// layouts-2026-11-16 (LAY-30); the history commands by
 /// ui-architecture-2026-11-16 (CMD-40, HIS-11, HIS-22, HIS-50);
-/// componentMode.autoSelect by selection-mode-buttons-2026-12-20 (SMB-40).
+/// componentMode.autoSelect by selection-mode-buttons-2026-12-20 (SMB-40);
+/// the three select.item* instance commands by instance-select-2026-12-21
+/// (IS-02).
 const RECORDED: &[&str] = &[
     "componentMode.autoSelect",
     "transform.reset",
@@ -115,6 +117,9 @@ const RECORDED: &[&str] = &[
     "history.clear",
     "history.max",
     "history.resultsMax",
+    "select.itemInstances",
+    "select.itemSource",
+    "select.itemSourceSelected",
 ];
 
 /// UIC-165: every command is a Modo name (or a phrase whose Modo
@@ -285,7 +290,8 @@ fn headless_entries_carry_their_arguments() {
     // operandi.rig.schematicFlow / schematicDisplay (NG-156, NG-157).
     // operandi.physics.whitewater.add / set (whitewater).
     // operandi.physics.rule.add / set / remove (simulation rules).
-    assert_eq!(crate::command_exec::specs().count(), 652);
+    // select.itemInstances / itemSource / itemSourceSelected (instance-select), item.instanceSource.
+    assert_eq!(crate::command_exec::specs().count(), 656);
 }
 
 #[test]

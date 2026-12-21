@@ -28,8 +28,8 @@ pub use painting::{
 mod selections;
 #[allow(unused_imports)]
 pub use selections::{
-    click_select, element_state, multi_active, select_conditional, select_tools, selection,
-    selection_inference, selection_sets, tag_selection, uv_copy_selection,
+    click_select, element_state, instance_select, multi_active, select_conditional, select_tools,
+    selection, selection_inference, selection_sets, tag_selection, uv_copy_selection,
 };
 #[allow(unused_imports)]
 pub(crate) use selections::{
@@ -295,7 +295,8 @@ pub(crate) use duplication::duplicate_hierarchy;
 #[allow(unused_imports)]
 pub use duplication::{
     duplicate, duplicate_copier, duplicate_items, duplicate_sweep, duplicate_transform,
-    merge_instance, mesh_instance, radial, replica_carry, replicator, transform_duplicate,
+    instance_source, merge_instance, mesh_instance, radial, replica_carry, replicator,
+    transform_duplicate,
 };
 pub use editor_color::EditorColor;
 pub use polygon_part::*;

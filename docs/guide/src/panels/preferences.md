@@ -81,7 +81,9 @@ selection looks in the views:
   material colour stays visible, which helps while you assign materials.
 - **Selection Fill Opacity**: how strongly the tint covers the selection.
   100% (the default) is the full selection colour; lower values mix it
-  with the polygons' own colour. While a polygon is selected, its image or
+  with the polygons' own colour. In the UV view, 100% gives a translucent
+  tint with 40% opacity so the texture and tool handles stay visible.
+  While a polygon is selected in the 3D view, its image or
   pattern shows as its base colour. Greyed with **Wires Only**.
 - **Item Highlight**: how a selected item shows in Item mode.
   **Outline** (the default) draws only the item's outer silhouette in the

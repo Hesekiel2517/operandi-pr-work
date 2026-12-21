@@ -2916,9 +2916,10 @@ Polygon Slice (Shift+C).
   Always Raycast off lets wireframe views pick edges behind the surface.
   Snap Value also keeps a point one step off the edge ends. A Ctrl or Split
   at Middle point stays at the middle while dragged.
-- **SL-Q10.** Polygon Slice Angle Snap acts while global snapping (X) is on or
-  Ctrl is held; otherwise the line is free. Angles are measured in the work
-  plane from its first axis.
+- **SL-Q10.** Answered 2026-12-18 by measurement (SPEC-20261218T170154,
+  PSN-05/05b/07): Angle Snap acts only with global snapping on, within
+  Angle / 4 of a multiple, keeping the length; a snapped point wins; Ctrl
+  holds the end on the nearer work-plane axis line, snapping on or off.
 - **SL-Q11.** Polygon Slice middle-click repeat: the new cut starts at the
   pointer with the current cut's length and direction (not centred there).
   A plain drag away from the current line draws it again; Shift+drag adds a
@@ -12605,6 +12606,31 @@ Not built; each waits for research (no guessed behaviour):
 - **CMB-Q3 (answered, Jason 2026-12-21, CM-09/CM-21):** the cap where
   Vertex Bevel cuts a point a curve shares is a curve in the reference;
   Operandi makes it a normal face from the polygons' cut points.
+
+## Snap aim on every axis-locked drag (SN2-30b, GitHub #1919, 2026-12-21)
+
+- **SAX-Q1 (provisional):** SN2-30b was measured on Move's arrows: the
+  aim roams off the arrow's line, following the pointer, and the handle
+  takes the target's position along the line. Operandi now does the same
+  for every other axis-locked drag that snaps (primitive side and arrow
+  hauls, falloff axis handles, Twist Bevel's Shift arrow, a draw tool's
+  Ctrl line). The tester reports the reference works this way everywhere;
+  research to confirm on a Cube side haul.
+- **SAX-Q2 (open, not built):** Mirror's centre grip (#1917). The tester
+  reports it moves freely and snaps in the reference; Operandi slides it
+  along the plane's facing and only applies MR-33. Needs measuring before
+  it changes.
+
+## Mirror centre snapping (MS-01..05, GitHub #1917, 2026-12-21)
+
+- **MS supersedes MR-30/MR-31:** measured 2026-12-21, a click away from the
+  grips places the centre (MR-30 kept it put) and the centre grip follows
+  the pointer on the work plane (MR-31 slid it along the plane's facing).
+  Built to MS-01/02; the old tests now check the new rules.
+- **MS-Q2 (open, unchanged):** what Snap to World Axis does for Mirror.
+  MR-33 is kept as it was, and only applies when no target snapped.
+- **MS-Q1 (open, not built):** modifier-constrained centre drags, Free
+  Rotation and Three Points handles, Left/Up handle snapping.
 
 ## Node graph ports from the panels (NG-178c; Sylvain, 2026-12-21, branch ng-panel-ports)
 

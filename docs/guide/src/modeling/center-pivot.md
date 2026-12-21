@@ -11,6 +11,8 @@ Edit a mesh's origin or the point it turns around while its geometry stays in pl
 
 On an independent base mesh, a center edit leaves mesh points and children in their world positions. Moving a locator, camera or light's center moves the item itself. Pivot edits leave the item in place. The next time you rotate or scale in **Items** mode, the item uses the new pivot. Scaling in **Center** or **Pivot** mode leaves the frame unchanged.
 
+With snapping on, a pivot snaps to the item's own points, edges and polygons as well as to other items, whatever **Layers** is set to. A center snaps only to other items, since the item's own points move against it. Both use the **Global** and **Items** snap types.
+
 ## Place a frame on a mesh's bounding box
 
 1. Select the meshes you want to change.

@@ -703,9 +703,10 @@ fn a_press_on_the_tool_set_menu_over_a_view_keeps_the_active_view() {
 }
 
 /// Jason, 2026-12-17 ("centred modes"): no row with a logo and the tool
-/// sets above the views. The tool sets sit at the mode bar's left end, in
-/// a segment as wide as the toolbox column; the selection modes start at
-/// the 3D view's left edge; the zone toggles end the bar on the right.
+/// sets above the views; the tool sets sit in a segment as wide as the
+/// toolbox column. Jason, 2026-12-20: docked at the top, the selection
+/// modes through the zone toggles have their own row, centred in the
+/// window, above the tool sets' row.
 #[test]
 fn tool_sets_sit_over_the_toolbox_and_the_modes_start_at_the_view() {
     use crate::toolbox::ToolSet;
@@ -736,25 +737,35 @@ fn tool_sets_sit_over_the_toolbox_and_the_modes_start_at_the_view() {
     // in-window menu row.
     let menu = a.layouts.menu_bar_rect.map_or(0., |r| r.bottom());
     assert!(bar.top() <= menu + 12., "{bar:?} under the menu ({menu})");
-    // The segment ends at the toolbox column's right edge, where the
-    // selection modes start.
+    // The tool sets start at the toolbox column, on the row under the
+    // selection modes.
     let column = toolbox_column(&a, &ctx);
-    let modes = a.layouts.mode_bar_rects["part:Selection Modes"];
-    assert!(
-        (modes.left() - column.right()).abs() <= 2.,
-        "modes {modes:?} start at the column's edge {column:?}"
-    );
     assert!(segment.left() < column.left() + 16.);
-    // The zone toggles end the bar on the right.
+    let modes = a.layouts.mode_bar_rects["part:Selection Modes"];
+    for (set, rect) in &sets {
+        assert!(
+            rect.top() >= modes.bottom() - 0.5,
+            "{set:?} {rect:?} {modes:?}"
+        );
+    }
+    // The zone toggles end the modes' row, which sits centred in the
+    // window: as much room before the modes as after the last toggle.
     let zones: Vec<Rect> = crate::window_layout::zone_toggles::ORDER
         .iter()
         .map(|z| a.window_pie.toggles[z])
         .collect();
-    assert!(SIZE.x - zones[2].right() < 24., "{zones:?}");
     for z in &zones {
-        assert!(bar.y_range().contains(z.center().y), "{z:?} {bar:?}");
+        assert!(
+            (z.center().y - modes.center().y).abs() < 4.,
+            "{z:?} {modes:?}"
+        );
         assert!(z.left() > modes.right());
     }
+    // At this width the row doesn't fit: it starts at the left, the zone
+    // toggles keep the right edge and the rest goes into "»" (UIC-323).
+    assert!(!a.layouts.mode_bar_hidden.is_empty());
+    assert!(modes.left() - bar.left() < 2., "{modes:?} {bar:?}");
+    assert!(bar.right() - zones[2].right() < 2., "{zones:?} {bar:?}");
     // A click on a set still swaps the toolbox.
     let (set, rect) = sets[1];
     click_at(&mut a, &ctx, rect.center());
@@ -790,6 +801,35 @@ fn tool_sets_sit_over_the_toolbox_and_the_modes_start_at_the_view() {
     assert!(
         column.top() <= menu + 2.,
         "{column:?} under the menu ({menu})"
+    );
+}
+
+/// Jason, 2026-12-20: in a window wide enough for the whole row, the
+/// selection modes through the zone toggles sit centred in the window,
+/// every part shown.
+#[test]
+fn the_mode_row_is_centred_in_a_wide_window() {
+    let root = data_root();
+    let (mut a, ctx) = app(&root);
+    a.dock_mode_bar(false);
+    for _ in 0..4 {
+        crate::tests::draw(&mut a, &ctx, vec2(2200., 900.), vec![]);
+    }
+    assert!(a.layouts.mode_bar_hidden.is_empty());
+    let bar = a.layouts.mode_bar_rect.expect("the mode bar drew");
+    let modes = a.layouts.mode_bar_rects["part:Selection Modes"];
+    let last = a.window_pie.toggles[&crate::window_layout::zone_toggles::ORDER[2]];
+    let before = modes.left() - bar.left();
+    // The bar's own rect ends with its content; the panel has the same
+    // margin on both sides of the window.
+    let after = (2200. - bar.left()) - last.right();
+    assert!(
+        before > 100.,
+        "the row is centred, not at the left: {before}"
+    );
+    assert!(
+        (before - after).abs() < 8.,
+        "before {before}, after {after}"
     );
 }
 

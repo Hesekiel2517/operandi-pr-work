@@ -14,22 +14,33 @@ as you left it.
 
 ## What a press does
 
-With Select Through on and a transform tool on:
+With Select Through on and a transform tool on, in **Vertices**, **Edges**
+or **Polygons** mode:
 
 | You press on | What happens |
 |---|---|
 | a handle | the handle drags, as always |
-| an item (**Items** mode), or a point, edge or polygon (**Vertices**, **Edges**, **Polygons**) that isn't selected | it becomes the selection, and the same drag moves it |
+| a point, edge or polygon of the mesh you are working on (the one holding the selection) | you select, just as with no tool on: a click picks it, a drag paints more on. Nothing moves |
+| empty space, or another mesh | the drag moves the selection; the selection stays |
+
+**Shift** adds and **Ctrl** removes, both for a click and for a paint drag
+on the mesh. When you let go, the tool is back on the new selection. In
+empty space **Shift** and **Ctrl** keep their usual tool jobs (**Shift**
+continues the last move, **Ctrl** keeps the drag to one axis).
+
+In **Items** mode:
+
+| You press on | What happens |
+|---|---|
+| a handle | the handle drags, as always |
+| an item that isn't selected | it becomes the selection, and the same drag moves it |
 | something already selected | the drag moves the whole selection |
 | empty space | the drag moves the selection; the selection stays |
 
-The step you made before picking something new is kept, as if you had
-dropped the tool. Picking and moving are separate undo steps.
+**Shift**-press on an item adds it and **Ctrl**-press removes it.
 
-**Shift**-press on a point, edge, polygon or item adds it to the selection,
-and **Ctrl**-press removes it; the tool stays on. In empty space **Shift**
-and **Ctrl** keep their usual tool jobs (**Shift** continues the last move,
-**Ctrl** keeps the drag to one axis).
+The step you made before selecting something new is kept, as if you had
+dropped the tool. Selecting and moving are separate undo steps.
 
 ## The other selection switches
 

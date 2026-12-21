@@ -49,188 +49,220 @@ impl Operandi {
         r: Rect,
     ) {
         match gesture {
-            Gesture::RadialSide(axis, maximum, base, tool) => {
-                let mut params = base.clone();
-                let Some(radial) = params.radial.as_mut() else {
-                    return;
-                };
-                let direction = [DVec3::X, DVec3::Y, DVec3::Z][*axis];
-                let Some((screen, _)) = self.axis_on_screen(base.position, direction, r) else {
-                    return;
-                };
-                let mut amount = (pos - g.start).dot(screen) as f64 / screen.length_sq() as f64;
-                // PM-C04: approved provisional Operandi policy. Reuse the
-                // picked side's world axis; no dimensions or stored mode change.
-                if g.modifiers.ctrl {
-                    params.position[*axis] += amount;
-                    self.run(Command::Preview(params));
-                    self.clear_fields();
-                    return;
-                }
-                let sign = if *maximum { 1. } else { -1. };
-                // SN2-41: the dragged side snaps, staying on its axis. Either
-                // shape's side moves by `amount` from where it was.
-                let side = base.position[*axis] + sign * radial.radius[*axis];
-                let mut at = base.position;
-                at[*axis] = side + amount;
-                amount = self.snap_placement(at, &[], Some((at, direction)), r)[*axis] - side;
-                let Some(radial) = params.radial.as_mut() else {
-                    return;
-                };
-                if *tool == Tool::Sphere {
-                    radial.radius[*axis] += amount * sign;
-                } else {
-                    radial.radius[*axis] += amount * sign * 0.5;
-                    params.position[*axis] += amount * 0.5;
-                }
-                if radial.radius[*axis] < 0. {
-                    self.status =
-                        "Crossed bounds are unavailable; drag outward or use numeric fields."
-                            .into();
-                    return;
-                }
-                self.run(Command::Preview(params));
+            Gesture::RadialSide(..) => self.radial_side_drag(gesture, g, pos, r),
+            Gesture::RadialDraw(..) => self.radial_draw_drag(gesture, g, pos, r),
+            Gesture::Segments(..) => self.segments_drag(gesture, g, pos),
+            Gesture::Side(..) => self.box_side_drag(gesture, g, pos, r),
+            Gesture::Draw(..) => self.box_draw_drag(gesture, g, pos, r),
+        }
+    }
+
+    /// A Sphere or Cylinder side handle drag (one axis radius).
+    fn radial_side_drag(&mut self, gesture: &Gesture, g: &input::Navigation, pos: Pos2, r: Rect) {
+        let Gesture::RadialSide(axis, maximum, base, tool) = gesture else {
+            return;
+        };
+        let mut params = base.clone();
+        let Some(radial) = params.radial.as_mut() else {
+            return;
+        };
+        let direction = [DVec3::X, DVec3::Y, DVec3::Z][*axis];
+        let Some((screen, _)) = self.axis_on_screen(base.position, direction, r) else {
+            return;
+        };
+        let mut amount = (pos - g.start).dot(screen) as f64 / screen.length_sq() as f64;
+        // PM-C04: approved provisional Operandi policy. Reuse the
+        // picked side's world axis; no dimensions or stored mode change.
+        if g.modifiers.ctrl {
+            params.position[*axis] += amount;
+            self.run(Command::Preview(params));
+            self.clear_fields();
+            return;
+        }
+        let sign = if *maximum { 1. } else { -1. };
+        // SN2-41: the dragged side snaps, staying on its axis. Either
+        // shape's side moves by `amount` from where it was.
+        let side = base.position[*axis] + sign * radial.radius[*axis];
+        let mut at = base.position;
+        at[*axis] = side + amount;
+        // #1919: the snap aim follows the pointer from the side's start.
+        let mut start = base.position;
+        start[*axis] = side;
+        let aim = self.snap_aim(start, pos - g.start, r);
+        amount = self.snap_along_line(at, aim, direction, r)[*axis] - side;
+        let Some(radial) = params.radial.as_mut() else {
+            return;
+        };
+        if *tool == Tool::Sphere {
+            radial.radius[*axis] += amount * sign;
+        } else {
+            radial.radius[*axis] += amount * sign * 0.5;
+            params.position[*axis] += amount * 0.5;
+        }
+        if radial.radius[*axis] < 0. {
+            self.status =
+                "Crossed bounds are unavailable; drag outward or use numeric fields.".into();
+            return;
+        }
+        self.run(Command::Preview(params));
+        self.clear_fields();
+    }
+
+    /// Drawing a Sphere or Cylinder out on the construction plane.
+    fn radial_draw_drag(&mut self, gesture: &Gesture, g: &input::Navigation, pos: Pos2, r: Rect) {
+        let Gesture::RadialDraw(base, plane, center) = gesture else {
+            return;
+        };
+        // The press point (snapped at the press, SN2-41) starts the
+        // drag; the opposite corner snaps after Coordinate Rounding.
+        let (Some(a), Some(b)) = (Some(*center), self.placement_point(pos, r, *plane, *center))
+        else {
+            self.status =
+                "View is parallel to the construction plane; align the view before drawing".into();
+            return;
+        };
+        let normal = match plane {
+            1 => 0,
+            2 => 2,
+            _ => 1,
+        };
+        let mut p = base.clone();
+        // #42: a Cylinder drawn on a plane stands on it. The flat
+        // base faces the plane's normal, so its axis is that normal;
+        // otherwise the depth drag turned the shape onto the Axis
+        // setting's axis (drawn in a Front view, it flipped from
+        // facing Z to standing along Y).
+        if self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|l| l.tool == Tool::Cylinder)
+        {
+            p.radial_axis = normal;
+        }
+        let Some(radial) = p.radial.as_mut() else {
+            return;
+        };
+        // Sphere and Cylinder centre on the drag start; the drag's
+        // extent in each axis is that radius (drag-creation D3/D4).
+        if g.modifiers.ctrl {
+            let (position, size) = initial_draw_bounds(a, b, normal, true);
+            p.position = position;
+            radial.radius = size * 0.5;
+        } else {
+            let mut extent = (b - a).abs();
+            extent[normal] = 0.;
+            p.position = a;
+            radial.radius = extent;
+        }
+        // #42: the footprint shows while the radii are dragged out.
+        self.note_radius_drag(crate::radius_feedback::RadiusFeedback {
+            anchor: *center,
+            center: p.position,
+            radius: radial.radius,
+        });
+        if (0..3)
+            .filter(|&axis| axis != normal)
+            .all(|axis| radial.radius[axis] > 1e-8)
+        {
+            self.run(Command::Preview(p));
+            self.clear_fields();
+        }
+    }
+
+    /// A Cube side handle drag (one side along its axis).
+    fn box_side_drag(&mut self, gesture: &Gesture, g: &input::Navigation, pos: Pos2, r: Rect) {
+        let Gesture::Side(axis, maximum, params, jump) = gesture else {
+            return;
+        };
+        if g.start.distance(pos) < 1. && *jump {
+            return;
+        }
+        let direction = [DVec3::X, DVec3::Y, DVec3::Z][*axis];
+        let Some((screen, end_on)) = self.axis_on_screen(params.position, direction, r) else {
+            return;
+        };
+        let Some((origin, _)) = self.camera.project(params.position, r) else {
+            return;
+        };
+        // An end-on side has no screen place to jump to: it moves
+        // from where it is.
+        let jump = *jump && !end_on;
+        let bounds = BoxBounds::new(params.position, params.size);
+        let Ok(bounds) = bounds else {
+            return;
+        };
+        let original = if *maximum {
+            bounds.max[*axis]
+        } else {
+            bounds.min[*axis]
+        };
+        let coordinate = if jump {
+            params.position[*axis] + (pos - origin).dot(screen) as f64 / screen.length_sq() as f64
+        } else {
+            original + (pos - g.start).dot(screen) as f64 / screen.length_sq() as f64
+        };
+        // SN2-41: the dragged side (height drags too) snaps, staying
+        // on its axis.
+        let mut at = params.position;
+        at[*axis] = coordinate;
+        // #1919: the snap aim follows the pointer from where the side was
+        // (a jump starts from the centre, which the side jumped from).
+        let (start, moved) = if jump {
+            (params.position, pos - origin)
+        } else {
+            let mut start = params.position;
+            start[*axis] = original;
+            (start, pos - g.start)
+        };
+        let aim = self.snap_aim(start, moved, r);
+        let coordinate = self.snap_along_line(at, aim, direction, r)[*axis];
+        let mode = if g.modifiers.ctrl {
+            BoxHandleMode::MoveAll
+        } else {
+            params.box_handle_mode
+        };
+        match bounds.haul_side(*axis, *maximum, coordinate, mode) {
+            Ok(bounds) => {
+                let mut p = params.clone();
+                p.position = bounds.position();
+                p.size = bounds.size();
+                self.run(Command::Preview(p));
                 self.clear_fields();
             }
-            Gesture::RadialDraw(base, plane, center) => {
-                // The press point (snapped at the press, SN2-41) starts the
-                // drag; the opposite corner snaps after Coordinate Rounding.
-                let (Some(a), Some(b)) =
-                    (Some(*center), self.placement_point(pos, r, *plane, *center))
-                else {
-                    self.status =
-                        "View is parallel to the construction plane; align the view before drawing"
-                            .into();
-                    return;
-                };
-                let normal = match plane {
-                    1 => 0,
-                    2 => 2,
-                    _ => 1,
-                };
-                let mut p = base.clone();
-                // #42: a Cylinder drawn on a plane stands on it. The flat
-                // base faces the plane's normal, so its axis is that normal;
-                // otherwise the depth drag turned the shape onto the Axis
-                // setting's axis (drawn in a Front view, it flipped from
-                // facing Z to standing along Y).
-                if self
-                    .editor
-                    .session
-                    .live
-                    .as_ref()
-                    .is_some_and(|l| l.tool == Tool::Cylinder)
-                {
-                    p.radial_axis = normal;
-                }
-                let Some(radial) = p.radial.as_mut() else {
-                    return;
-                };
-                // Sphere and Cylinder centre on the drag start; the drag's
-                // extent in each axis is that radius (drag-creation D3/D4).
-                if g.modifiers.ctrl {
-                    let (position, size) = initial_draw_bounds(a, b, normal, true);
-                    p.position = position;
-                    radial.radius = size * 0.5;
-                } else {
-                    let mut extent = (b - a).abs();
-                    extent[normal] = 0.;
-                    p.position = a;
-                    radial.radius = extent;
-                }
-                // #42: the footprint shows while the radii are dragged out.
-                self.note_radius_drag(crate::radius_feedback::RadiusFeedback {
-                    anchor: *center,
-                    center: p.position,
-                    radius: radial.radius,
-                });
-                if (0..3)
-                    .filter(|&axis| axis != normal)
-                    .all(|axis| radial.radius[axis] > 1e-8)
-                {
-                    self.run(Command::Preview(p));
+            Err(error) => self.status = error,
+        }
+    }
+
+    /// Drawing a Cube out on the construction plane.
+    fn box_draw_drag(&mut self, gesture: &Gesture, g: &input::Navigation, pos: Pos2, r: Rect) {
+        let Gesture::Draw(params, plane, center) = gesture else {
+            return;
+        };
+        // As for RadialDraw: the snapped press point and a snapped
+        // opposite corner (SN2-41).
+        if let (Some(a), Some(b)) = (Some(*center), self.placement_point(pos, r, *plane, *center)) {
+            let mut p = params.clone();
+            let normal = match plane {
+                1 => 0,
+                2 => 2,
+                _ => 1,
+            };
+            let (position, size) = initial_draw_bounds(a, b, normal, g.modifiers.ctrl);
+            p.size = size;
+            if (0..3)
+                .filter(|&axis| axis != normal)
+                .all(|axis| p.size[axis] > 1e-6)
+            {
+                p.position = position;
+                if self.editor.dispatch(Command::Preview(p)).is_ok() {
                     self.clear_fields();
                 }
             }
-            Gesture::Segments(..) => self.segments_drag(gesture, g, pos),
-            Gesture::Side(axis, maximum, params, jump) => {
-                if g.start.distance(pos) < 1. && *jump {
-                    return;
-                }
-                let direction = [DVec3::X, DVec3::Y, DVec3::Z][*axis];
-                let Some((screen, end_on)) = self.axis_on_screen(params.position, direction, r)
-                else {
-                    return;
-                };
-                let Some((origin, _)) = self.camera.project(params.position, r) else {
-                    return;
-                };
-                // An end-on side has no screen place to jump to: it moves
-                // from where it is.
-                let jump = *jump && !end_on;
-                let bounds = BoxBounds::new(params.position, params.size);
-                let Ok(bounds) = bounds else {
-                    return;
-                };
-                let original = if *maximum {
-                    bounds.max[*axis]
-                } else {
-                    bounds.min[*axis]
-                };
-                let coordinate = if jump {
-                    params.position[*axis]
-                        + (pos - origin).dot(screen) as f64 / screen.length_sq() as f64
-                } else {
-                    original + (pos - g.start).dot(screen) as f64 / screen.length_sq() as f64
-                };
-                // SN2-41: the dragged side (height drags too) snaps, staying
-                // on its axis.
-                let mut at = params.position;
-                at[*axis] = coordinate;
-                let coordinate = self.snap_placement(at, &[], Some((at, direction)), r)[*axis];
-                let mode = if g.modifiers.ctrl {
-                    BoxHandleMode::MoveAll
-                } else {
-                    params.box_handle_mode
-                };
-                match bounds.haul_side(*axis, *maximum, coordinate, mode) {
-                    Ok(bounds) => {
-                        let mut p = params.clone();
-                        p.position = bounds.position();
-                        p.size = bounds.size();
-                        self.run(Command::Preview(p));
-                        self.clear_fields();
-                    }
-                    Err(error) => self.status = error,
-                }
-            }
-            Gesture::Draw(params, plane, center) => {
-                // As for RadialDraw: the snapped press point and a snapped
-                // opposite corner (SN2-41).
-                if let (Some(a), Some(b)) =
-                    (Some(*center), self.placement_point(pos, r, *plane, *center))
-                {
-                    let mut p = params.clone();
-                    let normal = match plane {
-                        1 => 0,
-                        2 => 2,
-                        _ => 1,
-                    };
-                    let (position, size) = initial_draw_bounds(a, b, normal, g.modifiers.ctrl);
-                    p.size = size;
-                    if (0..3)
-                        .filter(|&axis| axis != normal)
-                        .all(|axis| p.size[axis] > 1e-6)
-                    {
-                        p.position = position;
-                        if self.editor.dispatch(Command::Preview(p)).is_ok() {
-                            self.clear_fields();
-                        }
-                    }
-                } else {
-                    self.status="View is parallel to the construction plane; align the view before dragging".into();
-                }
-            }
+        } else {
+            self.status =
+                "View is parallel to the construction plane; align the view before dragging".into();
         }
     }
 }
@@ -241,7 +273,7 @@ impl Operandi {
     /// tools use: `work_point`, then the snap).
     fn placement_point(&mut self, pos: Pos2, r: Rect, plane: u8, center: DVec3) -> Option<DVec3> {
         let p = self.work_point(pos, r, plane, center)?;
-        Some(self.snap_placement(p, &[], None, r))
+        Some(self.snap_placement(p, &[], r))
     }
     /// Start drawing the armed numeric Cone or Ellipsoid on the construction
     /// plane (Jason, 2026-11-02; EA-Q01 is open for the reference's own
