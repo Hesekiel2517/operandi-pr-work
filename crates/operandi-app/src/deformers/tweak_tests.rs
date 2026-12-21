@@ -1082,11 +1082,7 @@ fn find_text(out: &egui::FullOutput, want: &str) -> Option<Pos2> {
     found
 }
 
-fn click(a: &mut Operandi, ctx: &Context, at: Pos2) -> egui::FullOutput {
-    click_in(a, ctx, at, SIZE)
-}
-
-/// `click` in a window `size` big.
+/// A click at `at` in a window `size` big, then a settled frame.
 fn click_in(a: &mut Operandi, ctx: &Context, at: Pos2, size: Vec2) -> egui::FullOutput {
     draw(a, ctx, size, vec![Event::PointerMoved(at)]);
     draw(a, ctx, size, vec![pointer(at, true, Modifiers::NONE)]);
