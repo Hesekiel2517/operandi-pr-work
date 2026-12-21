@@ -67,6 +67,7 @@ mod smoke_gpu;
 #[cfg(feature = "gpu")]
 mod smoke_gpu_pressure;
 mod smoke_islands;
+mod smoke_live;
 mod smoke_multigrid;
 mod smoke_pressure;
 mod smoke_window;
@@ -111,7 +112,7 @@ pub use setup::{
 pub use simulation::{FrameEnd, FrameView, Simulation};
 pub use smoke::{
     FireSettings, MAX_SUBSTEPS as MAX_SMOKE_SUBSTEPS, MAX_VOXELS, SmokeAdvection, SmokeChannel,
-    SmokeDesc, SmokeFrame, SmokeId, SmokeShape, SmokeSource,
+    SmokeDesc, SmokeFrame, SmokeFrom, SmokeId, SmokeShape, SmokeSource,
 };
 pub use stepper::{FrameStep, Stepped};
 pub use whitewater::{
@@ -183,6 +184,8 @@ mod simulation_tests;
 mod smoke_gpu_tests;
 #[cfg(test)]
 mod smoke_island_tests;
+#[cfg(test)]
+mod smoke_live_tests;
 #[cfg(test)]
 mod smoke_reflection_tests;
 #[cfg(test)]

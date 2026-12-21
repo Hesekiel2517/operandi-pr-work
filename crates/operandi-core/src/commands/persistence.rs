@@ -56,6 +56,16 @@ fn has_motion_blur_rows(scene: &Scene) -> bool {
     })
 }
 
+/// Version 161: a smoke source's Emit From and Inherit Motion
+/// (physics_smoke.rs). An older build would drop them and emit from the
+/// source's own ball or mesh where it stands.
+const EMIT_FROM_VERSION: u32 = 161;
+
+fn has_emit_from(scene: &Scene) -> bool {
+    let follows = |s: &crate::physics_smoke::SmokeSource| s.emit_from.is_some() || s.inherit != 0.0;
+    (scene.items.iter()).any(|item| item.smoke_source().is_some_and(follows))
+}
+
 /// Version 160 (158 on its branch; renumbered at merge after the Step
 /// Cap took 158 and Liquid Push 159): Mesh Stacks unfolded on a Schematic page
 /// (`Placement::unfolded`, schematic_unfold.rs, NG-465), and each page's
@@ -1865,7 +1875,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 66] = [
+    let checks: [(VersionCheck, u32); 67] = [
+        (has_emit_from, EMIT_FROM_VERSION),
         (has_whitewaters, WHITEWATER_VERSION),
         (has_denoise_rows, DENOISE_ROWS_VERSION),
         (has_cycles_placement_rows, CYCLES_PLACEMENT_VERSION),
@@ -2748,9 +2759,14 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
     }
 }
 
-/// [`check_newer_features`] for Whitewater items, growing domains and the
+/// [`check_newer_features`] for Emit From, Whitewater items, growing domains and the
 /// cloth and Material Body methods.
 fn check_simulation_methods(doc: &Document) -> Result<()> {
+    if doc.version < EMIT_FROM_VERSION && has_emit_from(&doc.scene) {
+        return Err(format!(
+            "A smoke source's Emit From or Inherit Motion requires native version {EMIT_FROM_VERSION}"
+        ));
+    }
     if doc.version < WHITEWATER_VERSION && has_whitewaters(&doc.scene) {
         return Err(format!(
             "Whitewater items require native version {WHITEWATER_VERSION}"
