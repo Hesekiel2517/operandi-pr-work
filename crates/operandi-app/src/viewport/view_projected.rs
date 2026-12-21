@@ -57,6 +57,7 @@ pub(super) struct ProjectedFace<'a> {
     style: view_display::Style,
     center: DVec3,
     plain: bool,
+    wire_color: Color32,
     /// Its unselected colour: its material's, as the graphics card
     /// draws it (#1125).
     base: Color32,
@@ -256,6 +257,8 @@ impl Operandi {
             // The plain wire follows the overlay as on the GPU path
             // (Show Wireframe in Item Mode off: none, VS-6).
             let plain = look.draws_wire();
+            let wire_color = crate::item_extras_ui::draw_options_color(item)
+                .unwrap_or_else(|| self.plain_wire_as(items.active_now.contains(&item.id)));
             // Scene and transforms are immutable during this preparation pass.
             // Preserve world_point's NaN fallback for invalid hierarchies.
             let world_matrix = items.orbit_items.matrix(display_scene, item.id);
@@ -338,6 +341,7 @@ impl Operandi {
                         style: look.style,
                         center,
                         plain,
+                        wire_color,
                         base: looks.base(item, fi),
                     });
                 }
@@ -454,7 +458,6 @@ impl Operandi {
         let ProjectedItems {
             display_scene,
             r,
-            active_now,
             live_item,
             ..
         } = *items;
@@ -483,6 +486,7 @@ impl Operandi {
             style,
             center,
             plain,
+            wire_color,
             base: unselected,
         } in faces
         {
@@ -550,7 +554,7 @@ impl Operandi {
             } else if pre {
                 pre_color
             } else {
-                self.plain_wire_as(active_now.contains(id))
+                *wire_color
             };
             let vertex =
                 |point: &(Pos2, f64), color| outline::vertex(&self.camera, r, *point, color);
@@ -632,6 +636,8 @@ impl Operandi {
             };
             let wireframe = look.style == view_display::Style::Wireframe;
             let plain = look.draws_wire();
+            let plain_wire = crate::item_extras_ui::draw_options_color(item)
+                .unwrap_or_else(|| self.plain_wire_as(active_now.contains(&item.id)));
             let Some(surface) = self.subdivision_cache.get(item) else {
                 continue;
             };
@@ -722,7 +728,7 @@ impl Operandi {
                 } else if pre {
                     palette::polygon_rollover(&item.mesh, source)
                 } else {
-                    self.plain_wire_as(active_now.contains(&item.id))
+                    plain_wire
                 };
                 let gradient = depth_gradient(&self.camera, r, &points);
                 for i in (0..n).filter(|&i| surface.traced[sf][i]) {
@@ -787,9 +793,10 @@ impl Operandi {
                     palette::rollover()
                 } else {
                     // Set Curves Color (CC-30) wins, then the theme's
-                    // Curves colour once set, then the plain wire (CTC-03).
+                    // Curves colour once set, then the item's plain wire (CTC-03).
                     self.curve_override()
                         .or_else(palette::curve)
+                        .or_else(|| crate::item_extras_ui::draw_options_color(item))
                         .unwrap_or_else(|| self.plain_wire_as(active_now.contains(&item.id)))
                 };
                 // Smooth curves draw their sampled shape; the keys are
