@@ -71,7 +71,13 @@ impl Operandi {
         crate::form::rows::section(ui, "Behaviour", false, |ui| {
             behaviour_rows(ui, &mut next);
         });
+        let mut value = None;
+        crate::form::rows::section(ui, "Values", false, |ui| {
+            let why = (old.kind.is_flip()).then_some("Liquids don't take simulation values yet");
+            value = self.sim_value_rows(ui, item.id, &old.values, why);
+        });
         self.add_particle_surface_button(ui);
+        self.add_whitewater_button(ui, old.kind.is_flip());
         if crate::option_row::button(ui, "Remove Material")
             .on_hover_text("Take the sand, snow, soil or liquid off this mesh")
             .clicked()
@@ -85,6 +91,7 @@ impl Operandi {
         }
         if let Some(edit) = preset
             .map(ContinuumEdit::Preset)
+            .or_else(|| value.map(|(name, v)| ContinuumEdit::Value(name, v)))
             .or_else(|| continuum_change(&old, &next))
         {
             self.run(Command::Physics(PhysicsCommand::Continuum(

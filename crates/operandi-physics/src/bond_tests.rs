@@ -75,10 +75,13 @@ fn bar(count: u64, start: Vec3, break_force: Option<f32>) -> SimSetup {
         forces: Vec::new(),
         goals: Vec::new(),
         hook_key: None,
+        shape_hook_key: None,
         particles: Vec::new(),
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
+        rules: Vec::new(),
     }
 }
 
@@ -281,4 +284,40 @@ fn a_joint_follows_its_piece_off_the_compound() {
         sim.frame(24).unwrap().state,
         resumed.frame(24).unwrap().state
     );
+}
+
+/// A floating 4-piece bar centred on the origin, without gravity, with a
+/// force at the origin of `kind` and `strength` (m/s² on every piece).
+fn pushed_bar(kind: ForceKind, strength: f32, break_force: f32) -> Simulation {
+    let mut setup = bar(4, [-3.0 * HALF, 0.0, 0.0], Some(break_force));
+    setup.settings.gravity = [0.0; 3];
+    setup.forces.push(ForceDesc {
+        id: ForceId(1),
+        kind,
+        frame: Pose::IDENTITY,
+        strength,
+        per_mass: true,
+        falloff: None,
+        bodies: None,
+        track: None,
+        surface: None,
+    });
+    run(setup, 12)
+}
+
+/// An explosion in the middle of a bonded bar pulls its pieces apart and
+/// breaks the bonds; a push that is the same on every piece moves the
+/// bar whole; strong bonds hold against the explosion.
+#[test]
+fn an_explosion_breaks_bonds_and_an_even_push_does_not() {
+    // Each 15.6 kg piece is pushed out at 50 m/s²: about 780 N apart.
+    let blown = pushed_bar(ForceKind::Radial, 50.0, 200.0);
+    assert_eq!(broken(&blown, 12).len(), 3, "{:?}", broken(&blown, 12));
+    let ends = distance(position(&blown, 12, FIRST), position(&blown, 12, FIRST + 3));
+    assert!(ends > 1.0, "the pieces fly apart: {ends}");
+    let even = pushed_bar(ForceKind::Directional, 50.0, 200.0);
+    assert!(broken(&even, 12).is_empty(), "{:?}", broken(&even, 12));
+    assert!(torn(&even, 4, 12).is_empty());
+    let strong = pushed_bar(ForceKind::Radial, 50.0, 1.0e6);
+    assert!(broken(&strong, 12).is_empty());
 }

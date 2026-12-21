@@ -240,6 +240,25 @@ pub struct SmokeSource {
     pub start: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end: Option<i32>,
+    /// The simulated item it emits from (native version 161): a Particles
+    /// item or a Material Body (a ball of Radius around each point), a
+    /// cloth (a shell of Thickness around it) or a rigid body (it rides
+    /// the body). `None`: its own ball or mesh where it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub emit_from: Option<u64>,
+    /// How much of the motion of what it emits from the air takes, 0 to 1
+    /// (native version 161).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub inherit: f64,
+    /// With Emit From: a simulation value of what it emits from that
+    /// says how much each particle or point emits, 0 to 1 (native version
+    /// 164). `None`: all alike.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_value: Option<String>,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 impl Default for SmokeSource {
@@ -262,6 +281,9 @@ impl SmokeSource {
             thickness: 0.1,
             start: None,
             end: None,
+            emit_from: None,
+            inherit: 0.0,
+            by_value: None,
         }
     }
 }
@@ -407,6 +429,9 @@ pub enum SourceEdit {
     Thickness(f64),
     Start(Option<i32>),
     End(Option<i32>),
+    EmitFrom(Option<u64>),
+    Inherit(f64),
+    ByValue(Option<String>),
 }
 
 impl SourceEdit {
@@ -422,6 +447,9 @@ impl SourceEdit {
             SourceEdit::Thickness(_) => "Source Thickness",
             SourceEdit::Start(_) => "Source Start",
             SourceEdit::End(_) => "Source End",
+            SourceEdit::EmitFrom(_) => "Emit From",
+            SourceEdit::Inherit(_) => "Inherit Motion",
+            SourceEdit::ByValue(_) => "Emit by Value",
         }
     }
     pub fn check(&self) -> Result<()> {
@@ -432,6 +460,8 @@ impl SourceEdit {
             SourceEdit::Velocity(v) if !v.is_finite() => Err("Velocity must be finite".into()),
             SourceEdit::Radius(v) => between("Radius", *v, 0.001, 1.0e3),
             SourceEdit::Thickness(v) => between("Thickness", *v, 0.001, 1.0e3),
+            SourceEdit::Inherit(v) => between("Inherit Motion", *v, 0.0, 1.0),
+            SourceEdit::ByValue(Some(name)) => crate::physics_values::check(name, None),
             _ => Ok(()),
         }
     }
@@ -447,11 +477,23 @@ impl SourceEdit {
             SourceEdit::Thickness(v) => s.thickness = *v,
             SourceEdit::Start(v) => s.start = *v,
             SourceEdit::End(v) => s.end = *v,
+            SourceEdit::EmitFrom(v) => s.emit_from = *v,
+            SourceEdit::Inherit(v) => s.inherit = *v,
+            SourceEdit::ByValue(v) => s.by_value = v.clone(),
         }
     }
 }
 
 impl Item {
+    /// Whether a smoke source can emit from it: a Particles item, a
+    /// Material Body, a cloth or a rigid body (not an Instancer's).
+    pub fn can_emit_smoke(&self) -> bool {
+        self.particles().is_some()
+            || self.continuum().is_some()
+            || self.cloth().is_some()
+            || self.physics_body().is_some() && self.replicator.is_none()
+    }
+
     /// Its Smoke Domain settings (a VDB Volume item).
     pub fn smoke_domain(&self) -> Option<&SmokeDomain> {
         self.volume.as_ref()?;
@@ -535,6 +577,10 @@ pub struct SmokeFiles(Arc<BTreeMap<u64, PathBuf>>);
 impl SmokeFiles {
     pub fn new(files: BTreeMap<u64, PathBuf>) -> Self {
         Self(Arc::new(files))
+    }
+    /// Cache identity, as `PhysicsPoses::same_snapshot`.
+    pub(crate) fn same_snapshot(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || (self.is_empty() && other.is_empty())
     }
     pub fn get(&self, id: u64) -> Option<&PathBuf> {
         self.0.get(&id)

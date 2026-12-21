@@ -17,8 +17,12 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::cloth::ClothId;
 use crate::error::{PhysicsError, Result};
-use crate::setup::{Pose, Vec3};
+use crate::flip::FlipId;
+use crate::mpm::MpmId;
+use crate::particles::ParticleSystemId;
+use crate::setup::{BodyId, Pose, Vec3};
 
 /// A smoke domain's identity: core derives it from the item, in the same
 /// number space as bodies, particle systems and cloth (a force's body list
@@ -68,6 +72,33 @@ pub enum SmokeShape {
     Points { points: Vec<Vec3>, radius: f32 },
 }
 
+/// What a source follows through the simulation instead of standing at
+/// its own frame: something the same solver steps before the smoke, read
+/// as it is in the frame being stepped (`smoke_live.rs`). What isn't in
+/// that frame emits nothing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "type")]
+#[non_exhaustive]
+pub enum SmokeFrom {
+    /// Every particle of a system: a ball of `radius` times the particle's
+    /// own scale around it.
+    Particles {
+        system: ParticleSystemId,
+        radius: f32,
+    },
+    /// Every point of a material body (sand, snow, soil, slurry): a ball
+    /// of `radius` around it.
+    Material { mpm: MpmId, radius: f32 },
+    /// Every particle of a liquid: a ball of `radius` around it.
+    Liquid { flip: FlipId, radius: f32 },
+    /// A cloth as it hangs in that frame: a shell `thickness` around its
+    /// triangles.
+    Cloth { cloth: ClothId, thickness: f32 },
+    /// A rigid body: the source's own `shape` rides it, where its `frame`
+    /// is on the body at the start (from the body's start pose).
+    Body { body: BodyId },
+}
+
 /// One source of smoke, heat and fuel.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SmokeSource {
@@ -95,6 +126,20 @@ pub struct SmokeSource {
     /// It emits during the steps into frames `start..=end`.
     pub start: i32,
     pub end: i32,
+    /// What it follows; `None` stands at `frame` or moves along `track`.
+    /// On a body, `track` isn't read; with anything else `shape`, `frame`
+    /// and `track` aren't, and `velocity` is in world space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<SmokeFrom>,
+    /// How much of the motion of what it follows the air it covers takes
+    /// over a frame, 0 to 1; 0 leaves the air alone.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub inherit: f32,
+    /// With `from`: a value of what it follows (values.rs) that says how
+    /// much each element emits, 0 to 1 (a cloth triangle takes the mean of
+    /// its corners). `None` emits from every element alike.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_value: Option<String>,
 }
 
 impl SmokeSource {
@@ -112,6 +157,9 @@ impl SmokeSource {
             velocity: [0.0; 3],
             start: i32::MIN,
             end: i32::MAX,
+            from: None,
+            inherit: 0.0,
+            by_value: None,
         }
     }
 }
@@ -530,23 +578,42 @@ fn validate_source(
     pose_ok: &impl Fn(&Pose) -> bool,
 ) -> Result<()> {
     let positive = |v: f32| v > 0.0 && v.is_finite();
-    let shape_ok = match &s.shape {
-        SmokeShape::Sphere { radius } => positive(*radius),
-        SmokeShape::Box { half_extents } => half_extents.iter().all(|&h| positive(h)),
-        SmokeShape::Surface {
-            triangles,
-            thickness,
-        } => {
-            !triangles.is_empty()
-                && positive(*thickness)
-                && triangles.iter().flatten().flatten().all(|v| v.is_finite())
-        }
-        SmokeShape::Points { points, radius } => {
-            !points.is_empty()
-                && positive(*radius)
-                && points.iter().flatten().all(|v| v.is_finite())
-        }
+    let size = match &s.from {
+        None | Some(SmokeFrom::Body { .. }) => None,
+        Some(SmokeFrom::Particles { radius, .. })
+        | Some(SmokeFrom::Material { radius, .. })
+        | Some(SmokeFrom::Liquid { radius, .. }) => Some(*radius),
+        Some(SmokeFrom::Cloth { thickness, .. }) => Some(*thickness),
     };
+    if size.is_some_and(|size| !positive(size)) {
+        return bad(format!(
+            "smoke {id}, source {n}: the size around what it follows is above 0"
+        ));
+    }
+    if !(0.0..=1.0).contains(&s.inherit) {
+        return bad(format!(
+            "smoke {id}, source {n}: it takes 0 to 1 of the motion it follows"
+        ));
+    }
+    // What it follows gives the shape; its own isn't read.
+    let shape_ok = size.is_some()
+        || match &s.shape {
+            SmokeShape::Sphere { radius } => positive(*radius),
+            SmokeShape::Box { half_extents } => half_extents.iter().all(|&h| positive(h)),
+            SmokeShape::Surface {
+                triangles,
+                thickness,
+            } => {
+                !triangles.is_empty()
+                    && positive(*thickness)
+                    && triangles.iter().flatten().flatten().all(|v| v.is_finite())
+            }
+            SmokeShape::Points { points, radius } => {
+                !points.is_empty()
+                    && positive(*radius)
+                    && points.iter().flatten().all(|v| v.is_finite())
+            }
+        };
     if !shape_ok {
         return bad(format!("smoke {id}, source {n}: its shape is empty or bad"));
     }

@@ -27,6 +27,9 @@ use rapier3d::parry::query;
 use rapier3d::parry::shape::{Segment, Shape, Triangle};
 use rapier3d::prelude::SharedShape;
 
+use std::sync::{Arc, Mutex};
+
+use crate::abort::Abort;
 use crate::cloth::{ClothDesc, ClothFrame, ClothSolver};
 use crate::error::Result;
 use crate::forces::{ForceField, Probe};
@@ -76,6 +79,44 @@ struct ClothRun {
     rest: Vec<Vector>,
     /// The springs as VBD sees them; `None` with XPBD.
     springs: Option<crate::cloth_vbd::Springs>,
+    /// The cloth with its burnt points' triangles and lines gone, for the
+    /// points last burnt (`ClothFrame::removed`): made again only when
+    /// more burn, and the same from any frame with those points burnt.
+    torn: Mutex<Option<(Vec<bool>, Arc<ClothRun>)>>,
+}
+
+impl ClothRun {
+    /// This cloth without the triangles, lines and pins on a `removed`
+    /// point; burnt points stay where they are. Its rest lengths and masses come from the rest shape, so it
+    /// is the same however the burn got there.
+    fn torn(&self, removed: &[bool]) -> Arc<ClothRun> {
+        let mut cached = self.torn.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((mask, run)) = cached.as_ref()
+            && mask == removed
+        {
+            return run.clone();
+        }
+        let gone = |i: u32| removed.get(i as usize).copied().unwrap_or(false);
+        let mut desc = self.desc.clone();
+        desc.triangles.retain(|t| !t.iter().any(|&i| gone(i)));
+        desc.lines.retain(|l| !l.iter().any(|&i| gone(i)));
+        desc.pinned.retain(|&i| !gone(i));
+        let mut torn = prepare(desc);
+        // A point left with no triangle or line keeps its own mass and
+        // falls loose; only burnt points stay put.
+        for i in 0..torn.mass.len() {
+            if !removed.get(i).copied().unwrap_or(false)
+                && torn.inv_mass[i] == 0.0
+                && self.inv_mass[i] > 0.0
+            {
+                torn.mass[i] = self.mass[i];
+                torn.inv_mass[i] = self.inv_mass[i];
+            }
+        }
+        let run = Arc::new(torn);
+        *cached = Some((removed.to_vec(), run.clone()));
+        run
+    }
 }
 
 pub(crate) struct ClothWorld {
@@ -125,25 +166,41 @@ impl ClothWorld {
     pub fn start(&self) -> Vec<ClothFrame> {
         self.cloths
             .iter()
-            .map(|c| ClothFrame {
-                cloth: c.desc.id,
-                positions: c.desc.points.clone(),
-                velocities: vec![[0.0; 3]; c.desc.points.len()],
+            .map(|c| {
+                let n = c.desc.points.len();
+                let mut values = crate::values::Values::default();
+                for (name, v) in &c.desc.values {
+                    values.channel_mut(name, n).fill(*v);
+                }
+                ClothFrame {
+                    cloth: c.desc.id,
+                    positions: c.desc.points.clone(),
+                    velocities: vec![[0.0; 3]; n],
+                    values,
+                }
             })
             .collect()
     }
 
     /// Steps every cloth from the frame before into `frame`. `before` and
-    /// `now` are the bodies at those frames.
+    /// `now` are the bodies at those frames. Told to give up by `abort`,
+    /// it leaves between two substeps with the state part-way.
     pub fn step(
         &self,
         state: &mut [ClothFrame],
         before: &FrameState,
         now: &FrameState,
         frame: i32,
+        abort: &Abort,
     ) {
         for (run, cloth) in self.cloths.iter().zip(state.iter_mut()) {
-            self.step_cloth(run, cloth, before, now, frame);
+            let removed = cloth.removed();
+            if removed.is_empty() {
+                self.step_cloth(run, cloth, (before, now), frame, abort);
+            } else {
+                let torn = run.torn(&removed);
+                self.step_cloth(&torn, cloth, (before, now), frame, abort);
+            }
         }
     }
 
@@ -151,9 +208,9 @@ impl ClothWorld {
         &self,
         run: &ClothRun,
         cloth: &mut ClothFrame,
-        before: &FrameState,
-        now: &FrameState,
+        (before, now): (&FrameState, &FrameState),
         frame: i32,
+        abort: &Abort,
     ) {
         let d = &run.desc;
         let substeps = d.substeps.max(1);
@@ -171,6 +228,9 @@ impl ClothWorld {
         let mut turn = Rotation::IDENTITY;
         let mut colliders = Vec::new();
         for k in 0..substeps {
+            if abort.asked() {
+                return;
+            }
             let t = (k + 1) as f32 / substeps as f32;
             // Pinned points ride on their frame.
             let pin_frame = pin_pose(d, frame, t);
@@ -655,6 +715,7 @@ fn prepare(desc: ClothDesc) -> ClothRun {
         volume,
         neighbours,
         rest,
+        torn: Mutex::new(None),
     }
 }
 

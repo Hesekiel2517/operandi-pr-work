@@ -3,6 +3,7 @@
 //! rules). A circle lies flat in the plane of its two arrows, at their outer
 //! corner; dragging it moves (Scale: scales) along those two axes only.
 //! Scale also gets a larger circle at its center for uniform scale.
+use super::handle_drag::clamp_drag_scale;
 use super::*;
 use operandi_core::ExtendPlane;
 
@@ -347,14 +348,15 @@ impl Operandi {
             let pixels = self.plane_scale_pixels(id, start, p, r);
             // #24: down to 0% (items 0.1%); an axis at 0 grows from 0.
             let floor = self.scale_floor();
-            let factor = (1. + pixels * 0.01).max(0.);
+            let factor = clamp_drag_scale(1. + pixels * 0.01, 0., params.negative_scale);
             for axis in [a, b] {
                 let v = params.delta[axis];
-                params.delta[axis] = if v.abs() <= 1e-9 {
-                    (pixels * 0.01).max(floor)
+                let scaled = if v.abs() <= 1e-9 {
+                    pixels * 0.01
                 } else {
-                    (v * factor).max(floor)
+                    v * factor
                 };
+                params.delta[axis] = clamp_drag_scale(scaled, floor, params.negative_scale);
             }
             self.publish_handle_params(tool, params);
             return;

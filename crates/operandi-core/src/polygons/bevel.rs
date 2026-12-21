@@ -338,6 +338,9 @@ impl BevelDraft {
     }
 }
 
+/// Bevel and Thicken skip curves in the selection (#1868, CM-02): the
+/// polygons are bevelled and a selected curve stays as it was, still
+/// selected.
 #[allow(clippy::too_many_arguments)]
 fn bevel_draft(
     source: &Mesh,
@@ -351,7 +354,35 @@ fn bevel_draft(
     build_zero: bool,
     placer: Option<&dyn RingPlacer>,
 ) -> Result<BevelDraft> {
-    source.require_surface_elements()?;
+    let curves = source.curves_in(selected);
+    let polygons = source.without_curves(selected);
+    if polygons.is_empty() && !curves.is_empty() {
+        return Ok(BevelDraft {
+            mesh: source.clone(),
+            selected: curves,
+            validation_error: None,
+        });
+    }
+    let mut draft = bevel_polygons(
+        source, &polygons, shift, inset, grouped, p, weights, profile, build_zero, placer,
+    )?;
+    draft.selected.extend(curves);
+    Ok(draft)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bevel_polygons(
+    source: &Mesh,
+    selected: &[u32],
+    shift: f64,
+    inset: f64,
+    grouped: bool,
+    p: &BevelOptions,
+    weights: Option<&[f64]>,
+    profile: Option<&crate::Profile>,
+    build_zero: bool,
+    placer: Option<&dyn RingPlacer>,
+) -> Result<BevelDraft> {
     check_amounts(shift, inset, p)?;
     let samples = ring_samples(p, profile, placer)?;
     let divisions = samples.len() as u32;

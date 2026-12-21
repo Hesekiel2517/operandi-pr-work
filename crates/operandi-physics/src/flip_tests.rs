@@ -62,10 +62,13 @@ pub(crate) fn scene(desc: FlipDesc, frames: i32) -> SimSetup {
         forces: Vec::new(),
         goals: Vec::new(),
         hook_key: None,
+        shape_hook_key: None,
         particles: Vec::new(),
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
+        rules: Vec::new(),
     }
 }
 
@@ -249,10 +252,18 @@ fn projected_velocity_is_divergence_free() {
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
+        shapes: Vec::new(),
     };
     let mut particles = world.start(&state);
     for frame in 2..=8 {
-        world.step(&mut particles, (&state, &state), Vec::new(), frame);
+        world.step(
+            &mut particles,
+            (&state, &state),
+            Vec::new(),
+            frame,
+            &crate::abort::Abort::never(),
+        );
     }
     let run = &world.runs[0];
     let d = run.d;
@@ -453,6 +464,7 @@ pub(crate) fn busy() -> SimSetup {
         falloff: None,
         bodies: None,
         track: None,
+        surface: None,
     });
     setup.settings.checkpoint_interval = 4;
     setup

@@ -1115,6 +1115,10 @@ operandi_state! {
     snap_service: snap_service::SnapService,
     /// The pre-highlighted target (SN-08) and whether the handle is on it.
     snap_marker: Option<(glam::DVec3, bool)>,
+    /// The kind of target the last snap search snapped to, if any.
+    snap_target_kind: Option<crate::snap_kinds::Kind>,
+    /// AS-02's hover marker before a click places the centre (#1844).
+    center_hover: viewport::center_hover::CenterHover,
     /// The snap search's hiding surface without what moves, and what it
     /// was built from (`build_snap_session`).
     snap_occluder: Option<crate::snapping::SnapOccluder>,
@@ -2711,6 +2715,8 @@ impl Operandi {
         self.editor.restore_tool_curves();
         self.saved = scene;
         self.remember_scene(&path);
+        // A big cache file is read on the build thread, with the window free.
+        self.physics_build_on_a_thread();
         self.editor.physics_load_cache(&path);
         self.path = Some(path);
         self.clear_fields();
@@ -2996,8 +3002,7 @@ impl Operandi {
         }
     }
     fn shortcut(&self, name: &str) -> String {
-        self.bindings
-            .get(name)
+        self.shortcut_binding(name)
             .filter(|s| !s.is_empty())
             .map(|s| format!("  [{}] ", input::display_chord(s)))
             .unwrap_or_default()
@@ -3421,12 +3426,17 @@ impl Operandi {
                 if let Event::Key {
                     key,
                     pressed: true,
-                    repeat: false,
+                    repeat,
                     modifiers,
                     ..
                 } = event
                 {
                     let digit = input::physical_digit(*key);
+                    // Native number-key reports omit auto-repeats, so their
+                    // physical identity is only available for fresh presses.
+                    if *repeat && digit.is_some() {
+                        continue;
+                    }
                     let location = input::key_location(
                         digit,
                         digit.and_then(|digit| {
@@ -3443,9 +3453,19 @@ impl Operandi {
                         location,
                     };
                     let event_commands = self.key_event_commands(&scope, press);
+                    // #1851: holding Select More continues the selection.
+                    // Resolve the normal binding first, respecting remaps and
+                    // panel scope. Tool toggles and other keys remain one-shot.
+                    if *repeat
+                        && !matches!(event_commands.as_slice(), [command] if command == "Select More")
+                    {
+                        continue;
+                    }
                     conflict |= event_commands.len() > 1;
                     if event_commands.len() == 1 {
-                        command_keys.push((event_commands[0].clone(), *key));
+                        if !*repeat {
+                            command_keys.push((event_commands[0].clone(), *key));
+                        }
                         commands.extend(event_commands);
                     }
                 }
@@ -3908,6 +3928,13 @@ impl eframe::App for Operandi {
         self.save_tool_memory();
         self.sync_tool_presets();
         self.autosave_quit();
+        // A simulation cache still being written beside its scene is
+        // finished: cut short, the file of before would stay, which no
+        // longer fits the saved scene (core physics_save.rs).
+        operandi_core::physics_runtime::finish_cache_saves();
+        // The smoke frames written for the viewport: nothing reads them
+        // once the app is gone.
+        operandi_core::physics_runtime::remove_shown_smoke();
         // Last, with everything saved: the scenes need not be freed one
         // polygon at a time (background_drop.rs, review B5).
         self.forget_scenes_on_quit();

@@ -64,6 +64,20 @@ The pins are kept in a weight map called **Pin** (weight 1 is pinned), so you ca
 | **Thickness** | How far the cloth keeps from bodies and, with **Self Collision**, from itself. |
 | **Self Collision** | Folds of the cloth don't pass through each other. |
 
+## Values and burning
+
+The **Values** section of the Cloth tab gives every point of the cloth named numbers to start with, like a Particle Emitter's [values](particles.md#values): add **remove**, or type a name of your own under **New Value** and press Enter. [Simulation rules](simulation-rules.md) can then change them on each point while the simulation runs.
+
+A point whose **remove** is above 0.5 burns away: the polygons on it are gone, both in the viewport and in **Freeze Simulation**, and the cloth comes apart there. What hangs from a burnt part falls; the burnt point itself stays where it was. A point left with no polygon at all falls loose.
+
+A flag that burns from below needs three rules on the flag and a fire source:
+
+1. **Set** `burn`, **To** `if(@burn > 0, @burn + dt, if(around(@burn, 0.07) > 0.3 || (frame >= 6 && @y < 1.25), 0.001, 0))`: points at the lower edge catch fire at frame 6, the rest once a neighbour has burnt for 0.3 seconds, and every burning point counts its seconds.
+2. **Set** `fire`, **To** `@burn > 0 && @burn < 1`: the points burning now.
+3. **When** `@burn >= 1`, **Set** `remove`, **To** `1`: a point is gone after a second of burning.
+
+Then add a Fire Source with **Emit From** the flag and **Emit by Value** `fire` (see [Smoke and fire](smoke-and-fire.md)), so flames come only from where it burns.
+
 ## Keep the shape
 
 **Freeze Simulation** on the Cloth tab (or **Animate > Dynamics > Freeze Cloth**) writes the simulated shape at the current frame into the mesh and stops it being cloth: drape a tablecloth, freeze it, and keep modelling. Undo brings the cloth back.
@@ -75,7 +89,7 @@ The pins are kept in a weight map called **Pin** (weight 1 is pinned), so you ca
 - Cloth pushes nothing: bodies move it, it doesn't move bodies.
 - The cloth uses the mesh without its Mesh Stack. With deformers or operations on it, simulate the mesh before them.
 - If you edit the mesh's points or polygons, the simulation runs again from the start.
-- Cloth doesn't tear yet.
+- Cloth only tears where points burn (**remove**); it doesn't tear by stretching yet.
 - Cloth and ropes collide along their triangles and segments too, so a thin rod or a sharp edge can't slip between two points. Thickness and Friction work there as at the points.
 - A soft body's inside isn't filled: it is its surface keeping its shape. Very fast hits can still dent it for a moment.
 

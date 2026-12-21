@@ -9,6 +9,7 @@
 //! the names they have on `Operandi`, so the code reads the same.
 use super::view_components::{HIGHLIGHT_EDGE_WIDTH, WEIGHTED_EDGE_BRIGHTNESS, WEIGHTED_EDGE_WIDTH};
 use super::*;
+use crate::items::item_extras_ui::draw_options_color;
 
 /// A tag selection's outline is a little wider than a selected edge.
 const TAG_OUTLINE_WIDTH: f32 = 2.5;
@@ -69,6 +70,8 @@ pub(super) struct WorldFrame<'a> {
     pub muscle_wire: &'a std::collections::BTreeMap<u64, Color32>,
     /// The polygon under the pointer: item, polygon, distance.
     pub hover: Option<(u64, u32, f64)>,
+    /// The hovered polygon draws pre-highlighted: no tool is live, or it
+    /// is Element's pick (AS-09).
     pub polygon_rollovers: bool,
     /// Symmetry: the mirror half of the selection.
     pub mirror_vertices: &'a std::collections::BTreeSet<u32>,
@@ -283,6 +286,7 @@ impl<'a> WorldFrame<'a> {
             raster_samples: advanced_view::raster_samples(&self.display.settings),
             looks,
             items: Vec::new(),
+            wire_colors: Default::default(),
             overlay: Default::default(),
             overlay_look: crate::gpu::LookGroup::Active,
             polygon_hover: None,
@@ -754,6 +758,7 @@ impl<'a> WorldFrame<'a> {
             } else {
                 group
             };
+            draw.record_wire_color(item.id, draw_options_color(item));
             draw.items
                 .push((item.id, generation, geometry, patch, drawn, placement));
             sent = self.upload_built(draw, sent, &pass.ready_ids);
@@ -827,6 +832,7 @@ impl<'a> WorldFrame<'a> {
                 crate::gpu::LookGroup::Hidden,
                 carried.map_or(placement, |step| step.as_mat4() * placement),
             ));
+            draw.record_wire_color(item.id, draw_options_color(item));
             draw.instances.push(batch.list.clone());
             self.mark_batch(draw, batch, &pass.item_picked);
         }
@@ -1148,7 +1154,6 @@ impl<'a> WorldFrame<'a> {
         };
         if let Some((id, f, _)) = hover
             && id == item.id
-            && self.editor.session.live.is_none()
             && polygon_rollovers
         {
             draw.overlay_look = group;

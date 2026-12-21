@@ -145,8 +145,36 @@ anchored again where the particle is; the layers start spread over that
 limit, so a shader can blend them with `rest_weight` and never shows a
 layer jumping. Moving and turning are not distortion. They ride in
 `FlipFrame::rest` and `rest_distortion` (format 3 of the `FLIP` chunk).
+Whitewater (`whitewater.rs`, `whitewater_field.rs`, after Ihmsen et al.
+2012, written fresh on the liquid's voxels) makes spray, foam and bubbles
+from a liquid's frames: `whitewater_step` reads one `FlipFrame` and moves
+one `WhitewaterFrame` on by a frame. It never acts back on the liquid, so
+it can be run again over cached frames. A liquid voxel makes particles by
+how fast liquid runs into itself there (trapped air), by whether it is a
+crest moving outward, and by its speed; a particle is spray, foam or a
+bubble by how deep in the liquid it is, and changes as it moves. A setup
+names its whitewaters (`SimSetup::whitewaters`, each with the liquid it
+is made from); a `Simulation` steps them after the liquid
+(`whitewater_world.rs`) and keeps them in every frame
+(`FrameState::whitewaters`), in the cache's memory budget and spill file,
+and in the `WHWT` chunk of the `.opsim` file. A frame holds a whitewater's
+whole state, so a resume needs nothing else. When only the whitewater of a
+setup changes (`SimSetup::hash_without_whitewater`), `update_setup` leaves
+every frame's bodies and liquid alone: the frames turn stale in their
+whitewater only, and the next `advance_to` makes it again from the liquid
+they hold, without a step of the solver. Each such frame is a `FrameStep`
+of its own (`begin_frame`), so it too is made away from the simulation
+and can be given up.
+`WhitewaterWorld::bodies` says where bodies are: none is made in one,
+liquid against one is not at a surface, spray that reaches one is gone,
+and foam and bubbles stay before it. A moving body doesn't push
+whitewater yet; what it moves over is gone. The defaults were set by eye
+on one dam break.
+On that dam break at 64 voxels a metre (393k liquid particles, 44k of
+whitewater, single run, 4 cores) a frame of whitewater took 29-51 ms next
+to about 2.6 s for the liquid.
 Operandi core can mesh the liquid points as a Particle Surface. The liquid
-solver still lacks spray, foam, bubbles, viscosity, two-way body coupling,
+solver still lacks viscosity, two-way body coupling,
 tiles only where liquid is inside a box (OpenVDB-style sparse grids),
 graphics-card stepping and multigrid.
 
@@ -163,6 +191,33 @@ sim.save(&path, solver_key)?;                    // or opsim::write_all for seve
 Simulation::load(&path, solver_key, setup)?;     // another setup hash: all frames stale
 sim.to_usda();                                   // transform time samples
 ```
+
+A frame can also be stepped away from its simulation, so a host that
+keeps the simulation behind a lock holds it only to hand the frame out
+and to take it back, and reads the cache in between:
+
+```rust
+if let Some(step) = sim.begin_frame(48)? {       // the next missing frame up to 48
+    let stepped = step.run(&last, &abort);       // on any thread, without `sim`
+    match sim.end_frame(stepped)? {
+        FrameEnd::Stepped(frame) => {}           // in the cache, with its checkpoint if due
+        FrameEnd::GaveUp => {}                   // `abort` was set: nothing kept, made again later
+        FrameEnd::Outdated => {}                 // the setup changed meanwhile: thrown away
+    }
+}
+```
+
+`advance_to` is this loop. `last` asks for a checkpoint after this frame
+(a run that stops here resumes here); `abort` is looked at between the
+substeps of every solver that loops on the processor (particles, cloth,
+material points, smoke, liquid), so a heavy frame ends within one
+substep. The rigid solver's own step and a frame of material points on
+the graphics card are not interrupted. A frame that is given up goes back to the frame
+before when a small snapshot was taken for it (`stepper.rs`,
+`ROLLBACK_ROOM`), otherwise to the checkpoint before. One step is out at
+a time: `begin_frame` gives `None` and `advance_to` an error while one
+is. `update_setup`, `set_hook` and dropping the simulation tell a step
+that is out to give up, and what it brings back is `Outdated`.
 
 `update_setup` keeps frames before `from_frame` valid only when nothing
 but kinematic tracks (or the last frame) changed; any other change makes

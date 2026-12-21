@@ -256,6 +256,14 @@ impl Look {
             }
         })
     }
+    /// An item's Draw Options override both plain wire overlays.
+    pub(crate) fn with_wire_color(self, color: Color32) -> Self {
+        Self {
+            plain_wire: Some(color),
+            colored: color,
+            ..self
+        }
+    }
     /// The Look's last three rows: the Advanced material and effect
     /// switches, then the colour space (view_colour.wgsl).
     pub(crate) fn advanced_uniform(&self) -> [f32; 12] {
@@ -458,6 +466,8 @@ pub struct WorldDraw {
     /// The active and inactive groups' looks.
     pub looks: [Look; 2],
     pub items: Vec<WorldItem>,
+    /// Enabled item Draw Options, keyed by item (or batch) id.
+    pub wire_colors: std::collections::BTreeMap<u64, Color32>,
     pub overlay: crate::gpu_scene::ItemGeometry,
     /// The look of the item under the rollover.
     pub overlay_look: LookGroup,
@@ -1329,6 +1339,8 @@ pub struct ViewportGpu {
     cameras: std::collections::BTreeMap<u32, (wgpu::Buffer, wgpu::BindGroup)>,
     /// Active, inactive and hovered polygon looks per view.
     looks: std::collections::BTreeMap<u32, [(wgpu::Buffer, wgpu::BindGroup); 3]>,
+    /// The current view's wire looks, shared by items with the same Draw Options colour.
+    wire_looks: std::collections::BTreeMap<[u8; 4], [(wgpu::Buffer, wgpu::BindGroup); 2]>,
     /// Geometry per item, shared by every view.
     resident: operandi_core::fxhash::FxHashMap<u64, ResidentBuffers>,
     budget_depth: super::budget_depth::Sampler,
@@ -1559,6 +1571,7 @@ impl ViewportGpu {
             look_layout,
             cameras: Default::default(),
             looks: Default::default(),
+            wire_looks: Default::default(),
             resident: Default::default(),
             targets: Default::default(),
             budget_depth: Default::default(),
@@ -2982,29 +2995,11 @@ impl ViewportGpu {
             .queue
             .write_buffer(&self.cameras[&view].0, 0, &bytes);
         if !self.looks.contains_key(&view) {
-            let make = || {
-                let buffer = self.state.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("Operandi view look"),
-                    size: Look::SIZE,
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                let group = self
-                    .state
-                    .device
-                    .create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("Operandi view look"),
-                        layout: &self.look_layout,
-                        entries: &[wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: buffer.as_entire_binding(),
-                        }],
-                    });
-                (buffer, group)
-            };
+            let make = || self.make_look();
             self.looks.insert(view, [make(), make(), make()]);
         }
-        for (k, mut look) in world.looks.into_iter().enumerate() {
+        let mut group_looks = world.looks;
+        for (k, look) in group_looks.iter_mut().enumerate() {
             if look.advanced.wireframe_aa != advanced_view::WireframeAa::System {
                 look.wire_pixel_size = world.camera[21] / size[1] as f32;
             }
@@ -3016,6 +3011,7 @@ impl ViewportGpu {
                 .queue
                 .write_buffer(&self.looks[&view][k].0, 0, &look.bytes());
         }
+        self.sync_wire_looks(world, group_looks);
         if let Some(face) = &world.polygon_hover {
             let [r, g, b, a] = face
                 .colour
@@ -3028,6 +3024,66 @@ impl ViewportGpu {
                 &world.looks[face.group].tinted_bytes(tint),
             );
         }
+    }
+    fn make_look(&self) -> (wgpu::Buffer, wgpu::BindGroup) {
+        let buffer = self.state.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Operandi view look"),
+            size: Look::SIZE,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let group = self
+            .state
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Operandi view look"),
+                layout: &self.look_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                }],
+            });
+        (buffer, group)
+    }
+    /// Reuse one pair of uniforms for each distinct colour in this view.
+    fn sync_wire_looks(&mut self, world: &WorldDraw, group_looks: [Look; 2]) {
+        let colors: std::collections::BTreeSet<_> = world
+            .wire_colors
+            .values()
+            .map(|color| color.to_array())
+            .collect();
+        self.wire_looks.retain(|color, _| colors.contains(color));
+        for color in colors {
+            if !self.wire_looks.contains_key(&color) {
+                let pair = [self.make_look(), self.make_look()];
+                self.wire_looks.insert(color, pair);
+            }
+            let [r, g, b, a] = color;
+            let color = Color32::from_rgba_premultiplied(r, g, b, a);
+            for (look, (buffer, _)) in group_looks.iter().zip(&self.wire_looks[&color.to_array()]) {
+                self.state
+                    .queue
+                    .write_buffer(buffer, 0, &look.with_wire_color(color).bytes());
+            }
+        }
+    }
+    /// Plain wires can use Draw Options; highlights continue to use the group look.
+    fn wire_look_group(
+        &self,
+        world: &WorldDraw,
+        view: u32,
+        id: u64,
+        group: usize,
+    ) -> &wgpu::BindGroup {
+        let base = &self.looks[&view][group].1;
+        if world.topology && group == 0 {
+            return base;
+        }
+        world
+            .wire_colors
+            .get(&id)
+            .and_then(|color| self.wire_looks.get(&color.to_array()))
+            .map_or(base, |looks| &looks[group].1)
     }
     /// This frame's overlay fill, overlay edges and x-ray edges.
     fn overlay_buffers(
@@ -3814,13 +3870,14 @@ impl ViewportGpu {
                     continue;
                 }
                 if b.edge_count > 0 && world.looks[k].wire() {
+                    let look = self.wire_look_group(world, view, *id, k);
                     // A big mesh under a fade: only what the fade leaves.
                     let faded = (!over && world.looks[k].fades_small_wire())
                         .then(|| self.faded_wire(b, &world.camera))
                         .flatten();
                     if faded.is_some() || b.per_stroke {
                         std::mem::take(&mut runs).draw(pass, 1, 3);
-                        pass.set_bind_group(1, &looks[k].1, &[]);
+                        pass.set_bind_group(1, look, &[]);
                         pass.set_bind_group(3, self.wire_placement(b), &[]);
                         let (kind, back) = if over {
                             (WireKind::Topology, &self.raster.world.topology_edges)
@@ -3834,7 +3891,7 @@ impl ViewportGpu {
                         &self.edge_arena,
                         &b.edges,
                         0..b.edge_count,
-                        Some(&looks[k].1),
+                        Some(look),
                         self.wire_placement(b),
                     );
                 }
@@ -3842,7 +3899,6 @@ impl ViewportGpu {
             runs.draw(pass, 1, 3);
         }
         self.draw_instanced_wires(pass, world, view);
-        pass.set_pipeline(&self.raster.world.edges);
         pass.set_pipeline(&self.patch_pipelines().raster.edges);
         pass.set_bind_group(2, &self.patch_scene_group, &[]);
         for (id, _, _, _, group, _) in &world.items {
@@ -3853,7 +3909,7 @@ impl ViewportGpu {
                 && !(world.looks[k].fades_small_wire()
                     && wire_gone(&world.camera, b.matrix.as_dmat4() * b.built, p.bounds()))
             {
-                pass.set_bind_group(1, &looks[k].1, &[]);
+                pass.set_bind_group(1, self.wire_look_group(world, view, *id, k), &[]);
                 p.draw_wire(pass, 0);
             }
         }
@@ -3976,7 +4032,10 @@ impl ViewportGpu {
         // highlight, as a whole item's is (`draw_wires`).
         let plain = world.looks[1].wire().then_some(false);
         for marked in plain.into_iter().chain(world.outline.then_some(true)) {
-            for (b, copies) in self.instanced_batches(world) {
+            for (id, b, copies) in world.instances.iter().flat_map(|list| {
+                self.batch_buffers(list)
+                    .map(move |(b, copies)| (list.id, b, copies))
+            }) {
                 if b.edge_count == 0 || (marked && !b.whole) {
                     continue;
                 }
@@ -3985,7 +4044,12 @@ impl ViewportGpu {
                 } else {
                     self.wire_placement(b)
                 };
-                pass.set_bind_group(1, &looks[1].1, &[]);
+                let look = if marked {
+                    &looks[1].1
+                } else {
+                    self.wire_look_group(world, view, id, 1)
+                };
+                pass.set_bind_group(1, look, &[]);
                 pass.set_bind_group(3, placement, &[]);
                 if b.per_stroke {
                     // (A batch is only made with a wire drawn from its
@@ -4003,7 +4067,7 @@ impl ViewportGpu {
                     &self.edge_arena,
                     &b.edges,
                     0..b.edge_count,
-                    Some(&looks[1].1),
+                    Some(look),
                     placement,
                 );
                 pass.set_pipeline(&self.raster.world.instanced.edges);
@@ -4808,6 +4872,11 @@ fn merged(ranges: &[std::ops::Range<usize>]) -> Vec<std::ops::Range<usize>> {
 }
 
 impl WorldDraw {
+    pub(crate) fn record_wire_color(&mut self, id: u64, color: Option<Color32>) {
+        if let Some(color) = color {
+            self.wire_colors.insert(id, color);
+        }
+    }
     /// Use the original triangles when the resident mesh retains this face's
     /// range. Compact meshes, GPU patches, and see-through passes use the
     /// small translucent overlay instead.

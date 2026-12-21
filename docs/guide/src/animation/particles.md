@@ -46,6 +46,16 @@ Particles are part of [rigid-body physics](rigid-body-physics.md): they belong t
 
 Every emitter setting but **Start Frame**, **End Frame** and the items it links to is a channel (`emitterRate`, `emitterSpeed`, `emitterSizeX`…). Key it, set it with `item.channel`, or map it on the emitter's node in the **Schematic** to drive it from another item. A keyed **Rate** changes during the simulation, so an emitter can fade in and out; the other settings are read at the solver's **Start Frame**.
 
+## Values
+
+The **Values** section gives every particle the emitter makes a few numbers the solver reads:
+
+- **stick** (0 to 1): at 1 a particle stays where it first touches a body and rides along with it, moving or not. Between 0 and 1 it slides and bounces less.
+- **sleep**: above 0.5 a particle holds still where it was made, until something changes the value.
+- **remove**: above 0.5 the particle is taken out.
+
+Pick one with **Add Value**, or type a name of your own in **New Value** and press Enter; your own values travel with the particles for [rules](simulation-rules.md) to read and change. The ✕ takes a value away. Particles with values are simulated on the processor, not the graphics card. In scripts: `operandi.physics.emitter.set attr:value name:stick value:1` (and `value:none` to take it away).
+
 ## Particles settings
 
 | Row | What it does |
@@ -58,6 +68,7 @@ Every emitter setting but **Start Frame**, **End Frame** and the items it links 
 | **Collide**, **Bounce**, **Friction** | Bounce off bodies, how much speed they keep, and how much they slide. |
 | **Roll** | Friction makes particles roll and tumble rather than only slide. |
 | **Die on Hit** | A particle disappears when it touches a body. |
+| **Keep Apart** | Particles push each other apart to their radius instead of passing through. Particles made at one point spread out, and particles pulled onto a surface spread over it. Held particles (asleep or stuck) don't move but still push others. Runs on the processor only. Script: `operandi.physics.particles.set attr:keepApart value:on`. |
 | **Prototypes**, **Seed** | How many meshes an Instancer picks from, and which pattern of random values the particles get. |
 
 The tab also says how many particles there are at the current frame.

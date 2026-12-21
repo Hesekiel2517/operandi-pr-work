@@ -208,6 +208,10 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         "maxSubsteps" => ContinuumEdit::MaxSubsteps(whole(number(a)?)?),
         "method" => ContinuumEdit::Method(method_of(&text(a)?)?),
         "iterations" => ContinuumEdit::Iterations(whole(number(a)?)?),
+        "value" => {
+            let (name, v) = crate::physics_values::args(a)?;
+            ContinuumEdit::Value(name, v)
+        }
         "poissonRatio" => ContinuumEdit::PoissonRatio(own_or_number(a)?),
         "criticalCompression" => ContinuumEdit::CriticalCompression(own_or_number(a)?),
         "criticalStretch" => ContinuumEdit::CriticalStretch(own_or_number(a)?),
@@ -313,6 +317,7 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "maxSubsteps": c.max_substeps,
                 "method": c.method.word(),
                 "iterations": c.iterations,
+                "values": c.values,
                 "material": {
                     "youngsModulus": v.youngs_modulus,
                     "poissonRatio": v.poisson_ratio,
