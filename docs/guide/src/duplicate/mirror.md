@@ -21,14 +21,14 @@ With a fixed work plane, **Axis**, **Center** and **Free Rotation** use the work
 
 | Handle | Drag it to |
 |---|---|
-| **Cube** at the plane's corner | Slide the plane along its facing. |
+| **Cube** at the plane's corner | Move the plane freely in the view, using the active snap targets when snapping is on. |
 | **Cross** at the plane's top edge | Turn the plane about its hinge (**Angle**). |
 
 ## Properties
 
 | Name | What it does | Default |
 |---|---|---|
-| **Axis** | The axis the plane faces along. | X |
+| **Axis** | The axis the plane faces along. The cube can move in any direction in the view. | X |
 | **Angle** | Turns the plane about its centre. | 0° |
 | **Mode** | **Axis** sets the plane from **Axis**; **Free Rotation** lets you type its direction. | Axis |
 | **Center** | Where the plane passes. | 0 m |

@@ -24,8 +24,8 @@ pub enum DupDrag {
     PathPoint { index: usize },
     /// A Sketch stroke being drawn: its world points so far.
     PathStroke { points: Vec<DVec3> },
-    /// Mirror's centre grip: Center slides along the plane's facing.
-    MirrorCenter,
+    /// Mirror's centre grip: Center moves freely in the view plane.
+    MirrorCenter { start: Pos2, centre: DVec3 },
     /// Mirror's edge grip: Angle follows the pointer round the hinge.
     MirrorAngle,
     /// Free Rotation's top grip: the plane turns about its Left line.
@@ -267,7 +267,13 @@ impl Operandi {
             Tool::Mirror => {
                 let (c, left, up, s) = self.mirror_handle(p, r)?;
                 if let Some(d) = near(c) {
-                    hits.push((d, DupDrag::MirrorCenter));
+                    hits.push((
+                        d,
+                        DupDrag::MirrorCenter {
+                            start: pos,
+                            centre: c,
+                        },
+                    ));
                 }
                 if let Some(d) = near(c + up * s) {
                     hits.push((d, DupDrag::MirrorAngle));
@@ -554,7 +560,7 @@ impl Operandi {
         };
         let before = p.clone();
         match drag {
-            DupDrag::MirrorCenter | DupDrag::MirrorAngle | DupDrag::MirrorTurn => {
+            DupDrag::MirrorCenter { .. } | DupDrag::MirrorAngle | DupDrag::MirrorTurn => {
                 self.drag_mirror(drag, pos, r, mods, &mut p)
             }
             DupDrag::CircleCenter { .. }
@@ -569,7 +575,7 @@ impl Operandi {
         }
     }
 
-    /// Mirror grips: slide, hinge or turn the plane.
+    /// Mirror grips: move, hinge or turn the plane.
     fn drag_mirror(
         &mut self,
         drag: &DupDrag,
@@ -583,17 +589,19 @@ impl Operandi {
         let reference = self.editor.scene.workplane_origin_frame();
         let m = p.duplicate.mirror.in_world(reference);
         match drag {
-            DupDrag::MirrorCenter => {
-                let Ok(n) = m.plane_normal() else {
+            DupDrag::MirrorCenter { start, centre } => {
+                let Some(delta) = self.camera.view_plane_drag(*centre, *start, pos, r) else {
                     return;
                 };
-                let Some(t) = ray_line(ray, m.center, n) else {
-                    return;
-                };
-                let mut centre = m.center + n * t;
-                // MR-33: with snapping on, Snap to World Axis puts the plane
-                // through the working origin when the grip comes near it.
-                if m.snap_world_axis && self.snap_targets().any() {
+                let mut centre = *centre + delta;
+                // The source mesh stays put, so its points are snap targets too.
+                if let Some(target) = self.snap_draw_point(centre, &[], &[], None, r) {
+                    centre = target;
+                } else if m.snap_world_axis
+                    && self.snap_targets().any()
+                    && let Ok(n) = m.plane_normal()
+                {
+                    // MR-33: near the working origin, snap the plane through it.
                     let origin = reference.transform_point3(DVec3::ZERO);
                     let on = centre - n * (centre - origin).dot(n);
                     if let (Some((a, _)), Some((b, _))) =
@@ -855,7 +863,7 @@ impl Operandi {
     /// DS-38 (UIC-05): what dragging a grip does, for its tooltip.
     fn grip_tip(drag: &DupDrag) -> String {
         match drag {
-            DupDrag::MirrorCenter => "Drag to move the mirror plane".into(),
+            DupDrag::MirrorCenter { .. } => "Drag to move the mirror plane freely".into(),
             DupDrag::MirrorAngle => "Drag to hinge the mirror plane (Angle)".into(),
             DupDrag::MirrorTurn => "Drag to tilt the mirror plane".into(),
             DupDrag::CircleAngle { end: false } => "Drag to set Start Angle".into(),
@@ -963,7 +971,7 @@ impl Operandi {
         pen.cube(
             c,
             grab,
-            pen.lit(c) || pen.holding(|d| matches!(d, DupDrag::MirrorCenter)),
+            pen.lit(c) || pen.holding(|d| matches!(d, DupDrag::MirrorCenter { .. })),
         );
         let tip = c + up * s;
         pen.cross(

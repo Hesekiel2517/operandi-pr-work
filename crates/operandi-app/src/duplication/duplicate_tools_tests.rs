@@ -163,6 +163,57 @@ fn mirror_click_mirrors_and_the_centre_grip_slides_the_plane() {
 }
 
 #[test]
+fn mirror_centre_grip_moves_freely() {
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = grid_app(&ctx);
+    draw(&mut a, &ctx, size, vec![]);
+    a.activate(Tool::Mirror);
+    a.snapping.enabled = false;
+    draw(&mut a, &ctx, size, vec![]);
+    let away = screen(&a, DVec3::new(1.5, 0., 1.5));
+    click(&mut a, &ctx, size, away);
+    let from = screen(&a, DVec3::ZERO);
+    let target = DVec3::new(-0.5, 0., 1.2);
+    let to = screen(&a, target);
+    drag(&mut a, &ctx, size, from, to);
+    let mirror = live_params(&a).duplicate.mirror;
+    assert!(mirror.center.distance(target) < 0.05, "{mirror:?}");
+    assert_eq!(mirror.axis, 0);
+    assert_eq!(mirror.angle, 0.);
+}
+
+#[test]
+fn mirror_centre_grip_snaps_to_source_vertex() {
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = grid_app(&ctx);
+    draw(&mut a, &ctx, size, vec![]);
+    a.activate(Tool::Mirror);
+    a.snapping.enabled = true;
+    a.snapping.global = crate::snapping::Targets::vertex_only();
+    draw(&mut a, &ctx, size, vec![]);
+    let away = screen(&a, DVec3::new(1.5, 0., 1.5));
+    click(&mut a, &ctx, size, away);
+    let from = screen(&a, DVec3::ZERO);
+    let target = DVec3::new(1., 0., 1.);
+    let to = screen(&a, target) + vec2(6., -5.);
+    drag(&mut a, &ctx, size, from, to);
+    let mirror = live_params(&a).duplicate.mirror;
+    assert_eq!(mirror.center, target);
+    assert_eq!(mirror.axis, 0);
+    assert_eq!(mirror.angle, 0.);
+
+    // Snap to World Axis still works between vertices.
+    let from = screen(&a, target);
+    let to = screen(&a, DVec3::new(0., 0., 1.5)) + vec2(6., 0.);
+    drag(&mut a, &ctx, size, from, to);
+    let centre = live_params(&a).duplicate.mirror.center;
+    assert_eq!(centre.x, 0.);
+    assert!((centre.z - 1.5).abs() < 0.05, "{centre}");
+}
+
+#[test]
 fn clone_press_drag_sets_the_step_and_right_drag_the_count() {
     let ctx = Context::default();
     let size = vec2(1440., 900.);
