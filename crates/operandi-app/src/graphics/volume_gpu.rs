@@ -937,13 +937,17 @@ impl Renderer {
                 )
                 .create_view(&Default::default())
         };
-        let atlas_bytes: Vec<u8> = b
-            .atlas
-            .iter()
-            .flat_map(|[d, t]| [d.to_le_bytes(), t.to_le_bytes()].concat())
-            .collect();
-        let indirection_bytes: Vec<u8> =
-            b.indirection.iter().flat_map(|s| s.to_le_bytes()).collect();
+        // Written straight into one buffer: a small Vec per voxel made a
+        // new smoke frame cost the window about half its time in playback.
+        let mut atlas_bytes = Vec::with_capacity(b.atlas.len() * 4);
+        for [d, t] in &b.atlas {
+            atlas_bytes.extend_from_slice(&d.to_le_bytes());
+            atlas_bytes.extend_from_slice(&t.to_le_bytes());
+        }
+        let mut indirection_bytes = Vec::with_capacity(b.indirection.len() * 4);
+        for slot in &b.indirection {
+            indirection_bytes.extend_from_slice(&slot.to_le_bytes());
+        }
         Resident {
             atlas: texture(
                 "Operandi VDB brick atlas",
