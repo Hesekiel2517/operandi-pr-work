@@ -725,3 +725,59 @@ fn a_domain_barely_bigger_than_its_source_stays_calm() {
     let worst = (24..=144).map(|f| fastest(&sim, f)).fold(0.0, f32::max);
     assert!(worst < 2.0 * early, "{early} m/s grew to {worst}");
 }
+
+/// Bodies that close in a pocket of air of more than one voxel while
+/// they move (fresh pieces of an explosion) leave a piece of the pressure
+/// system with no open side whose walls squeeze it: the solve stays
+/// finite, and the air in the box and in the pocket flows nowhere.
+#[test]
+fn air_shut_in_between_moving_bodies_stays_finite() {
+    let n = 12;
+    let d = Dims {
+        n: [n; 3],
+        dx: 1.0 / n as f32,
+        origin: [0.0; 3],
+    };
+    let faces = |a: usize| d.face_size(a).iter().product::<usize>();
+    let (mut u, mut v, mut w) = (noise(faces(0), 1), noise(faces(1), 2), noise(faces(2), 3));
+    // A 4×3×3 shell of solid round a 2×1×1 pocket at (5..7, 5, 5).
+    let pocket = |ijk: [usize; 3]| (5..7).contains(&ijk[0]) && ijk[1] == 5 && ijk[2] == 5;
+    let shell = |ijk: [usize; 3]| {
+        (4..8).contains(&ijk[0]) && (4..7).contains(&ijk[1]) && (4..7).contains(&ijk[2])
+    };
+    let solid: Vec<bool> = (0..d.cells())
+        .map(|c| shell(d.ijk(c)) && !pocket(d.ijk(c)))
+        .collect();
+    // The shell flies apart: each voxel moves away from the pocket.
+    let velocity: Vec<[f32; 3]> = (0..d.cells())
+        .map(|c| {
+            let [i, j, k] = d.ijk(c).map(|x| x as f32);
+            [i - 5.5, j - 5.0, k - 5.0].map(|x| 5.0 * x)
+        })
+        .collect();
+    let boundary = Boundary {
+        solid: &solid,
+        solid_velocity: &velocity,
+        closed: [false, false, true, false, false, false],
+        liquid: None,
+    };
+    project(&d, [&mut u, &mut v, &mut w], &boundary, 200, 1.0e-6, None);
+    for (name, f) in [("u", &u), ("v", &v), ("w", &w)] {
+        assert!(f.iter().all(|x| x.is_finite()), "{name} isn't finite");
+    }
+    let flow = outflow(&d, [&u, &v, &w], &solid);
+    // Outside the pocket nothing flows; inside, only the part the walls
+    // force (the pocket can't keep up with them, its mean goes).
+    let worst = (0..d.cells())
+        .filter(|&c| !solid[c] && !pocket(d.ijk(c)))
+        .fold(0.0f32, |m, c| m.max(flow[c].abs()));
+    assert!(worst < 1.0e-3, "{worst}");
+    let pocket_flow: Vec<f32> = (0..d.cells())
+        .filter(|&c| pocket(d.ijk(c)))
+        .map(|c| flow[c])
+        .collect();
+    assert!(
+        (pocket_flow[0] - pocket_flow[1]).abs() < 1.0e-3,
+        "{pocket_flow:?}"
+    );
+}

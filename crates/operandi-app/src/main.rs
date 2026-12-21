@@ -283,7 +283,7 @@ use slicing::{add_loop_slide_options_tests, path_slice_tools_tests, slice_tools_
 use slicing::{boolean_dialog, cut_dialogs, drill_dialog, path_slice_panel, path_tool_panel};
 mod edges;
 #[allow(unused_imports)]
-use edges::{bridge_panel, edge_panel, vertex_panel};
+use edges::{bridge_panel, edge_panel, edges_to_curves_ui, vertex_panel};
 #[cfg(test)]
 #[allow(unused_imports)]
 use edges::{edge_loop_delete_tests, edge_tab_tests, vertex_panel_tests};
@@ -616,6 +616,17 @@ operandi_state! {
     /// real app; off in the test app, so older tests see tools start at
     /// once (click_start_tests.rs turns it on).
     click_to_start: bool,
+    /// `operandi.physics.simulate` from a typed line, a menu or the MCP
+    /// bridge starts Simulate on its worker thread, so the window stays
+    /// usable and the run can be cancelled (physics_ui.rs). On in the real
+    /// app; off in the test app, whose tests read the frames right after.
+    simulate_in_background: bool = !cfg!(test),
+    /// A Simulate asked for by a line (`simulate_in_background`), started
+    /// at the next redraw, and how the last one ended (physics_ui.rs).
+    physics_ask: physics_ui::SimulateAsk,
+    /// Keeps macOS from napping the app while a Simulate runs
+    /// (physics_awake.rs).
+    physics_awake: crate::items::physics_awake::Awake,
     /// Window > MCP Bridge (mcp.rs).
     mcp: mcp::McpState,
     /// File > Render Viewport (Cycles) (render_ui.rs).

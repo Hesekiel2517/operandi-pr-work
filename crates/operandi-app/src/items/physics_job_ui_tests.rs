@@ -233,3 +233,68 @@ fn clear_cache_ends_the_simulation_that_runs() {
     wait_out(&mut a, &ctx);
     assert_eq!(simulated(&a, solver), 0, "{}", a.status);
 }
+
+/// In the window, a typed `operandi.physics.simulate` runs on the worker
+/// like the Simulate button: the line returns at once, the window keeps
+/// drawing, and the run ends with every frame simulated.
+#[test]
+fn a_typed_simulate_runs_on_the_worker() {
+    let (mut a, ctx, solver) = setup();
+    a.simulate_in_background = true;
+    a.execute("operandi.physics.simulate frame:30");
+    assert_eq!(
+        simulated(&a, solver),
+        0,
+        "nothing ran on the window's thread"
+    );
+    a.physics_tick(&ctx);
+    assert!(
+        physics_ui::running_job(&ctx).is_some(),
+        "the worker runs it"
+    );
+    wait_out(&mut a, &ctx);
+    assert_eq!(simulated(&a, solver), 30);
+    assert_eq!(a.status, "Simulation done");
+}
+
+/// Through the MCP bridge `command_run` of Simulate starts the worker
+/// too, and answers once the run has ended.
+#[test]
+fn an_mcp_simulate_answers_when_the_worker_is_done() {
+    use serde_json::{Value, json};
+    let (mut a, ctx, solver) = setup();
+    a.simulate_in_background = true;
+    let cell = std::sync::Arc::new(std::sync::Mutex::new(None::<Value>));
+    let out = cell.clone();
+    let line = json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+        "params": {"name": "command_run",
+            "arguments": {"command": "operandi.physics.simulate", "args": {"frame": 20}}}})
+    .to_string();
+    a.mcp_queue(&line, Box::new(move |v| *out.lock().unwrap() = v));
+    assert!(cell.lock().unwrap().is_none(), "answered later");
+    for _ in 0..4000 {
+        a.physics_tick(&ctx);
+        a.serve_mcp(&ctx);
+        if cell.lock().unwrap().is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let answer = cell.lock().unwrap().clone().expect("an answer");
+    let text = answer.to_string();
+    assert!(text.contains("Simulation done"), "{text}");
+    assert_eq!(simulated(&a, solver), 20);
+    wait_out(&mut a, &ctx);
+}
+
+#[test]
+fn simulate_lines_are_told_apart() {
+    use physics_ui::simulate_line;
+    assert_eq!(simulate_line("operandi.physics.simulate"), Some(None));
+    assert_eq!(
+        simulate_line("operandi.physics.simulate frame:12"),
+        Some(Some(12))
+    );
+    assert_eq!(simulate_line("operandi.physics.simulate frame:x"), None);
+    assert_eq!(simulate_line("operandi.physics.clearCache"), None);
+}

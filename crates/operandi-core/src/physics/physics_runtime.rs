@@ -1718,6 +1718,12 @@ impl SimulateJob {
         };
         let stepped = step.run(cancel, abort);
         let mut state = self.runtime.lock();
+        // Clear Cache or another scene came while it stepped: the frame
+        // belongs to the simulation that was thrown away, so it doesn't go
+        // into the new one.
+        if self.ended() {
+            return Ok(Turn::Again);
+        }
         // A solver that is gone, or has another setup now: its frame is
         // thrown away and the next turn looks again.
         let Some(run) = state.runs.get_mut(&solver) else {
