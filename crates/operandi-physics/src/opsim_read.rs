@@ -25,8 +25,8 @@ use crate::opsim::{
     FLAG_ONLY_WHITEWATER, FLAG_STALE, FLIPS_FORMAT, FLIPS_FORMAT_NO_AFFINE,
     FLIPS_FORMAT_NO_INTERIOR, FLIPS_FORMAT_NO_REST, MAGIC, MPMS_FORMAT, MPMS_FORMAT_NO_REST,
     MPMS_FORMAT_NO_VALUES, PARTICLES_FORMAT, PARTICLES_FORMAT_NO_VALUES, PATH_CPU, PATH_GPU,
-    SMOKES_FORMAT, TAG_BROKEN, TAG_CHECKPOINT, TAG_FRAMES, TAG_MADE_BY, VERSION,
-    WHITEWATERS_FORMAT,
+    SHAPES_FORMAT, SMOKES_FORMAT, TAG_BROKEN, TAG_CHECKPOINT, TAG_FRAMES, TAG_MADE_BY, TAG_SHAPES,
+    VERSION, WHITEWATERS_FORMAT,
 };
 use crate::particles::ParticleFrame;
 use crate::results::{BodyState, Contact, FrameState};
@@ -148,6 +148,7 @@ impl CacheFile {
         for chunk in &head.chunks {
             match chunk.tag {
                 TAG_MADE_BY => made_by = decode_made_by(&self.raw(chunk)?.rest()?)?,
+                TAG_SHAPES => decode_shapes(&self.raw(chunk)?.rest()?, cache)?,
                 TAG_CHECKPOINT if keep.checkpoints => {
                     let mut raw = self.raw(chunk)?;
                     let frame = raw.i32()?;
@@ -401,6 +402,7 @@ fn read_frames<R: Read>(src: &mut Source<R>, cache: &mut SimCache, keep: &Keep) 
                 mpms: Vec::new(),
                 smokes: Vec::new(),
                 whitewaters: Vec::new(),
+                shapes: Vec::new(),
             },
             contacts,
         };
@@ -428,6 +430,27 @@ pub(crate) fn decode_made_by(raw: &[u8]) -> Result<ComputePath> {
         }
         other => format_error(&format!("unknown compute path {other}")),
     }
+}
+
+/// The shapes of reshaping bodies onto their frames. A format this build
+/// doesn't know leaves the frames with their start shapes.
+fn decode_shapes(raw: &[u8], cache: &mut SimCache) -> Result<()> {
+    let Some((&format, rest)) = raw.split_first() else {
+        return format_error("an empty chunk (shapes)");
+    };
+    if format != SHAPES_FORMAT {
+        return Ok(());
+    }
+    let frames: Vec<(i32, Vec<crate::reshape::ShapeFrame>)> = match postcard::from_bytes(rest) {
+        Ok(frames) => frames,
+        Err(e) => return format_error(&format!("the shapes don't read: {e}")),
+    };
+    for (frame, shapes) in frames {
+        if let Some(cached) = cache.frames.get_mut(&frame) {
+            cached.solved_mut().state.shapes = shapes;
+        }
+    }
+    Ok(())
 }
 
 fn decode_broken(raw: &[u8], cache: &mut SimCache) -> Result<()> {

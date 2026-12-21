@@ -565,6 +565,7 @@ fn apply_solver(state: &mut State, solver: u64, built: BuiltSolver, budget: u64)
         systems,
         hash,
     } = run;
+    let hook = shape_hook(&built);
     match state.runs.get_mut(&solver) {
         Some(run) if run.sim.setup_hash() == hash => {
             let shows_the_same = run.scales == built.scales
@@ -586,6 +587,7 @@ fn apply_solver(state: &mut State, solver: u64, built: BuiltSolver, budget: u64)
             let from = physics_adapter::first_track_change(&old, &built.setup)
                 .unwrap_or(built.setup.settings.frame_start);
             state.epoch = new_epoch();
+            run.sim.set_shape_hook(hook);
             match run.sim.update_setup(built.setup, from) {
                 Ok(()) => {
                     run.scales = built.scales;
@@ -612,7 +614,8 @@ fn apply_solver(state: &mut State, solver: u64, built: BuiltSolver, budget: u64)
                 _ => op::Simulation::new(built.setup),
             };
             match sim {
-                Ok(sim) => {
+                Ok(mut sim) => {
+                    sim.set_shape_hook(hook);
                     state.epoch = new_epoch();
                     state.runs.insert(
                         solver,
@@ -633,6 +636,11 @@ fn apply_solver(state: &mut State, solver: u64, built: BuiltSolver, budget: u64)
             }
         }
     }
+}
+
+/// The hook that runs the Mesh Stacks of `built`'s reshaping bodies.
+fn shape_hook(built: &physics_adapter::SolverSetup) -> Option<Arc<dyn op::reshape::ShapeHook>> {
+    (!built.reshapes.is_empty()).then(|| Arc::new(built.reshapes.clone()) as _)
 }
 
 /// Live play: steps every solver whose `frame` is missing or stale to
@@ -778,6 +786,45 @@ type ClothAt = (
     BTreeMap<u64, Arc<Vec<DVec3>>>,
     BTreeMap<u64, Arc<Vec<bool>>>,
 );
+/// Every reshaped body's simulated shape at `frame` from the caches, with
+/// the body's scale.
+fn shapes_at(state: &State, frame: i64) -> Vec<(u64, op::reshape::BodyShape, DVec3)> {
+    let mut out = Vec::new();
+    for id in &state.order {
+        let Some(run) = state.runs.get(id) else {
+            continue;
+        };
+        let s = &run.sim.setup().settings;
+        let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
+        if frame <= start {
+            continue;
+        }
+        let Some(view) = run.sim.frame(frame.min(end) as i32) else {
+            continue;
+        };
+        for shape in &view.state.shapes {
+            let scale = run.scales.get(&shape.body.0).copied().unwrap_or(DVec3::ONE);
+            out.push((shape.body.0, shape.shape.clone(), scale));
+        }
+    }
+    out
+}
+
+/// The shapes from [`shapes_at`] as their items' meshes.
+fn shown_shapes(
+    scene: &Scene,
+    shapes: Vec<(u64, op::reshape::BodyShape, DVec3)>,
+) -> crate::physics::physics_shown::BodyShapes {
+    let meshes = (shapes.into_iter())
+        .filter_map(|(id, shape, scale)| {
+            let item = scene.item(id)?;
+            let mesh = crate::physics::physics_reshape::shown_mesh(&shape, scale, item);
+            Some((id, Arc::new(mesh)))
+        })
+        .collect();
+    crate::physics::physics_shown::BodyShapes::new(meshes)
+}
+
 fn cloth_at(state: &State, frame: i64) -> ClothAt {
     let mut out: ClothAt = Default::default();
     for id in &state.order {
@@ -1037,6 +1084,7 @@ impl Editor {
             && self.scene.physics_poses.is_empty()
             && self.scene.particle_points.is_empty()
             && self.scene.cloth_points.is_empty()
+            && self.scene.body_shapes.is_empty()
             && self.scene.smoke_files.is_empty()
         {
             return;
@@ -1054,6 +1102,7 @@ impl Editor {
         let mut points = points_at(&state, frame);
         continua_at(&state, frame, &mut points);
         let cloth = cloth_at(&state, frame);
+        let shapes = shapes_at(&state, frame);
         let smoke = smoke_at(&mut state, &self.scene, frame);
         state.trim();
         drop(state);
@@ -1067,6 +1116,7 @@ impl Editor {
         self.scene.particle_points = ParticlePoints::new(points);
         self.scene.cloth_points = crate::physics_cloth::ClothPoints::with_burnt(cloth.0, cloth.1);
         self.scene.smoke_files = crate::physics_smoke::SmokeFiles::new(smoke);
+        self.scene.body_shapes = shown_shapes(&self.scene, shapes);
         // The items' places with the bodies where they were just put.
         key.worlds = shown_worlds(&self.scene, &items);
         self.scene.physics_shown = PhysicsShown::of(key, &self.scene);
@@ -1356,7 +1406,9 @@ impl Editor {
         let mut state = runtime.lock();
         state.epoch = new_epoch();
         for run in state.runs.values_mut() {
+            let hook = run.sim.shape_hook();
             run.sim = op::Simulation::new(run.sim.setup().clone()).map_err(|e| e.to_string())?;
+            run.sim.set_shape_hook(hook);
         }
         state.loaded_from = None;
         drop(state);
@@ -1435,6 +1487,7 @@ impl Editor {
         shown.physics_poses = Default::default();
         shown.particle_points = Default::default();
         shown.cloth_points = Default::default();
+        shown.body_shapes = Default::default();
         shown.smoke_files = Default::default();
         for (id, track) in &tracks {
             crate::physics_bake::bake_track(&mut shown, *id, track)?;

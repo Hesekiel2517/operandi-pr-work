@@ -35,6 +35,7 @@ fn still_state() -> FrameState {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        shapes: Vec::new(),
     }
 }
 

@@ -55,6 +55,7 @@ mod particles;
 mod rapier_bonds;
 mod rapier_joints;
 mod rapier_solver;
+pub mod reshape;
 mod rest;
 mod results;
 pub mod rules;
@@ -182,6 +183,8 @@ mod output_tests;
 mod particle_gpu_tests;
 #[cfg(test)]
 mod particle_tests;
+#[cfg(test)]
+mod reshape_tests;
 #[cfg(test)]
 mod rope_tests;
 #[cfg(test)]

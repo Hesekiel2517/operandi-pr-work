@@ -25,6 +25,7 @@ use crate::mpm::MpmFrame;
 use crate::mpm_world::MpmWorld;
 use crate::particle_world::{Impact, ParticleWorld, crack};
 use crate::particles::ParticleFrame;
+use crate::reshape::{ShapeFrame, ShapeHook, ShapeStep};
 use crate::results::{FrameState, FrameStatus};
 use crate::rules::Rules;
 use crate::setup::SimSetup;
@@ -84,6 +85,13 @@ pub(crate) struct Stepper {
     /// The setup's rules, run on the particles and material points at the
     /// start frame and after each frame's step.
     pub rules: Rules,
+    /// The shape hook (reshape.rs) that gives reshaping bodies their next
+    /// shape; without it they keep theirs.
+    pub shape_hook: Option<Arc<dyn ShapeHook>>,
+    /// The reshaping bodies at the start frame.
+    start_shapes: Vec<ShapeFrame>,
+    /// The reshaping bodies where the solver is now (`at`).
+    pub shape_state: Vec<ShapeFrame>,
 }
 
 impl Stepper {
@@ -109,6 +117,17 @@ impl Stepper {
                 &setup.rules,
                 setup.settings.frame_rate.frame_seconds() as f32,
             )?,
+            shape_hook: None,
+            start_shapes: (setup.bodies.iter())
+                .filter_map(|b| {
+                    Some(ShapeFrame {
+                        body: b.id,
+                        shape: b.reshape.clone()?,
+                        hit: Vec::new(),
+                    })
+                })
+                .collect(),
+            shape_state: Vec::new(),
         })
     }
 
@@ -152,8 +171,64 @@ impl Stepper {
         solved.state.flips = self.flip_state.clone();
         self.whitewater_state = self.fresh_whitewater();
         solved.state.whitewaters = self.whitewater_state.clone();
+        self.shape_state = self.start_shapes.clone();
+        solved.state.shapes = self.shape_state.clone();
         self.at = Some(start);
         solved
+    }
+
+    /// The reshaping bodies a cached frame's `state` holds, when they are
+    /// this setup's; else their start shapes.
+    pub fn shapes_in(&self, state: Option<&FrameState>) -> Vec<ShapeFrame> {
+        let fits = |shapes: &[ShapeFrame]| {
+            shapes.len() == self.start_shapes.len()
+                && (shapes.iter().zip(&self.start_shapes)).all(|(a, b)| a.body == b.body)
+        };
+        match state {
+            Some(state) if fits(&state.shapes) => state.shapes.clone(),
+            _ => self.start_shapes.clone(),
+        }
+    }
+
+    /// After the solver stepped into `frame`: each reshaping body's hits,
+    /// the next shape the hook gives for them, and that shape as the
+    /// body's collider from now on. A shape the hook gets wrong stops the
+    /// run, like any setup error.
+    fn step_shapes(&mut self, solved: &mut SolvedFrame, frame: i32) -> Result<()> {
+        if self.shape_state.is_empty() {
+            return Ok(());
+        }
+        let mut next = Vec::with_capacity(self.shape_state.len());
+        for now in &self.shape_state {
+            let Some(body) = solved.state.body(now.body) else {
+                next.push(now.clone());
+                continue;
+            };
+            let hit = crate::reshape::hits(&now.shape, body.pose, now.body, &solved.contacts);
+            let step = ShapeStep {
+                frame,
+                body: now.body,
+                shape: &now.shape,
+                hit: &hit,
+                pose: body.pose,
+            };
+            let shape = match self.shape_hook.as_ref().and_then(|h| h.reshape(&step)) {
+                Some(shape) => {
+                    shape.check(&format!("the new shape of body {}", now.body.0))?;
+                    self.solver.reshape(now.body, &shape.points)?;
+                    shape
+                }
+                None => now.shape.clone(),
+            };
+            next.push(ShapeFrame {
+                body: now.body,
+                shape,
+                hit,
+            });
+        }
+        self.shape_state = next;
+        solved.state.shapes = self.shape_state.clone();
+        Ok(())
     }
 
     /// Which path makes the frames.
@@ -228,6 +303,7 @@ impl Stepper {
         #[cfg(test)]
         crate::simulation::STEPPED.with(|n| n.set(n.get() + 1));
         let mut solved = self.solver.step_frame(frame)?;
+        self.step_shapes(&mut solved, frame)?;
         // First: it may push the bodies, and the others meet them where
         // they end up.
         self.step_mpms(&mut solved, before, frame, abort);
@@ -448,6 +524,7 @@ pub(crate) fn bodies_of(frame: &SolvedFrame) -> SolvedFrame {
             mpms: Vec::new(),
             smokes: Vec::new(),
             whitewaters: Vec::new(),
+            shapes: Vec::new(),
         },
         contacts: frame.contacts.clone(),
     }

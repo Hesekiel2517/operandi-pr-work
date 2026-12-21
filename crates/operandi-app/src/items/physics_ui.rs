@@ -928,6 +928,11 @@ fn motion_rows(ui: &mut Ui, next: &mut PhysicsBody, locator: bool, light: RowLig
         light(&["bodyStartAsleep"], next.start_asleep != new.start_asleep);
         crate::option_row::check(ui, "Start Asleep", &mut next.start_asleep)
             .on_hover_text("It stays where it is, even in the air, until something hits it");
+        light(&["bodyReshape"], next.reshape != new.reshape);
+        crate::option_row::check(ui, "Reshape Each Frame", &mut next.reshape).on_hover_text(
+            "After every simulated frame its Mesh Stack runs on the shape it has, with a weight \
+             map \"hit\" on the polygons that touch something; the result is its next shape",
+        );
     });
     ui.gated_ui((!locator).then_some(LOCATOR_ONLY), |ui| {
         light(&["bodySize"], next.size != new.size);
@@ -1148,6 +1153,7 @@ fn body_change(old: &PhysicsBody, new: &PhysicsBody) -> Option<BodyEdit> {
         (old.spin != new.spin).then_some(BodyEdit::Spin(new.spin)),
         (old.may_sleep != new.may_sleep).then_some(BodyEdit::MaySleep(new.may_sleep)),
         (old.start_asleep != new.start_asleep).then_some(BodyEdit::StartAsleep(new.start_asleep)),
+        (old.reshape != new.reshape).then_some(BodyEdit::Reshape(new.reshape)),
         (old.size != new.size).then_some(BodyEdit::Size(new.size)),
         (old.solver != new.solver).then_some(BodyEdit::Solver(new.solver)),
         (old.goal != new.goal).then_some(BodyEdit::Goal(new.goal)),

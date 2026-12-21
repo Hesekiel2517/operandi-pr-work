@@ -336,3 +336,25 @@ fn solver_and_force_rows_are_keyable_and_listed() {
     }
     assert_eq!(type_name(&a.editor.scene, force), "Dynamics Force");
 }
+
+/// Reshape Each Frame is a row on the Physics tab with its key light, and
+/// the command sets it on the body.
+#[test]
+fn reshape_each_frame_is_a_body_row() {
+    let (mut a, ctx, body) = setup();
+    a.editor.scene.select_item(Some(body));
+    let rows = row_channels(&mut a, &ctx, Operandi::physics_body_tab);
+    assert!(rows.iter().any(|r| r == "bodyReshape"), "{rows:?}");
+    a.run_command_line(&format!(
+        "operandi.physics.set item:{body} attr:reshape value:on"
+    ));
+    let b = a.editor.scene.item(body).unwrap().physics_body().unwrap();
+    assert!(b.reshape);
+    // Drawn with it on, the tab changes nothing.
+    let before = a.editor.scene.item(body).unwrap().physics_body().cloned();
+    row_channels(&mut a, &ctx, Operandi::physics_body_tab);
+    assert_eq!(
+        a.editor.scene.item(body).unwrap().physics_body().cloned(),
+        before
+    );
+}

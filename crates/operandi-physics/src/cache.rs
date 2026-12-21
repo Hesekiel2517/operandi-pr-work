@@ -178,6 +178,8 @@ fn small_copy(solved: &SolvedFrame) -> SolvedFrame {
             mpms: Vec::new(),
             smokes: Vec::new(),
             whitewaters: Vec::new(),
+            // Small: they stay with the bodies.
+            shapes: solved.state.shapes.clone(),
         },
         contacts: solved.contacts.clone(),
     }

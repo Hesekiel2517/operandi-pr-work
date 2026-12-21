@@ -194,6 +194,13 @@ pub struct PhysicsBody {
     /// version 106.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub start_asleep: bool,
+    /// Reshape Each Frame: the item's Mesh Stack runs after every frame
+    /// on the shape the body had in it, with a weight map `hit` on the
+    /// polygons that touched something, and the body takes the result as
+    /// its shape
+    /// (operandi-physics reshape.rs). Native version 170.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reshape: bool,
     /// The collision groups it is in (bits) and those it hits.
     pub group: u32,
     pub filter: u32,
@@ -256,6 +263,7 @@ impl Default for PhysicsBody {
             spin: DVec3::ZERO,
             may_sleep: true,
             start_asleep: false,
+            reshape: false,
             group: u32::MAX,
             filter: u32::MAX,
             size: DEFAULT_LOCATOR_SIZE,
@@ -403,6 +411,7 @@ pub enum BodyEdit {
     Spin(DVec3),
     MaySleep(bool),
     StartAsleep(bool),
+    Reshape(bool),
     Group(u32),
     Filter(u32),
     Size(f64),
@@ -429,6 +438,7 @@ impl BodyEdit {
             BodyEdit::Spin(_) => "Start Spin",
             BodyEdit::MaySleep(_) => "Allow Sleep",
             BodyEdit::StartAsleep(_) => "Start Asleep",
+            BodyEdit::Reshape(_) => "Reshape Each Frame",
             BodyEdit::Group(_) => "Collision Group",
             BodyEdit::Filter(_) => "Collides With",
             BodyEdit::Size(_) => "Collider Size",
@@ -491,6 +501,7 @@ impl BodyEdit {
             BodyEdit::Spin(v) => body.spin = v,
             BodyEdit::MaySleep(v) => body.may_sleep = v,
             BodyEdit::StartAsleep(v) => body.start_asleep = v,
+            BodyEdit::Reshape(v) => body.reshape = v,
             BodyEdit::Group(v) => body.group = v,
             BodyEdit::Filter(v) => body.filter = v,
             BodyEdit::Size(v) => body.size = v,
