@@ -34,8 +34,9 @@ pub struct ViewportPicture {
     pub perspective: bool,
     pub near_or_range: f32,
     /// Keep the picture's own background (the scene's environment as its
-    /// sky). Off: where it drew nothing, the view's own background shows,
-    /// as in every other display style (Jason 2026-12-21).
+    /// sky; the view's Background is Environment). Off: where it drew
+    /// nothing, the view's own background shows, as in every other display
+    /// style (Jason 2026-12-21).
     pub own_sky: bool,
 }
 
