@@ -661,6 +661,28 @@ impl Renderer {
             label: Some("Operandi VDB volume shader"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
+        let layout = Self::bind_layout(device, multi);
+        let pipeline = Self::pipeline(device, &shader, &layout, targets);
+        let sampler = Self::sampler(device);
+        let ramp = Self::ramp(device, queue);
+        let no_field = Self::no_field(device, queue);
+        Self {
+            pipeline,
+            layout,
+            sampler,
+            ramp,
+            fields: HashMap::new(),
+            no_field,
+            resident: HashMap::new(),
+            prepared: HashMap::new(),
+            frame: 0,
+        }
+    }
+
+    /// The bindings of the ray marcher: camera, volume settings, brick
+    /// atlas, indirection, blackbody ramp, sampler, scene depth and
+    /// deformation field.
+    fn bind_layout(device: &wgpu::Device, multi: bool) -> wgpu::BindGroupLayout {
         let fragment = wgpu::ShaderStages::FRAGMENT;
         let uniform = |binding, visibility| wgpu::BindGroupLayoutEntry {
             binding,
@@ -684,7 +706,7 @@ impl Renderer {
                 count: None,
             };
         let both = wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT;
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Operandi VDB volume"),
             entries: &[
                 uniform(0, both),
@@ -726,23 +748,33 @@ impl Renderer {
                     false,
                 ),
             ],
-        });
+        })
+    }
+
+    /// The ray marcher's pipeline: the box's faces, blended premultiplied
+    /// over the view.
+    fn pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::BindGroupLayout,
+        targets: Targets,
+    ) -> wgpu::RenderPipeline {
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Operandi VDB volume"),
-            bind_group_layouts: &[&layout],
+            bind_group_layouts: &[layout],
             push_constant_ranges: &[],
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Operandi VDB volume"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("vs"),
                 buffers: &[],
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("fs"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: targets.color,
@@ -760,8 +792,11 @@ impl Renderer {
             },
             multiview: None,
             cache: None,
-        });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        })
+    }
+
+    fn sampler(device: &wgpu::Device) -> wgpu::Sampler {
+        device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("Operandi VDB volume"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
@@ -769,9 +804,13 @@ impl Renderer {
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             address_mode_w: wgpu::AddressMode::ClampToEdge,
             ..Default::default()
-        });
+        })
+    }
+
+    /// The blackbody colours fire is drawn with.
+    fn ramp(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
         const RAMP: usize = 256;
-        let ramp = device
+        device
             .create_texture_with_data(
                 queue,
                 &wgpu::TextureDescriptor {
@@ -791,8 +830,12 @@ impl Renderer {
                 wgpu::util::TextureDataOrder::LayerMajor,
                 &blackbody_ramp(RAMP),
             )
-            .create_view(&Default::default());
-        let no_field = field_texture(
+            .create_view(&Default::default())
+    }
+
+    /// The field bound for an undeformed volume (never read).
+    fn no_field(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+        field_texture(
             device,
             queue,
             &DeformField {
@@ -802,18 +845,7 @@ impl Renderer {
                 rest: vec![[0.0; 4]; 8],
                 shrink: 1.0,
             },
-        );
-        Self {
-            pipeline,
-            layout,
-            sampler,
-            ramp,
-            fields: HashMap::new(),
-            no_field,
-            resident: HashMap::new(),
-            prepared: HashMap::new(),
-            frame: 0,
-        }
+        )
     }
 
     fn upload(device: &wgpu::Device, queue: &wgpu::Queue, b: &Bricks) -> Resident {
