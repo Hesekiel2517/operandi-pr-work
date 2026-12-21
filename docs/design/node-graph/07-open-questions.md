@@ -1,6 +1,6 @@
 # Node graphs: open questions
 
-**Draft 24, 2026-12-19** (Mesh Stack graph and workspace settled with Sylvain: Q50..Q56; NG-455 waits on Jason; group A decided by Jason; group F settled; group E settled; group D settled; group C settled; Q46 settled; nodegraph ports; Q38 settled; Q36 reframed; Q39, Q40 settled; Q1d, Q1e, Q2, Q3, Q5 settled; Q13 settled; Q43 settled; double-click expands; Q15 settled; Q48 and Q49 settled; Q14 updated; Q46, Q47; groups; targets; channel mapping; orientation). Every open question from pages 02 to 06, in one
+**Draft 25, 2026-12-20** (Mesh Stack on the rig and workspace details from the mockup: Q57, Q58 and Q59 settled, group G; Mesh Stack graph and workspace settled with Sylvain: Q50..Q56; NG-455 waits on Jason; group A decided by Jason; group F settled; group E settled; group D settled; group C settled; Q46 settled; nodegraph ports; Q38 settled; Q36 reframed; Q39, Q40 settled; Q1d, Q1e, Q2, Q3, Q5 settled; Q13 settled; Q43 settled; double-click expands; Q15 settled; Q48 and Q49 settled; Q14 updated; Q46, Q47; groups; targets; channel mapping; orientation). Every open question from pages 02 to 06, in one
 place, grouped by who needs to answer. Each one has a **proposed answer**
 (what the pages assume for now) and the page it comes from. Numbers are
 kept from the pages so they stay easy to find.
@@ -60,6 +60,18 @@ All settled (Sylvain, 2026-12-13); see "Settled so far". **Feature request to fi
 ## F. Groups
 
 All settled (Sylvain, 2026-12-13); see "Settled so far". **Later step, proposed:** assemblies, protected and compilable graphs made from groups (page 02, NG-58b).
+
+## G. Mesh Stack on the rig, from the mockup (2026-12-20)
+
+The mockup's behaviour (`mockup/mesh-stack-mockup.html`) is written into
+pages 02 to 06 (NG-44, NG-115, NG-127e, NG-156, NG-157, NG-178b,
+NG-212f..h, NG-452, NG-465). Settled with Sylvain (2026-12-20): **Q57**,
+a changed default flow applies only to new graphs, since the user can
+always arrange by hand; **Q59**, Compact / Expanded arranges the whole
+graph again when the new sizes bring nodes closer than the safe zone
+(NG-157); **Q58**, an open group keeps its banks as the only way to add
+a port and shows no + IN / + OUT; only an unfolded stack frame shows its
+item's (NG-127e).
 
 ---
 

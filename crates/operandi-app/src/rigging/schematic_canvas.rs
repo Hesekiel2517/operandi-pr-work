@@ -47,9 +47,11 @@ const PORT_HIT: f32 = 10.;
 /// How close (screen points) the pointer must be to a wire to pick it
 /// (widened after Sylvain's QA, 2026-12-18).
 const WIRE_HIT: f32 = 10.;
-/// A wire leaves its port horizontally by half the distance between its
-/// ends, but at least this many page units (SC-33).
-pub(super) const WIRE_SPREAD: f32 = 40.;
+/// A wire's handles run along the flow, half the distance between its
+/// ends along the flow, but at least Arrange's safe zone (NG-130b,
+/// Sylvain 2026-12-21; SC-33): the default here, the user's Gap at the
+/// call sites (`wire_spread_of`).
+pub(super) const WIRE_SPREAD: f32 = operandi_core::rigging::graph_group_arrange::SAFE_ZONE;
 /// Wires are 1.5 points at zoom 1, kept between 0.6 and 2.5.
 const WIRE_WIDTH: WireWidth = WireWidth::Clamped {
     base: 1.5,
@@ -65,8 +67,9 @@ const PORT_MIN: f32 = 2.;
 const STUB_RING_EXTRA: f32 = 2.;
 /// Port labels and detail lines are left out below this zoom.
 const LABEL_MIN_ZOOM: f32 = 0.45;
-/// Space between a port and its label, in page units.
-const LABEL_PAD: f32 = 8.;
+/// Space between a port and its label, in page units (mockup `.node
+/// .row`: 12 px in from the edge the dot sits on).
+const LABEL_PAD: f32 = 12.;
 /// Text sizes in page units; the Schematic never hides or clamps them.
 const TITLE: TextSize = TextSize {
     size: 13.,
@@ -82,8 +85,8 @@ const LABEL: TextSize = TextSize {
 };
 /// A title's top-left corner, from the node's, in page units.
 const TITLE_INSET: [f32; 2] = [6., 4.];
-/// Node corner rounding, in page units.
-const CORNER: f32 = 4.;
+/// Node corner rounding, in page units (mockup `.node`: 7 px).
+const CORNER: f32 = 7.;
 /// A broken node's fill: the error colour at this strength.
 const BROKEN_FILL: f32 = 0.35;
 /// The detail line (a formula, a Math operation): monospace at this size,
@@ -93,6 +96,9 @@ const DETAIL_SIZE: f32 = 10.;
 const DETAIL_LEFT: f32 = 6.;
 const DETAIL_CHAR_W: f32 = 6.2;
 const DETAIL_MIN_CHARS: f32 = 4.;
+/// The port name pills' and "+" buttons' fill: black, the spec's own
+/// colour (NG-94, NG-115; Sylvain, 2026-12-20), in every theme.
+const PILL_FILL: Color32 = Color32::BLACK;
 /// A wheel or pinch zoom closer to 1 than this does nothing.
 const WHEEL_DEAD: f32 = 1e-4;
 
@@ -138,7 +144,10 @@ pub(crate) fn rig_style(ui: &Ui) -> CanvasStyle {
         ..CanvasStyle::default()
     };
     let p = &mut style.paint;
-    p.background = Some(ui.visuals().extreme_bg_color);
+    // The card look (Sylvain, 2026-12-21, mockup style): its page and
+    // dot grid, node cards and frames with title chips.
+    p.background = Some(super::schematic_look::CANVAS);
+    p.card = Some(super::schematic_look::card());
     p.wire_width = WIRE_WIDTH;
     p.accent = accent;
     // Nothing is refused while drawing: a drop on a port that can't take
@@ -167,9 +176,17 @@ pub(crate) fn rig_style(ui: &Ui) -> CanvasStyle {
     // hollow (NG-111), fan labels sit in pills (NG-94).
     p.wire_arrows = true;
     p.hollow_unwired = true;
-    p.pill_fill = ui.visuals().window_fill;
+    // NG-94, NG-115: port name pills and the "+" buttons sit on black,
+    // so they read over any node they cover; the text is the theme's
+    // light ink (its text on a dark theme, its window on a light one).
+    p.pill_fill = PILL_FILL;
     p.pill_border = ui.visuals().widgets.noninteractive.bg_stroke.color;
-    p.label_colour = Some(ui.visuals().text_color());
+    p.pill_text = if ui.visuals().dark_mode {
+        ui.visuals().text_color()
+    } else {
+        ui.visuals().window_fill
+    };
+    p.label_colour = Some(super::schematic_look::PORT_TEXT);
     style
 }
 
@@ -214,7 +231,7 @@ pub(super) struct RigModel {
     /// Nodes drawn somewhere other than their saved top-left (the node
     /// expanded on a compact page grows around its centre, NG-76a): the
     /// drawn corner minus the saved one, in page units.
-    offsets: BTreeMap<String, [f32; 2]>,
+    pub(super) offsets: BTreeMap<String, [f32; 2]>,
     /// Per wire, by index: the lines cutting it runs instead of unwiring
     /// its rig wire (a stretch beside a group port keeps the port with
     /// its other side, NG-127e).
@@ -303,7 +320,7 @@ pub(super) fn rig_model(ui: &Ui, look: &NodeLook, view: &PageView, lit: &Lit) ->
         // NG-131: a wire takes its source port type's colour.
         let colour = match node(&w.from) {
             Some(n) if !kit => {
-                crate::node_canvas::port_looks::wire_colour(&look.port_type(n, &w.from_port, true))
+                crate::node_canvas::port_icons::card_colour(&look.port_type(n, &w.from_port, true))
             }
             _ => text,
         };
@@ -359,10 +376,21 @@ fn rig_box(
     let visuals = ui.visuals();
     let fill = if n.broken {
         visuals.error_fg_color.gamma_multiply(BROKEN_FILL)
-    } else if n.piece {
-        visuals.widgets.inactive.bg_fill
     } else {
-        visuals.widgets.noninteractive.bg_fill
+        super::schematic_look::NODE_FILL
+    };
+    let opens = n.key.starts_with("item:")
+        && look
+            .scene
+            .item(n.id)
+            .and_then(|i| i.mesh_stack.as_ref())
+            .is_some_and(|s| !s.ops.is_empty());
+    // A mesh with a stack takes the linked mesh's blue, as on its stack
+    // level; every other node keeps its family's colour (NG-92).
+    let stripe = if opens {
+        super::schematic_look::LINK_STRIPE
+    } else {
+        look.family(n)
     };
     // Items take new channels through their "+" port, on either side.
     let add_port = [ADD.to_owned()];
@@ -424,27 +452,18 @@ fn rig_box(
         ports,
         hidden: false,
         title: n.label.clone(),
+        icon: None,
         header_h: metrics.head_h,
         look: BoxLook {
-            strip: Some(look.family(n)),
             fill,
-            header: None,
-            outline: visuals.widgets.noninteractive.bg_stroke.color,
-            text: visuals.text_color(),
-            locked: false,
-            pinned: false,
+            ..super::schematic_look::node_look(visuals.text_color(), Some(stripe))
         },
         // Its item selected (SC-70) or the node picked: accent outline
         // (UIC-01).
         selected: (!n.piece && lit.items.contains(&n.id)) || lit.nodes.contains(&n.key),
         movable: true,
         // Plan 4.1: an item with a Mesh Stack goes into its stack level.
-        opens: n.key.starts_with("item:")
-            && look
-                .scene
-                .item(n.id)
-                .and_then(|i| i.mesh_stack.as_ref())
-                .is_some_and(|s| !s.ops.is_empty()),
+        opens,
     }
 }
 
@@ -495,12 +514,20 @@ impl Operandi {
         };
         let look = NodeLook {
             scene: &self.editor.scene,
-            compact: self.ui_preferences.graph_compact,
+            compact: self.schematic_compact(),
             expanded: self.schematic.expanded.as_deref(),
             metrics: &metrics,
-            vertical: self.ui_preferences.rig_vertical,
+            vertical: self.schematic_vertical(),
         };
         let mut built = rig_model(ui, &look, view, &lit);
+        // NG-90a: item nodes show their items' icons.
+        super::node_icons::add_rig_icons(
+            ui,
+            &self.editor.scene,
+            &view.schematic,
+            self.schematic.view(page).1,
+            &mut built.model,
+        );
         self.schematic_box_marks(page, view, &mut built.model);
         self.schematic_note_boxes(ui, page, &mut built.model);
         super::schematic_ng_ports::add_instances(
@@ -510,7 +537,7 @@ impl Operandi {
             page,
             &self.schematic.selected_nodes,
             (
-                self.ui_preferences.rig_vertical,
+                self.schematic_vertical(),
                 self.ui_preferences.graph_port_links,
                 self.schematic.port_hover,
             ),
@@ -525,12 +552,14 @@ impl Operandi {
             page,
             (
                 &self.schematic.selected_nodes,
-                self.ui_preferences.rig_vertical,
+                self.schematic_vertical(),
                 inside,
             ),
             &mut built,
         );
         self.schematic_bank_hide(&mut built);
+        // NG-465: the page's unfolded Mesh Stacks, in frames.
+        self.stack_frames_add(ui, page, &mut built);
         // Elbows on the wires as finally drawn (NG-135c).
         self.schematic_elbow_fill(page, &mut built);
         self.schematic_group_feedback(ui, &built);
@@ -541,7 +570,9 @@ impl Operandi {
             .map(|only| self.schematic_fit_bounds(view, &metrics, only));
         let mut style = rig_style(ui);
         style.orientation = self.schematic_orientation();
-        let accepts = |_: &PortRef, _: &PortRef| true;
+        style.wire_spread = self.wire_spread_of();
+        let frames = &self.schematic.frames;
+        let accepts = |a: &PortRef, b: &PortRef| super::stack_frame_events::accepts(frames, a, b);
         let input = CanvasInput {
             model: &built.model,
             style: &style,
@@ -568,11 +599,12 @@ impl Operandi {
             &view.schematic,
             self.schematic.port_hover,
         );
-        let vertical = self.ui_preferences.rig_vertical;
+        let vertical = self.schematic_vertical();
         let drop = self.schematic.group_drop.map(|(enter, leave)| {
             let key = |g: Option<u64>| g.map(graph_groups_key);
             (key(enter), key(leave))
         });
+        let steps = self.schematic.steps.clone();
         let mut extras = |ui: &mut Ui, f: BoxFrame| {
             if let Some((enter, leave)) = &drop {
                 if enter.as_deref() == Some(f.canvas_box.id.0.as_str()) {
@@ -582,6 +614,7 @@ impl Operandi {
                 }
             }
             super::schematic_groups::paint_mark(&f);
+            super::stack_frames::paint_mark(&f, &steps);
             paint_detail(&f, &details, &metrics, weak);
             if let Some(ring) = rings.get(f.canvas_box.id.0.as_str()) {
                 super::schematic_ng_ports::paint_ring(&f, *ring, vertical);
@@ -591,22 +624,39 @@ impl Operandi {
         let shown = show_with_box_extras(ui, state, &mut canvas_view, &input, fit, &mut extras);
         self.schematic
             .set_view(page, canvas_view.pan, canvas_view.zoom);
-        self.schematic_after_view(ui, &shown, &built.model, page, lines);
+        self.schematic_after_canvas(ui, &shown, &built, (page, view), &metrics, bars_view, lines);
+    }
+
+    /// Everything the canvas reported this frame, acted on in order: the
+    /// view, drops, wires, events, popups, hover and the side panels.
+    #[allow(clippy::too_many_arguments)]
+    fn schematic_after_canvas(
+        &mut self,
+        ui: &mut Ui,
+        shown: &CanvasOutput,
+        built: &RigModel,
+        (page, view): (PageId, &PageView),
+        metrics: &Metrics,
+        bars_view: Option<crate::node_canvas::view::Transform>,
+        lines: &mut Vec<String>,
+    ) {
+        self.schematic_after_view(ui, shown, &built.model, page, lines);
         // The port bars were placed with the view as it stood; when the
         // canvas ended on another one (a fit, a zoom), draw again now
         // rather than at the next pointer move (NG-126).
         if self.schematic.inside.is_some() && bars_view != Some(shown.transform) {
             ui.ctx().request_repaint();
         }
-        self.schematic_dropped_channels(ui, &shown, &built, page, view, lines);
-        self.schematic_dropped_items(ui, &shown, page, view, lines);
-        self.schematic_add_pressed(&shown, &view.schematic);
+        self.schematic_dropped_channels(ui, shown, built, page, view, lines);
+        self.schematic_dropped_items(ui, shown, page, view, lines);
+        self.schematic_add_pressed(shown, &view.schematic);
         self.schematic.wire_target =
             self.schematic.menu_wire.as_ref().and_then(|w| {
                 super::schematic_menu_wire::wire_target(w, shown.hover.port.as_ref())
             });
-        self.schematic_events(&shown, &built, page, view, &metrics, lines);
-        self.schematic_hover(&shown, view, &built.model);
+        self.schematic_events(shown, built, page, view, metrics, lines);
+        self.stack_frames_popups(ui, shown.transform, shown.response.hovered());
+        self.schematic_hover(shown, view, &built.model);
         self.schematic.port_hover = shown
             .hover
             .node
@@ -619,7 +669,7 @@ impl Operandi {
         if shown.response.hovered() {
             self.schematic_group_keys(ui, lines);
         }
-        self.schematic_note(ui, &shown);
+        self.schematic_note(ui, shown);
         self.schematic_note_editor(ui, shown.transform, lines);
         let mid = shown.transform.to_page(shown.response.rect.center());
         self.schematic.centre = [mid.x, mid.y];
@@ -681,7 +731,7 @@ impl Operandi {
         }
         // Room for the port bars along the edges (NG-126).
         if let Some(g) = inside {
-            let vertical = self.ui_preferences.rig_vertical;
+            let vertical = self.schematic_vertical();
             let r = operandi_core::rigging::graph_group_arrange::room(
                 scene,
                 &view.schematic,
@@ -792,6 +842,9 @@ impl Operandi {
         let mut moved_with = Vec::new();
         let at = (shown.transform, shown.response.hover_pos());
         for event in &shown.events {
+            if self.stack_frames_events(event, built, (page, at.0, at.1), lines) {
+                continue;
+            }
             if self.schematic_elbow_event(event, built, at, lines) {
                 continue;
             }
@@ -932,12 +985,9 @@ impl Operandi {
             && self.schematic_group_toggle(page, node, lines)
         {
             // NG-127a: a group opens or closes.
-        } else if let (Some(node), None, true, false) = (
-            &hits.node,
-            &hits.port,
-            self.ui_preferences.graph_compact,
-            mods.any(),
-        ) {
+        } else if let (Some(node), None, true, false) =
+            (&hits.node, &hits.port, self.schematic_compact(), mods.any())
+        {
             // NG-76a: a plain double-click on a compact page
             // expands or shrinks a node (Shift- and Cmd-clicks
             // in a row only select, NG-160).
@@ -1154,5 +1204,13 @@ impl Operandi {
         } else {
             lines.extend(super::schematic_select::folded("Move Nodes", step));
         }
+    }
+}
+
+impl Operandi {
+    /// The shortest wire handle: the user's Gap, Arrange's safe zone
+    /// (NG-130b), so far-apart nodes sideways get short bends, not loops.
+    pub(super) fn wire_spread_of(&self) -> f32 {
+        f32::from(self.ui_preferences.arrange_safe_zone)
     }
 }

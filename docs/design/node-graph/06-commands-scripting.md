@@ -1,6 +1,6 @@
 # Node graphs: commands and scripting
 
-**Draft 15, 2026-12-14** (graph.openLevel, Jason; group A decided by Jason: Q27, Q28, Q29, Q31; Q30 settled; nodegraph port commands; graph.zoom; graph.pin; every button is a command; graph.delete on reference nodes; reparent details; groups; targets; channel mapping; orientation and display). Part of the node graph specification. Pages 02 to
+**Draft 16, 2026-12-20** (graph.orientation: no default value, switching arranges, the domain default is a preference; graph.openLevel, Jason; group A decided by Jason: Q27, Q28, Q29, Q31; Q30 settled; nodegraph port commands; graph.zoom; graph.pin; every button is a command; graph.delete on reference nodes; reparent details; groups; targets; channel mapping; orientation and display). Part of the node graph specification. Pages 02 to
 05 say what a node graph is and what the user does with it. This page says
 which **commands** carry out every one of those rules, how they name
 levels, nodes, ports and wires, what the **query** returns, and how
@@ -169,7 +169,8 @@ input sets its own value (NG-56).
 |---|---|---|
 | `graph.openLevel` | `level`, optional `page`, `frame` (nodes) | NG-153, NG-230. Not `graph.open`: that name belongs to the animation Graph Editor (Jason, 2026-12-14, #1283). The app's command is `operandi.graph.openLevel` (One Schematic step 5A, #1323). |
 | `graph.fit` | `selected` (true/false) | NG-152 |
-| `graph.orientation` | `value` (horizontal, vertical, toggle, default), `scope` (level, or a domain name) | NG-44, NG-156: with `scope:level` (the default) sets or clears this nodegraph's override, saved in the scene, one undo step; with a domain name sets that domain's default in the user's preferences |
+| `graph.orientation` | `value` (horizontal, vertical, toggle), `scope` (level, or a domain name) | NG-44, NG-156: with `scope:level` (the default) sets this nodegraph's orientation and arranges the whole graph along it, saved in the scene, one undo step; with a domain name sets that domain's default flow for new graphs in the user's preferences (Preferences › Node Graph), not an undo step. `value:default` is gone (Sylvain, 2026-12-20) |
+| `graph.unfold` | `workspace`, `nodes`, `on` (true, false, toggle) | NG-465, NG-212h: unfolds or folds Mesh Stacks on a rig page, arranging around the frame and putting back what it moved. Layout of the page, saved, one undo step. The app's command is `operandi.graph.unfold` (plan 4.9). |
 | `graph.portSides` | `value` (free, fixed, toggle) | NG-77: free sides on compact nodes, or always the orientation's sides. User preference. |
 | `graph.dotColours` | `value` (type, direction, toggle) | NG-110: dots coloured by type or by direction. User preference. |
 | `graph.tool` | `value` (box, lasso, cut) | NG-162, NG-184a: what a left-drag on empty space does. Box and lasso select; `cut` draws the cut line, so a trackpad user can bind it to a key. Back to the selection tool after one cut. |
@@ -201,7 +202,8 @@ mockup, with the command each runs.
 
 | Button or action | Command |
 |---|---|
-| Orientation: Horizontal / Vertical | `graph.orientation value:horizontal` / `vertical` |
+| Flow: → / ↓ | `graph.orientation value:horizontal` / `vertical` (also arranges the graph, NG-156) |
+| Preferences › Node Graph › Default flow | `graph.orientation scope:rig value:…` (or `mesh`, `material`, `tool`) |
 | Nodes: Compact / Expanded (page) | `graph.display display:compact` / `expanded` |
 | Double-click a node (expand / shrink) | `graph.display node:… display:toggle` |
 | Sides: Free / Fixed | `graph.portSides value:free` / `fixed` |
@@ -212,7 +214,6 @@ mockup, with the command each runs.
 | Port links button | `graph.portLinks on:toggle` |
 | Show values button | `graph.showValues on:toggle` |
 | Safe zone menu (next to Arrange) | `graph.arrangeSafeZone value:…` |
-| Orientation: Use domain default | `graph.orientation value:default` |
 | Drag the minimap's title strip / corner | `graph.minimap at:…` / `size:…` |
 | Click or drag in the minimap | `graph.centerView center:…` |
 | Mouse wheel, Alt+Shift+drag | `graph.zoom value:… at:…` |
@@ -228,6 +229,10 @@ mockup, with the command each runs.
 | Group port ✕ (panel, or next to an unused port's label, NG-128a) | `graph.groupPortRemove` |
 | Drop a wire on a group's + slot | `graph.groupPortAdd` + `graph.connect`, one step |
 | Mapping row: channel, In / Out, + Add port, ✕ | `graph.map` |
+| Node's + IN / + OUT, a channel picked | `graph.map … as:input` / `as:output` |
+| Drag from a channel menu row's dot to a port | `graph.map` plus `graph.connect`, one step (NG-178b) |
+| Drag from a port (or an unfolded frame's port) to a port on the rig | `graph.connect` (NG-180, NG-465) |
+| ▸ / ▾ on a mesh node or its frame | `graph.unfold nodes:… on:true` / `on:false` (NG-465, NG-212h) |
 | Math operation | `graph.setting name:operation` |
 | Disconnect (wire selected) | `graph.disconnect` |
 | Scene items: Add node | `graph.add target:…` |

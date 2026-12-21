@@ -75,6 +75,8 @@ pub(crate) struct Instance<P> {
     pub views: ViewMemory,
     /// When it was last used (a counter, larger is later).
     pub used: u64,
+    /// Its tabs (NG-450, plan 4.7).
+    pub tabs: super::schematic_tabs::Tabs,
     /// Its editor state while another panel is checked out.
     parked: Option<Box<P>>,
 }
@@ -87,6 +89,7 @@ impl<P> Instance<P> {
             follow,
             views: ViewMemory::default(),
             used: 0,
+            tabs: Default::default(),
             parked: None,
         }
     }
@@ -111,6 +114,16 @@ pub(crate) struct Instances<P> {
     pub drawing: bool,
     /// Windows opened mid-draw, and the panel whose level each copies.
     pub copy_from: BTreeMap<InstanceId, InstanceId>,
+    /// The last pick in the Items list: a counter, and the item picked
+    /// then. Each panel's unpinned stack tab answers it once (NG-451).
+    pub list_pick: (u64, Option<u64>),
+}
+
+impl<P> Instances<P> {
+    /// An item was picked in the Items list (`None`: nothing is picked).
+    pub(crate) fn list_picked(&mut self, item: Option<u64>) {
+        self.list_pick = (self.list_pick.0 + 1, item);
+    }
 }
 
 impl<P> Default for Instances<P> {
@@ -127,6 +140,7 @@ impl<P> Default for Instances<P> {
             reveal: Vec::new(),
             drawing: false,
             copy_from: BTreeMap::new(),
+            list_pick: (0, None),
         }
     }
 }

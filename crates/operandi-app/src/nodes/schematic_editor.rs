@@ -97,6 +97,15 @@ impl Operandi {
         if self.schematics.current_mut().domain == Domain::Material && self.schematic_follows() {
             self.node_view_follow_selection();
         }
+        // NG-452, NG-450, NG-451: the toolbar, the tabs, then the
+        // breadcrumb of the tab shown.
+        self.schematic_tabs_frame();
+        self.schematic_toolbar(ui);
+        self.schematic_tab_strip(ui);
+        if self.schematics.current_mut().tabs.list.is_empty() {
+            self.schematic_tabs_empty_hint(ui);
+            return;
+        }
         let path = self.schematic_path();
         self.schematic_bar(ui, &path);
         match self.schematics.current_mut().domain {
@@ -133,6 +142,13 @@ impl Operandi {
             .map_or(Domain::Rig, |i| i.domain);
         if domain == Domain::Rig {
             crumbs.extend(self.schematic_group_crumbs());
+            // NG-465: the stack being edited in a frame on the page.
+            if let Some((item, label)) = self.stack_frame_crumb() {
+                crumbs.push(Crumb {
+                    address: LevelAddress::of(STACK, item),
+                    label,
+                });
+            }
             return LevelPath(crumbs);
         }
         if domain == Domain::Stack {
@@ -213,32 +229,11 @@ impl Operandi {
             if read_only {
                 ui.weak("Read only");
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                self.schematic_bar_buttons(ui);
-            });
         });
         if let Some(address) = go
             && let Err(e) = self.schematic_open_level(&address, None)
         {
             self.status = e;
-        }
-    }
-
-    fn schematic_bar_buttons(&mut self, ui: &mut Ui) {
-        if ui
-            .small_button("New Window")
-            .on_hover_text("Open this level in another Schematic window, which keeps it\noperandi.graph.newWindow")
-            .clicked()
-        {
-            self.schematic_new_window();
-        }
-        let mut follow = self.schematic_follows();
-        if ui
-            .checkbox(&mut follow, "Follow selection")
-            .on_hover_text("On: this panel follows the Shader Tree selection, and Node View and Show as Nodes may show their material here. Off: it keeps its level\noperandi.graph.followSelection")
-            .changed()
-        {
-            self.schematics.current_mut().follow = follow;
         }
     }
 

@@ -23,7 +23,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // main's 97 (stack rows), 99 (generators) and 100.
 const CURRENT_VERSION: u32 = DENOISE_ROWS_VERSION;
 
-/// Version 166 (160 to 165 are taken by open branches; renumber at merge):
+/// Version 166 (161 to 165 are taken by open branches; renumber at merge):
 /// a camera's Motion Blur rows or a mesh's own motion blur rows
 /// (motion_blur.rs, CP-21..CP-28). Older builds refuse the unknown fields;
 /// a scene with neither keeps its older number.
@@ -54,6 +54,27 @@ fn has_motion_blur_rows(scene: &Scene) -> bool {
                 .as_ref()
                 .is_some_and(|c| !c.motion_blur.is_default())
     })
+}
+
+/// Version 160 (158 on its branch; renumbered at merge after the Step
+/// Cap took 158 and Liquid Push 159): Mesh Stacks unfolded on a Schematic page
+/// (`Placement::unfolded`, schematic_unfold.rs, NG-465), and each page's
+/// own flow and node display (`Workspace::flow`, `Workspace::display`,
+/// schematic_flow.rs, NG-44, NG-157; same branch, same number). Older
+/// builds refuse the unknown fields; a scene without any keeps its older
+/// number.
+const UNFOLDED_STACKS_VERSION: u32 = 160;
+
+fn has_unfolded_stacks(scene: &Scene) -> bool {
+    let rig = &scene.animation.rig;
+    rig.workspaces
+        .iter()
+        .flat_map(|w| &w.nodes)
+        .any(|n| n.unfolded)
+        || rig
+            .workspaces
+            .iter()
+            .any(|w| w.flow.is_some() || w.display.is_some())
 }
 
 /// Version 157: a Mesh Stack's node graph layout and its unplugged steps
@@ -1834,10 +1855,11 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 64] = [
+    let checks: [(VersionCheck, u32); 65] = [
         (has_denoise_rows, DENOISE_ROWS_VERSION),
         (has_cycles_placement_rows, CYCLES_PLACEMENT_VERSION),
         (has_motion_blur_rows, MOTION_BLUR_VERSION),
+        (has_unfolded_stacks, UNFOLDED_STACKS_VERSION),
         (has_liquid_push, LIQUID_PUSH_VERSION),
         (has_step_cap, STEP_CAP_VERSION),
         (has_stack_graph, STACK_GRAPH_VERSION),
