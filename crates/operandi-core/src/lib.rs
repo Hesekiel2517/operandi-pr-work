@@ -309,6 +309,7 @@ pub use rigging::{
     ik_joint, ik_switch, muscle, muscle_commands, muscle_rig, pose_tool, rig, rig_commands,
     rig_eval, rig_expression, rig_list, rig_schematic, rig_user_set, schematic_layout,
     schematic_pages, skeleton, skin, skin_bind, skin_commands, skin_influence, skin_weights,
+    title_metrics,
 };
 pub mod command_registry;
 pub use absolute_scaling::*;

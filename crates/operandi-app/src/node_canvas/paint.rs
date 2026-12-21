@@ -10,7 +10,9 @@ use super::style::{
 };
 use eframe::egui::epaint::{CornerRadius, CubicBezierShape};
 use eframe::egui::text::{LayoutJob, TextWrapping};
-use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
+use eframe::egui::{
+    Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2,
+};
 
 /// Space between a box's edge and its title, in page units.
 const TEXT_PAD: f32 = 6.;
@@ -774,22 +776,41 @@ fn paint_overlay(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, overla
     }
 }
 
-/// The go-in mark (NG-81): a small open square with an arrow pointing
-/// into it, "this box holds a level".
+/// The go-in mark (NG-81), "open this in its own tab" (Sylvain's icon,
+/// 2026-12-21; drawn by the canvas like the port icons, issue #1804): a
+/// square with a thick outline and an arrow from its middle out to its
+/// top-right corner, with a solid head. Points are shares of the side.
 pub(crate) fn paint_go_in(painter: &Painter, mark: Rect, colour: Color32) {
-    let stroke = Stroke::new(GO_IN_STROKE, colour);
-    painter.rect_stroke(mark, 1., stroke, StrokeKind::Inside);
-    let inner = mark.shrink(mark.width() * 0.25);
-    painter.line_segment([inner.left_top(), inner.right_bottom()], stroke);
-    painter.line_segment(
-        [inner.right_bottom(), pos2(inner.center().x, inner.bottom())],
-        stroke,
+    let side = mark.width();
+    let stroke = Stroke::new((side * GO_IN_WEIGHT).max(GO_IN_STROKE), colour);
+    // Not snapped to pixels on its own, so the square and its arrow move
+    // together while the page zooms.
+    painter.add(
+        eframe::egui::epaint::RectShape::stroke(
+            mark,
+            side * GO_IN_ROUND,
+            stroke,
+            StrokeKind::Inside,
+        )
+        .with_round_to_pixels(false),
     );
-    painter.line_segment(
-        [inner.right_bottom(), pos2(inner.right(), inner.center().y)],
-        stroke,
-    );
+    let at = |[x, y]: [f32; 2]| mark.min + vec2(x, y) * side;
+    painter.line_segment([at(GO_IN_TAIL), at(GO_IN_NECK)], stroke);
+    painter.add(Shape::convex_polygon(
+        GO_IN_HEAD.into_iter().map(at).collect(),
+        colour,
+        Stroke::NONE,
+    ));
 }
+
+/// The go-in icon's outline weight and corner, as shares of its side, and
+/// its arrow: the tail, where the shaft meets the head, and the head's
+/// three corners (Sylvain's drawing).
+const GO_IN_WEIGHT: f32 = 0.1;
+const GO_IN_ROUND: f32 = 0.06;
+const GO_IN_TAIL: [f32; 2] = [0.32, 0.68];
+const GO_IN_NECK: [f32; 2] = [0.6, 0.4];
+const GO_IN_HEAD: [[f32; 2]; 3] = [[0.45, 0.25], [0.75, 0.25], [0.75, 0.55]];
 
 /// The cut line's width in screen points (NG-135: drawn like a wire in
 /// the refusal colour, so it reads as "these go").
