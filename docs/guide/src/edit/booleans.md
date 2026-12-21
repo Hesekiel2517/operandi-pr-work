@@ -30,6 +30,8 @@
 | **Drive Mesh** | Which meshes drive the boolean: the **Background** meshes, or one item (**Surface Item**). | Background |
 | **Include Children** | Also uses the driver's child items. | Off |
 
+**Subtract** and **Intersect** can cut separate closed islands in the active mesh even when those islands overlap or touch. Each island stays independent through the cut.
+
 ## Related
 
 - [Edit tab](index.md)
