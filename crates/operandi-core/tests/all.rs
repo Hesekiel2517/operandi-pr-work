@@ -520,6 +520,8 @@ mod instance_select;
 mod instance_source;
 #[path = "instance_time.rs"]
 mod instance_time;
+#[path = "instance_to_mesh.rs"]
+mod instance_to_mesh;
 #[path = "item_gimbal_rings.rs"]
 mod item_gimbal_rings;
 #[path = "item_groups.rs"]

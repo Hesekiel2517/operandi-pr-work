@@ -35,6 +35,8 @@ pub(crate) enum Entry {
     SelectInstances,
     /// Our own: the selected instances take the last-picked mesh as source.
     ChangeSourceOfInstance,
+    /// IM-01: the selected instances become independent meshes.
+    ConvertToMesh,
     /// Not in Operandi yet: shown disabled.
     Missing(&'static str),
     Separator,
@@ -52,6 +54,7 @@ impl Entry {
             SelectSourceOfInstance => Some("Select Source of Instance"),
             SelectInstances => Some("Select Instances"),
             ChangeSourceOfInstance => Some("Change Source of Instance"),
+            ConvertToMesh => Some("Convert to Mesh"),
             Separator => None,
         }
     }
@@ -162,6 +165,7 @@ pub(crate) fn entries(mode: Mode) -> (&'static str, &'static [Entry]) {
                 SelectSourceOfInstance,
                 SelectInstances,
                 ChangeSourceOfInstance,
+                ConvertToMesh,
                 Missing("Select Input Items"),
                 Missing("Select Output Items"),
             ],
@@ -242,6 +246,10 @@ impl Operandi {
             ChangeSourceOfInstance => {
                 return operandi_core::instance_source::plan_selection(&self.editor.scene).err();
             }
+            ConvertToMesh => unless(
+                operandi_core::instance_to_mesh::can_convert(&self.editor.scene),
+                operandi_core::instance_to_mesh::NEEDS_INSTANCE,
+            ),
             Missing(_) => Some("Not available in Operandi yet"),
             Separator => Some(""),
         };
@@ -266,6 +274,7 @@ impl Operandi {
             SelectSourceOfInstance => self.run_command_line("select.itemSourceSelected"),
             SelectInstances => self.run_command_line("select.itemInstances"),
             ChangeSourceOfInstance => self.run_command_line("item.instanceSource"),
+            ConvertToMesh => self.run_command_line("item.instanceToMesh"),
             Missing(_) | Separator => {}
         }
     }
@@ -774,6 +783,25 @@ mod tests {
             !a.entry_enabled(ChangeSourceOfInstance),
             "nothing left to change"
         );
+    }
+
+    /// IM-01, IM-14: Convert to Mesh is greyed unless an instance is
+    /// selected, and makes it an independent mesh.
+    #[test]
+    fn convert_to_mesh_entry() {
+        let mut a = box_app();
+        a.run(Command::Mode(Mode::Item));
+        let source = a.editor.scene.items[0].id;
+        a.run(Command::NewMesh);
+        let copy = a.editor.scene.selection.item.unwrap();
+        a.editor.scene.item_mut(copy).unwrap().instance_of = Some(source);
+        a.run(Command::SelectItem(Some(source)));
+        assert!(!a.entry_enabled(ConvertToMesh));
+        a.run(Command::SelectItem(Some(copy)));
+        assert!(a.entry_enabled(ConvertToMesh));
+        a.run_entry(ConvertToMesh);
+        assert_eq!(a.editor.scene.item(copy).unwrap().instance_of, None);
+        assert!(!a.entry_enabled(ConvertToMesh));
     }
 
     /// GL-04: Item Operations > Parent to Group Locator is greyed with no
