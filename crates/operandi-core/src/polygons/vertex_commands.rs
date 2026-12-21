@@ -1812,6 +1812,7 @@ pub fn vertex_bevel_round(
             "Vertex Bevel Round Level must be a whole number from 0 to {VERTEX_BEVEL_MAX_ROUND_LEVEL}"
         ));
     }
+    curve_points::check_bevel_points(mesh, &sel)?;
     if inset == 0. {
         return Ok((mesh.clone(), sel));
     }

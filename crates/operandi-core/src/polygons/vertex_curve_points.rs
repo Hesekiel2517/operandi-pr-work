@@ -42,9 +42,9 @@ pub(crate) fn surface_faces_at(mesh: &Mesh, v: u32) -> Vec<u32> {
 /// CM-08 on `mesh`: each point of `points` (`(point, distance)`) that is an
 /// inner point of a curve, and that no polygon of `surface` uses, is
 /// replaced in that curve by two points, `distance` along each of its two
-/// segments. A distance longer than the segment stops at its far end, as
-/// Vertex Bevel's polygon cuts do (VX-B05). Returns the mesh, with every
-/// replaced point removed, the new points (selected afterwards) and the old
+/// segments ([`check_bevel_points`] refuses the cases that weren't
+/// measured, and a distance longer than the segment). Returns the mesh, with every
+/// replaced point removed, the new points and the old
 /// number of every point kept.
 pub(crate) fn bevel_curve_points(
     mesh: &Mesh,
@@ -66,9 +66,9 @@ pub(crate) fn bevel_curve_points(
     let mut faces = Vec::with_capacity(mesh.faces.len());
     for f in 0..mesh.faces.len() {
         let mut out = OutFace::copy(mesh, f, mesh.faces[f].vertices.clone());
-        if mesh.is_polyline(f) {
+        if mesh.is_polyline(f) && !closed(mesh, f) {
             for &(v, d) in &wanted {
-                while let Some(at) = cut_at(mesh, &out, f, v) {
+                while let Some(at) = cut_at(&out, v) {
                     split_corner(&mut out, at, d, &mut vertices, &mut copies, &mut made)?;
                     replaced.insert(v);
                 }
@@ -93,17 +93,45 @@ pub(crate) fn bevel_curve_points(
     ))
 }
 
-/// The corner of curve `out` (source curve `f`) at point `v` that Vertex
-/// Bevel cuts, if any: one with a curve segment on each side (any corner of
-/// a closed curve, an inner one of an open curve). Cuts come in pairs, so
-/// the first and last corners stay the ends.
-fn cut_at(mesh: &Mesh, out: &OutFace, f: usize, v: u32) -> Option<usize> {
-    let closed = matches!(
+/// Whether curve `f` is closed.
+fn closed(mesh: &Mesh, f: usize) -> bool {
+    matches!(
         mesh.attributes.representations.get(f),
         Some(crate::PolygonRepresentation::Polyline { closed: true, .. })
-    );
+    )
+}
+
+/// The corner of open curve `out` at point `v` that Vertex Bevel cuts, if
+/// any: an inner one. Cuts come in pairs, so the first and last corners
+/// stay the ends.
+fn cut_at(out: &OutFace, v: u32) -> Option<usize> {
     let n = out.vertices.len();
-    (0..n).find(|&at| out.vertices[at] == v && n >= 3 && (closed || (at > 0 && at + 1 < n)))
+    (1..n.saturating_sub(1)).find(|&at| out.vertices[at] == v)
+}
+
+/// Refuses the Vertex Bevel cases on curve points that weren't measured
+/// (#1868; see CMB-Q2 in docs/SPECIFICATION_QUESTIONS.md): a point of a
+/// closed curve, and an inner curve point that polygons also use.
+pub(crate) fn check_bevel_points(mesh: &Mesh, selected: &[u32]) -> Result<()> {
+    for &v in selected {
+        for &f in mesh.point_faces().of(v) {
+            let f = f as usize;
+            if !mesh.is_polyline(f) {
+                continue;
+            }
+            if closed(mesh, f) {
+                return Err(
+                    "Vertex Bevel can't cut points of a closed curve yet; nothing changed".into(),
+                );
+            }
+            let vs = &mesh.faces[f].vertices;
+            let inner = vs[1..vs.len() - 1].contains(&v);
+            if inner && on_surface(mesh, v) {
+                return Err("Vertex Bevel can't cut a curve point that polygons also use yet; nothing changed".into());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Replaces corner `at` of curve `out` by a cut toward its previous and its
@@ -126,8 +154,14 @@ fn split_corner(
         if length <= 1e-12 {
             return Err("Vertex Bevel needs curve segments longer than zero".into());
         }
+        // Not measured (CMB-Q2): refused rather than guessed.
+        if distance > length {
+            return Err(
+                "Vertex Bevel Inset is longer than a curve segment; nothing changed".into(),
+            );
+        }
         let id = u32::try_from(vertices.len()).map_err(|_| "Mesh point budget exceeded")?;
-        vertices.push(p + along / length * distance.min(length));
+        vertices.push(p + along / length * distance);
         copies.push((id, v));
         made.push(id);
         cuts[slot] = id;

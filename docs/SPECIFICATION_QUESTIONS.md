@@ -12568,14 +12568,14 @@ Readings taken where the measured spec leaves room; each needs an answer from th
 
 ## Tools with a curve in the mesh (GitHub #1868, CM-06..CM-12, 2026-12-21)
 
+Unmeasured cases are refused or left open, not guessed; sent to research.
+
 - **CMB-Q1 (open, CM-Q3):** Spike's tip for a curve when everything is
-  spiked. Measured only with the curve alone selected (the plain average,
-  no lift); Operandi uses that in every case.
-- **CMB-Q2 (provisional):** Vertex Bevel on curve points, cases not
-  measured: an Inset longer than a curve segment stops at the segment's
-  far end (as VX-B05 for polygons); every point of a closed curve counts
-  as an inner point; a point that is an inner curve point AND a polygon
-  corner is cut on the polygons only, the curve keeps it (as CM-09); the
-  two new curve points are selected afterwards, like the corner cuts.
-- **CMB-Q3 (provisional):** Vertex Extrude keeps ignored curve points
-  selected (CM-10 doesn't say), like points a falloff leaves at 0.
+  spiked (measured (2.842, 0.5, 0), not the average). Built: the average,
+  as measured with the curve alone; needs the rule before merge.
+- **CMB-Q2 (refused until measured):** Vertex Bevel on a point of a
+  closed curve; on an inner curve point that polygons also use; with an
+  Inset longer than the curve segment. Each refuses with a message.
+- **CMB-Q3 (open):** what is selected after Vertex Bevel cuts curve
+  points (built: the new points, like the corner cuts) and after Vertex
+  Extrude ignores selected curve points (built: they stay selected).

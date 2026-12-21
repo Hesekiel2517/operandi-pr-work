@@ -254,3 +254,27 @@ fn tear_on_the_top_face_leaves_the_curve_with_the_sides_cm12() {
     assert!(out.faces[top as usize].vertices.contains(&torn[0]));
     assert_eq!(out.faces[curve as usize].vertices[0], corner);
 }
+
+#[test]
+fn vertex_bevel_refuses_unmeasured_curve_cases_cmb_q2() {
+    // An Inset longer than the curve segment.
+    let (mesh, _) = fixture(false);
+    let inner = point_at(&mesh, CURVE[1]);
+    assert!(vertex_bevel_geometry(&mesh, &[inner], 0.35).is_err());
+    // A point of a closed curve.
+    let (mut closed, curve) = fixture(false);
+    closed.attributes.representations[curve as usize] = PolygonRepresentation::Polyline {
+        closed: true,
+        curve: CurveKind::Curve {
+            start_control: false,
+            end_control: false,
+        },
+    };
+    assert!(vertex_bevel_geometry(&closed, &[inner], 0.1).is_err());
+    // An inner curve point that polygons also use.
+    let (mut shared, curve) = fixture(true);
+    let corner = point_at(&shared, SHARED_CORNER);
+    let vs = &mut shared.faces[curve as usize].vertices;
+    vs.swap(0, 1);
+    assert!(vertex_bevel_geometry(&shared, &[corner], 0.1).is_err());
+}
