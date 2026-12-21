@@ -18,11 +18,11 @@ The window's title names the build you are running, as the version and a
 short code in brackets, then the scene's file. Quote that code when you
 report a problem.
 
-1. **Zone buttons**: at the right end of the **Mode bar**, one button each
+1. **Zone buttons**: at the end of the **Mode bar**'s top row, one button each
    for the left, lower and right zones around the views. They are always
    there, so a hidden zone comes back with one click. See
    [Windows pie](windows-pie.md).
-2. **Tool sets**: the set buttons at the left end of the **Mode bar**,
+2. **Tool sets**: the set buttons on the **Mode bar**'s second row,
    right above the **Toolbox**, one small picture each: a cube for
    **Model**, an unfolded cube for **UV**, a brush for **Brush**, a bone
    for **Setup**, a stopwatch for **Animation**, a wrench for
@@ -145,9 +145,10 @@ report a problem.
     same way scripts do.
 19. **Message line**: short messages from Operandi, such as what just
     happened.
-20. **Mode bar**: the bar along the top of the window that holds the tool
-    sets (part 2), parts 21 to 23 and the zone buttons (part 1). The
-    selection modes start at the 3D view's left edge. Drag its grip to
+20. **Mode bar**: the two rows along the top of the window. The top row
+    holds parts 21 to 23 and the zone buttons (part 1), centred in the
+    window; the row under it holds the tool sets (part 2), over the
+    **Toolbox**, with room to spare for more buttons. Drag its grip to
     dock it at the bottom of the window instead; the tool sets and zone
     buttons go with it. You can also right-click an empty stretch of the
     bar and choose **Dock at Top** or **Dock at Bottom**; a right-click on
