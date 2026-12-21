@@ -12566,16 +12566,13 @@ Readings taken where the measured spec leaves room; each needs an answer from th
   24 squares each way around where the view's middle meets the plane, and
   nothing when a square would be under 4 points on screen.
 
-## Tools with a curve in the mesh (GitHub #1868, CM-06..CM-12, 2026-12-21)
+## Tools with a curve in the mesh (GitHub #1868, CM-06..CM-21, 2026-12-21)
 
-Unmeasured cases are refused or left open, not guessed; sent to research.
-
-- **CMB-Q1 (open, CM-Q3):** Spike's tip for a curve when everything is
-  spiked (measured (2.842, 0.5, 0), not the average). Built: the average,
-  as measured with the curve alone; needs the rule before merge.
-- **CMB-Q2 (refused until measured):** Vertex Bevel on a point of a
-  closed curve; on an inner curve point that polygons also use; with an
-  Inset longer than the curve segment. Each refuses with a message.
-- **CMB-Q3 (open):** what is selected after Vertex Bevel cuts curve
-  points (built: the new points, like the corner cuts) and after Vertex
-  Extrude ignores selected curve points (built: they stay selected).
+- **CMB-Q1 (Jason's call, CM-16):** Spike's tip for a curve borrows the
+  normal of the face spiked just before it (a leftover). Built flat (no
+  offset), research's recommendation, until Jason answers.
+- **CMB-Q2 (refused until measured, CM-Q8):** Vertex Bevel on a point of
+  a closed curve.
+- **CMB-Q3 (Jason's call, CM-09/CM-21):** the cap where Vertex Bevel cuts
+  a point a curve shares is a curve in the reference. Built as a face from
+  the polygons' cut points (recommended) until Jason answers.

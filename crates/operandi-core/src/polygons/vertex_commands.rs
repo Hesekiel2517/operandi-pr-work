@@ -1803,6 +1803,20 @@ pub fn vertex_bevel_round(
     round_level: u32,
     weights: Option<&[f64]>,
 ) -> Result<(Mesh, Vec<u32>)> {
+    vertex_bevel_selecting(mesh, selected, inset, round_level, weights, true)
+}
+
+/// [`vertex_bevel_round`]; `picked` says the points were picked, not every
+/// point standing in for an empty selection. Only picked points a curve
+/// keeps stay selected (CM-18).
+pub fn vertex_bevel_selecting(
+    mesh: &Mesh,
+    selected: &[u32],
+    inset: f64,
+    round_level: u32,
+    weights: Option<&[f64]>,
+    picked: bool,
+) -> Result<(Mesh, Vec<u32>)> {
     let sel = ordered(mesh, selected, "Vertex Bevel")?;
     if !inset.is_finite() || inset < 0. {
         return Err("Vertex Bevel Inset must be a finite distance of 0 or more".into());
@@ -1825,8 +1839,8 @@ pub fn vertex_bevel_round(
         1,
         |fan, vertices, faces| bevel_cap(mesh, fan, round_level as usize, vertices, faces),
     )?;
-    // CM-08 (#1868): then the selected inner points of curves that no
-    // polygon uses. A point shared with polygons stays on the curve (CM-09).
+    // CM-08/21 (#1868): then the selected inner points of curves, shared
+    // with polygons or not. A curve's end stays on the curve (CM-09).
     let curve_points: Vec<(u32, f64)> = sel
         .iter()
         .filter_map(|&v| {
@@ -1834,15 +1848,19 @@ pub fn vertex_bevel_round(
             Some((now as u32, distance(v)))
         })
         .collect();
-    let curve_only = |now: u32| !curve_points::on_surface(mesh, survivors[now as usize] as u32);
-    let (out, made, kept) = curve_points::bevel_curve_points(&cut, &curve_points, &curve_only)?;
+    let (out, made, kept) = curve_points::bevel_curve_points(&cut, &curve_points)?;
     // Removing a replaced curve point renumbers the points after it.
-    let mut cuts: Vec<u32> = cuts
-        .into_iter()
-        .filter_map(|id| kept.binary_search(&(id as usize)).ok().map(|i| i as u32))
-        .collect();
-    cuts.extend(made);
-    Ok((out, cuts))
+    let renumber = |id: u32| kept.binary_search(&(id as usize)).ok().map(|i| i as u32);
+    let mut selected: Vec<u32> = cuts.into_iter().filter_map(renumber).collect();
+    selected.extend(made);
+    // CM-18: a selected point a curve keeps (an end) stays selected.
+    selected.extend(
+        curve_points
+            .iter()
+            .filter_map(|&(now, _)| renumber(now))
+            .filter(|&v| picked && curve_points::on_curve(&out, v)),
+    );
+    Ok((out, selected))
 }
 
 /// MV-T03 Vertex Extrude: each selected interior point moves `extrude` along

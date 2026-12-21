@@ -50,6 +50,7 @@ impl Editor {
         p: &Parameters,
     ) -> Result<()> {
         let mut points = scene.selection.vertices.clone();
+        let picked = !points.is_empty();
         let item = scene.active().ok_or("Select a mesh")?;
         // Vertex Extrude with nothing selected processes every point
         // (extrude-2026-11-05, VE08); so does Vertex Bevel (GitHub #93).
@@ -61,12 +62,13 @@ impl Editor {
         // scale assumed for the basic profile).
         let scale = crate::scene::uniform_scale(world);
         let (mesh, selected) = match live.tool {
-            Tool::VertexBevel => crate::vertex_commands::vertex_bevel_round(
+            Tool::VertexBevel => crate::vertex_commands::vertex_bevel_selecting(
                 &item.mesh,
                 &points,
                 p.inset / scale,
                 p.vertex_round_level,
                 self.falloff_weights(scene, item.id)?.as_deref(),
+                picked,
             )?,
             Tool::VertexExtrude => crate::vertex_commands::vertex_extrude_weighted(
                 &item.mesh,

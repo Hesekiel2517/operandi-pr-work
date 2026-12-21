@@ -127,9 +127,11 @@ fn vertex_bevel_cuts_an_inner_curve_point_cm08() {
 fn vertex_bevel_leaves_a_curve_end_alone_cm08() {
     let (mesh, _) = fixture(false);
     let end = point_at(&mesh, CURVE[3]);
-    let (out, _) = vertex_bevel_geometry(&mesh, &[end], 0.1).unwrap();
+    let (out, selected) = vertex_bevel_geometry(&mesh, &[end], 0.1).unwrap();
     assert_eq!(curves(&out), curves(&mesh));
     assert_eq!(out.vertices, mesh.vertices);
+    // CM-18: the end point stays selected.
+    assert_eq!(selected, vec![end]);
 }
 
 #[test]
@@ -140,6 +142,17 @@ fn vertex_bevel_with_everything_cuts_every_inner_curve_point_cm08() {
     let c = &curves(&out)[0];
     assert_eq!(c.len(), 6);
     assert!(close(c[0], CURVE[0]) && close(c[5], CURVE[3]));
+    // CM-18: with nothing selected, only new points are selected after,
+    // not the curve's ends.
+    let (out, selected) =
+        vertex_commands::vertex_bevel_selecting(&mesh, &all, 0.1, 0, None, false).unwrap();
+    assert!(
+        selected
+            .iter()
+            .all(|&v| !close(out.vertices[v as usize], CURVE[0])
+                && !close(out.vertices[v as usize], CURVE[3]))
+    );
+    assert_eq!(selected.len(), 8 * 3 + 2 * 2);
 }
 
 #[test]
@@ -149,9 +162,15 @@ fn vertex_bevel_on_a_shared_point_keeps_it_on_the_curve_cm09() {
     let (out, selected) = vertex_bevel_geometry(&mesh, &[corner], 0.1).unwrap();
     // The curve keeps the original point, still in place.
     assert_eq!(curves(&out), curves(&mesh));
-    // The corner is cut: three points 0.1 along the cube's edges, and a cap.
-    assert_eq!(selected.len(), 3);
-    for &v in &selected {
+    // The corner is cut: three points 0.1 along the cube's edges, and a
+    // cap. The new points and the corner, still on the curve, are selected
+    // (CM-18).
+    assert_eq!(selected.len(), 4);
+    assert!(selected.contains(&point_at(&out, SHARED_CORNER)));
+    for &v in selected
+        .iter()
+        .filter(|&&v| !close(out.vertices[v as usize], SHARED_CORNER))
+    {
         assert!((out.vertices[v as usize].distance(SHARED_CORNER) - 0.1).abs() < EPS);
     }
     assert_eq!(out.surface_faces().len(), 7);
@@ -256,13 +275,51 @@ fn tear_on_the_top_face_leaves_the_curve_with_the_sides_cm12() {
 }
 
 #[test]
-fn vertex_bevel_refuses_unmeasured_curve_cases_cmb_q2() {
-    // An Inset longer than the curve segment.
+fn vertex_bevel_longer_than_a_curve_segment_stops_on_the_neighbour_cm20() {
     let (mesh, _) = fixture(false);
     let inner = point_at(&mesh, CURVE[1]);
-    assert!(vertex_bevel_geometry(&mesh, &[inner], 0.35).is_err());
-    // A point of a closed curve.
+    let (out, selected) = vertex_bevel_geometry(&mesh, &[inner], 0.4).unwrap();
+    let c = &curves(&out)[0];
+    // Spec gives three decimals.
+    assert!(
+        c[1].distance(DVec3::new(2.094, 0.157, 0.)) < 1e-3,
+        "{}",
+        c[1]
+    );
+    assert!(close(c[2], CURVE[2]));
+    // A separate point on top of the neighbour, not merged.
+    let f = &out.faces[out.faces.len() - 1].vertices;
+    assert_ne!(f[2], f[3]);
+    assert_eq!(selected.len(), 2);
+}
+
+#[test]
+fn vertex_bevel_on_a_shared_inner_curve_point_cuts_both_cm21() {
+    // Curve (1.5, 1, 1.5) -> cube corner (0.5, 1, 0.5) -> (1.5, 1.5, 0).
+    let (mut mesh, curve) = fixture(true);
+    let corner = point_at(&mesh, SHARED_CORNER);
+    let a = mesh.faces[curve as usize].vertices[1];
+    let b = mesh.faces[curve as usize].vertices[2];
+    mesh.vertices[a as usize] = DVec3::new(1.5, 1., 1.5);
+    mesh.vertices[b as usize] = DVec3::new(1.5, 1.5, 0.);
+    mesh.faces[curve as usize].vertices = vec![a, corner, b];
+    let (out, selected) = vertex_bevel_geometry(&mesh, &[corner], 0.1).unwrap();
+    // The corner point is gone; five new points are selected.
+    assert!(!out.vertices.iter().any(|&p| close(p, SHARED_CORNER)));
+    assert_eq!(selected.len(), 5);
+    // The curve gets two new points 0.1 along its segments.
+    let c = &curves(&out)[0];
+    assert_eq!(c.len(), 4);
+    assert!((c[1].distance(SHARED_CORNER) - 0.1).abs() < EPS);
+    assert!((c[2].distance(SHARED_CORNER) - 0.1).abs() < EPS);
+    // The cube's corner is capped by a face (pending Jason's CM-09 call).
+    assert_eq!(out.surface_faces().len(), 7);
+}
+
+#[test]
+fn vertex_bevel_refuses_a_closed_curve_point_cm_q8() {
     let (mut closed, curve) = fixture(false);
+    let inner = point_at(&closed, CURVE[1]);
     closed.attributes.representations[curve as usize] = PolygonRepresentation::Polyline {
         closed: true,
         curve: CurveKind::Curve {
@@ -271,10 +328,20 @@ fn vertex_bevel_refuses_unmeasured_curve_cases_cmb_q2() {
         },
     };
     assert!(vertex_bevel_geometry(&closed, &[inner], 0.1).is_err());
-    // An inner curve point that polygons also use.
-    let (mut shared, curve) = fixture(true);
-    let corner = point_at(&shared, SHARED_CORNER);
-    let vs = &mut shared.faces[curve as usize].vertices;
-    vs.swap(0, 1);
-    assert!(vertex_bevel_geometry(&shared, &[corner], 0.1).is_err());
+}
+
+#[test]
+fn vertex_extrude_selection_with_a_cube_corner_and_a_curve_point_cm19() {
+    let (mesh, _) = fixture(false);
+    let corner = point_at(&mesh, SHARED_CORNER);
+    let inner = point_at(&mesh, CURVE[1]);
+    let (out, selected) = vertex_extrude_geometry(&mesh, &[corner, inner], 0.2, 0.1).unwrap();
+    // The corner's tip and the unchanged curve point.
+    assert_eq!(selected.len(), 2);
+    assert!(
+        selected
+            .iter()
+            .any(|&v| close(out.vertices[v as usize], CURVE[1]))
+    );
+    assert_eq!(curves(&out), curves(&mesh));
 }
