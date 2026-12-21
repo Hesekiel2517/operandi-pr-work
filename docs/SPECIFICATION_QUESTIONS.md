@@ -12605,3 +12605,15 @@ Not built; each waits for research (no guessed behaviour):
 - **CMB-Q3 (answered, Jason 2026-12-21, CM-09/CM-21):** the cap where
   Vertex Bevel cuts a point a curve shares is a curve in the reference;
   Operandi makes it a normal face from the polygons' cut points.
+
+## Node graph ports from the panels (NG-178c; Sylvain, 2026-12-21, branch ng-panel-ports)
+
+- **NGP-Q1 (open, provisional):** Add Node Port In / Out on a channel's
+  menu maps the channel on the item's **rig** node, the only level that
+  maps channels so far. Once an item has mappable nodes on several levels
+  (a mesh step, plan 4.11; a material node), the issue says the entry maps
+  it on the graph shown in the last used Schematic panel, "else asks
+  which". Built: rig only; to settle when a second level maps channels.
+- **NGP-Q2 (open, provisional):** a Properties row showing the same channel
+  on several selected items maps the **first** item's only (one undo step,
+  one port). Mapping it on every selected item's node is the other reading.
