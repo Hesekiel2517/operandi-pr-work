@@ -324,6 +324,10 @@ impl Operandi {
                 show_locked: self.show_locked,
                 orbit_items: &orbit_items,
                 display_scene,
+                light_preview: crate::light_preview::active(
+                    &self.light_preview,
+                    self.locator_draft,
+                ),
                 r,
                 ctx,
                 view_started,
