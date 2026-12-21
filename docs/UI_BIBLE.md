@@ -1227,10 +1227,11 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   says. Docked at the bottom the bar keeps its single row.
   Update (the maintainer, 2026-12-21): back to one row; the two-row bar
   spent a strip of the views on the set buttons. The set buttons keep the
-  row's left end; the selection switches through the zone buttons are
-  centred in the window but never closer than a fixed gap to the set
-  buttons (right of centre in a narrower window), then overflow as
-  UIC-323 says.
+  row's left end; the timeline button and the zone buttons keep the
+  window's right edge and never go into the » menu. The selection
+  switches through Render/Preview are centred in the window between them,
+  coming no further left than the toolbox column's edge (nor onto the
+  set buttons), then overflow as UIC-323 says.
 - **UIC-198** Every way of switching runs one command, `layout.restore`.
   Switching back shows a layout exactly as it was left. [ref]
 - **UIC-199** Changes are remembered automatically. Save Layout, Save

@@ -760,14 +760,19 @@ fn tool_sets_sit_over_the_toolbox_and_the_modes_start_at_the_view() {
         );
         assert!(z.left() > modes.right());
     }
-    // At this width the row doesn't fit: the modes start a gap after the
-    // tool sets, never on them; the zone toggles keep the right edge and
-    // the rest goes into "»" (UIC-323).
+    // At this width the row doesn't fit: the modes start right at the
+    // toolbox column's edge (Jason, 2026-12-21), clear of the last set;
+    // the zone toggles keep the right edge and the rest goes into "»"
+    // (UIC-323).
     assert!(!a.layouts.mode_bar_hidden.is_empty());
-    let gap = modes.left() - segment.right();
     assert!(
-        (8. ..40.).contains(&gap),
-        "gap {gap}: {modes:?} {segment:?}"
+        (modes.left() - column.right()).abs() <= 2.,
+        "modes {modes:?} start at the column's edge {column:?}"
+    );
+    let last_set = sets.last().unwrap().1;
+    assert!(
+        modes.left() - last_set.right() >= 8.,
+        "{modes:?} {last_set:?}"
     );
     assert!(bar.right() - zones[2].right() < 2., "{zones:?} {bar:?}");
     // A click on a set still swaps the toolbox.
@@ -822,10 +827,13 @@ fn the_mode_row_is_centred_in_a_wide_window() {
     assert!(a.layouts.mode_bar_hidden.is_empty());
     let bar = a.layouts.mode_bar_rect.expect("the mode bar drew");
     let modes = a.layouts.mode_bar_rects["part:Selection Modes"];
-    let last = a.window_pie.toggles[&crate::window_layout::zone_toggles::ORDER[2]];
+    // The centred group ends with Render and Preview; the timeline clock
+    // and the zone toggles keep the window's right edge (2026-12-21).
+    let last = a.layouts.mode_bar_rects["part:Render and Preview"];
+    let zone = a.window_pie.toggles[&crate::window_layout::zone_toggles::ORDER[2]];
+    assert!(bar.right() - zone.right() < 2., "{zone:?} {bar:?}");
     let before = modes.left() - bar.left();
-    // The bar's own rect ends with its content; the panel has the same
-    // margin on both sides of the window.
+    // The panel has the same margin on both sides of the window.
     let after = (2200. - bar.left()) - last.right();
     assert!(
         before > 100.,

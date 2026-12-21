@@ -146,10 +146,10 @@ report a problem.
 19. **Message line**: short messages from Operandi, such as what just
     happened.
 20. **Mode bar**: the bar along the top of the window. The tool sets
-    (part 2) sit at its left end, over the **Toolbox**; parts 21 to 23 and
-    the zone buttons (part 1) are centred in the window, but always keep a
-    small gap from the tool sets, so in a narrower window they sit a little
-    right of centre. Drag its grip to
+    (part 2) sit at its left end, over the **Toolbox**, and the timeline
+    button and zone buttons (part 1) at its right end. Parts 21 to 23 are
+    centred in the window between them; in a narrower window they come no
+    further left than the **Toolbox**'s edge. Drag its grip to
     dock it at the bottom of the window instead; the tool sets and zone
     buttons go with it. You can also right-click an empty stretch of the
     bar and choose **Dock at Top** or **Dock at Bottom**; a right-click on
