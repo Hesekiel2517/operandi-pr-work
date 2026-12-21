@@ -45,6 +45,7 @@ mod mpm_material;
 mod mpm_pb;
 mod mpm_world;
 pub mod opsim;
+mod opsim_read;
 #[cfg(feature = "gpu")]
 mod particle_gpu;
 mod particle_world;
@@ -70,8 +71,10 @@ mod smoke_pressure;
 mod smoke_window;
 mod smoke_world;
 pub mod solver;
+mod spill;
 mod usd_samples;
 
+pub use cache::{CacheMemory, DEFAULT_CACHE_BUDGET};
 pub use cloth::{ClothDesc, ClothFrame, ClothId, ClothSolver, DEFAULT_VBD_PASSES};
 pub use constraint::{ConstraintDesc, ConstraintId, ConstraintKind, Motor, touching_pairs};
 pub use error::{PhysicsError, Result};
@@ -111,6 +114,8 @@ mod avbd_tests;
 #[cfg(test)]
 mod bond_tests;
 #[cfg(test)]
+mod cache_tests;
+#[cfg(test)]
 mod cloth_contact_tests;
 #[cfg(test)]
 mod cloth_tests;
@@ -146,6 +151,8 @@ mod mpm_rest_tests;
 mod mpm_tests;
 #[cfg(test)]
 mod open_domain_tests;
+#[cfg(test)]
+mod opsim_stream_tests;
 #[cfg(test)]
 mod opsim_tests;
 #[cfg(test)]

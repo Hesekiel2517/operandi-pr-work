@@ -639,6 +639,11 @@ pub struct Scene {
     /// current time (physics_smoke.rs). Never saved and never compared.
     #[serde(skip)]
     pub smoke_files: crate::physics_smoke::SmokeFiles,
+    /// What the four above were last built from (physics_shown.rs), so
+    /// they are built again only when that changed. Never saved and
+    /// never compared.
+    #[serde(skip)]
+    pub physics_shown: crate::physics::physics_shown::PhysicsShown,
     /// Saved MaterialX graphs in force where the layers now render
     /// differently (materialx/saved.rs, stage 4). Not saved as such: a
     /// save writes the graphs themselves.
@@ -691,6 +696,7 @@ impl Default for Scene {
             particle_points: Default::default(),
             cloth_points: Default::default(),
             smoke_files: Default::default(),
+            physics_shown: Default::default(),
             material_pins: Default::default(),
             lxo_kept: Default::default(),
         }

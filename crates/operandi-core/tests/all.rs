@@ -948,6 +948,10 @@ mod performance_invariants;
 mod physics_activation;
 #[path = "physics_bond_strength.rs"]
 mod physics_bond_strength;
+#[path = "physics_build.rs"]
+mod physics_build;
+#[path = "physics_cache_budget.rs"]
+mod physics_cache_budget;
 #[path = "physics_channels.rs"]
 mod physics_channels;
 #[path = "physics_cloth.rs"]
@@ -962,18 +966,26 @@ mod physics_continua_ground;
 mod physics_continua_values;
 #[path = "physics_core.rs"]
 mod physics_core;
+#[path = "physics_events.rs"]
+mod physics_events;
 #[path = "physics_forces.rs"]
 mod physics_forces;
 #[path = "physics_gpu.rs"]
 mod physics_gpu;
 #[path = "physics_grinder.rs"]
 mod physics_grinder;
+#[path = "physics_job.rs"]
+mod physics_job;
+#[path = "physics_pace.rs"]
+mod physics_pace;
 #[path = "physics_particles.rs"]
 mod physics_particles;
 #[path = "physics_replicas.rs"]
 mod physics_replicas;
 #[path = "physics_rope.rs"]
 mod physics_rope;
+#[path = "physics_save.rs"]
+mod physics_save;
 #[path = "physics_shatter.rs"]
 mod physics_shatter;
 #[path = "physics_shatter_crumbs.rs"]
@@ -984,6 +996,8 @@ mod physics_shatter_hit;
 mod physics_shatter_levels;
 #[path = "physics_shatter_look.rs"]
 mod physics_shatter_look;
+#[path = "physics_shown.rs"]
+mod physics_shown;
 #[path = "physics_smoke.rs"]
 mod physics_smoke;
 #[path = "physics_solver_uses.rs"]

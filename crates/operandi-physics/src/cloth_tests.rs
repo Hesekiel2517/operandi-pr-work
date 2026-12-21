@@ -372,7 +372,7 @@ fn a_damaged_cloth_cache_is_refused_on_resume() {
     let mut damaged = Simulation::new(setup).unwrap();
     damaged.cache = half.cache.clone();
     for f in damaged.cache.frames.values_mut() {
-        for c in &mut f.solved.state.cloths {
+        for c in &mut f.solved_mut().state.cloths {
             c.positions.truncate(3);
             c.velocities.truncate(3);
         }

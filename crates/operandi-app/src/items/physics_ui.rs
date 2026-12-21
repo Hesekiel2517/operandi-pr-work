@@ -21,7 +21,7 @@ use operandi_core::physics_items::{
     BodyEdit, BodyRole, ColliderChoice, DynamicsSolver, MassMode, PhysicsBody, SolverCompute,
     SolverEdit, SolverMethod, solver_range,
 };
-use operandi_core::physics_runtime::{FrameStatus, JobProgress};
+use operandi_core::physics_runtime::{self, FrameStatus, JobPace, JobProgress};
 
 /// The Properties tab of a mesh or locator for its physics body.
 pub(crate) const PHYSICS_TAB: &str = "Physics";
@@ -30,6 +30,16 @@ pub(crate) const SOLVER_TAB: &str = "Dynamics Solver";
 
 /// How often a running Simulate repaints the app, at least.
 const JOB_REPAINT: std::time::Duration = std::time::Duration::from_millis(100);
+/// Once building the solvers' setups has taken this long, a change's
+/// setups are built on a thread of their own: a scene with a big
+/// collision mesh would hold the window that long on every change.
+/// Quicker scenes keep showing a change in the same redraw.
+const SLOW_BUILD: std::time::Duration = std::time::Duration::from_millis(4);
+/// How soon the app looks again while that thread builds.
+const BUILD_REPAINT: std::time::Duration = std::time::Duration::from_millis(30);
+/// A cache file written in less than this says nothing in the status
+/// line: every save of a small scene would.
+const SAVE_TOLD: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Why a body row is greyed.
 const MASS_MODE_ONLY: &str = "Only used when Mass Mode says so";
@@ -243,7 +253,8 @@ pub(crate) fn physics_answers(r: &mut crate::command_handlers::Commands) {
 #[derive(Clone)]
 struct RunningJob {
     cancel: Arc<AtomicBool>,
-    progress: Arc<Mutex<JobProgress>>,
+    /// How far it is, and how fast it goes.
+    progress: Arc<Mutex<(JobProgress, JobPace)>>,
     finished: Arc<Mutex<Option<std::result::Result<(), String>>>>,
 }
 
@@ -259,11 +270,44 @@ fn running_job(ctx: &Context) -> Option<RunningJob> {
 /// the undo history and the current time.
 type Shown = (u64, u64, usize, usize, i64);
 
+/// How much memory the simulation caches may take for their frames'
+/// points, cloth and voxels, all solvers together: a quarter of the
+/// computer's memory, 1 GB at least and 32 GB at most (read once; 2 GB
+/// when the size isn't known). Frames past it are kept in a file in the
+/// system's temporary folder and read back when they are shown.
+fn cache_budget() -> u64 {
+    const GB: u64 = 1 << 30;
+    static BUDGET: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *BUDGET.get_or_init(|| {
+        let total = sysinfo::System::new().ok().map_or(0, |mut s| {
+            s.refresh_memory_specifics(sysinfo::MemoryRefreshKind::nothing().with_ram());
+            s.total_memory()
+        });
+        match total {
+            0 => 2 * GB,
+            total => (total / 4).clamp(GB, 32 * GB),
+        }
+    })
+}
+
 impl Operandi {
+    /// Lets the editor build slow setups, and read an opened scene's
+    /// cache file, on a thread of their own (`SLOW_BUILD`). Every redraw
+    /// and before a scene's cache is loaded: a new editor starts without.
+    /// The app's own tests read a change's result in the same redraw, so
+    /// they build in place.
+    pub(crate) fn physics_build_on_a_thread(&self) {
+        let slow = (!cfg!(test)).then_some(SLOW_BUILD);
+        self.editor.physics.build_in_background(slow);
+    }
+
     /// Each frame: refreshes the simulated poses when a cache, the
     /// document or the time changed (a worker's frames, undo, redo), and
     /// reports a finished Simulate.
     pub(crate) fn physics_tick(&mut self, ctx: &Context) {
+        self.editor.physics.default_cache_budget(cache_budget());
+        self.physics_build_on_a_thread();
+        self.physics_saves_tick(ctx);
         if let Some(job) = running_job(ctx) {
             let done = job.finished.lock().ok().and_then(|mut f| f.take());
             match done {
@@ -293,7 +337,8 @@ impl Operandi {
             scene.time.current.0,
         );
         let id = Id::new("physics-shown");
-        if ctx.data(|d| d.get_temp::<Shown>(id)) != Some(shown) {
+        let mut last = ctx.data(|d| d.get_temp::<Shown>(id));
+        if last != Some(shown) {
             self.editor.physics_show_current(false);
             let after = (
                 self.editor.physics_revision(),
@@ -303,15 +348,50 @@ impl Operandi {
                 shown.4,
             );
             ctx.data_mut(|d| d.insert_temp(id, after));
+            last = Some(after);
+        }
+        // Setups built on their own thread come in without a redraw of
+        // their own: look again soon while it builds, or when it got
+        // through since what is shown was read.
+        let behind = last.is_some_and(|s| s.0 != self.editor.physics_revision());
+        if self.editor.physics.building() || behind {
+            ctx.request_repaint_after(BUILD_REPAINT);
         }
     }
 
-    /// After a save to `path`: the cache beside it (`<scene>.opsim`).
+    /// After a save to `path`: the cache beside it (`<scene>.opsim`). It
+    /// is written on a thread of its own (core physics_save.rs), so the
+    /// window doesn't stand still while a big cache is packed;
+    /// `physics_saves_tick` tells how it went. The app's own tests find
+    /// the file written in their next line, so they write it here.
     pub(crate) fn physics_after_save(&mut self, path: &std::path::Path) {
+        self.editor.physics.save_in_background(!cfg!(test));
         match self.editor.physics_save_cache(path) {
             Ok(Some(warning)) => self.status = warning,
             Ok(None) => {}
             Err(e) => self.status = format!("Scene saved; the simulation cache was not: {e}"),
+        }
+    }
+
+    /// Each frame: tells of the cache files written in the background.
+    /// One that took a while says when it is through, a failed or very
+    /// large one always does; while one is written the window looks
+    /// again soon, for the Dynamics Solver's Cache File row.
+    fn physics_saves_tick(&mut self, ctx: &Context) {
+        for ended in physics_runtime::take_cache_saves_ended() {
+            match ended.result {
+                Ok(Some(warning)) => self.status = warning,
+                Ok(None) if ended.seconds >= SAVE_TOLD.as_secs_f64() => {
+                    self.status = "Simulation cache saved".into();
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    self.status = format!("Scene saved; the simulation cache was not: {e}");
+                }
+            }
+        }
+        if physics_runtime::cache_save_progress().is_some() {
+            ctx.request_repaint_after(JOB_REPAINT);
         }
     }
 
@@ -484,14 +564,36 @@ impl Operandi {
             },
         );
         crate::option_row::value(ui, "Cache", &summary);
-        if let Some(job) = running_job(ui.ctx()) {
-            let p = job.progress.lock().map(|p| *p).unwrap_or_default();
-            crate::option_row::value(
-                ui,
-                "Simulating",
-                &format!("{} of {} frames", p.done, p.total),
+        if let Some(size) = self.editor.physics.cache_size_text() {
+            crate::option_row::value(ui, "Cache Size", &size).on_hover_text(
+                "Past a quarter of the computer's memory, the frames looked at longest ago \
+                 move to a file in the system's temporary folder",
             );
-            if crate::option_row::button(ui, "Cancel").clicked() {
+        }
+        if let Some(save) = physics_runtime::cache_save_progress() {
+            let percent = save.done * 100 / save.total.max(1);
+            let file = save.path.file_name().unwrap_or_default().to_string_lossy();
+            let text = format!("Saving {file}, {percent} %");
+            crate::option_row::value(ui, "Cache File", &text).on_hover_text(
+                "The simulation cache is being written beside the scene. You can keep \
+                 working; quitting waits until it is written",
+            );
+        }
+        if let Some(job) = running_job(ui.ctx()) {
+            let (p, pace) = job.progress.lock().map(|p| *p).unwrap_or_default();
+            let stopping = job.cancel.load(Ordering::Relaxed);
+            let text = match stopping {
+                true => "Stopping after this frame…".to_string(),
+                false => pace.text(p),
+            };
+            crate::option_row::value(ui, "Simulating", &text);
+            let why = stopping.then_some("Already stopping: the frame being simulated is finished");
+            let cancel = ui.gated_ui(why, |ui| {
+                crate::option_row::button(ui, "Cancel").on_hover_text(
+                    "Stops after the frame being simulated; the frames done are kept",
+                )
+            });
+            if cancel.inner.clicked() {
                 job.cancel.store(true, Ordering::Relaxed);
             }
             return;
@@ -521,9 +623,16 @@ impl Operandi {
     /// solver slows playback down but never freezes the window. Plays on
     /// when the worker can't start (it then has nothing to wait for).
     pub(crate) fn physics_hold_playback(&mut self, ctx: &Context, frame: i64) -> bool {
-        if self.editor.scene.dynamics_solvers().next().is_none()
-            || self.editor.physics_ready_at(frame)
-        {
+        if self.editor.scene.dynamics_solvers().next().is_none() {
+            return false;
+        }
+        if self.editor.physics.building() {
+            // A change's setups are on their way: starting a Simulate now
+            // would wait for them on this thread.
+            ctx.request_repaint_after(BUILD_REPAINT);
+            return true;
+        }
+        if self.editor.physics_ready_at(frame) {
             return false;
         }
         if running_job(ctx).is_none() {
@@ -541,12 +650,11 @@ impl Operandi {
                 return;
             }
         };
+        let start = job.progress();
+        let pace = JobPace::starting(start.done, std::time::Instant::now());
         let running = RunningJob {
             cancel: Arc::new(AtomicBool::new(false)),
-            progress: Arc::new(Mutex::new(JobProgress {
-                done: 0,
-                total: job.total(),
-            })),
+            progress: Arc::new(Mutex::new((start, pace))),
             finished: Arc::new(Mutex::new(None)),
         };
         let worker = running.clone();
@@ -556,7 +664,8 @@ impl Operandi {
             .spawn(move || {
                 let result = job.run(&worker.cancel, |p| {
                     if let Ok(mut shared) = worker.progress.lock() {
-                        *shared = p;
+                        shared.0 = p;
+                        shared.1.record(p, std::time::Instant::now());
                     }
                     repaint.request_repaint();
                 });
