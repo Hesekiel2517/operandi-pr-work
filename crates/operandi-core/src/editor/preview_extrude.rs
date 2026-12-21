@@ -195,7 +195,7 @@ fn extrude_selected_faces(scene: &Scene, live: &Live) -> Result<Vec<u32>> {
     // supplies correspondence after the edit.
     // PE-O-03: with nothing selected every polygon is extruded.
     let faces: Vec<u32> = if scene.selection.faces.is_empty() {
-        (0..item.mesh.faces.len() as u32).collect()
+        item.mesh.surface_faces()
     } else {
         scene.selection.faces.to_vec()
     };
