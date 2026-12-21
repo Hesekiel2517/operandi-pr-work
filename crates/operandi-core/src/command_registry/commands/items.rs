@@ -248,6 +248,20 @@ pub(super) const COMMANDS: &[Entry] = &[
         )
         .undo()
         .example("select.itemSourceSelected"),
+    // Change Source of Instance: Operandi's own, no counterpart (agreed
+    // with the maintainer, 2026-12-21).
+    script("item.instanceSource", Items, "Change Source of Instance: points the selected instances at a new source mesh, the last-picked item (or item:); each keeps its transform, name and parent; one undo step.")
+        .on_editor(
+            "Make the selected instances (or items:) instances of another mesh. The new source is item: or the last-picked item; an instance given as the source stands for its own source, so there are no chains. Selected items that aren't instances are left alone. Refused when the source isn't a mesh or nothing would change.",
+            &[
+            jopt("item", "item reference", "The new source mesh (default the last-picked item)."),
+            jopt("items", "string", "Instance ids, comma-separated (default the other selected items)."),
+        ],
+            crate::instance_source::run,
+        )
+        .undo()
+        .operandi()
+        .example("item.instanceSource item:7"),
     // N11 (Jason, 2026-11-16): Ctrl+G groups the selected items under a
     // new Group Locator (GL-04).
     action("Parent to Group Locator", Items, "Parents the selected items to a new Group Locator, in place.")
