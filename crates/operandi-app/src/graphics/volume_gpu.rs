@@ -88,6 +88,16 @@ const MOVING_SAMPLES: f64 = 4.0e7;
 /// Fewest view-ray steps a budget leaves.
 const FEWEST_STEPS: f64 = 24.0;
 
+/// The window is busy (playback, scrubbing, a running Simulate, the
+/// pointer held down, the view being turned): volumes draw with the
+/// moving budget, so each redraw is quick and the window answers at once.
+static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Set before each viewport frame (view_world.rs).
+pub(crate) fn set_busy(busy: bool) {
+    BUSY.store(busy, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// A volume's steps and shadow steps for this frame: its own, or fewer
 /// when they would take more than `samples`. `covered` is how many pixels
 /// its box covers, `deepest` how many steps a ray through it takes at
@@ -873,7 +883,8 @@ impl KindRenderer for Renderer {
 
     fn prepare(&mut self, frame: &Frame<'_>, _encoder: &mut wgpu::CommandEncoder) {
         self.frame += 1;
-        let moving = (self.prepared.get(&frame.view)).is_some_and(|p| p.camera != *frame.camera);
+        let moving = BUSY.load(std::sync::atomic::Ordering::Relaxed)
+            || (self.prepared.get(&frame.view)).is_some_and(|p| p.camera != *frame.camera);
         let samples = if moving {
             MOVING_SAMPLES
         } else {
