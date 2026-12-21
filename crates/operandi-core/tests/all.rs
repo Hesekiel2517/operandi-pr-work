@@ -1325,6 +1325,8 @@ mod tool_switch_drop;
 mod tool_uvs;
 #[path = "tools_arent_modal.rs"]
 mod tools_arent_modal;
+#[path = "tools_with_curves_1868.rs"]
+mod tools_with_curves_1868;
 #[path = "topology_cleanup.rs"]
 mod topology_cleanup;
 #[path = "topology_pen.rs"]

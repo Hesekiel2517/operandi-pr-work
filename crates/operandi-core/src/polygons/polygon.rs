@@ -60,7 +60,7 @@ impl Mesh {
         for_bevel: bool,
     ) -> Result<Vec<Region>> {
         self.validate()?;
-        self.require_surface_elements()?;
+        self.require_no_curves_in(selected)?;
         if selected.is_empty() {
             return Err("Select one or more polygons explicitly in Polygon mode".into());
         }
@@ -182,19 +182,19 @@ impl Mesh {
     }
 
     pub fn validate_polygon_selection(&self, selected: &[u32], grouped: bool) -> Result<()> {
-        self.require_surface_elements()?;
+        self.require_no_curves_in(selected)?;
         self.polygon_regions(selected, grouped).map(|_| ())
     }
     /// Polygon Bevel's check: as `validate_polygon_selection`, and a whole
     /// closed surface grouped as one region is fine (GitHub #85).
     pub fn validate_bevel_selection(&self, selected: &[u32], grouped: bool) -> Result<()> {
-        self.require_surface_elements()?;
+        self.require_no_curves_in(selected)?;
         self.polygon_regions_allowing_closed(selected, grouped)
             .map(|_| ())
     }
 
     pub fn edit_polygons(&self, selected: &[u32], edit: PolygonEdit) -> Result<Self> {
-        self.require_surface_elements()?;
+        self.require_no_curves_in(selected)?;
         if let PolygonEdit::Bevel {
             shift,
             inset,

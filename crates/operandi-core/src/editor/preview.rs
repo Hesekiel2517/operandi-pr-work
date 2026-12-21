@@ -256,7 +256,7 @@ impl Editor {
         let everything = scene.selection.faces.is_empty();
         let item = scene.active().ok_or("Select an item")?;
         let selected: Vec<u32> = if everything {
-            (0..item.mesh.faces.len() as u32).collect()
+            item.mesh.surface_faces()
         } else {
             scene.selection.faces.to_vec()
         };

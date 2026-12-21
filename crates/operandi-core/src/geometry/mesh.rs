@@ -341,6 +341,44 @@ impl Mesh {
         }
         Ok(())
     }
+    /// The polygons a polygon tool works on when nothing is selected:
+    /// every polygon but the curves (#1868, CM-02).
+    pub fn surface_faces(&self) -> Vec<u32> {
+        (0..self.faces.len())
+            .filter(|&f| !self.is_polyline(f))
+            .map(|f| f as u32)
+            .collect()
+    }
+    /// `faces` without the curves: Bevel, Thicken, Smooth Shift and Twist
+    /// Bevel skip a selected curve and leave it as it was (#1868, CM-02).
+    pub fn without_curves(&self, faces: &[u32]) -> Vec<u32> {
+        faces
+            .iter()
+            .copied()
+            .filter(|&f| !self.is_polyline(f as usize))
+            .collect()
+    }
+    /// The curves among `faces`, which a skipping tool keeps selected
+    /// (CM-02).
+    pub fn curves_in(&self, faces: &[u32]) -> Vec<u32> {
+        faces
+            .iter()
+            .copied()
+            .filter(|&f| self.is_polyline(f as usize))
+            .collect()
+    }
+    /// Polygon tools run with curves in the mesh (#1868, CM-01). Extrude,
+    /// Spike and Bridge act on a selected curve in the measured behaviour
+    /// (CM-05..07), which isn't built yet, so a curve in their selection is
+    /// still refused rather than skipped.
+    pub fn require_no_curves_in(&self, faces: &[u32]) -> Result<()> {
+        if faces.iter().any(|&f| self.is_polyline(f as usize)) {
+            return Err(
+                "This tool can't work on curves yet; select only polygons. Nothing changed".into(),
+            );
+        }
+        Ok(())
+    }
     /// One flag per point: true when at least one polygon uses it. Linear in
     /// the mesh size; tools use it instead of scanning every polygon per point.
     pub fn used_points(&self) -> Vec<bool> {
