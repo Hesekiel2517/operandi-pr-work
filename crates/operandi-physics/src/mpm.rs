@@ -29,6 +29,7 @@ use crate::error::{PhysicsError, Result};
 use crate::rest::RestLayers;
 use crate::setup::Vec3;
 use crate::smoke::GROW_REACH;
+use crate::values::Values;
 
 /// A material body's identity: core derives it from the item, in the same
 /// number space as bodies, particle systems and cloth (a force's body list
@@ -185,6 +186,10 @@ pub struct MpmDesc {
     /// How each substep is solved.
     #[serde(default, skip_serializing_if = "MpmSolver::is_default")]
     pub solver: MpmSolver,
+    /// Simulation values every point starts with (values.rs); the rest
+    /// start at their defaults.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<(String, f32)>,
 }
 
 /// How a material body's substeps are solved.
@@ -260,6 +265,7 @@ impl MpmDesc {
             },
             rest: None,
             solver: MpmSolver::Mls,
+            values: Vec::new(),
         }
     }
 
@@ -331,6 +337,10 @@ pub struct MpmFrame {
     /// order: [`crate::rest_weight`] turns it into the layer's weight.
     #[serde(default)]
     pub rest_distortion: Vec<f32>,
+    /// Each point's simulation values (values.rs). Format 3 of the cache
+    /// file's material point chunk.
+    #[serde(default)]
+    pub values: Values,
 }
 
 impl MpmFrame {
@@ -344,6 +354,7 @@ impl MpmFrame {
             && self.plastic.len() == n
             && self.rest.len() == self.rest_distortion.len()
             && (n == 0 || self.rest.len().is_multiple_of(n))
+            && self.values.is_consistent(n)
     }
 
     /// Rest layers per point (0 without rest positions).
@@ -377,6 +388,7 @@ fn finite(values: &[f32]) -> bool {
 pub(crate) fn validate_mpm(m: &MpmDesc) -> Result<()> {
     let id = m.id.0;
     validate_material(m)?;
+    crate::values::validate_given(&m.values, &format!("material body {id}"))?;
     if let Some(rest) = &m.rest {
         rest.validate(&format!("material body {id}"))?;
     }

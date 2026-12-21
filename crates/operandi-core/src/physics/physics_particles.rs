@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::locator::LocatorKind;
 use crate::physics_items::PhysicsData;
+use crate::physics_values::GivenValues;
 use crate::replicator::{ID_MAP, MEMBER_MAP, ROTATION_MAP, SCALE_MAP};
 use crate::scene::{Item, Scene, Transform};
 use crate::{Mesh, MeshSlot, Result, TypedMap};
@@ -234,6 +235,10 @@ pub struct ParticleEmitter {
     pub spin: f64,
     /// Start every particle at a random rotation (else the emitter's).
     pub random_rotation: bool,
+    /// Simulation values every particle starts with (physics_values.rs,
+    /// native version 162).
+    #[serde(skip_serializing_if = "GivenValues::is_empty")]
+    pub values: GivenValues,
 }
 
 impl Default for ParticleEmitter {
@@ -260,6 +265,7 @@ impl Default for ParticleEmitter {
             size_random: 0.0,
             spin: 0.0,
             random_rotation: true,
+            values: GivenValues::new(),
         }
     }
 }
@@ -397,6 +403,8 @@ pub enum EmitterEdit {
     SizeRandom(f64),
     Spin(f64),
     RandomRotation(bool),
+    /// A simulation value, or `None` to take it away.
+    Value(String, Option<f64>),
 }
 
 impl EmitterEdit {
@@ -423,6 +431,7 @@ impl EmitterEdit {
             EmitterEdit::SizeRandom(_) => "Size Random",
             EmitterEdit::Spin(_) => "Particle Spin",
             EmitterEdit::RandomRotation(_) => "Random Rotation",
+            EmitterEdit::Value(..) => "Emitter Value",
         }
     }
 
@@ -446,6 +455,7 @@ impl EmitterEdit {
             EmitterEdit::Size(v) => between("Size", *v, 1.0e-4, 1.0e4),
             EmitterEdit::SizeRandom(v) => between("Size Random", *v, 0.0, 1.0),
             EmitterEdit::Spin(v) => between("Spin", *v, 0.0, 1.0e4),
+            EmitterEdit::Value(name, v) => crate::physics_values::check(name, *v),
             _ => Ok(()),
         }
     }
@@ -473,6 +483,7 @@ impl EmitterEdit {
             EmitterEdit::SizeRandom(v) => e.size_random = *v,
             EmitterEdit::Spin(v) => e.spin = *v,
             EmitterEdit::RandomRotation(v) => e.random_rotation = *v,
+            EmitterEdit::Value(name, v) => crate::physics_values::set(&mut e.values, name, *v),
         }
     }
 }

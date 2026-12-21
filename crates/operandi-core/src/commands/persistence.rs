@@ -56,6 +56,19 @@ fn has_motion_blur_rows(scene: &Scene) -> bool {
     })
 }
 
+/// Version 162: simulation values on a Particle Emitter or a Material
+/// Body (physics_values.rs). An older build would drop them, so particles
+/// would neither stick, sleep nor go away.
+const SIM_VALUES_VERSION: u32 = 162;
+
+fn has_sim_values(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| {
+        item.particle_emitter()
+            .is_some_and(|e| !e.values.is_empty())
+            || item.continuum().is_some_and(|c| !c.values.is_empty())
+    })
+}
+
 /// Version 161: a smoke source's Emit From and Inherit Motion
 /// (physics_smoke.rs). An older build would drop them and emit from the
 /// source's own ball or mesh where it stands.
@@ -1875,7 +1888,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 67] = [
+    let checks: [(VersionCheck, u32); 68] = [
+        (has_sim_values, SIM_VALUES_VERSION),
         (has_emit_from, EMIT_FROM_VERSION),
         (has_whitewaters, WHITEWATER_VERSION),
         (has_denoise_rows, DENOISE_ROWS_VERSION),
@@ -2759,9 +2773,14 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
     }
 }
 
-/// [`check_newer_features`] for Emit From, Whitewater items, growing domains and the
+/// [`check_newer_features`] for simulation values, Emit From, Whitewater items, growing domains and the
 /// cloth and Material Body methods.
 fn check_simulation_methods(doc: &Document) -> Result<()> {
+    if doc.version < SIM_VALUES_VERSION && has_sim_values(&doc.scene) {
+        return Err(format!(
+            "Simulation values on an emitter or Material Body require native version {SIM_VALUES_VERSION}"
+        ));
+    }
     if doc.version < EMIT_FROM_VERSION && has_emit_from(&doc.scene) {
         return Err(format!(
             "A smoke source's Emit From or Inherit Motion requires native version {EMIT_FROM_VERSION}"

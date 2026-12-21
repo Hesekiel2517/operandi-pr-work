@@ -87,6 +87,7 @@ pub(crate) mod physics_surface_ui_tests;
 pub(crate) mod physics_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_ui_tests;
+pub(crate) mod physics_values_ui;
 pub(crate) mod physics_whitewater_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_whitewater_ui_tests;

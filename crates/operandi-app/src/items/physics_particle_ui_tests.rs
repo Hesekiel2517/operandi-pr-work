@@ -133,3 +133,70 @@ fn far_particles_stay_lit_balls() {
     assert!(Ball::shaded(MIN_BALL));
     assert!(Ball::shaded(2.0), "2 points was flat before");
 }
+
+/// The Values section on the emitter and Material Body tabs: rows for
+/// the values set, Add Value and New Value run the set commands, and a
+/// liquid's section draws greyed.
+#[test]
+fn values_rows_draw_on_emitter_and_material_tabs() {
+    let (mut a, ctx) = app();
+    a.run_command_line("operandi.physics.particles.add position:[0,2,0]");
+    let emitter = a.editor.scene.particle_emitters().next().unwrap().id;
+    a.run_command_line(&format!(
+        "operandi.physics.emitter.set item:{emitter} attr:value name:stick value:1"
+    ));
+    a.run_command_line(&format!(
+        "operandi.physics.emitter.set item:{emitter} attr:value name:heat value:0.5"
+    ));
+    let values = |a: &Operandi| {
+        let e = a
+            .editor
+            .scene
+            .item(emitter)
+            .unwrap()
+            .particle_emitter()
+            .unwrap();
+        e.values.keys().cloned().collect::<Vec<_>>()
+    };
+    assert_eq!(values(&a), ["heat", "stick"]);
+    for label in ["stick", "Add Value", "New Value"] {
+        assert_eq!(
+            physics_ui::control_command(physics_particle_ui::EMITTER_TAB, label),
+            Some("operandi.physics.emitter.set")
+        );
+    }
+    a.editor.scene.select_item(Some(emitter));
+    let _ = Context::default().run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| a.physics_emitter_tab(ui));
+    });
+    a.run(Command::NewMesh);
+    let water = a.editor.scene.active().unwrap().id;
+    a.editor.scene.active_mut().unwrap().mesh =
+        operandi_core::cube_geometry(DVec3::new(3., 1., 0.), DVec3::splat(0.4))
+            .unwrap()
+            .into();
+    for line in [
+        format!("operandi.physics.continuum.make item:{water} type:liquid"),
+        format!("operandi.physics.continuum.set item:{water} attr:value name:sleep value:1"),
+    ] {
+        a.run_command_line(&line);
+    }
+    let c = a.editor.scene.item(water).unwrap().continuum().unwrap();
+    assert_eq!(c.values.get("sleep"), Some(&1.0));
+    a.editor.scene.select_item(Some(water));
+    let _ = Context::default().run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| a.physics_continuum_tab(ui));
+    });
+    a.run(Command::Undo);
+    assert!(
+        a.editor
+            .scene
+            .item(water)
+            .unwrap()
+            .continuum()
+            .unwrap()
+            .values
+            .is_empty()
+    );
+    draw(&mut a, &ctx, SIZE, vec![]);
+}

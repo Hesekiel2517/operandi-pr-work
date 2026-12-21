@@ -21,6 +21,7 @@ use crate::rapier_solver::{rapier_pose, shared_shape};
 use crate::results::{BodyState, FrameState};
 use crate::setup::{BodyId, Pose, Quat, SimSetup, Vec3};
 use crate::shape_cache::ShapeCache;
+use crate::values::{REMOVE, SLEEP, STICK, STUCK, STUCK_AT};
 
 /// A particle counts as hitting a body (for events and Die on Hit) when it
 /// comes in at least this fast, m/s; slower touches are resting contact.
@@ -143,6 +144,7 @@ impl ParticleWorld {
                 .map(|sys| {
                     gpu.is_some()
                         && !forces.reaches(BodyId(sys.id.0))
+                        && sys.emitters.iter().all(|e| e.values.is_empty())
                         && (!sys.collide || colliders.iter().all(|c| c.gpu.is_some()))
                 })
                 .collect();
@@ -231,6 +233,7 @@ impl ParticleWorld {
                     self.collide(system, p, &colliders[k as usize]);
                 }
                 age(p, h);
+                remove_marked(p);
             }
         }
     }
@@ -454,6 +457,14 @@ impl ParticleWorld {
         };
         let drag = 1.0 / (1.0 + s.drag * h);
         for i in 0..p.len() {
+            if p.values.value(SLEEP, i) > 0.5 {
+                p.velocities[i] = [0.0; 3];
+                continue;
+            }
+            if p.values.value(STUCK, i) > 0.0 {
+                // It rides its body: collide() puts it back on it.
+                continue;
+            }
             let mut v = add(p.velocities[i], g);
             if let Some(push) = pushes.get(i) {
                 v = add(v, push.linear);
@@ -484,10 +495,14 @@ impl ParticleWorld {
         let mut keep = vec![true; p.len()];
         let mut any_dead = false;
         for i in 0..p.len() {
+            if p.values.value(SLEEP, i) > 0.5 || ride(p, i, colliders) {
+                continue;
+            }
             let radius = s.radius * p.scales[i];
             let mut x = vector(p.positions[i]);
             let mut v = vector(p.velocities[i]);
             let mut hit = false;
+            let stick = p.values.value(STICK, i);
             for (k, (ci, pose, lin, ang)) in colliders.iter().enumerate() {
                 let reach = boxes[k].loosened(radius);
                 if !reach.contains_local_point(x) {
@@ -548,6 +563,20 @@ impl ParticleWorld {
                     }
                 };
                 v = body_v + tangent - normal * (vn * bounce);
+                if stick >= 1.0 {
+                    // Held where it touched: it rides the body from here.
+                    v = body_v;
+                    let local = pose.inverse() * x;
+                    let n = p.len();
+                    p.values.set(STUCK, i, n, (*ci + 1) as f32);
+                    for (a, name) in STUCK_AT.iter().enumerate() {
+                        p.values.set(name, i, n, local[a]);
+                    }
+                    break;
+                }
+                if stick > 0.0 {
+                    v = body_v + (v - body_v) * (1.0 - stick);
+                }
             }
             p.positions[i] = [x.x, x.y, x.z];
             p.velocities[i] = [v.x, v.y, v.z];
@@ -593,6 +622,7 @@ fn spawn(
     } else {
         rotation
     };
+    p.values.push(p.ids.len(), &e.values);
     p.ids.push(id);
     p.positions.push(at);
     p.velocities.push(add(scale(dir, speed), inherited));
@@ -603,6 +633,44 @@ fn spawn(
     p.lifetimes.push(lifetime);
     p.prototypes
         .push((r.bits(13) % u64::from(s.prototypes)) as u32);
+}
+
+/// Moves a stuck particle `i` along with its collider and gives it the
+/// body's speed there. False when it isn't stuck; one whose collider is
+/// gone, or that no longer sticks, comes free.
+fn ride(p: &mut ParticleFrame, i: usize, colliders: &[(usize, RPose, Vector, Vector)]) -> bool {
+    let stuck = p.values.value(STUCK, i);
+    if stuck <= 0.0 {
+        return false;
+    }
+    let ci = stuck as usize - 1;
+    let on = colliders.iter().find(|c| c.0 == ci);
+    let (Some((_, pose, lin, ang)), true) = (on, p.values.value(STICK, i) >= 1.0) else {
+        let n = p.len();
+        p.values.set(STUCK, i, n, 0.0);
+        return false;
+    };
+    let local = Vector::new(
+        p.values.value(STUCK_AT[0], i),
+        p.values.value(STUCK_AT[1], i),
+        p.values.value(STUCK_AT[2], i),
+    );
+    let x = *pose * local;
+    let v = *lin + ang.cross(x - pose.translation);
+    p.positions[i] = [x.x, x.y, x.z];
+    p.velocities[i] = [v.x, v.y, v.z];
+    true
+}
+
+/// Takes out the particles whose `remove` is above 0.5.
+fn remove_marked(p: &mut ParticleFrame) {
+    let Some(marks) = p.values.get(REMOVE) else {
+        return;
+    };
+    let keep: Vec<bool> = marks.iter().map(|&m| m <= 0.5).collect();
+    if keep.contains(&false) {
+        p.retain(&keep);
+    }
 }
 
 /// Ages particles and removes the ones whose life is over.

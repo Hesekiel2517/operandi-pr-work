@@ -80,6 +80,10 @@ While the material body is selected, the view shows its domain as a box: with Gr
 
 The liquid's surface sits between its particles at sub-voxel precision, and the solver treats sloped and curved bodies by how much of each voxel face is open, so liquid slides down a slope instead of catching on stair steps.
 
+### Values
+
+The **Values** section gives every point of the body numbers the solver reads, the same as on a Particle Emitter (see [Particles](particles.md)). **sleep** above 0.5 holds the body still where it is: other material still lands on it, so a heap can wait until something wakes it. Liquids don't take values yet; the section is greyed for them. In scripts: `operandi.physics.continuum.set attr:value name:sleep value:1`.
+
 ### Presets
 
 | Type | Presets |

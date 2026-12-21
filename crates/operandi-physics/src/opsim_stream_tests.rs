@@ -132,7 +132,11 @@ fn a_build_before_reads_the_file_and_finds_the_same_bytes() {
         .collect();
     assert!(particles.len() >= 11 && smokes.len() >= 11);
     // Not `assert_eq`: a failure would print megabytes.
-    assert!(raw(b"PRTC") == &kind_as_before(1, &particles), "particles");
+    let format = crate::opsim::PARTICLES_FORMAT;
+    assert!(
+        raw(b"PRTC") == &kind_as_before(format, &particles),
+        "particles"
+    );
     assert!(raw(b"SMOK") == &kind_as_before(1, &smokes), "smoke");
     let read: Vec<(i32, Vec<SmokeFrame>)> = postcard::from_bytes(&raw(b"SMOK")[1..]).unwrap();
     assert!(read == smokes, "and the reader before gets the frames");

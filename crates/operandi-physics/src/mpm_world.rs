@@ -55,6 +55,7 @@ use crate::results::FrameState;
 use crate::setup::{BodyId, ColliderShape, IDENTITY_QUAT, SimSetup};
 use crate::shape_cache::ShapeCache;
 use crate::smoke::GROW_REACH;
+use crate::values::{SLEEP, Values};
 
 #[cfg(feature = "gpu")]
 #[path = "mpm_world_gpu.rs"]
@@ -273,7 +274,10 @@ impl MpmWorld {
             return;
         }
         #[cfg(feature = "gpu")]
-        if carried.is_empty() && self.step_on_gpu(run, points, before, now) {
+        if carried.is_empty()
+            && points.values.is_empty()
+            && self.step_on_gpu(run, points, before, now)
+        {
             return;
         }
         let d = &run.desc;
@@ -286,6 +290,7 @@ impl MpmWorld {
         let dt = self.frame_seconds / substeps as f32;
         let mls = d.solver == MpmSolver::Mls;
         let mut s = State::from_frame(points, &run.law, mls);
+        let held = Held::of(points, &s);
         let mut grid = Grid::new(d);
         let mut reached = Reached::new(grid.size);
         let mut posed = Vec::new();
@@ -344,6 +349,7 @@ impl MpmWorld {
             self.keep_out_of_bodies(run, &mut s, &posed);
             self.move_carried(run, &mut s, carried, &own, dt);
             grid.keep_inside(&mut s.x);
+            held.put_back(&mut s);
             advance_rest(run, &s, points, dt);
         }
         s.write_to(points, &run.law);
@@ -475,6 +481,35 @@ impl State {
             Vec::new()
         };
         p.plastic = self.plastic;
+    }
+}
+
+/// The points whose `sleep` is above 0.5, as they were at the frame's
+/// start: each substep puts them back, still. Others still land on them.
+struct Held {
+    points: Vec<(usize, Vector, Matrix, f32)>,
+}
+
+impl Held {
+    fn of(p: &MpmFrame, s: &State) -> Held {
+        let Some(sleep) = p.values.get(SLEEP) else {
+            return Held { points: Vec::new() };
+        };
+        let points = (sleep.iter().enumerate())
+            .filter(|(_, v)| **v > 0.5)
+            .map(|(i, _)| (i, s.x[i], s.f[i], s.plastic[i]))
+            .collect();
+        Held { points }
+    }
+
+    fn put_back(&self, s: &mut State) {
+        for &(i, x, f, plastic) in &self.points {
+            s.x[i] = x;
+            s.v[i] = Vector::ZERO;
+            s.c[i] = Matrix::ZERO;
+            s.f[i] = f;
+            s.plastic[i] = plastic;
+        }
     }
 }
 
@@ -1225,8 +1260,12 @@ fn prepare(desc: MpmDesc, seed: u64) -> Result<MpmRun> {
         plastic: vec![1.0; n],
         rest: Vec::new(),
         rest_distortion: Vec::new(),
+        values: Values::default(),
     };
     let mut start = start;
+    for (name, v) in &desc.values {
+        *start.values.channel_mut(name, n) = vec![*v; n];
+    }
     if let Some(settings) = &desc.rest {
         for &p in &start.positions {
             rest::start(settings, p, &mut start.rest, &mut start.rest_distortion);

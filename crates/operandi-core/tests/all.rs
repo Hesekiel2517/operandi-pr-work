@@ -998,6 +998,8 @@ mod physics_shatter_levels;
 mod physics_shatter_look;
 #[path = "physics_shown.rs"]
 mod physics_shown;
+#[path = "physics_sim_values.rs"]
+mod physics_sim_values;
 #[path = "physics_smoke.rs"]
 mod physics_smoke;
 #[path = "physics_smoke_emit_from.rs"]

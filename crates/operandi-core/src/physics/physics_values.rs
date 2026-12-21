@@ -1,0 +1,85 @@
+//! Simulation values a Particle Emitter or a Material Body gives every
+//! particle or point it makes (the physics crate's `values.rs`): `stick`,
+//! `sleep`, `remove`, or any name of the user's own. Native version 162.
+//! The names and the rows are Operandi's own and *provisional*
+//! (PHYS-Q29).
+use std::collections::BTreeMap;
+
+use serde_json::{Map, Value};
+
+use crate::Result;
+
+/// Name and value, sorted by name.
+pub type GivenValues = BTreeMap<String, f64>;
+
+/// The names the solvers read, with what they do (the Values rows' hover
+/// text).
+pub const KNOWN: [(&str, &str); 3] = [
+    (
+        "stick",
+        "0 to 1: at 1 a particle stays where it touches a body and rides it; less cuts its sliding and bouncing",
+    ),
+    (
+        "sleep",
+        "Above 0.5 it doesn't move; other material still lands on it",
+    ),
+    ("remove", "Above 0.5 a particle is taken out"),
+];
+
+/// Names the solver writes itself.
+const WRITTEN: [&str; 4] = ["stuck", "stuckX", "stuckY", "stuckZ"];
+
+/// Refuses a name the solver can't take or a value that isn't finite.
+pub fn check(name: &str, value: Option<f64>) -> Result<()> {
+    if name.is_empty()
+        || WRITTEN.contains(&name)
+        || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return Err(format!(
+            "A value's name is letters, digits and _ (not stuck or stuckX/Y/Z): {name:?}"
+        ));
+    }
+    match value {
+        Some(v) if !v.is_finite() || v.abs() > 1.0e9 => {
+            Err(format!("Value {name} must be a finite number"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Sets `name` to `value`, or takes it away with `None`.
+pub fn set(values: &mut GivenValues, name: &str, value: Option<f64>) {
+    match value {
+        Some(v) => {
+            values.insert(name.to_string(), v);
+        }
+        None => {
+            values.remove(name);
+        }
+    }
+}
+
+/// `name:<value name> value:<number or none>` of a `set attr:value` line.
+pub fn args(a: &Map<String, Value>) -> Result<(String, Option<f64>)> {
+    let name = a
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .ok_or("name names the value")?
+        .to_string();
+    let value = match a.get("value") {
+        Some(Value::String(s)) if s.trim().eq_ignore_ascii_case("none") => None,
+        Some(Value::Null) => None,
+        _ => Some(crate::physics_commands::number(a)?),
+    };
+    check(&name, value)?;
+    Ok((name, value))
+}
+
+/// The values as the physics crate takes them.
+#[cfg(feature = "physics")]
+pub(crate) fn to_physics(values: &GivenValues) -> Vec<(String, f32)> {
+    (values.iter())
+        .map(|(name, v)| (name.clone(), *v as f32))
+        .collect()
+}

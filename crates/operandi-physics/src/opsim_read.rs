@@ -23,8 +23,9 @@ use crate::mpm::MpmFrame;
 use crate::opsim::{
     CLOTHS_FORMAT, CODEC_STORED, CODEC_ZSTD, FLAG_ASLEEP, FLAG_ONLY_WHITEWATER, FLAG_STALE,
     FLIPS_FORMAT, FLIPS_FORMAT_NO_AFFINE, FLIPS_FORMAT_NO_INTERIOR, FLIPS_FORMAT_NO_REST, MAGIC,
-    MPMS_FORMAT, MPMS_FORMAT_NO_REST, PARTICLES_FORMAT, PATH_CPU, PATH_GPU, SMOKES_FORMAT,
-    TAG_BROKEN, TAG_CHECKPOINT, TAG_FRAMES, TAG_MADE_BY, VERSION, WHITEWATERS_FORMAT,
+    MPMS_FORMAT, MPMS_FORMAT_NO_REST, MPMS_FORMAT_NO_VALUES, PARTICLES_FORMAT,
+    PARTICLES_FORMAT_NO_VALUES, PATH_CPU, PATH_GPU, SMOKES_FORMAT, TAG_BROKEN, TAG_CHECKPOINT,
+    TAG_FRAMES, TAG_MADE_BY, VERSION, WHITEWATERS_FORMAT,
 };
 use crate::particles::ParticleFrame;
 use crate::results::{BodyState, Contact, FrameState};
@@ -466,6 +467,18 @@ fn read_kind<R: Read>(
                 put(cache, keep, frame, |state| state.particles = list)
             })
         }
+        Kind::Particles if format == PARTICLES_FORMAT_NO_VALUES => {
+            each_pair::<ParticleFrameNoValues, _, _>(
+                &mut pairs,
+                what,
+                |frame, list: Vec<ParticleFrame>| {
+                    if list.iter().any(|s| !s.is_consistent()) {
+                        return format_error("a particle frame's lists differ in length");
+                    }
+                    put(cache, keep, frame, |state| state.particles = list)
+                },
+            )
+        }
         Kind::Cloths if format == CLOTHS_FORMAT => {
             each_pair::<ClothFrame, _, _>(&mut pairs, what, |frame, list: Vec<ClothFrame>| {
                 if list.iter().any(|c| !c.is_consistent()) {
@@ -563,6 +576,47 @@ pub(crate) fn flip_frames(format: u8, body: &[u8]) -> Result<Option<FlipFrames>>
         Ok(())
     })?;
     Ok(known.then_some(frames))
+}
+
+/// A particle frame as format 1 wrote it, before simulation values.
+#[derive(serde::Deserialize)]
+struct ParticleFrameNoValues {
+    system: crate::particles::ParticleSystemId,
+    ids: Vec<u64>,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    orientations: Vec<[f32; 4]>,
+    spins: Vec<[f32; 3]>,
+    scales: Vec<f32>,
+    ages: Vec<f32>,
+    lifetimes: Vec<f32>,
+    prototypes: Vec<u32>,
+    next_id: u64,
+    carry: Vec<(crate::particles::EmitterId, f32)>,
+    hits: Vec<[f32; 3]>,
+    deaths: Vec<[f32; 3]>,
+}
+
+impl From<ParticleFrameNoValues> for ParticleFrame {
+    fn from(f: ParticleFrameNoValues) -> ParticleFrame {
+        ParticleFrame {
+            system: f.system,
+            ids: f.ids,
+            positions: f.positions,
+            velocities: f.velocities,
+            orientations: f.orientations,
+            spins: f.spins,
+            scales: f.scales,
+            ages: f.ages,
+            lifetimes: f.lifetimes,
+            prototypes: f.prototypes,
+            next_id: f.next_id,
+            carry: f.carry,
+            hits: f.hits,
+            deaths: f.deaths,
+            values: Default::default(),
+        }
+    }
 }
 
 /// A liquid frame as format 3 wrote it, before the narrow band.
@@ -669,6 +723,7 @@ fn each_mpm_pair<R: Read>(
     let what = Kind::Mpms.name();
     match format {
         MPMS_FORMAT => each_pair::<MpmFrame, _, _>(pairs, what, each)?,
+        MPMS_FORMAT_NO_VALUES => each_pair::<MpmFrameNoValues, _, _>(pairs, what, each)?,
         MPMS_FORMAT_NO_REST => each_pair::<MpmFrameNoRest, _, _>(pairs, what, each)?,
         _ => return Ok(false),
     }
@@ -695,6 +750,27 @@ pub(crate) fn mpm_frames(format: u8, body: &[u8]) -> Result<Option<MpmFrames>> {
     Ok(known.then_some(frames))
 }
 
+/// The `(frame, systems)` pairs of a particle chunk's body in `format`.
+#[cfg(test)]
+pub(crate) fn particle_frames(format: u8, body: &[u8]) -> Result<Vec<(i32, Vec<ParticleFrame>)>> {
+    let mut frames = Vec::new();
+    let source = Source {
+        reader: body,
+        left: body.len() as u64,
+    };
+    let mut pairs = Pairs::new(source);
+    let each = |frame, list| {
+        frames.push((frame, list));
+        Ok(())
+    };
+    if format == PARTICLES_FORMAT_NO_VALUES {
+        each_pair::<ParticleFrameNoValues, _, _>(&mut pairs, "particles", each)?;
+    } else {
+        each_pair::<ParticleFrame, _, _>(&mut pairs, "particles", each)?;
+    }
+    Ok(frames)
+}
+
 /// A material point frame as format 1 wrote it, before rest layers.
 #[derive(serde::Deserialize)]
 struct MpmFrameNoRest {
@@ -719,6 +795,38 @@ impl From<MpmFrameNoRest> for MpmFrame {
             plastic: m.plastic,
             rest: Vec::new(),
             rest_distortion: Vec::new(),
+            values: Default::default(),
+        }
+    }
+}
+
+/// A material point frame as format 2 wrote it, before simulation values.
+#[derive(serde::Deserialize)]
+struct MpmFrameNoValues {
+    mpm: crate::mpm::MpmId,
+    ids: Vec<u32>,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    affine: Vec<[f32; 9]>,
+    deformation: Vec<[f32; 9]>,
+    plastic: Vec<f32>,
+    rest: Vec<[f32; 3]>,
+    rest_distortion: Vec<f32>,
+}
+
+impl From<MpmFrameNoValues> for MpmFrame {
+    fn from(m: MpmFrameNoValues) -> MpmFrame {
+        MpmFrame {
+            mpm: m.mpm,
+            ids: m.ids,
+            positions: m.positions,
+            velocities: m.velocities,
+            affine: m.affine,
+            deformation: m.deformation,
+            plastic: m.plastic,
+            rest: m.rest,
+            rest_distortion: m.rest_distortion,
+            values: Default::default(),
         }
     }
 }
