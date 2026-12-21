@@ -94,6 +94,9 @@ pub struct SmartInsetParameters {
     /// Padding: concave corners move along the edge normal instead of the
     /// bisector, so the cap stays flat-sided there.
     pub flat: bool,
+    /// Safe: selected polygons that share an edge are inset as one group
+    /// (GitHub #1829, Operandi's own option; off = the kit's one by one).
+    pub group: bool,
 }
 
 impl Default for SmartInsetParameters {
@@ -106,6 +109,7 @@ impl Default for SmartInsetParameters {
             merge_distance: 0.04,
             connect: true,
             flat: false,
+            group: false,
         }
     }
 }
@@ -146,6 +150,9 @@ pub fn smart_inset_geometry(
     if offset <= 1e-12 {
         return Ok(keep(source.clone()));
     }
+    if params.group && params.mode == SmartInsetMode::Safe {
+        return group_inset(source, selected, offset);
+    }
     let local_params = SmartInsetParameters { offset, ..*params };
     let mut out = source.clone();
     let mut built = Built::default();
@@ -168,6 +175,31 @@ pub fn smart_inset_geometry(
         result.selected = built.caps;
     }
     Ok(result)
+}
+
+/// Safe with Group: each run of selected polygons that share edges is
+/// inset as one. Only the group's outline moves in; one side polygon joins
+/// each outline edge to its moved copy. It is Bevel's grouped inset (Shift
+/// 0) with Stop Before Fold, so the group stops short of turning any of
+/// its polygons over instead of crossing (the Safe promise).
+fn group_inset(source: &Mesh, selected: &[u32], offset: f64) -> Result<SmartInsetResult> {
+    let options = crate::BevelOptions {
+        stop_at_fold: true,
+        ..Default::default()
+    };
+    let crate::BevelResult {
+        mesh,
+        selected: caps,
+    } = crate::bevel_geometry(source, selected, 0.0, offset, true, &options, None)
+        .map_err(|e| e.replace("Bevel", "Smart Inset"))?;
+    Ok(SmartInsetResult {
+        mesh,
+        selected: if selected.is_empty() {
+            Vec::new()
+        } else {
+            caps
+        },
+    })
 }
 
 /// The polygons to inset (all when `selected` is empty), sorted, after
