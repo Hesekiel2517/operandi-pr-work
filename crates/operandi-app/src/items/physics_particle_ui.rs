@@ -79,6 +79,9 @@ impl Operandi {
         crate::form::rows::section(ui, "Collisions", false, |ui| {
             collision_rows(ui, &mut next);
         });
+        crate::form::rows::section(ui, "Display", false, |ui| {
+            display_rows(ui, &mut next);
+        });
         let shown = self
             .editor
             .scene
@@ -221,7 +224,8 @@ impl Operandi {
                 {
                     let size = data.sizes.get(i).copied().unwrap_or(1.0);
                     let px = (shown.radius * size * projector.pixels_per_metre(z)) as f32;
-                    balls.push((c, z, px.clamp(MIN_BALL, MAX_BALL)));
+                    let [lo, hi] = shown.screen;
+                    balls.push((c, z, px.clamp(lo, hi)));
                 }
             }
             // Far ones first, so near balls cover them.
@@ -239,8 +243,10 @@ struct ShownBalls {
     data: std::sync::Arc<operandi_core::physics_particles::PointData>,
     /// Every how manyth point draws.
     step: usize,
-    /// Metres, at size 1.
+    /// Metres, at size 1, times the item's Display Size.
     radius: f64,
+    /// The smallest and largest radius on screen, points.
+    screen: [f32; 2],
     ball: Ball,
 }
 
@@ -273,14 +279,19 @@ fn shown_points(scene: &operandi_core::Scene) -> Vec<ShownBalls> {
         // size.
         let radius = match (item.continuum(), item.particles()) {
             (Some(c), _) => c.resolution * 0.5,
-            (_, Some(p)) => p.radius,
+            (_, Some(p)) => p.radius * p.display_size,
             _ => 0.0,
         };
+        // Display Size grows the largest ball on screen with it, so big
+        // particles up close still show the size asked for.
+        let display = item.particles().map_or(1.0, |p| p.display_size) as f32;
+        let screen = [MIN_BALL, (MAX_BALL * display).max(MIN_BALL)];
         out.push(ShownBalls {
             item: id,
             data: shown.data.clone(),
             step: shown.data.len().div_ceil(MAX_DOTS).max(1),
             radius,
+            screen,
             ball: Ball::new(color),
         });
     }
@@ -304,7 +315,7 @@ pub(crate) fn point_draws(
                 data: shown.data,
                 step: shown.step,
                 radius: shown.radius,
-                screen_radius: [MIN_BALL, MAX_BALL],
+                screen_radius: shown.screen,
                 colors: [shown.ball.rim, shown.ball.body, shown.ball.light],
             }),
         })
@@ -523,6 +534,23 @@ fn collision_rows(ui: &mut Ui, next: &mut ParticleSystem) {
     });
     crate::option_row::check(ui, "Keep Apart", &mut next.keep_apart)
         .on_hover_text("Particles push each other apart to their size instead of passing through");
+}
+
+/// Display Size: how big the viewport draws the particles, only.
+fn display_rows(ui: &mut Ui, next: &mut ParticleSystem) {
+    let (lo, hi) = operandi_core::physics_particles::DISPLAY_SIZE_RANGE;
+    crate::option_row::field_row(ui, "Display Size", |ui| {
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut next.display_size)
+                .speed(0.01)
+                .range(lo..=hi)
+                .suffix("x"),
+        )
+        .on_hover_text(
+            "How big the viewport draws the particles, times their own size. \
+             Only the drawing: the simulation and its cache stay as they are",
+        );
+    });
 }
 
 /// Enable, Particles, Type, Size, Surface, Event System, Min Impulse.
@@ -771,6 +799,7 @@ fn system_change(old: &ParticleSystem, new: &ParticleSystem) -> Option<SystemEdi
         (old.roll != new.roll).then_some(SystemEdit::Roll(new.roll)),
         (old.die_on_hit != new.die_on_hit).then_some(SystemEdit::DieOnHit(new.die_on_hit)),
         (old.keep_apart != new.keep_apart).then_some(SystemEdit::KeepApart(new.keep_apart)),
+        (old.display_size != new.display_size).then_some(SystemEdit::DisplaySize(new.display_size)),
         (old.max_particles != new.max_particles)
             .then_some(SystemEdit::MaxParticles(new.max_particles)),
         (old.prototypes != new.prototypes).then_some(SystemEdit::Prototypes(new.prototypes)),

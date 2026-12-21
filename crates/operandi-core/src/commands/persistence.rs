@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = RESHAPE_VERSION;
+const CURRENT_VERSION: u32 = DISPLAY_SIZE_VERSION;
 
 /// Version 166 (161 to 165 are taken by open branches; renumber at merge):
 /// a camera's Motion Blur rows or a mesh's own motion blur rows
@@ -69,6 +69,14 @@ fn has_reshape(scene: &Scene) -> bool {
             Some(crate::physics_items::PhysicsData::Body(b)) if b.reshape
         )
     })
+}
+
+/// Version 171: a Particles item's Display Size (physics_particles.rs).
+/// An older build would draw the particles at their own size.
+const DISPLAY_SIZE_VERSION: u32 = 171;
+
+fn has_display_size(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| item.particles().is_some_and(|s| s.display_size != 1.0))
 }
 
 /// Version 165: particles that keep apart and the Surface force
@@ -1942,7 +1950,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 72] = [
+    let checks: [(VersionCheck, u32); 73] = [
+        (has_display_size, DISPLAY_SIZE_VERSION),
         (has_reshape, RESHAPE_VERSION),
         (has_keep_apart, KEEP_APART_VERSION),
         (has_sim_fields, SIM_FIELDS_VERSION),
@@ -2834,6 +2843,11 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
 /// [`check_newer_features`] for simulation rules and values, Emit From, Whitewater items, growing domains and the
 /// cloth and Material Body methods.
 fn check_simulation_methods(doc: &Document) -> Result<()> {
+    if doc.version < DISPLAY_SIZE_VERSION && has_display_size(&doc.scene) {
+        return Err(format!(
+            "Display Size on particles requires native version {DISPLAY_SIZE_VERSION}"
+        ));
+    }
     if doc.version < RESHAPE_VERSION && has_reshape(&doc.scene) {
         return Err(format!(
             "Reshape Each Frame on a physics body requires native version {RESHAPE_VERSION}"
