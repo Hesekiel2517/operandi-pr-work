@@ -150,7 +150,9 @@ impl Operandi {
         if id < 3 {
             let mut at = base.position;
             at[axis] += amount;
-            let at = self.snap_placement(at, &[], Some((at, direction)), r);
+            // #1919: the snap aim follows the pointer, off the arrow's line.
+            let aim = self.snap_aim(base.position, pos - start, r);
+            let at = self.snap_along_line(at, aim, direction, r);
             let mut position = base.position;
             position[axis] = at[axis];
             self.set_session_shape(position, None);
@@ -163,7 +165,10 @@ impl Operandi {
         let side = base.position[axis] + sign * radius[axis];
         let mut at = base.position;
         at[axis] = side + amount;
-        let amount = self.snap_placement(at, &[], Some((at, direction)), r)[axis] - side;
+        let mut from = base.position;
+        from[axis] = side;
+        let aim = self.snap_aim(from, pos - start, r);
+        let amount = self.snap_along_line(at, aim, direction, r)[axis] - side;
         let mut position = base.position;
         let value = if base.from_center {
             radius[axis] + amount * sign

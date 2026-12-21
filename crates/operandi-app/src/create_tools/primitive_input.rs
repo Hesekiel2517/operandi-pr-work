@@ -85,7 +85,11 @@ impl Operandi {
         let side = base.position[*axis] + sign * radial.radius[*axis];
         let mut at = base.position;
         at[*axis] = side + amount;
-        amount = self.snap_placement(at, &[], Some((at, direction)), r)[*axis] - side;
+        // #1919: the snap aim follows the pointer from the side's start.
+        let mut start = base.position;
+        start[*axis] = side;
+        let aim = self.snap_aim(start, pos - g.start, r);
+        amount = self.snap_along_line(at, aim, direction, r)[*axis] - side;
         let Some(radial) = params.radial.as_mut() else {
             return;
         };
@@ -203,7 +207,17 @@ impl Operandi {
         // on its axis.
         let mut at = params.position;
         at[*axis] = coordinate;
-        let coordinate = self.snap_placement(at, &[], Some((at, direction)), r)[*axis];
+        // #1919: the snap aim follows the pointer from where the side was
+        // (a jump starts from the centre, which the side jumped from).
+        let (start, moved) = if jump {
+            (params.position, pos - origin)
+        } else {
+            let mut start = params.position;
+            start[*axis] = original;
+            (start, pos - g.start)
+        };
+        let aim = self.snap_aim(start, moved, r);
+        let coordinate = self.snap_along_line(at, aim, direction, r)[*axis];
         let mode = if g.modifiers.ctrl {
             BoxHandleMode::MoveAll
         } else {
@@ -259,7 +273,7 @@ impl Operandi {
     /// tools use: `work_point`, then the snap).
     fn placement_point(&mut self, pos: Pos2, r: Rect, plane: u8, center: DVec3) -> Option<DVec3> {
         let p = self.work_point(pos, r, plane, center)?;
-        Some(self.snap_placement(p, &[], None, r))
+        Some(self.snap_placement(p, &[], r))
     }
     /// Start drawing the armed numeric Cone or Ellipsoid on the construction
     /// plane (Jason, 2026-11-02; EA-Q01 is open for the reference's own

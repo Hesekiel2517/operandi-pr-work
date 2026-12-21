@@ -377,10 +377,13 @@ impl Operandi {
                 // Spec section 5: only the Shift arrow snaps, landing the
                 // cap centre P(1) on a target: Shift solves for it along
                 // the spine's reach.
+                // #1919: the snap aim follows the pointer from where the
+                // cap was at the press, off the spine.
+                let aim = self.snap_aim(view.cap(), p - start, r);
                 let mut moved = view;
                 moved.frame.shift = o.shift / moved.scale;
                 let reach = moved.reach();
-                if let Some(target) = self.snap_point(moved.cap(), None, r)
+                if let Some(target) = self.snap_point(aim.unwrap_or(moved.cap()), None, r)
                     && reach.length_squared() > 1e-18
                 {
                     let local = (target - moved.base()).dot(reach) / reach.length_squared();

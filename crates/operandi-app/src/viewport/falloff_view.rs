@@ -488,7 +488,14 @@ impl Operandi {
                     .map(|d| (from_world, d)),
                 FalloffHandle::Point(_) => None,
             };
-            let snapped = self.snap_placement(landed, &[], line, r);
+            // #1919: an axis handle's snap aim follows the pointer.
+            let snapped = match line {
+                Some((_, direction)) => {
+                    let aim = self.snap_aim(from_world, to - from, r);
+                    self.snap_along_line(landed, aim, direction, r)
+                }
+                None => self.snap_placement(landed, &[], r),
+            };
             delta = space.inverse().transform_vector3(snapped - from_world);
         }
         let Some(next) = moved_falloff(start, kind, delta) else {

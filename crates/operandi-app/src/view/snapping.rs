@@ -790,13 +790,9 @@ impl crate::Operandi {
         let hunt = match constraint {
             Some(MoveConstraint::Axis {
                 base_delta, moved, ..
-            }) => {
-                let start = frame.center + basis * base_delta;
-                self.camera
-                    .project(start, r)
-                    .and_then(|(q, _)| view_plane_point(&self.camera, start, q + moved, r))
-                    .unwrap_or(handle)
-            }
+            }) => self
+                .snap_aim(frame.center + basis * base_delta, moved, r)
+                .unwrap_or(handle),
             _ => handle,
         };
         if let Some(point) = self.snap_point(hunt, None, r) {
@@ -818,6 +814,32 @@ impl crate::Operandi {
             }
         }
         params
+    }
+    /// SN2-30b for every axis-locked drag, not only Move's arrows: where
+    /// the snap search looks. The aim follows the pointer from where the
+    /// handle started (`moved` screen pixels on from it), on the
+    /// view-facing plane through the handle, so it roams off the handle's
+    /// line and finds targets beside it (#1919). None when the start is
+    /// out of view.
+    pub(crate) fn snap_aim(&self, start: DVec3, moved: egui::Vec2, r: egui::Rect) -> Option<DVec3> {
+        let (q, _) = self.camera.project(start, r)?;
+        view_plane_point(&self.camera, start, q + moved, r)
+    }
+    /// A point that stays on the line through `on_line` along unit
+    /// `direction` (a side or arrow haul), snapped the way Move's arrows
+    /// snap: the search is at `aim` (`snap_aim`; None: at `on_line`), and
+    /// the target found there lands on the line at its nearest point.
+    /// `on_line` unchanged when snapping is off or nothing is in range.
+    pub(crate) fn snap_along_line(
+        &mut self,
+        on_line: DVec3,
+        aim: Option<DVec3>,
+        direction: DVec3,
+        r: egui::Rect,
+    ) -> DVec3 {
+        let line = Some((on_line, direction));
+        self.snap_draw_point(aim.unwrap_or(on_line), &[], &[], line, r)
+            .unwrap_or(on_line)
     }
     /// Snap one dragged world point (a tool handle or Tweak's grab point):
     /// the target it lands on, if any, and the pre-highlight marker.
@@ -1228,20 +1250,15 @@ impl crate::Operandi {
         target
     }
 
-    /// SN2-41 / VX-CR02: a point a placement tool (a primitive's corner or
-    /// side, Create's point) puts down, snapped to the active targets in
-    /// the scene before the tool's preview; `own` are the tool's earlier
-    /// points, targets too. With `line` (origin, unit direction) the point
-    /// stays on that line (a side haul). Unchanged when snapping is off or
-    /// nothing is in range. Typed values never come here (SN2-03).
-    pub(crate) fn snap_placement(
-        &mut self,
-        point: DVec3,
-        own: &[DVec3],
-        line: Option<(DVec3, DVec3)>,
-        r: egui::Rect,
-    ) -> DVec3 {
-        self.snap_draw_point(point, &[], own, line, r)
+    /// SN2-41 / VX-CR02: a point a placement tool (a primitive's corner,
+    /// Create's point) puts down, snapped to the active targets in the
+    /// scene before the tool's preview; `own` are the tool's earlier
+    /// points, targets too. A point locked to a line (a side haul) goes
+    /// through `snap_along_line` instead, so its aim follows the pointer
+    /// (#1919). Unchanged when snapping is off or nothing is in range.
+    /// Typed values never come here (SN2-03).
+    pub(crate) fn snap_placement(&mut self, point: DVec3, own: &[DVec3], r: egui::Rect) -> DVec3 {
+        self.snap_draw_point(point, &[], own, None, r)
             .unwrap_or(point)
     }
 
