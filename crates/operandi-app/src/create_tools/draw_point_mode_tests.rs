@@ -809,6 +809,43 @@ fn dsn_pen_point_stays_snapped_while_the_pointer_moves_within_range() {
     assert_eq!(pen_points(&a)[1], target, "{}", a.status);
 }
 
+/// The same, checked on every frame: the target a Pen point had snapped
+/// onto was skipped as "moving" on the next frame, so the point flickered
+/// between the target and the pointer, and an even number of pointer moves
+/// left it on the pointer.
+#[test]
+fn dsn_pen_point_stays_snapped_on_every_frame_of_the_drag() {
+    let (mut a, ctx) = empty_app();
+    let target = DVec3::new(3., 3., 0.);
+    add_curve(
+        &mut a,
+        vec![target, DVec3::new(4., 3., 0.)],
+        false,
+        curve_kind(),
+    );
+    a.start_interactive_pen();
+    for &p in &four()[..3] {
+        assert!(a.run_ok(Command::PenCapture(p)), "{}", a.status);
+    }
+    a.snapping.enabled = true;
+    frame(&mut a, &ctx, vec![]);
+    let start = screen(&a, four()[1]);
+    let near = short_of(&a, four()[1], target, 6.);
+    frame(&mut a, &ctx, vec![Event::PointerMoved(start)]);
+    frame(
+        &mut a,
+        &ctx,
+        vec![button(start, true, PointerButton::Primary, Modifiers::NONE)],
+    );
+    for step in 0..6 {
+        let at = near + vec2(0.5 * step as f32, 0.5);
+        frame(&mut a, &ctx, vec![Event::PointerMoved(at)]);
+        assert_eq!(pen_points(&a)[1], target, "frame {step}: {}", a.status);
+    }
+    release(&mut a, &ctx, near + vec2(2.5, 0.5), Modifiers::NONE);
+    assert_eq!(pen_points(&a)[1], target, "{}", a.status);
+}
+
 /// The same for a Tube path point.
 #[test]
 fn dsn_tube_point_stays_snapped_while_the_pointer_moves_within_range() {
