@@ -118,9 +118,10 @@ label to fold it back into the node, or its go-in mark to open the stack
 in its own tab. Open groups have the same label.
 
 Inside the frame the stack's ports stay on the flow's sides: inputs on
-the upstream edge, outputs on the downstream one. Move a node past the
-frame's left or top edge and the frame grows that way, the other nodes
-staying put; past its right or bottom edge it grows there. Compact nodes
+the upstream edge, outputs on the downstream one. The frame follows a
+node you drag like a group's frame does: drag it past any edge and the
+frame grows that way while you drag, the other nodes staying where they
+are; drag it back in and the frame shrinks again. Compact nodes
 inside are wide enough for their whole name.
 
 Inside the frame the stack runs the page's way: left to right on a page

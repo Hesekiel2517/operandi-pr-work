@@ -85,7 +85,34 @@ pub(crate) struct Frame {
     pub(crate) inner: Vec<(String, Rect)>,
 }
 
+/// A frame held while one of its nodes is dragged (Sylvain's QA,
+/// 2026-12-21: "it should act like the groups, resizing in every
+/// direction"): its stack-to-page offset, its content's top-left and its
+/// own rect's top-left on the rig page when the drag began.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FrameHeld {
+    pub(crate) item: u64,
+    pub(crate) offset: Vec2,
+    pub(crate) min: Pos2,
+    pub(crate) rect_min: Pos2,
+}
+
 impl Frame {
+    /// The frame held as it stands: its offset and content's corner.
+    pub(crate) fn held(&self) -> FrameHeld {
+        let min = self
+            .inner
+            .iter()
+            .fold(Rect::NOTHING, |r, (_, b)| r.union(*b))
+            .min;
+        FrameHeld {
+            item: self.item,
+            offset: self.offset,
+            min,
+            rect_min: self.rect.min,
+        }
+    }
+
     /// A rig page point as a point on the stack's own page.
     pub(crate) fn to_stack(&self, p: Pos2) -> Pos2 {
         self.flow.turn(p - self.offset)
@@ -674,7 +701,20 @@ impl Operandi {
         into_frame(b, title, &mesh_fields(g));
         let names = bank_names(b);
         let (banks, busiest) = frame_banks(b, vertical);
-        let (rect, at) = frame_geometry(corner, bounds.size(), &banks, busiest, vertical);
+        let (mut rect, mut at) = frame_geometry(corner, bounds.size(), &banks, busiest, vertical);
+        // A node being dragged: the others keep their places on the page
+        // and the frame moves its edges round them all, as a group's does
+        // (the drop moves the mesh node's corner the same way,
+        // `stack_frame_grow`).
+        if let Some(held) = self
+            .schematic
+            .frame_held
+            .filter(|h| h.item == item && editing)
+        {
+            let shift = (bounds.min + held.offset) - at;
+            rect = rect.translate(shift);
+            at += shift;
+        }
         b.banks = Some(banks);
         b.rect = [rect.min.x, rect.min.y, rect.width(), rect.height()];
         // The stack being edited in place shows as such (mockup

@@ -79,6 +79,10 @@ pub(crate) struct SchematicView {
     pub(crate) frame: super::stack_canvas::StackLevel,
     /// The frames drawn this frame, and the nodes unfolded on the page.
     pub(super) frames: Vec<super::stack_frames::Frame>,
+    /// While a node in a frame is dragged: where the frame's content sat
+    /// when the drag began, so the frame grows round the node in every
+    /// direction and the other nodes stay put (`stack_frames.rs`).
+    pub(super) frame_held: Option<super::stack_frames::FrameHeld>,
     pub(super) unfolded: BTreeSet<String>,
     /// Each stacked mesh node's step count, for its `▸ 3 steps` mark.
     pub(super) steps: std::collections::BTreeMap<String, usize>,
