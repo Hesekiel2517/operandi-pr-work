@@ -214,6 +214,40 @@ pub(super) const COMMANDS: &[Entry] = &[
         ],
         )
         .example("select.item item:2"),
+    // IS-01/IS-02 (instance-select spec): the Item menu's two entries and
+    // the named form.
+    script("select.itemInstances", Selection, "Select Instances: replaces the selection with every instance of the selected sources; an instance alone selects nothing (item names one source; mode add keeps the selection).")
+        .on_editor(
+            "Select all instances of the selected source items, sources in selection order and each one's instances in the order they were made. The sources themselves and other selected items are dropped. Works in any selection mode.",
+            &[
+            jopt("item", "item reference", "One source item; omit to use the selected items."),
+            jopt("mode", "string", "set (default: replace the selection) or add (keep the selection and add the instances)."),
+        ],
+            crate::instance_select::run,
+        )
+        .undo()
+        .example("select.itemInstances"),
+    script("select.itemSource", Selection, "Select Source of Instance for one named instance: selects its source (mode add keeps the selection).")
+        .on_editor(
+            "Select the source of the instance item. Works in any selection mode.",
+            &[
+            jreq("item", "item reference", "The instance."),
+            jopt("mode", "string", "set (default: replace the selection) or add (keep the selection and add the source)."),
+        ],
+            crate::instance_select::run,
+        )
+        .undo()
+        .example("select.itemSource item:5"),
+    script("select.itemSourceSelected", Selection, "Select Source of Instance: replaces each selected instance with its source and keeps the selected items that aren't instances.")
+        .on_editor(
+            "Replace each selected instance by its source (once, however many instances share it); selected items that are not instances stay, listed first. Needs an instance selected. Works in any selection mode.",
+            &[
+            jopt("mode", "string", "set (default) or add."),
+        ],
+            crate::instance_select::run,
+        )
+        .undo()
+        .example("select.itemSourceSelected"),
     // N11 (Jason, 2026-11-16): Ctrl+G groups the selected items under a
     // new Group Locator (GL-04).
     action("Parent to Group Locator", Items, "Parents the selected items to a new Group Locator, in place.")

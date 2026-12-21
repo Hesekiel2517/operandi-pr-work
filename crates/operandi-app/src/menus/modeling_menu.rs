@@ -29,6 +29,10 @@ pub(crate) enum Entry {
     JoinPoints,
     /// GL-04 Parent to Group Locator on the selected items.
     ParentToGroupLocator,
+    /// IS-10: each selected instance becomes its source.
+    SelectSourceOfInstance,
+    /// IS-20: the selected sources' instances.
+    SelectInstances,
     /// Not in Operandi yet: shown disabled.
     Missing(&'static str),
     Separator,
@@ -43,6 +47,8 @@ impl Entry {
             ParentToGroupLocator => Some(operandi_core::locator::PARENT_TO_GROUP_LOCATOR),
             Duplicate => Some("Duplicate"),
             JoinPoints => Some("Join"),
+            SelectSourceOfInstance => Some("Select Source of Instance"),
+            SelectInstances => Some("Select Instances"),
             Separator => None,
         }
     }
@@ -150,8 +156,8 @@ pub(crate) fn entries(mode: Mode) -> (&'static str, &'static [Entry]) {
                 Missing("Restore Setup/Rest"),
                 Missing("Restore Setup/Rest (Transforms Only)"),
                 Separator,
-                Missing("Select Source of Instance"),
-                Missing("Select Instances"),
+                SelectSourceOfInstance,
+                SelectInstances,
                 Missing("Select Input Items"),
                 Missing("Select Output Items"),
             ],
@@ -221,6 +227,14 @@ impl Operandi {
                 self.editor.scene.selection.item.is_some(),
                 "Select an item first",
             ),
+            SelectSourceOfInstance => unless(
+                operandi_core::instance_select::can_select_source(&self.editor.scene),
+                "Select an instance first",
+            ),
+            SelectInstances => unless(
+                operandi_core::instance_select::can_select_instances(&self.editor.scene),
+                "Select an item that has instances",
+            ),
             Missing(_) => Some("Not available in Operandi yet"),
             Separator => Some(""),
         };
@@ -242,6 +256,8 @@ impl Operandi {
                 options: operandi_core::MergeOptions::default(),
             }),
             ParentToGroupLocator => self.run(Command::ParentToGroupLocator),
+            SelectSourceOfInstance => self.run_command_line("select.itemSourceSelected"),
+            SelectInstances => self.run_command_line("select.itemInstances"),
             Missing(_) | Separator => {}
         }
     }
@@ -702,6 +718,27 @@ mod tests {
         );
         nodes(&mut a, &ctx, vec![]);
         assert!(!egui::Popup::is_any_open(&ctx));
+    }
+
+    /// IS-10, IS-20: Select Source of Instance and Select Instances are
+    /// greyed until they apply, and select as the spec says.
+    #[test]
+    fn instance_select_entries() {
+        let mut a = box_app();
+        a.run(Command::Mode(Mode::Item));
+        let source = a.editor.scene.items[0].id;
+        a.run(Command::NewMesh);
+        let copy = a.editor.scene.selection.item.unwrap();
+        a.editor.scene.item_mut(copy).unwrap().instance_of = Some(source);
+        a.run(Command::SelectItem(Some(source)));
+        assert!(!a.entry_enabled(SelectSourceOfInstance));
+        assert!(a.entry_enabled(SelectInstances));
+        a.run_entry(SelectInstances);
+        assert_eq!(a.editor.scene.selected_items(), vec![copy]);
+        assert!(!a.entry_enabled(SelectInstances), "an instance alone");
+        assert!(a.entry_enabled(SelectSourceOfInstance));
+        a.run_entry(SelectSourceOfInstance);
+        assert_eq!(a.editor.scene.selected_items(), vec![source]);
     }
 
     /// GL-04: Item Operations > Parent to Group Locator is greyed with no

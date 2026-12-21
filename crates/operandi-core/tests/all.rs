@@ -514,6 +514,8 @@ mod inset_shift_tools;
 mod instance_lod;
 #[path = "instance_override.rs"]
 mod instance_override;
+#[path = "instance_select.rs"]
+mod instance_select;
 #[path = "instance_time.rs"]
 mod instance_time;
 #[path = "item_gimbal_rings.rs"]
