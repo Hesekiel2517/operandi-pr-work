@@ -1410,7 +1410,10 @@ impl Operandi {
         row.suffix = suffix;
         // Renaming edits the op's own label, not the shown short name.
         row.rename_text = Some(label.to_owned());
-        row.icon = RowIcon::Icon(crate::icons::Icon::TreeMesh);
+        row.icon = op_icon(op.kind.type_id()).map_or(
+            RowIcon::Icon(crate::icons::Icon::TreeMesh),
+            RowIcon::Operation,
+        );
         row.draggable = true;
         row.renamable = true;
         row.double_click_renames = true;
