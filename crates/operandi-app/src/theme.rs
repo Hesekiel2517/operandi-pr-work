@@ -705,6 +705,12 @@ pub mod viewport {
     pub fn selection_fill_strength() -> f32 {
         f32::from(SELECTION_FILL.with(|c| c.get())) / 100.
     }
+    /// UV selection is a translucent overlay so the checker and tool handles
+    /// remain visible. It also follows the Selection Fill Opacity setting.
+    pub fn uv_selection_fill() -> Color32 {
+        const UV_FILL_OPACITY: f32 = 0.4;
+        selection_fill().gamma_multiply(UV_FILL_OPACITY * selection_fill_strength())
+    }
     /// A selected polygon's fill colour `fill` over its own colour
     /// `under`, at the selection fill's strength.
     pub fn selection_fill_over(fill: Color32, under: Color32) -> Color32 {

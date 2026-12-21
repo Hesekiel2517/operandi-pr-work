@@ -26,8 +26,10 @@ To stop brushing with **Split and Sew Tool**, press **Q** or press **Esc** with 
 ## Box Transform
 
 The rotation pivot starts at the center of the selected UVs' box each time
-you activate **Box Transform**. Drag the pivot cross to place it anywhere
-you need for the current session.
+you activate **Box Transform**. Drag the cyan pivot cross to place it anywhere
+you need for the current session. Selected UV polygons have a translucent
+fill so you can see the pivot and the texture underneath. You can lower
+the fill further in Preferences > Selection > **Selection Fill Opacity**.
 
 ## Falloffs in the UV view
 
