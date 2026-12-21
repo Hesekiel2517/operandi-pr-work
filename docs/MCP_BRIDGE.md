@@ -1621,7 +1621,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `position` (array): Where the emitter goes, [x, y, z] in metres; default the middle of the selection, else the origin.
   - `surface` (integer): A surface emitter's mesh item; default the selected mesh.
 - **`operandi.physics.particles.set`** — Set one setting of the selected (or given) Particles items. One undo step.
-  - `attr` (string, required): enable, solver, radius, mass, drag, gravityScale, collide, bounce, friction, roll, dieOnHit, keepApart, maxParticles, prototypes or seed.
+  - `attr` (string, required): enable, solver, radius, mass, drag, gravityScale, collide, bounce, friction, roll, dieOnHit, keepApart, displaySize, maxParticles, prototypes or seed.
   - `value` (any, required): The new value: a number, on/off, or an item id (solver; none for the first). SI units: radius m, mass kg, drag 1/s.
   - `item` (integer): The Particles item; default the selected ones.
 - **`operandi.physics.particles.replicate`** — Add a Replicator whose Point Source is the selected (or given) Particles item and whose prototypes are the other selected meshes; with several, each particle picks one (the item's Prototypes is set to their number). Copies turn and scale with their particles. One undo step.

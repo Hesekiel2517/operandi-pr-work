@@ -988,6 +988,8 @@ mod physics_grinder;
 mod physics_job;
 #[path = "physics_pace.rs"]
 mod physics_pace;
+#[path = "physics_particle_display.rs"]
+mod physics_particle_display;
 #[path = "physics_particles.rs"]
 mod physics_particles;
 #[path = "physics_replicas.rs"]
