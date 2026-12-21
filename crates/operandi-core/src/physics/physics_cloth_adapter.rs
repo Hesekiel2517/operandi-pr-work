@@ -106,6 +106,7 @@ fn cloth_desc(
         crate::physics_cloth::ClothMethod::Xpbd => op::ClothSolver::Xpbd,
         crate::physics_cloth::ClothMethod::Vbd => op::ClothSolver::Vbd { passes: c.passes },
     };
+    d.values = crate::physics_values::to_physics(&c.values);
     Ok(d)
 }
 

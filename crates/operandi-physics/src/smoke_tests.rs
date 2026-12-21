@@ -54,10 +54,13 @@ pub(crate) fn scene(desc: SmokeDesc, frames: i32) -> SimSetup {
         forces: Vec::new(),
         goals: Vec::new(),
         hook_key: None,
+        shape_hook_key: None,
         particles: Vec::new(),
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: vec![desc],
+        whitewaters: Vec::new(),
+        rules: Vec::new(),
     }
 }
 
@@ -150,7 +153,13 @@ pub(crate) fn step_world(setup: &SimSetup, frames: i32) -> (SmokeWorld, Vec<Vec<
     let state = still_state(&setup);
     let mut grids = world.start();
     for frame in 2..=frames {
-        world.step(&mut grids, &state, &state, frame);
+        world.step(
+            &mut grids,
+            &state,
+            &state,
+            frame,
+            &crate::abort::Abort::never(),
+        );
     }
     (world, grids)
 }
@@ -175,6 +184,8 @@ pub(crate) fn still_state(setup: &SimSetup) -> FrameState {
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
+        shapes: Vec::new(),
     }
 }
 
@@ -281,6 +292,7 @@ fn wind_pushes_the_plume_sideways() {
         falloff: None,
         bodies: None,
         track: None,
+        surface: None,
     });
     let windy = run(setup, 12);
     let still = centroid(&smoke(&calm, 12))[0];

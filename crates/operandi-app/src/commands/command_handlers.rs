@@ -204,6 +204,10 @@ fn answers(r: &mut Commands) {
     selection_answers(r);
     deform_answers(r);
     toggle_answers(r);
+    r.answer("operandi.topology.tool", |a, c| {
+        CommandState::lit(a.topology_tool_lit(c.rest))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
     crate::rigging::acs3_rig_clay_ui::answers(r);
     r.answer("operandi.view3d.advancedDetail", |a, call| {
         use crate::view::advanced_view::Detail;
@@ -531,7 +535,7 @@ fn create_answers(r: &mut Commands) {
     for (name, state) in lit {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));
     }
-    for name in ["Ruler", "Protractor", "Dimensions"] {
+    for name in ["Ruler", "Protractor", "Dimensions", "Retopo Sketch"] {
         r.answer(name, |a, c| {
             CommandState::lit(a.utility.is_some_and(|u| u.label() == c.entry.name))
         })

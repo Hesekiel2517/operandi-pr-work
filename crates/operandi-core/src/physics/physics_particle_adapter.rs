@@ -72,6 +72,7 @@ fn system_desc(id: u64, s: &ParticleSystem) -> op::ParticleSystemDesc {
         max_particles: s.max_particles,
         prototypes: s.prototypes.max(1),
         seed: u64::from(s.seed),
+        keep_apart: s.keep_apart,
     }
 }
 
@@ -162,6 +163,7 @@ fn emitter_desc(
     d.size_random = e.size_random as f32;
     d.spin = e.spin as f32;
     d.random_rotation = e.random_rotation;
+    d.values = crate::physics_values::to_physics(&e.values);
     Ok((d, follows))
 }
 

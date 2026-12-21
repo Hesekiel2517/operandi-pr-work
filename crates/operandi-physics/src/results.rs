@@ -47,6 +47,14 @@ pub struct FrameState {
     /// order; empty without smoke.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub smokes: Vec<crate::smoke::SmokeFrame>,
+    /// Every whitewater at the end of this frame, in id order; empty
+    /// without any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub whitewaters: Vec<crate::whitewater::WhitewaterFrame>,
+    /// Every body whose shape changes (reshape.rs) at the end of this
+    /// frame, in body order; empty without any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shapes: Vec<crate::reshape::ShapeFrame>,
 }
 
 impl FrameState {

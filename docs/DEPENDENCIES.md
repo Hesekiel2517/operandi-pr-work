@@ -1632,6 +1632,14 @@ inside-box and capsule projections follow parry3d's (Apache-2.0) behaviour,
 written fresh.
 
 
+## Physics cache spill file (2026-12-19, `crates/operandi-physics/src/spill.rs`)
+
+The physics crate uses the already locked tempfile 3.27.0 (MIT OR
+Apache-2.0) for the spill file of a simulation cache past its memory
+budget: a file without a name, which the system removes when it is closed
+or the app ends.
+
+
 ## API 4 kit workers
 
 The kit worker uses the already locked libloading 0.8.9 (ISC) to open the

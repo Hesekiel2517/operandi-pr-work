@@ -236,7 +236,12 @@ impl Editor {
         // the spec side settles it (SPECIFICATION_QUESTIONS BA-Q01).
         let everything = scene.selection.faces.is_empty();
         let selected = if everything {
-            (0..scene.active().ok_or("Select an item")?.mesh.faces.len() as u32).collect()
+            scene
+                .active()
+                .ok_or("Select an item")?
+                .mesh
+                .surface_faces()
+                .into()
         } else {
             scene.selection.faces.clone()
         };

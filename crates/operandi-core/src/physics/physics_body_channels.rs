@@ -141,6 +141,12 @@ pub(crate) static BODY: &[Channel] = &[
         |v| boolean(v).map(BodyEdit::StartAsleep)
     ),
     body!(
+        "bodyReshape",
+        ChannelType::Bool,
+        |b| ChannelValue::Bool(b.reshape),
+        |v| boolean(v).map(BodyEdit::Reshape)
+    ),
+    body!(
         "bodyGoalStrength",
         ChannelType::Float,
         |b| ChannelValue::Float(b.goal_stiffness),

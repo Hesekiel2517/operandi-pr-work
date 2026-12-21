@@ -91,10 +91,13 @@ fn fountain(frames: i32) -> SimSetup {
         forces: Vec::new(),
         goals: Vec::new(),
         hook_key: None,
+        shape_hook_key: None,
         particles: vec![system],
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
+        rules: Vec::new(),
     }
 }
 
@@ -287,6 +290,7 @@ fn a_force_or_a_hull_keeps_the_system_on_the_cpu() {
             falloff: None,
             bodies: None,
             track: None,
+            surface: None,
         });
         s
     };

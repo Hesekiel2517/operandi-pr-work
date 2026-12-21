@@ -49,6 +49,10 @@ impl Operandi {
         crate::form::rows::section(ui, "Collisions", false, |ui| {
             collision_rows(ui, &mut next);
         });
+        let mut value = None;
+        crate::form::rows::section(ui, "Values", false, |ui| {
+            value = self.sim_value_rows(ui, item.id, &old.values, None);
+        });
         let pins = pinned_points(&item.mesh).len();
         ui.weak(format!("{pins} pinned points (weight map \"Pin\")"));
         if crate::option_row::button(ui, "Pin Selected Points")
@@ -86,7 +90,10 @@ impl Operandi {
             )));
             return;
         }
-        if let Some(edit) = cloth_change(&old, &next) {
+        if let Some(edit) = value
+            .map(|(name, v)| ClothEdit::Value(name, v))
+            .or_else(|| cloth_change(&old, &next))
+        {
             self.run(Command::Physics(PhysicsCommand::Cloth(
                 ClothCommand::Edit {
                     items: self.editor.scene.picked_items(),

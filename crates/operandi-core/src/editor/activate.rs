@@ -232,7 +232,7 @@ impl Editor {
                 let faces = &self.scene.selection.faces;
                 let all: Vec<u32>;
                 let faces = if faces.is_empty() {
-                    all = (0..item.mesh.faces.len() as u32).collect();
+                    all = item.mesh.surface_faces();
                     &all
                 } else {
                     faces
@@ -242,15 +242,21 @@ impl Editor {
                 // PB-O-01: with nothing selected Bevel works on every polygon.
                 // Checked per polygon here; a closed mesh grouped as one
                 // region only shifts (GitHub #85).
-                let all: Vec<u32> = (0..item.mesh.faces.len() as u32).collect();
+                let all: Vec<u32> = item.mesh.surface_faces();
                 item.mesh.validate_polygon_selection(&all, false)?;
             } else if t == Tool::Bevel {
                 // A whole closed mesh grouped as one region shifts (#85).
-                item.mesh
-                    .validate_bevel_selection(&self.scene.selection.faces, true)?;
+                // Curves in the selection are skipped (#1868, CM-02).
+                let polygons = item.mesh.without_curves(&self.scene.selection.faces);
+                if !polygons.is_empty() {
+                    item.mesh.validate_bevel_selection(&polygons, true)?;
+                }
             } else if !t.is_smooth_shift() {
-                item.mesh
-                    .validate_polygon_selection(&self.scene.selection.faces, true)?;
+                let faces = &self.scene.selection.faces;
+                let polygons = item.mesh.without_curves(faces);
+                if !polygons.is_empty() || faces.is_empty() {
+                    item.mesh.validate_polygon_selection(&polygons, true)?;
+                }
             }
         }
         if t == Tool::SymmetryTool && self.active_symmetry().axis.is_none() {

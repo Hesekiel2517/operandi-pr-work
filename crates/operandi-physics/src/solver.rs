@@ -62,6 +62,16 @@ pub trait Solver: Send {
     fn snapshot(&self) -> Result<Vec<u8>>;
     /// Goes back to a snapshot this solver (with the same setup) made.
     fn restore(&mut self, snapshot: &[u8]) -> Result<()>;
+    /// Gives a body (one with `BodyDesc::reshape`) the convex hull of
+    /// `points`, in its own frame, as its collider, with its mass spread
+    /// as the setup says. Only Rapier can.
+    fn reshape(&mut self, body: crate::setup::BodyId, points: &[crate::setup::Vec3]) -> Result<()> {
+        let _ = points;
+        Err(crate::error::PhysicsError::Solver(format!(
+            "body {} changes its shape, which only the Rapier solver can do",
+            body.0
+        )))
+    }
 }
 
 /// The solver the setup asks for, at its start frame.

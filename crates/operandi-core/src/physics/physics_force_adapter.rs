@@ -128,6 +128,10 @@ fn force_desc(
         Some(mine)
     };
     let (scale, rotation, position) = frame_parts(scene, item.id)?;
+    let surface = match f.kind {
+        ForceType::Surface => Some(surface(scene, f, rotation, position)?),
+        _ => None,
+    };
     Ok(Some(op::ForceDesc {
         id: op::ForceId(item.id),
         kind: kind(f),
@@ -137,7 +141,36 @@ fn force_desc(
         falloff: falloff(f, scale),
         bodies,
         track: None,
+        surface,
     }))
+}
+
+/// A Surface force's mesh at the start frame, in the force item's space
+/// (its place and turn; the mesh rides the force item if that moves).
+fn surface(
+    scene: &Scene,
+    f: &PhysicsForce,
+    rotation: DQuat,
+    position: DVec3,
+) -> Result<op::ForceSurface> {
+    let mesh = f
+        .surface
+        .and_then(|id| scene.item(id))
+        .filter(|i| i.is_mesh())
+        .ok_or("a Surface force needs a mesh in Surface")?;
+    let shape = crate::physics_continua_adapter::world_triangles(scene, mesh)
+        .map_err(|_| format!("{} has no polygons to pull to", mesh.name))?;
+    let unturn = rotation.inverse();
+    let points = (shape.points.iter())
+        .map(|p| {
+            let local = unturn * (DVec3::from_array(p.map(f64::from)) - position);
+            local.as_vec3().to_array()
+        })
+        .collect();
+    Ok(op::ForceSurface {
+        points,
+        triangles: shape.triangles,
+    })
 }
 
 /// An item's world scale, turn and place; a force item may be flat.
@@ -175,6 +208,9 @@ fn kind(f: &PhysicsForce) -> op::ForceKind {
             octaves: f.octaves,
             seed: u64::from(f.seed),
             speed: f.speed as f32,
+        },
+        ForceType::Surface => op::ForceKind::Surface {
+            softening: f.softening as f32,
         },
     }
 }

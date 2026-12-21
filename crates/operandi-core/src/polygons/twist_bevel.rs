@@ -450,8 +450,10 @@ pub fn twist_bevel_geometry(
 ) -> Result<TwistBevelResult> {
     let o = options.clamped();
     o.validate()?;
-    mesh.require_surface_elements()?;
-    let (frames, note) = twist_bevel_frames(mesh, selected, &o, pipe)?;
+    // As Bevel (#1868, CM-02): curves are skipped and stay selected; the
+    // bevel below drops them from its regions the same way.
+    let polygons = mesh.without_curves(selected);
+    let (frames, note) = twist_bevel_frames(mesh, &polygons, &o, pipe)?;
     let placer = Placer {
         rings: twist_bevel_rings(&o),
         frames,

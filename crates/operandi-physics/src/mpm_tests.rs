@@ -90,10 +90,13 @@ pub(crate) fn scene(desc: MpmDesc, frames: i32) -> SimSetup {
         forces: Vec::new(),
         goals: Vec::new(),
         hook_key: None,
+        shape_hook_key: None,
         particles: Vec::new(),
         cloths: Vec::new(),
         mpms: vec![desc],
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
+        rules: Vec::new(),
     }
 }
 
@@ -383,6 +386,7 @@ fn a_force_naming_the_material_pushes_it() {
         falloff: None,
         bodies: Some(vec![BodyId(MPM)]),
         track: None,
+        surface: None,
     });
     let pushed = run(setup.clone(), 6);
     let plain = run(scene(slab(MpmMaterial::liquid(), column()), 6), 6);

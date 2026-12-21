@@ -202,7 +202,7 @@ impl Operandi {
                 let mut w = d.wireframe;
                 crate::option_row::choice(ui, "item-wireframe", "Wireframe", &mut w, &wires)
                     .response
-                    .on_hover_text("Sets the wire colour for locators, cameras and lights");
+                    .on_hover_text("Sets the item's wire colour");
                 if w != d.wireframe {
                     self.run_extra(ExtraEdit::Wireframe(w));
                 }
@@ -667,7 +667,7 @@ impl Operandi {
     }
 }
 
-/// CP-D07 for viewport glyphs: the colour Draw Options gives
+/// CP-D07: the colour Draw Options gives
 /// `item`'s lines, or `None` for the view's usual colour.
 pub(crate) fn draw_options_color(item: &operandi_core::Item) -> Option<Color32> {
     let d = enabled_draw_options(item)?;

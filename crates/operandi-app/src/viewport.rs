@@ -5,6 +5,7 @@ mod auto_select;
 mod base_memo;
 mod center_drag;
 pub(crate) mod center_grip;
+pub(crate) mod center_hover;
 pub(crate) mod creation_repeat;
 mod ctrl_shift_drags;
 mod dense_box;
@@ -67,6 +68,8 @@ mod add_loop_gesture_tests;
 #[cfg(test)]
 mod auto_select_tests;
 pub(crate) mod bend_view;
+#[cfg(test)]
+mod center_hover_tests;
 pub(crate) mod click_start_view;
 #[cfg(test)]
 mod copy_walks_tests;

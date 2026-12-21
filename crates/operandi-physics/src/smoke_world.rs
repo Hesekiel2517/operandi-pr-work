@@ -29,6 +29,7 @@ use rapier3d::prelude::SharedShape;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::abort::Abort;
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceField, Probe};
 use crate::particle_world::{blend, blend_poses};
@@ -41,6 +42,7 @@ use crate::smoke::{
 };
 use crate::smoke_advect::{Ambient, Dims, Velocity, advect, par_map};
 use crate::smoke_islands::{Busy, hull, rebox};
+use crate::smoke_live::{Live, cover};
 use crate::smoke_pressure::{Boundary, face_sides, project};
 use crate::smoke_window::{MARGIN, Window, copy_shared};
 
@@ -71,6 +73,15 @@ pub(crate) struct SmokeGrid {
 }
 
 impl SmokeGrid {
+    /// The velocity on face `face` across axis `a` (0 x, 1 y, 2 z).
+    fn face_mut(&mut self, a: usize, face: usize) -> &mut f32 {
+        match a {
+            0 => &mut self.u[face],
+            1 => &mut self.v[face],
+            _ => &mut self.w[face],
+        }
+    }
+
     /// Box `window`, empty and still.
     pub fn empty(window: Window) -> SmokeGrid {
         let cells = window.cells();
@@ -136,17 +147,19 @@ pub(crate) struct SmokeWorld {
     colliders: Vec<SmokeCollider>,
     forces: ForceField,
     frame_seconds: f32,
+    /// What the sources that follow the simulation read.
+    live: Live,
 }
 
 /// Where in time a step ends: the bodies at the frames before and now,
 /// the frame, the share `t` of the way to it and the step's length `h`.
 #[derive(Clone, Copy)]
-struct Moment<'a> {
-    before: &'a FrameState,
-    now: &'a FrameState,
-    frame: i32,
-    t: f32,
-    h: f32,
+pub(crate) struct Moment<'a> {
+    pub before: &'a FrameState,
+    pub now: &'a FrameState,
+    pub frame: i32,
+    pub t: f32,
+    pub h: f32,
 }
 
 /// What one step on one box works with.
@@ -221,6 +234,7 @@ impl SmokeWorld {
                 s.frame_start,
             ),
             frame_seconds: s.frame_rate.frame_seconds() as f32,
+            live: Live::new(setup, s.frame_rate.frame_seconds() as f32),
         }))
     }
 
@@ -253,16 +267,18 @@ impl SmokeWorld {
     }
 
     /// Steps every domain from the frame before into `frame`. `before` and
-    /// `now` are the bodies at those frames.
+    /// `now` are the bodies at those frames. Told to give up by `abort`,
+    /// it leaves between two steps with the state part-way.
     pub fn step(
         &self,
         grids: &mut [Vec<SmokeGrid>],
         before: &FrameState,
         now: &FrameState,
         frame: i32,
+        abort: &Abort,
     ) {
         for (run, boxes) in self.runs.iter().zip(grids.iter_mut()) {
-            self.step_run(run, boxes, before, now, frame);
+            self.step_run(run, boxes, (before, now), frame, abort);
         }
     }
 
@@ -270,14 +286,17 @@ impl SmokeWorld {
         &self,
         run: &SmokeRun,
         boxes: &mut Vec<SmokeGrid>,
-        before: &FrameState,
-        now: &FrameState,
+        (before, now): (&FrameState, &FrameState),
         frame: i32,
+        abort: &Abort,
     ) {
         let d = &run.d;
         let (steps, capped) = steps_for(run, boxes, self.frame_seconds);
         let h = self.frame_seconds / steps as f32;
         for k in 0..steps {
+            if abort.asked() {
+                return;
+            }
             let at = Moment {
                 before,
                 now,
@@ -290,7 +309,7 @@ impl SmokeWorld {
             } else {
                 run.desc.cfl.ceil() as usize
             };
-            rebox(boxes, &windows(run, boxes, reach, &at));
+            rebox(boxes, &windows(run, boxes, reach, &self.live, &at));
             for grid in boxes.iter_mut() {
                 let closed = grid.window.closed(d, run.desc.closed_walls);
                 self.step_box(run, &grid.window.dims(d), closed, grid, &at);
@@ -368,8 +387,9 @@ impl SmokeWorld {
             grid.fuel[c] = 0.0;
         }
         let (frame, t) = (b.at.frame, b.at.t);
+        let at = Moment { h, ..*b.at };
         for source in &b.run.desc.sources {
-            emit(b.d, source, grid, &b.solids.solid, frame, t, h);
+            emit(b.d, source, grid, &b.solids.solid, &self.live, &at);
         }
         burn(b.run, grid, h);
         fade(b.run, grid, h);
@@ -503,9 +523,15 @@ impl SmokeWorld {
 /// around what has anything in it and the sources that are on, with room
 /// for air that moves `reach` voxels in the step. None when there's
 /// nothing.
-fn windows(run: &SmokeRun, boxes: &[SmokeGrid], reach: usize, at: &Moment) -> Vec<Window> {
+fn windows(
+    run: &SmokeRun,
+    boxes: &[SmokeGrid],
+    reach: usize,
+    live: &Live,
+    at: &Moment,
+) -> Vec<Window> {
     let d = &run.d;
-    let (frame, t) = (at.frame, at.t);
+    let frame = at.frame;
     if run.desc.cfl <= 0.0 {
         return vec![if run.desc.grow {
             start_box(run)
@@ -519,7 +545,7 @@ fn windows(run: &SmokeRun, boxes: &[SmokeGrid], reach: usize, at: &Moment) -> Ve
     }
     let on = |s: &&SmokeSource| frame >= s.start && frame <= s.end;
     for source in run.desc.sources.iter().filter(on) {
-        for (c, _) in covered(d, &source.shape, &source_pose(source, frame, t)) {
+        for (c, _) in cover(d, source, live, at).cells {
             busy.add(d.ijk(c));
         }
     }
@@ -740,7 +766,7 @@ fn advect_grid_gpu(
 }
 
 /// A source's frame `t` through the step into `frame`.
-fn source_pose(s: &SmokeSource, frame: i32, t: f32) -> RPose {
+pub(crate) fn source_pose(s: &SmokeSource, frame: i32, t: f32) -> RPose {
     if s.track.is_empty() {
         return rapier_pose(s.frame);
     }
@@ -751,46 +777,51 @@ fn source_pose(s: &SmokeSource, frame: i32, t: f32) -> RPose {
     blend_poses(at(frame - 1), at(frame), t)
 }
 
-/// Adds a source's density, heat and fuel for `h` seconds, and its push.
-fn emit(
-    d: &Dims,
-    s: &SmokeSource,
-    grid: &mut SmokeGrid,
-    solid: &[bool],
-    frame: i32,
-    t: f32,
-    h: f32,
-) {
-    if frame < s.start || frame > s.end {
+/// Adds a source's density, heat and fuel for `at.h` seconds, and its
+/// push: the air it covers blows at the source's own velocity, plus
+/// `inherit` of the motion of what the source follows.
+fn emit(d: &Dims, s: &SmokeSource, grid: &mut SmokeGrid, solid: &[bool], live: &Live, at: &Moment) {
+    if at.frame < s.start || at.frame > s.end {
         return;
     }
-    let pose = source_pose(s, frame, t);
-    let cells: Vec<(usize, f32)> = covered(d, &s.shape, &pose)
-        .into_iter()
-        .filter(|&(c, _)| !solid[c])
-        .collect();
-    for &(c, w) in &cells {
+    let h = at.h;
+    let cover = cover(d, s, live, at);
+    for &(c, w) in cover.cells.iter().filter(|c| !solid[c.0]) {
         grid.density[c] += s.density * h * w;
         grid.fuel[c] += s.fuel * h * w;
         grid.temperature[c] = grid.temperature[c].max(s.temperature * w);
     }
-    if s.velocity == [0.0; 3] {
+    let follows = !cover.motion.is_empty();
+    if s.velocity == [0.0; 3] && !follows {
         return;
     }
-    let blow = array(pose.rotation * vector(s.velocity));
-    let n = d.n;
+    let blow = array(cover.pose.rotation * vector(s.velocity));
     // The push stays on the voxels whose centres the shape holds.
-    for c in cells.iter().filter(|c| c.1 >= 0.5).map(|c| c.0) {
-        let (i, j, k) = (c % n[0], (c / n[0]) % n[1], c / (n[0] * n[1]));
-        let u = i + (n[0] + 1) * (j + n[1] * k);
-        grid.u[u] = blow[0];
-        grid.u[u + 1] = blow[0];
-        let v = i + n[0] * (j + (n[1] + 1) * k);
-        grid.v[v] = blow[1];
-        grid.v[v + n[0]] = blow[1];
-        grid.w[c] = blow[2];
-        grid.w[c + n[0] * n[1]] = blow[2];
+    let held = |(_, c): &(usize, &(usize, f32))| c.1 >= 0.5 && !solid[c.0];
+    for (n, &(c, _)) in cover.cells.iter().enumerate().filter(held) {
+        let motion = if follows { cover.motion[n] } else { [0.0; 3] };
+        for (a, pair) in faces_of(d, c).into_iter().enumerate() {
+            for face in pair {
+                *grid.face_mut(a, face) = blow[a] + s.inherit * motion[a];
+            }
+        }
     }
+}
+
+/// The two faces of voxel `c` on each axis, as indices into the
+/// velocity's `u`, `v` and `w`.
+fn faces_of(d: &Dims, c: usize) -> [[usize; 2]; 3] {
+    let n = d.n;
+    let (i, j, k) = (c % n[0], (c / n[0]) % n[1], c / (n[0] * n[1]));
+    let u = i + (n[0] + 1) * (j + n[1] * k);
+    let v = i + n[0] * (j + (n[1] + 1) * k);
+    [[u, u + 1], [v, v + n[0]], [c, c + n[0] * n[1]]]
+}
+
+/// How full a voxel is whose centre lies `depth` metres inside a shape
+/// (0–1): half a voxel either side of the edge.
+pub(crate) fn fill(d: &Dims, depth: f32) -> f32 {
+    ((depth + 0.5 * d.dx) / d.dx).clamp(0.0, 1.0)
 }
 
 /// The voxels a source's shape reaches, in voxel order, each with how much
@@ -800,10 +831,8 @@ fn emit(
 pub(crate) fn covered(d: &Dims, shape: &SmokeShape, pose: &RPose) -> Vec<(usize, f32)> {
     let mut cells = Vec::new();
     let centre = pose.translation;
-    // How far inside the shape (m) to filled: half a voxel either side of
-    // the edge.
     let half = 0.5 * d.dx;
-    let fill = |depth: f32| ((depth + half) / d.dx).clamp(0.0, 1.0);
+    let fill = |depth: f32| fill(d, depth);
     let ball = |cells: &mut Vec<(usize, f32)>, at: Vector, r: f32| {
         let c = array(at);
         let reach = r + half;
