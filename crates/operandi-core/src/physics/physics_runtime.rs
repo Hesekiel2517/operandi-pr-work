@@ -934,6 +934,10 @@ fn with_interior(f: &op::FlipFrame) -> (Vec<u64>, Vec<op::Vec3>, Vec<op::Vec3>) 
     (ids, positions, velocities)
 }
 
+/// Where `smoke_at` writes frames simulated with an older setup, inside
+/// the current setup's folder (#1931).
+const STALE_FOLDER: &str = "stale";
+
 /// Every simulated Smoke Domain's file at `frame`, by domain item: the
 /// frame is written as a `.vdb` file the first time it is shown. Nothing
 /// before a solver's first stepped frame.
@@ -959,7 +963,16 @@ fn smoke_at(state: &mut State, scene: &Scene, frame: i64) -> BTreeMap<u64, PathB
                 continue;
             };
             let folder = crate::physics_smoke_output::runtime_folder(run.sim.setup_hash(), domain);
-            let path = crate::physics_smoke_output::frame_file(&folder, "smoke", shown);
+            // A stale frame was simulated with an older setup: in the
+            // current setup's folder its file would stand for that setup's
+            // frame, and Simulate (which writes only missing files) kept
+            // the old smoke there. So it goes in a folder of its own.
+            let frames = if view.status == FrameStatus::Stale {
+                folder.join(STALE_FOLDER)
+            } else {
+                folder.clone()
+            };
+            let path = crate::physics_smoke_output::frame_file(&frames, "smoke", shown);
             let origin = world.transform_point3(DVec3::ZERO);
             if path.exists()
                 || crate::physics_smoke_output::write_frame(smoke, origin, &path).is_ok()

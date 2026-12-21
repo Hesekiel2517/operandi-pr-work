@@ -211,6 +211,35 @@ fn smoke_rises_and_shows_through_the_domains_volume() {
     );
 }
 
+/// #1931: a frame shown while stale after a setup change keeps its old
+/// smoke out of the new setup's folder, so the next Simulate shows the
+/// new smoke there too.
+#[test]
+fn a_frame_shown_while_stale_shows_the_new_smoke_after_simulate() {
+    let (mut e, d, _) = simulated("smoke");
+    go_to(&mut e, 10);
+    let grown = e.scene.smoke_files.get(d).expect("frame 10").clone();
+    let grown_top = volume_bricks::file_bounds(&grown, "").unwrap()[1];
+    assert!(grown_top.x > 0.5, "it grew past the box: {grown_top}");
+    ok(
+        &mut e,
+        &format!("operandi.physics.smoke.set item:{d} attr:grow value:off"),
+    );
+    // Frame 10 is on screen, stale, while nothing is simulated yet.
+    go_to(&mut e, 9);
+    go_to(&mut e, 10);
+    let stale = e.scene.smoke_files.get(d).expect("stale frame 10").clone();
+    ok(&mut e, "operandi.physics.simulate frame:10");
+    go_to(&mut e, 10);
+    let held = e.scene.smoke_files.get(d).expect("frame 10").clone();
+    assert_ne!(held, stale, "the stale frame has a file of its own");
+    let [lo, hi] = volume_bricks::file_bounds(&held, "").unwrap();
+    assert!(
+        lo.x >= -0.5 - 1e-6 && hi.x <= 0.5 + 1e-6,
+        "the new smoke stays in the box: {lo} {hi}"
+    );
+}
+
 #[test]
 fn warm_smoke_does_not_emit_as_fire_with_the_automatic_grid() {
     let (mut e, d, _) = simulated("smoke");
