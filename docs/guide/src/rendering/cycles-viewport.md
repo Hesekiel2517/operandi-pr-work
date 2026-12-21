@@ -25,7 +25,7 @@ the processor it denoises once, when the picture is finished. It stops
 once the picture is finished. The last picture stays visible until the new one
 arrives. With **Navigation Resolution** on **Auto**, Cycles chooses how
 coarse to start on the processor. On a graphics card, Auto instead picks
-a block size that keeps the view moving at about 30–60 pictures per
+a block size that keeps the view moving at about 35–60 pictures per
 second, then renders the whole view once you stop.
 
 The grid stays visible during navigation when **Show Grid** is on. Wire

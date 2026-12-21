@@ -47,11 +47,11 @@ const COARSEST_DIVIDER: u32 = 64;
 // Auto favors a readable image over reaching its frame-time target. Match
 // Blender's 128-rendered-pixel goal on the long axis of the viewport.
 const MIN_AUTO_LONG_AXIS: u32 = 128;
-// Target 30–60 Hz. Leave room above a 16.7 ms refresh to add detail on
-// fast cards, and allow the fractional millisecond in a 30 Hz refresh.
-const TARGET_FRAME: Duration = Duration::from_millis(24);
-const SLOW_FRAME: Duration = Duration::from_millis(34);
-const FAST_FRAME: Duration = Duration::from_millis(20);
+// Target 35–60 Hz: never slower than the old viewport's ~35 pictures per
+// second, with room above a 16.7 ms refresh to add detail on fast cards.
+const TARGET_FRAME: Duration = Duration::from_millis(22);
+const SLOW_FRAME: Duration = Duration::from_millis(28);
+const FAST_FRAME: Duration = Duration::from_millis(17);
 
 fn navigation_divider(divider: u32, elapsed: Duration) -> u32 {
     if (FAST_FRAME..=SLOW_FRAME).contains(&elapsed) {
