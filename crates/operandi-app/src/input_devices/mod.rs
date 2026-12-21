@@ -5,6 +5,9 @@
 pub(crate) mod custom_modifiers;
 #[cfg(test)]
 pub(crate) mod custom_modifiers_tests;
+pub(crate) mod drop_hold;
+#[cfg(test)]
+pub(crate) mod drop_hold_tests;
 pub(crate) mod drop_keys;
 #[cfg(test)]
 pub(crate) mod drop_keys_tests;
