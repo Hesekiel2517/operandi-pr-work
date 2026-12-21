@@ -703,6 +703,8 @@ operandi_state! {
     pointer_held: bool,
     /// MN-02: a tool key held down, and whether it has been used yet.
     key_hold: Option<key_toggles::KeyHold>,
+    /// The Drop key held down after it suspended a tool (drop_hold.rs).
+    drop_hold: Option<input_devices::drop_hold::DropHold>,
     /// Status when this frame began, and whether `run` dispatched an action in
     /// this frame. Together they identify feedback an action (for example a
     /// Commands-row refusal) produced earlier in the same frame, so a numeric
@@ -3211,6 +3213,7 @@ impl Operandi {
     fn keyboard(&mut self, ctx: &Context) {
         // MN-02: a held tool key's release, before anything can return.
         self.key_hold_frame(ctx);
+        self.drop_hold_frame(ctx);
         let held_tab = std::mem::take(&mut self.held_tab);
         // The quick layout switcher owns the keys while it is open (UIC-18).
         if self.switcher_input(ctx, &held_tab) {
@@ -3534,6 +3537,11 @@ impl Operandi {
             let before = self.editor.session.active_task();
             self.execute_from(operandi_core::Source::Key, &c);
             if let Some(&(_, key)) = command_keys.iter().find(|(a, _)| *a == c) {
+                if c == "Drop" {
+                    self.note_drop_hold(key, before);
+                } else {
+                    self.drop_hold_key_used();
+                }
                 self.note_key_hold(key, before);
             }
             ctx.request_repaint();
