@@ -12607,6 +12607,20 @@ Not built; each waits for research (no guessed behaviour):
   Vertex Bevel cuts a point a curve shares is a curve in the reference;
   Operandi makes it a normal face from the polygons' cut points.
 
+## Snap aim on every axis-locked drag (SN2-30b, GitHub #1919, 2026-12-21)
+
+- **SAX-Q1 (provisional):** SN2-30b was measured on Move's arrows: the
+  aim roams off the arrow's line, following the pointer, and the handle
+  takes the target's position along the line. Operandi now does the same
+  for every other axis-locked drag that snaps (primitive side and arrow
+  hauls, falloff axis handles, Twist Bevel's Shift arrow, a draw tool's
+  Ctrl line). The tester reports the reference works this way everywhere;
+  research to confirm on a Cube side haul.
+- **SAX-Q2 (open, not built):** Mirror's centre grip (#1917). The tester
+  reports it moves freely and snaps in the reference; Operandi slides it
+  along the plane's facing and only applies MR-33. Needs measuring before
+  it changes.
+
 ## Mirror centre snapping (MS-01..05, GitHub #1917, 2026-12-21)
 
 - **MS supersedes MR-30/MR-31:** measured 2026-12-21, a click away from the

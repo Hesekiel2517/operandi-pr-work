@@ -9,7 +9,6 @@
 163 crates/operandi-app/src/commands/command.rs command_tool_attr
 190 crates/operandi-app/src/commands/command_handlers.rs menu_commands
 269 crates/operandi-app/src/commands/command_handlers.rs tables
-172 crates/operandi-app/src/create_tools/primitive_input.rs update_primitive
 151 crates/operandi-app/src/create_tools/solid_sketch_ui.rs form
 202 crates/operandi-app/src/deformers/deform_panel.rs deform_finish_form
 154 crates/operandi-app/src/edges/edge_panel.rs edge_bevel_property
