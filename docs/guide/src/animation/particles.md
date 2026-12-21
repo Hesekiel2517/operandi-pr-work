@@ -70,6 +70,7 @@ Pick one with **Add Value**, or type a name of your own in **New Value** and pre
 | **Die on Hit** | A particle disappears when it touches a body. |
 | **Keep Apart** | Particles push each other apart to their radius instead of passing through. Particles made at one point spread out, and particles pulled onto a surface spread over it. Held particles (asleep or stuck) don't move but still push others. Runs on the processor only. Script: `operandi.physics.particles.set attr:keepApart value:on`. |
 | **Prototypes**, **Seed** | How many meshes an Instancer picks from, and which pattern of random values the particles get. |
+| **Display Size** | How big the viewport draws the particles, times their own radius and size (1 is their real size). Only the drawing changes: the simulation and its cache stay as they are. Script: `operandi.physics.particles.set attr:displaySize value:3`. |
 
 The tab also says how many particles there are at the current frame.
 
