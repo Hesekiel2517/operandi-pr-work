@@ -149,6 +149,59 @@ impl Operandi {
     }
 
     /// Export VDB Sequence's folder was picked.
+    /// A Smoke Domain that grows with its smoke, once it shows a simulated
+    /// frame: its Size box is then only where the air started, and drawn
+    /// as the domain's edge it read as if the smoke were passing through
+    /// it. Instead its floor is drawn dashed (when it is a wall), and the
+    /// box the shown smoke fills while it is selected. False when the
+    /// domain doesn't grow or shows no smoke yet: it draws as a volume.
+    pub(crate) fn draw_grown_smoke_domain(
+        &self,
+        painter: &egui::Painter,
+        r: egui::Rect,
+        item: &operandi_core::Item,
+    ) -> bool {
+        let scene = &self.editor.scene;
+        let (Some(domain), Some(volume)) = (item.smoke_domain(), item.volume.as_deref()) else {
+            return false;
+        };
+        let Some(file) = scene.smoke_files.get(item.id) else {
+            return false;
+        };
+        if !domain.grow {
+            return false;
+        }
+        let shown = operandi_core::physics_smoke::shown_volume(volume, file);
+        let Some(bricks) = self.volumes.peek_simulated(&shown, &shown.file) else {
+            return false;
+        };
+        if !scene.drawn_in_viewport(item.id, self.display.settings.drawing.locators) {
+            return true;
+        }
+        let Ok(world) = scene.world_matrix(item.id) else {
+            return true;
+        };
+        // As `physics_smoke::with_smoke` shows the smoke: at the item's
+        // place, unturned, the box scaled instead of the voxels.
+        let at = glam::DMat4::from_translation(world.transform_point3(DVec3::ZERO));
+        let selected = scene.selection.has_item(item.id);
+        let color = if selected {
+            crate::theme::viewport::selection()
+        } else {
+            crate::theme::viewport::locator()
+        };
+        let stroke = egui::Stroke::new(1.0f32, color);
+        if domain.closed_floor {
+            let (lo, hi) = domain.scaled(item.transform.scale).local_box();
+            let floor = [lo, DVec3::new(hi.x, lo.y, hi.z)];
+            self.draw_box_edges(painter, r, floor, at, stroke, true);
+        }
+        if selected {
+            self.draw_box_edges(painter, r, bricks.file_bounds, at, stroke, false);
+        }
+        true
+    }
+
     pub(crate) fn smoke_export_chosen(&mut self, domain: u64, folder: std::path::PathBuf) {
         self.status = match self.editor.physics_export_smoke(&folder, &[domain]) {
             Ok(n) => format!("Wrote {n} .vdb files to {}", folder.display()),
