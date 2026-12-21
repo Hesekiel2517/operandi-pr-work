@@ -267,6 +267,37 @@ impl PhysicsRuntime {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
+    /// Where the viewport reads simulated smoke frame `frame` of `domain`
+    /// from while the cache holds it (volume_memory.rs), instead of the
+    /// frame's `.vdb` file: reading the file back held playback at a few
+    /// smoke frames a second. While a Simulate steps, the worker holds the
+    /// cache for seconds at a time, so the file is read then.
+    fn smoke_source(
+        &self,
+        hash: u64,
+        domain: u64,
+        frame: i32,
+        origin: DVec3,
+    ) -> crate::volume_memory::Source {
+        let state = Arc::downgrade(&self.state);
+        let running = self.running.clone();
+        Arc::new(move || {
+            if running.load(Ordering::Acquire) {
+                return None;
+            }
+            let state = state.upgrade()?;
+            let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+            let run = (state.runs.values_mut()).find(|r| r.sim.setup_hash() == hash)?;
+            let volume = {
+                let view = run.sim.frame(frame)?;
+                let smoke = (view.state.smokes.iter()).find(|s| s.smoke.0 == domain)?;
+                crate::physics_smoke_output::dense(smoke, origin)
+            };
+            // A frame read back from the spill file leaves memory again.
+            run.sim.trim_cache();
+            Some(volume)
+        })
+    }
     fn last_read(&self) -> MutexGuard<'_, LastRead> {
         self.last_read.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -937,7 +968,12 @@ fn with_interior(f: &op::FlipFrame) -> (Vec<u64>, Vec<op::Vec3>, Vec<op::Vec3>) 
 /// Every simulated Smoke Domain's file at `frame`, by domain item: the
 /// frame is written as a `.vdb` file the first time it is shown. Nothing
 /// before a solver's first stepped frame.
-fn smoke_at(state: &mut State, scene: &Scene, frame: i64) -> BTreeMap<u64, PathBuf> {
+fn smoke_at(
+    runtime: &PhysicsRuntime,
+    state: &mut State,
+    scene: &Scene,
+    frame: i64,
+) -> BTreeMap<u64, PathBuf> {
     let mut out = BTreeMap::new();
     let mut dirs = Vec::new();
     for id in &state.order {
@@ -964,6 +1000,8 @@ fn smoke_at(state: &mut State, scene: &Scene, frame: i64) -> BTreeMap<u64, PathB
             if path.exists()
                 || crate::physics_smoke_output::write_frame(smoke, origin, &path).is_ok()
             {
+                let source = runtime.smoke_source(run.sim.setup_hash(), domain, shown, origin);
+                crate::volume_memory::serve(path.clone(), source);
                 out.insert(domain, path);
             }
             dirs.push((domain, folder));
@@ -974,6 +1012,7 @@ fn smoke_at(state: &mut State, scene: &Scene, frame: i64) -> BTreeMap<u64, PathB
             && old != folder
         {
             // A setup change made a new run: its old frames are stale.
+            crate::volume_memory::forget_folder(&old);
             let _ = std::fs::remove_dir_all(old);
         }
     }
@@ -1103,7 +1142,7 @@ impl Editor {
         continua_at(&state, frame, &mut points);
         let cloth = cloth_at(&state, frame);
         let shapes = shapes_at(&state, frame);
-        let smoke = smoke_at(&mut state, &self.scene, frame);
+        let smoke = smoke_at(&runtime, &mut state, &self.scene, frame);
         state.trim();
         drop(state);
         self.scene.physics_poses = PhysicsPoses::new(poses);
@@ -1780,8 +1819,10 @@ impl SimulateJob {
             };
             let folder = crate::physics_smoke_output::runtime_folder(hash, domain);
             let path = crate::physics_smoke_output::frame_file(&folder, "smoke", frame);
-            if !path.exists() {
-                let _ = crate::physics_smoke_output::write_frame(&f, origin, &path);
+            if path.exists() || crate::physics_smoke_output::write_frame(&f, origin, &path).is_ok()
+            {
+                let source = self.runtime.smoke_source(hash, domain, frame, origin);
+                crate::volume_memory::serve(path, source);
             }
         }
     }
