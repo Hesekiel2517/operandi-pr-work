@@ -536,6 +536,13 @@ impl Operandi {
         {
             v.last_activity = now;
             v.poses.picture_came(frame.scene_seq);
+            // Storm draws the scene's environment as its sky; without one
+            // the view's own background shows behind its surfaces.
+            let own_sky = self
+                .editor
+                .scene
+                .environment_for(operandi_core::environment::RayKind::Camera)
+                .is_some();
             v.picture = Some(ViewportPicture {
                 key: frame.sequence,
                 pixel_size: 1,
@@ -546,6 +553,7 @@ impl Operandi {
                 depth: Some(Arc::new(frame.depth)),
                 perspective: v.perspective,
                 near_or_range: v.near_or_range,
+                own_sky,
             });
         }
         // Pictures come in on their own: keep looking while the helper
