@@ -2017,7 +2017,11 @@ impl Operandi {
             tint(&|k| Some(uv_islands::island_tint(islands[k])));
         }
         if sel.mode == Mode::Polygon {
-            tint(&|k| faces.contains(&polygons[k].0).then(palette::selection_fill));
+            tint(&|k| {
+                faces
+                    .contains(&polygons[k].0)
+                    .then(palette::uv_selection_fill)
+            });
         }
         if uv.show_overlap {
             let over = data.overlap();

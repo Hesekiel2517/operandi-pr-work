@@ -872,13 +872,15 @@ impl Operandi {
                 Stroke::new(2.0_f32, egui::Color32::from_rgb(90, 140, 230)),
             );
             let c = uv.to_screen(r, pivot);
+            // UIC-328: use the tool handle colour to distinguish the movable pivot.
+            let pivot_ink = theme::viewport::handle();
             painter.line_segment(
                 [c - egui::vec2(6., 0.), c + egui::vec2(6., 0.)],
-                Stroke::new(1.5_f32, ink),
+                Stroke::new(1.5_f32, pivot_ink),
             );
             painter.line_segment(
                 [c - egui::vec2(0., 6.), c + egui::vec2(0., 6.)],
-                Stroke::new(1.5_f32, ink),
+                Stroke::new(1.5_f32, pivot_ink),
             );
         }
     }
