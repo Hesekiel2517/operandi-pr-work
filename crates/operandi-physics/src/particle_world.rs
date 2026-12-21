@@ -145,6 +145,7 @@ impl ParticleWorld {
                     gpu.is_some()
                         && !forces.reaches(BodyId(sys.id.0))
                         && sys.emitters.iter().all(|e| e.values.is_empty())
+                        && !sys.keep_apart
                         && !(setup.rules.iter())
                             .any(|r| r.target == crate::rules::RuleTarget::Particles(sys.id))
                         && (!sys.collide || colliders.iter().all(|c| c.gpu.is_some()))
@@ -231,6 +232,9 @@ impl ParticleWorld {
                 }
                 self.emit_timed(si, p, frame, t0, h, k == 0, cap);
                 self.move_particles(system, p, frame, t1, h);
+                if system.keep_apart {
+                    keep_apart(system, p, h);
+                }
                 if system.collide {
                     self.collide(system, p, &colliders[k as usize]);
                 }
@@ -665,6 +669,81 @@ fn ride(p: &mut ParticleFrame, i: usize, colliders: &[(usize, RPose, Vector, Vec
 }
 
 /// Takes out the particles whose `remove` is above 0.5.
+/// Passes of [`keep_apart`] per substep.
+const APART_PASSES: usize = 4;
+/// Share of a keep-apart move that becomes velocity.
+const APART_SPEED: f32 = 0.2;
+
+/// Pushes every two particles closer than their radii apart, half each,
+/// or all of it onto one when the other is held (sleep, stuck). A
+/// particle's pushes are averaged (so a crowd on one spot doesn't fly
+/// apart), and the move joins its velocity up to `APART_SPEED` of it per
+/// substep, so a heap settles instead of springing back. Neighbours are
+/// found through a grid of the largest diameter.
+fn keep_apart(s: &ParticleSystemDesc, p: &mut ParticleFrame, h: f32) {
+    let n = p.len();
+    if n < 2 || s.radius <= 0.0 {
+        return;
+    }
+    let radius: Vec<f32> = p.scales.iter().map(|k| s.radius * k).collect();
+    let cell = 2.0 * radius.iter().fold(0.0f32, |a, &b| a.max(b));
+    if !(cell > 0.0 && cell.is_finite()) {
+        return;
+    }
+    let free: Vec<f32> = (0..n)
+        .map(|i| {
+            let held = p.values.value(SLEEP, i) > 0.5 || p.values.value(STUCK, i) > 0.0;
+            if held { 0.0 } else { 1.0 }
+        })
+        .collect();
+    for _ in 0..APART_PASSES {
+        let key = |q: Vec3| q.map(|v| (v / cell).floor() as i64);
+        let mut grid: std::collections::HashMap<[i64; 3], Vec<usize>> = Default::default();
+        for (i, q) in p.positions.iter().enumerate() {
+            grid.entry(key(*q)).or_default().push(i);
+        }
+        let mut moves = vec![[0.0f32; 3]; n];
+        let mut count = vec![0u32; n];
+        for i in 0..n {
+            let [cx, cy, cz] = key(p.positions[i]);
+            for d in 0..27i64 {
+                let at = [cx + d % 3 - 1, cy + (d / 3) % 3 - 1, cz + d / 9 - 1];
+                for &j in grid.get(&at).map_or(&[][..], |v| v.as_slice()) {
+                    if j <= i || free[i] + free[j] == 0.0 {
+                        continue;
+                    }
+                    let gap = sub(p.positions[j], p.positions[i]);
+                    let d = length(gap);
+                    let want = radius[i] + radius[j];
+                    if d >= want {
+                        continue;
+                    }
+                    // Two on one spot part along a direction of their own.
+                    let dir = if d > f32::EPSILON {
+                        scale(gap, 1.0 / d)
+                    } else {
+                        let r = Rand::new(p.ids[i], p.ids[j]);
+                        uniform_direction(r.get(0), r.get(1))
+                    };
+                    let push = (want - d) / (free[i] + free[j]);
+                    moves[i] = sub(moves[i], scale(dir, push * free[i]));
+                    moves[j] = add(moves[j], scale(dir, push * free[j]));
+                    count[i] += 1;
+                    count[j] += 1;
+                }
+            }
+        }
+        for i in 0..n {
+            if count[i] == 0 {
+                continue;
+            }
+            let m = scale(moves[i], 1.0 / count[i] as f32);
+            p.positions[i] = add(p.positions[i], m);
+            p.velocities[i] = add(p.velocities[i], scale(m, APART_SPEED / h));
+        }
+    }
+}
+
 fn remove_marked(p: &mut ParticleFrame) {
     let Some(marks) = p.values.get(REMOVE) else {
         return;

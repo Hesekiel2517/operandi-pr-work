@@ -246,3 +246,59 @@ fn cloth_values_and_emit_by_value_draw() {
             .is_empty()
     );
 }
+
+/// Keep Apart on the Particles tab and a Surface force with its mesh draw,
+/// and the rows run their set commands.
+#[test]
+fn keep_apart_and_a_surface_force_draw() {
+    let (mut a, _) = app();
+    a.run(Command::NewMesh);
+    let cube = a.editor.scene.active().unwrap().id;
+    a.editor.scene.active_mut().unwrap().mesh =
+        operandi_core::cube_geometry(DVec3::ZERO, DVec3::ONE)
+            .unwrap()
+            .into();
+    a.editor.scene.select_item(None);
+    a.run_command_line("operandi.physics.particles.add position:[0,1,0]");
+    let s = a.editor.scene.particle_systems().next().unwrap().id;
+    a.run_command_line(&format!(
+        "operandi.physics.particles.set item:{s} attr:keepApart value:on"
+    ));
+    assert!(
+        a.editor
+            .scene
+            .item(s)
+            .unwrap()
+            .particles()
+            .unwrap()
+            .keep_apart
+    );
+    assert_eq!(
+        physics_ui::control_command(physics_particle_ui::PARTICLES_TAB, "Keep Apart"),
+        Some("operandi.physics.particles.set")
+    );
+    a.editor.scene.select_item(Some(s));
+    let _ = Context::default().run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| a.physics_particles_tab(ui));
+    });
+
+    a.editor.scene.select_item(None);
+    a.run_command_line("operandi.physics.force.add type:surface");
+    let force = a.editor.scene.active().unwrap().id;
+    a.run_command_line(&format!(
+        "operandi.physics.force.set item:{force} attr:surface value:{cube}"
+    ));
+    let f = a.editor.scene.item(force).unwrap().physics_force().unwrap();
+    assert_eq!(f.surface, Some(cube));
+    assert_eq!(
+        physics_ui::control_command(physics_force_ui::FORCE_TAB, "Surface"),
+        Some("operandi.physics.force.set")
+    );
+    a.editor.scene.select_item(Some(force));
+    let _ = Context::default().run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| a.physics_force_tab(ui));
+    });
+    a.run(Command::Undo);
+    let f = a.editor.scene.item(force).unwrap().physics_force().unwrap();
+    assert_eq!(f.surface, None);
+}

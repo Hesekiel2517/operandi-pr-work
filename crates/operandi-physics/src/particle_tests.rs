@@ -194,6 +194,7 @@ both_solvers! {
             falloff: None,
             bodies: Some(vec![BodyId(SYSTEM)]),
             track: None,
+            surface: None,
         };
         setup.forces.push(push.clone());
         let sim = run(setup.clone(), SECOND);

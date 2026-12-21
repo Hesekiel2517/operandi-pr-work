@@ -385,6 +385,7 @@ fn a_force_naming_the_material_pushes_it() {
         falloff: None,
         bodies: Some(vec![BodyId(MPM)]),
         track: None,
+        surface: None,
     });
     let pushed = run(setup.clone(), 6);
     let plain = run(scene(slab(MpmMaterial::liquid(), column()), 6), 6);

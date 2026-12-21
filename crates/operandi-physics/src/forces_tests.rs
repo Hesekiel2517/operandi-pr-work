@@ -73,6 +73,7 @@ fn force(kind: ForceKind, strength: f32) -> ForceDesc {
         falloff: None,
         bodies: None,
         track: None,
+        surface: None,
     }
 }
 
