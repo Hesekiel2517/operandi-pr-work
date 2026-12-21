@@ -447,3 +447,178 @@ fn a_cigarette_burns_down_to_ash() {
         "the rest stays whole"
     );
 }
+
+/// Points along each side of the flag.
+const FLAG_N: u32 = 13;
+/// The flag's width and height, m.
+const FLAG_SIZE: f64 = 0.8;
+
+/// A square flag of `FLAG_N` × `FLAG_N` points in the XY plane, its left
+/// column at x = 0 and its top row at y = 2, made cloth and pinned along
+/// the left column (the pole).
+fn flag(e: &mut Editor) -> u64 {
+    e.dispatch(Command::NewMesh).unwrap();
+    let step = FLAG_SIZE / (FLAG_N - 1) as f64;
+    let mut vertices = Vec::new();
+    for j in 0..FLAG_N {
+        for i in 0..FLAG_N {
+            vertices.push(dvec3(i as f64 * step, -(j as f64) * step, 0.));
+        }
+    }
+    let mut faces = Vec::new();
+    for j in 0..FLAG_N - 1 {
+        for i in 0..FLAG_N - 1 {
+            let a = j * FLAG_N + i;
+            faces.push(Face {
+                vertices: vec![a, a + FLAG_N, a + FLAG_N + 1, a + 1],
+                uv: None,
+                material: "Default".into(),
+                smooth: true,
+                part: None,
+                material_label: None,
+            });
+        }
+    }
+    let item = e.scene.active_mut().unwrap();
+    item.name = "Flag".into();
+    item.mesh = Mesh {
+        vertices,
+        faces: faces.into(),
+        ..Default::default()
+    }
+    .into();
+    item.transform.translation = dvec3(0., 2., 0.);
+    let id = item.id;
+    ok(e, &format!("operandi.physics.cloth.make item:{id}"));
+    let pole: Vec<String> = (0..FLAG_N).map(|j| (j * FLAG_N).to_string()).collect();
+    ok(
+        e,
+        &format!(
+            "operandi.physics.cloth.pin item:{id} points:[{}]",
+            pole.join(",")
+        ),
+    );
+    id
+}
+
+/// A flag waving on a pole catches fire at its lower edge: a rule counts
+/// how long each point has burnt and lights a point once a neighbour has
+/// burnt a while (`around`), points that burnt a second are gone
+/// (`remove`), and fire comes from the cloth where it burns now (Emit by
+/// Value). The flame climbs slowly; the flag is eaten from below.
+#[test]
+#[ignore = "slow: about a minute in a debug build, run with --ignored"]
+fn a_waving_flag_burns_from_below() {
+    let mut e = Editor::default();
+    add_box(
+        &mut e,
+        "Pole",
+        dvec3(-0.02, 1.0, 0.),
+        dvec3(0.03, 2.2, 0.03),
+    );
+    let flag = flag(&mut e);
+    // Wind blows along +X (a Wind force blows along its Y), with gusts.
+    e.scene.select_item(None);
+    ok(&mut e, "operandi.physics.force.add type:wind");
+    let wind = e.scene.active().unwrap().id;
+    e.scene.item_mut(wind).unwrap().transform.rotation.z = -std::f64::consts::FRAC_PI_2;
+    for set in ["strength value:2", "speed value:4"] {
+        ok(
+            &mut e,
+            &format!("operandi.physics.force.set item:{wind} attr:{set}"),
+        );
+    }
+    e.scene.select_item(None);
+    ok(&mut e, "operandi.physics.force.add type:turbulence");
+    let gusts = e.scene.active().unwrap().id;
+    ok(
+        &mut e,
+        &format!("operandi.physics.force.set item:{gusts} attr:strength value:3"),
+    );
+    let solver = e.scene.dynamics_solvers().next().unwrap().id;
+    let reach = FLAG_SIZE / (FLAG_N - 1) as f64 * 1.05;
+    let bottom = (FLAG_N - 1) * FLAG_N;
+    for (set, when, to) in [
+        (
+            "burn",
+            String::new(),
+            format!(
+                "if(@burn > 0, @burn + dt, if(around(@burn, {reach:.4}) > 0.3 || (frame >= 6 && @id >= {bottom}), 0.001, 0))"
+            ),
+        ),
+        ("fire", String::new(), "@burn > 0 && @burn < 1".into()),
+        ("remove", "@burn >= 1".into(), "1".into()),
+    ] {
+        ok(
+            &mut e,
+            &format!(
+                "operandi.physics.rule.add item:{solver} target:{flag} when:\"{when}\" set:{set} to:\"{to}\""
+            ),
+        );
+    }
+    e.scene.select_item(None);
+    ok(&mut e, "operandi.physics.smoke.add position:[0.6,1.0,0]");
+    let domain = e.scene.smoke_domains().next().unwrap().id;
+    for set in [
+        "voxelSize value:0.04",
+        "size value:[1.4,1.6,0.6]",
+        "grow value:off",
+    ] {
+        ok(
+            &mut e,
+            &format!("operandi.physics.smoke.set item:{domain} attr:{set}"),
+        );
+    }
+    let burner = add_box(&mut e, "Flame", dvec3(0.4, 1.6, 0.), DVec3::splat(0.05));
+    ok(
+        &mut e,
+        &format!("operandi.physics.smoke.source item:{burner} type:fire"),
+    );
+    for set in [
+        format!("emitFrom value:{flag}"),
+        "byValue value:fire".into(),
+        "thickness value:0.03".into(),
+    ] {
+        ok(
+            &mut e,
+            &format!("operandi.physics.smoke.sourceSet item:{burner} attr:{set}"),
+        );
+    }
+    time_range(&mut e, 120);
+    keep(&mut e, "burning-flag");
+    let faces = |e: &Editor| {
+        e.evaluated(Purpose::Final)
+            .item(flag)
+            .unwrap()
+            .mesh
+            .faces
+            .clone()
+    };
+    let all = (FLAG_N - 1) * (FLAG_N - 1);
+    go_to(&mut e, 5);
+    assert_eq!(
+        faces(&e).len(),
+        all as usize,
+        "nothing burns before frame 6"
+    );
+    go_to(&mut e, 60);
+    let mid = faces(&e);
+    assert!(
+        mid.len() < all as usize && mid.len() > all as usize / 3,
+        "part of it is gone at frame 60: {} of {all}",
+        mid.len()
+    );
+    let top_row = |f: &Face| f.vertices.iter().all(|&v| v < 2 * FLAG_N);
+    assert_eq!(
+        mid.iter().filter(|f| top_row(f)).count(),
+        (FLAG_N - 1) as usize,
+        "the top is whole"
+    );
+    let bottom_row = |f: &Face| f.vertices.iter().any(|&v| v >= bottom);
+    assert!(!mid.iter().any(bottom_row), "the bottom is gone");
+    let problems = e.physics_problems(solver);
+    assert!(problems.is_empty(), "{problems:?}");
+    go_to(&mut e, 120);
+    let late = faces(&e).len();
+    assert!(late < mid.len() / 2, "it keeps burning: {late}");
+}

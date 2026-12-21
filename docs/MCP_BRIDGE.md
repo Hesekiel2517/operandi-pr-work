@@ -1571,11 +1571,11 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `attr` (string, required): enable, start, end, substeps, iterations, gravity, seed, checkpoint, method or compute.
   - `value` (any, required): The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s², method rapier or avbd, compute cpu or gpu (particles on the graphics card).
   - `item` (integer): The solver; default the selected one, else the scene's first.
-- **`operandi.physics.rule.add`** — Add a rule to a Dynamics Solver: once a frame, on every particle of a Particles item or point of a Material Body where its condition holds, it sets a value or a velocity component. One undo step.
-  - `target` (integer): The Particles item or sand, snow, soil or slurry Material Body it changes.
-  - `when` (string): The condition, an expression; empty applies everywhere. Reads @name values, @x @y @z @vx @vy @vz @speed @age @id, frame, time, dt, pi, rand(), near(Item); compares with < <= > >= == !=, joins with && || !.
+- **`operandi.physics.rule.add`** — Add a rule to a Dynamics Solver: once a frame, on every particle of a Particles item, point of a Material Body or point of a cloth where its condition holds, it sets a value or a velocity component. One undo step.
+  - `target` (integer): The Particles item, sand, snow, soil or slurry Material Body, or cloth it changes.
+  - `when` (string): The condition, an expression; empty applies everywhere. Reads @name values, @x @y @z @vx @vy @vz @speed @age @id, frame, time, dt, pi, rand(), near(Item), around(@name, radius) (the largest @name among the other elements within radius m); compares with < <= > >= == !=, joins with && || !.
   - `set` (string): The value it sets (letters, digits and _), or vx, vy, vz for the velocity; default heat.
-  - `to` (string): The new value, an expression like the condition (abs, min, max, clamp, sqrt, sin, cos, floor, smoothstep); default 1.
+  - `to` (string): The new value, an expression like the condition (abs, min, max, clamp, sqrt, sin, cos, floor, smoothstep, if(condition, then, else)); default 1.
   - `item` (integer): The Dynamics Solver; default the selected one, else the scene's first.
 - **`operandi.physics.rule.set`** — Set one part of a Dynamics Solver's rule: enable, target, when, set or to. One undo step.
   - `index` (integer, required): The rule's number, from 1 (as the Solver tab and the query list them).
@@ -1633,8 +1633,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.cloth.remove`** — Take the cloth settings off the selected (or given) meshes; their Pin maps stay. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.cloth.set`** — Set one setting of the selected (or given) cloth meshes. One undo step.
-  - `attr` (string, required): enable, solver, mass, stretch, bend, strainLimit, tethers, pressure, drag, dragAlong, damping, gravityScale, collide, thickness, friction, selfCollide, substeps, shape or massPerLength.
-  - `value` (any, required): The new value: a number, on/off, or an item id (solver; none for the first). SI units: mass kg/m², stretch and bend m/N, thickness m; strainLimit and pressure 0 for off; shape (Keep Shape) 0 to 1, massPerLength kg/m for lines.
+  - `attr` (string, required): enable, solver, mass, stretch, bend, strainLimit, tethers, pressure, drag, dragAlong, damping, gravityScale, collide, thickness, friction, selfCollide, substeps, shape, massPerLength or value.
+  - `value` (any, required): The new value: a number, on/off, or an item id (solver; none for the first). SI units: mass kg/m², stretch and bend m/N, thickness m; strainLimit and pressure 0 for off; shape (Keep Shape) 0 to 1, massPerLength kg/m for lines; value a number or none (with name).
+  - `name` (string): With attr:value: the simulation value's name, letters, digits and _ (stick, sleep, remove or one of your own); value none takes it away.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.cloth.pin`** — Pin (or with pinned:false unpin) the selected (or given) points of a mesh: weight 1 in its Pin weight map, which cloth reads. One undo step.
   - `item` (integer): The mesh; default the one whose points are selected.
@@ -1680,8 +1681,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `type` (string): smoke (default) or fire (fuel that burns).
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.smoke.sourceSet`** — Set one setting of the selected (or given) smoke and fire sources. One undo step.
-  - `attr` (string, required): enable, domain, density, temperature, fuel, velocity, radius, thickness, start, end, emitFrom or inherit.
-  - `value` (any, required): The new value: a number, on/off, [x, y, z] (velocity, m/s in the item's space), an item id (domain; none for every domain; emitFrom: a simulated Particles item, Material Body, cloth or rigid body, none for the source itself), or a frame or auto (start, end). density and fuel per second, temperature kelvin above ambient, radius and thickness m, inherit 0 to 1.
+  - `attr` (string, required): enable, domain, density, temperature, fuel, velocity, radius, thickness, start, end, emitFrom, inherit or byValue.
+  - `value` (any, required): The new value: a number, on/off, [x, y, z] (velocity, m/s in the item's space), an item id (domain; none for every domain; emitFrom: a simulated Particles item, Material Body, cloth or rigid body, none for the source itself), or a frame or auto (start, end). density and fuel per second, temperature kelvin above ambient, radius and thickness m, inherit 0 to 1; byValue a simulation value's name (each element of what it emits from emits as much as that value, 0 to 1) or none.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.surface.add`** — Add a Particle Surface around each selected (or given) Particles item, sand, snow, soil or liquid mesh, or any mesh's points: a new mesh item that shows a closed, smooth surface around the simulated particles at every frame (a field from the particles, meshed on a voxel grid), so it renders, exports and freezes like any mesh. Radius and Voxel Size start from the source's particle size; the polygons take the source's material. Selects the new surface. One undo step.
   - `item` (integer): The item; default the selected items.

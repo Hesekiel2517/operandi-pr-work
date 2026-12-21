@@ -771,10 +771,15 @@ fn points_at(state: &State, frame: i64) -> BTreeMap<u64, Arc<PointData>> {
     out
 }
 
-/// Every simulated cloth's points (world) at `frame`, by cloth item.
-/// Nothing before a solver's first stepped frame: the mesh shows itself.
-fn cloth_at(state: &State, frame: i64) -> BTreeMap<u64, Arc<Vec<DVec3>>> {
-    let mut out = BTreeMap::new();
+/// Every simulated cloth's points (world) at `frame`, by cloth item, and
+/// which of them are burnt. Nothing before a solver's first stepped
+/// frame: the mesh shows itself.
+type ClothAt = (
+    BTreeMap<u64, Arc<Vec<DVec3>>>,
+    BTreeMap<u64, Arc<Vec<bool>>>,
+);
+fn cloth_at(state: &State, frame: i64) -> ClothAt {
+    let mut out: ClothAt = Default::default();
     for id in &state.order {
         let Some(run) = state.runs.get(id) else {
             continue;
@@ -793,7 +798,11 @@ fn cloth_at(state: &State, frame: i64) -> BTreeMap<u64, Arc<Vec<DVec3>>> {
                 .iter()
                 .map(|p| DVec3::from_array(p.map(f64::from)))
                 .collect();
-            out.insert(c.cloth.0, Arc::new(points));
+            out.0.insert(c.cloth.0, Arc::new(points));
+            let burnt = c.removed();
+            if !burnt.is_empty() {
+                out.1.insert(c.cloth.0, Arc::new(burnt));
+            }
         }
     }
     out
@@ -1056,7 +1065,7 @@ impl Editor {
             .filter_map(|(id, data)| Some((id, (data, self.scene.world_matrix(id).ok()?))))
             .collect();
         self.scene.particle_points = ParticlePoints::new(points);
-        self.scene.cloth_points = crate::physics_cloth::ClothPoints::new(cloth);
+        self.scene.cloth_points = crate::physics_cloth::ClothPoints::with_burnt(cloth.0, cloth.1);
         self.scene.smoke_files = crate::physics_smoke::SmokeFiles::new(smoke);
         // The items' places with the bodies where they were just put.
         key.worlds = shown_worlds(&self.scene, &items);

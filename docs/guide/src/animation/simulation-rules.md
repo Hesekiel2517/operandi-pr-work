@@ -2,14 +2,14 @@
 <!-- requires-feature: physics -->
 # Simulation rules
 
-A **rule** changes particles or the points of a Material Body while the simulation runs. Once a frame, on every particle or point where its condition holds, it sets one value. With rules and [values](particles.md#values), one setup can wake grains where a glowing tip passes, push hot particles up, count how long something has burned, or take particles out when they fall too far.
+A **rule** changes particles, the points of a Material Body or the points of a cloth while the simulation runs. Once a frame, on every particle or point where its condition holds, it sets one value. With rules and [values](particles.md#values), one setup can wake grains where a glowing tip passes, push hot particles up, count how long something has burned, or take particles out when they fall too far.
 
 Rules belong to a Dynamics Solver. Select the solver; its **Rules** section lists them. Click **Add Rule** to add one.
 
 | Row | What it does |
 |---|---|
 | **Rule 1**, **Rule 2**… | Turns the rule on or off. The ✕ deletes it. |
-| **Target** | The Particles item, or the sand, snow, soil or slurry Material Body, it changes. |
+| **Target** | The Particles item, the sand, snow, soil or slurry Material Body, or the cloth it changes. |
 | **When** | The condition. Empty means everywhere. |
 | **Set** | The value it sets: a name such as `sleep`, `stick`, `remove` or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
 | **To** | The new value. |
@@ -25,7 +25,8 @@ Type in **When** or **To** and press Enter. Rules run in their order, so a later
 - `frame`, `time` (seconds), `dt` (seconds per frame) and `pi`.
 - `near(Ember)` is the distance to the item named Ember, which may be animated. Put names with spaces in quotes: `near("Big Ember")`.
 - `rand()` is a random number from 0 to 1, different for each particle and each frame, the same every time you simulate.
-- `+ - * / % ^`, brackets, and `abs`, `min`, `max`, `clamp(x, low, high)`, `sqrt`, `sin`, `cos`, `floor`, `smoothstep(low, high, x)`.
+- `around(@burn, 0.05)` is the largest `burn` among the other particles or points of the same target within 0.05 m (0 when there are none). This is how something spreads from neighbour to neighbour: fire along a cloth, a glow through a heap of grains. The distance is a plain number.
+- `+ - * / % ^`, brackets, and `abs`, `min`, `max`, `clamp(x, low, high)`, `sqrt`, `sin`, `cos`, `floor`, `smoothstep(low, high, x)`, `if(condition, then, otherwise)`.
 - Comparisons `<`, `<=`, `>`, `>=`, `==`, `!=` give 1 or 0; join them with `&&` (and), `||` (or), `!` (not).
 
 ## Examples
@@ -34,8 +35,9 @@ Type in **When** or **To** and press Enter. Rules run in their order, so a later
 - Hot particles rise: **When** `@heat > 0.5`, **Set** `vy`, **To** `2`.
 - A burn timer: **Set** `burnt`, **To** `@burnt + dt`. Then a second rule takes the particles out after two seconds: **When** `@burnt > 2`, **Set** `remove`, **To** `1`.
 - Some particles stick, at random: **When** `rand() < 0.3 && @age < dt`, **Set** `stick`, **To** `1`.
+- Fire spreads along a cloth: **Set** `burn`, **To** `max(@burn, around(@burn, 0.05))`, after a first rule that lights one point. [Cloth](cloth.md#values-and-burning) shows a whole burning flag.
 
-Particles a rule changes are simulated on the processor, not the graphics card. Liquids, cloth and rigid bodies don't take rules yet.
+Particles a rule changes are simulated on the processor, not the graphics card. Liquids and rigid bodies don't take rules yet. On a cloth, `@age` is 0 and `@id` is the point's number in the mesh.
 
 ## Scripts
 

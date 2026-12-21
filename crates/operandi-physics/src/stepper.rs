@@ -135,6 +135,7 @@ impl Stepper {
         self.rules.apply_particles(&mut self.particle_state, start);
         solved.state.particles = self.particle_state.clone();
         self.cloth_state = self.cloths.as_ref().map_or_else(Vec::new, |w| w.start());
+        self.rules.apply_cloths(&mut self.cloth_state, start);
         solved.state.cloths = self.cloth_state.clone();
         self.mpm_state = self.mpms.as_ref().map_or_else(Vec::new, |w| w.start());
         self.rules.apply_material(&mut self.mpm_state, start);
@@ -311,6 +312,7 @@ impl Stepper {
         if abort.gave_up() {
             return;
         }
+        self.rules.apply_cloths(&mut self.cloth_state, frame);
         solved.state.cloths = self.cloth_state.clone();
     }
 

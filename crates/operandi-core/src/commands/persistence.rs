@@ -56,6 +56,23 @@ fn has_motion_blur_rows(scene: &Scene) -> bool {
     })
 }
 
+/// Version 164: simulation values on a cloth, a smoke source's Emit by
+/// Value, and rules on a cloth (physics_cloth.rs, physics_smoke.rs,
+/// physics_rules.rs). An older build would drop the values and emit
+/// from everything alike.
+const SIM_FIELDS_VERSION: u32 = 164;
+
+fn has_sim_fields(scene: &Scene) -> bool {
+    let cloth = |id: u64| scene.item(id).is_some_and(|i| i.is_cloth());
+    (scene.items.iter()).any(|item| {
+        item.cloth().is_some_and(|c| !c.values.is_empty())
+            || item.smoke_source().is_some_and(|s| s.by_value.is_some())
+            || item
+                .dynamics_solver()
+                .is_some_and(|s| s.rules.iter().any(|r| r.target.is_some_and(cloth)))
+    })
+}
+
 /// Version 163: simulation rules on a Dynamics Solver
 /// (physics_rules.rs). An older build would drop them.
 const SIM_RULES_VERSION: u32 = 163;
@@ -1896,7 +1913,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 69] = [
+    let checks: [(VersionCheck, u32); 70] = [
+        (has_sim_fields, SIM_FIELDS_VERSION),
         (has_sim_rules, SIM_RULES_VERSION),
         (has_sim_values, SIM_VALUES_VERSION),
         (has_emit_from, EMIT_FROM_VERSION),
@@ -2785,6 +2803,11 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
 /// [`check_newer_features`] for simulation rules and values, Emit From, Whitewater items, growing domains and the
 /// cloth and Material Body methods.
 fn check_simulation_methods(doc: &Document) -> Result<()> {
+    if doc.version < SIM_FIELDS_VERSION && has_sim_fields(&doc.scene) {
+        return Err(format!(
+            "Simulation values on a cloth, Emit by Value and rules on a cloth require native version {SIM_FIELDS_VERSION}"
+        ));
+    }
     if doc.version < SIM_RULES_VERSION && has_sim_rules(&doc.scene) {
         return Err(format!(
             "Simulation rules on a Dynamics Solver require native version {SIM_RULES_VERSION}"

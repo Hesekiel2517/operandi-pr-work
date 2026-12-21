@@ -1,9 +1,10 @@
-//! Simulation rules: once a frame, after the particles and material
-//! points have stepped, each rule sets one value (or a velocity
+//! Simulation rules: once a frame, after the particles, material
+//! points and cloth have stepped, each rule sets one value (or a velocity
 //! component) on every element of its target where its condition holds.
 //! A rule's expressions ([`crate::expr`]) read the element's values and
 //! state, the frame and time, a random number per element and frame, and
-//! the distance to points that move along a track (`near(Item)`).
+//! the distance to points that move along a track (`near(Item)`), and
+//! the largest value among an element's neighbours (`around`).
 //!
 //! Rules run in their order; a later rule sees what an earlier one set.
 //! Particles with rules step on the processor. The design is Operandi's
@@ -11,6 +12,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use std::collections::HashMap;
+
+use crate::cloth::{ClothFrame, ClothId};
 use crate::error::{PhysicsError, Result};
 use crate::expr::{self, Global, OWN, Parsed, Scope, WRITABLE_OWN};
 use crate::mpm::{MpmFrame, MpmId};
@@ -23,6 +27,8 @@ use crate::values::{Values, valid_name};
 pub enum RuleTarget {
     Particles(ParticleSystemId),
     Material(MpmId),
+    /// The points of a cloth.
+    Cloth(ClothId),
 }
 
 /// A point `near()` measures to: where it is at `first_frame` and every
@@ -171,6 +177,8 @@ struct Element<'a> {
     frame: i32,
     frame_seconds: f32,
     near: &'a [Vec3],
+    /// Per `around()` of the expression, its result for every element.
+    arounds: &'a [Vec<f32>],
     salt: u64,
 }
 
@@ -208,6 +216,10 @@ impl Scope for Element<'_> {
         let p = self.near[k];
         let d = [0, 1, 2].map(|a| self.position[a] - p[a]);
         (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+    }
+
+    fn around(&self, k: usize) -> f32 {
+        self.arounds[k][self.index]
     }
 
     fn rand(&self) -> f32 {
@@ -272,6 +284,23 @@ impl Rules {
         }
     }
 
+    /// Runs the rules on the cloth points, at the end of stepping into
+    /// `frame`.
+    pub fn apply_cloths(&self, frames: &mut [ClothFrame], frame: i32) {
+        for c in frames {
+            let target = RuleTarget::Cloth(c.cloth);
+            let ids = (0..c.positions.len() as u64).collect();
+            let mut list = List {
+                positions: &c.positions,
+                velocities: &mut c.velocities,
+                ages: None,
+                ids,
+                values: &mut c.values,
+            };
+            self.apply(target, &mut list, frame);
+        }
+    }
+
     /// Runs the rules on the material points, at the end of stepping into
     /// `frame`.
     pub fn apply_material(&self, frames: &mut [MpmFrame], frame: i32) {
@@ -298,9 +327,16 @@ impl Rules {
                     .collect()
             };
             let (when_near, to_near) = (near(&rule.when_points), near(&rule.to_points));
+            let arounds = |p: Option<&Parsed>| -> Vec<Vec<f32>> {
+                let wanted = p.map_or(&[][..], |p| &p.arounds[..]);
+                (wanted.iter())
+                    .map(|(name, radius)| around(list.positions, list.values, name, *radius))
+                    .collect()
+            };
+            let (when_around, to_around) = (arounds(rule.when.as_ref()), arounds(Some(&rule.to)));
             let mut out: Vec<Option<f32>> = Vec::with_capacity(len);
             for i in 0..len {
-                let scope = |names, near| Element {
+                let scope = |names, near, arounds| Element {
                     position: list.positions[i],
                     velocity: list.velocities[i],
                     age: list.ages.map_or(0.0, |a| a[i]),
@@ -311,19 +347,59 @@ impl Rules {
                     frame,
                     frame_seconds: self.frame_seconds,
                     near,
+                    arounds,
                     salt: rule.salt,
                 };
-                let holds = rule
-                    .when
-                    .as_ref()
-                    .is_none_or(|w| expr::eval(&w.expr, &scope(&w.values, &when_near)) != 0.0);
-                out.push(
-                    holds.then(|| expr::eval(&rule.to.expr, &scope(&rule.to.values, &to_near))),
-                );
+                let holds = rule.when.as_ref().is_none_or(|w| {
+                    expr::eval(&w.expr, &scope(&w.values, &when_near, &when_around)) != 0.0
+                });
+                out.push(holds.then(|| {
+                    expr::eval(&rule.to.expr, &scope(&rule.to.values, &to_near, &to_around))
+                }));
             }
             write(&rule.write, list, &out);
         }
     }
+}
+
+/// For every element, the largest `name` among the other elements within
+/// `radius` (0 when none is): neighbours are found through a grid of
+/// `radius` cells, so each element looks at the 27 cells around it.
+fn around(positions: &[Vec3], values: &Values, name: &str, radius: f32) -> Vec<f32> {
+    let Some(data) = values.get(name) else {
+        return vec![0.0; positions.len()];
+    };
+    let cell = |p: Vec3| p.map(|v| (v / radius).floor() as i64);
+    let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+    for (i, p) in positions.iter().enumerate() {
+        grid.entry(cell(*p)).or_default().push(i);
+    }
+    let r2 = radius * radius;
+    (positions.iter().enumerate())
+        .map(|(i, p)| {
+            let [cx, cy, cz] = cell(*p);
+            let mut best: f32 = 0.0;
+            let mut found = false;
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        let Some(list) = grid.get(&[cx + dx, cy + dy, cz + dz]) else {
+                            continue;
+                        };
+                        for &j in list {
+                            let q = positions[j];
+                            let d2 = (0..3).map(|a| (q[a] - p[a]).powi(2)).sum::<f32>();
+                            if j != i && d2 <= r2 && (!found || data[j] > best) {
+                                best = data[j];
+                                found = true;
+                            }
+                        }
+                    }
+                }
+            }
+            best
+        })
+        .collect()
 }
 
 /// Writes a rule's results: `None` leaves the element as it is.

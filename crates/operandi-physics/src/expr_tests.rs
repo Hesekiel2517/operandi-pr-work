@@ -35,6 +35,9 @@ impl Scope for Fixed {
     fn near(&self, _: usize) -> f32 {
         3.0
     }
+    fn around(&self, k: usize) -> f32 {
+        [5.0, 6.0][k]
+    }
     fn rand(&self) -> f32 {
         0.75
     }
@@ -99,6 +102,10 @@ fn functions_work_and_nothing_gives_a_non_number() {
         ("floor(2.7)", 2.0),
         ("smoothstep(0, 1, 0.5)", 0.5),
         ("sin(0) + cos(0)", 1.0),
+        ("if(@y > 1, 4, 9)", 4.0),
+        ("if(@y > 5, 4, 9)", 9.0),
+        ("around(@heat, 0.1) + around(@burn, 0.2) * 10", 65.0),
+        ("around(@heat, 0.1) - around(@heat, 0.1)", 0.0),
         ("1 / 0", 0.0),
         ("sqrt(-1)", 0.0),
     ] {
@@ -117,6 +124,10 @@ fn bad_text_says_what_and_where() {
         ("foo(1)", "foo isn't known", 0),
         ("min(1)", "min takes 2", 6),
         ("near(1)", "near( ) takes an item", 5),
+        ("around(1, 2)", "around( ) takes a value", 7),
+        ("around(@x, 2)", "around( ) takes a value", 7),
+        ("around(@heat, -1)", "around( ) takes a value", 14),
+        ("around(@heat, @r)", "around( ) takes a value", 14),
         ("(1 + 2", ") expected", 6),
         ("1 $ 2", "$ isn't understood", 2),
         ("\"open", "quote isn't closed", 0),
@@ -126,6 +137,8 @@ fn bad_text_says_what_and_where() {
         assert!(e.message.contains(says), "{text}: {e}");
         assert_eq!(e.at, at, "{text}: {e}");
     }
+    let p = parse("around(@heat, 0.1) + around(@burn, 0.2) + around(@heat, 0.1)").unwrap();
+    assert_eq!(p.arounds, [("heat".into(), 0.1), ("burn".into(), 0.2)]);
     let deep = format!("{}1{}", "(".repeat(100), ")".repeat(100));
     assert!(parse(&deep).unwrap_err().message.contains("nested"));
     assert!(

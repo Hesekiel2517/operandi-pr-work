@@ -135,6 +135,11 @@ pub struct SmokeSource {
     /// over a frame, 0 to 1; 0 leaves the air alone.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub inherit: f32,
+    /// With `from`: a value of what it follows (values.rs) that says how
+    /// much each element emits, 0 to 1 (a cloth triangle takes the mean of
+    /// its corners). `None` emits from every element alike.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_value: Option<String>,
 }
 
 impl SmokeSource {
@@ -154,6 +159,7 @@ impl SmokeSource {
             end: i32::MAX,
             from: None,
             inherit: 0.0,
+            by_value: None,
         }
     }
 }

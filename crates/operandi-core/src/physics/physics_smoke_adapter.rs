@@ -188,6 +188,7 @@ fn follow(
     };
     src.from = Some(from);
     src.inherit = s.inherit as f32;
+    src.by_value = s.emit_from.and(s.by_value.clone());
     Ok(src)
 }
 

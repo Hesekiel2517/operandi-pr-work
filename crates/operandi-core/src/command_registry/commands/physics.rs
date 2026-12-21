@@ -70,13 +70,14 @@ const CLOTH_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, solver, mass, stretch, bend, strainLimit, tethers, pressure, drag, dragAlong, damping, gravityScale, collide, thickness, friction, selfCollide, substeps, shape or massPerLength.",
+        "enable, solver, mass, stretch, bend, strainLimit, tethers, pressure, drag, dragAlong, damping, gravityScale, collide, thickness, friction, selfCollide, substeps, shape, massPerLength or value.",
     ),
     jreq(
         "value",
         "any",
-        "The new value: a number, on/off, or an item id (solver; none for the first). SI units: mass kg/m², stretch and bend m/N, thickness m; strainLimit and pressure 0 for off; shape (Keep Shape) 0 to 1, massPerLength kg/m for lines.",
+        "The new value: a number, on/off, or an item id (solver; none for the first). SI units: mass kg/m², stretch and bend m/N, thickness m; strainLimit and pressure 0 for off; shape (Keep Shape) 0 to 1, massPerLength kg/m for lines; value a number or none (with name).",
     ),
+    VALUE_NAME,
     ITEM,
 ];
 const CONTINUUM_MAKE_ARGS: &[JsonArg] = &[
@@ -163,12 +164,12 @@ const SMOKE_SOURCE_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, domain, density, temperature, fuel, velocity, radius, thickness, start, end, emitFrom or inherit.",
+        "enable, domain, density, temperature, fuel, velocity, radius, thickness, start, end, emitFrom, inherit or byValue.",
     ),
     jreq(
         "value",
         "any",
-        "The new value: a number, on/off, [x, y, z] (velocity, m/s in the item's space), an item id (domain; none for every domain; emitFrom: a simulated Particles item, Material Body, cloth or rigid body, none for the source itself), or a frame or auto (start, end). density and fuel per second, temperature kelvin above ambient, radius and thickness m, inherit 0 to 1.",
+        "The new value: a number, on/off, [x, y, z] (velocity, m/s in the item's space), an item id (domain; none for every domain; emitFrom: a simulated Particles item, Material Body, cloth or rigid body, none for the source itself), or a frame or auto (start, end). density and fuel per second, temperature kelvin above ambient, radius and thickness m, inherit 0 to 1; byValue a simulation value's name (each element of what it emits from emits as much as that value, 0 to 1) or none.",
     ),
     ITEM,
 ];
@@ -222,12 +223,12 @@ const RULE_ADD_ARGS: &[JsonArg] = &[
     jopt(
         "target",
         "integer",
-        "The Particles item or sand, snow, soil or slurry Material Body it changes.",
+        "The Particles item, sand, snow, soil or slurry Material Body, or cloth it changes.",
     ),
     jopt(
         "when",
         "string",
-        "The condition, an expression; empty applies everywhere. Reads @name values, @x @y @z @vx @vy @vz @speed @age @id, frame, time, dt, pi, rand(), near(Item); compares with < <= > >= == !=, joins with && || !.",
+        "The condition, an expression; empty applies everywhere. Reads @name values, @x @y @z @vx @vy @vz @speed @age @id, frame, time, dt, pi, rand(), near(Item), around(@name, radius) (the largest @name among the other elements within radius m); compares with < <= > >= == !=, joins with && || !.",
     ),
     jopt(
         "set",
@@ -237,7 +238,7 @@ const RULE_ADD_ARGS: &[JsonArg] = &[
     jopt(
         "to",
         "string",
-        "The new value, an expression like the condition (abs, min, max, clamp, sqrt, sin, cos, floor, smoothstep); default 1.",
+        "The new value, an expression like the condition (abs, min, max, clamp, sqrt, sin, cos, floor, smoothstep, if(condition, then, else)); default 1.",
     ),
     RULE_SOLVER,
 ];
@@ -464,7 +465,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.physics.solver.set attr:substeps value:8"),
     script("operandi.physics.rule.add", Items, "Adds a simulation rule to a Dynamics Solver.")
         .on_editor(
-            "Add a rule to a Dynamics Solver: once a frame, on every particle of a Particles item or point of a Material Body where its condition holds, it sets a value or a velocity component. One undo step.",
+            "Add a rule to a Dynamics Solver: once a frame, on every particle of a Particles item, point of a Material Body or point of a cloth where its condition holds, it sets a value or a velocity component. One undo step.",
             RULE_ADD_ARGS,
             crate::physics_commands::run,
         )

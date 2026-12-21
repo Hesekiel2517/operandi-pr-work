@@ -1,7 +1,7 @@
 //! Simulation rules on a Dynamics Solver (`DynamicsSolver::rules`,
 //! native version 163): once a frame, each rule sets a value (or a
-//! velocity component) on the particles of a Particles item or the points
-//! of a Material Body where its condition holds. The solver side is
+//! velocity component) on the particles of a Particles item, the points
+//! of a Material Body or the points of a cloth where its condition holds. The solver side is
 //! operandi-physics' rules.rs; expressions are its expr.rs.
 //!
 //! Commands: `operandi.physics.rule.add`, `rule.set`, `rule.remove`.
@@ -24,7 +24,7 @@ pub const MAX_TEXT: usize = 2000;
 #[serde(default, rename_all = "camelCase")]
 pub struct SimRule {
     pub enabled: bool,
-    /// The Particles item or Material Body it changes.
+    /// The Particles item, Material Body or cloth it changes.
     pub target: Option<u64>,
     /// Where it applies; empty for everywhere.
     pub when: String,
@@ -106,12 +106,12 @@ pub fn check(rules: &[SimRule]) -> Result<()> {
     Ok(())
 }
 
-/// Whether item `id` is something a rule can change: a Particles item or
-/// a Material Body of sand, snow, soil or slurry.
+/// Whether item `id` is something a rule can change: a Particles item, a
+/// Material Body of sand, snow, soil or slurry, or a cloth.
 pub fn can_target(scene: &Scene, id: u64) -> bool {
-    scene
-        .item(id)
-        .is_some_and(|i| i.is_particles() || i.continuum().is_some_and(|c| !c.kind.is_flip()))
+    scene.item(id).is_some_and(|i| {
+        i.is_particles() || i.continuum().is_some_and(|c| !c.kind.is_flip()) || i.is_cloth()
+    })
 }
 
 type Args = Map<String, Value>;
@@ -135,7 +135,7 @@ fn target_arg(scene: &Scene, a: &Args) -> Result<Option<u64>> {
     .ok_or("target is an item id")?;
     if !can_target(scene, id) {
         return Err(
-            "A rule's target is a Particles item or a sand, snow, soil or slurry Material Body"
+            "A rule's target is a Particles item, a sand, snow, soil or slurry Material Body, or a cloth"
                 .into(),
         );
     }
