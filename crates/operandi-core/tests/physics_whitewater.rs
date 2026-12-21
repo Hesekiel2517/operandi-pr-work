@@ -244,13 +244,13 @@ fn what_cannot_be_is_refused_and_changes_nothing() {
 }
 
 #[test]
-fn whitewater_saves_and_reopens_as_version_160() {
+fn whitewater_saves_and_reopens_as_version_169() {
     let mut e = Editor::default();
     let block = add_liquid(&mut e);
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: Value = serde_json::from_slice(&bytes).unwrap();
     assert!(
-        doc["version"].as_u64().unwrap() < 160,
+        doc["version"].as_u64().unwrap() < 169,
         "no whitewater, older number"
     );
 
@@ -262,14 +262,14 @@ fn whitewater_saves_and_reopens_as_version_160() {
     set(&mut e, w, "speedTo", "5");
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 160);
+    assert_eq!(doc["version"], 169);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(back.item(w).unwrap().whitewater(), Some(&settings(&e, w)));
 
-    // A file that says 159 but holds a whitewater is refused.
-    doc["version"] = 159.into();
+    // A file that says 168 but holds a whitewater is refused.
+    doc["version"] = 168.into();
     let old = serde_json::to_vec(&doc).unwrap();
-    assert!(persistence::decode(&old).unwrap_err().contains("160"));
+    assert!(persistence::decode(&old).unwrap_err().contains("169"));
 }
 
 #[test]
