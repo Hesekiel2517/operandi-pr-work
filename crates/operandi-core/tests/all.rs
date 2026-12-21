@@ -47,6 +47,8 @@ mod ac_rules_step5_workplane;
 mod ac_rules_step6;
 #[path = "ac_rules_step7.rs"]
 mod ac_rules_step7;
+#[path = "ac_snap_memory_1844.rs"]
+mod ac_snap_memory_1844;
 #[path = "ac_symmetry_rulebook.rs"]
 mod ac_symmetry_rulebook;
 #[path = "acs3_aim.rs"]

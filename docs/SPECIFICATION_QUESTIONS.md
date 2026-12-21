@@ -12565,3 +12565,24 @@ Readings taken where the measured spec leaves room; each needs an answer from th
 - **SNG-Q2 (provisional):** extent. "Centred in the view": Operandi draws
   24 squares each way around where the view's middle meets the plane, and
   nothing when a square would be under 4 points on screen.
+
+## Action Center hover marker, resets and Element pick (AS, GitHub #1844, 2026-12-21)
+
+Not built; each waits for research (no guessed behaviour):
+
+- **AS-Q1:** the hover marker's look (AS-02 measured a ~12 px filled
+  light-blue square; Operandi shows the snapping marker, a filled ring)
+  and what edge and grid targets show on hover. Only vertex targets mark
+  on hover; polygon targets show nothing, as measured.
+- **AS-Q2:** Element's hover highlight in Vertices and Edges mode, and
+  when the pick would be an edge or a point. Only Polygons mode
+  highlights, and only when the pick is a polygon.
+- **AS-Q3 / AS-08 for Move:** measured "the centre stayed at the placed
+  point" after a handle drag. Operandi's Move handle travels with what it
+  moved (it never goes back to the selection's middle). Whether Modo's
+  stays put in world space under Move is open.
+- **AS-10 / RC-07 "a click elsewhere keeps the last centre and resets the
+  axis":** which axes it resets to isn't stated, so a click on empty space
+  or another item still changes nothing.
+- **AS-02 under (none):** measured under Automatic only, so the hover
+  marker shows under Automatic only (a (none) click snaps the same way).

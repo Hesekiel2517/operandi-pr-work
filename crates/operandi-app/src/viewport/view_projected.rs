@@ -31,6 +31,8 @@ pub(super) struct Highlights<'a> {
     pub hover: Option<(u64, u32, f64)>,
     /// The polygons a dragged material would land on (PB-110).
     pub drop_flags: &'a Option<(u64, Vec<bool>)>,
+    /// The hovered polygon draws pre-highlighted: no tool is live, or it
+    /// is Element's pick (AS-09).
     pub polygon_rollovers: bool,
     /// The symmetry half of the selected polygons, drawn dimmer.
     pub mirror_faces: &'a std::collections::BTreeSet<u32>,
@@ -499,7 +501,6 @@ impl Operandi {
                     && s.tag.is_none()
                     && s.faces_of(*id).contains(&(*fi as u32)));
             let pre = (hover.is_some_and(|(i, f, _)| i == *id && f == *fi as u32)
-                && self.editor.session.live.is_none()
                 && polygon_rollovers)
                 || (item_style && whole_rollover == Some(*id))
                 || drop_flags
@@ -687,7 +688,6 @@ impl Operandi {
                 }
                 let selected = whole || picked[source];
                 let pre = (hover.is_some_and(|(i, f, _)| i == item.id && f == source as u32)
-                    && self.editor.session.live.is_none()
                     && polygon_rollovers)
                     || (item_style && whole_rollover == Some(item.id));
                 if !wireframe {
