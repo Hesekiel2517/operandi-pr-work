@@ -244,6 +244,8 @@ mod curve_extrude_carry;
 mod curve_fill_uvs;
 #[path = "curve_generator.rs"]
 mod curve_generator;
+#[path = "curve_in_mesh_tools_1868.rs"]
+mod curve_in_mesh_tools_1868;
 #[path = "curve_point_delete.rs"]
 mod curve_point_delete;
 #[path = "cylinder_quad_grid.rs"]

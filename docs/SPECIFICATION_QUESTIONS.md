@@ -12565,3 +12565,17 @@ Readings taken where the measured spec leaves room; each needs an answer from th
 - **SNG-Q2 (provisional):** extent. "Centred in the view": Operandi draws
   24 squares each way around where the view's middle meets the plane, and
   nothing when a square would be under 4 points on screen.
+
+## Tools with a curve in the mesh (GitHub #1868, CM-06..CM-12, 2026-12-21)
+
+- **CMB-Q1 (open, CM-Q3):** Spike's tip for a curve when everything is
+  spiked. Measured only with the curve alone selected (the plain average,
+  no lift); Operandi uses that in every case.
+- **CMB-Q2 (provisional):** Vertex Bevel on curve points, cases not
+  measured: an Inset longer than a curve segment stops at the segment's
+  far end (as VX-B05 for polygons); every point of a closed curve counts
+  as an inner point; a point that is an inner curve point AND a polygon
+  corner is cut on the polygons only, the curve keeps it (as CM-09); the
+  two new curve points are selected afterwards, like the corner cuts.
+- **CMB-Q3 (provisional):** Vertex Extrude keeps ignored curve points
+  selected (CM-10 doesn't say), like points a falloff leaves at 0.
