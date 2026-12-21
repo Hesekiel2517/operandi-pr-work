@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1586 of them: 1147 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1589 of them: 1150 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -370,6 +370,9 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `select.expand` | Grows the selection. Undoable. | `select.expand` |
 | `select.invert` | Inverts the selection. Undoable. | `select.invert` |
 | `select.item [item:itemreference] [mode:string] [mask:string]` | Makes an item the active item (none clears the item selection); mode add, remove or toggle changes the item selection around it instead; mask is accepted, not used yet. Undoable.<br>`item` (item reference): Item id; omit to clear the item selection. op:&lt;item>:&lt;op> selects a Mesh Stack row, op:&lt;item>:base its Base Mesh row.<br>`mode` (string): set (default: the only selected item), add (to the item selection, as the primary item), remove (from it) or toggle; 0-3 name the same, in that order.<br>`mask` (string): Accepted, not used yet (the map's mask). | `select.item item:2` |
+| `select.itemInstances [item:itemreference] [mode:string]` | Select Instances: replaces the selection with every instance of the selected sources; an instance alone selects nothing (item names one source; mode add keeps the selection). Undoable.<br>`item` (item reference): One source item; omit to use the selected items.<br>`mode` (string): set (default: replace the selection) or add (keep the selection and add the instances). | `select.itemInstances` |
+| `select.itemSource item:itemreference [mode:string]` | Select Source of Instance for one named instance: selects its source (mode add keeps the selection). Undoable.<br>`item` (item reference, required): The instance.<br>`mode` (string): set (default: replace the selection) or add (keep the selection and add the source). | `select.itemSource item:5` |
+| `select.itemSourceSelected [mode:string]` | Select Source of Instance: replaces each selected instance with its source and keeps the selected items that aren't instances. Undoable.<br>`mode` (string): set (default) or add. | `select.itemSourceSelected` |
 | `select.lazyState` | Toggles Lazy Selection: a click picks the nearest point or edge from further away. Needs the window. | `select.lazyState` |
 | `select.less` | Selects less. Undoable. Also: `Less`. | `select.less` |
 | `select.loop [direction:next\|prev] [additive:bool=false]` | Selects loops. Undoable. | `select.loop` |

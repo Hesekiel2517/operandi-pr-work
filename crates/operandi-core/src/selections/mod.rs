@@ -4,6 +4,7 @@
 
 pub mod click_select;
 pub mod element_state;
+pub mod instance_select;
 pub(crate) mod mode_eligibility;
 pub mod multi_active;
 pub mod select_conditional;
