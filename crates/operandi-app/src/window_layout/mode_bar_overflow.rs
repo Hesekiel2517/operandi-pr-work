@@ -118,20 +118,24 @@ pub(crate) fn shown_count(widths: &[f32], available: f32, spacing: f32, overflow
 }
 
 /// How far in from the row's start the mode bar's parts and the zone
-/// toggles (`zones` wide) begin so that they sit centred in `available`
-/// points, when the parts are `widths` wide with `spacing` between them.
-/// `None` when they don't all fit, or a part hasn't been measured yet.
+/// toggles (`zones` wide) begin so that they sit centred in the window,
+/// when the parts are `widths` wide with `spacing` between them. The row
+/// starts `before` points into the window and has `available` points to
+/// the window's right edge; the group never starts before the row does,
+/// so in a narrow window it sits right of centre. `None` when they don't
+/// all fit, or a part hasn't been measured yet.
 pub(crate) fn centre_offset(
     widths: &[f32],
     zones: f32,
     spacing: f32,
     available: f32,
+    before: f32,
 ) -> Option<f32> {
     if widths.iter().any(|&w| w <= 0.) {
         return None;
     }
     let total = widths.iter().sum::<f32>() + spacing * widths.len() as f32 + zones;
-    (total <= available).then(|| ((available - total) / 2.).max(0.))
+    (total <= available).then(|| ((available - total - before) / 2.).max(0.))
 }
 
 impl Operandi {
@@ -148,6 +152,7 @@ impl Operandi {
         &self,
         ui: &Ui,
         available: f32,
+        before: f32,
         zones: f32,
     ) -> Option<f32> {
         let widths = ui
@@ -156,7 +161,13 @@ impl Operandi {
         if widths.iter().any(|&w| w <= 0.) {
             ui.ctx().request_repaint();
         }
-        let offset = centre_offset(&widths, zones, ui.spacing().item_spacing.x, available);
+        let offset = centre_offset(
+            &widths,
+            zones,
+            ui.spacing().item_spacing.x,
+            available,
+            before,
+        );
         let held = ui.input(|i| i.modifiers.any());
         let kept = ui.data(|d| d.get_temp::<f32>(centre_offset_id()));
         match (offset, kept) {
@@ -325,20 +336,44 @@ mod tests {
     #[test]
     fn the_row_is_centred_when_it_fits() {
         // 100 + 50 + 80, a gap after each (the last before the zone
-        // toggles), then 60 of toggles: 302 in 402 leaves 50 each side.
-        let offset = centre_offset(&[100., 50., 80.], 60., SPACING, 402.);
+        // toggles), then 60 of toggles: 302 wide. A row starting at the
+        // window's edge with 402 to spare leaves 50 each side.
+        let offset = centre_offset(&[100., 50., 80.], 60., SPACING, 402., 0.);
         assert_eq!(offset, Some(50.));
         // Exactly full: no room either side.
         assert_eq!(
-            centre_offset(&[100., 50., 80.], 60., SPACING, 302.),
+            centre_offset(&[100., 50., 80.], 60., SPACING, 302., 0.),
             Some(0.)
         );
     }
 
     #[test]
+    fn the_row_is_centred_in_the_window_not_after_the_tool_sets() {
+        // The row starts 100 into a 1002 window (902 to its right): the
+        // group's centred start is (1002 - 302) / 2 = 350 into the window,
+        // 250 into the row.
+        let offset = centre_offset(&[100., 50., 80.], 60., SPACING, 902., 100.);
+        assert_eq!(offset, Some(250.));
+    }
+
+    #[test]
+    fn a_narrow_window_pushes_the_row_right_of_centre() {
+        // Centred would start at (502 - 302) / 2 = 100, inside the 200
+        // the tool sets take; the group starts at the row instead.
+        let offset = centre_offset(&[100., 50., 80.], 60., SPACING, 302., 200.);
+        assert_eq!(offset, Some(0.));
+    }
+
+    #[test]
     fn the_row_is_not_centred_when_it_overflows_or_is_unmeasured() {
-        assert_eq!(centre_offset(&[100., 50., 80.], 60., SPACING, 301.), None);
-        assert_eq!(centre_offset(&[100., 0., 80.], 60., SPACING, 900.), None);
+        assert_eq!(
+            centre_offset(&[100., 50., 80.], 60., SPACING, 301., 0.),
+            None
+        );
+        assert_eq!(
+            centre_offset(&[100., 0., 80.], 60., SPACING, 900., 0.),
+            None
+        );
     }
 
     #[test]

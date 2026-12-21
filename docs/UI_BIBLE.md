@@ -1225,6 +1225,12 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   column, and the rest of that row is free for buttons to come. When the
   top row doesn't fit, it starts at the left and overflows as UIC-323
   says. Docked at the bottom the bar keeps its single row.
+  Update (the maintainer, 2026-12-21): back to one row; the two-row bar
+  spent a strip of the views on the set buttons. The set buttons keep the
+  row's left end; the selection switches through the zone buttons are
+  centred in the window but never closer than a fixed gap to the set
+  buttons (right of centre in a narrower window), then overflow as
+  UIC-323 says.
 - **UIC-198** Every way of switching runs one command, `layout.restore`.
   Switching back shows a layout exactly as it was left. [ref]
 - **UIC-199** Changes are remembered automatically. Save Layout, Save

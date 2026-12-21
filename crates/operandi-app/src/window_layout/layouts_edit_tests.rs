@@ -737,23 +737,22 @@ fn tool_sets_sit_over_the_toolbox_and_the_modes_start_at_the_view() {
     // in-window menu row.
     let menu = a.layouts.menu_bar_rect.map_or(0., |r| r.bottom());
     assert!(bar.top() <= menu + 12., "{bar:?} under the menu ({menu})");
-    // The tool sets start at the toolbox column, on the row under the
-    // selection modes.
+    // The tool sets start at the toolbox column; the selection modes and
+    // the zone toggles share their row (Jason, 2026-12-21: back to one
+    // row).
     let column = toolbox_column(&a, &ctx);
     assert!(segment.left() < column.left() + 16.);
     let modes = a.layouts.mode_bar_rects["part:Selection Modes"];
-    for (set, rect) in &sets {
-        assert!(
-            rect.top() >= modes.bottom() - 0.5,
-            "{set:?} {rect:?} {modes:?}"
-        );
-    }
-    // The zone toggles end the modes' row, which sits centred in the
-    // window: as much room before the modes as after the last toggle.
     let zones: Vec<Rect> = crate::window_layout::zone_toggles::ORDER
         .iter()
         .map(|z| a.window_pie.toggles[z])
         .collect();
+    for (set, rect) in &sets {
+        assert!(
+            (rect.center().y - modes.center().y).abs() < 4.,
+            "{set:?} {rect:?} {modes:?}"
+        );
+    }
     for z in &zones {
         assert!(
             (z.center().y - modes.center().y).abs() < 4.,
@@ -761,10 +760,15 @@ fn tool_sets_sit_over_the_toolbox_and_the_modes_start_at_the_view() {
         );
         assert!(z.left() > modes.right());
     }
-    // At this width the row doesn't fit: it starts at the left, the zone
-    // toggles keep the right edge and the rest goes into "»" (UIC-323).
+    // At this width the row doesn't fit: the modes start a gap after the
+    // tool sets, never on them; the zone toggles keep the right edge and
+    // the rest goes into "»" (UIC-323).
     assert!(!a.layouts.mode_bar_hidden.is_empty());
-    assert!(modes.left() - bar.left() < 2., "{modes:?} {bar:?}");
+    let gap = modes.left() - segment.right();
+    assert!(
+        (8. ..40.).contains(&gap),
+        "gap {gap}: {modes:?} {segment:?}"
+    );
     assert!(bar.right() - zones[2].right() < 2., "{zones:?} {bar:?}");
     // A click on a set still swaps the toolbox.
     let (set, rect) = sets[1];
@@ -804,9 +808,9 @@ fn tool_sets_sit_over_the_toolbox_and_the_modes_start_at_the_view() {
     );
 }
 
-/// Jason, 2026-12-20: in a window wide enough for the whole row, the
-/// selection modes through the zone toggles sit centred in the window,
-/// every part shown.
+/// Jason, 2026-12-20/21: in a window wide enough for the whole row, the
+/// selection modes through the zone toggles sit centred in the window
+/// (not in the room after the tool sets), every part shown.
 #[test]
 fn the_mode_row_is_centred_in_a_wide_window() {
     let root = data_root();
@@ -827,6 +831,8 @@ fn the_mode_row_is_centred_in_a_wide_window() {
         before > 100.,
         "the row is centred, not at the left: {before}"
     );
+    let segment = a.layouts.tool_set_segment_rect.expect("the tool sets drew");
+    assert!(modes.left() > segment.right() + 8., "{modes:?} {segment:?}");
     assert!(
         (before - after).abs() < 8.,
         "before {before}, after {after}"
