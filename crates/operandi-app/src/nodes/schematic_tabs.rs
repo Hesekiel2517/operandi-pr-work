@@ -14,12 +14,15 @@
 //! - Never two tabs on the same page or graph; at most one unpinned
 //!   stack tab.
 //!
+//! A tool preset picked in the Tool Presets list shows the same way, in
+//! the unpinned preset tab (plan 5.2, NG-295).
+//!
 //! Going into a group stays in the same tab (NG-153). Whatever shows a
 //! level (a breadcrumb, `graph.openLevel`, a double-click) finds its tab
 //! or adds one. Session state, per panel; nothing here is saved or undone.
 
 use super::schematic_instances::Domain;
-use super::schematic_path::{LevelAddress, STACK};
+use super::schematic_path::{LevelAddress, PRESET, STACK};
 use crate::*;
 use operandi_core::schematic_pages::{self, PageId};
 
@@ -39,6 +42,16 @@ pub(crate) enum Tab {
     Stack(u64),
     /// A material level, by its outermost address.
     Material(LevelAddress),
+    /// A tool preset's graph, by id (NG-295).
+    Preset(String),
+}
+
+impl Tab {
+    /// Stack and preset tabs follow a list pick while unpinned (NG-451,
+    /// NG-295); the others always open pinned.
+    fn follows(&self) -> bool {
+        matches!(self, Tab::Stack(_) | Tab::Preset(_))
+    }
 }
 
 /// One tab: what it shows, and whether it is pinned.
@@ -55,6 +68,8 @@ pub(crate) struct Tabs {
     pub active: usize,
     /// The last Items list pick this panel answered (`Instances::list_pick`).
     pub seen_pick: u64,
+    /// The last Tool Presets list pick it answered (`preset_pick`).
+    pub seen_preset: u64,
     /// Where each tab was drawn last frame.
     pub rects: Vec<Rect>,
     /// Whether the panel drew once (a new panel ignores older picks).
@@ -79,8 +94,10 @@ impl Tabs {
         self.list.iter().position(|e| e.tab == *tab)
     }
 
-    fn unpinned_stack(&self) -> Option<usize> {
-        (self.list.iter()).position(|e| !e.pinned && matches!(e.tab, Tab::Stack(_)))
+    /// The unpinned tab of `tab`'s kind (a stack or a preset tab).
+    fn unpinned_like(&self, tab: &Tab) -> Option<usize> {
+        let kind = std::mem::discriminant(tab);
+        (self.list.iter()).position(|e| !e.pinned && std::mem::discriminant(&e.tab) == kind)
     }
 
     /// Makes the tab that shows `here` the active one, adding one when
@@ -96,11 +113,11 @@ impl Tabs {
         }
         if let Some(i) = self.position(&here) {
             self.active = i;
-        } else if let (Tab::Stack(_), Some(i)) = (&here, self.unpinned_stack()) {
+        } else if let Some(i) = self.unpinned_like(&here).filter(|_| here.follows()) {
             self.list[i].tab = here;
             self.active = i;
         } else {
-            let pinned = !matches!(here, Tab::Stack(_));
+            let pinned = !here.follows();
             self.list.push(Entry { tab: here, pinned });
             self.active = self.list.len() - 1;
         }
@@ -130,11 +147,12 @@ impl Tabs {
             return;
         };
         e.pinned = !e.pinned;
-        if e.pinned || !matches!(e.tab, Tab::Stack(_)) {
+        if e.pinned || !e.tab.follows() {
             return;
         }
+        let kind = std::mem::discriminant(&e.tab);
         for (j, other) in self.list.iter_mut().enumerate() {
-            if j != i && matches!(other.tab, Tab::Stack(_)) {
+            if j != i && std::mem::discriminant(&other.tab) == kind {
                 other.pinned = true;
             }
         }
@@ -216,6 +234,9 @@ impl Operandi {
             .schematics
             .get(self.schematics.current())
             .map_or(Domain::Rig, |i| i.domain);
+        if let (Domain::Preset, Some(id)) = (domain, &self.schematic.preset.id) {
+            return Tab::Preset(id.clone());
+        }
         match (domain, self.schematic.stack.item) {
             (Domain::Stack, Some(item)) => Tab::Stack(item),
             (Domain::Material, _) => {
@@ -259,14 +280,25 @@ impl Operandi {
             }
             Tab::Stack(i) => stacks.contains(i),
             Tab::Material(_) => true,
+            Tab::Preset(id) => operandi_core::tool_preset_user::source(id).is_some(),
         });
+        let (preset_serial, preset) = self.schematics.preset_pick.clone();
+        let tabs = &mut self.schematics.current_mut().tabs;
         let mut show = None;
         if !tabs.started {
             tabs.started = true;
             tabs.seen_pick = serial;
+            tabs.seen_preset = preset_serial;
         } else if tabs.seen_pick != serial {
             tabs.seen_pick = serial;
             show = tabs.list_pick(picked.filter(|i| stacks.contains(i)));
+        } else if tabs.seen_preset != preset_serial {
+            // NG-295: the unpinned preset tab takes the preset picked.
+            tabs.seen_preset = preset_serial;
+            if let Some(id) = preset {
+                tabs.sync(Tab::Preset(id.clone()));
+                show = Some(Tab::Preset(id));
+            }
         }
         if let Some(tab) = show {
             self.schematic_show_tab(&tab);
@@ -274,6 +306,14 @@ impl Operandi {
         // A stack shown that's gone: back to the tab left in front.
         if let Tab::Stack(i) = self.schematic_tab_here()
             && !stacks.contains(&i)
+        {
+            let front = self.schematics.current_mut().tabs.active_tab().cloned();
+            let tab = front.unwrap_or_else(|| Tab::Rig(self.schematic_rig_page()));
+            self.schematic_show_tab(&tab);
+        }
+        // A preset shown that's gone (deleted, or undone away): likewise.
+        if let Tab::Preset(id) = self.schematic_tab_here()
+            && operandi_core::tool_preset_user::source(&id).is_none()
         {
             let front = self.schematics.current_mut().tabs.active_tab().cloned();
             let tab = front.unwrap_or_else(|| Tab::Rig(self.schematic_rig_page()));
@@ -295,6 +335,9 @@ impl Operandi {
                 let name = self.editor.scene.item(*i).map(|i| i.name.clone());
                 format!("{} Stack", name.unwrap_or_else(|| format!("item {i}")))
             }
+            Tab::Preset(id) => operandi_core::tool_preset_user::source(id)
+                .and_then(|t| t.get("label").and_then(|v| v.as_str()).map(str::to_owned))
+                .unwrap_or_else(|| id.clone()),
             Tab::Material(_) => {
                 let path = self.schematic_path();
                 path.0
@@ -533,6 +576,7 @@ impl Operandi {
             }
             Tab::Stack(item) => self.schematic_open_level(&LevelAddress::of(STACK, *item), None),
             Tab::Material(level) => self.schematic_open_level(level, None),
+            Tab::Preset(id) => self.schematic_open_level(&LevelAddress::named(PRESET, id), None),
         };
         if let Err(e) = result {
             self.status = e;

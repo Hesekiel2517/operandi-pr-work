@@ -12504,6 +12504,15 @@ Readings taken where the measured spec leaves room; each needs an answer from th
   tool properties.
 - **NGL-Q9 (provisional):** Undo and Redo left the Schematic toolbar
   (Sylvain, 2026-12-21); they stay in the Edit menu and on ⌘Z / ⇧⌘Z.
+- **NGL-Q10 (provisional, plan 5.2):** exposed values (NG-292) are saved
+  with the preset and shown on its graph and form, but starting the
+  preset still shows the tool's usual panel: no panel yet shows only the
+  exposed values. That changes Tool Properties, outside the Schematic,
+  so it waits for a decision.
+- **NGL-Q11 (provisional, plan 5.2):** a preset's graph always runs
+  right; the toolbar's Flow buttons are greyed there (NG-296 says the
+  page's flow). A factory preset's nodes don't move, so NG-296's "kept
+  per user" layout for them has nothing to keep yet.
 
 ## Selection switches left of Vertices (SMB, 2026-12-20)
 
@@ -12538,3 +12547,15 @@ Readings taken where the measured spec leaves room; each needs an answer from th
   don't show "(mixed)". Material and Shader sections follow MLE-Q4: a
   Material section shows only while the last selected layer is a
   Material, and then other types get only the shared block.
+
+## Snapping Show Grid (SN2-24, GitHub #1856, 2026-12-20)
+
+- **SNG-Q1 (provisional):** when the fixed grid overlay draws. SN2-24 says
+  Show Grid draws the fixed grid but not whether it needs Use Fixed Grid
+  or snapping to be on. Operandi draws it only while Use Fixed Grid and
+  Show Grid are ticked and Grid snapping is active, so it never shows a
+  grid that isn't the one being snapped to. Its row is greyed out, like
+  Grid Size, until Use Fixed Grid is on.
+- **SNG-Q2 (provisional):** extent. "Centred in the view": Operandi draws
+  24 squares each way around where the view's middle meets the plane, and
+  nothing when a square would be under 4 points on screen.

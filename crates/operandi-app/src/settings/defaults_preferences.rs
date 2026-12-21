@@ -592,6 +592,7 @@ impl crate::Operandi {
         lines
     }
     pub(crate) fn draw_overlays(&self, painter: &Painter, r: Rect) {
+        self.draw_fixed_grid(painter, r);
         // SN2-43b: the unsnapped reticle, where the point would be without
         // snapping, while a snapping drag runs.
         if let Some(point) = self.snap_reticle

@@ -17,6 +17,9 @@ pub(crate) mod node_icons;
 #[cfg(test)]
 pub(crate) mod node_icons_tests;
 pub(crate) mod pose_tool_ui;
+pub(crate) mod preset_canvas;
+#[cfg(test)]
+pub(crate) mod preset_canvas_tests;
 #[cfg(test)]
 pub(crate) mod rig_tab_tests;
 #[cfg(test)]

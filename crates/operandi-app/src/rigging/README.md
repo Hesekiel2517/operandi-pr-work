@@ -18,6 +18,7 @@ tab and the Schematic window. Core is
   mockup's) for the rig, the Mesh Stack level and their frames: node
   cards, role stripes, frames, the page and its dot grid, the orange
   marks.
+- `preset_canvas.rs`: a tool preset as a graph level (`preset:<id>`, plan 5.2): the chain Tool → layers → Preset, edited and undone like the Tool Presets form
 - `stack_canvas.rs`: a mesh's Mesh Stack as a graph level (`stack:<id>`)
   on the Schematic panel, drawn on the shared node canvas from core's
   `stack_level` (node graph plan 4.1) with the Schematic's style; edits

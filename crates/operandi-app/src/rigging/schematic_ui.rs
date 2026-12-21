@@ -70,6 +70,9 @@ pub(crate) struct SchematicView {
     /// The Mesh Stack level this panel shows, when it shows one (plan
     /// 4.1, `items/stack_canvas.rs`).
     pub(crate) stack: super::stack_canvas::StackLevel,
+    /// The tool preset graph this panel shows, when it shows one (plan
+    /// 5.2, `preset_canvas.rs`).
+    pub(crate) preset: super::preset_canvas::PresetLevel,
     /// The stack being edited in a frame on the rig page (NG-465,
     /// `stack_frames.rs`): a second stack state, so the panel's own
     /// stack level keeps its selection.

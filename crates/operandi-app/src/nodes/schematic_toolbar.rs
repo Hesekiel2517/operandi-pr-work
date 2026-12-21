@@ -88,6 +88,7 @@ fn not_here(domain: Domain, what: &str) -> Option<String> {
         Domain::Rig => return None,
         Domain::Stack => "a Mesh Stack graph",
         Domain::Material => "a material graph",
+        Domain::Preset => "a tool preset graph",
     };
     Some(format!(
         "{what} isn't on {graph} yet: it works on rig pages"
@@ -166,6 +167,11 @@ impl Operandi {
                 self.stack_bar_arrange(ui, lines);
             }
             (Group::Frame, Domain::Stack) => self.stack_bar_frame(ui),
+            (Group::Flow, Domain::Preset) => {
+                toolbar_greyed(ui, Group::Flow, domain);
+                self.preset_bar_arrange(ui);
+            }
+            (Group::Frame, Domain::Preset) => self.preset_bar_frame(ui),
             (g, _) => toolbar_greyed(ui, g, domain),
         }
     }
@@ -227,6 +233,18 @@ impl Operandi {
     fn toolbar_domain(&mut self, ui: &mut Ui, domain: Domain, lines: &mut Vec<String>) {
         if domain == Domain::Rig {
             self.rig_bar_group(ui, Group::Domain, lines);
+        }
+        // Page 05 section 5, Links: start the preset from its graph, to try it.
+        if domain == Domain::Preset
+            && let Some(id) = self.schematic.preset.id.clone()
+            && ui
+                .button("Start")
+                .on_hover_text(format!(
+                    "Start the preset, as its button does\ntool.set {id} on"
+                ))
+                .clicked()
+        {
+            lines.push(format!("tool.set {id} on"));
         }
         // The domains' default flow lives in Preferences, not here (NG-44,
         // NG-452): this is the way there.

@@ -117,6 +117,7 @@ live). *(NG-300, NG-301)*
 | [06 Commands and scripting](06-commands-scripting.md) | Addresses, the `graph.*` commands, the query, old commands, scripts, tests | NG-350..449 |
 | [07 Open questions](07-open-questions.md) | The question still open (Q36), Jason's group A decisions, and every decision made so far | Q1..Q59 |
 | [Mockup](mockup/node-graph-mockup.html) | Interactive HTML mockup of the canvas and its gestures; open it in a browser | (illustrates 03, 04, 06) |
+| [Tool preset mockup](mockup/tool-preset-mockup.html) | Node graph 5.2, approved by Sylvain (2026-12-20): a tool preset as a chain Tool → layers → Preset beside the 5.1 form, preset tabs, read-only factory presets, every edit one undo step | (illustrates 05, NG-292..299) |
 | [Mesh Stack mockup](mockup/mesh-stack-mockup.html) | Draft for discussion: tabs with follow selection, Mesh Stack graphs with free layout, one Add menu, the order made by wires, one toolbar for every domain, stacks unfolding and editable on the rig page; its Spec notes list rules S1–S13 settled with Sylvain | (proposes additions to 03, 04, 05) |
 
 ## How it fits with what's planned
