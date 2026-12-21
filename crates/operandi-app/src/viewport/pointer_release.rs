@@ -189,6 +189,10 @@ impl Operandi {
             } else {
                 self.polygon_click_seeds = None;
             }
+            // Select Through's paint drag: the tool comes back on.
+            if let Some(tool) = self.select_through_resume.take() {
+                self.activate(tool);
+            }
             // #55: an item press let go over the Items list
             // drops the selected items there. #82: only a
             // press that landed on an item; one on empty
