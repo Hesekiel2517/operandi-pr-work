@@ -34,6 +34,12 @@ Other kinds of item (cameras, lights, the render item) show their own
 pages. A shader tree layer's settings show here when you click it in the
 [Shader Tree](shader-tree.md).
 
+While you drag a light's number (a spot's **Cone Angle** or **Soft
+Edge**, an area light's **Width**, and so on), the light's shape and
+handles in the 3D view follow the drag, and so does the view's own
+lighting. Rendered views (Cycles and renderer kits) update when you let
+go, and the whole drag is one undo step.
+
 When **Shader Tree** is the front tab in its group, **Properties** shows
 its selection even if **Mesh Stack** is open in a separate panel. If
 you haven't selected a layer or tree item, **Properties** prompts you

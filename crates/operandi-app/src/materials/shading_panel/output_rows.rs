@@ -85,11 +85,15 @@ impl Operandi {
         })
         .response
         .on_hover_text("Clean up the finished render's noise (every Final Color output)");
-        if (d != Denoiser::None) == on {
+        let mut r = self.editor.scene.render.clone();
+        r.denoise = d != Denoiser::None;
+        // CP-32..CP-34: sub-rows of Denoising, greyed while it is None
+        // (UIC-92). Final renders only; the Preview keeps its own.
+        let off = crate::unavailable::unless(r.denoise, "Set Denoising first");
+        ui.gated_ui(off, |ui| denoise_option_rows(ui, &mut r.cycles));
+        if r == self.editor.scene.render {
             return false;
         }
-        let mut r = self.editor.scene.render.clone();
-        r.denoise = !on;
         self.run(Command::SetRenderSettings(r));
         true
     }
@@ -369,4 +373,54 @@ fn named_rows(ui: &mut Ui, s: &mut OutputSettings, names: &[&str], heat_map: boo
         });
     }
     continuing
+}
+
+/// Final Color's Denoise Quality, Guides and Prefilter (CP-32..CP-34;
+/// Cycles' own defaults High, Albedo + Normal, Accurate).
+fn denoise_option_rows(ui: &mut Ui, c: &mut operandi_core::render_settings::CyclesExtras) {
+    use crate::form::rows::choice_d;
+    use operandi_core::render_settings::{DenoiseGuides, DenoisePrefilter, DenoiseQuality};
+    let d = operandi_core::render_settings::CyclesExtras::default();
+    let quality: Vec<_> = DenoiseQuality::ALL
+        .iter()
+        .map(|&q| (q, q.label()))
+        .collect();
+    choice_d(
+        ui,
+        "Denoise Quality",
+        &mut c.denoise_quality,
+        &d.denoise_quality,
+        &quality,
+        "How carefully Open Image Denoise cleans final renders. Balanced and Fast \
+         are quicker and a little softer. The Preview uses its own",
+    );
+    let guides: Vec<_> = DenoiseGuides::ALL.iter().map(|&g| (g, g.label())).collect();
+    choice_d(
+        ui,
+        "Denoise Guides",
+        &mut c.denoise_guides,
+        &d.denoise_guides,
+        &guides,
+        "Helper pictures the denoiser reads to tell noise from detail: surface \
+         colour (Albedo) and direction (Normal). More keeps texture and edges sharper",
+    );
+    let prefilter: Vec<_> = DenoisePrefilter::ALL
+        .iter()
+        .map(|&p| (p, p.label()))
+        .collect();
+    let no_guides = crate::unavailable::unless(
+        c.denoise_guides != DenoiseGuides::None,
+        "Set Denoise Guides first",
+    );
+    ui.gated_ui(no_guides, |ui| {
+        choice_d(
+            ui,
+            "Denoise Prefilter",
+            &mut c.denoise_prefilter,
+            &d.denoise_prefilter,
+            &prefilter,
+            "How noisy guide pictures are cleaned before denoising (Open Image \
+             Denoise). Accurate is cleanest, Fast quicker, None for clean guides",
+        );
+    });
 }
