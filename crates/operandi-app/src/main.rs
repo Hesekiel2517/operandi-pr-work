@@ -218,7 +218,7 @@ use graphics::{
     backdrop_gpu, environment_gpu, frame_stats, free_memory, gpu, gpu_arena, gpu_backend,
     gpu_chunks, gpu_memory, gpu_scene, grid, item_kinds_gpu, item_outline_gpu, matcap,
     matcap_render, material_gpu, outline, particle_gpu, session_draw, session_handles, splat_cache,
-    splat_gpu, storm_gpu, subd_gpu, volume_cache, volume_gpu,
+    splat_gpu, storm_gpu, subd_gpu, volume_cache, volume_gpu, volume_light,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
