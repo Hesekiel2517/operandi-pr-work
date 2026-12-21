@@ -118,7 +118,7 @@ impl Default for Quality {
             samples: super::preview::DEFAULT_SAMPLES,
             threshold: super::preview::DEFAULT_THRESHOLD,
             denoise: true,
-            denoise_start_sample: 1,
+            denoise_start_sample: 2,
             shadows: true,
             reflections: true,
             refraction: true,

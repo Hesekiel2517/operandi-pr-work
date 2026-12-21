@@ -23,7 +23,9 @@ the new view: first at a low resolution, then sharper as it adds samples.
 It denoises from the **Denoise Start Sample** on and stops once the
 picture is finished. The last picture stays visible until the new one
 arrives. With **Navigation Resolution** on **Auto**, Cycles chooses how
-coarse to start.
+coarse to start on the processor. On a graphics card, Auto instead picks
+a block size that keeps the view moving at about 30–60 pictures per
+second, then renders the whole view once you stop.
 
 The grid stays visible during navigation when **Show Grid** is on. Wire
 and tool handles return when the full-resolution picture for the settled
@@ -51,12 +53,12 @@ renderer.
 | **Samples** | Caps samples per pixel once the view settles. The scene's **Convergence Target** and **Max Render Time** can stop the render sooner. |
 | **Noise Threshold** | Higher values let Cycles stop sampling sooner and can leave more grain. Zero disables adaptive sampling. |
 | **Denoise** | Removes grain as the picture refines. The viewport uses a quicker denoise than final renders. |
-| **Denoise Start Sample** | The sample at which denoising starts (1 by default). A later start shows the raw picture longer, but Cycles denoises less often. Greyed while **Denoise** is off. |
+| **Denoise Start Sample** | The sample at which denoising starts (2 by default, so the quick pictures shown while you move skip the denoiser). A later start shows the raw picture longer, but Cycles denoises less often. Greyed while **Denoise** is off. |
 | **Shadows** | Toggles shadows from light items. |
 | **Reflections** and **Refraction** | Toggle indirect glossy and transmission rays. |
 | **Total Bounces**, **Diffuse Bounces**, **Glossy Bounces** and **Transmission Bounces** | Limit the number of ray bounces. **Full** uses the scene's render depths until you edit a limit. |
 | **Caustics** | Traces light focused by reflective or refractive surfaces. Off by default. |
-| **Navigation Resolution** | **Auto** lets Cycles start each new view at a low resolution and sharpen it. A fixed fraction between **1/2** and **1/16** renders at that size while you move, then at full resolution once you stop. |
+| **Navigation Resolution** | **Auto** lets Cycles start each new view at a low resolution and sharpen it (on a graphics card, it sizes blocks to keep navigation smooth). A fixed fraction between **1/2** and **1/16** renders at that size while you move, then at full resolution once you stop. |
 | **Subdivision Cap** and **Texture Size Cap** | Limit smooth mesh subdivision and the largest dimension of textures Cycles loads for the viewport. |
 
 These settings belong to the Cycles viewport. The Preview window and final

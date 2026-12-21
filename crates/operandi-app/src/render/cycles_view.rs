@@ -38,6 +38,41 @@ const LIVE_EXPORT_BUDGET: Duration = Duration::from_millis(20);
 const WORKER_POLL: Duration = Duration::from_millis(4);
 // Pictures of these many recent restarts can still arrive.
 const KEPT_JOBS: usize = 8;
+// Auto on a graphics card: our own navigation sizes (faster there than
+// Cycles' start resolution, which waits for its finer passes between
+// poses). Start an orbit coarse enough to deliver its first pose quickly.
+const INITIAL_DIVIDER: u32 = 32;
+const FINEST_DIVIDER: u32 = 2;
+const COARSEST_DIVIDER: u32 = 64;
+// Auto favors a readable image over reaching its frame-time target. Match
+// Blender's 128-rendered-pixel goal on the long axis of the viewport.
+const MIN_AUTO_LONG_AXIS: u32 = 128;
+// Target 30–60 Hz. Leave room above a 16.7 ms refresh to add detail on
+// fast cards, and allow the fractional millisecond in a 30 Hz refresh.
+const TARGET_FRAME: Duration = Duration::from_millis(24);
+const SLOW_FRAME: Duration = Duration::from_millis(34);
+const FAST_FRAME: Duration = Duration::from_millis(20);
+
+fn navigation_divider(divider: u32, elapsed: Duration) -> u32 {
+    if (FAST_FRAME..=SLOW_FRAME).contains(&elapsed) {
+        return divider;
+    }
+    // Cost scales with the number of traced pixels. Both axes change, so
+    // use the square root and an integer block size to avoid oscillating
+    // between two power-of-two sizes on either side of the budget.
+    let ratio = (elapsed.as_secs_f64() / TARGET_FRAME.as_secs_f64()).sqrt();
+    let next = f64::from(divider) * ratio;
+    let next = if elapsed > SLOW_FRAME {
+        next.ceil()
+    } else {
+        next.floor()
+    };
+    (next as u32).clamp(FINEST_DIVIDER, COARSEST_DIVIDER)
+}
+
+fn auto_divider_limit(request: &Request) -> u32 {
+    (request.width.max(request.height) / MIN_AUTO_LONG_AXIS).clamp(1, COARSEST_DIVIDER)
+}
 
 // Render complete square blocks. Extend the frustum to the right and bottom
 // so cropping the partial edge blocks leaves the visible camera rays in place.
@@ -77,13 +112,20 @@ impl ViewRequest {
     }
 
     /// What the live session renders for this request now: the request
-    /// itself, or while navigating with a fixed Navigation Resolution, its
-    /// blocks at that size (UIC-170). Also the block size and whether
-    /// Cycles must keep the size (no start resolution of its own).
-    fn live(&self, moving: bool) -> (Self, u32, bool) {
-        let fixed = self.quality.navigation != Navigation::Auto;
+    /// itself, or while navigating with a fixed Navigation Resolution (or
+    /// Auto on a graphics card, `gpu_divider`), its blocks at that size
+    /// (UIC-170). Also the block size and whether Cycles must keep the
+    /// size (no start resolution of its own). Whether it keeps sizes never
+    /// changes while the setting and device stay: changing it starts a
+    /// new Cycles session.
+    fn live(&self, moving: bool, gpu_divider: Option<u32>) -> (Self, u32, bool) {
+        let auto = self.quality.navigation == Navigation::Auto;
+        let fixed = !auto || gpu_divider.is_some();
+        let divider = gpu_divider
+            .unwrap_or(1)
+            .min(auto_divider_limit(&self.preview));
         let block = if moving {
-            self.quality.navigation.divider(1)
+            self.quality.navigation.divider(divider)
         } else {
             1
         };
@@ -151,6 +193,7 @@ struct SentJob {
     /// What the view asked for when this was sent (the full-size request).
     wanted: ViewRequest,
     block: u32,
+    sent_at: Instant,
 }
 
 pub(crate) struct CyclesView {
@@ -180,6 +223,10 @@ pub(crate) struct CyclesView {
     background: ViewportPicture,
     error: Option<String>,
     export_time: Duration,
+    // The live session renders on a graphics card (its last report).
+    gpu: bool,
+    // Auto navigation's block size on a graphics card.
+    divider: u32,
     note: Option<&'static str>,
 }
 
@@ -219,6 +266,8 @@ impl CyclesView {
             },
             error: None,
             export_time: Duration::ZERO,
+            gpu: false,
+            divider: INITIAL_DIVIDER,
             note: None,
         }
     }
@@ -274,6 +323,9 @@ impl CyclesView {
                 self.held = None;
                 self.first_job = self.next_job;
             }
+            if moving && !self.motion {
+                self.divider = INITIAL_DIVIDER;
+            }
             self.motion = moving;
             self.cover = moving;
         }
@@ -299,7 +351,7 @@ impl CyclesView {
         if edited && last.is_some() && !self.motion && !remaining.is_zero() {
             return None;
         }
-        let (live, block, fixed) = wanted.live(self.motion);
+        let (live, block, fixed) = wanted.live(self.motion, self.gpu.then_some(self.divider));
         if last.is_some_and(|j| j.request == live) {
             return None;
         }
@@ -341,6 +393,7 @@ impl CyclesView {
             request,
             wanted,
             block,
+            sent_at: Instant::now(),
         });
         let extra = self.sent.len().saturating_sub(KEPT_JOBS);
         self.sent.drain(..extra);
@@ -348,7 +401,7 @@ impl CyclesView {
 
     /// Takes in what the worker and the live session sent: restarts the
     /// session took, errors, and the newest picture.
-    fn take_picture(&mut self, ctx: &egui::Context, _now: Instant) -> Option<ViewportPicture> {
+    fn take_picture(&mut self, ctx: &egui::Context, now: Instant) -> Option<ViewportPicture> {
         let Some(worker) = &self.worker else {
             return self.picture.clone();
         };
@@ -359,13 +412,16 @@ impl CyclesView {
             }
         }
         self.export_time = applied.export_time;
+        if let Some(report) = &applied.report {
+            self.gpu = report.used_gpu;
+        }
         let progress = worker.feed().progress();
         self.error = applied.error.or(progress.error.clone());
         if let Some(picture) = worker.feed().take_picture() {
             self.held = Some(picture);
         }
         if let Some(picture) = self.held.take() {
-            self.show(picture, ctx);
+            self.show(picture, ctx, now);
         }
         let current = self
             .picture_job()
@@ -388,7 +444,7 @@ impl CyclesView {
 
     /// Shows `picture` if it belongs to a request the view still wants;
     /// holds it while the worker hasn't said which request it is.
-    fn show(&mut self, picture: LivePicture, ctx: &egui::Context) {
+    fn show(&mut self, picture: LivePicture, ctx: &egui::Context, now: Instant) {
         let Some(job) = self
             .sent
             .iter()
@@ -405,6 +461,16 @@ impl CyclesView {
             return;
         }
         let view_width = job.wanted.preview.width;
+        let first_of_job = self.picture_generation != Some(picture.generation);
+        if self.gpu
+            && job.block > 1
+            && first_of_job
+            && job.wanted.quality.navigation == Navigation::Auto
+        {
+            // Adapt from the block size actually used, including the cap.
+            self.divider = navigation_divider(job.block, now.duration_since(job.sent_at))
+                .min(auto_divider_limit(&job.wanted.preview));
+        }
         // Cycles' start resolution shrinks the whole frame; stretch it back.
         let stretch = (job.request.preview.width as f32 / picture.width as f32).round() as u32;
         self.next_key += 1;
@@ -699,6 +765,7 @@ mod tests {
             request,
             wanted: cycles.wanted.as_ref().unwrap().0.clone(),
             block,
+            sent_at: Instant::now(),
         });
         generation
     }
@@ -909,7 +976,7 @@ mod tests {
             quality: 2,   // Balanced
             passes: 1,    // Albedo
             prefilter: 2, // Fast
-            start_sample: 1,
+            start_sample: 2,
         };
         assert_eq!(before.denoise_options, live_denoise);
 
@@ -932,11 +999,49 @@ mod tests {
         assert_eq!(settings.rays.caustics, [true; 2]);
         assert_eq!(settings.texture_size_limit, 512);
         // Fixed navigation blocks keep every setting but the size.
-        let (blocks, block, _) = request.live(true);
+        let (blocks, block, _) = request.live(true, None);
         assert_eq!(block, 16);
         let nav = blocks.settings(scene);
         assert_eq!(nav.samples, 37);
         assert_eq!([nav.width, nav.height], PIXELS.map(|n| n / 16));
+    }
+
+    /// Auto on a graphics card: our own block sizes while moving, the
+    /// whole view once settled, and always a fixed size (one session).
+    #[test]
+    fn gpu_auto_navigation_uses_block_sizes() {
+        let mut app = app();
+        enable_test_view(&mut app);
+        let ctx = egui::Context::default();
+        app.cycles_frame(&ctx, app.active_view, PIXELS);
+        let request = requested(&app);
+        assert_eq!(request.quality.navigation, Navigation::Auto);
+        // The block never gets so coarse the long side drops under 128.
+        let limit = auto_divider_limit(&request.preview);
+        assert!(limit >= 2);
+        let (moving, block, fixed) = request.live(true, Some(limit));
+        assert_eq!((block, fixed), (limit, true));
+        assert_eq!(moving.preview.width, PIXELS[0].div_ceil(limit));
+        assert_eq!(request.live(true, Some(64)).1, limit);
+        let (settled, block, fixed) = request.live(false, Some(limit));
+        assert_eq!((block, fixed), (1, true));
+        assert_eq!(settled.preview.width, PIXELS[0]);
+        // On the processor Cycles keeps choosing (not a fixed size).
+        let (_, block, fixed) = request.live(true, None);
+        assert_eq!((block, fixed), (1, false));
+    }
+
+    #[test]
+    fn gpu_auto_divider_follows_frame_time() {
+        let at = |ms| navigation_divider(8, Duration::from_millis(ms));
+        assert_eq!(at(25), 8);
+        assert!(at(100) > 8);
+        assert!(at(5) < 8);
+        assert_eq!(
+            navigation_divider(64, Duration::from_secs(9)),
+            COARSEST_DIVIDER
+        );
+        assert_eq!(navigation_divider(2, Duration::ZERO), FINEST_DIVIDER);
     }
 
     /// One live session per view: camera moves and the Denoise switch go
