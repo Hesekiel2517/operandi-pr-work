@@ -255,6 +255,12 @@ impl Operandi {
 
     /// Draws one part of the mode bar.
     fn mode_bar_part(&mut self, ui: &mut Ui, part: ModeBarPart) {
+        // UIC-01 / UIC-23: an "on" button takes the on-accent text colour
+        // (black by default), like the Vertices/Edges/Polygons buttons. The
+        // app-wide text override would otherwise paint every button's text
+        // white, lit or not (Jason, 2026-12-21). Menus opened from here
+        // are separate popups and keep the override.
+        ui.visuals_mut().override_text_color = None;
         match part {
             ModeBarPart::Components => {
                 use crate::window_layout::button_variants::ButtonId;

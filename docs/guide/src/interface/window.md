@@ -173,7 +173,13 @@ report a problem.
     tool (**Drop Action**). **Action Center** and **Falloff** show one
     word for the choice in use (for example **Border** or **Radial**) and
     their own name when off. These buttons keep one width whatever they
-    read, so the bar never shifts.
+    read, so the bar never shifts. A button that is on (**Action Center**,
+    **Falloff**, **Symmetry**, **Mesh Constraint**, **Snapping**, a fixed
+    **Work Plane**, or a **Drop Action** other than None) is lit in the
+    accent colour with dark text. Click **Symmetry** or **Mesh
+    Constraint** to turn it on or off (**Symmetry** comes back on with
+    its last axis, **X** the first time). Hold **Option**: they read
+    **Options**, and a click opens their options (right-click does too).
 23. **Render and Preview**: make a finished picture of your scene
     (**F9**), or open a live preview of it (**F8**).
 
@@ -247,7 +253,7 @@ and the tool starts again on what is selected now. The Render,
 environment, camera, light and backdrop settings work this way too, and so
 do an item's transform fields, parenting, **Tab**, and the Smoothing and
 Subdivision settings, the UV tab's buttons, the UV map lists and the
-**Symmetry** menu's Symmetrize rows. Clicks in the 3D view
+**Symmetry** options' Symmetrize rows. Clicks in the 3D view
 still don't select while a tool is on: select first, then pick the tool.
 
 ## Common tasks
