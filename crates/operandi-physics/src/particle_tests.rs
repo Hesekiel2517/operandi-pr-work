@@ -52,6 +52,7 @@ fn scene(at: Vec3, frames: i32, emitter: impl FnOnce(&mut EmitterDesc)) -> SimSe
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
     }
 }
 

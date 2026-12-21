@@ -75,6 +75,9 @@ pub mod solver;
 mod spill;
 mod stepper;
 mod usd_samples;
+mod whitewater;
+mod whitewater_field;
+mod whitewater_world;
 
 pub use cache::{CacheMemory, DEFAULT_CACHE_BUDGET};
 pub use cloth::{ClothDesc, ClothFrame, ClothId, ClothSolver, DEFAULT_VBD_PASSES};
@@ -111,6 +114,10 @@ pub use smoke::{
     SmokeDesc, SmokeFrame, SmokeId, SmokeShape, SmokeSource,
 };
 pub use stepper::{FrameStep, Stepped};
+pub use whitewater::{
+    MAX_WHITEWATER_PARTICLES, WhitewaterBodies, WhitewaterDesc, WhitewaterDomain, WhitewaterFrame,
+    WhitewaterId, WhitewaterKind, WhitewaterWorld, whitewater_step,
+};
 
 #[cfg(test)]
 mod avbd_tests;
@@ -188,3 +195,7 @@ mod stage1_tests;
 mod step_cap_tests;
 #[cfg(test)]
 mod test_scenes;
+#[cfg(test)]
+mod whitewater_sim_tests;
+#[cfg(test)]
+mod whitewater_tests;

@@ -113,6 +113,19 @@ const SURFACE_SET_ARGS: &[JsonArg] = &[
     ),
     ITEM,
 ];
+const WHITEWATER_SET_ARGS: &[JsonArg] = &[
+    jreq(
+        "attr",
+        "string",
+        "enable, source, waveCrestRate, trappedAirRate, waveCrestFrom, waveCrestTo, trappedAirFrom, trappedAirTo, speedFrom, speedTo, foamLifetimeFrom, foamLifetimeTo, buoyancy, bubbleDrag, sprayDrag, maxParticles or seed.",
+    ),
+    jreq(
+        "value",
+        "any",
+        "The new value: a number, on/off or an item id (source: a liquid). SI units: the rates are particles a voxel makes a second (0 to 100000); the From and To of trappedAir and speed are m/s; waveCrest From and To are a crest's sharpness (0 flat, about 3 a thin sheet's edge); foamLifetime seconds; buoyancy times gravity (-100 to 100); the drags 1/s; maxParticles at most 16000000. A From above its To moves the To with it, and the other way round.",
+    ),
+    ITEM,
+];
 const SMOKE_ADD_ARGS: &[JsonArg] = &[jopt(
     "position",
     "array",
@@ -665,6 +678,24 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.surface.set attr:voxelSize value:0.02"),
+    script("operandi.physics.whitewater.add", Items, "Adds a Whitewater to the selected liquids: spray, foam and bubbles made where the liquid traps air, breaks at a crest or runs fast.")
+        .on_editor(
+            "Add a Whitewater for each selected (or given) liquid (a material body of type Liquid): a new mesh item that shows spray, foam and bubbles as points at every simulated frame. They are made from the liquid's own frames where it traps air, breaks at a wave crest or runs fast, and never act back on the liquid, so changing a Whitewater leaves the liquid's frames as they are and only the whitewater is made again. Each point's member says which kind it is (0 spray, 1 foam, 2 bubble), so a Replicator on the item can show each kind as another mesh. Selects the last one added. One undo step.",
+            &[ITEM],
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.whitewater.add"),
+    script("operandi.physics.whitewater.set", Items, "Sets one setting of the selected Whitewater items.")
+        .on_editor(
+            "Set one setting of the selected (or given) Whitewater items. One undo step.",
+            WHITEWATER_SET_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.whitewater.set attr:waveCrestRate value:400"),
     script("operandi.physics.simulate", Items, "Simulates every Dynamics Solver to the end of its range (or to frame:). Not undoable; the scene isn't changed.")
         .on_editor(
             "Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.",

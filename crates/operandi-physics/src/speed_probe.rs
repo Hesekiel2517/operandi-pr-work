@@ -37,6 +37,7 @@ fn cube_block(shape: &ColliderShape) -> SimSetup {
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
     };
     for i in 0..PROBE_CUBES {
         let (x, z, layer) = (i % GRID, (i / GRID) % GRID, i / (GRID * GRID));
@@ -173,6 +174,7 @@ fn a_hundred_thousand_particles_per_frame() {
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
     };
     let mut sim = Simulation::new(setup).unwrap();
     let cancel = AtomicBool::new(false);

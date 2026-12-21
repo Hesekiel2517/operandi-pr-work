@@ -66,6 +66,7 @@ pub(crate) fn scene(desc: FlipDesc, frames: i32) -> SimSetup {
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
     }
 }
 
@@ -249,6 +250,7 @@ fn projected_velocity_is_divergence_free() {
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
     };
     let mut particles = world.start(&state);
     for frame in 2..=8 {

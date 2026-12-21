@@ -35,6 +35,7 @@ use crate::results::FrameState;
 use crate::smoke::SmokeFrame;
 use crate::solver::SolvedFrame;
 use crate::spill::{Extent, SpillFile};
+use crate::whitewater::WhitewaterFrame;
 
 /// How much memory a simulation's frames take before the least recently
 /// read ones go to the spill file, unless core sets another
@@ -73,15 +74,17 @@ pub(crate) enum Kind {
     Flips,
     Mpms,
     Smokes,
+    Whitewaters,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [
+    pub const ALL: [Kind; 6] = [
         Kind::Particles,
         Kind::Cloths,
         Kind::Flips,
         Kind::Mpms,
         Kind::Smokes,
+        Kind::Whitewaters,
     ];
 
     fn bit(self) -> u8 {
@@ -97,12 +100,17 @@ fn kinds_of(state: &FrameState) -> u8 {
         | bit(Kind::Flips, state.flips.is_empty())
         | bit(Kind::Mpms, state.mpms.is_empty())
         | bit(Kind::Smokes, state.smokes.is_empty())
+        | bit(Kind::Whitewaters, state.whitewaters.is_empty())
 }
 
 /// One frame in the cache.
 pub(crate) struct CachedFrame {
     /// Simulated with an older setup.
     pub stale: bool,
+    /// Stale only in its whitewater: its bodies, liquid and the rest are
+    /// of this setup, so the whitewater can be made again from them
+    /// without stepping. Only ever set on a stale frame.
+    pub only_whitewater: bool,
     /// The whole frame, while it is in memory.
     full: OnceLock<Arc<SolvedFrame>>,
     /// Once written to the spill file: where its big lists are, and the
@@ -133,6 +141,7 @@ type Lists = (
     Vec<ClothFrame>,
     Vec<MpmFrame>,
     Vec<SmokeFrame>,
+    Vec<WhitewaterFrame>,
 );
 
 /// The same lists, borrowed: they serialise to the same bytes.
@@ -142,6 +151,7 @@ type ListsRef<'a> = (
     &'a Vec<ClothFrame>,
     &'a Vec<MpmFrame>,
     &'a Vec<SmokeFrame>,
+    &'a Vec<WhitewaterFrame>,
 );
 
 fn lists_of(state: &FrameState) -> ListsRef<'_> {
@@ -151,6 +161,7 @@ fn lists_of(state: &FrameState) -> ListsRef<'_> {
         &state.cloths,
         &state.mpms,
         &state.smokes,
+        &state.whitewaters,
     )
 }
 
@@ -166,6 +177,7 @@ fn small_copy(solved: &SolvedFrame) -> SolvedFrame {
             cloths: Vec::new(),
             mpms: Vec::new(),
             smokes: Vec::new(),
+            whitewaters: Vec::new(),
         },
         contacts: solved.contacts.clone(),
     }
@@ -209,6 +221,12 @@ impl Peeked<'_> {
             Peeked::Read(lists) => &lists.4,
         }
     }
+    pub fn whitewaters(&self) -> &Vec<WhitewaterFrame> {
+        match self {
+            Peeked::Held(state) => &state.whitewaters,
+            Peeked::Read(lists) => &lists.5,
+        }
+    }
 }
 
 fn put_lists(state: &mut FrameState, lists: Lists) {
@@ -218,6 +236,7 @@ fn put_lists(state: &mut FrameState, lists: Lists) {
         state.cloths,
         state.mpms,
         state.smokes,
+        state.whitewaters,
     ) = lists;
 }
 
@@ -288,17 +307,22 @@ pub(crate) fn list_bytes(state: &FrameState) -> usize {
     let smokes = state.smokes.iter().map(|s| {
         of(&s.density) + of(&s.temperature) + of(&s.fuel) + of(&s.flame) + of(&s.velocity)
     });
+    let whitewaters = state.whitewaters.iter().map(|w| {
+        of(&w.ids) + of(&w.positions) + of(&w.velocities) + of(&w.kinds) + of(&w.lifetimes)
+    });
     flips.sum::<usize>()
         + particles.sum::<usize>()
         + cloths.sum::<usize>()
         + mpms.sum::<usize>()
         + smokes.sum::<usize>()
+        + whitewaters.sum::<usize>()
 }
 
 impl CachedFrame {
     pub fn new(solved: SolvedFrame, stale: bool) -> Self {
         CachedFrame {
             stale,
+            only_whitewater: false,
             bytes: list_bytes(&solved.state),
             kinds: kinds_of(&solved.state),
             full: OnceLock::from(Arc::new(solved)),
@@ -338,6 +362,20 @@ impl CachedFrame {
         self.spilled = None;
         self.stamp = now();
         Arc::make_mut(self.full.get_mut().expect("just read"))
+    }
+
+    /// Gives the frame the whitewater made again for it, which makes a
+    /// frame that was stale only in its whitewater valid. A frame that
+    /// holds none and gets none isn't read for it.
+    pub fn put_whitewaters(&mut self, whitewaters: Vec<WhitewaterFrame>) {
+        if !whitewaters.is_empty() || self.has(Kind::Whitewaters) {
+            self.solved_mut().state.whitewaters = whitewaters;
+            self.recount();
+        }
+        if self.only_whitewater {
+            self.stale = false;
+            self.only_whitewater = false;
+        }
     }
 
     /// Counts the big lists again, after `solved_mut` changed them.
@@ -451,6 +489,7 @@ impl Clone for CachedFrame {
     fn clone(&self) -> Self {
         CachedFrame {
             stale: self.stale,
+            only_whitewater: self.only_whitewater,
             full: self.full.clone(),
             spilled: self.spilled.clone(),
             bytes: self.bytes,
@@ -621,8 +660,26 @@ impl SimCache {
     pub fn mark_stale_from(&mut self, frame: i32) {
         for cached in self.frames.range_mut(frame..).map(|(_, f)| f) {
             cached.stale = true;
+            cached.only_whitewater = false;
         }
         self.checkpoints.retain(|&f, _| f < frame);
+    }
+
+    /// Frames from `frame` on that are valid turn stale in their
+    /// whitewater only: it is made again from what they hold. The
+    /// checkpoints stay, as the solver's state is the same.
+    pub fn mark_whitewater_stale_from(&mut self, frame: i32) {
+        for cached in self.frames.range_mut(frame..).map(|(_, f)| f) {
+            if !cached.stale {
+                cached.stale = true;
+                cached.only_whitewater = true;
+            }
+        }
+    }
+
+    /// Whether `frame` is stale only in its whitewater.
+    pub fn only_whitewater(&self, frame: i32) -> bool {
+        (self.frames.get(&frame)).is_some_and(|f| f.stale && f.only_whitewater)
     }
 
     /// Drops everything outside `first..=last` (the range changed).

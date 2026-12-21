@@ -633,10 +633,10 @@ impl Item {
     pub fn is_continuum(&self) -> bool {
         self.continuum().is_some()
     }
-    /// Whether the simulation shows it as points (a Particles item or a
-    /// material body).
+    /// Whether the simulation shows it as points (a Particles item, a
+    /// material body or a Whitewater).
     pub fn shows_simulated_points(&self) -> bool {
-        self.is_particles() || self.is_continuum()
+        self.is_particles() || self.is_continuum() || self.is_whitewater()
     }
 }
 

@@ -31,6 +31,8 @@ use crate::shape_cache::ShapeCache;
 use crate::simulation::FrameView;
 use crate::smoke_world::{SmokeGrid, SmokeWorld};
 use crate::solver::{ComputePath, SolvedFrame, Solver, new_solver_reusing};
+use crate::whitewater::WhitewaterFrame;
+use crate::whitewater_world::WhitewaterRuns;
 
 /// A snapshot this small is taken before a frame that can be given up,
 /// to go back to: giving the frame up then costs nothing when the run
@@ -72,6 +74,12 @@ pub(crate) struct Stepper {
     /// The liquid where the solver is now (`at`); a cached frame holds
     /// all of it.
     pub flip_state: Vec<FlipFrame>,
+    /// Whitewater, stepped after the liquid it is made from; `None`
+    /// without any.
+    pub whitewaters: Option<WhitewaterRuns>,
+    /// The whitewater where the solver is now (`at`); a cached frame
+    /// holds all of it.
+    pub whitewater_state: Vec<WhitewaterFrame>,
 }
 
 impl Stepper {
@@ -91,7 +99,24 @@ impl Stepper {
             smoke_state: Vec::new(),
             flips: FlipWorld::new(setup, shapes)?,
             flip_state: Vec::new(),
+            whitewaters: WhitewaterRuns::new(setup, shapes),
+            whitewater_state: Vec::new(),
         })
+    }
+
+    /// The whitewater of a setup's start frame: none yet.
+    pub fn fresh_whitewater(&self) -> Vec<WhitewaterFrame> {
+        (self.whitewaters.as_ref()).map_or_else(Vec::new, |w| w.start())
+    }
+
+    /// The whitewater a cached frame's `state` holds, when it is this
+    /// setup's; else none yet (a file of a build before whitewater, or a
+    /// whitewater added since).
+    pub fn whitewater_in(&self, state: Option<&FrameState>) -> Vec<WhitewaterFrame> {
+        match (&self.whitewaters, state) {
+            (Some(runs), Some(state)) if runs.fits(&state.whitewaters) => state.whitewaters.clone(),
+            _ => self.fresh_whitewater(),
+        }
     }
 
     /// Puts everything at its untouched start and returns that as frame
@@ -114,6 +139,8 @@ impl Stepper {
             .as_ref()
             .map_or_else(Vec::new, |w| w.start(&solved.state));
         solved.state.flips = self.flip_state.clone();
+        self.whitewater_state = self.fresh_whitewater();
+        solved.state.whitewaters = self.whitewater_state.clone();
         self.at = Some(start);
         solved
     }
@@ -187,6 +214,8 @@ impl Stepper {
         before: Option<&SolvedFrame>,
         abort: &Abort,
     ) -> Result<Option<SolvedFrame>> {
+        #[cfg(test)]
+        crate::simulation::STEPPED.with(|n| n.set(n.get() + 1));
         let mut solved = self.solver.step_frame(frame)?;
         // First: it may push the bodies, and the others meet them where
         // they end up.
@@ -195,6 +224,7 @@ impl Stepper {
         self.step_particles(setup, &mut solved, before, frame, abort);
         self.step_cloths(&mut solved, before, frame, abort);
         self.step_smokes(&mut solved, before, frame, abort);
+        self.step_whitewaters(&mut solved, frame, abort);
         Ok((!abort.gave_up()).then_some(solved))
     }
 
@@ -373,6 +403,21 @@ impl Stepper {
         }
         solved.state.flips = self.flip_state.clone();
     }
+
+    /// Steps the whitewater into `frame` over the liquid and around the
+    /// bodies of `solved`, and puts it in `solved`. One pass a frame:
+    /// it looks at `abort` before, not within.
+    fn step_whitewaters(&mut self, solved: &mut SolvedFrame, frame: i32, abort: &Abort) {
+        let Some(runs) = &self.whitewaters else {
+            return;
+        };
+        if abort.asked() {
+            return;
+        }
+        let state = &solved.state;
+        runs.step(&mut self.whitewater_state, &state.flips, state, frame);
+        solved.state.whitewaters = self.whitewater_state.clone();
+    }
 }
 
 /// A cached frame's bodies, broken constraints and contacts: what a step
@@ -388,8 +433,28 @@ pub(crate) fn bodies_of(frame: &SolvedFrame) -> SolvedFrame {
             cloths: Vec::new(),
             mpms: Vec::new(),
             smokes: Vec::new(),
+            whitewaters: Vec::new(),
         },
         contacts: frame.contacts.clone(),
+    }
+}
+
+/// What a frame that is stale in its whitewater alone is made valid
+/// from: nothing of it is stepped (`Simulation::update_setup`).
+pub(crate) struct Remake {
+    /// The whitewater of the frame before.
+    pub state: Vec<WhitewaterFrame>,
+    /// The frame as it is cached, down to what its whitewater reads:
+    /// the liquid and the bodies.
+    pub held: FrameState,
+}
+
+impl Remake {
+    /// `state` is the frame before's whitewater, `cached` the frame.
+    pub fn new(state: Vec<WhitewaterFrame>, cached: &SolvedFrame) -> Remake {
+        let mut held = bodies_of(cached).state;
+        held.flips = cached.state.flips.clone();
+        Remake { state, held }
     }
 }
 
@@ -430,6 +495,9 @@ pub struct FrameStep {
     /// Whether a snapshot to go back to is worth its while: the frame
     /// before was a slow one.
     pub(crate) rollback: bool,
+    /// The frame is stale in its whitewater alone: that is made again
+    /// and nothing is stepped. The stepper goes along untouched.
+    pub(crate) remake: Option<Remake>,
 }
 
 /// What came of a [`FrameStep`].
@@ -446,6 +514,11 @@ pub struct Stepped {
     pub(crate) rolled_back: bool,
     /// How long the step took.
     pub(crate) took: Duration,
+    /// The step was to make the frame's whitewater again, not to step
+    /// it (`FrameStep::remake`).
+    pub(crate) whitewater_only: bool,
+    /// The whitewater made again; `None` when that was given up.
+    pub(crate) remade: Option<Vec<WhitewaterFrame>>,
     /// Kept until the simulation has it back, so it can tell a step that
     /// is still out from one that was dropped.
     pub(crate) _unwanted: Arc<AtomicBool>,
@@ -468,6 +541,9 @@ impl FrameStep {
     }
 
     pub(crate) fn run_until(mut self, last: &AtomicBool, abort: &Abort) -> Stepped {
+        if let Some(remake) = self.remake.take() {
+            return self.remade(remake, abort);
+        }
         let small = (self.checkpoints.last).is_some_and(|(_, size)| size <= ROLLBACK_ROOM);
         let back = (self.rollback && small && self.stepper.can_give_up())
             .then(|| self.stepper.snapshot().ok())
@@ -496,6 +572,34 @@ impl FrameStep {
             checkpoint,
             rolled_back,
             took,
+            whitewater_only: false,
+            remade: None,
+            _unwanted: self.unwanted,
+        }
+    }
+
+    /// Makes the frame's whitewater again from the liquid and the bodies
+    /// the frame holds. A setup that has none any more leaves the frame
+    /// without.
+    fn remade(self, remake: Remake, abort: &Abort) -> Stepped {
+        let started = Instant::now();
+        let Remake { mut state, held } = remake;
+        let remade = (!abort.asked()).then(|| {
+            if let Some(runs) = &self.stepper.whitewaters {
+                runs.step(&mut state, &held.flips, &held, self.frame);
+            }
+            state
+        });
+        Stepped {
+            stepper: self.stepper,
+            frame: self.frame,
+            ticket: self.ticket,
+            result: Ok(None),
+            checkpoint: None,
+            rolled_back: false,
+            took: started.elapsed(),
+            whitewater_only: true,
+            remade,
             _unwanted: self.unwanted,
         }
     }
@@ -514,6 +618,6 @@ impl Stepped {
 
     /// Whether the frame was given up part-way.
     pub fn gave_up(&self) -> bool {
-        matches!(self.result, Ok(None))
+        matches!(self.result, Ok(None)) && self.remade.is_none()
     }
 }

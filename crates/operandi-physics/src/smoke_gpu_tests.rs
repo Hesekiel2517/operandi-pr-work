@@ -38,6 +38,7 @@ fn scene(compute: Compute) -> SimSetup {
         cloths: Vec::new(),
         mpms: Vec::new(),
         smokes: vec![desc],
+        whitewaters: Vec::new(),
     }
 }
 

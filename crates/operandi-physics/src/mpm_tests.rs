@@ -94,6 +94,7 @@ pub(crate) fn scene(desc: MpmDesc, frames: i32) -> SimSetup {
         cloths: Vec::new(),
         mpms: vec![desc],
         smokes: Vec::new(),
+        whitewaters: Vec::new(),
     }
 }
 

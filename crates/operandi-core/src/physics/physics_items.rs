@@ -612,6 +612,9 @@ pub enum PhysicsData {
     /// A Particle Surface's settings (a mesh item, physics_surface.rs).
     /// Native version 113.
     ParticleSurface(crate::physics::physics_surface::ParticleSurface),
+    /// A Whitewater's settings (a mesh item, physics_whitewater.rs).
+    /// Native version 155.
+    Whitewater(crate::physics::physics_whitewater::Whitewater),
 }
 
 impl Item {

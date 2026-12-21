@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = DENOISE_ROWS_VERSION;
+const CURRENT_VERSION: u32 = WHITEWATER_VERSION;
 
 /// Version 166 (161 to 165 are taken by open branches; renumber at merge):
 /// a camera's Motion Blur rows or a mesh's own motion blur rows
@@ -75,6 +75,16 @@ fn has_unfolded_stacks(scene: &Scene) -> bool {
             .workspaces
             .iter()
             .any(|w| w.flow.is_some() || w.display.is_some())
+}
+
+/// Version 169 (160 on its branch; renumbered at merge after main took
+/// 160 for unfolded stacks and 166 to 168): Whitewater items (`PhysicsData::Whitewater`,
+/// physics_whitewater.rs). Older builds refuse the unknown kind of
+/// physics item; a scene without one keeps its older number.
+const WHITEWATER_VERSION: u32 = 169;
+
+fn has_whitewaters(scene: &Scene) -> bool {
+    scene.items.iter().any(|item| item.is_whitewater())
 }
 
 /// Version 157: a Mesh Stack's node graph layout and its unplugged steps
@@ -1855,7 +1865,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 65] = [
+    let checks: [(VersionCheck, u32); 66] = [
+        (has_whitewaters, WHITEWATER_VERSION),
         (has_denoise_rows, DENOISE_ROWS_VERSION),
         (has_cycles_placement_rows, CYCLES_PLACEMENT_VERSION),
         (has_motion_blur_rows, MOTION_BLUR_VERSION),
@@ -2737,9 +2748,14 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
     }
 }
 
-/// [`check_newer_features`] for growing domains and the cloth and Material
-/// Body methods.
+/// [`check_newer_features`] for Whitewater items, growing domains and the
+/// cloth and Material Body methods.
 fn check_simulation_methods(doc: &Document) -> Result<()> {
+    if doc.version < WHITEWATER_VERSION && has_whitewaters(&doc.scene) {
+        return Err(format!(
+            "Whitewater items require native version {WHITEWATER_VERSION}"
+        ));
+    }
     if doc.version < STEP_CAP_VERSION && has_step_cap(&doc.scene) {
         return Err(format!(
             "A CFL Number or Max Substeps on smoke or liquid requires native version {STEP_CAP_VERSION}"

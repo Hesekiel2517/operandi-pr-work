@@ -298,7 +298,10 @@ physics-core, behind the `physics` feature). Little-endian throughout.
   packed each chunk in one go and stored it unpacked when that was no
   bigger; the bytes inside are the same, and each reads the other's files.
 - `FRMS` (one per block): frame count `u32`; per frame: frame `i32`,
-  flags `u8` (1 = stale), body count `u32`, per body id `u64`, position
+  flags `u8` (1 = stale; with it 2 = stale only in its whitewater, which
+  is then made again from the liquid the frame holds without a step; a
+  reader that doesn't know bit 2 steps the frame again), body count `u32`,
+  per body id `u64`, position
   3×`f32`, rotation 4×`f32` (x, y, z, w), linear and angular velocity
   3×`f32` each, flags `u8` (1 = asleep); contact count `u32`, per contact
   two body ids `u64`, point 3×`f32`, normal 3×`f32`, impulse `f32`.
@@ -327,6 +330,14 @@ physics-core, behind the `physics` feature). Little-endian throughout.
   [ClothFrame])`: per cloth its id and per point its world position and
   velocity. A reader skips a format it doesn't know (the frames then come
   in without cloth).
+- `WHWT` (only when a liquid of the solver makes whitewater): format `u8`
+  (1), then in postcard form every frame that has whitewater as
+  `(frame i32, [WhitewaterFrame])`: per whitewater its id, and per
+  particle id, world position, velocity, kind (0 spray, 1 foam, 2 bubble)
+  and the seconds it still lasts as foam, plus the id the next particle
+  gets. It is the whitewater's whole state: a resume needs nothing else.
+  A reader skips a format it doesn't know (the frames then come in
+  without whitewater).
 - `CHKP` (one per checkpoint): frame `i32`, then the solver's snapshot
   (for Rapier: its whole world in postcard form; read back only by the same
   solver with the same setup). Not every checkpoint interval has one: a

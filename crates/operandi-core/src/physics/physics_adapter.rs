@@ -86,6 +86,7 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
             cloths: Vec::new(),
             mpms: Vec::new(),
             smokes: Vec::new(),
+            whitewaters: Vec::new(),
         },
         scales: BodyScales::new(),
         problems: Vec::new(),
@@ -126,6 +127,7 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
     crate::physics_particle_adapter::add_particles(&start, scene, solver_id, &mut out)?;
     crate::physics_cloth_adapter::add_cloths(&start, scene, solver_id, &mut out)?;
     crate::physics_continua_adapter::add_continua(&start, solver_id, &mut out)?;
+    crate::physics::physics_whitewater_adapter::add_whitewaters(&start, &mut out);
     crate::physics_smoke_adapter::add_smokes(&start, scene, solver_id, &mut out)?;
     crate::physics_force_adapter::add_forces_and_goals(&start, scene, &mut out)?;
     out.setup.kinematic_tracks = kinematic_tracks(scene, &out.setup.settings, &kinematic)?;

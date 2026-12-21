@@ -640,6 +640,14 @@ impl Operandi {
         {
             tabs.push(crate::items::physics_surface_ui::SURFACE_TAB);
         }
+        if self
+            .editor
+            .scene
+            .active()
+            .is_some_and(|i| i.is_whitewater())
+        {
+            tabs.push(crate::items::physics_whitewater_ui::WHITEWATER_TAB);
+        }
         if let Some(i) = self.editor.scene.active() {
             if i.smoke_domain().is_some() {
                 tabs.push(crate::physics_smoke_ui::DOMAIN_TAB);
@@ -1175,6 +1183,10 @@ impl Operandi {
         }
         if tab == crate::items::physics_surface_ui::SURFACE_TAB {
             self.particle_surface_tab(ui);
+            return;
+        }
+        if tab == crate::items::physics_whitewater_ui::WHITEWATER_TAB {
+            self.whitewater_tab(ui);
             return;
         }
         if tab == crate::physics_smoke_ui::DOMAIN_TAB {

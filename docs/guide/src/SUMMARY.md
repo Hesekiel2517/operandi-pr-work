@@ -222,6 +222,7 @@
     - [Sand, snow, soil and liquids](animation/sand-snow-liquids.md)
     - [Particles](animation/particles.md)
     - [Particle Surface](animation/particle-surface.md)
+    - [Whitewater](animation/whitewater.md)
     - [Cloth](animation/cloth.md)
     - [Shatter](animation/shatter.md)
     - [Smoke and fire](animation/smoke-and-fire.md)
