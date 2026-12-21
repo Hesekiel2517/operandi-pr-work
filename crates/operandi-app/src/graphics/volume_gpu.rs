@@ -28,8 +28,8 @@
 //! field's box instead, and each sample first reads the field (8 texel
 //! loads, trilinear) for the texel it came from, then the bricks there.
 //! The voxels stay as read; only the field is new on the card.
+use crate::graphics::volume_light::{LightGrids, Made, Sources};
 use crate::item_kinds_gpu::{Frame, KindRenderer, Targets};
-use crate::volume_light::{LightGrids, Made, Sources};
 use egui_wgpu::wgpu::{self, util::DeviceExt};
 use operandi_core::volume::Volume;
 use operandi_core::volume_bricks::{BRICK, Bricks};
@@ -523,7 +523,7 @@ fn light_made(rows: &[u8], p: &Payload) -> (Made, [u32; 3]) {
         settings: used.map(word).collect(),
     };
     let dims = glam::DVec3::new(float(32).into(), float(33).into(), float(34).into());
-    (made, crate::volume_light::grid_size(dims))
+    (made, crate::graphics::volume_light::grid_size(dims))
 }
 
 /// Uniform bytes for one volume.
