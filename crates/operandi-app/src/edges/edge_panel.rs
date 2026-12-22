@@ -508,6 +508,10 @@ impl Operandi {
 
     /// Run an Edge command row (panel, shortcut and `edge.<verb>`).
     pub(crate) fn run_edge_command(&mut self, command: EdgeCommand) {
+        // Split… asks for Cap Sections and Gap first (MTS-04, UIC-80).
+        if command == EdgeCommand::Split {
+            return self.open_cut_dialog(cut_dialogs::CutKind::EdgeSplit);
+        }
         let succeeded = self.run_ok(Command::EdgeCommand(command));
         if succeeded {
             self.status = format!("{} done", command.label());

@@ -27,6 +27,9 @@ pub(crate) enum Entry {
     /// The menu's Join (no "…", measured): joins at once with the Join
     /// dialog's starting options, where the Vertex panel's Join… asks.
     JoinPoints,
+    /// Edge Split at once, without Split…'s dialog: the measured entry has
+    /// no "…" (UIC-80; ESP-Q5).
+    SplitEdges,
     /// GL-04 Parent to Group Locator on the selected items.
     ParentToGroupLocator,
     /// IS-10: each selected instance becomes its source.
@@ -51,6 +54,7 @@ impl Entry {
             ParentToGroupLocator => Some(operandi_core::locator::PARENT_TO_GROUP_LOCATOR),
             Duplicate => Some("Duplicate"),
             JoinPoints => Some("Join"),
+            SplitEdges => Some("Split"),
             SelectSourceOfInstance => Some("Select Source of Instance"),
             SelectInstances => Some("Select Instances"),
             ChangeSourceOfInstance => Some("Change Source of Instance"),
@@ -120,7 +124,7 @@ pub(crate) fn entries(mode: Mode) -> (&'static str, &'static [Entry]) {
                 Action("Remove", "Edge Remove"),
                 Action("Collapse", "Edge Collapse"),
                 Action("Join", "Join"),
-                Action("Split", "Edge Split"),
+                SplitEdges,
                 Action("Grow Quads", "Grow Quads"),
                 Action("Fill Quads", "Fill Quads"),
                 Action("Split Normals", "Split Normals"),
@@ -229,6 +233,7 @@ impl Operandi {
             Action(_, action) => return input::unavailable_reason(action, mode, live),
             // As its action would be.
             JoinPoints => return input::unavailable_reason("Vertex Join Averaged", mode, live),
+            SplitEdges => return input::unavailable_reason("Edge Split", mode, live),
             AddLoop => None,
             // UIC-307: both run with a tool on (the Items list's rows do).
             Duplicate | ParentToGroupLocator => unless(
@@ -264,6 +269,9 @@ impl Operandi {
                 if self.edge_click != Some(edge_panel::EdgeClick::AddLoop) {
                     self.toggle_edge_click(edge_panel::EdgeClick::AddLoop);
                 }
+            }
+            SplitEdges => {
+                self.run_ok(Command::EdgeCommand(operandi_core::EdgeCommand::Split));
             }
             Duplicate => self.run(Command::DuplicateItem),
             JoinPoints => self.run_vertex_command(operandi_core::VertexCommand::Join {

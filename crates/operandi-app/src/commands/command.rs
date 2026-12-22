@@ -928,7 +928,7 @@ impl Operandi {
             .filter(|b| !b.is_empty())
             .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
         let arguments = if command == EdgeCommand::Split {
-            "[caps:true|false] [gap:<distance>]"
+            "[caps:true|false] [gap:<distance>] (without either, a dialog asks for them)"
         } else {
             "(no arguments)"
         };

@@ -12724,9 +12724,9 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   loop use their own side's moved corners. The reference builds one cap on a
   left-over original corner and leaves a loose point there; Operandi does
   neither.
-- **ESP-Q1 (open):** the toolbar's Split button. The reference's label
-  suggests a dialog, not checked yet. The button stays the plain split;
-  Gap and Cap Sections are on the Mesh Stack step and `edge.split`.
+- **ESP-Q1 (closed, checked by hand 2026-12-22):** the button is "Split…"
+  and opens a dialog: Cap Sections (off), Gap (0), OK, Cancel. It remembers
+  the accepted values.
 - **ESP-Q2 (open, rule left out):** Cap Sections when a closed loop also has
   a branch or a border edge. Not measured; Operandi adds no caps there.
 - **ESP-Q3 (open):** a side whose first edge, going anticlockwise, is a
@@ -12734,3 +12734,6 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   letter picks the border edge; not measured on its own.
 - **ESP-Q4 (open):** whether Split that opens nothing is an undo step in the
   reference. Here clearing the selection is a selection step, like any other.
+- **ESP-Q5 (open):** the viewport's Modeling Operations menu lists "Split"
+  without "…", so it still splits at once with both settings off (UIC-80).
+  Not checked by hand.

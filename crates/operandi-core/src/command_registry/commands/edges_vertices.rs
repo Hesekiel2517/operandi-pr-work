@@ -35,7 +35,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             "Fill the hole bounded by the selected edges with quads.",
             &[],
         ).undo(),
-    script("edge.split", Modeling, "Splits the mesh along the selected edges.")
+    script("edge.split", Modeling, "Splits the mesh along the selected edges; without caps: or gap: opens its dialog.")
         .headless(
             "Split the mesh along the selected edges.",
             &[

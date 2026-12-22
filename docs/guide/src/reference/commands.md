@@ -54,7 +54,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `edge.join [average:bool=false]` | Joins the selected edges (average:true averages them). Undoable.<br>`average` (boolean): At their average position (true) or not (false, default). | `edge.join` |
 | `edge.remove` | Removes the selected edges. Undoable. | `edge.remove` |
 | `edge.spinQuads` | Spins the selected edges. Undoable. | `edge.spinQuads` |
-| `edge.split [caps:boolean] [gap:number]` | Splits the mesh along the selected edges. Undoable.<br>`caps` (boolean): Cap Sections: close both sides of a closed loop with a polygon (default false).<br>`gap` (number): Distance between the two sides, in metres (default 0). | `edge.split` |
+| `edge.split [caps:boolean] [gap:number]` | Splits the mesh along the selected edges; without caps: or gap: opens its dialog. Undoable.<br>`caps` (boolean): Cap Sections: close both sides of a closed loop with a polygon (default false).<br>`gap` (number): Distance between the two sides, in metres (default 0). | `edge.split` |
 | `edge.splitNormals` | Splits normals along the selected edges. Undoable. | `edge.splitNormals` |
 | `edge.subdivide [count:integer] [percent:number]` | Subdivides the selected edges. Undoable.<br>`count` (integer): New points per edge; omit for the plain one-cut Subdivide.<br>`percent` (number): With count 1: where the point goes along the edge, 0–1 (0.5 = middle). | `edge.subdivide` |
 | `edge.unbevel` | Unbevels the selected edges. Undoable. | `edge.unbevel` |
@@ -232,7 +232,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Edge Collapse` | Collapses the selected edges. Undoable. | `Edge Collapse` |
 | `Edge Remove` | Removes the selected edges. Undoable. | `Edge Remove` |
 | `Edge Spin` | Spins the selected edges. Undoable. | `Edge Spin` |
-| `Edge Split` | Splits along the selected edges. Undoable. | `Edge Split` |
+| `Edge Split` | Opens Split: Cap Sections and Gap, for the selected edges. Undoable. | `Edge Split` |
 | `Edge Subdivide [count:int] [percent:number]` | Subdivides the selected edges (count and percent when given). Undoable. | `Edge Subdivide` |
 | `Edges To Curves` | Makes curves of a chosen Curve Type from the selected edges (opens its dialog). Undoable. | `Edges To Curves` |
 | `Ellipsoid New Unit` | Adds a unit ellipsoid as a new mesh. Undoable. | `Ellipsoid New Unit` |
