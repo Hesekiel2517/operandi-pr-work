@@ -1,11 +1,20 @@
 # Milestone progress ledger
 
-- **Forces scaled by a value (Leo, 2026-12-22, branch phys-force-value, on phys-liquid-rules).** `operandi-physics`: `ForceDesc::by_value`, `ForceField::pushes_on_points` takes the points' values; particles, cloth and material points pass theirs. Core: `PhysicsForce::by_value`, `ForceEdit::ByValue`, `attr:byValue`, native version 177; app: Scale by Value row on the force tab. Tests: `force_value_tests.rs` (3), core `scale_by_value_is_set_saved_and_leaves_bodies_alone`. PHYS-Q42.
+- **Forces scaled by a value (Leo, 2026-12-22, branch phys-force-value, on phys-liquid-rules).** `operandi-physics`: `ForceDesc::by_value`, `ForceField::pushes_on_points` takes the points' values; particles, cloth and material points pass theirs. Core: `PhysicsForce::by_value`, `ForceEdit::ByValue`, `attr:byValue`, native version 181; app: Scale by Value row on the force tab. Tests: `force_value_tests.rs` (3), core `scale_by_value_is_set_saved_and_leaves_bodies_alone`. PHYS-Q42.
 - **Values and rules on liquids (Leo, 2026-12-22, branch phys-liquid-rules, on phys-body-rules).** `operandi-physics`: `flip_values.rs` carries `FlipFrame::values` across a step by particle id; `RuleTarget::Liquid`, `Rules::apply_liquids`, liquid hits, `remove`; liquid cache chunk format 5. Core: liquids take values and rules; the Values section lists `remove`. Tests: `flip_values_tests.rs` (4), core `a_liquid_takes_values_and_rules`. PHYS-Q41.
 - **Values and rules on rigid bodies (Leo, 2026-12-22, branch phys-body-rules, on phys-hits).** `operandi-physics`: `body_rules.rs` (`BodyRun`) runs rules on dynamic bodies after each solver step, reads `active` (`Solver::set_active`, Rapier and AVBD) and `goal`/`goalX/Y/Z`; `FrameState::body_values` cached as opsim chunk `BVAL`. `RuleTarget::Bodies` and `RuleTarget::Body`. Core: a rule may target a dynamic body or the solver. Tests: `body_rules_tests.rs` (9), core `a_rule_holds_a_dynamic_body_in_the_air`. PHYS-Q40.
 - **Contact as a value (Leo, 2026-12-22, branch phys-hits, on phys-cloth-tear).** `operandi-physics`: `hits.rs` (`Hits`, `HitRun`) writes `hit`, `hitX/Y/Z`, `hitNX/NY/NZ` and `hitSpeed` on particles, material points and cloth points within 1.5 times their size of a body collider at the end of each frame, only for targets whose rules read them (`Rules::reads_hits`); `Stepper` runs it before the rules. Core: the names are written names. Tests: `hits_tests.rs` (5). PHYS-Q39.
 - **Cloth that tears (Leo, 2026-12-22, branch phys-cloth-tear, on phys-cloth-drive).** `operandi-physics`: `cloth_tear.rs` tears a stretch spring past its points' `breakStretch` at the end of each frame, keeps it in `ClothFrame::torn` (cloth chunk format 3) and writes `torn` on its points; `ClothRun::cut` (was `torn`) leaves the triangles and lines on torn springs out. Core: `physics_cloth::ClothCut` drops the polygons on torn springs from the shown mesh and Freeze Simulation; `torn` is a written name; `breakStretch` on the cloth's Add Value. Tests: `cloth_tear_tests.rs` (4), core `torn_cloth_polygons_go_from_the_shown_mesh_and_from_a_freeze`. PHYS-Q38.
+- **Grow Quads and Fill Quads settings (specs GQ-01, GQ-02, FQ-01..06; 2026-12-22, branch fill-grow-quads).** Grow Quads goes along each point's own side edge, with Auto Offset (on) or a set Offset (`edge.growQuads auto: offset:`), and leaves nothing selected. Fill Quads has Fill with Grid Pattern (`edge.fillQuads grid:`): four-cornered holes with uneven or lifted sides, holes open on one side, and round holes with an even edge count. Both buttons open their options first; Shift+Q still grows at once. Not built: Max. Smoothing Angle and Background Constraint (greyed, unmeasured), L-shaped and odd-edged holes. Tests: `fill_grow_quads.rs`, app `quads_ui.rs`.
+- **Make Polygon types (specs MTS-01, MTS-05; 2026-12-22, branch make-polygon-types).** `poly.make type: close:` makes Face, Subdivs, Catmull-Clark, Curve, Bezier (open) and Polyline from picked points; bare `poly.make`, Alt+click on Make and Geometry > Polygon > Make Polygon... open its options. Close Curve now closes a Polyline too. Edges ignore both. P stays Auto. Not built: closed Bezier (drops points in the reference), Spline Patch on loose points (Operandi's patches need border curves), Text. Tests: `make_polygon_types.rs`, `vertex_panel_tests.rs`.
+- **Triple cuts quads along the shorter diagonal (MTS-06, 2026-12-22, branch claude/triple-shorter-diagonal).** `polygon_triple.rs::QuadCut::ShorterDiagonal`, used only by the Triple command; 1-3 on a tie or when the shorter one can't be used. `triangulate_polygon` (Boolean, Drill and others), the Mesh Stack step and Static Mesh are unchanged. Known difference: MTS-Q01. Tests: `polygon_triple::mts_06_*`.
+- **Show Edge Weights (the maintainer, 2026-12-22, branch show-edge-weights).** Weighted edges (EW-08) draw in their colour only while the view's new `edge_weights` setting is on or the Edge Weight tool is live (`viewport/edge_weight_labels.rs::edge_weights_shown`), in every selection mode; they always drew in Edge mode before. Header toggle beside Weightmaps (placeholder glyph), Viewport Properties row, `operandi.view3d.showEdgeWeights`; off by default, one per view. A header too narrow for all toggles drops this one first (`ViewToggle::fitting`). Tests: `edge_weight_display_tests.rs`.
+- **Chamfer Edit's Width mode, Absolute Size and Swap Editing Side (CEO-01..08, 2026-12-22, branch chamfer-edit-options).** `edges/chamfer.rs`: `sharp_corner` and `growth` give all selected strips one growth factor from their longest corner distance, replacing the per-edge offsets, so Inset results change on uneven chamfers and on Polygon Bevel rings (saved Mesh Stack steps included). The panel's Edge Shape row is gone. Still open: Q-CE-08.
+- **Loop Slice through `tool_run` (#2006, Leo, 2026-12-22, branch loop-slice-tool-run; bridge only, no tool or UI change).** `poly.loopSlice` joins `tool_run`'s tools, so MCP and Python (`operandi.tool_run`) cut several loops across each ring in one undo step. Options in `params.slice` from Reset values (`crates/operandi-mcp/src/slices.rs`): rings (default the selection's), count or positions, mode, distances and the panel's switches. Not reachable: router profiles. Tests: `crates/operandi-mcp/tests/loop_slice.rs` (7).
+- **IES shapes in the Advanced viewport (#2008, Leo, 2026-12-22, branch viewport-ies-lights).** `graphics/viewport_ies.rs`: each photometric light's file resampled once (1° vertical, 5° horizontal, one column when the same all round), divided by its peak and appended to the light table after the shadow projections, one copy per file; the record's fifth row holds the light's local X and the table's offset. `viewport_lighting.wgsl::viewport_ies` dims the light by direction with Cycles' angles (`svm_node_ies`: horizontal 0° along local −Y, 90° along −X); a photometric Cone Angle under 180° is a spot, as in `scene_lights`. The web shape (`light_tier2_ui::ies_direction`) now uses the same angles (it had 0° along +X). Tests `viewport_ies_tests.rs`, GPU `advanced_photometric_light_follows_its_ies_file`.
+- **Scripts and kits add Render Outputs (Leo, 2026-12-22, branch render-add-output).** `operandi.render.addOutput effect:<type>` adds one Render Output of a type (its Shader Tree name, any case, spaces optional) on top of the Shader Tree, as Add Layer > Render Output does; one undo step. Kits that set up guide outputs (the AI Image Generation kit) use it, then `item.channel ... layer:<id>`. Tests: core `render_add_output` (2), `add_output` unit test. Guide: render-settings.md, command reference.
 - **Cloth values the solver reads (Leo, 2026-12-22, branch phys-cloth-drive).** First part of finishing simulation values and rules. `operandi-physics`: `cloth_drive.rs` reads a cloth point's `inflate`, `stiffness`, `pin` with `pinX/Y/Z` and `goal` with `goalX/Y/Z` at each frame's start (`values.rs` names, stiffness defaults to 1); `cloth_world.rs` steps a driven copy of the cloth (held points without inverse mass, springs scaled per pair, XPBD and VBD); expressions gain `posx/posy/posz(Item)`. Core: `physics_values::CLOTH_KNOWN` and `start_of`; app: the cloth's Add Value lists them. Tests: `cloth_drive_tests.rs` (8), `expr_tests.rs` posx. PHYS-Q37.
+- **Edge Chamfer Mitering (research ECO-03, 2026-12-22, branch edge-chamfer-mitering, on split-edge-bevel-panel-rows).** `edges/edge_chamfer_mitering.rs`: support lines beside the finished chamfer, crossing at three-edge corners; panel field, `tool.attr edge.chamfer mitering`, Mesh Stack step. `slice_cut::Node::Inner` lets a chord end on an inner point. Tests `tests/edge_chamfer_mitering.rs` hold the measured cases. Open: EBC-Q-MIT2..MIT4.
 - **Particle Display Size (Leo, 2026-12-21, branch particle-display-size).** Core: `ParticleSystem::display_size` (default 1, 0.01 to 100), `SystemEdit::DisplaySize`, `attr:displaySize` on `operandi.physics.particles.set` and in `operandi.physics.particles.list`, native version 171. App: a Display section with Display Size on the Particles tab; `physics_particle_ui.rs` draws the balls (graphics card and fallback) at radius times Display Size and lets the largest ball on screen grow with it. Only the drawing: the simulation's cache stays valid. Tests: `tests/physics_particle_display.rs` (2), app `display_size_scales_only_the_drawn_balls`. PHYS-Q34.
 - **Smoke stops at thin and mesh colliders (#1922, Leo, 2026-12-21, branch smoke-thin-colliders).** `operandi-physics`: `smoke_world::mark_solid_shells` (smoke only; the FLIP liquid keeps `mark_solids`): a collider thinner than 2 voxels or a mesh collider (`TriMesh`, which has no inside for parry) also turns every voxel within 0.51 voxels of its surface solid, so the air can't pass a plate, a disc or a mesh. Thicker bodies are unchanged. Test: `smoke_tests::thin_and_mesh_colliders_hold_smoke_back`.
 - **A growing Smoke Domain outlines its smoke, not its start box (Leo, 2026-12-21, branch smoke-domain-display).** With Grow on (the default) the solver follows the smoke past the domain's Size box, which only says where the air starts, but the viewport drew that box around smoke rising out of it. Once the domain shows a simulated frame, `physics_smoke_ui.rs::draw_grown_smoke_domain` draws the floor dashed (when Closed Floor makes it a wall) and, while selected, the box the shown smoke fills; before any smoke and with Grow off it draws as before. Core `physics_smoke::shown_volume` (shared with `with_smoke`), app `VolumeCache::peek_simulated`. Test: `a_grown_domain_outlines_its_smoke_not_its_start_box`.
@@ -5716,3 +5725,48 @@ Provisional material, lighting and overlay choices are recorded under
   / B-Spline Curve, Create New Mesh); the Mesh Stack op gains B-Spline,
   a working Bezier Tangent Weight and all-edges default.
   `curve_tools/edges_to_curves.rs`. GUI check: `docs/EDGES_TO_CURVES_GUI_QA.md`.
+- 2026-12-22 #1990 Mac: Cmd+D resets the active tool again instead of
+  running Duplicate Hierarchy. The menu bar's drawn-only shortcuts sit on
+  their items only while that menu is open, so AppKit can't run a nested
+  entry's key (Geometry > Duplicate) past the input map's mode rules.
+  `menus/native_menu.rs`.
+- 2026-12-22 Ctrl+D is the real Control key on a Mac too (Jason, #1990):
+  with a tool active it resets the tool; with none it runs Duplicate
+  Hierarchy in Items mode, or over the Items list in any mode. Maps saved
+  with the old factory Cmd+D move over. `input_devices/input.rs`,
+  `keymap.rs`.
+
+## 2026-12-22 — Shift+W Edge Weight (branch shift-w-edge-weight)
+
+- **Shift+W** in Edge/Polygon mode starts Edge Weight (spec SW-01..11):
+  sideways drag anywhere (1 % per point, Fine Steps 1/32), no handle, no
+  ±100 % drag limit, polygons give their outline, nothing selected gives
+  every edge, Weight remembered between uses, Show Weight labels. Vertex
+  Map Set Value has no key now; Vertices mode refuses with a message until
+  per-vertex weights land. GUI check: docs/SHIFT_W_EDGE_WEIGHT_GUI_QA.md.
+
+## 2026-12-22 — Vertex SubD weights (branch vertex-subd-weights)
+
+- Shift+W in Vertices mode weights points (spec VW-01..06): stored per
+  mesh, saved at native version 177, pinned/blended corners on
+  Catmull-Clark (all 52 measured cases match), no effect on the
+  Subdivision kind. Open: boundary points and 3+ weighted edges (VW-Q1),
+  LXO (VW-Q2), display (VW-Q3).
+- 2026-12-22 Morph maps PR 1 (SPEC-MORPHS v1.1): relative and absolute
+  morphs (native v178), pick in the Vertex Maps list, point tools and
+  sculpt edit the picked morph, views draw it, Apply Morph, Set Value,
+  Clear removes values, no 64-morph cap. `scene_items/morph_maps.rs`,
+  `morph_edit.rs`; tests `tests/morph_maps.rs`. Speed (1M-point grid,
+  32x32 patch, Linux release, `tests/morph_speed_probe.rs`): drag frame
+  no morph 40 ms before / 35-44 ms after; relative morph picked 71 ms,
+  absolute 123 ms (whole-mesh compare + copy per frame, to cut later);
+  drawing the picked morph 0.04 ms.
+- 2026-12-22 Item pivots in the transform stack (#1074, spec ITS-10..25,
+  ITS-42): the rig pivot is now rows of the item's stack
+  (`scene_items/item_pivot.rs`, native version 180; older files move over
+  on opening). Moving or turning a pivot changes Pivot Position / Rotation
+  and their Compensation, never Position or Rotation; all twelve channels
+  key and list in stack order; Scale follows the item's own axes under a
+  turned pivot; Reset All zeroes the pivot. Freeze now keeps the geometry
+  of an item with a pivot or added entries. LXO still writes the evaluated
+  placement. GUI check: `docs/ITEM_PIVOTS_GUI_QA.md`.

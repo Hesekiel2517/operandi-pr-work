@@ -376,6 +376,31 @@ impl Scene {
         out
     }
 
+    /// Whether the Items list's isolate hides `item` in 3D views: one is on
+    /// and neither the item nor any of its ancestors is in it (an isolated
+    /// item shows its subtree, GV-06). Its eye is left as it is. Items the
+    /// list doesn't show (environments) keep showing.
+    pub fn isolated_out(&self, item: &Item) -> bool {
+        let Some(isolated) = self.isolated.items() else {
+            return false;
+        };
+        if !item.in_item_list() {
+            return false;
+        }
+        let mut at = Some(item);
+        // Acyclic (Scene::validate); the bound only guards a corrupt scene.
+        for _ in 0..=self.items.len() {
+            let Some(i) = at else {
+                return true;
+            };
+            if isolated.contains(&i.id) {
+                return false;
+            }
+            at = i.parent.and_then(|p| self.item(p));
+        }
+        true
+    }
+
     /// Whether an ancestor's eye is off with `hides_children` (GV-01).
     pub fn hidden_by_parent_eye(&self, item: &Item) -> bool {
         let mut parent = item.parent;
@@ -424,11 +449,13 @@ impl Scene {
                 DisplayVisible::No | DisplayVisible::NoHideChildren
             ) || self.hidden_by_ancestor(i)
                 || self.hidden_by_parent_eye(i)
+                || self.isolated_out(i)
         })
     }
     pub fn display_hidden(&self) -> std::collections::BTreeSet<u64> {
         let eyes = self.items.iter().any(|i| !i.visible && i.hides_children);
-        if !eyes && self.items.iter().all(|i| i.common.is_default()) {
+        let isolated = self.isolated.items().is_some();
+        if !eyes && !isolated && self.items.iter().all(|i| i.common.is_default()) {
             return Default::default();
         }
         self.items
@@ -439,6 +466,7 @@ impl Scene {
                     DisplayVisible::No | DisplayVisible::NoHideChildren
                 ) || self.hidden_by_ancestor(i)
                     || (eyes && self.hidden_by_parent_eye(i))
+                    || (isolated && self.isolated_out(i))
             })
             .map(|i| i.id)
             .collect()
@@ -520,5 +548,27 @@ impl Scene {
             Some(item) => Err(format!("{} is locked (Assembly > Lock)", item.name)),
             None => Ok(()),
         }
+    }
+}
+
+/// The Items list's isolate (UIC-138, `Scene::isolated`): the items shown
+/// while one is on, each with its subtree; `None` when off. Shared, never
+/// saved, and equal to any other, as it isn't document state.
+#[derive(Clone, Debug, Default)]
+pub struct Isolated(Option<std::sync::Arc<std::collections::BTreeSet<u64>>>);
+
+impl Isolated {
+    pub fn new(items: Option<&std::collections::BTreeSet<u64>>) -> Self {
+        Self(items.map(|i| std::sync::Arc::new(i.clone())))
+    }
+    /// The isolated items, or `None` with no isolate on.
+    pub fn items(&self) -> Option<&std::collections::BTreeSet<u64>> {
+        self.0.as_deref()
+    }
+}
+
+impl PartialEq for Isolated {
+    fn eq(&self, _: &Self) -> bool {
+        true
     }
 }

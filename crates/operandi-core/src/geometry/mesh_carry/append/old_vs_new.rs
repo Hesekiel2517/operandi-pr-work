@@ -851,6 +851,13 @@ fn append_point_data(generated: &Mesh, attr: &mut MeshAttributes, start: u32, fa
             b: c.b + start,
             weight: c.weight,
         }));
+    attr.vertex_weights.extend(
+        generated
+            .attributes
+            .vertex_weights
+            .iter()
+            .map(|(&v, &w)| (v + start, w)),
+    );
     for (name, map) in &generated.attributes.point_weights {
         attr.point_weights
             .entry(name.clone())
@@ -893,9 +900,11 @@ fn old_append_mesh(target: &mut Mesh, generated: Mesh) -> Result<()> {
         corner_colors: _,
         extrude_edge_uses: _,
         relative_morphs: _,
+        absolute_morphs: _,
         smoothing_labels: _,
         representations: _,
         creases: _,
+        vertex_weights: _,
         uv_records: _,
         normal_map_order: _,
         corner_normals: _,

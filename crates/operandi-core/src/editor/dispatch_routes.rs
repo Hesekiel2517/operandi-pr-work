@@ -50,6 +50,10 @@ impl Editor {
         if let Command::NewWeightMap { name, value } = cmd {
             return self.new_weight_map(name, value).map(|()| None);
         }
+        let cmd = match self.route_morph_commands(cmd)? {
+            Some(cmd) => cmd,
+            None => return Ok(None),
+        };
         if let Command::SelectWeightMap(name) = cmd {
             // VM-02: tool context; a live tool under a Vertex Map falloff
             // re-applies with the new map.

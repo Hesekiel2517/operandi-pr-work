@@ -13,20 +13,16 @@
 //! Rotation / Scale, gives `Transform::matrix` (move · turn · shear ·
 //! scale): the item's shear stays with its primary Scale.
 //!
-//! Pivots (ITS-10..25, the next stage) slot into this same list rather
-//! than beside it: Pivot Position / Rotation and their Compensation entries
-//! become further `StackKind`s, and the Inverse rows (ITS-12) a slot that
-//! names its partner, so one top-to-bottom product still gives the item's
-//! placement. The rig pivot that `Scene::local_matrix` applies today
-//! (RG-14) moves into the stack then. Serde enums take new variants
-//! without breaking saved files.
+//! The item's pivot is rows of this same list (item_pivot.rs, ITS-10..15),
+//! so one top-to-bottom product still gives the item's placement.
 //!
 //! Provisional: an added Rotation entry turns in the item's own rotation
 //! order.
 
-use glam::{DMat4, DVec3};
+use glam::{DMat3, DMat4, DVec3};
 use serde::{Deserialize, Serialize};
 
+use super::item_pivot::{Pivot, PivotRow};
 use super::scene::Transform;
 
 /// What an entry does to the geometry.
@@ -98,6 +94,8 @@ pub enum StackSlot {
     /// The item's own Position, Rotation or Scale (`Transform`).
     Primary(StackKind),
     Extra(StackEntry),
+    /// One of the pivot's rows; the values are in `TransformStack::pivot`.
+    Pivot(PivotRow),
 }
 
 /// The whole stack, top to bottom. Always holds each primary exactly once
@@ -108,6 +106,13 @@ pub struct TransformStack {
     /// The id the next added entry gets; ids are never reused.
     #[serde(default)]
     pub next_id: u32,
+    /// The values of the pivot rows (item_pivot.rs), zero without any.
+    #[serde(default, skip_serializing_if = "is_default_pivot")]
+    pub(crate) pivot: Pivot,
+}
+
+fn is_default_pivot(pivot: &Pivot) -> bool {
+    *pivot == Pivot::default()
 }
 
 impl Default for TransformStack {
@@ -118,6 +123,7 @@ impl Default for TransformStack {
                 .map(|&k| StackSlot::Primary(k))
                 .collect(),
             next_id: 0,
+            pivot: Pivot::default(),
         }
     }
 }
@@ -133,16 +139,22 @@ impl TransformStack {
     pub fn matrix(&self, transform: &Transform) -> DMat4 {
         self.slots
             .iter()
-            .fold(DMat4::IDENTITY, |m, slot| m * slot_matrix(slot, transform))
+            .fold(DMat4::IDENTITY, |m, slot| m * self.row(slot, transform))
     }
 
-    /// The matrix of the primaries' span for a wanted whole placement:
-    /// `placement = A · (move · turn · shear · scale) · B`, where A is the
-    /// product of the added entries above the primaries and B of those below,
-    /// so this returns `A⁻¹ · placement · B⁻¹`. The added entries stay fixed
-    /// (ITS-02). Provisional: refuses when an added entry sits between the
-    /// primaries or they are reordered, since the span then is no plain
-    /// move · turn · scale.
+    /// Whether the stack has entries the user added, not just a pivot.
+    pub fn has_extras(&self) -> bool {
+        self.slots.iter().any(|s| matches!(s, StackSlot::Extra(_)))
+    }
+
+    /// The matrix of the primaries alone (move · turn · shear · scale) for a
+    /// wanted whole placement, every other row held fixed (ITS-02). With A
+    /// the product of the rows above the primaries, B of those below, and Q
+    /// and I the pivot's turns before and after Rotation:
+    /// `placement = A · move · Q · turn · I · (shear · scale) · B`.
+    /// Provisional: refuses when an added entry sits between the primaries
+    /// or they are reordered, since the span then is no plain move, turn and
+    /// scale.
     pub fn primaries_for(&self, transform: &Transform, placement: DMat4) -> Result<DMat4, String> {
         let at = |kind| {
             self.slots
@@ -156,7 +168,12 @@ impl TransformStack {
         ) else {
             return Err("The transform stack lost a primary entry".into());
         };
-        if r != p + 1 || s != r + 1 {
+        let turns = |slots: &[StackSlot]| {
+            slots
+                .iter()
+                .all(|s| matches!(s, StackSlot::Pivot(row) if row.turns_only()))
+        };
+        if r <= p || s <= r || !turns(&self.slots[p + 1..r]) || !turns(&self.slots[r + 1..s]) {
             return Err(
                 "Can't solve the item's channels: its Position, Rotation and Scale are not in one block"
                     .into(),
@@ -165,20 +182,26 @@ impl TransformStack {
         let product = |slots: &[StackSlot]| {
             slots
                 .iter()
-                .fold(DMat4::IDENTITY, |m, slot| m * slot_matrix(slot, transform))
+                .fold(DMat4::IDENTITY, |m, slot| m * self.row(slot, transform))
         };
         let (above, below) = (product(&self.slots[..p]), product(&self.slots[s + 1..]));
         if above.determinant().abs() < 1e-12 || below.determinant().abs() < 1e-12 {
             return Err("An added transform entry can't be inverted".into());
         }
-        Ok(above.inverse() * placement * below.inverse())
+        let span = above.inverse() * placement * below.inverse();
+        if s == p + 2 {
+            return Ok(span);
+        }
+        let before = DMat3::from_mat4(product(&self.slots[p + 1..r]));
+        let after = DMat3::from_mat4(product(&self.slots[r + 1..s]));
+        untilted(transform, span, before, after)
     }
 
     /// The added entry at `index`, if that row is one.
     pub fn extra(&self, index: usize) -> Option<&StackEntry> {
         match self.slots.get(index)? {
             StackSlot::Extra(entry) => Some(entry),
-            StackSlot::Primary(_) => None,
+            StackSlot::Primary(_) | StackSlot::Pivot(_) => None,
         }
     }
 
@@ -197,7 +220,7 @@ impl TransformStack {
             .iter()
             .filter_map(|s| match s {
                 StackSlot::Extra(e) => Some(e.channel_names()),
-                StackSlot::Primary(_) => None,
+                StackSlot::Primary(_) | StackSlot::Pivot(_) => None,
             })
             .flatten()
             .collect()
@@ -213,7 +236,7 @@ impl TransformStack {
     pub fn extra_mut(&mut self, index: usize) -> Option<&mut StackEntry> {
         match self.slots.get_mut(index)? {
             StackSlot::Extra(entry) => Some(entry),
-            StackSlot::Primary(_) => None,
+            StackSlot::Primary(_) | StackSlot::Pivot(_) => None,
         }
     }
 
@@ -243,7 +266,7 @@ impl TransformStack {
             .ok_or("Only added transform entries can be deleted")?;
         match self.slots.remove(index) {
             StackSlot::Extra(entry) => Ok(entry),
-            StackSlot::Primary(_) => unreachable!("checked above"),
+            StackSlot::Primary(_) | StackSlot::Pivot(_) => unreachable!("checked above"),
         }
     }
 
@@ -252,6 +275,9 @@ impl TransformStack {
     pub fn move_row(&mut self, from: usize, to: usize) -> Result<(), String> {
         if from >= self.slots.len() || to >= self.slots.len() {
             return Err("Stack row out of range".into());
+        }
+        if matches!(self.slots[from], StackSlot::Pivot(_)) {
+            return Err("The pivot's entries keep their place in the stack".into());
         }
         let slot = self.slots.remove(from);
         self.slots.insert(to, slot);
@@ -269,19 +295,56 @@ impl TransformStack {
     }
 }
 
-/// One row's matrix.
-fn slot_matrix(slot: &StackSlot, transform: &Transform) -> DMat4 {
-    match slot {
-        StackSlot::Primary(StackKind::Position) => DMat4::from_translation(transform.translation),
-        StackSlot::Primary(StackKind::Rotation) => DMat4::from_quat(transform.rotation_quat()),
-        StackSlot::Primary(StackKind::Scale) => {
-            DMat4::from_mat3(crate::item_shear::shape(transform.shear, transform.scale))
+/// The channels' matrix (move · turn · shear · scale) for `span` =
+/// move · `before` · turn · `after` · shear · scale, with `before` and
+/// `after` the pivot's turns. `transform` is what the channels hold now.
+fn untilted(
+    transform: &Transform,
+    span: DMat4,
+    before: DMat3,
+    after: DMat3,
+) -> Result<DMat4, String> {
+    let at = span.w_axis.truncate();
+    let linear = DMat3::from_mat4(span);
+    let own = DMat3::from_mat4(transform.matrix());
+    let shape = crate::item_shear::shape(transform.shear, transform.scale);
+    let turn = DMat3::from_quat(transform.rotation_quat());
+    // Only moved: the turn and shape stay exactly, also of a flat item.
+    let size = linear.abs().to_cols_array().into_iter().fold(1., f64::max);
+    if linear.abs_diff_eq(before * turn * after * shape, SAME_LINEAR * size) {
+        return Ok(crate::item_shear::placed(own, at));
+    }
+    let parts = crate::item_shear::split(linear, transform.scale)
+        .ok_or("The item would be squashed flat")?;
+    let turn = before.transpose() * parts.rotation * after.transpose();
+    let shape = crate::item_shear::shape(parts.shear, parts.scale);
+    Ok(crate::item_shear::placed(turn * shape, at))
+}
+
+/// Relative roundoff under which a wanted turn and shape are the ones the
+/// channels already make.
+const SAME_LINEAR: f64 = 1e-12;
+
+impl TransformStack {
+    /// One row's matrix.
+    fn row(&self, slot: &StackSlot, transform: &Transform) -> DMat4 {
+        match slot {
+            StackSlot::Primary(StackKind::Position) => {
+                DMat4::from_translation(transform.translation)
+            }
+            StackSlot::Primary(StackKind::Rotation) => DMat4::from_quat(transform.rotation_quat()),
+            StackSlot::Primary(StackKind::Scale) => {
+                DMat4::from_mat3(crate::item_shear::shape(transform.shear, transform.scale))
+            }
+            StackSlot::Extra(entry) => match entry.kind {
+                StackKind::Position => DMat4::from_translation(entry.value),
+                StackKind::Rotation => {
+                    DMat4::from_quat(transform.rotation_order().quat(entry.value))
+                }
+                StackKind::Scale => DMat4::from_scale(entry.value),
+            },
+            StackSlot::Pivot(row) => row.matrix(&self.pivot),
         }
-        StackSlot::Extra(entry) => match entry.kind {
-            StackKind::Position => DMat4::from_translation(entry.value),
-            StackKind::Rotation => DMat4::from_quat(transform.rotation_order().quat(entry.value)),
-            StackKind::Scale => DMat4::from_scale(entry.value),
-        },
     }
 }
 

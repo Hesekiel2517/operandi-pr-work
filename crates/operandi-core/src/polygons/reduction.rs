@@ -482,10 +482,12 @@ fn require_lossless_data(mesh: &Mesh) -> Result<()> {
         corner_weights,
         corner_colors,
         extrude_edge_uses,
-        relative_morphs,
+        relative_morphs: _,
+        absolute_morphs: _,
         smoothing_labels,
         representations,
         creases,
+        vertex_weights,
         uv_records,
         normal_map_order: _,
         corner_normals,
@@ -533,9 +535,6 @@ fn require_lossless_data(mesh: &Mesh) -> Result<()> {
     if !extrude_edge_uses.is_empty() {
         return refuse("exceptional edge incidence");
     }
-    if relative_morphs.values().any(|m| !m.is_empty()) {
-        return refuse("relative morph deltas");
-    }
     if smoothing_labels.windows(2).any(|w| w[0] != w[1]) {
         return refuse("conflicting smoothing labels");
     }
@@ -545,6 +544,9 @@ fn require_lossless_data(mesh: &Mesh) -> Result<()> {
             .any(|r| matches!(r, PolygonRepresentation::Polyline { .. }))
     {
         return refuse("mixed polygon types or Polyline elements");
+    }
+    if !vertex_weights.is_empty() {
+        return refuse("vertex SubD weights");
     }
     if !creases.is_empty() {
         return refuse("edge creases");
@@ -588,9 +590,11 @@ fn rebuild(mesh: &Mesh, vertex_sources: &[u32], triangles: &[[u32; 3]]) -> Resul
         corner_colors,
         extrude_edge_uses: _,
         relative_morphs,
+        absolute_morphs,
         smoothing_labels,
         representations,
         creases: _,
+        vertex_weights: _,
         uv_records,
         normal_map_order,
         corner_normals,
@@ -658,7 +662,12 @@ fn rebuild(mesh: &Mesh, vertex_sources: &[u32], triangles: &[[u32; 3]]) -> Resul
             corner_weights: absent_maps(corner_weights, count),
             corner_colors: absent_maps(corner_colors, count),
             extrude_edge_uses: BTreeMap::new(),
-            relative_morphs: relative_morphs.clone(),
+            // Survivors keep their own values (MRF-48).
+            relative_morphs: relative_morphs
+                .iter()
+                .map(|(name, m)| (name.clone(), surviving(m, vertex_sources)))
+                .collect(),
+            absolute_morphs: absolute_morphs.clone(),
             smoothing_labels: smoothing_labels
                 .first()
                 .map(|label| vec![label.clone(); count])
@@ -668,6 +677,7 @@ fn rebuild(mesh: &Mesh, vertex_sources: &[u32], triangles: &[[u32; 3]]) -> Resul
                 .map(|&r| vec![r; count])
                 .unwrap_or_default(),
             creases: Vec::new(),
+            vertex_weights: BTreeMap::new(),
             uv_records: absent_maps(uv_records, count),
             normal_map_order: normal_map_order.clone(),
             corner_normals: absent_maps(corner_normals, count),
@@ -848,6 +858,14 @@ fn verify_result(
         }
     }
     Ok(())
+}
+
+/// A point map renumbered to the reduced mesh: new point `i` is old point
+/// `sources[i]`.
+fn surviving(map: &BTreeMap<u32, DVec3>, sources: &[u32]) -> BTreeMap<u32, DVec3> {
+    (sources.iter().enumerate())
+        .filter_map(|(i, s)| Some((i as u32, *map.get(s)?)))
+        .collect()
 }
 
 /// Reduce the explicitly, completely selected planar disk `mesh` toward

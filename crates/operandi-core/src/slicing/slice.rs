@@ -594,11 +594,11 @@ pub fn rings_from_selection(scene: &Scene) -> Vec<(u32, u32)> {
 /// The polygon band crossing a ring edge: its edges, oriented so the first
 /// point is on the start edge's `a` side, and each cut polygon with its two
 /// ring edges (indices into `edges`).
-struct Ring {
-    edges: Vec<(u32, u32)>,
-    splits: Vec<(usize, [usize; 2])>,
+pub(super) struct Ring {
+    pub(super) edges: Vec<(u32, u32)>,
+    pub(super) splits: Vec<(usize, [usize; 2])>,
     /// The band came back to its start edge (a loop with no ends).
-    closed: bool,
+    pub(super) closed: bool,
 }
 
 /// The edge across polygon `f` from `p`–`q` (adjacent corners), oriented so
@@ -625,10 +625,16 @@ fn across(f: &[u32], p: u32, q: u32, ngon: bool) -> Option<(u32, u32)> {
     Some((f[np], f[nq]))
 }
 
+/// The walk found no quad to cross.
+pub(super) const NO_QUAD: &str = "Loop Slice needs a quad next to the ring's edge";
+/// The same with polygons selected that LSC-D2/28 don't cover.
+const NO_QUAD_SELECTED: &str =
+    "Loop Slice can't cut across this polygon selection: click an edge instead";
+
 /// Walk the band in both directions from edge `a`→`b`. Polygons outside
 /// `allowed` end the walk like a triangle does (they take the points but
 /// aren't cut).
-fn walk_ring(
+pub(super) fn walk_ring(
     mesh: &Mesh,
     a: u32,
     b: u32,
@@ -680,7 +686,7 @@ fn walk_ring(
         }
     }
     if splits.is_empty() {
-        return Err("Loop Slice needs a quad next to the ring's edge".into());
+        return Err(NO_QUAD.into());
     }
     Ok(Ring {
         edges,
@@ -846,7 +852,7 @@ fn group_ring(mesh: &Mesh, group: &[usize], inner: &SharedSides, ngon: bool) -> 
 /// its first point is on `p`'s side: the first of its points met going
 /// round from `p` away from `q`. Opposite sides keep the cut parallel;
 /// sides meeting at a corner keep several slices nested round it.
-fn orient_exit(f: &[u32], p: u32, q: u32, (x, y): (u32, u32)) -> Option<(u32, u32)> {
+pub(super) fn orient_exit(f: &[u32], p: u32, q: u32, (x, y): (u32, u32)) -> Option<(u32, u32)> {
     let n = f.len();
     let ip = f.iter().position(|&v| v == p)?;
     let iq = f.iter().position(|&v| v == q)?;
@@ -1094,6 +1100,13 @@ fn rings_to_cut(
     edge_selection: bool,
     allowed: Option<&BTreeSet<usize>>,
 ) -> Result<Vec<Ring>> {
+    // LSC-23/D2/28: tip triangles or a cap cut the same way whether Slice
+    // Selected is on or off.
+    if let Some(rings) =
+        super::selected_cone_cut::selected_cone_rings(mesh, selected_faces, o.slice_ngon)?
+    {
+        return Ok(rings);
+    }
     let counts = mesh.edge_counts();
     let mut covered: BTreeSet<(u32, u32)> = BTreeSet::new();
     Ok(match allowed {
@@ -1133,7 +1146,19 @@ fn rings_to_cut(
                 if !counts.contains_key(&edge_key(a, b)) {
                     return Err("A ring edge is no longer in the mesh".into());
                 }
-                let ring = walk_ring(mesh, a, b, None, o.slice_ngon)?;
+                // LSC-09..15 are measured for a picked edge; polygon
+                // selections not covered by LSC-D2/28 keep the plain walk.
+                let ring = if selected_faces.is_empty() {
+                    super::point_loop::ring_or_point_loop(mesh, a, b, o.slice_ngon)?
+                } else {
+                    walk_ring(mesh, a, b, None, o.slice_ngon).map_err(|e| {
+                        if e == NO_QUAD {
+                            NO_QUAD_SELECTED.into()
+                        } else {
+                            e
+                        }
+                    })?
+                };
                 covered.extend(ring.edges.iter().map(|&(x, y)| edge_key(x, y)));
                 walked.push(ring);
             }
@@ -1882,7 +1907,7 @@ pub(crate) fn plane_cut(
         .flat_map(|c| [c.from, c.to])
         .filter_map(|n| match n {
             Node::Cut(i) => Some(i),
-            Node::Point(_) => None,
+            Node::Point(_) | Node::Inner(_) => None,
         })
         .collect();
     let mut kept: Vec<EdgeCut> = Vec::new();

@@ -149,6 +149,8 @@ fn every_field_is_sorted(e: Editor) {
         falloff_outline: _,
         falloff_image: _,
         selected_weight_map: _,
+        picked_morphs: _,
+        morph_lens: _,
         background_constraint: _,
         background_constraint_preset: _,
         background_view: _,
@@ -218,6 +220,7 @@ fn every_history_field_is_sorted(h: crate::History) {
         // Shared: settings and bookkeeping.
         settings: _,
         undo_memory_budget: _,
+        memory_dropped: _,
         undo_fold: _,
         undo_trim_paused: _,
         ran_lines: _,

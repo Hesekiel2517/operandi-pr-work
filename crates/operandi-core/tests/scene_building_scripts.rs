@@ -250,3 +250,30 @@ fn scene_import_adds_a_file_as_one_step() {
     assert!(err.starts_with("No file at"), "{err}");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// #1960: material tags written with the mesh get their Material Group
+/// and Material in the same undo step, as put_items and Set Material do.
+#[test]
+fn mesh_data_materials_get_their_shader_tree_materials() {
+    let (mut e, id) = one_mesh();
+    let undo = e.history.undo.len();
+    e.set_mesh_data_with(
+        Some(id),
+        vec![[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]],
+        Some(vec![vec![0, 1, 2], vec![0, 2, 3]]),
+        json!({"materials": ["Exposed Concrete", null]})
+            .as_object()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(e.history.undo.len(), undo + 1, "one step");
+    let tree = e.scene.render_shader_tree();
+    assert!(tree.material_for_tag("Exposed Concrete").is_some());
+    e.dispatch(Command::Undo).unwrap();
+    assert!(
+        e.scene
+            .render_shader_tree()
+            .material_for_tag("Exposed Concrete")
+            .is_none()
+    );
+}

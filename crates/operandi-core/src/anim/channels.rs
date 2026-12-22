@@ -403,6 +403,11 @@ pub fn get(scene: &Scene, target: Target, name: &str) -> Result<String> {
     if let Some(answer) = layer_field_get(scene, target, name) {
         return answer;
     }
+    if let Some(text) = layer_setting(scene, target, name)
+        .and_then(|id| crate::layer_channels::setting_text(scene, id, name))
+    {
+        return Ok(text);
+    }
     if let Some(answer) = output_field_get(scene, target, name) {
         return answer;
     }
@@ -465,6 +470,11 @@ pub fn command_for(scene: &Scene, target: Target, name: &str, value: &str) -> Re
     if let Some(command) = layer_field_command(scene, target, name, value) {
         return command;
     }
+    if let Some(command) = layer_setting(scene, target, name)
+        .and_then(|id| crate::layer_channels::setting_command(scene, id, name, value))
+    {
+        return command;
+    }
     if let Some(command) = output_field_command(scene, target, name, value) {
         return command;
     }
@@ -499,6 +509,17 @@ pub fn command_for(scene: &Scene, target: Target, name: &str, value: &str) -> Re
 }
 
 // ------------------------------------------------------------ layer fields
+
+/// The layer whose Properties setting `name` may be (material_get's
+/// names): a layer target, for a name no channel table holds (the
+/// tables win, as they do over the stored field names).
+fn layer_setting(scene: &Scene, target: Target, name: &str) -> Option<crate::shader_tree::NodeId> {
+    let Target::Layer(id) = target else {
+        return None;
+    };
+    (find(scene, target, name).is_none() && find(scene, target, component(name).0).is_none())
+        .then_some(id)
+}
 
 /// A shader-tree layer's own settings (what its Properties tab edits
 /// beyond the common block): every field of the layer's kind, by its
