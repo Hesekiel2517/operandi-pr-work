@@ -24,7 +24,7 @@
 //!   Normalize, Smooth and Math (weight_map_forms.rs, WX-xx).
 //! - Colour maps (SPEC-COLOUR-MAPS, CLR-10): a click picks the one that
 //!   colour edits write and the views' Vertex Map style shows; its menu
-//!   has Set Value… (CLR-30).
+//!   has Set Value… (CLR-30) and Edit Values (color_map_forms.rs).
 use crate::controls::unavailable::Gate;
 use crate::tree_list::{self, Cell, ClickHow, Column, RowIcon, Selected, TreeEvent, TreeHooks};
 use crate::tree_list::{DropAt, TreeRow, TreeSpec};
@@ -153,6 +153,7 @@ impl TreeHooks<usize> for Hooks<'_> {
                 .and_then(|i| operandi_core::color_maps::kind_of(&i.mesh, &name))
         {
             self.app.color_set_value_menu(ui, color);
+            self.app.color_map_values_menu(ui, color);
         }
         // VMO-04: one place up or down among the kind's maps; greyed with
         // the reason at either end (UIC-07 via unavailable::Gate).

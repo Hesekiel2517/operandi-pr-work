@@ -15,7 +15,7 @@ use crate::{Command, Editor, Mesh, Mode, Result, Scene};
 use std::collections::BTreeSet;
 
 /// The points of mesh `id` that the current component selection covers.
-fn selected_points(scene: &Scene, id: u64) -> BTreeSet<u32> {
+pub(crate) fn selected_points(scene: &Scene, id: u64) -> BTreeSet<u32> {
     let s = &scene.selection;
     match s.mode {
         Mode::Vertex => s.vertices_of(id).iter().copied().collect(),
@@ -122,7 +122,10 @@ pub fn fresh_seed() -> u32 {
 }
 
 /// A number argument that may be left out.
-fn opt_num(a: &serde_json::Map<String, serde_json::Value>, key: &str) -> Result<Option<f64>> {
+pub(crate) fn opt_num(
+    a: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+) -> Result<Option<f64>> {
     match a.get(key) {
         None | Some(serde_json::Value::Null) => Ok(None),
         Some(_) => crate::command_exec::req_num(a, key).map(Some),
@@ -130,7 +133,10 @@ fn opt_num(a: &serde_json::Map<String, serde_json::Value>, key: &str) -> Result<
 }
 
 /// A whole number argument from 0 up.
-fn whole(a: &serde_json::Map<String, serde_json::Value>, key: &str) -> Result<Option<u32>> {
+pub(crate) fn whole(
+    a: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+) -> Result<Option<u32>> {
     crate::command_exec::opt_u64(a, key)?
         .map(|n| u32::try_from(n).map_err(|_| format!("{key} is too large")))
         .transpose()

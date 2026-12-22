@@ -2552,9 +2552,21 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `name` (string): The map's name; left out selects none.
   - `type` (string): "weight" (default) or "wght"; "morf" or "spot" picks morph maps: set picks only this one, add adds it after the picked ones (edits go to the first), remove takes it out; no name picks none (MRF-13). "rgb" or "rgba" picks the colour map that colour edits write and the Vertex Map style shows, one at a time (CLR-10).
   - `mode` (string): "set" (default) or "add" select it; "remove" selects none.
+- **`operandi.colorMap.clamp`** — Lower every component of the picked colour map that is above cutoff to cutoff. With nothing selected it acts on every point and on every corner that has a colour of its own; selected polygons limit it to their points and their own corners; selected points or edges to the points alone. One undo step.
+  - `cutoff` (number, required): The highest component left (1 = full).
+- **`operandi.colorMap.jitter`** — Add to each component of the picked colour map its own random offset, anywhere from -amount to amount. With nothing selected it acts on every point and on every corner that has a colour of its own; selected polygons limit it to their points and their own corners; selected points or edges to the points alone. Points with no colour stay empty. One undo step.
+  - `amount` (number, required): The largest offset (0.1 = 10 %).
+  - `seed` (number): A whole number; the same seed gives the same offsets. Left out, every run is different.
+- **`operandi.colorMap.quantize`** — Round every component of the picked colour map to the nearest multiple of amount, halves up. With nothing selected it acts on every point and on every corner that has a colour of its own; selected polygons limit it to their points and their own corners; selected points or edges to the points alone. One undo step.
+  - `amount` (number, required): The step between components, above 0.
 - **`operandi.colorMap.setValue`** — Set one component of the picked colour map (select.vertexMap type:rgb) on the active meshes: the selected points, or the selected edges' or polygons' points, or every point when nothing is selected. The other components become 0 where a point had no value; corners of those points with a colour of their own get the component too. One undo step.
   - `component` (number, required): 0 (R), 1 (G), 2 (B) or 3 (A, RGBA maps only).
   - `value` (number, required): The component's new value, 1 = full.
+- **`operandi.colorMap.smooth`** — Blend each point's colour in the picked RGB map with the points it shares an edge with, count times. Selected points only, or every point when nothing is selected. A point's corner colours are averaged in and replaced by the result; points with no colour get one. RGBA maps are refused. One undo step.
+  - `amount` (number): How strongly the neighbours count (1 = 100 %, default 0).
+  - `count` (number): How many passes (default 3).
+- **`operandi.colorMap.unify`** — Remove each corner colour of the picked colour map whose components are all within cutoff of its point's colour, so the point's colour shows there. Selected polygons only, or every polygon when nothing is selected; refused with points or edges selected. A point with no colour keeps its corners. One undo step.
+  - `cutoff` (number): The largest difference removed (default 1).
 - **`operandi.morph.apply`** — Add amount times morph source to every active mesh that has it: into the picked morph where the mesh has one, else into the base points. The source map is unchanged; one undo step.
   - `source` (string, required): The morph map to apply.
   - `amount` (number, required): 1 = 100 %; may be negative or past 1.

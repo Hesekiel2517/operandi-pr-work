@@ -193,6 +193,7 @@ impl Editor {
             Command::SetColorMapValue { component, value } => {
                 self.set_color_map_value(component, value).map(|()| None)
             }
+            Command::EditColorMap(edit) => self.edit_picked_color_map(edit).map(|()| None),
             cmd => Ok(Some(cmd)),
         }
     }

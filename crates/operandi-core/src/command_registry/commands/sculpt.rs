@@ -70,6 +70,40 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("mode", ArgType::Choice(&["set", "add", "remove"]), N, Some("set")),
         ])
         .example("select.vertexMap Mask weight set").ui(),
+    script("operandi.colorMap.clamp", Modeling, "Clamp the picked colour map: components above cutoff become cutoff (WX-10).")
+        .headless(
+            "Lower every component of the picked colour map that is above cutoff to cutoff. With nothing selected it acts on every point and on every corner that has a colour of its own; selected polygons limit it to their points and their own corners; selected points or edges to the points alone. One undo step.",
+            &[
+                jreq("cutoff", "number", "The highest component left (1 = full)."),
+            ],
+        )
+        .args(&[arg("cutoff", FLOAT, N)])
+        .undo()
+        .operandi()
+        .example("operandi.colorMap.clamp 0.4"),
+    script("operandi.colorMap.jitter", Modeling, "Jitter the picked colour map: add a random offset to each component (WX-30).")
+        .headless(
+            "Add to each component of the picked colour map its own random offset, anywhere from -amount to amount. With nothing selected it acts on every point and on every corner that has a colour of its own; selected polygons limit it to their points and their own corners; selected points or edges to the points alone. Points with no colour stay empty. One undo step.",
+            &[
+                jreq("amount", "number", "The largest offset (0.1 = 10 %)."),
+                jopt("seed", "number", "A whole number; the same seed gives the same offsets. Left out, every run is different."),
+            ],
+        )
+        .args(&[arg("amount", FLOAT, N), opt("seed", INT, N, None)])
+        .undo()
+        .operandi()
+        .example("operandi.colorMap.jitter 0.1"),
+    script("operandi.colorMap.quantize", Modeling, "Quantize the picked colour map: round each component to a multiple of amount (WX-20).")
+        .headless(
+            "Round every component of the picked colour map to the nearest multiple of amount, halves up. With nothing selected it acts on every point and on every corner that has a colour of its own; selected polygons limit it to their points and their own corners; selected points or edges to the points alone. One undo step.",
+            &[
+                jreq("amount", "number", "The step between components, above 0."),
+            ],
+        )
+        .args(&[arg("amount", FLOAT, N)])
+        .undo()
+        .operandi()
+        .example("operandi.colorMap.quantize 0.25"),
     script("operandi.colorMap.setValue", Modeling, "Set Value on the picked colour map: one component, on the selection or on every point (CLR-30).")
         .headless(
             "Set one component of the picked colour map (select.vertexMap type:rgb) on the active meshes: the selected points, or the selected edges' or polygons' points, or every point when nothing is selected. The other components become 0 where a point had no value; corners of those points with a colour of their own get the component too. One undo step.",
@@ -82,6 +116,29 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.colorMap.setValue 0 0.5"),
+    script("operandi.colorMap.smooth", Modeling, "Smooth the picked RGB map across the points' edges (WX-143).")
+        .headless(
+            "Blend each point's colour in the picked RGB map with the points it shares an edge with, count times. Selected points only, or every point when nothing is selected. A point's corner colours are averaged in and replaced by the result; points with no colour get one. RGBA maps are refused. One undo step.",
+            &[
+                jopt("amount", "number", "How strongly the neighbours count (1 = 100 %, default 0)."),
+                jopt("count", "number", "How many passes (default 3)."),
+            ],
+        )
+        .args(&[opt("amount", FLOAT, N, Some("0")), opt("count", INT, N, Some("3"))])
+        .undo()
+        .operandi()
+        .example("operandi.colorMap.smooth 0.5 3"),
+    script("operandi.colorMap.unify", Modeling, "Unify the picked colour map: corner colours close to their point's colour go (WX-50).")
+        .headless(
+            "Remove each corner colour of the picked colour map whose components are all within cutoff of its point's colour, so the point's colour shows there. Selected polygons only, or every polygon when nothing is selected; refused with points or edges selected. A point with no colour keeps its corners. One undo step.",
+            &[
+                jopt("cutoff", "number", "The largest difference removed (default 1)."),
+            ],
+        )
+        .args(&[opt("cutoff", FLOAT, N, Some("1"))])
+        .undo()
+        .operandi()
+        .example("operandi.colorMap.unify 0.1"),
     script("operandi.morph.apply", Modeling, "Apply Morph: adds a share of a morph map to the base mesh, or to the picked morph (MRF-30).")
         .headless(
             "Add amount times morph source to every active mesh that has it: into the picked morph where the mesh has one, else into the base points. The source map is unchanged; one undo step.",

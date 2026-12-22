@@ -57,6 +57,7 @@ Weight map values (2026-12-22): placeholders:
 |---|---|
 | `operandi.weightMap.clamp` / `quantize` / `jitter` / `cull` / `normalize` / `smooth` | Change the selected weight map's values |
 | `operandi.weightMap.math` | Vertex Map Math into a weight map |
+| `operandi.colorMap.clamp` / `quantize` / `jitter` / `smooth` / `unify` | Change the picked colour map's values |
 
 UV tools finish (2026-11-18): the name map has the `uv.unwrap`,
 `uv.relax` and `uv.pelt` tools (used as their `tool.set` ids), but nothing

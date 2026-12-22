@@ -38,6 +38,8 @@ pub(crate) struct WeightMapDrafts {
     pub max: f64,
     pub smooth: f64,
     pub count: u32,
+    /// Unify's Cutoff (colour maps only, color_map_forms.rs).
+    pub unify: f64,
     pub operation: MathOperation,
     /// Math's Amount, in percent.
     pub amount: f64,
@@ -60,6 +62,7 @@ impl Default for WeightMapDrafts {
             max: 100.,
             smooth: 0.,
             count: 3,
+            unify: 1.,
             operation: MathOperation::Add,
             amount: 100.,
             a: source.clone(),
@@ -147,14 +150,14 @@ pub(crate) const ITEMS: [Item; 6] = [
     },
 ];
 
-fn number(ui: &mut Ui, label: &str, value: &mut f64) {
+pub(crate) fn number(ui: &mut Ui, label: &str, value: &mut f64) {
     ui.horizontal(|ui| {
         crate::option_row::label(ui, label);
         ui.add(crate::numeric_tab::DragValue::new(value).speed(0.01));
     });
 }
 
-fn percent(ui: &mut Ui, label: &str, value: &mut f64) {
+pub(crate) fn percent(ui: &mut Ui, label: &str, value: &mut f64) {
     ui.horizontal(|ui| {
         crate::option_row::label(ui, label);
         ui.add(
