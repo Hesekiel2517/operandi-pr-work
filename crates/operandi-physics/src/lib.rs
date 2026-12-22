@@ -193,6 +193,8 @@ mod rope_tests;
 #[cfg(test)]
 mod rules_tests;
 #[cfg(test)]
+mod scene_probes;
+#[cfg(test)]
 mod setup_tests;
 #[cfg(test)]
 mod simulation_tests;
