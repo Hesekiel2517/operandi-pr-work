@@ -43,6 +43,8 @@ You can key all of them. If you type a pivot value yourself, the compensation do
 
 **Setup > Set** and **Setup > Match** add keys at the current time to the pivot channels that already have keys, whatever **Auto Key** is set to.
 
+Dragging a pivot that has keys, in **Pivot** mode, also adds keys at the current time on all three axes and on the matching compensation, whatever **Auto Key** is set to, so the item stays where it was at every frame. A pivot without keys gets some only with **Auto Key** set to **All**.
+
 ### Example: roll a cube along the ground
 
 1. Key the cube's **Rotation X** at 0, -90, -180 and -270 degrees, 24 frames apart.
