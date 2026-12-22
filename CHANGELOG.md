@@ -5,6 +5,8 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Triple cuts four-sided polygons along their shorter diagonal, so long,
+  leaning quads no longer turn into thin slivers.
 - Every other physics item's settings are channels too: Particles,
   constraints, cloth, sand/snow/liquid Material Bodies, Smoke Domains and
   Sources and Particle Surfaces. Key them, set them with `item.channel`,
