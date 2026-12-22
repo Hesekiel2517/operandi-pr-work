@@ -10,7 +10,7 @@ use super::preview_ui::SETTLE;
 use crate::commands::command_handlers::{Commands, on_word, on_words};
 use crate::graphics::storm_gpu::ViewportPicture;
 use crate::{Camera, Operandi, camera::View};
-use eframe::egui::{self, Align2, FontId, Pos2, Rect, Ui, vec2};
+use eframe::egui::{self, FontId, Pos2, Rect, Ui, Vec2, pos2};
 use live_worker::{Job, LiveWorker};
 use operandi_core::Scene;
 use operandi_core::command_runtime::CommandState;
@@ -38,6 +38,11 @@ const LIVE_EXPORT_BUDGET: Duration = Duration::from_millis(20);
 const WORKER_POLL: Duration = Duration::from_millis(4);
 // Pictures of these many recent restarts can still arrive.
 const KEPT_JOBS: usize = 8;
+// While the camera moves, the next pose waits for a picture of the last
+// one: a restart cancels the sample in flight, so restarting on every
+// frame would show no picture until the camera stops. Past this wait the
+// view moves on anyway (a picture lost to an error).
+const PICTURE_WAIT: Duration = Duration::from_secs(1);
 // Auto on a graphics card: our own navigation sizes (faster there than
 // Cycles' start resolution, which waits for its finer passes between
 // poses). Start an orbit coarse enough to deliver its first pose quickly.
@@ -231,6 +236,8 @@ pub(crate) struct CyclesView {
     next_job: u64,
     // Pictures of jobs before this one are dropped (scene or size changed).
     first_job: u64,
+    // The newest job a picture was shown from.
+    pictured_job: u64,
     // A picture whose restart the worker hasn't reported yet.
     held: Option<LivePicture>,
     picture: Option<ViewportPicture>,
@@ -267,6 +274,7 @@ impl CyclesView {
             sent: Vec::new(),
             next_job: 1,
             first_job: 1,
+            pictured_job: 0,
             held: None,
             picture: None,
             picture_generation: None,
@@ -381,6 +389,10 @@ impl CyclesView {
         if last.is_some_and(|j| j.request == live) {
             return None;
         }
+        if self.motion && self.awaits_picture(now) {
+            ctx.request_repaint_after(WORKER_POLL);
+            return None;
+        }
         if self.worker.as_ref().is_some_and(|worker| !worker.idle()) {
             ctx.request_repaint_after(WORKER_POLL);
             return None;
@@ -425,8 +437,15 @@ impl CyclesView {
         self.sent.drain(..extra);
     }
 
-    /// Takes in what the worker and the live session sent: restarts the
-    /// session took, errors, and the newest picture.
+    /// The last job sent has shown no picture yet (within PICTURE_WAIT).
+    fn awaits_picture(&self, now: Instant) -> bool {
+        self.sent.last().is_some_and(|job| {
+            job.id > self.pictured_job
+                && job.id >= self.first_job
+                && now.saturating_duration_since(job.sent_at) < PICTURE_WAIT
+        })
+    }
+
     /// Auto navigation uses our own block sizes (a graphics card).
     fn own_blocks(&self) -> bool {
         #[cfg(test)]
@@ -509,6 +528,7 @@ impl CyclesView {
         // Cycles' start resolution shrinks the whole frame; stretch it back.
         let stretch = (job.request.preview.width as f32 / picture.width as f32).round() as u32;
         self.next_key += 1;
+        self.pictured_job = self.pictured_job.max(job.id);
         self.picture_generation = Some(picture.generation);
         self.picture_current = self.is_wanted(&job) && picture.width == view_width;
         self.picture = Some(ViewportPicture {
@@ -743,25 +763,57 @@ impl Operandi {
         });
         if let Some(text) = text {
             let painter = ui.painter_at(rect);
-            let at: Pos2 = rect.left_bottom() + vec2(STATUS_INSET, -STATUS_INSET);
-            painter.text(
-                at,
-                Align2::LEFT_BOTTOM,
-                text,
+            let galley = painter.layout(
+                text.to_owned(),
                 FontId::proportional(STATUS_FONT_SIZE),
+                ui.visuals().text_color(),
+                status_wrap_width(rect),
+            );
+            painter.galley(
+                status_origin(rect, galley.size()),
+                galley,
                 ui.visuals().text_color(),
             );
         }
     }
 }
 
+/// The view's status text sits at the bottom centre, clear of the
+/// lower-left overlays it used to cover (maintainer's request,
+/// 2026-12-22), wrapped to the view so small and split views can read it.
+fn status_wrap_width(rect: Rect) -> f32 {
+    (rect.width() - 2.0 * STATUS_INSET).max(1.0)
+}
+
+/// Top-left corner of a status text block of `size`, centred above the
+/// bottom edge of `rect`.
+fn status_origin(rect: Rect, size: Vec2) -> Pos2 {
+    pos2(
+        rect.center().x - size.x / 2.0,
+        rect.bottom() - STATUS_INSET - size.y,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tests::{box_app, draw};
+    use eframe::egui::vec2;
     use operandi_cycles::live::DONE;
 
     const PIXELS: [u32; 2] = [400, 240];
+
+    #[test]
+    fn status_text_sits_at_the_bottom_centre() {
+        let rect = Rect::from_min_size(pos2(100.0, 50.0), vec2(400.0, 240.0));
+        let size = vec2(120.0, 14.0);
+        let at = status_origin(rect, size);
+        assert_eq!(at.x + size.x / 2.0, rect.center().x);
+        assert_eq!(at.y + size.y, rect.bottom() - STATUS_INSET);
+        // A small split view wraps the text to its own width.
+        let small = Rect::from_min_size(pos2(0.0, 0.0), vec2(150.0, 100.0));
+        assert_eq!(status_wrap_width(small), 150.0 - 2.0 * STATUS_INSET);
+    }
 
     pub(super) fn app() -> Operandi {
         let mut app = box_app();
@@ -827,6 +879,44 @@ mod tests {
         cycles.wanted.as_ref().unwrap().1 + SETTLE
     }
 
+    /// Jason's report: while orbiting, only the raster grid moved and the
+    /// Cycles picture caught up after the stop. Each frame's camera pose
+    /// restarted the session before the last pose drew a picture.
+    #[test]
+    fn a_moving_camera_waits_for_a_picture_of_the_last_pose() {
+        let mut app = app();
+        enable_test_view(&mut app);
+        let ctx = egui::Context::default();
+        app.cycles_frame(&ctx, app.active_view, PIXELS);
+        let mut request = requested(&app);
+        let cycles = app.storm_views.cycles.as_mut().unwrap();
+        // The first frame's job showed its picture.
+        cycles.pictured_job = cycles.next_job - 1;
+        let now = Instant::now();
+        cycles.update_request(request.clone(), now);
+        request.preview.view.position.x += 1.;
+        cycles.update_request(request.clone(), now);
+        let job = cycles.ready(now, &ctx).unwrap();
+        let (w, h) = (job.0.preview.width, job.0.preview.height);
+        let generation = took(cycles, job);
+        // The next frame's pose waits: the last one has no picture yet.
+        request.preview.view.position.x += 1.;
+        cycles.update_request(request.clone(), now);
+        assert!(cycles.motion);
+        assert_eq!(cycles.ready(now, &ctx), None);
+        // Its picture arrives and is shown; the newest pose goes next.
+        send(cycles, generation, w, h);
+        assert!(cycles.take_picture(&ctx, now).is_some());
+        assert_eq!(cycles.ready(now, &ctx).map(|j| j.0), Some(request.clone()));
+        // A lost picture holds the camera back at most PICTURE_WAIT.
+        let job = cycles.ready(now, &ctx).unwrap();
+        took(cycles, job);
+        request.preview.view.position.x += 1.;
+        let late = Instant::now() + PICTURE_WAIT;
+        cycles.update_request(request.clone(), late - SETTLE / 2);
+        assert!(cycles.ready(late, &ctx).is_some());
+    }
+
     #[test]
     fn cycles_view_auto_navigation_leaves_the_resolution_to_cycles() {
         let mut app = app();
@@ -835,6 +925,8 @@ mod tests {
         app.cycles_frame(&ctx, app.active_view, PIXELS);
         let mut request = requested(&app);
         let cycles = app.storm_views.cycles.as_mut().unwrap();
+        // The first frame's job showed its picture.
+        cycles.pictured_job = cycles.next_job - 1;
         let now = Instant::now();
         cycles.update_request(request.clone(), now);
         request.preview.view.position.x += 1.;
