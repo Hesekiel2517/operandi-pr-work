@@ -367,6 +367,21 @@ pub(super) const COMMANDS: &[Entry] = &[
         ])
         .undo()
         .example("operandi.uv.texel action:overall density:512"),
+    script("operandi.uv.sampleTexel", Modeling, "Sample Texel Density: remembers the density of selected islands.")
+        .operandi()
+        .headless(
+            "Sample selected UV islands at their combined texel density, saving the target density for subsequent applications.",
+            &[
+                jopt("imageSize", "number", "Texture size in pixels (the panel's value)."),
+                jopt("worldSpace", "boolean", "Item scale counts (the panel's value)."),
+            ],
+        )
+        .args(&[
+            opt("imageSize", FLOAT, N, None),
+            opt("worldSpace", BOOL, N, None),
+        ])
+        .quiet()
+        .example("operandi.uv.sampleTexel"),
     script("operandi.uv.realWorldSize", Modeling, "Real World Size: one UV unit stands for a length.")
         .operandi()
         .headless(

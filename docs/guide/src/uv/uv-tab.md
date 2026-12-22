@@ -1,4 +1,4 @@
-<!-- help-ids: toolbox.uv, operandi.uv.brush, operandi.uv.moveSew ; template: panel ; since: 0.1.2 -->
+<!-- help-ids: toolbox.uv, operandi.uv.brush, operandi.uv.moveSew, operandi.uv.texel, operandi.uv.sampleTexel ; template: panel ; since: 0.1.2 -->
 # UV Tools
 
 Use the **UV** tab to create and edit the UV coordinates that place textures on your mesh. Choose the map to work on in the **Map** field.
@@ -50,6 +50,18 @@ there.
 ## Move and Sew
 
 Click a seam edge in the UV view on the island you want to keep in place. **Move and Sew** brings the other island to it. Hold **Shift** while clicking **Move and Sew** to move the island on the side you picked, or hold **Alt** to bring the other island to it. In the options dialog, **Connect To** names the destination. Choose **Selected** to join the islands on the side you picked, **Unselected** to join them on the opposite side, or **Average** to bring both islands together halfway.
+
+## Match texel density
+
+Copy the texture resolution per metre from one or more UV islands.
+
+1. Select the source UV islands.
+2. In **Utilities**, open **Edit UVs** > **Texel Density…**.
+3. Choose **Sample** under **Action**, set **Image Size** and **World Space**, and click **OK**.
+4. Select the islands you want to resize and reopen **Texel Density…**.
+5. Choose **Individually** and click **OK** to apply the remembered density to each island.
+
+Sampling uses the total UV area and 3D area of the selected islands. It leaves their UVs in place. **World Space** includes the item's scale in the measurement.
 
 ## Rectangle
 

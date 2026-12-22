@@ -67,7 +67,7 @@ for these, so they are placeholders:
 | `operandi.uv.project` (tool) | Project: Planar, Cylindrical, Spherical, Barycentric, Cubic |
 | `operandi.uv.viewProject` (tool) | Project from View |
 | `operandi.uv.quickAlign` / `islandAlign` / `orient` / `toOrigin` | Quick Align, Island Align, Orient Pieces, To Origin |
-| `operandi.uv.texel` / `realWorldSize` | Texel Density buttons, Real World Size |
+| `operandi.uv.texel` / `sampleTexel` / `realWorldSize` | Texel Density buttons, Real World Size |
 | `operandi.uv.split` / `sew` / `moveSew` | Split, Sew, Move and Sew |
 | `operandi.uv.selectBorder` / `selectErrors` / `selectUnmapped` | UV selections |
 | `operandi.uv.copy` / `cut` / `paste` / `delete` / `setValue` / `rotatePolygons` / `mergeMaps` | UV values |

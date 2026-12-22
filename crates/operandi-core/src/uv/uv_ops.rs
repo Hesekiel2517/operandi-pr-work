@@ -485,6 +485,52 @@ pub fn density(mesh: &Mesh, rows: &Rows, faces: &[usize], image: f64, world: gla
     image * (uv / d3).sqrt()
 }
 
+/// Sample the combined density of the selected islands into the existing
+/// Texel Density panel values. This uses the same area ratio as Normalize UVs.
+pub fn sample_texel_command(
+    e: &crate::Editor,
+    image_size: f64,
+    world_space: bool,
+) -> Result<crate::Command> {
+    e.require_idle()?;
+    if !(image_size > 0. && image_size.is_finite()) {
+        return Err("Image Size must be more than zero".into());
+    }
+    let item = e
+        .scene
+        .active()
+        .ok_or("Select a mesh to sample texel density")?;
+    let mesh = &item.mesh;
+    let selection = &e.scene.selection;
+    // Unlike Apply, sampling requires an explicit component selection.
+    if selection.points(mesh).is_empty() {
+        return Err("Select UV islands to sample texel density".into());
+    }
+    let map = crate::uv_maps::current_map(mesh).ok_or("The mesh has no UV map yet")?;
+    let rows = &mesh.uv_maps[&map];
+    let u = Uvs::new(mesh, rows, &e.uv_hidden());
+    let faces: Vec<usize> = u
+        .selected_islands(selection)
+        .into_values()
+        .flatten()
+        .collect();
+    let world = if world_space {
+        e.scene.world_matrix(item.id)?
+    } else {
+        glam::DMat4::IDENTITY
+    };
+    let density = density(mesh, rows, &faces, image_size, world);
+    if !(density > 0. && density.is_finite()) {
+        return Err("Select UV islands with nonzero texel density".into());
+    }
+    Ok(crate::Command::UvTexel(TexelOptions {
+        image_size,
+        density,
+        world_space,
+        upright: false,
+    }))
+}
+
 /// Split (UVT-60): each UV position the cut divides is pulled apart, each
 /// side moving `distance / 2` into its own polygon. The cut is the selected
 /// edges; a polygon selection's border; or, at selected points, every
@@ -1968,6 +2014,11 @@ fn direct_script_command(
 ) -> Result<Option<Option<crate::Command>>> {
     use crate::command_exec::opt_bool;
     let command = match name {
+        "operandi.uv.sampleTexel" => sample_texel_command(
+            e,
+            number(a, "imageSize")?.unwrap_or(e.uv_texel.image_size),
+            opt_bool(a, "worldSpace")?.unwrap_or(e.uv_texel.world_space),
+        )?,
         "operandi.uv.seam" => {
             use crate::uv_seams::SeamEdit;
             let name = crate::command_exec::opt_str(a, "name")?

@@ -418,6 +418,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `density` (number): Target pixels per metre (the panel's value).
   - `worldSpace` (boolean): Item scale counts (the panel's value).
   - `upright` (boolean): Turn islands upright first (Alt).
+- **`operandi.uv.sampleTexel`** — Sample selected UV islands at their combined texel density, saving the target density for subsequent applications.
+  - `imageSize` (number): Texture size in pixels (the panel's value).
+  - `worldSpace` (boolean): Item scale counts (the panel's value).
 - **`operandi.uv.realWorldSize`** — Real World Size: scale the selected islands together so one UV unit covers size metres, one undo step.
   - `size` (number): Metres one UV unit stands for (default 1).
   - `worldSpace` (boolean): Item scale counts (default true).

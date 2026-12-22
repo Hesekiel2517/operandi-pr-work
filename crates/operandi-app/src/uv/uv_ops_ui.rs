@@ -88,6 +88,8 @@ const AXIS_VALUES: [AxisChoice; 3] = [
 /// The existing Real World Size command defaults to one metre per UV unit.
 const DEFAULT_METRES_PER_UV: f64 = 1.;
 
+const TEXEL_SAMPLE_CHOICE: usize = 3;
+
 // UIC-96: gather the destination and sources before running one command.
 // Show the map names in the chooser and let the user pick the
 // source maps before the command removes them.
@@ -134,11 +136,11 @@ fn rows(kind: &OpDialog, texel: &TexelOptions, seam: &str, seams: Vec<String>) -
         OpDialog::Texel => vec![
             Row::choice(
                 "action",
-                "Apply",
-                &["Individually", "Overall", "Normalize UVs"],
+                "Action",
+                &["Individually", "Overall", "Normalize UVs", "Sample"],
                 0,
             )
-            .tip("Each island on its own, all together, or all to their combined average"),
+            .tip("Apply to each island, all together, normalize to their combined average, or remember their density"),
             Row::number("image", "Image Size", Unit::Suffix(" px"), texel.image_size)
                 .range(1., 65536.)
                 .tip("The texture resolution the density is measured for"),
@@ -148,7 +150,9 @@ fn rows(kind: &OpDialog, texel: &TexelOptions, seam: &str, seams: Vec<String>) -
                 .tip("Target pixels per metre"),
             Row::check("world", "World Space", texel.world_space)
                 .tip("Item scale counts when measuring 3D size"),
+            // UIC-92: sampling only reads the selected islands.
             Row::check("upright", "Turn Upright", false)
+                .when(When::ChoiceIn("action", vec![0, 1, 2]))
                 .tip("Turn each island upright first (Alt+click on the buttons)"),
         ],
         OpDialog::Split => vec![
@@ -371,6 +375,22 @@ impl Operandi {
                     name.clone(),
                 )))?;
             self.status = format!("Seam map: {name}");
+            return Ok(());
+        }
+        if *kind == OpDialog::Texel && values.choice("action") == TEXEL_SAMPLE_CHOICE {
+            // UIC-160: the dialog and script command use the same sampling operation.
+            let command = operandi_core::uv_ops::sample_texel_command(
+                &self.editor,
+                values.number("image"),
+                values.bool("world"),
+            )?;
+            if !self.run_ok(command) {
+                return Err(self.status.clone());
+            }
+            self.status = format!(
+                "Sampled Texel Density: {:.3} px/m",
+                self.editor.uv_texel.density
+            );
             return Ok(());
         }
         let op = match kind {
