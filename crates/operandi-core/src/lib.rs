@@ -192,6 +192,7 @@ pub use render::{
     light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs, photometry,
     physical_sun, post_effects, render_outputs, render_passes, render_settings,
 };
+pub mod shots;
 mod tools;
 pub use tools::kit_tool;
 #[allow(unused_imports)]

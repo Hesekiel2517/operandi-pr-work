@@ -1301,6 +1301,8 @@ mod shader_settings;
 mod shader_tree_stale_selection;
 #[path = "shared_payloads.rs"]
 mod shared_payloads;
+#[path = "shots.rs"]
+mod shots;
 #[path = "skeleton.rs"]
 mod skeleton;
 #[path = "sketch_extrude_clean_spec.rs"]

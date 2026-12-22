@@ -309,7 +309,8 @@ fn headless_entries_carry_their_arguments() {
     // operandi.transform.zero (Zero, ITS-41).
     // operandi.weightMap.* (7, weight map values and Math).
     // stitchPtGen.* (10) and operandi.stitch.shape (Stitch Mesh).
-    assert_eq!(crate::command_exec::specs().count(), 691);
+    // Fifteen operandi.shot.* commands (the shot list).
+    assert_eq!(crate::command_exec::specs().count(), 706);
 }
 
 #[test]
