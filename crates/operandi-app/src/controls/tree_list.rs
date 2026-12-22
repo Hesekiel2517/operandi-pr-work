@@ -656,11 +656,13 @@ pub(crate) enum TreeEvent<K> {
         key: K,
         name: String,
     },
-    /// A click on a state cell; Alt+click shows only this one (UIC-138).
+    /// A click on a state cell; Alt+click isolates (UIC-138), Shift+click
+    /// adds to or takes from the isolate.
     Toggle {
         key: K,
         column: usize,
         solo: bool,
+        add: bool,
     },
     /// A drag down a state column: every row passed gets `on`.
     Sweep {
@@ -1884,6 +1886,7 @@ fn row_cells<K: Copy + Eq + Hash + Debug + 'static>(
                         key: row.key,
                         column: c,
                         solo: mods.alt,
+                        add: mods.shift,
                     });
                 } else if hit.drag_started() {
                     state.sweep = Some((c, !on || *mixed, vec![row.key]));
@@ -1911,6 +1914,7 @@ fn row_cells<K: Copy + Eq + Hash + Debug + 'static>(
                         key: row.key,
                         column: c,
                         solo: mods.alt,
+                        add: mods.shift,
                     });
                 } else if hit.drag_started() {
                     state.sweep = Some((c, !on, vec![row.key]));

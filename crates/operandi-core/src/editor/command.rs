@@ -1117,6 +1117,12 @@ pub enum Command {
         axis: usize,
         value: f64,
     },
+    /// Mirror morph `source` into `dest` across the symmetry plane
+    /// (`operandi.morph.mirror`, MRF-34; morph_mirror.rs).
+    MirrorMorph {
+        source: String,
+        dest: String,
+    },
     /// MV-C16 Sync Index Order from a captured source item and two polygons
     /// to the active item's two selected polygons.
     SyncVertexOrder {
