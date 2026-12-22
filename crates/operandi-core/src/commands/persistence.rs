@@ -23,7 +23,8 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // main's 97 (stack rows), 99 (generators) and 100.
 const CURRENT_VERSION: u32 = PIVOT_ROWS_VERSION;
 
-/// Version 180: an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
+/// Version 180:
+/// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
 /// Older builds refuse the unknown rows. Files before it keep pivots with
 /// the rig (`Scene::adopt_rig_pivots`).
 const PIVOT_ROWS_VERSION: u32 = 180;

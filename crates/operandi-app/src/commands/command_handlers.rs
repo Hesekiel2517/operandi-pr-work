@@ -347,9 +347,12 @@ fn deform_answers(r: &mut Commands) {
 fn toggle_answers(r: &mut Commands) {
     // The view header's toggles (HT-3) light from these (UIC-223): the
     // view's own settings, the same fields as Viewport Properties.
-    let toggles: [(&str, StateHandler); 6] = [
+    let toggles: [(&str, StateHandler); 7] = [
         ("view3d.showweights", |a, _| {
             CommandState::lit(a.display.settings.drawing.weights)
+        }),
+        ("operandi.view3d.showEdgeWeights", |a, _| {
+            CommandState::lit(a.display.settings.drawing.edge_weights)
         }),
         ("view.topologyMode", |a, _| {
             CommandState::lit(a.display.settings.drawing.topology)
@@ -2820,6 +2823,12 @@ fn edge_row(a: &mut Operandi, c: &Call<'_>) {
         // command (its dialog); `edges.toCurve` stays the Polyline one.
         if command == EdgeCommand::ToCurves {
             a.edges_to_curves_line("");
+            return;
+        }
+        // FQ-05: Fill Quads asks first. Grow Quads (Shift+Q) doesn't; its
+        // button runs `edge.growQuads`, which does (GQ-02).
+        if command == EdgeCommand::FillQuads {
+            a.quads_line(edges::quads_ui::QuadsKind::Fill, &[]);
             return;
         }
         a.run_edge_command(command);
