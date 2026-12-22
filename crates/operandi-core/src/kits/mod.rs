@@ -28,3 +28,4 @@ pub mod live_delta;
 pub mod no_console;
 pub mod render_renderer;
 pub mod render_snapshot;
+pub mod render_snapshot_lights;
