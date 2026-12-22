@@ -490,6 +490,14 @@ pub struct WorldDraw {
         std::sync::Arc<Vec<crate::gpu_scene::EdgeVertex>>,
         glam::Mat4,
     )>,
+    /// Kit items' own depth-tested drawings: (item, generation, strokes,
+    /// matrix), like `seams` (kits/kit_item_draw/view.rs).
+    pub kit_drawings: Vec<(
+        u64,
+        u64,
+        std::sync::Arc<Vec<crate::gpu_scene::EdgeVertex>>,
+        glam::Mat4,
+    )>,
     /// The direct lights of this Advanced view and whether to draw shadows.
     pub(crate) lights: Vec<super::viewport_lighting::Light>,
     pub shadows: bool,
@@ -1324,6 +1332,8 @@ pub struct ViewportGpu {
     edge_arena: Arena,
     /// UV seam strokes per item, the same way.
     seam_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
+    /// Kit items' drawings (`WorldDraw::kit_drawings`), by item.
+    kit_draw_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
     /// Instancer box lists (`WorldDraw::replica_boxes`).
     box_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
     placement_layout: wgpu::BindGroupLayout,
@@ -1563,6 +1573,7 @@ impl ViewportGpu {
             instance_lists: Default::default(),
             edge_arena: Arena::new("Operandi shared wire", EDGE_STRIDE),
             seam_buffers: Default::default(),
+            kit_draw_buffers: Default::default(),
             box_buffers: Default::default(),
             placement_layout,
             identity,
@@ -2306,6 +2317,19 @@ impl ViewportGpu {
                 edge_bytes(seams)
             });
         }
+        for (id, generation, strokes, matrix) in &world.kit_drawings {
+            let list = StrokeList {
+                id: *id,
+                generation: *generation,
+                count: strokes.len(),
+                matrix: *matrix,
+                stride: EDGE_STRIDE,
+                label: "Operandi kit item drawing",
+            };
+            sent += list.sync(device, queue, layout, &mut self.kit_draw_buffers, &|| {
+                edge_bytes(strokes)
+            });
+        }
         sent
     }
     /// Whole selected items and Item mode's rollover: each item's state,
@@ -2526,6 +2550,10 @@ impl ViewportGpu {
         made.into_iter().flat_map(|(geometry, copies)| {
             copies.buffers.iter().map(move |copies| (geometry, copies))
         })
+    }
+    /// Keep only these kit items' drawings (`ItemDraws::drawn`).
+    pub fn retain_kit_drawings(&mut self, items: &operandi_core::fxhash::FxHashSet<u64>) {
+        self.kit_draw_buffers.retain(|id, _| items.contains(id));
     }
     /// Keep only these Instancer box lists (`ReplicaBoxes::ids`).
     pub fn retain_replica_boxes(&mut self, ids: &std::collections::BTreeSet<u64>) {
@@ -3837,6 +3865,23 @@ impl ViewportGpu {
             occlusion_query_set: None,
         })
     }
+    /// UV seams and kit item drawings: per-item stroke lists placed with
+    /// their own matrix, drawn with the wire pipeline that is bound.
+    fn draw_placed_strokes(&self, pass: &mut wgpu::RenderPass<'_>, world: &WorldDraw) {
+        for (buffers, list) in [
+            (&self.seam_buffers, &world.seams),
+            (&self.kit_draw_buffers, &world.kit_drawings),
+        ] {
+            for (id, ..) in list {
+                if let Some(b) = buffers.get(id)
+                    && b.count > 0
+                {
+                    pass.set_bind_group(3, &b.placement.group, &[]);
+                    b.buffer.draw(pass, 0..b.count);
+                }
+            }
+        }
+    }
     /// Cached wireframes, selection outlines, seams and Item mode's
     /// silhouette.
     fn draw_wires(
@@ -3983,14 +4028,7 @@ impl ViewportGpu {
                 pass.set_pipeline(&self.raster.world.edges);
             }
         }
-        for (id, ..) in &world.seams {
-            if let Some(b) = self.seam_buffers.get(id)
-                && b.count > 0
-            {
-                pass.set_bind_group(3, &b.placement.group, &[]);
-                b.buffer.draw(pass, 0..b.count);
-            }
-        }
+        self.draw_placed_strokes(pass, world);
         // Item mode's silhouette over the wire (UIC-316): its own
         // group 0, so the camera's goes back for what follows.
         if let Some(outline) = outlined {

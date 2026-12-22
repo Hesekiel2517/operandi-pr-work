@@ -15,9 +15,11 @@ use operandi_core::kits::kit_driver_package::{
     CAPABILITY as DRIVER_CAPABILITY, DriverContribution,
 };
 use operandi_core::kits::kit_folder::KitState;
+use operandi_core::kits::kit_items::{KitItemKind, set_worker_item_kinds};
 use operandi_core::kits::kit_manifest::check_id;
 use operandi_core::kits::kit_worker_package::{
-    ECHO_CAPABILITY, EntryPoint, Interaction, WorkerPackage, WorkerStage, is_worker_folder,
+    ECHO_CAPABILITY, EntryPoint, ITEM_DRAW_CAPABILITY, Interaction, WorkerPackage, WorkerStage,
+    is_worker_folder,
 };
 use operandi_kit_worker::api::capability::{Capability, Catalog};
 use operandi_kit_worker::api::fixture::{EvaluationKind, Request, Target};
@@ -86,6 +88,20 @@ impl Workers {
         }
     }
 
+    /// Every running kit's port, for item drawings.
+    pub(crate) fn draw_ports(&self) -> crate::kits::kit_item_draw::Ports<'static> {
+        self.kits
+            .iter()
+            .filter_map(|(id, kit)| match &kit.state {
+                State::Running(running) => Some((
+                    id.clone(),
+                    Box::new(running.port()) as Box<dyn crate::kits::kit_item_draw::DrawPort>,
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub(crate) fn status(&mut self, id: &str) -> (bool, &str) {
         if self.evaluation(id).is_some() {
             return (true, "Worker on");
@@ -113,6 +129,17 @@ impl Workers {
         let digest = package.digest.clone();
         let contract = package.contract().clone();
         let drivers = package.drivers().to_vec();
+        // Item kinds join the table now, so items keep their Properties
+        // while the worker starts; they draw as boxes until it answers.
+        let name = &package.manifest.kit.name;
+        set_worker_item_kinds(
+            &id,
+            package
+                .items()
+                .iter()
+                .map(|decl| KitItemKind::new(&id, name, decl))
+                .collect(),
+        );
         let (send, receive) = sync_channel(1);
         std::thread::Builder::new()
             .name(format!("Kit {id} startup"))
@@ -316,6 +343,7 @@ impl Operandi {
             self.sync_kit_palettes();
             self.kit_manager.stale();
         }
+        self.kit_item_draw_frame(ctx);
     }
 
     pub(super) fn enable_reviewed_worker(&mut self, id: String, digest: String) {
@@ -330,6 +358,9 @@ impl Operandi {
     pub(super) fn worker_kit_command(&mut self, name: &str, rest: &str) -> Option<Result<String>> {
         if name == "operandi.kit.tool" {
             return Some(self.start_kit_view_tool(rest));
+        }
+        if name == "operandi.kit.itemDraw" {
+            return Some(self.kit_item_draw_query(rest));
         }
         if name == "operandi.kit.reload" {
             self.restart_worker_kits();
@@ -353,10 +384,12 @@ impl Operandi {
         }
         if name == "operandi.kit.remove" {
             self.kit_pythons.workers.kits.remove(id);
+            set_worker_item_kinds(id, Vec::new());
             return None;
         }
         if name == "operandi.kit.disable" {
             self.kit_pythons.workers.kits.remove(id);
+            set_worker_item_kinds(id, Vec::new());
             return Some(Ok(format!("Kit {id} worker is off")));
         }
         let grant = self.kit_pythons.workers.reviewed.take();
@@ -448,6 +481,7 @@ impl Operandi {
                 },
             );
             if let Err(error) = result {
+                set_worker_item_kinds(id, Vec::new());
                 self.kit_pythons.workers.kits.insert(
                     id.clone(),
                     Activation {
@@ -525,6 +559,12 @@ fn initialize(stage: &Path) -> Result<operandi_python::kit_worker::Callback> {
                 .iter()
                 .map(|driver| (EvaluationKind::ChannelDriver, driver.callback.as_str())),
         )
+        .chain(
+            package
+                .items()
+                .iter()
+                .filter_map(|item| Some((EvaluationKind::ItemDraw, item.draw.as_deref()?))),
+        )
         .collect();
     match &package.entry {
         EntryPoint::Echo => Ok(Box::new(|request, packet| {
@@ -576,6 +616,7 @@ fn catalog(package: &WorkerPackage) -> Result<Catalog> {
             "scene.events@1",
             "scene.channels.edit@1",
             DRIVER_CAPABILITY,
+            ITEM_DRAW_CAPABILITY,
         ] {
             offer(name);
         }
@@ -588,6 +629,9 @@ fn catalog(package: &WorkerPackage) -> Result<Catalog> {
         return Err(format!(
             "Channel driver declarations need {DRIVER_CAPABILITY}"
         ));
+    }
+    if package.items().iter().any(|item| item.draw.is_some()) && !has(&catalog, "item.draw") {
+        return Err(format!("Item drawings need {ITEM_DRAW_CAPABILITY}"));
     }
     Ok(catalog)
 }
@@ -618,6 +662,12 @@ pub(super) fn interaction_review(package: &WorkerPackage) -> Result<Vec<String>>
     }
     for op in &package.contract().meshops {
         details.push(format!("Mesh Stack position callback: {}", op.callback()));
+    }
+    for item in package.items() {
+        details.push(match &item.draw {
+            Some(callback) => format!("Item kind: {} (draws itself: {callback})", item.label),
+            None => format!("Item kind: {}", item.label),
+        });
     }
     Ok(details)
 }

@@ -199,6 +199,15 @@ pub struct ItemKindDecl {
     /// Its values, in Properties order.
     #[serde(default, rename = "field")]
     pub fields: Vec<MeshOpField>,
+    /// The worker callback that draws the item in the viewport (API 4
+    /// only): lines, rings, points, polylines and labels in place of its
+    /// box (`kit_items`, "Item drawings").
+    #[serde(default)]
+    pub draw: Option<String>,
+    /// The drawing changes with the scene time, so the host asks again when
+    /// the frame changes. Without it, scrubbing never calls the kit.
+    #[serde(default)]
+    pub draw_time: bool,
 }
 
 fn default_item_version() -> u32 {
@@ -1119,41 +1128,13 @@ impl KitManifest {
         if !self.items.is_empty() && self.kit.api_version < 3 {
             return Err("[[item]] needs api_version = 3".into());
         }
-        let mut names = std::collections::BTreeSet::new();
-        for item in &self.items {
-            let shaped = !item.name.is_empty()
-                && item.name.len() <= MAX_ID_LEN
-                && item.name.starts_with(|ch: char| ch.is_ascii_lowercase())
-                && item.name.chars().all(|ch| ch.is_ascii_alphanumeric());
-            if !shaped {
-                return Err(format!(
-                    "Item kind \"{}\" must be 1 to {MAX_ID_LEN} letters and digits, starting lower case",
-                    item.name
-                ));
-            }
-            if !names.insert(item.name.as_str()) {
-                return Err(format!("Item kind {} is listed twice", item.name));
-            }
-            if item.label.trim().is_empty() {
-                return Err(format!("Item kind {} needs a label", item.name));
-            }
-            if !item
-                .size
-                .iter()
-                .all(|s| s.is_finite() && *s > 0.0 && *s <= MAX_ITEM_SIZE)
-            {
-                return Err(format!(
-                    "Item kind {}: size must be three lengths above 0 and up to {MAX_ITEM_SIZE} m",
-                    item.name
-                ));
-            }
-            check_fields(
-                &format!("Item kind {}", item.name),
-                &item.fields,
-                &FIELD_KINDS,
-            )?;
+        if let Some(item) = self.items.iter().find(|i| i.draw.is_some() || i.draw_time) {
+            return Err(format!(
+                "Item kind {}: draw needs an API 4 kit (api_version = 4) with a [runtime] worker",
+                item.name
+            ));
         }
-        Ok(())
+        check_item_decls(&self.items)
     }
 
     /// `[[material]]`: names shaped and unique, labels given, colours in
@@ -1625,6 +1606,46 @@ impl KitManifest {
         }
         Ok(())
     }
+}
+
+/// `[[item]]` declarations, API 3 or 4: names shaped and unique, labels
+/// given, boxes sensible, fields checked.
+pub(crate) fn check_item_decls(items: &[ItemKindDecl]) -> Result<()> {
+    let mut names = std::collections::BTreeSet::new();
+    for item in items {
+        let shaped = !item.name.is_empty()
+            && item.name.len() <= MAX_ID_LEN
+            && item.name.starts_with(|ch: char| ch.is_ascii_lowercase())
+            && item.name.chars().all(|ch| ch.is_ascii_alphanumeric());
+        if !shaped {
+            return Err(format!(
+                "Item kind \"{}\" must be 1 to {MAX_ID_LEN} letters and digits, starting lower case",
+                item.name
+            ));
+        }
+        if !names.insert(item.name.as_str()) {
+            return Err(format!("Item kind {} is listed twice", item.name));
+        }
+        if item.label.trim().is_empty() {
+            return Err(format!("Item kind {} needs a label", item.name));
+        }
+        if !item
+            .size
+            .iter()
+            .all(|s| s.is_finite() && *s > 0.0 && *s <= MAX_ITEM_SIZE)
+        {
+            return Err(format!(
+                "Item kind {}: size must be three lengths above 0 and up to {MAX_ITEM_SIZE} m",
+                item.name
+            ));
+        }
+        check_fields(
+            &format!("Item kind {}", item.name),
+            &item.fields,
+            &FIELD_KINDS,
+        )?;
+    }
+    Ok(())
 }
 
 /// Checks `[[meshop.field]]` or `[[importer.option]]` tables: keys are
