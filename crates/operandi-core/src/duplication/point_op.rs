@@ -18,7 +18,7 @@
 //!
 //! The Instancer's Operators stack (Properties) lists the chain upstream
 //! of an Instancer and adds, removes and reorders operators there; each
-//! is one undo step. Native version 182.
+//! is one undo step. Native version 184.
 use super::point_set::{PointSet, attr};
 use crate::{Result, Scene};
 use glam::{DMat4, DQuat, DVec3, EulerRot};

@@ -17,7 +17,7 @@
 //!    step.
 //! 5. Freeze Points makes a hidden points mesh with the attributes as
 //!    maps; the copies stay where they were.
-//! 6. Settings save (version 182) and reopen; bad settings are refused.
+//! 6. Settings save (version 184) and reopen; bad settings are refused.
 use glam::{DMat4, DVec3};
 use operandi_core::duplication::array_generator::{ArrayLayout, ArrayShape};
 use operandi_core::duplication::generator::{Generator, GeneratorKind};
@@ -405,7 +405,7 @@ fn freeze_points_keeps_the_copies_and_writes_attributes_as_maps() {
 }
 
 #[test]
-fn settings_save_at_version_182_and_reopen() {
+fn settings_save_at_version_184_and_reopen() {
     let (mut e, _, g, rep) = grid_scene();
     e.dispatch(Command::AddInstancerOperator {
         item: rep,
@@ -414,7 +414,7 @@ fn settings_save_at_version_182_and_reopen() {
     .unwrap();
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 182);
+    assert_eq!(doc["version"], 184);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(back, e.scene);
     let kind = back.item(g).unwrap().generator.as_ref().unwrap().kind;

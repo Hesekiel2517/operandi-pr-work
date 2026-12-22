@@ -11,7 +11,7 @@ Use the **UV** tab to create and edit the UV coordinates that place textures on 
 | **Align and Pack** | Use **Orient Pieces**, **Pack UVs…**, or **Fit UVs**. Open **Flip**, **Mirror**, or **Align** for more choices. |
 | **Split and Sew** | Split or join seams with **Split and Sew Tool**, **Split**, **Sew**, or **Move and Sew**. |
 | **Symmetry** | Switch UV symmetry **Off**, **U**, or **V**, or use **Symmetrize…** and **Center**. |
-| **Utilities** | Find errors, work on UDIM tiles, and select or edit UVs. **Edit UVs** includes **Merge UV Maps…** and **Transfer UVs**. Use **Export** to save an SVG or EPS layout, or **Real World Size…** to set the 3D length of one UV unit. |
+| **Utilities** | Find overlapping and broken UVs with [Select Error UVs](select-error-uvs.md), work on UDIM tiles, and select or edit UVs. **Edit UVs** includes **Merge UV Maps…** and **Transfer UVs**. Use **Export** to save an SVG or EPS layout, or **Real World Size…** to set the 3D length of one UV unit. |
 
 In the **Open** tool bar the UV buttons show their icon and their name; short ones sit two to a row. In **Compact** they show the icon alone unless you pick another button style; rest the pointer on one to see its name.
 

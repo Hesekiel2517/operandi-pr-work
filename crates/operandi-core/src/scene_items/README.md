@@ -21,7 +21,8 @@ edits.
   `item_put.rs`, `item_query.rs`, `item_target.rs`, `item_shear.rs`,
   `item_transform_ops.rs`: named after what they do.
 - `transform_stack.rs`: an item's placement as an ordered list of
-  entries; `item_pivot.rs`: its pivot, as rows of that list.
+  entries; `item_pivot.rs`: its pivot, as rows of that list;
+  `zero_transform.rs`: Zero, which moves the item's own value into one.
   `center_pivot.rs`, `center_pivot_edit.rs`: moving and turning centers
   and pivots.
 - `last_mesh.rs`: with nothing selected, the last selected mesh stays

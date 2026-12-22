@@ -33,6 +33,7 @@ pub(crate) fn add_icon(kind: Kind) -> Icon {
         Kind::PushApart => Icon::ListPushApart,
         Kind::Replicator => Icon::ListInstancer,
         Kind::Splats => Icon::ListGaussianSplats,
+        Kind::StitchGenerator => Icon::ListStitchGenerator,
         Kind::SurfaceGenerator => Icon::ListSurfaceGenerator,
         Kind::Volume => Icon::ListVdbVolume,
     }
@@ -78,6 +79,7 @@ pub(crate) fn row_icon(item: &Item) -> RowIcon {
             GeneratorKind::Surface => Kind::SurfaceGenerator,
             GeneratorKind::Curve => Kind::CurveGenerator,
             GeneratorKind::Array => Kind::ArrayGenerator,
+            GeneratorKind::Stitch => Kind::StitchGenerator,
         },
         None if item.instance_of.is_some() => return RowIcon::Icon(Icon::ListMeshInstance),
         None if operandi_core::muscle::is_muscle(item) => Kind::Muscle,

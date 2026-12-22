@@ -67,6 +67,7 @@ pub(crate) use select_through::SelectThroughTool;
 pub(crate) use view_components::weighted_edge_color;
 #[cfg(test)]
 pub(crate) use view_tool_handles::scale_look_handle;
+pub(crate) use view_world::{KitItemDrawings, KitItemView};
 #[cfg(test)]
 mod add_loop_gesture_tests;
 #[cfg(test)]

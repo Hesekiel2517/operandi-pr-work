@@ -30,6 +30,10 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Rotate Work Plane X | **Shift+PageUp** |
 | Rotate Work Plane Z | **Shift+PageDown** |
 | Offset Work Plane to Surface | **Alt+O** |
+| First Panel Tab | **Control+Shift+Home** |
+| Last Panel Tab | **Control+Shift+End** |
+| Next Panel Tab | **Control+Shift+PageUp** |
+| Previous Panel Tab | **Control+Shift+PageDown** |
 | Shaded View | **Numpad 4** |
 | Wireframe View | **Numpad 7** |
 | Texture View | **Numpad 5** |
@@ -169,6 +173,10 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Convert to Edges | **Alt+2** |
 | Convert to Polygons | **Alt+3** |
 | Boundary Edges | **Ctrl+Alt+2** |
+| Subdivision Level Up | **Numpad +** |
+| Subdivision Level Down | **Numpad -** |
+| Catmull-Clark Level Up | **Alt+Numpad +** |
+| Catmull-Clark Level Down | **Alt+Numpad -** |
 | Set Material | **M** |
 | Split | **Control+L** |
 | Spin Quad | **Alt+V** |
@@ -275,3 +283,8 @@ These keys work only where the second column says, and there they win over the s
 | Select Mesh Number 8 | Over the Items list · any mode · no active tool | **Shift+8** |
 | Select Mesh Number 9 | Over the Items list · any mode · no active tool | **Shift+9** |
 | Select Mesh Number 10 | Over the Items list · any mode · no active tool | **Shift+0** |
+| tool.attr poly.haul poly-haul-mode offset | Anywhere · any mode · with Poly Haul active | **Numpad 0** |
+| tool.attr poly.haul poly-haul-mode extrude | Anywhere · any mode · with Poly Haul active | **Numpad 1** |
+| tool.attr poly.haul poly-haul-mode split | Anywhere · any mode · with Poly Haul active | **Numpad 2** |
+| tool.attr poly.haul poly-haul-mode scale | Anywhere · any mode · with Poly Haul active | **Numpad 4** |
+| tool.attr poly.haul poly-haul-mode bevel | Anywhere · any mode · with Poly Haul active | **Numpad 5** |

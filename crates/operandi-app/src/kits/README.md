@@ -13,6 +13,8 @@ protocols are in core's [`kits/`](../../../operandi-core/src/kits/README.md).
 - `kit_ui.rs`: kit menus and panels, described as data.
 - `kit_view.rs`: kit views.
 - `kit_widget.rs`: API 4 widget content, input and lifetimes for both surfaces.
+- `kit_item_draw.rs`: asks API 4 workers for kit items' own 3D-view
+  drawings, caches them per item and paints or picks them (`view.rs`).
 - `kit_worker.rs`: API 4 trust, activation and child-process entry point.
 - `kit_picture.rs`: keeps a broken kit picture from taking the app down.
 

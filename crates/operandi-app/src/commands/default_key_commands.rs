@@ -7,6 +7,7 @@ use crate::commands::command_handlers::{Commands, on, on_words};
 use crate::handle_preferences::{HandleDetail, SCALE_RANGE};
 use crate::*;
 use operandi_core::command_registry::Area;
+use operandi_core::subdivision::Toggle;
 use operandi_core::{CommandClass, CommandRecord};
 
 /// KD-Q2 (provisional, step unmeasured): each - or = press scales the
@@ -234,6 +235,18 @@ fn audit_commands(r: &mut Commands) {
     on(r, &["zoom out more"], |a, _| {
         a.zoom_step(false);
         a.zoom_step(false);
+    });
+    on(r, &["subdivision level up"], |a, _| {
+        a.run(Command::StepSubdivisionLevel(Toggle::Subdivision, true))
+    });
+    on(r, &["subdivision level down"], |a, _| {
+        a.run(Command::StepSubdivisionLevel(Toggle::Subdivision, false))
+    });
+    on(r, &["catmull-clark level up"], |a, _| {
+        a.run(Command::StepSubdivisionLevel(Toggle::CatmullClark, true))
+    });
+    on(r, &["catmull-clark level down"], |a, _| {
+        a.run(Command::StepSubdivisionLevel(Toggle::CatmullClark, false))
     });
     on(r, &["work plane settings"], |a, _| {
         a.show_plane = !a.show_plane

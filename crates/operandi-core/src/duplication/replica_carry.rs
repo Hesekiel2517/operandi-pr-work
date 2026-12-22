@@ -305,7 +305,7 @@ fn reads_moved(scene: &Scene, moved: &BTreeSet<u64>) -> bool {
     scene.items.iter().any(|i| {
         i.generator
             .as_ref()
-            .is_some_and(|g| moved.contains(&g.source))
+            .is_some_and(|g| g.inputs().any(|id| moved.contains(&id)))
             || i.points_input().is_some_and(|input| moved.contains(&input))
     }) || (!copied.is_empty()
         && moved

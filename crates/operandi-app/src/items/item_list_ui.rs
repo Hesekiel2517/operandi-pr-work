@@ -98,6 +98,7 @@ pub(crate) const CATEGORIES: [(&str, &[Entry]); 5] = [
             ("Point Shade", AddItemKind::PointShade),
             ("Point Transform", AddItemKind::PointTransform),
             ("Push Apart", AddItemKind::PushApart),
+            ("Stitch Generator", AddItemKind::StitchGenerator),
             ("Surface Generator", AddItemKind::SurfaceGenerator),
         ],
     ),

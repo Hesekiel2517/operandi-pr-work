@@ -79,6 +79,9 @@ pub enum Input {
 pub enum Space {
     WorldMetres,
     LogicalPoints,
+    /// The drawing item's own space, in metres. The host places it with the
+    /// item's world matrix each paint, so moving the item never calls the kit.
+    ItemMetres,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -106,6 +109,15 @@ pub enum Primitive {
     Label {
         position: [f64; 3],
         text: String,
+    },
+    /// Connected points as one primitive: a curve, a ring of any shape or a
+    /// cutter outline. `closed` joins the last point to the first.
+    Polyline {
+        points: Vec<[f64; 3]>,
+        #[serde(default)]
+        closed: bool,
+        #[serde(default)]
+        dashed: bool,
     },
 }
 

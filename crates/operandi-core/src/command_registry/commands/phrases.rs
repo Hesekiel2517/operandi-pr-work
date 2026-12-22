@@ -60,6 +60,14 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().undo(),
     action("Toggle Catmull-Clark", Modeling, "Toggles Catmull-Clark subdivision on the selection.")
         .operandi().undo(),
+    action("Subdivision Level Up", Modeling, "Raises the selected mesh's Subdivision Level by one.")
+        .operandi().undo(),
+    action("Subdivision Level Down", Modeling, "Lowers the selected mesh's Subdivision Level by one. 0 switches Catmull-Clark off too.")
+        .operandi().undo(),
+    action("Catmull-Clark Level Up", Modeling, "Raises the selected mesh's Catmull-Clark Level by one.")
+        .operandi().undo(),
+    action("Catmull-Clark Level Down", Modeling, "Lowers the selected mesh's Catmull-Clark Level by one. 0 switches Subdivision off too.")
+        .operandi().undo(),
     action("Freeze", Modeling, "Freezes curves and subdivision surfaces into plain geometry with the last Freeze settings.")
         .operandi().undo(),
     action("SDS Subdivide", Modeling, "Subdivides the selection once (Catmull-Clark).")

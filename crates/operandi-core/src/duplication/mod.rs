@@ -29,5 +29,8 @@ pub mod push_apart;
 pub mod radial;
 pub mod replica_carry;
 pub mod replicator;
+pub mod stitch;
+pub mod stitch_item;
+pub mod stitch_shapes;
 pub mod surface_generator;
 pub mod transform_duplicate;

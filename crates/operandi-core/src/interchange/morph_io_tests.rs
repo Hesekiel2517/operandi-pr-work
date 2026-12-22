@@ -31,7 +31,7 @@ fn probe() -> Scene {
         BTreeMap::from([(6, DVec3::new(0., 0.25, 0.)), (1, DVec3::ZERO)]),
     );
     let seven = mesh.vertices[7];
-    morph_maps::new_morph(&mut mesh, "A", morph_maps::MorphKind::Absolute).unwrap();
+    morph_maps::new_morph(&mut mesh, "A", morph_maps::MorphKind::Absolute, true).unwrap();
     let abs = mesh.attributes.relative_morphs.get_mut("A").unwrap();
     abs.clear();
     abs.insert(7, seven + DVec3::new(0., 0., 0.5));

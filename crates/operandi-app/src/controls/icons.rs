@@ -283,6 +283,8 @@ pub enum Icon {
     ListPortal,
     ListPushApart,
     ListSpotLight,
+    /// Placeholder art until the icon studio renders it.
+    ListStitchGenerator,
     ListSurfaceGenerator,
     ListVdbVolume,
     DisclosureMono,
@@ -1228,6 +1230,7 @@ icon_files! {
     ListPortal => "item-list-portal",
     ListPushApart => "item-list-push-apart",
     ListSpotLight => "item-list-spot-light",
+    ListStitchGenerator => "item-list-stitch-generator",
     ListSurfaceGenerator => "item-list-surface-generator",
     ListVdbVolume => "item-list-vdb-volume",
     LinkCopy => "link-copy",

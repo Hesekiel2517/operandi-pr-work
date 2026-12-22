@@ -78,7 +78,7 @@ impl Drop for Running {
 }
 
 impl EvaluationPort {
-    pub(super) fn is_live(&self) -> bool {
+    pub(crate) fn is_live(&self) -> bool {
         self.active.load(Ordering::Acquire) && self.worker.strong_count() != 0
     }
 
@@ -94,10 +94,49 @@ impl EvaluationPort {
         arguments: serde_json::Value,
         bytes: Vec<u8>,
     ) -> Result<(Vec<Value>, Option<PageRead>), String> {
+        let (reply, bytes) = self.run_reply(kind, callback, basis, arguments, bytes)?;
+        let Reply::Evaluated { values, .. } = reply else {
+            return Err("Unexpected kit evaluation reply".into());
+        };
+        Ok((values, bytes))
+    }
+
+    /// `run` for any evaluation kind: the whole reply. Waits for it, so
+    /// never call it while painting (item drawings use `submit`).
+    pub(crate) fn run_reply(
+        &self,
+        kind: EvaluationKind,
+        callback: &str,
+        basis: Option<SnapshotBasis>,
+        arguments: serde_json::Value,
+        bytes: Vec<u8>,
+    ) -> Result<(Reply, Option<PageRead>), String> {
+        let worker = self.worker.upgrade().ok_or("Kit worker is off")?;
+        let (stamp, expires) = self.submit(kind, callback, basis, arguments, bytes)?;
+        let host = self.callbacks.host()?;
+        let result = wait_for_reply(&worker, &host, &self.callbacks, stamp, expires);
+        if result.is_err() {
+            self.callbacks.cancel_stamp(stamp);
+        }
         if !self.active.load(Ordering::Acquire) {
+            return Err("Kit worker stopped during evaluation".into());
+        }
+        result
+    }
+
+    /// Queue an evaluation without waiting. The app's worker poll sends it;
+    /// [`Self::reply`] collects the answer on a later frame.
+    pub(crate) fn submit(
+        &self,
+        kind: EvaluationKind,
+        callback: &str,
+        basis: Option<SnapshotBasis>,
+        arguments: serde_json::Value,
+        bytes: Vec<u8>,
+    ) -> Result<(RequestStamp, Instant), String> {
+        if !self.active.load(Ordering::Acquire) || self.worker.strong_count() == 0 {
             return Err("Kit worker is off".into());
         }
-        let worker = self.worker.upgrade().ok_or("Kit worker is off")?;
         let sequence = self.callbacks.sequence()?;
         let basis = basis.unwrap_or(SnapshotBasis {
             document: Document(0),
@@ -124,15 +163,20 @@ impl EvaluationPort {
             bytes,
             expires,
         )?;
-        let host = self.callbacks.host()?;
-        let result = wait_for_reply(&worker, &host, &self.callbacks, stamp, expires);
-        if result.is_err() {
-            self.callbacks.cancel_stamp(stamp);
-        }
-        if !self.active.load(Ordering::Acquire) {
-            return Err("Kit worker stopped during evaluation".into());
-        }
-        result
+        Ok((stamp, expires))
+    }
+
+    /// The answer to a submitted evaluation, once it has come.
+    pub(crate) fn reply(&self, stamp: RequestStamp) -> Result<Option<Reply>, String> {
+        Ok(self
+            .callbacks
+            .reply_packet(stamp)?
+            .map(|(response, _)| response.body))
+    }
+
+    /// Drop a submitted evaluation whose answer is no longer wanted.
+    pub(crate) fn cancel(&self, stamp: RequestStamp) {
+        self.callbacks.cancel_stamp(stamp);
     }
 }
 
@@ -142,16 +186,13 @@ fn wait_for_reply(
     port: &CallbackPort,
     stamp: RequestStamp,
     expires: Instant,
-) -> Result<(Vec<Value>, Option<PageRead>), String> {
+) -> Result<(Reply, Option<PageRead>), String> {
     // The worker reader owns waiting on the pipe. Poll only while this
     // synchronous evaluation needs its batch and yield between polls.
     const POLL: Duration = Duration::from_millis(1);
     loop {
         if let Some((reply, bytes)) = port.reply_packet(stamp)? {
-            let Reply::Evaluated { values, .. } = reply.body else {
-                return Err("Unexpected kit evaluation reply".into());
-            };
-            return Ok((values, bytes));
+            return Ok((reply.body, bytes));
         }
         if Instant::now() >= expires {
             return Err("Kit evaluation timed out".into());

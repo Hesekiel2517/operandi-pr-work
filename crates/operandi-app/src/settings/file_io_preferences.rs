@@ -109,6 +109,7 @@ impl FileIoPreferences {
             obj_export_units: self.obj_export_units,
             obj_save_groups: self.obj_save_groups,
             obj_save_mtl: self.obj_save_mtl,
+            obj_mtl_colors: true,
             stl_import_units: self.stl_import_units,
             stl_export_units: self.stl_export_units,
             gltf_export: self.gltf_export,

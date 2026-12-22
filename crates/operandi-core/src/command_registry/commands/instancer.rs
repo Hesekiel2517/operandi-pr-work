@@ -16,8 +16,8 @@ const MERGE: JsonArg = jopt(
 
 pub(super) const COMMANDS: &[Entry] = &[
     super::cloud_set::ENTRY,
-    script("operandi.generator.set", Items, "Replaces a Surface or Curve Generator's settings.")
-        .on_editor("Sets kind (surface or curve, matching the item), source mesh ID, spacing in metres, seed and align.", &[ITEM, SETTINGS, MERGE], command)
+    script("operandi.generator.set", Items, "Replaces a Surface, Curve or Stitch Generator's settings.")
+        .on_editor("Sets kind (surface, curve or stitch, matching the item), source mesh ID, spacing in metres, seed and align. A Stitch Generator's other settings are under stitch: surface and mesh item IDs, edges (an edge selection set's name), placement (stitch_size, stitch_count, spacing_distance or stitches_per_inch), count, offset, gap_scale, vary_placement, vary_rotation, vary_scale, double, pattern (straight, cross, v or baseball), turn and insets.", &[ITEM, SETTINGS, MERGE], command)
         .operandi()
         .undo()
         .example(r#"operandi.generator.set item:2 settings:{{"kind":"curve","spacing":0.25}}"#),
