@@ -155,12 +155,15 @@ pub(super) fn write_items(body: &mut Bytes, stacks: &[Vec<Row>], mut first: u32)
     for (mesh, rows) in (1..).zip(stacks) {
         for (number, row) in rows.iter().enumerate() {
             let mut p = Bytes::default();
+            let name = row.name.as_deref().map(super::export::text);
             p.s0(row.kind);
-            p.s0("");
+            // Other apps show this name, not VNAM. A pivot row has none
+            // (measured, PIV question 23).
+            p.s0(name.as_deref().unwrap_or_default());
             p.u32(first + number as u32);
-            if let Some(name) = &row.name {
+            if let Some(name) = &name {
                 let mut s = Bytes::default();
-                s.s0(&super::export::text(name));
+                s.s0(name);
                 p.sub(b"VNAM", &s)?;
             }
             p.sub(b"LINK", &link("xfrmCore", mesh, number))?;
@@ -209,5 +212,21 @@ mod tests {
         let inverses: Vec<_> = rows.iter().map(|r| r.inverse).collect();
         assert_eq!((inverses[4], inverses[7]), (Some(2), Some(0)));
         assert_eq!(inverses.iter().flatten().count(), 2);
+    }
+
+    /// An added row's name goes in the item's own name field.
+    #[test]
+    fn a_name_is_in_the_name_field() {
+        let mut row = Row::of(StackKind::Position, ADDED_TYPE, DVec3::ZERO);
+        let written = |row: Row| {
+            let mut body = Bytes::default();
+            write_items(&mut body, &[vec![row]], 2).unwrap();
+            // Past the chunk's id and size.
+            body.0[8..].to_vec()
+        };
+        row.name = Some("Lift".into());
+        assert!(written(row).starts_with(b"translation\0Lift\0\0"));
+        let unnamed = Row::of(StackKind::Position, PIVOT_POSITION_TYPE, DVec3::ZERO);
+        assert!(written(unnamed).starts_with(b"translation\0\0\0"));
     }
 }
