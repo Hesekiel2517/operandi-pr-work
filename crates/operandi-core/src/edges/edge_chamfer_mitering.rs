@@ -5,17 +5,19 @@
 //!   border, Mitering further along the polygon's side edges (ECO-03a). It
 //!   is a distance along those edges, whatever moved the border.
 //! * Where two chamfered edges meet in a polygon the lines stop at one inset
-//!   point, joined to the chamfer's corner (ECO-03b, 03c). Where every edge
-//!   at the point is chamfered, three or more, they cross and run on
-//!   through the strips instead (ECO-03d).
+//!   point, Mitering square from both borders, joined to the chamfer's
+//!   corner (ECO-03b, 03c, 03j, 03k). At a point with three edges, all
+//!   chamfered, they cross and run on through the strips instead (ECO-03d);
+//!   four on a flat surface don't (ECO-03j).
 //! * Outside a turn on a surface, one line joins the two side points
 //!   (ECO-03e). The polygons across a chamfer's end get no line, unlike
 //!   Edge Bevel's ring (`edge_bevel::add_support_edges`).
 //! * Ahead of an end that stops partway, the unselected edge takes one
-//!   point, with no line to it (ECO-03, ECO-03e).
-//! * A line that doesn't fit is left out (ECO-03g). Lines that meet exactly
-//!   become one; lines that would pass each other are left out too, where
-//!   the reference overlaps them (EBC-Q-MIT1).
+//!   point, with no line to it (ECO-03, 03e); two edges ahead take none
+//!   (ECO-03m).
+//! * Lines that meet exactly become one (ECO-03g). A line that reaches its
+//!   side edge's far end, and lines that would pass each other, are left
+//!   out, where the reference runs them off the mesh (EBC-Q-MIT1).
 use crate::edge_bevel::{EdgeBevelResult, split_edges};
 use crate::slice_cut::{Chord, EdgeCut, InnerPoint, Node};
 use crate::topology::edge_key;
@@ -26,19 +28,28 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Lengths closer than this, relative to the edge they lie on, are equal.
 const SAME_LENGTH: f64 = 1e-9;
 
-/// Fewest chamfered edges at a point for the lines to cross there.
+/// Edges at a point, all chamfered, for the lines to cross there. Four on a
+/// flat surface don't cross; four at a solid corner aren't measured.
 const CROSSING_EDGES: usize = 3;
+
+/// Border sides nearer a full turn back than this (1 + the cosine between
+/// their inward directions) have no inset point.
+const FOLDED_BACK: f64 = 1e-9;
 
 /// The selected edges' surroundings on the mesh before the chamfer.
 #[derive(Debug, Default)]
 pub(crate) struct Around {
     /// How many selected edges meet at each of their points.
     strips_at: BTreeMap<u32, usize>,
-    /// Points where the lines cross: every edge there is selected.
+    /// Points where the lines cross ([`CROSSING_EDGES`]).
     crossing: BTreeSet<u32>,
     /// Unselected edges (end point, far point) leaving an end that stops
     /// partway, away from the strip's sides.
     pub(crate) ahead: Vec<(u32, u32)>,
+    /// Polygon corners outside a turn of the selected edges: (polygon, the
+    /// turn's point, the corners before and after it), both of whose edges
+    /// are strips' sides.
+    outside: Vec<(usize, u32, u32, u32)>,
 }
 
 impl Around {
@@ -54,6 +65,7 @@ impl Around {
             // Every unselected edge at the point: is it a strip's side (a
             // polygon has it and a selected edge at this corner)?
             let mut side: BTreeMap<u32, bool> = BTreeMap::new();
+            let mut free: Vec<(usize, u32, u32, u32)> = Vec::new();
             for &f in point_faces.of(v) {
                 if mesh.is_polyline(f as usize) {
                     continue;
@@ -63,6 +75,9 @@ impl Around {
                 for i in (0..n).filter(|&i| vs[i] == v) {
                     let (prev, next) = (vs[(i + n - 1) % n], vs[(i + 1) % n]);
                     let is_sel = |s: u32| selected.contains(&edge_key(v, s));
+                    if !is_sel(prev) && !is_sel(next) {
+                        free.push((f as usize, v, prev, next));
+                    }
                     for (s, other) in [(prev, next), (next, prev)] {
                         if !is_sel(s) {
                             *side.entry(s).or_default() |= is_sel(other);
@@ -70,12 +85,17 @@ impl Around {
                     }
                 }
             }
-            if side.is_empty() && strips >= CROSSING_EDGES {
+            if side.is_empty() && strips == CROSSING_EDGES {
                 around.crossing.insert(v);
             }
             if strips == 1 {
-                let beyond = side.iter().filter(|&(_, &is_side)| !is_side);
-                around.ahead.extend(beyond.map(|(&s, _)| (v, s)));
+                let mut beyond = side.iter().filter(|&(_, &is_side)| !is_side);
+                if let (Some((&s, _)), None) = (beyond.next(), beyond.next()) {
+                    around.ahead.push((v, s));
+                }
+            } else {
+                let turn = free.into_iter().filter(|(_, _, a, b)| side[a] && side[b]);
+                around.outside.extend(turn);
             }
         }
         around
@@ -139,9 +159,11 @@ impl Outline {
         from.is_some_and(|from| from.len() == polygon.len())
     }
 
-    /// Offset 0 (ECO-03h): the selected edges themselves are the border.
+    /// Offset 0 (ECO-03h, 03l): the selected edges themselves are the
+    /// border, and no line crosses them.
     fn on_the_edges(mesh: &Mesh, selected: &BTreeSet<(u32, u32)>) -> Self {
-        let around = Around::of(mesh, selected);
+        let mut around = Around::of(mesh, selected);
+        around.crossing.clear();
         let own: BTreeMap<u32, u32> = around.strips_at.keys().map(|&v| (v, v)).collect();
         let ahead = around.ahead.iter().map(|&(from, to)| Ahead {
             from,
@@ -236,7 +258,16 @@ pub(crate) fn add_beside_edges(
         in_strip: &vec![false; mesh.faces.len()],
         mitering,
     };
-    let lines = support.lines();
+    let mut lines = support.lines();
+    // Outside a turn the polygon touches the border at one point only: its
+    // line cuts that corner off (ECO-03l).
+    let outside = &outline.around.outside;
+    lines.extend(outside.iter().map(|&(face, v, prev, next)| Line {
+        face,
+        cuts: vec![support.along(v, prev), support.along(v, next)],
+        inner: Vec::new(),
+        chords: vec![(Node::Cut(0), Node::Cut(1), Vec::new())],
+    }));
     let unchanged = EdgeBevelResult {
         mesh: mesh.clone(),
         strip_edges: selected.iter().copied().collect(),
@@ -405,13 +436,22 @@ impl Support<'_> {
     /// Adds the inset point of each of `corners`, in the run's order.
     fn inset(&self, line: &mut Line, run: &Run, corners: &[u32]) -> Option<()> {
         let n = run.points.len();
+        let normal = self.mesh.normal(line.face);
         for &corner in corners {
             self.outline.corners.get(&corner)?;
             let i = run.points.iter().position(|&p| p == corner)?;
             let to = |other: u32| (self.at(other) - self.at(corner)).normalize_or_zero();
             let (back, ahead) = (run.points[(i + n - 1) % n], run.points[(i + 1) % n]);
+            // Each border side's direction into the polygon; the point lies
+            // Mitering from both sides (ECO-03k).
+            let (a, b) = (to(back).cross(normal), normal.cross(to(ahead)));
+            let (a, b) = (a.normalize_or_zero(), b.normalize_or_zero());
+            let room = 1. + a.dot(b);
+            if room < FOLDED_BACK {
+                return None;
+            }
             line.inner
-                .push(self.at(corner) + (to(back) + to(ahead)) * self.mitering);
+                .push(self.at(corner) + (a + b) * (self.mitering / room));
         }
         Some(())
     }

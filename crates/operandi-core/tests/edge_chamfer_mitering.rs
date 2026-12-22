@@ -556,12 +556,15 @@ fn flat_grid_runs(segments: u32) {
     );
 }
 
-/// ECO-03g: a line that can't fit is ignored; lines that meet become one.
-/// Lines that would pass each other are left out (EBC-Q-MIT1; the reference
-/// overlaps the faces).
+/// ECO-03g, 03i: a line that reaches its side edge's far end is left out;
+/// lines that meet become one. Lines past the far end or past each other are
+/// left out too (EBC-Q-MIT1; the reference runs them off the mesh).
 #[test]
 fn lines_that_do_not_fit() {
-    assert_eq!(counts(&Case::new(0.9).run(&cube(), &[TOP_FRONT])), (12, 8));
+    for (mitering, size) in [(0.8999, (16, 10)), (0.9, (12, 8)), (1.5, (12, 8))] {
+        let m = Case::new(mitering).run(&cube(), &[TOP_FRONT]);
+        assert_eq!(counts(&m), size);
+    }
     let opposite = [TOP_FRONT, (4, 5)];
     let run = |mitering| Case::new(mitering).run(&cube(), &opposite);
     let plain = counts(&run(0.));
@@ -700,4 +703,145 @@ fn uvs_follow_the_lines() {
     assert_eq!(counts(&m), (16, 10));
     let map = &m.uv_maps["Texture"];
     assert!((0..m.faces.len()).all(|f| map[f].iter().all(Option::is_some)));
+}
+
+/// How many points and polygons Mitering 0.05 adds to the plain chamfer.
+fn growth(m: &Mesh, edges: &[(u32, u32)]) -> (usize, usize) {
+    let plain = counts(&Case::new(0.).run(m, edges));
+    let mitered = counts(&Case::new(0.05).run(m, edges));
+    (mitered.0 - plain.0, mitered.1 - plain.1)
+}
+
+/// ECO-03j: a T and a plus on a flat grid. One inset point between each two
+/// chamfered edges, no strip cut; straight through on the T's straight side.
+#[test]
+fn a_t_and_a_plus_on_a_flat_grid() {
+    let m = grid(|_| 0.);
+    let across = [(-2, 0), (-1, 0), (0, 0), (1, 0)].map(|(x, y)| (at(x, y), at(x + 1, y)));
+    let down = [(at(0, -2), at(0, -1)), (at(0, -1), at(0, 0))];
+    let up = [(at(0, 0), at(0, 1)), (at(0, 1), at(0, 2))];
+    let t = [&across[..], &down[..]].concat();
+    assert_eq!(growth(&m, &t), (15, 12));
+    let mitered = Case::new(0.05).run(&m, &t);
+    let o = 0.15;
+    for p in [[o, -o, 0.], [-o, -o, 0.], [0., o, 0.]] {
+        point(&mitered, p);
+    }
+    let plus = [&t[..], &up[..]].concat();
+    assert_eq!(growth(&m, &plus), (20, 16));
+    let mitered = Case::new(0.05).run(&m, &plus);
+    for p in [[o, o, 0.], [-o, o, 0.], [o, -o, 0.], [-o, -o, 0.]] {
+        point(&mitered, p);
+    }
+}
+
+/// ECO-03k: at a corner that isn't square the inset point lies Mitering from
+/// both of the chamfer's borders, square to them.
+#[test]
+fn a_slanted_corner() {
+    let mut slanted = cube();
+    slanted.vertices[6] = DVec3::new(0.8, H, 0.6);
+    let edges = [TOP_FRONT, (5, 6)];
+    let plain = Case::new(0.).run(&slanted, &edges);
+    let m = Case::new(0.05).run(&slanted, &edges);
+    // The top is flat: the corner point and the inset point in it.
+    let top = |m: &Mesh, near: f64| -> DVec3 {
+        let inside = |p: &&DVec3| (p.y - H).abs() < CLOSE && p.x > near && p.z > near;
+        let all: Vec<_> = m.vertices.iter().filter(inside).collect();
+        *all.iter()
+            .min_by(|a, b| (a.x + a.z).total_cmp(&(b.x + b.z)))
+            .unwrap()
+            .to_owned()
+    };
+    let (corner, inset) = (top(&plain, 0.3), top(&m, 0.3));
+    let square_gap = |to: usize| {
+        let along = (slanted.vertices[to] - slanted.vertices[6]).normalize();
+        (inset - corner).cross(along).length()
+    };
+    assert!((square_gap(7) - 0.05).abs() < CLOSE);
+    assert!((square_gap(5) - 0.05).abs() < CLOSE);
+    assert_eq!(growth(&slanted, &edges), (6, 4));
+    assert_eq!(growth(&slanted, &CORNER), (18, 15));
+}
+
+/// ECO-03l: Offset 0 at corners and turns.
+#[test]
+fn offset_zero_at_corners_and_turns() {
+    let run = |m: &Mesh, edges: &[(u32, u32)]| {
+        let mut case = Case::new(0.05);
+        case.offset = 0.;
+        case.run(m, edges)
+    };
+    assert_eq!(counts(&run(&cube(), &[TOP_FRONT, (5, 6)])), (14, 10));
+    assert_eq!(counts(&run(&cube(), &CORNER)), (17, 12));
+    let m = grid(|_| 0.);
+    let short = [(at(0, -1), at(0, 0)), (at(0, 0), at(1, 0))];
+    let long = [
+        (at(0, -2), at(0, -1)),
+        short[0],
+        short[1],
+        (at(1, 0), at(2, 0)),
+    ];
+    assert_eq!(counts(&run(&m, &long)), (36, 25));
+    let turned = run(&m, &short);
+    assert_eq!(counts(&turned), (34, 21));
+    let o = 0.05;
+    let triangle = [[0., 0., 0.], [-o, 0., 0.], [0., o, 0.]].map(|p| point(&turned, p));
+    let is_it = |f: &Face| f.vertices.len() == 3 && triangle.iter().all(|p| f.vertices.contains(p));
+    assert!(turned.faces.iter().any(is_it));
+}
+
+/// ECO-03m: Triangle Fan ends take the same five points; an end with two
+/// edges ahead takes points on its side edges only.
+#[test]
+fn other_ends() {
+    let m = cut_cube();
+    let edge = [(point(&m, [-H, H, H]), point(&m, [0., H, H]))];
+    let case = |mitering| {
+        let mut case = Case::new(mitering);
+        case.options.edge_end = operandi_core::edge_bevel::EdgeEnd::TriangleFan;
+        case.run(&m, &edge)
+    };
+    let (plain, mitered) = (case(0.), case(0.05));
+    let (q, o) = (0.35, 0.15);
+    assert_added(
+        &plain,
+        &mitered,
+        &[[-H, H, q], [-H, q, H], [0., H, q], [0., q, H], [o, H, H]],
+    );
+    // The reference's plain fan has one polygon more (EBC-Q-MIT3); Mitering
+    // adds the same two.
+    assert_eq!(mitered.faces.len(), plain.faces.len() + 2);
+
+    // A chamfer coming up from the border to a point with one edge to each
+    // side and two ahead (kept at Segments 1, EBC-Q-MIT3).
+    let fan = mesh(
+        &[
+            [0., 0., 0.],
+            [0., -1., 0.],
+            [1., -1., 0.],
+            [1., 0., 0.],
+            [1., 1., 0.],
+            [-1., 1., 0.],
+            [-1., 0., 0.],
+            [-1., -1., 0.],
+        ],
+        &[
+            &[1, 2, 3, 0],
+            &[0, 3, 4],
+            &[0, 4, 5],
+            &[0, 5, 6],
+            &[7, 1, 0, 6],
+        ],
+    );
+    let run = |mitering| {
+        let mut case = Case::new(mitering);
+        case.segments = 1;
+        case.run(&fan, &[(0, 1)])
+    };
+    assert_added(
+        &run(0.),
+        &run(0.05),
+        &[[o, 0., 0.], [-o, 0., 0.], [o, -1., 0.], [-o, -1., 0.]],
+    );
 }
