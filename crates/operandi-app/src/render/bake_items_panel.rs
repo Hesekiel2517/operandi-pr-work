@@ -257,11 +257,9 @@ impl Operandi {
         let (mut can_bake, mut folders) = (false, false);
         for item in items.iter().filter_map(|&id| scene.bake_item(id)) {
             let problems = bake_problems(&scene, item);
-            // Its own missing folder is no obstacle: OK makes it.
-            let folder = usize::from(item.missing_folder().is_some());
-            let stops = problems.iter().filter(|p| p.stops).count();
-            let bakes = stops <= folder;
-            folders |= bakes && stops > 0;
+            // A missing folder is no obstacle: OK makes it.
+            let bakes = !problems.iter().any(|p| p.stops && !p.needs_folder);
+            folders |= bakes && problems.iter().any(|p| p.needs_folder);
             can_bake |= bakes;
             for problem in &problems {
                 lines.push(format!("{}: {}.", item.name, problem.text));

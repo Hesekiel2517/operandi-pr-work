@@ -2785,6 +2785,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.bake.item.bake`** — Bake with Cycles, one bake item after another. The app runs it; an item with a problem that stops it is skipped and reported. cancel:true stops.
   - `items` (string): Bake item ids or names, comma separated, baked in this order (default all).
   - `index` (integer): The bake item at this place instead, counted from 0.
+  - `createFolder` (boolean): Make the folders the items save in when they aren't there (default false: such an item is skipped).
   - `cancel` (boolean): Stop the running bake.
 <!-- /command-args -->
 

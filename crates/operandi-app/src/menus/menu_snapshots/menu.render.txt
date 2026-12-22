@@ -5,6 +5,7 @@ Open Render Window	Alt+Shift+F9
 ---
 Render Passes
 Render Passes of Current Group
+Bake Items
 ---
 Add Per-Light Render Outputs
 ## mesh: Render
@@ -14,6 +15,7 @@ Open Render Window	Alt+Shift+F9
 ---
 Render Passes
 Render Passes of Current Group
+Bake Items
 ---
 Add Per-Light Render Outputs
 ## scenes: Render
@@ -23,6 +25,7 @@ Open Render Window	Alt+Shift+F9
 ---
 Render Passes
 Render Passes of Current Group
+Bake Items
 ---
 Add Per-Light Render Outputs
 ## tool: Render
@@ -32,6 +35,7 @@ Open Render Window	Alt+Shift+F9
 ---
 Render Passes
 Render Passes of Current Group
+Bake Items
 ---
 Add Per-Light Render Outputs
 ## item: Render
@@ -41,6 +45,7 @@ Open Render Window	Alt+Shift+F9
 ---
 Render Passes
 Render Passes of Current Group
+Bake Items
 ---
 Add Per-Light Render Outputs
 ## session: Render
@@ -50,6 +55,7 @@ Open Render Window	Alt+Shift+F9
 ---
 Render Passes
 Render Passes of Current Group
+Bake Items
 ---
 Add Per-Light Render Outputs
 ## modal: Render
@@ -59,6 +65,7 @@ Open Render Window	Alt+Shift+F9 (greyed: Finish the open dialog, menu or drag fi
 ---
 Render Passes (greyed: Finish the open dialog, menu or drag first)
 Render Passes of Current Group (greyed: Finish the open dialog, menu or drag first)
+Bake Items (greyed: Finish the open dialog, menu or drag first)
 ---
 Add Per-Light Render Outputs (greyed: Finish the open dialog, menu or drag first)
 ## bound: Render
@@ -68,5 +75,6 @@ Open Render Window	Alt+Shift+F9
 ---
 Render Passes
 Render Passes of Current Group
+Bake Items
 ---
 Add Per-Light Render Outputs

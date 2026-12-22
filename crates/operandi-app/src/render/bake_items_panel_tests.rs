@@ -220,6 +220,12 @@ fn a_missing_folder_is_made_when_the_answer_is_ok() {
     let question = a.bake_items.question.clone().unwrap();
     assert!(question.can_bake);
     assert!(question.text.ends_with("Create the folder and bake?"));
+    // A folder doesn't help an item that can't bake for another reason.
+    run(&mut a, "operandi.bake.item.set uvMap:Gone");
+    ask(&mut a, vec![id]);
+    assert!(!a.bake_items.question.as_ref().unwrap().can_bake);
+    run(&mut a, "operandi.bake.item.set uvMap:Bake");
+    ask(&mut a, vec![id]);
     draw(&mut a, &ctx, vec![]);
     press(&mut a, &ctx, Key::Enter);
     let asked = BakeRequest::Bake {

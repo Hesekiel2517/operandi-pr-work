@@ -11,12 +11,15 @@ pub struct BakeProblem {
     /// The bake would come out empty or lose a picture, so it doesn't
     /// start. Otherwise it bakes, without the part named here.
     pub stops: bool,
+    /// It is only that the item's folder isn't there; making it is enough.
+    pub needs_folder: bool,
     pub text: String,
 }
 
 fn stop(text: impl Into<String>) -> BakeProblem {
     BakeProblem {
         stops: true,
+        needs_folder: false,
         text: text.into(),
     }
 }
@@ -24,6 +27,7 @@ fn stop(text: impl Into<String>) -> BakeProblem {
 fn warn(text: impl Into<String>) -> BakeProblem {
     BakeProblem {
         stops: false,
+        needs_folder: false,
         text: text.into(),
     }
 }
@@ -209,7 +213,10 @@ fn file_problems(scene: &Scene, item: &BakeItem) -> Vec<BakeProblem> {
     if item.folder.is_empty() {
         found.push(stop("Pick the folder to save in"));
     } else if item.missing_folder().is_some() {
-        found.push(stop(format!("There is no folder {}", item.folder)));
+        found.push(BakeProblem {
+            needs_folder: true,
+            ..stop(format!("There is no folder {}", item.folder))
+        });
     }
     let outputs = BakePlan::new(scene, item).outputs;
     let names: Vec<&str> = outputs.iter().map(|o| o.name.as_str()).collect();

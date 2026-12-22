@@ -20,6 +20,7 @@
   Tool Presets
   Import Structure
   Render Passes
+  Bake Items
   Tool Properties
   Node View	Ctrl+Shift+N
   Schematic
@@ -55,6 +56,7 @@ Standard
   Tool Presets
   Import Structure
   Render Passes
+  Bake Items
   Tool Properties
   Node View	Ctrl+Shift+N
   Schematic
@@ -90,6 +92,7 @@ Standard
   Tool Presets
   Import Structure
   Render Passes
+  Bake Items
   Tool Properties
   Node View	Ctrl+Shift+N
   Schematic
@@ -125,6 +128,7 @@ Standard
   Tool Presets
   Import Structure
   Render Passes
+  Bake Items
   Tool Properties
   Node View	Ctrl+Shift+N
   Schematic
@@ -160,6 +164,7 @@ Standard
   Tool Presets
   Import Structure
   Render Passes
+  Bake Items
   Tool Properties
   Node View	Ctrl+Shift+N
   Schematic
@@ -195,6 +200,7 @@ Standard
   Tool Presets
   Import Structure
   Render Passes
+  Bake Items
   Tool Properties
   Node View	Ctrl+Shift+N
   Schematic
@@ -230,6 +236,7 @@ Standard
   Tool Presets (greyed: Finish the open dialog, menu or drag first)
   Import Structure (greyed: Finish the open dialog, menu or drag first)
   Render Passes (greyed: Finish the open dialog, menu or drag first)
+  Bake Items (greyed: Finish the open dialog, menu or drag first)
   Tool Properties (greyed: Finish the open dialog, menu or drag first)
   Node View	Ctrl+Shift+N (greyed: Finish the open dialog, menu or drag first)
   Schematic (greyed: Finish the open dialog, menu or drag first)
@@ -265,6 +272,7 @@ Standard (greyed: Finish the open dialog, menu or drag first)
   Tool Presets
   Import Structure
   Render Passes
+  Bake Items
   Tool Properties
   Node View	Ctrl+Shift+N
   Schematic
