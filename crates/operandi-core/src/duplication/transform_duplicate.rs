@@ -87,7 +87,6 @@ pub fn duplicate_for_drag(
         }
         // Added one by one, so the next copy's environment ids see it.
         scene.items.push(copy);
-        scene.copy_item_pivot(id, next);
         made.push(next);
         next += 1;
     }

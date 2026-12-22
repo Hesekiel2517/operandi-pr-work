@@ -20,7 +20,7 @@
 //! every command here and after every frame in the app. Code that runs
 //! every frame should look at a static mesh with `item.mesh.read()`,
 //! which opens nothing.
-use crate::polygons::polygon_triple::triple_faces_with_refusals;
+use crate::polygons::polygon_triple::{QuadCut, triple_faces_with_refusals};
 use crate::{Editor, Item, Mesh, PolygonRepresentation, Result, Scene};
 
 /// What the user is told when a command would change a static mesh.
@@ -69,7 +69,7 @@ pub(crate) fn triangulated_with_refusals(mesh: &Mesh) -> Result<(Mesh, usize)> {
     let mut out = if split.is_empty() {
         mesh.clone()
     } else {
-        match triple_faces_with_refusals(mesh, &split, |_, _| {
+        match triple_faces_with_refusals(mesh, &split, QuadCut::CornerOrder, |_, _| {
             refused += 1;
             Ok(())
         })? {
