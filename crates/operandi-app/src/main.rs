@@ -658,6 +658,9 @@ operandi_state! {
     saved: Scene,
     path: Option<PathBuf>,
     status: String = "Ready · New Mesh to begin".into(),
+    /// Undo steps the memory budget had dropped at the last frame
+    /// (undo_dropped_notice.rs).
+    undo_dropped_seen: usize,
     /// "Operandi crashed last time. Report it?" (bug_report.rs).
     crash_prompt: bug_report::CrashPrompt,
     /// Help > Check for Updates and the launch check (update_check.rs).
@@ -4019,6 +4022,7 @@ impl eframe::App for Operandi {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         // A graphics driver reset: keep the work and restart (gpu_reset.rs).
         self.restart_after_gpu_reset();
+        self.note_dropped_undo_steps();
         self.frame_stats.begin();
         self.frame_ctx = Some(ctx.clone());
         self.update_floating_level(ctx);

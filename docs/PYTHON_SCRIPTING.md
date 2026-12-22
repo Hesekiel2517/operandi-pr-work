@@ -92,7 +92,23 @@ operandi.item_get(item)                    # name, kind, parent, local transform
 operandi.select("edge", item=cube, edges=[[4, 5], [5, 6]])
 operandi.tool_run("edge.chamfer", {"chamfer": {"offset": 0.01}})
 operandi.selection_op("loop"); operandi.meshop_set("op:2:1", {"inset": 0.02})
+operandi.material_set("Concrete", roughness=0.8)   # makes the Material when the tag has none
+operandi.material_get("Concrete"); operandi.shader_tree_get()
+operandi.light_set(key, intensity=4); operandi.camera_set(cam, angle_of_view=1.0)
+operandi.environment_set(intensity=0.5); operandi.subdivision_set(cube, toggle="subdivision")
 ```
+
+Keys in bulk and Instancer settings in part:
+
+```python
+operandi.keys_set(chair, {"pos.Y": [(0, 0), (12, 0.4), (18, 0.32)]}, slope="auto")  # one undo step
+operandi.item_get(instancer)["replicator"]          # point_source, prototype, seed, time ...
+operandi.run("operandi.replicator.set", item=instancer, merge=True,
+             settings={"time": {"offset": 2.0}})   # only the fields given change
+```
+
+A dict or a list holding one as a `run()` argument is passed whole (it
+gets the extra pair of braces a typed line needs).
 
 They run the same functions as the MCP tools of the same names, so a
 script reaches transforms, component selection and interactive tools

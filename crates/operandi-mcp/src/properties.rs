@@ -193,6 +193,17 @@ pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
         },
         "transform_units": {"translation": "m", "rotation": "rad, Euler XYZ", "scale": "factor", "shear": "lean per unit: XY, XZ, YZ"},
     });
+    // An Instancer's, generator's or Push Apart's settings, in the
+    // scene-file JSON its `*.set` command takes (merge:true changes some).
+    if let Some(r) = &i.replicator {
+        out["replicator"] = serde_json::to_value(r.as_ref()).map_err(|err| err.to_string())?;
+    }
+    if let Some(g) = &i.generator {
+        out["generator"] = serde_json::to_value(g.as_ref()).map_err(|err| err.to_string())?;
+    }
+    if let Some(p) = &i.push_apart {
+        out["push_apart"] = serde_json::to_value(p.as_ref()).map_err(|err| err.to_string())?;
+    }
     if let Some(c) = &i.camera {
         out["camera"] = camera_json(scene, i.id, c);
         out["camera_units"] = units(CAMERA_FIELDS);
@@ -284,7 +295,7 @@ fn pick<T: Copy>(all: &[T], label: fn(T) -> &'static str, key: &str, given: &Val
 }
 
 fn number(key: &str, v: &Value) -> Result<f64> {
-    v.as_f64().ok_or_else(|| format!("{key} must be a number"))
+    crate::commands::number_value(v).ok_or_else(|| format!("{key} must be a number"))
 }
 fn flag(key: &str, v: &Value) -> Result<bool> {
     v.as_bool()
