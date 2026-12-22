@@ -730,8 +730,11 @@ impl Default for EdgeChamferOp {
 }
 impl TypedOp for EdgeChamferOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        finite(&[self.offset, self.depth], "Offset and Depth")?;
-        if self.offset == 0. {
+        finite(
+            &[self.offset, self.depth, self.mitering],
+            "Offset, Depth and Mitering",
+        )?;
+        if self.offset == 0. && self.mitering == 0. {
             return Ok(ctx.input.clone());
         }
         let settings = crate::EdgeBevelSettings {
@@ -752,8 +755,7 @@ impl TypedOp for EdgeChamferOp {
                 },
                 use_material: self.use_mat,
                 material: self.mat_name.clone(),
-                // Edge Chamfer has no Mitering (support edges).
-                support: 0.,
+                support: self.mitering,
                 corner: crate::edge_bevel::CornerPattern::Patch,
                 profile: Default::default(),
             },
@@ -934,6 +936,7 @@ pub(crate) fn edge_entries() -> Vec<Arc<dyn OpDef>> {
     bevel.extend(["sharp", "mitering", "coplanar", "boundExtend"].map(hidden));
     let mut chamfer = vec![
         distance("offset", "Offset"),
+        distance("mitering", "Mitering"),
         choice("mode", "Mode", &["Inset", "Width"]),
         Field::new(
             "segments",
@@ -955,7 +958,6 @@ pub(crate) fn edge_entries() -> Vec<Arc<dyn OpDef>> {
             "reversex",
             "reversey",
             "boundExtend",
-            "mitering",
             "sharpCorner",
             "bCoplanar",
         ]
