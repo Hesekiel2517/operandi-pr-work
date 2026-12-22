@@ -496,13 +496,25 @@ impl Operandi {
         if let Some(words) = picked {
             self.form_set(form, index, "showWhen", &mode_line(&words));
         }
+        // The raw condition only when the buttons can't say it (Jason,
+        // 2026-12-22: the same setting twice read like code); otherwise
+        // it waits under Advanced Condition.
         if modes.is_none() {
             ui.horizontal(|ui| {
                 ui.add_space(100.);
                 ui.weak("Shows by the condition below; a mode button replaces it.");
             });
+            self.form_text_field(ui, "Condition", form, index, "showWhen", current);
+        } else {
+            let salt = ("form-when-advanced", form.to_owned(), index);
+            egui::CollapsingHeader::new(RichText::new("Advanced Condition").weak())
+                .id_salt(salt)
+                .default_open(false)
+                .show(ui, |ui| {
+                    ui.weak("Any command line: it shows while that command can run.");
+                    self.form_text_field(ui, "Condition", form, index, "showWhen", current);
+                });
         }
-        self.form_text_field(ui, "Or When", form, index, "showWhen", current);
     }
 
     /// A form's Look: icons, icon size, columns, workbench and keys.

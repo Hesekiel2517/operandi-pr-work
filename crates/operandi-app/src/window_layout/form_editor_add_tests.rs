@@ -1,0 +1,214 @@
+//! Where the Form Editor's Add buttons put things (Jason, 2026-12-22: "I
+//! hit + button and it adds the button below the row"): into a selected
+//! row, at the end of a selected section, beside a selected button.
+use crate::form::command_form::Form;
+use crate::layouts_tests::{data_root, frames, launch};
+use crate::*;
+use std::path::Path;
+
+fn app(root: &Path) -> (Operandi, Context) {
+    let ctx = Context::default();
+    let mut a = launch(root, &ctx);
+    a.load_palettes();
+    a.load_form_groups();
+    frames(&mut a, &ctx, 2);
+    (a, ctx)
+}
+
+fn form(a: &Operandi, id: &str) -> Form {
+    a.forms.get(id).cloned().unwrap()
+}
+
+fn lines(f: &Form) -> Vec<String> {
+    f.controls
+        .iter()
+        .filter_map(|c| c.command.clone())
+        .collect()
+}
+
+/// Add with what the Add row would use now.
+fn add(a: &mut Operandi, line: &str) {
+    let shown = form(a, "toolbox.mine");
+    let (target, at) = a.form_add_target(&shown);
+    a.execute(&format!(
+        "operandi.form.add line:{line} index:{at} form:{}",
+        target.id
+    ));
+}
+
+/// A new row is selected, and the Add buttons fill it; each new button
+/// is selected so the next one goes beside it.
+#[test]
+fn plus_button_fills_the_selected_row() {
+    let root = data_root();
+    let (mut a, _ctx) = app(&root);
+    a.execute("operandi.form.new id:toolbox.mine label:Mine");
+    a.execute("operandi.form.addRow form:toolbox.mine");
+    assert_eq!(
+        a.form_editor.selected,
+        Some(("toolbox.mine".to_owned(), Some(0))),
+        "the row is selected"
+    );
+    add(&mut a, "Cube");
+    add(&mut a, "Sphere");
+    assert_eq!(lines(&form(&a, "toolbox.mine#0")), ["Cube", "Sphere"]);
+    assert_eq!(
+        form(&a, "toolbox.mine").controls.len(),
+        1,
+        "nothing below the row"
+    );
+    // Select the whole row again: + Button adds at its end.
+    a.form_editor.selected = Some(("toolbox.mine".to_owned(), Some(0)));
+    add(&mut a, "Cylinder");
+    assert_eq!(
+        lines(&form(&a, "toolbox.mine#0")),
+        ["Cube", "Sphere", "Cylinder"]
+    );
+}
+
+/// A section title selected: the button goes at the end of that section,
+/// not straight under the title; a button selected: right after it.
+#[test]
+fn plus_button_goes_to_the_end_of_a_section_or_beside_a_button() {
+    let root = data_root();
+    let (mut a, _ctx) = app(&root);
+    a.execute("operandi.form.new id:toolbox.mine label:Mine");
+    a.execute("operandi.form.addDivider label:One form:toolbox.mine");
+    a.execute("operandi.form.add line:Cube form:toolbox.mine");
+    a.execute("operandi.form.addDivider label:Two form:toolbox.mine");
+    a.execute("operandi.form.add line:Sphere form:toolbox.mine");
+    a.form_editor.selected = Some(("toolbox.mine".to_owned(), Some(0)));
+    add(&mut a, "Cone");
+    assert_eq!(lines(&form(&a, "toolbox.mine")), ["Cube", "Cone", "Sphere"]);
+    // Cone is selected now: the next goes right after it.
+    add(&mut a, "Torus");
+    assert_eq!(
+        lines(&form(&a, "toolbox.mine")),
+        ["Cube", "Cone", "Torus", "Sphere"]
+    );
+    // Nothing selected in it: the end of the form.
+    a.form_editor.selected = Some(("toolbox.mine".to_owned(), None));
+    add(&mut a, "Tube");
+    assert_eq!(lines(&form(&a, "toolbox.mine")).last().unwrap(), "Tube");
+}
+
+/// A button dragged onto an empty row lands in it.
+#[test]
+fn a_button_dropped_on_an_empty_row_lands_in_it() {
+    use crate::tests::{draw, pointer};
+    let root = data_root();
+    let (mut a, ctx) = app(&root);
+    a.execute("operandi.form.new id:toolbox.mine label:Mine");
+    a.execute("operandi.form.add line:Cube form:toolbox.mine");
+    a.execute("operandi.form.addRow form:toolbox.mine");
+    a.execute("layout.window hash:formEditor open:true");
+    a.form_editor.selected = Some(("toolbox.mine".to_owned(), None));
+    frames(&mut a, &ctx, 3);
+    let cube = a.form_editor.rects["toolbox.mine#0"].center();
+    let grip = a.form_editor.rects["toolbox.mine#1"];
+    // Into the row's empty space, right of its + button.
+    let into = grip.right_center() + vec2(120., 0.);
+    let size = crate::layouts_tests::SIZE;
+    draw(&mut a, &ctx, size, vec![Event::PointerMoved(cube)]);
+    draw(
+        &mut a,
+        &ctx,
+        size,
+        vec![pointer(cube, true, Modifiers::NONE)],
+    );
+    for t in 1..=6 {
+        let p = cube + (into - cube) * (t as f32 / 6.);
+        draw(&mut a, &ctx, size, vec![Event::PointerMoved(p)]);
+    }
+    draw(
+        &mut a,
+        &ctx,
+        size,
+        vec![pointer(into, false, Modifiers::NONE)],
+    );
+    frames(&mut a, &ctx, 1);
+    let mine = form(&a, "toolbox.mine");
+    assert_eq!(mine.controls.len(), 1, "{}", a.status);
+    assert_eq!(lines(&form(&a, "toolbox.mine#0")), ["Cube"]);
+}
+
+/// One real click at `p`.
+fn click(a: &mut Operandi, ctx: &Context, p: Pos2) {
+    use crate::tests::{draw, pointer};
+    let size = crate::layouts_tests::SIZE;
+    draw(a, ctx, size, vec![Event::PointerMoved(p)]);
+    draw(a, ctx, size, vec![pointer(p, true, Modifiers::NONE)]);
+    draw(a, ctx, size, vec![pointer(p, false, Modifiers::NONE)]);
+    frames(a, ctx, 1);
+}
+
+/// Browse Icons stays open when its search field is clicked and typed
+/// in (Jason, 2026-12-22: "when you click in the search field the window
+/// disappears"), is roomy, and a pick sets the icon and closes it.
+#[test]
+fn browse_icons_stays_open_while_searching() {
+    use crate::tests::draw;
+    let root = data_root();
+    let (mut a, ctx) = app(&root);
+    a.execute("operandi.form.new id:toolbox.mine label:Mine");
+    a.execute("operandi.form.add line:Cube form:toolbox.mine");
+    a.execute("layout.window hash:formEditor open:true");
+    a.form_editor.selected = Some(("toolbox.mine".to_owned(), Some(0)));
+    frames(&mut a, &ctx, 3);
+    let swatch = a.form_editor.rects["Browse Icons"].center();
+    click(&mut a, &ctx, swatch);
+    assert!(egui::Popup::is_any_open(&ctx), "opened");
+    let search = a.form_editor.rects["Browse Icons search"];
+    assert!(search.width() >= 400., "roomy: {search:?}");
+    click(&mut a, &ctx, search.center());
+    assert!(
+        egui::Popup::is_any_open(&ctx),
+        "a click in the search keeps it"
+    );
+    let size = crate::layouts_tests::SIZE;
+    draw(&mut a, &ctx, size, vec![Event::Text("cube".into())]);
+    frames(&mut a, &ctx, 1);
+    assert_eq!(a.form_editor.icon_search, "cube");
+    assert!(egui::Popup::is_any_open(&ctx), "typing keeps it");
+    // A click outside it (on the canvas) closes it.
+    let cell = a.form_editor.rects["toolbox.mine#0"].center();
+    click(&mut a, &ctx, cell);
+    assert!(!egui::Popup::is_any_open(&ctx));
+}
+
+/// Building a small toolbox from nothing, the way the Add row does it:
+/// a row filled with + Button, a section after it (not inside the row),
+/// a second row, an icon, then a tab of the Model set that draws.
+#[test]
+fn a_small_toolbox_from_scratch() {
+    use crate::form::command_form::{self as cf, Item};
+    let root = data_root();
+    let (mut a, _ctx) = app(&root);
+    a.form_editor_make(crate::form_editor::NewKind::Toolbox, "Mine");
+    a.execute("operandi.form.addRow form:toolbox.mine");
+    add(&mut a, "Cube");
+    add(&mut a, "Sphere");
+    // + Section while a row's button is selected goes after the row.
+    let (target, at) = a.form_add_target(&form(&a, "toolbox.mine"));
+    assert_eq!(target.id, "toolbox.mine#0");
+    let (outer, i) = crate::form::inline_path::parent(&target.id).unwrap();
+    a.execute(&format!(
+        "operandi.form.addDivider label:Edit index:{} form:{outer}",
+        i + 1
+    ));
+    let _ = at;
+    a.execute("operandi.form.addRow index:2 form:toolbox.mine");
+    add(&mut a, "Bevel");
+    a.execute("operandi.form.setIcon index:0 name:cube form:toolbox.mine#0");
+    let mine = form(&a, "toolbox.mine");
+    assert_eq!(mine.controls.len(), 3, "row, section, row");
+    assert_eq!(mine.controls[1].divider.as_deref(), Some("Edit"));
+    assert_eq!(lines(&form(&a, "toolbox.mine#2")), ["Bevel"]);
+    a.execute("operandi.toolbox.addTab form:toolbox.mine set:Model");
+    let plan = cf::plan(&a.forms, "toolbox.mine", a.form_level(), &|l| {
+        a.line_enabled(l)
+    });
+    let rows = plan.iter().filter(|i| matches!(i, Item::Row(..))).count();
+    assert_eq!(rows, 2, "{plan:?}");
+    assert_eq!(a.shown_category(), Some(crate::toolbox::Category::User(0)));
+}

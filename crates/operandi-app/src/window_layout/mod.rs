@@ -14,6 +14,8 @@ pub(crate) mod form;
 pub(crate) mod form_app;
 pub(crate) mod form_editor;
 #[cfg(test)]
+pub(crate) mod form_editor_add_tests;
+#[cfg(test)]
 pub(crate) mod form_editor_backup_tests;
 #[cfg(test)]
 pub(crate) mod form_editor_dynamic_tests;

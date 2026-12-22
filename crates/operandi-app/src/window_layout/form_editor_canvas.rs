@@ -185,14 +185,9 @@ impl Operandi {
         if form.style == Style::Pie {
             ui.weak("Click a slot to edit it; drag one onto another to swap them.");
         } else {
-            // Adding goes into the selected row when a row (or a button in
-            // one) is selected, else into the drawn form.
-            let target = if selected != shown {
-                self.form_at(&selected).unwrap_or(form)
-            } else {
-                form
-            };
-            self.form_add_row(ui, &target);
+            // Adding goes where the selection is (form_add_target).
+            let (target, at) = self.form_add_target(&form);
+            self.form_add_row(ui, &target, at);
         }
     }
 
@@ -432,13 +427,7 @@ impl Operandi {
             );
         }
         if row.controls.is_empty() {
-            ui.painter().text(
-                cells.left_center() + vec2(6., 0.),
-                Align2::LEFT_CENTER,
-                "Empty row: select it, then + Button",
-                TextStyle::Small.resolve(ui.style()),
-                theme::weak_text(),
-            );
+            self.form_canvas_empty_row(ui, row, cells, drop);
             return;
         }
         // The toolbox shares a row's width as if it had at least `columns`
@@ -771,26 +760,55 @@ impl Operandi {
         }
     }
 
-    /// Where an added control goes: after the selected one, else at the end.
-    fn form_add_index(&self, form: &Form) -> usize {
-        match &self.form_editor.selected {
-            Some((f, Some(i))) if *f == form.id => (*i + 1).min(form.controls.len()),
-            _ => form.controls.len(),
+    /// Where + Button and the other Add buttons put things (Jason,
+    /// 2026-12-22: "I hit + button and it adds the button below the
+    /// row"): into a selected row or group, at its end; at the end of a
+    /// selected section; next to a selected button; else at the end of
+    /// the drawn form (`shown`).
+    pub(crate) fn form_add_target(&self, shown: &Form) -> (Form, usize) {
+        let Some((f, index)) = self.form_editor.selected.clone() else {
+            return (shown.clone(), shown.controls.len());
+        };
+        let Some(owner) = self.form_at(&f) else {
+            return (shown.clone(), shown.controls.len());
+        };
+        let Some(i) = index.filter(|i| *i < owner.controls.len()) else {
+            let end = owner.controls.len();
+            return (owner, end);
+        };
+        let c = &owner.controls[i];
+        if let Some(FormRef::Inline(inner)) = &c.form
+            && matches!(
+                inner.style,
+                Style::Horizontal | Style::Vertical | Style::Sheet
+            )
+            && let Some(inside) = self.form_at(&ip::child(&owner.id, i))
+        {
+            let end = inside.controls.len();
+            return (inside, end);
         }
+        if c.divider.as_deref().is_some_and(|d| !d.trim().is_empty()) {
+            // The section runs to the next titled divider.
+            let end = owner.controls[i + 1..]
+                .iter()
+                .position(|n| n.divider.as_deref().is_some_and(|d| !d.trim().is_empty()))
+                .map_or(owner.controls.len(), |n| i + 1 + n);
+            return (owner, end);
+        }
+        (owner, i + 1)
     }
 
     /// The Add buttons under the drawing: a button (a typed command or
     /// one from the Command History, UIC-160), a row (in a toolbox
     /// column), a section title, and another form placed here; each goes
     /// after the selected control. A row selected takes the buttons.
-    fn form_add_row(&mut self, ui: &mut Ui, form: &Form) {
+    fn form_add_row(&mut self, ui: &mut Ui, form: &Form, at: usize) {
         let id = form.id.clone();
-        let at = self.form_add_index(form);
         let menu = form.style == Style::Menu;
         let column = shape_of(form) == Shape::Column;
         ui.horizontal_wrapped(|ui| {
-            ui.label("Add:")
-                .on_hover_text(format!("Adds to this {}", kind_word(form)));
+            ui.label(format!("Add to {}:", self.add_place_name(form)))
+                .on_hover_text("Where the Add buttons put things: select a row, section or button to change it");
             let button_word = if menu {
                 "+ Menu Item…"
             } else {
@@ -801,27 +819,41 @@ impl Operandi {
                 .ui(ui, |ui| self.form_add_command_menu(ui, &id, at))
                 .0
                 .on_hover_text("A button that runs a command: type it, or pick one you ran lately");
-            if column
-                && !ip::is_inline(&id)
+            // A row goes into the column: after the row being filled.
+            let row_place = if column && matches!(form.style, Style::Vertical | Style::Sheet) {
+                Some((id.clone(), at))
+            } else if form.style == Style::Horizontal {
+                ip::parent(&id).map(|(outer, i)| (outer.to_owned(), i + 1))
+            } else {
+                None
+            };
+            if let Some((col, place)) = &row_place
                 && ui
                     .button("+ Row")
-                    .on_hover_text("An empty row of buttons side by side; select it, then + Button")
+                    .on_hover_text("An empty row of buttons side by side, selected so + Button fills it")
                     .clicked()
             {
-                self.execute(&format!("operandi.form.addRow index:{at} form:{id}"));
+                self.execute(&format!("operandi.form.addRow index:{place} form:{col}"));
             }
-            let (divider, tip) = if column {
-                (
+            // A section title belongs to the column too: while a row is
+            // being filled it goes after that row, not into it.
+            let (divider, tip, place) = match &row_place {
+                Some(place) => (
                     "+ Section",
                     "A section title: the buttons under it fold away under the title",
-                )
-            } else {
-                ("+ Divider", "A line between controls")
+                    place.clone(),
+                ),
+                None => ("+ Divider", "A line between controls", (id.clone(), at)),
             };
             if ui.button(divider).on_hover_text(tip).clicked() {
-                let label = if column { " label:{New Section}" } else { "" };
+                let label = if row_place.is_some() {
+                    " label:{New Section}"
+                } else {
+                    ""
+                };
+                let (owner, index) = place;
                 self.execute(&format!(
-                    "operandi.form.addDivider{label} index:{at} form:{id}"
+                    "operandi.form.addDivider{label} index:{index} form:{owner}"
                 ));
             }
             let sub_word = if menu {
@@ -840,6 +872,42 @@ impl Operandi {
                 });
         });
         ui.weak("Click to select · drag to move · double-click to open what's inside");
+    }
+
+    /// An empty row: a + that adds a button into it, and a drop place for
+    /// a button dragged onto it.
+    fn form_canvas_empty_row(
+        &mut self,
+        ui: &mut Ui,
+        row: &Form,
+        cells: Rect,
+        drop: &mut Option<Drop>,
+    ) {
+        self.form_canvas_drop_at(ui, &row.id, 0, Shape::Row, cells, drop);
+        let plus = Rect::from_min_size(cells.min, vec2(CELL_HEIGHT, cells.height()));
+        let id = row.id.clone();
+        ui.scope_builder(UiBuilder::new().max_rect(plus), |ui| {
+            egui::containers::menu::MenuButton::new("+")
+                .config(popover())
+                .ui(ui, |ui| self.form_add_command_menu(ui, &id, 0))
+                .0
+                .on_hover_text("Add a button to this row");
+        });
+        ui.painter().text(
+            pos2(plus.right() + 6., cells.center().y),
+            Align2::LEFT_CENTER,
+            "Empty row: click + or drop a button here",
+            TextStyle::Small.resolve(ui.style()),
+            theme::weak_text(),
+        );
+    }
+
+    /// The Add row's name for where things go: "Create", "the row".
+    fn add_place_name(&self, form: &Form) -> String {
+        if ip::is_inline(&form.id) {
+            return format!("this {}", kind_word(form));
+        }
+        form_title(form)
     }
 
     /// Add Button's pop-up: a command line, typed or picked from the

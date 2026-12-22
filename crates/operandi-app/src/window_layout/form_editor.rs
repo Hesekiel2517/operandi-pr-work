@@ -103,7 +103,7 @@ pub(crate) struct State {
     /// A pie slot being dragged onto another (its pie and slot).
     pie_drag: Option<(String, usize)>,
     /// Browse Icons' search text (UIC-314).
-    icon_search: String,
+    pub(crate) icon_search: String,
     /// A pie slot whose editor shows a command field, the sub-pie pick or
     /// the window pick before it holds one.
     pie_kind: Option<(String, usize, pie_editor::Kind)>,

@@ -28,13 +28,17 @@ The window has a bar along the top and three columns under it.
 - **Open** a sub-menu, or a button stack (a button with a small corner
   mark, which holds more buttons): double-click it. The path above the
   drawing shows where it sits; click a name in the path to go back up.
-- **Add** with the buttons under the drawing. Each goes after the selected
-  button, or at the end when none is selected. When a row, or a button in
-  a row, is selected, they add to that row.
+- **Add** with the buttons under the drawing. The label in front says
+  where things go ("Add to this row:"). With a row or group selected they
+  go inside it, at its end; with a section title selected, at the end of
+  that section; with a button selected, right after it; with nothing
+  selected, at the end of the form.
   - **+ Button…** (**+ Menu Item…** in a menu): type a command line and
-    press **Enter**, or pick one you ran recently.
-  - **+ Row** (toolbox tabs): an empty row of buttons side by side. Select
-    it, then use **+ Button…** to fill it.
+    press **Enter**, or pick one you ran recently. The new button is
+    selected, so the next one goes beside it.
+  - **+ Row** (toolbox tabs): an empty row of buttons side by side. It is
+    selected, so **+ Button…** fills it. An empty row also has its own
+    **+**, and you can drop a button onto it.
   - **+ Section** (toolbox tabs): a section title. The buttons under it
     fold away under the title. Elsewhere it is **+ Divider**, a line
     between buttons.
@@ -56,7 +60,8 @@ For a button:
   in some selection modes: light **Vertices**, **Edges**, **Polygons** or
   **Items** under **In Mode** (several at once is fine; **Any** shows it
   in every mode). The canvas marks such a section, for example "Edges
-  only". **Or When** takes any other condition as a command line.
+  only". Any other condition goes under **Advanced Condition** as a
+  command line; the section shows while that command can run.
 - **Advanced** (folded at first): in menus, the **Key Equivalent** the
   macOS menu bar shows.
 
@@ -67,7 +72,7 @@ For the form itself:
   Workbench** and **Keys in Compact**. A toolbox tab also has the tool
   bar's **Tool Bar Buttons** (see [The tool bar](tool-bar.md)).
 - **When It Shows**: the selection modes the form shows in (**In
-  Mode**), or another condition (**Or When**).
+  Mode**), or another condition (**Advanced Condition**).
 - **Advanced** (folded at first): **Slot In Form** puts this form at the
   head or tail of another form.
 - **Save Form to File…** saves the form to its own file to share.
