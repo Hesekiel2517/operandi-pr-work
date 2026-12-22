@@ -3220,18 +3220,24 @@ fn close_openings(facts: &Strips, build: &mut Build) -> Result<()> {
     let on_border = |v: u32| facts.on_border(v);
     let local = new_point_owners(build);
     let used = half_edge_uses(&build.out, &build.new_faces, &local);
+    // Sorted by source point once: looking through every half-edge again at
+    // each point took minutes with every edge of a dense mesh selected.
+    let mut open_at: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
+    for (&(a, b), &count) in &used {
+        if count == 1
+            && !used.contains_key(&(b, a))
+            && let Some(&v) = local.get(&a)
+            && local.get(&b) == Some(&v)
+        {
+            open_at.entry(v).or_default().push((a, b));
+        }
+    }
     for &v in &facts.touched {
         let mut next: BTreeMap<u32, u32> = BTreeMap::new();
-        for (&(a, b), &count) in &used {
-            if local.get(&a) == Some(&v)
-                && local.get(&b) == Some(&v)
-                && count == 1
-                && !used.contains_key(&(b, a))
-            {
-                // The opening runs against the existing polygons.
-                if next.insert(b, a).is_some() {
-                    return Err(format!("{what} can't close the opening at a point here"));
-                }
+        for &(a, b) in open_at.get(&v).into_iter().flatten() {
+            // The opening runs against the existing polygons.
+            if next.insert(b, a).is_some() {
+                return Err(format!("{what} can't close the opening at a point here"));
             }
         }
         let border = on_border(v);

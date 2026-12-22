@@ -921,8 +921,9 @@ Provisional, for Jason to take back:
   EBS-05, Square vs Sharp on a non-90° edge (identical at 90°).
 - EBC-Q03 still open (Mitering is built: Edge Bevel's in EBC-Q-MO1, Edge
   Chamfer's in EBC-Q-MIT1): Coplanar, Flatness, Sharp, Sharp Corner,
-  Boundary Extend, Boundary Coplanar and Reverse X/Y are shown greyed out at
-  their Reset values. Each needs at least one measured case where it
+  Boundary Extend (Edge Bevel's; Edge Chamfer's is built, EBC-Q-BEX1),
+  Boundary Coplanar and Reverse X/Y are shown greyed out at their Reset
+  values. Each needs at least one measured case where it
   changes the result.
 - EBC-Q13 (new, forum report 2026-11-22): Edge Bevel / Edge Chamfer on a
   mesh with a vertex normal map (any mesh with hard edges has one) used to
@@ -938,6 +939,7 @@ Provisional, for Jason to take back:
   edges between two polygons"); EBC-B3-06 covers edges that *end* on a
   border, not border edges themselves. What does the reference make when a
   selected edge is a border edge (strip on one side only? refused?)?
+  Edge Chamfer: answered, it grows a flap (EBC-Q-BEX1 on).
 
 ## Undo and Auto-Save preferences — 2026-11-04 (provisional readings)
 
@@ -11357,10 +11359,19 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 ## Edge Chamfer Mitering (research ECO-03, 03a..03m, 2026-12-22, branch edge-chamfer-mitering)
 
 - Built: a support line in each polygon beside a chamfered edge, Mitering further along its side edges (ECO-03a); two chamfered edges in a polygon meet at one inset point, Mitering square from both borders (03b, 03c, 03j, 03k); at a point with three edges, all chamfered, the lines cross and cut the strips (03d); one straight line outside a turn on a surface and one point ahead of an end that stops partway, none where two edges lie ahead (03e, 03m); Offset 0 keeps the edges and adds only the lines (03h, 03l). Edge Bevel's own ring is unchanged.
-- **EBC-Q-MIT1 (deliberate difference).** A line that reaches or passes its side edge's far end, and lines that would pass each other, are left out, each polygon on its own; the reference has no limit and runs them off the mesh or over each other (03g, 03i). Lines that meet exactly become one, as measured. The open rim edge's lopsided result isn't copied: Edge Chamfer still refuses a rim edge.
+- **EBC-Q-MIT1 (deliberate difference).** A line that reaches or passes its side edge's far end, and lines that would pass each other, are left out, each polygon on its own; the reference has no limit and runs them off the mesh or over each other (03g, 03i). Lines that meet exactly become one, as measured. The open rim edge's lopsided result isn't copied (EBC-Q-BEX2).
 - **EBC-Q-MIT2 (open).** Mitering is a world distance on a scaled item, like the Offset. Edge Bevel's Mitering Offset is not divided by the item's scale, so on an item scaled by 2 it comes out twice as wide as typed. Left alone here (Edge Bevel's behaviour was not to change); needs its own fix.
 - **EBC-Q-MIT3 (found, not changed).** The plain Edge Chamfer differs from the reference on a flat surface: an end inside it is refused at even Segments ("Degenerate face"; reference: 32 points, 23 polygons), the outside of a turn isn't rounded, and a Triangle Fan end on half a cut cube's edge has 27 polygons (reference: 28).
 - **EBC-Q-MIT4 (open).** Four or more edges at a solid corner (a pyramid's tip), all chamfered: built like the flat plus, no crossing. Falloff weights: Mitering isn't scaled by them.
+
+## Edge Chamfer Boundary Extend (research ECO-06, 06a..06d, 2026-12-22, branch edge-chamfer-boundary-extend)
+
+- Built: on (the default), a selected open rim edge grows a flap in its polygon's plane, Offset high in Segments even rows, one row for Square and Sharp, Offset times 0.7071 in Width mode; flaps meeting at a rim point share it on the mitre (06b); beside another chamfer the flap runs along what is left of the rim; Use Material covers it; Depth and Parallel don't change it (06c); a rim edge that only got a flap stays selected (06d). Edge Chamfer used to refuse any selection with a rim edge in it.
+- **EBC-Q-BEX1 (deliberate difference).** Off, a rim edge selected together with other edges is skipped and the others are chamfered. The reference also cuts the rim's free corners back, which leaves small open triangles.
+- **EBC-Q-BEX2 (deliberate difference).** Mitering does nothing for a rim edge itself; the reference adds three lopsided points. Where a neighbouring chamfer's Mitering line ends on the rim, it runs on through the flap. *Provisional.*
+- **EBC-Q-BEX3 (open).** UV, weight and Morph values of the flap's new points: left unassigned, as Edge Extend does. Couldn't be measured (2026-12-22).
+- **EBC-Q-BEX4 (answered, ECO-06e).** Rim edges meeting at 60 and at 120 degrees follow the same mitre as at 90.
+- **EBC-Q-BEX5 (open).** With a Profile picked the flap has Segments rows; a falloff scales its height as it does a chamfer's width. Neither measured. *Provisional.*
 
 ## Setup toolset gaps (MISSING-TOOLS 2026-11-23, branch setup-toolset-gaps)
 

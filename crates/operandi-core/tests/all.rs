@@ -337,6 +337,8 @@ mod edge_bevel_stuck;
 mod edge_bevel_support;
 #[path = "edge_bevel_tapered_caps.rs"]
 mod edge_bevel_tapered_caps;
+#[path = "edge_chamfer_boundary_extend.rs"]
+mod edge_chamfer_boundary_extend;
 #[path = "edge_chamfer_mitering.rs"]
 mod edge_chamfer_mitering;
 #[path = "edge_commands.rs"]
