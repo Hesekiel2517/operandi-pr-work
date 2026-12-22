@@ -2691,7 +2691,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.passGroup.exportCsv`** — Write the group's stored values as CSV; an empty cell means the pass inherits the base.
   - `group` (string): Group id or name (default the current group).
   - `path` (string, required): The .csv file.
-- **`operandi.passGroup.importCsv`** — Read a CSV written by Export CSV (or a spreadsheet) back into the group, one undo step; dryRun:true only reports what would change, create:true makes missing passes.
+  - `semicolon` (boolean): Separate fields with ; and write numbers with a decimal comma, for a spreadsheet set to German or another comma-decimal language.
+- **`operandi.passGroup.importCsv`** — Read a CSV written by Export CSV (or a spreadsheet) back into the group, one undo step; dryRun:true only reports what would change, create:true makes missing passes. Commas or semicolons (with decimal commas) both work; a channel whose item id is not in this scene is found by the item's name.
   - `group` (string): Group id or name (default the current group).
   - `path` (string, required): The .csv file.
   - `create` (boolean): Make passes the file names but the group lacks.
