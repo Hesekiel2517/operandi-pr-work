@@ -213,6 +213,21 @@ tools' own options go in `transform_options`: `translate`, `rotate` and
 the stored-only rows (`morph`, `pivot`, `haul`, Radial Align's `center`
 and `radial_handle`...); an option the tool doesn't have is refused.
 
+`tool_run poly.loopSlice` (Loop Slice, #2006) cuts several edge loops
+across each ring in one undo step. Its options go in `params.slice` and
+start from the tool's Reset values each call: `rings` (`[[a, b], ...]`,
+one edge per ring, point indices of the active mesh; default the rings the
+selection gives: selected edges, or the rings through selected polygons),
+`count` (1-100 evenly spaced loops) or `positions` (each loop's place
+across the ring, 0-1), `mode` (`free`, `uniform`, `symmetry`),
+`distances` (`[[metres, from_end], ...]` along each ring edge instead of
+positions), `slice_selected`, `keep_quads`, `slice_ngon`,
+`preserve_curvature`, `tension` (1 = 100 %), `select_new`, `inset`
+(metres), `split`, `gap` (metres) and `cap_sections`. With no ring it is
+refused, as are rings that cross inside one polygon. Example:
+`{"tool": "poly.loopSlice", "params": {"slice": {"rings": [[0, 1]], "count": 3}}}`.
+Router profiles aren't reachable from here yet.
+
 `tool_run CurveExtrude` extrudes the selected polygons along a path, one
 undo step, from the Curve Extrude button's Reset values (Start at Source
 on, Cap Start off, Invert on). Its options go in `params.curve_extrude`:
