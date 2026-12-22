@@ -2,10 +2,10 @@ use super::*;
 use glam::DVec3;
 use operandi_core::mesh::Mesh;
 
-const MAP: &str = "Bake";
+pub(super) const MAP: &str = "Bake";
 
 /// Adds `mesh` as an item; its id.
-fn add(scene: &mut Scene, mesh: Mesh) -> u64 {
+pub(super) fn add(scene: &mut Scene, mesh: Mesh) -> u64 {
     scene.new_mesh().unwrap();
     let item = scene.items.last_mut().unwrap();
     item.mesh = mesh.into();
@@ -13,7 +13,7 @@ fn add(scene: &mut Scene, mesh: Mesh) -> u64 {
 }
 
 /// Gives every polygon of `mesh` corner UVs in the baked map.
-fn unwrap_with(mesh: &mut Mesh, uv: impl Fn(usize, usize) -> Option<DVec2>) {
+pub(super) fn unwrap_with(mesh: &mut Mesh, uv: impl Fn(usize, usize) -> Option<DVec2>) {
     let corners = |f: usize| (0..mesh.faces[f].vertices.len()).map(move |c| (f, c));
     let map = (0..mesh.faces.len())
         .map(|f| corners(f).map(|(f, c)| uv(f, c)).collect())
@@ -35,7 +35,7 @@ fn unwrapped_box() -> Mesh {
 }
 
 /// A flat square facing up at `height`, `half` of it: x -0.5..0.
-fn square(height: f64, half: bool) -> Mesh {
+pub(super) fn square(height: f64, half: bool) -> Mesh {
     let (x, width) = if half { (-0.25, 0.5) } else { (0.0, 1.0) };
     let centre = DVec3::new(x, height - 0.5, 0.0);
     let mut mesh = Mesh::box_mesh(centre, DVec3::new(width, 1.0, 1.0), 1).unwrap();
@@ -48,7 +48,7 @@ fn square(height: f64, half: bool) -> Mesh {
 
 /// [`square`] at height 0, its map covering the middle quarter: U grows
 /// with x, V against z.
-fn low() -> Mesh {
+pub(super) fn low() -> Mesh {
     let mut mesh = square(0.0, false);
     let points = mesh.vertices.clone();
     let corners = mesh.faces[0].vertices.clone();
@@ -59,7 +59,7 @@ fn low() -> Mesh {
     mesh
 }
 
-fn flipped(mut mesh: Mesh) -> Mesh {
+pub(super) fn flipped(mut mesh: Mesh) -> Mesh {
     for face in &mut mesh.faces {
         face.vertices.reverse();
     }
@@ -67,7 +67,7 @@ fn flipped(mut mesh: Mesh) -> Mesh {
 }
 
 /// `targets` baked with their own look.
-fn own_look(targets: &[u64]) -> BakeSetup {
+pub(super) fn own_look(targets: &[u64]) -> BakeSetup {
     BakeSetup {
         uv_map: MAP.into(),
         targets: targets.to_vec(),
@@ -76,7 +76,7 @@ fn own_look(targets: &[u64]) -> BakeSetup {
     }
 }
 
-fn from_sources(target: u64, items: &[u64], distance: f64) -> BakeSetup {
+pub(super) fn from_sources(target: u64, items: &[u64], distance: f64) -> BakeSetup {
     BakeSetup {
         sources: Some(BakeSources {
             items: items.to_vec(),
@@ -87,7 +87,7 @@ fn from_sources(target: u64, items: &[u64], distance: f64) -> BakeSetup {
     }
 }
 
-const SIZE: u32 = 32;
+pub(super) const SIZE: u32 = 32;
 
 /// The item each pixel of a [`SIZE`] square bake shows, and where on it.
 fn seen(scene: &Scene, setup: &BakeSetup) -> Vec<Option<(u64, Vec3)>> {
@@ -363,7 +363,9 @@ fn normal_and_position_get_renders_of_their_own() {
 }
 
 /// The material every polygon has.
-fn base_material(scene: &mut Scene) -> &mut operandi_core::shader_tree::MaterialChannels {
+pub(super) fn base_material(
+    scene: &mut Scene,
+) -> &mut operandi_core::shader_tree::MaterialChannels {
     use operandi_core::shader_tree::NodeKind;
     let base = scene.shader_tree.nodes.iter_mut().find(|n| n.id == 4);
     let Some(NodeKind::Material(m)) = base.map(|n| &mut n.kind) else {
@@ -373,7 +375,7 @@ fn base_material(scene: &mut Scene) -> &mut operandi_core::shader_tree::Material
 }
 
 /// No light but what surfaces give off.
-fn dark(width: u32, height: u32) -> Settings {
+pub(super) fn dark(width: u32, height: u32) -> Settings {
     let view = crate::View::perspective(DVec3::Z * 5.0, DVec3::X, DVec3::Y, -DVec3::Z, 0.05);
     let mut settings = Settings::studio(width, height, view);
     settings.sun_strength = 0.0;
@@ -385,7 +387,7 @@ fn dark(width: u32, height: u32) -> Settings {
 }
 
 #[cfg(feature = "cycles")]
-mod rendered {
+pub(super) mod rendered {
     use super::*;
 
     const GLOW: [f64; 3] = [0.2, 0.4, 0.6];
@@ -406,7 +408,11 @@ mod rendered {
         (glowing(scene), own_look(&[target]))
     }
 
-    fn bake_scene(scene: &Scene, setup: &BakeSetup, settings: &Settings) -> Baked {
+    pub(in crate::bake) fn bake_scene(
+        scene: &Scene,
+        setup: &BakeSetup,
+        settings: &Settings,
+    ) -> Baked {
         let meshes = bake_meshes(scene, setup).unwrap();
         let control = RenderControl::default();
         bake(&mut Session::default(), &meshes, setup, settings, &control).unwrap()

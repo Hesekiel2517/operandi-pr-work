@@ -28,6 +28,22 @@ The Render window opens and shows the bake. It stays in that window's history li
 
 For each point, the bake starts **Distance** outside the simple mesh and looks inwards to the same distance behind it. The first source surface it meets is the one baked. Points that meet nothing stay transparent.
 
+## Bake a normal map
+
+A normal map makes a simple mesh shade like the detailed one.
+
+1. Set up the bake as in the steps above.
+2. Under **Render Outputs**, choose **Add Render Outputs › Tangent Normal**.
+3. Bake.
+
+The map is made for the UV map baked into: red points along U, green along V and blue straight out of the surface. Green is up, as OpenGL-style normal maps have it. Moving or turning both meshes together doesn't change it. Where nothing is baked, the map has the colour of a flat surface.
+
+A **Shading Normal** or **Geometric Normal** output bakes the normal's direction in the scene instead, which changes when the mesh turns. Its values run from -1 to 1. To save it in a file that can't hold negative values, such as PNG, turn on **Remap Pixel Values** in that output's Properties.
+
+## Bake occlusion
+
+Add an [Ambient Occlusion render output](render-settings.md) to the list. Its **Occlusion Range** sets how far away a surface still darkens. With **Bake from Source** on, only the meshes baked from darken each other. With it off, every visible mesh does.
+
 ## The list and its buttons
 
 | Name | What it does |
@@ -65,7 +81,7 @@ Click a bake item to see its settings; Shift-click and Ctrl-click (Cmd-click on 
 
 | Name | What it does | Default |
 |---|---|---|
-| **Outputs** | The render outputs baked, a picture each. With an empty list, every enabled render output is baked. | Empty |
+| **Outputs** | The render outputs baked, a picture each. With an empty list, every enabled render output is baked. **Tangent Normal** is always on offer, and only bakes make it. | Empty |
 | **Bake Hidden Outputs** | Bakes listed outputs that are switched off too. | Off |
 
 ### Picture
@@ -89,7 +105,7 @@ Click a bake item to see its settings; Shift-click and Ctrl-click (Cmd-click on 
 
 **Add Meshes** adds the selected, active or inactive meshes to a list. Hold **Alt** to replace the list with them, or **Ctrl** (**Cmd** on a Mac) to take them out. You can also drag items from the Items list onto it. The **×** beside a name takes that one out.
 
-**Add Render Outputs** lists the scene's render outputs. Pick one to add it, and again to take it out.
+**Add Render Outputs** lists the scene's render outputs and **Tangent Normal**. Pick one to add it, and again to take it out.
 
 ## File names
 
@@ -106,7 +122,7 @@ So `wall_<output>[_<pass>]` gives `wall_Final Color Output.png`, and adds the pa
 
 - **What is wrong shows first.** The panel says above the settings what would go wrong with the bake: red stops it, yellow leaves something out. The bake buttons ask before they start when something is wrong, and offer to create a missing folder.
 - **One bad item doesn't stop the others.** An item that can't bake is skipped and named in the status bar.
-- **Pictures have a border.** The colours at the edges of the UV islands are repeated outwards, so no background shows at the seams. The rest is transparent.
+- **Pictures have a border.** The colours at the edges of the UV islands are repeated outwards, so no background shows at the seams. The rest is transparent, or flat in a Tangent Normal map.
 - **Files are replaced.** A picture with the same name in the folder is overwritten.
 - **One frame.** A bake covers the current frame.
 - **From a script.** `operandi.bake.item.bake` bakes every item, and `index:0` only the first. It never asks; `createFolder:true` creates missing folders. The other commands are listed in the [command reference](../reference/commands.md).

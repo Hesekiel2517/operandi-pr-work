@@ -2736,7 +2736,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `path` (string, required): The .csv file.
   - `create` (boolean): Make passes the file names but the group lacks.
   - `dryRun` (boolean): Only report the changes.
-- **`operandi.bake.item.add`** — Add a bake item, one undo step. Its lists start empty: every mesh with the UV map is a target and every enabled render output is baked.
+- **`operandi.bake.item.add`** — Add a bake item, one undo step. Its lists start empty: every mesh with the UV map is a target and every enabled render output is baked (none of them with tangentNormal:true).
   - `name` (string): Its name (default Bake Item).
   - `uvMap` (string): The UV map baked into.
   - `cage` (string): A morph map of the targets that says how far to look for sources, instead of distance.
@@ -2745,6 +2745,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `hiddenTargets` (boolean): Bake hidden targets too (default false).
   - `hiddenSources` (boolean): Bake from hidden sources too (default false).
   - `hiddenOutputs` (boolean): Bake listed render outputs that are switched off too (default false).
+  - `tangentNormal` (boolean): Bake a tangent space normal map too, green up (default false). With an empty outputs list it is the only picture.
   - `save` (boolean): Write files (default false: the pictures only go to the Render window).
   - `width` (integer): Picture width, 1-16384 (default 1024).
   - `height` (integer): Picture height, 1-16384 (default 1024).
@@ -2766,6 +2767,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `hiddenTargets` (boolean): Bake hidden targets too (default false).
   - `hiddenSources` (boolean): Bake from hidden sources too (default false).
   - `hiddenOutputs` (boolean): Bake listed render outputs that are switched off too (default false).
+  - `tangentNormal` (boolean): Bake a tangent space normal map too, green up (default false). With an empty outputs list it is the only picture.
   - `save` (boolean): Write files (default false: the pictures only go to the Render window).
   - `width` (integer): Picture width, 1-16384 (default 1024).
   - `height` (integer): Picture height, 1-16384 (default 1024).

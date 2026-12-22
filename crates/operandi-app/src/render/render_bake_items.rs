@@ -13,6 +13,7 @@ use operandi_core::bake_items::files::bake_files;
 use operandi_core::bake_items::{BakeFormat, BakeItem, BakePlan, BakeRequest, DEFAULT_BORDER};
 use operandi_core::evaluate::Purpose;
 use operandi_core::shader_tree::OutputEffect;
+use operandi_cycles::bake::tangents::{FLAT, tangent_normals};
 use operandi_cycles::bake::{BakeMeshes, BakeSetup, BakeSources, Baked, bake_meshes};
 use operandi_cycles::{RenderControl, Settings};
 use std::collections::VecDeque;
@@ -249,7 +250,10 @@ impl Operandi {
         let baker = self.render.baker;
         self.render.job = Some(Job::start(info, move |control| {
             let baked = render_bake(baker, &meshes, &setup, &settings, &finish, control)?;
-            finish_bake(&finish, baked, files.as_ref())
+            let tangent = plan
+                .tangent_normal
+                .map(|k| (k, tangent_normals(&meshes, &setup, &baked)));
+            finish_bake(&finish, baked, tangent, files.as_ref())
         })?);
         Ok(item.name)
     }
@@ -293,16 +297,29 @@ fn render_bake(
 }
 
 /// Makes the outputs' pictures with their borders, writes the files and
-/// keeps the bake for the Render window.
-fn finish_bake(finish: &Finish, baked: Baked, files: Option<&BakeFiles>) -> Finished {
+/// keeps the bake for the Render window. `tangent` is the tangent space
+/// normal map and its place among the outputs.
+fn finish_bake(
+    finish: &Finish,
+    baked: Baked,
+    tangent: Option<(usize, Vec<f32>)>,
+    files: Option<&BakeFiles>,
+) -> Finished {
     let Baked { mut image, covered } = baked;
     let mut pictures =
         operandi_cycles::output_pictures_in(&finish.outputs, &image, &finish.output_context);
+    let map_at = tangent.map(|(k, map)| {
+        pictures[k].1 = map;
+        k
+    });
     let border = DilationMap::cut_corners(&covered, image.width, image.height, DEFAULT_BORDER - 1);
     let groups = image.light_groups.iter_mut().map(|(_, p)| p);
     let all = pictures.iter_mut().map(|(_, p)| p).chain(groups);
     for picture in all.chain([&mut image.rgba]) {
         add_border(picture, &covered, &border);
+    }
+    if let Some(k) = map_at {
+        fill_empty(&mut pictures[k].1, FLAT);
     }
     if let Some(files) = files {
         write_files(finish, &image, &pictures, files)?;
@@ -322,6 +339,15 @@ fn add_border(picture: &mut [f32], covered: &[bool], border: &DilationMap) {
         };
     }
     border.apply(picture, 4);
+}
+
+/// Makes what a baked picture leaves transparent solid `color`.
+fn fill_empty(picture: &mut [f32], color: [f32; 3]) {
+    for pixel in picture.as_chunks_mut::<4>().0 {
+        if pixel[3] == 0.0 {
+            *pixel = [color[0], color[1], color[2], 1.0];
+        }
+    }
 }
 
 fn write_files(

@@ -13,7 +13,7 @@ use crate::form::rows;
 use crate::unavailable::{Gate, unless};
 use crate::*;
 use operandi_core::bake_items::checks::{BakeProblem, bake_problems};
-use operandi_core::bake_items::{BakeFormat, BakeItem, FIRST_TILE, LAST_TILE};
+use operandi_core::bake_items::{BakeFormat, BakeItem, FIRST_TILE, LAST_TILE, TANGENT_NORMAL};
 use operandi_core::evaluate::Purpose;
 use operandi_core::shader_tree::NodeKind;
 use operandi_files::MAX_TEXTURE_SIDE;
@@ -21,6 +21,13 @@ use std::collections::BTreeSet;
 
 /// The farthest Distance the field takes, in metres.
 const MAX_DISTANCE: f64 = 1e9;
+
+/// The tangent normal's place among the output rows; no Shader Tree layer
+/// has this id.
+const TANGENT_NORMAL_ROW: u64 = u64::MAX;
+const TANGENT_NORMAL_TIP: &str = "A normal map for the UV map baked into: red along U, green \
+     along V (up), blue out of the surface. Moving or turning the meshes together doesn't \
+     change it";
 
 /// An edit in the form that isn't a command yet.
 pub(crate) struct Draft {
@@ -69,6 +76,7 @@ fn changes(from: &BakeItem, to: &BakeItem) -> String {
         ("hiddenTargets", from.hidden_targets, to.hidden_targets),
         ("hiddenSources", from.hidden_sources, to.hidden_sources),
         ("hiddenOutputs", from.hidden_outputs, to.hidden_outputs),
+        ("tangentNormal", from.tangent_normal, to.tangent_normal),
         ("save", from.save, to.save),
         ("udim", from.udim, to.udim),
     ] {
@@ -370,11 +378,15 @@ impl Operandi {
         rows::section_keyed(ui, "Bake Item Outputs", "Render Outputs", false, |ui| {
             let is_output = |kind: &NodeKind| matches!(kind, NodeKind::RenderOutput(_));
             let nodes = self.editor.scene.shader_tree.nodes.iter();
-            let outputs: Vec<(u64, String)> = nodes
+            let mut outputs: Vec<(u64, String)> = nodes
                 .filter(|n| is_output(&n.kind))
                 .map(|n| (n.id, n.name.clone()))
                 .collect();
-            let listed = |id: &u64| item.outputs.contains(id);
+            outputs.push((TANGENT_NORMAL_ROW, TANGENT_NORMAL.into()));
+            let listed = |id: &u64| match *id {
+                TANGENT_NORMAL_ROW => item.tangent_normal,
+                _ => item.outputs.contains(id),
+            };
             let entries: Vec<_> = outputs
                 .iter()
                 .filter(|(id, _)| listed(id))
@@ -384,7 +396,10 @@ impl Operandi {
             let popup = rows::popup_button(ui, "outputs", "Add Render Outputs", |ui| {
                 let mut clicked = None;
                 for (id, name) in &outputs {
-                    let entry = ui.selectable_label(listed(id), name);
+                    let mut entry = ui.selectable_label(listed(id), name);
+                    if *id == TANGENT_NORMAL_ROW {
+                        entry = entry.on_hover_text(TANGENT_NORMAL_TIP);
+                    }
                     if entry.clicked() {
                         clicked = Some(*id);
                     }
@@ -394,7 +409,10 @@ impl Operandi {
             popup
                 .response
                 .on_hover_text("Pick the render outputs to bake; picking one again takes it out");
-            if let Some(id) = out.or(popup.inner) {
+            let changed = out.or(popup.inner);
+            if changed == Some(TANGENT_NORMAL_ROW) {
+                item.tangent_normal = !item.tangent_normal;
+            } else if let Some(id) = changed {
                 let mode = if listed(&id) { "remove" } else { "add" };
                 self.execute(&format!(
                     "operandi.bake.item.link item:{} list:outputs mode:{mode} ids:{id}",

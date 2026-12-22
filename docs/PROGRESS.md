@@ -5786,3 +5786,10 @@ Provisional material, lighting and overlay choices are recorded under
   `operandi.bake.item.bake` gains `createFolder:`. No preference for the
   border size yet: only 32 was measured (spec 16.1). Guide:
   rendering/bake-items.md.
+- 2026-12-22 Baked normals and occlusion (bake items spec v2, sections 11
+  and 12; branch bake-normals, on bake-panel): a bake item can bake a
+  tangent space normal map, `tangentNormal:` (`operandi-cycles`
+  `bake/tangents.rs`; our own addition to the outputs list, by the measured
+  rules, default tangent type only). Normal outputs gain Remap Pixel
+  Values. A double-sided source seen from behind bakes its normal as if it
+  faced the target. Tests: `tangents_tests.rs`, occlusion included.

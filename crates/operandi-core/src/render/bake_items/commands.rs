@@ -113,6 +113,7 @@ fn edit(item: &mut BakeItem, a: &Args) -> Result<()> {
         ("hiddenTargets", &mut item.hidden_targets),
         ("hiddenSources", &mut item.hidden_sources),
         ("hiddenOutputs", &mut item.hidden_outputs),
+        ("tangentNormal", &mut item.tangent_normal),
         ("save", &mut item.save),
         ("udim", &mut item.udim),
     ];

@@ -188,6 +188,7 @@ pub struct OutputSettings {
     pub output_black: f64,
     pub output_white: f64,
     /// Depth / Motion Vector: remap to white..black over the maximum.
+    /// Normals: -1..1 stored as 0..1.
     pub remap: bool,
     pub max_depth: f64,
     /// Unbacked (see `denoiser`): no Motion Vector remap.

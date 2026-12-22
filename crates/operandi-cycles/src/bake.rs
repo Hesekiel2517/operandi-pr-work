@@ -23,6 +23,7 @@ use operandi_core::scene::Scene;
 use std::sync::Arc;
 
 mod points;
+pub mod tangents;
 pub use points::{BakeFaces, BakePoints, TargetTriangle};
 use points::{Point, bake_points};
 
@@ -204,6 +205,7 @@ pub fn bake(
             let image = session.render(&meshes.rendered, &s, None, control)?;
             add_piece(&mut step_image, image, &points, mesh);
         }
+        turn_normals_from_behind(&mut step_image, &points);
         match &mut whole {
             None => whole = Some(step_image),
             Some(all) => all.passes.extend(step_image.passes),
@@ -261,6 +263,20 @@ fn add_piece(all: &mut Image, mut piece: Image, points: &[Option<Point>], mesh: 
     all.denoised = piece.denoised;
     all.samples = piece.samples;
     all.cryptomatte_manifests = piece.cryptomatte_manifests;
+}
+
+/// Turns the normals of surfaces seen from behind (a double-sided source)
+/// round: they are baked as if the surface faced the target.
+fn turn_normals_from_behind(image: &mut Image, points: &[Option<Point>]) {
+    let normals = image.passes.iter_mut().filter(|(p, _)| *p == Pass::Normal);
+    for (_, picture) in normals {
+        let pixels = picture.as_chunks_mut::<4>().0.iter_mut();
+        for (pixel, point) in pixels.zip(points) {
+            if point.is_some_and(|p| p.behind) {
+                pixel[..3].iter_mut().for_each(|v| *v = -*v);
+            }
+        }
+    }
 }
 
 #[cfg(feature = "cycles")]

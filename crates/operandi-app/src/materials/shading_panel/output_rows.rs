@@ -255,11 +255,11 @@ fn exposure_rows(ui: &mut Ui, s: &mut OutputSettings) -> bool {
 
 /// Group 9: Gamma, Colorspace (greyed for data outputs), and the rows of
 /// the Effects that use them: Remap Pixel Values, Maximum Depth and
-/// Normalize (Depth), Occlusion Range (Ambient Occlusion), Normalize and
-/// Normal Space (normals). Returns whether a drag continues.
+/// Normalize (Depth), Occlusion Range (Ambient Occlusion), Normalize,
+/// Normal Space and Remap Pixel Values (normals). Returns whether a drag continues.
 fn output_data_rows(ui: &mut Ui, effect: Option<OutputEffect>, s: &mut OutputSettings) -> bool {
     use crate::unavailable::unless;
-    use operandi_core::render_outputs::OutputColorspace;
+    use operandi_core::render_outputs::{NormalSpace, OutputColorspace};
     let crypto = effect == Some(OutputEffect::Cryptomatte);
     let heat_map = effect == Some(OutputEffect::ShadedAaSamples);
     let mut continuing = named_rows(ui, s, &["Gamma"], false);
@@ -310,6 +310,19 @@ fn output_data_rows(ui: &mut Ui, effect: Option<OutputEffect>, s: &mut OutputSet
         Some(OutputEffect::ShadingNormal | OutputEffect::GeometricNormal) => {
             continuing |= named_rows(ui, s, &["Normalize"], false);
             normal_space_row(ui, s);
+            let signed = s.normal_space != NormalSpace::ImageGeneration;
+            let why = unless(
+                signed,
+                "Image Generation normals are stored that way already",
+            );
+            ui.gated_ui(why, |ui| {
+                ui.scope(|ui| continuing |= named_rows(ui, s, &["Remap Pixel Values"], false))
+                    .response
+                    .on_hover_text(
+                        "Stores -1 to 1 as 0 to 1, so that the negative parts fit in files \
+                         such as PNG",
+                    );
+            });
         }
         _ => {}
     }

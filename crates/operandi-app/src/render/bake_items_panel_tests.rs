@@ -10,28 +10,40 @@ use operandi_core::bake_items::BakeRequest;
 const SIZE: egui::Vec2 = vec2(420., 1100.);
 
 fn draw(a: &mut Operandi, ctx: &Context, events: Vec<Event>) -> Vec<(String, Pos2)> {
-    let input = egui::RawInput {
+    let mut input = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
         events,
         ..Default::default()
     };
+    // The app's own step for drop-downs: a click leaves the list open.
+    crate::controls::dropdown::take_input(ctx, &mut input);
     let out = ctx.run(input, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             let area = ui.max_rect();
             a.bake_items_panel(ui, area);
         });
     });
-    let text = |s: &egui::epaint::ClippedShape| match &s.shape {
-        egui::Shape::Text(t) => Some((
-            t.galley.job.text.clone(),
-            t.pos + t.galley.rect.center().to_vec2(),
-        )),
-        _ => None,
-    };
-    out.shapes.iter().filter_map(text).collect()
+    let mut texts = Vec::new();
+    for shape in &out.shapes {
+        add_texts(&shape.shape, &mut texts);
+    }
+    texts
+}
+
+/// The texts in `shape` with their middles.
+fn add_texts(shape: &egui::Shape, texts: &mut Vec<(String, Pos2)>) {
+    match shape {
+        egui::Shape::Text(t) => {
+            let middle = t.pos + t.galley.rect.center().to_vec2();
+            texts.push((t.galley.job.text.clone(), middle));
+        }
+        egui::Shape::Vec(all) => all.iter().for_each(|s| add_texts(s, texts)),
+        _ => {}
+    }
 }
 
 fn click(a: &mut Operandi, ctx: &Context, pos: Pos2) {
+    draw(a, ctx, vec![Event::PointerMoved(pos)]);
     for pressed in [true, false] {
         let button = Event::PointerButton {
             pos,
@@ -39,7 +51,7 @@ fn click(a: &mut Operandi, ctx: &Context, pos: Pos2) {
             pressed,
             modifiers: Modifiers::NONE,
         };
-        draw(a, ctx, vec![Event::PointerMoved(pos), button]);
+        draw(a, ctx, vec![button]);
     }
 }
 
@@ -237,4 +249,30 @@ fn a_missing_folder_is_made_when_the_answer_is_ok() {
     a.bake_frame();
     assert!(folder.is_dir(), "{}", a.status);
     std::fs::remove_dir_all(folder.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn the_tangent_normal_is_picked_among_the_render_outputs() {
+    let (mut a, ctx, _) = app("uvMap:Bake");
+    let steps = a.editor.history.undo.len();
+    let at = |shown: &[(String, Pos2)], text: &str| {
+        let found = shown.iter().find(|(s, _)| s.starts_with(text));
+        found.unwrap_or_else(|| panic!("no {text} in {shown:?}")).1
+    };
+    let shown = draw(&mut a, &ctx, vec![]);
+    let every = "Every enabled render output";
+    at(&shown, every);
+    click(&mut a, &ctx, at(&shown, "Add Render Outputs"));
+    // A new popup is measured first and shown a frame later.
+    draw(&mut a, &ctx, vec![]);
+    let shown = draw(&mut a, &ctx, vec![]);
+    click(&mut a, &ctx, at(&shown, "Tangent Normal"));
+    draw(&mut a, &ctx, vec![]);
+    assert!(a.editor.scene.bake_items[0].tangent_normal, "{}", a.status);
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    let shown = draw(&mut a, &ctx, vec![]);
+    assert!(!shown.iter().any(|(s, _)| s == every), "it is the list now");
+    click(&mut a, &ctx, at(&shown, "×"));
+    draw(&mut a, &ctx, vec![]);
+    assert!(!a.editor.scene.bake_items[0].tangent_normal);
 }

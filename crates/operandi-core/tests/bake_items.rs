@@ -370,3 +370,25 @@ fn the_border_is_cut_at_45_degrees() {
         }
     }
 }
+
+#[test]
+fn a_tangent_normal_is_listed_like_an_output() {
+    let (mut e, _) = scene();
+    let enabled = e.scene.shader_tree.render_outputs();
+    assert_eq!(plan(&e).tangent_normal, None);
+    // Listed alone it is the only picture; beside others it comes last.
+    ok(&mut e, "operandi.bake.item.set tangentNormal:true");
+    assert_eq!(output_names(&plan(&e)), ["Tangent Normal"]);
+    assert_eq!(plan(&e).tangent_normal, Some(0));
+    assert_eq!(problems(&e), []);
+    let after = e.scene.shader_tree.render_outputs();
+    assert_eq!(after, enabled, "the scene keeps its outputs");
+    let list = format!("operandi.bake.item.link list:outputs ids:{}", enabled[0].id);
+    ok(&mut e, &list);
+    let both = plan(&e);
+    assert_eq!(output_names(&both), [&enabled[0].name, "Tangent Normal"]);
+    assert_eq!(both.tangent_normal, Some(1));
+    e.dispatch(Command::Undo).unwrap();
+    e.dispatch(Command::Undo).unwrap();
+    assert!(!item(&e).tangent_normal);
+}

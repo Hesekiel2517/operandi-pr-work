@@ -40,6 +40,8 @@ pub(super) struct Point {
     /// How those change per pixel: d first / dx, d first / dy,
     /// d second / dx, d second / dy (x right, y down).
     pub spread: [f32; 4],
+    /// A double-sided surface seen from behind.
+    pub behind: bool,
 }
 
 /// The pixels of one mesh, as Cycles reads them (`OcBake`), top row first.
@@ -63,6 +65,7 @@ impl BakePoints {
                 triangle: 0,
                 weights: [0.0; 2],
                 spread: [0.0; 4],
+                behind: false,
             })
         };
         Self {
@@ -122,10 +125,39 @@ pub(super) fn bake_points(
     width: u32,
     height: u32,
 ) -> Vec<Option<Point>> {
-    let targets = match setup.sources {
+    let mut points = target_points(meshes, setup, width, height);
+    if let Some(sources) = &setup.sources {
+        let targets = target_meshes(meshes, setup);
+        let placed: Vec<Placed> = targets.iter().map(Placed::new).collect();
+        let surfaces = SourceSurfaces::new(&meshes.rendered, &sources.items);
+        for_each_pixel(&mut points, |_, point| {
+            *point = point.and_then(|p| {
+                let m = p.mesh as usize;
+                let look = Look::at(&targets[m], &placed[m], p, sources.distance)?;
+                surfaces.seen(&look)
+            });
+        });
+    }
+    points
+}
+
+/// The meshes a [`target_points`] point's `mesh` counts in.
+pub(super) fn target_meshes<'a>(meshes: &'a BakeMeshes, setup: &BakeSetup) -> &'a [RenderMesh] {
+    match setup.sources {
         Some(_) => &meshes.targets,
         None => &meshes.rendered,
-    };
+    }
+}
+
+/// The point of the target meshes at each pixel, wherever their look comes
+/// from.
+pub(super) fn target_points(
+    meshes: &BakeMeshes,
+    setup: &BakeSetup,
+    width: u32,
+    height: u32,
+) -> Vec<Option<Point>> {
+    let targets = target_meshes(meshes, setup);
     let mut points = vec![None; width as usize * height as usize];
     for (m, mesh) in targets.iter().enumerate() {
         for (t, target) in mesh.bake.targets.iter().enumerate() {
@@ -138,20 +170,10 @@ pub(super) fn bake_points(
                     triangle: t as u32,
                     weights: [first, second],
                     spread,
+                    behind: false,
                 });
             });
         }
-    }
-    if let Some(sources) = &setup.sources {
-        let placed: Vec<Placed> = targets.iter().map(Placed::new).collect();
-        let surfaces = SourceSurfaces::new(&meshes.rendered, &sources.items);
-        for_each_pixel(&mut points, |_, point| {
-            *point = point.and_then(|p| {
-                let m = p.mesh as usize;
-                let look = Look::at(&targets[m], &placed[m], p, sources.distance)?;
-                surfaces.seen(&look)
-            });
-        });
     }
     points
 }
@@ -167,15 +189,15 @@ fn weight_spread(uvs: [Vec2; 3], width: u32, height: u32) -> [f32; 4] {
 }
 
 /// A mesh's points and normal matrix in the world.
-struct Placed {
-    positions: Vec<Vec3>,
+pub(super) struct Placed {
+    pub positions: Vec<Vec3>,
     normals: Mat3,
     /// Its matrix mirrors it, so its triangles run the other way round.
     mirrored: bool,
 }
 
 impl Placed {
-    fn new(mesh: &RenderMesh) -> Self {
+    pub fn new(mesh: &RenderMesh) -> Self {
         let turn = mesh.transform.map_or(Mat3::IDENTITY, |m| {
             let row = |r: usize| Vec3::new(m[r * 4], m[r * 4 + 1], m[r * 4 + 2]);
             Mat3::from_cols(row(0), row(1), row(2)).transpose()
@@ -190,6 +212,35 @@ impl Placed {
             normals: if mirrored { -cofactor } else { cofactor },
             mirrored,
         }
+    }
+
+    /// The corners of triangle `t` of `mesh`, this one's mesh.
+    pub fn corners(&self, mesh: &RenderMesh, t: usize) -> [Vec3; 3] {
+        mesh.triangles[t].map(|v| self.positions[v as usize])
+    }
+
+    /// The blended shading normal of `mesh` at `p`, or the polygon's own
+    /// where there is none, at unit length.
+    pub fn normal(&self, mesh: &RenderMesh, p: Point) -> Option<Vec3> {
+        let t = p.triangle as usize;
+        let shading = mesh
+            .normals
+            .get(t * 3..t * 3 + 3)
+            .map(|n| self.normals * p.blend([n[0], n[1], n[2]].map(Vec3::from)));
+        let corners = self.corners(mesh, t);
+        let flat = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
+        let flat = if self.mirrored { -flat } else { flat };
+        shading
+            .and_then(Vec3::try_normalize)
+            .or_else(|| flat.try_normalize())
+    }
+}
+
+impl Point {
+    /// The value here of something known at the triangle's corners.
+    fn blend(&self, v: [Vec3; 3]) -> Vec3 {
+        let [first, second] = self.weights;
+        v[0] * first + v[1] * second + v[2] * (1.0 - first - second)
     }
 }
 
@@ -209,23 +260,10 @@ impl Look {
     /// else `distance` along the shading normal. `None` with no reach.
     fn at(mesh: &RenderMesh, placed: &Placed, p: Point, distance: f64) -> Option<Self> {
         let t = p.triangle as usize;
-        let corners = mesh.triangles[t].map(|v| placed.positions[v as usize]);
-        let [first, second] = p.weights;
-        let blend = |v: [Vec3; 3]| v[0] * first + v[1] * second + v[2] * (1.0 - first - second);
+        let corners = placed.corners(mesh, t);
         let reach = match mesh.bake.targets.get(t)?.as_ref()?.reach {
-            Some(offsets) => blend(offsets),
-            None => {
-                let shading = mesh
-                    .normals
-                    .get(t * 3..t * 3 + 3)
-                    .map(|n| placed.normals * blend([n[0], n[1], n[2]].map(Vec3::from)));
-                let flat = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
-                let flat = if placed.mirrored { -flat } else { flat };
-                shading
-                    .and_then(Vec3::try_normalize)
-                    .or_else(|| flat.try_normalize())?
-                    * distance as f32
-            }
+            Some(offsets) => p.blend(offsets),
+            None => placed.normal(mesh, p)? * distance as f32,
         };
         let out = reach.try_normalize()?;
         let [first_x, first_y, second_x, second_y] = p.spread;
@@ -233,7 +271,7 @@ impl Look {
             (corners[0] - corners[2]) * first + (corners[1] - corners[2]) * second
         };
         Some(Self {
-            from: blend(corners) + reach,
+            from: p.blend(corners) + reach,
             dir: -out,
             length: 2.0 * reach.length(),
             step: [step(first_x, second_x), step(first_y, second_y)],
@@ -241,13 +279,20 @@ impl Look {
     }
 }
 
+/// Which side of a source triangle one of `SourceSurfaces`' is.
+#[derive(Clone, Copy)]
+struct Side {
+    /// Its last two corners are swapped, so that it faces its side's way.
+    swapped: bool,
+    /// The back, of a double-sided mesh.
+    behind: bool,
+}
+
 /// The source meshes' triangles, for finding what a [`Look`] sees.
 struct SourceSurfaces {
     bvh: Bvh,
-    /// Per triangle of `bvh`: its mesh, its index there, and whether its
-    /// last two corners are swapped (a mirrored mesh, or the back of a
-    /// double-sided one).
-    from: Vec<(u32, u32, bool)>,
+    /// Per triangle of `bvh`: its mesh, its index there and its side.
+    from: Vec<(u32, u32, Side)>,
 }
 
 impl SourceSurfaces {
@@ -260,13 +305,14 @@ impl SourceSurfaces {
             let placed = Placed::new(mesh);
             for (t, triangle) in mesh.triangles.iter().enumerate() {
                 let [a, b, c] = triangle.map(|v| placed.positions[v as usize]);
-                let mut add = |swapped: bool| {
+                let mut add = |behind: bool| {
+                    let swapped = placed.mirrored != behind;
                     corners.push(if swapped { [a, c, b] } else { [a, b, c] });
-                    from.push((m as u32, t as u32, swapped));
+                    from.push((m as u32, t as u32, Side { swapped, behind }));
                 };
-                add(placed.mirrored);
+                add(false);
                 if mesh.bake.double_sided {
-                    add(!placed.mirrored);
+                    add(true);
                 }
             }
         }
@@ -280,9 +326,9 @@ impl SourceSurfaces {
     /// that is the outermost one, and one turned away is passed through.
     fn seen(&self, look: &Look) -> Option<Point> {
         let hit = self.bvh.closest_facing(look.from, look.dir, look.length)?;
-        let (mesh, triangle, swapped) = self.from[hit.tri as usize];
+        let (mesh, triangle, side) = self.from[hit.tri as usize];
         let [a, b, c] = *self.bvh.triangle(hit.tri);
-        let (b, c, at_b) = match swapped {
+        let (b, c, at_b) = match side.swapped {
             true => (c, b, hit.v),
             false => (b, c, hit.u),
         };
@@ -309,6 +355,7 @@ impl SourceSurfaces {
                 true => spread.to_array(),
                 false => [0.0; 4],
             },
+            behind: side.behind,
         })
     }
 }

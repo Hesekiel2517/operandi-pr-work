@@ -168,6 +168,23 @@ fn cancel_stops_the_running_bake_and_the_waiting_ones() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// The stand-in's normals all point one way; what it leaves empty is flat.
+#[test]
+fn a_tangent_normal_map_is_solid_and_stored_as_it_is() {
+    let (mut a, ctx, folder) = app("tangent");
+    run(&mut a, "operandi.bake.item.set tangentNormal:true");
+    run(&mut a, "operandi.bake.item.bake");
+    wait(&mut a, &ctx);
+    assert_eq!(a.status, "Finished 1 bake");
+    let file = folder.join("wall_Tangent Normal.png");
+    let picture = image::open(file).unwrap().to_rgba8();
+    let border = operandi_core::bake_items::DEFAULT_BORDER;
+    assert_ne!(picture.get_pixel(0, 5).0, [128, 128, 255, 255]);
+    let outside = ISLAND as u32 + border;
+    assert_eq!(picture.get_pixel(outside, 5).0, [128, 128, 255, 255]);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// The whole way with Cycles itself: a bake item's file shows the box's
 /// top, the one side with UVs.
 #[cfg(feature = "cycles")]

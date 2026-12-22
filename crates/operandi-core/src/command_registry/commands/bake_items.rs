@@ -40,6 +40,11 @@ const HIDDEN_OUTPUTS: JsonArg = jopt(
     "boolean",
     "Bake listed render outputs that are switched off too (default false).",
 );
+const TANGENT_NORMAL: JsonArg = jopt(
+    "tangentNormal",
+    "boolean",
+    "Bake a tangent space normal map too, green up (default false). With an empty outputs list it is the only picture.",
+);
 const SAVE: JsonArg = jopt(
     "save",
     "boolean",
@@ -73,11 +78,11 @@ const UDIM_END: JsonArg = jopt("udimEnd", "integer", "Last UDIM tile (default 10
 pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.bake.item.add", Render, "Add a bake item: a bake of render outputs into textures, with settings the scene keeps.")
         .on_editor(
-            "Add a bake item, one undo step. Its lists start empty: every mesh with the UV map is a target and every enabled render output is baked.",
+            "Add a bake item, one undo step. Its lists start empty: every mesh with the UV map is a target and every enabled render output is baked (none of them with tangentNormal:true).",
             &[
                 NAME, UV_MAP, CAGE, DISTANCE, FROM_SOURCE, HIDDEN_TARGETS, HIDDEN_SOURCES,
-                HIDDEN_OUTPUTS, SAVE, WIDTH, HEIGHT, PATTERN, FOLDER, FORMAT, UDIM, UDIM_START,
-                UDIM_END,
+                HIDDEN_OUTPUTS, TANGENT_NORMAL, SAVE, WIDTH, HEIGHT, PATTERN, FOLDER, FORMAT,
+                UDIM, UDIM_START, UDIM_END,
             ],
             crate::bake_items::commands::run,
         )
@@ -98,8 +103,8 @@ pub(super) const COMMANDS: &[Entry] = &[
             "Change the given settings of a bake item, one undo step; the others stay.",
             &[
                 ITEM, NAME, UV_MAP, CAGE, DISTANCE, FROM_SOURCE, HIDDEN_TARGETS, HIDDEN_SOURCES,
-                HIDDEN_OUTPUTS, SAVE, WIDTH, HEIGHT, PATTERN, FOLDER, FORMAT, UDIM, UDIM_START,
-                UDIM_END,
+                HIDDEN_OUTPUTS, TANGENT_NORMAL, SAVE, WIDTH, HEIGHT, PATTERN, FOLDER, FORMAT,
+                UDIM, UDIM_START, UDIM_END,
             ],
             crate::bake_items::commands::run,
         )

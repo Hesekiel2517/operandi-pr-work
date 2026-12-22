@@ -24,6 +24,8 @@ pub const LAST_TILE: u32 = 9999;
 /// How far a bake's border reaches: the pixels past the last one painted,
 /// as the preference counts them, so one less is filled.
 pub const DEFAULT_BORDER: u32 = 32;
+/// The tangent space normal map's name, in lists and file names.
+pub const TANGENT_NORMAL: &str = "Tangent Normal";
 /// Width and height of a new item's pictures.
 const DEFAULT_SIDE: u32 = 1024;
 
@@ -99,8 +101,12 @@ pub struct BakeItem {
     /// The meshes whose look is baked; empty: every mesh without the UV
     /// map. Read only with `from_source`.
     pub sources: Vec<u64>,
-    /// The Render Outputs (Shader Tree layers); empty: every enabled one.
+    /// The Render Outputs (Shader Tree layers); empty, and no tangent
+    /// normal either: every enabled one.
     pub outputs: Vec<NodeId>,
+    /// Bakes a tangent space normal map too. Only a bake can make one: it
+    /// needs the UV map, so it is no Render Output of the scene's.
+    pub tangent_normal: bool,
     pub uv_map: String,
     /// A morph map of the targets that says how far to look for sources.
     pub cage: String,
@@ -130,6 +136,7 @@ impl Default for BakeItem {
             targets: Vec::new(),
             sources: Vec::new(),
             outputs: Vec::new(),
+            tangent_normal: false,
             uv_map: String::new(),
             cage: String::new(),
             distance: 0.0,
@@ -151,6 +158,11 @@ impl Default for BakeItem {
 }
 
 impl BakeItem {
+    /// Whether nothing is listed to bake: every enabled Render Output is.
+    pub fn bakes_every_output(&self) -> bool {
+        self.outputs.is_empty() && !self.tangent_normal
+    }
+
     /// Whether other meshes' look is baked. With no distance and no cage
     /// there is nowhere to look, and the targets' own look is.
     pub fn looks_at_sources(&self) -> bool {
@@ -212,8 +224,11 @@ pub struct BakePlan {
     pub targets: Vec<u64>,
     /// `None`: the targets' own look.
     pub sources: Option<Vec<u64>>,
-    /// The pictures to make, in Shader Tree order.
+    /// The pictures to make, in Shader Tree order, the tangent space
+    /// normal map last.
     pub outputs: Vec<RenderOutput>,
+    /// Where in `outputs` the tangent space normal map is.
+    pub tangent_normal: Option<usize>,
 }
 
 impl BakePlan {
@@ -235,13 +250,31 @@ impl BakePlan {
             show(sources.as_deref().unwrap_or_default());
         }
         keep_outputs(&mut scene, item);
-        let outputs = scene.shading_tree().render_outputs();
+        let mut outputs = scene.shading_tree().render_outputs();
+        let tangent_normal = item.tangent_normal.then_some(outputs.len());
+        if item.tangent_normal {
+            outputs.push(tangent_normal_output());
+        }
         Self {
             scene,
             targets,
             sources,
             outputs,
+            tangent_normal,
         }
+    }
+}
+
+/// Stands for the tangent space normal map among a bake's outputs. It reads
+/// what a Shading Normal reads; the bake turns that into tangent space.
+fn tangent_normal_output() -> RenderOutput {
+    RenderOutput {
+        // No Shader Tree layer.
+        id: 0,
+        name: TANGENT_NORMAL.into(),
+        effect: OutputEffect::ShadingNormal,
+        settings: Default::default(),
+        in_group: false,
     }
 }
 
@@ -255,7 +288,7 @@ fn keep_outputs(scene: &mut Scene, item: &BakeItem) {
             continue;
         };
         let listed = item.outputs.contains(&node.id);
-        node.layer.enable = match item.outputs.is_empty() {
+        node.layer.enable = match item.bakes_every_output() {
             true => node.layer.enable,
             false => listed && (node.layer.enable || item.hidden_outputs),
         };
