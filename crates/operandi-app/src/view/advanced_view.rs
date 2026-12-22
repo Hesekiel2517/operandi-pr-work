@@ -73,9 +73,11 @@ impl Default for Transparency {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Preset {
-    /// The Lux built-in viewport preset: Quality, lit by the scene's own
-    /// lights plus the environment, so shadows follow the scene's lights
-    /// (Jason 2026-12-20). Not in CHOICES: the viewport preset carries it.
+    /// The Lux built-in viewport preset: Quality plus screen-space
+    /// reflections, ambient occlusion and System surface anti-aliasing, lit
+    /// by the built-in light and the environment (Jason 2026-12-22; it used
+    /// the scene's lights before). Not in CHOICES: the viewport preset
+    /// carries it.
     Lux,
     Quality,
     Simple,
@@ -303,6 +305,8 @@ pub(crate) const PROGRESSIVE_AA_OFF: u8 = 1;
 // reference's upper limit is known.
 pub(crate) const PROGRESSIVE_AA_MAX: u8 = u8::MAX;
 const MODELLING_AA_FRAMES: u8 = 16;
+/// The Lux preset's AO Intensity, in percent (Jason 2026-12-22).
+const LUX_AO_INTENSITY: u8 = 100;
 
 fn progressive_aa_off(frames: &u8) -> bool {
     *frames == PROGRESSIVE_AA_OFF
@@ -458,7 +462,10 @@ impl Preset {
                 // §11: the Quality preset views through OCIO.
                 options.color_space = ColorSpace::Ocio;
                 if self == Self::Lux {
-                    options.lighting = Some(Lighting::SceneEnvironment);
+                    options.screen_reflections = ScreenReflections::Fast;
+                    options.occlusion.mode = AmbientOcclusion::Hybrid;
+                    options.occlusion.intensity_percent = LUX_AO_INTENSITY;
+                    options.surface_aa = SurfaceAa::System;
                     // Lux shows the scene's HDRI behind everything, like a
                     // quick Storm preview (Jason 2026-12-20).
                     drawing.background = super::view_display::Background::Environment;

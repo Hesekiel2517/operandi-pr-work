@@ -211,21 +211,33 @@ fn lux_with_its_own_settings_reads_lux_star() {
     assert_eq!(a.shading_button_label(), "Lux*");
 }
 
-/// The Lux preset lights with the scene's lights (and the environment), so
-/// shadows follow a scene light's direction (Jason 2026-12-20).
+/// The Lux preset's own settings (Jason 2026-12-22). Quick has none of
+/// the costly ones.
 #[test]
-fn lux_preset_uses_scene_lights() {
-    use crate::view::advanced_view::Lighting;
+fn lux_preset_settings() {
+    use crate::view::advanced_view::{
+        AmbientOcclusion, Lighting, ScreenReflections, SurfaceAa, WireframeAa,
+    };
     let mut a = box_app();
     a.execute("Viewport Preset Lux");
     let d = &a.display.settings.drawing;
-    assert_eq!(d.advanced.lighting, Some(Lighting::SceneEnvironment));
+    assert_eq!(d.advanced.lighting, Some(Lighting::DefaultEnvironment));
+    assert!(!d.scene_lighting);
     assert!(d.shadows);
+    assert_eq!(d.advanced.screen_reflections, ScreenReflections::Fast);
+    assert_eq!(d.advanced.occlusion.mode, AmbientOcclusion::Hybrid);
+    assert_eq!(d.advanced.occlusion.intensity_percent, 100);
+    assert_eq!(d.advanced.surface_aa, SurfaceAa::System);
+    assert_eq!(d.advanced.wireframe_aa, WireframeAa::Full);
     // Lux shows the HDRI behind; Quick goes back to the plain background.
     use crate::view::view_display::Background;
     assert_eq!(d.background, Background::Environment);
     a.execute("Viewport Preset Quick");
-    assert_eq!(a.display.settings.drawing.background, Background::None);
+    let d = &a.display.settings.drawing;
+    assert_eq!(d.background, Background::None);
+    assert_eq!(d.advanced.lighting, Some(Lighting::DefaultViewport));
+    assert_eq!(d.advanced.screen_reflections, ScreenReflections::Off);
+    assert_eq!(d.advanced.occlusion.mode, AmbientOcclusion::Off);
 }
 
 /// A relaunch starts every view on Quick, even when the layout was saved
