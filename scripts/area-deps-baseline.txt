@@ -623,6 +623,7 @@ core/tools -> core/uv
 core/transforms -> core/commands
 core/transforms -> core/curve_tools
 core/transforms -> core/deformers
+core/transforms -> core/duplication
 core/transforms -> core/edges
 core/transforms -> core/editor
 core/transforms -> core/geometry
