@@ -335,7 +335,10 @@ materials by tag (main values and image files), the top visible environment
 (its image or its material, including gradient exponents, sun light ID,
 sun direction and daylight settings as described in the [kit command guide](guide/src/kits/commands.md)),
 every light that renders (kind, world rows, intensity, colour, sizes and
-angles), the enabled Render Outputs (type, depth range,
+angles, and the render snapshot's own light keys: unit, Dissolve, scaled
+area size and shape, falloff, ray visibility, light group, linking, a mesh
+light's mesh and a dome light's radiance, from the same core description,
+`render_snapshot_lights.rs`), the enabled Render Outputs (type, depth range,
 Cryptomatte kind, file), every shown Replicator's copies as scatters (one per source
 mesh: its id, count, revision and a world matrix per copy) and every mesh with id, visible, world matrix and `revision`.
 Use `matrices:none` (Python `matrices="none"`) to poll scatter counts and
@@ -397,6 +400,13 @@ A kit that writes renders or caches puts them in `folders["renders"]` or
 missing), and falls back to its own place otherwise. Kits can't make,
 set or change a project. Only the app answers it. Code:
 `operandi-app/src/commands/project_query.rs`.
+
+**Naming files after the scene.** `operandi.scene.file`, in Python
+`operandi.scene_file()`, answers where the open scene is saved, read-only:
+`path` and `name` (`null` before its first save) and `modified` (unsaved
+changes), as the MCP bridge's `scene_info` gives its document. An exporter
+writes `<project cache>/usd/<scene>.usdc` with it. Only the app answers it
+(same file).
 
 ## Kit UI: `[[menu]]` and `[[panel]]` (API 2)
 

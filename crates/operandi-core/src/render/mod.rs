@@ -2,6 +2,7 @@
 //! from the crate root with `#[path]`; the root re-exports them, so
 //! `crate::<module>` paths still work.
 
+pub mod add_output;
 pub mod backdrop;
 pub mod camera_light;
 pub mod camera_light_defaults;

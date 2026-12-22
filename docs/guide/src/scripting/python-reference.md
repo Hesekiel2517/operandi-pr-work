@@ -48,9 +48,9 @@ Makes mesh item `item` (default the active item) a points-only cloud for Replica
 
 Adds the meshes of an interchange file (OBJ, STL, glTF/GLB, PLY, FBX, Alembic, 3MF, USD ...) to the open scene as one undo step, as File > Import does but without a dialog, and returns the new items' ids. The new items become the item selection.
 
-### `operandi.export_file(path, format=None)`
+### `operandi.export_file(path, format=None, selected=False)`
 
-Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state.
+Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). selected=True writes only the selected items, what is under them and the items above them. The document keeps its own file name and saved state.
 
 ### `operandi.select_items(ids, mode="set")`
 
@@ -162,7 +162,7 @@ Sets the item's tag of type kind; "" removes it (one undo step).
 
 ### `operandi.scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None, maps=None)`
 
-The evaluated scene for a bridge to an outside renderer, as a dict: time, render size, render camera, every mesh (id, name, parent, visible, world, revision), materials by tag, lights, Replicators as scatters and the environment. geometry: mesh ids (or "all") whose points, polygons, tags, UVs and normals come too. maps: "all" or map names; each geometry mesh then also has "maps", its vertex maps in the mesh's order: name, kind ("uv", "weight", "color"), domain ("point" or "corner", in polygons order), values (None where a map has no value) and, for UV maps, selected. Maps it can't send are listed in "notes". time: seconds, the scene at that moment (the document doesn't move). lxo: True adds "lxo", the records an LXO import kept for kits (plug-in materials, node graphs and settings). matrices: which scatters carry their copies' world rows: None or "all" (every one), "none", or scatter ids. Every scatter has a count and a revision, so a bridge that polls asks for rows only when one changed. transforms: True answers only where things are (camera, lights, meshes' id, visible and world), cheap enough for every tick.
+The evaluated scene for a bridge to an outside renderer, as a dict: time, render size, render camera, every mesh (id, name, parent, visible, world, revision), materials by tag, lights, Replicators as scatters and the environment. Each light also carries what the render snapshot says about it: intensity_unit, dissolve, size, shape, falloff, visibility, light_group, links, a mesh light's mesh and use_mesh_transform, a dome light's radiance (keys a kind doesn't use are left out). geometry: mesh ids (or "all") whose points, polygons, tags, UVs and normals come too. maps: "all" or map names; each geometry mesh then also has "maps", its vertex maps in the mesh's order: name, kind ("uv", "weight", "color"), domain ("point" or "corner", in polygons order), values (None where a map has no value) and, for UV maps, selected. Maps it can't send are listed in "notes". time: seconds, the scene at that moment (the document doesn't move). lxo: True adds "lxo", the records an LXO import kept for kits (plug-in materials, node graphs and settings). matrices: which scatters carry their copies' world rows: None or "all" (every one), "none", or scatter ids. Every scatter has a count and a revision, so a bridge that polls asks for rows only when one changed. transforms: True answers only where things are (camera, lights, meshes' id, visible and world), cheap enough for every tick.
 
 ### `operandi.view_camera()`
 
@@ -171,6 +171,10 @@ The active 3D view's eye, in the shape scene_snapshot() gives the render camera 
 ### `operandi.project_paths()`
 
 The active project, read-only, as a dict: name, root and folders (renders, cache, sourceimages, exports, ...) as full paths; None without a project. For a kit that saves renders or caches where the project keeps them. Only the app answers it.
+
+### `operandi.scene_file()`
+
+Where the open scene is saved, read-only, as a dict: path and name (None before its first save) and modified (it has unsaved changes). For a kit that names what it writes after the scene. Only the app answers it.
 
 ### `operandi.post(fn, label="Kit", kit=None)`
 

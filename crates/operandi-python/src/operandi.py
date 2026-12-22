@@ -186,14 +186,17 @@ def import_file(path):
     return sorted(_item_ids() - before)
 
 
-def export_file(path, format=None):
+def export_file(path, format=None, selected=False):
     """Writes the scene to an interchange file as File > Export does (the
     format from format, e.g. "obj", "glb", "fbx", "usd", or from the
-    file's extension). The document keeps its own file name and saved
-    state."""
+    file's extension). selected=True writes only the selected items, what
+    is under them and the items above them. The document keeps its own
+    file name and saved state."""
     args = {"filename": str(path)}
     if format is not None:
         args["format"] = format
+    if selected:
+        args["selected"] = True
     run("scene.saveAs", **args)
 
 
@@ -443,7 +446,10 @@ def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matric
     """The evaluated scene for a bridge to an outside renderer, as a dict:
     time, render size, render camera, every mesh (id, name, parent, visible,
     world, revision), materials by tag, lights, Replicators as scatters and
-    the environment. geometry: mesh ids (or "all") whose points, polygons,
+    the environment. Each light also carries what the render snapshot says
+    about it: intensity_unit, dissolve, size, shape, falloff, visibility,
+    light_group, links, a mesh light's mesh and use_mesh_transform, a dome
+    light's radiance (keys a kind doesn't use are left out). geometry: mesh ids (or "all") whose points, polygons,
     tags, UVs and normals come too. maps: "all" or map names; each
     geometry mesh then also has "maps", its vertex maps in the mesh's order:
     name, kind ("uv", "weight", "color"), domain ("point" or "corner", in
@@ -493,6 +499,14 @@ def project_paths():
     without a project. For a kit that saves renders or caches where the
     project keeps them. Only the app answers it."""
     return query("operandi.project.paths")
+
+
+def scene_file():
+    """Where the open scene is saved, read-only, as a dict: path and name
+    (None before its first save) and modified (it has unsaved changes).
+    For a kit that names what it writes after the scene. Only the app
+    answers it."""
+    return query("operandi.scene.file")
 
 # -- kits (kit API 2, docs/KITS.md) ------------------------------------------
 

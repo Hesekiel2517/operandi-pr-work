@@ -164,7 +164,7 @@ codex mcp add operandi -- ~/.operandi/bin/operandi-mcp
 
 | MCP tool | What it does | Core mapping |
 |---|---|---|
-| `scene_info` | items (id, name, parent, `visible` (the eye), `shown` (after parents' eyes), `display_visible` (Display tab, 3D view only), transform, counts, `bounds`: world-space {min, max, size} of the shown geometry, a Reference item's whole file included; exact unless rotated), selection, live tool, symmetry, undo/redo labels, `document` {path, name, modified}, and `references`: each Reference item's id, name, parent, `file`, `state` (ok or missing, with `error`), `changed_on_disk` (a worker saved a newer version: run `command_run reference.reload` with its `item`) and the file's `items` (name, kind, parent index, faces). `reference.add` / `reload` / `makeLocal` run through `command_run` without the app. A big scene is read in parts (`scene_info_filter.rs`): `under` (an item and everything below it), `name` (case-blind, `*` wildcards), `kind` and `within` ({min, max} world box) filter the items, `brief` keeps id, name, kind, parent and bounds, `history: false` drops the undo/redo labels, `offset` / `limit` page them; the answer then carries `total` and, while more remain, `next_offset` | reads `Editor` (app: its document) |
+| `scene_info` | items (id, name, parent, `visible` (the eye), `shown` (after parents' eyes), `display_visible` (Display tab, 3D view only), transform, counts, `bounds`: world-space {min, max, size} of the shown geometry, a Reference item's whole file included; exact unless rotated), selection, live tool, symmetry, undo/redo labels, `document` {path, name, modified}, in the app `recent_commands` (the newest 12 command records: `line`, `source` such as key, menu or bridge, `ok`, `time` in seconds since launch; scripts/real-keys.py reads them), and `references`: each Reference item's id, name, parent, `file`, `state` (ok or missing, with `error`), `changed_on_disk` (a worker saved a newer version: run `command_run reference.reload` with its `item`) and the file's `items` (name, kind, parent index, faces). `reference.add` / `reload` / `makeLocal` run through `command_run` without the app. A big scene is read in parts (`scene_info_filter.rs`): `under` (an item and everything below it), `name` (case-blind, `*` wildcards), `kind` and `within` ({min, max} world box) filter the items, `brief` keeps id, name, kind, parent and bounds, `history: false` drops the undo/redo labels, `offset` / `limit` page them; the answer then carries `total` and, while more remain, `next_offset` | reads `Editor` (app: its document) |
 | `mesh_get` | vertices, polygons (vertex loop, material, part), edges, the smoothing rule; item or world space. Faces no longer carry `smooth` (it never changed shading); shading comes from `smoothing`, set with `command_run smoothing.set` | reads `Scene` |
 | `scene_new` | fresh scene with one empty mesh, no history; `discard: true` to throw away unsaved changes in the running app (headless it always replaces the scene); answers `discarded_unsaved_changes` | `Editor::default` + `NewMesh` |
 | `scene_load` / `scene_save` | `.opscene` files (`scene_save {path, copy?}`) | `persistence::load`, `Editor::save_committed` (app: File > Save As) |
@@ -212,6 +212,21 @@ tools' own options go in `transform_options`: `translate`, `rotate` and
 `scale` (Transform's part switches), `negative_scale`, `slip_uvs`, and
 the stored-only rows (`morph`, `pivot`, `haul`, Radial Align's `center`
 and `radial_handle`...); an option the tool doesn't have is refused.
+
+`tool_run poly.loopSlice` (Loop Slice, #2006) cuts several edge loops
+across each ring in one undo step. Its options go in `params.slice` and
+start from the tool's Reset values each call: `rings` (`[[a, b], ...]`,
+one edge per ring, point indices of the active mesh; default the rings the
+selection gives: selected edges, or the rings through selected polygons),
+`count` (1-100 evenly spaced loops) or `positions` (each loop's place
+across the ring, 0-1), `mode` (`free`, `uniform`, `symmetry`),
+`distances` (`[[metres, from_end], ...]` along each ring edge instead of
+positions), `slice_selected`, `keep_quads`, `slice_ngon`,
+`preserve_curvature`, `tension` (1 = 100 %), `select_new`, `inset`
+(metres), `split`, `gap` (metres) and `cap_sections`. With no ring it is
+refused, as are rings that cross inside one polygon. Example:
+`{"tool": "poly.loopSlice", "params": {"slice": {"rings": [[0, 1]], "count": 3}}}`.
+Router profiles aren't reachable from here yet.
 
 `tool_run CurveExtrude` extrudes the selected polygons along a path, one
 undo step, from the Curve Extrude button's Reset values (Start at Source
@@ -2536,6 +2551,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.morph.apply`** — Add amount times morph source to every active mesh that has it: into the picked morph where the mesh has one, else into the base points. The source map is unchanged; one undo step.
   - `source` (string, required): The morph map to apply.
   - `amount` (number, required): 1 = 100 %; may be negative or past 1.
+- **`operandi.morph.mirror`** — Write each point's morph value, reflected across the symmetry plane, to its mirror partner on every active mesh with morph source. Selected points are the sources; with none selected the + side wins. Needs Symmetry on. One undo step.
+  - `source` (string, required): The morph map to mirror.
+  - `dest` (string): The map to write into: the source (default), another morph of the same kind, or a new name.
 - **`operandi.morph.setValue`** — Set one component of the picked morph on the selected points of the active meshes. Relative: the other components become 0 where a point had no value; absolute: the other two are kept. One undo step.
   - `axis` (number, required): 0 (X), 1 (Y) or 2 (Z).
   - `value` (number, required): The component's new value.
@@ -2544,6 +2562,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `format` (string): obj, stl, stlAscii, gltf, glb, geo, svg, lxo, ply, plyAscii, abc, usd, usda, usdc, usdz, fbx, 3mf, step, iges, lwo or lws; default from the file's extension (.stl and .ply mean binary, .stp and .igs are STEP and IGES). USD needs the running app's exporter (operandi-mcp --attach).
   - `export` (boolean): Accepted; here scene.saveAs always exports.
   - `animation` (string): USD: on (default; time samples once a frame over the scene range), off, or current (the current frame only).
+  - `selected` (boolean): true: only the selected items, everything under them and the items above them (which keep them in place); the rest is left out as if deleted. Default false, the whole scene.
 - **`operandi.mdd.attach`** — Attach standard MDD in pivot-relative or absolute LWO coordinates, or explicitly attach a Layout MDDE world cache. The cache rest points must match the editable mesh in order.
   - `filename` (string): The existing MDD cache. Omit in the app to choose a file.
   - `item` (integer): The mesh item. Defaults to the active item.
@@ -2584,6 +2603,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `layer` (integer): Layer index. 0 is the first layer and the default.
   - `falloff` (integer): Mesh Stack falloff item ID. Omit for a tool falloff.
 - **`operandi.render.addPerLightOutputs`** — Add one Light Path Expressions Render Output per renderable light, skipping lights that already have one. No arguments.
+- **`operandi.render.addOutput`** — Add a Render Output of type effect (its Shader Tree name, e.g. Depth or Shading Normal) on top of the Shader Tree.
+  - `effect` (string, required): The output's type, as the Shader Tree names it.
 - **`operandi.render.renderer`** — Set the scene's renderer to name (cycles, or a kit renderer's full id <kit>.<name>); name ? reads it.
   - `name` (string, required): The renderer id, or ? to read it.
 - **`operandi.render.renderers`** — List the renderers as JSON: id, label, kit, available, missing, outputs. No arguments.
@@ -2705,7 +2726,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.passGroup.exportCsv`** — Write the group's stored values as CSV; an empty cell means the pass inherits the base.
   - `group` (string): Group id or name (default the current group).
   - `path` (string, required): The .csv file.
-- **`operandi.passGroup.importCsv`** — Read a CSV written by Export CSV (or a spreadsheet) back into the group, one undo step; dryRun:true only reports what would change, create:true makes missing passes.
+  - `semicolon` (boolean): Separate fields with ; and write numbers with a decimal comma, for a spreadsheet set to German or another comma-decimal language.
+- **`operandi.passGroup.importCsv`** — Read a CSV written by Export CSV (or a spreadsheet) back into the group, one undo step; dryRun:true only reports what would change, create:true makes missing passes. Commas or semicolons (with decimal commas) both work; a channel whose item id is not in this scene is found by the item's name.
   - `group` (string): Group id or name (default the current group).
   - `path` (string, required): The .csv file.
   - `create` (boolean): Make passes the file names but the group lacks.
