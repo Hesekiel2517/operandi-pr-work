@@ -6,11 +6,14 @@
 //! value and dim and italic when it inherits the base. Typing into a cell
 //! stores the value in that pass without switching passes. The Active row
 //! switches passes, the Render row picks what a batch render includes.
-//! A second view builds combinations of passes across groups.
+//! A second view lists the pass groups with their passes, items and
+//! channels and no values (pass_list_ui.rs); a third builds combinations
+//! of passes across groups.
 //!
 //! Every edit runs as a command line, so it lands in the Command History
 //! and undoes like any other.
 use crate::Operandi;
+use crate::pass_list_ui::{CsvPreview, PassView};
 use crate::unavailable::Gate;
 use eframe::egui::{self, RichText, Ui};
 use operandi_core::render_passes::{self, ChannelAddr, PassBatch, PassGroup, PassRequest};
@@ -19,8 +22,12 @@ use std::path::PathBuf;
 /// The panel's view state (not saved with the scene).
 #[derive(Default)]
 pub(crate) struct PassesUi {
-    /// Combinations view instead of the table.
-    pub combinations: bool,
+    /// The table, the list or the combinations.
+    pub view: PassView,
+    /// The List view's tree (pass_list_ui.rs).
+    pub list: Box<crate::tree_list::TreeState<crate::groups_ui::GroupKey>>,
+    /// A CSV import waiting for OK.
+    pub csv_preview: Option<CsvPreview>,
     pub filter: String,
     /// Hide channels no pass stores.
     pub overrides_only: bool,
@@ -101,10 +108,11 @@ impl Operandi {
         let mut lines: Vec<String> = Vec::new();
         self.passes_toolbar(ui, &mut lines);
         ui.separator();
-        if self.passes_ui.combinations {
-            self.combinations_view(ui, &mut lines);
-        } else {
-            self.pass_table(ui, &mut lines);
+        self.pass_csv_preview(ui, &mut lines);
+        match self.passes_ui.view {
+            PassView::Table => self.pass_table(ui, &mut lines),
+            PassView::List => self.pass_list_view(ui),
+            PassView::Combinations => self.combinations_view(ui, &mut lines),
         }
         for line in lines {
             self.execute(&line);
@@ -122,9 +130,15 @@ impl Operandi {
         let current = scene.current_pass_group().map(|g| (g.id, g.name.clone()));
         let busy = self.passes_ui.job.is_some();
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.passes_ui.combinations, false, "Passes")
-                .on_hover_text("The pass table: channels down, passes across");
-            ui.selectable_value(&mut self.passes_ui.combinations, true, "Combinations")
+            let view = &mut self.passes_ui.view;
+            ui.selectable_value(view, PassView::Table, "Passes")
+                .on_hover_text("The pass table: channels down, passes across, with values");
+            ui.selectable_value(view, PassView::List, "List")
+                .on_hover_text(
+                    "Every pass group with its passes, items and channels, without values; \
+                     drag items and channels onto a group to add them",
+                );
+            ui.selectable_value(view, PassView::Combinations, "Combinations")
                 .on_hover_text("Combine one pass of each of several groups and render them");
             ui.separator();
             crate::controls::dropdown::ComboBox::from_id_salt("passes-group")
@@ -172,7 +186,7 @@ impl Operandi {
             ui.separator();
             self.passes_render_buttons(ui, busy, current.as_ref().map(|(g, _)| *g), lines);
         });
-        if !self.passes_ui.combinations {
+        if self.passes_ui.view == PassView::Table {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Filter");
                 let f = ui.add(
@@ -261,6 +275,8 @@ impl Operandi {
                 ui.close();
             }
             ui.separator();
+            self.pass_group_extras(ui, *gid, lines);
+            ui.separator();
             if ui.button("Sort Passes A–Z (changes the scene)").clicked() {
                 lines.push(format!("operandi.pass.sort group:{gid}"));
                 ui.close();
@@ -305,6 +321,7 @@ impl Operandi {
             lines.push(format!("operandi.pass.create group:{gid}"));
         }
         let gid = *gid;
+        self.pass_rec_button(ui, gid, lines);
         ui.menu_button("Channels ▾", |ui| self.channel_picker(ui, gid, lines))
             .response
             .on_hover_text(
@@ -335,7 +352,7 @@ impl Operandi {
             {
                 lines.push("operandi.pass.render cancel:true".into());
             }
-        } else if self.passes_ui.combinations {
+        } else if self.passes_ui.view == PassView::Combinations {
             let n = self
                 .editor
                 .scene

@@ -3906,8 +3906,11 @@ feature behind a column doesn't exist yet:
   group, and adding one open in the other group moves it there (not when it
   is that group's only tab). Close Tab is on a tab's right-click menu and
   never closes a group's last tab.
-- **TREE-Q08 Alt+click solo** (UIC-138) remembers what it hid; Alt+click
-  the same eye again shows those again. Locked items are left alone.
+- **TREE-Q08 Alt+click isolate** (UIC-138): a layer over the eyes, as in
+  Modo (observed 2026-12-22): it never changes an eye, so ending it shows
+  what the eyes say, whichever eye was Alt+clicked. Open: whether it should
+  show an isolated item its own eye or a parent's eye hides (now it only
+  hides), and whether locked items stay out of it (now they don't).
 - Double-click on a row now selects its children (UIC-38) instead of
   renaming (FLAGS F9); rename is click, pause, click (UIC-39) or the row
   menu's Rename….
@@ -10846,6 +10849,7 @@ No spec; behaviour follows Leonard Billeke's PassMonkey kit (render_passes.rs).
 - RP-Q11 Items of a pass group (GitHub #188): an ordered item list saved with the group (native version 78). Membership changes no value; it feeds the Channels picker, Passes From Items with nothing selected, and selecting the group's items. Removing an item keeps its channels unless asked (`channels:true`); deleting an item drops it.
 - RP-Q12 Pass groups show in the Groups panel below the item groups, each with Passes / Items / Channels under it; clicking a pass activates it, its eye shows the active one. Drag and drop: items from the Items list or the 3D view, and channels by their label in Properties or the Channels panel, join the pass group they are let go over, anywhere on its rows (items go to Items, channels to Channels).
 - RP-Q14 LXO import of pass groups (GitHub #1012, provisional, no spec): a `group` tagged `GTYP=render` is a pass group; its passes are the `actionclip` items it links to, in link order, named by their `ACPA` tag (Render flag from `enable`); each pass's values are the scene-kind action layer with that name, else the one layer with records on that pass item alone (a layer's header ID is its place, not the pass's). Channels come from `chanGroups` links, items from `itemGroups`. Material values are converted by rebuilding the material with the pass's values and keeping the layer settings that change. No pass is active after import. To confirm: the active pass a file was saved with, pass values on channels the group does not carry (left out), and a pass's render camera (`cameraIndex` on the render item, left out).
+- RP-Q15 Render Passes panel List view (GitHub #2009, Leo 2026-12-22): a third tab beside Passes and Combinations shows RP-Q12's rows (groups, Passes / Items / Channels, no values) with the same clicks, menus, renames and drops. ⋯ gets Export CSV…, Export CSV for Excel (Semicolons)…, Import CSV… (a dry run shows what changes, Import applies it with missing passes made), Passes From Selected Items and Snapshot; Rec sits beside + Pass. CSV import reads `;` with decimal commas when the header has semicolons and no commas, skips a byte order mark, and finds a channel whose item id isn't in the scene by the item's name (label column or `Name:channel`; a name two items share finds neither).
 
 ## Steve's bug batch (GitHub #85 #86 #90-#93, 2026-11-28)
 
@@ -11364,6 +11368,7 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **PHYS-Q11** Stage 2 constraints: a Dynamics Constraint locator item (native version 97) whose place and turn are the joint frame; hinge and slider use its X axis; angles, limits and motors measure Body A against Body B (first pick A, second B; one pick holds A to the world). Types Fixed (Glue), Ball, Hinge, Slider, Spring; Glue joins selected bodies whose boxes are 1 mm apart or closer. New constraints sit between the bodies' box centres with world axes; Collide Connected off; break force/torque off; spring 1000 N/m, 10 N·s/m, rest at the start distance; motor 1 rad/s, 1000 N·m. Commands `operandi.physics.constraint.add/set`, `operandi.physics.glue`. Rapier reads a joint's force from its last solver pass, so a short knock may not break it where AVBD would. All names and defaults *provisional*.
 - **PHYS-Q12** Stage 3 forces, goals and events: a Dynamics Force locator item (native version 98); its Y axis is the direction (vortex axis), its place the centre, its scale stretches the falloff. Types Directional, Wind, Radial, Newton, Drag, Vortex, Turbulence; strength in m/s² with Ignore Mass on (default), N off; wind and drag in 1/s. Falloff None, Sphere, Box, Cylinder, Linear with Linear, Ease In, Ease Out, Smooth curves and Invert. A force is applied as a velocity change before each substep at the body's centre of mass (no torque except drag's spin). Goals are implicit damped springs on the body's origin (100 1/s², 20 1/s), position only unless Goal Turns. Events are impacts of at least 1 N·s (summed per body pair and frame) and broken constraints, read from the cache. A step hook API exists in the physics crate; the Python bridge for it is not built. All names and defaults *provisional*.
 - **PHYS-Q27** Whitewater (beyond the handoff spec; asked for by Leo, 2026-12-19): a mesh item with `PhysicsData::Whitewater` (native version 160) names a liquid (a material body of type Liquid) and shows spray, foam and bubbles as points at every simulated frame. Its solver makes them from the liquid's own frames, after Ihmsen et al. 2012 on the liquid's voxels: a voxel makes particles by how hard liquid runs into itself there (trapped air), by whether it is a crest moving outward, and by its speed; a particle is spray, foam or a bubble by how deep in the liquid it is and changes as it moves; bodies keep it out. It never acts back on the liquid, so a change to a Whitewater leaves the liquid's frames and only the whitewater is made again. Each point's member says its kind (0 spray, 1 foam, 2 bubble) for an Instancer. Tab **Whitewater**, sections Whitewater (Enable, Liquid), Where It Forms (Wave Crest Rate, Crest Sharpness From / To, Trapped Air Rate, Trapped Air From / To, Speed From / To), Behaviour (Foam Lifetime From / To, Buoyancy, Bubble Drag, Spray Drag), Amount (Most Particles, Seed); **Add Whitewater** on a liquid's Material Body tab and in Animate > Dynamics; commands `operandi.physics.whitewater.add` / `set`; cache chunk `WHWT`. The item, the tab, every label, default, range and command name are our own, *provisional*.
+- **PHYS-Q37** Cloth values the solver reads (beyond the handoff spec; asked for by Leo, 2026-12-22, for a vacuum-packed foil and balloons pulled in on strings): a cloth point's **inflate** is a pressure in pascals along the cloth's normal there (a third of each triangle's area vector to each corner; negative sucks in), **stiffness** (default 1) scales the stretch and bend springs (a spring takes the mean of its two points; compliance divided by it, plus 0.01 m/N × (1/stiffness − 1) below 1 so that even a cloth that doesn't stretch softens; 0 leaves the spring out), **pin** above 0.5 holds the point with no inverse mass and moves it over the frame in a straight line to `pinX/Y/Z` on each axis that has a channel (it keeps its place on the others), **goal** 0 to 1 pulls it that share of the way per frame (spread over the substeps) to `goalX/Y/Z`, each axis without a channel to its start place (`operandi-physics/src/cloth_drive.rs`). Values are read at the start of each frame, so a rule's change takes hold in the next frame. Expressions gain `posx(Item)`, `posy(Item)`, `posz(Item)`, the item's world position sampled per frame like `near()`. The cloth tab's Add Value lists goal, inflate, pin, remove and stiffness (stiffness starts at 1). Every name, unit and the soft compliance are our own, *provisional*. Not covered: these names on particles, material points and bonds (goal, stiffness), pin and goal targets that rotate with an item, reading them per substep.
 - **PHYS-Q34** A Particles item's Display Size (beyond the handoff spec; asked for by Leo, 2026-12-21, to see small particles in the viewport): `ParticleSystem::display_size` (`attr:displaySize` on `operandi.physics.particles.set`, Display row on the Particles tab, native version 171) scales how big the viewport draws the particles, 0.01 to 100 times their own radius and size, and grows the largest ball on screen (24 points) with it; the smallest (1.5 points) stays. The simulation never reads it, so changing it keeps the cache. The name, default 1 and range are our own, *provisional*. Not covered: a display size for material bodies (sand, snow) and whitewater, and for the copies a Replicator puts on the particles.
 - **PHYS-Q33** Bodies that change their shape during the run (beyond the handoff spec; asked for by Leo, 2026-12-20, for the scene of a ball that extrudes where it touches the floor; Leo chose that the ball's own polygons extrude): a body's **Reshape Each Frame** (`PhysicsBody::reshape`, `attr:reshape` on `operandi.physics.set`, native version 167) runs the item's Mesh Stack after every simulated frame on the shape the body had in it, and the body takes the result as its next shape (`operandi-physics/src/reshape.rs`, core `physics_reshape.rs`). The stack gets a weight map `hit`: 1 on every point of a polygon that touches something, where a polygon touches when its outward normal is within 60 degrees of a contact's normal toward the other body and its nearest point lies within a quarter of the mean edge length (at least 1 cm) of the contact's plane, no farther from the contact than the shape is wide. The stack sees the shape turned the way the body lies in the world (scale taken out after turning, exact for a uniform scale), so Extent Y below 0 grows downward. The body collides as the convex hull of its shape (whatever its Collision Shape says); its mass and centre follow the new hull. A frame's shapes are cached (`FrameState::shapes`, the opsim chunk `SHPS`) and shown as the item's mesh, in its first polygon's material, without UVs. The setup records the stacks' key, so a changed stack turns the frames stale. Every name and default is our own, *provisional*. Not covered: a non-convex collider for a reshaped body, keeping UVs, materials and part tags through the stack, contacts beyond the deepest one per pair, non-uniform scale, reshaping on the graphics card, and a Collider (static) body that reshapes.
 - **PHYS-Q32** Particles that keep apart and the Surface force (beyond the handoff spec; asked for by Leo, 2026-12-20, for the scene of cubes spreading over a torus): a Particles item's **Keep Apart** (`ParticleSystem::keep_apart`, `attr:keepApart` on `operandi.physics.particles.set`, native version 165) pushes overlapping particles apart to the sum of their radii after every step, position-based: 4 passes, each moving a particle by the mean of its pair pushes, neighbours through a grid of cells twice the largest radius, two particles on one spot part in a direction picked from their ids, and 0.2 of the move kept as velocity. Asleep or stuck particles don't move but push others. It runs on the processor only (a Particles item with Keep Apart never goes to the graphics card). It has no friction between particles, so particles don't pile into heaps. A **Surface** force (`ForceType::Surface`, `PhysicsForce::surface` names a mesh item, native version 165) pulls towards the nearest point of that mesh's surface at the start frame, from inside and outside, with strength fading over Softening metres near the surface; it pulls a body at its position. A Surface force without a mesh is a problem of the solver. Every name and default is our own, *provisional*. Not covered: friction between particles, keep apart on the graphics card, a surface that moves or deforms during the run.
@@ -12693,19 +12698,27 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 
 ## Morph maps (SPEC-MORPHS v1.1, 2026-12-22)
 
+- **MRF-11 Init (open, not built):** a new absolute morph starts filled
+  with the base positions only with Init on (measured); Operandi always
+  fills it. The Create form's Init default isn't measured yet, so there is
+  no Init switch for morphs.
 - **MRF-Q01 (open):** the Create form's starting name for a morph. New
   Map… offers the type's own label ("Relative Morph Map"), *provisional*.
-- **MRF-30 gap (open, not built):** Apply Morph from an absolute source into
-  a picked absolute morph isn't specified; Operandi refuses it with a
-  message (MRF-D01 covers absolute into relative only).
+- **MRF-30 gap (answered 12-22, built):** absolute source into a picked
+  absolute morph: T += Amount × (S − T) where the source has a value; a
+  picked point with no value starts at its base (MRF-D04, CASE-61/62).
+- **MRF-Q06 (open):** Mirror for points on the symmetry plane or without a
+  partner: they write nothing, *provisional*. Mirroring into a morph of
+  the other kind (relative into absolute) is refused until measured.
 - **MRF-Q03 (open, not built):** the Cage drawing style and its colours;
   PR 1 draws the morphed mesh (the measured Default style) only.
 
 ## LXO vertex maps (LXV-00..30, spec lxo-vmaps-2026-12-22)
 
-- **LXV-Q01 (open, asked):** order of names in a joined polygon-set tag,
-  and set names containing `;`. Built: names joined in name order; sets
-  whose name holds `;` are left out of the export and named in the notes.
+- **LXV-Q01 (answered, spec v1.1 LXV-12):** readers ignore name order in
+  a joined tag (name order kept). A set named `x;y` is written as is, as
+  the reference does, and reopens as sets `x` and `y`; the export notes
+  say so.
 - **LXV-Q02 (open):** per-corner morph values. Written per point only;
   VMAD MORF/SPOT on import is skipped and counted.
 - **Colour map type:** Operandi colour maps have no RGB/RGBA flag. Export
@@ -12737,3 +12750,22 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 - **ESP-Q5 (open):** the viewport's Modeling Operations menu lists "Split"
   without "…", so it still splits at once with both settings off (UIC-80).
   Not checked by hand.
+
+## Morphs in FBX and glTF (FXM-01..12, GLM-01..03, spec v1.1, 2026-12-22)
+
+- **Morph Influence Strength (FXM-04/05/11, GLM-01/02):** not built yet; it
+  waits for the Morph Influence build (morph_influence::influences_of /
+  add). Until then, FBX channels and glTF weights are written as 0 (the
+  measured rule for a map with no influence), and the export notes name
+  every mesh whose Mesh Stack has a Morph Influence. On import, non-zero
+  glTF weights are named in the notes; FBX DeformPercent isn't read.
+- **FXM-Q02 (open):** two influences on one map. Waits with the above.
+- **FXM-Q03 (answered for now):** in-between shapes: the full shape is
+  imported and the channel named in the notes, as the spec says.
+- **GLM-Q01 (open):** the reference's glTF exporter crashed; GLM rules
+  follow the public format.
+- **Welded glTF points:** points at the same position are welded on
+  import, as before. A target that moves two welded vertices differently
+  keeps the first vertex's offset.
+- **Morph-kind typed maps** (from other formats, not made in Operandi)
+  are not written to FBX or glTF and are named in the export notes.

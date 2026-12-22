@@ -312,6 +312,18 @@ impl Operandi {
             && !self.scene_busy()
     }
 
+    /// Before Save: the Items list rows folded now go into the scene, so
+    /// it opens folded as it was left (Open reads them back). Only items
+    /// still in the scene are kept.
+    pub(crate) fn keep_folded_items(&mut self) {
+        let scene = &self.editor.scene;
+        let folded = (self.collapsed_items.iter())
+            .copied()
+            .filter(|&id| scene.item(id).is_some())
+            .collect();
+        self.editor.scene.folded_items = folded;
+    }
+
     /// Before a file replaces the scene being edited: keep the current
     /// scene in its tab and edit a new, empty one, unless the current one
     /// is untouched.
@@ -431,7 +443,7 @@ impl Operandi {
         self.field_focus = None;
         self.rename_item = None;
         *self.items_tree = Default::default();
-        self.item_solo = None;
+        self.isolate = None;
         self.item_fields.clear();
         self.item_field_owner = None;
         self.edge_click = None;

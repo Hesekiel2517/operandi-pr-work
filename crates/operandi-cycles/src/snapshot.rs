@@ -8,19 +8,17 @@
 //! same `Principled` surfaces the Cycles shaders are compiled from (each
 //! also written as its MaterialX document). Lights are given in
 //! Operandi's own terms and units, read from the same evaluated light
-//! items `scene_lights` reads, rather than in Cycles' converted ones.
+//! items `scene_lights` reads, rather than in Cycles' converted ones; core
+//! describes them (`render_snapshot::lights`) so the kit query
+//! `operandi.scene.snapshot` gives the same values.
 //!
 //! This is the adapter route of the renderer-kits spec ("One source of
 //! truth"): nothing here evaluates the scene a second time.
-use super::{
-    EnvironmentLayer, EnvironmentTextureSource, RenderMesh, Settings, View, material_factor,
-    mix_of_code,
-};
-use glam::{DMat3, DVec3};
-use operandi_core::camera_light::{AreaShape, LightFalloff, LightKind, LinkMode, ShadowType};
+use super::{EnvironmentLayer, EnvironmentTextureSource, RenderMesh, Settings, View, mix_of_code};
+use glam::DMat3;
 use operandi_core::render_snapshot::{
-    self as ors, F32s, ImageFile, ImageRead, Instances, Light, LightLinks, LightVisibility,
-    Material, Mesh, Param, Snapshot, U32s, WorldLayer, WorldTexture,
+    self as ors, F32s, ImageFile, ImageRead, Instances, Material, Mesh, Param, Snapshot, U32s,
+    WorldLayer, WorldTexture, absolute, frame_rows,
 };
 use operandi_core::scene::Scene;
 use operandi_core::shader_eval::{Expr, ImageLookup, Input, Mix, NodeUse, Principled};
@@ -74,7 +72,7 @@ pub fn prepare(
             .collect(),
         dome_radiance: settings.dome,
     };
-    s.lights = lights(scene, &mut s.notes);
+    s.lights = ors::lights(scene, &mut s.notes);
     // Materials: one per distinct surface, the clay first when used.
     let mut surfaces: Vec<Option<Arc<Principled>>> = Vec::new();
     let mut mesh_material = Vec::with_capacity(meshes.len());
@@ -295,20 +293,6 @@ fn render_section(scene: &Scene, settings: &Settings, outputs: &[String]) -> ors
     }
 }
 
-/// Row-major 3×4 from a frame: right, up and back (−forward) as the
-/// columns, so the thing looks down its own −Z.
-fn frame_rows(position: DVec3, right: DVec3, up: DVec3, forward: DVec3) -> [f32; 12] {
-    let back = -forward;
-    let cols = [right, up, back, position];
-    let mut out = [0f32; 12];
-    for r in 0..3 {
-        for (c, col) in cols.iter().enumerate() {
-            out[r * 4 + c] = col[r] as f32;
-        }
-    }
-    out
-}
-
 fn camera(scene: &Scene, view: &View) -> ors::Camera {
     let item = scene
         .render_camera()
@@ -350,111 +334,6 @@ fn camera(scene: &Scene, view: &View) -> ors::Camera {
         film_width_mm: settings_camera.map(|c| c.film_width * 1000.0),
         panorama_centred: view.panorama.is_some_and(|p| p.vr),
     }
-}
-
-fn lights(scene: &Scene, notes: &mut Vec<String>) -> Vec<Light> {
-    let mut out = Vec::new();
-    for item in &scene.items {
-        let Some(l) = item.light.as_ref() else {
-            continue;
-        };
-        if !l.renders(scene.shows(item)) {
-            continue;
-        }
-        let Ok(world) = scene.world_matrix(item.id) else {
-            continue;
-        };
-        let Some(frame) = operandi_core::camera_light::Frame::from_matrix(world) else {
-            continue;
-        };
-        let (kind, unit) = match l.kind {
-            LightKind::Directional => ("distant", "W/m2"),
-            LightKind::Point => ("point", "W/sr"),
-            LightKind::Spot => ("spot", "W/sr"),
-            LightKind::Area => ("area", "W/sr/m2"),
-            LightKind::Portal => ("portal", "W/sr/m2"),
-            LightKind::Cylinder => ("cylinder", "W/sr/m2"),
-            LightKind::Mesh => ("mesh", "W/sr/m2"),
-            LightKind::Photometric => ("photometric", "W/sr"),
-            LightKind::Dome => ("dome", "W/sr/m2"),
-        };
-        if l.kind == LightKind::Directional && l.sun.enabled {
-            notes.push(format!(
-                "{}: Physical Sun's own strength isn't in the snapshot yet; intensity is the light's",
-                item.name
-            ));
-        }
-        let size = [
-            l.width * world.transform_vector3(DVec3::X).length(),
-            l.height * world.transform_vector3(DVec3::Y).length(),
-        ];
-        let area_like = matches!(l.kind, LightKind::Area | LightKind::Portal);
-        let has_radius = matches!(
-            l.kind,
-            LightKind::Point | LightKind::Spot | LightKind::Cylinder | LightKind::Photometric
-        );
-        let spot = l.kind == LightKind::Spot;
-        let falloffs = matches!(l.kind, LightKind::Point | LightKind::Spot | LightKind::Area);
-        let members = |g: Option<u64>| g.map(|g| scene.group_members(g)).unwrap_or_default();
-        out.push(Light {
-            id: item.id,
-            name: item.name.clone(),
-            kind: kind.into(),
-            transform: frame_rows(frame.position, frame.right, frame.up, frame.forward),
-            colour: l.color.map(|c| c as f32),
-            // The light material's Enable and Opacity scale it, as in
-            // the Cycles hand-off; Dissolve is reported apart.
-            intensity: l.intensity * material_factor(l) * (1.0 - l.dissolve),
-            intensity_unit: unit.into(),
-            dissolve: l.dissolve,
-            size: area_like.then_some(size),
-            shape: area_like.then(|| {
-                match l.shape {
-                    AreaShape::Rectangular => "rectangle",
-                    AreaShape::Elliptical => "ellipse",
-                }
-                .into()
-            }),
-            radius: has_radius.then_some(l.radius),
-            length: (l.kind == LightKind::Cylinder).then_some(l.length),
-            angle_degrees: (l.kind == LightKind::Directional).then(|| l.spread_angle.to_degrees()),
-            cone_degrees: spot.then(|| l.cone_angle.to_degrees()),
-            edge_degrees: spot.then(|| l.soft_edge.to_degrees()),
-            falloff: falloffs.then(|| {
-                match l.falloff {
-                    LightFalloff::None => "none",
-                    LightFalloff::InverseDistance => "linear",
-                    LightFalloff::InverseDistanceSquared => "inverse_square",
-                }
-                .into()
-            }),
-            ies_path: (l.kind == LightKind::Photometric && !l.photometry_file.is_empty())
-                .then(|| absolute(&l.photometry_file)),
-            shadows: l.shadow != ShadowType::None,
-            visibility: LightVisibility {
-                camera: l.visible_to_camera,
-                diffuse: l.affect_diffuse > 0.0,
-                specular: l.affect_specular > 0.0,
-                reflection: l.stored.visible_to_reflection,
-                refraction: l.stored.visible_to_refraction,
-            },
-            light_group: (!l.lpe_label.is_empty()).then(|| l.lpe_label.clone()),
-            links: l
-                .linking
-                .as_ref()
-                .filter(|k| k.control)
-                .map(|k| LightLinks {
-                    mode: match k.mode {
-                        LinkMode::Include => "include",
-                        LinkMode::Exclude => "exclude",
-                    }
-                    .into(),
-                    items: members(k.group),
-                }),
-            mesh: None,
-        });
-    }
-    out
 }
 
 fn world_layer(w: &EnvironmentLayer, images: &mut Images) -> WorldLayer {
@@ -544,10 +423,6 @@ impl Images {
             })
             .collect()
     }
-}
-
-fn absolute(path: &str) -> String {
-    std::path::absolute(path).map_or_else(|_| path.to_owned(), |p| p.to_string_lossy().into_owned())
 }
 
 /// The OpenPBR parameter each principled input fills, and a factor from
