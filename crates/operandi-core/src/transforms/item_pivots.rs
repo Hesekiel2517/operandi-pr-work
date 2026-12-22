@@ -156,7 +156,7 @@ fn primary_item(scene: &Scene) -> Result<u64> {
 /// square to each other, and two of them line up when the middle channel
 /// is a quarter turn (gimbal lock, IRS-12). The parent frame is the
 /// parent's axes with its scale taken out (IRS-11), turned by the item's
-/// rig pivot; the World's for an item without a parent (IRS-09).
+/// pivot; the World's for an item without a parent (IRS-09).
 pub fn gimbal_axes(scene: &Scene, id: u64, extra: DVec3) -> Result<DMat3> {
     let item = scene.item(id).ok_or("Select an item")?;
     let parent = match item.parent {
@@ -391,11 +391,13 @@ fn about(
     if moves_only {
         return Ok(next);
     }
-    // The item's own rotation and scale, R·S, sit inside its parent's
-    // space and its rig pivot's turn: world linear = P·Rp·(R·S)·Rpᵀ. The
-    // edit goes in front of that, so R'·S' = Rpᵀ·P⁻¹·edit·P·Rp·(R·S).
+    // The item's own turn R and shape S sit inside its parent's space, R
+    // between the pivot's turns: world linear = P·Q·R·I·S (ITS-14). The
+    // edit goes in front of that, so with O = P·Q,
+    // R'·I·S' = O⁻¹·edit·O·R·I·S.
     let outer = DMat3::from_mat4(parent) * pivot_turn;
-    let own = DMat3::from_quat(before.rotation_quat());
+    let tilt = DMat3::from_quat(base.pivot_of(id).unwrap_or_default().turn());
+    let own = DMat3::from_quat(before.rotation_quat()) * tilt.transpose();
     let linear =
         outer.inverse() * edit * outer * own * crate::item_shear::shape(before.shear, before.scale);
     let columns = [linear.x_axis, linear.y_axis, linear.z_axis];
@@ -452,7 +454,8 @@ fn about(
     // A turn that leaves the item's rotation as it was keeps the channel
     // values exactly; otherwise the angles nearest the ones it had.
     if !rotation.abs_diff_eq(own, 1e-12) {
-        next.rotation = nearest_angles(before, DQuat::from_mat3(&rotation).normalize());
+        let turned = rotation * tilt;
+        next.rotation = nearest_angles(before, DQuat::from_mat3(&turned).normalize());
     }
     if !scale.abs_diff_eq(
         before.scale,
