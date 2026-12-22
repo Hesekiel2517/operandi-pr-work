@@ -32,6 +32,9 @@ pub(crate) mod keymap_file;
 pub(crate) mod keymap_file_tests;
 #[cfg(test)]
 pub(crate) mod keymap_tests;
+pub(crate) mod lasso_partial_key;
+#[cfg(test)]
+mod lasso_partial_key_tests;
 #[cfg(test)]
 pub(crate) mod look_around_tests;
 pub(crate) mod menu_chord_text;
@@ -41,6 +44,9 @@ pub(crate) mod native;
 #[cfg(test)]
 pub(crate) mod nav_lock_hide_tests;
 pub(crate) mod nav_pointer;
+pub(crate) mod new_defaults;
+#[cfg(test)]
+pub(crate) mod new_defaults_tests;
 pub(crate) mod parity_keys;
 #[cfg(any(test, not(target_os = "macos")))]
 pub(crate) mod pen_feed;
