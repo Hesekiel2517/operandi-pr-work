@@ -5767,3 +5767,8 @@ Provisional material, lighting and overlay choices are recorded under
   instance-children):** Instance takes everything under the selected items
   along, nested the same way; Shift+Alt+D (Instance Without Children)
   makes only the selected ones.
+- **Subdivision level keys (2026-12-22, branch
+  numpad-subdivision-levels):** Numpad + / - step the selected mesh's
+  Subdivision view level, with Alt the Catmull-Clark one; 0 switches both
+  off (`subdivision/view_levels.rs`). The input map now tells the keypad's
+  + and - from the main row's = and - (NumpadPlus, NumpadMinus).

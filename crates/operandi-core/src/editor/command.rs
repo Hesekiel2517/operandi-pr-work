@@ -11,6 +11,9 @@ pub enum Command {
     ToggleSubdivision(crate::subdivision::Toggle),
     /// SDV-03: the active mesh's subdivision levels and rules.
     SetSubdivision(crate::subdivision::SubdivisionSettings),
+    /// The selected mesh's view level for one kind of smooth polygon, one
+    /// up (`true`) or down (subdivision/view_levels.rs).
+    StepSubdivisionLevel(crate::subdivision::Toggle, bool),
     /// FRZ-01..10 / SDV-12: freeze the active mesh's curves and (with
     /// Tessellation) its subdivision surfaces, one undo step.
     Freeze(crate::freeze::FreezeOptions),

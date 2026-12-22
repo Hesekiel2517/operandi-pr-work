@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1621 of them: 1166 script commands (dotted names such as `poly.flip`) and 455 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1625 of them: 1166 script commands (dotted names such as `poly.flip`) and 459 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -217,6 +217,8 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Boolean` | Opens Boolean (bare poly.boolean). Needs the window. | `Boolean` |
 | `Capsule New Unit` | Adds a 1 m capsule as a new mesh item at the scene origin, no drag (the Create tab's Shift-click). Undoable. | `Capsule New Unit` |
 | `Capsule Unit` | Adds a 1 m capsule to the active mesh at its origin, no drag (the Create tab's Ctrl-click). Undoable. | `Capsule Unit` |
+| `Catmull-Clark Level Down` | Lowers the selected mesh's Catmull-Clark Level by one. 0 switches Subdivision off too. Undoable. | `Catmull-Clark Level Down` |
+| `Catmull-Clark Level Up` | Raises the selected mesh's Catmull-Clark Level by one. Undoable. | `Catmull-Clark Level Up` |
 | `Center All` | Centres the selection on all axes. Undoable. | `Center All` |
 | `Center X` | Centres the selection on X. Undoable. | `Center X` |
 | `Center Y` | Centres the selection on Y. Undoable. | `Center Y` |
@@ -291,6 +293,8 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Split` | Connects selected vertex pairs with edges. Undoable. | `Split` |
 | `Split Normals` | Splits normals along the selected edges. Undoable. | `Split Normals` |
 | `Subdivide Options` | Opens the Subdivide options. Needs the window. | `Subdivide Options` |
+| `Subdivision Level Down` | Lowers the selected mesh's Subdivision Level by one. 0 switches Catmull-Clark off too. Undoable. | `Subdivision Level Down` |
+| `Subdivision Level Up` | Raises the selected mesh's Subdivision Level by one. Undoable. | `Subdivision Level Up` |
 | `Symmetrize Negative` | Copies the negative side over the positive. Undoable. | `Symmetrize Negative` |
 | `Symmetrize Polygons Negative` | Deletes the positive half, mirrors the negative half across and merges the seam. Undoable. | `Symmetrize Polygons Negative` |
 | `Symmetrize Polygons Positive` | Deletes the negative half, mirrors the positive half across and merges the seam. Undoable. | `Symmetrize Polygons Positive` |

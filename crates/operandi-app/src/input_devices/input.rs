@@ -687,6 +687,11 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Convert to Polygons", "Alt+3"),
     ("Boundary", ""),
     ("Boundary Edges", "Cmd+Alt+2"),
+    // The view levels of the selected mesh (shortcut audit, 2026-12-22).
+    ("Subdivision Level Up", "NumpadPlus"),
+    ("Subdivision Level Down", "NumpadMinus"),
+    ("Catmull-Clark Level Up", "Alt+NumpadPlus"),
+    ("Catmull-Clark Level Down", "Alt+NumpadMinus"),
     // PART-005: no shipped default; remappable through the Input Map.
     ("Set Part", ""),
     ("Set Position", ""),
@@ -1203,6 +1208,10 @@ fn chord_on(text: &str, cmd_is_ctrl: bool) -> Option<(Modifiers, eframe::egui::K
                     eframe::egui::Key::Period
                 } else if suffix == "Divide" {
                     eframe::egui::Key::Slash
+                } else if suffix == "Minus" {
+                    eframe::egui::Key::Minus
+                } else if suffix == "Plus" {
+                    eframe::egui::Key::Plus
                 } else if suffix == "Multiply" {
                     KEYPAD_MULTIPLY
                 } else if suffix.len() == 1 && suffix.as_bytes()[0].is_ascii_digit() {
@@ -1240,23 +1249,30 @@ pub const KEYPAD_MULTIPLY: eframe::egui::Key = eframe::egui::Key::F35;
 /// `NumberKey::digit` for the keypad's / and the main row's (FK-4): like
 /// the digits and the decimal point, the native layer says which it was.
 pub const SLASH_DIGIT: u8 = 11;
+/// The same for the two minus keys.
+pub const MINUS_DIGIT: u8 = 12;
+/// The same for the main row's = and the keypad's +, which share a key
+/// once Shift is held.
+pub const PLUS_DIGIT: u8 = 13;
 /// The keys that come in a main-row and a keypad twin, as the native
-/// layer numbers them: digits 0-9, 10 the decimal point, `SLASH_DIGIT`.
-/// Shift+/ arrives as "?".
+/// layer numbers them: digits 0-9, 10 the decimal point, `SLASH_DIGIT`,
+/// `MINUS_DIGIT`, `PLUS_DIGIT`. Shift+/ arrives as "?".
 pub fn physical_digit(key: eframe::egui::Key) -> Option<u8> {
     use eframe::egui::Key;
     match key {
         Key::Period => Some(10),
         Key::Slash | Key::Questionmark => Some(SLASH_DIGIT),
+        Key::Minus => Some(MINUS_DIGIT),
+        Key::Equals | Key::Plus => Some(PLUS_DIGIT),
         k => k.name().parse::<u8>().ok().filter(|&d| d <= 9),
     }
 }
 /// Whether `digit`'s key came from the keypad, from the native layer's
-/// report (`reported`). A / it didn't report counts as the main row's, so
-/// Turn keeps working where nothing reports (a keyboard without a keypad,
+/// report (`reported`). A / - or = it didn't report counts as the main
+/// row's, so Turn and the handle sizes keep working where nothing reports (a keyboard without a keypad,
 /// synthetic events); an unreported digit stays unknown.
 pub fn key_location(digit: Option<u8>, reported: Option<bool>) -> Option<bool> {
-    reported.or_else(|| (digit == Some(SLASH_DIGIT)).then_some(false))
+    reported.or_else(|| digit.is_some_and(|d| d >= SLASH_DIGIT).then_some(false))
 }
 /// The key a shifted symbol is typed on (US layout). With Shift held the
 /// window reports the symbol it types, so Shift+] arrives as "}" and

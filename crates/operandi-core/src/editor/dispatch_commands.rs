@@ -36,12 +36,11 @@ impl Editor {
             }
             Command::ToggleSubdivision(_)
             | Command::SetSubdivision(_)
+            | Command::StepSubdivisionLevel(..)
             | Command::Freeze(_)
             | Command::SetSmoothing { .. }
             | Command::SetRenderSettings(_)
-            | Command::SetSceneTime(_) => {
-                unreachable!("Subdivision and smoothing are handled before session routing")
-            }
+            | Command::SetSceneTime(_) => unreachable!("handled before session routing"),
             Command::Pen(_)
             | Command::PenStart
             | Command::PenCapture(_)
