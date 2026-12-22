@@ -429,11 +429,12 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `connect` (string): average (default), selected or unselected.
   - `scale` (boolean): Scale the island to fit (default true).
 - **`operandi.uv.selectBorder`** — Select UV Border (UVT-80): select the edges on every island's outline. No arguments.
-- **`operandi.uv.selectErrors`** — Select Error UVs (UVT-81): select the polygons that fail any ticked test.
+- **`operandi.uv.selectErrors`** — Select Error UVs (UVT-81): add the polygons that fail any ticked check to the polygon selection, on every selected mesh.
+  - `map` (string): The UV map to check (default: the selected one).
   - `cross` (boolean): Overlapping another UV polygon.
-  - `self` (boolean): Twisted (bow-tie) UV polygons.
+  - `self` (boolean): Its own edges cross (a bow tie).
   - `flipped` (boolean): Wound clockwise in UV.
-  - `stacked` (boolean): Exactly on top of another.
+  - `stacked` (boolean): The same UV polygon in the same place as another.
   - `udim` (boolean): Crossing a UDIM tile border.
   - `zero` (boolean): Zero UV area.
 - **`operandi.uv.selectUnmapped`** — Select Unmapped (UVT-82): select the polygons with no UVs in the selected map, or the mapped ones with invert.

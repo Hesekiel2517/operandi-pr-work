@@ -8344,8 +8344,7 @@ and `specifications/uv-2026-11-16`. All *provisional*.
   Center / Max (the other axis unchanged) instead of the 4 x 4 grid; the
   command takes any pair.
 - **UVO-P06** Paste Connectivity walks both selections from their first
-  polygons across shared edges; Select Error UVs' overlap test compares
-  the triangles of different polygons.
+  polygons across shared edges.
 
 - **UVS-P01** Seam maps (UVT-101) live in `MeshAttributes::edge_sets`
   under the key prefix `#uvseam:`, so every edit that renumbers edges
@@ -12838,3 +12837,14 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   light still just moves to the pivot (not measured).
 - **PIV-Q6 (answered, measured):** Freeze keeps the pivot's values, so
   Freeze Position moves the pivot by the old Position. Built so.
+
+## Select Error UVs (SEU-01..08, 2026-12-22, branch select-error-uvs)
+
+- **SEU-D01 (decided by the maintainer):** Cross Intersection finds every
+  overlap and always selects both polygons. The measured rule misses some.
+- **SEU-D02:** exact copies are left to Stacked, except a polygon folded
+  flat onto a neighbour it shares a point with, which Stacked never finds.
+- **SEU-D03:** hidden and locked polygons are checked and counted in the
+  message but not selected (LCK-22, HID-04). The reference selects them.
+- **SEU-Q01 (open):** which map the window offers first, and whether it
+  remembers the choices. Built: the selected map, and yes.
