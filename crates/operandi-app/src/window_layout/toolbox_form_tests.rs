@@ -1478,7 +1478,7 @@ fn duplicate_tab_instance_rows_grey_and_run() {
     a.run(Command::SelectItem(Some(copy)));
     click_tall(&mut a, &ctx, "item.instanceToMesh", Modifiers::NONE);
     assert_eq!(a.editor.scene.item(copy).unwrap().instance_of, None);
-    a.editor.undo().unwrap();
+    a.execute("undo");
     assert_eq!(a.editor.scene.instance_source(copy), Some(other));
 }
 
