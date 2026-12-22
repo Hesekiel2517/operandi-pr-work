@@ -12647,9 +12647,10 @@ Not built; each waits for research (no guessed behaviour):
 
 ## LXO vertex maps (LXV-00..30, spec lxo-vmaps-2026-12-22)
 
-- **LXV-Q01 (open, asked):** order of names in a joined polygon-set tag,
-  and set names containing `;`. Built: names joined in name order; sets
-  whose name holds `;` are left out of the export and named in the notes.
+- **LXV-Q01 (answered, spec v1.1 LXV-12):** readers ignore name order in
+  a joined tag (name order kept). A set named `x;y` is written as is, as
+  the reference does, and reopens as sets `x` and `y`; the export notes
+  say so.
 - **LXV-Q02 (open):** per-corner morph values. Written per point only;
   VMAD MORF/SPOT on import is skipped and counted.
 - **Colour map type:** Operandi colour maps have no RGB/RGBA flag. Export
