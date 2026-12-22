@@ -59,36 +59,7 @@ impl Editor {
             None => return Ok(None),
         };
         if let Command::SelectWeightMap(name) = cmd {
-            // VM-02: tool context; a live tool under a Vertex Map falloff
-            // re-applies with the new map.
-            if name.as_ref().is_some_and(|n| n.trim().is_empty()) {
-                return Err("A weight map needs a name".into());
-            }
-            let reweight = name != self.selected_weight_map
-                && self.session.last_transform_step.is_some()
-                && self.active_falloff().is_some_and(|f| f.reads_map());
-            let mut next = self.clone();
-            // WX-90: what Edge Weight has done so far stays with the map (or
-            // the edges) it was done to; the next drag goes to the new pick.
-            if name != self.selected_weight_map
-                && next
-                    .session
-                    .live
-                    .as_ref()
-                    .is_some_and(|l| l.tool == Tool::EdgeCrease && l.applied)
-            {
-                next.dispatch(Command::Apply)?;
-            }
-            next.selected_weight_map = name;
-            if next.spatial_falloff.is_some()
-                && let Some(l) = next.session.live.as_ref().filter(|l| l.applied)
-            {
-                next.dispatch(Command::Preview(l.params.clone()))?;
-            } else if reweight {
-                next.reapply_transform_falloff()?;
-            }
-            *self = next;
-            return Ok(None);
+            return self.select_weight_map(name).map(|()| None);
         }
         if let Command::SyncVertexOrder {
             source_item,
@@ -174,6 +145,39 @@ impl Editor {
                 .map(|()| None);
         }
         Ok(Some(cmd))
+    }
+
+    /// `Command::SelectWeightMap` (VM-02): tool context; a live tool under a
+    /// Vertex Map falloff re-applies with the new map.
+    fn select_weight_map(&mut self, name: Option<String>) -> Result<()> {
+        if name.as_ref().is_some_and(|n| n.trim().is_empty()) {
+            return Err("A weight map needs a name".into());
+        }
+        let reweight = name != self.selected_weight_map
+            && self.session.last_transform_step.is_some()
+            && self.active_falloff().is_some_and(|f| f.reads_map());
+        let mut next = self.clone();
+        // WX-90: what Edge Weight has done so far stays with the map (or
+        // the edges) it was done to; the next drag goes to the new pick.
+        if name != self.selected_weight_map
+            && next
+                .session
+                .live
+                .as_ref()
+                .is_some_and(|l| l.tool == Tool::EdgeCrease && l.applied)
+        {
+            next.dispatch(Command::Apply)?;
+        }
+        next.selected_weight_map = name;
+        if next.spatial_falloff.is_some()
+            && let Some(l) = next.session.live.as_ref().filter(|l| l.applied)
+        {
+            next.dispatch(Command::Preview(l.params.clone()))?;
+        } else if reweight {
+            next.reapply_transform_falloff()?;
+        }
+        *self = next;
+        Ok(())
     }
 
     /// Picking a tool, inserting a unit or changing the item selection
