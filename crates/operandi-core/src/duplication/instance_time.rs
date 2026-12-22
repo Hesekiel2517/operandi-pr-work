@@ -15,7 +15,8 @@
 //! What follows the copy's time: the prototype's (and with Hierarchy its
 //! children's) animated channels: transforms of children, light and
 //! camera channels, and every other keyable item channel. The copy's own
-//! placement comes from its point. Mesh deformation (deformers, rigs,
+//! placement comes from its point; with Use Source Transforms, the
+//! prototype's own turn and size are read at the copy's time too (#1957). Mesh deformation (deformers, rigs,
 //! caches) still shows the current time for every copy.
 use crate::time_tick::Tick;
 use crate::{Result, Scene};

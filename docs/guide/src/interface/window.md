@@ -225,7 +225,9 @@ bar**, which a Mac keeps elsewhere:
   On a Mac they are in the macOS menu bar at the top of the screen.
 - **Save, Undo and Redo** are in the menus on every system: **File >
   Save**, **Edit > Undo** and **Edit > Redo**, or their keys. **Undo**
-  names the change it will take back.
+  names the change it will take back. The undo history holds a limited
+  amount of memory: after a very large change, the oldest steps are
+  dropped, and the message line says how many.
 
 When a tool is active, two more parts appear: the **Tool handles** in the
 3D view (drag an arrow, ring or square to change the selection) and the
