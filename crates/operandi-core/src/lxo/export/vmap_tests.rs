@@ -53,10 +53,8 @@ fn case_01() -> Mesh {
         "W".into(),
         BTreeMap::from([(1, 0.25), (2, 0.25), (6, -0.5)]),
     );
-    a.relative_morphs.insert(
-        "M".into(),
-        BTreeMap::from([(6, DVec3::new(0., 0.25, 0.))]),
-    );
+    a.relative_morphs
+        .insert("M".into(), BTreeMap::from([(6, DVec3::new(0., 0.25, 0.))]));
     let green = DVec4::new(0., 1., 0., 1.);
     a.point_colors.insert(
         "C3".into(),
@@ -113,10 +111,8 @@ fn case_02() -> Mesh {
         .collect();
     let a = &mut m.attributes;
     a.corner_normals.insert("N".into(), rows);
-    a.relative_morphs.insert(
-        "M".into(),
-        BTreeMap::from([(6, DVec3::new(0., 0., 0.3))]),
-    );
+    a.relative_morphs
+        .insert("M".into(), BTreeMap::from([(6, DVec3::new(0., 0., 0.3))]));
     a.edge_sets.insert("E2".into(), BTreeSet::from([(0, 3)]));
     a.polygon_sets.insert("F".into(), BTreeSet::from([5]));
     a.polygon_sets.insert("G".into(), BTreeSet::from([0, 5]));
@@ -269,7 +265,10 @@ fn polygon_tags(bytes: &[u8]) -> BTreeMap<u32, String> {
         })
         .unwrap_or_default();
     let mut out = BTreeMap::new();
-    for (_, d) in all.iter().filter(|(id, d)| id == b"PTAG" && &d[..4] == b"PICK") {
+    for (_, d) in all
+        .iter()
+        .filter(|(id, d)| id == b"PTAG" && &d[..4] == b"PICK")
+    {
         let mut r = crate::lxo::wire::Reader::new(&d[4..], 0);
         while !r.done() {
             let f = r.vx().unwrap();
@@ -294,7 +293,10 @@ fn assert_values<K: Ord + std::fmt::Debug>(got: &BTreeMap<K, Vec<f32>>, want: &[
 fn lxv_case_01_every_kind_is_written_with_the_measured_values() {
     let (bytes, notes) = export(case_01());
     // LXV-20: no blanket note any more.
-    assert!(notes.iter().all(|n| !n.contains("not exported")), "{notes:?}");
+    assert!(
+        notes.iter().all(|n| !n.contains("not exported")),
+        "{notes:?}"
+    );
     assert_values(
         &point_records(&bytes, b"WGHT", "W"),
         &[(1, vec![0.25]), (2, vec![0.25]), (6, vec![-0.5])],
@@ -313,7 +315,10 @@ fn lxv_case_01_every_kind_is_written_with_the_measured_values() {
     let c3 = corner_values(&bytes, b"RGB ", "C3");
     assert!(near(&c3[&(5, 4)], &[0., 1., 0.]) && near(&c3[&(5, 5)], &[0., 1., 0.]));
     assert!(near(&c3[&(0, 0)], &[1., 0., 0.]) && near(&c3[&(3, 6)], &[0., 1., 0.]));
-    assert!(!c3.contains_key(&(1, 4)) && !c3.contains_key(&(0, 1)), "{c3:?}");
+    assert!(
+        !c3.contains_key(&(1, 4)) && !c3.contains_key(&(0, 1)),
+        "{c3:?}"
+    );
     assert_values(
         &point_records(&bytes, b"RGBA", "C4"),
         &[(3, vec![0., 0., 0., 0.5])],
@@ -323,7 +328,10 @@ fn lxv_case_01_every_kind_is_written_with_the_measured_values() {
     assert_eq!(n.len(), 24);
     assert!(near(&n[&(3, 6)], &[0.57735, 0.57735, 0.57735]));
     assert!(near(&n[&(0, 0)], &[-0.57735, -0.57735, -0.57735]));
-    assert_values(&point_records(&bytes, b"PICK", "P"), &[(4, vec![]), (5, vec![])]);
+    assert_values(
+        &point_records(&bytes, b"PICK", "P"),
+        &[(4, vec![]), (5, vec![])],
+    );
     // EPCK: an empty VMAP declares the set, VMED holds the edge.
     assert!(point_records(&bytes, b"EPCK", "E").is_empty());
     assert_values(&edge_records(&bytes, b"EPCK", "E"), &[((4, 5), vec![])]);
@@ -460,36 +468,81 @@ fn lxv_case_01_reference_records_import() {
         vec![x, y, z]
     };
     let normals: Vec<(u32, Vec<f32>)> = (0..8).map(|v| (v, normal(v))).collect();
-    let normal_rows: Vec<(u32, Option<u32>, &[f32])> =
-        normals.iter().map(|(v, n)| (*v, None, n.as_slice())).collect();
+    let normal_rows: Vec<(u32, Option<u32>, &[f32])> = normals
+        .iter()
+        .map(|(v, n)| (*v, None, n.as_slice()))
+        .collect();
     let before = vec![
         vmpa(),
-        (*b"VMAP", rec(b"WGHT", 1, "W", &[(1, None, &[0.25]), (2, None, &[0.25]), (6, None, &[-0.5])])),
+        (
+            *b"VMAP",
+            rec(
+                b"WGHT",
+                1,
+                "W",
+                &[(1, None, &[0.25]), (2, None, &[0.25]), (6, None, &[-0.5])],
+            ),
+        ),
         vmpa(),
-        (*b"VMAP", rec(b"MORF", 3, "M", &[(6, None, &[0., 0.25, -0.])])),
+        (
+            *b"VMAP",
+            rec(b"MORF", 3, "M", &[(6, None, &[0., 0.25, -0.])]),
+        ),
         vmpa(),
-        (*b"VMAP", rec(b"SPOT", 3, "A", &[(7, None, &[-0.4, 0.5, -0.5])])),
+        (
+            *b"VMAP",
+            rec(b"SPOT", 3, "A", &[(7, None, &[-0.4, 0.5, -0.5])]),
+        ),
         vmpa(),
-        (*b"VMAP", rec(b"RGB ", 3, "C3", &[(0, None, &[1., 0., 0.]), (6, None, &[0., 1., 0.]), (7, None, &[0., 1., 0.])])),
+        (
+            *b"VMAP",
+            rec(
+                b"RGB ",
+                3,
+                "C3",
+                &[
+                    (0, None, &[1., 0., 0.]),
+                    (6, None, &[0., 1., 0.]),
+                    (7, None, &[0., 1., 0.]),
+                ],
+            ),
+        ),
         vmpa(),
-        (*b"VMAP", rec(b"RGBA", 4, "C4", &[(3, None, &[0., 0., 0., 0.5])])),
+        (
+            *b"VMAP",
+            rec(b"RGBA", 4, "C4", &[(3, None, &[0., 0., 0., 0.5])]),
+        ),
         vmpa(),
         (*b"VMAP", rec(b"NORM", 3, "N", &normal_rows)),
         vmpa(),
-        (*b"VMAP", rec(b"PICK", 0, "P", &[(4, None, &[]), (5, None, &[])])),
+        (
+            *b"VMAP",
+            rec(b"PICK", 0, "P", &[(4, None, &[]), (5, None, &[])]),
+        ),
         vmpa(),
         (*b"VMAP", rec(b"EPCK", 0, "E", &[])),
         vmpa(),
         (*b"VMAP", rec(b"BSPL", 1, "B-Spline", &[])),
     ];
     let after = vec![
-        (*b"VMAD", rec(b"RGB ", 3, "C3", &[(4, Some(5), &[0., 1., 0.]), (5, Some(5), &[0., 1., 0.])])),
+        (
+            *b"VMAD",
+            rec(
+                b"RGB ",
+                3,
+                "C3",
+                &[(4, Some(5), &[0., 1., 0.]), (5, Some(5), &[0., 1., 0.])],
+            ),
+        ),
         (*b"PTAG", {
             let mut p = b"PICK".to_vec();
             p.extend_from_slice(&[0, 5, 0, 0]);
             p
         }),
-        (*b"VMED", rec(b"SUBV", 1, "Subdivision", &[(4, Some(5), &[0.5])])),
+        (
+            *b"VMED",
+            rec(b"SUBV", 1, "Subdivision", &[(4, Some(5), &[0.5])]),
+        ),
         (*b"VMED", rec(b"EPCK", 0, "E", &[(4, Some(5), &[])])),
     ];
     for (i, c) in after.into_iter().enumerate() {
@@ -558,11 +611,31 @@ fn lxv_14_vertex_subdivision_weights_are_listed_not_kept_as_edges() {
         let c = import(&form(&all));
         let m = &c.scene.items[0].mesh;
         assert_eq!(m.attributes.creases.len(), 1);
-        assert_eq!((m.attributes.creases[0].a, m.attributes.creases[0].b), (0, 3));
+        assert_eq!(
+            (m.attributes.creases[0].a, m.attributes.creases[0].b),
+            (0, 3)
+        );
         assert!(
-            c.report.notes.iter().any(|n| n.contains("1 vertex subdivision weight")),
+            c.report
+                .notes
+                .iter()
+                .any(|n| n.contains("1 vertex subdivision weight")),
             "{:?}",
             c.report.notes
         );
+    }
+}
+
+/// LXV-00: writes the two cases' exports for research to open in the
+/// reference app. Run with `LXV_EXPORT_DIR=<folder> cargo test -- --ignored
+/// write_research_files`.
+#[test]
+#[ignore = "writes files for a hand check"]
+fn write_research_files() {
+    let dir = std::path::PathBuf::from(std::env::var("LXV_EXPORT_DIR").unwrap());
+    for (file, mesh) in [("lxv-case-01.lxo", case_01()), ("lxv-case-02.lxo", case_02())] {
+        let (bytes, notes) = export(mesh);
+        assert!(notes.is_empty(), "{notes:?}");
+        std::fs::write(dir.join(file), bytes).unwrap();
     }
 }

@@ -723,7 +723,8 @@ fn gather_map(
         return skip_map_records(layer, r, domain, head.1);
     }
     let latest = &layer.latest;
-    let face = |_: &Reader<'_>, p: u32| Ok(latest.get(p as usize).copied().flatten().map(|f| f as u32));
+    let face =
+        |_: &Reader<'_>, p: u32| Ok(latest.get(p as usize).copied().flatten().map(|f| f as u32));
     let map = vmap_read::MapRecords::read(head, domain, r, layer.points.len(), &face, c)?;
     layer.gathered.maps.push(map);
     Ok(())
@@ -1414,7 +1415,12 @@ fn build_mesh(
     // subdivision weights (LXV-30); a skin's weight maps then take its
     // joints' names (LXA-61).
     let mut notes = Vec::new();
-    vmap_read::apply(&mut mesh, std::mem::take(&mut layer.gathered), name, &mut notes);
+    vmap_read::apply(
+        &mut mesh,
+        std::mem::take(&mut layer.gathered),
+        name,
+        &mut notes,
+    );
     if let Some(renames) = renames {
         rename_weight_maps(&mut mesh, renames);
     }

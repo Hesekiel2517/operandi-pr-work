@@ -24,7 +24,10 @@ pub(super) struct Source<'a> {
 
 impl Source<'_> {
     fn file_point(&self, v: u32) -> Option<u32> {
-        self.remap.get(v as usize).copied().filter(|&p| p != u32::MAX)
+        self.remap
+            .get(v as usize)
+            .copied()
+            .filter(|&p| p != u32::MAX)
     }
 }
 
@@ -153,7 +156,10 @@ fn corner_map<const N: usize>(
 
 /// Counts stored point values on points the file doesn't hold.
 fn count_off_layer<T>(s: &Source<'_>, points: &BTreeMap<u32, T>, off: &mut usize) {
-    *off += points.keys().filter(|&&v| s.file_point(v).is_none()).count();
+    *off += points
+        .keys()
+        .filter(|&&v| s.file_point(v).is_none())
+        .count();
 }
 
 fn typed<'a>(mesh: &'a Mesh, name: &str, kinds: &[&str]) -> Option<&'a crate::TypedMap> {
@@ -168,7 +174,11 @@ fn typed_point<const N: usize>(map: Option<&crate::TypedMap>, v: u32) -> Option<
     Some(std::array::from_fn(|i| p[i] as f32))
 }
 
-fn typed_corner<const N: usize>(map: Option<&crate::TypedMap>, f: usize, c: usize) -> Option<[f32; N]> {
+fn typed_corner<const N: usize>(
+    map: Option<&crate::TypedMap>,
+    f: usize,
+    c: usize,
+) -> Option<[f32; N]> {
     let p = map?.corners.get(f)?.get(c)?.as_ref()?;
     Some(std::array::from_fn(|i| p[i] as f32))
 }
@@ -188,10 +198,7 @@ fn weight_maps(body: &mut Bytes, s: &Source<'_>, off: &mut usize) -> Result<()> 
             b"WGHT",
             &name,
             s,
-            |v| {
-                (points.and_then(|m| m.get(&v)).map(|w| [*w as f32]))
-                    .or_else(|| typed_point(t, v))
-            },
+            |v| (points.and_then(|m| m.get(&v)).map(|w| [*w as f32])).or_else(|| typed_point(t, v)),
             |f, c| {
                 (corners.and_then(|m| m[f][c]).map(|w| [w as f32]))
                     .or_else(|| typed_corner(t, f, c))
@@ -217,13 +224,16 @@ fn colour_maps(body: &mut Bytes, s: &Source<'_>, off: &mut usize) -> Result<()> 
             || points.is_some_and(|m| m.values().any(|c| c.w != 1.))
             || corners.is_some_and(|m| m.iter().flatten().flatten().any(|c| c.w != 1.));
         let point = |v: u32| {
-            (points.and_then(|m| m.get(&v)).map(|c| c.as_vec4().to_array()))
-                .or_else(|| typed_rgba(t, typed_point::<3>(t, v), || typed_point(t, v)))
+            (points
+                .and_then(|m| m.get(&v))
+                .map(|c| c.as_vec4().to_array()))
+            .or_else(|| typed_rgba(t, typed_point::<3>(t, v), || typed_point(t, v)))
         };
         let corner = |f: usize, c: usize| {
-            (corners.and_then(|m| m[f][c]).map(|c| c.as_vec4().to_array())).or_else(|| {
-                typed_rgba(t, typed_corner::<3>(t, f, c), || typed_corner(t, f, c))
-            })
+            (corners
+                .and_then(|m| m[f][c])
+                .map(|c| c.as_vec4().to_array()))
+            .or_else(|| typed_rgba(t, typed_corner::<3>(t, f, c), || typed_corner(t, f, c)))
         };
         if alpha {
             corner_map::<4>(body, b"RGBA", &name, s, point, corner)?;
@@ -269,10 +279,7 @@ fn normal_maps(body: &mut Bytes, s: &Source<'_>) -> Result<()> {
             &name,
             s,
             |v| typed_point(t, v),
-            |f, c| {
-                (rows.and_then(|r| r[f][c].get_f32()))
-                    .or_else(|| typed_corner(t, f, c))
-            },
+            |f, c| (rows.and_then(|r| r[f][c].get_f32())).or_else(|| typed_corner(t, f, c)),
         )?;
     }
     Ok(())

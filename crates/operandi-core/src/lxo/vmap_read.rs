@@ -257,7 +257,9 @@ fn weights(mesh: &mut Mesh, map: &MapRecords, dropped: &mut Dropped) {
             None => dropped.off_polygon += 1,
         }
     }
-    mesh.attributes.corner_weights.insert(map.name.clone(), rows);
+    mesh.attributes
+        .corner_weights
+        .insert(map.name.clone(), rows);
 }
 
 /// RGB and RGBA colour maps; an RGB value has alpha 1.
@@ -345,7 +347,10 @@ fn morphs(mesh: &mut Mesh, map: &MapRecords, absolute: bool) {
     let values: BTreeMap<u32, DVec3> = (0..map.len())
         .map(|i| {
             let v = map.value(i);
-            (map.a[i], DVec3::new(v[0].into(), v[1].into(), -f64::from(v[2])))
+            (
+                map.a[i],
+                DVec3::new(v[0].into(), v[1].into(), -f64::from(v[2])),
+            )
         })
         .collect();
     if absolute {

@@ -165,7 +165,15 @@ fn layer(
     validate_layer_maps(mesh, &mut maps, name, legacy, &mut layer.bad, report, c)?;
     apply_layer_uvs(mesh, &maps, c)?;
     let mut gathered = gather_maps(&maps);
-    apply_layer_tags(mesh, polygon_tags, tags, name, legacy, &mut gathered, report)?;
+    apply_layer_tags(
+        mesh,
+        polygon_tags,
+        tags,
+        name,
+        legacy,
+        &mut gathered,
+        report,
+    )?;
     // Weight, colour, normal and morph maps, selection sets and
     // subdivision weights (LXV-30).
     let mut notes = Vec::new();

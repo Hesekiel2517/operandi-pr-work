@@ -6,8 +6,8 @@
 //! unchanged; the two rule sets are never mixed in one file.
 use super::vmap_read::{self, Domain, Gathered};
 use super::wire::{Chunk, Reader};
-use crate::statistics::MapKind;
 use super::{Candidate, Control, Error, Report, Result};
+use crate::statistics::MapKind;
 use crate::{Face, Mesh, Scene};
 use glam::{DVec2, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
