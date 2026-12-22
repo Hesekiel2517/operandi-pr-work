@@ -548,10 +548,13 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
             .handles(K::Single, At::EdgeRail, Ax::EdgeRail)
             .drag_anywhere()
             .multi_mesh(),
+        // SW-04/SW-07: Edge Weight works on edges from Edge mode and on
+        // the polygons' outline from Polygon mode; in Vertex mode it sets
+        // the points' own weights (VW-02, no inference); a sideways drag
+        // anywhere sets Weight, with no handle.
         Tool::EdgeCrease => c(tool, F::Edge, Modes::EDGE)
             .takes(Takes::Edges)
             .layers(Unused, NO_FALLOFF, ViaSelection, Snap::None)
-            .handles(K::Single, At::Edge, Ax::EdgeNormal)
             .drag_anywhere()
             .multi_mesh(),
         // Edge Bevel (2026-11-23): the bevel arrow follows the selected

@@ -12661,3 +12661,14 @@ Not built; each waits for research (no guessed behaviour):
   import notes until the Shift+W build adds per-vertex storage.
 - LXV-00: research opens the exported test files in the reference app
   before this is done.
+
+## Vertex SubD weights (VW-01..06, Shift+W in Vertices mode, 2026-12-22)
+
+- **VW-Q1 (open, rule left out):** points on an open boundary, and points
+  with 3+ weighted edges, ignore their vertex weight (the usual boundary
+  and corner rules apply). VW-04 is built for interior points only, until
+  research measures these.
+- **VW-Q2 (open):** LXO import/export of vertex weights is not built here;
+  the LXO work builds it.
+- **VW-Q3 (open):** no viewport readout or display for weighted points;
+  Show Weight labels edges only (VW-03).

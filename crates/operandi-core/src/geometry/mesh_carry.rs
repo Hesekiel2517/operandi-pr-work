@@ -200,6 +200,8 @@ pub fn carry_faces(mesh: &mut Mesh, map: &FaceMap) {
         // calling tool's rule.
         edge_sets: _,
         creases: _,
+        // Point data: its points are untouched.
+        vertex_weights: _,
         // Groups name sets, never polygons.
         set_groups: _,
         point_uvs: _,
@@ -287,6 +289,7 @@ fn carried_attributes(a: &MeshAttributes, map: &FaceMap) -> MeshAttributes {
         polygon_sets,
         edge_sets,
         creases,
+        vertex_weights,
         set_groups,
         point_uvs,
         corner_weights,
@@ -330,6 +333,7 @@ fn carried_attributes(a: &MeshAttributes, map: &FaceMap) -> MeshAttributes {
             .collect(),
         edge_sets: edge_sets.clone(),
         creases: creases.clone(),
+        vertex_weights: vertex_weights.clone(),
         set_groups: set_groups.clone(),
         point_uvs: point_uvs.clone(),
         corner_weights: picked_rows(corner_weights, map),

@@ -5710,3 +5710,20 @@ Provisional material, lighting and overlay choices are recorded under
   / B-Spline Curve, Create New Mesh); the Mesh Stack op gains B-Spline,
   a working Bezier Tangent Weight and all-edges default.
   `curve_tools/edges_to_curves.rs`. GUI check: `docs/EDGES_TO_CURVES_GUI_QA.md`.
+
+## 2026-12-22 — Shift+W Edge Weight (branch shift-w-edge-weight)
+
+- **Shift+W** in Edge/Polygon mode starts Edge Weight (spec SW-01..11):
+  sideways drag anywhere (1 % per point, Fine Steps 1/32), no handle, no
+  ±100 % drag limit, polygons give their outline, nothing selected gives
+  every edge, Weight remembered between uses, Show Weight labels. Vertex
+  Map Set Value has no key now; Vertices mode refuses with a message until
+  per-vertex weights land. GUI check: docs/SHIFT_W_EDGE_WEIGHT_GUI_QA.md.
+
+## 2026-12-22 — Vertex SubD weights (branch vertex-subd-weights)
+
+- Shift+W in Vertices mode weights points (spec VW-01..06): stored per
+  mesh, saved at native version 177, pinned/blended corners on
+  Catmull-Clark (all 52 measured cases match), no effect on the
+  Subdivision kind. Open: boundary points and 3+ weighted edges (VW-Q1),
+  LXO (VW-Q2), display (VW-Q3).

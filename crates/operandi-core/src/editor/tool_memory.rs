@@ -132,7 +132,13 @@ impl Parameters {
             // again (TLM3-01).
             return p;
         }
-        p.without_amounts()
+        let mut kept = p.without_amounts();
+        // SW-06: Edge Weight's Weight field starts at its last value (an
+        // amount it keeps, unlike other tools' amounts).
+        if tool == Tool::EdgeCrease {
+            kept.shift = p.shift;
+        }
+        kept
     }
 
     /// These values with every amount ([`PARAMETER_AMOUNTS`]) back at its
