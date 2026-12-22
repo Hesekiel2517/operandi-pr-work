@@ -337,6 +337,12 @@ pub struct Drawing {
     /// (UVV-03). Off by default.
     #[serde(default)]
     pub distortion: bool,
+    /// Show Edge Weights (`operandi.view3d.showEdgeWeights`; Jason
+    /// 2026-12-22): weighted edges drawn in the Edge Weight colour (EW-08),
+    /// in every selection mode. Off by default; the Edge Weight tool shows
+    /// them while it is live either way (`viewport::edge_weights_shown`).
+    #[serde(default)]
+    pub edge_weights: bool,
     /// MT7 Topology Mode (`view.topologyMode`, missing-tools-g3): the
     /// active meshes draw over the background meshes, see-through and
     /// flat, in the Topo colours (topology_mode.rs). Off by default.
@@ -551,6 +557,7 @@ impl Default for Drawing {
             checker: false,
             weights: false,
             distortion: false,
+            edge_weights: false,
             topology: false,
             smoothing: true,
             inactive_same_as_active: false,
