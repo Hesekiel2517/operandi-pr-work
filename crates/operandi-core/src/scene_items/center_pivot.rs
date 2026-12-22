@@ -159,6 +159,14 @@ pub(crate) fn rotation(angles: DVec3) -> DQuat {
 }
 
 impl Scene {
+    /// An in-place copy keeps the pivot that contributes to its center and
+    /// geometry placement, under the copy's own item ID.
+    pub(crate) fn copy_item_pivot(&mut self, source: u64, copy: u64) {
+        if let Some(pivot) = self.animation.rig.pivots.get(&source).copied() {
+            self.animation.rig.pivots.insert(copy, pivot);
+        }
+    }
+
     /// The world position and axes of an item's center or pivot.
     pub fn item_frame(&self, id: u64, mode: Mode) -> Result<DMat4> {
         frame(self, id, mode)
