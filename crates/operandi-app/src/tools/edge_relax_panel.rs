@@ -172,15 +172,20 @@ mod tests {
 
     /// Edge Relax on a flat 5 × 3 grid's edges `(points)`, 6 points a row.
     fn relaxing(edges: Vec<(u32, u32)>) -> Operandi {
+        relaxing_on(6, edges)
+    }
+
+    /// The same on a grid three polygons deep and `n` points wide.
+    fn relaxing_on(n: u32, edges: Vec<(u32, u32)>) -> Operandi {
         let mut a = Operandi::empty();
         a.run(Command::NewMesh);
-        let vertices = (0..24)
-            .map(|i| DVec3::new(f64::from(i % 6), f64::from(i / 6), 0.))
+        let vertices = (0..4 * n)
+            .map(|i| DVec3::new(f64::from(i % n), f64::from(i / n), 0.))
             .collect();
-        let faces: Vec<_> = (0..15)
-            .map(|q| q / 5 * 6 + q % 5)
+        let faces: Vec<_> = (0..3 * n)
+            .filter(|v| v % n != n - 1)
             .map(|v: u32| operandi_core::Face {
-                vertices: vec![v, v + 1, v + 7, v + 6],
+                vertices: vec![v, v + 1, v + n + 1, v + n],
                 uv: None,
                 material: String::new(),
                 material_label: None,
@@ -211,7 +216,8 @@ mod tests {
         let run = relaxing((6..11).map(|v| (v, v + 1)).collect());
         let ring = [(7, 8), (8, 9), (9, 15), (14, 15), (13, 14), (7, 13)];
         let ring = relaxing(ring.into());
-        let rows = relaxing((0..4).map(|y| (y * 6 + 2, y * 6 + 3)).collect());
+        // The two inner rows of a grid two polygons wide.
+        let rows = relaxing_on(3, vec![(3, 4), (4, 5), (6, 7), (7, 8)]);
         for key in RUN_ONLY {
             assert_eq!(greyed(&run, key), None);
             assert_eq!(greyed(&ring, key).as_deref(), Some(NO_OPEN_RUN));
