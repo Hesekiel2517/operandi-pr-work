@@ -325,8 +325,9 @@ pub use edge_bevel::{
     edge_bevel_geometry, edge_bevel_with,
 };
 pub use edge_commands::{
-    EdgeCommand, edge_bridge, edge_bridge_geometry, edge_command_geometry, edge_delete_geometry,
-    edge_join_symmetric_geometry, edge_subdivide_geometry,
+    EdgeCommand, GrowQuadsOptions, edge_bridge, edge_bridge_geometry, edge_command_geometry,
+    edge_delete_geometry, edge_join_symmetric_geometry, edge_subdivide_geometry,
+    fill_quads_geometry, grow_quads_geometry,
 };
 pub use edge_crease::{edge_crease_geometry, vertex_weight_geometry};
 pub use edge_extend::{

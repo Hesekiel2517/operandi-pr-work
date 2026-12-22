@@ -10,6 +10,7 @@ Chamfer Edit and the one-shot edge commands.
   junctions file (3,600 lines) builds the corners where bevelled edges
   meet; most bevel bugs end up there.
 - `edge_commands.rs`: the one-shot edge commands (ME-C01..C13).
+- `fill_grid.rs`: Fill Quads' Grid Pattern (FQ-01, FQ-03, FQ-04, FQ-06).
 - `edge_insert.rs`: Add Loop and Add Point.
 - `edge_extend.rs`, `edge_extrude.rs`, `edge_slide.rs`, `edge_relax.rs`,
   `edge_crease.rs`, `edge_zip.rs`, `diagonal_redirect.rs`.
@@ -21,7 +22,7 @@ Chamfer Edit and the one-shot edge commands.
 ## Testing
 
 - Many focused files: `tests/edge_bevel*.rs` (about 18 of them),
-  `edge_commands.rs`, `edge_insert.rs`, `edge_extend_*.rs`,
+  `edge_commands.rs`, `fill_grow_quads.rs`, `edge_insert.rs`, `edge_extend_*.rs`,
   `edge_slide_measured.rs`, `edge_slide_duplicate.rs`, `bridge*.rs`,
   `chamfer*.rs`.
 - `cargo test --locked --workspace -- edge_bevel` runs the bevel family.

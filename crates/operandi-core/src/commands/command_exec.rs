@@ -1052,8 +1052,13 @@ fn built_in_sets_and_edges(
         } else {
             EdgeCommand::Join
         }),
-        "edge.growQuads" => Command::EdgeCommand(EdgeCommand::GrowQuads),
-        "edge.fillQuads" => Command::EdgeCommand(EdgeCommand::FillQuads),
+        "edge.growQuads" => Command::GrowQuads(crate::GrowQuadsOptions {
+            auto_offset: opt_bool(a, "auto")?.unwrap_or(true),
+            offset: a.get("offset").map(num).transpose()?.unwrap_or(0.),
+        }),
+        "edge.fillQuads" => Command::FillQuads {
+            grid: opt_bool(a, "grid")?.unwrap_or(false),
+        },
         "edge.unbevel" => Command::EdgeCommand(EdgeCommand::Unbevel),
         "edge.addLoop" | "edge.addPoint" => {
             let (a_, b_, t) = (req_u32(a, "a")?, req_u32(a, "b")?, req_num(a, "t")?);

@@ -59,6 +59,8 @@ pub(crate) fn runs_on_each_mesh(cmd: &Command) -> bool {
         | Command::MeshCleanup { .. }
         | Command::MakePolygon
         | Command::MakePolygonAs { .. }
+        | Command::GrowQuads(_)
+        | Command::FillQuads { .. }
         | Command::SubdivideEdges { .. }
         | Command::SubdividePolygons { .. }
         | Command::UnsubdividePolygons(_)

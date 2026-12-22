@@ -907,6 +907,12 @@ pub enum Command {
     },
     /// ME-C01..C13 one-shot Edge command rows on the selected edges.
     EdgeCommand(crate::EdgeCommand),
+    /// GQ-01 Grow Quads with its settings on the selected edges.
+    GrowQuads(crate::GrowQuadsOptions),
+    /// FQ-01, FQ-02 Fill Quads, with Grid Pattern on or off.
+    FillQuads {
+        grid: bool,
+    },
     /// E2C-01..17 Edges To Curves (`pmodel.edgeToCurveCMD`) on the
     /// selected edges: curves of `kind`, in place or in a new mesh item.
     EdgesToCurves {

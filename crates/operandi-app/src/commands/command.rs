@@ -754,6 +754,12 @@ impl Operandi {
                     Err(e) => fail(self, &e),
                 }
             }
+            "edge.growquads" => {
+                self.quads_line(edges::quads_ui::QuadsKind::Grow, &args[1..]);
+            }
+            "edge.fillquads" => {
+                self.quads_line(edges::quads_ui::QuadsKind::Fill, &args[1..]);
+            }
             verb if EdgeCommand::ALL
                 .iter()
                 .any(|c| c.verb().eq_ignore_ascii_case(verb)) =>
@@ -1105,8 +1111,15 @@ impl Operandi {
                     .get(action)
                     .filter(|b| !b.is_empty())
                     .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
+                let arguments = match command {
+                    EdgeCommand::GrowQuads => {
+                        "<auto:true|false> [offset:<distance>] (bare: opens the options)"
+                    }
+                    EdgeCommand::FillQuads => "<grid:true|false> (bare: opens the options)",
+                    _ => "(no arguments)",
+                };
                 self.status = format!(
-                    "Help: {} (no arguments) runs {} on the selected edges in Edge mode, as one undo step. Edge panel row {} ({binding}).",
+                    "Help: {} {arguments} runs {} on the selected edges in Edge mode, as one undo step. Edge panel row {} ({binding}).",
                     command.verb(),
                     command.label(),
                     command.label()

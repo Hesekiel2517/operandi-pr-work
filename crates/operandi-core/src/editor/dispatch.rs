@@ -216,6 +216,12 @@ impl Editor {
         if let Command::EdgeCommand(command) = cmd {
             return self.edge_command(command);
         }
+        if let Command::GrowQuads(options) = cmd {
+            return self.grow_quads(options);
+        }
+        if let Command::FillQuads { grid } = cmd {
+            return self.fill_quads(grid);
+        }
         if let Command::SubdivideEdges { count, percent } = cmd {
             return self.subdivide_edges(count, percent);
         }
