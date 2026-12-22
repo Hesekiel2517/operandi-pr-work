@@ -169,7 +169,7 @@ pub(crate) const TOOLS: [ToolInfo; 64] = [
     ToolInfo {
         tool: Tool::EdgeCrease,
         icon: icons::Icon::EdgeCrease,
-        tooltip: "Set the subdivision weight of the selected edges (0 removes it; positive pulls the surface toward the edge, negative pushes it away on Tab surfaces; the effect stops at ±100%) · drag the handle · weighted edges are drawn in Edge mode",
+        tooltip: "Set the subdivision weight of the selected edges, or of every edge with none selected (0 removes it; positive pulls the surface toward the edge, negative pushes it away on Tab surfaces; the effect stops at ±100%) · drag left or right anywhere · Shift+W · weighted edges are drawn in Edge mode",
         command_id: "edge.crease",
         names: &["edge weight", "edge crease"],
     },

@@ -103,7 +103,7 @@ pub use slicing::add_loop_split::add_loop_with;
 #[allow(unused_imports)]
 pub(crate) use slicing::support_edges;
 #[allow(unused_imports)]
-pub use slicing::{axis_slice, boolean, dicer, drill, multi_slice, path_slice, slice};
+pub use slicing::{axis_slice, boolean, dicer, drill, multi_slice, path_slice, point_loop, slice};
 mod meshops;
 #[allow(unused_imports)]
 pub use meshops::meshop_cable_geometry;
@@ -328,7 +328,7 @@ pub use edge_commands::{
     EdgeCommand, edge_bridge, edge_bridge_geometry, edge_command_geometry, edge_delete_geometry,
     edge_join_symmetric_geometry, edge_subdivide_geometry,
 };
-pub use edge_crease::edge_crease_geometry;
+pub use edge_crease::{edge_crease_geometry, vertex_weight_geometry};
 pub use edge_extend::{
     EXTEND_UV_MAP, EdgeExtendOptions, ExtendHandles, ExtendHaul, ExtendPlane, ExtendShape,
     ExtendUvs, edge_extend_at_zero, edge_extend_geometry, edge_extend_shaped,

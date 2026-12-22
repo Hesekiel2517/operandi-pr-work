@@ -293,7 +293,8 @@ fn headless_entries_carry_their_arguments() {
     // select.itemInstances / itemSource / itemSourceSelected (instance-select), item.instanceSource,
     // item.instanceToMesh.
     // operandi.morph.apply / setValue / mirror (morph maps).
-    assert_eq!(crate::command_exec::specs().count(), 660);
+    // operandi.key.addMany (keys in bulk, #1965).
+    assert_eq!(crate::command_exec::specs().count(), 661);
 }
 
 #[test]

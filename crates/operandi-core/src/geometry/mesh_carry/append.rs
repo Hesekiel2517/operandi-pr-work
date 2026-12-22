@@ -371,6 +371,9 @@ fn carry_attributes(target: &Mesh, generated: &Mesh, out: &mut Mesh) -> Result<(
         b: at.point(c.b),
         weight: c.weight,
     }));
+    // VW-01: per-point SubD weights, renumbered like creases.
+    out.vertex_weights
+        .extend(from.vertex_weights.iter().map(|(&v, &w)| (at.point(v), w)));
     join_point_maps(&mut out.point_weights, &from.point_weights, at);
     join_point_maps(&mut out.point_colors, &from.point_colors, at);
     out.degenerate_faces
@@ -407,6 +410,8 @@ pub(crate) fn append(target: &mut Mesh, generated: Mesh) -> Result<()> {
         // Edges by point pair, renumbered.
         edge_sets: _,
         creases: _,
+        // Per point, renumbered.
+        vertex_weights: _,
         extrude_edge_uses: _,
         // Corner rows: absent on the side that lacks the map.
         corner_weights: _,

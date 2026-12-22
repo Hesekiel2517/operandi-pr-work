@@ -9,6 +9,8 @@ edges.
 
 - `slice.rs`: Loop, Edge and Polygon Slice. The shared cutting engine is
   `geometry/slice_cut.rs`.
+- `point_loop.rs`: Loop Slice's loop round one point, where the ring
+  crosses one quad or none before a triangle or n-gon (a cone's tip).
 - `path_slice.rs`: one Slice cutter shared by the path slices.
 - `axis_slice.rs`: straight cuts along planes.
 - `boolean.rs`: Union, Intersect, Subtract and Add with Manifold.

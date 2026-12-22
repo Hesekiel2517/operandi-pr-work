@@ -626,10 +626,11 @@ fn lay83_find_form_jumps_to_the_clicked_buttons_form_without_running_it() {
         ],
     );
     assert!(!a.form_editor.finding);
+    // Jason, 2026-12-22: the button itself, inside its row.
     let (id, index) = a.form_editor.selected.clone().unwrap();
-    assert_eq!(id, "toolbox.create");
+    assert_eq!(id, "toolbox.create#1", "the row holding Cube");
     let c = &form(&a, &id).controls[index.unwrap()];
-    assert!(c.form.is_some(), "the row holding Cube");
+    assert_eq!(c.command.as_deref(), Some("Cube"));
     assert!(
         a.editor.session.live.is_none() && a.editor.session.shape.is_none(),
         "Cube didn't start"

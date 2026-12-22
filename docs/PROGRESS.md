@@ -5710,6 +5710,33 @@ Provisional material, lighting and overlay choices are recorded under
   / B-Spline Curve, Create New Mesh); the Mesh Stack op gains B-Spline,
   a working Bezier Tangent Weight and all-edges default.
   `curve_tools/edges_to_curves.rs`. GUI check: `docs/EDGES_TO_CURVES_GUI_QA.md`.
+- 2026-12-22 #1990 Mac: Cmd+D resets the active tool again instead of
+  running Duplicate Hierarchy. The menu bar's drawn-only shortcuts sit on
+  their items only while that menu is open, so AppKit can't run a nested
+  entry's key (Geometry > Duplicate) past the input map's mode rules.
+  `menus/native_menu.rs`.
+- 2026-12-22 Ctrl+D is the real Control key on a Mac too (Jason, #1990):
+  with a tool active it resets the tool; with none it runs Duplicate
+  Hierarchy in Items mode, or over the Items list in any mode. Maps saved
+  with the old factory Cmd+D move over. `input_devices/input.rs`,
+  `keymap.rs`.
+
+## 2026-12-22 — Shift+W Edge Weight (branch shift-w-edge-weight)
+
+- **Shift+W** in Edge/Polygon mode starts Edge Weight (spec SW-01..11):
+  sideways drag anywhere (1 % per point, Fine Steps 1/32), no handle, no
+  ±100 % drag limit, polygons give their outline, nothing selected gives
+  every edge, Weight remembered between uses, Show Weight labels. Vertex
+  Map Set Value has no key now; Vertices mode refuses with a message until
+  per-vertex weights land. GUI check: docs/SHIFT_W_EDGE_WEIGHT_GUI_QA.md.
+
+## 2026-12-22 — Vertex SubD weights (branch vertex-subd-weights)
+
+- Shift+W in Vertices mode weights points (spec VW-01..06): stored per
+  mesh, saved at native version 177, pinned/blended corners on
+  Catmull-Clark (all 52 measured cases match), no effect on the
+  Subdivision kind. Open: boundary points and 3+ weighted edges (VW-Q1),
+  LXO (VW-Q2), display (VW-Q3).
 - 2026-12-22 Morph maps PR 1 (SPEC-MORPHS v1.1): relative and absolute
   morphs (native v178), pick in the Vertex Maps list, point tools and
   sculpt edit the picked morph, views draw it, Apply Morph, Set Value,

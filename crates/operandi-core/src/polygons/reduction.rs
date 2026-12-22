@@ -487,6 +487,7 @@ fn require_lossless_data(mesh: &Mesh) -> Result<()> {
         smoothing_labels,
         representations,
         creases,
+        vertex_weights,
         uv_records,
         normal_map_order: _,
         corner_normals,
@@ -547,6 +548,9 @@ fn require_lossless_data(mesh: &Mesh) -> Result<()> {
     {
         return refuse("mixed polygon types or Polyline elements");
     }
+    if !vertex_weights.is_empty() {
+        return refuse("vertex SubD weights");
+    }
     if !creases.is_empty() {
         return refuse("edge creases");
     }
@@ -593,6 +597,7 @@ fn rebuild(mesh: &Mesh, vertex_sources: &[u32], triangles: &[[u32; 3]]) -> Resul
         smoothing_labels,
         representations,
         creases: _,
+        vertex_weights: _,
         uv_records,
         normal_map_order,
         corner_normals,
@@ -671,6 +676,7 @@ fn rebuild(mesh: &Mesh, vertex_sources: &[u32], triangles: &[[u32; 3]]) -> Resul
                 .map(|&r| vec![r; count])
                 .unwrap_or_default(),
             creases: Vec::new(),
+            vertex_weights: BTreeMap::new(),
             uv_records: absent_maps(uv_records, count),
             normal_map_order: normal_map_order.clone(),
             corner_normals: absent_maps(corner_normals, count),

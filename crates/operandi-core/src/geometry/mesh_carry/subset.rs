@@ -99,6 +99,7 @@ fn attributes_subset(
         smoothing_labels,
         representations,
         creases: _,
+        vertex_weights,
         uv_records,
         normal_map_order,
         corner_normals,
@@ -124,6 +125,11 @@ fn attributes_subset(
         edge_sets,
         set_groups: set_groups.clone(),
         point_uvs: points(point_uvs, id),
+        // VW-01: kept points keep their SubD weight.
+        vertex_weights: vertex_weights
+            .iter()
+            .filter_map(|(&v, &w)| Some((id(v)?, w)))
+            .collect(),
         corner_weights: corner_maps(corner_weights, faces),
         corner_colors: corner_maps(corner_colors, faces),
         extrude_edge_uses: BTreeMap::new(),

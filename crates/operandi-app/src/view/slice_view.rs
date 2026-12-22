@@ -436,13 +436,32 @@ impl Operandi {
     ) {
         let o = &mut p.slice.loop_slice;
         match self.slice_pick_edge(pos, r, true) {
-            Some((a, b, _)) => {
+            Some((a, b, t)) => {
                 if !mods.shift {
                     o.rings.clear();
                 }
-                let e = (a.min(b), a.max(b));
-                if !o.rings.contains(&e) {
-                    o.rings.push(e);
+                // `t` runs from the lower point; the nearer end matters only
+                // for a loop round a point (LSC-D1).
+                let near_lower = t <= 0.5;
+                let near_a = near_lower == (a <= b);
+                let e = match self.slice_base_item() {
+                    Some((item, _)) => operandi_core::point_loop::picked_ring(
+                        &item.mesh,
+                        a,
+                        b,
+                        near_a,
+                        o.slice_ngon,
+                    ),
+                    None => (a.min(b), a.max(b)),
+                };
+                let key = (e.0.min(e.1), e.0.max(e.1));
+                match o
+                    .rings
+                    .iter()
+                    .position(|&(x, y)| (x.min(y), x.max(y)) == key)
+                {
+                    Some(i) => o.rings[i] = e,
+                    None => o.rings.push(e),
                 }
                 let previous = self.slice_params();
                 if !self.slice_publish(p.clone()) {

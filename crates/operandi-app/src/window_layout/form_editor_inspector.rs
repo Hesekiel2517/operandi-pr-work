@@ -9,7 +9,73 @@
 //! when they lose focus (UIC-51); each setting is an `operandi.form.set`
 //! line.
 use super::*;
+use crate::form::inline_path as ip;
 use crate::form::rows;
+
+/// The selection modes When It Shows offers: the button and its
+/// `operandi.mode.is` word, in the mode bar's order.
+const MODES: [(&str, &str); 4] = [
+    ("Vertices", "vertex"),
+    ("Edges", "edge"),
+    ("Polygons", "polygon"),
+    ("Items", "item"),
+];
+
+/// The command a mode condition runs.
+const MODE_LINE: &str = "operandi.mode.is";
+
+/// The modes a condition names, in `MODES` order: `Some(empty)` for no
+/// condition, `None` for a condition that isn't (only) a mode check.
+pub(super) fn mode_words(when: &str) -> Option<Vec<&'static str>> {
+    let when = when.trim();
+    if when.is_empty() {
+        return Some(Vec::new());
+    }
+    let rest = when.strip_prefix(MODE_LINE)?;
+    let named: Vec<String> = rest
+        .split_whitespace()
+        .map(str::to_ascii_lowercase)
+        .collect();
+    if named.is_empty() || named.iter().any(|w| !MODES.iter().any(|(_, m)| m == w)) {
+        return None;
+    }
+    Some(
+        MODES
+            .iter()
+            .map(|(_, m)| *m)
+            .filter(|m| named.iter().any(|w| w == m))
+            .collect(),
+    )
+}
+
+/// The condition for `words` (none: no condition).
+pub(super) fn mode_line(words: &[&str]) -> String {
+    let ordered: Vec<&str> = MODES
+        .iter()
+        .map(|(_, m)| *m)
+        .filter(|m| words.contains(m))
+        .collect();
+    if ordered.is_empty() {
+        String::new()
+    } else {
+        format!("{MODE_LINE} {}", ordered.join(" "))
+    }
+}
+
+/// The modes a condition names, as people say them ("Vertices, Edges"),
+/// for the canvas's section titles; `None` with no mode condition.
+pub(super) fn mode_names(when: &str) -> Option<String> {
+    let words = mode_words(when)?;
+    if words.is_empty() {
+        return None;
+    }
+    let names: Vec<&str> = MODES
+        .iter()
+        .filter(|(_, m)| words.contains(m))
+        .map(|(label, _)| *label)
+        .collect();
+    Some(names.join(", "))
+}
 
 /// The fold key of a Form Editor section, so its fold is its own and not
 /// shared with another panel's section of the same name.
@@ -25,7 +91,7 @@ impl Operandi {
             self.tool_bar_looks(ui);
             return;
         };
-        let Some(form) = self.forms.get(&id).cloned() else {
+        let Some(form) = self.form_at(&id) else {
             self.form_editor.selected = None;
             return;
         };
@@ -64,6 +130,8 @@ impl Operandi {
         let menu = form.style == Style::Menu;
         let section = if c.command.is_some() {
             "Button"
+        } else if let Some(FormRef::Inline(inner)) = &c.form {
+            crate::workbench::inline_kind(inner.style)
         } else if c.form.is_some() {
             "Sub-form"
         } else if c.divider.is_some() {
@@ -120,7 +188,12 @@ impl Operandi {
             );
             if c.divider.is_some() {
                 let when = c.show_when.as_deref().unwrap_or_default();
-                self.form_text_field(ui, "Only When", id, Some(i), "showWhen", when);
+                self.when_picker(ui, id, Some(i), when);
+            }
+            // A row or button stack: its own condition (it is a form).
+            if let Some(FormRef::Inline(inner)) = &c.form {
+                let when = inner.show_when.as_deref().unwrap_or_default();
+                self.when_picker(ui, &ip::child(id, i), None, when);
             }
         });
         if c.command.is_some() && menu {
@@ -169,7 +242,9 @@ impl Operandi {
         } else {
             "Label"
         };
-        if c.list.is_none() {
+        let row =
+            matches!(&c.form, Some(FormRef::Inline(inner)) if inner.style == Style::Horizontal);
+        if c.list.is_none() && !row {
             self.form_text_field(ui, label_word, id, Some(i), "label", &c.label);
         }
         if let Some(line) = &c.command {
@@ -184,8 +259,10 @@ impl Operandi {
             self.form_text_field(ui, "Tooltip", id, Some(i), "tooltip", &c.tooltip);
             // UIC-314: built-in icon, custom file, or none.
             self.icon_picker(ui, id, i, c);
+            self.form_key_row(ui, id, i, line);
+            // Not a key: which command's key the button shows (batch 6).
             let shortcut = c.shortcut.as_deref().unwrap_or_default();
-            self.form_text_field(ui, "Shortcut", id, Some(i), "shortcut", shortcut);
+            self.form_text_field(ui, "Shows Key Of", id, Some(i), "shortcut", shortcut);
         }
         if let Some(FormRef::Id(sub)) = &c.form {
             let name = self
@@ -203,6 +280,21 @@ impl Operandi {
                     self.form_editor.selected = Some((sub.clone(), None));
                 }
             });
+            self.form_link_note(ui, id, i, sub);
+        }
+        if let Some(FormRef::Inline(inner)) = &c.form {
+            let address = ip::child(id, i);
+            self.inspect_contents(ui, &address, inner);
+            let icons = json_word(&inner.icons);
+            self.form_choice(
+                ui,
+                "Icons",
+                &address,
+                None,
+                "icons",
+                &icons,
+                &["icon", "text", "both"],
+            );
         }
         if c.divider.is_some() {
             ui.weak("A divider with a title starts a section that folds; leave the title empty for a plain line.");
@@ -218,6 +310,10 @@ impl Operandi {
     /// The form's own sections, then Save to File.
     fn inspect_form(&mut self, ui: &mut Ui, form: &Form) {
         let id = form.id.clone();
+        if ip::is_inline(&id) {
+            self.inspect_inline_form(ui, form);
+            return;
+        }
         rows::section_keyed(ui, &key("Form"), "Form", false, |ui| {
             self.form_text_field(ui, "Name", &id, None, "label", &form.label);
             let group = self.form_group(&id);
@@ -250,8 +346,14 @@ impl Operandi {
         }
         rows::section_keyed(ui, &key("FormWhen"), "When It Shows", false, |ui| {
             let when = form.show_when.as_deref().unwrap_or_default();
-            self.form_text_field(ui, "Only When", &id, None, "showWhen", when);
+            self.when_picker(ui, &id, None, when);
         });
+        // A toolbox-shaped form can be a tab or float (form_editor_dynamic.rs).
+        if matches!(form.style, Style::Vertical | Style::Sheet) {
+            rows::section_keyed(ui, &key("FormUse"), "Use It", false, |ui| {
+                self.form_use_section(ui, &id)
+            });
+        }
         rows::section_keyed(ui, &key("FormAdvanced"), "Advanced", true, |ui| {
             // UIC-214: the head/tail slot.
             let slot = form.slot.clone();
@@ -270,6 +372,161 @@ impl Operandi {
             .clicked()
         {
             self.execute(&format!("operandi.form.export form:{id}"));
+        }
+    }
+
+    /// A row or button stack written inside another form: its buttons, how
+    /// it looks and when it shows. It has no group, slot or file of its
+    /// own; those are its outer form's.
+    fn inspect_inline_form(&mut self, ui: &mut Ui, form: &Form) {
+        let id = form.id.clone();
+        let kind = crate::workbench::inline_kind(form.style);
+        rows::section_keyed(ui, &key("Inline"), kind, false, |ui| {
+            ui.weak(format!(
+                "Written inside {}; it has no file of its own.",
+                ip::root(&id)
+            ));
+            self.inspect_contents(ui, &id, form);
+            let style = json_word(&form.style);
+            self.form_choice(
+                ui,
+                "Style",
+                &id,
+                None,
+                "style",
+                &style,
+                &["horizontal", "vertical", "hold", "flyout", "menu"],
+            );
+        });
+        rows::section_keyed(ui, &key("FormLook"), "Look", false, |ui| {
+            let icons = json_word(&form.icons);
+            self.form_choice(
+                ui,
+                "Icons",
+                &id,
+                None,
+                "icons",
+                &icons,
+                &["icon", "text", "both"],
+            );
+            let columns = form.columns.map(|c| c.to_string()).unwrap_or_default();
+            self.form_text_field(ui, "Columns", &id, None, "columns", &columns);
+        });
+        rows::section_keyed(ui, &key("FormWhen"), "When It Shows", false, |ui| {
+            let when = form.show_when.as_deref().unwrap_or_default();
+            self.when_picker(ui, &id, None, when);
+        });
+        if let Some((outer, place)) = ip::parent(&id) {
+            ui.add_space(8.);
+            let (outer, place) = (outer.to_owned(), place);
+            ui.horizontal(|ui| {
+                if ui
+                    .button(format!("Select the whole {}", kind.to_lowercase()))
+                    .on_hover_text("To move or delete it")
+                    .clicked()
+                {
+                    self.form_editor.selected = Some((outer.clone(), Some(place)));
+                }
+            });
+        }
+    }
+
+    /// What's inside a row or button stack at `address`: each button, a
+    /// click selecting it, and Open for the whole thing.
+    fn inspect_contents(&mut self, ui: &mut Ui, address: &str, inner: &Form) {
+        ui.horizontal(|ui| {
+            ui.add_sized([96., 18.], egui::Label::new("Inside"));
+            if inner.controls.is_empty() {
+                ui.weak("Nothing yet");
+            }
+        });
+        for (j, c) in inner.controls.iter().enumerate() {
+            ui.horizontal(|ui| {
+                ui.add_space(100.);
+                let on = self.form_editor.selected.as_ref() == Some(&(address.to_owned(), Some(j)));
+                if ui
+                    .add(Button::selectable(on, control_name(c)).truncate())
+                    .on_hover_text("Select it to change it")
+                    .clicked()
+                {
+                    self.form_editor.selected = Some((address.to_owned(), Some(j)));
+                }
+            });
+        }
+        let opens_alone = inner.style != Style::Horizontal;
+        if opens_alone {
+            ui.horizontal(|ui| {
+                ui.add_space(100.);
+                if ui
+                    .button("Open")
+                    .on_hover_text(
+                        "Shows it on its own in the middle, to add, move or remove buttons",
+                    )
+                    .clicked()
+                {
+                    self.form_editor.selected = Some((address.to_owned(), None));
+                }
+            });
+        }
+    }
+
+    /// When It Shows' condition (LAY-85): selection-mode buttons, lit for
+    /// the modes it shows in (none lit: every mode), which write an
+    /// `operandi.mode.is` line, and the line itself for any other
+    /// condition (Jason, 2026-12-22: picking a mode beats typing one).
+    fn when_picker(&mut self, ui: &mut Ui, form: &str, index: Option<usize>, current: &str) {
+        let modes = mode_words(current);
+        let mut picked: Option<Vec<&str>> = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.add_sized([96., 18.], egui::Label::new("In Mode"));
+            let any = modes.as_ref().is_some_and(Vec::is_empty);
+            if ui
+                .add(Button::new("Any").selected(any))
+                .on_hover_text("Shows in every selection mode")
+                .clicked()
+            {
+                picked = Some(Vec::new());
+            }
+            for (label, word) in MODES {
+                let on = modes.as_ref().is_some_and(|m| m.contains(&word));
+                if ui
+                    .add(Button::new(label).selected(on))
+                    .on_hover_text(format!(
+                        "Shows while the selection mode is {label}; light several to show in each"
+                    ))
+                    .clicked()
+                {
+                    let mut now = modes.clone().unwrap_or_default();
+                    if on {
+                        now.retain(|w| *w != word);
+                    } else {
+                        now.push(word);
+                    }
+                    picked = Some(now);
+                }
+            }
+        });
+        if let Some(words) = picked {
+            self.form_set(form, index, "showWhen", &mode_line(&words));
+        }
+        // The raw condition only when the buttons can't say it (Jason,
+        // 2026-12-22: the same setting twice read like code); otherwise
+        // it waits under Advanced Condition.
+        if modes.is_none() {
+            ui.horizontal(|ui| {
+                ui.add_space(100.);
+                ui.weak("Shows by the condition below; a mode button replaces it.");
+            });
+            self.form_text_field(ui, "Condition", form, index, "showWhen", current);
+        } else {
+            let salt = ("form-when-advanced", form.to_owned(), index);
+            egui::CollapsingHeader::new(RichText::new("Advanced Condition").weak())
+                .id_salt(salt)
+                .default_open(false)
+                .show(ui, |ui| {
+                    ui.weak("Any command line: it shows while that command can run.");
+                    self.form_text_field(ui, "Condition", form, index, "showWhen", current);
+                });
         }
     }
 
@@ -365,5 +622,36 @@ impl Operandi {
                 self.form_set(form, index, attr, c);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{mode_line, mode_names, mode_words};
+
+    #[test]
+    fn mode_conditions_read_and_write_as_buttons() {
+        assert_eq!(mode_words(""), Some(vec![]), "no condition: Any");
+        assert_eq!(
+            mode_words("operandi.mode.is polygon vertex"),
+            Some(vec!["vertex", "polygon"]),
+            "in the mode bar's order"
+        );
+        assert_eq!(
+            mode_words("operandi.mode.is center"),
+            None,
+            "not one of the four"
+        );
+        assert_eq!(mode_words("Drop Weld"), None, "another condition");
+        assert_eq!(
+            mode_line(&["edge", "vertex"]),
+            "operandi.mode.is vertex edge"
+        );
+        assert_eq!(mode_line(&[]), "", "none lit clears it");
+        assert_eq!(
+            mode_names("operandi.mode.is item edge polygon").as_deref(),
+            Some("Edges, Polygons, Items")
+        );
+        assert_eq!(mode_names(""), None);
     }
 }

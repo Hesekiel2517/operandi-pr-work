@@ -69,6 +69,15 @@ impl Editor {
         if live.tool == Tool::UvRelax {
             return self.preview_relax(p);
         }
+        // SW-08a: Edge Weight's Additive, Show Weight and Fine Steps
+        // switches change nothing on the edges by themselves.
+        if !apply
+            && live.tool == Tool::EdgeCrease
+            && super::preview_edges::edge_weight_options_only(&live.params, &p)
+        {
+            self.session.live.as_mut().ok_or("No active tool")?.params = p;
+            return Ok(());
+        }
         // Started from a UV view: the pipe runs on the map's UVs (UVT-130,
         // uv_pipe.rs).
         if p.uv.is_some() && crate::uv_pipe::runs_on_uvs(live.tool) {
