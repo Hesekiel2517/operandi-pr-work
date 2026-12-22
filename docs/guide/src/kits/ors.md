@@ -117,7 +117,9 @@ Big arrays live in `scene.bin`. The JSON gives each as
 ## lights
 
 One entry per light item that renders. Readers skip kinds they don't
-know.
+know. The kit query `operandi.scene.snapshot` gives the same values
+for the keys it shares with this list (see
+[Read lights from a scene snapshot](commands.md#read-lights-from-a-scene-snapshot)).
 
 | Key | Meaning |
 |---|---|

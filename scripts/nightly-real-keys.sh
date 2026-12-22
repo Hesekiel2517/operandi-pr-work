@@ -94,8 +94,12 @@ if [ "${1:-}" = --grant ]; then
     if [ "$answer" = allowed ]; then
         echo "Operandi Key Tester can send keys. The nightly real-key test will run."
     else
-        echo "macOS asked for permission. In System Settings > Privacy & Security >"
-        echo "Accessibility, switch on \"Operandi Key Tester\", then run this again to check."
+        echo "Operandi Key Tester needs permission to send keys. Give it in System Settings > Privacy & Security:"
+        echo "  macOS 27.3 or later: System & App Protection Override > + > pick \"Operandi Key Tester\""
+        echo "    (under Recently Requested, or Choose App and this path), then Override System Protections."
+        echo "  Older macOS: Accessibility > switch on \"Operandi Key Tester\"."
+        echo "  The app: $TESTER"
+        echo "Then run this again to check."
     fi
     exit 0
 fi
@@ -110,7 +114,7 @@ REBUILT=$(build_tester) || {
 # No permission yet (or a rebuilt helper lost it): skip quietly, before
 # spending time on a build. The note stays in latest-real-keys.md.
 if [ "$(ask_tester check)" != allowed ]; then
-    printf '# Real-key test %s: skipped\n\nOperandi Key Tester has no permission to send keys yet. Run `sh scripts/nightly-real-keys.sh --grant` once, then switch it on in System Settings > Privacy & Security > Accessibility.\n' "$STAMP" >"$LATEST"
+    printf '# Real-key test %s: skipped\n\nOperandi Key Tester has no permission to send keys yet. Run `sh scripts/nightly-real-keys.sh --grant` once, then allow it in System Settings > Privacy & Security (System & App Protection Override on macOS 27.3 or later, Accessibility before).\n' "$STAMP" >"$LATEST"
     exit 0
 fi
 
