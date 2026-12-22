@@ -85,6 +85,10 @@ labelled_enum! {
         FinalColor => "Final Color",
         Alpha => "Alpha",
         Depth => "Depth",
+        // Cycles placement spec CP-37: Cycles' Mist pass (its Start,
+        // Depth and Falloff are Cycles' film defaults until the
+        // Environment rows, CP-37a..c).
+        Mist => "Mist",
         ShadingNormal => "Shading Normal",
         GeometricNormal => "Geometric Normal",
         DiffuseShadingTotal => "Diffuse Shading (Total)",
@@ -98,6 +102,8 @@ labelled_enum! {
         DiffuseColor => "Diffuse Color",
         AmbientOcclusion => "Ambient Occlusion",
         ObjectCoordinates => "Object Coordinates",
+        // CP-38: Cycles' Position pass, beside Object Coordinates.
+        WorldCoordinates => "World Coordinates",
         MotionVector => "Motion Vector",
         ShadingIncidence => "Shading Incidence",
         // Material values (material_values.rs, MV-Q01..Q08): a material's
@@ -127,6 +133,10 @@ labelled_enum! {
         DiffuseShadingUnshadowed => "Diffuse Shading (Unshadowed)",
         LightPathExpressions => "Light Path Expressions",
         ShadedAaSamples => "Shaded AA Samples",
+        // CP-39, CP-40: the denoiser's guide pictures, for denoising later
+        // in compositing.
+        DenoisingAlbedo => "Denoising Albedo",
+        DenoisingNormal => "Denoising Normal",
     }
 }
 
@@ -199,6 +209,7 @@ impl OutputEffect {
             FinalColor => "Final Color Output",
             Alpha => "Alpha Output",
             Depth => "Depth Output",
+            Mist => "Mist Output",
             ShadingNormal => "Shading Normal Output",
             GeometricNormal => "Geometric Normal Output",
             DiffuseShadingTotal => "Diffuse Shading (Total) Output",
@@ -212,6 +223,7 @@ impl OutputEffect {
             DiffuseColor => "Diffuse Color Output",
             AmbientOcclusion => "Ambient Occlusion Output",
             ObjectCoordinates => "Object Coordinates Output",
+            WorldCoordinates => "World Coordinates Output",
             MotionVector => "Motion Vector Output",
             ShadingIncidence => "Shading Incidence Output",
             DiffuseAmount => "Diffuse Amount Output",
@@ -237,6 +249,8 @@ impl OutputEffect {
             DiffuseShadingUnshadowed => "Diffuse Shading (Unshadowed) Output",
             LightPathExpressions => "Light Path Expressions Output",
             ShadedAaSamples => "Shaded AA Samples Output",
+            DenoisingAlbedo => "Denoising Albedo Output",
+            DenoisingNormal => "Denoising Normal Output",
         }
     }
     /// The material value this output writes, `None` for the others.

@@ -86,6 +86,11 @@ fn clicking_render_selects_it_and_shows_its_tabs() {
         "Diffuse Depth",
         "Reflection Depth",
         "Refraction Depth",
+        // CP-05..CP-08: Settings ▸ Geometry.
+        "Dicing Rate",
+        "Offscreen Dicing Scale",
+        "Max Subdivision Level",
+        "Dicing Camera",
     ] {
         assert!(
             rects.contains_key(label),

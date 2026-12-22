@@ -64,7 +64,13 @@ extern "C" {
  * OC_LIVE_* states; OcSettings.denoise_start_sample,
  * live_fixed_resolution and lights_rig_key at its end. oc_render and oc_session_render
  * ignore the new fields and render exactly as in v42. */
-#define OC_ABI_VERSION 43
+/* v44 (Geometry rows, CP-05..CP-08): OcView
+ * and OcSettings.dicing at its end. Defaults render as in v42. */
+/* v45 (render outputs CP-37..CP-40): OC_PASS_MIST ... OC_PASS_COUNT 57.
+ * Renders without them render as in v44. */
+/* v46 (Environment Mist rows): OcSettings.mist_start .. mist_falloff at
+ * its end. */
+#define OC_ABI_VERSION 46
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -604,6 +610,35 @@ typedef struct OcEnvironment {
   float aerosol;
 } OcEnvironment;
 
+/* A camera as Cycles sees it: the same fields OcSettings has for the
+ * render camera (camera_right .. clip_far, panorama, panorama_range). */
+typedef struct OcView {
+  float right[3];
+  float up[3];
+  float forward[3];
+  float position[3];
+  float fov;
+  uint32_t orthographic;
+  float ortho_half_short;
+  float shift[2];
+  float clip_near;
+  float clip_far;
+  uint32_t panorama;
+  float panorama_range[4];
+} OcView;
+
+/* Settings ▸ Geometry (ABI 44): how displaced surfaces are diced, besides
+ * OcSettings.dicing_rate. offscreen_scale coarsens pieces out of view
+ * (Cycles' Camera offscreen_dicing_scale; 1 = not at all). max_level caps
+ * the dicing (Cycles' Mesh subd_max_level). use_view 1 = dice as seen
+ * through `view` (the Dicing Camera row), else through the render camera. */
+typedef struct OcDicing {
+  float offscreen_scale;
+  uint32_t max_level;
+  uint32_t use_view;
+  OcView view;
+} OcDicing;
+
 typedef struct OcSettings {
   uint32_t width;
   uint32_t height;
@@ -829,6 +864,13 @@ typedef struct OcSettings {
    * only that sun turns with the camera, so a kept session turns the sun
    * instead of building the lights again. 0 always rebuilds. */
   uint64_t lights_rig_key;
+  /* Settings ▸ Geometry (ABI 44). */
+  OcDicing dicing;
+  /* The Environment's Mist rows (ABI 46, CP-37a..c): Cycles' film
+   * mist_start, mist_depth (metres) and mist_falloff. */
+  float mist_start;
+  float mist_depth;
+  float mist_falloff;
 } OcSettings;
 
 /* OcSettings.denoiser. Automatic: OptiX when a card has it, otherwise
@@ -878,7 +920,13 @@ enum {
   OC_PASS_VOLUME_DIRECT = 50,
   OC_PASS_VOLUME_INDIRECT = 51,
   OC_PASS_BACKGROUND = 52,
-  OC_PASS_COUNT = 53
+  /* ABI 45 (CP-37..CP-40): Cycles' Mist (with the film's mist settings),
+   * Position (world space) and the denoiser's albedo and normal guides. */
+  OC_PASS_MIST = 53,
+  OC_PASS_POSITION = 54,
+  OC_PASS_DENOISING_ALBEDO = 55,
+  OC_PASS_DENOISING_NORMAL = 56,
+  OC_PASS_COUNT = 57
 };
 
 /* What actually happened, filled by oc_render when not NULL. */
