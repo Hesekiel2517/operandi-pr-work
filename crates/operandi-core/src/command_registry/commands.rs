@@ -36,7 +36,9 @@ mod schematic_graph;
 mod sculpt;
 mod selection;
 mod selection_sets;
+mod shots;
 mod statistics;
+mod stitch;
 mod tool_starters;
 mod tool_tab_order;
 mod transform_stack;
@@ -136,6 +138,7 @@ const SECTIONS: &[&[Entry]] = &[
     kit_drivers::COMMANDS,
     kits::COMMANDS,
     statistics::COMMANDS,
+    stitch::COMMANDS,
     selection_sets::COMMANDS,
     sculpt::COMMANDS,
     files::COMMANDS,
@@ -148,6 +151,7 @@ const SECTIONS: &[&[Entry]] = &[
     render_app::COMMANDS,
     render_passes::COMMANDS,
     bake_items::COMMANDS,
+    shots::COMMANDS,
 ];
 
 static ALL: [Entry; count(SECTIONS)] = join(SECTIONS);

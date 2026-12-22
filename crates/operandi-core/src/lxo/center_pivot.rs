@@ -1,7 +1,11 @@
 //! CP-51: optional, versioned pivot metadata in Operandi-exported LXO.
-//! The normal mesh transforms carry the evaluated placement. The metadata
-//! restores editable pivots when the file comes back into Operandi.
+//! A mesh that leans, or is below one that does, can't be written with its
+//! transform rows yet (SHEAR-Q01), so its Position, Rotation and Scale carry
+//! where it is, and the metadata restores its pivot when the file comes back
+//! into Operandi.
+//! Every other mesh has its pivot as rows (`transform_rows_write.rs`).
 use super::{Candidate, Control, Error, wire::Chunk};
+use crate::scene::Item;
 use crate::scene_items::center_pivot::{frame, set_pivot};
 use crate::{Mode, Result, Scene};
 use glam::{DMat3, DVec3};
@@ -12,7 +16,8 @@ const FRAME_VALUES: usize = 6;
 const RECORD_BYTES: usize = 4 + FRAME_VALUES * 8;
 
 pub(crate) fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
-    if scene.items.iter().all(|i| i.pivot().is_none()) {
+    let combined = |item: &Item| item.transform_stack.is_some() && leans(scene, item);
+    if !scene.items.iter().any(combined) {
         return super::export::write(scene, notes);
     }
     let mut projected = scene.clone();
@@ -24,6 +29,22 @@ pub(crate) fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
         })
     });
     for (layer, item) in items.enumerate() {
+        let Some(stack) = item.transform_stack.as_ref().filter(|_| combined(item)) else {
+            continue;
+        };
+        let local = scene.local_matrix(item);
+        let transform = crate::item_shear::from_matrix(local, &item.transform)
+            .ok_or("LXO export cannot preserve a pivot or added transform on a flat item")?;
+        projected
+            .item_mut(item.id)
+            .ok_or("Missing mesh")?
+            .place_whole(transform);
+        if stack.has_extras() {
+            notes.push(format!(
+                "{}: added transforms combined into its Position, Rotation and Scale, because of shear",
+                item.name
+            ));
+        }
         if item.pivot().is_none() {
             continue;
         }
@@ -39,13 +60,6 @@ pub(crate) fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
         {
             records.extend(value.to_be_bytes());
         }
-        let local = scene.local_matrix(item);
-        let transform = crate::item_shear::from_matrix(local, &item.transform)
-            .ok_or("LXO export cannot preserve a pivot on a flat item")?;
-        projected
-            .item_mut(item.id)
-            .ok_or("Missing mesh")?
-            .place_whole(transform);
     }
     let mut bytes = super::export::write(&projected, notes)?;
     if !records.is_empty() {
@@ -59,6 +73,13 @@ pub(crate) fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
         bytes[4..8].copy_from_slice(&form_size.to_be_bytes());
     }
     Ok(bytes)
+}
+
+/// Whether `item` or one above it has shear, which is baked into the points
+/// of the whole branch.
+fn leans(scene: &Scene, item: &Item) -> bool {
+    std::iter::successors(Some(item), |i| scene.item(i.parent?))
+        .any(|i| !crate::item_shear::is_none(&i.transform.shear))
 }
 
 pub(super) fn read(

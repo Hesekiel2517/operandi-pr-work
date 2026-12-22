@@ -333,6 +333,9 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Top View", "Numpad1"),
     ("Front View", "Numpad2"),
     ("Right View", "Numpad3"),
+    ("Bottom View", "Shift+Numpad1"),
+    ("Back View", "Shift+Numpad2"),
+    ("Left View", "Shift+Numpad3"),
     ("Perspective View", "NumpadDecimal"),
     // BEHAVIOR-VIEWPORT-BUTTONS: Maximise/Restore the view under the
     // pointer; Alt+0 for keyboards without a keypad.
@@ -349,6 +352,11 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Rotate Work Plane X", "Shift+PageUp"),
     ("Rotate Work Plane Z", "Shift+PageDown"),
     ("Offset Work Plane to Surface", "Alt+O"),
+    // The tabs of the panel under the pointer (panel_tab_keys.rs).
+    ("First Panel Tab", "Ctrl+Shift+Home"),
+    ("Last Panel Tab", "Ctrl+Shift+End"),
+    ("Next Panel Tab", "Ctrl+Shift+PageUp"),
+    ("Previous Panel Tab", "Ctrl+Shift+PageDown"),
     ("Shaded View", "Numpad4"),
     ("Wireframe View", "Numpad7"),
     // SC-062..066, SC-073 (shortcut audit 2026-12-22): the other styles,
@@ -583,6 +591,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Subdivide Options", "Shift+D"),
     (UV_TEAR_OFF_ACTION, "Shift+D"),
     ("Instance", "Shift+D"),
+    ("Instance Without Children", "Shift+Alt+D"),
     ("UnSubdivide", ""),
     // Edit tab Center row (CEN).
     ("Center X", ""),
@@ -646,6 +655,12 @@ pub const ACTIONS: &[(&str, &str)] = &[
     // Edge Slice (Jason, 2026-11-07).
     ("Zoom In", "Period"),
     ("Zoom Out", "Comma"),
+    // Component modes, twice as far (shortcut audit 2026-12-22).
+    ("Zoom In More", "Shift+Period"),
+    ("Zoom Out More", "Shift+Comma"),
+    ("Work Plane Settings", "Shift+End"),
+    ("Go to Command Line", "Alt+Enter"),
+    ("Swap Active and Background", "Quote"),
     (RECENTRE, ""),
     ("Turn", "Slash"),
     ("Turn Upright", "Shift+Slash"),
@@ -676,6 +691,12 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Convert to Edges", "Alt+2"),
     ("Convert to Polygons", "Alt+3"),
     ("Boundary", ""),
+    ("Boundary Edges", "Cmd+Alt+2"),
+    // The view levels of the selected mesh (shortcut audit, 2026-12-22).
+    ("Subdivision Level Up", "NumpadPlus"),
+    ("Subdivision Level Down", "NumpadMinus"),
+    ("Catmull-Clark Level Up", "Alt+NumpadPlus"),
+    ("Catmull-Clark Level Down", "Alt+NumpadMinus"),
     // PART-005: no shipped default; remappable through the Input Map.
     ("Set Part", ""),
     ("Set Position", ""),
@@ -1192,6 +1213,10 @@ fn chord_on(text: &str, cmd_is_ctrl: bool) -> Option<(Modifiers, eframe::egui::K
                     eframe::egui::Key::Period
                 } else if suffix == "Divide" {
                     eframe::egui::Key::Slash
+                } else if suffix == "Minus" {
+                    eframe::egui::Key::Minus
+                } else if suffix == "Plus" {
+                    eframe::egui::Key::Plus
                 } else if suffix == "Multiply" {
                     KEYPAD_MULTIPLY
                 } else if suffix.len() == 1 && suffix.as_bytes()[0].is_ascii_digit() {
@@ -1229,23 +1254,30 @@ pub const KEYPAD_MULTIPLY: eframe::egui::Key = eframe::egui::Key::F35;
 /// `NumberKey::digit` for the keypad's / and the main row's (FK-4): like
 /// the digits and the decimal point, the native layer says which it was.
 pub const SLASH_DIGIT: u8 = 11;
+/// The same for the two minus keys.
+pub const MINUS_DIGIT: u8 = 12;
+/// The same for the main row's = and the keypad's +, which share a key
+/// once Shift is held.
+pub const PLUS_DIGIT: u8 = 13;
 /// The keys that come in a main-row and a keypad twin, as the native
-/// layer numbers them: digits 0-9, 10 the decimal point, `SLASH_DIGIT`.
-/// Shift+/ arrives as "?".
+/// layer numbers them: digits 0-9, 10 the decimal point, `SLASH_DIGIT`,
+/// `MINUS_DIGIT`, `PLUS_DIGIT`. Shift+/ arrives as "?".
 pub fn physical_digit(key: eframe::egui::Key) -> Option<u8> {
     use eframe::egui::Key;
     match key {
         Key::Period => Some(10),
         Key::Slash | Key::Questionmark => Some(SLASH_DIGIT),
+        Key::Minus => Some(MINUS_DIGIT),
+        Key::Equals | Key::Plus => Some(PLUS_DIGIT),
         k => k.name().parse::<u8>().ok().filter(|&d| d <= 9),
     }
 }
 /// Whether `digit`'s key came from the keypad, from the native layer's
-/// report (`reported`). A / it didn't report counts as the main row's, so
-/// Turn keeps working where nothing reports (a keyboard without a keypad,
+/// report (`reported`). A / - or = it didn't report counts as the main
+/// row's, so Turn and the handle sizes keep working where nothing reports (a keyboard without a keypad,
 /// synthetic events); an unreported digit stays unknown.
 pub fn key_location(digit: Option<u8>, reported: Option<bool>) -> Option<bool> {
-    reported.or_else(|| (digit == Some(SLASH_DIGIT)).then_some(false))
+    reported.or_else(|| digit.is_some_and(|d| d >= SLASH_DIGIT).then_some(false))
 }
 /// The key a shifted symbol is typed on (US layout). With Shift held the
 /// window reports the symbol it types, so Shift+] arrives as "}" and
@@ -1313,6 +1345,7 @@ pub fn keeps_transform(action: &str) -> bool {
             | "Convert to Edges"
             | "Convert to Polygons"
             | "Boundary"
+            | "Boundary Edges"
             | "Select More"
             | "Select Less"
             | "Select Between"
@@ -1346,6 +1379,7 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         | "Convert to Edges"
         | "Convert to Polygons"
         | "Boundary"
+        | "Boundary Edges"
         | "Select More"
         | "Select Less"
         | "Select Between"
@@ -1422,6 +1456,10 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         "Grow Quads" | "Fill Quads" | "Edge Split" | "Split Normals" | "Edge Spin" | "Join"
         | "Join Averaged" | "Edge Collapse" | "Edge Remove" | "Edges To Curves" | "Unbevel"
         | "Edge Subdivide" => mode == operandi_core::Mode::Edge,
+        "Instance Without Children" => matches!(
+            mode,
+            operandi_core::Mode::Item | operandi_core::Mode::Center | operandi_core::Mode::Pivot
+        ),
         // SUB-03: D runs SDS Subdivide in every mode but Edge.
         "SDS Subdivide" => mode != operandi_core::Mode::Edge,
         // SUB-03: Shift+D is the options in component modes, Instance in
@@ -1439,7 +1477,7 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         // it weights the points (VW-02).
         // SC-098: Shift+S is Smooth there, Key Selected Items in Items mode.
         "Edge Weight" | "Vertex Map Set Value" | "Make Closed Curve" | "Make Open Curve"
-        | "Smooth" => mode != operandi_core::Mode::Item,
+        | "Smooth" | "Zoom In More" | "Zoom Out More" => mode != operandi_core::Mode::Item,
         // KD-03: Ctrl+D resets the live tool; in Items mode with no tool on
         // it duplicates instead (MN-05.3: with no tool the reset is a no-op).
         "Reset Tool Attributes" => live || mode != operandi_core::Mode::Item,

@@ -604,3 +604,78 @@ fn kit_worker_runs_a_typed_channel_driver_as_one_batch() {
         }
     );
 }
+
+/// Kit items that draw themselves: the sample kit's `draw_marker` runs in a
+/// real Python worker and answers one request with its whole draw list,
+/// which the shared validator accepts as an item drawing.
+#[cfg(feature = "python")]
+#[test]
+fn kit_worker_runs_an_item_drawing_callback() {
+    use operandi_core::kits::kit_draw_check::{self, Profile};
+    use operandi_kit_api::fixture::{EvaluationKind, Target};
+    use operandi_kit_api::interaction::{Input, Primitive, Space};
+    use serde_json::json;
+
+    let scratch = Scratch::new("item-draw");
+    let root = &scratch.0;
+    let manifest = include_str!("../../../fixtures/kit-api/item-draw/kit.toml");
+    let source = include_bytes!("../../../fixtures/kit-api/item-draw/marker.py");
+    let python = operandi_python::version().unwrap();
+    let minor = python.split('.').nth(1).unwrap();
+    fs::write(root.join("marker.py"), source).unwrap();
+    fs::write(
+        root.join(LOCK_FILE),
+        format!(
+            "target = {:?}\npython_tag = \"cpython-3{minor}\"\n{}",
+            this_platform(),
+            lock_entry("marker.py", source, "0.1.0")
+        ),
+    )
+    .unwrap();
+    fs::write(root.join("kit.toml"), manifest).unwrap();
+    let package = WorkerPackage::read(root).unwrap();
+    assert_eq!(package.items()[0].draw.as_deref(), Some("draw_marker"));
+    let mut worker = start(package);
+    let mut request = serde_json::from_str::<Recording>(RECORDING)
+        .unwrap()
+        .exchanges
+        .remove(0)
+        .request;
+    request.stamp.generation = worker.generation();
+    request.stamp.sequence = Sequence(1);
+    request.target = Target::Evaluate {
+        callback: "draw_marker".into(),
+        kind: EvaluationKind::ItemDraw,
+    };
+    request.input = Input::Evaluate {
+        arguments: json!({
+            "item": 5,
+            "name": "Ring Marker",
+            "values": { "radius": 2.0, "spokes": 3, "outline": true },
+        }),
+    };
+    worker.submit(request.clone(), WAIT).unwrap();
+    let Event::Reply(reply) = wait(&mut worker, Some(request.basis)) else {
+        panic!("expected an item drawing");
+    };
+    assert_eq!(reply.stamp, request.stamp);
+    let Reply::Drawn { basis, draw } = reply.body else {
+        panic!("expected a drawn reply");
+    };
+    assert_eq!(basis, request.basis);
+    // Ring, centre, label, three spokes and the dashed outline.
+    assert_eq!(draw.len(), 7);
+    assert!(draw.iter().all(|mark| mark.space == Space::ItemMetres));
+    assert!(matches!(
+        draw[0].primitive,
+        Primitive::Ring { radius, .. } if radius == 2.0
+    ));
+    assert!(matches!(
+        &draw[6].primitive,
+        Primitive::Polyline { points, closed: true, dashed: true } if points.len() == 4
+    ));
+    assert_eq!(
+        kit_draw_check::check(&draw, &Profile::item(1 << 20)),
+        Ok(())
+    );
+}

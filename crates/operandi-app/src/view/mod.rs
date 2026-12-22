@@ -51,6 +51,8 @@ pub(crate) mod fixed_grid_overlay;
 #[cfg(test)]
 pub(crate) mod fixed_grid_overlay_tests;
 #[cfg(test)]
+pub(crate) mod fixed_view_tests;
+#[cfg(test)]
 pub(crate) mod frame_selection_tests;
 #[cfg(test)]
 pub(crate) mod gizmo_grab_tests;

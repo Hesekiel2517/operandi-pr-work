@@ -1,7 +1,16 @@
-<!-- help-ids: Select Source of Instance, Select Instances, Change Source of Instance, Convert to Mesh, select.itemSourceSelected, select.itemInstances, select.itemSource, item.instanceSource, item.instanceToMesh ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: Instance, Instance Without Children, Select Source of Instance, Select Instances, Change Source of Instance, Convert to Mesh, select.itemSourceSelected, select.itemInstances, select.itemSource, item.instanceSource, item.instanceToMesh ; template: concept ; since: 0.1.0 -->
 # Instances: select, change source, convert to mesh
 
-A **Mesh Instance** shows another mesh item's mesh, so editing either one changes both. Two entries in the **Item Operations** menu (the right-click menu in **Items** mode) jump between an instance and its source.
+A **Mesh Instance** shows another mesh item's mesh, so editing either one changes both. The commands on this page are buttons under **Instances**, at the bottom of the **Duplicate** tool tab, and entries in the **Item Operations** menu (the right-click menu in **Items** mode).
+
+## Make an instance
+
+In **Items** mode, with one or more mesh items selected:
+
+- **Shift+D** (**Instance** in the **Item Operations** menu) makes an instance of each selected item and of everything under it. The new items sit under each other the same way, and a child that is selected along with its parent is not made twice.
+- **Shift+Alt+D** (**Instance Without Children**) makes an instance of the selected items only. If a parent and its child are both selected, the new child sits under the new parent.
+
+The new items appear in the same place as the originals. The instances of the items you had selected end up selected, ready to move. Items that have no mesh of their own, such as locators, are copied when they come along as children.
 
 ## Select Source of Instance
 
@@ -27,7 +36,7 @@ Points instances at a different mesh.
 
 1. Select the instances you want to change.
 2. Pick the new source last, so it is the active item.
-3. Choose **Change Source of Instance** in the **Item Operations** menu.
+3. Click **Change Source of Instance** on the **Duplicate** tab, or choose it in the **Item Operations** menu.
 
 Each instance keeps its own position, rotation, scale, name, parent and visibility, and shows the new source's mesh. It is one undo step.
 

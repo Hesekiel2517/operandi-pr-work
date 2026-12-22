@@ -68,6 +68,7 @@ fn position(tool: Tool) -> usize {
         Tool::UvPeeler => 62,
         Tool::UvBoxTransform => 63,
         Tool::SymmetryTool => 56,
+        Tool::VertexColor => 64,
     }
 }
 

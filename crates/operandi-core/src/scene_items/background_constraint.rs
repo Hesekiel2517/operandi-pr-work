@@ -241,6 +241,21 @@ impl Background {
         )?;
         Ok(Self::build(points, tris))
     }
+    /// Mesh item `item`'s whole shown surface placed by `world`, its hidden
+    /// polygons included: what stitches rest on (duplication/stitch.rs).
+    pub(crate) fn of_item(item: &crate::Item, world: DMat4) -> Result<Self> {
+        let mut points = Vec::new();
+        let mut tris = Vec::new();
+        add_mesh(
+            &mut points,
+            &mut tris,
+            &item.mesh,
+            &item.subdivision.clone().unwrap_or_default(),
+            &Default::default(),
+            world,
+        )?;
+        Ok(Self::build(points, tris))
+    }
     /// The three corners of triangle `t`.
     fn corners(&self, t: usize) -> (DVec3, DVec3, DVec3) {
         let [a, b, c] = self.tris[t].v;
@@ -336,6 +351,15 @@ impl Background {
     /// The nearest point of the background surface to `p`, its normal
     /// turned toward `p`'s side.
     pub fn nearest(&self, p: DVec3) -> Option<Hit> {
+        let mut hit = self.nearest_face(p)?;
+        if (p - hit.point).dot(hit.normal) < 0. {
+            hit.normal = -hit.normal;
+        }
+        Some(hit)
+    }
+    /// The nearest point of the background surface to `p`, with the normal
+    /// of the polygon it is on, whichever side `p` is.
+    pub fn nearest_face(&self, p: DVec3) -> Option<Hit> {
         let mut best: Option<(f64, Hit)> = None;
         let mut stack = vec![0usize];
         if self.nodes.is_empty() {
@@ -367,12 +391,13 @@ impl Background {
                 let q = closest_on_triangle(p, a, b, c);
                 let d2 = (q - p).length_squared();
                 if best.is_none_or(|b| d2 < b.0) {
-                    let normal = if (p - q).dot(tri.n) < 0. {
-                        -tri.n
-                    } else {
-                        tri.n
-                    };
-                    best = Some((d2, Hit { point: q, normal }));
+                    best = Some((
+                        d2,
+                        Hit {
+                            point: q,
+                            normal: tri.n,
+                        },
+                    ));
                 }
             }
         }

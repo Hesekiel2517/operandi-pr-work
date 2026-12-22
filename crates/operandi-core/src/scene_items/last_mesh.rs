@@ -225,6 +225,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::ResetTransform { .. }
             | Command::MatchWorkplane(_)
             | Command::FreezeTransform { .. }
+            | Command::ZeroTransform { .. }
             | Command::EditLight { .. }
             | Command::EditItemCommon { .. }
             | Command::NewGroup { .. }
@@ -243,6 +244,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::DuplicateForDrag(_)
             | Command::DuplicateItem
             | Command::InstanceItems
+            | Command::InstanceItemsAlone
             | Command::InsertItems { .. }
             | Command::RemoveBranch { .. }
             | Command::ItemTransform { .. }

@@ -1,5 +1,5 @@
 //! Bake items (render/bake_items): settings and lists, what one bakes, what is
-//! wrong with it, file names, undo, and save/reopen at native version 183.
+//! wrong with it, file names, undo, and save/reopen at native version 185.
 use glam::DVec2;
 use operandi_core::bake_items::checks::{BakeProblem, bake_problems};
 use operandi_core::bake_items::files::bake_files;
@@ -334,7 +334,7 @@ fn bake_items_save_and_reopen_as_version_183() {
         doc["version"].as_u64().unwrap()
     };
     let plain = persistence::encode(&Editor::default().scene).unwrap();
-    assert!(version(&plain) < 183);
+    assert!(version(&plain) < 185);
     let (mut e, _) = scene();
     ok(
         &mut e,
@@ -345,14 +345,14 @@ fn bake_items_save_and_reopen_as_version_183() {
         "operandi.bake.item.link list:sources ids:High,Other",
     );
     let saved = persistence::encode(&e.scene).unwrap();
-    assert_eq!(version(&saved), 183);
+    assert_eq!(version(&saved), 185);
     assert_eq!(
         persistence::decode(&saved).unwrap().bake_items,
         e.scene.bake_items
     );
     let older = String::from_utf8(saved).unwrap();
-    let older = older.replacen("\"version\":183", "\"version\":179", 1);
-    let older = older.replacen("\"version\": 183", "\"version\": 179", 1);
+    let older = older.replacen("\"version\":185", "\"version\":179", 1);
+    let older = older.replacen("\"version\": 185", "\"version\": 179", 1);
     assert!(persistence::decode(older.as_bytes()).is_err());
 }
 

@@ -1076,6 +1076,21 @@ impl Operandi {
             }
         });
     }
+    /// Export Selected Layers… for the selection, which item `id` becomes
+    /// when it isn't in it.
+    fn export_selected_entry(&mut self, ui: &mut Ui, id: u64) {
+        if ui
+            .button("Export Selected Layers…")
+            .on_hover_text("Write only the selected items to a file, or one file each")
+            .clicked()
+        {
+            if !self.editor.scene.selected_items().contains(&id) {
+                self.run(Command::SelectItem(Some(id)));
+            }
+            self.execute(crate::files::export_selected_ui::COMMAND);
+            ui.close();
+        }
+    }
     /// #447: the order a multi-item Rename… names `items` in: the edited
     /// row `clicked` takes the typed name, the others the numbered ones in
     /// item list order.
@@ -1248,6 +1263,7 @@ impl Operandi {
             }
         }
         self.duplicate_submenu(ui, item.id);
+        self.export_selected_entry(ui, item.id);
         // PB-41: the selection (this row joins it if it wasn't in it) as an
         // item or assembly preset. UIC-03.
         ui.separator();

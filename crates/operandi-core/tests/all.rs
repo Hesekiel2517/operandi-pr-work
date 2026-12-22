@@ -220,6 +220,8 @@ mod checks_ac_mesh_stack_replay;
 mod click_start;
 #[path = "clipboard.rs"]
 mod clipboard;
+#[path = "color_map_edit.rs"]
+mod color_map_edit;
 #[path = "color_maps.rs"]
 mod color_maps;
 #[path = "command_conventions_clean_spec.rs"]
@@ -345,6 +347,8 @@ mod edge_bevel_support;
 mod edge_bevel_tapered_caps;
 #[path = "edge_chamfer_boundary_extend.rs"]
 mod edge_chamfer_boundary_extend;
+#[path = "edge_chamfer_flat_ends.rs"]
+mod edge_chamfer_flat_ends;
 #[path = "edge_chamfer_mitering.rs"]
 mod edge_chamfer_mitering;
 #[path = "edge_commands.rs"]
@@ -363,6 +367,8 @@ mod edge_loop_delete;
 mod edge_loop_double_click;
 #[path = "edge_relax_chains.rs"]
 mod edge_relax_chains;
+#[path = "edge_relax_convergence_arc.rs"]
+mod edge_relax_convergence_arc;
 #[path = "edge_relax_tension_propagate.rs"]
 mod edge_relax_tension_propagate;
 #[path = "edge_slide_duplicate.rs"]
@@ -1020,6 +1026,8 @@ mod physics_gpu;
 mod physics_grinder;
 #[path = "physics_job.rs"]
 mod physics_job;
+#[path = "physics_motion_blur.rs"]
+mod physics_motion_blur;
 #[path = "physics_pace.rs"]
 mod physics_pace;
 #[path = "physics_particle_display.rs"]
@@ -1295,6 +1303,8 @@ mod shader_settings;
 mod shader_tree_stale_selection;
 #[path = "shared_payloads.rs"]
 mod shared_payloads;
+#[path = "shots.rs"]
+mod shots;
 #[path = "skeleton.rs"]
 mod skeleton;
 #[path = "sketch_extrude_clean_spec.rs"]
@@ -1309,6 +1319,8 @@ mod skin_bind;
 mod skin_influence;
 #[path = "skin_weights.rs"]
 mod skin_weights;
+#[path = "slice_solids.rs"]
+mod slice_solids;
 #[path = "slice_tools.rs"]
 mod slice_tools;
 #[path = "smart_inset.rs"]
@@ -1354,6 +1366,8 @@ mod stack_unfold;
 mod static_mesh;
 #[path = "statistics.rs"]
 mod statistics;
+#[path = "stitch.rs"]
+mod stitch;
 #[path = "straight_skeleton.rs"]
 mod straight_skeleton;
 #[path = "subdivide_loop.rs"]
@@ -1376,6 +1390,8 @@ mod symmetry_phase2;
 mod symmetry_phase3;
 #[path = "symmetry_selection.rs"]
 mod symmetry_selection;
+#[path = "tangent_basis.rs"]
+mod tangent_basis;
 #[path = "taz_kits.rs"]
 mod taz_kits;
 #[path = "teapot_spec.rs"]
@@ -1427,6 +1443,8 @@ mod transform_stack_commands;
 mod transform_stack_keys;
 #[path = "transform_steps.rs"]
 mod transform_steps;
+#[path = "transform_zero.rs"]
+mod transform_zero;
 #[path = "transformed_component_tools.rs"]
 mod transformed_component_tools;
 #[path = "tree_list_commands.rs"]
@@ -1442,6 +1460,8 @@ mod tweak_oracles;
 mod twist_bevel;
 #[path = "twist_bevel_options.rs"]
 mod twist_bevel_options;
+#[path = "typed_distances_scaled_items.rs"]
+mod typed_distances_scaled_items;
 #[path = "typeop_rich_text.rs"]
 mod typeop_rich_text;
 #[path = "undo_fold.rs"]
@@ -1467,6 +1487,8 @@ mod uv_atlas_peel_export;
 mod uv_copy_pick;
 #[path = "uv_editing.rs"]
 mod uv_editing;
+#[path = "uv_errors.rs"]
+mod uv_errors;
 #[path = "uv_map_paste.rs"]
 mod uv_map_paste;
 #[path = "uv_ops.rs"]
@@ -1495,6 +1517,8 @@ mod vertex_bevel_round;
 mod vertex_join_shared_polygon;
 #[path = "vertex_map_falloff.rs"]
 mod vertex_map_falloff;
+#[path = "vertex_map_list.rs"]
+mod vertex_map_list;
 #[path = "vertex_map_order.rs"]
 mod vertex_map_order;
 #[path = "vertex_map_tools.rs"]
@@ -1505,6 +1529,8 @@ mod vertex_merge;
 mod vertex_normals;
 #[path = "vertex_remove_cases.rs"]
 mod vertex_remove_cases;
+#[path = "vertex_slide_duplicate.rs"]
+mod vertex_slide_duplicate;
 #[cfg(operandi_specs)]
 #[path = "vertex_subd_weights.rs"]
 mod vertex_subd_weights;

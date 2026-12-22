@@ -37,6 +37,7 @@ map commands; unchanged), toolbox config (labels only).
 | **deform.push** | xfrm.push | **renamed**, old aliased | – |
 | **deform.smooth** | xfrm.smooth | **renamed**, old aliased | – |
 | xfrm.jitter, xfrm.quantize, xfrm.radialAlign, xfrm.linearAlign (new, deform finish) | same (button invocations) | new; `tool.set <id> on\|off`; buttons "Jitter", "Quantize", "Radial Align" ("Radial"), "Linear Align" ("Linear") | tool attrs are the panel keys (`jitter_range0`, `radial_mode` ...); reference attr names not mapped yet |
+| vertMap.setColor (new, Vertex Color) | same | new; `tool.set vertMap.setColor on\|off`; button "Vertex Color" | tool attrs are the panel keys (`vertex_color`, `vertex_color_alpha`, `vertex_color_use_alpha`, `vertex_color_discontinuous`) |
 | xfrm.vortex (new preset) | same | new preset row; "Vortex" | – |
 | select.shortestPath, select.edgeSharp, select.edgeCoplanar, select.vertexColinear, select.edgeDiagonal, select.conditionalLoop, select.lazyState (new) | same | new; bare "..." commands open their dialogs; "Shortest Path Mode" is Operandi's toggle | edgeSharp `min max`, edgeCoplanar `flatness`, vertexColinear `distance`, edgeDiagonal `flatness max_angle keep_*` (Operandi names, SL spec gives none) |
 | tool.set select.polygonCoplanar / seam.marker | Coplanar Polygons Tool / Conditional Loop Tool | dialogs for now (SL-Q3/Q4) | – |
@@ -134,7 +135,7 @@ and their Rotation counterparts available for binding (UIC-162).
 | transform.reset (new) | named by spec freeze-transforms-2026-11-14 §8 | **new** in core's registry, typed and MCP; Item Properties Reset and Item > Transform run it | `type` (positional or `type:`): translation, rotation, scale, all (default); shear reserved |
 | transform.freeze (new) | named by spec freeze-transforms-2026-11-14 §8 | **new**, as transform.reset; not the geometry `poly.freeze` / `mesh.freeze` / `deformer.freeze` | `type`, as transform.reset |
 | item.transform | no counterpart | Operandi-only (registry-2), typed and MCP; on the live item tool's Texture Locator it takes transform.channel's in-tool route | item, translation, rotation, scale |
-| operandi.transform.addEntry / deleteEntry / moveEntry / resetEntry / renameEntry / setEntry (new, transform stacks #1074) | no match | Operandi-only (UIC-165), one undo step each; entries named by stable `entry` id, rows counted from 0 at the top | kind, row, name; entry; from, to; value `[x,y,z]`; item |
+| operandi.transform.addEntry / deleteEntry / moveEntry / resetEntry / renameEntry / setEntry / zero (new, transform stacks #1074) | no match | Operandi-only (UIC-165), one undo step each; entries named by stable `entry` id, rows counted from 0 at the top | kind, row, name; entry; from, to; value `[x,y,z]`; item |
 | MCP only: select.symmetrical | same | already matches | – |
 
 ## Center and Pivot editing (#844)

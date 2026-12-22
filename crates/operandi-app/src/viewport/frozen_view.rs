@@ -79,11 +79,7 @@ impl Operandi {
     /// After mouse remapping, admit only navigation presses. Normal move,
     /// release and wheel handling can then update the camera as usual.
     pub(super) fn frozen_press(&mut self, button: PointerButton, modifiers: Modifiers, pos: Pos2) {
-        if let Some(kind) = self
-            .input_preferences
-            .navigation
-            .navigation(button, modifiers)
-        {
+        if let Some(kind) = self.view_navigation(button, modifiers) {
             self.navigation = Some(input::Navigation {
                 kind: input::GestureKind::Navigate(kind),
                 start: pos,

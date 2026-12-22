@@ -151,6 +151,38 @@ fn jittered(
     out
 }
 
+/// WX-90, WX-91, the Weight tool: every point in `chosen` (empty: every
+/// point) gets `weight`, or `weight` added to its value with `additive`; a
+/// point with no value counts as 0 and gets one. No limits.
+pub(crate) fn set_weights(
+    mesh: &mut Mesh,
+    name: &str,
+    chosen: &BTreeSet<u32>,
+    weight: f64,
+    additive: bool,
+) -> Result<()> {
+    if !weight.is_finite() {
+        return Err("Weight must be a number".into());
+    }
+    refuse_corner_values(mesh, name)?;
+    let n = mesh.vertices.len() as u32;
+    let map = mesh
+        .attributes
+        .point_weights
+        .get_mut(name)
+        .ok_or_else(|| format!("No weight map \u{201c}{name}\u{201d}"))?;
+    let mut set = |v: u32| {
+        let value = map.entry(v).or_insert(0.);
+        *value = if additive { *value + weight } else { weight };
+    };
+    if chosen.is_empty() {
+        (0..n).for_each(&mut set);
+    } else {
+        chosen.iter().copied().filter(|&v| v < n).for_each(&mut set);
+    }
+    Ok(())
+}
+
 /// `map` with `f` run on the values `acts_on` picks.
 fn mapped(
     map: &BTreeMap<u32, f64>,
