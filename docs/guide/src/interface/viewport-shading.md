@@ -5,7 +5,8 @@ Lux (named Advanced before) shows materials and lighting as you work in a
 3D view.
 
 1. Choose **Lux** from the view header's **Display** menu, or **Lux** or
-   **Quick** from the **Shading Style** pie (**Control+2**).
+   **Quick** from the **Shading Style** pie (**Control+2**). **Cmd+Numpad
+   0** switches the view under the pointer to **Lux**.
 2. Press **O** over the view to open **Viewport Properties**, then choose
    **Lux Options**, the tab just above **Cycles Options**. You can edit
    these settings before choosing **Lux**.
@@ -18,6 +19,12 @@ meshes the same shading. Each viewport keeps its choices in its layout
 while Operandi runs. Every time Operandi starts, the views open on
 **Quick** (or your own **Default for 3D Viewport**), so a heavy scene never
 opens straight into **Lux**.
+
+To see the active meshes' polygons flat in one view, press **Numpad =** (on
+keyboards that have it) with the pointer over the view; press it again for
+smooth shading. It is the **Smooth Shade** row in **Viewport Properties**,
+and renders don't change.
+
 In **Polygons** mode, hovering over a polygon lightly tints it so you can
 still see its material and texture.
 

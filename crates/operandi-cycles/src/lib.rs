@@ -37,6 +37,7 @@ pub use outputs::{
     output_passes, output_pictures, output_pictures_in, output_values, prepare_outputs,
     unshadowed_settings,
 };
+use std::collections::BTreeSet;
 
 /// One mesh ready for Cycles: points and triangles in the mesh's own
 /// space (placed by `transform`), all with one surface.
@@ -3071,7 +3072,7 @@ pub fn scene_lights(scene: &Scene) -> Vec<SceneLight> {
 
 /// Mesh-light prototypes that render as a light, so their mesh doesn't
 /// also render as itself (LP-MS-01).
-pub fn mesh_light_prototypes(scene: &Scene) -> std::collections::BTreeSet<u64> {
+pub fn mesh_light_prototypes(scene: &Scene) -> BTreeSet<u64> {
     scene
         .items
         .iter()
@@ -3252,7 +3253,7 @@ pub fn light_meshes(scene: &Scene, render_level: bool) -> Result<Vec<RenderMesh>
                     }
                     Some(scene.world_matrix(item.id)? * proto_world.inverse())
                 };
-                for mut mesh in scene_meshes_of(&only, render_level, false)? {
+                for mut mesh in scene_meshes_of(&only, render_level, false, None)? {
                     if let Some(m) = move_to {
                         let placed = mesh.transform.map_or(DMat4::IDENTITY, rows_matrix);
                         mesh.transform = Some(transform_rows(m * placed));
@@ -3366,15 +3367,37 @@ pub fn scene_meshes(scene: &Scene) -> Result<Vec<RenderMesh>> {
 /// (`render_level`) or their viewport level (the Preview below Final Render
 /// Quality).
 pub fn scene_meshes_at(scene: &Scene, render_level: bool) -> Result<Vec<RenderMesh>> {
-    scene_meshes_of(scene, render_level, true)
+    scene_meshes_of(scene, render_level, true, None)
+}
+
+/// [`scene_meshes`] with only the items in `only`: the meshes, hidden ones
+/// too, and the Replicators' copies (`Editor::evaluated_only` makes them).
+/// The lights stay: their glowing surfaces and volumes come from the scene
+/// as in any render.
+pub fn scene_meshes_only(scene: &Scene, only: &BTreeSet<u64>) -> Result<Vec<RenderMesh>> {
+    scene_meshes_of(scene, true, true, Some(only))
+}
+
+/// Whether a render shows `item`: by its eye, or with `only` when that
+/// names it or the Replicator it is a copy of.
+fn renders(scene: &Scene, item: &operandi_core::Item, only: Option<&BTreeSet<u64>>) -> bool {
+    let Some(only) = only else {
+        return scene.shows(item);
+    };
+    match operandi_core::replicator::copy_replicator(item.id) {
+        Some(replicator) => only.contains(&replicator) && scene.shows(item),
+        None => only.contains(&item.id),
+    }
 }
 
 /// `scene_meshes_at`; `with_lights` adds the glowing cylinder and mesh
-/// lights and leaves out the mesh lights' prototypes.
+/// lights and leaves out the mesh lights' prototypes. `only`: see
+/// [`renders`].
 fn scene_meshes_of(
     scene: &Scene,
     render_level: bool,
     with_lights: bool,
+    only: Option<&BTreeSet<u64>>,
 ) -> Result<Vec<RenderMesh>> {
     let mut out = Vec::new();
     let tree = scene.shading_tree();
@@ -3425,7 +3448,7 @@ fn scene_meshes_of(
     for item in scene
         .items
         .iter()
-        .filter(|i| scene.shows(i) && i.is_mesh() && !prototypes.contains(&i.id))
+        .filter(|i| renders(scene, i, only) && i.is_mesh() && !prototypes.contains(&i.id))
     {
         // MU-41: a muscle stays out of renders unless its step says
         // Show in Renders.

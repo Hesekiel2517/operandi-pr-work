@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The newest edition of the factory keys. Files saved before editions
 /// existed count as edition 0.
-pub const EDITION: u32 = 5;
+pub const EDITION: u32 = 6;
 
 /// Input Map rows that got their factory key in an edition.
 const ROWS: &[(u32, &str)] = &[
@@ -57,6 +57,11 @@ const ROWS: &[(u32, &str)] = &[
     (5, "Last Panel Tab"),
     (5, "Next Panel Tab"),
     (5, "Previous Panel Tab"),
+    (6, "Load Image"),
+    (6, "Lux View"),
+    (6, "Render Selected"),
+    (6, "Render Visible"),
+    (6, "Toggle Smooth Shade"),
 ];
 
 /// Extra keys added in an edition: chord and command.

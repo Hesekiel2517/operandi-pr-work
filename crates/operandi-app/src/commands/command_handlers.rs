@@ -1072,13 +1072,7 @@ fn menu_answers(r: &mut Commands) {
         history_state(a, HistoryAction::Redo, "Redo")
     })
     .unwrap_or_else(|e| panic!("{e}"));
-    r.answer("render", |_, _| {
-        CommandState::unless(crate::unavailable::unless(
-            operandi_cycles::available(),
-            NO_CYCLES,
-        ))
-    })
-    .unwrap_or_else(|e| panic!("{e}"));
+    crate::render_selected::answers(r);
     r.answer("Preview", |a, _| CommandState {
         unavailable: crate::unavailable::unless(operandi_cycles::available(), NO_CYCLES)
             .map(str::to_owned),

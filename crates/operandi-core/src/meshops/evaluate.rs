@@ -224,12 +224,35 @@ impl crate::Editor {
     /// The shown simulation moves on from the frame it shows, as far as
     /// `time` is from it (physics_motion.rs).
     pub fn evaluated_at(&self, time: crate::time_tick::Tick, purpose: Purpose) -> Scene {
+        let posed = self.posed_at(time);
+        evaluate(&posed, &self.mesh_stack, &self.eval, time, purpose).into_owned()
+    }
+    /// The document posed by its keys and simulations at `time`.
+    fn posed_at(&self, time: crate::time_tick::Tick) -> Scene {
         let mut posed = self.scene.clone();
         posed.time.current = time;
         crate::animation::pose(&mut posed, time);
         let frame = time.seconds() * posed.time.rate.as_f64();
         crate::physics_motion::move_to(&mut posed, frame);
-        evaluate(&posed, &self.mesh_stack, &self.eval, time, purpose).into_owned()
+        posed
+    }
+    /// The scene as a render of only the items in `only` reads it, at
+    /// `time` (now when `None`): as for `Purpose::Final`, but with the
+    /// copies of the Replicators in `only`, hidden ones too, and no other
+    /// copies.
+    pub fn evaluated_only(
+        &self,
+        only: &std::collections::BTreeSet<u64>,
+        time: Option<crate::time_tick::Tick>,
+    ) -> Scene {
+        let doc = match time {
+            Some(time) => Cow::Owned(self.posed_at(time)),
+            None => self.morph_shown_document(Purpose::Final),
+        };
+        let rigged = pose_step(&doc, &self.eval, doc.time.current, Purpose::Final);
+        let shown = before_replicators(&doc, rigged, &self.mesh_stack, Purpose::Final)
+            .unwrap_or_else(|| doc.into_owned());
+        crate::replicator::expand_only(&shown, only).unwrap_or(shown)
     }
     /// The shown scene just before copy expansion. Picking reads the same
     /// point sources as the viewport, and destructive edits use current results.

@@ -960,6 +960,19 @@ impl ExpandMemo {
 
 /// [`expand`] without the memo.
 pub(super) fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
+    // A hidden Replicator (or a hiding parent) shows no copies.
+    expand_those(scene, display, |item| scene.shows(item))
+}
+
+/// `scene` with the copies of the Replicators in `only` and no others, as
+/// renders make them; hidden ones too (Render Selected).
+pub(crate) fn expand_only(scene: &Scene, only: &std::collections::BTreeSet<u64>) -> Option<Scene> {
+    expand_those(scene, false, |item| only.contains(&item.id))
+}
+
+/// `scene` with the copies of every Replicator `wanted` picks; `None` when
+/// it has no Replicator.
+fn expand_those(scene: &Scene, display: bool, wanted: impl Fn(&Item) -> bool) -> Option<Scene> {
     let reps: Vec<u64> = scene
         .items
         .iter()
@@ -972,11 +985,10 @@ pub(super) fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
     let mut out = scene.clone();
     let mut identities = crate::scene_items::stamped_items::ReplicaIdentities::default();
     for rep in reps {
-        // A hidden Replicator (or a hiding parent) shows no copies.
         let Some(item) = scene.item(rep) else {
             continue;
         };
-        if !scene.shows(item) {
+        if !wanted(item) {
             continue;
         }
         let Some(settings) = item.replicator.as_deref() else {
