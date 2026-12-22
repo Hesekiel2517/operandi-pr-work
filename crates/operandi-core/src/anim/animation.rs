@@ -1015,6 +1015,12 @@ fn apply_quietly(scene: &mut Scene, command: crate::Command) -> Result<()> {
 /// Writes every animated channel's value at `time` into its field
 /// (dropping pending edits, TK-40). Rest values are never touched.
 pub fn pose(scene: &mut Scene, time: Tick) {
+    pose_items(scene, time, |_| true);
+}
+
+/// `pose` for the channels of the items `keep` names only (an Instancer's
+/// copies read just their prototypes at their own times, instance_time.rs).
+pub fn pose_items(scene: &mut Scene, time: Tick, keep: impl Fn(u64) -> bool) {
     if scene.animation.channels.is_empty() {
         return;
     }
@@ -1024,7 +1030,7 @@ pub fn pose(scene: &mut Scene, time: Tick) {
         .animation
         .channels
         .iter()
-        .filter(|(_, c)| !c.curve.is_empty())
+        .filter(|(k, c)| !c.curve.is_empty() && keep(k.item))
         .map(|(k, c)| {
             (
                 k.clone(),

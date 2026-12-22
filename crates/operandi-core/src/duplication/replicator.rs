@@ -917,21 +917,13 @@ pub(super) fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
     }
     let mut out = scene.clone();
     let mut identities = crate::scene_items::stamped_items::ReplicaIdentities::default();
-    for rep in reps {
-        // A hidden Replicator (or a hiding parent) shows no copies.
-        let Some(item) = scene.item(rep) else {
+    // Per-instance time: each copy reads its prototype from the scene
+    // posed at its own time (instance_time.rs).
+    let (poses, planned) = planned_copies(scene, &reps, display);
+    for (rep, made, times) in planned {
+        let Some(settings) = scene.item(rep).and_then(|i| i.replicator.as_deref()) else {
             continue;
         };
-        if !scene.shows(item) {
-            continue;
-        }
-        let Some(settings) = item.replicator.as_deref() else {
-            continue;
-        };
-        let made = copies(scene, rep, display);
-        // Per-instance time: each copy reads its prototype from the scene
-        // posed at its own time (instance_time.rs).
-        let (poses, times) = copy_poses(scene, &made, Some(settings));
         // A copy's evaluated id comes from its instance id, so it stays
         // put when other points come and go; children (and any id past
         // the id space) take free numbers above the copies' ids.
@@ -1081,9 +1073,24 @@ pub(crate) fn copy_poses<'a>(
     copies: &[Copy],
     settings: Option<&Replicator>,
 ) -> (super::instance_time::Poses<'a>, Vec<crate::time_tick::Tick>) {
+    let times = copy_times(scene, copies, settings);
+    let mut items = std::collections::HashSet::new();
+    if !times.is_empty() {
+        add_prototypes(scene, copies, &mut items);
+    }
+    super::instance_time::Poses::new(scene, &times, &items)
+}
+
+/// Each copy's own time (instance_time.rs), not yet bucketed; empty when
+/// the Instancer has no time settings or nothing is animated.
+fn copy_times(
+    scene: &Scene,
+    copies: &[Copy],
+    settings: Option<&Replicator>,
+) -> Vec<crate::time_tick::Tick> {
     let timing = settings
         .filter(|settings| !settings.time.is_default() && !scene.animation.channels.is_empty());
-    let times = timing.map_or_else(Vec::new, |settings| {
+    timing.map_or_else(Vec::new, |settings| {
         copies
             .iter()
             .map(|copy| {
@@ -1092,8 +1099,60 @@ pub(crate) fn copy_poses<'a>(
                 })
             })
             .collect()
-    });
-    super::instance_time::Poses::new(scene, &times)
+    })
+}
+
+/// Adds to `items` what a copy reads from its pose: its prototype and,
+/// with Hierarchy, the prototype's children.
+fn add_prototypes(scene: &Scene, copies: &[Copy], items: &mut std::collections::HashSet<u64>) {
+    let before = items.len();
+    items.extend(copies.iter().map(|c| c.source));
+    let mut grew = items.len() > before;
+    while grew {
+        grew = false;
+        for item in scene.items.iter() {
+            if item.parent.is_some_and(|p| items.contains(&p)) && items.insert(item.id) {
+                grew = true;
+            }
+        }
+    }
+}
+
+/// One Instancer's copies and the time each reads.
+type Planned = (u64, Vec<Copy>, Vec<crate::time_tick::Tick>);
+
+/// Every shown Instancer's copies and their times, with the scene posed
+/// once at each time any of them reads: Instancers whose copies read the
+/// same frame share its pose (an office of 91 Instancers posed the scene
+/// 769 times a frame, one Instancer at a time, 2026-12-22).
+fn planned_copies<'a>(
+    scene: &'a Scene,
+    reps: &[u64],
+    display: bool,
+) -> (super::instance_time::Poses<'a>, Vec<Planned>) {
+    let mut items = std::collections::HashSet::new();
+    let mut planned = Vec::new();
+    for &rep in reps {
+        // A hidden Replicator (or a hiding parent) shows no copies.
+        let Some(item) = scene.item(rep).filter(|item| scene.shows(item)) else {
+            continue;
+        };
+        let Some(settings) = item.replicator.as_deref() else {
+            continue;
+        };
+        let made = copies(scene, rep, display);
+        let times = copy_times(scene, &made, Some(settings));
+        let times = if times.is_empty() {
+            times
+        } else {
+            add_prototypes(scene, &made, &mut items);
+            super::instance_time::bucket_times(&times)
+        };
+        planned.push((rep, made, times));
+    }
+    let all = planned.iter().flat_map(|p| p.2.iter().copied());
+    let poses = super::instance_time::Poses::at_times(scene, all, &items);
+    (poses, planned)
 }
 
 /// The shading random id of evaluated item `shown` (RP2-Q12): a copy of

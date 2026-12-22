@@ -9,8 +9,10 @@
 //! change). Loop wraps that time into the scene's range (Hold leaves it,
 //! so curves hold their first and last keys). Times are rounded to whole
 //! frames and the scene is posed once per distinct frame (at most
-//! [`MAX_POSES`]; past that, frames are grouped more coarsely), so a
-//! thousand copies cost a handful of poses.
+//! [`MAX_POSES`] per Instancer; past that, frames are grouped more
+//! coarsely), so a thousand copies cost a handful of poses. Instancers
+//! share the poses of one evaluation, and only the prototypes' channels
+//! are posed.
 //!
 //! What follows the copy's time: the prototype's (and with Hierarchy its
 //! children's) animated channels: transforms of children, light and
@@ -137,15 +139,54 @@ pub(crate) struct Poses<'a> {
 impl<'a> Poses<'a> {
     /// Poses `scene` at `times` (one per copy); returns the poses and, per
     /// copy, the time it reads.
-    pub(crate) fn new(scene: &'a Scene, times: &[Tick]) -> (Self, Vec<Tick>) {
+    ///
+    /// Only the channels of `items` (the prototypes and their children,
+    /// all a copy reads from its pose) are posed: posing every channel of
+    /// a big scene once per copy time made an animated office of 91
+    /// Instancers play at under 5 frames a second (2026-12-22). With none
+    /// of them animated nothing is posed at all.
+    pub(crate) fn new(
+        scene: &'a Scene,
+        times: &[Tick],
+        items: &std::collections::HashSet<u64>,
+    ) -> (Self, Vec<Tick>) {
         let times = bucket_times(times);
+        let poses = Self::at_times(scene, times.iter().copied(), items);
+        (poses, times)
+    }
+
+    /// The scene posed at each of `times`. Only the channels of `items`
+    /// (the prototypes and their children: all a copy reads from its pose)
+    /// are posed: posing every channel of a big scene for each copy time
+    /// of each Instancer made an animated office of 91 Instancers play at
+    /// under 5 frames a second (2026-12-22). With none of them animated
+    /// nothing is posed at all.
+    pub(crate) fn at_times(
+        scene: &'a Scene,
+        times: impl Iterator<Item = Tick>,
+        items: &std::collections::HashSet<u64>,
+    ) -> Self {
         let mut posed = BTreeMap::new();
-        for t in &times {
-            posed
-                .entry(*t)
-                .or_insert_with(|| crate::animation::evaluate_at(scene, *t));
+        let animated = scene
+            .animation
+            .channels
+            .iter()
+            .any(|(k, c)| !c.curve.is_empty() && items.contains(&k.item));
+        if !animated {
+            return Self { scene, posed };
         }
-        (Self { scene, posed }, times)
+        for t in times {
+            posed.entry(t).or_insert_with(|| {
+                if t == scene.time.current {
+                    return Cow::Borrowed(scene);
+                }
+                let mut s = scene.clone();
+                crate::animation::pose_items(&mut s, t, |id| items.contains(&id));
+                s.time.current = t;
+                Cow::Owned(s)
+            });
+        }
+        Self { scene, posed }
     }
 
     /// The scene at `time` (the document scene for a time not posed).
@@ -154,7 +195,7 @@ impl<'a> Poses<'a> {
     }
 }
 
-fn bucket_times(times: &[Tick]) -> Vec<Tick> {
+pub(crate) fn bucket_times(times: &[Tick]) -> Vec<Tick> {
     let mut distinct = times.to_vec();
     distinct.sort_unstable();
     distinct.dedup();

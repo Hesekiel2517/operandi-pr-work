@@ -291,3 +291,50 @@ fn detached_and_frozen_lights_keep_their_copy_time() {
     assert_eq!(copied.len(), 3);
     assert!(copied.into_iter().all(|value| near(value, 10.)));
 }
+
+/// Instancers share the scene's poses for the frames their copies read
+/// (instance_time.rs `Poses::at_times`): each copy still shows its own
+/// prototype at its own time, and an animated item no copy reads keeps
+/// the scene's time.
+#[test]
+fn instancers_sharing_poses_each_read_their_own_prototype() {
+    let (mut e, light, rep) = scene(3);
+    let cloud = e.scene.item(rep).unwrap().replicator.as_ref().unwrap().point_source;
+    let other = add(&mut e, AddItemKind::Light(LightKind::Point));
+    let rate = e.scene.time.rate;
+    let mut curve = Curve::default();
+    for (f, v) in [(0., 0.), (48., 200.)] {
+        curve.set(animation::at_frames(rate, f), v);
+    }
+    e.scene.animation.channels.insert(
+        ChannelKey::new(other, "intensity"),
+        AnimChannel { curve, rest: 0. },
+    );
+    let rep2 = add(&mut e, AddItemKind::Replicator);
+    e.dispatch(Command::SetReplicator {
+        item: rep2,
+        settings: Box::new(Replicator {
+            point_source: cloud,
+            prototype: other,
+            any_item: true,
+            ..Default::default()
+        }),
+    })
+    .unwrap();
+    at_frame(&mut e, 48.);
+    // Half a second (12 frames) and one second (24 frames) behind.
+    let behind = |offset| InstanceTime {
+        offset,
+        ..Default::default()
+    };
+    set_time(&mut e, rep, behind(0.5)).unwrap();
+    set_time(&mut e, rep2, behind(1.)).unwrap();
+    let first = intensities(&e, rep);
+    assert!(first.iter().all(|v| near(*v, 15.)), "{first:?}");
+    let second = intensities(&e, rep2);
+    assert!(second.iter().all(|v| near(*v, 100.)), "{second:?}");
+    // The prototypes themselves stay at the scene's time.
+    let ev = e.evaluated(Purpose::Final);
+    let at = |id| ev.item(id).unwrap().light.as_ref().unwrap().intensity;
+    assert!(near(at(light), 20.) && near(at(other), 200.));
+}
