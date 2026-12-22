@@ -338,8 +338,11 @@ fn a_driver_layer_reaches_its_output() {
     }
     tree.replace(node).unwrap();
     let got = material_value_pictures(&mut scene, &[OutputEffect::DriverA, OutputEffect::DriverB]);
-    assert!(near3(got[0].1, [MASK; 3], 0.02), "Driver A {got:?}");
-    assert!(near3(got[1].1, [0.; 3], 0.02), "Driver B {got:?}");
+    // In Shader Tree order, the layer added last on top.
+    let of = |e: OutputEffect| got.iter().find(|(f, _)| *f == e).unwrap().1;
+    let (a, b) = (of(OutputEffect::DriverA), of(OutputEffect::DriverB));
+    assert!(near3(a, [MASK; 3], 0.02), "Driver A {a:?}");
+    assert!(near3(b, [0.; 3], 0.02), "Driver B {b:?}");
 }
 
 /// MV-Q07: an untouched scene would render as the studio clay, whose
