@@ -21,16 +21,20 @@ use crate::scene_items::item_pivot::{Pivot, PivotRow};
 use crate::scene_items::transform_stack::{StackEntry, StackKind, StackSlot, TransformStack};
 
 /// The `type` word of an entry the user added (answered, LXO-STACK-Q1).
-const ADDED_TYPE: &str = "none";
+pub(super) const ADDED_TYPE: &str = "none";
 /// The `type` word of an entry Zero made.
-const ZERO_TYPE: &str = "21";
+pub(super) const ZERO_TYPE: &str = "21";
 
-const PIVOT_POSITION_TYPE: &str = "piv";
-const PIVOT_ROTATION_TYPE: &str = "sys";
-const POSITION_COMPENSATION_TYPE: &str = "pivc";
-const ROTATION_COMPENSATION_TYPE: &str = "7";
+pub(super) const PIVOT_POSITION_TYPE: &str = "piv";
+pub(super) const PIVOT_ROTATION_TYPE: &str = "sys";
+pub(super) const POSITION_COMPENSATION_TYPE: &str = "pivc";
+pub(super) const ROTATION_COMPENSATION_TYPE: &str = "7";
+/// The `type` word of the item's own Position, Rotation and Scale.
+pub(super) const CORE_TYPE: &str = "core";
+/// The `type` word of a pivot's inverse.
+pub(super) const INVERSE_TYPE: &str = "inv";
 /// The graph that links a pivot to its inverse.
-const INVERSE_LINK: &str = "xfrmLocal";
+pub(super) const INVERSE_LINK: &str = "xfrmLocal";
 
 /// What a transform item stands for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,6 +47,21 @@ pub(super) enum FileSlot {
 /// Rotation and Scale and its pivot.
 pub(super) fn is_extra_type(word: Option<&str>) -> bool {
     matches!(word, Some(ADDED_TYPE | ZERO_TYPE))
+}
+
+/// Whether `word` is one a transform item of a known kind has.
+pub(super) fn is_known_type(word: &str) -> bool {
+    [
+        CORE_TYPE,
+        ADDED_TYPE,
+        ZERO_TYPE,
+        PIVOT_POSITION_TYPE,
+        PIVOT_ROTATION_TYPE,
+        POSITION_COMPENSATION_TYPE,
+        ROTATION_COMPENSATION_TYPE,
+        INVERSE_TYPE,
+    ]
+    .contains(&word)
 }
 
 /// The item that undoes the pivot `t`, by its link.

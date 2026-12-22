@@ -938,7 +938,7 @@ fn instance_source(item: &RawItem, items: &BTreeMap<u32, RawItem>) -> Option<u64
 /// item of that kind; the added and zeroed ones and the pivot make its
 /// `TransformStack`. Others are left out, with a note when they aren't
 /// identity.
-fn item_transform(
+pub(super) fn item_transform(
     stack: &[(u32, &RawItem)],
     report: &mut Report,
 ) -> (Transform, Option<TransformStack>) {
