@@ -40,6 +40,17 @@ mod canvas;
 mod inspector;
 #[path = "form_editor_library.rs"]
 mod library;
+// Export All Forms / Import Forms (Jason, 2026-12-22).
+#[path = "form_editor_backup.rs"]
+pub(crate) mod backup;
+#[path = "form_editor_copy.rs"]
+pub(crate) mod copy;
+#[path = "form_editor_dynamic.rs"]
+pub(crate) mod dynamic;
+#[path = "form_editor_key.rs"]
+pub(crate) mod key;
+#[path = "form_editor_link.rs"]
+pub(crate) mod link;
 
 /// The Form Editor palette's hash (`layout.window hash:formEditor`).
 pub(crate) const PALETTE: &str = "formEditor";
@@ -98,10 +109,15 @@ pub(crate) struct State {
     /// A pie slot being dragged onto another (its pie and slot).
     pie_drag: Option<(String, usize)>,
     /// Browse Icons' search text (UIC-314).
-    icon_search: String,
+    pub(crate) icon_search: String,
     /// A pie slot whose editor shows a command field, the sub-pie pick or
     /// the window pick before it holds one.
     pie_kind: Option<(String, usize, pie_editor::Kind)>,
+    /// Import Forms asked whether to replace the user's copies.
+    pub import: Option<backup::PendingImport>,
+    /// Copy from Screen (form_editor_copy.rs): the form and place the
+    /// next copied button goes.
+    pub copy_to: Option<(String, usize)>,
 }
 
 /// What + New makes (UIC-213): a form of one kind, or a group.
@@ -111,15 +127,18 @@ pub(crate) enum NewKind {
     Menu,
     ToolBar,
     Toolbox,
+    /// A toolbox whose tools follow the selection mode (form_editor_dynamic.rs).
+    Dynamic,
     Pie,
     Group,
 }
 
 impl NewKind {
-    pub(crate) const ALL: [NewKind; 5] = [
+    pub(crate) const ALL: [NewKind; 6] = [
         NewKind::Menu,
         NewKind::ToolBar,
         NewKind::Toolbox,
+        NewKind::Dynamic,
         NewKind::Pie,
         NewKind::Group,
     ];
@@ -129,6 +148,7 @@ impl NewKind {
             NewKind::Menu => "Menu",
             NewKind::ToolBar => "Tool Bar",
             NewKind::Toolbox => "Toolbox Form",
+            NewKind::Dynamic => "Dynamic Toolbox",
             NewKind::Pie => "Pie",
             NewKind::Group => "Group",
         }
@@ -139,7 +159,7 @@ impl NewKind {
         match self {
             NewKind::Menu => Some(("menu", "menu")),
             NewKind::ToolBar => Some(("toolbar", "horizontal")),
-            NewKind::Toolbox => Some(("toolbox", "vertical")),
+            NewKind::Toolbox | NewKind::Dynamic => Some(("toolbox", "vertical")),
             NewKind::Pie => Some(("pie", "pie")),
             NewKind::Group => None,
         }
@@ -267,11 +287,20 @@ fn mentions(f: &Form, needle: &str) -> bool {
     })
 }
 
-/// Every command line in a form, inline sub-forms included.
-fn has_line(f: &Form, line: &str) -> Option<usize> {
-    f.controls.iter().position(|c| {
-        c.command.as_deref().is_some_and(|l| l.trim() == line)
-            || matches!(&c.form, Some(FormRef::Inline(inner)) if has_line(inner, line).is_some())
+/// Where form `address` (inline sub-forms included) runs `line`: the
+/// address of the form holding that button and its place there, so Find
+/// on Screen selects the button itself, even inside a row.
+fn find_line(f: &Form, address: &str, line: &str) -> Option<(String, usize)> {
+    f.controls.iter().enumerate().find_map(|(i, c)| {
+        if c.command.as_deref().is_some_and(|l| l.trim() == line) {
+            return Some((address.to_owned(), i));
+        }
+        match &c.form {
+            Some(FormRef::Inline(inner)) => {
+                find_line(inner, &crate::form::inline_path::child(address, i), line)
+            }
+            _ => None,
+        }
     })
 }
 
@@ -392,13 +421,19 @@ impl Operandi {
             "operandi.form.add" => self.form_run_add(name, rest),
             "operandi.form.addform" => self.form_run_add_form(name, rest),
             "operandi.form.adddivider" => self.form_run_add_divider(name, rest),
+            "operandi.form.addrow" => self.form_run_add_row(name, rest),
             "operandi.form.move" => self.form_run_move(name, rest),
             "operandi.form.set" => self.form_run_set(name, rest),
             "operandi.form.delete" => self.form_run_delete(name, rest),
             "operandi.form.select" => self.form_run_select(name, rest),
             "operandi.form.find" => self.form_run_find(name, rest),
+            "operandi.form.copybutton" => self.form_run_copy_button(name, rest),
+            "operandi.form.makecopy" => self.form_run_make_copy(name, rest),
+            "operandi.form.assignkey" => self.form_run_assign_key(name, rest),
             "operandi.form.preview" => self.form_run_preview(name, rest),
             "operandi.form.export" => self.form_run_export(name, rest),
+            "operandi.form.exportall" => self.form_run_export_all(name, rest),
+            "operandi.form.importall" => self.form_run_import_all(name, rest),
             other => Err(format!("{other} isn't a form command")),
         }
     }
@@ -428,7 +463,7 @@ impl Operandi {
 
     /// `operandi.form.new`: a new, empty form of the user's (a pie gets its eight slots).
     fn form_run_new(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
-        let a = bound(name, rest, &["id", "label", "style", "group"])?;
+        let a = bound(name, rest, &["id", "label", "style", "group", "preset"])?;
         let id = a[0]
             .clone()
             .map(|n| n.trim().to_owned())
@@ -443,6 +478,11 @@ impl Operandi {
         };
         // UIC-308/309: a new pie starts with eight empty slots.
         let pie = style == Style::Pie;
+        let dynamic = match a[4].as_deref().map(str::trim) {
+            None | Some("") => false,
+            Some(p) if p.eq_ignore_ascii_case(dynamic::PRESET) => true,
+            Some(p) => return Err(format!("preset: {p} isn't one ({})", dynamic::PRESET)),
+        };
         let form = Form {
             version: cf::FORM_VERSION,
             id: id.clone(),
@@ -462,6 +502,8 @@ impl Operandi {
             compact_keys: false,
             controls: if pie {
                 crate::pie_forms::new_pie_controls()
+            } else if dynamic {
+                dynamic::controls()
             } else {
                 Vec::new()
             },
@@ -540,12 +582,51 @@ impl Operandi {
         self.form_insert(&id, at, control)
     }
 
-    /// `operandi.form.move`: a control to another place (the drag).
+    /// `operandi.form.addRow`: an empty row of buttons, written inside
+    /// the form (a toolbox tab's row), at index:, else the end. Buttons
+    /// go in it with `operandi.form.add form:<form>#<its place>`.
+    fn form_run_add_row(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
+        let a = bound(name, rest, &["form", "index"])?;
+        let id = self.editor_form(a[0].as_deref())?;
+        let at = a[1]
+            .as_deref()
+            .map(|i| index_arg(Some(i), "index"))
+            .transpose()?;
+        let row = Form {
+            version: cf::FORM_VERSION,
+            id: String::new(),
+            label: String::new(),
+            style: Style::Horizontal,
+            // Labels as its form shows them (Jason 2026-12-22: a lone
+            // Bevel in a row showed no label in an icons-and-text form).
+            icons: self.form_at(&id).map_or(IconMode::Icon, |f| f.icons),
+            icon_size: IconSize::default(),
+            exported: false,
+            show_when: None,
+            slot: None,
+            columns: None,
+            workbench: false,
+            compact_keys: false,
+            controls: Vec::new(),
+        };
+        let control = Control {
+            form: Some(FormRef::Inline(Box::new(row))),
+            ..Default::default()
+        };
+        self.form_insert(&id, at, control)
+    }
+
+    /// `operandi.form.move`: a control to another place (the drag). With
+    /// `toForm:` it goes into another part of the same form: a button from
+    /// one row of a toolbox tab to another (inline_path.rs addresses).
     fn form_run_move(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
-        let a = bound(name, rest, &["from", "to", "form"])?;
+        let a = bound(name, rest, &["from", "to", "form", "toForm"])?;
         let from = index_arg(a[0].as_deref(), "from")?;
         let to = index_arg(a[1].as_deref(), "to")?;
         let id = self.editor_form(a[2].as_deref())?;
+        if let Some(dest) = a[3].clone().filter(|d| d.trim() != id) {
+            return self.form_move_between(&id, from, dest.trim(), to);
+        }
         let status = self.form_edit(&id, |f| {
             let n = f.controls.len();
             if from >= n || to >= n {
@@ -564,6 +645,46 @@ impl Operandi {
             && *i == from
         {
             *i = to;
+        }
+        Ok(status)
+    }
+
+    /// The `toForm:` move: control `from` of `id` to place `to` of `dest`,
+    /// both parts of one saved form; the moved control stays selected.
+    fn form_move_between(
+        &mut self,
+        id: &str,
+        from: usize,
+        dest: &str,
+        to: usize,
+    ) -> std::result::Result<String, String> {
+        use crate::form::inline_path as ip;
+        let (root, from_places) = ip::split(id).ok_or_else(|| format!("No form called {id}"))?;
+        let (dest_root, to_places) =
+            ip::split(dest).ok_or_else(|| format!("No form called {dest}"))?;
+        if root != dest_root {
+            return Err(
+                "A control moves only within one form; add it to the other form instead".into(),
+            );
+        }
+        if self.forms.get(dest).is_none() {
+            return Err(format!("No form called {dest}"));
+        }
+        let root = root.to_owned();
+        let mut placed = None;
+        let status = self.form_edit(&root, |f| {
+            let name = ip::walk(f, &from_places)
+                .and_then(|s| s.controls.get(from))
+                .map(control_name)
+                .unwrap_or_default();
+            placed = Some(ip::move_between(f, &from_places, from, &to_places, to)?);
+            Ok(format!("Moved {name}"))
+        })?;
+        if let Some((at, places)) = placed {
+            let address = places
+                .iter()
+                .fold(root.clone(), |out, place| ip::child(&out, *place));
+            self.form_editor.selected = Some((address, Some(at)));
         }
         Ok(status)
     }
@@ -739,6 +860,7 @@ impl Operandi {
     pub(crate) fn form_state(&self, name: &str, _rest: &str) -> CommandState {
         match name {
             "operandi.form.find" => CommandState::lit(self.form_editor.finding),
+            "operandi.form.copyButton" => CommandState::lit(self.form_editor.copy_to.is_some()),
             "operandi.form.preview" => {
                 if self.form_editor.selected.is_none() {
                     CommandState::unless(Some("Select a form to preview"))
@@ -761,10 +883,10 @@ impl Operandi {
             return false;
         }
         // The toolbox tab showing first, then the other forms by id.
-        let showing = format!("toolbox.{}", self.category.label().to_lowercase());
+        let showing = self.tab_form(self.category);
         let found = std::iter::once(showing.as_str())
             .chain(self.forms.ids())
-            .find_map(|id| Some((id.to_owned(), has_line(self.forms.get(id)?, line)?)));
+            .find_map(|id| find_line(self.forms.get(id)?, id, line));
         self.form_editor.finding = false;
         match found {
             Some((id, index)) => {
@@ -793,6 +915,36 @@ impl Operandi {
     /// The Library's, canvas's and Inspector's widths at most and least.
     const LIBRARY_WIDTH: (f32, f32) = (190., 300.);
     const INSPECTOR_WIDTH: (f32, f32) = (240., 340.);
+    /// The middle keeps room for a toolbox column (260) and its margins;
+    /// past that it gives up its space first, so the Inspector keeps the
+    /// width its controls need (Jason, 2026-12-22: the Inspector wrapped
+    /// and cut off Advanced while the middle had room to spare).
+    const CANVAS_MIN_WIDTH: f32 = 280.;
+    /// How narrow the Library gets before the Inspector gives way too:
+    /// its names truncate, the Inspector's buttons would wrap.
+    const LIBRARY_SQUEEZE_WIDTH: f32 = 150.;
+    /// How narrow a side column may get while it gives way.
+    const SIDE_MIN_WIDTH: f32 = 120.;
+
+    /// The Library's and the Inspector's widths in `room` (the window
+    /// less the gaps), from the widths they'd like: the canvas gives way
+    /// to its minimum, then the Library to `LIBRARY_SQUEEZE_WIDTH`, then
+    /// both by the same share, but not below `SIDE_MIN_WIDTH`.
+    pub(crate) fn side_widths(room: f32, left: f32, right: f32) -> (f32, f32) {
+        let sides = (room - Self::CANVAS_MIN_WIDTH).max(0.);
+        if left + right <= sides {
+            return (left, right);
+        }
+        let squeezed = left.min(Self::LIBRARY_SQUEEZE_WIDTH);
+        if squeezed + right <= sides {
+            return (sides - right, right);
+        }
+        let share = sides / (squeezed + right);
+        (
+            (squeezed * share).max(Self::SIDE_MIN_WIDTH),
+            (right * share).max(Self::SIDE_MIN_WIDTH),
+        )
+    }
 
     /// The Form Editor's window contents: the top bar, then the Library,
     /// the canvas and the Inspector side by side (UIC-213).
@@ -803,10 +955,15 @@ impl Operandi {
         ui.separator();
         let full = ui.available_rect_before_wrap();
         let (lmin, lmax) = Self::LIBRARY_WIDTH;
-        let (imin, imax) = Self::INSPECTOR_WIDTH;
-        let left_w = (full.width() * 0.22).clamp(lmin, lmax);
-        let right_w = (full.width() * 0.28).clamp(imin, imax);
+        let (_, imax) = Self::INSPECTOR_WIDTH;
         let gap = 8.;
+        let (left_w, right_w) = Self::side_widths(
+            full.width() - 2. * gap,
+            (full.width() * 0.22).clamp(lmin, lmax),
+            // The Inspector always asks for its full width: the canvas
+            // has the spare room, not the Inspector.
+            imax,
+        );
         let left = Rect::from_min_size(full.min, vec2(left_w, full.height()));
         let right = Rect::from_min_max(pos2(full.right() - right_w, full.top()), full.max);
         let middle = Rect::from_min_max(
@@ -818,11 +975,16 @@ impl Operandi {
             .vline(left.right() + gap / 2., full.y_range(), line);
         ui.painter()
             .vline(right.left() - gap / 2., full.y_range(), line);
+        // Each column keeps to its own strip, so a narrow one cuts its
+        // contents off instead of drawing over its neighbour.
         let mut l = ui.new_child(egui::UiBuilder::new().max_rect(left));
+        l.set_clip_rect(left.intersect(ui.clip_rect()));
         self.form_editor_library(&mut l);
         let mut m = ui.new_child(egui::UiBuilder::new().max_rect(middle));
+        m.set_clip_rect(middle.intersect(ui.clip_rect()));
         self.form_editor_canvas(&mut m);
         let mut r = ui.new_child(egui::UiBuilder::new().max_rect(right));
+        r.set_clip_rect(right.intersect(ui.clip_rect()));
         egui::ScrollArea::vertical()
             .id_salt("form-editor-inspector")
             .auto_shrink([false, false])
@@ -854,6 +1016,25 @@ impl Operandi {
                 egui::containers::menu::MenuButton::new("+ New")
                     .config(canvas::popover())
                     .ui(ui, |ui| self.form_editor_new_menu(ui));
+                // Jason, 2026-12-22: all your forms in one file and back.
+                ui.menu_button("Backup ▾", |ui| {
+                    if ui
+                        .button("Export All Forms…")
+                        .on_hover_text("Saves every form you changed or made, with your groups and icons, to one file")
+                        .clicked()
+                    {
+                        self.execute("operandi.form.exportAll");
+                        ui.close();
+                    }
+                    if ui
+                        .button("Import Forms…")
+                        .on_hover_text("Reads a file saved with Export All Forms")
+                        .clicked()
+                    {
+                        self.execute("operandi.form.importAll");
+                        ui.close();
+                    }
+                });
             });
         });
     }
@@ -903,8 +1084,13 @@ impl Operandi {
             return;
         };
         let id = self.unused_form_id(&format!("{first}.{}", canvas::slug(name)));
+        let preset = if kind == NewKind::Dynamic {
+            format!(" preset:{}", dynamic::PRESET)
+        } else {
+            String::new()
+        };
         self.execute(&format!(
-            "operandi.form.new id:{id} label:{} style:{style}",
+            "operandi.form.new id:{id} label:{} style:{style}{preset}",
             word(name)
         ));
     }
@@ -912,7 +1098,11 @@ impl Operandi {
     /// The selected form when the selection moved to it since last frame
     /// (the tree unfolds it once), else `None`.
     fn form_editor_reveal(&mut self) -> Option<String> {
-        let form = self.form_editor.selected.as_ref().map(|(f, _)| f.clone());
+        let form = self
+            .form_editor
+            .selected
+            .as_ref()
+            .map(|(f, _)| crate::form::inline_path::root(f).to_owned());
         if form == self.form_editor.revealed {
             return None;
         }

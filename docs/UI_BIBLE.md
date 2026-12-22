@@ -102,7 +102,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   most-recently-used order with the next one outlined. It opens from a
   Layouts button in the bottom toolbar and from the Layout menu ("Recent
   Layouts…"); a Layout > Layouts sub-menu lists them all; a pie version
-  opens on Ctrl+` (the backtick/tilde key), the real Ctrl key on a Mac.
+  opens on Ctrl+Alt+` (the backtick/tilde key), the real Ctrl key on a Mac
+  [Owner-approved, 2026-12-22: Ctrl+` opens the Dynamic Toolbox beside the
+  pointer instead].
   [ref] The switcher has **no default key**: Ctrl+Shift+Tab pages the tool
   tabs instead (Ctrl+Tab next, Ctrl+Shift+Tab previous). A user who binds a
   held chord to it in the Input Map gets the held behaviour: each further

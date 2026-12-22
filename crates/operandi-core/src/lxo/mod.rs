@@ -30,6 +30,9 @@ mod shader_settings_import;
 mod shading_import;
 mod transform_stack_import;
 mod user_channels;
+mod vmap_read;
+mod vmap_storage;
+mod vmap_write;
 pub(crate) mod wire;
 use crate::Scene;
 /// A channel value as the readers store it.

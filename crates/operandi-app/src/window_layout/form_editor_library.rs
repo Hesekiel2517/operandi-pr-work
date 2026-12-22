@@ -105,11 +105,12 @@ impl Operandi {
         };
         let title = super::canvas::form_title(form);
         let changed = self.forms.is_changed(id);
+        // A row or button stack selected inside a form lights that form.
         let on = self
             .form_editor
             .selected
             .as_ref()
-            .is_some_and(|(f, _)| f == id);
+            .is_some_and(|(f, _)| crate::form::inline_path::root(f) == id);
         let mut text = egui::text::LayoutJob::default();
         let body = TextStyle::Body.resolve(ui.style());
         let small = TextStyle::Small.resolve(ui.style());
@@ -122,7 +123,16 @@ impl Operandi {
             text.append(
                 &format!("  {id}"),
                 0.,
-                egui::TextFormat::simple(small, theme::weak_text()),
+                // On the selection's highlight the grey id can't be read
+                // (Jason, 2026-12-22), so it takes the name's colour there.
+                egui::TextFormat::simple(
+                    small,
+                    if on {
+                        theme::text()
+                    } else {
+                        theme::weak_text()
+                    },
+                ),
             );
         }
         if changed {

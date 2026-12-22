@@ -10,6 +10,7 @@ pub(crate) mod creation_repeat;
 mod ctrl_shift_drags;
 mod dense_box;
 mod drag_feel;
+mod edge_weight_labels;
 mod extend_handles;
 mod falloff_drag;
 mod frozen_view;
@@ -359,8 +360,8 @@ pub(crate) const WEIGHT_POSITIVE: [f64; 3] = [255., 0., 0.];
 pub(crate) const WEIGHT_NEGATIVE: [f64; 3] = [0., 0., 255.];
 
 /// VMT-30 weight shading: grey-green at 0, blending to red at +1 and blue
-/// at −1, clamped beyond ±1 (measured, VM-CASE-16).
-#[cfg(test)]
+/// at −1, clamped beyond ±1 (measured, VM-CASE-16). The Vertex Map
+/// shading style bakes these too (gpu_scene.rs `weight_color`).
 pub(crate) fn weight_colour(w: f64) -> Color32 {
     let zero = WEIGHT_ZERO;
     let end = if w >= 0. {

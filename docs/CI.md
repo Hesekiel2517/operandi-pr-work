@@ -217,3 +217,28 @@ step, failing tests, and failures that are new since the night before),
   `wiring-sweep/<date>/` (pictures kept for 7 nights). A macOS
   notification appears only when something new broke. It never fails the
   night; `OPERANDI_NIGHTLY_WIRING=0` leaves it out.
+- Then the real-key test (`scripts/nightly-real-keys.sh`, a few minutes;
+  Mac only). The sweeps above run inside a pretend app with no window, so
+  they never see the Mac menu bar (bug #1990: the menu bar took Cmd+D for
+  Duplicate Hierarchy). This test starts the real app, sets a scene up
+  through the MCP bridge, presses real keys and reads the result back. Each
+  case in `scripts/real-keys-cases.json` gets a fresh copy of the app with
+  a throwaway data folder (`OPERANDI_DEV_DATA`), its own MCP socket and the
+  update check off, so the person's settings, scenes and any open Operandi
+  are never touched. Keys are sent by a small helper app,
+  "Operandi Key Tester" (`tools/real-keys/KeyTester.swift`), to that
+  copy's process only, and only while it is in front.
+  - **One-time permission:** macOS lets an app send keys only with
+    Accessibility permission. Run `scripts/nightly-real-keys.sh --grant`
+    in a Terminal, then switch on "Operandi Key Tester" in System Settings >
+    Privacy & Security > Accessibility. The permission covers that helper
+    alone. It is rebuilt (and may need the permission again) only when
+    its source changes; the report says so.
+  - It skips the night quietly (a note in the report, no build, no
+    notification) until the permission is on, and when the Mac was used
+    in the last 10 minutes. It stops and closes its copy if anyone touches the keyboard or mouse.
+  - Results: `latest-real-keys.md` and `real-keys/<date>/` (report,
+    `results.json`, each case's app log). A notification appears only when
+    a case newly fails. It never fails
+    the night; `OPERANDI_NIGHTLY_REAL_KEYS=0` leaves it out.
+  - Add a case for every shortcut bug that only the real app shows.

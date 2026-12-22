@@ -1358,11 +1358,8 @@ impl Maps<'_> {
                         dropped.insert("selection sets past 1,024");
                     }
                 }
+                // MRF-04: no count limit on morph maps.
                 b"MORF" | b"SPOT" if map.dim >= 3 => {
-                    if mesh.attributes.relative_morphs.len() >= 64 {
-                        dropped.insert("morphs past 64");
-                        continue;
-                    }
                     if !map.corners.is_empty() {
                         notes.insert(format!(
                             "{name}: per-polygon values of morph '{label}' left out"

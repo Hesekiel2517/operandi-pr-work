@@ -208,12 +208,14 @@ fn carried_attributes(
         polygon_sets,
         edge_sets,
         creases,
+        vertex_weights,
         set_groups,
         point_uvs,
         corner_weights,
         corner_colors,
         extrude_edge_uses,
         relative_morphs,
+        absolute_morphs,
         smoothing_labels,
         representations,
         uv_records,
@@ -266,6 +268,9 @@ fn carried_attributes(
         // edges once the polygons exist.
         edge_sets: edge_sets.clone(),
         creases: creases.clone(),
+        // VW-01: per point; copied points take it, new in-between points
+        // don't (a corner weight belongs to that corner).
+        vertex_weights: vertex_weights.clone(),
         set_groups: set_groups.clone(),
         point_uvs: point_uvs.clone(),
         corner_weights,
@@ -274,6 +279,7 @@ fn carried_attributes(
         // mesh that has one.
         extrude_edge_uses: extrude_edge_uses.clone(),
         relative_morphs: relative_morphs.clone(),
+        absolute_morphs: absolute_morphs.clone(),
         smoothing_labels: by_template(smoothing_labels, faces),
         representations: by_template(representations, faces),
         uv_records,
@@ -438,6 +444,7 @@ fn remap_rows<T: Clone>(
 /// reads only old points). A mesh with no point data skips this.
 fn carry_points(a: &mut MeshAttributes, points: &(impl NewPoints + ?Sized)) {
     let has_point_data = !(a.vertex_sets.is_empty()
+        && a.vertex_weights.is_empty()
         && a.point_uvs.is_empty()
         && a.relative_morphs.is_empty()
         && a.point_weights.is_empty()
@@ -468,6 +475,9 @@ fn copy_point(o: &mut MeshAttributes, new: u32, old: u32) {
         if set.contains(&old) {
             set.insert(new);
         }
+    }
+    if let Some(&w) = o.vertex_weights.get(&old) {
+        o.vertex_weights.insert(new, w);
     }
     for m in o.point_uvs.values_mut() {
         if let Some(&v) = m.get(&old) {

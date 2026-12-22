@@ -15,6 +15,7 @@
 //! panel, when a row reports a change).
 pub(crate) mod command_form;
 mod dialog;
+pub(crate) mod inline_path;
 pub(crate) mod layout;
 pub(crate) mod node_ports;
 pub(crate) mod panel;
