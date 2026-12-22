@@ -12699,3 +12699,20 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   message (MRF-D01 covers absolute into relative only).
 - **MRF-Q03 (open, not built):** the Cage drawing style and its colours;
   PR 1 draws the morphed mesh (the measured Default style) only.
+
+## LXO vertex maps (LXV-00..30, spec lxo-vmaps-2026-12-22)
+
+- **LXV-Q01 (open, asked):** order of names in a joined polygon-set tag,
+  and set names containing `;`. Built: names joined in name order; sets
+  whose name holds `;` are left out of the export and named in the notes.
+- **LXV-Q02 (open):** per-corner morph values. Written per point only;
+  VMAD MORF/SPOT on import is skipped and counted.
+- **Colour map type:** Operandi colour maps have no RGB/RGBA flag. Export
+  writes RGBA when any stored alpha isn't 1, else RGB (same rule as LWO
+  export). Not a reference-behaviour question; reported to research.
+- **Absolute morphs** are stored as `absolute_position3` typed maps until
+  the morph maps build moves them (lxo/vmap_storage.rs is the one place to
+  change). **Vertex SubD weights** (VMED SUBV with a = b) are counted in the
+  import notes until the Shift+W build adds per-vertex storage.
+- LXV-00: research opens the exported test files in the reference app
+  before this is done.
