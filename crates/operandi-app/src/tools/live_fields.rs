@@ -908,50 +908,7 @@ impl Operandi {
                 .note("Selected boundary edges extend by Offset; the new outer edges stay selected for another Extend.");
                 extend_options(&mut f);
             }
-            Tool::EdgeCrease => {
-                f.field(
-                    tf::percent(
-                        "edge_weight",
-                        "Weight",
-                        "%",
-                        |p: &Parameters| p.shift,
-                        // EW2-01: any weight is kept; the surface clamps its effect.
-                        |p, v| {
-                            p.shift = v / 100.;
-                            Ok(())
-                        },
-                    ),
-                )
-                .field(
-                    check(
-                        "edge_weight_additive",
-                        "Additive",
-                        |p| p.edge_weight_additive,
-                        // SW-08a: switching Additive keeps the Weight value.
-                        |p, on| p.edge_weight_additive = on,
-                    )
-                    .tip("Add Weight to each edge's weight from when the tool started, instead of replacing it"),
-                )
-                .field(
-                    check(
-                        "edge_weight_show",
-                        "Show Weight",
-                        |p| p.edge_weight_show,
-                        |p, on| p.edge_weight_show = on,
-                    )
-                    .tip("Show each weighted edge's value in the view"),
-                )
-                .field(
-                    check(
-                        "edge_weight_fine",
-                        "Fine Steps",
-                        |p| p.edge_weight_fine,
-                        |p, on| p.edge_weight_fine = on,
-                    )
-                    .tip("Drag in much smaller steps (1/32 of the normal rate)"),
-                )
-                .note("Drag left or right anywhere in the view to change Weight. With nothing selected, every edge is weighted; in Polygon mode, the polygons' outline. Positive pulls the surface toward the edge, negative pushes it away (Tab surfaces only; Catmull-Clark ignores negatives). Any value is kept; the effect stops at ±100%.");
-            }
+            Tool::EdgeCrease => edge_weight_form(&mut f),
             Tool::EdgeSlide => {
                 f.field(interpolation("edge-slide-interpolation"));
                 edge_slide_amounts(p, &mut f);
@@ -2167,6 +2124,53 @@ fn tweak_form(p: &Parameters, f: &mut Form) {
 /// Twist Bevel's panel (twist-bevel-2026-11-15 section 2), rows in the
 /// spec's order with a half-row between its groups (UIC-107): size, twist,
 /// shape, ring spacing, bend. Values are kept in range as they're entered.
+/// Edge Weight (SW-05): Weight in percent, Additive, Show Weight and Fine
+/// Steps.
+fn edge_weight_form(f: &mut Form) {
+    f.field(
+        tf::percent(
+            "edge_weight",
+            "Weight",
+            "%",
+            |p: &Parameters| p.shift,
+            // EW2-01: any weight is kept; the surface clamps its effect.
+            |p, v| {
+                p.shift = v / 100.;
+                Ok(())
+            },
+        ),
+    )
+    .field(
+        check(
+            "edge_weight_additive",
+            "Additive",
+            |p| p.edge_weight_additive,
+            // SW-08a: switching Additive keeps the Weight value.
+            |p, on| p.edge_weight_additive = on,
+        )
+        .tip("Add Weight to each edge's weight from when the tool started, instead of replacing it"),
+    )
+    .field(
+        check(
+            "edge_weight_show",
+            "Show Weight",
+            |p| p.edge_weight_show,
+            |p, on| p.edge_weight_show = on,
+        )
+        .tip("Show each weighted edge's value in the view"),
+    )
+    .field(
+        check(
+            "edge_weight_fine",
+            "Fine Steps",
+            |p| p.edge_weight_fine,
+            |p, on| p.edge_weight_fine = on,
+        )
+        .tip("Drag in much smaller steps (1/32 of the normal rate)"),
+    )
+    .note("Drag left or right anywhere in the view to change Weight. With nothing selected, every edge is weighted; in Polygon mode, the polygons' outline. Positive pulls the surface toward the edge, negative pushes it away (Tab surfaces only; Catmull-Clark ignores negatives). Any value is kept; the effect stops at ±100%.");
+}
+
 /// Settings with no effect grey out in place (UIC-92, UIC-117).
 /// Smart Inset (Taz' Smart Inset kit): Mode, Offset, and each mode's own
 /// options.
