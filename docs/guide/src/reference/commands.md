@@ -1023,7 +1023,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Texture View` | Texture drawing style: material colours and image maps. Needs the window. | `Texture View` |
 | `Toggle option:lights\|cameras\|wireframe overlay\|show verts\|grid\|background gradient\|texture locators\|locators\|inactive invisible\|inactive same as active\|show weightmaps\|materials` | Toggles a viewport display option. Needs the window. | `toggle grid` |
 | `Toggle Orbit Selected` | Flips Orbit Selected in the active view. No default key. Needs the window. | `Toggle Orbit Selected` |
-| `Toggle Work Plane Display` | Shows the work plane's grid in the views, or hides it. Needs the window. | `Toggle Work Plane Display` |
+| `Toggle Work Plane Display` | Shows the work plane's grid in this view, or hides it. Needs the window. | `Toggle Work Plane Display` |
 | `Transparency Ghost` | This view's active meshes in Ghost: polygons facing you see-through and tinted. Needs the window. | `Transparency Ghost` |
 | `Transparency Normal` | This view's active meshes drawn solid (Transparency Overrides off). Needs the window. | `Transparency Normal` |
 | `Transparency X-Ray` | This view's active meshes in X-Ray: polygons facing you clear. Needs the window. | `Transparency X-Ray` |

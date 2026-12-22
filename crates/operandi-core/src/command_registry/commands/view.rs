@@ -116,7 +116,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Vertex Map View", ViewportOptions, "Vertex Map drawing style.")
         .operandi().ui(),
-    action("Toggle Work Plane Display", ViewportOptions, "Shows the work plane's grid in the views, or hides it.")
+    action("Toggle Work Plane Display", ViewportOptions, "Shows the work plane's grid in this view, or hides it.")
         .operandi().ui(),
     action("Wireframe Overlay None", ViewportOptions, "No wireframe over active meshes.")
         .operandi().ui(),

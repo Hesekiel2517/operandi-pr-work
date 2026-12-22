@@ -375,3 +375,20 @@ fn work_plane_default_keys_match_their_commands_without_clashes() {
         );
     }
 }
+
+/// SC-073: the keypad's * hides the grid in this view only, and shows it
+/// again; the plane and the display preference stay as they are.
+#[test]
+fn toggle_work_plane_display_changes_only_this_view() {
+    use crate::view::view_display::WorkPlaneShow;
+    let mut app = surface_app();
+    app.viewport_preferences.workplane_display = true;
+    app.display.settings.drawing.work_plane = WorkPlaneShow::Always;
+    let before = app.editor.scene.clone();
+    app.execute(crate::viewport::WORK_PLANE_ACTION);
+    assert!(!app.display.settings.drawing.work_plane_grid(true));
+    assert!(app.viewport_preferences.workplane_display);
+    app.execute(crate::viewport::WORK_PLANE_ACTION);
+    assert!(app.display.settings.drawing.work_plane_grid(false));
+    assert_eq!(app.editor.scene, before);
+}
