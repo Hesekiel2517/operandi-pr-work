@@ -330,7 +330,7 @@ fn an_instancer_brings_its_copies() {
     };
     settings.density = 100.;
     s.item_mut(instancer).unwrap().replicator = Some(settings.into());
-    let shown = crate::replicator::expand(&s, false).unwrap();
+    let shown = crate::replicator::expand(&s, &s, false).unwrap();
     let folder = Folder::new("instancer");
     let path = folder.0.join("copies.obj");
     let report = export_layers(&shown, &[instancer], &path, ExportFormat::Obj, JUST).unwrap();
