@@ -193,11 +193,7 @@ impl Operandi {
         let button = press.button;
         let modifiers = press.modifiers;
         // Blender- and Maya-style presets navigate with these buttons.
-        if let Some(nav) = self
-            .input_preferences
-            .navigation
-            .navigation(button, modifiers)
-        {
+        if let Some(nav) = self.view_navigation(button, modifiers) {
             self.navigation = Some(input::Navigation {
                 kind: input::GestureKind::Navigate(nav),
                 start: pos,

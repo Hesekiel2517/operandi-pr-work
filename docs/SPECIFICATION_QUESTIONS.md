@@ -1,7 +1,16 @@
 # Specification questions and deferred combinations
 
-- **Colour maps, SPEC-COLOUR-MAPS v1.6 (CLR-xx).** Set Value in Item mode
+- **Colour maps, SPEC-COLOUR-MAPS v1.8 (CLR-xx).** Set Value in Item mode
   isn't measured and is refused with a reason.
+- **Vertex Maps list, SPEC-VMAP-LIST (VML-xx).** VML-Q02: does a map renamed
+  in the list stay picked? It leaves the pick, as measured for the rename
+  command (VML-13).
+
+- **Colour map values, SPEC-WEIGHT-EXTRAS v1.8 (WX-140..161).** Two edits
+  that change nothing in the reference are refused with a reason instead:
+  Smooth on an RGBA map (WX-161) and Unify with points or edges selected
+  (WX-153). Cull and Normalize aren't offered on colour maps, where they
+  change nothing either (WX-05). WX-Q15 (open): Mirror on colour maps.
 - **Node graph 4.9 (#1764), NG-465.** A mesh node whose stack has a step gets a ▸ beside its go-in mark; ▸ runs `operandi.graph.unfold` (one undo step, saved as `Placement::unfolded`, native version 160, 158 on its branch) and the stack shows in a frame hanging under the node, not in its place: the node keeps its rig wires, and the frame follows it when it moves. ▾ on the node or on the frame's title band folds it. Frames show on saved rig pages only. Arrange and Fit don't know about frames yet, so a frame can sit over other nodes. One stack is edited at a time per panel (a second stack state, kept apart from the panel's own stack level): clicking in a frame makes it that stack, clicking outside the frames lets it go. The rig's box select and Cut leave the frames alone; boxes in a frame move one at a time. A wire between a frame and the rig, or between two frames, is refused. A mesh a stack reads is wired from its rig node (when that node is on the page) into its box in the frame, display only; it doesn't start from the other stack's frame. *Provisional.*
 - **Node graph 4.8 (#1763), NG-452, NG-452a, NG-466.** One toolbar above the tabs on every domain. Sides and Dots don't exist in the app yet, so they aren't on it. Flow and Nodes stay one user preference for the rig (the spec has them per graph). On a Mesh Stack level, Arrange forgets the places of the selected nodes (all when none is selected) so they go back to the automatic layout; a loose selection or falloff node keeps its place, since forgetting it would take it off the level; Pin, Flow, Nodes, Lasso/Cut and Show are greyed there, with the reason. Material graphs get Undo/Redo, New Window and Follow selection; the rest is greyed. The domain's own buttons (rig: Add ▾, Add Selected, Add Rig, Delete) fold last, after Flow. The rig's page list and New Workspace… are gone from the bar: the tabs and their + cover them. Text labels stand in for icons until the icon studio has them. *Provisional.*
 - **Node graph 4.7 (#1762), NG-450, NG-451, NG-453.** Tabs are session state per Schematic panel, nothing saved. Only a pick on an Items list row moves the unpinned stack tab; the list has no "click empty space to pick nothing", so that case isn't reachable from the list yet, and a pick in the 3D view changes no tab. A rig or material tab added by navigating (the trail, a script) opens pinned; a stack shown by navigating goes in the unpinned stack tab. Follow selection now shows only on material panels, which keep following the Shader Tree as before (5A). The pin and close drawings are placeholders until the icon studio has those icons. The strip doesn't scroll yet when its tabs are wider than the panel. *Provisional.*
@@ -201,8 +210,9 @@ Readings and open points:
   were; Operandi makes none.
 - Edge Relax: only bevel strips are relaxed (as before), so the zig-zag
   cases can't run; Offset's weighted share is tested on a bevel strip.
-- Merge's weighted distance rule isn't derived (FOM-08), so Merge still
-  refuses a falloff, with Smart Inset, Chamfer Edit, Poly Haul and Tear.
+- Merge has no weighted distance: a falloff only leaves out the points of
+  weight 0 (SSF-06, 2026-12-22, which answers FOM-08). Smart Inset,
+  Poly Haul and Tear still refuse a falloff.
 
 - **PF-01, falloff tints only where the tool acts (provisional for edges).** With components selected, View > Show Falloffs tints only the points the tool moves: the selection's points plus those a reaching layer (Soft Selection, Coplanar, Element) gives weight. No selection, or Item mode: every point, as before. Edge tints follow the same rule (an edge shows only when both its points are tinted). Is that the reference's edge rule too?
 
@@ -460,7 +470,8 @@ geometry, all of CMD-B3-01/02/03 and the gap-0 closed-loop Split.
 Not built yet:
 - CMD-B3-04 Align repairing a flipped polygon in a strip: Operandi refuses a
   mesh whose windings disagree, so the input can't be loaded.
-- CMD-B3-05 Edge Split with a Gap or Caps on a closed loop.
+- CMD-B3-05 Edge Split with a Gap or Caps on a closed loop. (Built
+  2026-12-22; see "Edge Split" below.)
 - EBC-B3-01 Width mode, EBC-B3-04 corner patches past two rows, EBC-B3-05
   centre UVs, EBC-B3-06 edges ending on a border, EBC-B3-07 Edge End, and
   EBC-B3-08 Square/Sharp.
@@ -810,7 +821,10 @@ hands-on checks are in.
 - No tool.set ID is in the spec; Operandi uses `tweak`. No toolbox button yet
   (T, Tools > Tweak and the command line start it): the toolbox layout and a
   Tweak icon are Jason's call.
-- Not built: Always Raycast, Mix Mode, Slip UVs, the handle, Position X/Y/Z,
+- Slip UVs is the transform tools' shared one (TX-01), as measured for one
+  point with Range 0 (2026-12-22, E3.5). With a Range or on a UV seam it
+  follows TX-Q3; neither is measured on this tool.
+- Not built: Always Raycast, Mix Mode, the handle, Position X/Y/Z,
   snapping (TWK-3). Right-drag Range is built (Tweak part 3). The panel shows the options greyed.
 
 ## Tweak part 2 — 2026-11-04 (TWK-2, spec v1)
@@ -2443,15 +2457,26 @@ only; these readings are Operandi's own until measured.
   goes all the way round, Gap half each way). Both Sides confirmed by
   hands-on (v1.2); Offset from End still unmeasured (ALQ-2).
 
-- **ER-Q01 Edge Relax on plain edges** (2026-12-02, spec add-loop-options
-  v1.1 AL2-04). Built: a selection with no bevel strip relaxes each open
-  chain p0..pn-1 (3+ edges): p0, p1, pn-2, pn-1 stay; p2..pn-3 go onto a
-  cubic Hermite from p1 to pn-2 with unit end directions × chord length,
-  each at its projection fraction along p1→pn-2; Offset slides p1/pn-2
-  out along the end edges. Matches the spec's straight-end cases exactly
-  and its symmetric zig-zag closely; the asymmetric cases (ERX2-A, B2)
-  differ slightly: known differences until the rule is pinned down. Not built
-  yet: Tension, Depth, Propagate, Add Point. Closed loops: see ER-Q02.
+- **ER-Q01 Edge Relax on plain edges — answered 2026-12-22 (ESR-02).** The
+  points sit at even parameter steps of one cubic curve; each end's tangent
+  is chord × cos(the OTHER end's angle to the chord) × 2 / (c (1 + c)), c the
+  cosine of half the angle between the end directions. That gives ESR-02's
+  table and every ERX, ERX2 and ERX3 open-chain case, ERX2-A and B2
+  included, which used to be known differences. Add Point isn't built.
+- **ER-Q03 Edge Relax, backward ends and twisted runs — answered
+  2026-12-22 (ESR-11), built.** An end edge pointing back along the chord is
+  turned round first; on a twisted run (the end lines pass each other) the
+  first end aims at the last end's line. *Not settled:* which end is the
+  last (built: the one with the higher point number, as in every measured
+  case), and Arc Approximation on twisted runs and backward ends (built: no
+  effect, greyed when no selected run can use it).
+- **ER-Q04 A bevel's long rows (ESR-10, 2026-12-22).** Convergence is built
+  as measured: each row welds along its own length (rows of three or more
+  edges; shorter ones aren't measured and it's greyed). Arc Approximation
+  does nothing there, as measured. *Known difference, for the maintainer:*
+  without Convergence the reference relaxes each row along its length too
+  and never reshapes across the bevel; Operandi keeps its older rebuild,
+  which rounds and widens the bevel (ME-T06).
 - **ER-Q02 Edge Relax on closed loops — approved deviation** (Jason,
   2026-12-02: "design a proper close loop tool"). The reference treats a
   loop as a chain with an arbitrary start and throws points across it;
@@ -4059,7 +4084,7 @@ Built readings, each in its own function in `path_slice.rs`:
   lying flattest in the face (X, then Z, then Y). Heading turns about the
   face normal, Pitch about the shape's X, Bank about its Y.
 - **W2-PS-Q12 (not built).** Right-drag resize from the centre, Show Rotate
-  Handles, Exponent, Preset profiles and Extend Open Edge are greyed. The
+  Handles, Preset profiles and Extend Open Edge are greyed. The
   Pen's points are placed on the work plane, not on the surface.
 - **W2-PS-Q13 (clones).** Clone X/Y repeat the shape at its full size plus
   Clone Gap; Center off puts the first copy on the place, the rest to +X/+Y.
@@ -7523,8 +7548,8 @@ Start for each: Bend live on an upright target (capsule or strip).
 Specs: `specifications/uv-editing-2026-11-16` (UVE-1, UVT, UVS-1). Every
 reading below is built and marked *provisional* in code.
 
-- **UVE-1 Q1** New Map's default name when "Texture" exists: "Texture 2",
-  "Texture 3", ... *Provisional.*
+- **UVE-1 Q1** (answered 2026-12-22, VML-21) New Map's default name when
+  "Texture" exists: "Texture (2)", "Texture (3)", ...
 - **UVE-1 Q2** Deleting a map leaves Image Map layers and Texture
   Locators naming it as they are (they show the renderer's missing-map
   fallback). Renaming doesn't follow into them either, since locators name
@@ -8358,8 +8383,7 @@ and `specifications/uv-2026-11-16`. All *provisional*.
   Center / Max (the other axis unchanged) instead of the 4 x 4 grid; the
   command takes any pair.
 - **UVO-P06** Paste Connectivity walks both selections from their first
-  polygons across shared edges; Select Error UVs' overlap test compares
-  the triangles of different polygons.
+  polygons across shared edges.
 
 - **UVS-P01** Seam maps (UVT-101) live in `MeshAttributes::edge_sets`
   under the key prefix `#uvseam:`, so every edit that renumbers edges
@@ -8622,6 +8646,18 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   edited. A whole closed sweep from attached polygons builds a separate
   ring and keeps the source polygons, so the ring's seam has two walls.
   Research to confirm the procedural picker and attached closed sweeps.
+- **ESR-04, ESR-07..09 (2026-12-22, measured), built:** Bank Angle per path
+  point on Curve Extrude and Curve Clone, Weight on B-Spline paths, Curve
+  Cage and curves as Curve Extrude's swept shape. Open: Bank Angle on a
+  Bezier path (greyed; the whole path's Bank stays there). Deliberate
+  differences on swept curves: caps have every point and face the way the
+  walls do (the reference drops an open curve's last point and turns the
+  caps against the walls); a closed B-Spline has 18 points per control
+  point at every count (the reference has one fewer or two fewer at 4 and
+  6); plain curves and Beziers use Radial Sweep's cut, so their point counts
+  differ (the reference's rule is unknown). Not measured: UVs on swept
+  curves (none written) and which centre a swept curve turns about (its
+  points' box, as for polygons).
 - **CC-Q3 (Curve Clone)** — the source counts as the first copy: Steps 3
   makes the source plus 2 copies; with Start at Source off the copies
   still skip the first position. Scale Pivot Bottom is the bounding box's
@@ -9355,8 +9391,10 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   and Primitive Slice (Operandi ids `curve.slice.item`, `pen.slice.item`,
   `prim.slice.item`; the reference saves generator + `effector.cutter.item`
   pairs) cut in mesh space with the tools' engine. Operation lists the
-  built cuts by position (Core, Tunnel, Stencil, Slice); Axis by position
-  X, Y, Z, Custom, Action Axis; depth0/depth1/preview kept, not shown.
+  cuts by position (Core, Tunnel, Stencil, Slice, Union, Intersect,
+  Subtract, Add); Axis by position
+  X, Y, Z, Custom, Action Axis; depth0/depth1 are
+  Negative/Positive Depth; preview kept, not shown.
   Select Sliced Edges adds the new edges to the named edge set. Slice
   Effector alone (needs a generator) not built; Lace Geometry built
   2026-11-27 (MOQ-69).
@@ -9369,7 +9407,7 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
 - **MOQ-65 Primitive Slice shape, provisional.** Type = Rectangle,
   Circle, Ellipse (Preset not built, Content Preset channels not kept);
   the shape's axis is always the Axis X/Y/Z vector (default Z); Action
-  Axis = that vector. Handles, Lazy Apply, Exponent, Extend Open Edge not
+  Axis = that vector. Handles, Lazy Apply, Extend Open Edge not
   kept.
 - **MOQ-66 Tool pipe steps, provisional.** Symmetry (`symmetry.tool.item`)
   and Set Work Plane (`pmodel.workplane.item`) pass the mesh through and
@@ -10182,6 +10220,11 @@ node definitions (no behaviour spec; the plan is Jason's A31 approval).
   (Inset moves both borders by Offset); a tapered strip uses the one factor,
   within 0.007 of the measured points on a 1 m strip; part of a ring is still
   refused.
+- **Q-CE-09 Chamfer Edit under a falloff (SSF-06, 2026-12-22).** Built as
+  measured: Offset only, each border point by its own weight. *Not
+  measured:* a falloff strong enough at one end to close the chamfer there
+  while the other end stays open. Refused, like any Offset that narrows a
+  chamfer to nothing.
 - **Q-SS-03 Sharp with split smoothing groups.** Operandi: a face split off
   by the smoothing angle moves exactly Offset (SS11b moved 0.3; not copied).
 - **Q-SS-05 Both Sides on a closed corner.** Operandi moves original points
@@ -11291,6 +11334,12 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **DT-Q16** (slow step answered by v0.3 DT-24, built 2026-12-05: 66.7 px) DT-13: "on the shape" is the box's screen outline (the bounding rectangle of its eight corners), and the slow X step is 100 px from one case (DT-Q4). The Input Map's Advanced "Cube segment detent" (session only, starts at 12) now scales both steps, 12 = as measured; the row should go or be renamed when `input_map_window` and `with_environment` are next split. *Provisional.*
 - **DT-Q17** (answered by v0.3 DT-25, built 2026-12-05: reach 25 px, between the measured 20 reused and 30 not; the reference's pull with Merge off, which may be a snapping setting, isn't built) DT-15: the 5 px reach is measured; a click reuses the nearest visible point of the Pen's mesh, and Drop welds new points that land on old ones. Typed points weld only when exactly on an old point. *Provisional.*
 
+- **Q-PH-1932A.** Poly Haul Offset on one polygon keeps the older stretch in two cases nobody has measured: a polygon on an open rim, and pushing in one that has both square and flat neighbours.
+- **Q-PH-1932B.** The reference slid an edge only one way in every drag tried; the cause isn't known, so Slide goes both ways. A sliding point still keeps to one edge (Q-PH-06).
+- **Q-PH-1932C, deliberate difference.** Bevel on an edge puts the new points where measured, but leaves out the four polygons of no size the reference makes at the ends (59 polygons there, 55 here).
+- **Q-PH-1932D (Split answered, PH5; built, branch poly-haul-split-polygon).** The corner order decides Split's cut on a polygon: first to third side, counted from the second side to the fourth. Provisional: how far the cut moves for a drag (two drags measured), that dragging right always counts up, and that polygons without four corners are refused (not measured). With Symmetry the mirror polygon gets the mirrored cut, not its own corner order's. Push Angle Limit isn't built; its effect is unknown.
+- **Q-PH-1932E, deliberate difference.** A drag from empty space hauls the selected polygons (Jason, 2026-11-04, DRAG-Q01); the reference does nothing.
+- **Q-PH-1932F.** Remove on a point beside an open border also takes the border points left with only two edges, as Edge Delete does; only a point away from any border was measured (one point goes, its polygons join).
 - **Q-PH-836, provisional.** After a changed haul, Shift+click keeps that edit and readies the same mode at its default drag amounts. The next drag supplies a fresh target in element modes. The Poly Haul specs mention Shift as a temporary mode modifier in Offset but give no rule for a Shift-click after a haul. How should the two gestures be distinguished if that modifier is wired?
 
 ## Drag-tool parity v0.3 Ctrl+Shift drags (spec drag-tools-2026-12-05 DT-20, DT-23, branch edge-vertex-ctrl-shift)
@@ -11362,8 +11411,9 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 
 - Built: a support line in each polygon beside a chamfered edge, Mitering further along its side edges (ECO-03a); two chamfered edges in a polygon meet at one inset point, Mitering square from both borders (03b, 03c, 03j, 03k); at a point with three edges, all chamfered, the lines cross and cut the strips (03d); one straight line outside a turn on a surface and one point ahead of an end that stops partway, none where two edges lie ahead (03e, 03m); Offset 0 keeps the edges and adds only the lines (03h, 03l). Edge Bevel's own ring is unchanged.
 - **EBC-Q-MIT1 (deliberate difference).** A line that reaches or passes its side edge's far end, and lines that would pass each other, are left out, each polygon on its own; the reference has no limit and runs them off the mesh or over each other (03g, 03i). Lines that meet exactly become one, as measured. The open rim edge's lopsided result isn't copied (EBC-Q-BEX2).
-- **EBC-Q-MIT2 (open).** Mitering is a world distance on a scaled item, like the Offset. Edge Bevel's Mitering Offset is not divided by the item's scale, so on an item scaled by 2 it comes out twice as wide as typed. Left alone here (Edge Bevel's behaviour was not to change); needs its own fix.
-- **EBC-Q-MIT3 (found, not changed).** The plain Edge Chamfer differs from the reference on a flat surface: an end inside it is refused at even Segments ("Degenerate face"; reference: 32 points, 23 polygons), the outside of a turn isn't rounded, and a Triangle Fan end on half a cut cube's edge has 27 polygons (reference: 28).
+- **EBC-Q-MIT2 (closed 2026-12-22, DISTANCE-UNITS).** Typed distances on a scaled item follow the reference tool by tool (the maintainer's choice): Polygon, Edge and Vertex Bevel, Edge Chamfer (Mitering too), Smooth Shift and Thicken type mesh distances, as their Mesh Stack steps do; Polygon Extrude, Edge Extend and Move type world distances. `Tool::types_mesh_distances` holds the list. Tools not measured (Inset, Shift, Smart Inset, Twist Bevel, Edge and Vertex Extrude, Vertex Merge and Slide, Push and others) keep what they did.
+- **DU-Q1 (open).** Handle drags on a scaled item aren't measured in the reference. Provisional: the arrow stays under the pointer and types the value that gives that shape; a drag off the handles uses the item's mean scale.
+- **EBC-Q-MIT3 (partly fixed).** An Edge Chamfer end inside a flat surface was refused at every even Segments; it works now. The reference (Segments 2, from the border: 32 points, 23 polygons) keeps the end's middle row and the old point as two points in one place, with polygons of no size and doubled ones; Operandi makes one point and leaves those out (31, 20), a deliberate difference. Still different: the outside of a turn isn't rounded, and a Triangle Fan end on half a cut cube's edge has 27 polygons (reference: 28).
 - **EBC-Q-MIT4 (open).** Four or more edges at a solid corner (a pyramid's tip), all chamfered: built like the flat plus, no crossing. Falloff weights: Mitering isn't scaled by them.
 
 ## Edge Chamfer Boundary Extend (research ECO-06, 06a..06d, 2026-12-22, branch edge-chamfer-boundary-extend)
@@ -11394,6 +11444,7 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **VS-Q9** Several points with the normal arrow: each moves along its own normal (the reference was seen with one point). *Provisional.*
 - **VS-Q4** Nothing ahead (every edge points backward): the core keeps taking the least-backward edge, not the reference's fixed edge (clean-rule principle).
 - **VS-17a** A press off the arrows is an ordinary selection drag in the reference; here it does nothing and the status line asks for a handle (the tool-live press route has no selection drag). *Provisional.*
+- **VS-Q12** Duplicate along the normal: a deliberate difference (2026-12-22). The reference makes the copy but leaves it on the original (observed by hand); here the copy moves along the normal and the original stays, as along an edge. The copies are points of no polygon, and Segments spaces more of them in between (Operandi's rule). Duplicate past the neighbour (over 100 %) isn't measured either: refused, as Edge Slide's is.
 - **VS-Q7** Exact arrow length and drag scale: arrows are 72 points (Handle Scale) capped at 3/4 of the edge; the drag follows the pointer along the edge's line as the other arrows do. *Provisional.*
 
 ## Rigid-body physics, core side (physics handoff spec, stages 0 and 1, branch physics-core)
@@ -11503,7 +11554,8 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   normal Item action-center behavior pending a measurement of whether the
   default rotates the centers individually or as a group.
 - **CP-51 (provisional).** Operandi round-trips edited pivots through LXO via
-  optional metadata. The reference file representation still needs confirmation.
+  optional metadata only when the mesh or an item above it has shear. Every
+  other pivot is written as transform rows, as measured (LXO-STACK-Q1).
 
 ## Cycles viewport quality
 
@@ -11702,7 +11754,7 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   old turn axis and Both Sides are dropped.
 - DI-Q2: Weight Map weights are clamped to 0..1.
 
-- LXO-STACK-Q1: answered (research note lxo-transform-types-2026-12-11): `none` = user-added entry, `21` = Zero, `piv`/`sys`/`inv` = pivots. Built: `none` entries kept as stack entries. Open: an added Rotation entry uses the item's rotation order; the format 2-4 reader and export still use the fixed stack.
+- LXO-STACK-Q1: answered (research note lxo-transform-types-2026-12-11): `none` = user-added entry, `21` = Zero, `piv`/`sys`/`inv` = pivots. Built: `none`, `21` and the pivot entries (with their compensation, `pivc` and `7`) kept in the stack. Open: an added Rotation entry uses the item's rotation order; the format 2-4 reader still uses the fixed stack. Export writes the same rows (`lxo/transform_rows_write.rs`).
 
 ## Channels list panel (CHL-xx, 2026-12-11, provisional)
 
@@ -12731,6 +12783,13 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   crosses counts as a crossed polygon; with Split, Gap or Keep Quads the
   loop uses the same code as other rings. None of these was measured.
 
+## Shortcut audit, second batch (2026-12-22, branch parity-shortcut-commands)
+
+- **BE-Q1 (open):** Shift+1 to 0 over the Items list when a mesh sits under
+  a folded row. Ours: it counts like any other.
+- **BE-Q2 (open):** Swap Active and Background with lights or locators
+  selected. Ours: they stay selected, as a camera was seen to do.
+
 ## Vertex SubD weights (VW-01..06, Shift+W in Vertices mode, 2026-12-22)
 
 - **VW-Q1 (open, rule left out):** points on an open boundary, and points
@@ -12756,16 +12815,26 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 - **MRF-Q06 (open):** Mirror for points on the symmetry plane or without a
   partner: they write nothing, *provisional*. Mirroring into a morph of
   the other kind (relative into absolute) is refused until measured.
-- **MRF-Q03 (open, not built):** the Cage drawing style and its colours;
-  PR 1 draws the morphed mesh (the measured Default style) only.
+- **Morph Influence (SPEC-MORPH-INFLUENCE MIF-01..31, built):** Enable,
+  Morph Map, Strength, Use Local Transforms; a missing map or Enable off
+  has no effect (replaces MOQ-68's error); LXO `morphDeform` items import
+  with keys. **MIF-Q01 (open):** the starting map with no morph picked
+  stays "Morph", *provisional*. **MIF-Q02 (open):** Use Local Transforms
+  is stored but evaluates as off. An absolute map blends from the point
+  it receives (MRF-51), so after another deformer it doesn't just add.
+- **MRF-Q03 (answered 12-22, MRF-14a):** no base-shape cage is drawn;
+  only the morphed shape shows, as built.
 - **MRF-40..48 (built, part 2):** Bevel, Subdivide, Delete, Join, Merge,
   Spike and Reduction keep morphs. Spike's tip now gets no value
   (MRF-47 replaces SA-007's stored zero).
 - **MRF-Q11 (open):** Reduction's unwelded duplicate points. Operandi's
   Reduction leaves none; survivors keep their values (MRF-48).
-- **Not measured, still refused with morphs:** Symmetrize/Mirror geometry
-  (`check_mirrorable`) and the legacy `cap_edit` Extrude path (no tool
-  reaches it).
+- **Symmetrize / mirrored copies (MRF-49..52 of the Symmetrize section,
+  built):** new mirrored points get the source's relative offset mirrored
+  and its absolute value reflected (clean rule: the reference sometimes
+  copies an absolute value unreflected). Topology mode moves points only,
+  so values stay as they were (MRF-49). Still refused with morphs: the
+  legacy `cap_edit` Extrude path (no tool reaches it).
 
 ## LXO vertex maps (LXV-00..30, spec lxo-vmaps-2026-12-22)
 
@@ -12784,6 +12853,26 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   `vertex_weights` (VW-01).
 - LXV-00: research opens the exported test files in the reference app
   before this is done.
+
+## Edge Split with Gap and Cap Sections (MTS-03, MTS-04, 2026-12-22)
+
+- **ESP-D01 (deliberate difference, D2):** with a Gap, both caps of a closed
+  loop use their own side's moved corners. The reference builds one cap on
+  left-over original corners. With or without caps it also leaves loose
+  points at those corners; Operandi does neither.
+- **ESP-Q1 (closed, checked by hand 2026-12-22):** the button is "Split…"
+  and opens a dialog: Cap Sections (off), Gap (0), OK, Cancel. It remembers
+  the accepted values.
+- **ESP-Q2 (open, rule left out):** Cap Sections when a closed loop also has
+  a branch or a border edge. Not measured; Operandi adds no caps there.
+- **ESP-Q3 (open):** a side whose first edge, going anticlockwise, is a
+  border edge with more unselected edges after it. MTS-04's rule read to the
+  letter picks the border edge; not measured on its own.
+- **ESP-Q4 (open):** whether Split that opens nothing is an undo step in the
+  reference. Here clearing the selection is a selection step, like any other.
+- **ESP-Q5 (open):** the viewport's Modeling Operations menu lists "Split"
+  without "…", so it still splits at once with both settings off (UIC-80).
+  Not checked by hand.
 
 ## Triple: a quad's diagonal (MTS-06, 2026-12-22)
 
@@ -12814,6 +12903,17 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 - **Several meshes:** each active mesh with the map is worked out on its
   own (Normalize takes its own range); with a selection on any of them,
   meshes with nothing selected stay as they are.
+- **WX-Q11 (open, not built):** the Weight tool's Normalize, which evens out
+  maps assigned to joints. On plain weight maps it does nothing (measured).
+- **Weight tool, Show Weight on a weight map:** not measured; no readout.
+- **Falloff Weight (WX-130, WX-131):** a form with OK for now, not a live
+  tool, so dragging for Radius, Show Vertex and Show Edge aren't there.
+  WX-Q17 (open): only the Linear shape; the other presets and In/Out
+  aren't measured.
+- **Mirror into the same map (WX-101, deliberate difference):** the + side
+  wins, as for morphs. The reference goes by point number.
+- **Set Vertex Value (WX-110):** weight maps only, on the active mesh. The
+  other kinds of map can follow.
 
 ## Lasso Partial on 8 (2026-12-22, branch lasso-tap-pivot-keys)
 
@@ -12825,22 +12925,67 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 
 ## Morphs in FBX and glTF (FXM-01..12, GLM-01..03, spec v1.1, 2026-12-22)
 
-- **Morph Influence Strength (FXM-04/05/11, GLM-01/02):** not built yet; it
-  waits for the Morph Influence build (morph_influence::influences_of /
-  add). Until then, FBX channels and glTF weights are written as 0 (the
-  measured rule for a map with no influence), and the export notes name
-  every mesh whose Mesh Stack has a Morph Influence. On import, non-zero
-  glTF weights are named in the notes; FBX DeformPercent isn't read.
-- **FXM-Q02 (open):** two influences on one map. Waits with the above.
+- **Morph Influence Strength (FXM-04/05/05a/05b/11, GLM-01/02):** built.
+  FBX DeformPercent and glTF weights = the map's last Morph Influence (stack
+  order) × 100 / × 1 at the current frame, 0 when it is off or missing;
+  keyed strengths are written at the current frame and named in the notes.
+  Import adds one influence per channel / target, with keys.
+- **FXM-Q02 (answered, FXM-05a/05b):** last influence wins; Enable off → 0.
+- **FXM-Q04 (answered, FXM-05c):** several influences on one map, last
+  one disabled: DeformPercent 0 (the last one decides). Built that way.
+- **Imported key shapes:** linear keys stay linear and stepped (FBX
+  constant, glTF STEP) stay stepped. Curved keys (FBX cubic, glTF
+  CUBICSPLINE) come in as Smooth Flat keys at the same times and values,
+  and the notes say so; their handles aren't read.
+- **glTF copies:** copies of one mesh share its Mesh Stack, so the first
+  node showing the mesh gives the weights; copies with other weights or
+  their own animation are named in the notes.
 - **FXM-Q03 (answered for now):** in-between shapes: the full shape is
   imported and the channel named in the notes, as the spec says.
-- **GLM-Q01 (open):** the reference's glTF exporter crashed; GLM rules
-  follow the public format.
+- **GLM-Q01 (closed, GLM-01a):** not measurable (the reference's glTF
+  exporter crashes with a Morph Influence and otherwise drops targets).
+  Operandi's own clean rule: weights = influence strength (0 with none);
+  import makes one influence per target, named after its map.
 - **Welded glTF points:** points at the same position are welded on
   import, as before. A target that moves two welded vertices differently
   keeps the first vertex's offset.
 - **Morph-kind typed maps** (from other formats, not made in Operandi)
   are not written to FBX or glTF and are named in the export notes.
+
+## Solids from the path slices (SSF-01..03, SB-Q1..Q8, 2026-12-22)
+
+Measured and built in `slicing/slice_solid.rs`. Where Operandi differs on
+purpose:
+
+- **Open curves (SSF-02):** the whole curve is used, closed with a straight
+  line; the reference leaves the last step out. A curve that encloses
+  nothing is refused with a message instead of making a flat sheet.
+- **No thickness (SB-Q5):** with both depths 0 the outline is cut only into
+  polygons it lies on. The reference leaves a flat double sheet elsewhere.
+- **Holes inside one polygon** are bridged with two pieces (no keyholes), so
+  such results have one polygon more.
+- **Select Sliced Edges (SB-Q8)** works in all three Mesh Stack steps, not
+  only Primitive Slice; the direct tools grey it for these operations.
+- **Pen Slice** shares the cutter, so it has the operations too (measured
+  with Curve Slice and the shapes only).
+- **Points on a shared edge:** an unselected polygon next to a cut one takes
+  the new points on their edge, as plain Slice does.
+- **SB-Q7 (open):** what Preview Geometry draws. Not shown.
+- **SSF-04 (open):** Extend Open Edge stays greyed.
+
+## Tangent basis maps (SPEC-RARE-VMAPS v0.2, RVM-01..04, 2026-12-22)
+
+- **RVM-Q01 (open, not built):** the two methods other than MikkTSpace.
+- **RVM-Q06 (open):** the reference uses smooth normals, but which ones isn't
+  measured. Ours are the shading normals, vertex normal maps included;
+  `tangent_basis` in `uv/tangent_basis.rs` is the one place that chooses.
+- **RVM-Q07 (open, not built):** whether glTF, FBX and LXO files carry the
+  map. glTF's own Save Tangent Basis option is unchanged.
+- **RVM-03b, no UVs:** measured on one upright quad only. The tangent is
+  MikkTSpace's fallback (1, 0, 0) and the bitangent the normal's cross
+  product with it; a corner facing straight along X gets no value.
+- **Tools that refuse typed maps** (Bevel, Symmetry's copies, planar
+  Reduction) refuse a mesh with a tangent basis map too.
 
 ## Make Polygon's options (MTS-01, MTS-05, 2026-12-22)
 
@@ -12891,6 +13036,21 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   light still just moves to the pivot (not measured).
 - **PIV-Q6 (answered, measured):** Freeze keeps the pivot's values, so
   Freeze Position moves the pivot by the old Position. Built so.
+- **ZER-Q1..Q3 (answered, measured):** a second Zero adds to the first
+  one's entry; a value at its default adds none; a keyed part loses its
+  keys and the entry holds the current value. Ours: also with Auto Key off,
+  where the measured app loses the value and the item jumps.
+
+## Select Error UVs (SEU-01..08, 2026-12-22, branch select-error-uvs)
+
+- **SEU-D01 (decided by the maintainer):** Cross Intersection finds every
+  overlap and always selects both polygons. The measured rule misses some.
+- **SEU-D02:** exact copies are left to Stacked, except a polygon folded
+  flat onto a neighbour it shares a point with, which Stacked never finds.
+- **SEU-D03:** hidden and locked polygons are checked and counted in the
+  message but not selected (LCK-22, HID-04). The reference selects them.
+- **SEU-Q01 (open):** which map the window offers first, and whether it
+  remembers the choices. Built: the selected map, and yes.
 
 ## Graph Editor fits (2026-12-22, branch graph-editor-fit-keys)
 
@@ -12901,3 +13061,77 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   a tenth on each side, as Shift+F was seen to do.
 - **GE-21c (open):** F, Shift+F and Ctrl+F while keys are selected. Not
   measured; the selection is ignored.
+
+## Export Selected Layers (2026-12-22, spec export-selected-layers v1.1)
+
+- **ESL-D1 (departures, the maintainer's call pending).** The spec's section
+  9 results lose data and are built the other way: an item written without
+  its parent keeps its place (`export_selected.rs::KEEP_PLACE`), an instance
+  without its source becomes a mesh, a hidden mesh keeps its geometry.
+- **ESL-Q1 (XQ1, XQ2, open):** starting values, the proposed name and the
+  overwrite question are Operandi's own: OBJ with every box off, then the
+  last values used; the normal export name; a question before separate
+  files replace existing ones.
+- **ESL-Q2 (XQ3, open):** nothing selected is refused with a message, as
+  other exports refuse an empty scene; the spec measured an empty file.
+  Separate files skip and list items a format can't hold (N5: an empty
+  file each).
+- **ESL-Q3 (XQ4, open):** an Instancer's copies count as part of it. Mesh
+  Stacks and deformers export their results, as in every export.
+- **ESL-Q4 (XQ5, open):** the File I/O preferences apply, except glTF's
+  Export Type, which would filter the selection twice.
+- **Format limits:** LXO export writes no cameras, lights, materials or
+  empty groups yet, so D1 and M1's shader tree group don't apply to it and
+  a group's contents move to the top level in place. FBX export writes
+  meshes only.
+
+## Selected polygons in Wireframe (#2096, VIEW-AND-HIGHLIGHT E1, branch wireframe-selected-fill)
+
+- Built as measured: one screen pixel in four in the full Selection Fill colour, only in Polygons mode on the active meshes, the same from behind, not adding up where polygons overlap.
+- **WFS-Q1 (open).** Which setting, if any, controls the weaker fill seen through a solid inactive mesh. About 7 % on average was measured, so ours is fixed at 30 % of the dots. Two selected polygons that are both hidden there add up a little (not measured).
+- **WFS-Q2 (not changed).** The reference uses the same dots in its shaded styles. Operandi's shaded views keep their own full fill.
+- Kept from Operandi's own settings: Selection Style Wires Only turns the dots off, and a lower Selection Fill Opacity mixes their colour with the material's. Symmetry's selection fills in its own colour. Locked polygons don't fill.
+
+## Stitch Mesh (STM, 2026-12-22)
+
+- **STM-Q1 (answered by STM-14, not built yet):** how Stitch Holes render.
+  Seam Texture stays out (STM-16: it can't be measured).
+- **STM-Q2 (partly answered by STM-17, not built yet):** the setup window's
+  fields are known; its start values, what greys out when, the panel's limits
+  and which tool Curve Source New Mesh starts are not.
+- **STM-Q3 (open):** Cross and Baseball together. Not in the measured list
+  of refused pairs; ours refuses it, as each stitch takes one pattern.
+- **STM-Q4 (open):** a side line's mitre at a very sharp corner. One right
+  angle was measured; ours reaches at most 4 times Stitch Radius.
+- **STM-Q5 (open):** stitches on an alignment mesh with deformers. Ours
+  follow the mesh as it shows.
+
+## Shot list (SHOT-Q1..Q6, 2026-12-22)
+
+Original Operandi design (no Modo spec), trimmed to the maintainer's
+first version: one row per shot on top of Render Passes; a shot only
+picks and never stores scene changes. Clips, takes and an edit timeline
+wait for the actors and actions measurements. Choices are *provisional*.
+
+- **SHOT-Q1 (open):** a pass group a shot picks nothing in keeps whatever
+  pass is active when the shot is entered; an alternative is to switch
+  the group to its base. *Provisional:* keep.
+- **SHOT-Q2 (open):** leaving a shot puts back the frame range and render
+  camera, but not the passes (they stay as after any pass switch).
+- **SHOT-Q3 (open):** a shot with no frames renders one picture at the
+  current frame.
+- **SHOT-Q4 (open):** the default render name is `{code}_{passes}`; empty
+  tokens leave no doubled separators; two renders with the same name stop
+  the render before it starts.
+- **SHOT-Q5 (open):** CSV import matches rows by `code`; a column named
+  like a pass group picks passes; `group:Name` makes a missing group with
+  `create`; any other column is kept for templates. Several passes in a
+  cell are split with `|` in both `,` and `;` files.
+- **SHOT-Q6 (open):** shot renders reuse the pass batch runner; each shot
+  run enters the shot (with its pass combination) and renders its frames
+  to `<name>_<frame>.<format>`.
+
+## Fixed views don't turn (#2097, spec VH-01, branch fixed-views-dont-turn)
+
+- Built as measured: the orbit drag pans, the look around drag does nothing. Measured in Top, Front and Left; Bottom, Back and Right follow the same rule.
+- **VH-Q1** The roll drag (Alt+middle) still turns a fixed view into a tilted Orthographic one, as before. What the reference does there isn't measured. The 3D mouse isn't either: it keeps panning and never turning these views (Jason, 2026-11-10), which matches the drags.

@@ -30,6 +30,8 @@ use operandi_python::kit_jobs;
 pub(crate) struct KitPythons {
     pub(crate) running: BTreeMap<String, RunningKit>,
     pub(crate) workers: super::kit_worker::Workers,
+    /// Kit items' own drawings (API 4 `draw`).
+    pub(crate) item_draws: super::kit_item_draw::ItemDraws,
 }
 
 pub(crate) struct RunningKit {

@@ -590,6 +590,14 @@ pub struct Scene {
         skip_serializing_if = "crate::render_passes::RenderPasses::is_default"
     )]
     pub render_passes: crate::render_passes::RenderPasses,
+    /// The shot list: sequences, shots, takes, Looks and clips
+    /// (shots/shot_list.rs). Saved only when there is one; native version
+    /// 180.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::shots::shot_list::Shots::is_default"
+    )]
+    pub shots: crate::shots::shot_list::Shots,
     /// Item Drawing size (Preferences > Display > OpenGL): how large the
     /// views draw cameras and lights, as a multiple of their usual size.
     /// New scenes take the preference's value; 1 is not saved.
@@ -717,6 +725,7 @@ impl Default for Scene {
             shader_tree: Default::default(),
             groups: Vec::new(),
             render_passes: Default::default(),
+            shots: Default::default(),
             item_draw_size: 1.,
             time: Default::default(),
             animation: Default::default(),
@@ -854,6 +863,7 @@ impl Scene {
         self.guides.validate()?;
         self.selection_items.validate()?;
         self.animation.validate()?;
+        crate::shots::shot_list::validate(&self.shots)?;
         if let Some(curves) = &self.tool_curve_stack {
             curves.validate()?;
         }

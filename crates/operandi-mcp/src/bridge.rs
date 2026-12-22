@@ -16,7 +16,7 @@ pub type Result<T> = std::result::Result<T, String>;
 /// resolve through `operandi_core::command_names`.
 /// Kept in sorted order (case-insensitive), so parallel branches add
 /// lines in different places (AGENTS.md, "Code"); a test checks it.
-pub const TOOLS: [(&str, Tool); 30] = [
+pub const TOOLS: [(&str, Tool); 31] = [
     // BRQ-10: the Edit panel's slices (with Primitive Slice and
     // poly.julienne); their options go in params.slice.
     ("Curve Slice", Tool::CurveSlice),
@@ -53,6 +53,8 @@ pub const TOOLS: [(&str, Tool); 30] = [
     ("vert.tear", Tool::VertexTear),
     // Bridge request 2026-11-20: params.step [x, y, z], m; 0 leaves that
     // axis alone.
+    // The picked colour map (select.vertexMap); params.vertex_color.
+    ("vertMap.setColor", Tool::VertexColor),
     ("xfrm.quantize", Tool::Quantize),
 ];
 
@@ -353,7 +355,7 @@ impl Bridge {
                 "panel_show",
                 "Running app only: bring a side panel to the front of its tab group so a viewport_capture or a screen shot shows it, as clicking its tab does; a panel that was closed is added back to its group (Properties to the lower group, the others to the upper). Panel layout only: no undo step, no scene change, never opens a dialog. Answers each group's tabs and which is in front.",
                 json!({"type": "object", "properties": {
-                    "panel": {"enum": PANEL_NAMES, "description": "items (Items list), shader_tree (Shader Tree), groups, properties, mesh_stack (Mesh Stack), images (Images), preset_browser (Preset Browser), uv_maps (UV Maps), vertex_maps (Vertex Maps), command_history (Command History), vertex_normal_tools (Vertex Normal Tools), statistics (Statistics), tool_presets (Tool Presets), import_structure (Import Structure), render_passes (Render Passes), tool_properties (Tool Properties), node_view (Node View), schematic (Schematic), preview (Preview), render (Render)."}
+                    "panel": {"enum": PANEL_NAMES, "description": "items (Items list), shader_tree (Shader Tree), groups, properties, mesh_stack (Mesh Stack), images (Images), preset_browser (Preset Browser), uv_maps (UV Maps), vertex_maps (Vertex Maps), command_history (Command History), vertex_normal_tools (Vertex Normal Tools), statistics (Statistics), tool_presets (Tool Presets), import_structure (Import Structure), render_passes (Render Passes), shots (Shots), tool_properties (Tool Properties), node_view (Node View), schematic (Schematic), preview (Preview), render (Render)."}
                 }, "required": ["panel"], "additionalProperties": false}),
             ),
             def(
@@ -1090,7 +1092,7 @@ pub const SHADING_STYLES: [&str; 12] = [
 
 /// Side panels `panel_show` names (the app's panel registry; a test there
 /// keeps the two alike).
-pub const PANEL_NAMES: [&str; 21] = [
+pub const PANEL_NAMES: [&str; 22] = [
     "items",
     "shader_tree",
     "groups",
@@ -1107,6 +1109,7 @@ pub const PANEL_NAMES: [&str; 21] = [
     "tool_presets",
     "import_structure",
     "render_passes",
+    "shots",
     "tool_properties",
     "node_view",
     "schematic",
@@ -1189,16 +1192,13 @@ fn tool_run_definition(tool_ids: &[&str]) -> Value {
                     "thicken": {"type": "boolean"}, "sharp": {"type": "boolean"}, "angle_weight": {"type": "boolean"}, "both_sides": {"type": "boolean"}
                 }, "additionalProperties": false},
                 "step": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "xfrm.quantize: the grid step per axis, metres; 0 leaves that axis alone (default [0, 0, 0])"},
+                "vertex_color": vertex_color_schema(),
                 "slice": crate::slices::schema(),
                 "slide": slide_schema(),
                 "curve_extrude": curve_extrude_schema(),
                 "bridge": bridge_schema(),
             "transform_options": crate::transform_options::schema(),
-                "tweak": {"type": "object", "description": "One of vertex (index), edge ([a, b]) or polygon (index).", "properties": {
-                    "vertex": {"type": "integer"},
-                    "edge": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
-                    "polygon": {"type": "integer"}
-                }}
+                "tweak": tweak_schema()
             }, "additionalProperties": false},
             "action_center": {"type": "object", "description": "Run this call under this Action Center (the earlier one comes back after): mode none, auto, selection, selection_auto_axis, border, element or screen (both need center [x, y, z], world metres: a manual centre), origin, local, parent, pivot, pivot_center_parent_axis, item_world, item_local, item_parent, or part (each part about a spot on its own world box: box center, bottom, top, back, front, left or right; source island, partTag or allSel); axis world (default; each mode's own for border, local, parent, pivot and the item modes), origin (World always), selection, parent, item, local, xz, yz, xy, or element with normal [x, y, z].", "properties": {
                 "mode": {"type": "string"}, "center": vec3, "axis": {"type": "string"}, "normal": vec3,
@@ -1799,13 +1799,26 @@ const BRIDGE_NOT_BUILT: [&str; 9] = [
 
 /// tools/list's description of `tool_run CurveExtrude`'s options.
 fn curve_extrude_schema() -> Value {
-    json!({"type": "object", "description": "tool CurveExtrude (one undo step on the selected polygons; options left out take the Curve Extrude button's Reset values): points [[x, y, z], ...] (world metres, in order; required), closed (default false), steps (default 24), kind (curve (default), bezier, b_spline, pen), start_control, end_control, by_length, create_curve_polygon (all default false), bank and twist (radians, default 0), automatic (default false), smoothing_angle (radians, default 5°), align_to_path (default true), start_at_source (default true), cap_start (default false), cap_end (default true), invert (default true), size (last section's scale, default 1), corner_scale (pen, default true).", "properties": {
+    json!({"type": "object", "description": "tool CurveExtrude (one undo step on the selected polygons, or on the selected curves when no polygon is; options left out take the Curve Extrude button's Reset values): points [[x, y, z], ...] (world metres, in order; required), closed (default false), steps (default 24), kind (curve (default), bezier, b_spline, pen), start_control, end_control, by_length, create_curve_polygon (all default false), bank and twist (radians, default 0), banks (Bank Angle, radians: one per point in order, on top of bank; not on bezier), weights (b_spline: one per point in order, 0 = 0 %, the point pulls with 1 + weight), curve_cage (default false: with only a B-Spline or Bezier curve selected, extrude the lines between its points instead of the smooth curve), automatic (default false), smoothing_angle (radians, default 5°), align_to_path (default true), start_at_source (default true), cap_start (default false), cap_end (default true), invert (default true), size (last section's scale, default 1), corner_scale (pen, default true).", "properties": {
                             "points": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}}, "closed": {"type": "boolean"}, "steps": {"type": "integer"},
                             "kind": {"enum": ["curve", "bezier", "b_spline", "pen"]}, "start_control": {"type": "boolean"}, "end_control": {"type": "boolean"},
                             "by_length": {"type": "boolean"}, "create_curve_polygon": {"type": "boolean"}, "bank": {"type": "number"}, "twist": {"type": "number"},
+                            "banks": {"type": "array", "items": {"type": "number"}}, "weights": {"type": "array", "items": {"type": "number"}}, "curve_cage": {"type": "boolean"},
                             "automatic": {"type": "boolean"}, "smoothing_angle": {"type": "number"}, "align_to_path": {"type": "boolean"}, "start_at_source": {"type": "boolean"},
                             "cap_start": {"type": "boolean"}, "cap_end": {"type": "boolean"}, "invert": {"type": "boolean"}, "size": {"type": "number"}, "corner_scale": {"type": "boolean"}
                         }, "additionalProperties": false})
+}
+
+/// `value` as a list of numbers.
+fn numbers(value: &Value, name: &str) -> Result<impl Iterator<Item = f64> + use<>> {
+    let list = value
+        .as_array()
+        .ok_or_else(|| format!("{name} is a list of numbers"))?;
+    Ok(list
+        .iter()
+        .map(num)
+        .collect::<Result<Vec<f64>>>()?
+        .into_iter())
 }
 
 /// `tool_run CurveExtrude`: Curve Extrude on the current selection along
@@ -1868,6 +1881,9 @@ fn curve_extrude_run(e: &mut Editor, params: Option<&Value>) -> Result<()> {
             "create_curve_polygon" => t.curve.create_curve_polygon = boolean(value)?,
             "bank" => t.curve.bank = degrees_of(value)?,
             "twist" => t.curve.twist = degrees_of(value)?,
+            "banks" => t.curve.banks = numbers(value, "banks")?.map(f64::to_degrees).collect(),
+            "weights" => t.curve.weights = numbers(value, "weights")?.collect(),
+            "curve_cage" => t.sweep.cage = boolean(value)?,
             "automatic" => t.steps.automatic = boolean(value)?,
             "smoothing_angle" => t.steps.smoothing_angle = degrees_of(value)?,
             "align_to_path" => t.steps.align_to_path = boolean(value)?,
@@ -1975,6 +1991,23 @@ fn bridge_schema() -> Value {
         "segments": {"type": "integer"}, "mode": {"enum": ["linear", "curve", "smooth"]}, "twist": {"type": "integer"},
         "tension": {"type": "number"}, "remove": {"type": "boolean"}, "flip": {"type": "boolean"}, "reverse": {"type": "boolean"}, "continuous": {"type": "boolean"}, "close_loop": {"type": "boolean"}, "connect": {"type": "boolean"}
     }})
+}
+
+/// `tool_run`'s `tweak` parameter: the one element to drag.
+fn tweak_schema() -> Value {
+    json!({"type": "object", "description": "One of vertex (index), edge ([a, b]) or polygon (index).", "properties": {
+        "vertex": {"type": "integer"},
+        "edge": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
+        "polygon": {"type": "integer"}
+    }})
+}
+
+/// `tool_run`'s `vertex_color` parameter: the Vertex Color tool's settings.
+fn vertex_color_schema() -> Value {
+    json!({"type": "object", "description": "vertMap.setColor: the colour written to the selection (every point with nothing selected) in the picked colour map (command_run select.vertexMap type:rgb first). color [r, g, b], linear, 0 to 1; use_alpha writes alpha (0 to 1, default 1) on an RGBA map, off writes 1; discontinuous (Polygon mode) writes only the selected polygons' own corners.", "properties": {
+                    "color": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, "alpha": {"type": "number"},
+                    "use_alpha": {"type": "boolean"}, "discontinuous": {"type": "boolean"}
+                }, "required": ["color"], "additionalProperties": false})
 }
 
 /// `tool_run`'s `slide` schema (its own function: one json! macro would
@@ -2405,6 +2438,17 @@ fn apply_tool_param(
                     "angle_weight" => p.smooth_shift.angle_weight = boolean(v)?,
                     "both_sides" => p.smooth_shift.both_sides = boolean(v)?,
                     _ => return Err(format!("Unknown smooth_shift parameter {k}")),
+                }
+            }
+        }
+        "vertex_color" if tool == Tool::VertexColor => {
+            for (k, v) in value.as_object().ok_or("vertex_color is an object")? {
+                match k.as_str() {
+                    "color" => p.vertex_color.color = vec3(v)?,
+                    "alpha" => p.vertex_color.alpha = num(v)?,
+                    "use_alpha" => p.vertex_color.use_alpha = boolean(v)?,
+                    "discontinuous" => p.vertex_color.discontinuous = boolean(v)?,
+                    _ => return Err(format!("Unknown vertex_color parameter {k}")),
                 }
             }
         }

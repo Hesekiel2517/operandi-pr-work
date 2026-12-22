@@ -31,12 +31,12 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt(
                 "type",
                 "string",
-                "\"weight\" (the default), \"uv\" (also \"txuv\"), \"morf\" (a relative morph, starts empty) or \"spot\" (an absolute morph, starts at every point's position; MRF-11). A new morph becomes the picked morph. \"rgb\" or \"rgba\" makes a colour map, which becomes the picked colour map (CLR-01).",
+                "\"weight\" (the default), \"uv\" (also \"txuv\"), \"morf\" (a relative morph, starts empty) or \"spot\" (an absolute morph, starts at every point's position, or empty with init false; MRF-11). A new morph becomes the picked morph. \"rgb\" or \"rgba\" makes a colour map, which becomes the picked colour map (CLR-01).",
             ),
             jopt(
                 "init",
                 "boolean",
-                "Fill every point with value (0 when value is left out; a colour map takes color, or light grey when color is left out); false leaves the map empty. Default: filled only when value or color is given.",
+                "Fill every point with value (0 when value is left out; a colour map takes color, or light grey when color is left out); false leaves the map empty. A relative morph always starts empty. Default: an absolute morph is filled; other maps only when value or color is given.",
             ),
             jopt("color", "string", "For type rgb or rgba: the colour every point gets, \"r g b\" or \"r g b a\" (rgba, alpha 1 when left out), linear, e.g. \"0.2 0.4 0.6\". Ignored for other types."),
             jopt("value", "number", "The weight every point gets, e.g. 0.5."),
@@ -70,6 +70,40 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("mode", ArgType::Choice(&["set", "add", "remove"]), N, Some("set")),
         ])
         .example("select.vertexMap Mask weight set").ui(),
+    script("operandi.colorMap.clamp", Modeling, "Clamp the picked colour map: components above cutoff become cutoff (WX-10).")
+        .headless(
+            "Lower every component of the picked colour map that is above cutoff to cutoff. With nothing selected it acts on every point and on every corner that has a colour of its own; selected polygons limit it to their points and their own corners; selected points or edges to the points alone. One undo step.",
+            &[
+                jreq("cutoff", "number", "The highest component left (1 = full)."),
+            ],
+        )
+        .args(&[arg("cutoff", FLOAT, N)])
+        .undo()
+        .operandi()
+        .example("operandi.colorMap.clamp 0.4"),
+    script("operandi.colorMap.jitter", Modeling, "Jitter the picked colour map: add a random offset to each component (WX-30).")
+        .headless(
+            "Add to each component of the picked colour map its own random offset, anywhere from -amount to amount. With nothing selected it acts on every point and on every corner that has a colour of its own; selected polygons limit it to their points and their own corners; selected points or edges to the points alone. Points with no colour stay empty. One undo step.",
+            &[
+                jreq("amount", "number", "The largest offset (0.1 = 10 %)."),
+                jopt("seed", "number", "A whole number; the same seed gives the same offsets. Left out, every run is different."),
+            ],
+        )
+        .args(&[arg("amount", FLOAT, N), opt("seed", INT, N, None)])
+        .undo()
+        .operandi()
+        .example("operandi.colorMap.jitter 0.1"),
+    script("operandi.colorMap.quantize", Modeling, "Quantize the picked colour map: round each component to a multiple of amount (WX-20).")
+        .headless(
+            "Round every component of the picked colour map to the nearest multiple of amount, halves up. With nothing selected it acts on every point and on every corner that has a colour of its own; selected polygons limit it to their points and their own corners; selected points or edges to the points alone. One undo step.",
+            &[
+                jreq("amount", "number", "The step between components, above 0."),
+            ],
+        )
+        .args(&[arg("amount", FLOAT, N)])
+        .undo()
+        .operandi()
+        .example("operandi.colorMap.quantize 0.25"),
     script("operandi.colorMap.setValue", Modeling, "Set Value on the picked colour map: one component, on the selection or on every point (CLR-30).")
         .headless(
             "Set one component of the picked colour map (select.vertexMap type:rgb) on the active meshes: the selected points, or the selected edges' or polygons' points, or every point when nothing is selected. The other components become 0 where a point had no value; corners of those points with a colour of their own get the component too. One undo step.",
@@ -82,6 +116,29 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.colorMap.setValue 0 0.5"),
+    script("operandi.colorMap.smooth", Modeling, "Smooth the picked RGB map across the points' edges (WX-143).")
+        .headless(
+            "Blend each point's colour in the picked RGB map with the points it shares an edge with, count times. Selected points only, or every point when nothing is selected. A point's corner colours are averaged in and replaced by the result; points with no colour get one. RGBA maps are refused. One undo step.",
+            &[
+                jopt("amount", "number", "How strongly the neighbours count (1 = 100 %, default 0)."),
+                jopt("count", "number", "How many passes (default 3)."),
+            ],
+        )
+        .args(&[opt("amount", FLOAT, N, Some("0")), opt("count", INT, N, Some("3"))])
+        .undo()
+        .operandi()
+        .example("operandi.colorMap.smooth 0.5 3"),
+    script("operandi.colorMap.unify", Modeling, "Unify the picked colour map: corner colours close to their point's colour go (WX-50).")
+        .headless(
+            "Remove each corner colour of the picked colour map whose components are all within cutoff of its point's colour, so the point's colour shows there. Selected polygons only, or every polygon when nothing is selected; refused with points or edges selected. A point with no colour keeps its corners. One undo step.",
+            &[
+                jopt("cutoff", "number", "The largest difference removed (default 1)."),
+            ],
+        )
+        .args(&[opt("cutoff", FLOAT, N, Some("1"))])
+        .undo()
+        .operandi()
+        .example("operandi.colorMap.unify 0.1"),
     script("operandi.morph.apply", Modeling, "Apply Morph: adds a share of a morph map to the base mesh, or to the picked morph (MRF-30).")
         .headless(
             "Add amount times morph source to every active mesh that has it: into the picked morph where the mesh has one, else into the base points. The source map is unchanged; one undo step.",
@@ -139,6 +196,23 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.weightMap.cull 0.4 hollow:true"),
+    script("operandi.weightMap.falloff", Modeling, "Falloff Weight: fills a weight map from the selected points outwards (WX-130).")
+        .headless(
+            "Write weight map name on the active meshes, making it when it is new: 1 at the selected points, falling evenly to 0 at radius from the nearest of them. connectivity measures along the mesh's edges, so only joined points are reached, and stores 0 on the first points past radius; off, distance is straight. The map keeps no other values. With nothing selected every point gets 1. Selects the map. One undo step.",
+            &[
+                jopt("name", "string", "The weight map written (default \"Weight\")."),
+                jopt("radius", "number", "Where the weight reaches 0, in metres (default 0.1)."),
+                jopt("connectivity", "boolean", "Measure along edges (default true) or straight."),
+            ],
+        )
+        .args(&[
+            opt("name", TEXT, N, None),
+            opt("radius", FLOAT, N, None),
+            opt("connectivity", BOOL, N, None),
+        ])
+        .undo()
+        .operandi()
+        .example("operandi.weightMap.falloff Mask 0.5"),
     script("operandi.weightMap.jitter", Modeling, "Jitter the selected weight map: add a random offset to each value (WX-30).")
         .headless(
             "Add to each value of the selected weight map its own random offset, anywhere from -amount to amount. Selected points only, or every point when nothing is selected; points with no value stay empty. One undo step.",
@@ -192,6 +266,18 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.weightMap.math Mask multiply aMap:Height bMap:Noise"),
+    script("operandi.weightMap.mirror", Modeling, "Mirror a weight map across the symmetry plane (WX-100).")
+        .headless(
+            "Copy the values of weight map source across the symmetry plane on every active mesh that has it. Into the same map the + side wins where both sides have a value; into another map the whole source is reflected and stays as it is. With points selected only their mirror partners are written. Other values of the destination are kept. Needs Symmetry on. One undo step.",
+            &[
+                jreq("source", "string", "The weight map to mirror."),
+                jopt("dest", "string", "The weight map to write into: the source (default), another one, or a new name."),
+            ],
+        )
+        .args(&[arg("source", TEXT, N), opt("dest", TEXT, N, None)])
+        .undo()
+        .operandi()
+        .example("operandi.weightMap.mirror Mask"),
     script("operandi.weightMap.normalize", Modeling, "Normalize the selected weight map: spread its values from min to max (WX-70).")
         .headless(
             "Remap the selected weight map's values in proportion so the lowest becomes min and the highest max. With points selected, only they are measured and changed. When all the values are equal they become max. One undo step.",
@@ -213,6 +299,19 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.weightMap.quantize 0.25"),
+    script("operandi.weightMap.setVertex", Modeling, "Set one point's value in a weight map (WX-110).")
+        .headless(
+            "Set point number point of the active mesh to value in weight map name. A map or point the mesh doesn't have is left alone, without an error. One undo step.",
+            &[
+                jreq("name", "string", "The weight map."),
+                jreq("point", "number", "The point's number, from 0."),
+                jreq("value", "number", "The new value (1 = 100 %)."),
+            ],
+        )
+        .args(&[arg("name", TEXT, N), arg("point", INT, N), arg("value", FLOAT, N)])
+        .undo()
+        .operandi()
+        .example("operandi.weightMap.setVertex Mask 3 0.25"),
     script("operandi.weightMap.smooth", Modeling, "Smooth the selected weight map across the points' edges (WX-80).")
         .headless(
             "Blend each point's value in the selected weight map with the points it shares an edge with, count times. Selected points only, or every point when nothing is selected; a point with no value counts as 0 and gets one. Amount 0 changes nothing. One undo step.",
