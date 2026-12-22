@@ -352,6 +352,11 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Rotate Work Plane X", "Shift+PageUp"),
     ("Rotate Work Plane Z", "Shift+PageDown"),
     ("Offset Work Plane to Surface", "Alt+O"),
+    // The tabs of the panel under the pointer (panel_tab_keys.rs).
+    ("First Panel Tab", "Ctrl+Shift+Home"),
+    ("Last Panel Tab", "Ctrl+Shift+End"),
+    ("Next Panel Tab", "Ctrl+Shift+PageUp"),
+    ("Previous Panel Tab", "Ctrl+Shift+PageDown"),
     ("Shaded View", "Numpad4"),
     ("Wireframe View", "Numpad7"),
     // SC-062..066, SC-073 (shortcut audit 2026-12-22): the other styles,

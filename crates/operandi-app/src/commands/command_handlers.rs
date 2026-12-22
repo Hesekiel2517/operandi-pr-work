@@ -870,6 +870,7 @@ fn build() -> Commands {
         a.gpu_unload_command(c.rest)
     });
     key_commands(&mut r);
+    crate::window_layout::panel_tab_keys::register(&mut r);
     crate::window_layout::tool_set_cycle::register(&mut r);
     crate::window_layout::tool_tab_order::register(&mut r);
     crate::window_layout::toolbox_user_tabs::register(&mut r);

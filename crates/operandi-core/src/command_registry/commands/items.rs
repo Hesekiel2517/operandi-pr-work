@@ -308,7 +308,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Swap Active and Background", Items, "Selects the visible meshes that aren't selected and deselects the selected ones.")
         .ui()
         .operandi(),
-    action("Select Mesh Number", Items, "Selects the mesh with this number in the Items list, counting only meshes, in place of the selected meshes.")
+    action("Select Mesh Number", Items, "Selects the mesh with this number, counting only meshes in the order they were made, in place of the selected meshes.")
         .ui()
         .operandi()
         .args(&[arg("number", ArgType::Int, N)])

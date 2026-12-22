@@ -67,6 +67,9 @@ pub(crate) mod panel_presets;
 #[cfg(test)]
 pub(crate) mod panel_presets_tests;
 pub(crate) mod panel_registry;
+pub(crate) mod panel_tab_keys;
+#[cfg(test)]
+pub(crate) mod panel_tab_keys_tests;
 pub(crate) mod panels;
 pub(crate) mod part_center_menu;
 #[cfg(test)]

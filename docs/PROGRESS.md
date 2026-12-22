@@ -5812,3 +5812,8 @@ Provisional material, lighting and overlay choices are recorded under
   lasso-tap-pivot-keys):** a tap of 8 switches Lasso Partial until the next
   tap, holding works as before (`input_devices/lasso_partial_key.rs`).
   Center and Pivot modes now take the Items-mode keys (they took Vertices').
+- **Panel tab keys (2026-12-22, branch panel-tab-keys):** Ctrl+Shift+Home,
+  End, Page Up and Page Down switch the tabs of the panel under the pointer
+  (`window_layout/panel_tab_keys.rs`). Shift+number over the Items list
+  counts meshes in the order made. With Poly Haul active, Numpad 0, 1, 2, 4
+  and 5 pick its mode; 3 waits for Add Loop (Q-PH-05).
