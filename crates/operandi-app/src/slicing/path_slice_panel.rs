@@ -233,7 +233,30 @@ fn cutter_fields(
     );
 }
 
+/// Primitive Slice's rows, top to bottom: the shape, its size, how it is
+/// turned, its clones, then the shared cutter.
 fn primitive_slice_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
+    primitive_shape_fields(p, f);
+    primitive_size_fields(p, f);
+    primitive_turn_fields(p, f);
+    primitive_clone_fields(f);
+    let o = &p.slice.primitive_slice;
+    cutter_fields(
+        f,
+        "primitive_slice",
+        &o.cutter,
+        |p| &p.slice.primitive_slice.cutter,
+        |p| &mut p.slice.primitive_slice.cutter,
+    );
+    f.note(if o.place.is_none() {
+        "Click a face and drag to size the shape (Ctrl or Edit From Center: from its centre)."
+    } else {
+        "Drag on a face to place and size the shape again; click another face to move it there. Drop (Q) keeps the cut."
+    });
+}
+
+/// Type and, once placed, Center.
+fn primitive_shape_fields(p: &Parameters, f: &mut ToolForm<Parameters>) {
     let o = &p.slice.primitive_slice;
     f.field(
         pick(
@@ -274,6 +297,11 @@ fn primitive_slice_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
             },
         ));
     }
+}
+
+/// The rows that size the shape, by Type.
+fn primitive_size_fields(p: &Parameters, f: &mut ToolForm<Parameters>) {
+    let o = &p.slice.primitive_slice;
     let size =
         |key: &str, label: &str, get: fn(&Parameters) -> f64, set: fn(&mut Parameters, f64)| {
             slice_num(key, label, Unit::Distance, get, move |p, v| {
@@ -357,6 +385,11 @@ fn primitive_slice_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
             }
         }
     }
+}
+
+/// Edit From Center, the rotation, Keep Aspect and the flips.
+fn primitive_turn_fields(p: &Parameters, f: &mut ToolForm<Parameters>) {
+    let o = &p.slice.primitive_slice;
     f.field(
         check(
             "primitive_slice_from_center",
@@ -418,8 +451,12 @@ fn primitive_slice_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
         |p| p.slice.primitive_slice.flip_y,
         |p, on| p.slice.primitive_slice.flip_y = on,
     ))
-    .separator()
-    .field(slice_num(
+    .separator();
+}
+
+/// The clone grid, Lazy Apply and Extend Open Edge.
+fn primitive_clone_fields(f: &mut ToolForm<Parameters>) {
+    f.field(slice_num(
         "primitive_slice_clone_x",
         "Clone X",
         Unit::Count,
@@ -489,18 +526,6 @@ fn primitive_slice_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
         "Used by open preset profiles, which aren't built yet",
     )
     .separator();
-    cutter_fields(
-        f,
-        "primitive_slice",
-        &o.cutter,
-        |p| &p.slice.primitive_slice.cutter,
-        |p| &mut p.slice.primitive_slice.cutter,
-    );
-    f.note(if o.place.is_none() {
-        "Click a face and drag to size the shape (Ctrl or Edit From Center: from its centre)."
-    } else {
-        "Drag on a face to place and size the shape again; click another face to move it there. Drop (Q) keeps the cut."
-    });
 }
 
 fn axis_slice_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
