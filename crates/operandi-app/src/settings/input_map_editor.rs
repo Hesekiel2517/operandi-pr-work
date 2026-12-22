@@ -127,6 +127,7 @@ pub enum Captured {
 /// (`[`, `,`), arrows keep the `Arrow` prefix used by the factory map.
 pub fn key_text(key: Key) -> String {
     match key {
+        input::KEYPAD_MULTIPLY => "NumpadMultiply".into(),
         Key::ArrowUp => "ArrowUp".into(),
         Key::ArrowDown => "ArrowDown".into(),
         Key::ArrowLeft => "ArrowLeft".into(),

@@ -103,12 +103,6 @@ fn check_supported(source: &Mesh, selected: &BTreeSet<u32>) -> Result<()> {
     // building a candidate instead of silently filling or discarding samples.
     for &fi in selected {
         let f = &source.faces[fi as usize];
-        for map in source.attributes.relative_morphs.values() {
-            if !f.vertices.iter().all(|v| map.contains_key(v)) {
-                // Spec: SA-Q03
-                return Err("Spike can't handle partly assigned morph maps yet".into());
-            }
-        }
         for map in source.attributes.point_weights.values() {
             if !f.vertices.iter().all(|v| map.contains_key(v)) {
                 // Spec: SA-Q03
@@ -206,11 +200,8 @@ fn add_apex(source: &Mesh, fi: usize, lift: f64, out: &mut Mesh) -> Result<u32> 
     }
     let id = out.vertices.len() as u32;
     out.vertices.push(point);
-    // SA-007: new relative morph points evaluate to zero, never the
-    // arithmetic mean used by weights/colors. Store zero explicitly.
-    for map in out.attributes.relative_morphs.values_mut() {
-        map.insert(id, DVec3::ZERO);
-    }
+    // The tip gets no value in any morph, relative or absolute: it is a
+    // new free point (MRF-47, CASE-65; replaces SA-007's stored zero).
 
     for (name, map) in &source.attributes.point_weights {
         let value = face.vertices.iter().map(|v| map[v] / n as f64).sum();

@@ -1544,6 +1544,17 @@ impl Editor {
     }
 }
 
+/// Gives the Stencil pieces (`stencil`, one flag a polygon of `mesh`) the
+/// stencil material, as tag and as label.
+fn tag_stencil(mesh: &mut Mesh, stencil: &[bool], material: &str) {
+    for (face, s) in mesh.faces.iter_mut().zip(stencil) {
+        if *s {
+            face.material = material.to_owned();
+            face.material_label = Some(material.to_owned());
+        }
+    }
+}
+
 /// The run itself, behind the panic guard.
 pub(crate) fn drill_mesh(
     g: &Gathered,
@@ -1681,13 +1692,8 @@ pub(crate) fn drill_mesh(
     let mut vertices = mesh.vertices.clone();
     vertices.extend_from_slice(&pieces.new_points);
     let mut result = rebuild(mesh, vertices, out, &[], what)?;
-    let material = o.stencil_material().to_owned();
-    for (face, s) in result.faces.iter_mut().zip(&stencil) {
-        if *s {
-            face.material = material.clone();
-            face.material_label = Some(material.clone());
-        }
-    }
+    let material = o.stencil_material();
+    tag_stencil(&mut result, &stencil, material);
     let was_used: BTreeSet<u32> = mesh
         .used_points()
         .iter()
