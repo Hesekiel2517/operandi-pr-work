@@ -738,6 +738,7 @@ vertex-weld VertexWeld
 vmap-erase VmapErase
 vmap-paint VmapPaint
 vmap-scale-down VmapScaleDown
+vmap-set-color VmapSetColor
 vmap-set-value VmapSetValue
 vmap-smooth VmapSmooth
 vmap-transfer VmapTransfer
