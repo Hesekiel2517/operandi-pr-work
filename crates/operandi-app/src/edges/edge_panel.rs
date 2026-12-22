@@ -304,6 +304,21 @@ impl EdgeClick {
     }
 }
 
+fn parse_split(words: &[String]) -> std::result::Result<operandi_core::EdgeSplitOptions, String> {
+    use operandi_core::command_args;
+    let args = command_args::bind(EdgeCommand::Split.verb(), words, &["caps", "gap"])?;
+    let caps = args[0]
+        .map(|v| command_args::boolean("caps", v))
+        .transpose()?;
+    let gap = args[1]
+        .map(|v| numeric::parse_quantity(v, numeric::Quantity::Distance))
+        .transpose()?;
+    Ok(operandi_core::EdgeSplitOptions {
+        caps: caps.unwrap_or(false),
+        gap: gap.unwrap_or(0.),
+    })
+}
+
 /// Input-map action of an Edge command row (distinct from Polygon actions
 /// that share a label, such as Remove and Collapse).
 pub(crate) fn edge_action(command: EdgeCommand) -> &'static str {
@@ -501,9 +516,29 @@ impl Operandi {
 
     /// Run an Edge command row (panel, shortcut and `edge.<verb>`).
     pub(crate) fn run_edge_command(&mut self, command: EdgeCommand) {
+        // Split… asks for Cap Sections and Gap first (MTS-04, UIC-80).
+        if command == EdgeCommand::Split {
+            return self.open_cut_dialog(cut_dialogs::CutKind::EdgeSplit);
+        }
         let succeeded = self.run_ok(Command::EdgeCommand(command));
         if succeeded {
             self.status = format!("{} done", command.label());
+        }
+    }
+
+    /// `edge.split [caps:<bool>] [gap:<distance>]` (MTS-04), by name or
+    /// position; `words` are the ones after the name.
+    pub(crate) fn edge_split_words(&mut self, words: &[String]) {
+        match parse_split(words) {
+            Ok(options) => {
+                if self.run_ok(Command::SplitEdges(options)) {
+                    self.status = format!("{} done", EdgeCommand::Split.label());
+                }
+            }
+            Err(why) => {
+                self.last_failure = Some(why.clone());
+                self.status = why;
+            }
         }
     }
 
