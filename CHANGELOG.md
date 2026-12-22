@@ -5,6 +5,9 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Vertex Color tool: puts one color on the selected points, edges or
+  polygons of the picked color map, with alpha and hard color edges
+  between polygons (Discontinuous).
 - Color maps: make an RGB or RGBA map with New Map… in the Vertex Maps
   list, pick it, type values with Set Value… and see it in the Vertex Map
   display.

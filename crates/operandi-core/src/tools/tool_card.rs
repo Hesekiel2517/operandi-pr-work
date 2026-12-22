@@ -659,6 +659,12 @@ fn other_card(tool: Tool) -> ToolCard {
             .layers(Unused, FALLOFF, Built, Snap::None)
             .drag_anywhere()
             .multi_mesh(),
+        // Vertex Color writes a colour map, never points; a symmetric
+        // selection colours both sides. Its panel does everything: no
+        // handle, no drag. How a falloff blends is CLR-Q03.
+        Tool::VertexColor => c(tool, F::Deform, Modes::COMPONENTS)
+            .layers(Unused, NO_FALLOFF, ViaSelection, Snap::None)
+            .multi_mesh(),
         // A polygon border is a closed loop, which has no ends to line up
         // between (DFF-Q06), so Linear Align takes points and edges.
         Tool::LinearAlign => c(tool, F::Deform, Modes::VERTEX.or(Modes::EDGE))

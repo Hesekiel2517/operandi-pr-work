@@ -1,4 +1,5 @@
-//! Colour maps: making, picking, Set Value, Clear, Paste and their kind
+//! Colour maps: making, picking, Set Value, Clear, Paste, their kind and
+//! the Vertex Color tool
 //! (SPEC-COLOUR-MAPS v1; cases-colour-maps.json CLR-CASE-xx on the spec's
 //! 1 × 1 × 1 cube, points numbered as in the spec).
 use glam::{DVec3, DVec4};
@@ -307,4 +308,222 @@ fn tools_carry_the_kind() {
     let options = json!({});
     run(&mut e, "poly.subdivide", options).unwrap();
     assert_eq!(kind_of(mesh(&e), "D"), Some(ColorKind::Rgba));
+}
+
+// ---- Vertex Color (CLR-20..29c).
+
+const RED: DVec3 = DVec3::X;
+const GREEN: DVec3 = DVec3::Y;
+const BLUE: DVec3 = DVec3::Z;
+/// The spec's top polygon 5 (points 4 5 6 7) and polygon 2 (1 2 6 5).
+const TOP: usize = 1;
+const SIDE: usize = 3;
+
+/// A cube with an empty map of each `(name, type)`, the first picked.
+fn cube_with(maps: &[(&str, &str)]) -> Editor {
+    let mut e = cube();
+    for (name, kind) in maps {
+        run(&mut e, "vertMap.new", json!({"name": name, "type": kind})).unwrap();
+    }
+    pick(&mut e, maps[0].0);
+    e
+}
+
+fn pick(e: &mut Editor, name: &str) {
+    e.dispatch(Command::PickColorMaps(vec![name.into()]))
+        .unwrap();
+}
+
+/// Starts the tool, sets `change`, applies and drops it.
+fn color(e: &mut Editor, change: impl Fn(&mut Parameters)) {
+    e.dispatch(Command::Activate(Tool::VertexColor)).unwrap();
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    change(&mut p);
+    e.dispatch(Command::Preview(p)).unwrap();
+    e.dispatch(Command::Apply).unwrap();
+    e.dispatch(Command::Drop).unwrap();
+}
+
+fn select_polygons(e: &mut Editor, polygons: &[usize]) {
+    e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
+    let faces: Vec<u32> = polygons.iter().map(|&f| f as u32).collect();
+    e.scene.selection.faces = faces.into();
+}
+
+/// Map `name`'s corner colours as `(point, polygon, colour)`.
+fn corners(e: &Editor, name: &str) -> Vec<(u32, usize, DVec3)> {
+    let m = mesh(e);
+    let Some(rows) = m.attributes.corner_colors.get(name) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for (f, row) in rows.iter().enumerate() {
+        for (&v, c) in m.faces[f].vertices.iter().zip(row) {
+            if let Some(c) = c {
+                found.push((v, f, c.truncate()));
+            }
+        }
+    }
+    found.sort_by_key(|&(v, f, _)| (f, v));
+    found
+}
+
+/// Every corner of polygon `f` in `color`, as `corners` lists them.
+fn polygon_corners(points: [u32; 4], f: usize, color: DVec3) -> Vec<(u32, usize, DVec3)> {
+    points.map(|v| (v, f, color)).to_vec()
+}
+
+/// The points of `name` that have a colour, with it.
+fn points(e: &Editor, name: &str) -> Vec<(usize, DVec3)> {
+    let found = values(e, name).into_iter().enumerate();
+    found
+        .filter_map(|(v, c)| Some((v, c?.truncate())))
+        .collect()
+}
+
+/// CLR-CASE-01 (CLR-21..23).
+#[test]
+fn vertex_color_writes_points_and_alpha() {
+    let mut e = cube_with(&[("C", "rgb"), ("D", "rgba")]);
+    select_points(&mut e, &[6, 7]);
+    let orange = DVec3::new(1., 0.5, 0.25);
+    color(&mut e, |p| p.vertex_color.color = orange);
+    assert_eq!(points(&e, "C"), [(6, orange), (7, orange)]);
+    select_points(&mut e, &[]);
+    color(&mut e, |p| p.vertex_color.color = BLUE);
+    assert_eq!(points(&e, "C").len(), 8);
+    assert!(points(&e, "C").iter().all(|&(_, c)| c == BLUE));
+    assert!(corners(&e, "C").is_empty());
+    pick(&mut e, "D");
+    select_points(&mut e, &[6]);
+    color(&mut e, |p| {
+        p.vertex_color.color = RED;
+        p.vertex_color.alpha = 0.5;
+    });
+    select_points(&mut e, &[7]);
+    color(&mut e, |p| {
+        p.vertex_color.color = GREEN;
+        p.vertex_color.alpha = 0.5;
+        p.vertex_color.use_alpha = true;
+    });
+    assert_eq!(values(&e, "D")[6], Some(RED.extend(1.)));
+    assert_eq!(values(&e, "D")[7], Some(GREEN.extend(0.5)));
+    assert_eq!(points(&e, "D").len(), 2);
+    // One undo step a use.
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(points(&e, "D").len(), 1);
+}
+
+/// CLR-CASE-02 (CLR-24, 25).
+#[test]
+fn vertex_color_on_polygons_writes_points_and_corners() {
+    let mut e = cube_with(&[("C", "rgb"), ("G", "rgb")]);
+    select_polygons(&mut e, &[TOP]);
+    color(&mut e, |p| p.vertex_color.color = RED);
+    assert_eq!(points(&e, "C"), [4, 5, 6, 7].map(|v| (v, RED)));
+    assert_eq!(corners(&e, "C"), polygon_corners([4, 5, 6, 7], TOP, RED));
+    pick(&mut e, "G");
+    color(&mut e, |p| {
+        p.vertex_color.color = GREEN;
+        p.vertex_color.discontinuous = true;
+    });
+    assert!(points(&e, "G").is_empty());
+    assert_eq!(corners(&e, "G"), polygon_corners([4, 5, 6, 7], TOP, GREEN));
+}
+
+/// CLR-27, 28: other corners keep their colours.
+#[test]
+fn vertex_color_keeps_corners_it_does_not_write() {
+    let mut e = cube_with(&[("C", "rgb")]);
+    select_polygons(&mut e, &[SIDE]);
+    color(&mut e, |p| {
+        p.vertex_color.color = GREEN;
+        p.vertex_color.discontinuous = true;
+    });
+    let side = polygon_corners([1, 2, 5, 6], SIDE, GREEN);
+    select_points(&mut e, &[6]);
+    color(&mut e, |p| p.vertex_color.color = RED);
+    assert_eq!(points(&e, "C"), [(6, RED)]);
+    assert_eq!(corners(&e, "C"), side);
+    select_points(&mut e, &[]);
+    color(&mut e, |p| p.vertex_color.color = BLUE);
+    assert_eq!(points(&e, "C").len(), 8);
+    assert_eq!(corners(&e, "C"), side);
+    select_polygons(&mut e, &[TOP]);
+    color(&mut e, |p| {
+        p.vertex_color.color = RED;
+        p.vertex_color.discontinuous = false;
+    });
+    let mut both = polygon_corners([4, 5, 6, 7], TOP, RED);
+    both.extend(side);
+    assert_eq!(corners(&e, "C"), both);
+}
+
+/// CLR-29, 29a: edges, and nothing selected in each mode.
+#[test]
+fn vertex_color_follows_the_selection_mode() {
+    let mut e = cube_with(&[("C", "rgb")]);
+    e.dispatch(Command::Mode(Mode::Edge)).unwrap();
+    e.scene.selection.edges = vec![(6, 7)].into();
+    color(&mut e, |p| p.vertex_color.color = RED);
+    assert_eq!(points(&e, "C"), [(6, RED), (7, RED)]);
+    assert!(corners(&e, "C").is_empty());
+    for (mode, discontinuous, point_count, corner_count) in [
+        (Mode::Vertex, false, 8, 0),
+        (Mode::Edge, false, 8, 0),
+        (Mode::Polygon, false, 8, 0),
+        (Mode::Polygon, true, 0, 24),
+    ] {
+        let mut e = cube_with(&[("C", "rgb")]);
+        e.dispatch(Command::Mode(mode)).unwrap();
+        color(&mut e, |p| p.vertex_color.discontinuous = discontinuous);
+        assert_eq!(points(&e, "C").len(), point_count, "{mode:?}");
+        assert_eq!(corners(&e, "C").len(), corner_count, "{mode:?}");
+    }
+}
+
+/// CLR-20, 29c: it needs a picked map, starting it writes nothing, and it
+/// remembers its colour, through a reset too.
+#[test]
+fn vertex_color_starts_quietly_and_remembers_its_colour() {
+    let mut e = cube_with(&[("C", "rgb")]);
+    e.dispatch(Command::PickColorMaps(Vec::new())).unwrap();
+    select_points(&mut e, &[6]);
+    assert!(e.dispatch(Command::Activate(Tool::VertexColor)).is_err());
+    pick(&mut e, "C");
+    let before = e.scene.clone();
+    e.dispatch(Command::Activate(Tool::VertexColor)).unwrap();
+    let start = e.session.live.as_ref().unwrap().params.vertex_color;
+    assert_eq!(
+        (start.alpha, start.use_alpha, start.discontinuous),
+        (1., false, false)
+    );
+    e.dispatch(Command::Drop).unwrap();
+    assert!(e.scene == before, "nothing written");
+    color(&mut e, |p| {
+        p.vertex_color.color = RED;
+        p.vertex_color.use_alpha = true;
+    });
+    e.dispatch(Command::Activate(Tool::VertexColor)).unwrap();
+    e.dispatch(Command::ResetToolAttributes).unwrap();
+    let kept = e.session.live.as_ref().unwrap().params.vertex_color;
+    assert_eq!((kept.color, kept.use_alpha), (RED, false));
+}
+
+/// Picking another map while the tool is live keeps what it did to the
+/// first; the next change goes to the new pick.
+#[test]
+fn vertex_color_keeps_its_result_when_the_pick_changes() {
+    let mut e = cube_with(&[("C", "rgb"), ("D", "rgb")]);
+    select_points(&mut e, &[6]);
+    e.dispatch(Command::Activate(Tool::VertexColor)).unwrap();
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    p.vertex_color.color = RED;
+    e.dispatch(Command::Preview(p.clone())).unwrap();
+    pick(&mut e, "D");
+    p.vertex_color.color = BLUE;
+    e.dispatch(Command::Preview(p)).unwrap();
+    e.dispatch(Command::Apply).unwrap();
+    assert_eq!(points(&e, "C"), [(6, RED)]);
+    assert_eq!(points(&e, "D"), [(6, BLUE)]);
 }

@@ -119,6 +119,7 @@ pub(crate) const IDS: [(&str, &str); 73] = [
     ("xfrm.quantize", "quantize"),
     ("xfrm.radialAlign", "radial align"),
     ("xfrm.linearAlign", "linear align"),
+    ("vertMap.setColor", "vertex color"),
     ("xfrm.bend", "bend"),
     // Symmetry's repair tool (symmetry-2026-11-13 section 9). Operandi's own
     // ID until the name map gives one (SYM3-Q16).

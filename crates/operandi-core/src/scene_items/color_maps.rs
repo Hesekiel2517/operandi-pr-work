@@ -15,7 +15,7 @@
 //! - CLR-31 Clear and Paste are the Statistics commands
 //!   (statistics_edit.rs).
 use crate::statistics::MapKind;
-use crate::{Command, Editor, Mesh, Mode, Result};
+use crate::{Command, Editor, Mesh, Mode, Result, Tool};
 use glam::DVec4;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -61,6 +61,12 @@ pub fn exists(mesh: &Mesh, name: &str) -> bool {
 fn typed<'a>(mesh: &'a Mesh, name: &str) -> Option<&'a crate::TypedMap> {
     let t = mesh.attributes.typed_maps.get(name)?;
     (MapKind::of_typed(&t.kind) == MapKind::Color).then_some(t)
+}
+
+/// Whether colour map `name` is an imported typed map, which colour edits
+/// can't write yet.
+pub(crate) fn in_typed_storage(mesh: &Mesh, name: &str) -> bool {
+    typed(mesh, name).is_some()
 }
 
 /// The kind of `mesh`'s colour map `name`, `None` when it has none. A map
@@ -145,7 +151,7 @@ pub fn set_value(
     if !value.is_finite() {
         return Err("The value must be a number".into());
     }
-    if typed(mesh, name).is_some() {
+    if in_typed_storage(mesh, name) {
         return Err("This colour map's storage can't be edited yet".into());
     }
     let n = mesh.vertices.len();
@@ -221,6 +227,15 @@ impl Editor {
             if !unique.contains(&n) {
                 unique.push(n);
             }
+        }
+        // The Vertex Color tool's result so far stays in the map it was made
+        // in; the live tool goes on in the new pick.
+        let map_changes = unique.first() != self.picked_color_maps.first();
+        if map_changes
+            && (self.session.live.as_ref())
+                .is_some_and(|l| l.applied && l.tool == Tool::VertexColor)
+        {
+            self.dispatch(Command::Apply)?;
         }
         self.color_map_shown = !unique.is_empty();
         self.picked_color_maps = unique;

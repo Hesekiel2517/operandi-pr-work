@@ -263,6 +263,9 @@ impl Editor {
         if t == Tool::SymmetryTool && self.active_symmetry().axis.is_none() {
             return Err("Turn Symmetry on (X, Y or Z) to use the Symmetry Tool".into());
         }
+        if t == Tool::VertexColor {
+            self.check_start_vertex_color(&item.mesh)?;
+        }
         if t.card().family == crate::tool_card::Family::Deform
             && self.scene.selection.mode.is_item_selection()
         {

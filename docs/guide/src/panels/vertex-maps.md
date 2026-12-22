@@ -112,6 +112,18 @@ and blue; an **RGBA** map also holds alpha.
    components become 0 on points that had no color. Where a polygon has
    its own color at one of the points, that color gets the value too.
 
+To color a mesh, use the **Vertex Color** tool:
+
+1. Pick the color map in the **Vertex Maps** list.
+2. Select points, edges or polygons, or nothing for the whole mesh.
+3. Choose **Vertex Color** in the **Game** tab's **Vertex Maps** section.
+4. Set **Color**. The selection takes it at once.
+5. Turn on **Use Alpha** to write **Alpha** too. This needs an RGBA map;
+   otherwise the map gets full alpha.
+6. In **Polygon** mode, turn on **Discontinuous** to color only the
+   selected polygons, so the color stops at their edges instead of
+   blending into their neighbors.
+
 Click a color map to pick it. **Control**-click (**Cmd**-click on a Mac)
 adds a map to the pick or takes it out. With several picked, only the one
 you picked first is shown and changed.

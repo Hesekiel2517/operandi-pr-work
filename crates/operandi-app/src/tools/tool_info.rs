@@ -268,6 +268,14 @@ pub(crate) const TOOLS: [ToolInfo; 64] = [
         names: &["jitter"],
     },
     ToolInfo {
+        tool: Tool::VertexColor,
+        // Placeholder: Set Value's icon until the icon studio makes one.
+        icon: icons::Icon::VmapSetValue,
+        tooltip: "Puts one color on the selected points, edges or polygons (whole mesh with nothing selected) in the color map picked in the Vertex Maps list",
+        command_id: "vertMap.setColor",
+        names: &["vertex color"],
+    },
+    ToolInfo {
         tool: Tool::Quantize,
         icon: icons::Icon::Quantize,
         tooltip: "Snaps each selected point to the nearest multiple of Step X/Y/Z, measured from the world origin. Drag right for a bigger step",

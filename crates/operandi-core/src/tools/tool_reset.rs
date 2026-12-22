@@ -82,7 +82,7 @@ impl Editor {
         probe.scene = live.base.clone();
         probe.session.live = None;
         probe.dispatch_inner(Command::Activate(tool), &mut None)?;
-        let factory = probe
+        let mut factory = probe
             .session
             .live
             .as_ref()
@@ -90,6 +90,10 @@ impl Editor {
             .ok_or_else(|| format!("{} could not be reset", tool.label()))?
             .params
             .clone();
+        if tool == Tool::VertexColor {
+            // CLR-20: a reset leaves Color at the last one used.
+            factory.vertex_color.color = live.params.vertex_color.color;
+        }
         if let Some(shown) = self.transform_field_params() {
             return if factory == *shown {
                 Ok(())

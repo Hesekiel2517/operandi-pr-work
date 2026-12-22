@@ -69,6 +69,11 @@ pub(crate) enum Bind<P> {
         set: Put<P, FalloffCurve>,
         layer: Option<usize>,
     },
+    /// A colour: linear RGB, set with a swatch (UIC-115's row).
+    Colour {
+        get: Get<P, [f64; 3]>,
+        set: Put<P, [f64; 3]>,
+    },
     /// Read-only text.
     Value(String),
     /// Words kept only in the panel (a Tool State's name), not in the
@@ -604,6 +609,10 @@ fn lift_field<P: 'static, Q: 'static>(f: Field<P>, (get, get_mut): Lens<Q, P>) -
             let (get, set) = lens!(g, s);
             Bind::Curve { get, set, layer }
         }
+        Bind::Colour { get: g, set: s } => {
+            let (get, set) = lens!(g, s);
+            Bind::Colour { get, set }
+        }
         Bind::Value(t) => Bind::Value(t),
         Bind::Draft { default } => Bind::Draft { default },
     };
@@ -826,6 +835,35 @@ pub(crate) fn curve<P>(
         },
     )
     .tip(falloff_curve_ui::TIP)
+}
+
+/// A colour swatch with its numbers (linear RGB). A script writes it as
+/// `r g b`.
+pub(crate) fn colour<P>(
+    key: &str,
+    label: &str,
+    get: impl Fn(&P) -> [f64; 3] + 'static,
+    set: impl Fn(&mut P, [f64; 3]) + 'static,
+) -> Field<P> {
+    Field::new(
+        Row::colour(key, label, [1.; 3]),
+        Bind::Colour {
+            get: Rc::new(get),
+            set: Rc::new(set),
+        },
+    )
+}
+
+/// `r g b` (or `r, g, b`) as a script gives a colour.
+fn parse_colour(label: &str, text: &str) -> std::result::Result<[f64; 3], String> {
+    let numbers: Option<Vec<f64>> = text
+        .split([' ', ','])
+        .filter(|w| !w.is_empty())
+        .map(|w| w.parse().ok().filter(|v: &f64| v.is_finite()))
+        .collect();
+    numbers
+        .and_then(|n| <[f64; 3]>::try_from(n).ok())
+        .ok_or_else(|| format!("{label} is three numbers: r g b"))
 }
 
 /// Read-only text.
@@ -1072,6 +1110,7 @@ impl Operandi {
                 .map_err(|_| "Curve needs JSON [position, weight] pairs".to_owned())
                 .and_then(|keys| FalloffCurve::new(&keys))
                 .map(|curve| set(&mut p, curve)),
+            Bind::Colour { set, .. } => parse_colour(&label, value).map(|c| set(&mut p, c)),
             Bind::Check { set, .. } => {
                 operandi_core::command_args::boolean(&label, value).map(|b| set(&mut p, b))
             }
@@ -1631,6 +1670,13 @@ impl Operandi {
                     picked = Some(Rc::new(move |p: &mut P, ()| set(p, i)));
                 }
             }
+            (Bind::Colour { get, set }, _) => {
+                let mut rgb = get(p);
+                if draw_colour(ui, label, &mut rgb, &f.row.tooltip) {
+                    let set = set.clone();
+                    picked = Some(Rc::new(move |p: &mut P, ()| set(p, rgb)));
+                }
+            }
             (Bind::Curve { get, set, layer }, _) => {
                 if let Some(edit) = falloff_curve_ui::edit(ui, key, get(p)) {
                     out.curves.push((edit, set.clone(), *layer));
@@ -1656,6 +1702,19 @@ impl Operandi {
             out.options.push((change, f.command.clone()));
         }
     }
+}
+
+/// A colour row; true when the colour changed.
+fn draw_colour(ui: &mut Ui, label: &str, rgb: &mut [f64; 3], tip: &str) -> bool {
+    ui.horizontal(|ui| {
+        option_row::label(ui, label);
+        let out = crate::colour_field::show(ui, rgb, crate::colour_field::Options::scene());
+        if !tip.is_empty() {
+            out.response.on_hover_text(tip);
+        }
+        out.changed
+    })
+    .inner
 }
 
 /// A field's value as a script gives it: percents 0-1, angles in radians
@@ -1686,6 +1745,7 @@ fn script_value<P>(field: &Field<P>, p: &P) -> String {
             }
         }
         Bind::Curve { get, .. } => serde_json::json!(get(p).keys()).to_string(),
+        Bind::Colour { get, .. } => get(p).map(|v| v.to_string()).join(" "),
         Bind::Value(text) => text.clone(),
         Bind::Draft { default } => default.clone(),
     }
@@ -1905,6 +1965,7 @@ mod tests {
             | Tool::Smooth
             | Tool::Jitter
             | Tool::Quantize
+            | Tool::VertexColor
             | Tool::RadialAlign
             | Tool::LinearAlign
             | Tool::Bend
@@ -1939,7 +2000,7 @@ mod tests {
         }
     }
 
-    const LIVE_TOOLS: [Tool; 64] = [
+    const LIVE_TOOLS: [Tool; 65] = [
         Tool::Inset,
         Tool::Shift,
         Tool::SmartInset,
@@ -1976,6 +2037,7 @@ mod tests {
         Tool::Smooth,
         Tool::Jitter,
         Tool::Quantize,
+        Tool::VertexColor,
         Tool::RadialAlign,
         Tool::LinearAlign,
         Tool::Bend,
