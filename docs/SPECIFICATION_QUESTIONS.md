@@ -12791,6 +12791,26 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 - **MTS-Q02 (open):** the Mesh Stack's Triangulate step and Static Mesh
   still cut quads in corner order (1-3). MTS-06 covers only the command.
 
+## Weight map values and Math (SPEC-WEIGHT-EXTRAS v1.4, 2026-12-22)
+
+- **WX-64 (deliberate difference):** in Math, a source with no value on a
+  point counts as 0 there. The reference reuses the value it read on the
+  point before, which depends on point order.
+- **WX-Q13 (open, refused):** weight maps with per-polygon corner values.
+  The value commands and Math say they can't edit them.
+- **Unify (WX-50/51, not built):** it only acts on corner values, so on
+  weight maps it waits for WX-Q13; it comes with colour maps.
+- **WX-Q16 (open):** Math's Divide by zero. The point keeps its value.
+- **WX-67 / WX-120 difference:** Math is a form with OK, not a live tool,
+  so its Amount starts at 100 % instead of 0 %. Normalize and Smooth are
+  forms too.
+- **Math sources:** weight maps and relative morphs only; absolute morphs
+  and UV maps weren't measured.
+- **Names:** `operandi.weightMap.*` are Operandi's own (NAMES-NEEDED.md).
+- **Several meshes:** each active mesh with the map is worked out on its
+  own (Normalize takes its own range); with a selection on any of them,
+  meshes with nothing selected stay as they are.
+
 ## Morphs in FBX and glTF (FXM-01..12, GLM-01..03, spec v1.1, 2026-12-22)
 
 - **Morph Influence Strength (FXM-04/05/11, GLM-01/02):** not built yet; it

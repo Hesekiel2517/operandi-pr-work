@@ -1439,6 +1439,9 @@ fn built_in_maps_and_scene(
     if let Some(cmd) = crate::morph_edit::script_command(e, name, a)? {
         return Ok(Some(cmd));
     }
+    if let Some(cmd) = crate::weight_map_edit::script_command(name, a)? {
+        return Ok(Some(cmd));
+    }
     let cmd = match name {
         // BRQ-10: options not given take the Reset values, not the last used.
         "poly.subdivide" => {

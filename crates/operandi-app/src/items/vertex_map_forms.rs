@@ -47,6 +47,8 @@ pub(crate) struct VertexMapDrafts {
     /// Set Value's component (0 X, 1 Y, 2 Z) and value.
     pub axis: usize,
     pub set_value: f64,
+    /// A weight map row's Edit Values forms.
+    pub weight: crate::items::weight_map_forms::WeightMapDrafts,
     /// Mirror's Destination map name (empty: the source itself).
     pub mirror_dest: String,
 }
@@ -60,13 +62,14 @@ impl Default for VertexMapDrafts {
             amount: 100.,
             axis: 0,
             set_value: 0.,
+            weight: Default::default(),
             mirror_dest: String::new(),
         }
     }
 }
 
 /// A form in a menu that a click inside doesn't close (#1378).
-fn form_config() -> egui::containers::menu::MenuConfig {
+pub(crate) fn form_config() -> egui::containers::menu::MenuConfig {
     egui::containers::menu::MenuConfig::new()
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
 }

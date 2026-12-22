@@ -2561,6 +2561,38 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.morph.setValue`** — Set one component of the picked morph on the selected points of the active meshes. Relative: the other components become 0 where a point had no value; absolute: the other two are kept. One undo step.
   - `axis` (number, required): 0 (X), 1 (Y) or 2 (Z).
   - `value` (number, required): The component's new value.
+- **`operandi.weightMap.clamp`** — Lower every value of the selected weight map that is above cutoff to cutoff. Lower values, negatives included, are left. Selected points only, or every point when nothing is selected; points with no value stay empty. One undo step.
+  - `cutoff` (number, required): The highest value left (1 = 100 %).
+- **`operandi.weightMap.cull`** — Remove every value of the selected weight map that is below cutoff, so those points have none. hollow keeps the ones joined by an edge to a kept value, as a one-point ring. Selected points only, or every point when nothing is selected. One undo step.
+  - `cutoff` (number, required): The lowest value kept (1 = 100 %).
+  - `hollow` (boolean): Keep a one-point ring of low values round the kept ones (default false).
+- **`operandi.weightMap.jitter`** — Add to each value of the selected weight map its own random offset, anywhere from -amount to amount. Selected points only, or every point when nothing is selected; points with no value stay empty. One undo step.
+  - `amount` (number, required): The largest offset (0.1 = 10 %).
+  - `seed` (number): A whole number; the same seed gives the same offsets. Left out, every run is different.
+- **`operandi.weightMap.math`** — Combine aScale x (A + aOffset) and bScale x (B + bOffset) by operation, and blend the result into weight map destination by amount, wherever A or B has a value; a source with no value on a point counts as 0 there. A point where divide would divide by zero keeps its value. Selected points only, or every point when nothing is selected; other values stay. The destination must exist. One undo step.
+  - `destination` (string, required): The weight map written.
+  - `operation` (string): "add" (default), "multiply", "average", "subtract" (A - B) or "divide" (A / B); all but add need bMap.
+  - `amount` (number): How much of the result replaces the old value, 1 = 100 % (default 1).
+  - `aMap` (string, required): The first source map.
+  - `aType` (string): "weight" (default) or "morf" (a relative morph).
+  - `aMode` (string): How a morph gives one number: "direct" (X, the default), "component", "magnitude", "maximum" or "minimum".
+  - `aIndex` (number): The component for "component": 0 (X, the default), 1 (Y) or 2 (Z).
+  - `aScale` (number): 1 = 100 % (default 1).
+  - `aOffset` (number): Added to the value before the scale (default 0).
+  - `bMap` (string): The second source map; left out, only the first is used.
+  - `bType` (string): "weight" (default) or "morf" (a relative morph).
+  - `bMode` (string): How a morph gives one number: "direct" (X, the default), "component", "magnitude", "maximum" or "minimum".
+  - `bIndex` (number): The component for "component": 0 (X, the default), 1 (Y) or 2 (Z).
+  - `bScale` (number): 1 = 100 % (default 1).
+  - `bOffset` (number): Added to the value before the scale (default 0).
+- **`operandi.weightMap.normalize`** — Remap the selected weight map's values in proportion so the lowest becomes min and the highest max. With points selected, only they are measured and changed. When all the values are equal they become max. One undo step.
+  - `min` (number): The new lowest value (default -1 = -100 %).
+  - `max` (number): The new highest value (default 1 = 100 %).
+- **`operandi.weightMap.quantize`** — Round every value of the selected weight map to the nearest multiple of amount. Selected points only, or every point when nothing is selected; points with no value stay empty. One undo step.
+  - `amount` (number, required): The step size, above 0 (0.25 = 25 %).
+- **`operandi.weightMap.smooth`** — Blend each point's value in the selected weight map with the points it shares an edge with, count times. Selected points only, or every point when nothing is selected; a point with no value counts as 0 and gets one. Amount 0 changes nothing. One undo step.
+  - `amount` (number): How strongly the neighbours pull, 1 = 100 % (default 0).
+  - `count` (number): How many passes (default 3).
 - **`scene.saveAs`** — Export the scene to an interchange file, as File > Export does (Mesh Stack results, hidden items as hidden). The document keeps its own file name and unsaved state, and nothing is added to the history. Here it only exports: it needs filename plus a format (format:, or a file extension that names one); to save the .opscene use scene_save.
   - `filename` (string, required): The file to write.
   - `format` (string): obj, stl, stlAscii, gltf, glb, geo, svg, lxo, ply, plyAscii, abc, usd, usda, usdc, usdz, fbx, 3mf, step, iges, lwo or lws; default from the file's extension (.stl and .ply mean binary, .stp and .igs are STEP and IGES). USD needs the running app's exporter (operandi-mcp --attach).
