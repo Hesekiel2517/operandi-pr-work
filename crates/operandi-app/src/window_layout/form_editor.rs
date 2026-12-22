@@ -887,6 +887,28 @@ impl Operandi {
     /// The Library's, canvas's and Inspector's widths at most and least.
     const LIBRARY_WIDTH: (f32, f32) = (190., 300.);
     const INSPECTOR_WIDTH: (f32, f32) = (240., 340.);
+    /// The middle keeps room for a toolbox column and its margins; in a
+    /// narrow window the side columns give way first (Jason's Mac check,
+    /// 2026-12-22: at 500 pt the middle was squeezed to 70).
+    const CANVAS_MIN_WIDTH: f32 = 320.;
+    /// How narrow a side column may get while it gives way.
+    const SIDE_MIN_WIDTH: f32 = 120.;
+
+    /// The Library's and the Inspector's widths in `room` (the window
+    /// less the gaps), from the widths they'd like: both shrink by the
+    /// same share until the canvas has its minimum, but not below
+    /// `SIDE_MIN_WIDTH`.
+    pub(crate) fn side_widths(room: f32, left: f32, right: f32) -> (f32, f32) {
+        let sides = (room - Self::CANVAS_MIN_WIDTH).max(0.);
+        if left + right <= sides {
+            return (left, right);
+        }
+        let share = sides / (left + right);
+        (
+            (left * share).max(Self::SIDE_MIN_WIDTH),
+            (right * share).max(Self::SIDE_MIN_WIDTH),
+        )
+    }
 
     /// The Form Editor's window contents: the top bar, then the Library,
     /// the canvas and the Inspector side by side (UIC-213).
@@ -898,9 +920,12 @@ impl Operandi {
         let full = ui.available_rect_before_wrap();
         let (lmin, lmax) = Self::LIBRARY_WIDTH;
         let (imin, imax) = Self::INSPECTOR_WIDTH;
-        let left_w = (full.width() * 0.22).clamp(lmin, lmax);
-        let right_w = (full.width() * 0.28).clamp(imin, imax);
         let gap = 8.;
+        let (left_w, right_w) = Self::side_widths(
+            full.width() - 2. * gap,
+            (full.width() * 0.22).clamp(lmin, lmax),
+            (full.width() * 0.28).clamp(imin, imax),
+        );
         let left = Rect::from_min_size(full.min, vec2(left_w, full.height()));
         let right = Rect::from_min_max(pos2(full.right() - right_w, full.top()), full.max);
         let middle = Rect::from_min_max(
@@ -912,11 +937,16 @@ impl Operandi {
             .vline(left.right() + gap / 2., full.y_range(), line);
         ui.painter()
             .vline(right.left() - gap / 2., full.y_range(), line);
+        // Each column keeps to its own strip, so a narrow one cuts its
+        // contents off instead of drawing over its neighbour.
         let mut l = ui.new_child(egui::UiBuilder::new().max_rect(left));
+        l.set_clip_rect(left.intersect(ui.clip_rect()));
         self.form_editor_library(&mut l);
         let mut m = ui.new_child(egui::UiBuilder::new().max_rect(middle));
+        m.set_clip_rect(middle.intersect(ui.clip_rect()));
         self.form_editor_canvas(&mut m);
         let mut r = ui.new_child(egui::UiBuilder::new().max_rect(right));
+        r.set_clip_rect(right.intersect(ui.clip_rect()));
         egui::ScrollArea::vertical()
             .id_salt("form-editor-inspector")
             .auto_shrink([false, false])
