@@ -106,6 +106,11 @@ until you press **Space** again or click its circle. Drag its top strip to
 move it, and drag its bottom-right corner to make it bigger or smaller.
 It keeps that size until you quit Operandi.
 
+Click a number in Mini Properties to type a new value. The field stays
+ready for typing wherever you move the mouse, so you can move it out of
+the way to see the number. **Enter** or **Tab** accepts it, **Esc** puts
+the old value back, and a click elsewhere accepts it too.
+
 Every tool has Mini Properties. They show the values the tool's mouse
 drags change (its hauls, the same rows that show a lit mouse in Tool
 Properties), plus its mode and main values: for example **Mode**,
