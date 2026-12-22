@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = ABSOLUTE_MORPHS_VERSION;
+const CURRENT_VERSION: u32 = RGBA_COLORS_VERSION;
 
 /// Version 166 (161 to 165 are taken by open branches; renumber at merge):
 /// a camera's Motion Blur rows or a mesh's own motion blur rows
@@ -125,10 +125,26 @@ fn has_vertex_weights(scene: &Scene) -> bool {
 const ABSOLUTE_MORPHS_VERSION: u32 = 178;
 
 fn has_absolute_morphs(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        !i.mesh
+            .read()
+            .as_read()
+            .attributes()
+            .absolute_morphs
+            .is_empty()
+    })
+}
+
+/// Version 181: colour maps made as RGBA (`MeshAttributes::rgba_colors`,
+/// CLR-01). Older builds refuse the unknown field. (179 and 180 belong to
+/// other open work; whichever lands second renumbers.)
+const RGBA_COLORS_VERSION: u32 = 181;
+
+fn has_rgba_colors(scene: &Scene) -> bool {
     scene
         .items
         .iter()
-        .any(|i| !i.mesh.is_packed() && !i.mesh.attributes.absolute_morphs.is_empty())
+        .any(|i| !i.mesh.read().as_read().attributes().rgba_colors.is_empty())
 }
 
 fn has_environment_mist(scene: &Scene) -> bool {
@@ -2018,7 +2034,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 80] = [
+    let checks: [(VersionCheck, u32); 81] = [
+        (has_rgba_colors, RGBA_COLORS_VERSION),
         (has_absolute_morphs, ABSOLUTE_MORPHS_VERSION),
         (has_vertex_weights, VERTEX_WEIGHTS_VERSION),
         (has_performance_rows, PERFORMANCE_ROWS_VERSION),
@@ -3042,6 +3059,11 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < RGBA_COLORS_VERSION && has_rgba_colors(&doc.scene) {
+        return Err(format!(
+            "RGBA colour maps require native version {RGBA_COLORS_VERSION}"
+        ));
+    }
     if doc.version < STACK_GRAPH_VERSION && has_stack_graph(&doc.scene) {
         return Err(format!(
             "Mesh Stack graph layouts and unplugged steps require native version {STACK_GRAPH_VERSION}"

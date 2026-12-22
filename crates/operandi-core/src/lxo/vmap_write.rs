@@ -4,6 +4,7 @@
 //! chunk. UVs stay with `export.rs` (LXE-07). What LXO has no kind for is
 //! named in the export notes (LXV-20), never dropped silently.
 use super::export::Bytes;
+use crate::color_maps::ColorKind;
 use crate::statistics::MapKind;
 use crate::{Mesh, Result};
 use std::collections::BTreeMap;
@@ -208,9 +209,8 @@ fn weight_maps(body: &mut Bytes, s: &Source<'_>, off: &mut usize) -> Result<()> 
     Ok(())
 }
 
-/// Colour maps: `RGBA` when the map is a typed RGBA map or any stored
-/// colour has an alpha other than 1, else `RGB ` (the same choice as LWO
-/// export, `lwo_write.rs`). Values as stored (LXV-03).
+/// Colour maps: `RGBA` or `RGB ` by the map's kind
+/// (`color_maps::kind_of`, CLR-01; LWO export chooses the same way). Values as stored (LXV-03).
 fn colour_maps(body: &mut Bytes, s: &Source<'_>, off: &mut usize) -> Result<()> {
     let a = &s.mesh.attributes;
     for name in crate::scene_items::vertex_map_order::ordered(s.mesh, MapKind::Color) {
@@ -220,9 +220,7 @@ fn colour_maps(body: &mut Bytes, s: &Source<'_>, off: &mut usize) -> Result<()> 
         if let Some(points) = points {
             count_off_layer(s, points, off);
         }
-        let alpha = t.is_some_and(|m| m.kind == "rgba4")
-            || points.is_some_and(|m| m.values().any(|c| c.w != 1.))
-            || corners.is_some_and(|m| m.iter().flatten().flatten().any(|c| c.w != 1.));
+        let alpha = crate::color_maps::kind_of(s.mesh, &name) == Some(ColorKind::Rgba);
         let point = |v: u32| {
             (points
                 .and_then(|m| m.get(&v))

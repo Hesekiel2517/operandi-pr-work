@@ -23,7 +23,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("sculpt.vmapScale", Sculpt, "Starts the Scale Down Vertex Map Tool.").tool(),
     script("sculpt.vmapErase", Sculpt, "Starts the Erase Vertex Map Tool.").tool(),
     script("sculpt.vmapSetVal", Sculpt, "Starts the Set Value Vertex Map Tool.").tool(),
-    script("vertMap.new", Sculpt, "Adds a vertex map (type weight, uv, morf for a relative morph or spot for an absolute morph) to the active meshes and selects it.")
+    script("vertMap.new", Sculpt, "Adds a vertex map (type weight, uv, rgb, rgba, morf for a relative morph or spot for an absolute morph) to the active meshes and selects it.")
         .headless(
             "Add a weight map to the active meshes and select it (the one the Vertex Map Tools and the Vertex Map falloff use), or with type uv a UV map to the active mesh that becomes its selected UV map; one undo step.",
             &[
@@ -31,32 +31,32 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt(
                 "type",
                 "string",
-                "\"weight\" (the default), \"uv\" (also \"txuv\"), \"morf\" (a relative morph, starts empty) or \"spot\" (an absolute morph, starts at every point's position; MRF-11). A new morph becomes the picked morph.",
+                "\"weight\" (the default), \"uv\" (also \"txuv\"), \"morf\" (a relative morph, starts empty) or \"spot\" (an absolute morph, starts at every point's position; MRF-11). A new morph becomes the picked morph. \"rgb\" or \"rgba\" makes a colour map, which becomes the picked colour map (CLR-01).",
             ),
             jopt(
                 "init",
                 "boolean",
                 "Fill every point with value (0 when value is left out); false leaves the map empty. Default: filled only when value is given.",
             ),
-            jopt("color", "string", "Accepted and ignored."),
+            jopt("color", "string", "For type rgb or rgba: the colour every point gets, \"r g b\" or \"r g b a\", e.g. \"0.2 0.4 0.6\"; left out, the map starts empty. Ignored for other types."),
             jopt("value", "number", "The weight every point gets, e.g. 0.5."),
         ],
         )
         .args(&[
             arg("name", TEXT, N),
-            opt("type", ArgType::Choice(&["weight", "uv", "txuv", "morf", "spot"]), N, Some("weight")),
+            opt("type", ArgType::Choice(&["weight", "uv", "txuv", "morf", "spot", "rgb", "rgba"]), N, Some("weight")),
             opt("init", BOOL, N, Some("false")),
             opt("color", TEXT, N, None),
             opt("value", FLOAT, N, None),
         ])
         .undo()
         .example("vertMap.new Mask weight true value:0.5"),
-    script("select.vertexMap", Sculpt, "Selects the weight map the Vertex Map Tools and falloff use, or picks morph maps (type morf).")
+    script("select.vertexMap", Sculpt, "Selects the weight map the Vertex Map Tools and falloff use, picks morph maps (type morf) or a colour map (type rgb).")
         .headless(
             "Select the weight map the Vertex Map Tools and the Vertex Map falloff use (one at a time).",
             &[
             jopt("name", "string", "The map's name; left out selects none."),
-            jopt("type", "string", "\"weight\" (default) or \"wght\"; \"morf\" or \"spot\" picks morph maps: set picks only this one, add adds it after the picked ones (edits go to the first), remove takes it out; no name picks none (MRF-13)."),
+            jopt("type", "string", "\"weight\" (default) or \"wght\"; \"morf\" or \"spot\" picks morph maps: set picks only this one, add adds it after the picked ones (edits go to the first), remove takes it out; no name picks none (MRF-13). \"rgb\" or \"rgba\" picks the colour map that colour edits write and the Vertex Map style shows, one at a time (CLR-10)."),
             jopt(
                 "mode",
                 "string",
@@ -66,10 +66,22 @@ pub(super) const COMMANDS: &[Entry] = &[
         )
         .args(&[
             opt("name", TEXT, N, None),
-            opt("type", ArgType::Choice(&["weight", "wght", "morf", "spot"]), N, Some("weight")),
+            opt("type", ArgType::Choice(&["weight", "wght", "morf", "spot", "rgb", "rgba"]), N, Some("weight")),
             opt("mode", ArgType::Choice(&["set", "add", "remove"]), N, Some("set")),
         ])
         .example("select.vertexMap Mask weight set").ui(),
+    script("operandi.colorMap.setValue", Modeling, "Set Value on the picked colour map: one component, on the selection or on every point (CLR-30).")
+        .headless(
+            "Set one component of the picked colour map (select.vertexMap type:rgb) on the active meshes: the selected points, or the selected edges' or polygons' points, or every point when nothing is selected. The other components become 0 where a point had no value; corners of those points with a colour of their own get the component too. One undo step.",
+            &[
+                jreq("component", "number", "0 (R), 1 (G), 2 (B) or 3 (A, RGBA maps only)."),
+                jreq("value", "number", "The component's new value, 1 = full."),
+            ],
+        )
+        .args(&[arg("component", FLOAT, N), arg("value", FLOAT, N)])
+        .undo()
+        .operandi()
+        .example("operandi.colorMap.setValue 0 0.5"),
     script("operandi.morph.apply", Modeling, "Apply Morph: adds a share of a morph map to the base mesh, or to the picked morph (MRF-30).")
         .headless(
             "Add amount times morph source to every active mesh that has it: into the picked morph where the mesh has one, else into the base points. The source map is unchanged; one undo step.",

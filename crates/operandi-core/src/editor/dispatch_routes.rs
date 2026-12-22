@@ -54,6 +54,10 @@ impl Editor {
             Some(cmd) => cmd,
             None => return Ok(None),
         };
+        let cmd = match self.route_color_commands(cmd)? {
+            Some(cmd) => cmd,
+            None => return Ok(None),
+        };
         if let Command::SelectWeightMap(name) = cmd {
             // VM-02: tool context; a live tool under a Vertex Map falloff
             // re-applies with the new map.
@@ -64,6 +68,7 @@ impl Editor {
                 && self.session.last_transform_step.is_some()
                 && self.active_falloff().is_some_and(|f| f.reads_map());
             let mut next = self.clone();
+            next.color_map_shown = name.is_none() && !next.picked_color_maps.is_empty();
             next.selected_weight_map = name;
             if next.spatial_falloff.is_some()
                 && let Some(l) = next.session.live.as_ref().filter(|l| l.applied)

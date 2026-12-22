@@ -1111,6 +1111,25 @@ pub enum Command {
         axis: usize,
         value: f64,
     },
+    /// New colour map (CLR-01/02, `vertMap.new type:rgb|rgba`) on the
+    /// active meshes: empty, or `value` on every point (an RGB map keeps
+    /// alpha 1). It becomes the picked colour map.
+    NewColorMap {
+        name: String,
+        kind: crate::color_maps::ColorKind,
+        value: Option<glam::DVec4>,
+    },
+    /// The picked colour maps, first-picked first (CLR-10, CLR-29b,
+    /// `select.vertexMap type:rgb`). Tool context, not scene data.
+    PickColorMaps(Vec<String>),
+    /// Set Value on the picked colour map (CLR-30,
+    /// `operandi.colorMap.setValue`): component `component` (0 R, 1 G,
+    /// 2 B, 3 A) of the selection's points, or of every
+    /// point with nothing selected.
+    SetColorMapValue {
+        component: usize,
+        value: f64,
+    },
     /// MV-C16 Sync Index Order from a captured source item and two polygons
     /// to the active item's two selected polygons.
     SyncVertexOrder {

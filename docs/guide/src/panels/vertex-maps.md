@@ -11,8 +11,8 @@ Maps**, **Normal Maps** and **Other Maps**. Add it to a panel group with
 | Part | What it does |
 |---|---|
 | Kind rows | One row per kind the mesh has. Click the triangle to close or open the kind. |
-| Map rows | The maps of that kind, in their list order. The selected weight map, the current UV map and the picked morphs are highlighted. |
-| **New Map…** | Adds a weight map, a relative morph map or an absolute morph map to the selected meshes. |
+| Map rows | The maps of that kind, in their list order. The selected weight map, the current UV map, the picked color map and the picked morphs are highlighted. |
+| **New Map…** | Adds a weight map, a relative or absolute morph map, or an RGB or RGBA color map to the selected meshes. |
 
 ## Common tasks
 
@@ -31,7 +31,8 @@ Maps**, **Normal Maps** and **Other Maps**. Add it to a panel group with
   on a Mac) more maps.
 - **Add a map**: click **New Map…**, choose a **Type**, type a **Name**
   and click **OK**. A weight map can start with a value on every point
-  (**Init Value** and **Value**).
+  (**Init Value** and **Value**), and an RGB map with a color on every
+  point (**Init Value** and **Color**).
 - **Empty a map**: right-click it and choose **Clear**. Every value goes;
   the map stays, empty. One **Undo** brings the values back.
 - **Rename a map**: click it, pause, and click it again, or right-click it
@@ -94,6 +95,26 @@ they keep the position they had.
 
 Renders always show the mesh's own shape: a picked morph is a view for
 editing.
+
+## Color maps
+
+A color map stores a color on each point. An **RGB** map holds red, green
+and blue; an **RGBA** map also holds alpha.
+
+1. Click **New Map…**, choose **RGB Map** or **RGBA Map**, name it and
+   click **OK**. The new map is picked.
+2. To see it, choose **Vertex Map** from the 3D viewport's **Display**
+   menu. The view shows the map you picked last, color or weight.
+3. To type a value, select points, edges or polygons (with nothing
+   selected, every point gets it), right-click the picked map and open
+   **Set Value…**. Choose a **Component** (**R**, **G**, **B**, or **A**
+   on an RGBA map) and a **Value**, then click **OK**. The other
+   components become 0 on points that had no color. Where a polygon has
+   its own color at one of the points, that color gets the value too.
+
+Click a color map to pick it. **Control**-click (**Cmd**-click on a Mac)
+adds a map to the pick or takes it out. With several picked, only the one
+you picked first is shown and changed.
 
 ## Map order
 

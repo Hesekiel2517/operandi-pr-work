@@ -5,6 +5,9 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Color maps: make an RGB or RGBA map with New Map… in the Vertex Maps
+  list, pick it, type values with Set Value… and see it in the Vertex Map
+  display.
 - Every other physics item's settings are channels too: Particles,
   constraints, cloth, sand/snow/liquid Material Bodies, Smoke Domains and
   Sources and Particle Surfaces. Key them, set them with `item.channel`,
