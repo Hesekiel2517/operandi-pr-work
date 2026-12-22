@@ -182,9 +182,16 @@ fn editable_kind(mesh: &Mesh, name: &str) -> Result<ColorKind> {
 }
 
 impl Editor {
-    /// CLR-20: the tool needs a picked colour map, on this mesh.
+    /// CLR-20: the tool needs a picked colour map, on `mesh` or another
+    /// active mesh (VML-22).
     pub(crate) fn check_start_vertex_color(&self, mesh: &Mesh) -> Result<()> {
-        editable_kind(mesh, self.vertex_color_map()?).map(|_| ())
+        let name = self.vertex_color_map()?;
+        let meshes = self.scene.active_meshes().into_iter();
+        let mut items = meshes.filter_map(|id| self.scene.item(id));
+        if items.any(|i| editable_kind(&i.mesh, name).is_ok()) {
+            return Ok(());
+        }
+        editable_kind(mesh, name).map(|_| ())
     }
 
     fn vertex_color_map(&self) -> Result<&str> {
@@ -196,6 +203,10 @@ impl Editor {
     pub(crate) fn preview_vertex_color(&self, scene: &mut Scene, p: &Parameters) -> Result<()> {
         let name = self.vertex_color_map()?;
         let item = scene.active().ok_or("Select a mesh for Vertex Color")?;
+        // VML-22: a mesh without the picked map is left alone.
+        if !color_maps::exists(&item.mesh, name) {
+            return Ok(());
+        }
         let target = target(scene, &item.mesh, p.vertex_color.discontinuous);
         let falloff = self.falloff_weights(scene, item.id)?;
         let item = scene.active_mut().ok_or("Select a mesh for Vertex Color")?;

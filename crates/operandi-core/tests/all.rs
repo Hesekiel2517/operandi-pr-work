@@ -1469,6 +1469,8 @@ mod vertex_bevel_round;
 mod vertex_join_shared_polygon;
 #[path = "vertex_map_falloff.rs"]
 mod vertex_map_falloff;
+#[path = "vertex_map_list.rs"]
+mod vertex_map_list;
 #[path = "vertex_map_order.rs"]
 mod vertex_map_order;
 #[path = "vertex_map_tools.rs"]

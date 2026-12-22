@@ -420,11 +420,19 @@ pub fn rename(e: &mut Editor, row: &Row, to: &str) -> Result<()> {
             let Some(item) = e.scene.item_mut(id) else {
                 continue;
             };
-            rename_on_mesh(&mut item.mesh, row, &from, &to)?;
+            // Refused on one mesh, it changes none.
+            if let Err(err) = rename_on_mesh(&mut item.mesh, row, &from, &to) {
+                e.scene = before;
+                return Err(err);
+            }
         }
         rename_in_shader_tree(&mut e.scene, row, &from, &to);
     }
-    finish(e, before, format!("Rename {row} (Statistics)"))
+    finish(e, before, format!("Rename {row} (Statistics)"))?;
+    if let Row::VertexMap(kind, from) = row {
+        e.unpick_renamed(*kind, from);
+    }
+    Ok(())
 }
 
 fn rename_key<V>(
@@ -706,7 +714,11 @@ pub fn delete(e: &mut Editor, row: &Row) -> Result<()> {
             _ => {}
         }
     }
-    finish(e, before, format!("Delete {row} (Statistics)"))
+    finish(e, before, format!("Delete {row} (Statistics)"))?;
+    if let Row::VertexMap(kind, name) = row {
+        e.unpick_deleted(*kind, name);
+    }
+    Ok(())
 }
 
 /// Clear (vertex maps, MRF-31): every value is removed, the map stays

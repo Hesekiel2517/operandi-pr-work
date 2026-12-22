@@ -72,8 +72,10 @@ fn a_new_map_is_empty_keeps_its_kind_and_is_picked() {
     assert_eq!(kind_of(mesh(&e), "C"), Some(ColorKind::Rgb));
     assert_eq!(kind_of(mesh(&e), "D"), Some(ColorKind::Rgba));
     assert_eq!(e.edit_color_map(), Some("D"), "CLR-10");
-    // The name is taken, whichever kind.
-    assert!(run(&mut e, "vertMap.new", json!({"name": "C", "type": "rgba"})).is_err());
+    // The name is taken, whichever kind: the new one is numbered (VML-21).
+    run(&mut e, "vertMap.new", json!({"name": "C", "type": "rgba"})).unwrap();
+    assert_eq!(kind_of(mesh(&e), "C (2)"), Some(ColorKind::Rgba));
+    e.dispatch(Command::Undo).unwrap();
     // One undo step each.
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(kind_of(mesh(&e), "D"), None);

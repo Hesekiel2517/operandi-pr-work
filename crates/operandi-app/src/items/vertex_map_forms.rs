@@ -16,18 +16,22 @@
 use crate::*;
 use operandi_core::color_maps::ColorKind;
 use operandi_core::morph_maps::MorphKind;
+use operandi_core::statistics::MapKind;
+use operandi_core::uv_maps::UvMapEdit;
 
 /// What New Map… makes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum NewMapType {
     #[default]
     Weight,
+    Uv,
     Morph(MorphKind),
     Color(ColorKind),
 }
 impl NewMapType {
-    const ALL: [NewMapType; 5] = [
+    const ALL: [NewMapType; 6] = [
         NewMapType::Weight,
+        NewMapType::Uv,
         NewMapType::Morph(MorphKind::Relative),
         NewMapType::Morph(MorphKind::Absolute),
         NewMapType::Color(ColorKind::Rgb),
@@ -36,16 +40,30 @@ impl NewMapType {
     fn label(self) -> &'static str {
         match self {
             NewMapType::Weight => "Weight Map",
+            NewMapType::Uv => "UV Map",
             NewMapType::Morph(MorphKind::Relative) => "Relative Morph Map",
             NewMapType::Morph(MorphKind::Absolute) => "Absolute Morph Map",
             NewMapType::Color(kind) => kind.label(),
         }
     }
-    /// The name the form starts with: the type's own, or Color (CLR-03).
+    /// What a group's "(new map)" row starts as (VML-03a); `None` for a
+    /// kind this form can't make.
+    pub(crate) fn of(kind: MapKind) -> Option<Self> {
+        match kind {
+            MapKind::Weight => Some(NewMapType::Weight),
+            MapKind::Uv => Some(NewMapType::Uv),
+            MapKind::Morph => Some(NewMapType::Morph(MorphKind::Relative)),
+            MapKind::Color => Some(NewMapType::Color(ColorKind::Rgba)),
+            MapKind::Normal | MapKind::Other => None,
+        }
+    }
+    /// The name the form starts with (MRF-10a, WX-120, CLR-03, VML-03a).
     fn start_name(self) -> &'static str {
         match self {
             NewMapType::Color(_) => operandi_core::color_maps::START_NAME,
-            other => other.label(),
+            NewMapType::Weight => "Weight",
+            NewMapType::Morph(_) => "Morph",
+            NewMapType::Uv => operandi_core::uv_tools::DEFAULT_UV_MAP,
         }
     }
 }
@@ -75,9 +93,10 @@ impl Default for VertexMapDrafts {
     fn default() -> Self {
         Self {
             kind: NewMapType::Weight,
-            name: "Weight Map".into(),
-            init: false,
-            value: 0.,
+            // WX-120: Weight, Init Value on, 1.
+            name: NewMapType::Weight.start_name().into(),
+            init: true,
+            value: 1.,
             color_init: true,
             color: operandi_core::color_maps::start_color()
                 .truncate()
@@ -88,6 +107,16 @@ impl Default for VertexMapDrafts {
             set_value: 0.,
             component: 0,
             mirror_dest: String::new(),
+        }
+    }
+}
+
+impl VertexMapDrafts {
+    /// New Map… as `kind`'s "(new map)" row opens it (VML-03).
+    pub(crate) fn start(&mut self, kind: MapKind) {
+        if let Some(kind) = NewMapType::of(kind) {
+            self.kind = kind;
+            self.name = kind.start_name().into();
         }
     }
 }
@@ -124,12 +153,15 @@ fn color_init_rows(ui: &mut Ui, drafts: &mut VertexMapDrafts, kind: ColorKind) {
 }
 
 impl Operandi {
-    /// The tool row's New Map… button (MRF-10, MRF-12).
-    pub(crate) fn new_vertex_map_button(&mut self, ui: &mut Ui) {
+    /// The tool row's New Map… button (MRF-10, MRF-12); returns its
+    /// popup's id.
+    pub(crate) fn new_vertex_map_button(&mut self, ui: &mut Ui) -> egui::Id {
         let (r, _) = egui::containers::menu::MenuButton::new("New Map…")
             .config(form_config())
             .ui(ui, |ui| self.new_vertex_map_form(ui));
-        r.on_hover_text("vertMap.new · add a weight, morph or colour map to the active meshes");
+        let form = egui::Popup::default_response_id(&r);
+        r.on_hover_text("vertMap.new · add a weight, UV, morph or colour map to the selected meshes; a used name gets a number");
+        form
     }
 
     fn new_vertex_map_form(&mut self, ui: &mut Ui) {
@@ -183,6 +215,7 @@ impl Operandi {
                     name: drafts.name.clone(),
                     value: drafts.init.then_some(drafts.value),
                 },
+                NewMapType::Uv => Command::UvMap(UvMapEdit::New(Some(drafts.name.clone()))),
                 NewMapType::Morph(kind) => Command::NewMorph {
                     name: drafts.name.clone(),
                     kind,

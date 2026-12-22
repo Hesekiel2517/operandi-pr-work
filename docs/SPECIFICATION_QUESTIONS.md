@@ -2,6 +2,9 @@
 
 - **Colour maps, SPEC-COLOUR-MAPS v1.8 (CLR-xx).** Set Value in Item mode
   isn't measured and is refused with a reason.
+- **Vertex Maps list, SPEC-VMAP-LIST (VML-xx).** VML-Q02: does a map renamed
+  in the list stay picked? It leaves the pick, as measured for the rename
+  command (VML-13).
 - **Node graph 4.9 (#1764), NG-465.** A mesh node whose stack has a step gets a ▸ beside its go-in mark; ▸ runs `operandi.graph.unfold` (one undo step, saved as `Placement::unfolded`, native version 160, 158 on its branch) and the stack shows in a frame hanging under the node, not in its place: the node keeps its rig wires, and the frame follows it when it moves. ▾ on the node or on the frame's title band folds it. Frames show on saved rig pages only. Arrange and Fit don't know about frames yet, so a frame can sit over other nodes. One stack is edited at a time per panel (a second stack state, kept apart from the panel's own stack level): clicking in a frame makes it that stack, clicking outside the frames lets it go. The rig's box select and Cut leave the frames alone; boxes in a frame move one at a time. A wire between a frame and the rig, or between two frames, is refused. A mesh a stack reads is wired from its rig node (when that node is on the page) into its box in the frame, display only; it doesn't start from the other stack's frame. *Provisional.*
 - **Node graph 4.8 (#1763), NG-452, NG-452a, NG-466.** One toolbar above the tabs on every domain. Sides and Dots don't exist in the app yet, so they aren't on it. Flow and Nodes stay one user preference for the rig (the spec has them per graph). On a Mesh Stack level, Arrange forgets the places of the selected nodes (all when none is selected) so they go back to the automatic layout; a loose selection or falloff node keeps its place, since forgetting it would take it off the level; Pin, Flow, Nodes, Lasso/Cut and Show are greyed there, with the reason. Material graphs get Undo/Redo, New Window and Follow selection; the rest is greyed. The domain's own buttons (rig: Add ▾, Add Selected, Add Rig, Delete) fold last, after Flow. The rig's page list and New Workspace… are gone from the bar: the tabs and their + cover them. Text labels stand in for icons until the icon studio has them. *Provisional.*
 - **Node graph 4.7 (#1762), NG-450, NG-451, NG-453.** Tabs are session state per Schematic panel, nothing saved. Only a pick on an Items list row moves the unpinned stack tab; the list has no "click empty space to pick nothing", so that case isn't reachable from the list yet, and a pick in the 3D view changes no tab. A rig or material tab added by navigating (the trail, a script) opens pinned; a stack shown by navigating goes in the unpinned stack tab. Follow selection now shows only on material panels, which keep following the Shader Tree as before (5A). The pin and close drawings are placeholders until the icon studio has those icons. The strip doesn't scroll yet when its tabs are wider than the panel. *Provisional.*
@@ -7508,8 +7511,8 @@ Start for each: Bend live on an upright target (capsule or strip).
 Specs: `specifications/uv-editing-2026-11-16` (UVE-1, UVT, UVS-1). Every
 reading below is built and marked *provisional* in code.
 
-- **UVE-1 Q1** New Map's default name when "Texture" exists: "Texture 2",
-  "Texture 3", ... *Provisional.*
+- **UVE-1 Q1** (answered 2026-12-22, VML-21) New Map's default name when
+  "Texture" exists: "Texture (2)", "Texture (3)", ...
 - **UVE-1 Q2** Deleting a map leaves Image Map layers and Texture
   Locators naming it as they are (they show the renderer's missing-map
   fallback). Renaming doesn't follow into them either, since locators name
