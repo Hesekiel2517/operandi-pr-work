@@ -387,7 +387,7 @@ impl crate::Editor {
         let item = self.scene.item(source).ok_or("Missing item")?;
         // Top level: a source under a parent gives its world place to the
         // points; otherwise the new item takes the source's own transform.
-        let transform = if item.parent.is_some() {
+        let (transform, stack) = if item.parent.is_some() {
             let world = self.scene.world_matrix(source)?;
             let placed: Vec<DVec3> = mesh
                 .vertices
@@ -397,7 +397,7 @@ impl crate::Editor {
             mesh.vertices = placed;
             Default::default()
         } else {
-            item.transform.clone()
+            (item.transform.clone(), item.transform_stack.clone())
         };
         let before = self.scene.clone();
         let next = self.scene.next_id.max(self.next_item_id);
@@ -412,6 +412,7 @@ impl crate::Editor {
             let new = self.scene.items.last_mut().ok_or("Missing item")?;
             new.name = name;
             new.transform = transform;
+            new.transform_stack = stack;
             new.parent = None;
             new.mesh = mesh.into();
             new.id

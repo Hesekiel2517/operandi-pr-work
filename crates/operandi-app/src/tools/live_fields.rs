@@ -828,157 +828,10 @@ impl Operandi {
             Tool::UvPelt => uv_tool_forms::pelt_form(self, p, &mut f),
             Tool::UvPeeler => uv_tool_forms::peel_form(p, &mut f),
             Tool::UvBoxTransform => uv_tool_forms::box_form(p, &mut f),
-            Tool::SketchExtrude => {
-                // Spec: SKE-P03 builds Sweep with these fixed; the rest of
-                // PT-SKE-01..13 is unmeasured, so it's left out (UIC-117).
-                let later = "Not measured yet: Sketch Extrude sweeps a fixed section for now";
-                f.unbuilt(
-                    "Mode",
-                    "Sweep",
-                    "Edit Path, Delete Knot and Uniform Spans aren't measured yet",
-                )
-                .unbuilt("Move by Path", "off", later)
-                .unbuilt("Uniform", "off", later)
-                .unbuilt("Align to Path", "off", later)
-                .field(tf::number(
-                    "sketch_precision",
-                    "Precision (px)",
-                    Unit::Scalar,
-                    |p: &Parameters| p.sketch_precision,
-                    |p, v| {
-                        if !v.is_finite() || !(1. ..=1000.).contains(&v) {
-                            return Err(
-                                "Sketch Extrude Precision requires 1–1000 logical pixels".into()
-                            );
-                        }
-                        p.sketch_precision = v;
-                        Ok(())
-                    },
-                ))
-                .unbuilt("Scale", "100 %", later)
-                .unbuilt("Spin", "0°", later)
-                .separator()
-                .unbuilt("Make UVs", "off", later)
-                .unbuilt("U Repeat", "1", later)
-                .unbuilt("V Repeat", "1", later)
-                .unbuilt("U Rotate", "0°", later)
-                .unbuilt("Profiles", "(none)", later)
-                .note("Drag sensitivity and sampling may change.");
-            }
-            Tool::EdgeExtend => {
-                // SPEC-EDGE-EXTEND-ROTATE-SCALE: Offset, then Rotate and
-                // Scale about the action centre, then Local offsets.
-                vec3(
-                    &mut f,
-                    "delta",
-                    "Offset",
-                    Unit::Distance,
-                    " m",
-                    |p| p.delta,
-                    |p, a, v| p.delta[a] = v,
-                );
-                vec3(
-                    &mut f,
-                    "rotation_delta",
-                    "Rotate",
-                    Unit::Angle,
-                    "",
-                    |p| p.rotation_delta,
-                    |p, a, v| p.rotation_delta[a] = v,
-                );
-                vec3(
-                    &mut f,
-                    "scale_delta",
-                    "Scale",
-                    Unit::Percent,
-                    " %",
-                    |p| p.scale_delta * 100.,
-                    |p, a, v| p.scale_delta[a] = v / 100.,
-                );
-                f.field(dist("inset", "Inset", |p| p.inset, |p, v| p.inset = v))
-                    .field(dist("shift", "Shift", |p| p.shift, |p, v| p.shift = v));
-                f.field(whole(
-                    "segments0",
-                    "Segments",
-                    (1., u32::MAX as f64),
-                    "Segments require a positive integer within the preview budget",
-                    |p| p.segments[0] as f64,
-                    |p, n| p.segments[0] = n,
-                ))
-                .note("Selected boundary edges extend by Offset; the new outer edges stay selected for another Extend.");
-                extend_options(&mut f);
-            }
-            Tool::EdgeCrease => {
-                f.field(
-                    tf::percent(
-                        "edge_weight",
-                        "Weight",
-                        "%",
-                        |p: &Parameters| p.shift,
-                        // EW2-01: any weight is kept; the surface clamps its effect.
-                        |p, v| {
-                            p.shift = v / 100.;
-                            Ok(())
-                        },
-                    ),
-                )
-                .field(
-                    check(
-                        "edge_weight_additive",
-                        "Additive",
-                        |p| p.edge_weight_additive,
-                        |p, on| {
-                            p.edge_weight_additive = on;
-                            // The field becomes the amount added, from 0.
-                            if on {
-                                p.shift = 0.;
-                            }
-                        },
-                    )
-                    .tip("Add Weight to each edge's current weight instead of replacing it"),
-                )
-                .note("Positive pulls the surface toward the edge, negative pushes it away (Tab surfaces only; Catmull-Clark ignores negatives). The effect stops at ±100%.");
-            }
-            Tool::EdgeSlide => {
-                f.field(interpolation("edge-slide-interpolation"));
-                edge_slide_amounts(p, &mut f);
-                f.note("Along each connected edge (1 = all the way, where points merge); negative slides to the other side.");
-                slide_extras(p, &mut f, true);
-                // UVT-137 / UVT-Q16: (none) slides points in 3D; a map
-                // slides that map's UVs along their UV edges, from any view.
-                let maps: Vec<String> = self
-                    .editor
-                    .scene
-                    .active()
-                    .map(|i| i.mesh.uv_maps.keys().cloned().collect())
-                    .unwrap_or_default();
-                let mut options: Vec<(Option<String>, &str)> = vec![(None, "(none)")];
-                options.extend(maps.iter().map(|m| (Some(m.clone()), m.as_str())));
-                let untouched = self.editor.scene == live.base;
-                f.field(
-                    pick(
-                        "slide_uv_map",
-                        "UV Map",
-                        &options,
-                        |p| p.uv.as_ref().map(|s| s.map.clone()),
-                        |p, m| {
-                            p.uv = m.map(|map| operandi_core::uv_edit::UvToolSpace {
-                                map,
-                                ..Default::default()
-                            })
-                        },
-                    )
-                    .command(|app, p| {
-                        let map = p.uv.as_ref().map(|s| s.map.clone());
-                        app.run(Command::UvToolSpace(map.map(Some)));
-                    })
-                    .enabled_if(
-                        untouched,
-                        "Drop the tool before switching between UV and 3D",
-                    )
-                    .tip("Slide this UV map's UVs along their UV edges instead of the points"),
-                );
-            }
+            Tool::SketchExtrude => sketch_extrude_form(&mut f),
+            Tool::EdgeExtend => edge_extend_form(&mut f),
+            Tool::EdgeCrease => edge_weight_form(&mut f),
+            Tool::EdgeSlide => self.edge_slide_form(live, p, &mut f),
             Tool::EdgeBevel | Tool::EdgeChamfer => edge_bevel_form(
                 p,
                 &mut f,
@@ -1007,37 +860,7 @@ impl Operandi {
                 vertex_material_fields(p, &mut f);
                 f.note("Nothing selected extrudes every edge; Width 0 changes nothing.");
             }
-            Tool::PolyHaul => {
-                // Add Loop is open (Q-PH-05), so it isn't listed.
-                let modes: Vec<_> = operandi_core::PolyHaulMode::ALL
-                    .iter()
-                    .map(|&m| (m, m.label()))
-                    .collect();
-                f.field(pick(
-                    "poly-haul-mode",
-                    "Mode",
-                    &modes,
-                    |p| p.poly_haul_mode,
-                    |p, m| {
-                        if p.poly_haul_mode != m {
-                            // A new mode starts from the scene as it is.
-                            p.poly_haul_target = Default::default();
-                        }
-                        p.poly_haul_mode = m;
-                    },
-                ))
-                .field(dist(
-                    "poly_haul_offset",
-                    "Offset",
-                    |p| p.poly_haul_offset,
-                    |p, v| p.poly_haul_offset = v,
-                ))
-                .note(if p.poly_haul_mode.uses_selection() {
-                    "Drag anywhere: acts on the selected polygons."
-                } else {
-                    "Start the drag on the edge, point or polygon to work on."
-                });
-            }
+            Tool::PolyHaul => poly_haul_form(p, &mut f),
             Tool::Chamfer => chamfer_edit_form(&mut f),
             Tool::Box | Tool::Sphere | Tool::Cylinder => {
                 unreachable!("primitives have their own form")
@@ -1051,151 +874,12 @@ impl Operandi {
             Tool::Move | Tool::Rotate | Tool::Scale | Tool::Transform if p.uv.is_some() => {
                 uv_tool_form(live.tool, p, &mut f)
             }
-            Tool::Transform => {
-                vec3(
-                    &mut f,
-                    "delta",
-                    "Position",
-                    Unit::Distance,
-                    " m",
-                    |p| p.delta,
-                    |p, a, v| p.delta[a] = v,
-                );
-                vec3(
-                    &mut f,
-                    "rotation_delta",
-                    "Rotation °",
-                    Unit::Angle,
-                    "",
-                    |p| p.rotation_delta,
-                    |p, a, v| p.rotation_delta[a] = v,
-                );
-                vec3(
-                    &mut f,
-                    "scale_delta",
-                    "Scale Factor",
-                    Unit::Scalar,
-                    "",
-                    |p| p.scale_delta,
-                    |p, a, v| p.scale_delta[a] = v,
-                );
-                f.field(self.duplicate_mode_field())
-                    .note(self.center_axis_note())
-                    .note("Scale, Rotate, then Move");
-            }
-            // Size Absolute (snaps-precision C): Absolute is the base size,
-            // Relative the size wanted; the factor is Relative ÷ Absolute.
+            Tool::Transform => self.transform_form(&mut f),
             Tool::Scale if p.absolute_handles.is_some_and(|a| a.size) => {
-                vec3(
-                    &mut f,
-                    "absolute",
-                    "Absolute",
-                    Unit::Distance,
-                    " m",
-                    |p| p.absolute_handles.map_or(DVec3::ONE, |a| a.base),
-                    |p, a, v| {
-                        if let Some(h) = p.absolute_handles.as_mut()
-                            && v.is_finite()
-                            && v.abs() > 1e-9
-                        {
-                            // The size wanted stays; the factor follows.
-                            let relative = h.base[a] * p.delta[a];
-                            h.base[a] = v;
-                            p.delta[a] = relative / v;
-                        }
-                    },
-                );
-                vec3(
-                    &mut f,
-                    "relative",
-                    "Relative",
-                    Unit::Distance,
-                    " m",
-                    |p| p.absolute_handles.map_or(DVec3::ONE, |a| a.base) * p.delta,
-                    |p, a, v| {
-                        if let Some(h) = p.absolute_handles
-                            && v.is_finite()
-                        {
-                            p.delta[a] = v / h.base[a];
-                        }
-                    },
-                );
-                f.note(self.center_axis_note()).note(
-                    "Drag a circle onto a point for the base size, then its square for the size",
-                );
+                self.size_absolute_form(&mut f)
             }
-            // Axis Rotate (TC-33): one Angle, about its ring's axis.
-            Tool::Rotate if self.axis_rotate_axis().is_some() => {
-                let axis = self.axis_rotate_axis().unwrap_or(1);
-                f.field(
-                    tf::number(
-                        "delta",
-                        "Angle",
-                        Unit::Angle,
-                        move |p: &Parameters| p.delta[axis],
-                        move |p, v| {
-                            p.delta[axis] = v;
-                            Ok(())
-                        },
-                    )
-                    .tip(format!(
-                        "The turn about world {}, the axis the view looks along",
-                        ["X", "Y", "Z"][axis]
-                    )),
-                )
-                .note(format!(
-                    "Ctrl+drag the ring to snap to Snap Angle ({}°, Preferences ▸ Handles).",
-                    self.handle_preferences.rotation_snap
-                ))
-                .buttons(vec![
-                    tf::Button::command("Apply", Command::Apply)
-                        .tip("Turn the selection by Angle about the ring's centre"),
-                ]);
-            }
-            Tool::Move | Tool::Rotate | Tool::Scale => {
-                let (label, unit, suffix) = match live.tool {
-                    Tool::Move => ("Position (offset)", Unit::Distance, " m"),
-                    Tool::Rotate => ("Rotation (degrees)", Unit::Angle, ""),
-                    _ => ("Scale Factor", Unit::Scalar, ""),
-                };
-                vec3(
-                    &mut f,
-                    "delta",
-                    label,
-                    unit,
-                    suffix,
-                    |p| p.delta,
-                    |p, a, v| p.delta[a] = v,
-                );
-                // Scale Absolute (snaps-precision B): the base handles'
-                // lengths; they change how a drag maps, not typed factors.
-                if live.tool == Tool::Scale && p.absolute_handles.is_some() {
-                    vec3(
-                        &mut f,
-                        "absolute_size",
-                        "Absolute Size",
-                        Unit::Distance,
-                        " m",
-                        |p| p.absolute_handles.map_or(DVec3::ONE, |a| a.base),
-                        |p, a, v| {
-                            if let Some(h) = p.absolute_handles.as_mut()
-                                && v.is_finite()
-                                && v.abs() > 1e-9
-                            {
-                                h.base[a] = v;
-                            }
-                        },
-                    );
-                }
-                f.field(self.duplicate_mode_field());
-                f.note(self.center_axis_note()).note(
-                    if self.editor.scene.selection.mode == Mode::Item {
-                        "Editing item transform"
-                    } else {
-                        "Editing component positions"
-                    },
-                );
-            }
+            Tool::Rotate if self.axis_rotate_axis().is_some() => self.axis_rotate_form(&mut f),
+            Tool::Move | Tool::Rotate | Tool::Scale => self.one_transform_form(live, p, &mut f),
             Tool::Tweak if self.topology_pen_open() => topology_pen_ui::pen_form(p, &mut f),
             Tool::Tweak => tweak_form(p, &mut f),
             Tool::Push
@@ -1205,8 +889,205 @@ impl Operandi {
             | Tool::Quantize
             | Tool::RadialAlign
             | Tool::LinearAlign => deform_panel::deform_tool_form(live.tool, p, &mut f),
-            Tool::SymmetryTool => {
-                f.field(dist(
+            Tool::SymmetryTool => self.symmetry_tool_form(&mut f),
+        }
+        f
+    }
+
+    /// Edge Slide: its amounts, extras and the UV map to slide in.
+    fn edge_slide_form(&self, live: &Live, p: &Parameters, f: &mut Form) {
+        f.field(interpolation("edge-slide-interpolation"));
+        edge_slide_amounts(p, f);
+        f.note("Along each connected edge (1 = all the way, where points merge); negative slides to the other side.");
+        slide_extras(p, f, true);
+        // UVT-137 / UVT-Q16: (none) slides points in 3D; a map
+        // slides that map's UVs along their UV edges, from any view.
+        let maps: Vec<String> = self
+            .editor
+            .scene
+            .active()
+            .map(|i| i.mesh.uv_maps.keys().cloned().collect())
+            .unwrap_or_default();
+        let mut options: Vec<(Option<String>, &str)> = vec![(None, "(none)")];
+        options.extend(maps.iter().map(|m| (Some(m.clone()), m.as_str())));
+        let untouched = self.editor.scene == live.base;
+        f.field(
+            pick(
+                "slide_uv_map",
+                "UV Map",
+                &options,
+                |p| p.uv.as_ref().map(|s| s.map.clone()),
+                |p, m| {
+                    p.uv = m.map(|map| operandi_core::uv_edit::UvToolSpace {
+                        map,
+                        ..Default::default()
+                    })
+                },
+            )
+            .command(|app, p| {
+                let map = p.uv.as_ref().map(|s| s.map.clone());
+                app.run(Command::UvToolSpace(map.map(Some)));
+            })
+            .enabled_if(
+                untouched,
+                "Drop the tool before switching between UV and 3D",
+            )
+            .tip("Slide this UV map's UVs along their UV edges instead of the points"),
+        );
+    }
+
+    /// Transform: position, rotation and scale.
+    fn transform_form(&self, f: &mut Form) {
+        vec3(
+            f,
+            "delta",
+            "Position",
+            Unit::Distance,
+            " m",
+            |p| p.delta,
+            |p, a, v| p.delta[a] = v,
+        );
+        vec3(
+            f,
+            "rotation_delta",
+            "Rotation °",
+            Unit::Angle,
+            "",
+            |p| p.rotation_delta,
+            |p, a, v| p.rotation_delta[a] = v,
+        );
+        vec3(
+            f,
+            "scale_delta",
+            "Scale Factor",
+            Unit::Scalar,
+            "",
+            |p| p.scale_delta,
+            |p, a, v| p.scale_delta[a] = v,
+        );
+        f.field(self.duplicate_mode_field())
+            .note(self.center_axis_note())
+            .note("Scale, Rotate, then Move");
+    }
+
+    /// Size Absolute (snaps-precision C): Absolute is the base size,
+    /// Relative the size wanted; the factor is Relative ÷ Absolute.
+    fn size_absolute_form(&self, f: &mut Form) {
+        vec3(
+            f,
+            "absolute",
+            "Absolute",
+            Unit::Distance,
+            " m",
+            |p| p.absolute_handles.map_or(DVec3::ONE, |a| a.base),
+            |p, a, v| {
+                if let Some(h) = p.absolute_handles.as_mut()
+                    && v.is_finite()
+                    && v.abs() > 1e-9
+                {
+                    // The size wanted stays; the factor follows.
+                    let relative = h.base[a] * p.delta[a];
+                    h.base[a] = v;
+                    p.delta[a] = relative / v;
+                }
+            },
+        );
+        vec3(
+            f,
+            "relative",
+            "Relative",
+            Unit::Distance,
+            " m",
+            |p| p.absolute_handles.map_or(DVec3::ONE, |a| a.base) * p.delta,
+            |p, a, v| {
+                if let Some(h) = p.absolute_handles
+                    && v.is_finite()
+                {
+                    p.delta[a] = v / h.base[a];
+                }
+            },
+        );
+        f.note(self.center_axis_note())
+            .note("Drag a circle onto a point for the base size, then its square for the size");
+    }
+
+    /// Axis Rotate (TC-33): one Angle, about its ring's axis.
+    fn axis_rotate_form(&self, f: &mut Form) {
+        let axis = self.axis_rotate_axis().unwrap_or(1);
+        f.field(
+            tf::number(
+                "delta",
+                "Angle",
+                Unit::Angle,
+                move |p: &Parameters| p.delta[axis],
+                move |p, v| {
+                    p.delta[axis] = v;
+                    Ok(())
+                },
+            )
+            .tip(format!(
+                "The turn about world {}, the axis the view looks along",
+                ["X", "Y", "Z"][axis]
+            )),
+        )
+        .note(format!(
+            "Ctrl+drag the ring to snap to Snap Angle ({}°, Preferences ▸ Handles).",
+            self.handle_preferences.rotation_snap
+        ))
+        .buttons(vec![
+            tf::Button::command("Apply", Command::Apply)
+                .tip("Turn the selection by Angle about the ring's centre"),
+        ]);
+    }
+
+    /// Move, Rotate or Scale: the change, and Scale Absolute's base size.
+    fn one_transform_form(&self, live: &Live, p: &Parameters, f: &mut Form) {
+        let (label, unit, suffix) = match live.tool {
+            Tool::Move => ("Position (offset)", Unit::Distance, " m"),
+            Tool::Rotate => ("Rotation (degrees)", Unit::Angle, ""),
+            _ => ("Scale Factor", Unit::Scalar, ""),
+        };
+        vec3(
+            f,
+            "delta",
+            label,
+            unit,
+            suffix,
+            |p| p.delta,
+            |p, a, v| p.delta[a] = v,
+        );
+        // Scale Absolute (snaps-precision B): the base handles'
+        // lengths; they change how a drag maps, not typed factors.
+        if live.tool == Tool::Scale && p.absolute_handles.is_some() {
+            vec3(
+                f,
+                "absolute_size",
+                "Absolute Size",
+                Unit::Distance,
+                " m",
+                |p| p.absolute_handles.map_or(DVec3::ONE, |a| a.base),
+                |p, a, v| {
+                    if let Some(h) = p.absolute_handles.as_mut()
+                        && v.is_finite()
+                        && v.abs() > 1e-9
+                    {
+                        h.base[a] = v;
+                    }
+                },
+            );
+        }
+        f.field(self.duplicate_mode_field());
+        f.note(self.center_axis_note())
+            .note(if self.editor.scene.selection.mode == Mode::Item {
+                "Editing item transform"
+            } else {
+                "Editing component positions"
+            });
+    }
+
+    /// The Symmetry Tool: how partners are found, and how many are missing.
+    fn symmetry_tool_form(&self, f: &mut Form) {
+        f.field(dist(
                     "symmetry_threshold",
                     "Threshold",
                     |p| p.symmetry_fix.threshold,
@@ -1230,8 +1111,8 @@ impl Operandi {
                     )
                     .tip("Off: the negative side moves to match the positive side. On: the other way"),
                 );
-                let unpaired = self.editor.symmetry_unpaired.len();
-                f.note(if unpaired == 0 {
+        let unpaired = self.editor.symmetry_unpaired.len();
+        f.note(if unpaired == 0 {
                     "Drag right to raise Threshold. Every point has a mirror partner.".to_string()
                 } else {
                     format!(
@@ -1239,9 +1120,6 @@ impl Operandi {
                         if unpaired == 1 { "" } else { "s" }
                     )
                 });
-            }
-        }
-        f
     }
 
     /// Polygon Bevel: offsets, profile, grouping and weld settings.
@@ -1716,6 +1594,121 @@ impl Operandi {
     }
 }
 
+/// Sketch Extrude: its measured setting, and what is left out.
+fn sketch_extrude_form(f: &mut Form) {
+    // Spec: SKE-P03 builds Sweep with these fixed; the rest of
+    // PT-SKE-01..13 is unmeasured, so it's left out (UIC-117).
+    let later = "Not measured yet: Sketch Extrude sweeps a fixed section for now";
+    f.unbuilt(
+        "Mode",
+        "Sweep",
+        "Edit Path, Delete Knot and Uniform Spans aren't measured yet",
+    )
+    .unbuilt("Move by Path", "off", later)
+    .unbuilt("Uniform", "off", later)
+    .unbuilt("Align to Path", "off", later)
+    .field(tf::number(
+        "sketch_precision",
+        "Precision (px)",
+        Unit::Scalar,
+        |p: &Parameters| p.sketch_precision,
+        |p, v| {
+            if !v.is_finite() || !(1. ..=1000.).contains(&v) {
+                return Err("Sketch Extrude Precision requires 1–1000 logical pixels".into());
+            }
+            p.sketch_precision = v;
+            Ok(())
+        },
+    ))
+    .unbuilt("Scale", "100 %", later)
+    .unbuilt("Spin", "0°", later)
+    .separator()
+    .unbuilt("Make UVs", "off", later)
+    .unbuilt("U Repeat", "1", later)
+    .unbuilt("V Repeat", "1", later)
+    .unbuilt("U Rotate", "0°", later)
+    .unbuilt("Profiles", "(none)", later)
+    .note("Drag sensitivity and sampling may change.");
+}
+
+/// Edge Extend: the offsets, Segments and its options.
+fn edge_extend_form(f: &mut Form) {
+    // SPEC-EDGE-EXTEND-ROTATE-SCALE: Offset, then Rotate and
+    // Scale about the action centre, then Local offsets.
+    vec3(
+        f,
+        "delta",
+        "Offset",
+        Unit::Distance,
+        " m",
+        |p| p.delta,
+        |p, a, v| p.delta[a] = v,
+    );
+    vec3(
+        f,
+        "rotation_delta",
+        "Rotate",
+        Unit::Angle,
+        "",
+        |p| p.rotation_delta,
+        |p, a, v| p.rotation_delta[a] = v,
+    );
+    vec3(
+        f,
+        "scale_delta",
+        "Scale",
+        Unit::Percent,
+        " %",
+        |p| p.scale_delta * 100.,
+        |p, a, v| p.scale_delta[a] = v / 100.,
+    );
+    f.field(dist("inset", "Inset", |p| p.inset, |p, v| p.inset = v))
+        .field(dist("shift", "Shift", |p| p.shift, |p, v| p.shift = v));
+    f.field(whole(
+                    "segments0",
+                    "Segments",
+                    (1., u32::MAX as f64),
+                    "Segments require a positive integer within the preview budget",
+                    |p| p.segments[0] as f64,
+                    |p, n| p.segments[0] = n,
+                ))
+                .note("Selected boundary edges extend by Offset; the new outer edges stay selected for another Extend.");
+    extend_options(f);
+}
+
+/// Polygon Haul: Mode and Offset.
+fn poly_haul_form(p: &Parameters, f: &mut Form) {
+    // Add Loop is open (Q-PH-05), so it isn't listed.
+    let modes: Vec<_> = operandi_core::PolyHaulMode::ALL
+        .iter()
+        .map(|&m| (m, m.label()))
+        .collect();
+    f.field(pick(
+        "poly-haul-mode",
+        "Mode",
+        &modes,
+        |p| p.poly_haul_mode,
+        |p, m| {
+            if p.poly_haul_mode != m {
+                // A new mode starts from the scene as it is.
+                p.poly_haul_target = Default::default();
+            }
+            p.poly_haul_mode = m;
+        },
+    ))
+    .field(dist(
+        "poly_haul_offset",
+        "Offset",
+        |p| p.poly_haul_offset,
+        |p, v| p.poly_haul_offset = v,
+    ))
+    .note(if p.poly_haul_mode.uses_selection() {
+        "Drag anywhere: acts on the selected polygons."
+    } else {
+        "Start the drag on the edge, point or polygon to work on."
+    });
+}
+
 /// Edge Slide's Percent and Distance rows. Both are always shown; the one
 /// Interpolation doesn't use is greyed at 0 and ignored (UIC-117, BF-05:
 /// a Distance typed in Percent mode moves nothing).
@@ -1789,7 +1782,42 @@ fn edge_bevel_form(
     bevel: bool,
     user: &[std::sync::Arc<operandi_core::CustomProfile>],
 ) {
-    use operandi_core::{CornerPattern, EdgeBevelMode, EdgeBevelShape, EdgeEnd};
+    use operandi_core::EdgeBevelShape;
+    edge_bevel_size_fields(p, f, bevel);
+    // UIC-92 / UIC-117: rows that don't apply grey in place. Square and
+    // Sharp ignore Level, Segments and Depth (EBS-03); Depth only moves the
+    // middle points, which Round Level 0 / Segments 1 doesn't have (EBS-02).
+    // PR-21: a picked profile replaces Edge Shape and keeps Segments and
+    // Depth live.
+    let profiled = p.edge_bevel.profile.active();
+    let round = profiled || p.edge_bevel.shape == EdgeBevelShape::Round;
+    let corner_shape = "Square and Sharp ignore this; they always run through the original edge";
+    chamfer_segments_field(f, round, corner_shape);
+    edge_bevel_shape_fields(p, f, user, (profiled, round), corner_shape);
+    if bevel {
+        mitering_style_field(p, f, round);
+    } else {
+        edge_chamfer_fields(f);
+    }
+    edge_bevel_material_fields(p, f);
+    edge_bevel_unmeasured_fields(f, bevel);
+    if !bevel {
+        // ECO-06: last, where the greyed box was.
+        f.field(
+            check(
+                "ebc_boundary_extend",
+                "Boundary Extend",
+                |p| p.edge_bevel.boundary_extend,
+                |p, on| p.edge_bevel.boundary_extend = on,
+            )
+            .tip("A selected open edge grows a strip of new polygons, Offset wide, in line with its polygon; off leaves open edges as they are"),
+        );
+    }
+}
+
+/// Mode, the width and the mitering distance.
+fn edge_bevel_size_fields(p: &Parameters, f: &mut Form, bevel: bool) {
+    use operandi_core::EdgeBevelMode;
     f.field(
         pick(
             "edge-bevel-mode",
@@ -1830,16 +1858,30 @@ fn edge_bevel_form(
             )
             .tip("Adds an edge this far beyond the bevel on each side of the selected edges; with Inset 0 it adds them beside the edge itself. 0 adds none"),
         );
+    } else {
+        // ECO-03: Edge Chamfer's own Mitering, under its usual name.
+        f.field(
+            dist(
+                "ebc_mitering",
+                "Mitering",
+                |p| p.edge_bevel.support,
+                |p, v| p.edge_bevel.support = v.max(0.),
+            )
+            .tip("Adds an edge this far beyond the chamfer on each side of the selected edges, to hold its shape when smoothed; with Offset 0 it adds them beside the edge itself. 0 adds none"),
+        );
     }
-    // UIC-92 / UIC-117: rows that don't apply grey in place. Square and
-    // Sharp ignore Level, Segments and Depth (EBS-03); Depth only moves the
-    // middle points, which Round Level 0 / Segments 1 doesn't have (EBS-02).
-    // PR-21: a picked profile replaces Edge Shape and keeps Segments and
-    // Depth live.
-    let profiled = p.edge_bevel.profile.active();
-    let round = profiled || p.edge_bevel.shape == EdgeBevelShape::Round;
-    let corner_shape = "Square and Sharp ignore this; they always run through the original edge";
-    chamfer_segments_field(f, round, corner_shape);
+}
+
+/// Edge Shape, Profile with its switches, and Depth. `profiled`: a profile
+/// is picked; `round`: the strip has the middle points Depth moves.
+fn edge_bevel_shape_fields(
+    p: &Parameters,
+    f: &mut Form,
+    user: &[std::sync::Arc<operandi_core::CustomProfile>],
+    (profiled, round): (bool, bool),
+    corner_shape: &str,
+) {
+    use operandi_core::EdgeBevelShape;
     let shape = pick(
         "edge-bevel-shape",
         "Edge Shape",
@@ -1907,72 +1949,82 @@ fn edge_bevel_form(
         .enabled_if(round && (profiled || p.chamfer.segments >= 2), depth_why)
         .tip("100% is the full round profile; lower values flatten it toward a straight chamfer"),
     );
-    if bevel {
-        // How corners where rounded strips meet are filled (a tester's
-        // request, 2026-11-24; EBC-Q-CP1). Named Mitering Style, with No
-        // Mitering as Neutral and Balanced as Default, by the tester
-        // (2026-11-25). (Loop Slide sat above it until 2026-12-03.)
-        f.field(
-            pick(
-                "edge-bevel-corner",
-                "Mitering Style",
-                // Default first and the default; Patch and Radial are left
-                // out until they're finished (the tester, 2026-11-26).
-                &[
-                    (CornerPattern::Balanced, "Default"),
-                    (CornerPattern::NoMitering, "Neutral"),
-                    (CornerPattern::Uniform, "Uniform"),
-                    (CornerPattern::Pinch, "Pinch"),
-                ],
-                |p| p.edge_bevel.corner,
-                |p, c| p.edge_bevel.corner = c,
-            )
-            .enabled_if(round && p.chamfer.segments >= 2, "Mitering Style fills corners of rounded strips: use Round with Segments 2 or more")
-            .tip("How bevelled strips meet at a corner. Default: a rounded corner, rows wrapping around in an even grid. Neutral: a rounded corner whose lines run straight up into it. Uniform: rows nest as smooth arches under a pointed arch. Pinch: rows meet in V seams under an arch pinched to a spike"),
-        );
-    }
-    if !bevel {
-        f.field(
-            check(
-                "edge_bevel_parallel",
-                "Parallel",
-                |p| p.edge_bevel.parallel,
-                |p, on| p.edge_bevel.parallel = on,
-            )
-            .tip("Keep each new edge the Offset away from the original edge; off moves the Offset along the side edges"),
+}
+
+/// Edge Bevel's Mitering Style.
+fn mitering_style_field(p: &Parameters, f: &mut Form, round: bool) {
+    use operandi_core::CornerPattern;
+    // How corners where rounded strips meet are filled (a tester's
+    // request, 2026-11-24; EBC-Q-CP1). Named Mitering Style, with No
+    // Mitering as Neutral and Balanced as Default, by the tester
+    // (2026-11-25). (Loop Slide sat above it until 2026-12-03.)
+    f.field(
+        pick(
+            "edge-bevel-corner",
+            "Mitering Style",
+            // Default first and the default; Patch and Radial are left
+            // out until they're finished (the tester, 2026-11-26).
+            &[
+                (CornerPattern::Balanced, "Default"),
+                (CornerPattern::NoMitering, "Neutral"),
+                (CornerPattern::Uniform, "Uniform"),
+                (CornerPattern::Pinch, "Pinch"),
+            ],
+            |p| p.edge_bevel.corner,
+            |p, c| p.edge_bevel.corner = c,
         )
-        .field(
-            check(
-                "edge_bevel_stop",
-                "Stop At Edge",
-                |p| p.edge_bevel.stop_at_edge,
-                |p, on| p.edge_bevel.stop_at_edge = on,
-            )
-            .tip("Side points stop at the far end of their edge instead of running past it"),
+        .enabled_if(round && p.chamfer.segments >= 2, "Mitering Style fills corners of rounded strips: use Round with Segments 2 or more")
+        .tip("How bevelled strips meet at a corner. Default: a rounded corner, rows wrapping around in an even grid. Neutral: a rounded corner whose lines run straight up into it. Uniform: rows nest as smooth arches under a pointed arch. Pinch: rows meet in V seams under an arch pinched to a spike"),
+    );
+}
+
+/// The options only Edge Chamfer has: Parallel, Stop At Edge, Auto Weld and
+/// Edge End.
+fn edge_chamfer_fields(f: &mut Form) {
+    use operandi_core::EdgeEnd;
+    f.field(
+        check(
+            "edge_bevel_parallel",
+            "Parallel",
+            |p| p.edge_bevel.parallel,
+            |p, on| p.edge_bevel.parallel = on,
         )
-        .field(
-            check(
-                "edge_bevel_weld",
-                "Auto Weld",
-                |p| p.edge_bevel.auto_weld,
-                |p, on| p.edge_bevel.auto_weld = on,
-            )
-            .tip("Merge new points that land on another point"),
+        .tip("Keep each new edge the Offset away from the original edge; off moves the Offset along the side edges"),
+    )
+    .field(
+        check(
+            "edge_bevel_stop",
+            "Stop At Edge",
+            |p| p.edge_bevel.stop_at_edge,
+            |p, on| p.edge_bevel.stop_at_edge = on,
         )
-        .field(
-            tf::segments(
-                "edge-bevel-end",
-                "Edge End",
-                &[
-                    (EdgeEnd::Profile, "Profile"),
-                    (EdgeEnd::TriangleFan, "Triangle Fan"),
-                ],
-                |p: &Parameters| p.edge_bevel.edge_end,
-                |p, e| p.edge_bevel.edge_end = e,
-            )
-            .tip("Profile: an interior end keeps its point. Triangle Fan: it slides along the edge beyond and closes with triangles"),
-        );
-    }
+        .tip("Side points stop at the far end of their edge instead of running past it"),
+    )
+    .field(
+        check(
+            "edge_bevel_weld",
+            "Auto Weld",
+            |p| p.edge_bevel.auto_weld,
+            |p, on| p.edge_bevel.auto_weld = on,
+        )
+        .tip("Merge new points that land on another point"),
+    )
+    .field(
+        tf::segments(
+            "edge-bevel-end",
+            "Edge End",
+            &[
+                (EdgeEnd::Profile, "Profile"),
+                (EdgeEnd::TriangleFan, "Triangle Fan"),
+            ],
+            |p: &Parameters| p.edge_bevel.edge_end,
+            |p, e| p.edge_bevel.edge_end = e,
+        )
+        .tip("Profile: an interior end keeps its point. Triangle Fan: it slides along the edge beyond and closes with triangles"),
+    );
+}
+
+fn edge_bevel_material_fields(p: &Parameters, f: &mut Form) {
     f.field(
         check(
             "edge_bevel_use_material",
@@ -1991,6 +2043,10 @@ fn edge_bevel_form(
         )
         .enabled_if(p.edge_bevel.use_material, "Turn on Use Material first"),
     );
+}
+
+/// The options nobody has measured yet, greyed at their Reset values.
+fn edge_bevel_unmeasured_fields(f: &mut Form, bevel: bool) {
     // Jason asked for these greyed (an exception to UIC-117, FORM-Q08).
     // Not measured yet (EBC-Q03): shown at their Reset values so the panel
     // reads like the reference, but they can't be changed.
@@ -2000,10 +2056,6 @@ fn edge_bevel_form(
     } else {
         greyed_check("ebc_sharp", "Sharp Corner", false, why)
     });
-    if !bevel {
-        // Edge Bevel's Mitering is live (above); Edge Chamfer's isn't yet.
-        f.field(tf::value("ebc_mitering", "Mitering", "0").enabled_if(false, why));
-    }
     f.field(greyed_check("ebc_coplanar", "Coplanar", false, why));
     if !bevel {
         f.field(tf::value("ebc_flatness", "Flatness", "0.00001").enabled_if(false, why))
@@ -2016,54 +2068,39 @@ fn edge_bevel_form(
                 why,
             ));
     }
-    f.field(greyed_check(
-        "ebc_boundary_extend",
-        "Boundary Extend",
-        true,
-        why,
-    ));
+    if bevel {
+        f.field(greyed_check(
+            "ebc_boundary_extend",
+            "Boundary Extend",
+            true,
+            why,
+        ));
+    }
 }
 
-/// Chamfer Edit (CE-P02 builds Mode Inset; PT-CHE-02/03/07/08/09/11 are
-/// unmeasured, so they're left out).
+/// Chamfer Edit (CEO-01..04). Reverse Direction, Reverse Depth and Profiles
+/// stay greyed until profiles are measured.
 fn chamfer_edit_form(f: &mut Form) {
-    use operandi_core::{EdgeBevelMode, EdgeBevelShape};
-    let later = "Not measured yet: Chamfer Edit works in Inset mode for now";
+    let later = "Not measured yet: needs a profile";
     f.field(dist(
         "chamfer_offset",
         "Offset",
         |p| p.chamfer.offset,
         |p, v| p.chamfer.offset = v,
     ))
-    .field(
-        pick(
-            "chamfer-edit-mode",
-            "Mode",
-            &[
-                (EdgeBevelMode::Inset, "Inset"),
-                (EdgeBevelMode::Width, "Width"),
-            ],
-            |_| EdgeBevelMode::Inset,
-            |_, _| {},
-        )
-        .unbuilt_option(1, "Width mode isn't measured yet"),
-    )
-    .field(
-        pick(
-            "chamfer-edit-shape",
-            "Edge Shape",
-            &[
-                (EdgeBevelShape::Round, "Round"),
-                (EdgeBevelShape::Square, "Square"),
-                (EdgeBevelShape::Sharp, "Sharp"),
-            ],
-            |_| EdgeBevelShape::Round,
-            |_, _| {},
-        )
-        .unbuilt_option(1, "Not measured yet: Chamfer Edit builds Round for now")
-        .unbuilt_option(2, "Not measured yet: Chamfer Edit builds Round for now"),
-    )
-    .unbuilt("Absolute Size", "Off", later)
+    .field(pick(
+        "chamfer-edit-mode",
+        "Mode",
+        &[(false, "Inset"), (true, "Width")],
+        |p| p.chamfer.width_mode,
+        |p, width| p.chamfer.width_mode = width,
+    ))
+    .field(check(
+        "chamfer_absolute",
+        "Absolute Size",
+        |p| p.chamfer.absolute,
+        |p, on| p.chamfer.absolute = on,
+    ))
     .field(whole(
         "chamfer_segments",
         "Segments",
@@ -2086,11 +2123,18 @@ fn chamfer_edit_form(f: &mut Form) {
         |p| p.chamfer.depth,
         |p, v| p.chamfer.depth = v,
     ))
-    .unbuilt("Swap Editing Side", "off", later)
+    .field(
+        check(
+            "chamfer_swap_side",
+            "Swap Editing Side",
+            |p| p.chamfer.swap_side,
+            |p, on| p.chamfer.swap_side = on,
+        )
+        .tip("Offset moves the strip's two ends instead of its sides. Works on one strip at a time, with Source Segments 1."),
+    )
     .unbuilt("Reverse Direction", "off", later)
     .unbuilt("Reverse Depth", "off", later)
-    .unbuilt("Profiles", "(none)", later)
-    .note("One strip at a time; Source Segments must be 1.");
+    .unbuilt("Profiles", "(none)", later);
 }
 
 /// Tweak's options (TWK-03, TWK-12, TWK-15/16). Those the spec lists but
@@ -2154,6 +2198,53 @@ fn tweak_form(p: &Parameters, f: &mut Form) {
 /// Twist Bevel's panel (twist-bevel-2026-11-15 section 2), rows in the
 /// spec's order with a half-row between its groups (UIC-107): size, twist,
 /// shape, ring spacing, bend. Values are kept in range as they're entered.
+/// Edge Weight (SW-05): Weight in percent, Additive, Show Weight and Fine
+/// Steps.
+fn edge_weight_form(f: &mut Form) {
+    f.field(
+        tf::percent(
+            "edge_weight",
+            "Weight",
+            "%",
+            |p: &Parameters| p.shift,
+            // EW2-01: any weight is kept; the surface clamps its effect.
+            |p, v| {
+                p.shift = v / 100.;
+                Ok(())
+            },
+        ),
+    )
+    .field(
+        check(
+            "edge_weight_additive",
+            "Additive",
+            |p| p.edge_weight_additive,
+            // SW-08a: switching Additive keeps the Weight value.
+            |p, on| p.edge_weight_additive = on,
+        )
+        .tip("Add Weight to each edge's weight from when the tool started, instead of replacing it"),
+    )
+    .field(
+        check(
+            "edge_weight_show",
+            "Show Weight",
+            |p| p.edge_weight_show,
+            |p, on| p.edge_weight_show = on,
+        )
+        .tip("Show each weighted edge's value in the view"),
+    )
+    .field(
+        check(
+            "edge_weight_fine",
+            "Fine Steps",
+            |p| p.edge_weight_fine,
+            |p, on| p.edge_weight_fine = on,
+        )
+        .tip("Drag in much smaller steps (1/32 of the normal rate)"),
+    )
+    .note("Drag left or right anywhere in the view to change Weight. With nothing selected, every edge is weighted; in Polygon mode, the polygons' outline. Positive pulls the surface toward the edge, negative pushes it away (Tab surfaces only; Catmull-Clark ignores negatives). Any value is kept; the effect stops at ±100%.");
+}
+
 /// Settings with no effect grey out in place (UIC-92, UIC-117).
 /// Smart Inset (Taz' Smart Inset kit): Mode, Offset, and each mode's own
 /// options.

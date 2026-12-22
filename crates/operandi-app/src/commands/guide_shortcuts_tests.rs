@@ -23,6 +23,7 @@ pub(crate) fn guide_chord(chord: &str) -> String {
             "ArrowLeft" => "Left Arrow".to_owned(),
             "ArrowRight" => "Right Arrow".to_owned(),
             "NumpadDecimal" => "Numpad .".to_owned(),
+            "NumpadMultiply" => "Numpad \\*".to_owned(),
             "NumpadDivide" => "Numpad /".to_owned(),
             p if p.starts_with("Numpad") && p.len() > 6 => format!("Numpad {}", &p[6..]),
             "`" => "` (backtick)".to_owned(),

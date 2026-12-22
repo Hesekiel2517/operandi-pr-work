@@ -1088,6 +1088,60 @@ pub enum Command {
         name: String,
         value: Option<f64>,
     },
+    /// Vertex Map Math into a weight map (WX-60..64,
+    /// `operandi.weightMap.math`) on the active meshes that have it.
+    WeightMapMath(Box<crate::weight_map_math::WeightMapMath>),
+    /// Clamp, Quantize, Jitter, Cull, Normalize or Smooth the selected weight map's
+    /// values (WX-01..83, `operandi.weightMap.*`) on the active meshes.
+    EditWeightMap(crate::weight_map_values::WeightMapEdit),
+    /// New morph map (MRF-10/11, `vertMap.new type:morf|spot`) on the
+    /// active meshes: relative starts empty, absolute holds every point's
+    /// position. It becomes the picked morph.
+    NewMorph {
+        name: String,
+        kind: crate::morph_maps::MorphKind,
+    },
+    /// The picked morph maps, first-picked first (MRF-13,
+    /// `select.vertexMap type:morf`). Point-moving edits go to the first;
+    /// empty edits the base. Tool context, not scene data.
+    PickMorphs(Vec<String>),
+    /// Apply Morph (MRF-30, `operandi.morph.apply`): `amount` (1 = 100 %)
+    /// of morph `source` into the base, or into the picked morph.
+    ApplyMorph {
+        source: String,
+        amount: f64,
+    },
+    /// Set Value on the picked morph (MRF-18, `operandi.morph.setValue`):
+    /// component `axis` (0 X, 1 Y, 2 Z) of the selected points.
+    SetMorphValue {
+        axis: usize,
+        value: f64,
+    },
+    /// New colour map (CLR-01/02, `vertMap.new type:rgb|rgba`) on the
+    /// active meshes: empty, or `value` on every point (an RGB map keeps
+    /// alpha 1). It becomes the picked colour map.
+    NewColorMap {
+        name: String,
+        kind: crate::color_maps::ColorKind,
+        value: Option<glam::DVec4>,
+    },
+    /// The picked colour maps, first-picked first (CLR-10, CLR-29b,
+    /// `select.vertexMap type:rgb`). Tool context, not scene data.
+    PickColorMaps(Vec<String>),
+    /// Set Value on the picked colour map (CLR-30,
+    /// `operandi.colorMap.setValue`): component `component` (0 R, 1 G,
+    /// 2 B, 3 A) of the selection's points, or of every
+    /// point with nothing selected.
+    SetColorMapValue {
+        component: usize,
+        value: f64,
+    },
+    /// Mirror morph `source` into `dest` across the symmetry plane
+    /// (`operandi.morph.mirror`, MRF-34; morph_mirror.rs).
+    MirrorMorph {
+        source: String,
+        dest: String,
+    },
     /// MV-C16 Sync Index Order from a captured source item and two polygons
     /// to the active item's two selected polygons.
     SyncVertexOrder {

@@ -685,14 +685,11 @@ fn check_regions(
     // Named selection sets ride along (N29, Jason 2026-11-17): Bevel keeps
     // every source point and polygon at its index (new ones are added), so
     // set members still name the same elements; the new side polygons and
-    // points join no set. Typed maps and morphs still refuse for Bevel; for
-    // Twist Bevel (a placer) they ride along (TwistBevel notes, 2026-11-25):
-    // each new point copies its source point's values, each new corner its
-    // donor corner's.
-    if !placed
-        && (!source.attributes.typed_maps.is_empty()
-            || !source.attributes.relative_morphs.is_empty())
-    {
+    // points join no set. Morphs ride along: each new point copies its
+    // source point's values unchanged (MRF-40, CASE-21). Typed maps still
+    // refuse for Bevel; for Twist Bevel (a placer) they ride along
+    // (TwistBevel notes, 2026-11-25), each new corner taking its donor's.
+    if !placed && !source.attributes.typed_maps.is_empty() {
         // Spec: BV-Q04
         return Err("Bevel can't keep some of this mesh's map data; nothing changed".into());
     }

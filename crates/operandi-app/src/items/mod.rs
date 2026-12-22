@@ -112,8 +112,12 @@ pub(crate) mod statistics_ui_tests;
 pub(crate) mod transform_target;
 #[cfg(test)]
 pub(crate) mod transform_target_tests;
+pub(crate) mod vertex_map_forms;
 pub(crate) mod vertex_maps_ui;
 #[cfg(test)]
 pub(crate) mod vertex_maps_ui_tests;
 pub(crate) mod vertex_normal_ui;
 pub(crate) mod volume_ui;
+pub(crate) mod weight_map_forms;
+#[cfg(test)]
+pub(crate) mod weight_map_forms_tests;

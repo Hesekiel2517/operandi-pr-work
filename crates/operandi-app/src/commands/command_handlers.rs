@@ -347,9 +347,12 @@ fn deform_answers(r: &mut Commands) {
 fn toggle_answers(r: &mut Commands) {
     // The view header's toggles (HT-3) light from these (UIC-223): the
     // view's own settings, the same fields as Viewport Properties.
-    let toggles: [(&str, StateHandler); 6] = [
+    let toggles: [(&str, StateHandler); 7] = [
         ("view3d.showweights", |a, _| {
             CommandState::lit(a.display.settings.drawing.weights)
+        }),
+        ("operandi.view3d.showEdgeWeights", |a, _| {
+            CommandState::lit(a.display.settings.drawing.edge_weights)
         }),
         ("view.topologyMode", |a, _| {
             CommandState::lit(a.display.settings.drawing.topology)
@@ -869,6 +872,7 @@ fn build() -> Commands {
     key_commands(&mut r);
     crate::window_layout::tool_set_cycle::register(&mut r);
     crate::window_layout::tool_tab_order::register(&mut r);
+    crate::window_layout::toolbox_user_tabs::register(&mut r);
     on_words(&mut r, &["operandi.channel.applyPreset"], |a, c| {
         a.apply_panel_preset_line(c.line)
     });
@@ -1023,13 +1027,19 @@ const FORM_COMMANDS: &[&str] = &[
     "operandi.form.add",
     "operandi.form.addForm",
     "operandi.form.addDivider",
+    "operandi.form.addRow",
     "operandi.form.move",
     "operandi.form.set",
     "operandi.form.delete",
     "operandi.form.select",
     "operandi.form.find",
+    "operandi.form.copyButton",
+    "operandi.form.makeCopy",
+    "operandi.form.assignKey",
     "operandi.form.preview",
     "operandi.form.export",
+    "operandi.form.exportAll",
+    "operandi.form.importAll",
 ];
 
 /// Layouts stage 7: the answers the menus drawn from forms read (UIC-223;
@@ -1679,7 +1689,11 @@ fn form_editor(r: &mut Commands) {
     on_words(r, FORM_COMMANDS, |a, c| {
         a.form_command(&c.entry.name.to_ascii_lowercase(), c.rest)
     });
-    for name in ["operandi.form.find", "operandi.form.preview"] {
+    for name in [
+        "operandi.form.find",
+        "operandi.form.copyButton",
+        "operandi.form.preview",
+    ] {
         r.answer(name, |a, c| a.form_state(c.entry.name, c.rest))
             .unwrap_or_else(|e| panic!("{e}"));
     }
@@ -1952,6 +1966,21 @@ fn history_and_view_phrases(r: &mut Commands) {
     });
     on(r, &["wireframe view"], |a, _| {
         a.display.set_style(view_display::Style::Wireframe, false)
+    });
+    on(r, &["texture view"], |a, _| {
+        a.display.set_style(view_display::Style::Texture, false)
+    });
+    on(r, &["matcap view"], |a, _| {
+        a.display.set_style(view_display::Style::Reflection, false)
+    });
+    on(r, &["solid view"], |a, _| {
+        a.display.set_style(view_display::Style::Solid, false)
+    });
+    on(r, &["vertex map view"], |a, _| {
+        a.display.set_style(view_display::Style::VertexMap, false)
+    });
+    on(r, &[crate::input::WORK_PLANE_ACTION], |a, _| {
+        a.toggle_workplane_display()
     });
     on(r, &["wireframe overlay none"], |a, _| {
         a.display.settings.active.overlay = view_display::Overlay::None;
@@ -2807,6 +2836,12 @@ fn edge_row(a: &mut Operandi, c: &Call<'_>) {
         // command (its dialog); `edges.toCurve` stays the Polyline one.
         if command == EdgeCommand::ToCurves {
             a.edges_to_curves_line("");
+            return;
+        }
+        // FQ-05: Fill Quads asks first. Grow Quads (Shift+Q) doesn't; its
+        // button runs `edge.growQuads`, which does (GQ-02).
+        if command == EdgeCommand::FillQuads {
+            a.quads_line(edges::quads_ui::QuadsKind::Fill, &[]);
             return;
         }
         a.run_edge_command(command);

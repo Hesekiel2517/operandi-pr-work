@@ -11,7 +11,8 @@ Maps**, **Normal Maps** and **Other Maps**. Add it to a panel group with
 | Part | What it does |
 |---|---|
 | Kind rows | One row per kind the mesh has. Click the triangle to close or open the kind. |
-| Map rows | The maps of that kind, in their list order. The selected weight map and the current UV map are highlighted. |
+| Map rows | The maps of that kind, in their list order. The selected weight map, the current UV map, the picked color map and the picked morphs are highlighted. |
+| **New Map…** | Adds a weight map, a relative or absolute morph map, or an RGB or RGBA color map to the selected meshes. |
 
 ## Common tasks
 
@@ -28,6 +29,14 @@ Maps**, **Normal Maps** and **Other Maps**. Add it to a panel group with
   Double-click it to open the **UV Editor** on it.
 - **Pick several maps**: **Shift**-click or **Control**-click (**Cmd**-click
   on a Mac) more maps.
+- **Add a map**: click **New Map…**, choose a **Type**, type a **Name**
+  and click **OK**. A weight map can start with a value on every point
+  (**Init Value** and **Value**), and an RGB map with a color on every
+  point (**Init Value** and **Color**).
+- **Change all of a weight map's values**: right-click it and open **Edit
+  Values**. See [Edit weight map values](#edit-weight-map-values).
+- **Empty a map**: right-click it and choose **Clear**. Every value goes;
+  the map stays, empty. One **Undo** brings the values back.
 - **Rename a map**: click it, pause, and click it again, or right-click it
   and choose **Rename…**. One **Undo** takes it back.
 - **Delete a map**: right-click it and choose **Delete**. The mesh's
@@ -36,6 +45,170 @@ Maps**, **Normal Maps** and **Other Maps**. Add it to a panel group with
   right-click it and choose **Move Up** or **Move Down**. One **Undo**
   takes a move back. The order is saved with the scene and used when you
   export.
+
+## Edit weight map values
+
+Right-click a weight map and open **Edit Values** to change the whole map
+at once. Each command opens a small form; click **OK** to run it. The map
+you right-clicked becomes the selected weight map.
+
+With points selected, only those points change. With nothing selected,
+every point does. Selected edges and polygons stand for their points.
+Points with no value stay empty, except in **Smooth**. One **Undo** takes
+a command back.
+
+| Command | What it does |
+|---|---|
+| **Clamp…** | Lowers every value above **Cutoff** to **Cutoff**. Lower values stay. |
+| **Quantize…** | Rounds every value to the nearest multiple of **Amount**, so a smooth fade becomes steps. |
+| **Jitter…** | Adds a random offset to every value, up to **Amount** either way. Each run is different. |
+| **Cull…** | Removes every value below **Cutoff**. **Hollow Area** keeps a ring, one point wide, of low values around the ones that stay. |
+| **Normalize…** | Spreads the values so the lowest becomes **Min** and the highest **Max**. If they are all the same, they all become **Max**. |
+| **Smooth…** | Blends each value with the points next to it. **Amount** is how strongly, **Count** how many times. Empty points get a value. |
+| **Math…** | Combines two maps and writes the result into this one. See below. |
+
+### Combine maps with Math
+
+1. Right-click the weight map to write into, and choose **Edit Values** >
+   **Math…**.
+2. Choose an **Operation**: **Add**, **Multiply**, **Average**,
+   **Subtract** (A minus B) or **Divide** (A by B).
+3. Set **Amount**: 100 % replaces the old values with the result, 50 %
+   goes halfway.
+4. Choose **Source A** and **Source B**: weight maps or relative morph
+   maps. For a morph, **Mode** picks the number to use: one of its
+   components, its length (**Magnitude**), or its largest or smallest
+   component.
+5. Set each source's **Scale** and **Offset**. The offset is added to the
+   value first, then the scale is applied.
+6. Click **OK**.
+
+Only points where a source has a value are written; the others keep what
+they had. A source with no value on a point counts as 0 there. A point
+where **Divide** would divide by 0 also keeps what it had.
+
+A weight map imported with different values per polygon at the same point
+can't be changed by these commands yet. Operandi says so and leaves the
+map alone.
+
+## Morph maps
+
+A morph map is a second shape for the same mesh: a smile on a face, a
+door half open. A **relative** morph stores how far each point moves from
+the mesh's own shape, so it follows along when you edit the mesh. An
+**absolute** morph stores where each point is, and starts with every
+point where it is now.
+
+### Shape a morph
+
+1. Click **New Map…**, choose **Relative Morph Map** or **Absolute Morph
+   Map**, name it and click **OK**. The new morph is picked.
+2. Move, rotate, scale, sculpt or deform points as usual. The 3D views
+   show the mesh in its morphed shape, and every change goes into the
+   morph. The mesh's own shape doesn't move.
+3. To edit the mesh's own shape again, **Control**-click the morph (or
+   right-click it and choose **Unpick**).
+
+Points you never move keep no value in a relative morph, so they stay
+with the mesh. Tools that add or remove geometry, such as **Bevel** or
+adding a point, change the mesh's own shape even while a morph is picked.
+
+### Pick morphs
+
+- Click a morph to pick it. The views draw it and edits go to it.
+- **Control**-click (**Cmd**-click on a Mac) adds another morph to the
+  pick, or takes a picked one out. Edits go to the first morph you
+  picked; the others stay as they are.
+- The pick follows the name: select another mesh with a morph of the same
+  name and that one is drawn and edited.
+
+### Apply a morph
+
+Right-click a morph and open **Apply Morph…**. **Amount** is how much of
+it to add: 100 % adds all of it, 50 % half, -100 % the opposite.
+
+- With no morph picked, it moves the mesh's own points.
+- With a morph picked, it adds into that morph instead.
+- Applying an absolute morph into a picked absolute morph moves each
+  point Amount of the way toward the applied morph's position.
+
+The morph you apply doesn't change.
+
+### Mirror a morph
+
+Turn **Symmetry** on, right-click a morph and open **Mirror…**. Each point
+copies its morph value to its mirror partner across the symmetry plane:
+a relative morph's move is flipped across the plane, an absolute morph's
+position is reflected.
+
+- With points selected, only the selected points copy across.
+- With nothing selected, points on the + side copy to the − side, and a
+  value that exists on one side only is copied to the other.
+- **Destination** is the map to write into. Leave it empty to write into
+  the same morph; type another morph's name to write into it (its other
+  values stay), or a new name to make a new morph holding just the copies.
+
+### Type a value
+
+With a morph picked and points selected, right-click the picked morph and
+open **Set Value…**. Choose a **Component** (**X**, **Y** or **Z**) and a
+**Value**, then click **OK**. In a relative morph the other two
+components become 0 on points that had no value; in an absolute morph
+they keep the position they had.
+
+Renders always show the mesh's own shape: a picked morph is a view for
+editing.
+
+### Morphs and modeling tools
+
+Morphs stay with the mesh when you model:
+
+- **Bevel** and **Extrude**: each new point copies its source point's
+  values.
+- **Subdivide**, **Join Averaged** and **Merge**: a new or welded point
+  takes the average of its parent points. A parent with no value counts as
+  not moved. A point whose average doesn't move it gets no value.
+- **Join** (not averaged): the joined point keeps the last picked point's
+  values.
+- **Delete**, **Reduction**: the points that stay keep their values.
+- **Spike**: the tip point gets no value in any morph.
+- **Symmetry**: each side's new points copy their own source points'
+  values; nothing is mirrored across.
+
+## Morphs in FBX and glTF files
+
+Exporting to FBX writes each morph map as a blend shape, and exporting to
+glTF writes each one as a morph target, in the list's order. Only the
+points that move are written, and an absolute morph goes out as the
+distance each point moves. Opening those files brings every blend shape
+or morph target back as a relative morph map. A blend shape with
+in-between shapes keeps only its full shape, and the import report names
+it. Morph Influence strengths aren't written or read yet: blend shapes
+go out at 0 %, and the export report names the meshes that have a
+Morph Influence.
+
+## Color maps
+
+A color map stores a color on each point. An **RGB** map holds red, green
+and blue; an **RGBA** map also holds alpha.
+
+1. Click **New Map…**, choose **RGB Map** or **RGBA Map**, name it and
+   click **OK**. The new map is picked. **Init Value** gives every point
+   the **Color** below it, light gray to start with; turn it off for an
+   empty map.
+2. To see it, choose **Vertex Map** from the 3D viewport's **Display**
+   menu. The view shows the map you picked last, color or weight.
+   Points with no color are black.
+3. To type a value, select points, edges or polygons (with nothing
+   selected, every point gets it), right-click the picked map and open
+   **Set Value…**. Choose a **Component** (**R**, **G**, **B**, or **A**
+   on an RGBA map) and a **Value**, then click **OK**. The other
+   components become 0 on points that had no color. Where a polygon has
+   its own color at one of the points, that color gets the value too.
+
+Click a color map to pick it. **Control**-click (**Cmd**-click on a Mac)
+adds a map to the pick or takes it out. With several picked, only the one
+you picked first is shown and changed.
 
 ## Map order
 

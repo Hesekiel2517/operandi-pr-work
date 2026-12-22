@@ -62,6 +62,9 @@ pub struct Live {
     /// The pivot service's answer for this tool on `base`, kept so a drag
     /// resolves it once (`Editor::live_pivots`). Derived; not compared.
     pub pivots: crate::pivot_service::PivotCache,
+    /// The tool changed topology while a morph was picked, so for the rest
+    /// of this session it acts on the base (MRF-17, morph_edit.rs).
+    pub(crate) morph_on_base: bool,
 }
 #[derive(Clone, PartialEq)]
 pub struct Checkpoint {
@@ -173,6 +176,20 @@ pub struct Editor {
     /// it and the Vertex Map falloff reads it. Tool context, not scene
     /// data.
     pub selected_weight_map: Option<String>,
+    /// The picked morph maps, first-picked first (MRF-13): point-moving
+    /// edits write the first one, and the views draw it. Tool context, not
+    /// scene data (morph_edit.rs).
+    pub picked_morphs: Vec<String>,
+    /// The picked colour maps' names, first-picked first (CLR-10, CLR-29b):
+    /// colour edits write only the first, and the views' Vertex Map style
+    /// shows it. Tool context (color_maps.rs).
+    pub picked_color_maps: Vec<String>,
+    /// The Vertex Map style shows the picked colour map rather than the
+    /// selected weight map: whichever of the two was picked last.
+    pub color_map_shown: bool,
+    /// The meshes drawn at the picked morph, kept until a mesh changes.
+    #[doc(hidden)]
+    pub morph_lens: crate::morph_edit::LensCache,
     /// Last Linear and Radial settings, offered on reactivation (FAL-M-03).
     pub linear_falloff_preset: crate::LinearFalloff,
     pub radial_falloff_preset: crate::RadialFalloff,

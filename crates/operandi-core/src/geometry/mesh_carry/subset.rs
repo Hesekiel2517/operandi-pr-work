@@ -95,9 +95,12 @@ fn attributes_subset(
         // Not carried: the copy is checked afresh (MC-Q4).
         extrude_edge_uses: _,
         relative_morphs,
+        absolute_morphs,
+        rgba_colors,
         smoothing_labels,
         representations,
         creases: _,
+        vertex_weights,
         uv_records,
         normal_map_order,
         corner_normals,
@@ -123,10 +126,17 @@ fn attributes_subset(
         edge_sets,
         set_groups: set_groups.clone(),
         point_uvs: points(point_uvs, id),
+        // VW-01: kept points keep their SubD weight.
+        vertex_weights: vertex_weights
+            .iter()
+            .filter_map(|(&v, &w)| Some((id(v)?, w)))
+            .collect(),
         corner_weights: corner_maps(corner_weights, faces),
         corner_colors: corner_maps(corner_colors, faces),
         extrude_edge_uses: BTreeMap::new(),
         relative_morphs: points(relative_morphs, id),
+        absolute_morphs: absolute_morphs.clone(),
+        rgba_colors: rgba_colors.clone(),
         smoothing_labels: if smoothing_labels.is_empty() {
             Vec::new()
         } else {

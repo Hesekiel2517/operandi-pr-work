@@ -1,5 +1,20 @@
 # Milestone progress ledger
 
+- **Grow Quads and Fill Quads settings (specs GQ-01, GQ-02, FQ-01..06; 2026-12-22, branch fill-grow-quads).** Grow Quads goes along each point's own side edge, with Auto Offset (on) or a set Offset (`edge.growQuads auto: offset:`), and leaves nothing selected. Fill Quads has Fill with Grid Pattern (`edge.fillQuads grid:`): four-cornered holes with uneven or lifted sides, holes open on one side, and round holes with an even edge count. Both buttons open their options first; Shift+Q still grows at once. Not built: Max. Smoothing Angle and Background Constraint (greyed, unmeasured), L-shaped and odd-edged holes. Tests: `fill_grow_quads.rs`, app `quads_ui.rs`.
+- **Make Polygon types (specs MTS-01, MTS-05; 2026-12-22, branch make-polygon-types).** `poly.make type: close:` makes Face, Subdivs, Catmull-Clark, Curve, Bezier (open) and Polyline from picked points; bare `poly.make`, Alt+click on Make and Geometry > Polygon > Make Polygon... open its options. Close Curve now closes a Polyline too. Edges ignore both. P stays Auto. Not built: closed Bezier (drops points in the reference), Spline Patch on loose points (Operandi's patches need border curves), Text. Tests: `make_polygon_types.rs`, `vertex_panel_tests.rs`.
+- **Triple cuts quads along the shorter diagonal (MTS-06, 2026-12-22, branch claude/triple-shorter-diagonal).** `polygon_triple.rs::QuadCut::ShorterDiagonal`, used only by the Triple command; 1-3 on a tie or when the shorter one can't be used. `triangulate_polygon` (Boolean, Drill and others), the Mesh Stack step and Static Mesh are unchanged. Known difference: MTS-Q01. Tests: `polygon_triple::mts_06_*`.
+- **Show Edge Weights (the maintainer, 2026-12-22, branch show-edge-weights).** Weighted edges (EW-08) draw in their colour only while the view's new `edge_weights` setting is on or the Edge Weight tool is live (`viewport/edge_weight_labels.rs::edge_weights_shown`), in every selection mode; they always drew in Edge mode before. Header toggle beside Weightmaps (placeholder glyph), Viewport Properties row, `operandi.view3d.showEdgeWeights`; off by default, one per view. A header too narrow for all toggles drops this one first (`ViewToggle::fitting`). Tests: `edge_weight_display_tests.rs`.
+- **Chamfer Edit's Width mode, Absolute Size and Swap Editing Side (CEO-01..08, 2026-12-22, branch chamfer-edit-options).** `edges/chamfer.rs`: `sharp_corner` and `growth` give all selected strips one growth factor from their longest corner distance, replacing the per-edge offsets, so Inset results change on uneven chamfers and on Polygon Bevel rings (saved Mesh Stack steps included). The panel's Edge Shape row is gone. Still open: Q-CE-08.
+- **Tube takes a profile (#1457, 2026-12-22, branch tube-profile-1457).** `primitives/tube_profile.rs`: ring places and widths from the shared profile library, measured rules TP-01..32; Scale, Repeat, Reverse Inset, Reverse Direction, and the same options in `primitive_add`. Left out until measured: curves with several pieces, profiles that run past their own ends. Also fixed: a plain tube's first span when its spans are 1 and 2 long. Tests: `tube_profile`, `shape_panel::tube_profile_from_the_panel`.
+- **Edge Chamfer Boundary Extend (research ECO-06, 2026-12-22, branch edge-chamfer-boundary-extend, on edge-chamfer-mitering).** `edges/edge_chamfer_rim.rs`: open rim edges grow a flap (on by default) instead of refusing the chamfer; panel tick, `tool.attr edge.chamfer boundExtend`, Mesh Stack step. `edge_bevel_junctions::close_openings` sorts the open half-edges by point once, so a whole dense mesh chamfers in linear time (3,150 bevels and chamfers byte-identical before and after). Tests `tests/edge_chamfer_boundary_extend.rs`. Open: EBC-Q-BEX3, BEX5.
+- **Edge Chamfer Mitering (research ECO-03, 2026-12-22, branch edge-chamfer-mitering, on split-edge-bevel-panel-rows).** `edges/edge_chamfer_mitering.rs`: support lines beside the finished chamfer, crossing at three-edge corners; panel field, `tool.attr edge.chamfer mitering`, Mesh Stack step. `slice_cut::Node::Inner` lets a chord end on an inner point. Tests `tests/edge_chamfer_mitering.rs` hold the measured cases. Open: EBC-Q-MIT2..MIT4.
+- **Colour maps, part 1 (SPEC-COLOUR-MAPS v1.6, CLR-01/02/03/10/12/29b/30/31; 2026-12-22, branch colour-maps-basics).** Core `scene_items/color_maps.rs`: RGB and RGBA maps share `point_colors` / `corner_colors`, and `MeshAttributes::rgba_colors` names the RGBA ones (native version 181; carried by every tool that carries colours, and kept through LXO and LWO). `vertMap.new type:rgb|rgba`, `select.vertexMap type:rgb|rgba` (`Editor::picked_color_maps`, first-picked is written and shown) and `operandi.colorMap.setValue`. App: New Map…, pick and Set Value… in the Vertex Maps list; the Vertex Map style shows the picked colour map (`VertexMapFill::Color`). The Vertex Color tool is part 2.
+- **Loop Slice through `tool_run` (#2006, Leo, 2026-12-22, branch loop-slice-tool-run; bridge only, no tool or UI change).** `poly.loopSlice` joins `tool_run`'s tools, so MCP and Python (`operandi.tool_run`) cut several loops across each ring in one undo step. Options in `params.slice` from Reset values (`crates/operandi-mcp/src/slices.rs`): rings (default the selection's), count or positions, mode, distances and the panel's switches. Not reachable: router profiles. Tests: `crates/operandi-mcp/tests/loop_slice.rs` (7).
+- **IES shapes in the Advanced viewport (#2008, Leo, 2026-12-22, branch viewport-ies-lights).** `graphics/viewport_ies.rs`: each photometric light's file resampled once (1° vertical, 5° horizontal, one column when the same all round), divided by its peak and appended to the light table after the shadow projections, one copy per file; the record's fifth row holds the light's local X and the table's offset. `viewport_lighting.wgsl::viewport_ies` dims the light by direction with Cycles' angles (`svm_node_ies`: horizontal 0° along local −Y, 90° along −X); a photometric Cone Angle under 180° is a spot, as in `scene_lights`. The web shape (`light_tier2_ui::ies_direction`) now uses the same angles (it had 0° along +X). Tests `viewport_ies_tests.rs`, GPU `advanced_photometric_light_follows_its_ies_file`.
+- **Scripts and kits add Render Outputs (Leo, 2026-12-22, branch render-add-output).** `operandi.render.addOutput effect:<type>` adds one Render Output of a type (its Shader Tree name, any case, spaces optional) on top of the Shader Tree, as Add Layer > Render Output does; one undo step. Kits that set up guide outputs (the AI Image Generation kit) use it, then `item.channel ... layer:<id>`. Tests: core `render_add_output` (2), `add_output` unit test. Guide: render-settings.md, command reference.
+- **Cloth values the solver reads (Leo, 2026-12-22, branch phys-cloth-drive).** First part of finishing simulation values and rules. `operandi-physics`: `cloth_drive.rs` reads a cloth point's `inflate`, `stiffness`, `pin` with `pinX/Y/Z` and `goal` with `goalX/Y/Z` at each frame's start (`values.rs` names, stiffness defaults to 1); `cloth_world.rs` steps a driven copy of the cloth (held points without inverse mass, springs scaled per pair, XPBD and VBD); expressions gain `posx/posy/posz(Item)`. Core: `physics_values::CLOTH_KNOWN` and `start_of`; app: the cloth's Add Value lists them. Tests: `cloth_drive_tests.rs` (8), `expr_tests.rs` posx. PHYS-Q37.
+- **Edge Chamfer Mitering (research ECO-03, 2026-12-22, branch edge-chamfer-mitering, on split-edge-bevel-panel-rows).** `edges/edge_chamfer_mitering.rs`: support lines beside the finished chamfer, crossing at three-edge corners; panel field, `tool.attr edge.chamfer mitering`, Mesh Stack step. `slice_cut::Node::Inner` lets a chord end on an inner point. Tests `tests/edge_chamfer_mitering.rs` hold the measured cases. Open: EBC-Q-MIT2..MIT4.
+- **Square Edge Bevel keeps its cross cuts level (#1672, #1950, 2026-12-22, branch square-bevel-straight-run-1672).** Where two Square or Sharp strips ran dead straight on through a point, `edge_bevel_junctions.rs` treated it as a corner and slid the middle row the Inset along the edge. Only three or more strips make such a corner now (`CORNER_STRIPS`). Test: `edge_bevel_square_kept_corner::a_straight_run_keeps_its_cross_cut_level`.
 - **Particle Display Size (Leo, 2026-12-21, branch particle-display-size).** Core: `ParticleSystem::display_size` (default 1, 0.01 to 100), `SystemEdit::DisplaySize`, `attr:displaySize` on `operandi.physics.particles.set` and in `operandi.physics.particles.list`, native version 171. App: a Display section with Display Size on the Particles tab; `physics_particle_ui.rs` draws the balls (graphics card and fallback) at radius times Display Size and lets the largest ball on screen grow with it. Only the drawing: the simulation's cache stays valid. Tests: `tests/physics_particle_display.rs` (2), app `display_size_scales_only_the_drawn_balls`. PHYS-Q34.
 - **Smoke stops at thin and mesh colliders (#1922, Leo, 2026-12-21, branch smoke-thin-colliders).** `operandi-physics`: `smoke_world::mark_solid_shells` (smoke only; the FLIP liquid keeps `mark_solids`): a collider thinner than 2 voxels or a mesh collider (`TriMesh`, which has no inside for parry) also turns every voxel within 0.51 voxels of its surface solid, so the air can't pass a plate, a disc or a mesh. Thicker bodies are unchanged. Test: `smoke_tests::thin_and_mesh_colliders_hold_smoke_back`.
 - **A growing Smoke Domain outlines its smoke, not its start box (Leo, 2026-12-21, branch smoke-domain-display).** With Grow on (the default) the solver follows the smoke past the domain's Size box, which only says where the air starts, but the viewport drew that box around smoke rising out of it. Once the domain shows a simulated frame, `physics_smoke_ui.rs::draw_grown_smoke_domain` draws the floor dashed (when Closed Floor makes it a wall) and, while selected, the box the shown smoke fills; before any smoke and with Grow off it draws as before. Core `physics_smoke::shown_volume` (shared with `with_smoke`), app `VolumeCache::peek_simulated`. Test: `a_grown_domain_outlines_its_smoke_not_its_start_box`.
@@ -5710,3 +5725,68 @@ Provisional material, lighting and overlay choices are recorded under
   / B-Spline Curve, Create New Mesh); the Mesh Stack op gains B-Spline,
   a working Bezier Tangent Weight and all-edges default.
   `curve_tools/edges_to_curves.rs`. GUI check: `docs/EDGES_TO_CURVES_GUI_QA.md`.
+- 2026-12-22 #1990 Mac: Cmd+D resets the active tool again instead of
+  running Duplicate Hierarchy. The menu bar's drawn-only shortcuts sit on
+  their items only while that menu is open, so AppKit can't run a nested
+  entry's key (Geometry > Duplicate) past the input map's mode rules.
+  `menus/native_menu.rs`.
+- 2026-12-22 Ctrl+D is the real Control key on a Mac too (Jason, #1990):
+  with a tool active it resets the tool; with none it runs Duplicate
+  Hierarchy in Items mode, or over the Items list in any mode. Maps saved
+  with the old factory Cmd+D move over. `input_devices/input.rs`,
+  `keymap.rs`.
+
+## 2026-12-22 — Shift+W Edge Weight (branch shift-w-edge-weight)
+
+- **Shift+W** in Edge/Polygon mode starts Edge Weight (spec SW-01..11):
+  sideways drag anywhere (1 % per point, Fine Steps 1/32), no handle, no
+  ±100 % drag limit, polygons give their outline, nothing selected gives
+  every edge, Weight remembered between uses, Show Weight labels. Vertex
+  Map Set Value has no key now; Vertices mode refuses with a message until
+  per-vertex weights land. GUI check: docs/SHIFT_W_EDGE_WEIGHT_GUI_QA.md.
+
+## 2026-12-22 — Vertex SubD weights (branch vertex-subd-weights)
+
+- Shift+W in Vertices mode weights points (spec VW-01..06): stored per
+  mesh, saved at native version 177, pinned/blended corners on
+  Catmull-Clark (all 52 measured cases match), no effect on the
+  Subdivision kind. Open: boundary points and 3+ weighted edges (VW-Q1),
+  LXO (VW-Q2), display (VW-Q3).
+- 2026-12-22 Morph maps PR 1 (SPEC-MORPHS v1.1): relative and absolute
+  morphs (native v178), pick in the Vertex Maps list, point tools and
+  sculpt edit the picked morph, views draw it, Apply Morph, Set Value,
+  Clear removes values, no 64-morph cap. `scene_items/morph_maps.rs`,
+  `morph_edit.rs`; tests `tests/morph_maps.rs`. Speed (1M-point grid,
+  32x32 patch, Linux release, `tests/morph_speed_probe.rs`): drag frame
+  no morph 40 ms before / 35-44 ms after; relative morph picked 71 ms,
+  absolute 123 ms (whole-mesh compare + copy per frame, to cut later);
+  drawing the picked morph 0.04 ms.
+- 2026-12-22 Item pivots in the transform stack (#1074, spec ITS-10..25,
+  ITS-42): the rig pivot is now rows of the item's stack
+  (`scene_items/item_pivot.rs`, native version 180; older files move over
+  on opening). Moving or turning a pivot changes Pivot Position / Rotation
+  and their Compensation, never Position or Rotation; all twelve channels
+  key and list in stack order; Scale follows the item's own axes under a
+  turned pivot; Reset All zeroes the pivot. Freeze now keeps the geometry
+  of an item with a pivot or added entries. LXO still writes the evaluated
+  placement. GUI check: `docs/ITEM_PIVOTS_GUI_QA.md`.
+- **Missing default keys, batch 1 (shortcut audit, 2026-12-22, branch
+  parity-shortcut-keys):** new factory keys: Numpad 5/6/8/9 (texture,
+  matcap, solid, vertex map style), Numpad * (work plane on/off), Shift+S
+  Smooth, ; Select Through, Shift+[ Invert, Shift+F5 Run Script; in Items
+  mode / , . Shift+R Shift+Y (play, step, key scale, key all) and Shift+/
+  Turn. A key the user set wins over a new one
+  (`input_devices/new_defaults.rs`).
+- 2026-12-22 Weight map values (SPEC-WEIGHT-EXTRAS v1.4): Clamp, Quantize,
+  Jitter, Cull (Hollow Area), Normalize, Smooth and Vertex Map Math on weight
+  maps, from a weight map row's Edit Values menu and `operandi.weightMap.*`.
+  `scene_items/weight_map_values.rs`, `weight_map_math.rs`,
+  `weight_map_edit.rs`; tests `tests/weight_map_values.rs`. Not built: Unify,
+  maps with corner values (docs/SPECIFICATION_QUESTIONS.md).
+- **Graph Editor fits (GE-21, 2026-12-22, branch graph-editor-fit-keys):**
+  F fits values and Shift+F time (they were swapped); both and Ctrl+F go by
+  the keys in the time range showing. Time fits leave a tenth free.
+- **Tap 8, and Items keys in Center and Pivot modes (2026-12-22, branch
+  lasso-tap-pivot-keys):** a tap of 8 switches Lasso Partial until the next
+  tap, holding works as before (`input_devices/lasso_partial_key.rs`).
+  Center and Pivot modes now take the Items-mode keys (they took Vertices').

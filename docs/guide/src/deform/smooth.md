@@ -8,7 +8,7 @@
 ## How to use
 
 1. Select what you want to change, or nothing to work on the whole mesh.
-2. Click **Smooth** in the **Move Tools** section of the **Deform** tool tab.
+2. Click **Smooth** in the **Move Tools** section of the **Deform** tool tab, or press **Shift+S** in **Vertices**, **Edges** or **Polygons** mode.
 3. Drag left or right in the view to change **Strength**, or type it.
 4. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.
 

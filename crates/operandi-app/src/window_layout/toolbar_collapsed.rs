@@ -285,7 +285,7 @@ impl Operandi {
                         .max_rect(list),
                 );
                 child.set_clip_rect(list);
-                let form = toolbox::form_for(tab);
+                let form = self.tab_form(tab);
                 let jump = crate::toolbar_mode::take_scroll_jump(&child);
                 let scroll = ScrollArea::vertical()
                     .id_salt("collapsed-flyout-body")
@@ -314,7 +314,7 @@ impl Operandi {
                         ui.style_mut().interaction.tooltip_delay =
                             crate::toolbar_mode::tooltip_delay();
                     }
-                    self.draw_form(ui, form);
+                    self.draw_form(ui, &form);
                     self.toolbar.drawing_popout = false;
                     self.toolbar.drawing_list = false;
                     self.toolbar.drawing_compact = false;
@@ -363,13 +363,12 @@ impl Operandi {
         if look == crate::toolbar_mode::BarButtons::Icons {
             return crate::toolbar_mode::compact_width() + bar;
         }
-        let forms: Vec<&str> = self
-            .layouts
-            .tool_set
-            .tabs()
+        let forms: Vec<String> = self
+            .set_tabs(self.layouts.tool_set)
             .into_iter()
-            .map(toolbox::form_for)
+            .map(|tab| self.tab_form(tab))
             .collect();
+        let forms: Vec<&str> = forms.iter().map(String::as_str).collect();
         self.bar_fit_width(ctx, &forms, look.icon_mode(), false)
             .ceil()
             + bar

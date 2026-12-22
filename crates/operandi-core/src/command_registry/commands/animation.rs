@@ -218,7 +218,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.rig.extract item:3"),
-    script("operandi.rig.pivot", Items, "Sets an item's pivot (RG-14); the item's position compensates so the geometry stays.")
+    script("operandi.rig.pivot", Items, "Sets an item's pivot (RG-14); its compensation values change so the item stays where it is.")
         .on_editor(
             "Set the pivot position and/or rotation (x,y,z; metres and radians, in the item's space), one undo step; the geometry doesn't move.",
             &[

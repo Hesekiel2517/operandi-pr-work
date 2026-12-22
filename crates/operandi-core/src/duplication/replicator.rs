@@ -1025,7 +1025,7 @@ pub(super) fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
             };
             let id = copy_id(rep, slot);
             let mut c = virtual_copy(at, source, id);
-            c.transform = transform;
+            c.place_whole(transform);
             c.parent = None;
             out.items.push(c);
             identities.insert(
@@ -1112,7 +1112,7 @@ fn push_flat_copies<'s>(
     let item = |&(n, id, ref t): &(usize, u64, Transform)| {
         let mut c = templates[of[n].unwrap_or_default()].clone();
         c.id = id;
-        c.transform = t.clone();
+        c.place_whole(t.clone());
         c.parent = None;
         c
     };
@@ -1536,7 +1536,7 @@ fn blank(template: &Item, id: u64, name: String) -> crate::Item {
     i.name = name;
     i.visible = true;
     i.hides_children = false;
-    i.transform = Transform::default();
+    i.place_whole(Transform::default());
     i.mesh = Mesh::default().into();
     i.parent = None;
     i.source_id = None;
@@ -1751,7 +1751,10 @@ pub(crate) fn freeze(
         let root = ids.take()?;
         let mut c = virtual_copy(posed, source, root);
         c.parent = Some(group);
-        c.transform = crate::duplicate_items::local_transform(group_world, copy.world)?;
+        c.place_whole(crate::duplicate_items::local_transform(
+            group_world,
+            copy.world,
+        )?);
         // "proto (2)", "proto (3)", ... after the names already taken.
         c.name = frozen_name(&source.name, &mut taken);
         new_items.push(c);

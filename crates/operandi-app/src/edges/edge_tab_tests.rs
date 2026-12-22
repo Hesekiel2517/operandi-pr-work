@@ -353,7 +353,7 @@ fn slide_shortcut_and_handle_drag() {
     assert_eq!(a.editor.history.undo.last().unwrap().label, "Slide");
 }
 #[test]
-fn edge_weight_tool_starts_at_current_weight_and_records_once() {
+fn edge_weight_tool_remembers_weight_and_records_once() {
     let mut a = Operandi::empty();
     a.run(Command::NewMesh);
     a.editor.scene.active_mut().unwrap().mesh =
@@ -377,7 +377,8 @@ fn edge_weight_tool_starts_at_current_weight_and_records_once() {
     assert_eq!(creases.len(), 1);
     assert!((creases[0].weight - 0.6).abs() < 1e-12);
     assert_eq!(a.editor.history.undo.last().unwrap().label, "Edge Weight");
-    // Re-activating starts at the stored weight, so no accidental reset.
+    // SW-06: re-activating starts at the remembered Weight (here also the
+    // stored one) and applies nothing; Cancel leaves the edge as it was.
     a.execute("tool.set edge.crease on");
     assert!((a.editor.session.live.as_ref().unwrap().params.shift - 0.6).abs() < 1e-12);
     a.run(Command::Cancel);
@@ -417,7 +418,7 @@ fn edge_command_rows_shortcuts_and_verbs_share_one_operation() {
     let mut a = cube();
     draw(&mut a, &ctx, size, vec![]);
     for name in [
-        "Grow Quads",
+        "edge.growQuads",
         "Fill Quads",
         "Set Position",
         "Edge Split",

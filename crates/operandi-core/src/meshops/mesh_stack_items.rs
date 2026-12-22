@@ -421,6 +421,7 @@ impl MergeMeshesOp {
         if !self.copy_color {
             a.corner_colors.clear();
             a.point_colors.clear();
+            a.rgba_colors.clear();
         }
         if !self.copy_selection_set {
             a.vertex_sets.clear();

@@ -40,7 +40,7 @@ impl Scene {
 /// that join, bridge or move geometry between items (Merge Items, Paste,
 /// Weld with explicit point ids, Sync Vertex Order) stay on the primary.
 pub(crate) fn runs_on_each_mesh(cmd: &Command) -> bool {
-    use crate::{EdgeCommand, VertexCommand};
+    use crate::VertexCommand;
     match cmd {
         Command::FlipPolygons
         | Command::UnifyPolygons(_)
@@ -71,7 +71,7 @@ pub(crate) fn runs_on_each_mesh(cmd: &Command) -> bool {
         | Command::SetPart(_)
         | Command::SetMaterial(_)
         | Command::SetPosition(_) => true,
-        Command::EdgeCommand(c) => EdgeCommand::ALL.contains(c),
+        Command::EdgeCommand(_) => true,
         Command::VertexCommand(c) => matches!(
             c,
             VertexCommand::Split

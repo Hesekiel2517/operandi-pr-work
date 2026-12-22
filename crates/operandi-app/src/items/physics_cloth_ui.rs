@@ -55,7 +55,13 @@ impl Operandi {
         });
         let mut value = None;
         crate::form::rows::section(ui, "Values", false, |ui| {
-            value = self.sim_value_rows(ui, item.id, &old.values, None);
+            value = self.sim_value_rows(
+                ui,
+                item.id,
+                &old.values,
+                &operandi_core::physics_values::CLOTH_KNOWN,
+                None,
+            );
         });
         let pins = pinned_points(&item.mesh).len();
         ui.weak(format!("{pins} pinned points (weight map \"Pin\")"));
