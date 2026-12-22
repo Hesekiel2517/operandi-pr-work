@@ -28,7 +28,8 @@ pub const WELD_EXACT: f64 = 1e-6;
 pub const NOTHING_TO_COPY: &str = "Nothing to copy: select polygons or an item.";
 
 /// The Copies copier's options (DS-20..23).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Copies {
     pub replace_source: bool,
     pub flip: bool,
@@ -51,7 +52,7 @@ impl Default for Copies {
 }
 
 /// Mirror's plane modes (MR-23). Three Points is later (MR-24).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MirrorMode {
     #[default]
     Axis,
@@ -59,7 +60,8 @@ pub enum MirrorMode {
 }
 
 /// Mirror: the plane placer and its copier (BEHAVIOR-MIRROR.md).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Mirror {
     /// 0 X, 1 Y, 2 Z: the plane's facing direction (MR-20).
     pub axis: usize,
@@ -67,11 +69,11 @@ pub struct Mirror {
     /// reflection (MR-21, probe).
     pub angle: f64,
     pub mode: MirrorMode,
-    /// A point on the plane (world).
+    /// A point on the plane, in the tool's reference frame.
     pub center: DVec3,
     pub left: DVec3,
     pub up: DVec3,
-    /// MR-33: the centre grip snaps to the world axes' zero.
+    /// MR-33: the centre grip snaps to the reference frame's origin.
     pub snap_world_axis: bool,
     pub copies: Copies,
 }
@@ -95,6 +97,25 @@ impl Default for Mirror {
     }
 }
 impl Mirror {
+    /// Resolve a live Mirror's settings into world coordinates for its
+    /// geometry and viewport handles.
+    pub fn in_world(self, reference: DMat4) -> Self {
+        if reference == DMat4::IDENTITY {
+            return self;
+        }
+        let (left, up) = match self.mode {
+            MirrorMode::Axis => Self::axis_frame(self.axis),
+            MirrorMode::FreeRotation => (self.left, self.up),
+        };
+        Self {
+            mode: MirrorMode::FreeRotation,
+            center: reference.transform_point3(self.center),
+            left: reference.transform_vector3(left),
+            up: reference.transform_vector3(up),
+            ..self
+        }
+    }
+
     /// MR-22 (probe for X, the same rotation for Y and Z): Left and Up for
     /// an Axis; the facing direction is Left × Up and the hinge runs along
     /// Up.
@@ -155,7 +176,8 @@ impl Mirror {
 }
 
 /// Clone: copies in a line (BEHAVIOR-CLONE.md).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct CloneLine {
     /// Copies made, not counting the original (CL-10).
     pub count: u32,
@@ -184,7 +206,8 @@ impl Default for CloneLine {
 }
 
 /// Array: copies in a 3D grid (BEHAVIOR-ARRAY.md).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Array {
     /// Cells along X, Y, Z, the original's included (AR-10).
     pub count: [u32; 3],
@@ -210,7 +233,7 @@ impl Default for Array {
 }
 
 /// The Circle placer Lathe and Radial Array share (LT section 3).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Circle {
     /// Lathe: segments; Radial Array: pieces, the original included.
     pub count: u32,
@@ -279,7 +302,8 @@ impl Circle {
 }
 
 /// Radial Array (BEHAVIOR-RADIAL-ARRAY.md).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct RadialArray {
     pub circle: Circle,
     pub copies: Copies,
@@ -294,7 +318,7 @@ impl Default for RadialArray {
 }
 
 /// Which UV direction runs round the axis (LT-27).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum UvsAround {
     #[default]
     U,
@@ -302,7 +326,8 @@ pub enum UvsAround {
 }
 
 /// Lathe's Sweep copier (LT section 3).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Sweep {
     pub flip: bool,
     pub cap_start: bool,
@@ -322,7 +347,8 @@ impl Default for Sweep {
 }
 
 /// Lathe (BEHAVIOR-LATHE.md).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Lathe {
     pub circle: Circle,
     pub sweep: Sweep,
@@ -338,7 +364,8 @@ impl Default for Lathe {
 
 /// Every Duplicate tool's settings. Each tool keeps its own; `placed` is
 /// the session's: false until the first click or Apply (DS-30/31).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct DuplicateParameters {
     pub placed: bool,
     pub mirror: Mirror,
@@ -1015,6 +1042,19 @@ pub fn transforms(
     }
 }
 
+pub(crate) fn scene_transforms(
+    tool: crate::editor::Tool,
+    p: &DuplicateParameters,
+    centre: DVec3,
+    scene: &Scene,
+) -> Result<Vec<DMat4>> {
+    if tool == crate::editor::Tool::Mirror {
+        let mirror = p.mirror.in_world(scene.workplane_origin_frame());
+        return Ok(vec![mirror.transform()?]);
+    }
+    transforms(tool, p, centre)
+}
+
 /// The live preview of a Duplicate tool on the base scene (`scene`).
 /// Before the first click or Apply nothing changes (DS-30).
 pub(crate) fn preview(
@@ -1126,7 +1166,7 @@ fn mesh_copies(
         // The other side's placement is the primary one seen in the mirror,
         // pivoting on the mirrored centre.
         let centre = m.map_or(centre, |m| m.point(centre));
-        let placed: Vec<DMat4> = transforms(tool, p, centre)?
+        let placed: Vec<DMat4> = scene_transforms(tool, p, centre, scene)?
             .into_iter()
             .map(|t| m.map_or(t, |m| m.conjugate(t)))
             .map(|t| local * t * world)
@@ -1230,6 +1270,7 @@ pub(crate) fn item_placement(
 /// The Duplicate tools' settings from their last session.
 pub enum DuplicatePreset {}
 impl crate::PresetKey for DuplicatePreset {
+    const NAME: &str = "DuplicatePreset";
     type Value = Box<DuplicateParameters>;
 }
 

@@ -38,7 +38,7 @@ The three **Item** names sit below the **Center** and **Axis** submenus. **Item 
 
 ### Read it from the button
 
-The **Action Center** button names the center in use. When the axes are not the ones that center's own name comes with, it names them too: **Pivot** reads "Action Center: Pivot", and **Pivot Center Parent Axis** reads "Action Center: Pivot · Parent Axis". With **(none)** the button reads just "Action Center" and is not lit.
+The **Action Center** button shows one word for the center in use: **Selection Border** reads "Border", **Selection** and **Selection Center Auto Axis** both read "Selection", and **Pivot**, **Pivot Center Parent Axis** and the **Item** modes read "Pivot". The menu keeps the full names, ticked where they are in force. With **(none)** the button reads just "Action Center" and is not lit. The button keeps the same width whatever it reads, so the bar never shifts.
 
 ## Mix a center and an axis
 
@@ -63,40 +63,53 @@ The handle always shows the center and axes your values are measured in. Under *
 
 ## Local
 
-**Local** gives every cluster of your selection its own center and its own axes, so one drag or one typed value works on each of them in place. Each cluster's axes follow its surface:
+**Local** gives every cluster of your selection its own center and its own axes, so one drag or one typed value works on each of them in place.
 
-- **Z** (blue) points straight out of the cluster, along its polygons' normal. On a cluster that curves, it is the direction the cluster is thinnest in.
-- **X** (red) lies along the surface, in the direction the cluster is longer or shorter in, whichever is nearer the item's X axis. It always points toward +X.
-- **Y** (green) lies along the surface too, square to the other two.
+A cluster on its own gets axes from its shape:
 
-So on a floor, blue is up and red runs along X. On a wall that faces you, blue points at you, red runs to the right and green runs up.
+- **A single polygon, or a flat patch** (a floor, a wall, a cap, a whole plane with nothing selected): blue along the polygon's own normal, the way it faces, so the bottom of a box gets blue pointing down. Red goes along its longest direction in the surface, pointing so that its biggest part is positive, and green is square to both. On a tall, thin box the top cap gets blue straight up and red along its longer side, so **Move** X slides the cap sideways and never lifts it. A square cap takes red along the item's X. The handle sits in the middle of the box around the polygon.
+- **A single edge**: blue along the edge's normal (between the two polygons it joins), green along the edge, red square to both, centered on the edge's middle. **Scale** Y lengthens the edge along itself.
+- **Flat, with other clusters selected too**: blue straight across it pointing so that its biggest part is positive, red along its longest direction, as **Selection** does for a patch. Two walls of a box facing each other then get the same axes.
+- **Not flat, and lined up with the item's axes** (a whole box of any proportions, a cylinder or a tube along X, Y or Z, a sphere, an open box, a cube turned about one axis, or a mesh with nothing selected): a fixed set of axes, red along the item's Z, green along the item's X and blue along the item's Y. Typing **Move** X 0.1, Y 0.2, Z 0.4 then moves it 0.2 along X, 0.4 along Y and 0.1 along Z.
+- **Not flat, and turned inside the item** (a box rotated within its mesh, an L-shaped patch around a corner): red along its longest direction and blue through its thinnest, as **Selection** does.
+- **A single point**: blue along its normal (the average of the polygons around it), green the item's Y laid square to blue (the item's Z instead when the normal leans more toward Y than toward X or Z), red square to both. On the corner of a box, **Move** X 0.1, Y 0.2, Z 0.4 moves the corner mostly outward along its normal.
+- **Several edges in a straight line**, or an edge with no polygons: the handle's nearest axis is turned onto the line.
 
-Two cases have no direction nearer X, and get a fixed choice so the handle never turns to a random angle. A square cluster, which is as long one way as the other, takes the item's X laid flat on its surface. A wall that faces straight along X takes its level direction, along the item's Z.
+With several clusters, the first one (the one holding the lowest-numbered polygon) is the reference, and every other cluster's axes are carried over from it by the turn that takes the first cluster's shape onto its own. In practice:
 
-Because red points the same way on every cluster, it is the ring to reach for when you want separate clusters to turn the same way. Select two opposite walls of a box, choose **Local**, and drag the red ring of **Rotate**: both walls lean the same way and the box shears. The green and blue rings turn opposite walls as mirror images of each other, because each wall's blue axis points out of the box on its own side.
+- **Move** and **Scale** go along each cluster's own axes when the first cluster is flat or turned. When the first cluster has the fixed axes, a turned cluster's red follows the item's Z and its green and blue turn with the cluster.
+- **Rotate** turns the first cluster about the World axes, and every other cluster about the World axes carried into it by that same turn. Two walls of a box facing each other have the same shape, so both turn about the World axes the same way and the box shears instead of folding into a wedge.
 
-Moving along blue pushes each cluster in or out along its own normal. Scaling along blue flattens or thickens it.
-
-Edges in a straight line and lone points are special: a line turns the handle's nearest axis onto itself, and a single point with no polygons keeps the handle's axes as they were.
+Moving along blue pushes a flat cluster in or out through its own surface. Scaling along blue flattens or thickens it.
 
 ## Selection and Selection Border
 
 Both give the handle axes that follow the shape of what you selected, so the arrows line up with your model instead of with the world:
 
 - **X** (red) points along the direction the selection is longest in.
-- **Z** (blue) points through the direction it is thinnest in. For a flat patch of polygons that is straight out of the surface.
+- **Z** (blue) points through the direction it is thinnest in. For a flat patch of polygons that is straight across the surface.
 - **Y** (green) is the direction left over, square to the other two.
 
-A few examples: a flat patch gets Z along its normal and X along its longer side. A long strip gets X along the strip. A band of polygons around an arm or a pipe gets X along the arm when the band is longer than the arm is thick.
+Red and blue each point the way their biggest part is positive. A floor patch gets blue pointing up whether it faces up or down, and a patch facing −X gets blue toward +X, the same as one facing +X.
+
+A single polygon or a single edge is the exception: it gets the same axes as under **Local**, blue along its own normal. On a single polygon that faces down or toward −X or −Z, red and green are both reversed compared with **Local**, so blue still points the way the polygon faces. The axes are measured in the item's own space, so on a turned item they turn with it and a typed value moves the same way it would before the turn.
+
+A few examples: a flat patch gets Z across it and X along its longer side. A long strip gets X along the strip. A band of polygons around an arm or a pipe gets X along the arm when the band is longer than the arm is thick.
 
 When two directions are equally long (a square patch, a round ring), the tie is broken toward the world X axis, so the handle does not spin to a random angle. A shape with no longer or shorter direction at all, such as a cube, a single point or nothing to measure, gets the World axes.
 
 The two differ only in where the handle sits:
 
-- **Selection** puts it in the middle of the box around the selection.
+- **Selection** puts it in the middle of the box around the selection. The box is measured in world space, so on a turned item it is the box you see, not one turned with the item. **Selection Center Auto Axis** uses the same center.
 - **Selection Border** puts it in the middle of the border: the edges where your selected polygons meet polygons you did not select. Open edges at the rim of a mesh do not count. If the selection touches the rest of the mesh in two places, like a band around an arm, the handle sits halfway between the two. This is the center to use for bending a limb at a joint or turning a panel about its hinge.
 
 **Selection Border** needs selected polygons with unselected neighbors. With edges or points selected, or when you select a whole mesh, it works like **Selection**.
+
+### Rotating under Selection, Selection Border and Local
+
+**Rotate** under **Selection**, **Selection Border** and **Local** turns about the World axes through the handle's center, not about the selection's own axes. **Rotate** Y 30 always turns about the world's up direction, however the selection is shaped or the item is turned, and the **Rotate** handle shows the World axes to match. **Move** and **Scale** still go along the selection's axes. **Transform** turns the same way while it moves and scales along the selection's axes.
+
+Under **Selection** and **Selection Border** several separate pieces share one center and one set of axes. Under **Local** with several clusters, each turns about its own center, about the World axes carried into it from the first cluster (see **Local** above).
 
 Both work on any selection, whatever its shape.
 
@@ -112,11 +125,13 @@ If nothing on the **+** side is selected, the handle goes to the other side and 
 
 A selected polygon that lies across the mirror plane counts whole for the **Selection** and **Selection Border** axes: all its corners are measured, the ones on the other side too. The same goes for a selected edge that crosses the plane. The center still comes from the points on the **+** side.
 
+With the **Automatic** (or no) Action Center, the center also counts the selected points that lie on the mirror plane itself, so a patch that touches the plane scales and turns about the middle of its whole **+** side box. That holds when the selection reaches across the plane too: select a row of polygons from x = -0.5 to x = 1 and the center sits at x = 0.5, the selected points on the other side use its mirror image at x = -0.5, the points on the plane stay on it, and unselected points stay where they are even when their mirror twin moves.
+
 **Origin**, **Parent** and **Pivot** keep their fixed centers when Symmetry is on.
 
 ### Local with Symmetry
 
-Under **Local** each cluster keeps its own center, and a cluster on the other side of the mirror plane moves as the mirror image of its twin. Select a patch on each arm of a figure, choose **Local** and move along blue: both patches go out from their own arm. Move along red and they go the same distance along each arm, as mirror images.
+Under **Local** each cluster keeps its own center, and a cluster on the other side of the mirror plane moves as the mirror image of its twin. Select a patch on each arm of a figure, choose **Local** and move along blue or red: both patches move the same distance on their own arm, as mirror images.
 
 When the cluster you selected last is on the other side, the handle sits on it and shows the mirror image of its twin's axes. Each arrow points the way its value moves the cluster under the handle, and a ring turns that cluster the way you drag. Its twin on the **+** side does the mirror image, and typed values still read as they apply to the **+** side.
 
@@ -177,6 +192,8 @@ With whole items selected (**Items** mode), **Move**, **Rotate**, **Scale** and 
 
 When the center is not the item's own pivot, the item goes round it. Choose **Origin** and drag a **Rotate** ring: every selected item swings around the world origin (or the fixed work plane's center) and turns by the same angle as it goes. Choose **Pivot** and the same drag turns each item where it stands.
 
+The center is placed when you start the tool. A **Move** or **Transform** drag carries the handle along with the items, so with **Origin** the handle leaves the origin with your first drag and the next drag carries on from where it is. Drop the tool and start it again to put the handle back on the Action Center.
+
 With several items selected, each one uses its own center and its own axes. Under **Parent**, two items with different parents each go round their own parent. Under **Local** or **Pivot**, each turns about itself along its own axes, however it has been rotated. The one handle sits on the item you selected last and shows that item's center and axes.
 
 A press in the view works as it does on a mesh. Under **(none)** and **Automatic** it places the center, and the placed center is one center for every selected item, so they all go round it together. Under **Automatic** a drag only moves the center, as on a mesh. Under **Element** it picks the polygon, edge or point under the pointer.
@@ -224,9 +241,19 @@ The center lands on the nearest 5 mm in each direction, so its position is a rou
 
 With **Snapping** on, the center snaps to what is under the pointer: a point, an edge, a polygon or the grid, whichever your snapping settings allow. A snap wins over the 5 mm step: the center sits exactly on what it snapped to. It can snap to the selection itself, so you can put a pivot on a corner of the piece you are about to turn.
 
+Under **Automatic** with **Snapping** on for points, a point the center would snap to is marked as soon as the pointer is near it, before you press, on any mesh you can see. Aim with the marker, then click (or right-click) to put the center there. Polygon targets show no marker.
+
+A placed center lasts while the tool stays on. It goes back to the middle of your selection when you pick another tool (or the same one again), change the selection or the selection mode, choose another Action Center, or undo. **Move**, **Rotate** and **Scale** don't keep a center each. Working the tool with its handle keeps the placed center.
+
 Under **Automatic** in a **Perspective** view, the press also sets the handle's *main axis*: the one of its three axes that points most along your line of sight. Look down at the model and it is Y; look along the ground from the front and it is Z. The status bar names it, for example "Center placed; main axis Z". The handle's arrows keep their directions, and values you type mean what they did before. **(none)** has no main axis, and a press in a view without perspective leaves it as it was.
 
 Under **Automatic** a drag beside the handle moves only the handle: it follows the pointer in 5 mm steps and, with **Snapping** on, jumps onto the points, edges and polygons it passes over, so you can push it onto a corner and let go there. Your model stays where it is. Then drag the handle itself to move, turn or scale about that spot. Under **(none)** the same drag works the tool from the new center straight away.
+
+### Slide the handle along an axis
+
+Under **Automatic** and **(none)**, **Move**, **Rotate**, **Scale** and **Transform** draw a small cyan cross on the white square in the middle of the handle, one short arm along each of the handle's axes. Drag an arm to slide the handle itself along that axis: your model stays where it is, and the arm lights up while you drag. With **Snapping** on, the handle stops level with the point, edge or polygon under the pointer, so you can line it up with a corner without leaving the axis. Then drag the handle's arrows, rings or square to work the tool about the new spot.
+
+The white square in the middle still does what it always did, and so do the rest of each arrow and its tip. Like a center you place with a press, it lasts until you drop or switch the tool or change the selection.
 
 ### Turn the axes with the axis handle
 
@@ -279,12 +306,14 @@ With a **Linear** falloff on, the right drag shapes the falloff instead: where y
 3. Press a polygon, an edge or a point. The handle jumps to it: a polygon's middle, an edge's midpoint, or the point.
 4. Press another one to move the handle there. You can do this as often as you like.
 
-It works in every selection mode, on any mesh you can see, and on parts that are not selected. Your selection does not change. A press on empty space leaves the handle where it is.
+It works in every selection mode, on the active mesh only, also on parts that are not selected. Your selection does not change. A press on empty space or on another item leaves the handle where it is. **Snapping** makes no difference: **Element** always picks what is under the pointer.
+
+In **Polygons** mode the polygon a press would pick lights up as the pointer passes over it.
 
 The axes come from what you picked:
 
-- **Z** (blue) points along its normal. An edge or a point uses the polygons that touch it.
-- **X** (red) runs along an edge you picked. For a polygon or a point it is the world X direction, laid flat against the surface.
+- **X** (red) runs exactly along an edge you picked. For a polygon or a point it is the world X direction, laid flat against the surface.
+- **Z** (blue) points along the normal. An edge or a point uses the normals of the polygons that touch it. For an edge, Z is made square to the edge.
 - **Y** (green) is the direction left over.
 
 Until you pick something, the handle is at the world origin with the World axes. A point or an edge with no polygons has no normal, so it gets the World axes too.

@@ -68,6 +68,12 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[],
         ).undo(),
     script("edges.toCurve", Modeling, "Makes curves from the selected edges.").undo(),
+    script("pmodel.edgeToCurveCMD", Modeling, "Edges To Curves: makes Polyline, Spline Curve, Bezier Curve or B-Spline Curve curves from the selected edges, in the mesh or in a new Curve Mesh item (E2C-01..17); without curveType: opens its dialog.")
+        .args(&[
+            opt("curveType", TEXT, N, None),
+            opt("createNewMesh", BOOL, N, Some("false")),
+        ])
+        .undo(),
     script("edge.unbevel", Modeling, "Unbevels the selected edges.")
         .headless(
             "Undo a bevel on the selected edges.",
@@ -176,7 +182,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         ).undo(),
     script("vert.remove", Modeling, "Removes the selected points.")
         .headless(
-            "Remove the selected vertices (and their polygons).",
+            "Remove the selected vertices from their polygons; a polygon left with fewer than three corners is deleted, and unselected points stay.",
             &[],
         ).undo(),
     script("vert.removeEdge", Modeling, "Removes the selected points and their edges.")

@@ -20,6 +20,10 @@ aren't modal.
   is `operandi-core/presets/factory-hauls.toml`.
 - `tool_preset.rs`: preset recipes (pipe layers + tool). Data:
   `presets/factory-tool-presets.toml`.
+- `tool_preset_user.rs`: the user's own presets (the data folder's
+  `tool-presets.toml`); `tool_preset_graph.rs`: a preset as the chain
+  Tool → layers → Preset and the graph's edits (plan 5.2). Undo of a
+  user preset change: `editor/preset_history.rs`.
 - `mid_tool_undo.rs`: undo while a tool is active.
 - `numeric.rs`, `numeric_session.rs`: numeric tool sessions.
 - `drop_action.rs`: dragging an item onto another in the viewport.
@@ -33,6 +37,11 @@ aren't modal.
 `drop_action.rs`, `tools_arent_modal.rs`, `numeric_session_guard.rs`.
 
 ## Gotchas
+
+- Tool memory is saved to disk: a new `PresetKey` needs a fixed `NAME`
+  and a line in `editor/tool_memory.rs`'s `read_every_key` (a test checks), and
+  its value type needs serde. Never rename a `NAME` or a `Tool` variant
+  lightly: saved values under the old name are forgotten.
 
 - A new tool needs a card, a line in `tests/tool_card.rs` and
   `tests/tool_list.rs`, and the app's speed and drag-undo guards. See

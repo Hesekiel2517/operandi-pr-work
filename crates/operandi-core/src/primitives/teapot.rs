@@ -23,7 +23,8 @@ const DATA: &str = include_str!("utah_teapot.patches");
 pub const TEAPOT_SEGMENTS: u32 = 6;
 
 /// Teapot tool settings (MT6 defaults).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct TeapotParameters {
     /// The bounding box's centre.
     pub position: DVec3,

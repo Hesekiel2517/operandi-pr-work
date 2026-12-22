@@ -78,6 +78,63 @@ pub struct ClothSettings {
     /// default.
     #[serde(skip_serializing_if = "is_default_mass_per_length")]
     pub mass_per_length: f64,
+    /// How the springs are solved each substep. Left out of the file at
+    /// its default (XPBD).
+    #[serde(skip_serializing_if = "ClothMethod::is_default")]
+    pub method: ClothMethod,
+    /// Vertex Block Descent's sweeps per substep. Left out of the file at
+    /// its default.
+    #[serde(skip_serializing_if = "is_default_passes")]
+    pub passes: u32,
+    /// Simulation values every point starts with (physics_values.rs,
+    /// native version 164); `remove` burns a point away.
+    #[serde(skip_serializing_if = "crate::physics_values::GivenValues::is_empty")]
+    pub values: crate::physics_values::GivenValues,
+}
+
+/// How a cloth's springs are solved (`operandi_physics::ClothSolver`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ClothMethod {
+    /// One projection per spring and substep: fast; stiff cloth needs
+    /// many substeps.
+    #[default]
+    Xpbd,
+    /// Vertex Block Descent: a few sweeps per substep keep stiff cloth
+    /// stiff at fewer substeps.
+    Vbd,
+}
+
+impl ClothMethod {
+    pub const ALL: [ClothMethod; 2] = [ClothMethod::Xpbd, ClothMethod::Vbd];
+    pub fn label(self) -> &'static str {
+        match self {
+            ClothMethod::Xpbd => "XPBD",
+            ClothMethod::Vbd => "VBD",
+        }
+    }
+    /// The name `operandi.physics.cloth.set attr:method` takes.
+    pub fn name(self) -> &'static str {
+        match self {
+            ClothMethod::Xpbd => "xpbd",
+            ClothMethod::Vbd => "vbd",
+        }
+    }
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.name() == name)
+    }
+    fn is_default(&self) -> bool {
+        *self == ClothMethod::Xpbd
+    }
+}
+
+/// VBD's sweeps per substep unless set.
+pub const PASSES: u32 = 8;
+/// The most VBD sweeps a cloth may ask for.
+pub const MAX_PASSES: u32 = 100;
+
+fn is_default_passes(v: &u32) -> bool {
+    *v == PASSES
 }
 
 /// A rope's mass per metre unless set.
@@ -127,6 +184,9 @@ impl Default for ClothSettings {
             substeps: 20,
             shape: 0.0,
             mass_per_length: MASS_PER_LENGTH,
+            method: ClothMethod::Xpbd,
+            passes: PASSES,
+            values: crate::physics_values::GivenValues::new(),
         }
     }
 }
@@ -153,6 +213,10 @@ pub enum ClothEdit {
     Substeps(u32),
     Shape(f64),
     MassPerLength(f64),
+    Method(ClothMethod),
+    Passes(u32),
+    /// A simulation value, or `None` to take it away.
+    Value(String, Option<f64>),
 }
 
 /// The most substeps a cloth may ask for.
@@ -188,6 +252,9 @@ impl ClothEdit {
             ClothEdit::Substeps(_) => "Cloth Substeps",
             ClothEdit::Shape(_) => "Keep Shape",
             ClothEdit::MassPerLength(_) => "Mass per Length",
+            ClothEdit::Method(_) => "Cloth Method",
+            ClothEdit::Passes(_) => "Cloth Passes",
+            ClothEdit::Value(..) => "Cloth Value",
         }
     }
 
@@ -210,6 +277,10 @@ impl ClothEdit {
             ClothEdit::Substeps(v) if !(1..=MAX_SUBSTEPS).contains(v) => {
                 Err(format!("Substeps must be between 1 and {MAX_SUBSTEPS}"))
             }
+            ClothEdit::Passes(v) if !(1..=MAX_PASSES).contains(v) => {
+                Err(format!("Passes must be between 1 and {MAX_PASSES}"))
+            }
+            ClothEdit::Value(name, v) => crate::physics_values::check(name, *v),
             _ => Ok(()),
         }
     }
@@ -235,6 +306,9 @@ impl ClothEdit {
             ClothEdit::Substeps(v) => c.substeps = *v,
             ClothEdit::Shape(v) => c.shape = *v,
             ClothEdit::MassPerLength(v) => c.mass_per_length = *v,
+            ClothEdit::Method(v) => c.method = *v,
+            ClothEdit::Passes(v) => c.passes = *v,
+            ClothEdit::Value(name, v) => crate::physics_values::set(&mut c.values, name, *v),
         }
     }
 }
@@ -330,21 +404,66 @@ pub fn set_pins(mesh: &mut crate::Mesh, points: &[u32], pinned: bool) {
 /// saved, and equal to any other: like `PhysicsPoses`, a view of the
 /// cache.
 #[derive(Clone, Default)]
-pub struct ClothPoints(Arc<BTreeMap<u64, Arc<Vec<DVec3>>>>);
+pub struct ClothPoints {
+    points: Arc<BTreeMap<u64, Arc<Vec<DVec3>>>>,
+    /// Per cloth with burnt points (`remove`), which points are burnt:
+    /// the polygons on them are gone.
+    burnt: Arc<BTreeMap<u64, Arc<Vec<bool>>>>,
+}
 
 impl ClothPoints {
     pub fn new(points: BTreeMap<u64, Arc<Vec<DVec3>>>) -> Self {
-        Self(Arc::new(points))
+        Self::with_burnt(points, BTreeMap::new())
+    }
+    pub fn with_burnt(
+        points: BTreeMap<u64, Arc<Vec<DVec3>>>,
+        burnt: BTreeMap<u64, Arc<Vec<bool>>>,
+    ) -> Self {
+        Self {
+            points: Arc::new(points),
+            burnt: Arc::new(burnt),
+        }
+    }
+    /// Cache identity, as `PhysicsPoses::same_snapshot`.
+    pub(crate) fn same_snapshot(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.points, &other.points) || (self.is_empty() && other.is_empty())
     }
     pub fn get(&self, id: u64) -> Option<&Arc<Vec<DVec3>>> {
-        self.0.get(&id)
+        self.points.get(&id)
+    }
+    /// Which points of cloth `id` are burnt; `None` when none is.
+    pub fn burnt(&self, id: u64) -> Option<&Arc<Vec<bool>>> {
+        self.burnt.get(&id)
     }
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.points.is_empty()
     }
     pub fn iter(&self) -> impl Iterator<Item = (u64, &Arc<Vec<DVec3>>)> + '_ {
-        self.0.iter().map(|(&id, p)| (id, p))
+        self.points.iter().map(|(&id, p)| (id, p))
     }
+    /// These cloths without the ones in `gone`.
+    pub(crate) fn without(&self, gone: &[u64]) -> Self {
+        let keep = |id: &u64| !gone.contains(id);
+        Self::with_burnt(
+            (self.points.iter())
+                .filter(|(id, _)| keep(id))
+                .map(|(&id, p)| (id, p.clone()))
+                .collect(),
+            (self.burnt.iter())
+                .filter(|(id, _)| keep(id))
+                .map(|(&id, b)| (id, b.clone()))
+                .collect(),
+        )
+    }
+}
+
+/// Takes the polygons with a burnt point out of `mesh`.
+pub(crate) fn drop_burnt(mesh: &mut crate::Mesh, burnt: &[bool]) -> crate::Result<()> {
+    let gone: std::collections::BTreeSet<usize> = (mesh.faces.iter().enumerate())
+        .filter(|(_, f)| (f.vertices.iter()).any(|&v| burnt.get(v as usize) == Some(&true)))
+        .map(|(n, _)| n)
+        .collect();
+    mesh.remove_faces(&gone)
 }
 
 impl PartialEq for ClothPoints {
@@ -355,7 +474,7 @@ impl PartialEq for ClothPoints {
 
 impl std::fmt::Debug for ClothPoints {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "ClothPoints({} cloths)", self.0.len())
+        write!(f, "ClothPoints({} cloths)", self.points.len())
     }
 }
 
@@ -388,6 +507,10 @@ pub fn with_cloth(scene: &Scene) -> Option<Scene> {
             continue;
         };
         out.items[n].mesh.vertices = local_points(points, world);
+        if let Some(burnt) = scene.cloth_points.burnt(id) {
+            // Faces that can't be taken out leave the mesh whole.
+            let _ = drop_burnt(&mut out.items[n].mesh, burnt);
+        }
         changed = true;
     }
     changed.then_some(out)

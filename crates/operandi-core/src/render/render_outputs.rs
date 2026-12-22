@@ -102,6 +102,31 @@ fn is_default_levels(levels: &u32) -> bool {
 }
 
 choice! {
+    /// Shading / Geometric Normal: the space the normal is written in
+    /// (native v133). World: x, y, z as they are. Camera: x right, y up,
+    /// z toward the camera. Image Generation: the camera-space normal as
+    /// the colours normal-map image generators read (red faces left,
+    /// green up, blue toward the camera, each 0..1), ready for an 8-bit
+    /// file.
+    NormalSpace {
+        World => "World",
+        Camera => "Camera",
+        ImageGeneration => "Image Generation",
+    }
+}
+#[allow(clippy::derivable_impls)]
+impl Default for NormalSpace {
+    fn default() -> Self {
+        Self::World
+    }
+}
+impl NormalSpace {
+    fn is_default(&self) -> bool {
+        *self == Self::World
+    }
+}
+
+choice! {
     /// Final Color contours: read from old files only (unbacked).
     Contours {
         None => "None",
@@ -191,6 +216,9 @@ pub struct OutputSettings {
     /// expression (`light_path_expressions::parse`); empty renders black.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub lpe: String,
+    /// Shading / Geometric Normal only (native v133).
+    #[serde(skip_serializing_if = "NormalSpace::is_default")]
+    pub normal_space: NormalSpace,
 }
 impl Default for OutputSettings {
     fn default() -> Self {
@@ -233,6 +261,7 @@ impl Default for OutputSettings {
             cryptomatte_type: CryptomatteType::Object,
             cryptomatte_levels: CRYPTOMATTE_LEVELS,
             lpe: String::new(),
+            normal_space: NormalSpace::World,
         }
     }
 }
@@ -305,6 +334,7 @@ impl OutputSettings {
                 "cryptomatte_type": self.cryptomatte_type,
                 "cryptomatte_levels": self.cryptomatte_levels,
                 "lpe": self.lpe,
+                "normal_space": self.normal_space,
             }),
         ) {
             for (k, v) in full {
@@ -323,6 +353,11 @@ impl OutputSettings {
     pub fn needs_v55(&self) -> bool {
         !self.lpe.is_empty()
     }
+    /// Whether any setting needs native v133 (a normal output's Normal
+    /// Space).
+    pub fn needs_v133(&self) -> bool {
+        !self.normal_space.is_default()
+    }
 }
 
 impl OutputEffect {
@@ -335,9 +370,12 @@ impl OutputEffect {
             self,
             Alpha
                 | Depth
+                | Mist
                 | ShadingNormal
                 | GeometricNormal
                 | ObjectCoordinates
+                | WorldCoordinates
+                | DenoisingNormal
                 | UvCoordinates
                 | MotionVector
                 | ShadingIncidence
@@ -357,6 +395,14 @@ impl OutputEffect {
                 | Dpdv
                 // A false-colour diagnostic picture (RO-Q29).
                 | ShadedAaSamples
+        )
+    }
+    /// The Cycles placement spec's outputs (CP-37..CP-40; native v173).
+    pub fn needs_v173(self) -> bool {
+        use OutputEffect::*;
+        matches!(
+            self,
+            Mist | WorldCoordinates | DenoisingAlbedo | DenoisingNormal
         )
     }
     /// Group D outputs (native v55).

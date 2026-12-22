@@ -235,6 +235,9 @@ pub(crate) struct NameStyle {
     pub empty: bool,
     /// Hidden or disabled: dimmed.
     pub dimmed: bool,
+    /// The render camera in a scene with two or more cameras: the name
+    /// (and its marker) in the Render Camera colour, selected or not.
+    pub render_camera: bool,
 }
 
 /// The type icon before a row's name.
@@ -242,7 +245,8 @@ pub(crate) struct NameStyle {
 pub(crate) enum RowIcon {
     None,
     Icon(icons::Icon),
-    /// Camera and light placeholder glyphs (CL-1).
+    Operation(icons::Icon),
+    /// Texture locator and texture group glyphs.
     Locator(camera_light_ui::LocatorGlyph),
     /// A one-letter type tag until the type has an icon.
     Letter(&'static str),
@@ -302,6 +306,9 @@ pub(crate) struct TreeRow<K> {
     pub attributes: Option<bool>,
     pub icon: RowIcon,
     pub name: String,
+    /// A dimmed note after the name, not part of it (renaming edits only
+    /// the name): the Mesh Ops list's "(Full Mesh)" (MOL-03, UIC-141).
+    pub suffix: Option<String>,
     pub style: NameStyle,
     pub selected: Selected,
     /// Highlight a selected row's ancestor without including it in a drag.
@@ -345,6 +352,7 @@ impl<K> TreeRow<K> {
             attributes: None,
             icon: RowIcon::None,
             name: name.into(),
+            suffix: None,
             style: NameStyle::default(),
             selected: Selected::No,
             ancestor_highlight: false,
@@ -708,6 +716,15 @@ pub(crate) trait TreeHooks<K> {
     fn outward_drag(&mut self, _key: K, _response: &Response) -> bool {
         false
     }
+    /// A file dragged in from the OS, for lists that accept files.
+    fn file_drag_pointer(&self) -> Option<Pos2> {
+        None
+    }
+    /// Let the panel accept or adjust the insertion point before drawing.
+    /// `center` is the row under the pointer between its insertion bands.
+    fn file_drop_target(&mut self, _at: DropAt<K>, _center: Option<K>) -> Option<DropAt<K>> {
+        None
+    }
 }
 
 /// View state of one list (not part of the document, not undone).
@@ -749,6 +766,9 @@ pub(crate) struct TreeState<K> {
     /// Set when a header drag ends over another column (CHL-173): move
     /// column `.0` to index `.1`. The panel takes it after drawing.
     pub moved_column: Option<(usize, usize)>,
+    /// A row to scroll into view on the next draw (#1285: Shift+A over the
+    /// list shows the selection); taken once it is drawn.
+    pub scroll_to: Option<K>,
 }
 
 impl<K> Default for TreeState<K> {
@@ -774,6 +794,7 @@ impl<K> Default for TreeState<K> {
             reorder_columns: false,
             moving: None,
             moved_column: None,
+            scroll_to: None,
         }
     }
 }
@@ -1082,7 +1103,7 @@ fn search_row<K>(ui: &mut Ui, id: &str, state: &mut TreeState<K>) -> Response {
                 .on_hover_text("* matches any run of characters, ? one character");
         });
     let search = row.add(
-        TextEdit::singleline(&mut s.text)
+        crate::controls::field_edit::singleline(&mut s.text)
             .hint_text("Search")
             .id_salt((id, "search"))
             .desired_width(row.available_width()),
@@ -1143,6 +1164,17 @@ pub(crate) fn show<K: Copy + Eq + Hash + Debug + 'static>(
         &shown[..]
     };
     let outer = ui.available_rect_before_wrap();
+    // #1468, #1473: plain arrows over the list walk its rows.
+    super::tree_list_keys::note_tree_list_rect(ui.ctx(), outer);
+    if let Some(key) = super::tree_list_keys::take_arrow(ui, outer)
+        && let Some(event) = super::tree_list_keys::arrow_event(rows, state, key)
+    {
+        if let TreeEvent::Click { key, .. } = &event {
+            state.anchor = Some(*key);
+            state.scroll_to = Some(*key);
+        }
+        events.push(event);
+    }
     let height = (outer.height()).max(HEADER + ROW);
     // One horizontal scroll for header and body together; the body scrolls
     // up and down inside it (UIC-131).
@@ -1397,6 +1429,14 @@ fn body<K: Copy + Eq + Hash + Debug + 'static>(
             vec2(right - left, ROW),
         );
         state.rects.push((row.key, rect));
+        if state.scroll_to == Some(row.key) {
+            ui.scroll_to_rect_animation(
+                rect,
+                Some(egui::Align::Center),
+                egui::style::ScrollAnimation::none(),
+            );
+            state.scroll_to = None;
+        }
         // Rows scrolled out of sight (or past the panel) only record where
         // they are: a list of 10,000 items lays out the few dozen on screen.
         // A row being renamed keeps its editor.
@@ -1511,6 +1551,58 @@ struct RowParts {
 /// rect, and the insert line's start x and height.
 type DropLine<K> = (DropAt<K>, Rect, f32, f32);
 
+/// UIC-143: use the same zones as a row drag. A file dropped onto a
+/// container gets an indented line at its first child position.
+fn file_drop_line<K: Copy + Eq>(
+    rows: &[TreeRow<K>],
+    body: Rect,
+    name_left: f32,
+    pointer: Pos2,
+    mut target: impl FnMut(DropAt<K>, Option<K>) -> Option<DropAt<K>>,
+) -> Option<DropLine<K>> {
+    if !body.contains(pointer) {
+        return None;
+    }
+    let offset = (pointer.y - body.top()) / ROW;
+    let index = offset as usize;
+    let top = body.top() + index as f32 * ROW;
+    if let Some(row) = rows.get(index) {
+        let t = offset.fract();
+        let (at, depth) = drop_zone(rows, index, t, &[])?;
+        let center = (INSERT_BAND..=1. - INSERT_BAND)
+            .contains(&t)
+            .then_some(row.key);
+        let at = target(at, center)?;
+        let depth = depth + usize::from(matches!(at, DropAt::On(_)));
+        let y = if at == DropAt::Before(row.key) {
+            top
+        } else {
+            top + ROW
+        };
+        let rect = Rect::from_min_size(pos2(body.left(), top), vec2(body.width(), ROW));
+        return Some((at, rect, name_left + PAD + depth as f32 * INDENT, y));
+    }
+    let depth = rows
+        .iter()
+        .filter(|r| !r.fixed)
+        .map(|r| r.depth)
+        .min()
+        .unwrap_or(0);
+    let y = body.top() + rows.len() as f32 * ROW;
+    Some((
+        target(DropAt::End, None)?,
+        body,
+        name_left + PAD + depth as f32 * INDENT,
+        y,
+    ))
+}
+
+fn paint_insert_line(painter: &Painter, x: f32, right: f32, y: f32, stroke: Stroke) {
+    painter.hline(x..=right, y, stroke);
+    // A small tick at the start shows the level it lands at.
+    painter.vline(x, y - 3.0..=y + 3., stroke);
+}
+
 /// A row's background, connector, disclosure, icon and attributes toggle.
 fn row_head<K: Copy + Eq + Hash + Debug + 'static>(
     ui: &mut Ui,
@@ -1587,7 +1679,11 @@ fn row_head<K: Copy + Eq + Hash + Debug + 'static>(
     let mut name_left = icon.right() + 3.;
     match row.icon {
         RowIcon::None => name_left = disclosure.right() + 2.,
+        RowIcon::Icon(i) if row.style.dimmed && i.slug().starts_with("item-list-") => {
+            icons::paint_faded(ui, icon, i)
+        }
         RowIcon::Icon(i) => icons::paint(ui, icon, i),
+        RowIcon::Operation(i) => crate::icons::paint_role(ui, icon, i, true),
         RowIcon::Locator(glyph) => camera_light_ui::paint_glyph(
             ui,
             icon,
@@ -1687,7 +1783,7 @@ fn row_name<K: Copy + Eq + Hash + Debug + 'static>(
         let key = *key;
         let edit = ui.put(
             text_rect.shrink2(vec2(0., 0.5)),
-            TextEdit::singleline(text)
+            crate::controls::field_edit::singleline(text)
                 .id_salt((spec.id, "rename"))
                 .font(crate::typography::standard_font())
                 .margin(Margin::symmetric(2, 0)),
@@ -2034,6 +2130,21 @@ fn body_end<K: Copy + Eq + Hash + Debug + 'static>(
         );
     }
     // Drop feedback: an insert line between rows, an outline on a row.
+    if let Some(p) = hooks.file_drag_pointer()
+        && ui.clip_rect().contains(p)
+        && let Some((_, rect, x, y)) =
+            file_drop_line(rows, whole, name_span.min, p, |at, center| {
+                hooks.file_drop_target(at, center)
+            })
+    {
+        paint_insert_line(
+            ui.painter(),
+            x,
+            rect.right(),
+            y,
+            Stroke::new(2_f32, palette::drop_indicator()),
+        );
+    }
     if let Some((at, rect, x, y)) = drop {
         let stroke = Stroke::new(2_f32, palette::drop_indicator());
         match at {
@@ -2042,9 +2153,7 @@ fn body_end<K: Copy + Eq + Hash + Debug + 'static>(
                     .rect_stroke(rect.shrink(1.), 0., stroke, StrokeKind::Inside);
             }
             DropAt::Before(_) | DropAt::After(_) | DropAt::End => {
-                ui.painter().hline(x..=rect.right(), y, stroke);
-                // A small tick at the start shows the level it lands at.
-                ui.painter().vline(x, y - 3.0..=y + 3., stroke);
+                paint_insert_line(ui.painter(), x, rect.right(), y, stroke);
             }
         }
         state.drop = Some(at);
@@ -2201,6 +2310,15 @@ fn paint_cross(painter: &Painter, cell: Rect, color: Color32) {
 
 /// The colour a row's name is drawn in (UIC-141, UIC-33/34).
 pub(crate) fn name_color(row_selected: Selected, style: NameStyle) -> Color32 {
+    // The row fill still shows selection, so the green stays. Selected
+    // fills are dark in every scheme, so they take the viewport's colour;
+    // unselected rows the list's own (darker on light lists).
+    if style.render_camera {
+        return match row_selected {
+            Selected::No => palette::render_camera_text(),
+            Selected::Yes | Selected::Primary => theme::viewport::render_camera(),
+        };
+    }
     match row_selected {
         Selected::Primary => accent(true),
         Selected::Yes => accent(false),
@@ -2218,16 +2336,36 @@ fn paint_name<K>(painter: &Painter, rect: Rect, row: &TreeRow<K>) -> (Rect, bool
     if row.style.unsaved {
         text.push_str(" *");
     }
+    // UIC-141 bold names use the font's real Bold face when it has one.
+    let bold_face = row
+        .style
+        .bold
+        .then(|| crate::typography::bold_font(painter.ctx()))
+        .flatten();
+    let fake_bold = row.style.bold && bold_face.is_none();
     // Names cut off with "…" (UIC-137).
     let mut job = egui::text::LayoutJob::single_section(
         text,
         TextFormat {
-            font_id: crate::typography::standard_font(),
+            font_id: bold_face.unwrap_or_else(crate::typography::standard_font),
             color,
             italics: row.style.italic,
             ..Default::default()
         },
     );
+    // MOL-03: a dimmed note after the name, e.g. "(Full Mesh)".
+    if let Some(suffix) = &row.suffix {
+        job.append(
+            &format!(" {suffix}"),
+            0.,
+            TextFormat {
+                font_id: crate::typography::standard_font(),
+                color: theme::weak_text(),
+                italics: row.style.italic,
+                ..Default::default()
+            },
+        );
+    }
     job.wrap = egui::text::TextWrapping {
         max_width: rect.width().max(1.),
         max_rows: 1,
@@ -2238,9 +2376,10 @@ fn paint_name<K>(painter: &Painter, rect: Rect, row: &TreeRow<K>) -> (Rect, bool
     let cut = galley.elided;
     let at = pos2(rect.left(), rect.center().y - galley.size().y / 2.);
     let drawn = Rect::from_min_size(at, galley.size());
-    if row.style.bold {
-        // The UI font has no bold face: draw it twice, a hair apart.
-        painter.galley(at + vec2(0.6, 0.), galley.clone(), color);
+    if fake_bold {
+        // No Bold face installed: draw it twice, one screen pixel apart.
+        let pixel = 1. / painter.ctx().pixels_per_point();
+        painter.galley(at + vec2(pixel, 0.), galley.clone(), color);
     }
     painter.galley(at, galley, color);
     (drawn, cut)
@@ -2363,6 +2502,35 @@ mod tests {
         let mut state = TreeState::default();
         press_enter(&mut state, &rows, true, true);
         assert_eq!(state.rename, None);
+    }
+
+    #[test]
+    fn shader_file_drop_line_follows_the_row_zones() {
+        let mut group = TreeRow::new(1, 1, "Group", 1);
+        group.accepts_children = true;
+        let next = TreeRow::new(2, 1, "Next", 1);
+        let rows = [group, next];
+        let body = Rect::from_min_size(pos2(10., 20.), vec2(200., 4. * ROW));
+        let line = |offset: f32| {
+            file_drop_line(
+                &rows,
+                body,
+                30.,
+                pos2(50., body.top() + offset * ROW),
+                |at, _| Some(at),
+            )
+            .map(|(at, _, x, y)| (at, x, y))
+        };
+        let x = 30. + PAD + INDENT;
+        assert_eq!(line(0.125), Some((DropAt::Before(1), x, body.top())));
+        assert_eq!(
+            line(0.5),
+            Some((DropAt::On(1), x + INDENT, body.top() + ROW))
+        );
+        assert_eq!(line(0.875), Some((DropAt::After(1), x, body.top() + ROW)));
+        assert_eq!(line(1.125), Some((DropAt::Before(2), x, body.top() + ROW)));
+        assert_eq!(line(3.), Some((DropAt::End, x, body.top() + 2. * ROW)));
+        assert_eq!(line(-0.25), None);
     }
 
     #[test]
@@ -2789,6 +2957,27 @@ mod tests {
             last_fills: false,
         };
         assert!(worded.check_shape().is_err());
+    }
+
+    /// The render camera's name stays green whether or not its row is
+    /// selected (the row fill shows the selection).
+    #[test]
+    fn render_camera_name_stays_green_when_selected() {
+        let style = NameStyle {
+            bold: true,
+            render_camera: true,
+            ..NameStyle::default()
+        };
+        assert_eq!(
+            name_color(Selected::No, style),
+            palette::render_camera_text()
+        );
+        for selected in [Selected::Yes, Selected::Primary] {
+            assert_eq!(
+                name_color(selected, style),
+                theme::viewport::render_camera()
+            );
+        }
     }
 
     #[test]

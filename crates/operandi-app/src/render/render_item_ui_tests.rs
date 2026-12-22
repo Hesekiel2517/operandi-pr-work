@@ -86,6 +86,11 @@ fn clicking_render_selects_it_and_shows_its_tabs() {
         "Diffuse Depth",
         "Reflection Depth",
         "Refraction Depth",
+        // CP-05..CP-08: Settings ▸ Geometry.
+        "Dicing Rate",
+        "Offscreen Dicing Scale",
+        "Max Subdivision Level",
+        "Dicing Camera",
     ] {
         assert!(
             rects.contains_key(label),
@@ -98,6 +103,16 @@ fn clicking_render_selects_it_and_shows_its_tabs() {
         assert!(
             rects.contains_key(label),
             "Preview tab misses {label}: {rects:?}"
+        );
+    }
+    // CP-18: Performance ▸ Memory ends with Persistent Data (Acceleration
+    // starts folded).
+    a.properties_tab = crate::render_item_ui::PERFORMANCE_TAB.into();
+    let rects = field_rects(&mut a, &ctx);
+    for label in ["Texture Size Limit", "Persistent Data"] {
+        assert!(
+            rects.contains_key(label),
+            "Performance tab misses {label}: {rects:?}"
         );
     }
     // RI-P01/P02 reach the Preview's request, not F9.

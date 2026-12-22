@@ -103,7 +103,7 @@ fn a_drag_previews_without_history_and_records_one_line() {
     assert!(e.channel_haul_press(Button::Left, [100., 100.], &rate));
     assert!(!e.backup_ready(), "a held drag isn't committed work");
     for px in [110., 150., 200.] {
-        assert!(e.channel_haul_motion([px, 101.], 1.));
+        assert!(e.channel_haul_motion([px, 101.], 1., &operandi_core::haul::Feel::EVEN));
         assert_eq!(e.history.undo.len(), steps, "no checkpoint mid-drag");
         assert_eq!(e.history.redo.len(), redo, "redo kept mid-drag");
     }
@@ -127,8 +127,8 @@ fn a_drag_previews_without_history_and_records_one_line() {
 fn a_drag_back_to_the_start_records_nothing() {
     let (mut e, x, _) = hauling();
     assert!(e.channel_haul_press(Button::Left, [100., 100.], &rate));
-    e.channel_haul_motion([160., 100.], 1.);
-    e.channel_haul_motion([100., 100.], 1.);
+    e.channel_haul_motion([160., 100.], 1., &operandi_core::haul::Feel::EVEN);
+    e.channel_haul_motion([100., 100.], 1., &operandi_core::haul::Feel::EVEN);
     assert_eq!(value(&e, &x), 0.);
     assert_eq!(e.channel_haul_release(), None);
 }
@@ -139,7 +139,7 @@ fn cancel_and_interruptions_leave_scene_and_history_as_they_were() {
     let steps = e.history.undo.len();
     let drag = |e: &mut Editor| {
         assert!(e.channel_haul_press(Button::Left, [0., 0.], &rate));
-        e.channel_haul_motion([80., 0.], 1.);
+        e.channel_haul_motion([80., 0.], 1., &operandi_core::haul::Feel::EVEN);
         assert!(value(e, &x) > 0.);
     };
     drag(&mut e);
@@ -164,7 +164,7 @@ fn cancel_and_interruptions_leave_scene_and_history_as_they_were() {
 fn drop_mid_drag_cancels_it_and_turns_the_tool_off() {
     let (mut e, x, _) = hauling();
     assert!(e.channel_haul_press(Button::Left, [0., 0.], &rate));
-    e.channel_haul_motion([80., 0.], 1.);
+    e.channel_haul_motion([80., 0.], 1., &operandi_core::haul::Feel::EVEN);
     e.dispatch(Command::Drop).unwrap();
     assert_eq!(value(&e, &x), 0.);
     assert!(e.session.channel_haul.is_none());
@@ -197,7 +197,7 @@ fn assigned_axes_move_only_their_channels() {
     );
     assert!(e.channel_haul_press(Button::Left, [0., 0.], &rate));
     // Up is negative screen y: 50 px up.
-    e.channel_haul_motion([1., -50.], 1.);
+    e.channel_haul_motion([1., -50.], 1., &operandi_core::haul::Feel::EVEN);
     assert_eq!(value(&e, &x), 0., "sideways channel stays");
     assert!((value(&e, &y) - 50. * PER_PX).abs() < 1e-9);
 }
@@ -206,12 +206,12 @@ fn assigned_axes_move_only_their_channels() {
 fn a_speed_change_applies_from_then_on_without_a_jump() {
     let (mut e, x, _) = hauling();
     assert!(e.channel_haul_press(Button::Left, [0., 0.], &rate));
-    e.channel_haul_motion([10., 0.], 1.);
+    e.channel_haul_motion([10., 0.], 1., &operandi_core::haul::Feel::EVEN);
     let before = value(&e, &x);
     // Shift goes down: the value doesn't move until the pointer does.
-    e.channel_haul_motion([10., 0.], 10.);
+    e.channel_haul_motion([10., 0.], 10., &operandi_core::haul::Feel::EVEN);
     assert_eq!(value(&e, &x), before, "no jump");
-    e.channel_haul_motion([20., 0.], 10.);
+    e.channel_haul_motion([20., 0.], 10., &operandi_core::haul::Feel::EVEN);
     assert!((value(&e, &x) - (10. + 100.) * PER_PX).abs() < 1e-9);
 }
 
@@ -223,7 +223,7 @@ fn whole_rates_round() {
         whole: true,
     };
     assert!(e.channel_haul_press(Button::Left, [0., 0.], &whole));
-    e.channel_haul_motion([24., 0.], 1.);
+    e.channel_haul_motion([24., 0.], 1., &operandi_core::haul::Feel::EVEN);
     assert_eq!(value(&e, &x), 2.);
 }
 
@@ -250,7 +250,7 @@ fn speed_probe() {
         let frames = 20;
         let start = std::time::Instant::now();
         for f in 1..=frames {
-            e.channel_haul_motion([f as f32 * 5., 0.], 1.);
+            e.channel_haul_motion([f as f32 * 5., 0.], 1., &operandi_core::haul::Feel::EVEN);
         }
         let frame = start.elapsed() / frames;
         let start = std::time::Instant::now();

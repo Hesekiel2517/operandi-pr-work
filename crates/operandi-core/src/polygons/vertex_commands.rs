@@ -32,6 +32,7 @@
 //! values there, exactly as for the M2 Edge commands. New points made from a
 //! selected point copy its point records (weights, morphs, point UVs).
 use crate::edge_commands::{CornerBlend, OutFace, finish, rebuild, weld, weld_keeping, weld_with};
+use crate::polygons::vertex_curve_points as curve_points;
 use crate::{EdgeCommand, Face, Mesh, PolygonRepresentation, Result};
 use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
@@ -539,6 +540,7 @@ fn fan(
 /// small enough that the scan costs nothing.
 #[cfg(debug_assertions)]
 fn check_fan_against_a_full_scan(
+    mesh: &Mesh,
     faces: &[OutFace],
     v: u32,
     what: &str,
@@ -549,15 +551,18 @@ fn check_fan_against_a_full_scan(
     if faces.len() > MOST_FACES_SCANNED {
         return;
     }
-    let every: Vec<u32> = (0..faces.len() as u32).collect();
+    // Curves are never part of a fan (#1868, CM-09).
+    let every: Vec<u32> = (0..faces.len() as u32)
+        .filter(|&f| !mesh.is_polyline(faces[f as usize].template))
+        .collect();
     let scanned = fan(faces, &every, v, what).expect("the lookup found a fan the scan refuses");
     assert_eq!((order, closed), (&scanned.0[..], scanned.1));
 }
 
-fn source_faces(mesh: &Mesh, what: &str) -> Result<Vec<OutFace>> {
-    if mesh.has_polylines() {
-        return Err(format!("{what} supports surface polygons only"));
-    }
+/// Every polygon, curves included, as an unchanged copy. The corner cuts
+/// leave curves out of their fans (#1868, CM-09/10); Tear treats a curve
+/// like any polygon (CM-12).
+fn source_faces(mesh: &Mesh) -> Result<Vec<OutFace>> {
     Ok((0..mesh.faces.len())
         .map(|f| OutFace::copy(mesh, f, mesh.faces[f].vertices.clone()))
         .collect())
@@ -1087,20 +1092,9 @@ struct FanCut<'a> {
     uvs: &'a FanUvs,
 }
 
-/// Returns the mesh and the cut points (renumbered) in the order made.
-fn corner_cut(
-    mesh: &Mesh,
-    sel: &[u32],
-    distance_at: &dyn Fn(u32) -> f64,
-    what: &str,
-    min_open: usize,
-    cap: impl FnMut(&FanCut, &mut Vec<DVec3>, &mut Vec<OutFace>) -> Result<()>,
-) -> Result<(Mesh, Vec<u32>)> {
-    corner_cut_full(mesh, sel, distance_at, what, min_open, cap).map(|(m, cuts, _)| (m, cuts))
-}
-
-/// [`corner_cut`], also returning the old index of every point kept (a
-/// selected point no polygon uses any more is dropped).
+/// Cuts the corners of the selected points' polygons; returns the mesh,
+/// the cut points (renumbered) in the order made, and the old index of
+/// every point kept (a selected point no polygon uses any more is dropped).
 fn corner_cut_full(
     mesh: &Mesh,
     sel: &[u32],
@@ -1111,7 +1105,7 @@ fn corner_cut_full(
     min_open: usize,
     mut cap: impl FnMut(&FanCut, &mut Vec<DVec3>, &mut Vec<OutFace>) -> Result<()>,
 ) -> Result<(Mesh, Vec<u32>, Vec<usize>)> {
-    let mut faces = source_faces(mesh, what)?;
+    let mut faces = source_faces(mesh)?;
     let mut vertices = mesh.vertices.clone();
     let mut copies = Vec::new();
     let mut cuts = Vec::new();
@@ -1123,9 +1117,15 @@ fn corner_cut_full(
     // point-to-polygons lookup stays right for it.
     let point_faces = mesh.point_faces();
     for &v in sel {
-        let (order, closed) = fan(&faces, point_faces.of(v), v, what)?;
+        // A point only curves use has no corner to cut; the vertex tools
+        // deal with it themselves (#1868, CM-08/10).
+        let around = curve_points::surface_faces_at(mesh, v);
+        if around.is_empty() && !point_faces.of(v).is_empty() {
+            continue;
+        }
+        let (order, closed) = fan(&faces, &around, v, what)?;
         #[cfg(debug_assertions)]
-        check_fan_against_a_full_scan(&faces, v, what, &order, closed);
+        check_fan_against_a_full_scan(mesh, &faces, v, what, &order, closed);
         if closed && order.len() < 3 {
             return Err(format!(
                 "{what} needs three or more polygons around an interior point"
@@ -1803,6 +1803,20 @@ pub fn vertex_bevel_round(
     round_level: u32,
     weights: Option<&[f64]>,
 ) -> Result<(Mesh, Vec<u32>)> {
+    vertex_bevel_selecting(mesh, selected, inset, round_level, weights, true)
+}
+
+/// [`vertex_bevel_round`]; `picked` says the points were picked, not every
+/// point standing in for an empty selection. Only picked points a curve
+/// keeps stay selected (CM-18).
+pub fn vertex_bevel_selecting(
+    mesh: &Mesh,
+    selected: &[u32],
+    inset: f64,
+    round_level: u32,
+    weights: Option<&[f64]>,
+    picked: bool,
+) -> Result<(Mesh, Vec<u32>)> {
     let sel = ordered(mesh, selected, "Vertex Bevel")?;
     if !inset.is_finite() || inset < 0. {
         return Err("Vertex Bevel Inset must be a finite distance of 0 or more".into());
@@ -1812,17 +1826,41 @@ pub fn vertex_bevel_round(
             "Vertex Bevel Round Level must be a whole number from 0 to {VERTEX_BEVEL_MAX_ROUND_LEVEL}"
         ));
     }
+    curve_points::check_bevel_points(mesh, &sel)?;
     if inset == 0. {
         return Ok((mesh.clone(), sel));
     }
-    corner_cut(
+    let distance = |v: u32| inset * weights.map_or(1., |w| w[v as usize]);
+    let (cut, cuts, survivors) = corner_cut_full(
         mesh,
         &sel,
-        &|v| inset * weights.map_or(1., |w| w[v as usize]),
+        &distance,
         "Vertex Bevel",
         1,
         |fan, vertices, faces| bevel_cap(mesh, fan, round_level as usize, vertices, faces),
-    )
+    )?;
+    // CM-08/21 (#1868): then the selected inner points of curves, shared
+    // with polygons or not. A curve's end stays on the curve (CM-09).
+    let curve_points: Vec<(u32, f64)> = sel
+        .iter()
+        .filter_map(|&v| {
+            let now = survivors.binary_search(&(v as usize)).ok()?;
+            Some((now as u32, distance(v)))
+        })
+        .collect();
+    let (out, made, kept) = curve_points::bevel_curve_points(&cut, &curve_points)?;
+    // Removing a replaced curve point renumbers the points after it.
+    let renumber = |id: u32| kept.binary_search(&(id as usize)).ok().map(|i| i as u32);
+    let mut selected: Vec<u32> = cuts.into_iter().filter_map(renumber).collect();
+    selected.extend(made);
+    // CM-18: a selected point a curve keeps (an end) stays selected.
+    selected.extend(
+        curve_points
+            .iter()
+            .filter_map(|&(now, _)| renumber(now))
+            .filter(|&v| picked && curve_points::on_curve(&out, v)),
+    );
+    Ok((out, selected))
 }
 
 /// MV-T03 Vertex Extrude: each selected interior point moves `extrude` along
@@ -1873,7 +1911,15 @@ pub fn vertex_extrude_weighted(
     weights: Option<&[f64]>,
 ) -> Result<(Mesh, Vec<u32>)> {
     let w = |v: u32| weights.map_or(1., |w| w[v as usize]);
-    let (kept, unweighted): (Vec<u32>, Vec<u32>) = selected.iter().partition(|&&v| w(v) > 0.);
+    // Points only curves use are ignored and stay selected, like points of
+    // weight 0 (#1868, CM-02/10).
+    let ignored = |v: u32| {
+        (v as usize) < mesh.vertices.len()
+            && curve_points::on_curve(mesh, v)
+            && !curve_points::on_surface(mesh, v)
+    };
+    let (kept, unweighted): (Vec<u32>, Vec<u32>) =
+        selected.iter().partition(|&&v| w(v) > 0. && !ignored(v));
     if kept.is_empty() && !selected.is_empty() {
         return Ok((mesh.clone(), selected.to_vec()));
     }
@@ -1886,11 +1932,10 @@ pub fn vertex_extrude_weighted(
     if width == 0. {
         return Ok((mesh.clone(), [unweighted, sel].concat()));
     }
-    let point_faces = mesh.point_faces();
     let normals: BTreeMap<u32, DVec3> = sel
         .iter()
         .map(|&v| {
-            let mut around = point_faces.of(v).to_vec();
+            let mut around = curve_points::surface_faces_at(mesh, v);
             around.dedup();
             let n = around
                 .iter()
@@ -1903,6 +1948,9 @@ pub fn vertex_extrude_weighted(
     // apex and no triangle, so Extrude has no effect there and the point
     // itself goes (VE04, VE08; Q-EX-03's vertex part is open, so this
     // follows the measured result, provisional).
+    // CM-10: a point a curve also uses stays where it is, on the curve; the
+    // tip is a new point.
+    let mut tips_made: BTreeMap<u32, u32> = BTreeMap::new();
     let (out, _, survivors) = corner_cut_full(
         mesh,
         &sel,
@@ -1918,7 +1966,15 @@ pub fn vertex_extrude_weighted(
             if normal == DVec3::ZERO && extrude != 0. {
                 return Err("Vertex Extrude needs a point with a defined normal".into());
             }
-            vertices[v as usize] += normal * extrude * w(v);
+            let moved = vertices[v as usize] + normal * extrude * w(v);
+            let tip = if curve_points::on_curve(mesh, v) {
+                let id = push_point(vertices, moved)?;
+                tips_made.insert(v, id);
+                id
+            } else {
+                vertices[v as usize] = moved;
+                v
+            };
             let n = ring.len();
             for i in 0..n {
                 // The polygon in fan slot i runs prev-cut → next-cut; its
@@ -1927,7 +1983,7 @@ pub fn vertex_extrude_weighted(
                 // UVs fill the corner of fan polygon i that the cut removed.
                 faces.push(OutFace {
                     template: fan_faces[i],
-                    vertices: vec![ring[i], uvs.prev_cut[i], v],
+                    vertices: vec![ring[i], uvs.prev_cut[i], tip],
                     donors: vec![None; 3],
                     blends: vec![uvs.next[i].clone(), uvs.prev[i].clone(), uvs.tip[i].clone()],
                 });
@@ -1941,6 +1997,7 @@ pub fn vertex_extrude_weighted(
     let tips = unweighted
         .iter()
         .chain(&sel)
+        .map(|v| tips_made.get(v).unwrap_or(v))
         .filter_map(|&v| survivors.binary_search(&(v as usize)).ok())
         .map(|i| i as u32)
         .collect();
@@ -1961,7 +2018,7 @@ pub fn vertex_tear_geometry(
     if !offset.is_finite() {
         return Err("Tear offset must be finite".into());
     }
-    let mut faces = source_faces(mesh, "Tear")?;
+    let mut faces = source_faces(mesh)?;
     let torn_faces = |faces: &[OutFace], v: u32| -> Option<Vec<usize>> {
         let incident: Vec<usize> = (0..faces.len())
             .filter(|&f| faces[f].vertices.contains(&v))
@@ -2715,6 +2772,7 @@ impl crate::Editor {
 /// (VTO-T04).
 pub enum VertexMergePreset {}
 impl crate::PresetKey for VertexMergePreset {
+    const NAME: &str = "VertexMergePreset";
     type Value = Option<f64>;
 }
 

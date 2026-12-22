@@ -1066,7 +1066,16 @@ impl Operandi {
                 if d.constrained && line.is_none() {
                     // Ctrl before the axis is chosen: nothing moves yet.
                     self.snap_marker = None;
-                } else if let Some(snapped) = self.snap_draw_point(wanted, &moving, &[], line, r) {
+                } else if let Some(snapped) = {
+                    // #1919: on a Ctrl line the snap aim still follows the
+                    // pointer; the target found lands on the line (DSN-12).
+                    let aim = if line.is_some() {
+                        from + pulled
+                    } else {
+                        wanted
+                    };
+                    self.snap_draw_point(aim, &moving, &[], line, r)
+                } {
                     if matches!(d.grab, DrawGrab::NewHandles(_)) {
                         pulled = snapped - from;
                     } else {
@@ -1859,6 +1868,7 @@ pub(crate) struct DrawP {
 }
 
 impl ToolFields for DrawFields {
+    const HAUL_PANEL: Option<crate::haul_view::Panel> = Some(crate::haul_view::Panel::Draw);
     type P = DrawP;
     fn params(app: &Operandi) -> Option<DrawP> {
         let tool = app.draw.clone()?;

@@ -119,6 +119,15 @@ impl Operandi {
         self.snap_path_point(at, None, &own, &path, lock, r)
     }
 
+    /// CSN-01..05: a Curve Slice point at the work-plane point `at`,
+    /// snapped to the active targets in range (mesh and visible background
+    /// points, edges, the grid) with the target's full 3D position;
+    /// unchanged with snapping off or nothing in range. The curve's own
+    /// points aren't targets (not measured).
+    fn curve_slice_snap(&mut self, at: DVec3, r: Rect) -> DVec3 {
+        self.snap_draw_point(at, &[], &[], None, r).unwrap_or(at)
+    }
+
     pub(crate) fn path_slice_press(
         &mut self,
         tool: Tool,
@@ -159,6 +168,9 @@ impl Operandi {
                     o.points.push(at);
                     o.points.len() - 1
                 } else {
+                    // CSN-02: each clicked point snaps on its own.
+                    self.snap_session = Default::default();
+                    let at = self.curve_slice_snap(at, r);
                     let o = &mut p.slice.curve_slice;
                     o.plane_normal = normal;
                     o.points.push(at);
@@ -187,6 +199,15 @@ impl Operandi {
                 })
             }
             Tool::AxisSlice => {
+                // AXR-02/06/07: a press starts the tool. A plain click cuts
+                // at the remembered values; a drag carries on from the
+                // remembered Offset.
+                if !p.slice.axis_slice.started {
+                    p.slice.axis_slice.started = true;
+                    if !self.slice_publish(p.clone()) {
+                        return None;
+                    }
+                }
                 let (_, right, up, _) = self.camera.basis();
                 let right = nearest_axis(right, None);
                 let up = nearest_axis(up, Some(right.0));
@@ -270,6 +291,9 @@ impl Operandi {
                         _ => return,
                     }
                 } else {
+                    // CSN-04/05: a new point dragged out, or an existing
+                    // one dragged, snaps where it is.
+                    let at = self.curve_slice_snap(at, r);
                     match p.slice.curve_slice.points.get_mut(index) {
                         Some(q) if *q != at => *q = at,
                         _ => return,
@@ -454,6 +478,11 @@ impl Operandi {
             }
             Tool::AxisSlice => {
                 let o = &p.slice.axis_slice;
+                // Planes only once a click or drag has cut them (#1694):
+                // before that, Drop keeps nothing, so none are drawn.
+                if !o.started {
+                    return;
+                }
                 let Some((lo, hi)) = self.axis_slice_box() else {
                     return;
                 };

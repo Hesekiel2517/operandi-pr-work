@@ -285,6 +285,23 @@ impl Operandi {
         )
     }
 
+    /// The files of open scenes with nothing unsaved, for a restart to
+    /// open again (graphics/gpu_reset.rs). Scenes with unsaved changes come
+    /// back through their recovery journals instead.
+    pub(crate) fn clean_scene_files(&self) -> Vec<PathBuf> {
+        let mut files = Vec::new();
+        for tab in &self.scenes.tabs {
+            let (dirty, path) = match &tab.parked {
+                Some(s) => (s.dirty(), &s.path),
+                None => (self.dirty(), &self.path),
+            };
+            if !dirty && let Some(path) = path {
+                files.push(path.clone());
+            }
+        }
+        files
+    }
+
     /// A never-saved, unchanged scene with no history: Open fills it
     /// instead of adding a tab.
     fn untouched(&self) -> bool {
@@ -561,13 +578,6 @@ impl Operandi {
     /// scene's only mesh item would go, whether to delete it
     /// (`delete_items_checked`).
     pub(crate) fn request_delete(&mut self) {
-        // #162: with a mesh operation picked in the Items list, Delete
-        // removes that operation, not its mesh.
-        if let Some(op) = self.picked_mesh_op_row() {
-            self.rig_row = None;
-            self.run(Command::MeshOpDelete(vec![op]));
-            return;
-        }
         let ids = self.editor.scene.selected_items();
         if self.editor.scene.any_has_children(&ids) {
             self.scenes.confirm_delete_children = true;

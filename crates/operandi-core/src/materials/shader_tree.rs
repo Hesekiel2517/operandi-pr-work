@@ -85,6 +85,10 @@ labelled_enum! {
         FinalColor => "Final Color",
         Alpha => "Alpha",
         Depth => "Depth",
+        // Cycles placement spec CP-37: Cycles' Mist pass (its Start,
+        // Depth and Falloff are Cycles' film defaults until the
+        // Environment rows, CP-37a..c).
+        Mist => "Mist",
         ShadingNormal => "Shading Normal",
         GeometricNormal => "Geometric Normal",
         DiffuseShadingTotal => "Diffuse Shading (Total)",
@@ -98,6 +102,8 @@ labelled_enum! {
         DiffuseColor => "Diffuse Color",
         AmbientOcclusion => "Ambient Occlusion",
         ObjectCoordinates => "Object Coordinates",
+        // CP-38: Cycles' Position pass, beside Object Coordinates.
+        WorldCoordinates => "World Coordinates",
         MotionVector => "Motion Vector",
         ShadingIncidence => "Shading Incidence",
         // Material values (material_values.rs, MV-Q01..Q08): a material's
@@ -127,6 +133,10 @@ labelled_enum! {
         DiffuseShadingUnshadowed => "Diffuse Shading (Unshadowed)",
         LightPathExpressions => "Light Path Expressions",
         ShadedAaSamples => "Shaded AA Samples",
+        // CP-39, CP-40: the denoiser's guide pictures, for denoising later
+        // in compositing.
+        DenoisingAlbedo => "Denoising Albedo",
+        DenoisingNormal => "Denoising Normal",
     }
 }
 
@@ -199,6 +209,7 @@ impl OutputEffect {
             FinalColor => "Final Color Output",
             Alpha => "Alpha Output",
             Depth => "Depth Output",
+            Mist => "Mist Output",
             ShadingNormal => "Shading Normal Output",
             GeometricNormal => "Geometric Normal Output",
             DiffuseShadingTotal => "Diffuse Shading (Total) Output",
@@ -212,6 +223,7 @@ impl OutputEffect {
             DiffuseColor => "Diffuse Color Output",
             AmbientOcclusion => "Ambient Occlusion Output",
             ObjectCoordinates => "Object Coordinates Output",
+            WorldCoordinates => "World Coordinates Output",
             MotionVector => "Motion Vector Output",
             ShadingIncidence => "Shading Incidence Output",
             DiffuseAmount => "Diffuse Amount Output",
@@ -237,6 +249,8 @@ impl OutputEffect {
             DiffuseShadingUnshadowed => "Diffuse Shading (Unshadowed) Output",
             LightPathExpressions => "Light Path Expressions Output",
             ShadedAaSamples => "Shaded AA Samples Output",
+            DenoisingAlbedo => "Denoising Albedo Output",
+            DenoisingNormal => "Denoising Normal Output",
         }
     }
     /// The material value this output writes, `None` for the others.
@@ -869,11 +883,15 @@ impl ShaderTree {
         selected: Option<NodeId>,
         name: String,
     ) -> crate::Result<NodeId> {
+        let drop = self.add_target(layer, selected);
+        self.add_named_at(layer, drop, name)
+    }
+
+    fn add_named_at(&mut self, layer: NewLayer, drop: Drop, name: String) -> crate::Result<NodeId> {
         check_node_count(self.nodes.len() + 1)?;
         if self.next_id >= u64::MAX - 1 {
             return Err("Shader tree is full".into());
         }
-        let drop = self.add_target(layer, selected);
         let id = self.next_id;
         let node = Node {
             id,
@@ -1182,6 +1200,14 @@ pub use layers::*;
 mod edits;
 pub use edits::*;
 
+#[path = "shader_tree/clip_edits.rs"]
+mod clip_edits;
+pub use clip_edits::ClipEdit;
+
+#[path = "shader_tree/image_names.rs"]
+mod image_names;
+pub use image_names::{NameEffect, effect_for_name, image_layer_name};
+
 #[cfg(test)]
 #[path = "shader_tree/tests.rs"]
 mod tests;
@@ -1189,6 +1215,10 @@ mod tests;
 #[cfg(test)]
 #[path = "shader_tree/editor_tests.rs"]
 mod editor_tests;
+
+#[cfg(test)]
+#[path = "shader_tree/image_name_tests.rs"]
+mod image_name_tests;
 
 #[cfg(test)]
 #[path = "shader_tree/mask_tests.rs"]

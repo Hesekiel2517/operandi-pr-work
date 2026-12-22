@@ -133,12 +133,31 @@ If Operandi didn't close properly, the next launch asks **Recover Scene**:
 The copy of a very large scene shows its size in the question and is only
 read once you choose **OK**; a window says so while it reads.
 
+If your graphics card's driver stops and restarts while Operandi is open
+(on Windows the screen may flash black for a moment), Operandi can't draw
+its window any more. It writes the recovery copy at once, says so in a
+message, and starts again; the new window asks **Recover Scene** as above.
+Saved scenes with no unsaved changes open again by themselves.
+
+After a crash, the next launch also asks **Report Crash**. **OK** opens
+a crash report on GitHub in your browser with the details already filled
+in, so all you need to do is press **Submit new issue**. Nothing is sent
+until you do. **Cancel** asks again next time; **Don't Ask** forgets this
+crash.
+
 If Operandi stopped because the computer ran out of memory, the next
 launch says so: **Report Crash** reads "Operandi crashed last time:
-Operandi ran out of memory". **OK** opens a bug report in your browser
-and shows the report file to attach. Closing other programs, or opening
+Operandi ran out of memory". **OK** opens a crash report in your
+browser with the details already filled in: press **Submit new issue**
+and you're done (saying what you were doing helps, but it's optional).
+Closing other programs, or opening
 a smaller scene, may help; on Windows a bigger page file lets the
 computer lend Operandi more.
+
+On Windows, a crash inside a graphics driver or the renderer is caught
+the same way: the next launch says "Operandi stopped unexpectedly", with
+which program file it happened in. **OK** sends you to the same
+filled-in crash report; updating the graphics driver often helps.
 
 ## Move around the 3D view
 

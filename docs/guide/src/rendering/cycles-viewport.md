@@ -17,15 +17,20 @@ also follows **Show Wireframe in Item Mode** and **Fade Wireframe on Small
 Polygons**. The grid and depth-tested overlays use the shaded viewport's
 occlusion. Selection outlines and tool handles appear over the settled picture.
 
-When you orbit, pan or zoom, Cycles keeps the last picture visible while it
-renders the latest view with one sample per block. **Auto** adjusts to the
-time each picture takes to arrive while keeping at least 128 rendered
-pixels along the viewport’s longer side when it is that large. In smaller
-views Auto uses full resolution if needed.
+Cycles keeps rendering the view while you work. When you
+orbit, pan or zoom, or change a setting, it starts the picture again from
+the new view: first at a low resolution, then sharper as it adds samples.
+On a graphics card it denoises from the **Denoise Start Sample** on; on
+the processor it denoises once, when the picture is finished. It stops
+once the picture is finished. The last picture stays visible until the new one
+arrives. With **Navigation Resolution** on **Auto**, Cycles chooses how
+coarse to start on the processor. On a graphics card, Auto instead picks
+a block size that keeps the view moving at about 35–60 pictures per
+second, then renders the whole view once you stop.
 
 The grid stays visible during navigation when **Show Grid** is on. Wire
 and tool handles return when the full-resolution picture for the settled
-camera arrives. Cycles refines the image with your **Denoise** setting.
+camera arrives.
 
 Quick edits can also update live. During edits that take longer to prepare,
 the view uses regular shading and resumes Cycles when the edit settles.
@@ -48,12 +53,13 @@ renderer.
 |---|---|
 | **Samples** | Caps samples per pixel once the view settles. The scene's **Convergence Target** and **Max Render Time** can stop the render sooner. |
 | **Noise Threshold** | Higher values let Cycles stop sampling sooner and can leave more grain. Zero disables adaptive sampling. |
-| **Denoise** | Removes grain once the view settles. |
+| **Denoise** | Removes grain as the picture refines. The viewport uses a quicker denoise than final renders. |
+| **Denoise Start Sample** | The sample at which denoising starts (2 by default, so the quick pictures shown while you move skip the denoiser). A later start shows the raw picture longer, but Cycles denoises less often. On the processor the view denoises once, when the picture is finished, which is quicker there. Greyed while **Denoise** is off. |
 | **Shadows** | Toggles shadows from light items. |
 | **Reflections** and **Refraction** | Toggle indirect glossy and transmission rays. |
 | **Total Bounces**, **Diffuse Bounces**, **Glossy Bounces** and **Transmission Bounces** | Limit the number of ray bounces. **Full** uses the scene's render depths until you edit a limit. |
 | **Caustics** | Traces light focused by reflective or refractive surfaces. Off by default. |
-| **Navigation Resolution** | Choose **Auto** or a fixed fraction between **1/2** and **1/16** while moving. The view refines at full resolution once you stop. |
+| **Navigation Resolution** | **Auto** lets Cycles start each new view at a low resolution and sharpen it (on a graphics card, it sizes blocks to keep navigation smooth). A fixed fraction between **1/2** and **1/16** renders at that size while you move, then at full resolution once you stop. |
 | **Subdivision Cap** and **Texture Size Cap** | Limit smooth mesh subdivision and the largest dimension of textures Cycles loads for the viewport. |
 
 These settings belong to the Cycles viewport. The Preview window and final

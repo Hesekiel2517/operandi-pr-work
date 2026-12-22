@@ -61,16 +61,12 @@ pub(crate) const BUTTON: f32 = 18.;
 const ART_INSET: f32 = 1.;
 /// The CHL-133 corner square's side, points.
 const CORNER_SQUARE: f32 = 3.;
-/// The Haul mark's mouse picture, points across: a full row's height, so
-/// the lit button reads (Jason 2026-12-12: 14 pt was hard to make out).
-const HAUL_MOUSE: f32 = 18.;
-/// The Haul mark's drag-arrow picture, points across.
-const HAUL_DRAG: f32 = 16.;
-/// How far the arrow tucks under the mouse picture's empty right margin
-/// (the rendered mouse fills about half its square), points.
-const HAUL_TUCK: f32 = 3.;
-/// Space before the Haul mark's mouse, points.
-const HAUL_MARGIN: f32 = 1.;
+// UIC-326, CHL-181..184. Gold & Ice renders fill their squares. Keep the
+// artwork inside each row without reducing the cell's interaction area.
+const HAUL_MOUSE: f32 = 16.;
+const HAUL_DRAG: f32 = 14.;
+const HAUL_GAP: f32 = 1.;
+const HAUL_INSET: f32 = 1.;
 /// The on frame's width, points (CHL-132).
 const ON_FRAME: f32 = 2.;
 /// The S column's marks, points across (CHL-160: about 10).
@@ -264,6 +260,22 @@ fn paint_link_arrow(p: &Painter, c: Pos2, fill: Color32) {
     ));
 }
 
+/// Centre the pair in the reserved gutter, scaling both pictures together.
+pub(crate) fn haul_rects(r: Rect) -> (Rect, Rect) {
+    let inner = r.shrink(HAUL_INSET);
+    let width = HAUL_MOUSE + HAUL_GAP + HAUL_DRAG;
+    let scale = (inner.width() / width)
+        .min(inner.height() / HAUL_MOUSE)
+        .clamp(0., 1.);
+    let centre = r.center();
+    let mouse = centre - vec2((HAUL_GAP + HAUL_DRAG) * scale / 2., 0.);
+    let drag = centre + vec2((HAUL_MOUSE + HAUL_GAP) * scale / 2., 0.);
+    (
+        Rect::from_center_size(mouse, Vec2::splat(HAUL_MOUSE * scale)),
+        Rect::from_center_size(drag, Vec2::splat(HAUL_DRAG * scale)),
+    )
+}
+
 /// The Haul column's mark (CHL-181..184), studio renders: a mouse with
 /// `button` lit (0 left, 1 middle, 2 right; `None` = no button lit, the
 /// "unassigned" look) and the drag direction beside it (`None` = any way).
@@ -286,22 +298,27 @@ pub(crate) fn paint_haul(
         Some(true) => Icon::HaulDragUpDown,
         None => Icon::HaulDragAny,
     };
-    let mouse_rect = Rect::from_min_size(
-        r.left_center() + vec2(HAUL_MARGIN, -HAUL_MOUSE / 2.),
-        Vec2::splat(HAUL_MOUSE),
-    );
-    let drag_rect = Rect::from_min_size(
-        pos2(
-            mouse_rect.right() - HAUL_TUCK,
-            r.center().y - HAUL_DRAG / 2.,
-        ),
-        Vec2::splat(HAUL_DRAG),
-    );
+    let (mouse_rect, drag_rect) = haul_rects(r);
     for (rect, icon) in [(mouse_rect, mouse), (drag_rect, drag)] {
         if faint {
             crate::icons::paint_faded(ui, rect, icon);
         } else {
             crate::icons::paint(ui, rect, icon);
+        }
+    }
+}
+
+#[test]
+fn haul_marks_stay_separate_and_inside_compact_rows() {
+    for (width, height) in [(34., 20.), (36., 18.), (38., 17.), (26., 16.)] {
+        let cell = Rect::from_min_size(pos2(3.25, 5.5), vec2(width, height));
+        let (mouse, arrow) = haul_rects(cell);
+        for scale in [1., 1.25, 1.5, 2.] {
+            let mouse = crate::icons::snap_to_pixels(mouse, scale);
+            let arrow = crate::icons::snap_to_pixels(arrow, scale);
+            assert!(cell.contains_rect(mouse) && cell.contains_rect(arrow));
+            assert!(mouse.right() <= arrow.left());
+            assert!(arrow.width() <= mouse.width());
         }
     }
 }

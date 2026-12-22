@@ -15,7 +15,7 @@ mesh's own tabs, click the mesh in **Items** again.
 
 | Tab | Holds |
 |---|---|
-| **Mesh** | The item's name, **Item Transform** (position, rotation, scale and shear, with **Reset** and **Freeze**) and **Subdivision**. |
+| **Mesh** | The item's name, **Item Transform** (position, rotation, scale and shear, with **Reset** and **Freeze**), **Subdivision** and **Render** (motion blur settings for this item, folded shut until you open it). |
 | **Surface** | Smoothing and other surface settings. |
 | **Display** | How the item draws in the 3D view. |
 | **Assembly** | Settings for the item's place in an assembly. |
@@ -33,6 +33,17 @@ because it is a new item.
 Other kinds of item (cameras, lights, the render item) show their own
 pages. A shader tree layer's settings show here when you click it in the
 [Shader Tree](shader-tree.md).
+
+While you drag a light's number (a spot's **Cone Angle** or **Soft
+Edge**, an area light's **Width**, and so on), the light's shape and
+handles in the 3D view follow the drag, and so does the view's own
+lighting. Rendered views (Cycles and renderer kits) update when you let
+go, and the whole drag is one undo step.
+
+When **Shader Tree** is the front tab in its group, **Properties** shows
+its selection even if **Mesh Stack** is open in a separate panel. If
+you haven't selected a layer or tree item, **Properties** prompts you
+to select a layer and leaves the side strip empty.
 
 Every Shader Tree layer (materials, shaders, groups, textures, render
 outputs) and the **Environment** also end with **User Channels** and
@@ -55,12 +66,30 @@ button's name) shows in full in its tooltip.
 Select the render camera and open **Camera Effects**. Each section has its own **Enable** checkbox.
 
 - Under **Depth of Field**, turn on **Enable** to blur objects away from the **Focus Distance** in a Cycles render. A lower **F-Stop** gives a shallower depth of field.
+- Under **Motion Blur**, turn on **Enable** to blur anything that moves while the shutter is open in a Cycles render. **Shutter** is how long the shutter stays open, in frames (0.5 is half a frame). **Shutter Position** says whether the shutter opens at the frame (**Start on Frame**), closes at it (**End on Frame**) or is centred on it. **Rolling Shutter** set to **Top to Bottom** opens the image a row at a time, like a phone camera; **Rolling Shutter Duration** sets how much of the shutter time that sweep takes.
 - Under **Clipping Plane**, turn on **Enable** to show only geometry between **Clipping Distance** and **Far Clip**.
 
-You can use either effect on its own or both together. Press **F9** to render.
+You can use any of these effects on its own or together. Press **F9** to render.
+
+Motion blur works on final renders (**F9**), not in the live Preview. Each mesh item's **Mesh** tab has a **Render** section for it:
+
+- **Motion Blur Steps** (1 to 7): more steps follow curved or fast movement more closely, at the cost of a slower render. 1 suits straight movement.
+- **Deformation Blur**: also blurs changes in the mesh's shape (a bending arm, not just a moving item). Turn it off to blur only the item's movement.
+
+Lights don't blur yet, and an item that is displaced blurs its movement but not its change of shape.
 
 ## Common tasks
 
+- **Load a Backdrop image**. Select the **Backdrop** in **Items**, or press
+  **5** and click an exposed part of the backdrop in the 3D view. Click its
+  **Image** field, open **Add Clip** and choose **(load image)…**.
+  The picker accepts PNG, JPEG, TIFF, OpenEXR, HDR, TGA and BMP.
+- **Trace a Backdrop in front of the model**. Press **O** over a 3D view
+  to open its **Viewport Properties**, and on the **Visibility** tab turn
+  on **Backdrop Overlay** (under **Show Backdrop**). In that view the
+  picture now draws on top of the meshes and grid. Raise the Backdrop's
+  own **Transparency** to see the model through it, for example 50 %.
+  Other views keep the picture behind the meshes.
 - **Type an exact value**: click a field, type, and press **Return**.
   Fields take expressions, such as `250 mm` or `1 m/4`. A number typed
   after the shown value replaces it: `0 m` with `1` typed after it
@@ -68,7 +97,8 @@ You can use either effect on its own or both together. Press **F9** to render.
   until you press **Return** or **Tab**, or click somewhere else; **Esc**
   puts the old value back.
 - **Nudge a value**: drag the small arrows at a field's right end to
-  change it as you drag (**Shift** coarser, **Option** finer), or click
+  change it as you drag (**Shift** coarser, **Option** finer; a percentage
+  snaps to whole percents with **Control** and to tens with **Shift**), or click
   them to step it once: the right arrow up, the left arrow down. A click
   steps a distance by 10 cm, an angle by 5°, a percentage by 5% and a
   plain number by 0.1; whole numbers step by one. Hold **Shift** to step
@@ -80,7 +110,20 @@ You can use either effect on its own or both together. Press **F9** to render.
 - **Animate a value**: click the dot before a field to set a key on it.
   Right-click a row for Add Key, Remove Key, Remove Animation, Reset and
   Bake; on a selected row they act on every selected channel.
-- **Select channels**: click a row's label to select that value; its
+- **Give a node a port for a channel**: right-click the channel's name
+  and choose **Add Node Port In** or **Add Node Port Out**. The item's
+  node on the Schematic gets a port for that channel on that side, as
+  its **+ IN** or **+ OUT** button would, with nothing wired yet. A
+  Position, Rotation or Scale row maps the whole group. An entry is
+  greyed when the channel already has a port on that side, or when a
+  port there would read back a value the graph drives; hover it for why.
+- **Haul a channel**: drag on the small mouse at a number row's left
+  edge with a mouse button, sideways or up and down. That button and
+  direction then change the channel when you drag in a 3D view, and
+  [Channel Haul](../animation/channel-haul.md) turns on. Click the mouse
+  to clear it.
+- **Select channels**: click anywhere in a row's label area (not just on
+  the letters, so a short "Y" or "Z" row is easy to hit) to select that value; its
   status light gets an orange bar. **Shift**-click another label to
   select every row in between, **Cmd**-click (**Ctrl** on Windows and
   Linux) to add or remove one row, or press a label and drag up or down

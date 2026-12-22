@@ -95,6 +95,8 @@ impl Editor {
                                 thickness: old.thickness,
                                 start: old.start,
                                 end: old.end,
+                                emit_from: old.emit_from,
+                                inherit: old.inherit,
                                 ..SmokeSource::of(kind)
                             },
                             None => SmokeSource::of(kind),
@@ -159,6 +161,17 @@ impl Editor {
                     return Err("That item isn't a Smoke Domain".into());
                 }
                 let items = self.smoke_items(items, |i| i.smoke_source().is_some())?;
+                if let SourceEdit::EmitFrom(Some(id)) = edit {
+                    if items.contains(&id) {
+                        return Err("A source can't emit from itself".into());
+                    }
+                    if !self.scene.item(id).is_some_and(|i| i.can_emit_smoke()) {
+                        return Err(
+                            "Emit From takes a Particles item, a Material Body, a cloth or a rigid body"
+                                .into(),
+                        );
+                    }
+                }
                 let before = self.scene.clone();
                 for id in items {
                     if let Some(s) = self.scene.item_mut(id).and_then(|i| i.smoke_source_mut()) {
@@ -233,6 +246,7 @@ fn domain_edit(a: &Args) -> Result<DomainEdit> {
         "swirl" => DomainEdit::Swirl(number(a)?),
         "collide" => DomainEdit::Collide(boolean(a)?),
         "closedFloor" => DomainEdit::ClosedFloor(boolean(a)?),
+        "grow" => DomainEdit::Grow(boolean(a)?),
         "ignition" => DomainEdit::Ignition(number(a)?),
         "burnRate" => DomainEdit::BurnRate(number(a)?),
         "flameHeat" => DomainEdit::FlameHeat(number(a)?),
@@ -243,6 +257,14 @@ fn domain_edit(a: &Args) -> Result<DomainEdit> {
                 return Err("substeps is a whole number from 1 to 64".into());
             }
             DomainEdit::Substeps(v as u32)
+        }
+        "cfl" => DomainEdit::Cfl(number(a)?),
+        "maxSubsteps" => {
+            let v = number(a)?;
+            if v.fract() != 0.0 || !(1.0..=64.0).contains(&v) {
+                return Err("maxSubsteps is a whole number from 1 to 64".into());
+            }
+            DomainEdit::MaxSubsteps(v as u32)
         }
         other => return Err(format!("Unknown smoke domain setting {other}")),
     })
@@ -261,6 +283,12 @@ fn source_edit(a: &Args) -> Result<SourceEdit> {
         "thickness" => SourceEdit::Thickness(number(a)?),
         "start" => SourceEdit::Start(optional_frame(a)?),
         "end" => SourceEdit::End(optional_frame(a)?),
+        "emitFrom" => SourceEdit::EmitFrom(optional_id(a)?),
+        "inherit" => SourceEdit::Inherit(number(a)?),
+        "byValue" => SourceEdit::ByValue(match text(a)?.trim() {
+            "" | "none" => None,
+            name => Some(name.to_string()),
+        }),
         other => return Err(format!("Unknown smoke source setting {other}")),
     })
 }
@@ -353,11 +381,14 @@ pub fn query(e: &Editor) -> (Vec<Value>, Vec<Value>) {
                 "swirl": d.swirl,
                 "collide": d.collide,
                 "closedFloor": d.closed_floor,
+                "grow": d.grow,
                 "ignition": d.ignition,
                 "burnRate": d.burn_rate,
                 "flameHeat": d.flame_heat,
                 "flameSmoke": d.flame_smoke,
                 "substeps": d.substeps,
+                "cfl": d.cfl,
+                "maxSubsteps": d.max_substeps,
                 "file": e.scene.smoke_files.get(item.id).map(|p| p.to_string_lossy()),
             })
         })
@@ -380,6 +411,8 @@ pub fn query(e: &Editor) -> (Vec<Value>, Vec<Value>) {
                 "thickness": s.thickness,
                 "start": s.start,
                 "end": s.end,
+                "emitFrom": s.emit_from,
+                "inherit": s.inherit,
             })
         })
         .collect();

@@ -33,7 +33,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// BOOL-05: the Operation choice, in the command's numeric order.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum BooleanOp {
     #[default]
     Union,
@@ -69,7 +71,9 @@ impl BooleanOp {
 }
 
 /// BOOL-06: which meshes drive the boolean.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum DriveMesh {
     /// Every visible mesh item that isn't selected.
     #[default]
@@ -115,7 +119,8 @@ impl DriveMesh {
 }
 
 /// The dialog's and `poly.boolean`'s options (BOOL-23/25).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct BooleanOptions {
     pub op: BooleanOp,
     pub drive: DriveMesh,
@@ -368,6 +373,48 @@ pub(crate) fn preflight(
         ));
     }
     Ok((tri, degenerate.len()))
+}
+
+/// A cut can operate on independent target islands even when they touch or
+/// overlap. Try the whole solid first, since disconnected inward-facing
+/// shells can also be the walls of a cavity in an otherwise valid solid.
+fn preflight_targets(
+    g: &Gathered,
+    op: BooleanOp,
+) -> std::result::Result<(Vec<Tri>, usize), BooleanProblem> {
+    let problem = match preflight(g, &g.target) {
+        Ok((tri, dropped)) => return Ok((vec![tri], dropped)),
+        Err(problem) => problem,
+    };
+    if !matches!(op, BooleanOp::Subtract | BooleanOp::Intersect) {
+        return Err(problem);
+    }
+    let target_faces: HashSet<usize> = g.target.faces.iter().copied().collect();
+    let pieces: Vec<Vec<usize>> = crate::item_merge::pieces(&g.combined)
+        .into_iter()
+        .map(|mut piece| {
+            piece.retain(|f| target_faces.contains(f));
+            piece
+        })
+        .filter(|piece| !piece.is_empty())
+        .collect();
+    if pieces.len() < 2 {
+        return Err(problem);
+    }
+    let mut targets = Vec::new();
+    let mut dropped = 0;
+    for faces in pieces {
+        let input = Input {
+            item: g.target.item,
+            name: g.target.name.clone(),
+            faces,
+            point_offset: g.target.point_offset,
+        };
+        let (tri, degenerate) = preflight(g, &input)?;
+        targets.push(tri);
+        dropped += degenerate;
+    }
+    Ok((targets, dropped))
 }
 
 fn c3(p: DVec3) -> robust::Coord3D<f64> {
@@ -916,6 +963,32 @@ fn polygons(
     faces
 }
 
+/// Independent cuts can both use the same original driver point. Give the
+/// later island its own copy, carrying the point's attributes along with it.
+fn separate_source_points(
+    faces: &mut [OutFace],
+    mesh: &Mesh,
+    points: &mut Points,
+    used: &mut HashSet<u32>,
+    copies: &mut Vec<(u32, u32)>,
+) {
+    let mut mapped = HashMap::new();
+    for v in faces.iter_mut().flat_map(|face| &mut face.vertices) {
+        if (*v as usize) < points.base {
+            *v = *mapped.entry(*v).or_insert_with(|| {
+                if used.insert(*v) {
+                    *v
+                } else {
+                    let index = (points.base + points.new.len()) as u32;
+                    points.new.push(mesh.vertices[*v as usize]);
+                    copies.push((index, *v));
+                    index
+                }
+            });
+        }
+    }
+}
+
 // ── The command ─────────────────────────────────────────────────────────
 
 /// What a successful Boolean wants to tell the user (status line).
@@ -1100,9 +1173,11 @@ impl Editor {
     /// the refusal isn't about one input's geometry.
     pub fn boolean_problem(&self, o: &BooleanOptions) -> Option<BooleanProblem> {
         let g = self.boolean_gather(o, "Boolean").ok()?;
-        std::iter::once(&g.target)
-            .chain(&g.drivers)
-            .find_map(|input| preflight(&g, input).err())
+        preflight_targets(&g, o.op).err().or_else(|| {
+            g.drivers
+                .iter()
+                .find_map(|input| preflight(&g, input).err())
+        })
     }
 
     /// BOOL-01..22: run the boolean and return the target's new mesh and
@@ -1132,7 +1207,8 @@ impl Editor {
 pub(crate) fn boolean_gathered(g: &Gathered, op: BooleanOp, what: &str) -> Result<(Mesh, String)> {
     let o = BooleanOpOnly { op };
     let mut notes = Vec::new();
-    let mut dropped = 0;
+    let (mut targets, mut dropped) = preflight_targets(g, op)
+        .map_err(|problem| format!("{what}: {}. Nothing changed.", problem.message))?;
     let mut check = |input: &Input| match preflight(g, input) {
         Ok((tri, degenerate)) => {
             dropped += degenerate;
@@ -1140,7 +1216,6 @@ pub(crate) fn boolean_gathered(g: &Gathered, op: BooleanOp, what: &str) -> Resul
         }
         Err(problem) => Err(format!("{what}: {}. Nothing changed.", problem.message)),
     };
-    let mut target = check(&g.target)?;
     let mut drivers = g
         .drivers
         .iter()
@@ -1153,16 +1228,16 @@ pub(crate) fn boolean_gathered(g: &Gathered, op: BooleanOp, what: &str) -> Resul
         ));
     }
     // Step 3: centre the inputs on the origin.
-    let all: Vec<DVec3> = target
-        .pos
+    let all: Vec<DVec3> = targets
         .iter()
+        .flat_map(|target| &target.pos)
         .chain(drivers.iter().flat_map(|d| &d.pos))
         .copied()
         .collect();
     let centre = bbox_centre(&all);
     let (lo, hi) = bbox(&all);
     let size = (hi - lo).length().max(1e-300);
-    for m in std::iter::once(&mut target).chain(drivers.iter_mut()) {
+    for m in targets.iter_mut().chain(drivers.iter_mut()) {
         for p in &mut m.pos {
             *p -= centre;
         }
@@ -1183,13 +1258,6 @@ pub(crate) fn boolean_gathered(g: &Gathered, op: BooleanOp, what: &str) -> Resul
         // union's faces plus the intersection's.
         BooleanOp::Add => &[EngineOp::Union, EngineOp::Intersect],
     };
-    let mut results = Vec::new();
-    for &op in engine_ops {
-        results.push(
-            run_checked(&target, &drivers, op, vb, size)
-                .map_err(|e| format!("{what}: {e}. Nothing changed."))?,
-        );
-    }
     // Step 6: polygons.
     let to_local_scale = {
         let m = g.to_world.inverse();
@@ -1201,12 +1269,30 @@ pub(crate) fn boolean_gathered(g: &Gathered, op: BooleanOp, what: &str) -> Resul
     let tolerance = 1e-9 * size * to_local_scale.max(1.);
     let mut points = Points::new(g.combined.vertices.len(), tolerance);
     let mut faces = Vec::new();
-    for r in &results {
-        faces.extend(polygons(g, r, centre, tolerance, &mut points));
+    let mut copies = Vec::new();
+    let mut used = HashSet::new();
+    for target in &targets {
+        let start = faces.len();
+        for &op in engine_ops {
+            let result = run_checked(target, &drivers, op, vb, size)
+                .map_err(|e| format!("{what}: {e}. Nothing changed."))?;
+            faces.extend(polygons(g, &result, centre, tolerance, &mut points));
+        }
+        if targets.len() > 1 {
+            separate_source_points(
+                &mut faces[start..],
+                &g.combined,
+                &mut points,
+                &mut used,
+                &mut copies,
+            );
+            // Points on coincident cut surfaces belong to their own island.
+            points.grid.clear();
+        }
     }
     let mut vertices = g.combined.vertices.clone();
     vertices.extend_from_slice(&points.new);
-    let rebuilt = rebuild(&g.combined, vertices, faces, &[], what)?;
+    let rebuilt = rebuild(&g.combined, vertices, faces, &copies, what)?;
     let mut mesh = rebuilt;
     mesh.attributes.extrude_edge_uses.clear();
     if o.op == BooleanOp::Add {
@@ -1271,6 +1357,7 @@ struct BooleanOpOnly {
 /// Boolean's last-used options (BOOL-23).
 pub enum BooleanPreset {}
 impl crate::PresetKey for BooleanPreset {
+    const NAME: &str = "BooleanPreset";
     type Value = BooleanOptions;
 }
 

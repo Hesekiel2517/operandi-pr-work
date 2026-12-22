@@ -21,9 +21,10 @@ use crate::nodes::node_edit_ui::{BoardAction, BoardState, board_menu, box_value}
 use crate::nodes::node_material_ui::GraphWindow;
 use crate::theme;
 use eframe::egui::{Align2, FontId, Key, Modifiers, Painter, Pos2, Rect, Stroke, Ui, pos2, vec2};
+use operandi_core::kit_links;
 use operandi_core::node_view::{self, NodeEdit, Target};
 use operandi_core::node_view_board::{Board, NodeBox, Role, Socket, Value};
-use operandi_core::shader_tree::{NodeId, ShaderTree};
+use operandi_core::shader_tree::{NodeId, NodeKind, ShaderTree};
 
 /// A box's width, in page units.
 const NODE_W: f32 = 190.;
@@ -111,7 +112,7 @@ const PADLOCK_STROKE: f32 = 1.2;
 const PADLOCK_ROUND: f32 = 1.;
 /// What the board says when a gesture can't do what was asked.
 const ONLY_FREE_OUTPUTS: &str =
-    "Only free nodes' outputs take new wires; the layers stack in the Shader Tree";
+    "Only free nodes' and kit nodes' outputs take new wires; the layers stack in the Shader Tree";
 const MIXING_LOCKED: &str = "Mixing nodes are locked: reorder layers in the Shader Tree";
 const TYPES_DONT_FIT: &str = "Those types don't fit: nothing was wired";
 /// The one output a free node's wires leave from.
@@ -126,7 +127,10 @@ pub(crate) fn board_canvas(
     w: &mut GraphWindow,
     out: &mut Vec<BoardAction>,
 ) {
-    let model = board_model(board, w.board.selected.as_deref());
+    let mut model = board_model(board, w.board.selected.as_deref());
+    for b in &mut model.boxes {
+        b.opens = opens_level(tree, &b.id.0).is_some();
+    }
     let style = board_style();
     // `zoom` 0 means "not framed yet" (opening another group resets it).
     let mut view = CanvasView {
@@ -141,6 +145,9 @@ pub(crate) fn board_canvas(
         style: &style,
         nav: &SimpleNav,
         accepts: &accepts,
+        tool: None,
+        outside_wire: None,
+        pinned: None,
     };
     // Value cells and padlocks are drawn with each box, so a box above
     // covers them as it covers the box (as the board did before the move).
@@ -161,7 +168,20 @@ pub(crate) fn board_canvas(
     }
     out.append(&mut cell_actions);
     keys(ui, &style, &shown, &w.board, out);
-    board_menu(&shown.response, board, &w.board, out);
+    board_menu(&shown.response, board, tree, group, &w.board, out);
+}
+
+/// The layer a box goes into as a level (NG-81, One Schematic 5A): a Node
+/// Material layer's graph, or a Material Group inside this one.
+pub(crate) fn opens_level(tree: &ShaderTree, name: &str) -> Option<NodeId> {
+    let (id, false) = node_view::layer_of(name)? else {
+        return None;
+    };
+    match tree.get(id).map(|n| &n.kind) {
+        Some(NodeKind::NodeMaterial(m)) if m.graph.is_some() => Some(id),
+        Some(NodeKind::Group(_)) => Some(id),
+        _ => None,
+    }
 }
 
 /// The box being moved and where to, while the drag is held: the board
@@ -294,6 +314,9 @@ pub(crate) fn board_model(board: &Board, selected: Option<&str>) -> CanvasModel 
         boxes,
         wires,
         stubs,
+        links: vec![],
+        carries: Default::default(),
+        fixed_sides: Default::default(),
     }
 }
 
@@ -320,22 +343,32 @@ fn board_box(board: &Board, b: &NodeBox, at: Pos2, selected: bool) -> CanvasBox 
         .enumerate()
         .map(|(k, name)| output_port(b, k, name));
     CanvasBox {
+        display: Default::default(),
+        raised: false,
+        banks: None,
+        resize_min: None,
         id: BoxId::new(b.name.clone()),
         rect: [at.x, at.y, NODE_W, box_height(b)],
         ports: inputs.chain(outputs).collect(),
         hidden: b.hidden,
         title: b.title.clone(),
+        icon: None,
         header_h: HEADER_H,
         look: BoxLook {
+            strip: None,
             fill: theme::panel().gamma_multiply(fade.max(FILL_MIN)),
             header: Some(header),
             outline: theme::text().gamma_multiply(OUTLINE_TINT),
             text: theme::text().gamma_multiply(fade),
             // The board draws its own padlock (`paint_extras`).
             locked: false,
+            pinned: false,
+            ..BoxLook::default()
         },
         selected,
         movable: true,
+        // Set by `board_canvas`, which has the Shader Tree.
+        opens: false,
     }
 }
 
@@ -368,6 +401,7 @@ fn input_port(board: &Board, b: &NodeBox, k: usize, s: &Socket) -> Port {
         theme::text().gamma_multiply(UNTARGETED_PORT)
     };
     Port {
+        shape: Default::default(),
         name: s.name.clone(),
         side: Side::Input,
         y: row_y(k),
@@ -376,19 +410,24 @@ fn input_port(board: &Board, b: &NodeBox, k: usize, s: &Socket) -> Port {
         colour,
         drag,
         drops_ignored: s.target.is_none(),
+        removable: false,
+        declared: false,
+        button: false,
+        value: None,
     }
 }
 
 /// An output row: named only on a box with no inputs. Only a free node's
-/// `out` starts wires; a layer's refuses. Wires are never let go on an
-/// output (D2).
-fn output_port(b: &NodeBox, k: usize, name: &str) -> Port {
-    let drag = match (name, &b.role) {
-        (OUT, Role::Free) => PortDrag::StartWire,
-        (OUT, _) => PortDrag::Refuse(ONLY_FREE_OUTPUTS.into()),
+/// or a kit node's `out` starts wires (#1412); a layer's refuses. Wires
+/// are never let go on an output (D2).
+pub(crate) fn output_port(b: &NodeBox, k: usize, name: &str) -> Port {
+    let drag = match (name, &b.output_type) {
+        (OUT, Some(_)) => PortDrag::StartWire,
+        (OUT, None) => PortDrag::Refuse(ONLY_FREE_OUTPUTS.into()),
         _ => PortDrag::None,
     };
     Port {
+        shape: Default::default(),
         name: name.to_string(),
         side: Side::Output,
         y: row_y(k),
@@ -397,21 +436,38 @@ fn output_port(b: &NodeBox, k: usize, name: &str) -> Port {
         colour: theme::text(),
         drag,
         drops_ignored: true,
+        removable: false,
+        declared: false,
+        button: false,
+        value: None,
     }
 }
 
 /// A wire per link between boxes that exist, and a stub at the shown end
-/// of each link to a hidden box (named by the hidden box).
-fn board_wires(board: &Board) -> (Vec<Wire>, Vec<Stub>) {
+/// of each link to a hidden box or to a box taken off the page (named by
+/// that box; NE-07, NG-201).
+pub(crate) fn board_wires(board: &Board) -> (Vec<Wire>, Vec<Stub>) {
     let hidden = |name: &str| board.get(name).map(|b| b.hidden);
     let mut wires = Vec::new();
     let mut stubs = Vec::new();
     for (i, l) in board.links.iter().enumerate() {
-        let (Some(from_hidden), Some(to_hidden)) = (hidden(&l.from), hidden(&l.to)) else {
-            continue;
-        };
         let from = PortRef::new(l.from.clone(), l.output.clone(), Side::Output);
         let to = PortRef::new(l.to.clone(), l.input.clone(), Side::Input);
+        let (Some(from_hidden), Some(to_hidden)) = (hidden(&l.from), hidden(&l.to)) else {
+            // One end is off the page: a stub on the end that's shown.
+            match (hidden(&l.from), hidden(&l.to)) {
+                (None, Some(false)) => stubs.push(Stub {
+                    id: l.from.clone(),
+                    at: to,
+                }),
+                (Some(false), None) => stubs.push(Stub {
+                    id: l.to.clone(),
+                    at: from,
+                }),
+                _ => {}
+            }
+            continue;
+        };
         match (from_hidden, to_hidden) {
             (true, false) => stubs.push(Stub {
                 id: l.from.clone(),
@@ -434,14 +490,12 @@ fn board_wires(board: &Board) -> (Vec<Wire>, Vec<Stub>) {
             to,
             colour,
             selected: false,
+            ignores_pointer: false,
+            elbows: vec![],
+            selected_elbow: None,
         });
     }
     (wires, stubs)
-}
-
-/// The type a box's output carries (`color3`, `float`), for NE-08.
-fn output_type(tree: &ShaderTree, group: NodeId, name: &str) -> Option<String> {
-    tree.group_nodes(group)?.node(name).map(|n| n.ty.clone())
 }
 
 /// The input row a port names.
@@ -455,18 +509,22 @@ fn accepts(board: &Board, tree: &ShaderTree, group: NodeId, from: &PortRef, to: 
     let Some(target) = socket(board, to).and_then(|s| s.target.as_ref()) else {
         return false;
     };
-    let ty = output_type(tree, group, &from.node.0).unwrap_or_default();
+    let ty = board
+        .get(&from.node.0)
+        .and_then(|b| b.output_type.clone())
+        .unwrap_or_default();
     let want = match target {
         Target::Free { node, input } => tree
             .group_nodes(group)
             .and_then(|g| g.node(node))
             .and_then(|n| n.input_type(input)),
-        Target::Layer { channel, .. } => {
-            node_view::channel(channel).map(|c| node_view::channel_type(c).to_string())
-        }
+        Target::Layer { channel, layer } => match kit_links::kit_field(channel) {
+            Some(field) => tree.kit_port(*layer, field),
+            None => node_view::channel(channel).map(|c| node_view::channel_type(c).to_string()),
+        },
     };
     want.is_some_and(|want| node_view::compatible(&ty, &want))
-        && !matches!(target, Target::Free { node, .. } if *node == from.node.0)
+        && kit_links::target_box(target) != from.node.0
 }
 
 /// The board's actions for this frame's canvas events.
@@ -488,7 +546,20 @@ fn act_on_events(
             CanvasEvent::Clicked(hits) => state.selected = hits.node.as_ref().map(|n| n.0.clone()),
             CanvasEvent::DoubleClicked(hits) => {
                 if let Some(name) = &hits.stub {
-                    out.push(BoardAction::Edit(NodeEdit::Show(vec![name.clone()])));
+                    // A hidden box shows again; one taken off the page
+                    // comes back onto it (NG-201, NG-202).
+                    let edit = if board.get(name).is_some() {
+                        NodeEdit::Show(vec![name.clone()])
+                    } else {
+                        NodeEdit::AddToPage(vec![name.clone()])
+                    };
+                    out.push(BoardAction::Edit(edit));
+                }
+            }
+            // The canvas reports this only for boxes that open a level.
+            CanvasEvent::OpenLevel(id) => {
+                if let Some((layer, false)) = node_view::layer_of(&id.0) {
+                    out.push(BoardAction::Open(layer));
                 }
             }
             CanvasEvent::ContextMenu { hits, page, .. } => {
@@ -504,6 +575,15 @@ fn act_on_events(
             CanvasEvent::BoxMoved { .. }
             | CanvasEvent::MoveEnded { .. }
             | CanvasEvent::DeleteKey { .. } => {}
+            // The board has no selection tool or group moves yet (node
+            // graph 1.6, One Schematic step 5B: the rig level first).
+            CanvasEvent::Marked { .. }
+            | CanvasEvent::Cut { .. }
+            | CanvasEvent::MovedWith { .. } => {}
+            // The board's ports aren't removable (NG-128b is the rig's).
+            CanvasEvent::RemovePort(_) => {}
+            // The board has no resizable boxes (notes are the rig's, NG-184c).
+            CanvasEvent::Resized { .. } | CanvasEvent::ElbowMoved { .. } => {}
         }
     }
 }
@@ -529,7 +609,8 @@ fn wire_action(
     }
 }
 
-/// Delete deletes and Backspace hides the selected box (NE-12), taken
+/// Delete and Backspace delete the selected box, Shift+Delete takes it off
+/// the page and H hides it (NG-200..202, NG-240; NE-12), taken
 /// after the value cells so a field being typed in keeps its keys. The
 /// pointer picks who gets them (MN-08.2): over a 3D view they delete its
 /// selection, even while the board keeps keyboard focus.
@@ -547,14 +628,16 @@ fn keys(
     {
         return;
     }
-    let (delete, hide) = ui.input_mut(|i| {
-        (
-            i.consume_key(Modifiers::NONE, Key::Delete),
-            i.consume_key(Modifiers::NONE, Key::Backspace),
-        )
+    let (remove, delete, hide) = ui.input_mut(|i| {
+        let remove = i.consume_key(Modifiers::SHIFT, Key::Delete);
+        let delete = i.consume_key(Modifiers::NONE, Key::Delete)
+            | i.consume_key(Modifiers::NONE, Key::Backspace);
+        (remove, delete, i.consume_key(Modifiers::NONE, Key::H))
     });
     if let Some(name) = state.selected.clone() {
-        if delete {
+        if remove {
+            out.push(BoardAction::Edit(NodeEdit::RemoveFromPage(vec![name])));
+        } else if delete {
             out.push(BoardAction::Edit(NodeEdit::Delete(vec![name])));
         } else if hide {
             out.push(BoardAction::Edit(NodeEdit::Hide(vec![name])));

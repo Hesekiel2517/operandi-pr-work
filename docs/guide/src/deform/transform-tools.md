@@ -10,7 +10,28 @@
 3. Drag a handle in the view, or type values in **Tool Properties**.
 4. Press **Q**, or click **Drop Tool**, to keep the change. **Cancel** takes it back.
 
+### Hold Q to change the selection
+
+With any tool on, hold **Q** instead of tapping it to pause the tool and
+pick something else. The tool drops when the key goes down, so clicks,
+drags and selection keys select as usual. Let go of **Q** and the same
+tool comes back, live on the new selection. If you picked nothing while
+the key was down, it was a tap: the tool stays dropped, however long you
+held it. A lasso still being drawn when you let go finishes first. Esc
+always just drops the tool. Turning off **Key Toggles** (**Edit >
+Preferences… > Input > Keys**) turns this off too, so **Q** only drops.
+
+This is a trial: tell us how it feels.
+
+After a drag in a 3D view, **Tool Properties** keeps the drag's values. Edit
+them to fine-tune that drag. A new plain handle drag starts from the current
+result.
+
 **Scale**'s centre handle (the large circle in a 3D view, the centre square in a UV view) resizes evenly: drag right or up to enlarge, left or down to shrink.
+
+To extend selected edges in a 3D view, hold **Control**+**Shift** while
+dragging with **Move**. Drag the centre square or empty space to move the
+new edges in the view plane. The new edges stay selected when you let go.
 
 In component modes, scaling to zero keeps every point and polygon. Points can share a single spot, and polygons can flatten to zero area. A click on a stack of points selects one point. Middle-drag a lasso around the spot to select all the points there.
 
@@ -29,8 +50,9 @@ Some rows show their value in grey until they are measured: **Morph**, **Pivot**
 
 Select the UV polygons you want to move away from their neighbours. In
 the UV view, turn on **Tear Off** in **Tool Properties**, then drag a
-handle. The polygons come away at their shared UV edges. If you select
-points or edges, the polygons using them come away.
+handle. The polygons come away at their shared UV edges. Tear Off is
+available in Polygon mode only. Switching to another selection mode
+turns it off. A UV-picked edge or point moves only its selected UV copy.
 
 **Tear Off** starts off and keeps its value when you switch UV transform
 tools. With the pointer over the UV view, press Shift+D to toggle it.

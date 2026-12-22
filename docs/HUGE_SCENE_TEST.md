@@ -50,8 +50,8 @@ and the Base Material's (`base_material_edit`: no part shows it), then
 every material's at once (`all_materials_edit`: every part is built
 again, as for a material most of a model shows), then
 the view turns a quarter (`material_orbit`: the edited scene must draw as
-fast as before). No limits yet:
-they come with the next baseline. `OPERANDI_HUGE_ONLY=materials` runs
+fast as before). Limits: the Windows box since its 2026-12-20 baseline;
+the Mac's come with its next one. `OPERANDI_HUGE_ONLY=materials` runs
 only these, and `OPERANDI_HUGE_MATERIALS_FILE=<model>` runs them on a
 model of your own with its own material tags (never check one in).
 

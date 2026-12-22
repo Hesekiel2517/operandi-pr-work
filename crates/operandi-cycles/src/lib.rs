@@ -10,8 +10,13 @@
 use glam::{DMat4, DVec3};
 use operandi_core::Result;
 
+pub mod dicing;
+pub mod gi_rows;
 pub mod kit_outputs;
 pub mod kit_renderer;
+pub mod live;
+pub mod motion_samples;
+mod normal_depth_outputs;
 mod outputs;
 pub mod render_card;
 pub mod render_device;
@@ -83,6 +88,21 @@ pub struct RenderMesh {
     /// was compiled from it (`None`: the studio clay). Cycles doesn't read
     /// it; render snapshots take their materials from it (KIT-2).
     pub principled: Option<std::sync::Arc<Principled>>,
+    /// Motion blur samples across the shutter (motion_samples.rs); empty
+    /// without motion blur.
+    pub motion: MeshMotion,
+}
+
+/// A mesh's places (and shapes) across an open shutter, for Cycles'
+/// motion blur: Cycles' odd number of samples, evenly spaced from shutter
+/// open to shutter close; the middle one is the shutter's middle.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MeshMotion {
+    /// `transform` at each sample; empty: the mesh doesn't move.
+    pub transforms: Vec<[f32; 12]>,
+    /// The points at each sample (each as many as `positions`); empty:
+    /// the shape doesn't change (or Deformation Blur is off).
+    pub positions: Vec<Vec<[f32; 3]>>,
 }
 
 impl RenderMesh {
@@ -228,6 +248,18 @@ pub fn tile_code(t: Tiling) -> u32 {
     }
 }
 
+/// `OC_IMAGE_SPACE_*` for an image of Colorspace `space` read by a number
+/// effect (`data`) or a colour effect (RP-02, image_colorspace.rs).
+fn image_space_code(space: operandi_core::backdrop::ImageColorspace, data: bool) -> u32 {
+    use operandi_core::backdrop::ImageColorspace as C;
+    match space {
+        C::Default => u32::from(data),
+        C::Raw => 1,
+        C::Srgb => 2,
+        C::Linear => 3,
+    }
+}
+
 /// Image filtering codes for the C bridge (`OC_FILTER_*`).
 fn filter_code(f: operandi_core::shader_tree::Filtering) -> u32 {
     use operandi_core::shader_tree::Filtering;
@@ -250,8 +282,9 @@ pub struct RenderShader {
     pub images: Vec<String>,
     /// Per image: its filtering (`OC_FILTER_*`).
     pub image_filters: Vec<u32>,
-    /// Per image: 1 when it is read as plain numbers (a normal map), not
-    /// as colour.
+    /// Per image: how Cycles reads it (`OC_IMAGE_SPACE_*`): 0 colour by
+    /// its file type, 1 plain numbers (a normal map), 2 sRGB, 3 linear.
+    /// From the image's Colorspace (RP-02) and what reads it.
     pub image_raw: Vec<u32>,
     /// Per image: the node giving its lookup vector (an earlier op), or -1
     /// for the mesh UVs.
@@ -540,7 +573,24 @@ impl RenderShader {
         for (v, e) in &p.values {
             out.values[v.index()] = out.emit(e, !v.is_color(), scene, &mut seen);
         }
+        out.apply_image_colorspaces(scene);
         out
+    }
+
+    /// RP-02: each image read takes its scene image's Colorspace. `emit`
+    /// gave every read 0 (colour) or 1 (plain numbers) by what reads it;
+    /// a Colorspace other than Default replaces that. Images are matched
+    /// by file path, the first scene image with the path deciding.
+    fn apply_image_colorspaces(&mut self, scene: &Scene) {
+        for (path, code) in self.images.iter().zip(self.image_raw.iter_mut()) {
+            let space = scene
+                .images
+                .iter()
+                .find(|i| i.path == *path)
+                .map(|i| i.colorspace)
+                .unwrap_or_default();
+            *code = image_space_code(space, *code == 1);
+        }
     }
 
     /// The Node Material's graph with its drivers and coverage as ops. A
@@ -1675,17 +1725,8 @@ pub fn light_volumes(scene: &Scene) -> Result<Vec<RenderMesh>> {
         } else {
             close(&mut positions, &mut triangles, v.sphere_radius, 0, true);
         }
-        if bottom {
-            close(&mut positions, &mut triangles, last_z, last, false);
-        } else {
-            close(
-                &mut positions,
-                &mut triangles,
-                -v.sphere_radius,
-                last,
-                false,
-            );
-        }
+        let cap_z = if bottom { last_z } else { -v.sphere_radius };
+        close(&mut positions, &mut triangles, cap_z, last, false);
         let smooth = vec![0; triangles.len()];
         out.push(RenderMesh {
             positions,
@@ -1696,6 +1737,7 @@ pub fn light_volumes(scene: &Scene) -> Result<Vec<RenderMesh>> {
             material_name: item.name.clone(),
             segment_color: operandi_core::render_outputs::segment_color(item.id, ""),
             item_id: item.id,
+            motion: MeshMotion::default(),
             shader: Some(RenderShader {
                 ops: Vec::new(),
                 inputs: [-1; Input::COUNT],
@@ -2082,8 +2124,13 @@ pub struct Settings {
     /// CPU, follows the user's choice (`render_device`); false keeps this
     /// render on the CPU whatever the choice.
     pub gpu: bool,
-    /// Clean up the remaining noise with OpenImageDenoise.
+    /// Clean up the remaining noise (the denoiser is the computer's
+    /// Preferences choice, `render_device::denoiser`).
     pub denoise: bool,
+    /// Final Color's Denoise Quality, Guides and Prefilter (CP-32..CP-34)
+    /// as Cycles codes. Only final renders take the scene's; the Preview
+    /// keeps these defaults (Cycles' own, what it always used).
+    pub denoise_options: DenoiseOptions,
     /// The scene's lights. When set they replace the studio sun.
     pub lights: Option<Vec<SceneLight>>,
     /// LP-DM-01: dome lights' even world radiance (`scene_dome`).
@@ -2114,11 +2161,22 @@ pub struct Settings {
     /// Transparent film: the world still lights the scene but leaves alpha
     /// 0, so alpha is coverage.
     pub transparent: bool,
-    /// Displaced surfaces are diced into pieces about this many pixels
-    /// across (provisional fixed rate, ST-Q20).
-    pub dicing_rate: f32,
+    /// How displaced surfaces are diced (Settings ▸ Geometry,
+    /// CP-05..CP-08).
+    pub dicing: dicing::Dicing,
+    /// The Mist output's start, depth (metres) and falloff: the scene's
+    /// Environment Mist rows (CP-37a..c).
+    pub mist: [f32; 3],
     /// Maximum texture dimension in pixels. Zero keeps source resolution.
     pub texture_size_limit: u32,
+    /// Performance ▸ Acceleration (CP-19, CP-20): Cycles' BVH spatial
+    /// splits and compact structure (`SceneParams`).
+    pub bvh_spatial_splits: bool,
+    pub bvh_compact: bool,
+    /// Performance ▸ Memory ▸ Persistent Data (CP-18): a final render
+    /// through `render_card::render_final` keeps its renderer for the next
+    /// one. Not sent to the library.
+    pub persistent_data: bool,
     /// The world lights diffuse surfaces (on for every render; off only
     /// for calibration renders that isolate reflection).
     pub world_lights_diffuse: bool,
@@ -2128,6 +2186,56 @@ pub struct Settings {
     /// Group D: only light items light the scene, glowing surfaces light
     /// nothing (the Illumination (Unshadowed) helper render, RO-Q19).
     pub lamps_only: bool,
+    /// CP-21..CP-25: motion blur through the render camera; `None` renders
+    /// one instant (motion_samples.rs).
+    pub motion: Option<CameraMotion>,
+}
+
+/// Cycles' denoise settings: `DenoiserQuality`, `DenoiserPassMask` bits and
+/// `DenoiserPrefilter` codes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DenoiseOptions {
+    pub quality: u32,
+    pub passes: u32,
+    pub prefilter: u32,
+    /// CP-46: the sample the live viewport starts denoising at; 0 keeps
+    /// Cycles' default. Final renders denoise once and ignore it.
+    pub start_sample: u32,
+}
+
+impl Default for DenoiseOptions {
+    fn default() -> Self {
+        Self::from_render(&operandi_core::render_settings::RenderSettings::default())
+    }
+}
+
+impl DenoiseOptions {
+    /// The Final Color output's denoise rows.
+    pub fn from_render(r: &operandi_core::render_settings::RenderSettings) -> Self {
+        Self {
+            quality: r.cycles.denoise_quality.cycles_code(),
+            passes: r.cycles.denoise_guides.cycles_passes(),
+            prefilter: r.cycles.denoise_prefilter.cycles_code(),
+            start_sample: 0,
+        }
+    }
+}
+
+/// A final render's shutter (the render camera's Motion Blur rows) and the
+/// camera at each of its samples across it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CameraMotion {
+    /// How long the shutter is open, in frames.
+    pub shutter: f32,
+    /// Cycles' `MotionPosition`: 0 start, 1 center, 2 end on the frame.
+    pub position: u32,
+    /// Rolling Shutter Top to Bottom, and the part of the shutter each
+    /// line takes.
+    pub rolling: bool,
+    pub rolling_duration: f32,
+    /// The camera at each sample, shutter open to close (odd count; the
+    /// middle one is the shutter's middle). Fewer than 2: it doesn't move.
+    pub views: Vec<View>,
 }
 
 /// Kinds of light a render traces. Off means: no light casts shadows, or
@@ -2202,6 +2310,21 @@ pub struct Rays {
     pub volume_steps: (f32, u32),
     /// Tiling (RS-C54): on, and the tile size in pixels.
     pub tiles: (bool, u32),
+    /// Sampling Pattern (CP-01) as Cycles' `SamplingPattern` code, and the
+    /// Scrambling Distance Cycles gets (CP-02; 1 unless Tabulated Sobol,
+    /// as the Cycles add-on does).
+    pub sampling_pattern: u32,
+    pub scrambling_distance: f32,
+    /// Minimum Bounces and Minimum Transparent Bounces (CP-03, CP-04).
+    pub min_bounces: (u32, u32),
+    /// Biased volumes: ray marching (CP-09).
+    pub volume_biased: bool,
+    /// Direct Light Sampling (CP-10) as Cycles' code.
+    pub direct_light_sampling: u32,
+    /// Transparent Glass (CP-16) and its Roughness Threshold (CP-17).
+    pub transparent_glass: (bool, f32),
+    /// Fast GI and Light Paths (CP-11..CP-15).
+    pub gi: gi_rows::GiRows,
 }
 
 impl Default for Rays {
@@ -2239,7 +2362,26 @@ impl Rays {
             ),
             volume_steps: (r.cycles.volume_step_rate as f32, r.cycles.max_volume_steps),
             tiles: (r.cycles.use_tiling, r.cycles.tile_size),
+            sampling_pattern: r.cycles.sampling_pattern.cycles_code(false),
+            scrambling_distance: scrambling_distance(&r.cycles, false),
+            min_bounces: (r.cycles.min_bounces, r.cycles.min_transparent_bounces),
+            volume_biased: r.cycles.volume_biased,
+            direct_light_sampling: r.cycles.direct_light_sampling.cycles_code(),
+            transparent_glass: (
+                r.cycles.transparent_glass,
+                r.cycles.transparent_roughness as f32,
+            ),
+            gi: gi_rows::GiRows::from_rows(&r.cycles),
         }
+    }
+
+    /// The live Preview's version of the rows: Automatic Sampling Pattern
+    /// uses blue noise on the first sample only, and Scrambling Distance
+    /// stays off (the Cycles add-on's viewport defaults, blender/sync.cpp).
+    pub fn for_preview(mut self, r: &operandi_core::render_settings::RenderSettings) -> Self {
+        self.sampling_pattern = r.cycles.sampling_pattern.cycles_code(true);
+        self.scrambling_distance = scrambling_distance(&r.cycles, true);
+        self
     }
 
     /// A scene's Render item rows at its current frame: Animate Seed adds
@@ -2248,6 +2390,17 @@ impl Rays {
         let mut rays = Self::from_render(&scene.render);
         rays.seed = scene.render.cycles.seed_at(scene.time.current_frame());
         rays
+    }
+}
+
+/// The Scrambling Distance Cycles gets: the row with Tabulated Sobol in a
+/// final render, otherwise 1 (no effect), as the Cycles add-on does.
+fn scrambling_distance(c: &operandi_core::render_settings::CyclesExtras, preview: bool) -> f32 {
+    use operandi_core::render_settings::SamplingPattern;
+    if c.sampling_pattern == SamplingPattern::TabulatedSobol && !preview {
+        c.scrambling_distance as f32
+    } else {
+        1.0
     }
 }
 
@@ -2508,11 +2661,17 @@ impl Settings {
             time_limit: 0.0,
             threads: 0,
             transparent: false,
-            dicing_rate: 1.0,
+            dicing: dicing::Dicing::default(),
+            mist: mist_of(operandi_core::environment::EnvironmentMist::default()),
             texture_size_limit: 0,
+            bvh_spatial_splits: false,
+            bvh_compact: true,
+            persistent_data: false,
             world_lights_diffuse: true,
             world_lightgroup: None,
             lamps_only: false,
+            motion: None,
+            denoise_options: DenoiseOptions::default(),
         }
     }
 
@@ -2548,13 +2707,7 @@ impl Settings {
 
     /// Cycles takes the field of view across the image's shorter side.
     pub fn cycles_fov(&self) -> f64 {
-        let aspect = self.width as f64 / self.height.max(1) as f64;
-        let half = if aspect >= 1.0 {
-            self.view.half_height_tan
-        } else {
-            self.view.half_height_tan * aspect
-        };
-        2.0 * half.atan()
+        dicing::cycles_fov(&self.view, self.width, self.height)
     }
 }
 
@@ -2580,6 +2733,7 @@ pub fn final_settings(
     settings.samples = r.samples;
     // RI-Q05: the Final Color output's Denoising row.
     settings.denoise = scene.render_denoise();
+    settings.denoise_options = DenoiseOptions::from_render(r);
     settings.adaptive_threshold = r.adaptive_threshold as f32;
     settings.rays = Rays::for_scene(scene);
     // RS-C03: the final render's Time Limit (the Preview has its own).
@@ -2587,7 +2741,20 @@ pub fn final_settings(
     // RS-C27 Transparent Background; RS-C56 the final Texture Size Limit.
     settings.transparent = r.cycles.transparent_background;
     settings.texture_size_limit = r.cycles.texture_limit;
+    // CP-18..CP-20: Performance ▸ Memory and ▸ Acceleration.
+    settings.persistent_data = r.cycles.persistent_data;
+    settings.bvh_spatial_splits = r.cycles.bvh_spatial_splits;
+    settings.bvh_compact = r.cycles.bvh_compact;
+    // CP-05..CP-08: Settings ▸ Geometry.
+    settings.dicing = dicing::Dicing::for_scene(scene, width, height);
+    // CP-37a..c: the Mist output's rows, from the Environment.
+    settings.mist = mist_of(scene.scene_mist());
     settings
+}
+
+/// `Settings::mist` from an Environment's Mist rows.
+pub fn mist_of(m: operandi_core::environment::EnvironmentMist) -> [f32; 3] {
+    [m.start as f32, m.depth as f32, m.falloff as f32]
 }
 
 /// The scene's render camera as a Cycles view for a picture of `aspect`
@@ -3063,6 +3230,7 @@ pub fn light_meshes(scene: &Scene, render_level: bool) -> Result<Vec<RenderMesh>
                     random_id: 0,
                     item_id: item.id,
                     principled: None,
+                    motion: MeshMotion::default(),
                 });
             }
             LightKind::Mesh => {
@@ -3505,6 +3673,13 @@ pub enum Pass {
     VolumeIndirect = 51,
     /// The background seen directly (Light Path Expressions `CB`).
     Background = 52,
+    /// Cycles placement spec CP-37..CP-40: Cycles' Mist (0 at Mist Start,
+    /// 1 past Mist Start + Depth), Position (world space), and the
+    /// denoiser's albedo and normal guides.
+    Mist = 53,
+    Position = 54,
+    DenoisingAlbedo = 55,
+    DenoisingNormal = 56,
     /// Never sent to Cycles: the lamps-only, shadowless helper render's
     /// Diffuse Direct (Illumination (Unshadowed), RO-Q19), added to the
     /// main render's passes by `outputs::attach_unshadowed`.
@@ -3640,6 +3815,21 @@ pub fn available() -> bool {
     cfg!(feature = "cycles")
 }
 
+/// Whether this computer has a card Cycles' OptiX denoiser runs on (CP-42:
+/// the OptiX choice shows only then). Asked once; false without Cycles or
+/// when the library is out of date.
+pub fn has_optix() -> bool {
+    #[cfg(feature = "cycles")]
+    {
+        static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *HAS.get_or_init(|| ffi::check_abi().is_ok() && ffi::has_optix())
+    }
+    #[cfg(not(feature = "cycles"))]
+    {
+        false
+    }
+}
+
 /// Cycles' version, when it's included.
 pub fn cycles_version() -> Option<String> {
     #[cfg(feature = "cycles")]
@@ -3721,6 +3911,20 @@ fn validate_meshes(meshes: &[RenderMesh]) -> Result<()> {
             || m.triangles.iter().flatten().any(|&v| v as u64 >= n)
         {
             return Err("Render mesh has an invalid triangle".into());
+        }
+        // Motion blur: one place and/or one set of points per sample,
+        // the same number of each, every set as many points as the mesh.
+        let motion = &m.motion;
+        let steps = motion_samples::steps_of(motion);
+        if (!motion.transforms.is_empty() && motion.transforms.len() != steps)
+            || (!motion.positions.is_empty() && motion.positions.len() != steps)
+            || motion
+                .positions
+                .iter()
+                .any(|p| p.len() != m.positions.len())
+            || steps > operandi_core::motion_blur::samples_for_steps(u32::MAX) as usize
+        {
+            return Err("Render mesh has invalid motion blur samples".into());
         }
     }
     Ok(())
@@ -3960,7 +4164,23 @@ mod abi {
     /// direct clamp, light tree / threshold, filter glossy, path guiding).
     /// v37: OcSettings volume steps and tiling (RS-C44, C45, C54).
     /// v38: OcSettings.single_gpu (several graphics cards share a render).
-    pub const OC_ABI_VERSION: u32 = 38;
+    /// v39: OcSurface.image_raw takes OC_IMAGE_SPACE_* codes (RP-02).
+    /// v40: motion blur (CP-21..CP-28): OcMesh.motion_*, OcSettings
+    /// shutter, rolling shutter and camera_motion.
+    /// v41: OcSettings sampling pattern, scrambling distance, minimum
+    /// bounces, biased volumes, direct light sampling, transparent glass
+    /// (CP-01..CP-17).
+    /// v42: OcSettings denoiser, denoise_on_gpu and denoise quality,
+    /// passes and prefilter (CP-32..CP-34, CP-42, CP-43).
+    /// v43: the live viewport (oc_live_*, OcControl.on_live, OcSettings
+    /// denoise_start_sample, live_fixed_resolution, lights_rig_key).
+    /// v44: OcView, OcDicing and
+    /// OcSettings.dicing (Settings ▸ Geometry, CP-05..CP-08).
+    /// v45: OC_PASS_MIST .. OC_PASS_DENOISING_NORMAL (CP-37..CP-40).
+    /// v46: OcSettings mist_start, mist_depth, mist_falloff (CP-37a..c).
+    /// v47: OcGi and OcSettings.gi (Fast GI, Light Paths; CP-11..CP-15).
+    /// v48: OcSettings bvh_spatial_splits, bvh_compact (CP-19, CP-20).
+    pub const OC_ABI_VERSION: u32 = 48;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4010,6 +4230,8 @@ mod abi {
 
 #[cfg(feature = "cycles")]
 mod ffi {
+    pub(crate) mod live;
+
     use super::abi::{OC_ABI_VERSION, StructSize, mismatch};
     use super::{Image, RenderControl, RenderMesh, Settings};
     use operandi_core::Result;
@@ -4041,6 +4263,9 @@ mod ffi {
         material_name: *const c_char,
         segment_color: [f32; 3],
         random_id: u32,
+        motion_transforms: *const f32,
+        motion_positions: *const f32,
+        motion_steps: u32,
     }
 
     #[repr(C)]
@@ -4365,6 +4590,61 @@ mod ffi {
         use_tiling: u32,
         tile_size: u32,
         single_gpu: u32,
+        motion_blur: u32,
+        shutter_time: f32,
+        motion_position: u32,
+        rolling_shutter: u32,
+        rolling_shutter_duration: f32,
+        camera_motion: *const f32,
+        camera_motion_steps: u32,
+        sampling_pattern: u32,
+        scrambling_distance: f32,
+        min_bounces: u32,
+        min_transparent_bounces: u32,
+        volume_biased: u32,
+        direct_light_sampling: u32,
+        transparent_glass: u32,
+        transparent_roughness: f32,
+        /// OcSettings.denoiser .. live_fixed_resolution (ABI 42, 43).
+        denoising: OcDenoising,
+        /// lights_key without the studio sun's direction (ABI 43).
+        lights_rig_key: u64,
+        dicing: crate::dicing::ffi::OcDicing,
+        mist: [f32; 3],
+        gi: crate::gi_rows::ffi::OcGi,
+        /// Performance ▸ Acceleration (ABI 48): spatial splits, compact.
+        bvh_spatial_splits: u32,
+        bvh_compact: u32,
+    }
+
+    /// The last seven OcSettings fields, flat in C (seven `uint32_t`, so
+    /// the same layout): the computer's denoiser choice (CP-42, CP-43),
+    /// Final Color's rows (CP-32..CP-34), the live view's denoise start
+    /// (CP-46) and whether the live view sizes its pictures itself.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct OcDenoising {
+        denoiser: u32,
+        denoise_on_gpu: u32,
+        denoise_quality: u32,
+        denoise_passes: u32,
+        denoise_prefilter: u32,
+        denoise_start_sample: u32,
+        live_fixed_resolution: u32,
+    }
+
+    impl OcDenoising {
+        fn new(o: crate::DenoiseOptions) -> Self {
+            Self {
+                denoiser: crate::render_device::denoiser().ffi_code(),
+                denoise_on_gpu: crate::render_device::denoise_on_gpu() as u32,
+                denoise_quality: o.quality,
+                denoise_passes: o.passes,
+                denoise_prefilter: o.prefilter,
+                denoise_start_sample: o.start_sample,
+                live_fixed_resolution: 0,
+            }
+        }
     }
 
     /// Collects Cycles' Cryptomatte manifests (`manifest_user` is a
@@ -4393,6 +4673,8 @@ mod ffi {
         on_tile: Option<unsafe extern "C" fn(*mut c_void, u32, u32, u32, u32)>,
         on_device:
             Option<unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, u64, u64)>,
+        /// Live viewport pictures and progress (ABI 43, `live.rs`).
+        on_live: Option<crate::live::OnLive>,
     }
 
     impl OcControl {
@@ -4409,6 +4691,7 @@ mod ffi {
                     .get()
                     .and_then(Option::as_ref)
                     .map(|_| on_device as _),
+                on_live: None,
             }
         }
     }
@@ -4538,6 +4821,20 @@ mod ffi {
         h.finish().max(1)
     }
 
+    /// The lights' content key without the studio sun's direction: equal
+    /// while only that sun turns with the camera, which a kept session
+    /// does in place. The world's importance sampling (HDRI stage 5) is
+    /// built with the lights, so it is part of the key.
+    fn lights_rig_key(s: &crate::Settings) -> u64 {
+        debug_key(&(
+            &s.lights,
+            s.sun_strength,
+            s.light_paths.shadows,
+            s.rays.direct_caustics,
+            super::world_samples_image(&s.world),
+        ))
+    }
+
     /// `bytes_of` for plain number arrays: their memory as bytes.
     fn hash_slice<T: Copy>(h: &mut impl std::hash::Hasher, items: &[T]) {
         h.write_usize(items.len());
@@ -4596,6 +4893,7 @@ mod ffi {
             error_len: usize,
         ) -> i32;
         fn oc_cycles_version() -> *const c_char;
+        fn oc_has_optix() -> u32;
         fn oc_abi_version() -> u32;
         fn oc_struct_size(which: u32) -> usize;
     }
@@ -4644,6 +4942,12 @@ mod ffi {
             Some(message) => Err(message),
             None => Ok(()),
         }
+    }
+
+    pub fn has_optix() -> bool {
+        // SAFETY: takes nothing and returns a plain integer; the library
+        // lists its devices behind its own lock.
+        unsafe { oc_has_optix() != 0 }
     }
 
     pub fn version() -> String {
@@ -4817,13 +5121,15 @@ mod ffi {
         surfaces: &[Option<OcSurface>],
         names: &[[CString; 3]],
         geometry_keys: Option<&[u64]>,
+        motion_points: &[Vec<f32>],
     ) -> Vec<OcMesh> {
         meshes
             .iter()
             .zip(surfaces)
             .zip(names)
+            .zip(motion_points)
             .enumerate()
-            .map(|(index, ((m, surface), names))| OcMesh {
+            .map(|(index, (((m, surface), names), points))| OcMesh {
                 name: names[0].as_ptr(),
                 asset_name: names[1].as_ptr(),
                 material_name: names[2].as_ptr(),
@@ -4855,7 +5161,24 @@ mod ffi {
                 transform: m
                     .transform
                     .unwrap_or([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
-                geometry_key: geometry_keys.map_or_else(|| geometry_key(m), |keys| keys[index]),
+                // Points that change across the shutter are this render's
+                // own: never kept or shared (key 0).
+                geometry_key: if points.is_empty() {
+                    geometry_keys.map_or_else(|| geometry_key(m), |keys| keys[index])
+                } else {
+                    0
+                },
+                motion_transforms: if m.motion.transforms.is_empty() {
+                    std::ptr::null()
+                } else {
+                    m.motion.transforms.as_ptr().cast()
+                },
+                motion_positions: if points.is_empty() {
+                    std::ptr::null()
+                } else {
+                    points.as_ptr()
+                },
+                motion_steps: crate::motion_samples::steps_of(&m.motion) as u32,
                 // The material name is the Cryptomatte Material id, so
                 // equal surfaces of different materials stay apart.
                 surface_key: m
@@ -5152,6 +5475,8 @@ mod ffi {
         /// The `Vec<(u32, String)>` `on_manifest` fills.
         manifest_user: *mut c_void,
         world_group: &'a Option<CString>,
+        /// The camera at each shutter sample (`camera_motion_rows`).
+        camera_motion: &'a [f32],
     }
 
     /// The render settings as the C side reads them.
@@ -5168,16 +5493,9 @@ mod ffi {
             value_out_ptrs,
             manifest_user,
             world_group,
+            camera_motion,
         } = parts;
-        let aspect = s.width as f64 / s.height.max(1) as f64;
-        // Cycles' orthographic view plane is sized by its shorter side.
-        let ortho_half_short = s.view.orthographic.map_or(0.0, |half_h| {
-            if aspect >= 1.0 {
-                half_h
-            } else {
-                half_h * aspect
-            }
-        });
+        let ortho_half_short = crate::dicing::ortho_half_short(&s.view, s.width, s.height);
         let bounces = s.light_paths.bounce_limits(s.rays.depths);
         OcSettings {
             width: s.width,
@@ -5215,8 +5533,8 @@ mod ffi {
             adaptive_threshold: s.adaptive_threshold.max(0.0),
             threads: s.threads,
             transparent_film: s.transparent as u32,
-            dicing_rate: if s.dicing_rate > 0.0 {
-                s.dicing_rate
+            dicing_rate: if s.dicing.rate > 0.0 {
+                s.dicing.rate
             } else {
                 1.0
             },
@@ -5225,11 +5543,7 @@ mod ffi {
             light_groups: group_name_ptrs.as_ptr(),
             light_group_out: group_out_ptrs.as_ptr(),
             light_group_count: group_name_ptrs.len() as u32,
-            panorama: match s.view.panorama {
-                None => 0,
-                Some(p) if p.cylindrical => 2,
-                Some(_) => 1,
-            },
+            panorama: crate::dicing::panorama_code(&s.view),
             panorama_range: s
                 .view
                 .panorama
@@ -5250,16 +5564,7 @@ mod ffi {
             direct_caustics: s.rays.direct_caustics as u32,
             time_limit: s.time_limit.max(0.0),
             world_key: debug_key(&(&s.world, s.dome)),
-            // The world's importance sampling (HDRI stage 5) is built
-            // with the lights, so it is part of their key.
-            lights_key: debug_key(&(
-                &s.lights,
-                s.sun_direction,
-                s.sun_strength,
-                s.light_paths.shadows,
-                s.rays.direct_caustics,
-                super::world_samples_image(&s.world),
-            )),
+            lights_key: debug_key(&(lights_rig_key(s), s.sun_direction)),
             value_passes: value_codes.as_ptr(),
             value_out: value_out_ptrs.as_ptr(),
             value_count: value_codes.len() as u32,
@@ -5287,7 +5592,61 @@ mod ffi {
             use_tiling: s.rays.tiles.0 as u32,
             tile_size: s.rays.tiles.1,
             single_gpu: !crate::render_device::combine_cards() as u32,
+            motion_blur: s.motion.is_some() as u32,
+            shutter_time: s.motion.as_ref().map_or(0.0, |m| m.shutter),
+            motion_position: s.motion.as_ref().map_or(1, |m| m.position),
+            rolling_shutter: s.motion.as_ref().is_some_and(|m| m.rolling) as u32,
+            rolling_shutter_duration: s.motion.as_ref().map_or(0.0, |m| m.rolling_duration),
+            camera_motion: camera_motion.as_ptr(),
+            camera_motion_steps: (camera_motion.len() / 12) as u32,
+            sampling_pattern: s.rays.sampling_pattern,
+            scrambling_distance: s.rays.scrambling_distance,
+            min_bounces: s.rays.min_bounces.0,
+            min_transparent_bounces: s.rays.min_bounces.1,
+            volume_biased: s.rays.volume_biased as u32,
+            direct_light_sampling: s.rays.direct_light_sampling,
+            transparent_glass: s.rays.transparent_glass.0 as u32,
+            transparent_roughness: s.rays.transparent_glass.1,
+            denoising: OcDenoising::new(s.denoise_options),
+            lights_rig_key: lights_rig_key(s),
+            dicing: crate::dicing::ffi::OcDicing::new(&s.dicing, s.width, s.height),
+            mist: s.mist,
+            gi: crate::gi_rows::ffi::OcGi::new(&s.rays.gi),
+            bvh_spatial_splits: u32::from(s.bvh_spatial_splits),
+            bvh_compact: u32::from(s.bvh_compact),
         }
+    }
+
+    /// Each mesh's points at its shutter samples, one after another (empty
+    /// without deformation blur), kept alive for the call.
+    fn motion_points(meshes: &[RenderMesh]) -> Vec<Vec<f32>> {
+        meshes
+            .iter()
+            .map(|m| {
+                m.motion
+                    .positions
+                    .iter()
+                    .flat_map(|step| step.iter().flatten().copied())
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The camera at each shutter sample: right, up, forward and position,
+    /// 12 floats each (empty when the camera stays put or without motion
+    /// blur).
+    fn camera_motion_rows(s: &Settings) -> Vec<f32> {
+        let Some(m) = s.motion.as_ref().filter(|m| m.views.len() > 1) else {
+            return Vec::new();
+        };
+        m.views
+            .iter()
+            .flat_map(|v| {
+                [v.right, v.up, v.forward, v.position]
+                    .into_iter()
+                    .flat_map(vec3f)
+            })
+            .collect()
     }
 
     /// The Cryptomatte manifests the C side reported, by type.
@@ -5308,16 +5667,28 @@ mod ffi {
             .collect()
     }
 
-    pub fn render(
+    /// The pictures the C side writes besides the main one, and the
+    /// Cryptomatte manifests it sends, kept alive across a call.
+    #[derive(Default)]
+    struct Outputs {
+        group_names: Vec<CString>,
+        group_pixels: Vec<Vec<f32>>,
+        pass_pixels: Vec<Vec<f32>>,
+        value_pixels: Vec<Vec<f32>>,
+        manifests: Vec<(u32, String)>,
+    }
+
+    /// Converts `meshes` and `s` for the C side and runs `call` with them.
+    /// Everything the C structs point at lives until `call` returns;
+    /// pictures the C side writes besides the main one land in `out`.
+    fn with_c_scene<R>(
         meshes: &[RenderMesh],
         geometry_keys: Option<&[u64]>,
         s: &Settings,
-        mut rgba: Vec<f32>,
-        control: &RenderControl,
-        session: Option<&mut RawSession>,
-    ) -> Result<Image> {
+        out: &mut Outputs,
+        call: impl FnOnce(&[OcMesh], &mut OcSettings) -> R,
+    ) -> Result<R> {
         check_abi()?;
-        // Everything the C side points at is kept alive for the whole call.
         let owned: Vec<Option<OwnedSurface>> = meshes
             .iter()
             .map(|m| m.shader.as_ref().map(OwnedSurface::of))
@@ -5330,42 +5701,50 @@ mod ffi {
             .map(|((m, o), group)| oc_surface(m, o, group))
             .collect();
         let names = mesh_names(meshes);
-        let raw = oc_meshes(meshes, &surfaces, &names, geometry_keys);
-        // Keep the C string alive for the whole call.
+        let motion_points = motion_points(meshes);
+        let raw = oc_meshes(meshes, &surfaces, &names, geometry_keys, &motion_points);
+        let camera_motion = camera_motion_rows(s);
         let resources = super::resource_path()
             .and_then(|p| CString::new(p.to_string_lossy().into_owned()).ok());
         let ies = ies_texts(s);
         let light_extras = light_extras(s);
         let lights = oc_lights(s, &ies, &light_extras);
         // LP-22: a picture per light group, written by the C side.
-        let group_names: Vec<CString> = s
+        out.group_names = s
             .light_groups
             .iter()
             .filter_map(|g| CString::new(g.as_str()).ok())
             .collect();
-        let group_name_ptrs: Vec<*const c_char> = group_names.iter().map(|c| c.as_ptr()).collect();
+        let group_name_ptrs: Vec<*const c_char> =
+            out.group_names.iter().map(|c| c.as_ptr()).collect();
         // Group D: the world's light group (Light Path Expressions).
         let world_group: Option<CString> = s
             .world_lightgroup
             .as_deref()
             .and_then(|g| CString::new(g).ok());
-        let mut group_pixels = blank_pictures(group_names.len(), s);
-        let group_out_ptrs: Vec<*mut f32> =
-            group_pixels.iter_mut().map(|p| p.as_mut_ptr()).collect();
+        out.group_pixels = blank_pictures(out.group_names.len(), s);
+        let group_out_ptrs: Vec<*mut f32> = out
+            .group_pixels
+            .iter_mut()
+            .map(|p| p.as_mut_ptr())
+            .collect();
         // Render Output passes, written by the C side.
         let pass_codes: Vec<u32> = s.passes.iter().map(|p| *p as u32).collect();
-        let mut pass_pixels = blank_pictures(s.passes.len(), s);
-        let pass_out_ptrs: Vec<*mut f32> = pass_pixels.iter_mut().map(|p| p.as_mut_ptr()).collect();
+        out.pass_pixels = blank_pictures(s.passes.len(), s);
+        let pass_out_ptrs: Vec<*mut f32> =
+            out.pass_pixels.iter_mut().map(|p| p.as_mut_ptr()).collect();
         // Material values (OC_VALUE_*), written like the passes.
         let value_codes: Vec<u32> = s.values.iter().map(|v| v.index() as u32).collect();
-        let mut value_pixels = blank_pictures(s.values.len(), s);
-        let value_out_ptrs: Vec<*mut f32> =
-            value_pixels.iter_mut().map(|p| p.as_mut_ptr()).collect();
-        let mut manifests: Vec<(u32, String)> = Vec::new();
+        out.value_pixels = blank_pictures(s.values.len(), s);
+        let value_out_ptrs: Vec<*mut f32> = out
+            .value_pixels
+            .iter_mut()
+            .map(|p| p.as_mut_ptr())
+            .collect();
         let env_paths = env_paths(s)?;
         let env_layers = env_layers(s, &env_paths);
         let environments = oc_environments(s, &env_layers);
-        let settings = oc_settings(
+        let mut settings = oc_settings(
             s,
             SettingsParts {
                 environments: &environments,
@@ -5377,53 +5756,70 @@ mod ffi {
                 pass_out_ptrs: &pass_out_ptrs,
                 value_codes: &value_codes,
                 value_out_ptrs: &value_out_ptrs,
-                manifest_user: (&mut manifests as *mut Vec<(u32, String)>).cast(),
+                manifest_user: (&mut out.manifests as *mut Vec<(u32, String)>).cast(),
                 world_group: &world_group,
+                camera_motion: &camera_motion,
             },
         );
-        let mut report = OcReport {
-            device: [0; 128],
-            used_gpu: 0,
-            denoised: 0,
-            samples: 0,
-        };
-        let mut raw_control = OcControl::for_render(control);
-        let mut error = [0 as c_char; 512];
-        // SAFETY: every pointer refers to memory owned by this function or
-        // borrowed from `meshes` (or `resources`, `lights`, `control`) for the
-        // whole call; lengths match the counts passed (checked in
-        // `super::render_live`), `rgba` holds width*height*4 floats, and the
-        // C side keeps no pointer after returning. `command` points at an
-        // AtomicU32 (same layout as u32) that C only reads atomically;
-        // callbacks only run during the call. It
-        // catches all C++ exceptions.
-        let status = unsafe {
-            match session {
-                // SAFETY (as above): the session pointer is live and used
-                // by this call only (`&mut`).
-                Some(session) => oc_session_render(
-                    session.0,
-                    raw.as_ptr(),
-                    raw.len() as u32,
-                    &settings,
-                    rgba.as_mut_ptr(),
-                    &mut raw_control,
-                    &mut report,
-                    error.as_mut_ptr(),
-                    error.len(),
-                ),
-                None => oc_render(
-                    raw.as_ptr(),
-                    raw.len() as u32,
-                    &settings,
-                    rgba.as_mut_ptr(),
-                    &mut raw_control,
-                    &mut report,
-                    error.as_mut_ptr(),
-                    error.len(),
-                ),
-            }
-        };
+        Ok(call(&raw, &mut settings))
+    }
+
+    pub fn render(
+        meshes: &[RenderMesh],
+        geometry_keys: Option<&[u64]>,
+        s: &Settings,
+        mut rgba: Vec<f32>,
+        control: &RenderControl,
+        session: Option<&mut RawSession>,
+    ) -> Result<Image> {
+        let mut out = Outputs::default();
+        let (status, report, error) =
+            with_c_scene(meshes, geometry_keys, s, &mut out, |raw, settings| {
+                let mut report = OcReport {
+                    device: [0; 128],
+                    used_gpu: 0,
+                    denoised: 0,
+                    samples: 0,
+                };
+                let mut raw_control = OcControl::for_render(control);
+                let mut error = [0 as c_char; 512];
+                // SAFETY: every pointer refers to memory owned by this function or
+                // borrowed from `meshes` (or `resources`, `lights`, `control`) for the
+                // whole call; lengths match the counts passed (checked in
+                // `super::render_live`), `rgba` holds width*height*4 floats, and the
+                // C side keeps no pointer after returning. `command` points at an
+                // AtomicU32 (same layout as u32) that C only reads atomically;
+                // callbacks only run during the call. It
+                // catches all C++ exceptions.
+                let status = unsafe {
+                    match session {
+                        // SAFETY (as above): the session pointer is live and used
+                        // by this call only (`&mut`).
+                        Some(session) => oc_session_render(
+                            session.0,
+                            raw.as_ptr(),
+                            raw.len() as u32,
+                            &*settings,
+                            rgba.as_mut_ptr(),
+                            &mut raw_control,
+                            &mut report,
+                            error.as_mut_ptr(),
+                            error.len(),
+                        ),
+                        None => oc_render(
+                            raw.as_ptr(),
+                            raw.len() as u32,
+                            &*settings,
+                            rgba.as_mut_ptr(),
+                            &mut raw_control,
+                            &mut report,
+                            error.as_mut_ptr(),
+                            error.len(),
+                        ),
+                    }
+                };
+                (status, report, error)
+            })?;
         if status != 0 {
             // SAFETY: the C side always NUL-terminates `error`.
             let message = unsafe { CStr::from_ptr(error.as_ptr()) };
@@ -5446,14 +5842,15 @@ mod ffi {
             used_gpu: report.used_gpu != 0,
             denoised: report.denoised != 0,
             samples: report.samples,
-            light_groups: group_names
+            light_groups: out
+                .group_names
                 .iter()
                 .map(|c| c.to_string_lossy().into_owned())
-                .zip(group_pixels)
+                .zip(out.group_pixels)
                 .collect(),
-            passes: s.passes.iter().copied().zip(pass_pixels).collect(),
-            values: s.values.iter().copied().zip(value_pixels).collect(),
-            cryptomatte_manifests: cryptomatte_manifests(manifests),
+            passes: s.passes.iter().copied().zip(out.pass_pixels).collect(),
+            values: s.values.iter().copied().zip(out.value_pixels).collect(),
+            cryptomatte_manifests: cryptomatte_manifests(out.manifests),
         })
     }
 }
@@ -5895,6 +6292,54 @@ mod tests {
         let rays = Rays::from_render(&r);
         assert_eq!(rays.depths, [0, 4, 8]);
         assert_eq!(rays.max_bounces, 8);
+    }
+
+    /// CP-01, CP-02: Tabulated Sobol is the default (what renders always
+    /// used); Automatic is pure blue noise in final renders and
+    /// blue noise on the first sample in the Preview; Scrambling Distance
+    /// only reaches Cycles with Tabulated Sobol in a final render.
+    #[test]
+    fn sampling_pattern_and_scrambling_reach_cycles() {
+        use operandi_core::render_settings::{RenderSettings, SamplingPattern};
+        let mut r = RenderSettings::new_scene();
+        r.cycles.scrambling_distance = 0.3;
+        r.cycles.sampling_pattern = SamplingPattern::Automatic;
+        let rays = Rays::from_render(&r);
+        assert_eq!((rays.sampling_pattern, rays.scrambling_distance), (2, 1.0));
+        let preview = rays.for_preview(&r);
+        assert_eq!(preview.sampling_pattern, 3);
+        r.cycles.sampling_pattern = SamplingPattern::TabulatedSobol;
+        r.cycles.min_bounces = 2;
+        r.cycles.transparent_glass = true;
+        let rays = Rays::from_render(&r);
+        assert_eq!((rays.sampling_pattern, rays.scrambling_distance), (1, 0.3));
+        assert_eq!(rays.for_preview(&r).scrambling_distance, 1.0);
+        assert_eq!(rays.min_bounces, (2, 0));
+        assert_eq!(rays.transparent_glass, (true, 0.0));
+    }
+
+    /// CP-32..CP-34: final renders take Final Color's denoise rows; the
+    /// Preview's studio settings keep Cycles' defaults.
+    #[test]
+    fn denoise_rows_reach_final_renders_only() {
+        use operandi_core::render_settings::{DenoiseGuides, DenoiseQuality};
+        let mut scene = Scene::default();
+        scene.render.cycles.denoise_quality = DenoiseQuality::Fast;
+        scene.render.cycles.denoise_guides = DenoiseGuides::None;
+        let s = final_settings(&scene, 8, 8, view(), &[]);
+        assert_eq!(
+            (s.denoise_options.quality, s.denoise_options.passes),
+            (3, 0)
+        );
+        let studio = Settings::studio(8, 8, view());
+        assert_eq!(studio.denoise_options, DenoiseOptions::default());
+        assert_eq!(
+            (
+                studio.denoise_options.quality,
+                studio.denoise_options.passes
+            ),
+            (1, 5)
+        );
     }
 
     /// RS-S05: every scene, old ones included, renders with Gaussian
@@ -6740,6 +7185,7 @@ mod tests {
             path: "/tmp/grid.png".into(),
             width: 4,
             height: 4,
+            colorspace: Default::default(),
         });
         let tex = scene.shader_tree.add(NewLayer::ImageMap, Some(4)).unwrap();
         let mut t = scene.shader_tree.get(tex).unwrap().clone();
@@ -8446,6 +8892,7 @@ mod tests {
             path: path.to_string_lossy().into_owned(),
             width: 4,
             height: 4,
+            colorspace: Default::default(),
         });
         let tex = scene.shader_tree.add(NewLayer::ImageMap, Some(4)).unwrap();
         let mut t = scene.shader_tree.get(tex).unwrap().clone();
@@ -8545,6 +8992,7 @@ mod tests {
             path: path.to_string_lossy().into_owned(),
             width: 2,
             height: 2,
+            colorspace: Default::default(),
         });
         let tex = scene.shader_tree.add(NewLayer::ImageMap, Some(4)).unwrap();
         let mut settings = Settings::studio(32, 24, view());
@@ -8585,18 +9033,84 @@ mod tests {
     /// darkened by the sRGB curve.
     #[test]
     fn data_maps_are_read_without_the_colour_conversion() {
-        use operandi_core::shader_tree::{NewLayer, NodeKind, TextureEffect, TextureSource};
+        use operandi_core::backdrop::ImageColorspace;
+        use operandi_core::shader_tree::TextureEffect;
+        let raw = image_space_codes(&[
+            (
+                "colour.png",
+                TextureEffect::DiffuseColor,
+                ImageColorspace::Default,
+            ),
+            (
+                "rough.png",
+                TextureEffect::Roughness,
+                ImageColorspace::Default,
+            ),
+            (
+                "metal.png",
+                TextureEffect::Metallic,
+                ImageColorspace::Default,
+            ),
+            (
+                "height.png",
+                TextureEffect::Displacement,
+                ImageColorspace::Default,
+            ),
+        ]);
+        assert_eq!(raw("colour.png"), 0);
+        assert_eq!(raw("rough.png"), 1);
+        assert_eq!(raw("metal.png"), 1);
+        assert_eq!(raw("height.png"), 1);
+    }
+
+    /// RP-02: an image's Colorspace wins over what it is plugged into.
+    #[test]
+    fn an_image_colorspace_overrides_the_effect_rule() {
+        use operandi_core::backdrop::ImageColorspace;
+        use operandi_core::shader_tree::TextureEffect;
+        let raw = image_space_codes(&[
+            (
+                "colour-raw.png",
+                TextureEffect::DiffuseColor,
+                ImageColorspace::Raw,
+            ),
+            (
+                "colour-linear.png",
+                TextureEffect::DiffuseColor,
+                ImageColorspace::Linear,
+            ),
+            (
+                "rough-srgb.png",
+                TextureEffect::Roughness,
+                ImageColorspace::Srgb,
+            ),
+            (
+                "metal-linear.exr",
+                TextureEffect::Metallic,
+                ImageColorspace::Linear,
+            ),
+        ]);
+        assert_eq!(raw("colour-raw.png"), 1, "OC_IMAGE_SPACE_DATA");
+        assert_eq!(raw("colour-linear.png"), 3, "OC_IMAGE_SPACE_LINEAR");
+        assert_eq!(raw("rough-srgb.png"), 2, "OC_IMAGE_SPACE_SRGB");
+        assert_eq!(raw("metal-linear.exr"), 3);
+    }
+
+    /// One Image Map layer per `(file, effect, colorspace)` on a box's
+    /// material; gives a lookup of each file's `image_raw` code.
+    fn image_space_codes(
+        maps: &[(
+            &str,
+            operandi_core::shader_tree::TextureEffect,
+            operandi_core::backdrop::ImageColorspace,
+        )],
+    ) -> impl Fn(&str) -> u32 {
+        use operandi_core::shader_tree::{NewLayer, NodeKind, TextureSource};
         let mut scene = Scene::default();
         scene.new_mesh().unwrap();
         scene.active_mut().unwrap().mesh =
             Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap().into();
-        let effects = [
-            ("colour.png", TextureEffect::DiffuseColor),
-            ("rough.png", TextureEffect::Roughness),
-            ("metal.png", TextureEffect::Metallic),
-            ("height.png", TextureEffect::Displacement),
-        ];
-        for (k, (name, effect)) in effects.iter().enumerate() {
+        for (k, (name, effect, colorspace)) in maps.iter().enumerate() {
             let id = k as u64 + 1;
             scene.images.push(operandi_core::backdrop::SceneImage {
                 id,
@@ -8604,6 +9118,7 @@ mod tests {
                 path: format!("/maps/{name}"),
                 width: 2,
                 height: 2,
+                colorspace: *colorspace,
             });
             let tex = scene.shader_tree.add(NewLayer::ImageMap, Some(4)).unwrap();
             let mut t = scene.shader_tree.get(tex).unwrap().clone();
@@ -8625,19 +9140,15 @@ mod tests {
             m.displacement_distance = 0.01;
         }
         let meshes = scene_meshes(&scene).unwrap();
-        let shader = meshes[0].shader.as_ref().unwrap();
-        let raw = |name: &str| {
+        let shader = meshes[0].shader.clone().unwrap();
+        move |name: &str| {
             let i = shader
                 .images
                 .iter()
                 .position(|p| p.ends_with(name))
                 .unwrap_or_else(|| panic!("{name} not in {:?}", shader.images));
             shader.image_raw[i]
-        };
-        assert_eq!(raw("colour.png"), 0);
-        assert_eq!(raw("rough.png"), 1);
-        assert_eq!(raw("metal.png"), 1);
-        assert_eq!(raw("height.png"), 1);
+        }
     }
 
     /// A unit box at the origin, its UVs (when `uvs`) laid flat from x
@@ -8846,6 +9357,7 @@ mod tests {
             path: path.to_string_lossy().into_owned(),
             width: 16,
             height: 1,
+            colorspace: Default::default(),
         });
         let mut base = bumped.shader_tree.get(4).unwrap().clone();
         if let NodeKind::Material(m) = &mut base.kind {
@@ -8984,6 +9496,7 @@ mod tests {
             path: "/tmp/grid.png".into(),
             width: 4,
             height: 4,
+            colorspace: Default::default(),
         });
         // Two layers read the same picture with different filtering.
         for (filter, effect) in [
@@ -9345,6 +9858,9 @@ mod outputs_d_render_tests;
 
 #[cfg(test)]
 mod session_tests;
+
+#[cfg(all(test, feature = "cycles"))]
+mod live_tests;
 
 #[cfg(test)]
 mod materialx_graph_tests;

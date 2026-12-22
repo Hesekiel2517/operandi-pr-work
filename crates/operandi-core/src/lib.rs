@@ -28,8 +28,8 @@ pub use painting::{
 mod selections;
 #[allow(unused_imports)]
 pub use selections::{
-    click_select, element_state, multi_active, select_conditional, select_tools, selection,
-    selection_inference, selection_sets, tag_selection, uv_copy_selection,
+    click_select, element_state, instance_select, multi_active, select_conditional, select_tools,
+    selection, selection_inference, selection_sets, tag_selection, uv_copy_selection,
 };
 #[allow(unused_imports)]
 pub(crate) use selections::{
@@ -49,9 +49,10 @@ pub use physics::{
     physics_bond_strength, physics_cloth, physics_cloth_commands, physics_commands,
     physics_constraint_commands, physics_constraints, physics_continua, physics_continua_commands,
     physics_force_commands, physics_forces, physics_items, physics_particle_commands,
-    physics_particles, physics_replicas, physics_runtime, physics_shatter, physics_shatter_presets,
-    physics_smoke, physics_smoke_commands, physics_surface, physics_surface_cache,
-    physics_surface_commands, physics_surface_mesh,
+    physics_particles, physics_replicas, physics_rules, physics_runtime, physics_shatter,
+    physics_shatter_presets, physics_smoke, physics_smoke_commands, physics_surface,
+    physics_surface_cache, physics_surface_commands, physics_surface_mesh, physics_values,
+    physics_whitewater, physics_whitewater_commands,
 };
 mod splats;
 #[allow(unused_imports)]
@@ -81,9 +82,10 @@ pub use align_tools::{
 };
 #[allow(unused_imports)]
 pub use curve_tools::{
-    contour, curve_boolean, curve_commands, curve_convert, curve_edit, curve_fit, curve_ops,
-    curves, patch, patch_live, path_tools, pen, pen_interactive, sketch, sketch_extrude,
-    solid_sketch_editor, solid_sketch_store, solid_sketch_symmetry, text, topology_pen,
+    contour, curve_boolean, curve_commands, curve_convert, curve_edge_pieces, curve_edit,
+    curve_fit, curve_ops, curves, edges_to_curves, patch, patch_live, path_tools, pen,
+    pen_interactive, sketch, sketch_extrude, solid_sketch_editor, solid_sketch_store,
+    solid_sketch_symmetry, text, topology_pen,
 };
 mod commands;
 #[allow(unused_imports)]
@@ -109,20 +111,24 @@ pub use meshops::meshop_cable_geometry;
 pub(crate) use meshops::meshop_cable_grow;
 #[allow(unused_imports)]
 pub use meshops::meshop_cable_sim;
+pub use meshops::meshop_mdd;
 #[allow(unused_imports)]
 pub use meshops::meshop_python;
 #[allow(unused_imports)]
 pub use meshops::meshop_python_data;
+// Its own line: the app and tests name WeightMapFalloff (#1376).
+pub use meshops::meshop_weight_map_falloff;
 #[allow(unused_imports)]
 pub use meshops::volume_stack;
 #[allow(unused_imports)]
 pub use meshops::{
     eval_build, eval_graph, eval_state, evaluate, generator_ops, mesh_stack, mesh_stack_deform,
     mesh_stack_editor, mesh_stack_items, mesh_stack_selection, mesh_stack_tools, meshop_cage,
-    meshop_cage_commands, meshop_conditional_loop, meshop_curve_source, meshop_deformer_influence,
-    meshop_lattice, meshop_screw, meshop_selection, meshop_selection_items, meshop_tool_chain,
-    meshop_tool_pipe, meshop_types, meshop_uv_transform, meshop_wrap, procedural, screw_parts,
-    script_mesh, splat_stack,
+    meshop_cage_commands, meshop_channels, meshop_conditional_loop, meshop_curve_source,
+    meshop_deformer_influence, meshop_effector, meshop_effector_controls, meshop_effector_settings,
+    meshop_lattice, meshop_screw, meshop_selection, meshop_selection_items, meshop_stash,
+    meshop_tool_chain, meshop_tool_pipe, meshop_types, meshop_uv_transform, meshop_wrap,
+    procedural, screw_parts, script_mesh, splat_stack, stack_level, stack_steps,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{
@@ -149,9 +155,9 @@ pub use scene_items::{
     item_delete, item_extras, item_groups, item_list, item_merge, item_put, item_query,
     item_reference, item_shear, item_target, item_transform_ops, kept_records, kit_item, last_mesh,
     polygon_groups, profile, profile_preset, project, project_paths, scene, scene_index,
-    scene_time, splat_bake_sequence, splat_item, static_mesh, statistics, statistics_edit,
-    transform_stack, transform_stack_commands, usd_origin, vdb_write, volume, volume_bricks,
-    volume_sequence,
+    scene_time, splat_bake_sequence, splat_item, stamped_items, static_mesh, statistics,
+    statistics_edit, transform_stack, transform_stack_commands, usd_origin, vdb_write,
+    vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};
@@ -176,18 +182,19 @@ pub use unit_insert::UnitShape;
 mod render;
 #[allow(unused_imports)]
 pub(crate) use render::environment_channels;
+pub use render::ocio_config;
 #[allow(unused_imports)]
 pub use render::{
     backdrop, camera_light, camera_light_defaults, camera_props, environment,
-    light_path_expressions, locator, locator_shape, per_light_outputs, photometry, physical_sun,
-    post_effects, render_outputs, render_passes, render_settings,
+    light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs, photometry,
+    physical_sun, post_effects, render_outputs, render_passes, render_settings,
 };
 mod tools;
 pub use tools::kit_tool;
 #[allow(unused_imports)]
 pub use tools::{
     active_task, channel_haul_session, click_start, drop_action, haul, numeric, scaffold,
-    tool_card, tool_preset,
+    tool_card, tool_preset, tool_preset_graph, tool_preset_user,
 };
 #[allow(unused_imports)]
 pub(crate) use tools::{
@@ -252,11 +259,11 @@ pub use materials::{
 };
 pub mod subdivision;
 pub use polygon::*;
-mod nodes;
+pub mod nodes;
 #[allow(unused_imports)]
 pub use nodes::{
-    graph_view, node_graph, node_graph_reader, node_material, node_view, node_view_board,
-    node_view_commands, node_view_settings,
+    graph_view, kit_links, material_graph, node_graph, node_graph_reader, node_material, node_view,
+    node_view_board, node_view_commands, node_view_settings,
 };
 mod anim;
 pub mod materialx;
@@ -288,13 +295,14 @@ pub(crate) use duplication::duplicate_hierarchy;
 #[allow(unused_imports)]
 pub use duplication::{
     duplicate, duplicate_copier, duplicate_items, duplicate_sweep, duplicate_transform,
-    merge_instance, mesh_instance, radial, replicator, transform_duplicate,
+    instance_source, instance_to_mesh, merge_instance, mesh_instance, radial, replica_carry,
+    replicator, transform_duplicate,
 };
 pub use editor_color::EditorColor;
 pub use polygon_part::*;
 pub use polygon_unify::*;
 pub use tag_selection::{TagRegion, TagSelection};
-mod rigging;
+pub mod rigging;
 #[allow(unused_imports)]
 pub use rigging::{
     acs3_biped, acs3_controllers, acs3_ik, acs3_ikfk, acs3_links, acs3_panels, acs3_spline_spine,
@@ -302,6 +310,7 @@ pub use rigging::{
     ik_joint, ik_switch, muscle, muscle_commands, muscle_rig, pose_tool, rig, rig_commands,
     rig_eval, rig_expression, rig_list, rig_schematic, rig_user_set, schematic_layout,
     schematic_pages, skeleton, skin, skin_bind, skin_commands, skin_influence, skin_weights,
+    title_metrics,
 };
 pub mod command_registry;
 pub use absolute_scaling::*;

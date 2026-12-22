@@ -12,7 +12,11 @@ Commands that build polygons from points, or cut points and polygons apart.
 | **Make Polygon** | **P** | Makes a polygon from the selected points, or from a chain of connected edges. Two border edges make a quad. |
 | **Split** |  | Gives each polygon at the selected points its own copy of the point, so the polygons come apart there. |
 | **Split Edge** |  | Splits the selected points along edges. |
-| **Split Polygon** | **Control+L** | Connects pairs of selected points on the same polygon with a new edge. |
+| **Split Polygon** | **Control+L** | Connects consecutive selected points with a cut. |
+
+## Cutting through neighboring polygons
+
+In Vertex mode, select two points across a connected surface and run **Split Polygon**. Where the cut crosses a shared edge, it adds a point on that edge and joins the cuts on both sides. On curved surfaces such as a sphere, the cut follows the polygons along a projected line between the selected points. A cut needs a clear, continuous path across the surface.
 
 ## Making a polygon from edges
 

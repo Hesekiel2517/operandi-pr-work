@@ -471,7 +471,7 @@ fn search_field(ui: &mut Ui, s: &mut State) {
     let mut margin = egui::Margin::symmetric(4, 2);
     margin.right += CLEAR_WIDTH;
     let field = ui.add(
-        egui::TextEdit::singleline(&mut s.search)
+        crate::controls::field_edit::singleline(&mut s.search)
             .hint_text("Search")
             .margin(margin)
             .desired_width(ui.available_width() - 28. - f32::from(CLEAR_WIDTH)),
@@ -655,6 +655,7 @@ fn row(
     indent: f32,
     selected: bool,
     icon: crate::icons::Icon,
+    operation: bool,
     text: &str,
     strong: bool,
 ) -> egui::Response {
@@ -673,7 +674,7 @@ fn row(
         Pos2::new(rect.left() + indent, rect.center().y - icon_size / 2.),
         vec2(icon_size, icon_size),
     );
-    crate::icons::paint(ui, icon_rect, icon);
+    crate::icons::paint_role(ui, icon_rect, icon, operation);
     let color = if selected {
         v.selection.stroke.color
     } else {
@@ -750,6 +751,7 @@ fn directories(ui: &mut Ui, c: &Catalog, s: &mut State) {
             indent,
             *f == current,
             crate::icons::Icon::TreeFolder,
+            false,
             &name,
             false,
         );
@@ -808,6 +810,7 @@ fn names(ui: &mut Ui, c: &Catalog, s: &mut State, folder: &[String], out: &mut O
             18.,
             false,
             crate::icons::Icon::TreeFolder,
+            false,
             &path_text(&f),
             true,
         );
@@ -841,6 +844,7 @@ fn names(ui: &mut Ui, c: &Catalog, s: &mut State, folder: &[String], out: &mut O
                         40. + 18.,
                         selected,
                         entry_icon(e),
+                        e.folder.first().is_some_and(|s| s == "Mesh Operations"),
                         &e.label,
                         false,
                     );
@@ -892,7 +896,12 @@ fn names(ui: &mut Ui, c: &Catalog, s: &mut State, folder: &[String], out: &mut O
                                 egui::Align2::CENTER_CENTER,
                             )
                         };
-                        crate::icons::paint(ui, icon_rect, entry_icon(e));
+                        crate::icons::paint_role(
+                            ui,
+                            icon_rect,
+                            entry_icon(e),
+                            e.folder.first().is_some_and(|s| s == "Mesh Operations"),
+                        );
                         let room = if wide {
                             rect.right() - text_at.x - 4.
                         } else {

@@ -6,17 +6,23 @@ const ITEM: JsonArg = jreq("item", "integer", "The item ID.");
 const SETTINGS: JsonArg = jreq(
     "settings",
     "object",
-    "Settings in scene-file JSON format. Omitted fields take their defaults. In a typed line, enclose the JSON object in another pair of braces.",
+    "Settings in scene-file JSON format. Omitted fields take their defaults, unless merge is true. In a typed line, enclose the JSON object in another pair of braces.",
+);
+const MERGE: JsonArg = jopt(
+    "merge",
+    "boolean",
+    "True: only the fields given change; the rest keep their current values (item_get reports them).",
 );
 
 pub(super) const COMMANDS: &[Entry] = &[
+    super::cloud_set::ENTRY,
     script("operandi.generator.set", Items, "Replaces a Surface or Curve Generator's settings.")
-        .on_editor("Sets kind (surface or curve, matching the item), source mesh ID, spacing in metres, seed and align.", &[ITEM, SETTINGS], command)
+        .on_editor("Sets kind (surface or curve, matching the item), source mesh ID, spacing in metres, seed and align.", &[ITEM, SETTINGS, MERGE], command)
         .operandi()
         .undo()
         .example(r#"operandi.generator.set item:2 settings:{{"kind":"curve","spacing":0.25}}"#),
     script("operandi.pushApart.set", Items, "Replaces a Push Apart item's settings.")
-        .on_editor("Sets input item ID, shape, mode, padding in metres, iterations and remove_leftovers.", &[ITEM, SETTINGS], command)
+        .on_editor("Sets input item ID, shape, mode, padding in metres, iterations and remove_leftovers.", &[ITEM, SETTINGS, MERGE], command)
         .operandi()
         .undo()
         .example(r#"operandi.pushApart.set item:2 settings:{{"padding":0.1,"iterations":30}}"#),
@@ -26,7 +32,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .example("operandi.replicator.detach item:2 ids:[0,1]"),
     script("operandi.replicator.set", Items, "Replaces an Instancer's settings, including copy overrides.")
-        .on_editor("Sets the Instancer's Properties in scene-file units, including point_source and prototype item IDs, density and display_density in percent, and overrides by instance ID.", &[ITEM, SETTINGS], command)
+        .on_editor("Sets the Instancer's Properties in scene-file units, including point_source and prototype item IDs, density and display_density in percent, and overrides by instance ID.", &[ITEM, SETTINGS, MERGE], command)
         .operandi()
         .undo()
         .example(r#"operandi.replicator.set item:2 settings:{{"point_source":3,"prototype":1,"display_density":50}}"#),

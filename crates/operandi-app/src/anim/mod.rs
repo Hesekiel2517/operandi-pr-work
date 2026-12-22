@@ -9,6 +9,7 @@ pub(crate) mod anim_ui;
 pub(crate) mod anim_ui_tests;
 #[cfg(test)]
 pub(crate) mod animated_scene_frames_tests;
+pub(crate) mod channel_haul_panel;
 pub(crate) mod channel_haul_ui;
 #[cfg(test)]
 pub(crate) mod channel_haul_ui_tests;
@@ -46,6 +47,9 @@ pub(crate) mod physics_cache_bar;
 pub(crate) mod playback_clock;
 pub(crate) mod playblast_alpha;
 pub(crate) mod playblast_output;
+pub(crate) mod properties_haul;
+#[cfg(test)]
+pub(crate) mod properties_haul_tests;
 #[cfg(test)]
 pub(crate) mod time_settings_tests;
 pub(crate) mod timeline;

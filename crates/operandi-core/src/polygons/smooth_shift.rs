@@ -4,7 +4,8 @@ use crate::topology::edge_key;
 use crate::*;
 use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct SmoothShiftParameters {
     pub offset: f64,
     pub scale: f64,
@@ -123,7 +124,6 @@ fn check_input(
     weights: Option<&[f64]>,
 ) -> Result<BTreeSet<usize>> {
     source.validate()?;
-    source.require_surface_elements()?;
     p.validate()?;
     for (name, map) in &source.attributes.typed_maps {
         if map.kind == "pose_shape3" && map.corners.iter().flatten().any(Option::is_some) {
@@ -134,14 +134,16 @@ fn check_input(
     }
 
     source.require_disjoint_exception_component(selected)?;
-    let chosen: BTreeSet<usize> = if selected.is_empty() {
-        (0..source.faces.len()).collect()
+    // #1868, CM-02: curves are skipped, selected or not.
+    let edited = if selected.is_empty() {
+        source.surface_faces()
     } else {
-        selected.iter().map(|&f| f as usize).collect()
+        source.without_curves(selected)
     };
+    let chosen: BTreeSet<usize> = edited.iter().map(|&f| f as usize).collect();
     if chosen.is_empty()
         || chosen.iter().any(|&f| f >= source.faces.len())
-        || (!selected.is_empty() && chosen.len() != selected.len())
+        || (!selected.is_empty() && chosen.len() != edited.len())
     {
         return Err("Select valid distinct polygons".into());
     }
@@ -1424,11 +1426,13 @@ pub(crate) fn compact(source: &Mesh, out: &mut Mesh) -> Vec<Option<u32>> {
 /// SmoothShift's last-used values (preset_store.rs).
 pub enum SmoothShiftPreset {}
 impl crate::PresetKey for SmoothShiftPreset {
+    const NAME: &str = "SmoothShiftPreset";
     type Value = SmoothShiftParameters;
 }
 
 /// Thicken's last-used values (preset_store.rs).
 pub enum ThickenPreset {}
 impl crate::PresetKey for ThickenPreset {
+    const NAME: &str = "ThickenPreset";
     type Value = Option<SmoothShiftParameters>;
 }

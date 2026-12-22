@@ -87,6 +87,10 @@ pub(crate) enum StubRing {
     /// A ring of `radius` page units with a filled dot of `dot` page
     /// units in it (the board, NE-07).
     Scaled { radius: f32, dot: f32 },
+    /// A ring `extra` points wider than its port's dot, drawn with the
+    /// port, just before the dot, so its box doesn't cover it (the rig
+    /// Schematic, SC-14; step 4, G6). Ring stubs only.
+    AroundPort { extra: f32 },
 }
 
 /// Which colour a stub is drawn in.
@@ -132,6 +136,29 @@ pub(crate) enum PortPick {
     /// The first output within its radius, in box and port order; else
     /// the first input (the Node View board, D7).
     OutputsFirst,
+    /// The last port within its radius, in box and port order, whatever
+    /// its distance (the rig Schematic; step 4, G7).
+    LastInReach,
+}
+
+/// How far a point is from a wire, for picking it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WirePick {
+    /// To the nearest of the straight pieces along its curve.
+    Segments,
+    /// To the nearest of the sample points along its curve (the rig
+    /// Schematic; step 4, G8).
+    Samples,
+}
+
+/// Where a box's title sits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum TitleAt {
+    /// Left, centred on the header band, the canvas's text pad in.
+    HeaderCentre,
+    /// Its top-left at the box's corner plus `inset` page units (the rig
+    /// Schematic; step 4, G5).
+    TopLeft { inset: [f32; 2] },
 }
 
 /// Where a drag is hit-tested, and where a moved box is grabbed.
@@ -153,6 +180,13 @@ pub(crate) enum WireWidth {
         base: f32,
         min: f32,
     },
+    /// `base * zoom`, kept between `min` and `max` (the rig Schematic;
+    /// step 4, G3).
+    Clamped {
+        base: f32,
+        min: f32,
+        max: f32,
+    },
 }
 
 impl WireWidth {
@@ -160,6 +194,7 @@ impl WireWidth {
         match self {
             Self::Fixed(w) => w,
             Self::Scaled { base, min } => (base * zoom).max(min),
+            Self::Clamped { base, min, max } => (base * zoom).clamp(min, max),
         }
     }
 }
@@ -233,6 +268,7 @@ pub(crate) struct PaintStyle {
     pub label_min_zoom: f32,
     /// Box titles' text size.
     pub title: TextSize,
+    pub title_at: TitleAt,
     /// Port labels' text size.
     pub label: TextSize,
     /// Port labels' colour; `None` uses the box's text colour.
@@ -249,6 +285,42 @@ pub(crate) struct PaintStyle {
     /// The wire being drawn goes under the wires and boxes instead of on
     /// top (the board).
     pub drag_under: bool,
+    /// Each wire carries an arrowhead at its middle (NG-130a).
+    pub wire_arrows: bool,
+    /// Ports without a wire are drawn as hollow outlines (NG-111); off,
+    /// every dot is filled.
+    pub hollow_unwired: bool,
+    /// The fill and border of label pills drawn outside a box (the port
+    /// fan's, NG-94) and of the "+" buttons' pills (NG-115).
+    pub pill_fill: Color32,
+    pub pill_border: Color32,
+    /// The text on those pills.
+    pub pill_text: Color32,
+    /// The card look (NG-90, Sylvain 2026-12-21); `None` keeps the plain
+    /// look (the material board and the Node Material graph).
+    pub card: Option<CardLook>,
+}
+
+/// The node graph mockup's card look (`mesh-stack-mockup.html`; Sylvain,
+/// 2026-12-21, "mockup style"): nodes as cards with a soft shadow, a
+/// header band with the family stripe down its left end and the title
+/// after the icon; frames with a dashed border and their title in a chip
+/// at the top-left; an optional dot grid. The sizes are the mockup's and
+/// live in `paint_card.rs`; the colours here come from the level.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CardLook {
+    /// The nodes' soft drop shadow.
+    pub shadow: Color32,
+    /// The page's dot grid colour; `None` draws none.
+    pub grid: Option<Color32>,
+    /// A frame's title chip.
+    pub chip: Color32,
+    /// A frame's port banks, and the line along their inner side.
+    pub bank_fill: Color32,
+    pub bank_line: Color32,
+    /// The count badge's pill and a frame's lead mark (`BoxLook::badge`,
+    /// `BoxLook::lead`): marks, not the selection, so not the accent.
+    pub mark: Color32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -273,6 +345,7 @@ pub(crate) struct CanvasStyle {
     pub wire_spread: f32,
     /// Screen points from a wire's curve that still hit it.
     pub wire_hit: f32,
+    pub wire_pick: WirePick,
     pub stub: StubStyle,
     pub stub_hit: HitRadius,
     pub keys: KeyFocus,
@@ -283,6 +356,21 @@ pub(crate) struct CanvasStyle {
     /// the pointer has taken it, so the level may apply the move only on
     /// `MoveEnded`.
     pub preview_move: bool,
+    /// Dragging a selected box moves every selected box; Shift+drag also
+    /// moves the boxes it feeds, Cmd+Shift+drag those that feed it
+    /// (NG-210, NG-210a). Off: only the box under the pointer moves.
+    pub group_moves: bool,
+    /// A middle-button drag the navigation leaves free draws the cut line
+    /// (NG-184a) instead of panning.
+    pub middle_cuts: bool,
+    /// A trackpad's two-finger scroll pans and only a mouse wheel zooms
+    /// (NG-150). Off: any scroll zooms.
+    pub swipe_pans: bool,
+    /// Which way data flows (NG-44, NG-71): the fixed sides of expanded
+    /// boxes' fans and stubs, and which side wins near a diagonal.
+    pub orientation: super::dots::Orientation,
+    /// Hovering a compact box shows its port fan (NG-78).
+    pub port_fan: bool,
     pub paint: PaintStyle,
 }
 
@@ -298,7 +386,7 @@ const PORT_HIT: f32 = 7.;
 /// The Node View's minimum curve spread, in page units.
 const WIRE_SPREAD: f32 = 30.;
 /// The Schematic's wire hover distance, in points.
-const WIRE_HIT: f32 = 6.;
+const WIRE_HIT: f32 = 10.;
 /// The Node View's stub hover radius, in points.
 const STUB_HIT: f32 = 8.;
 /// Stub ring radius for tests and new canvases, in points.
@@ -329,6 +417,7 @@ const PAINT: PaintStyle = PaintStyle {
     label_pad: TEXT_PAD,
     label_min_zoom: 0.5,
     title: TEXT,
+    title_at: TitleAt::HeaderCentre,
     label: TEXT,
     label_colour: None,
     corner: 4.,
@@ -336,6 +425,12 @@ const PAINT: PaintStyle = PaintStyle {
     drag_curve: true,
     drag_width: None,
     drag_under: false,
+    wire_arrows: false,
+    hollow_unwired: false,
+    pill_fill: Color32::from_gray(24),
+    pill_border: Color32::from_gray(90),
+    pill_text: Color32::from_gray(214),
+    card: None,
 };
 
 impl Default for CanvasStyle {
@@ -352,11 +447,17 @@ impl Default for CanvasStyle {
             edit_any_button: false,
             wire_spread: WIRE_SPREAD,
             wire_hit: WIRE_HIT,
+            wire_pick: WirePick::Segments,
             stub: StubStyle::Ring,
             stub_hit: HitRadius::Screen(STUB_HIT),
             keys: KeyFocus::Hovered,
             escape_cancels: false,
             preview_move: false,
+            group_moves: false,
+            middle_cuts: false,
+            swipe_pans: false,
+            orientation: super::dots::Orientation::Horizontal,
+            port_fan: false,
             paint: PAINT,
         }
     }

@@ -18,11 +18,20 @@ The window's title names the build you are running, as the version and a
 short code in brackets, then the scene's file. Quote that code when you
 report a problem.
 
-1. **Logo**: shows you are in Operandi. Click it to fold the top bar away.
-2. **Tool set bar**: the set buttons (**Model**, **UV**, **Brush**,
-   **Setup**, **Animation**, **Workbench**, **Game**). Click one to fill the
-   **Tool Tabs** with that kind of work's tools. The rest of the window
-   stays as it is. To switch to the next set at once, press **Option+Tab**
+1. **Zone buttons**: at the right end of the **Mode bar**, one button each
+   for the left, lower and right zones around the views. They are always
+   there, so a hidden zone comes back with one click. See
+   [Windows pie](windows-pie.md).
+2. **Tool sets**: the set buttons at the left end of the **Mode bar**,
+   right above the **Toolbox**, one small picture each: a cube for
+   **Model**, an unfolded cube for **UV**, a brush for **Brush**, a bone
+   for **Setup**, a stopwatch for **Animation**, a wrench for
+   **Workbench** and a game controller for **Game**. Hover a button to
+   see its set's name; the current set's button is highlighted. Click one
+   to fill the **Tool Tabs** with that kind of work's tools. The rest of
+   the window stays as it is. When the toolbox column is too narrow for
+   every set, the ones that don't fit move into a **▾** button at the end
+   of the sets: click it to pick one. To switch to the next set at once, press **Option+Tab**
    on a Mac or **Control+Page Down** on Windows and Linux. For the
    previous set, press **Option+Shift+Tab** or **Control+Page Up**. Both
    wrap round at the ends.
@@ -109,6 +118,7 @@ report a problem.
     one **Work Plane** undo step. A fixed plane is saved with the scene.
 
     Option-click or right-click **Work Plane** to open **Work Plane Settings**.
+    You can navigate the 3D view and use tools while the settings stay open.
     Use **Position and Rotation** to enter the centre and angles in world
     coordinates. The angles apply in Y, X, Z order. Set all six fields to
     zero to return to Automatic. In **Rotate and Offset**, choose one of
@@ -135,19 +145,43 @@ report a problem.
     same way scripts do.
 19. **Message line**: short messages from Operandi, such as what just
     happened.
-20. **Mode bar**: the bar along the bottom that holds parts 21 to 23. Drag
-    its grip to dock it at the top of the window instead. When the window
+20. **Mode bar**: the bar along the top of the window. The tool sets
+    (part 2) sit at its left end, over the **Toolbox**, and the timeline
+    button and zone buttons (part 1) at its right end. Parts 21 to 23 are
+    centred in the window between them; in a narrower window they come no
+    further left than the **Toolbox**'s edge. Drag its grip to
+    dock it at the bottom of the window instead; the tool sets and zone
+    buttons go with it. You can also right-click an empty stretch of the
+    bar and choose **Dock at Top** or **Dock at Bottom**; a right-click on
+    one of its buttons opens only that button's own options. When the window
     is too narrow for the whole bar, the buttons that don't fit move into
     a **»** button at its end: click it for a menu with the rest, one
     button per line, which work just as they do in the bar.
 21. **Selection modes**: choose what you click on in the 3D view: points
     (**Vertices**, key **1**), **Edges** (**2**) or **Polygons** (**3**).
-    **Center** and **Pivot** select item frames. See [Centers and Pivots](../modeling/center-pivot.md).
+    The dot, line and face on the cube show which part you can select.
+    The plain cube selects whole **Items** (**5**). The tag beside it
+    lets you select by **Material** (circle), **Part** (square),
+    **Smoothing Group** (waves) or **Selection Set** (four dots).
+    The next button selects item frames. It shows
+    **Center** or **Pivot**, whichever you used last. Right-click it, hold
+    it down or click its **▾** to switch between them. See
+    [Centers and Pivots](../modeling/center-pivot.md).
 22. **Modeling aids**: settings that change how every tool behaves: where
     it pivots (**Action Center**), how its effect fades (**Falloff**),
     mirroring (**Symmetry**), sticking to a surface (**Mesh Constraint**),
     **Snapping**, the **Work Plane**, and what happens when you drop a
-    tool (**Drop Action**).
+    tool (**Drop Action**). **Action Center** and **Falloff** show one
+    word for the choice in use (for example **Border** or **Radial**) and
+    their own name when off. These buttons keep one width whatever they
+    read, so the bar never shifts. A button that is on (**Action Center**,
+    **Falloff**, **Symmetry**, **Mesh Constraint**, **Snapping**, a fixed
+    **Work Plane**, a **Drop Action** other than None, or **Preview** while its
+    window is open) is lit in the
+    accent colour with dark text. Click **Symmetry** or **Mesh
+    Constraint** to turn it on or off (**Symmetry** comes back on with
+    its last axis, **X** the first time). Hold **Option**: they read
+    **Options**, and a click opens their options (right-click does too).
 23. **Render and Preview**: make a finished picture of your scene
     (**F9**), or open a live preview of it (**F8**).
 
@@ -179,8 +213,8 @@ prefix when typing these commands.
 
 ## Windows and Linux
 
-On Windows and Linux, the top row also has two parts that a Mac keeps
-elsewhere:
+On Windows and Linux, a row at the top of the window holds the **menu
+bar**, which a Mac keeps elsewhere:
 
 - **Menu bar**: every command in Operandi lives somewhere in these menus.
   On Windows and Linux, click a title to open its menu, then click an item.
@@ -190,9 +224,11 @@ elsewhere:
   Use the scroll wheel to reach more commands when a menu is taller
   than the space below the menu bar.
   On a Mac they are in the macOS menu bar at the top of the screen.
-- **Save, Undo and Redo**: save your scene, or step back and forward
-  through your changes. **Undo** names the change it will take back. On a
-  Mac, use **File > Save** and **Edit > Undo**, or their keys.
+- **Save, Undo and Redo** are in the menus on every system: **File >
+  Save**, **Edit > Undo** and **Edit > Redo**, or their keys. **Undo**
+  names the change it will take back. The undo history holds a limited
+  amount of memory: after a very large change, the oldest steps are
+  dropped, and the message line says how many.
 
 When a tool is active, two more parts appear: the **Tool handles** in the
 3D view (drag an arrow, ring or square to change the selection) and the
@@ -221,10 +257,23 @@ and the tool starts again on what is selected now. The Render,
 environment, camera, light and backdrop settings work this way too, and so
 do an item's transform fields, parenting, **Tab**, and the Smoothing and
 Subdivision settings, the UV tab's buttons, the UV map lists and the
-**Symmetry** menu's Symmetrize rows. Clicks in the 3D view
+**Symmetry** options' Symmetrize rows. Clicks in the 3D view
 still don't select while a tool is on: select first, then pick the tool.
 
 ## Common tasks
+
+### Pick from a drop-down list
+
+Click a drop-down to open its list, then click the entry you want. Or do it
+in one go: press the drop-down, slide onto the entry and let go. Letting go
+anywhere off the list closes it without changing anything.
+
+### Check a camera’s framing
+
+Choose a camera from the 3D view header’s **Camera** menu. The render frame
+shows what the camera captures. Adjust **Film Offset X** and **Film Offset Y**
+on the camera’s **Camera View** tab to shift the frame horizontally and
+vertically.
 
 ### Move a panel or bar
 
@@ -390,8 +439,14 @@ can use a compact wireframe representation that draws the same edges.
 
 With **Fade Wireframe on Small Polygons** on (Preferences > Display),
 wireframe edges only a few points long on screen fade out, so a dense mesh
-doesn't turn solid with lines. Its sharp edges and open borders stay, and
-a smooth mesh too small on screen to show its wireframe draws none at all.
+doesn't turn solid with lines. The fade is gradual and works edge by edge:
+paving keeps its lines near you and loses them toward the horizon, also
+where you look along a surface and its lines close up. Sharp edges and open
+borders stay, so a dense mesh keeps its outline, unless many of them stand
+close together, as on cobblestones or brickwork: those fade too. The wire
+boxes and shaded copies of Instancers fade the same way (boxes down to a
+faint grey). A smooth mesh too small on screen to show its wireframe draws
+none at all.
 
 **Wireframe Opacity** (Viewport Properties, the **Active Meshes** and
 **Inactive Meshes** tabs) sets how strongly the wire shows over the

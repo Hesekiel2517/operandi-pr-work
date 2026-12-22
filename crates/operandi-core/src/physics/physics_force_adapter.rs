@@ -128,6 +128,10 @@ fn force_desc(
         Some(mine)
     };
     let (scale, rotation, position) = frame_parts(scene, item.id)?;
+    let surface = match f.kind {
+        ForceType::Surface => Some(surface(scene, f, rotation, position)?),
+        _ => None,
+    };
     Ok(Some(op::ForceDesc {
         id: op::ForceId(item.id),
         kind: kind(f),
@@ -137,7 +141,36 @@ fn force_desc(
         falloff: falloff(f, scale),
         bodies,
         track: None,
+        surface,
     }))
+}
+
+/// A Surface force's mesh at the start frame, in the force item's space
+/// (its place and turn; the mesh rides the force item if that moves).
+fn surface(
+    scene: &Scene,
+    f: &PhysicsForce,
+    rotation: DQuat,
+    position: DVec3,
+) -> Result<op::ForceSurface> {
+    let mesh = f
+        .surface
+        .and_then(|id| scene.item(id))
+        .filter(|i| i.is_mesh())
+        .ok_or("a Surface force needs a mesh in Surface")?;
+    let shape = crate::physics_continua_adapter::world_triangles(scene, mesh)
+        .map_err(|_| format!("{} has no polygons to pull to", mesh.name))?;
+    let unturn = rotation.inverse();
+    let points = (shape.points.iter())
+        .map(|p| {
+            let local = unturn * (DVec3::from_array(p.map(f64::from)) - position);
+            local.as_vec3().to_array()
+        })
+        .collect();
+    Ok(op::ForceSurface {
+        points,
+        triangles: shape.triangles,
+    })
 }
 
 /// An item's world scale, turn and place; a force item may be flat.
@@ -176,6 +209,9 @@ fn kind(f: &PhysicsForce) -> op::ForceKind {
             seed: u64::from(f.seed),
             speed: f.speed as f32,
         },
+        ForceType::Surface => op::ForceKind::Surface {
+            softening: f.softening as f32,
+        },
     }
 }
 
@@ -212,7 +248,8 @@ fn falloff(f: &PhysicsForce, scale: DVec3) -> Option<op::ForceFalloff> {
 }
 
 /// Samples animated force and goal items once per frame and gives the
-/// ones that move a track. Nothing to do when the scene has no animation.
+/// ones that move, or whose keyed strength changes, a track. Nothing to
+/// do when the scene has no animation.
 fn add_tracks(
     scene: &Scene,
     out: &mut SolverSetup,
@@ -225,20 +262,31 @@ fn add_tracks(
     let settings = &out.setup.settings;
     let rate = scene.time.rate;
     let mut poses: BTreeMap<u64, Vec<op::Pose>> = BTreeMap::new();
+    let mut strengths: BTreeMap<u64, Vec<f32>> = BTreeMap::new();
     for frame in settings.frame_start..=settings.frame_end {
         let posed = crate::animation::evaluate_at(scene, rate.tick_of(frame.into()));
         for &id in items {
             let (_, rotation, position) = frame_parts(&posed, id)?;
             poses.entry(id).or_default().push(pose(position, rotation));
         }
+        // A keyed Strength channel (physics_channels.rs) is read per frame.
+        for force in &out.setup.forces {
+            let strength = posed
+                .item(force.id.0)
+                .and_then(|i| i.physics_force())
+                .map_or(force.strength, |f| f.strength as f32);
+            strengths.entry(force.id.0).or_default().push(strength);
+        }
     }
     let first = settings.frame_start;
     for force in &mut out.setup.forces {
-        if let Some(track) = poses.get(&force.id.0).filter(|t| moves(t)) {
+        let frames = poses.get(&force.id.0).filter(|t| moves(t));
+        let strengths = strengths.remove(&force.id.0).filter(|s| varies(s));
+        if frames.is_some() || strengths.is_some() {
             force.track = Some(op::ForceTrack {
                 first_frame: first,
-                frames: track.clone(),
-                strengths: Vec::new(),
+                frames: frames.cloned().unwrap_or_default(),
+                strengths: strengths.unwrap_or_default(),
             });
         }
     }
@@ -256,4 +304,8 @@ fn add_tracks(
 
 fn moves(track: &[op::Pose]) -> bool {
     track.windows(2).any(|w| w[0] != w[1])
+}
+
+fn varies(strengths: &[f32]) -> bool {
+    strengths.windows(2).any(|w| w[0] != w[1])
 }

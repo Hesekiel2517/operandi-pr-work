@@ -41,7 +41,9 @@ pub(crate) fn add_smokes(
             if !s.enabled || !feeds {
                 continue;
             }
-            match source_desc(start, scene, source_item, s, d, &settings) {
+            let made = source_desc(start, scene, source_item, s, d, &settings)
+                .and_then(|src| follow(start, &out.setup, s, src));
+            match made {
                 Ok(src) => {
                     burns |= src.fuel > 0.0;
                     desc.sources.push(src);
@@ -85,7 +87,10 @@ fn domain_desc(scene: &Scene, item: &Item, d: &SmokeDomain) -> Result<op::SmokeD
     desc.collide = d.collide;
     // −X, +X, −Y, +Y, −Z, +Z.
     desc.closed_walls[2] = d.closed_floor;
+    desc.grow = d.grow;
     desc.substeps = d.substeps;
+    desc.cfl = d.cfl as f32;
+    desc.max_substeps = d.max_substeps.max(d.substeps);
     Ok(desc)
 }
 
@@ -132,6 +137,58 @@ fn source_desc(
         src.track = track;
         src.track_first_frame = settings.frame_start;
     }
+    Ok(src)
+}
+
+/// Points `src` at what `s` emits from, as the setup steps it: the item
+/// must be simulated by the same solver.
+fn follow(
+    start: &Scene,
+    setup: &op::SimSetup,
+    s: &SmokeSource,
+    mut src: op::SmokeSource,
+) -> Result<op::SmokeSource> {
+    let Some(id) = s.emit_from else {
+        return Ok(src);
+    };
+    let radius = s.radius as f32;
+    let from = if setup.particles.iter().any(|p| p.id.0 == id) {
+        op::SmokeFrom::Particles {
+            system: op::ParticleSystemId(id),
+            radius,
+        }
+    } else if setup.mpms.iter().any(|m| m.id.0 == id) {
+        op::SmokeFrom::Material {
+            mpm: op::MpmId(id),
+            radius,
+        }
+    } else if setup.flips.iter().any(|f| f.id.0 == id) {
+        op::SmokeFrom::Liquid {
+            flip: op::FlipId(id),
+            radius,
+        }
+    } else if setup.cloths.iter().any(|c| c.id.0 == id) {
+        op::SmokeFrom::Cloth {
+            cloth: op::ClothId(id),
+            thickness: s.thickness as f32,
+        }
+    } else if setup.bodies.iter().any(|b| b.id.0 == id) {
+        // It rides the body from where it is at the start.
+        src.track.clear();
+        op::SmokeFrom::Body {
+            body: op::BodyId(id),
+        }
+    } else {
+        let name = start
+            .item(id)
+            .map_or("an item that's gone", |i| i.name.as_str());
+        return Err(format!(
+            "Emit From: {name} isn't simulated by this source's solver"
+        ));
+    };
+    src.from = Some(from);
+    src.inherit = s.inherit as f32;
+    src.by_value = s.emit_from.and(s.by_value.clone());
     Ok(src)
 }
 

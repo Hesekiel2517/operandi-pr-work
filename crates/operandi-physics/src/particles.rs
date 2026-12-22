@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{PhysicsError, Result};
 use crate::setup::{Pose, Quat, Vec3};
+use crate::values::Values;
 
 /// A particle system's identity: core derives it from the item, in the same
 /// number space as bodies and forces (so a force's body list can name it).
@@ -87,6 +88,10 @@ pub struct EmitterDesc {
     pub track_first_frame: i32,
     /// Particles per second (per event for event sources).
     pub rate: f32,
+    /// Its rate per whole frame from `track_first_frame` when keyed (an
+    /// animated Emission Rate channel); empty: `rate` throughout.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rates: Vec<f32>,
     /// Particles at once on the first frame it emits.
     #[serde(default)]
     pub burst: u32,
@@ -113,6 +118,10 @@ pub struct EmitterDesc {
     pub spin: f32,
     /// Start every particle at a random rotation (else the frame's).
     pub random_rotation: bool,
+    /// Simulation values every particle it makes starts with
+    /// (values.rs); the rest start at their defaults.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<(String, f32)>,
 }
 
 /// A particle system: how its particles move and collide, and its emitters.
@@ -144,6 +153,11 @@ pub struct ParticleSystemDesc {
     /// index below it, seeded by its id.
     pub prototypes: u32,
     pub seed: u64,
+    /// Particles push each other apart to their radius times their scale
+    /// (each substep, on the processor), so they spread out side by side
+    /// instead of passing through each other.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_apart: bool,
 }
 
 impl ParticleSystemDesc {
@@ -164,6 +178,7 @@ impl ParticleSystemDesc {
             max_particles: 100_000,
             prototypes: 1,
             seed: 0,
+            keep_apart: false,
         }
     }
 }
@@ -178,6 +193,7 @@ impl EmitterDesc {
             track: Vec::new(),
             track_first_frame: start,
             rate: 50.0,
+            rates: Vec::new(),
             burst: 0,
             start,
             end,
@@ -191,6 +207,7 @@ impl EmitterDesc {
             size_random: 0.0,
             spin: 0.0,
             random_rotation: false,
+            values: Vec::new(),
         }
     }
 
@@ -201,6 +218,15 @@ impl EmitterDesc {
         };
         let i = (i64::from(frame) - i64::from(self.track_first_frame)).clamp(0, last as i64);
         self.track[i as usize]
+    }
+
+    /// The rate at a whole frame, held at either end of `rates`.
+    pub(crate) fn rate_at(&self, frame: i32) -> f32 {
+        let Some(last) = self.rates.len().checked_sub(1) else {
+            return self.rate;
+        };
+        let i = (i64::from(frame) - i64::from(self.track_first_frame)).clamp(0, last as i64);
+        self.rates[i as usize]
     }
 }
 
@@ -231,6 +257,10 @@ pub struct ParticleFrame {
     /// this frame (event emitters of the next step read them).
     pub hits: Vec<Vec3>,
     pub deaths: Vec<Vec3>,
+    /// Each particle's simulation values (values.rs). Format 2 of the
+    /// cache file's particle chunk.
+    #[serde(default)]
+    pub values: Values,
 }
 
 impl ParticleFrame {
@@ -258,6 +288,7 @@ impl ParticleFrame {
         go(&mut self.ages, keep);
         go(&mut self.lifetimes, keep);
         go(&mut self.prototypes, keep);
+        self.values.retain(keep);
     }
     /// Whether every list has one entry per particle.
     pub(crate) fn is_consistent(&self) -> bool {
@@ -274,6 +305,7 @@ impl ParticleFrame {
         ]
         .iter()
         .all(|&l| l == n)
+            && self.values.is_consistent(n)
     }
 }
 
@@ -341,7 +373,8 @@ fn validate_emitter(
     if !pose_ok(&e.frame) || e.track.iter().any(|p| !pose_ok(p)) {
         return bad(format!("emitter {id} has a bad frame"));
     }
-    if !(e.rate >= 0.0 && e.rate <= MAX_RATE) || e.end < e.start {
+    let rate_ok = |r: f32| (0.0..=MAX_RATE).contains(&r);
+    if !rate_ok(e.rate) || !e.rates.iter().all(|&r| rate_ok(r)) || e.end < e.start {
         return bad(format!(
             "emitter {id}: rate is 0 or more and it ends after it starts"
         ));
@@ -368,6 +401,7 @@ fn validate_emitter(
     {
         return bad(format!("emitter {id} has a setting out of range"));
     }
+    crate::values::validate_given(&e.values, &format!("emitter {id}"))?;
     match &e.source {
         EmitterSource::Sphere { radius } | EmitterSource::Disc { radius }
             if !(*radius >= 0.0 && radius.is_finite()) =>

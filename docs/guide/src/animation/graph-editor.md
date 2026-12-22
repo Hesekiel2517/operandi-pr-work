@@ -65,7 +65,7 @@ Select a key to see its handles, then drag a handle end to change the slope. A l
 
 ## Before and after the keys
 
-**Pre** and **Post** set what a curve does before its first key and after its last: **Constant**, **Linear**, **Repeat**, **Oscillate**, **Offset Repeat**, **Reset** and their smooth versions. **Cycle** makes the last key match the first, so a repeat loops without a jump.
+**Pre** and **Post** set what a curve does before its first key and after its last: **Constant**, **Linear**, **Repeat**, **Oscillate**, **Offset Repeat**, **Reset** and their smooth versions. **Cycle** makes the last key match the first, so a repeat loops without a jump. Its button is lit while cycle is on for the selected channels (or the channels of the selected keys); click it again to turn cycle off.
 
 ## Look around
 
@@ -81,6 +81,7 @@ Select a key to see its handles, then drag a handle end to change the slope. A l
 | Alt+Shift+middle-drag | Zoom values. |
 | Alt+Shift+right-drag | Zoom time. |
 | Ctrl+Alt+right-drag | Zoom to the box you draw. |
+| Your 3D view's left-button pan and zoom | Pan, and zoom time and values together. With **Operandi (native)** navigation that is Alt+Shift+left-drag and Alt+Ctrl+left-drag. |
 
 The keys work while the pointer is over the graph.
 

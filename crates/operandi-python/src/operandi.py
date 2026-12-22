@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 the Operandi contributors. Part of the kit SDK; see
+# LICENSE-SDK at the repository root.
 """Operandi scripting.
 
 Every call goes through the same commands as the command line, menus and
@@ -30,6 +33,10 @@ def _line(command, args):
             value = "true" if value else "false"
         elif isinstance(value, (list, dict)):
             value = _json.dumps(value, separators=(",", ":"))
+            # A typed line reads {...} as grouping and drops the braces,
+            # so JSON holding an object needs one more pair around it.
+            if "{" in value:
+                value = "{" + value + "}"
         value = str(value)
         if any(c.isspace() for c in value) or value == "":
             value = "{" + value + "}"
@@ -91,12 +98,30 @@ def mesh_get(item=None, flat=False):
     return {"item": found, "points": points, "polygons": polygons}
 
 
-def mesh_set(points, polygons=None, item=None):
+def mesh_set(points, polygons=None, item=None, materials=None, parts=None, kinds=None, uvs=None, weights=None, colors=None, morphs=None, creases=None):
     """Sets a mesh item's points, and its polygons when given, as one undo
     step. points: a list of (x, y, z), or any buffer of doubles (array("d"),
     a memoryview) holding x0, y0, z0, x1, ... polygons: lists of point
-    indices. Points alone must keep the point count."""
-    ok, text = _operandi.mesh_set(points, polygons, item)
+    indices. Points alone must keep the point count.
+
+    Per-polygon data, in the same step and the same shapes as a Python
+    Mesh Op's Mesh: materials and parts (one name or None per polygon;
+    None keeps the default material, or no part), kinds ("face", "subdiv",
+    "curve" ... per polygon), uvs ({map name: per polygon a list of (u, v)
+    per corner, or None}), weights / colors / morphs ({map name: {point
+    index: value}}) and creases ([(a, b, weight), ...]). Each one given
+    replaces what the mesh had of that kind."""
+    data = {k: v for k, v in (
+        ("materials", materials), ("parts", parts), ("kinds", kinds),
+        ("uvs", uvs), ("weights", weights), ("colors", colors),
+        ("morphs", morphs), ("creases", creases)) if v is not None}
+    for key in ("weights", "colors", "morphs"):
+        if key in data:
+            # JSON object keys are text; point indices go as strings.
+            data[key] = {m: {str(p): v for p, v in d.items()}
+                         for m, d in data[key].items()}
+    encoded = _json.dumps(data) if data else None
+    ok, text = _operandi.mesh_set(points, polygons, item, encoded)
     if not ok:
         raise CommandError(text)
 
@@ -126,6 +151,224 @@ def put_items(entries, label="Put Items", instances=False):
     if not ok:
         raise CommandError(text)
     return [int(i) for i in text.split()] if text else []
+
+
+def cloud_set(points, rotations=None, scales=None, item=None):
+    """Makes mesh item `item` (default the active item) a points-only
+    cloud for Replicators, as one undo step: points (x, y, z) place the
+    copies, rotations (x, y, z angles in radians, as item rotations) and
+    scales ((x, y, z), or one number for a uniform scale) give each copy
+    its own turn and size, one per point. Point a Replicator's Point
+    Source at the item to place copies there; rewriting a cloud with as
+    many points keeps each copy's random values."""
+    args = {"points": [list(p) for p in points]}
+    if item is not None:
+        args["item"] = item
+    if rotations is not None:
+        args["rotations"] = [list(r) for r in rotations]
+    if scales is not None:
+        args["scales"] = [s if isinstance(s, (int, float)) else list(s)
+                          for s in scales]
+    run("operandi.cloud.set", **args)
+
+
+def _item_ids():
+    return {i["id"] for i in items()}
+
+
+def import_file(path):
+    """Adds the meshes of an interchange file (OBJ, STL, glTF/GLB, PLY,
+    FBX, Alembic, 3MF, USD ...) to the open scene as one undo step, as
+    File > Import does but without a dialog, and returns the new items'
+    ids. The new items become the item selection."""
+    before = _item_ids()
+    run("operandi.scene.import", filename=str(path))
+    return sorted(_item_ids() - before)
+
+
+def export_file(path, format=None):
+    """Writes the scene to an interchange file as File > Export does (the
+    format from format, e.g. "obj", "glb", "fbx", "usd", or from the
+    file's extension). The document keeps its own file name and saved
+    state."""
+    args = {"filename": str(path)}
+    if format is not None:
+        args["format"] = format
+    run("scene.saveAs", **args)
+
+
+def select_items(ids, mode="set"):
+    """Selects items by id for Merge Meshes, Parent to Group Locator or
+    Delete: mode "set" makes them the item selection (the first one
+    primary), "add" adds them, "remove" takes them out, "toggle" flips
+    each. One step for the whole list."""
+    ids = list(ids)
+    with undo_group("Select Items"):
+        if mode == "set":
+            run("select.item")
+            mode = "add"
+        # Added last-to-first, so the first id ends up primary.
+        for item in (reversed(ids) if mode == "add" else ids):
+            run("select.item", item=item, mode=mode)
+
+
+def _bridge(name, args):
+    """Runs one of the MCP bridge's calls by name and returns its JSON
+    answer as a Python value (None when it answers nothing)."""
+    args = {k: v for k, v in args.items() if v is not None}
+    ok, text = _operandi.call("bridge", name + " " + _json.dumps(args))
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text) if text else None
+
+
+def item_get(item):
+    """One item as a dict: id, name, kind, parent, visible and its local
+    transform (translation m, rotation radians XYZ, scale, shear), plus a
+    mesh's counts and Mesh Operations, as the MCP bridge's item_get
+    answers. Changes nothing."""
+    return _bridge("item_get", {"item": int(item)})
+
+
+def select(mode, item=None, vertices=None, edges=None, faces=None, add=False):
+    """Sets the selection mode ("vertex", "edge", "polygon" or "item") and
+    selects components of `item` (default the active item) by index:
+    vertices [i, ...], edges [[a, b], ...], faces [i, ...]. Replaces the
+    selection unless add is True. One undo step. The item becomes the
+    active one, so tool_run() works on it."""
+    return _bridge("select", {"mode": mode, "item": item, "vertices": vertices,
+                              "edges": edges, "faces": faces, "add": add or None})
+
+
+def selection_op(op, **args):
+    """Grows, shrinks, loops ... the current component selection, as the
+    MCP bridge's selection_op does (op "grow", "shrink", "loop", ...)."""
+    return _bridge("selection_op", dict(args, op=op))
+
+
+def tool_run(tool, params=None, falloffs=None, action_center=None):
+    """Runs an interactive tool once on the current selection and drops it
+    (one undo step): activate, set params, apply. Parameters not given take
+    the tool's Reset values. Same tools and params as the MCP bridge's
+    tool_run, e.g. tool_run("edge.chamfer", {"chamfer": {"offset": 0.01}})
+    or tool_run("Bevel", {"inset": 0.02, "shift": 0.01})."""
+    return _bridge("tool_run", {"tool": tool, "params": params,
+                                "falloffs": falloffs, "action_center": action_center})
+
+
+def meshop_set(op, values):
+    """Sets options of one Mesh Operation (op is "op:<item>:<op>", as
+    item_get lists them) as its Properties do, one undo step."""
+    return _bridge("meshop_set", {"op": op, "values": values})
+
+
+def keys_set(item, keys, slope=None):
+    """Writes many keys on one item as one undo step and returns how many
+    keys there were: keys maps a channel name to (frame, value) pairs,
+    e.g. keys_set(chair, {"pos.Y": [(0, 0), (12, 0.4), (18, 0.32)],
+    "rot.Z": [(0, 0), (24, 0.1)]}). slope (auto, smoothFlat, autoFlat,
+    flat, linear, stepped, manual) sets both sides of each key. A key at
+    a frame that has one replaces its value."""
+    data = {str(name): [[float(f), float(v)] for f, v in pairs]
+            for name, pairs in keys.items()}
+    args = {"item": int(item), "keys": data}
+    if slope is not None:
+        args["slope"] = slope
+    run("operandi.key.addMany", **args)
+    return sum(len(p) for p in data.values())
+
+
+def material_get(material=None, layer=None):
+    """One Material's channels and their units, as the MCP bridge's
+    material_get answers: by material tag or Material layer name
+    (default "Default"), or by layer id. Changes nothing."""
+    return _bridge("material_get", {"material": material, "layer": layer})
+
+
+def material_set(material=None, layer=None, **channels):
+    """Sets a Material's channels by material_get's names (one undo step),
+    e.g. material_set("Concrete", diffuse_color=[0.5, 0.5, 0.5],
+    roughness=0.8). A material tag with no Material yet gets one first, in
+    the same step, so polygons tagged with it (mesh_set materials=...)
+    show it."""
+    return _bridge("material_set", dict(channels, material=material, layer=layer))
+
+
+def shader_tree_get(layer=None):
+    """The Shader Tree, top row first, or one layer in full."""
+    return _bridge("shader_tree_get", {"layer": layer})
+
+
+def shader_layer_add(type, **settings):
+    """Adds a Shader Tree layer of `type` with its settings (one undo
+    step), as the bridge's shader_layer_add does; the answer's "layer" is
+    its id."""
+    return _bridge("shader_layer_add", dict(settings, type=type))
+
+
+def shader_layer_set(layer, **settings):
+    """Sets any Shader Tree layer's settings by id (one undo step)."""
+    return _bridge("shader_layer_set", dict(settings, layer=layer))
+
+
+def light_set(item=None, **values):
+    """Sets light properties as the bridge's light_set does (one undo
+    step); item_get(light) lists them with their units."""
+    return _bridge("light_set", dict(values, item=item))
+
+
+def camera_set(item=None, **values):
+    """Sets camera properties as the bridge's camera_set does (one undo
+    step), e.g. camera_set(cam, angle_of_view=1.0)."""
+    return _bridge("camera_set", dict(values, item=item))
+
+
+def backdrop_set(item=None, **values):
+    """Sets Backdrop properties as the bridge's backdrop_set does."""
+    return _bridge("backdrop_set", dict(values, item=item))
+
+
+def environment_set(**values):
+    """Sets the environment as the bridge's environment_set does; the
+    answer's "environment" holds its id and values."""
+    return _bridge("environment_set", values)
+
+
+def subdivision_set(item=None, **values):
+    """Subdivision levels and polygon kinds, as the bridge's
+    subdivision_set does (one undo step)."""
+    return _bridge("subdivision_set", dict(values, item=item))
+
+
+def create_item(type, name=None, parent=None, position=None, rotation=None, scale=None):
+    """Adds an item of `type` (a key from command_help item.create, e.g.
+    "mesh", "locator", "camera", "light.area") and returns its id, as one
+    undo step: named `name`, under `parent` (an item id; None: the scene
+    root) and with its local position (m), rotation (radians, XYZ) and
+    scale given as (x, y, z). The new item is selected, as Add Item
+    leaves it."""
+    before = _item_ids()
+    with undo_group("Create Item"):
+        run("item.create", type=type)
+        new = [i for i in items() if i["id"] not in before]
+        if not new:
+            raise CommandError(f"item.create {type} made no item")
+        chosen = [i for i in new if i.get("selected")] or new
+        entry = max(chosen, key=lambda i: i["id"])
+        item = entry["id"]
+        if name is not None:
+            run("item.name", name=name)
+        if entry.get("parent") != parent:
+            args = {"item": item, "keep_position": False}
+            if parent is not None:
+                args["parent"] = parent
+            run("item.parent", **args)
+        transform = {k: list(v) for k, v in (
+            ("translation", position), ("rotation", rotation),
+            ("scale", scale)) if v is not None}
+        if transform:
+            run("item.transform", item=item, **transform)
+    return item
 
 
 def undo(steps=1):
@@ -179,6 +422,15 @@ def tag(item, kind):
     return "" if answer is None else str(answer)
 
 
+def tags(item):
+    """Every tag of the item as {type: value}: its key/value metadata (set
+    with set_tag, found with items(tag=..., value=...))."""
+    for entry in items():
+        if entry.get("id") == item:
+            return dict(entry.get("tags") or {})
+    raise ValueError("no item %r" % (item,))
+
+
 def set_tag(item, kind, value):
     """Sets the item's tag of type kind; "" removes it (one undo step)."""
     value = str(value)
@@ -225,6 +477,14 @@ def view_camera():
     with the view's aspect, size and name: for a bridge whose renderer
     follows the viewport. Only the app answers it."""
     return query("operandi.view.camera")
+
+
+def project_paths():
+    """The active project, read-only, as a dict: name, root and folders
+    (renders, cache, sourceimages, exports, ...) as full paths; None
+    without a project. For a kit that saves renders or caches where the
+    project keeps them. Only the app answers it."""
+    return query("operandi.project.paths")
 
 # -- kits (kit API 2, docs/KITS.md) ------------------------------------------
 

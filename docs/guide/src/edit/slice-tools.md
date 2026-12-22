@@ -22,7 +22,9 @@ The slice tools cut new edges into a mesh: along a line, a curve, a loop round t
 1. Select polygons (or edges) in the ring you want to cut across.
 2. Press **Alt+C**, or click **Loop Slice**.
 3. Set **Count** for how many loops, and drag in the view (or set
-   **Position**) to place them.
+   **Position**) to place them. The current loop's marker on the slider
+   bar is orange, and so is that loop on the model; middle-click another
+   marker to make it current.
 4. Press **Q** to keep them.
 
 ### Loop Slice properties
@@ -47,6 +49,16 @@ The slice tools cut new edges into a mesh: along a line, a curve, a loop round t
 3. Drag the line's ends or the line itself to move it. **Shift+drag**
    starts another cut. Press **Q** to keep the cuts.
 
+With snapping on, both ends of the line snap to whatever snap types are
+ticked (points, edges, the grid, also on other meshes), when you draw the
+line and when you drag an end later. With **Angle Snap** on as well, a line
+that comes close to a multiple of **Angle** turns onto it and keeps its
+length; an end that snaps to a point wins over that. Hold **Ctrl** while
+dragging to keep the line along one of the work plane's axes.
+
+**Curve Slice** snaps the same way: each point you click, or drag, snaps
+to the ticked snap types.
+
 You can also type **Start** and **End**. A typed cut's plane runs through
 the line and contains **Axis**, so the cut is the line seen looking down
 that axis. Drawing a cut in a view sets **Axis** to that view's axis.
@@ -58,6 +70,9 @@ that axis. Drawing a cut in a view sets **Axis** to that view's axis.
 | **Start**, **End** | The ends of the current cut's line. | |
 | **Axis** | The direction the cut's plane contains: **X**, **Y**, **Z** or **Custom**. | Y |
 | **Vector** | With Axis set to Custom, the direction to use. Greyed otherwise. | 0, 1, 0 |
+| **Fast Slice** | Cuts only when you let go of the mouse (for dense meshes). | Off |
+| **Angle Snap** | With snapping on, a line within a quarter of **Angle** of a multiple of it turns onto that multiple, keeping its length. | On |
+| **Angle** | The step Angle Snap turns the line to. | 45° |
 | **Infinite** | On, the plane cuts everything it meets. Off, the line's length counts as seen down Axis: a polygon it crosses completely is cut, and one it stops inside only gets a new point where the line ends. | Off |
 
 ## Edge Slice
@@ -70,8 +85,23 @@ that axis. Drawing a cut in a view sets **Axis** to that view's axis.
    colour when the pointer is on it.
 5. Press **Q** to keep the cut.
 
+A vertex or edge under the pointer highlights before you click.
 A click near a point uses that point, so the cut runs right through it.
-Drag a point on an edge to slide it along the edge.
+Drag a point on an edge to slide it along the edge. It slides all the way
+to either end; there the cut goes through the point already at that end,
+without adding a new one.
+
+With **Multi Slice** on, press and drag along the edge to place a new
+endpoint. The dashed line follows the endpoint as you drag. Release to
+add the point and cut the edges the line crosses. Where polygons overlap
+on screen, the cut prefers the nearer path that reaches the endpoint. If
+you release at a corner, you can continue the cut across any polygon that
+meets there.
+
+Hold **Shift** while placing the first point of another cut, with Multi
+Slice on or off. This keeps the previous cut as it is and starts a new
+path with the same tool settings. The new point isn't joined to the old
+path, and on its own it adds nothing: the cut starts with the next click.
 
 ### Edge Slice properties
 
@@ -95,6 +125,17 @@ Drag a point on an edge to slide it along the edge.
   joined to the outer polygon's corners by two new edges.
 - Turn on **Add Support Edges** to keep a mesh in quads for subdivision.
   The cut's neighbours that pick up a point on their edge are tidied too.
+
+## Polygon Axis Slice
+
+1. Pick **Polygon Axis Slice** and set **Number** for each axis.
+   Nothing is cut yet.
+2. Click in the viewport to cut, or drag to slide the cuts (Offset).
+3. Drop the tool to keep the cuts.
+
+The tool remembers Number and Offset. When you pick it again it cuts
+nothing until you click or drag: a click cuts at the remembered values,
+and a drag carries on from the remembered Offset. The earlier cuts stay.
 
 ## Related
 

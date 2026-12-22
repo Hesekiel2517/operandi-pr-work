@@ -1,11 +1,15 @@
 use super::*;
 use theme::viewport as palette;
 pub(crate) mod action_axis_handle;
+mod auto_select;
 mod base_memo;
 mod center_drag;
+pub(crate) mod center_grip;
+pub(crate) mod center_hover;
 pub(crate) mod creation_repeat;
 mod ctrl_shift_drags;
 mod dense_box;
+mod drag_feel;
 mod extend_handles;
 mod falloff_drag;
 mod frozen_view;
@@ -18,6 +22,7 @@ pub(crate) mod kit_tool;
 mod lasso_select;
 pub(crate) mod nav_cursor;
 mod numeric_drag;
+pub(crate) mod orbit_items;
 pub(crate) mod out_of_view;
 pub(crate) mod pen_merge;
 mod pick;
@@ -30,6 +35,8 @@ mod pointer_release;
 pub(crate) mod precision_handles;
 pub(crate) mod replica_boxes;
 mod select_click;
+mod select_through;
+pub(crate) mod shift_new_step;
 mod sketch_pen;
 mod stack_ghost;
 mod view_components;
@@ -54,26 +61,44 @@ use dense_box::{
 use operandi_core::click_select::{self, Click, ClickHow};
 use operandi_core::tool_card::{HandleAnchor, HandleAxes, HandleKind};
 use plane_handles::is_plane_handle;
+pub(crate) use select_through::SelectThroughTool;
 #[cfg(test)]
 pub(crate) use view_tool_handles::scale_look_handle;
+#[cfg(test)]
+mod add_loop_gesture_tests;
+#[cfg(test)]
+mod auto_select_tests;
 pub(crate) mod bend_view;
+#[cfg(test)]
+mod center_hover_tests;
 pub(crate) mod click_start_view;
+#[cfg(test)]
+mod copy_walks_tests;
 pub(crate) mod falloff_screen_view;
 pub(crate) mod falloff_view;
 #[cfg(test)]
 pub(crate) mod handle_tracking_tests;
 #[cfg(test)]
+mod instancer_move_tests;
+#[cfg(test)]
 pub(crate) mod item_outline_tests;
 #[cfg(test)]
 pub(crate) mod item_rollover_tests;
+#[cfg(test)]
+mod lasso_select_tests;
 pub(crate) mod meshop_handles;
 #[cfg(test)]
 pub(crate) mod meshop_handles_tests;
 #[cfg(test)]
 pub(crate) mod pick_glyphs_tests;
 pub(crate) mod press_placement;
+pub(crate) mod radial_align_handles;
 pub(crate) mod right_press_center;
 pub(crate) mod ring_depth;
+#[cfg(test)]
+mod select_through_tests;
+#[cfg(test)]
+mod selection_highlight_tests;
 #[cfg(test)]
 pub(crate) mod transform_switch_handles_tests;
 pub(crate) mod tweak_view;

@@ -334,23 +334,29 @@ impl Operandi {
                 .tip("Pick the folder in a folder panel")
         };
         let text = |arg: &str, label: &str, value: String| Row::text(arg, label, &value).fresh();
+        // Frame numbers are whole-number fields, so they drag like every
+        // other number (they were text boxes the arrows couldn't move;
+        // field sweep, 2026-12-14). The command reads them as before.
+        let frame = |arg: &str, label: &str, value: String| {
+            Row::number(arg, label, Unit::Count, value.parse().unwrap_or(0.)).fresh()
+        };
         let mut choices = Vec::new();
         let (title, rows) = match kind {
             "ranges" => (
                 "Time Ranges",
                 vec![
-                    text("start", "Scene Start", f(s.time.start)),
-                    text("end", "Scene End", f(s.time.end)),
-                    text("rangeStart", "Current Start", f(r0)),
-                    text("rangeEnd", "Current End", f(r1)),
+                    frame("start", "Scene Start", f(s.time.start)),
+                    frame("end", "Scene End", f(s.time.end)),
+                    frame("rangeStart", "Current Start", f(r0)),
+                    frame("rangeEnd", "Current End", f(r1)),
                 ],
             ),
             "settings" => ("Time Settings", Vec::new()),
             "render" => (
                 "Render Frame Range",
                 vec![
-                    text("start", "First Frame", f(r0)),
-                    text("end", "Last Frame", f(r1)),
+                    frame("start", "First Frame", f(r0)),
+                    frame("end", "Last Frame", f(r1)),
                     text("folder", "Folder", folder),
                     browse(),
                     text("name", "File Name", "Render".into()),
@@ -393,8 +399,8 @@ impl Operandi {
                 (
                     "Playblast",
                     vec![
-                        text("start", "First Frame", f(r0)),
-                        text("end", "Last Frame", f(r1)),
+                        frame("start", "First Frame", f(r0)),
+                        frame("end", "Last Frame", f(r1)),
                         camera,
                         Row::choice("scale", "Size", &size_labels, 2)
                             .tip("The picture's size: the view's, or the camera's render size, times this"),
@@ -505,6 +511,9 @@ impl Operandi {
         for request in crate::form::rows::take_anim_requests() {
             self.execute(&request);
         }
+        // NG-178c: why a Properties channel menu's node port entries are
+        // greyed, for its next frame.
+        self.answer_port_menu();
         // RG-24's one-off hint, and Compensation kept in the preferences.
         if let Some(note) = self.editor.anim.note.take() {
             self.status = note;
@@ -993,7 +1002,8 @@ impl Operandi {
             if let Some((image, view, ppp)) = picture {
                 let path = job.path(job.next, frame);
                 let rect = job.aspect.map_or(view, |aspect| {
-                    crate::camera_props_ui::frame_rect_for(view, aspect)
+                    let picture = self.camera_view_picture(view).unwrap_or(view);
+                    crate::camera_props_ui::frame_rect_for(picture, aspect)
                 });
                 let size = save_view(
                     &image,
@@ -1108,6 +1118,11 @@ impl Operandi {
                     .iter()
                     .any(|k| self.editor.anim.selected_channels.contains(k)),
                 channels: keys.iter().map(ChannelKey::text).collect(),
+                haul: self.row_haul(
+                    keys,
+                    keys.iter()
+                        .any(|k| self.editor.anim.selected_channels.contains(k)),
+                ),
             },
         })
     }

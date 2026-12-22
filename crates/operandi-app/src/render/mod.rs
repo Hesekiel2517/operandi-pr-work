@@ -6,12 +6,15 @@ pub(crate) mod backdrop_ui;
 pub(crate) mod background_ui;
 pub(crate) mod camera_light_handles;
 pub(crate) mod camera_light_ui;
+pub(crate) mod camera_motion_ui;
 pub(crate) mod camera_props_ui;
 pub(crate) mod cycles_view;
 pub(crate) mod cycles_view_settings;
 pub(crate) mod environment_preset_ui;
 pub(crate) mod environment_ui;
 pub(crate) mod exr_multilayer;
+pub(crate) mod item_icons;
+pub(crate) mod light_preview;
 pub(crate) mod light_tier2_ui;
 pub(crate) mod light_tier3_ui;
 pub(crate) mod locator_shape_ui;
@@ -20,7 +23,10 @@ pub(crate) mod pass_group_tree_ui;
 #[cfg(test)]
 pub(crate) mod pass_group_tree_ui_tests;
 pub(crate) mod post_effects_ui;
+pub(crate) mod render_finish;
 pub(crate) mod render_item_cycles_ui;
+pub(crate) mod render_item_fast_gi_ui;
+pub(crate) mod render_item_geometry_ui;
 pub(crate) mod render_item_gi_ui;
 pub(crate) mod render_item_ui;
 #[cfg(all(test, feature = "cycles", feature = "usd"))]
@@ -37,6 +43,8 @@ pub(crate) mod environment_image_tests;
 pub(crate) mod environment_preset_tests;
 #[cfg(test)]
 pub(crate) mod environment_ui_tests;
+#[cfg(test)]
+pub(crate) mod light_preview_tests;
 #[cfg(test)]
 pub(crate) mod light_properties_tests;
 #[cfg(test)]
@@ -55,9 +63,12 @@ pub(crate) mod preview_kit;
 pub(crate) mod preview_kit_tests;
 pub(crate) mod preview_ui;
 #[cfg(test)]
+pub(crate) mod render_camera_highlight_tests;
+#[cfg(test)]
 pub(crate) mod render_item_ui_tests;
 #[cfg(test)]
 pub(crate) mod render_kit_tests;
+pub(crate) mod render_motion;
 #[cfg(test)]
 pub(crate) mod render_outputs_save_tests;
 pub(crate) mod render_passes_ui;

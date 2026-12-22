@@ -1,0 +1,270 @@
+//! Node graph 5.2 (#1732): a tool preset's graph on the Schematic panel
+//! (`preset_canvas.rs`; spec page 05, NG-292..299). The user preset table
+//! is the app's, shared by every test, so each test copies a factory
+//! preset no other test copies.
+use crate::node_canvas::events::{CanvasEvent, MoveEnd};
+use crate::node_canvas::geometry::Hits;
+use crate::node_canvas::model::BoxId;
+use crate::nodes::schematic_instances::Domain;
+use crate::nodes::schematic_tabs::Tab;
+use crate::tests::box_app;
+use eframe::egui::Pos2;
+use operandi_core::Command;
+use operandi_core::tool_preset_graph as pg;
+use operandi_core::tool_preset_user as user;
+
+fn domain(app: &crate::Operandi) -> Domain {
+    app.schematics.get(app.schematics.current()).unwrap().domain
+}
+
+/// A user copy of factory preset `from`, shown on the Schematic.
+fn copy_shown(app: &mut crate::Operandi, from: &str) -> String {
+    app.execute(&format!("operandi.toolPreset.duplicate preset:{from}"));
+    let id = app.tool_presets.selected.clone().expect("the copy");
+    app.execute(&format!("operandi.graph.openLevel level:preset:{id}"));
+    id
+}
+
+/// Runs one canvas event the way the level's body does.
+fn event(app: &mut crate::Operandi, id: &str, e: CanvasEvent) {
+    let g = pg::build(id).unwrap();
+    let table = user::source(id).unwrap();
+    app.preset_event(&g, &table, e);
+}
+
+fn slots(id: &str) -> Vec<String> {
+    pg::layers(&user::source(id).unwrap())
+        .iter()
+        .map(|l| l["slot"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn hits_node(key: &str) -> Hits {
+    Hits {
+        node: Some(BoxId::new(key)),
+        ..Hits::default()
+    }
+}
+
+#[test]
+fn ng295_a_preset_opens_as_a_level_with_its_breadcrumb() {
+    let mut app = box_app();
+    app.execute("operandi.graph.openLevel level:preset:Flex");
+    assert_eq!(domain(&app), Domain::Preset, "{}", app.status);
+    assert_eq!(
+        app.schematic_path().text(),
+        "Scene › Tool Presets › Flex (read only)"
+    );
+    assert_eq!(app.schematic_tab_here(), Tab::Preset("Flex".into()));
+    assert_eq!(app.tool_presets.selected.as_deref(), Some("Flex"));
+    app.execute("operandi.graph.openLevel level:preset:NoSuchPreset");
+    assert_eq!(app.status, "There is no level preset:NoSuchPreset");
+}
+
+#[test]
+fn ng295_a_list_pick_goes_in_the_unpinned_preset_tab() {
+    let mut app = box_app();
+    app.schematic_tabs_frame();
+    let tabs = |app: &mut crate::Operandi| app.schematics.current_mut().tabs.clone();
+    app.schematics.preset_picked("Flex");
+    app.schematic_tabs_frame();
+    assert_eq!(app.schematic_tab_here(), Tab::Preset("Flex".into()));
+    let count = tabs(&mut app).list.len();
+    // Another pick: the same unpinned tab takes it.
+    app.schematics.preset_picked("xfrm.magnet");
+    app.schematic_tabs_frame();
+    assert_eq!(app.schematic_tab_here(), Tab::Preset("xfrm.magnet".into()));
+    assert_eq!(tabs(&mut app).list.len(), count);
+    // Pinned, it keeps its preset; the next pick opens a new tab.
+    let t = tabs(&mut app);
+    let i = t.active;
+    app.schematics.current_mut().tabs.toggle_pin(i);
+    app.schematics.preset_picked("Flex");
+    app.schematic_tabs_frame();
+    let t = tabs(&mut app);
+    assert_eq!(t.list.len(), count + 1);
+    assert!(t.list[i].pinned && t.list[i].tab == Tab::Preset("xfrm.magnet".into()));
+    // Picking the pinned one's preset brings its tab forward: never two.
+    app.schematics.preset_picked("xfrm.magnet");
+    app.schematic_tabs_frame();
+    let t = tabs(&mut app);
+    assert_eq!(t.active, i);
+    assert_eq!(t.list.len(), count + 1);
+}
+
+#[test]
+fn ng297_drop_on_a_chain_wire_moves_a_layer_and_undo_brings_it_back() {
+    let mut app = box_app();
+    let id = copy_shown(&mut app, "SoftSelectionMove");
+    assert_eq!(slots(&id), ["action_center", "action_axis", "falloff"]);
+    app.schematic.preset.drop_wire = Some(0);
+    event(
+        &mut app,
+        &id,
+        CanvasEvent::MoveEnded {
+            id: BoxId::new("layer:falloff"),
+            from: [0., 0.],
+            to: [10., 10.],
+            end: MoveEnd::Finished,
+        },
+    );
+    assert_eq!(
+        slots(&id),
+        ["falloff", "action_center", "action_axis"],
+        "{}",
+        app.status
+    );
+    app.run(Command::Undo);
+    assert_eq!(slots(&id), ["action_center", "action_axis", "falloff"]);
+    app.run(Command::Redo);
+    assert_eq!(slots(&id)[0], "falloff");
+    // A move off the chain keeps the place (NG-296).
+    event(
+        &mut app,
+        &id,
+        CanvasEvent::MoveEnded {
+            id: BoxId::new("tool"),
+            from: [0., 0.],
+            to: [-40., 30.],
+            end: MoveEnd::Finished,
+        },
+    );
+    assert_eq!(
+        pg::place(&user::source(&id).unwrap(), "tool"),
+        Some([-40., 30.])
+    );
+    app.execute(&format!("operandi.toolPreset.delete preset:{id}"));
+}
+
+#[test]
+fn ng297_add_and_delete_layers_and_the_ends_stay() {
+    let mut app = box_app();
+    let id = copy_shown(&mut app, "SoftSelectionRotate");
+    let before = slots(&id);
+    assert!(!before.contains(&"snapping".to_owned()));
+    let g = pg::build(&id).unwrap();
+    let table = user::source(&id).unwrap();
+    // Right-click empty space: the Add menu, adding at the end.
+    app.preset_event(
+        &g,
+        &table,
+        CanvasEvent::ContextMenu {
+            hits: Hits::default(),
+            page: Pos2::ZERO,
+            screen: Pos2::new(5., 5.),
+        },
+    );
+    assert_eq!(app.schematic.preset.menu.map(|m| m.0), Some(None));
+    app.schematic.preset.menu = None;
+    app.preset_change_for_test(&id, |t| pg::add_layer(t, "snapping", None));
+    assert_eq!(slots(&id).last().map(String::as_str), Some("snapping"));
+    // Delete on the Preset node: the ends stay.
+    event(&mut app, &id, CanvasEvent::Clicked(hits_node("preset")));
+    event(&mut app, &id, CanvasEvent::DeleteKey { backspace: false });
+    assert!(app.status.contains("two ends"), "{}", app.status);
+    // Delete on the layer removes it; undo puts it back.
+    event(
+        &mut app,
+        &id,
+        CanvasEvent::Clicked(hits_node("layer:snapping")),
+    );
+    event(&mut app, &id, CanvasEvent::DeleteKey { backspace: false });
+    assert_eq!(slots(&id), before);
+    app.run(Command::Undo);
+    assert!(slots(&id).contains(&"snapping".to_owned()));
+    app.execute(&format!("operandi.toolPreset.delete preset:{id}"));
+}
+
+#[test]
+fn ng292_a_value_click_opens_its_editor_and_expose_is_a_step() {
+    let mut app = box_app();
+    let id = copy_shown(&mut app, "SoftSelectionScale");
+    let port = crate::node_canvas::model::PortRef::new(
+        "falloff",
+        "v:falloff.shape",
+        crate::node_canvas::model::Side::Input,
+    );
+    event(
+        &mut app,
+        &id,
+        CanvasEvent::Clicked(Hits {
+            node: Some(BoxId::new("falloff")),
+            port: Some(port),
+            ..Hits::default()
+        }),
+    );
+    let edit = app.schematic.preset.edit.clone().map(|e| e.0);
+    assert_eq!(edit.as_deref(), Some("falloff.shape"));
+    let steps = app.editor.history.undo.len();
+    app.preset_change_for_test(&id, |t| {
+        pg::toggle_exposed(t, "falloff.shape");
+        Ok(())
+    });
+    assert_eq!(pg::exposed(&user::source(&id).unwrap()), ["falloff.shape"]);
+    assert_eq!(app.editor.history.undo.len(), steps + 1);
+    let g = pg::build(&id).unwrap();
+    let notes = &g.node(pg::PRESET).unwrap().notes;
+    assert_eq!(notes[1], "Exposed: Shape");
+    app.execute(&format!("operandi.toolPreset.delete preset:{id}"));
+}
+
+#[test]
+fn ng298_a_factory_presets_graph_refuses_every_edit() {
+    let mut app = box_app();
+    app.execute("operandi.graph.openLevel level:preset:Flex");
+    let before = user::source("Flex").unwrap();
+    event(
+        &mut app,
+        "Flex",
+        CanvasEvent::Clicked(hits_node("layer:falloff")),
+    );
+    event(
+        &mut app,
+        "Flex",
+        CanvasEvent::DeleteKey { backspace: false },
+    );
+    assert_eq!(app.status, pg::READ_ONLY);
+    event(
+        &mut app,
+        "Flex",
+        CanvasEvent::ContextMenu {
+            hits: Hits::default(),
+            page: Pos2::ZERO,
+            screen: Pos2::ZERO,
+        },
+    );
+    assert!(app.schematic.preset.menu.is_none());
+    assert_eq!(user::source("Flex").unwrap(), before);
+}
+
+#[test]
+fn ng290_the_canvas_draws_the_chain_with_its_value_rows() {
+    let g = pg::build("Flex").unwrap();
+    let table = user::source("Flex").unwrap();
+    let ctx = eframe::egui::Context::default();
+    let mut model = None;
+    let _ = ctx.run(Default::default(), |ctx| {
+        eframe::egui::CentralPanel::default().show(ctx, |ui| {
+            model = Some(super::preset_canvas::preset_model(
+                ui,
+                &g,
+                &table,
+                &super::preset_canvas::PresetLevel::default(),
+            ));
+        });
+    });
+    let model = model.unwrap();
+    assert_eq!(model.boxes.len(), 6);
+    assert_eq!(model.wires.len(), 5, "four chain wires and the falloff's");
+    let center = model
+        .boxes
+        .iter()
+        .find(|b| b.id.0 == "layer:action_center")
+        .unwrap();
+    let label = center
+        .ports
+        .iter()
+        .find_map(|p| p.label.clone().filter(|l| l.starts_with("Center")));
+    assert_eq!(label.as_deref(), Some("Center: Selection Border"));
+    assert!(model.boxes.iter().all(|b| !b.movable), "factory: read only");
+}

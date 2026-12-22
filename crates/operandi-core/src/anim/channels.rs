@@ -135,10 +135,22 @@ pub static TABLES: &[&[Channel]] = &[
     crate::scene_time::CHANNELS,
     crate::anim_camera_channels::CAMERA,
     crate::render::locator_shape_channels::ITEM,
+    crate::render::motion_blur_channels::CHANNELS,
     crate::volume_channels::ITEM,
     crate::splat_channels::ITEM,
     crate::muscle::CHANNELS,
     crate::anim::falloff_channels::ITEM,
+    crate::physics::physics_body_channels::BODY,
+    crate::physics::physics_emitter_channels::EMITTER,
+    crate::physics::physics_channels::FORCE,
+    crate::physics::physics_cloth_channels::CLOTH,
+    crate::physics::physics_constraint_channels::CONSTRAINT,
+    crate::physics::physics_continuum_channels::CONTINUUM,
+    crate::physics::physics_particles_channels::PARTICLES,
+    crate::physics::physics_smoke_channels::DOMAIN,
+    crate::physics::physics_smoke_channels::SOURCE,
+    crate::physics::physics_surface_channels::SURFACE,
+    crate::physics::physics_channels::SOLVER,
 ];
 
 // ------------------------------------------------------------ lookup
@@ -379,8 +391,22 @@ pub fn get(scene: &Scene, target: Target, name: &str) -> Result<String> {
     if let Some(answer) = item_tag_get(scene, target, name) {
         return answer;
     }
+    if let Some(answer) = crate::render::image_colorspace::channel_get(scene, target, name) {
+        return answer;
+    }
+    if let Some(answer) = crate::render::ocio_config::channel_get(scene, target, name) {
+        return answer;
+    }
+    if let Some(answer) = user_channel_get(scene, target, name) {
+        return answer;
+    }
     if let Some(answer) = layer_field_get(scene, target, name) {
         return answer;
+    }
+    if let Some(text) = layer_setting(scene, target, name)
+        .and_then(|id| crate::layer_channels::setting_text(scene, id, name))
+    {
+        return Ok(text);
     }
     if let Some(answer) = output_field_get(scene, target, name) {
         return answer;
@@ -405,6 +431,23 @@ pub fn get(scene: &Scene, target: Target, name: &str) -> Result<String> {
     })
 }
 
+/// An item's user channel (RG-53, `operandi.rig.userChannelAdd`): a
+/// String channel's text, else its value now (`name.X` for one component).
+/// `None` when the item has no user channel `name`.
+fn user_channel_get(scene: &Scene, target: Target, name: &str) -> Option<Result<String>> {
+    let Target::Item(id) = target else {
+        return None;
+    };
+    let channel = scene.animation.rig.user_channel(id, name)?;
+    Some(if channel.ty == crate::rig::UserType::String {
+        Ok(channel.text.clone())
+    } else {
+        crate::animation::read(scene, &crate::animation::ChannelKey::new(id, name))
+            .map(|v| v.to_string())
+            .ok_or_else(|| format!("{name} has no value here"))
+    })
+}
+
 /// Sets channel `name` of `target` to `value` (text), as one undo step.
 pub fn set(e: &mut Editor, target: Target, name: &str, value: &str) -> Result<()> {
     let command = command_for(&e.scene, target, name, value)?;
@@ -416,7 +459,20 @@ pub fn command_for(scene: &Scene, target: Target, name: &str, value: &str) -> Re
     if let Some(command) = item_tag_command(scene, target, name, value) {
         return command;
     }
+    if let Some(command) =
+        crate::render::image_colorspace::channel_command(scene, target, name, value)
+    {
+        return command;
+    }
+    if let Some(command) = crate::render::ocio_config::channel_command(scene, target, name, value) {
+        return command;
+    }
     if let Some(command) = layer_field_command(scene, target, name, value) {
+        return command;
+    }
+    if let Some(command) = layer_setting(scene, target, name)
+        .and_then(|id| crate::layer_channels::setting_command(scene, id, name, value))
+    {
         return command;
     }
     if let Some(command) = output_field_command(scene, target, name, value) {
@@ -453,6 +509,17 @@ pub fn command_for(scene: &Scene, target: Target, name: &str, value: &str) -> Re
 }
 
 // ------------------------------------------------------------ layer fields
+
+/// The layer whose Properties setting `name` may be (material_get's
+/// names): a layer target, for a name no channel table holds (the
+/// tables win, as they do over the stored field names).
+fn layer_setting(scene: &Scene, target: Target, name: &str) -> Option<crate::shader_tree::NodeId> {
+    let Target::Layer(id) = target else {
+        return None;
+    };
+    (find(scene, target, name).is_none() && find(scene, target, component(name).0).is_none())
+        .then_some(id)
+}
 
 /// A shader-tree layer's own settings (what its Properties tab edits
 /// beyond the common block): every field of the layer's kind, by its

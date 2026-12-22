@@ -46,6 +46,9 @@ pub enum GestureKind {
     CenterDrag {
         height_from: glam::DVec3,
     },
+    /// UIC-328: dragging the gizmo's move cross, which moves only the
+    /// centre, along an axis or freely (center_grip.rs).
+    CenterGrip(crate::viewport::center_grip::GripDrag),
     /// Dragging a camera or light handle (CL-14).
     ItemHandle(crate::camera_light_handles::Grab),
     /// Dragging falloff handle `handle` from the falloff as it was at the press.
@@ -177,7 +180,7 @@ pub enum GestureKind {
 /// What a drag anywhere changes in a numeric (panel-driven) session.
 #[derive(Clone)]
 pub enum NumericDrag {
-    /// Spike: up lengthens the spikes (Strength).
+    /// Spike: right lengthens the spikes (Strength); a fresh drag applies.
     Spike(f64),
     /// Bridge: right adds Segments, left removes them.
     Bridge(operandi_core::BridgeParameters),
@@ -312,6 +315,8 @@ const ADDED_LATER: &[&str] = &[
     "Action Center Automatic",
     "Action Center Origin",
     "Action Center Selection",
+    "Center",
+    "Pivot",
     crate::tool_tab_cycle::NEXT,
     crate::tool_tab_cycle::PREVIOUS,
     crate::window_layout::tool_set_cycle::NEXT,
@@ -358,6 +363,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (crate::viewport_buttons::TRANSPARENCY_ACTIONS[4], ""),
     (crate::viewport_buttons::TRANSPARENCY_ACTIONS[5], ""),
     (crate::viewport_buttons::TOGGLE_XRAY, ""),
+    // OST-02: unbound; the user gives it any key.
+    (crate::viewport_properties::TOGGLE_ORBIT_SELECTED, ""),
     ("New Mesh", "N"),
     ("Delete Item", "Backspace"),
     ("Delete Item Forward", "Delete"),
@@ -367,6 +374,9 @@ pub const ACTIONS: &[(&str, &str)] = &[
     // Note 04: polygon tag selection mode (PT-Q2: 4 was free).
     (crate::tag_mode_ui::ACTION, "4"),
     ("Items", "5"),
+    // #1456: editable mode shortcuts (UIC-63, UIC-160).
+    ("Pivot", "6"),
+    ("Center", "7"),
     ("Drop Cube", "Escape"),
     ("Cube", ""),
     ("Sphere", ""),
@@ -378,7 +388,9 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Arc", ""),
     ("Tube", ""),
     ("Text", ""),
-    ("Bridge", ""),
+    // Our own default (Jason 2026-12-18): the reference ships Bridge with
+    // no key; Cmd+Shift+B (Ctrl+Shift+B off Mac) is free in both.
+    ("Bridge", "Cmd+Shift+B"),
     ("Spike", ""),
     // CHL-213: C over a 3D view turns Channel Haul on and off; the key is
     // an extra key scoped to the views (keymap.rs), the row itself has none.
@@ -537,9 +549,12 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Items: Duplicate Hierarchy", "Cmd+D"),
     ("Items: Duplicate", "Ctrl+Alt+D"),
     ("Flip", "F"),
-    // SDV-01/02 (subdivision-2026-11-03).
-    ("Toggle Subdivision", "Tab"),
-    ("Toggle Catmull-Clark", "Shift+Tab"),
+    // SDV-01/02 (subdivision-2026-11-03), keys swapped by Jason
+    // (2026-12-14, approved departure PF-10): Tab toggles Catmull-Clark,
+    // the more common surface; Shift+Tab the other Subdivision kind. Only
+    // the factory keys move: a user's saved key wins (keymap_file.rs diff).
+    ("Toggle Subdivision", "Shift+Tab"),
+    ("Toggle Catmull-Clark", "Tab"),
     ("Freeze", ""),
     // Edit tab Subdivide group (SUB-03, corrected 2026-11-08): D is SDS
     // Subdivide outside Edge mode (Edge Subdivide keeps D in Edge mode).
@@ -750,6 +765,25 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Action Center Local", "Alt+X"),
     ("Action Center Element", "Alt+Z"),
     (crate::pie_menu::MODELING_LINE, ""),
+    // Pie fill-out (spec PIE-19..21, PIE-23): shipped unbound, like
+    // Falloffs and Modeling (Quick Launch's reference key, Alt+1, is taken).
+    (crate::pie_menu::SHADING_STYLES_LINE, ""),
+    (crate::pie_menu::VIEWPORT_LINE, ""),
+    (crate::pie_menu::VIEWPORTS_LINE, ""),
+    (crate::pie_menu::QUICK_LAUNCH_LINE, ""),
+    // Pie fill-out part B (spec section 5 key check): Ctrl is the real
+    // Control key on macOS. B opens Brushes only while a sculpt or paint
+    // brush is active (PIE-E2, painting_ui/pie_brushes.rs); Bevel keeps B otherwise.
+    // The Animate pie's Alt+Space is the Animate layout's own key.
+    (crate::pie_menu::TOPOLOGY_LINE, "Ctrl+4"),
+    (crate::pie_menu::TOPOLOGY_PEN_LINE, "Ctrl+5"),
+    (crate::pie_menu::TOPOLOGY_PEN_MODE_LINE, ""),
+    (crate::pie_menu::VIEWPORT_RESTORE_LINE, "Ctrl+Shift+`"),
+    (crate::pie_menu::VIEWPORT_RESTORE_MORE_LINE, ""),
+    (crate::pie_menu::PALETTES_LINE, "Alt+`"),
+    (crate::pie_menu::TOOL_PALETTES_LINE, "Shift+`"),
+    (crate::pie_menu::ANIMATE_LINE, ""),
+    (crate::pie_menu::BRUSHES_LINE, "B"),
     // Jason, 2026-11-27: its own key; Alt+Space stays for UIC-63.
     (crate::pie_menu::PANELS_LINE, "Ctrl+3"),
     // The Inactive Meshes pie (Leonard, 2026-12-09): Ctrl+6 is free in

@@ -5,14 +5,14 @@ use crate::*;
 use glam::{DVec2, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ExtrudeMode {
     #[default]
     Auto,
     Thick,
     Shift,
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ExtrudeUvs {
     None,
     #[default]
@@ -52,7 +52,7 @@ pub fn effective_uv(m: &Mesh, name: &str, fi: usize, ci: usize) -> Option<DVec2>
 impl Mesh {
     pub fn validate_extrude_selection(&self, selected: &[u32]) -> Result<()> {
         self.validate()?;
-        self.require_surface_elements()?;
+        self.require_no_curves_in(selected)?;
         let set: BTreeSet<_> = selected.iter().copied().collect();
         if selected.is_empty() || set.len() != selected.len() {
             return Err("Select distinct polygons explicitly".into());
@@ -1084,11 +1084,13 @@ fn set_profile_supported(
 /// PolyHaul's last-used values (preset_store.rs).
 pub enum PolyHaulPreset {}
 impl crate::PresetKey for PolyHaulPreset {
+    const NAME: &str = "PolyHaulPreset";
     type Value = f64;
 }
 
 /// SketchPrecision's last-used values (preset_store.rs).
 pub enum SketchPrecisionPreset {}
 impl crate::PresetKey for SketchPrecisionPreset {
+    const NAME: &str = "SketchPrecisionPreset";
     type Value = Option<f64>;
 }

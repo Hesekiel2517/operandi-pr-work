@@ -16,6 +16,9 @@
 //! the step loads as Entire Mesh and says so on its row until its
 //! Influence is set.
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, OpNote, SelElement};
+use crate::meshops::meshop_effector as effector;
+use crate::meshops::meshop_effector_controls as controls;
+use crate::meshops::meshop_effector_settings as settings;
 use crate::{Mesh, Result, Scene};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -163,7 +166,14 @@ fn weights(
 pub fn deformers(defs: Vec<Arc<dyn OpDef>>) -> Vec<Arc<dyn OpDef>> {
     defs.into_iter()
         .map(|inner| {
-            let mut fields = inner.fields().to_vec();
+            let effector = effector::takes_effector(inner.id());
+            // EFX-01..03: an effector deformer's shaping settings live on
+            // its effector item; its step keeps only hidden values.
+            let (mut fields, moved) = if effector {
+                settings::split_fields(inner.id(), inner.fields())
+            } else {
+                (inner.fields().to_vec(), Vec::new())
+            };
             // Drawn in their own Influence section (the Name row's label
             // follows the Type, DI-03), so hidden from the plain form.
             fields.push(Field::new(TYPE_KEY, "Influence Type", FieldKind::Hidden));
@@ -173,15 +183,84 @@ pub fn deformers(defs: Vec<Arc<dyn OpDef>>) -> Vec<Arc<dyn OpDef>> {
                 "Old Selection Dropped",
                 FieldKind::Hidden,
             ));
-            Arc::new(Deformer { inner, fields }) as Arc<dyn OpDef>
+            if effector {
+                // EFX-02: no effector picker on the step; the Mesh Ops
+                // list shows the link (MOL-04).
+                fields.insert(
+                    0,
+                    Field::new(effector::EFFECTOR_KEY, "Effector", FieldKind::Hidden),
+                );
+                fields.push(Field::new(
+                    effector::PLACEMENT_KEY,
+                    "Old Placement",
+                    FieldKind::Hidden,
+                ));
+                if !moved.is_empty() {
+                    fields.push(Field::new(
+                        settings::PENDING_KEY,
+                        "Effector Settings",
+                        FieldKind::Hidden,
+                    ));
+                }
+            }
+            let settings_defaults = inner.defaults();
+            Arc::new(Deformer {
+                inner,
+                fields,
+                effector,
+                settings: moved,
+                settings_defaults,
+            }) as Arc<dyn OpDef>
         })
         .collect()
+}
+
+impl Deformer {
+    /// `values` without the settings its effector item holds.
+    fn own_only(&self, values: serde_json::Value) -> serde_json::Value {
+        let mut map = values.as_object().cloned().unwrap_or_default();
+        for f in &self.settings {
+            map.remove(&*f.key);
+        }
+        serde_json::Value::Object(map)
+    }
+    /// The inner op's values for a run: the step's own, with its
+    /// effector's settings (read with its place) over the defaults.
+    /// `None` when the effector's own Enable is off (EFX-03: nothing
+    /// moves), after a note saying so.
+    fn with_settings(&self, ctx: &OpContext, s: &Split) -> Option<serde_json::Value> {
+        if self.settings.is_empty() {
+            return Some(s.rest.clone());
+        }
+        let after = &ctx.reads[effector::found_len(ctx.reads).min(ctx.reads.len())..];
+        let (enabled, from_item) =
+            settings::from_reads(after, &self.settings, &self.inner.defaults());
+        if !enabled {
+            ctx.note(OpNote {
+                item: 0,
+                text: "Its effector's Enable is off; nothing moves".into(),
+                problem: false,
+            });
+            return None;
+        }
+        let mut map = s.rest.as_object().cloned().unwrap_or_default();
+        // Waiting settings (no effector item to hold them yet) count.
+        map.extend(s.pending.clone());
+        map.extend(from_item);
+        Some(serde_json::Value::Object(map))
+    }
 }
 
 /// A deformer's op type with its Influence (see [`deformers`]).
 pub struct Deformer {
     inner: Arc<dyn OpDef>,
     fields: Vec<Field>,
+    /// Whether an effector item drives it (meshop_effector.rs).
+    effector: bool,
+    /// The inner type's settings its effector item holds (EFX-03).
+    settings: Vec<Field>,
+    /// Their defaults (the inner type's), worked out once.
+    settings_defaults: serde_json::Value,
 }
 
 /// The Influence values of `values` checked, and the rest (the inner op's
@@ -190,9 +269,13 @@ struct Split {
     kind: InfluenceType,
     name: String,
     dropped: bool,
+    /// The effector link and old placement (effector steps only), as saved.
+    effector: Option<(serde_json::Value, serde_json::Value)>,
+    /// Settings waiting to move onto the effector item (EFX-01).
+    pending: serde_json::Map<String, serde_json::Value>,
     rest: serde_json::Value,
 }
-fn split(values: &serde_json::Value) -> Result<Split> {
+fn split(values: &serde_json::Value, takes_effector: bool) -> Result<Split> {
     let mut rest = values.as_object().cloned().unwrap_or_default();
     let kind = match rest.remove(TYPE_KEY) {
         None | Some(serde_json::Value::Null) => InfluenceType::EntireMesh,
@@ -212,10 +295,27 @@ fn split(values: &serde_json::Value) -> Result<Split> {
             .as_bool()
             .ok_or("Old Selection Dropped must be true or false")?,
     };
+    let pending = match rest.remove(settings::PENDING_KEY) {
+        None | Some(serde_json::Value::Null) => serde_json::Map::new(),
+        Some(serde_json::Value::Object(m)) => m,
+        Some(_) => return Err("Effector Settings must be a set of values".into()),
+    };
+    let effector = if takes_effector {
+        Some((
+            rest.remove(effector::EFFECTOR_KEY)
+                .unwrap_or_else(|| 0.into()),
+            rest.remove(effector::PLACEMENT_KEY)
+                .unwrap_or(serde_json::Value::Null),
+        ))
+    } else {
+        None
+    };
     Ok(Split {
         kind,
         name,
         dropped,
+        effector,
+        pending,
         rest: serde_json::Value::Object(rest),
     })
 }
@@ -223,7 +323,14 @@ fn split(values: &serde_json::Value) -> Result<Split> {
 /// value struct reads (Wrap's and Cage's Bind read their step's values).
 pub fn own_values(values: &serde_json::Value) -> serde_json::Value {
     let mut map = values.as_object().cloned().unwrap_or_default();
-    for k in [TYPE_KEY, NAME_KEY, DROPPED_KEY] {
+    for k in [
+        TYPE_KEY,
+        NAME_KEY,
+        DROPPED_KEY,
+        effector::EFFECTOR_KEY,
+        effector::PLACEMENT_KEY,
+        settings::PENDING_KEY,
+    ] {
         map.remove(k);
     }
     serde_json::Value::Object(map)
@@ -234,6 +341,18 @@ fn joined(inner: serde_json::Value, s: &Split) -> serde_json::Value {
     map.insert(TYPE_KEY.into(), s.kind.index().into());
     map.insert(NAME_KEY.into(), s.name.clone().into());
     map.insert(DROPPED_KEY.into(), s.dropped.into());
+    if let Some((link, placement)) = &s.effector {
+        map.insert(effector::EFFECTOR_KEY.into(), link.clone());
+        if !placement.is_null() {
+            map.insert(effector::PLACEMENT_KEY.into(), placement.clone());
+        }
+    }
+    if !s.pending.is_empty() {
+        map.insert(
+            settings::PENDING_KEY.into(),
+            serde_json::Value::Object(s.pending.clone()),
+        );
+    }
     serde_json::Value::Object(map)
 }
 
@@ -253,6 +372,33 @@ impl OpDef for Deformer {
     }
     fn has_influence(&self) -> bool {
         true
+    }
+    fn effector_settings(&self) -> &[Field] {
+        &self.settings
+    }
+    fn effector_defaults(&self) -> serde_json::Value {
+        let all = self.inner.defaults();
+        let mut out = serde_json::Map::new();
+        for f in &self.settings {
+            if let Some(v) = all.get(&*f.key) {
+                out.insert(f.key.to_string(), v.clone());
+            }
+        }
+        serde_json::Value::Object(out)
+    }
+    fn check_effector_settings(
+        &self,
+        settings: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<serde_json::Map<String, serde_json::Value>> {
+        let mut probe = self.inner.defaults();
+        for (k, v) in settings {
+            probe[k] = v.clone();
+        }
+        let checked = self.inner.read(self.inner.version(), &probe)?;
+        Ok(settings
+            .keys()
+            .filter_map(|k| Some((k.clone(), checked.get(k)?.clone())))
+            .collect())
     }
     fn takes_falloffs(&self) -> bool {
         self.inner.takes_falloffs()
@@ -274,29 +420,96 @@ impl OpDef for Deformer {
             kind: InfluenceType::EntireMesh,
             name: String::new(),
             dropped: false,
+            effector: self.effector.then(|| (0.into(), serde_json::Value::Null)),
+            pending: serde_json::Map::new(),
             rest: serde_json::Value::Null,
         };
-        joined(self.inner.defaults(), &none)
+        joined(self.own_only(self.inner.defaults()), &none)
     }
     fn read(&self, version: u32, values: &serde_json::Value) -> Result<serde_json::Value> {
-        let s = split(values)?;
-        Ok(joined(self.inner.read(version, &s.rest)?, &s))
+        let mut s = split(values, self.effector)?;
+        // MFP-05: a step saved with its own placement numbers keeps them
+        // as its Placement until it gets an effector item.
+        if let Some((_, placement)) = s.effector.as_mut()
+            && version < self.inner.version()
+            && let Some((p, rest)) = effector::upgrade(self.inner.id(), version, &s.rest)?
+        {
+            *placement = serde_json::to_value(p).map_err(|e| e.to_string())?;
+            s.rest = rest;
+        }
+        // EFX-01: settings given by their names (an older file, a script)
+        // wait for the effector item, checked as the type checks them. An
+        // older version's are all its own (renamed values included).
+        let old = version < self.inner.version();
+        let given: Vec<String> = self
+            .settings
+            .iter()
+            .filter(|f| old || s.rest.get(&*f.key).is_some_and(|v| !v.is_null()))
+            .map(|f| f.key.to_string())
+            .collect();
+        let full = self.inner.read(version, &s.rest)?;
+        for k in given {
+            if let Some(v) = full.get(&k) {
+                s.pending.insert(k, v.clone());
+            }
+        }
+        if !s.pending.is_empty() {
+            // Checked against the type's own rules (a Bend Length of 0 is
+            // refused here as in its panel).
+            let mut probe = full.clone();
+            for (k, v) in &s.pending {
+                probe[k] = v.clone();
+            }
+            let checked = self.inner.read(self.inner.version(), &probe)?;
+            for (k, v) in s.pending.iter_mut() {
+                if let Some(c) = checked.get(k) {
+                    *v = c.clone();
+                }
+            }
+        }
+        Ok(joined(self.own_only(full), &s))
     }
     fn links(&self, values: &serde_json::Value, scene: &Scene) -> Vec<u64> {
-        split(values)
+        split(values, self.effector)
             .map(|s| self.inner.links(&s.rest, scene))
             .unwrap_or_default()
     }
     fn created(&self, values: &mut serde_json::Value, picked: &[u64]) {
         self.inner.created(values, picked)
     }
+    /// DVM-08: an effector item selected with the mesh is linked, so one
+    /// effector drives several meshes; otherwise the editor makes a new
+    /// one (meshop_effector.rs).
     fn created_in(&self, values: &mut serde_json::Value, picked: &[u64], scene: &Scene, item: u64) {
-        self.inner.created_in(values, picked, scene, item)
+        self.inner.created_in(values, picked, scene, item);
+        if self.effector
+            && let Some(&e) = picked.iter().find(|&&id| {
+                // One already driving this mesh was selected to show its
+                // stack; a new step there wants a new effector.
+                scene.item(id).is_some_and(|i| i.is_effector())
+                    && !scene.effector_users(id).iter().any(|&(m, _)| m == item)
+            })
+        {
+            values[effector::EFFECTOR_KEY] = e.into();
+        }
     }
     fn scene_reads(&self, values: &serde_json::Value, scene: &Scene, item: u64) -> Vec<f64> {
-        split(values)
-            .map(|s| self.inner.scene_reads(&s.rest, scene, item))
-            .unwrap_or_default()
+        let Ok(s) = split(values, self.effector) else {
+            return Vec::new();
+        };
+        match &s.effector {
+            Some((link, _)) => {
+                let link = link.as_u64().unwrap_or(0);
+                let mut reads = effector::scene_reads(scene, item, link);
+                if effector::frame_from_reads(&reads).is_ok() {
+                    let e = scene.item(link).and_then(|i| i.common.effector.as_deref());
+                    reads.extend(settings::reads(e, &self.settings, &self.settings_defaults));
+                }
+                reads.extend(controls::control_reads(scene, link, &s.rest));
+                reads
+            }
+            None => self.inner.scene_reads(&s.rest, scene, item),
+        }
     }
     fn groups(&self) -> Vec<(String, String)> {
         self.inner.groups()
@@ -305,13 +518,13 @@ impl OpDef for Deformer {
         self.inner.uses_time()
     }
     fn uses_time_with(&self, values: &serde_json::Value) -> bool {
-        split(values).is_ok_and(|s| self.inner.uses_time_with(&s.rest))
+        split(values, self.effector).is_ok_and(|s| self.inner.uses_time_with(&s.rest))
     }
     fn field_unavailable(&self, key: &str, values: &serde_json::Value) -> Option<String> {
         self.inner.field_unavailable(key, values)
     }
     fn run(&self, ctx: &OpContext, values: &serde_json::Value) -> Result<Mesh> {
-        let s = split(values)?;
+        let s = split(values, self.effector)?;
         if s.dropped && s.kind == InfluenceType::EntireMesh {
             ctx.note(OpNote {
                 item: 0,
@@ -333,7 +546,26 @@ impl OpDef for Deformer {
                 return Ok(ctx.input.clone());
             }
         };
-        let mut out = self.inner.run(ctx, &s.rest)?;
+        let mut out = match &s.effector {
+            None => self.inner.run(ctx, &s.rest)?,
+            Some(_) => match effector::effector_frame(ctx.reads, values) {
+                Ok(frame) => {
+                    let Some(own) = self.with_settings(ctx, &s) else {
+                        return Ok(ctx.input.clone());
+                    };
+                    run_with_effector(&*self.inner, ctx, &own, frame)?
+                }
+                // MFP-07: no effector, nothing moves; the stack goes on.
+                Err(why) => {
+                    ctx.note(OpNote {
+                        item: 0,
+                        text: why.why().into(),
+                        problem: false,
+                    });
+                    return Ok(ctx.input.clone());
+                }
+            },
+        };
         if let Some(w) = w
             && out.vertices.len() == ctx.input.vertices.len()
         {
@@ -343,6 +575,33 @@ impl OpDef for Deformer {
         }
         Ok(out)
     }
+}
+
+/// `inner` run with its effector's frame in its context.
+fn run_with_effector(
+    inner: &dyn OpDef,
+    ctx: &OpContext,
+    values: &serde_json::Value,
+    frame: effector::EffectorFrame,
+) -> Result<Mesh> {
+    let with = OpContext {
+        input: ctx.input,
+        op: ctx.op,
+        selection: ctx.selection,
+        element: ctx.element,
+        links: ctx.links,
+        time: ctx.time,
+        notes: Default::default(),
+        falloff: ctx.falloff,
+        // The step's own reads: its control places (Lattice).
+        reads: controls::after_effector(ctx.reads),
+        effector: Some(frame),
+    };
+    let out = inner.run(&with, values);
+    for n in with.notes.into_inner() {
+        ctx.note(n);
+    }
+    out
 }
 
 /// DI-07: at open, deformer steps lose their Selection input. Run before
@@ -468,7 +727,7 @@ pub(crate) fn retired_type(
     match type_id {
         VORTEX_ID => Some((
             crate::meshop_twist::TWIST_ID,
-            crate::meshop_twist::TWIST_VERSION,
+            crate::meshop_twist::TWIST_CENTER_VERSION,
             crate::meshop_twist::from_vortex(values),
         )),
         WEIGHT_INFLUENCE_ID => Some((

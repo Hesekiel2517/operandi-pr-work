@@ -4,6 +4,7 @@
 //! (plain and lit, CHL-190) and the gear; and the Haul column's marks
 //! (CHL-181..184): a mouse with no button or one button lit, and the
 //! sideways, up-and-down and any-way drag arrows.
+use super::frame_modes;
 use super::*;
 
 /// Teeth on the options gear.
@@ -33,7 +34,9 @@ pub(super) fn slug(sample: Sample) -> Option<&'static str> {
         Sample::HaulMouseLeft => "haul-mouse-left",
         Sample::HaulMouseMiddle => "haul-mouse-middle",
         Sample::HaulMouseRight => "haul-mouse-right",
-        _ => return None,
+        // Further modules chain on here, so the allowlisted `slug` and
+        // `sample_mesh` in studio.rs keep a single fall-through line.
+        _ => return frame_modes::slug(sample),
     })
 }
 
@@ -56,7 +59,7 @@ pub(super) fn sample_mesh(sample: Sample) -> Result<Option<Mesh>> {
         Sample::HaulMouseLeft => mouse(Some(0))?,
         Sample::HaulMouseMiddle => mouse(Some(1))?,
         Sample::HaulMouseRight => mouse(Some(2))?,
-        _ => return Ok(None),
+        _ => return frame_modes::sample_mesh(sample),
     }))
 }
 
@@ -209,59 +212,71 @@ fn gear() -> Result<Mesh> {
     symbol(parts)
 }
 
-/// Gap between a mouse's buttons and between the buttons and its body.
-const MOUSE_GAP: f64 = 0.04;
+/// Gap between the mouse's buttons: wide enough to stay a dark line at
+/// 16 px.
+const MOUSE_GAP: f64 = 0.08;
+/// Half the button row's width: nearly the whole icon box.
+const MOUSE_HALF_WIDTH: f64 = 0.5;
+/// Height of the button row (only the top half of a mouse is drawn, so
+/// the one filled button is the whole message).
+const MOUSE_BUTTON_HEIGHT: f64 = 0.62;
+/// Rounding cut off the row's two top corners.
+const MOUSE_CORNER: f64 = 0.2;
+/// Depth of the buttons.
+const MOUSE_DEPTH: f64 = 0.2;
+/// Half the width of a drag triangle's base.
+const DRAG_HALF_BASE: f64 = 0.2;
+/// Length of a drag triangle, base to tip.
+const DRAG_LENGTH: f64 = 0.26;
+/// Distance from the centre to each triangle's tip.
+const DRAG_REACH: f64 = 0.54;
+/// Depth of the flat drag triangles (they face the camera, so they light
+/// evenly).
+const DRAG_DEPTH: f64 = 0.12;
 
-/// A mouse seen from above: a Clay body and three buttons along its top,
-/// `lit` (0 left, 1 middle, 2 right) Selected (CHL-181..183); `None` is
-/// the unassigned look (CHL-184).
+/// The button row of a mouse seen from above, without its body: three
+/// buttons with only `lit` (0 left, 1 middle, 2 right) filled Selected
+/// (CHL-181..183); `None`, none filled, is the unassigned look (CHL-184).
 fn mouse(lit: Option<usize>) -> Result<Mesh> {
-    let (half, split, top, bottom) = (0.32, -0.04, 0.5, -0.5);
-    let body = [
-        (-half, split),
-        (-half, bottom + 0.14),
-        (-half + 0.14, bottom),
-        (half - 0.14, bottom),
-        (half, bottom + 0.14),
-        (half, split),
-    ];
-    let mut parts = vec![slab(&body, 0.26, CLAY)?];
+    let (half, c) = (MOUSE_HALF_WIDTH, MOUSE_CORNER);
+    let top = MOUSE_BUTTON_HEIGHT * 0.5;
+    let y0 = -top;
     let width = (2. * half - 2. * MOUSE_GAP) / 3.;
-    let y0 = split + MOUSE_GAP;
+    let mut parts = Vec::new();
     for b in 0..3 {
         let x0 = -half + (width + MOUSE_GAP) * b as f64;
         let x1 = x0 + width;
         // The outer buttons round off the mouse's top corners.
         let outline: Vec<(f64, f64)> = match b {
-            0 => vec![
-                (x0, y0),
-                (x1, y0),
-                (x1, top),
-                (x0 + 0.12, top),
-                (x0, top - 0.12),
-            ],
-            2 => vec![
-                (x0, y0),
-                (x1, y0),
-                (x1, top - 0.12),
-                (x1 - 0.12, top),
-                (x0, top),
-            ],
+            0 => vec![(x0, y0), (x1, y0), (x1, top), (x0 + c, top), (x0, top - c)],
+            2 => vec![(x0, y0), (x1, y0), (x1, top - c), (x1 - c, top), (x0, top)],
             _ => vec![(x0, y0), (x1, y0), (x1, top), (x0, top)],
         };
         let tag = if lit == Some(b) { "Selected" } else { CLAY };
-        parts.push(slab(&outline, 0.26, tag)?);
+        parts.push(slab(&outline, MOUSE_DEPTH, tag)?);
     }
     symbol(parts)
 }
 
-/// Double-headed New drag arrows along each of `axes` (in the picture's
-/// plane: X sideways, Y up and down).
+/// Drag marks: a pair of opposing flat New triangles along each of `axes`
+/// (in the picture's plane: X sideways, Y up and down), no shaft.
 fn drag_arrows(axes: &[DVec3]) -> Result<Mesh> {
+    let base = DRAG_REACH - DRAG_LENGTH;
     let mut parts = Vec::new();
     for &axis in axes {
+        let side = DVec3::new(-axis.y, axis.x, 0.);
+        let at = |along: f64, across: f64| {
+            let p = axis * along + side * across;
+            (p.x, p.y)
+        };
         for sign in [-1., 1.] {
-            parts.push(arrow(DVec3::ZERO, axis * sign * 0.55, 0.05, "New")?);
+            // Counter-clockwise for either end, as `slab` wants.
+            let tri = [
+                at(sign * base, -sign * DRAG_HALF_BASE),
+                at(sign * DRAG_REACH, 0.),
+                at(sign * base, sign * DRAG_HALF_BASE),
+            ];
+            parts.push(slab(&tri, DRAG_DEPTH, "New")?);
         }
     }
     symbol(parts)

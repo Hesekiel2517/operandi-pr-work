@@ -133,10 +133,9 @@ fn force_edit(a: &Args) -> Result<ForceEdit> {
         .and_then(Value::as_str)
         .ok_or("attr names the setting")?;
     Ok(match attr {
-        "type" => ForceEdit::Kind(
-            ForceType::from_word(&text(a)?)
-                .ok_or("type is directional, wind, radial, newton, drag, vortex or turbulence")?,
-        ),
+        "type" => ForceEdit::Kind(ForceType::from_word(&text(a)?).ok_or(
+            "type is directional, wind, radial, newton, drag, vortex, turbulence or surface",
+        )?),
         "strength" => ForceEdit::Strength(number(a)?),
         "ignoreMass" => ForceEdit::PerMass(boolean(a)?),
         "speed" => ForceEdit::Speed(number(a)?),
@@ -158,6 +157,11 @@ fn force_edit(a: &Args) -> Result<ForceEdit> {
         "invert" => ForceEdit::Invert(boolean(a)?),
         "bodies" => ForceEdit::Bodies(id_list(a)?),
         "enable" => ForceEdit::Enabled(boolean(a)?),
+        "surface" => ForceEdit::Surface(match a.get("value") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if s.eq_ignore_ascii_case("none") => None,
+            _ => id_arg(a, "value")?,
+        }),
         other => return Err(format!("Unknown force setting {other}")),
     })
 }
@@ -189,7 +193,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             kind: match a.get("type") {
                 None | Some(Value::Null) => ForceType::Directional,
                 Some(v) => ForceType::from_word(v.as_str().unwrap_or_default()).ok_or(
-                    "type is directional, wind, radial, newton, drag, vortex or turbulence",
+                    "type is directional, wind, radial, newton, drag, vortex, turbulence or surface",
                 )?,
             },
             at: place(e, a)?,
@@ -230,6 +234,7 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "curve": f.curve.word(),
                 "invert": f.invert,
                 "bodies": f.bodies,
+                "surface": f.surface,
             })
         })
         .collect()

@@ -92,7 +92,12 @@ impl Operandi {
     /// The pointer moved during a held drag: preview the new values.
     pub(crate) fn channel_haul_motion_view(&mut self, ui: &Ui, pos: Pos2) {
         let speed = speed(ui.input(|i| i.modifiers));
-        if self.editor.channel_haul_motion([pos.x, pos.y], speed) {
+        // DF-01: the user's drag feel, as for every other haul.
+        let feel = self.drag_feel();
+        if self
+            .editor
+            .channel_haul_motion([pos.x, pos.y], speed, &feel)
+        {
             ui.ctx().request_repaint();
         }
     }

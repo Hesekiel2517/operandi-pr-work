@@ -85,11 +85,15 @@ impl Operandi {
         })
         .response
         .on_hover_text("Clean up the finished render's noise (every Final Color output)");
-        if (d != Denoiser::None) == on {
+        let mut r = self.editor.scene.render.clone();
+        r.denoise = d != Denoiser::None;
+        // CP-32..CP-34: sub-rows of Denoising, greyed while it is None
+        // (UIC-92). Final renders only; the Preview keeps its own.
+        let off = crate::unavailable::unless(r.denoise, "Set Denoising first");
+        ui.gated_ui(off, |ui| denoise_option_rows(ui, &mut r.cycles));
+        if r == self.editor.scene.render {
             return false;
         }
-        let mut r = self.editor.scene.render.clone();
-        r.denoise = !on;
         self.run(Command::SetRenderSettings(r));
         true
     }
@@ -136,7 +140,7 @@ fn output_file_rows(ui: &mut Ui, s: &mut OutputSettings) {
     crate::option_row::field_row(ui, "Output Filename", |ui| {
         let response = ui
             .add(
-                egui::TextEdit::singleline(&mut s.filename)
+                crate::controls::field_edit::singleline(&mut s.filename)
                     .hint_text("Render N (output name)")
                     .desired_width(160.),
             )
@@ -250,9 +254,9 @@ fn exposure_rows(ui: &mut Ui, s: &mut OutputSettings) -> bool {
 }
 
 /// Group 9: Gamma, Colorspace (greyed for data outputs), and the rows of
-/// the Effects that use them: Remap Pixel Values and Maximum Depth (Depth),
-/// Occlusion Range (Ambient Occlusion), Normalize (normals). Returns
-/// whether a drag continues.
+/// the Effects that use them: Remap Pixel Values, Maximum Depth and
+/// Normalize (Depth), Occlusion Range (Ambient Occlusion), Normalize and
+/// Normal Space (normals). Returns whether a drag continues.
 fn output_data_rows(ui: &mut Ui, effect: Option<OutputEffect>, s: &mut OutputSettings) -> bool {
     use crate::unavailable::unless;
     use operandi_core::render_outputs::OutputColorspace;
@@ -291,7 +295,13 @@ fn output_data_rows(ui: &mut Ui, effect: Option<OutputEffect>, s: &mut OutputSet
             continuing |= named_rows(ui, s, &["Remap Pixel Values"], false);
             let why = unless(s.remap, "Turn on Remap Pixel Values first");
             ui.gated_ui(why, |ui| {
-                continuing |= named_rows(ui, s, &["Maximum Depth"], false);
+                // Normalize: the picture's nearest to farthest surface
+                // instead of Maximum Depth.
+                continuing |= named_rows(ui, s, &["Normalize"], false);
+                let why = unless(!s.normalize, "Normalize sets the range from the picture");
+                ui.gated_ui(why, |ui| {
+                    continuing |= named_rows(ui, s, &["Maximum Depth"], false);
+                });
             });
         }
         Some(OutputEffect::AmbientOcclusion) => {
@@ -299,10 +309,31 @@ fn output_data_rows(ui: &mut Ui, effect: Option<OutputEffect>, s: &mut OutputSet
         }
         Some(OutputEffect::ShadingNormal | OutputEffect::GeometricNormal) => {
             continuing |= named_rows(ui, s, &["Normalize"], false);
+            normal_space_row(ui, s);
         }
         _ => {}
     }
     continuing
+}
+
+/// A normal output's Normal Space.
+fn normal_space_row(ui: &mut Ui, s: &mut OutputSettings) {
+    use operandi_core::render_outputs::NormalSpace;
+    crate::option_row::field_row(ui, "Normal Space", |ui| {
+        enum_combo(
+            ui,
+            "output-normal-space",
+            NormalSpace::ALL,
+            &mut s.normal_space,
+            |n| n.label(),
+        );
+    })
+    .response
+    .on_hover_text(
+        "World: the normal as it is. Camera: seen from the render camera. \
+         Image Generation: the camera's view as the colours normal-map image \
+         generators read (blue faces the camera, red left, green up)",
+    );
 }
 
 /// The channel rows named in `names`, in that order. Clamp Threshold is
@@ -342,4 +373,54 @@ fn named_rows(ui: &mut Ui, s: &mut OutputSettings, names: &[&str], heat_map: boo
         });
     }
     continuing
+}
+
+/// Final Color's Denoise Quality, Guides and Prefilter (CP-32..CP-34;
+/// Cycles' own defaults High, Albedo + Normal, Accurate).
+fn denoise_option_rows(ui: &mut Ui, c: &mut operandi_core::render_settings::CyclesExtras) {
+    use crate::form::rows::choice_d;
+    use operandi_core::render_settings::{DenoiseGuides, DenoisePrefilter, DenoiseQuality};
+    let d = operandi_core::render_settings::CyclesExtras::default();
+    let quality: Vec<_> = DenoiseQuality::ALL
+        .iter()
+        .map(|&q| (q, q.label()))
+        .collect();
+    choice_d(
+        ui,
+        "Denoise Quality",
+        &mut c.denoise_quality,
+        &d.denoise_quality,
+        &quality,
+        "How carefully Open Image Denoise cleans final renders. Balanced and Fast \
+         are quicker and a little softer. The Preview uses its own",
+    );
+    let guides: Vec<_> = DenoiseGuides::ALL.iter().map(|&g| (g, g.label())).collect();
+    choice_d(
+        ui,
+        "Denoise Guides",
+        &mut c.denoise_guides,
+        &d.denoise_guides,
+        &guides,
+        "Helper pictures the denoiser reads to tell noise from detail: surface \
+         colour (Albedo) and direction (Normal). More keeps texture and edges sharper",
+    );
+    let prefilter: Vec<_> = DenoisePrefilter::ALL
+        .iter()
+        .map(|&p| (p, p.label()))
+        .collect();
+    let no_guides = crate::unavailable::unless(
+        c.denoise_guides != DenoiseGuides::None,
+        "Set Denoise Guides first",
+    );
+    ui.gated_ui(no_guides, |ui| {
+        choice_d(
+            ui,
+            "Denoise Prefilter",
+            &mut c.denoise_prefilter,
+            &d.denoise_prefilter,
+            &prefilter,
+            "How noisy guide pictures are cleaned before denoising (Open Image \
+             Denoise). Accurate is cleanest, Fast quicker, None for clean guides",
+        );
+    });
 }

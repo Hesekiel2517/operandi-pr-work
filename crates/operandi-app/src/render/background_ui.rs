@@ -185,6 +185,7 @@ fn publish_background(app: &mut Operandi, p: BackgroundConstraint) -> Result<()>
 pub(crate) struct BackgroundFields;
 
 impl ToolFields for BackgroundFields {
+    const HAUL_PANEL: Option<crate::haul_view::Panel> = Some(crate::haul_view::Panel::Background);
     type P = BackgroundConstraint;
     fn params(app: &Operandi) -> Option<BackgroundConstraint> {
         app.editor.background_constraint
@@ -252,7 +253,16 @@ impl Operandi {
             if on { "Background" } else { "off" }
         );
         let response = ui
-            .add(icons::button(ui, icons::Icon::Cube, label).selected(on && !options))
+            .add(
+                // UIC-330: a fixed width whichever of its texts it shows.
+                icons::steady_mode_bar_button(
+                    ui,
+                    icons::Icon::MeshConstraint,
+                    label,
+                    &[BUTTON, "Background", "Options"],
+                )
+                .selected(on && !options),
+            )
             .on_hover_text(tip);
         if response.clicked() {
             if options {

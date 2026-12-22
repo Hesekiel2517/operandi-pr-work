@@ -197,6 +197,34 @@ fn arming_changes_nothing_and_cancel_restores() {
 // ---- 3: Mirror ----
 
 #[test]
+fn fixed_workplane_replaces_world_frame() {
+    let center = DVec3::new(5., 3., 1.);
+    let rotation = glam::DQuat::from_rotation_z(std::f64::consts::FRAC_PI_4);
+    let original = cube_at(center + DVec3::new(2., 1., 0.));
+    let mut e = editor(original.clone(), Mode::Polygon);
+    e.dispatch(Command::Workplane(scene::Workplane::fixed_with_frame(
+        center,
+        glam::DMat3::from_quat(rotation),
+    )))
+    .unwrap();
+
+    run(&mut e, Tool::Mirror, |_| {});
+    assert_eq!(mesh(&e).faces.len(), 2 * original.faces.len());
+    for point in &original.vertices {
+        // X in the work plane points along world (1, 1, 0).
+        let offset = point - center;
+        let reflected = center + DVec3::new(-offset.y, -offset.x, offset.z);
+        assert!(
+            mesh(&e)
+                .vertices
+                .iter()
+                .any(|v| v.abs_diff_eq(reflected, 1e-9)),
+            "missing mirrored point {reflected}"
+        );
+    }
+}
+
+#[test]
 fn mirror_half_cube_welds_closed() {
     // MR-50 / MR-03.
     let mut e = editor(half_cube(0.), Mode::Polygon);

@@ -160,7 +160,13 @@ fn the_probe_sees_a_hidden_open_of_the_bystander() {
     record_open_sites(false);
     let (site, count) = sites.iter().next().expect("one site");
     assert_eq!(*count, 1);
-    assert!(site.contains("hidden_opens_probe_tests"), "{site}");
+    // Windows test builds name the wrong function here (no debug info,
+    // and the linker folds identical functions together: CI named
+    // `cut_dialogs::dicer_rows`), so the site's name is checked elsewhere.
+    // The probe itself is run on the Mac or Linux.
+    if !cfg!(windows) {
+        assert!(site.contains("hidden_opens_probe_tests"), "{site}");
+    }
 }
 
 /// Commands that read another item's mesh on purpose (a cutter, a

@@ -18,8 +18,9 @@
 //! - **Pick**: viewport picking and snapping. The document scene: tools
 //!   edit the Base Mesh, and picking on a result would need a map back to
 //!   Base Mesh elements (AR-04, provisional). The one exception is
-//!   selecting on a stack's geometry (MSS-30/31): in a component mode the
-//!   active mesh with a stack is drawn and picked at the selected row,
+//!   selecting on a stack's geometry (MSS-30/31): in a component mode or
+//!   while a selection row is picked, the active mesh with a stack is
+//!   drawn and picked at the selected row,
 //!   and that selection numbers that geometry, not the Base Mesh
 //!   (`Editor::evaluated`, mesh_stack_selection.rs).
 use crate::Scene;
@@ -118,6 +119,12 @@ fn before_replicators(
         Purpose::Pick => shown,
         _ => crate::physics_cloth::with_cloth(shown.as_ref().unwrap_or(scene)).or(shown),
     };
+    // Reshaped bodies (physics stage 6) as their simulated shapes.
+    let shown = match purpose {
+        Purpose::Pick => shown,
+        _ => crate::physics::physics_shown::with_body_shapes(shown.as_ref().unwrap_or(scene))
+            .or(shown),
+    };
     // Particle Surfaces (physics stage 11) around the particles above.
     match purpose {
         Purpose::Pick => shown,
@@ -203,6 +210,16 @@ impl crate::Editor {
             None => shown,
         }
     }
+    /// The scene as `purpose` sees it at `time` instead of the current
+    /// time: the document posed there (keys, then rig and Mesh Stacks).
+    /// Motion blur reads the scene across the shutter through this.
+    /// Physics shows its current state at every time.
+    pub fn evaluated_at(&self, time: crate::time_tick::Tick, purpose: Purpose) -> Scene {
+        let mut posed = self.scene.clone();
+        posed.time.current = time;
+        crate::animation::pose(&mut posed, time);
+        evaluate(&posed, &self.mesh_stack, &self.eval, time, purpose).into_owned()
+    }
     /// The shown scene just before copy expansion. Picking reads the same
     /// point sources as the viewport, and destructive edits use current results.
     pub fn before_replicators(&self, purpose: Purpose) -> Cow<'_, Scene> {
@@ -235,6 +252,21 @@ impl crate::Editor {
         let item = scene.item(item)?;
         self.mesh_stack.result(&scene, item)
     }
+    /// The scene with the rig applied at the current frame (drivers and
+    /// rig pieces), without Mesh Stacks: what the Schematic's live values
+    /// read (NG-137). Borrowed when nothing is rigged.
+    pub fn posed(&self) -> Cow<'_, Scene> {
+        match pose_step(
+            &self.scene,
+            &self.eval,
+            self.scene.time.current,
+            Purpose::Pick,
+        ) {
+            Some(s) => Cow::Owned(s),
+            None => Cow::Borrowed(&self.scene),
+        }
+    }
+
     /// What the viewport draws: `None` when it is the document scene.
     pub fn evaluated_display(&self) -> Option<Scene> {
         if let Some(base) = self.unchanged_frame_edit_display() {

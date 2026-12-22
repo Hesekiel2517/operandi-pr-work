@@ -173,6 +173,8 @@ pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
         "light"
     } else if i.backdrop.is_some() {
         "backdrop"
+    } else if i.environment.is_some() {
+        "environment"
     } else if i.is_group_locator() {
         "groupLocator"
     } else if i.is_plain_locator() {
@@ -191,6 +193,17 @@ pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
         },
         "transform_units": {"translation": "m", "rotation": "rad, Euler XYZ", "scale": "factor", "shear": "lean per unit: XY, XZ, YZ"},
     });
+    // An Instancer's, generator's or Push Apart's settings, in the
+    // scene-file JSON its `*.set` command takes (merge:true changes some).
+    if let Some(r) = &i.replicator {
+        out["replicator"] = serde_json::to_value(r.as_ref()).map_err(|err| err.to_string())?;
+    }
+    if let Some(g) = &i.generator {
+        out["generator"] = serde_json::to_value(g.as_ref()).map_err(|err| err.to_string())?;
+    }
+    if let Some(p) = &i.push_apart {
+        out["push_apart"] = serde_json::to_value(p.as_ref()).map_err(|err| err.to_string())?;
+    }
     if let Some(c) = &i.camera {
         out["camera"] = camera_json(scene, i.id, c);
         out["camera_units"] = units(CAMERA_FIELDS);
@@ -202,6 +215,9 @@ pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
     if let Some(b) = &i.backdrop {
         out["backdrop"] = backdrop_json(scene, b);
         out["backdrop_units"] = units(BACKDROP_FIELDS);
+    }
+    if i.environment.is_some() {
+        out["environment"] = crate::environment::environment_json(e, i.id)?;
     }
     if kind == "mesh" {
         out["mesh"] = json!({
@@ -279,7 +295,7 @@ fn pick<T: Copy>(all: &[T], label: fn(T) -> &'static str, key: &str, given: &Val
 }
 
 fn number(key: &str, v: &Value) -> Result<f64> {
-    v.as_f64().ok_or_else(|| format!("{key} must be a number"))
+    crate::commands::number_value(v).ok_or_else(|| format!("{key} must be a number"))
 }
 fn flag(key: &str, v: &Value) -> Result<bool> {
     v.as_bool()
@@ -518,7 +534,7 @@ pub const RENDER_FIELDS: &[(&str, &str)] = &[
     ),
     (
         "cycles",
-        "Cycles-only rows, an object; set any of: min_samples, seed, animate_seed, clamp_direct, time_limit (final render minutes), total_bounces (0 = automatic), volume_depth (7), transparency_depth (8), light_tree (true), light_threshold, filter_glossy (1), path_guiding, surface_guiding, volume_guiding, training_samples (128), transparent_background, volume_step_rate (1), max_volume_steps (1024), use_tiling (true), tile_size (2048), texture_limit (0 = full size)",
+        "Cycles-only rows, an object; set any of: min_samples, seed, animate_seed, clamp_direct, time_limit (final render minutes), total_bounces (0 = automatic), volume_depth (7), transparency_depth (8), light_tree (true), light_threshold, filter_glossy (1), path_guiding, surface_guiding, volume_guiding, training_samples (128), transparent_background, volume_step_rate (1), max_volume_steps (1024), use_tiling (true), tile_size (2048), texture_limit (0 = full size), sampling_pattern (Automatic, TabulatedSobol, BlueNoise), scrambling_distance (1, Tabulated Sobol only), min_bounces (0), min_transparent_bounces (0), volume_biased (false), direct_light_sampling (MultipleImportance, ForwardPathTracing, NextEventEstimation), transparent_glass (false), transparent_roughness (0)",
     ),
     (
         "exposure",

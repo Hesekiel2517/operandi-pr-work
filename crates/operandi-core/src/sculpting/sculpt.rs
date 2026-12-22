@@ -2846,6 +2846,10 @@ mod weights;
 pub use weights::{SCALE_DOWN_RATE, WeightEdit, WeightItemEdit};
 
 #[cfg(test)]
+#[path = "sculpt_speed_probe.rs"]
+pub(crate) mod speed_probe;
+
+#[cfg(test)]
 #[path = "sculpt_toolbox_tests.rs"]
 mod toolbox_tests;
 

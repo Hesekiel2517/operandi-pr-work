@@ -5,8 +5,7 @@ use super::*;
 
 impl Operandi {
     fn viewport_pointer_blocked(&self, ui: &Ui) -> bool {
-        self.show_plane
-            || self.show_diagnostics
+        self.show_diagnostics
             || self.show_about
             || self.modal_owned_input
             || self.menu_owned_input
@@ -170,6 +169,8 @@ impl Operandi {
                 _ => {}
             }
         }
+        // AS-02 (#1844): the vertex a click would snap the centre to.
+        self.update_center_hover(response.hover_pos(), r);
         if response.hovered()
             && !self.editor_owned_input
             && !egui::Popup::is_any_open(ui.ctx())

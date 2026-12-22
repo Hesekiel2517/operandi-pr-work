@@ -278,6 +278,10 @@ pub(super) struct Layouts {
     pub(crate) mode_bar_hidden: Vec<crate::window_layout::mode_bar_overflow::ModeBarPart>,
     #[cfg(test)]
     pub(crate) mode_bar_overflow_rect: Option<Rect>,
+    /// Mode bar buttons and their menu entries last drawn, by name
+    /// (tests; drawn before `toolbox_rects` is rebuilt each frame).
+    #[cfg(test)]
+    pub(crate) mode_bar_rects: std::collections::BTreeMap<String, Rect>,
     /// Each part drawn in the open overflow menu, with the room it took
     /// (tests).
     #[cfg(test)]
@@ -311,19 +315,21 @@ pub(super) struct Layouts {
     pub message_line_rect: Option<Rect>,
     /// This frame's answer to `message_line_in_tool_properties`.
     pub(crate) message_line_here: bool,
-    /// The logo's rect last frame (tests): the top bar's collapse control;
-    /// `None` while the bar is collapsed.
-    pub logo_rect: Option<Rect>,
-    /// The collapsed top bar's line, last frame (tests); `None` while the
-    /// bar is open.
-    pub strip_rect: Option<Rect>,
+    /// The mode bar's tool set segment last frame (tests).
+    #[cfg(test)]
+    pub(crate) tool_set_segment_rect: Option<Rect>,
+    /// The tool set segment's "▾" button last frame, when some sets
+    /// didn't fit (tests).
+    #[cfg(test)]
+    pub(crate) tool_set_overflow_rect: Option<Rect>,
     // ---- stage 2 (layouts_edit.rs) ----
     /// Starred layouts (UIC-14), by name.
     pub stars: BTreeSet<String>,
     /// The Layouts pie filters to starred layouts and the current layout.
     pub starred_only: bool,
-    /// The top bar (logo, menus, file state, tool sets) is collapsed to a
-    /// thin line (UIC-16; the logo is the control, Jason 2026-11-18).
+    /// The old top bar (logo and tool sets) was collapsed to a thin line
+    /// (UIC-16). That row is gone (Jason, 2026-12-17); the flag is still
+    /// read and saved so older state files load, but nothing draws it.
     pub top_collapsed: bool,
     /// The docked side bars are collapsed to a line at their window edge
     /// (Jason 2026-11-18: a double-click on the resize line). Their width
@@ -398,6 +404,11 @@ struct StateFile {
     locks: BTreeMap<String, LayoutLocks>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     tab_order: BTreeMap<String, Vec<String>>,
+    /// Set once saved layouts with the mode bar at the bottom (the old
+    /// Model and Animate default) were moved to the top, its default again
+    /// since Jason, 2026-12-14. A file without it gets that move once.
+    #[serde(default, skip_serializing_if = "is_false")]
+    mode_bar_top_default: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -528,6 +539,8 @@ impl Layouts {
             #[cfg(test)]
             mode_bar_overflow_rect: None,
             #[cfg(test)]
+            mode_bar_rects: Default::default(),
+            #[cfg(test)]
             mode_bar_menu_parts: Vec::new(),
             mode_bar_drag: None,
             confirm_reset: None,
@@ -549,8 +562,10 @@ impl Layouts {
             menu_bar_rect: None,
             message_line_rect: None,
             message_line_here: false,
-            logo_rect: None,
-            strip_rect: None,
+            #[cfg(test)]
+            tool_set_segment_rect: None,
+            #[cfg(test)]
+            tool_set_overflow_rect: None,
             stars,
             starred_only: false,
             top_collapsed: false,
@@ -701,6 +716,9 @@ impl Operandi {
             .ok()
             .and_then(|t| serde_json::from_str::<StateFile>(&t).ok())
             .filter(|s| s.version == STATE_VERSION);
+        if !state.as_ref().is_some_and(|s| s.mode_bar_top_default) {
+            self.move_saved_mode_bars_up(&folder);
+        }
         if let Some(state) = &state {
             self.layouts.apply_state_order(&state.order);
             if let Some(stars) = &state.stars {
@@ -772,12 +790,53 @@ impl Operandi {
         self.refresh_bindings();
     }
 
+    /// Jason, 2026-12-14: the mode bar is back at the top by default. Once
+    /// per data folder, every saved layout file that has it at the bottom
+    /// (copies of the old Model and Animate layouts) moves it up, on disk
+    /// and in the list. The grip still docks it at the bottom (UIC-71).
+    fn move_saved_mode_bars_up(&mut self, folder: &Path) {
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            return;
+        };
+        for path in entries.filter_map(|e| e.ok().map(|e| e.path())) {
+            if path.extension().is_none_or(|x| x != "json") {
+                continue;
+            }
+            let Some(mut doc) = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|t| read_layout(&t).ok())
+                .filter(|d| d.mode_bar_bottom)
+            else {
+                continue;
+            };
+            doc.mode_bar_bottom = false;
+            let temp = path.with_extension("json.tmp");
+            if std::fs::write(&temp, doc.to_json()).is_ok() {
+                let _ = std::fs::rename(&temp, &path);
+            }
+            if let Some(user) = self
+                .layouts
+                .find_mut(&doc.name)
+                .and_then(|e| e.user.as_mut())
+            {
+                user.mode_bar_bottom = false;
+            }
+        }
+    }
+
     /// At launch, where the old layout.json used to load: the first run
     /// reads its panel widths, splits, tabs and Items filter into Model.
     pub(super) fn finish_layout_migration(&mut self, ctx: &Context) {
         if std::mem::take(&mut self.layouts.migrating) {
             self.load_layout(ctx);
         }
+    }
+
+    /// At launch, once the view properties loaded: the old layout files'
+    /// migration, then every view on the new-view look (Quick).
+    pub(super) fn finish_layouts_at_launch(&mut self, ctx: &Context) {
+        self.finish_layout_migration(ctx);
+        self.start_views_on_new_look();
     }
 
     /// Before the side panels draw: widths from a layout just opened.
@@ -914,6 +973,7 @@ impl Operandi {
             mru: l.mru.clone(),
             locks: l.locks.clone(),
             tab_order: l.tab_order.clone(),
+            mode_bar_top_default: true,
         })
         .unwrap_or_default();
         if state != self.layouts.state_saved {
@@ -1483,7 +1543,18 @@ impl Operandi {
             self.status = format!("{target} layout");
             return Ok(());
         }
-        if self.editor.session.live.is_some() || self.pointer_held {
+        if self.pointer_held || self.editor.session.tweak_held {
+            return Err("Finish the drag before switching layouts".into());
+        }
+        // UIC-195/198: transform tools stay active between completed drags,
+        // so switching the window arrangement can keep their session intact.
+        if self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|live| !live.tool.is_transform())
+        {
             return Err("Drop the tool before switching layouts".into());
         }
         // The layout being left keeps its file up to date, then its state.

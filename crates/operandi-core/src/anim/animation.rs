@@ -672,6 +672,7 @@ fn posable(c: &crate::Command) -> bool {
     ) || crate::layer_channels::posable(c)
         || muscle_values(c)
         || c.sets_falloff_values()
+        || crate::physics::physics_channels::posable(c)
 }
 
 /// MU-14, MU-70: one keyable value of a Muscle step (Tension or Bulge).
@@ -829,6 +830,8 @@ pub fn keyable_channels(scene: &Scene, id: u64) -> Vec<String> {
         out.extend(u.channel_names());
     }
     out.extend(crate::rig::PIVOT_CHANNELS.iter().map(|s| s.to_string()));
+    // Mesh Stack op values (rig.rs reads and writes them).
+    out.extend(crate::rig::op_channel_names(scene, id));
     out.retain(|n| transform_part(n).is_some() || stack_part(n).is_some() || keyable(scene, id, n));
     out.dedup();
     out
@@ -1002,6 +1005,7 @@ fn apply_quietly(scene: &mut Scene, command: crate::Command) -> Result<()> {
         Command::EditItemCommon { items, edit } => scene.apply_item_common(&items, &edit),
         Command::MeshOpSet { op, values } => crate::muscle::pose_values(scene, op, &values),
         edit @ Command::MeshOpFalloff(_) => edit.pose_falloff_values(scene),
+        Command::Physics(p) => crate::physics::physics_channels::pose(scene, p),
         other => crate::layer_channels::apply_quietly(scene, other),
     }
 }

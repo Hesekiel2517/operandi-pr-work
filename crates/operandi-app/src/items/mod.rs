@@ -9,6 +9,9 @@ pub(crate) mod create_utility;
 pub(crate) mod create_utility_tests;
 pub(crate) mod deformer_influence_ui;
 pub(crate) mod duplicate_item_rows;
+pub(crate) mod effector_ui;
+#[cfg(test)]
+pub(crate) mod effector_ui_tests;
 pub(crate) mod generator_ui;
 #[cfg(test)]
 pub(crate) mod group_eye_tests;
@@ -26,6 +29,9 @@ pub(crate) mod kit_item_ui;
 mod kit_package_ui;
 #[cfg(test)]
 pub(crate) mod label_offset_arrows_tests;
+pub(crate) mod mesh_op_channel_rows;
+#[cfg(test)]
+pub(crate) mod mesh_op_channel_rows_tests;
 #[cfg(test)]
 pub(crate) mod mesh_stack_falloff_groups_tests;
 pub(crate) mod mesh_stack_falloff_groups_ui;
@@ -48,11 +54,16 @@ pub(crate) mod mesh_stack_selection_ui;
 #[cfg(test)]
 pub(crate) mod mesh_stack_tests;
 pub(crate) mod mesh_stack_ui;
+#[cfg(test)]
+pub(crate) mod mesh_stack_weight_map_falloff_tests;
+pub(crate) mod mesh_stack_weight_map_falloff_ui;
 pub(crate) mod meshblend_strip_pick;
 #[cfg(test)]
 pub(crate) mod meshblend_strip_pick_tests;
 pub(crate) mod meshblend_strip_start;
 pub(crate) mod meshblend_ui;
+pub(crate) mod meshop_stash_ui;
+pub(crate) mod physics_awake;
 pub(crate) mod physics_cloth_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_cloth_ui_tests;
@@ -63,9 +74,12 @@ pub(crate) mod physics_continua_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_continua_ui_tests;
 pub(crate) mod physics_force_ui;
+#[cfg(all(test, feature = "physics"))]
+pub(crate) mod physics_job_ui_tests;
 pub(crate) mod physics_particle_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_particle_ui_tests;
+pub(crate) mod physics_rules_ui;
 pub(crate) mod physics_smoke_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_smoke_ui_tests;
@@ -76,6 +90,10 @@ pub(crate) mod physics_surface_ui_tests;
 pub(crate) mod physics_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_ui_tests;
+pub(crate) mod physics_values_ui;
+pub(crate) mod physics_whitewater_ui;
+#[cfg(all(test, feature = "physics"))]
+pub(crate) mod physics_whitewater_ui_tests;
 pub(crate) mod push_apart_ui;
 pub(crate) mod python_meshop_ui;
 pub(crate) mod replica_rows;

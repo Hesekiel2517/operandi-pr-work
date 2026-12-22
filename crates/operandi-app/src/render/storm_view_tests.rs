@@ -89,7 +89,7 @@ fn storm_is_left_out_without_the_hydra_kit() {
     let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
     kit_render::set_kit_renderers(Vec::new());
     let (mut a, _) = app();
-    assert!(crate::storm_view::available().is_none());
+    assert!(crate::storm_view::live_renderer(crate::storm_view::RENDERER).is_none());
     a.execute("operandi.view.hydra on:true");
     assert!(!a.storm_on(a.active_view));
     assert!(a.status.contains("Hydra kit"), "{}", a.status);
@@ -98,7 +98,7 @@ fn storm_is_left_out_without_the_hydra_kit() {
     let mut r = storm(&dir, QUIET);
     r.helper = None;
     kit_render::set_kit_renderers(vec![r]);
-    assert!(crate::storm_view::available().is_none());
+    assert!(crate::storm_view::live_renderer(crate::storm_view::RENDERER).is_none());
     kit_render::set_kit_renderers(Vec::new());
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -559,4 +559,103 @@ fn render_exports_include_automatic_and_manual_card_memory_unloads() {
             "Hydra snapshot is missing renderable geometry for item {id}"
         );
     }
+}
+
+/// Another kit's live renderer, as a kit like "Silica" would declare it
+/// (`live = true` in its kit.toml), its helper `script`.
+fn other_live(dir: &Path, script: &str) -> KitRenderer {
+    KitRenderer {
+        id: "silica.silica".into(),
+        name: "silica".into(),
+        kit_id: "silica".into(),
+        kit_name: "Silica".into(),
+        label: "Silica".into(),
+        ..storm(dir, script)
+    }
+}
+
+#[test]
+fn the_display_menu_lists_every_live_kit_renderer_storm_first() {
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = folder("list");
+    let storm_r = storm(&dir, QUIET);
+    let silica = other_live(&dir, QUIET);
+    // A kit renderer without live sessions is F9 only.
+    let still = KitRenderer {
+        id: "still.still".into(),
+        kit_id: "still".into(),
+        label: "Still".into(),
+        live: false,
+        ..storm(&dir, QUIET)
+    };
+    // One with no helper for this computer is left out (UIC-117).
+    let elsewhere = KitRenderer {
+        id: "elsewhere.r".into(),
+        kit_id: "elsewhere".into(),
+        label: "Aardvark".into(),
+        helper: None,
+        ..storm(&dir, QUIET)
+    };
+    // The Hydra kit lists Arnold once the Arnold kit is installed.
+    let arnold = KitRenderer {
+        id: "hydra.arnold".into(),
+        name: "arnold".into(),
+        label: "Arnold (Hydra)".into(),
+        ..storm(&dir, QUIET)
+    };
+    kit_render::set_kit_renderers(vec![silica.clone(), still, elsewhere, arnold, storm_r]);
+    let ids: Vec<String> = crate::storm_view::live_renderers()
+        .into_iter()
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(ids, ["hydra.storm", "hydra.arnold", "silica.silica"]);
+    // Without the Hydra kit, the other kit's renderer still shows.
+    kit_render::set_kit_renderers(vec![silica]);
+    let ids: Vec<String> = crate::storm_view::live_renderers()
+        .into_iter()
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(ids, ["silica.silica"]);
+    kit_render::set_kit_renderers(Vec::new());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn another_live_kit_renderer_draws_the_view_in_place_of_storm() {
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = folder("other");
+    let table = vec![storm(&dir, QUIET), other_live(&dir, QUIET)];
+    let (mut a, ctx) = app();
+    kit_render::set_kit_renderers(table.clone());
+    let view = a.active_view;
+    a.execute("operandi.view.hydra on:true renderer:silica.silica");
+    assert_eq!(a.live_renderer_of(view), Some("silica.silica"));
+    assert_eq!(a.status, "Shading style: Silica");
+    frames_until(&mut a, &ctx, &table, "Silica's helper", |a| {
+        a.storm_views.running(view)
+    });
+    // Picking Storm swaps the view's renderer; one session per view.
+    a.execute("operandi.view.hydra on:true");
+    assert_eq!(a.live_renderer_of(view), Some("hydra.storm"));
+    assert_eq!(a.storm_views.len(), 1);
+    // A bare line with a renderer toggles that renderer.
+    a.execute("operandi.view.hydra renderer:silica.silica");
+    assert_eq!(a.live_renderer_of(view), Some("silica.silica"));
+    a.execute("operandi.view.hydra renderer:silica.silica");
+    assert!(!a.storm_on(view));
+    // A renderer that isn't here says so and leaves the view alone.
+    a.execute("operandi.view.hydra on:true renderer:nowhere.r");
+    assert!(!a.storm_on(view));
+    assert!(a.status.contains("can't draw a view here"), "{}", a.status);
+    // Its kit turned off ends the mode, while Storm's kit stays on.
+    a.execute("operandi.view.hydra on:true renderer:silica.silica");
+    frames_until(&mut a, &ctx, &table, "Silica's helper", |a| {
+        a.storm_views.running(view)
+    });
+    kit_render::set_kit_renderers(vec![storm(&dir, QUIET)]);
+    draw(&mut a, &ctx, Vec2::new(800., 600.), vec![]);
+    assert!(!a.storm_on(view), "the kit turned off ends the mode");
+    kit_render::set_kit_renderers(Vec::new());
+    let _ = std::fs::remove_dir_all(&dir);
 }

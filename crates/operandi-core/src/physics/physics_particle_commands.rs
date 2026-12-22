@@ -335,6 +335,8 @@ fn system_edit(a: &Args) -> Result<SystemEdit> {
         "friction" => SystemEdit::Friction(number(a)?),
         "roll" => SystemEdit::Roll(boolean(a)?),
         "dieOnHit" => SystemEdit::DieOnHit(boolean(a)?),
+        "keepApart" => SystemEdit::KeepApart(boolean(a)?),
+        "displaySize" => SystemEdit::DisplaySize(number(a)?),
         "maxParticles" => SystemEdit::MaxParticles(whole_u32(a, "maxParticles")?),
         "prototypes" => SystemEdit::Prototypes(whole_u32(a, "prototypes")?),
         "seed" => SystemEdit::Seed(whole_u32(a, "seed")?),
@@ -372,6 +374,10 @@ fn emitter_edit(a: &Args) -> Result<EmitterEdit> {
         "sizeRandom" => EmitterEdit::SizeRandom(number(a)?),
         "spin" => EmitterEdit::Spin(number(a)?),
         "randomRotation" => EmitterEdit::RandomRotation(boolean(a)?),
+        "value" => {
+            let (name, v) = crate::physics_values::args(a)?;
+            EmitterEdit::Value(name, v)
+        }
         other => return Err(format!("Unknown emitter setting {other}")),
     })
 }
@@ -496,6 +502,8 @@ pub fn query(e: &Editor) -> (Vec<Value>, Vec<Value>) {
                 "friction": s.friction,
                 "roll": s.roll,
                 "dieOnHit": s.die_on_hit,
+                "keepApart": s.keep_apart,
+                "displaySize": s.display_size,
                 "maxParticles": s.max_particles,
                 "prototypes": s.prototypes,
                 "seed": s.seed,
@@ -534,6 +542,7 @@ pub fn query(e: &Editor) -> (Vec<Value>, Vec<Value>) {
                 "sizeRandom": m.size_random,
                 "spin": m.spin,
                 "randomRotation": m.random_rotation,
+                "values": m.values,
             })
         })
         .collect();

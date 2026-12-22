@@ -91,6 +91,68 @@ fn a_click_applies_bridge_and_keeps_it_live() {
     assert_eq!(a.editor.history.undo.len(), 1);
 }
 
+/// #1951: Select Through lets Bridge keep working on another pair.
+#[test]
+fn bridge_select_through_bridges_a_second_pair() {
+    let ctx = Context::default();
+    let mut a = bridge_app(&ctx);
+    let mesh = &mut a.editor.scene.active_mut().unwrap().mesh;
+    for x in [-4., 5.] {
+        let start = mesh.vertices.len() as u32;
+        for (dx, y) in [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)] {
+            mesh.vertices.push(DVec3::new(x + dx, y, 0.));
+        }
+        let mut face = mesh.faces[0].clone();
+        face.vertices = (start..start + 4).collect();
+        mesh.faces.push(face);
+    }
+    a.camera.distance = 20.;
+    a.selection_preferences.select_through = true;
+    a.execute("bridge segments 2");
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let empty = a.viewport_rect.min + vec2(60., 120.);
+    assert!(a.pick_component(empty, a.viewport_rect).is_none());
+    drag(&mut a, &ctx, empty, Vec2::ZERO, Modifiers::NONE);
+    assert!(a.editor.bridge_result_live(), "{}", a.status);
+    assert_eq!(faces(&a), 10);
+    let first = a.editor.scene.active().unwrap().mesh.clone();
+
+    let picks = [-4., 5.].map(|x| {
+        let (at, _) = a
+            .camera
+            .project(DVec3::new(x, 0., 0.), a.viewport_rect)
+            .unwrap();
+        let Some((_, Component::Polygon(face))) = a.pick_component(at, a.viewport_rect) else {
+            panic!("no polygon at {at:?}");
+        };
+        (at, face)
+    });
+    for ((at, _), mods) in picks.into_iter().zip([Modifiers::NONE, Modifiers::SHIFT]) {
+        for event in [
+            Event::PointerMoved(at),
+            pointer(at, true, mods),
+            pointer(at, false, mods),
+        ] {
+            crate::tests::draw_held(&mut a, &ctx, SIZE, vec![event], mods);
+        }
+        assert!(a.editor.session.bridge.is_some(), "{}", a.status);
+    }
+    assert_eq!(
+        a.editor.scene.selection.faces.as_slice(),
+        &[picks[0].1, picks[1].1]
+    );
+    assert_eq!(a.editor.scene.active().unwrap().mesh, first);
+    assert!(!a.editor.bridge_result_live());
+    assert_eq!(
+        a.editor.session.bridge.as_ref().unwrap().requested.segments,
+        2
+    );
+
+    drag(&mut a, &ctx, empty, Vec2::ZERO, Modifiers::NONE);
+    assert!(a.editor.bridge_result_live(), "{}", a.status);
+    assert_eq!(faces(&a), 16);
+}
+
 /// After the click, a drag and a typed value reshape the same bridge in
 /// one undo step; Undo takes it back to the two quads.
 #[test]
@@ -119,23 +181,33 @@ fn values_reshape_the_live_bridge_in_one_step() {
     assert!(!a.editor.bridge_result_live());
 }
 
-/// A drag before any click sets Segments and changes nothing; the click
-/// then bridges with them.
+/// #1475, mouse-down rule (the maintainer, 2026-12-15): the press of a
+/// drag bridges at once and the drag sets Segments on that bridge, one
+/// undo step; before, a drag only changed the panel.
 #[test]
-fn a_drag_before_the_click_only_sets_segments() {
+fn a_drag_bridges_on_the_press_and_sets_segments() {
     let ctx = Context::default();
     let mut a = bridge_app(&ctx);
-    let before = a.editor.scene.clone();
     let at = a.viewport_rect.center();
     drag(&mut a, &ctx, at, vec2(40., 0.), Modifiers::NONE);
     assert_eq!(
         a.editor.session.bridge.as_ref().unwrap().requested.segments,
         3
     );
-    assert_eq!(a.editor.scene, before);
-    assert!(a.editor.history.undo.is_empty());
-    click(&mut a, &ctx);
-    assert_eq!(faces(&a), 12);
+    assert_eq!(faces(&a), 12, "{}", a.status);
+    assert_eq!(a.editor.history.undo.len(), 1);
+    assert!(a.editor.bridge_result_live());
+}
+
+/// A press that wanders past the click slop still bridges (it used to do
+/// nothing: neither a click nor a drag that applied).
+#[test]
+fn a_wobbly_click_still_bridges() {
+    let ctx = Context::default();
+    let mut a = bridge_app(&ctx);
+    let at = a.viewport_rect.center();
+    drag(&mut a, &ctx, at, vec2(5., 0.), Modifiers::NONE);
+    assert!(a.editor.bridge_result_live(), "{}", a.status);
     assert_eq!(a.editor.history.undo.len(), 1);
 }
 
@@ -242,7 +314,8 @@ fn spike_click_applies_and_strength_reshapes_it() {
     assert!(a.editor.spike_result_live());
     let first = tip(&a);
     let at = a.viewport_rect.center();
-    drag(&mut a, &ctx, at, vec2(0., -100.), Modifiers::NONE);
+    // Right lengthens (Jason, 2026-12-14; was up).
+    drag(&mut a, &ctx, at, vec2(100., 0.), Modifiers::NONE);
     assert_eq!(faces(&a), 4);
     assert!(tip(&a) > first + 0.1, "{} -> {}", first, tip(&a));
     assert_eq!(a.editor.history.undo.len(), 1);
@@ -267,7 +340,8 @@ fn reduction_click_after_a_drag_applies() {
     let ctx = Context::default();
     theme::install(&ctx);
     let mut a = crate::tests::box_app();
-    // Reduction doesn't remap UVs yet: the box without them.
+    // A one-segment box has only UV-seam points, which Reduction keeps
+    // still (they carry more than one UV): the box without UVs.
     let item = a.editor.scene.active_mut().unwrap();
     let mut mesh = operandi_core::Mesh::clone(&item.mesh);
     mesh.uv_maps.clear();

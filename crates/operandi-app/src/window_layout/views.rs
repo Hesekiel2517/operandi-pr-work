@@ -139,7 +139,12 @@ impl egui_tiles::Behavior<Pane> for Views<'_> {
                 row: tile,
                 tile,
             };
+            // The Preset Browser keeps its own layout in a zone (Folder
+            // Tiles to start, Jason 2026-12-20).
+            let in_zone = self.app.zone_of(&self.app.views, *pane).is_some();
+            self.app.preset_browser.set_in_zone(in_zone);
             self.app.draw_docked_side(ui, *pane, at);
+            self.app.preset_browser.set_in_zone(false);
         }
         egui_tiles::UiResponse::None
     }
@@ -1519,14 +1524,14 @@ impl Operandi {
         // another view) doesn't make that view active.
         let popover = self.corner.popover_rect;
         // Nor does one on the tool bar's strip or pop-out floating over
-        // its edge (TMB-08).
-        let pressed_here = ui.input(|i| {
-            i.pointer.any_pressed()
-                && i.pointer.interact_pos().is_some_and(|p| {
-                    area.contains(p)
-                        && !popover.is_some_and(|r| r.contains(p))
-                        && !self.over_toolbar_float(p)
-                })
+        // its edge (TMB-08), or on a menu or popup hanging over the view
+        // (the mode bar's tool set "▾" menu, 2026-12-18).
+        let pressed_at = ui.input(|i| i.pointer.interact_pos().filter(|_| i.pointer.any_pressed()));
+        let pressed_here = pressed_at.is_some_and(|p| {
+            area.contains(p)
+                && !popover.is_some_and(|r| r.contains(p))
+                && !self.over_toolbar_float(p)
+                && !over_popup(ui.ctx(), p)
         });
         // The wheel zooms the view under the pointer, which becomes the
         // active one, as the view keys do: no click first (Jason,
@@ -1699,6 +1704,13 @@ impl Operandi {
             }
         }
     }
+}
+
+/// Whether `p` is on a menu or popup (egui's foreground layers), which
+/// sits over the views: a press there belongs to it, not to the view.
+fn over_popup(ctx: &egui::Context, p: Pos2) -> bool {
+    ctx.layer_id_at(p)
+        .is_some_and(|layer| layer.order == egui::Order::Foreground)
 }
 
 #[cfg(test)]

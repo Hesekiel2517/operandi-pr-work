@@ -46,7 +46,6 @@ impl UnsupportedGraphics {
             "This graphics driver isn't supported ({gpu}): {}",
             missing.join("; ")
         );
-        eprintln!("{text}");
         crate::log_ring::log_line!("{text}");
         Self { gpu, missing }
     }

@@ -463,6 +463,76 @@ fn m15_up_arrow_selects_more_and_shift_cmd_click_fills() {
     assert_eq!(a.editor.scene.selection.faces, band);
 }
 
+#[test]
+fn held_select_more_key_extends_component_selection() {
+    let size = vec2(1440., 900.);
+    for mode in [Mode::Polygon, Mode::Edge, Mode::Vertex] {
+        let mut a = grid_app();
+        let ctx = Context::default();
+        for _ in 0..2 {
+            draw(&mut a, &ctx, size, vec![]);
+        }
+        let selection = &mut a.editor.scene.selection;
+        selection.mode = mode;
+        let faces = [4, 5, 6, 7];
+        let edges = [(5, 10), (6, 11), (7, 12), (8, 13)];
+        let vertices = [5, 6, 7, 8];
+        match mode {
+            Mode::Polygon => selection.faces = faces[..2].to_vec().into(),
+            Mode::Edge => selection.edges = edges[..2].to_vec().into(),
+            Mode::Vertex => selection.vertices = vertices[..2].to_vec().into(),
+            _ => unreachable!(),
+        }
+        let at = a.viewport_rect.center();
+        for count in 3..=4 {
+            // No intervening release: egui marks the second press as a repeat.
+            draw(
+                &mut a,
+                &ctx,
+                size,
+                vec![Event::PointerMoved(at), key(Key::ArrowUp)],
+            );
+            let selection = &a.editor.scene.selection;
+            match mode {
+                Mode::Polygon => assert_eq!(&selection.faces[..], &faces[..count]),
+                Mode::Edge => assert_eq!(&selection.edges[..], &edges[..count]),
+                Mode::Vertex => assert_eq!(&selection.vertices[..], &vertices[..count]),
+                _ => unreachable!(),
+            }
+        }
+    }
+}
+
+#[test]
+fn held_select_more_key_follows_the_remapped_shortcut() {
+    let mut a = grid_app();
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    a.bindings.insert("Select More".into(), "F12".into());
+    a.bindings.insert("Invert".into(), "ArrowUp".into());
+    a.editor.scene.selection.mode = Mode::Polygon;
+    a.editor.scene.selection.faces = vec![4, 5].into();
+    for _ in 0..2 {
+        draw(&mut a, &ctx, size, vec![]);
+    }
+    let at = a.viewport_rect.center();
+    draw(
+        &mut a,
+        &ctx,
+        size,
+        vec![Event::PointerMoved(at), key(Key::F12)],
+    );
+    draw(&mut a, &ctx, size, vec![key(Key::F12)]);
+    assert_eq!(a.editor.scene.selection.faces, vec![4, 5, 6, 7]);
+
+    // Up Arrow now inverts once; repeating it must not invert again.
+    draw(&mut a, &ctx, size, vec![key(Key::ArrowUp)]);
+    let inverted = a.editor.scene.selection.faces.clone();
+    assert_eq!(inverted.len(), 12);
+    draw(&mut a, &ctx, size, vec![key(Key::ArrowUp)]);
+    assert_eq!(a.editor.scene.selection.faces, inverted);
+}
+
 // Jason decision 2026-11-01 (SEL-U01): Shift+click adds in every mode, and
 // in Polygon mode a plain Shift+click (no Cmd) adds rather than fills.
 #[test]
@@ -747,6 +817,34 @@ fn sorted_edges(a: &Operandi) -> Vec<(u32, u32)> {
     let mut edges = a.editor.scene.selection.edges.clone();
     edges.sort();
     edges.to_vec()
+}
+
+#[test]
+fn double_click_expands_selection_edge_loops() {
+    let mut a = grid_app();
+    let ctx = Context::default();
+    for _ in 0..2 {
+        draw(&mut a, &ctx, vec2(1440., 900.), vec![]);
+    }
+    a.editor.scene.selection.mode = Mode::Edge;
+    let row = edge_point(&a, (6, 7));
+    let column = edge_point(&a, (6, 11));
+    click(&mut a, &ctx, row, Modifiers::NONE);
+    click(&mut a, &ctx, column, Modifiers::SHIFT);
+    click(&mut a, &ctx, column, Modifiers::SHIFT);
+    assert_eq!(
+        sorted_edges(&a),
+        vec![
+            (1, 6),
+            (5, 6),
+            (6, 7),
+            (6, 11),
+            (7, 8),
+            (8, 9),
+            (11, 16),
+            (16, 21)
+        ]
+    );
 }
 
 // Edge mode: double-click selects the edge's loop, Shift+double-click adds
@@ -1141,4 +1239,34 @@ fn control_drag_deselects_on_the_displayed_stack_level_and_can_cancel() {
             assert_eq!(a.editor.scene, before);
         }
     }
+}
+/// #1464: Shift+A frames a component picked on a second selected mesh,
+/// not every item (that mesh's components live in its own selection).
+#[test]
+fn frame_selection_sees_every_active_meshs_components() {
+    let mut a = box_app();
+    a.run(Command::NewMesh);
+    a.editor.scene.active_mut().unwrap().mesh =
+        operandi_core::cube_geometry(DVec3::splat(5.), DVec3::ONE)
+            .unwrap()
+            .into();
+    let ids: Vec<u64> = a.editor.scene.items.iter().map(|i| i.id).collect();
+    a.run(Command::SelectItems(ids.clone()));
+    a.editor.scene.selection.mode = Mode::Vertex;
+    let second = *ids
+        .iter()
+        .find(|&&id| Some(id) != a.editor.scene.selection.item)
+        .unwrap();
+    a.editor
+        .scene
+        .select_component(second, Component::Vertex(0), true, false)
+        .unwrap();
+    assert!(a.editor.scene.selection.vertices_of(second).contains(&0));
+    let point = a.editor.scene.item(second).unwrap().mesh.vertices[0];
+    a.frame(true);
+    assert!(
+        a.camera.target.distance(point) < 1e-9,
+        "framed {} not the picked point {point}",
+        a.camera.target
+    );
 }

@@ -338,6 +338,9 @@ impl BevelDraft {
     }
 }
 
+/// Bevel and Thicken skip curves in the selection (#1868, CM-02): the
+/// polygons are bevelled and a selected curve stays as it was, still
+/// selected.
 #[allow(clippy::too_many_arguments)]
 fn bevel_draft(
     source: &Mesh,
@@ -351,7 +354,35 @@ fn bevel_draft(
     build_zero: bool,
     placer: Option<&dyn RingPlacer>,
 ) -> Result<BevelDraft> {
-    source.require_surface_elements()?;
+    let curves = source.curves_in(selected);
+    let polygons = source.without_curves(selected);
+    if polygons.is_empty() && !curves.is_empty() {
+        return Ok(BevelDraft {
+            mesh: source.clone(),
+            selected: curves,
+            validation_error: None,
+        });
+    }
+    let mut draft = bevel_polygons(
+        source, &polygons, shift, inset, grouped, p, weights, profile, build_zero, placer,
+    )?;
+    draft.selected.extend(curves);
+    Ok(draft)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bevel_polygons(
+    source: &Mesh,
+    selected: &[u32],
+    shift: f64,
+    inset: f64,
+    grouped: bool,
+    p: &BevelOptions,
+    weights: Option<&[f64]>,
+    profile: Option<&crate::Profile>,
+    build_zero: bool,
+    placer: Option<&dyn RingPlacer>,
+) -> Result<BevelDraft> {
     check_amounts(shift, inset, p)?;
     let samples = ring_samples(p, profile, placer)?;
     let divisions = samples.len() as u32;
@@ -406,13 +437,7 @@ fn bevel_draft(
     } else {
         BTreeMap::new()
     };
-    let total_boundary: usize = regions
-        .iter()
-        .filter(|r| {
-            grouped || weights.is_none_or(|w| r.vertices.iter().all(|&v| w[v as usize] > 0.))
-        })
-        .map(|r| r.boundary.len())
-        .sum();
+    let total_boundary: usize = regions.iter().map(|r| r.boundary.len()).sum();
     for (region_index, region) in regions.iter().enumerate() {
         if let Some(placer) = placer {
             if placer.skip(region_index) {
@@ -857,9 +882,8 @@ fn looked_up_faces_at(
     found.into_iter().map(|(_, f)| f).collect()
 }
 
-/// Work out a region's amounts and outline. `None` when a point's weight is
-/// zero and the region is left alone.
-fn region_job<'a>(ask: BevelAsk, region: &'a Region, region_index: usize) -> Option<RegionJob<'a>> {
+/// Work out a region's amounts and outline.
+fn region_job<'a>(ask: BevelAsk, region: &'a Region, region_index: usize) -> RegionJob<'a> {
     let BevelAsk {
         shift,
         inset,
@@ -874,9 +898,9 @@ fn region_job<'a>(ask: BevelAsk, region: &'a Region, region_index: usize) -> Opt
         .iter()
         .map(|&v| (v, weights.map_or(1., |w| w[v as usize])))
         .collect();
-    if !grouped && point_weights.values().any(|&w| w == 0.) {
-        return None;
-    }
+    // AFS-07: a corner of weight 0 is bevelled too, its new points on top
+    // of the old (Shift and Inset scaled to 0), so a falloff never changes
+    // the result's topology.
     let mean_weight = point_weights.values().sum::<f64>() / point_weights.len() as f64;
     let identity = if grouped {
         0
@@ -903,7 +927,7 @@ fn region_job<'a>(ask: BevelAsk, region: &'a Region, region_index: usize) -> Opt
             .map(|(i, &f)| (f, i))
             .collect()
     });
-    Some(RegionJob {
+    RegionJob {
         region,
         region_index,
         point_weights,
@@ -914,7 +938,7 @@ fn region_job<'a>(ask: BevelAsk, region: &'a Region, region_index: usize) -> Opt
         incoming,
         outgoing,
         places,
-    })
+    }
 }
 
 /// The normal map's direction for point `v`, when Use Normal Map has one.
@@ -1935,9 +1959,7 @@ fn bevel_region(
     skin_vertices: &BTreeMap<u32, u32>,
     build: &mut BevelBuild,
 ) -> Result<()> {
-    let Some(mut job) = region_job(ask, region, region_index) else {
-        return Ok(());
-    };
+    let mut job = region_job(ask, region, region_index);
     let moved = region_moves(ask, &job)?;
     job.amount_inset *= moved.fold_share;
     check_cap_contour(ask, &job, &moved.moves, &mut build.validation_error)?;

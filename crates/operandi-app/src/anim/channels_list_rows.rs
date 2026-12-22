@@ -81,6 +81,15 @@ pub(crate) fn type_name(scene: &Scene, id: u64) -> String {
     if item.environment.is_some() {
         return "Environment".into();
     }
+    if item.is_dynamics_solver() {
+        return "Dynamics Solver".into();
+    }
+    if item.physics_force().is_some() {
+        return "Dynamics Force".into();
+    }
+    if item.particle_emitter().is_some() {
+        return "Particle Emitter".into();
+    }
     match LocatorGlyph::of(item) {
         Some(LocatorGlyph::Camera) => "Camera".into(),
         Some(LocatorGlyph::Light(kind)) => format!("{} Light", kind.label()),
@@ -97,10 +106,7 @@ pub(crate) fn type_name(scene: &Scene, id: u64) -> String {
 /// The type icon for item `id`'s node and type group (CHL-142, ICONS.md).
 pub(crate) fn type_icon(scene: &Scene, id: u64) -> RowIcon {
     match scene.item(id) {
-        Some(item) => match LocatorGlyph::of(item) {
-            Some(glyph) => RowIcon::Locator(glyph),
-            None => RowIcon::Icon(crate::icons::item_type_icon(item)),
-        },
+        Some(item) => crate::render::item_icons::row_icon(item),
         None => RowIcon::None,
     }
 }

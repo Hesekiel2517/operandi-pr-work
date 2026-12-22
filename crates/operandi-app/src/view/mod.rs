@@ -5,6 +5,8 @@
 #[cfg(test)]
 pub(crate) mod ac_axis_handle_tests;
 #[cfg(test)]
+pub(crate) mod ac_center_grip_tests;
+#[cfg(test)]
 pub(crate) mod ac_item_press_tests;
 #[cfg(test)]
 pub(crate) mod ac_local_walls_tests;
@@ -27,18 +29,27 @@ pub(crate) mod action_center_menu_tests;
 #[cfg(test)]
 pub(crate) mod active_mesh_pick_tests;
 pub(crate) mod advanced_view;
+#[cfg(test)]
+pub(crate) mod afs_single_element_handle_tests;
 pub(crate) mod camera;
 pub(crate) mod camera_view_menu;
 #[cfg(test)]
 pub(crate) mod camera_view_menu_tests;
 #[cfg(test)]
 pub(crate) mod camera_view_settle_tests;
+pub(crate) mod copy_walks;
 pub(crate) mod cursor_wrap;
+pub(crate) mod curve_edges;
+#[cfg(test)]
+pub(crate) mod curve_edges_tests;
 pub(crate) mod duplicate_view;
 #[cfg(test)]
 pub(crate) mod extend_handles_tests;
 #[cfg(test)]
 pub(crate) mod fit_empty_scene_tests;
+pub(crate) mod fixed_grid_overlay;
+#[cfg(test)]
+pub(crate) mod fixed_grid_overlay_tests;
 #[cfg(test)]
 pub(crate) mod frame_selection_tests;
 #[cfg(test)]
@@ -60,9 +71,12 @@ pub(crate) mod path_tool_view;
 pub(crate) mod perf_view_tests;
 pub(crate) mod picking;
 #[cfg(test)]
+pub(crate) mod pivot_snap_tests;
+#[cfg(test)]
 pub(crate) mod placement_snap_tests;
 #[cfg(test)]
 pub(crate) mod plane_handles_tests;
+pub(crate) mod preset_pie_menu;
 #[cfg(test)]
 pub(crate) mod ring_depth_tests;
 #[cfg(test)]
@@ -70,6 +84,8 @@ pub(crate) mod rotate_ring_tests;
 pub(crate) mod selection_normals;
 pub(crate) mod slice_view;
 pub(crate) mod snap_kinds;
+#[cfg(test)]
+pub(crate) mod snap_mesh_stack_tests;
 #[cfg(test)]
 pub(crate) mod snap_occluder_tests;
 pub(crate) mod snap_service;

@@ -404,7 +404,7 @@ pub(crate) static GROUPS: &[Group] = &[
     ),
     group!(
         "ui",
-        [Ui],
+        [Ui, NodeGraph],
         ui_preferences,
         ui_preferences::UiPreferences,
         // The UI page takes effect at once (popup transparency, icon size,
@@ -419,7 +419,11 @@ pub(crate) static GROUPS: &[Group] = &[
         [Rendering],
         render_preferences,
         render_preferences::RenderPreferences,
-        save_to!(render_preferences, render_preferences)
+        // Default OCIO Config reaches new scenes at once (RP-01).
+        |a, old| {
+            a.apply_user_defaults();
+            save_to!(render_preferences, render_preferences)(a, old)
+        }
     ),
     // The Rendering page's Render Window section.
     group!(
@@ -539,6 +543,7 @@ pub(crate) const UNITS: &[(&str, Stored)] = &[
     ("display.topology_opacity", Stored::Percent100),
     ("display.ghost_opacity", Stored::Percent100),
     ("handles.handle_xray", Stored::Percent100),
+    ("handles.haul_panel_opacity", Stored::Percent100),
     ("handles.rotation_snap", Stored::Degrees),
     ("ui.popup_transparency", Stored::Percent100),
     ("fileIo.jpeg_quality", Stored::Percent100),
@@ -629,7 +634,11 @@ pub(crate) fn ranges() -> Vec<(&'static str, &'static str, f64, f64)> {
         r!("handles", "small_scale", h::SMALL_SCALE_RANGE),
         r!("handles", "plane_ratio", h::PLANE_RATIO_RANGE),
         r!("handles", "handle_xray", 0..=100),
+        r!("handles", "haul_panel_opacity", h::HAUL_PANEL_OPACITY_RANGE),
         r!("handles", "rotation_snap", h::SNAP_ANGLE_RANGE),
+        r!("handles", "vertical_drag_gain", h::VERTICAL_GAIN_RANGE),
+        r!("handles", "drag_slip_deg", h::DRAG_SLIP_DEG_RANGE),
+        r!("handles", "drag_slip_px", h::DRAG_SLIP_RANGE),
         r!("application", "max_undo_level", u::MAX_UNDO_RANGE),
         r!("application", "max_sub_commands", u::SUB_COMMAND_RANGE),
         r!("application", "interval_minutes", u::INTERVAL_RANGE),

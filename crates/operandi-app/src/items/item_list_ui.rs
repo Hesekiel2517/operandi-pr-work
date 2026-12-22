@@ -5,7 +5,7 @@
 //! `item_list::list_rows`, all in operandi-core.
 use crate::unavailable::Gate;
 use eframe::egui::{
-    self, Button, PopupCloseBehavior, TextEdit, Ui,
+    self, Button, PopupCloseBehavior, Ui,
     containers::menu::{MenuButton, MenuConfig},
 };
 use operandi_core::camera_light::LightKind;
@@ -25,28 +25,7 @@ pub(crate) fn item_catalog() -> crate::add_browser::Catalog {
         id: kind.key().into(),
         label: label.into(),
         folder: folder.to_vec(),
-        icon: crate::icons::Icon::from_slug(match kind {
-            AddItemKind::Light(_) => "tree-light",
-            AddItemKind::GroupLocator => "tree-group",
-            // Placeholder icon: tree-group (Locator).
-            AddItemKind::Locator => "tree-group",
-            AddItemKind::Environment => "tree-environment",
-            AddItemKind::Backdrop => "tree-texture",
-            AddItemKind::Camera => "render",
-            AddItemKind::Muscle => "muscle",
-            AddItemKind::Mesh => "tree-mesh",
-            // Placeholder icon: tree-environment (VDB Volume).
-            AddItemKind::Volume => "tree-environment",
-            // Placeholder icon: tree-environment (Gaussian Splats).
-            AddItemKind::Splats => "tree-environment",
-            AddItemKind::Replicator => "replica-clone",
-            // Placeholder icon: replica-scatter (Surface Generator).
-            AddItemKind::SurfaceGenerator => "replica-scatter",
-            // Placeholder icon: curve-replica (Curve Generator).
-            AddItemKind::CurveGenerator => "curve-replica",
-            // Placeholder icon: replica-array (Push Apart).
-            AddItemKind::PushApart => "replica-array",
-        }),
+        icon: Some(crate::render::item_icons::add_icon(kind)),
     };
     let items = vec!["Items".to_string()];
     let mut entries: Vec<_> = TOP.iter().map(|e| entry(&items, e)).collect();
@@ -226,7 +205,7 @@ fn type_checkboxes(ui: &mut Ui, ticks: &mut TypeTicks) {
 pub(crate) const COMMANDS: [(&str, &str); 3] = [
     (
         "item.create",
-        "Help: item.create <type> (old spelling item.add) adds one item after the selected item, alone selected (Add Item); an environment goes last, so it is the newest. Types: mesh, camera, backdrop, environment, light.area, light.cylinder, light.directional, light.dome, light.mesh, light.photometric, light.point, light.portal, light.spot, replicator (an empty Instancer).",
+        "Help: item.create <type> [parent:<item id>|root] (old spelling item.add) adds one item after the selected item, or as the last child of parent (at the root with parent:root), alone selected (Add Item); an environment goes last, so it is the newest. Types: mesh, camera, backdrop, environment, light.area, light.cylinder, light.directional, light.dome, light.mesh, light.photometric, light.point, light.portal, light.spot, replicator (an empty Instancer).",
     ),
     (
         "item.pattern",
@@ -376,7 +355,7 @@ impl crate::Operandi {
         self.menu_owned_input = true;
         ui.set_min_width(180.);
         let find = ui.add(
-            TextEdit::singleline(&mut self.item_list.find)
+            crate::controls::field_edit::singleline(&mut self.item_list.find)
                 .hint_text("Find")
                 .id_salt("add-item-find"),
         );
@@ -489,7 +468,7 @@ impl crate::Operandi {
             .horizontal(|ui| {
                 ui.label("Pattern");
                 ui.add(
-                    TextEdit::singleline(&mut query.pattern)
+                    crate::controls::field_edit::singleline(&mut query.pattern)
                         .id_salt("item-pattern")
                         .desired_width(120.),
                 )

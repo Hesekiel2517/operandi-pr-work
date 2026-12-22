@@ -86,6 +86,138 @@ fn split_gives_each_polygon_its_own_coincident_point() {
 }
 
 #[test]
+fn split_polygon_cuts_through_shared_edge() {
+    let mut editor = Editor::default();
+    editor.scene.new_mesh().unwrap();
+    let mut mesh = Mesh {
+        vertices: vec![
+            DVec3::ZERO,
+            DVec3::X,
+            DVec3::new(3., 0., 0.),
+            DVec3::Y,
+            DVec3::new(1., 1., 0.),
+            DVec3::new(3., 1., 0.),
+        ],
+        faces: vec![face(vec![0, 1, 4, 3]), face(vec![1, 2, 5, 4])].into(),
+        ..Default::default()
+    };
+    mesh.faces[0].part = Some("Left".into());
+    mesh.faces[1].part = Some("Right".into());
+    editor.scene.active_mut().unwrap().mesh = mesh.into();
+    editor.synchronize_identities().unwrap();
+    editor.dispatch(Command::Mode(Mode::Vertex)).unwrap();
+    editor.scene.selection.vertices = vec![0, 5].into();
+    editor.scene.selection.edges = vec![(1, 4)].into();
+    let before = editor.scene.clone();
+    editor.dispatch(Command::SplitPolygon).unwrap();
+
+    let out = &editor.scene.active().unwrap().mesh;
+    assert_eq!(out.vertices.len(), 7, "one point at the crossing");
+    assert!(near(out.vertices[6], DVec3::new(1., 1. / 3., 0.)));
+    assert_eq!(out.faces.len(), 4);
+    assert_eq!(uses(out, 6), 4, "both cuts share the same point");
+    let edges = out.edges();
+    for edge in [(0, 6), (5, 6), (1, 6), (4, 6)] {
+        assert!(edges.contains(&edge), "missing edge {edge:?}");
+    }
+    assert!(!edges.contains(&(1, 4)));
+    for part in ["Left", "Right"] {
+        assert_eq!(
+            out.faces
+                .iter()
+                .filter(|f| f.part.as_deref() == Some(part))
+                .count(),
+            2
+        );
+    }
+    assert!(editor.scene.selection.edges.is_empty());
+    let after = editor.scene.clone();
+    editor.dispatch(Command::Undo).unwrap();
+    assert_eq!(editor.scene, before);
+    editor.dispatch(Command::Redo).unwrap();
+    assert_eq!(editor.scene, after);
+}
+
+#[test]
+fn split_polygon_connects_new_vertices_on_sphere() {
+    let parameters = EllipsoidParameters {
+        sides: 12,
+        segments: 8,
+        ..Default::default()
+    };
+    let mut mesh = ellipsoid::ellipsoid_geometry(&parameters).unwrap();
+    // Two neighbouring quads just below the equator.
+    let left = 36;
+    let right = 37;
+    mesh.faces[left].part = Some("Left".into());
+    mesh.faces[right].part = Some("Right".into());
+    let corners = [left, right].map(|f| mesh.faces[f].vertices.clone());
+    let shared = (corners[0][1], corners[0][2]);
+    let first_center = mesh.vertices.len() as u32;
+    let mut e = editor(mesh, vec![]);
+    for quad in &corners {
+        for pair in [[quad[0], quad[2]], [quad[1], quad[3]]] {
+            e.scene.selection.vertices = pair.to_vec().into();
+            e.dispatch(Command::SplitPolygon).unwrap();
+        }
+    }
+    let centers = [first_center, first_center + 1];
+    let mesh = &e.scene.active().unwrap().mesh;
+    assert_eq!(mesh.vertices.len(), first_center as usize + 2);
+    assert!(centers.iter().all(|&v| uses(mesh, v) == 4));
+    let face_count = mesh.faces.len();
+    let crossing = mesh.vertices.len() as u32;
+    let (a, b) = (
+        mesh.vertices[shared.0 as usize],
+        mesh.vertices[shared.1 as usize],
+    );
+    e.scene.selection.vertices = centers.to_vec().into();
+    let before = e.scene.clone();
+    e.dispatch(Command::SplitPolygon).unwrap();
+    let out = &e.scene.active().unwrap().mesh;
+    assert_eq!(out.vertices.len(), crossing as usize + 1);
+    assert_eq!(out.faces.len(), face_count + 2);
+    assert!(out.is_closed());
+    let p = out.vertices[crossing as usize];
+    assert!(near(
+        p,
+        a + (b - a) * ((p - a).dot(b - a) / (b - a).length_squared())
+    ));
+    for center in centers {
+        assert!(out.edges().contains(&(center, crossing)));
+    }
+    for part in ["Left", "Right"] {
+        assert_eq!(
+            out.faces
+                .iter()
+                .filter(|f| f.part.as_deref() == Some(part))
+                .count(),
+            5
+        );
+    }
+    let after = e.scene.clone();
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene, before);
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(e.scene, after);
+}
+
+#[test]
+fn split_polygon_cuts_through_shared_edge_only_on_a_complete_path() {
+    let mut editor = Editor::default();
+    editor.scene.new_mesh().unwrap();
+    editor.scene.active_mut().unwrap().mesh = seam(0.).into();
+    editor.synchronize_identities().unwrap();
+    editor.dispatch(Command::Mode(Mode::Vertex)).unwrap();
+    editor.scene.selection.vertices = vec![0, 6].into();
+    let before = editor.scene.clone();
+
+    editor.dispatch(Command::SplitPolygon).unwrap();
+
+    assert_eq!(editor.scene, before);
+}
+
+#[test]
 fn split_edge_adds_a_middle_point_shared_by_both_polygons() {
     let (out, sel) = run(&grid(), &[5, 6], VertexCommand::SplitEdge);
     assert_eq!(out.vertices.len(), 17);

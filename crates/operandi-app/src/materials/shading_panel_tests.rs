@@ -540,7 +540,9 @@ fn material_rows_sit_in_tabs_and_sections() {
     assert!(has(&t, "Name"));
     assert!(has(&t, "Absorption Distance"));
     assert!(has(&t, "Dispersion"));
-    assert!(!has(&t, "Refractive Index"));
+    // Shown on both tabs (Jason 2026-12-14).
+    assert!(has(&t, "Refractive Index"));
+    assert!(!has(&t, "Use Refractive Index"));
     assert!(!has(&t, "Opacity"));
     a.properties_tab = "Tags".into();
     assert!(has(&texts(&mut a), "Add Tags"));
@@ -1007,4 +1009,134 @@ fn render_output_rows_follow_the_effect() {
     let texts = drawn_texts(&draw(&mut a, &ctx, tall, vec![]));
     assert!(has(&texts, "Maximum Depth"), "Depth lacks Maximum Depth");
     assert!(!has(&texts, "Denoising"), "only Final Color has Denoising");
+}
+
+#[test]
+fn shader_file_drop_adds_images_inside_a_material_group_in_one_step() {
+    use operandi_core::ShaderTreeEdit;
+    use operandi_core::shader_tree::{TextureEffect, TextureSource};
+
+    let (mut a, ctx) = shading_app();
+    let group = a.editor.scene.shader_tree.next_id;
+    a.run(Command::ShaderTree(ShaderTreeEdit::Add {
+        layer: NewLayer::Group,
+        selected: None,
+    }));
+    let material = a.editor.scene.shader_tree.next_id;
+    a.run(Command::ShaderTree(ShaderTreeEdit::Add {
+        layer: NewLayer::Material,
+        selected: Some(group),
+    }));
+    a.shading.collapsed_for_test(group);
+    a.shading.selected = vec![4];
+    let selected_items = a.editor.scene.selection.clone();
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let at = a.shading.row_rects[&group][1].center();
+    let _ = ctx.run(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
+            events: vec![Event::PointerMoved(at)],
+            hovered_files: vec![egui::HoveredFile::default()],
+            ..Default::default()
+        },
+        |ctx| a.compose(ctx),
+    );
+    assert!(matches!(
+        a.shading.file_drop,
+        Some(crate::materials::shading_panel::FileDrop::Insert(drop))
+            if drop.parent == Some(group) && drop.index == 0
+    ));
+    let dir = std::env::temp_dir().join(format!("operandi-shader-drop-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let paths: Vec<_> = ["first.png", "second.png", "skip.txt"]
+        .map(|name| dir.join(name))
+        .into();
+    for path in &paths[..2] {
+        image::RgbImage::new(2, 2).save(path).unwrap();
+    }
+    std::fs::write(&paths[2], "not an image").unwrap();
+    let before = a.editor.scene.clone();
+    let undo = a.editor.history.undo.len();
+    let _ = ctx.run(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
+            events: vec![Event::PointerMoved(at)],
+            dropped_files: paths
+                .iter()
+                .cloned()
+                .map(|path| egui::DroppedFile {
+                    path: Some(path),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        },
+        |ctx| a.compose(ctx),
+    );
+
+    let scene = &a.editor.scene;
+    let layers: Vec<_> = scene.shader_tree.children(Some(group)).collect();
+    assert_eq!(layers.len(), 3, "{}", a.status);
+    assert_eq!(layers[2].id, material);
+    for (layer, path) in layers[..2].iter().zip(&paths) {
+        assert!(layer.layer.enable);
+        // #1743 (MIT-09): named after the picture.
+        let stem = path.file_stem().unwrap().to_str().unwrap();
+        assert_eq!(layer.name, format!("{stem} (Image)"));
+        let NodeKind::Texture(texture) = &layer.kind else {
+            panic!("expected a texture layer");
+        };
+        assert_eq!(texture.effect, TextureEffect::DiffuseColor);
+        assert!(texture.locator.is_some());
+        let TextureSource::ImageMap {
+            image: Some(id), ..
+        } = texture.source
+        else {
+            panic!("expected a linked Image Map");
+        };
+        assert!(scene.images.iter().any(|i| {
+            i.id == id
+                && i.path
+                    .ends_with(path.file_name().unwrap().to_str().unwrap())
+        }));
+    }
+    assert!(!a.shading.is_collapsed(group));
+    assert_eq!(a.shading.selected, [4]);
+    assert_eq!(scene.selection, selected_items);
+    assert!(a.status.contains("Skipped") && a.status.contains("skip.txt"));
+    assert_eq!(a.editor.history.undo.len(), undo + 1);
+    let after = a.editor.scene.clone();
+    a.run(Command::Undo);
+    assert_eq!(a.editor.scene, before);
+    a.run(Command::Redo);
+    assert_eq!(a.editor.scene, after);
+
+    // A Material is a leaf. Its center inserts directly above it, inside
+    // the enclosing group, even in the lower half of its center band.
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let row = a.shading.row_rects[&material][1];
+    let at = row.center() + vec2(0., row.height() * 0.1);
+    let added = a.editor.scene.shader_tree.next_id;
+    let _ = ctx.run(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
+            events: vec![Event::PointerMoved(at)],
+            dropped_files: vec![egui::DroppedFile {
+                path: Some(paths[0].clone()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+        |ctx| a.compose(ctx),
+    );
+    let children: Vec<_> = a
+        .editor
+        .scene
+        .shader_tree
+        .children(Some(group))
+        .map(|node| node.id)
+        .collect();
+    assert_eq!(children.len(), 4, "{}", a.status);
+    assert_eq!(&children[2..], &[added, material]);
+    std::fs::remove_dir_all(dir).unwrap();
 }

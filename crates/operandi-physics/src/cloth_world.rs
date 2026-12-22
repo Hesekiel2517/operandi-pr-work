@@ -27,7 +27,10 @@ use rapier3d::parry::query;
 use rapier3d::parry::shape::{Segment, Shape, Triangle};
 use rapier3d::prelude::SharedShape;
 
-use crate::cloth::{ClothDesc, ClothFrame};
+use std::sync::{Arc, Mutex};
+
+use crate::abort::Abort;
+use crate::cloth::{ClothDesc, ClothFrame, ClothSolver};
 use crate::error::Result;
 use crate::forces::{ForceField, Probe};
 use crate::particle_world::{blend, blend_poses};
@@ -38,6 +41,8 @@ use crate::shape_cache::ShapeCache;
 
 /// Shorter than this an edge or a distance counts as zero, metres.
 const TINY: f32 = 1.0e-9;
+/// VBD looks for bodies this many thicknesses around each point.
+const CONTACT_REACH: f32 = 2.0;
 /// Passes of the strain limit per substep (a few converge the cap).
 const STRAIN_PASSES: usize = 4;
 /// Iterations finding the rest shape's turn per substep (from the last
@@ -72,6 +77,46 @@ struct ClothRun {
     /// Each point's rest place from the rest shape's centre of mass
     /// (keeping the shape); empty when that is off.
     rest: Vec<Vector>,
+    /// The springs as VBD sees them; `None` with XPBD.
+    springs: Option<crate::cloth_vbd::Springs>,
+    /// The cloth with its burnt points' triangles and lines gone, for the
+    /// points last burnt (`ClothFrame::removed`): made again only when
+    /// more burn, and the same from any frame with those points burnt.
+    torn: Mutex<Option<(Vec<bool>, Arc<ClothRun>)>>,
+}
+
+impl ClothRun {
+    /// This cloth without the triangles, lines and pins on a `removed`
+    /// point; burnt points stay where they are. Its rest lengths and masses come from the rest shape, so it
+    /// is the same however the burn got there.
+    fn torn(&self, removed: &[bool]) -> Arc<ClothRun> {
+        let mut cached = self.torn.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((mask, run)) = cached.as_ref()
+            && mask == removed
+        {
+            return run.clone();
+        }
+        let gone = |i: u32| removed.get(i as usize).copied().unwrap_or(false);
+        let mut desc = self.desc.clone();
+        desc.triangles.retain(|t| !t.iter().any(|&i| gone(i)));
+        desc.lines.retain(|l| !l.iter().any(|&i| gone(i)));
+        desc.pinned.retain(|&i| !gone(i));
+        let mut torn = prepare(desc);
+        // A point left with no triangle or line keeps its own mass and
+        // falls loose; only burnt points stay put.
+        for i in 0..torn.mass.len() {
+            if !removed.get(i).copied().unwrap_or(false)
+                && torn.inv_mass[i] == 0.0
+                && self.inv_mass[i] > 0.0
+            {
+                torn.mass[i] = self.mass[i];
+                torn.inv_mass[i] = self.inv_mass[i];
+            }
+        }
+        let run = Arc::new(torn);
+        *cached = Some((removed.to_vec(), run.clone()));
+        run
+    }
 }
 
 pub(crate) struct ClothWorld {
@@ -121,25 +166,41 @@ impl ClothWorld {
     pub fn start(&self) -> Vec<ClothFrame> {
         self.cloths
             .iter()
-            .map(|c| ClothFrame {
-                cloth: c.desc.id,
-                positions: c.desc.points.clone(),
-                velocities: vec![[0.0; 3]; c.desc.points.len()],
+            .map(|c| {
+                let n = c.desc.points.len();
+                let mut values = crate::values::Values::default();
+                for (name, v) in &c.desc.values {
+                    values.channel_mut(name, n).fill(*v);
+                }
+                ClothFrame {
+                    cloth: c.desc.id,
+                    positions: c.desc.points.clone(),
+                    velocities: vec![[0.0; 3]; n],
+                    values,
+                }
             })
             .collect()
     }
 
     /// Steps every cloth from the frame before into `frame`. `before` and
-    /// `now` are the bodies at those frames.
+    /// `now` are the bodies at those frames. Told to give up by `abort`,
+    /// it leaves between two substeps with the state part-way.
     pub fn step(
         &self,
         state: &mut [ClothFrame],
         before: &FrameState,
         now: &FrameState,
         frame: i32,
+        abort: &Abort,
     ) {
         for (run, cloth) in self.cloths.iter().zip(state.iter_mut()) {
-            self.step_cloth(run, cloth, before, now, frame);
+            let removed = cloth.removed();
+            if removed.is_empty() {
+                self.step_cloth(run, cloth, (before, now), frame, abort);
+            } else {
+                let torn = run.torn(&removed);
+                self.step_cloth(&torn, cloth, (before, now), frame, abort);
+            }
         }
     }
 
@@ -147,9 +208,9 @@ impl ClothWorld {
         &self,
         run: &ClothRun,
         cloth: &mut ClothFrame,
-        before: &FrameState,
-        now: &FrameState,
+        (before, now): (&FrameState, &FrameState),
         frame: i32,
+        abort: &Abort,
     ) {
         let d = &run.desc;
         let substeps = d.substeps.max(1);
@@ -167,6 +228,9 @@ impl ClothWorld {
         let mut turn = Rotation::IDENTITY;
         let mut colliders = Vec::new();
         for k in 0..substeps {
+            if abort.asked() {
+                return;
+            }
             let t = (k + 1) as f32 / substeps as f32;
             // Pinned points ride on their frame.
             let pin_frame = pin_pose(d, frame, t);
@@ -206,14 +270,16 @@ impl ClothWorld {
             for &(i, local) in &run.pins {
                 x[i as usize] = pin_frame.rotation * local + pin_frame.translation;
             }
-            let alpha = |compliance: f32| compliance / (h * h);
-            project_pairs(
-                &run.edges,
-                alpha(d.stretch_compliance),
-                &run.inv_mass,
-                &mut x,
-            );
-            project_pairs(&run.bends, alpha(d.bend_compliance), &run.inv_mass, &mut x);
+            let touches = d.collide && !self.colliders.is_empty();
+            if touches {
+                self.collider_poses(before, now, t, &mut colliders);
+            }
+            let planes = if touches && run.springs.is_some() {
+                self.contact_planes(run, &x, &colliders)
+            } else {
+                Vec::new()
+            };
+            solve_springs(run, &mut x, h, &planes);
             if let Some(factor) = d.pressure
                 && run.volume.abs() > TINY
             {
@@ -233,8 +299,7 @@ impl ClothWorld {
             if d.self_collide && d.thickness > 0.0 {
                 self_collide(run, &mut x);
             }
-            if d.collide && !self.colliders.is_empty() {
-                self.collider_poses(before, now, t, &mut colliders);
+            if touches {
                 self.collide(run, &mut x, &prev, &colliders, h);
             }
             // Pinned points get their frame's velocity, so a cached frame
@@ -322,6 +387,48 @@ impl ClothWorld {
             }
         }
         self.collide_spans(run, x, prev, colliders, h);
+    }
+
+    /// For VBD: each point's nearest body surface within twice the
+    /// thickness, as a plane at the thickness (`cloth_vbd::Plane`).
+    fn contact_planes(
+        &self,
+        run: &ClothRun,
+        x: &[Vector],
+        colliders: &[PosedCollider],
+    ) -> Vec<Option<crate::cloth_vbd::Plane>> {
+        let r = run.desc.thickness;
+        let reach = CONTACT_REACH * r.max(TINY);
+        x.iter()
+            .enumerate()
+            .map(|(i, &p)| {
+                if run.inv_mass[i] <= 0.0 {
+                    return None;
+                }
+                let mut best: Option<(f32, crate::cloth_vbd::Plane)> = None;
+                for (ci, pose, _, _, aabb) in colliders {
+                    if !aabb.loosened(reach).contains_local_point(p) {
+                        continue;
+                    }
+                    let proj = self.colliders[*ci].shape.project_point(pose, p, false);
+                    let offset = p - proj.point;
+                    let distance = offset.length();
+                    if distance <= TINY || (!proj.is_inside && distance > reach) {
+                        continue;
+                    }
+                    let normal = if proj.is_inside { -offset } else { offset } / distance;
+                    let signed = if proj.is_inside { -distance } else { distance };
+                    if best.is_none_or(|(d, _)| signed < d) {
+                        let plane = crate::cloth_vbd::Plane {
+                            normal,
+                            offset: normal.dot(proj.point) + r,
+                        };
+                        best = Some((signed, plane));
+                    }
+                }
+                best.map(|(_, plane)| plane)
+            })
+            .collect()
     }
 
     /// Pushes triangles and rope spans out of bodies that poke between
@@ -559,7 +666,7 @@ fn prepare(desc: ClothDesc) -> ClothRun {
     }
     bend_set.sort_unstable();
     bend_set.dedup();
-    let bends = bend_set
+    let bends: Vec<(u32, u32, f32)> = bend_set
         .into_iter()
         .map(|(i, j)| (i, j, length(i, j)))
         .collect();
@@ -587,7 +694,17 @@ fn prepare(desc: ClothDesc) -> ClothRun {
     } else {
         Vec::new()
     };
+    let springs = matches!(desc.solver, ClothSolver::Vbd { .. }).then(|| {
+        crate::cloth_vbd::Springs::new(
+            n,
+            &[
+                (&edges[..], desc.stretch_compliance),
+                (&bends[..], desc.bend_compliance),
+            ],
+        )
+    });
     ClothRun {
+        springs,
         desc,
         inv_mass,
         mass,
@@ -598,6 +715,7 @@ fn prepare(desc: ClothDesc) -> ClothRun {
         volume,
         neighbours,
         rest,
+        torn: Mutex::new(None),
     }
 }
 
@@ -611,6 +729,37 @@ fn pin_pose(d: &ClothDesc, frame: i32, t: f32) -> RPose {
         d.track[i]
     };
     blend_poses(at(frame - 1), at(frame), t)
+}
+
+/// The stretch and bend springs for one substep of `h` seconds: one XPBD
+/// projection each, or VBD's sweeps from the predicted places `x`, with
+/// the bodies near each point as contact planes (`planes`).
+fn solve_springs(
+    run: &ClothRun,
+    x: &mut [Vector],
+    h: f32,
+    planes: &[Option<crate::cloth_vbd::Plane>],
+) {
+    let d = &run.desc;
+    match (d.solver, &run.springs) {
+        (ClothSolver::Vbd { passes }, Some(springs)) => {
+            let predicted = x.to_vec();
+            let step = crate::cloth_vbd::Step {
+                mass: &run.mass,
+                inv_mass: &run.inv_mass,
+                predicted: &predicted,
+                planes,
+                h,
+                passes: passes.max(1) as usize,
+            };
+            crate::cloth_vbd::descend(springs, &step, x);
+        }
+        _ => {
+            let alpha = |compliance: f32| compliance / (h * h);
+            project_pairs(&run.edges, alpha(d.stretch_compliance), &run.inv_mass, x);
+            project_pairs(&run.bends, alpha(d.bend_compliance), &run.inv_mass, x);
+        }
+    }
 }
 
 /// One XPBD projection of distance constraints, in order.

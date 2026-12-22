@@ -7,6 +7,7 @@
 //!
 //! `compensate` defaults to the editor's Compensation (RG-11/RG-30).
 use crate::animation::{self, AnimChannel, ChannelKey};
+use crate::nodes::value_nodes::MATH_OPS;
 use crate::rig::{self, Piece};
 use crate::{Command, Editor, Scene};
 use glam::{DMat4, DQuat};
@@ -1169,18 +1170,21 @@ fn rig_modifier_add(e: &mut Editor, name: &str, a: &Args) -> Out {
     }
     let op = text_arg(a, "op")?.map(str::to_owned);
     if let Some(o) = &op
-        && !rig::MATH_OPS.contains(&o.as_str())
+        && !MATH_OPS.iter().any(|m| m.name == o)
     {
-        return Err(format!("op is one of {}", rig::MATH_OPS.join(", ")));
+        let names: Vec<&str> = MATH_OPS.iter().map(|m| m.name).collect();
+        return Err(format!("op is one of {}", names.join(", ")));
     }
     let owner = match (&output, piece) {
         (Some(k), _) => k.item,
         (None, Some(p)) => e.scene.animation.rig.piece(p).expect("checked").item,
         (None, None) => id(a, "item")?
             .or(e.scene.selection.item)
-            .ok_or("Give output or item")?,
+            .unwrap_or(rig::UNBOUND_MODIFIER_ITEM),
     };
-    check_item(&e.scene, owner)?;
+    if output.is_some() || owner != rig::UNBOUND_MODIFIER_ITEM {
+        check_item(&e.scene, owner)?;
+    }
     let label = if adding {
         format!("Add {}", rig::label(&kind))
     } else {
@@ -1378,6 +1382,20 @@ fn rig_bake(e: &mut Editor, a: &Args) -> Out {
     Ok(None)
 }
 
+/// Q5 (Sylvain 2026-12-14, #1393): a constraint's or dynamic parent's
+/// output to its own item's world is made by the piece itself, so Delete
+/// refuses it with the reason (NG-34). Its target wires stay deletable
+/// (RG-72).
+fn refuse_locked_wire(p: &rig::Piece, port: &str) -> Result<(), String> {
+    if port == "out" && !crate::rig_eval::channel_piece(p) {
+        let name = crate::rig_list::name(p);
+        return Err(format!(
+            "{name} makes that wire itself: delete {name} to remove it"
+        ));
+    }
+    Ok(())
+}
+
 /// `operandi.rig.unwire`.
 fn rig_unwire(e: &mut Editor, a: &Args) -> Out {
     // RG-72: deleting a wire in the Schematic.
@@ -1390,49 +1408,64 @@ fn rig_unwire(e: &mut Editor, a: &Args) -> Out {
         .piece(piece)
         .cloned()
         .ok_or(format!("No rig piece {piece}"))?;
+    refuse_locked_wire(&p, &port)?;
     e.anim_step("Delete Wire", |e| {
-        if p.kind == "link" {
-            remove_pieces(&mut e.scene, &[piece]);
-            return Ok(true);
-        }
-        let q = e.scene.animation.rig.piece_mut(piece).expect("checked");
-        if q.kind.starts_with("mod.") {
-            if port == "out" {
-                q.names.remove("driven");
-            } else if q.names.remove(&format!("in.{port}")).is_none() {
-                return Err(format!("{port} isn't wired"));
-            }
-            return Ok(true);
-        }
-        // A constraint's or dynamic parent's target: drop it, and
-        // the piece with its last one.
-        let index = port
-            .rsplit(' ')
-            .next()
-            .and_then(|n| n.parse::<usize>().ok())
-            .and_then(|n| n.checked_sub(1))
-            .filter(|i| *i < q.targets.len());
-        match index {
-            Some(i) => {
-                q.targets.remove(i);
-                // Weights after it move down one.
-                let weights: Vec<(usize, f64)> = (i + 1..=q.targets.len())
-                    .filter_map(|n| q.values.remove(&format!("weight.{n}")).map(|w| (n - 1, w)))
-                    .collect();
-                q.values.remove(&format!("weight.{i}"));
-                for (n, w) in weights {
-                    q.values.insert(format!("weight.{n}"), w);
-                }
-                if q.targets.is_empty() {
-                    remove_pieces(&mut e.scene, &[piece]);
-                }
-            }
-            None if q.refs.remove(&port).is_some() => {}
-            None => return Err(format!("No wire at {port}")),
-        }
-        Ok(true)
+        unwire(&mut e.scene, piece, &port).map(|()| true)
     })?;
     Ok(None)
+}
+
+/// Removes the wire at a piece's port (RG-72): a link goes with its wire,
+/// a modifier forgets that input (or its output), a constraint drops that
+/// target and goes with its last one. Shared by Delete Wire and unmapping
+/// a channel (rig_node_maps.rs). Locked wires are refused before this.
+pub(crate) fn unwire(scene: &mut Scene, piece: u64, port: &str) -> Result<(), String> {
+    let kind = scene
+        .animation
+        .rig
+        .piece(piece)
+        .map(|p| p.kind.clone())
+        .ok_or(format!("No rig piece {piece}"))?;
+    if kind == "link" {
+        remove_pieces(scene, &[piece]);
+        return Ok(());
+    }
+    let q = scene.animation.rig.piece_mut(piece).expect("checked");
+    if q.kind.starts_with("mod.") {
+        if port == "out" {
+            q.names.remove("driven");
+        } else if q.names.remove(&format!("in.{port}")).is_none() {
+            return Err(format!("{port} isn't wired"));
+        }
+        return Ok(());
+    }
+    // A constraint's or dynamic parent's target: drop it, and
+    // the piece with its last one.
+    let index = port
+        .rsplit(' ')
+        .next()
+        .and_then(|n| n.parse::<usize>().ok())
+        .and_then(|n| n.checked_sub(1))
+        .filter(|i| *i < q.targets.len());
+    match index {
+        Some(i) => {
+            q.targets.remove(i);
+            // Weights after it move down one.
+            let weights: Vec<(usize, f64)> = (i + 1..=q.targets.len())
+                .filter_map(|n| q.values.remove(&format!("weight.{n}")).map(|w| (n - 1, w)))
+                .collect();
+            q.values.remove(&format!("weight.{i}"));
+            for (n, w) in weights {
+                q.values.insert(format!("weight.{n}"), w);
+            }
+            if q.targets.is_empty() {
+                remove_pieces(scene, &[piece]);
+            }
+        }
+        None if q.refs.remove(port).is_some() => {}
+        None => return Err(format!("No wire at {port}")),
+    }
+    Ok(())
 }
 
 /// `operandi.anim.setup`.

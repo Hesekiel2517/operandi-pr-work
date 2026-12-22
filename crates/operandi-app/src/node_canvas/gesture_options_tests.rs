@@ -27,10 +27,12 @@ fn drag(
     let mut state = CanvasState::default();
     let mut view = CanvasView::default();
     let cx = StepInput {
+        fan: &super::gesture::NO_FAN,
         model,
         style,
         nav: &SimpleNav,
         accepts: &accepts,
+        tool: None,
         panel: Rect::from_min_size(Pos2::ZERO, vec2(800., 600.)),
     };
     let first = from + (to - from).normalized() * FIRST_STEP;
@@ -177,10 +179,12 @@ fn picky_drag(model: &CanvasModel, from: Pos2, to: Pos2) -> Vec<CanvasEvent> {
     let mut view = CanvasView::default();
     let style = CanvasStyle::default();
     let cx = StepInput {
+        fan: &super::gesture::NO_FAN,
         model,
         style: &style,
         nav: &SimpleNav,
         accepts: &picky,
+        tool: None,
         panel: Rect::from_min_size(Pos2::ZERO, vec2(800., 600.)),
     };
     let first = from + (to - from).normalized() * FIRST_STEP;
@@ -297,10 +301,12 @@ fn off_area_focus_takes_keys_only_off_windows() {
     let key = |over_area: bool| {
         let mut state = CanvasState::default();
         let cx = StepInput {
+            fan: &super::gesture::NO_FAN,
             model: &model,
             style: &style,
             nav: &SimpleNav,
             accepts: &accepts,
+            tool: None,
             panel: Rect::from_min_size(Pos2::ZERO, vec2(800., 600.)),
         };
         state.step(

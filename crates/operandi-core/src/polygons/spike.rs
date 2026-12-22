@@ -29,7 +29,6 @@ fn face_weight(source: &Mesh, weights: Option<&[f64]>, f: usize) -> f64 {
 
 fn check_source(source: &Mesh, strength: f64) -> Result<()> {
     source.validate()?;
-    source.require_surface_elements()?;
     if source.attributes.has_typed_data() {
         return Err("This tool cannot yet remap typed maps/named sets; source retained".into());
     }
@@ -195,7 +194,9 @@ fn add_apex(source: &Mesh, fi: usize, lift: f64, out: &mut Mesh) -> Result<u32> 
                 / n as f64
         })
         .sum::<f64>();
-    let point = if length == 0. {
+    // CM-06 (#1868): a curve's tip is the average of its points, with no
+    // lift: a curve has no surface to lift it off.
+    let point = if length == 0. || source.is_polyline(fi) {
         center
     } else {
         center + normal * (lift * mean_edge)
@@ -260,7 +261,9 @@ fn apex_uv_ids(
 }
 
 /// Adds face `fi`'s result faces with their corner data: a fan around
-/// `apex`, or the face unchanged.
+/// `apex`, or the face unchanged. A curve fans like a closed polygon, its
+/// last point joined back to its first, and every piece stays a curve of
+/// the same type (CM-06, #1868).
 fn add_faces(
     source: &Mesh,
     fi: usize,
@@ -361,9 +364,8 @@ fn add_faces(
                 .unwrap()
                 .push(values);
         }
-        if (apex.is_none() && source.attributes.degenerate_faces.contains(&(fi as u32)))
-            || out.normal(id as usize) == DVec3::ZERO
-        {
+        let flat = !out.is_polyline(id as usize) && out.normal(id as usize) == DVec3::ZERO;
+        if (apex.is_none() && source.attributes.degenerate_faces.contains(&(fi as u32))) || flat {
             out.attributes.degenerate_faces.insert(id);
         }
     }

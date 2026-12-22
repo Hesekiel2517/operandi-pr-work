@@ -106,6 +106,15 @@ impl Host for AppHost<'_> {
             None => operandi_python::query_editor(&self.0.editor, line),
         }
     }
+    /// `operandi.item_get`, `operandi.select`, `operandi.tool_run` ...: the
+    /// MCP bridge's own functions, on the app's editor.
+    fn bridge(
+        &mut self,
+        name: &str,
+        args: &serde_json::Map<String, serde_json::Value>,
+    ) -> std::result::Result<serde_json::Value, String> {
+        operandi_mcp::script_host::call(&mut self.0.editor, name, args)
+    }
 }
 
 const RUN_ARGS: &[table::Arg] = &[
@@ -133,6 +142,7 @@ fn words(rest: &str) -> std::result::Result<Vec<(String, String)>, String> {
 
 /// The app's script commands (UIC-160: every action is a command).
 pub(crate) fn register(r: &mut Commands) {
+    crate::project_query::register(r);
     crate::view_camera::register(r);
     r.add_host_command(
         table::script(
@@ -178,7 +188,7 @@ pub(crate) fn register(r: &mut Commands) {
         table::script(
             "operandi.python.runScript",
             Area::Debug,
-            "Run Script…: chooses a .py file (starting in the Scripts folder) and runs it.",
+            "Run Script…: chooses a .py file (starting in the project's scripts folder, else the Scripts folder) and runs it.",
         )
         .operandi()
         .ui(),
@@ -242,8 +252,10 @@ impl Operandi {
     }
 
     /// The Scripts folder in the user's Operandi data folder.
+    /// The active project's scripts folder, else Scripts in app data.
     pub(crate) fn scripts_folder(&self) -> PathBuf {
-        self.environment.paths().data_root().join("Scripts")
+        self.project_folder(crate::project_files::SCRIPTS)
+            .unwrap_or_else(|| self.environment.paths().data_root().join("Scripts"))
     }
 
     /// Runs the file the Run Script… panel chose.
@@ -474,7 +486,7 @@ impl Operandi {
         ui.horizontal(|ui| {
             let run_width = 120.;
             let field = ui.add(
-                egui::TextEdit::singleline(&mut self.python.input)
+                crate::controls::field_edit::singleline(&mut self.python.input)
                     .font(egui::TextStyle::Monospace)
                     .hint_text("Python, e.g. operandi.run(\"operandi.time.set frame:12\")")
                     .desired_width((ui.available_width() - run_width).max(80.)),

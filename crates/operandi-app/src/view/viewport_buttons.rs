@@ -670,6 +670,7 @@ pub fn hovered_view_pie(pie: &str) -> bool {
         crate::pie_menu::VIEW
             | crate::pie_menu::SHADING
             | crate::pie_menu::INACTIVE
+            | crate::pie_menu::VIEWPORT_RESTORE
             | crate::window_pie::PIE
     )
 }
@@ -752,6 +753,7 @@ mod corners;
 #[path = "viewport_buttons/glyphs.rs"]
 mod glyphs;
 use glyphs::*;
+pub(crate) use glyphs::{Glyph, paint_glyph};
 
 #[cfg(test)]
 #[path = "viewport_buttons/tests.rs"]

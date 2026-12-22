@@ -30,13 +30,99 @@ Every undo step the block makes becomes one, named name. Groups nest: only the o
 
 A mesh item's points and polygons (item space, metres) as {"item", "points", "polygons"}. points is a list of (x, y, z), or with flat=True one memoryview of doubles x0, y0, z0, x1, ...
 
-### `operandi.mesh_set(points, polygons=None, item=None)`
+### `operandi.mesh_set(points, polygons=None, item=None, materials=None, parts=None, kinds=None, uvs=None, weights=None, colors=None, morphs=None, creases=None)`
 
 Sets a mesh item's points, and its polygons when given, as one undo step. points: a list of (x, y, z), or any buffer of doubles (array("d"), a memoryview) holding x0, y0, z0, x1, ... polygons: lists of point indices. Points alone must keep the point count.
+
+Per-polygon data, in the same step and the same shapes as a Python Mesh Op's Mesh: materials and parts (one name or None per polygon; None keeps the default material, or no part), kinds ("face", "subdiv", "curve" ... per polygon), uvs ({map name: per polygon a list of (u, v) per corner, or None}), weights / colors / morphs ({map name: {point index: value}}) and creases ([(a, b, weight), ...]). Each one given replaces what the mesh had of that kind.
 
 ### `operandi.put_items(entries, label="Put Items", instances=False)`
 
 Creates and changes many items as one undo step and returns their ids, in order. Much faster than one command per item for a bridge bringing a whole file in. Each entry is a dict: item (an id to change; left out makes a new item), kind ("mesh" or "group"), name, parent (an id, or "root"), parent_entry (the index of an earlier or later entry in this list), points and polygons (as for mesh_set), or weld instead of them: {"positions": x, y, z per loop corner as array("f"), "indices": array("i"), "faces": array("i") face id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up": False}, welded into shared points by Operandi; material (every polygon's material tag), tags ({type: value}; "" removes), visible, position, rotation (radians, XYZ order) and scale ([x, y, z] each), instance_of (a mesh item's id) or instance_of_entry (an entry's index): the item becomes a Mesh Instance showing that mesh; mesh_from or mesh_from_entry instead: it gets its own copy of that mesh (normals, hard edges, UVs), which later edits don't share. instances=True finds copies among the entries' meshes (the same polygons, the points turned, moved, scaled or mirrored) and makes them instances of the first, placed by position, rotation and scale. Any problem refuses the whole call.
+
+### `operandi.cloud_set(points, rotations=None, scales=None, item=None)`
+
+Makes mesh item `item` (default the active item) a points-only cloud for Replicators, as one undo step: points (x, y, z) place the copies, rotations (x, y, z angles in radians, as item rotations) and scales ((x, y, z), or one number for a uniform scale) give each copy its own turn and size, one per point. Point a Replicator's Point Source at the item to place copies there; rewriting a cloud with as many points keeps each copy's random values.
+
+### `operandi.import_file(path)`
+
+Adds the meshes of an interchange file (OBJ, STL, glTF/GLB, PLY, FBX, Alembic, 3MF, USD ...) to the open scene as one undo step, as File > Import does but without a dialog, and returns the new items' ids. The new items become the item selection.
+
+### `operandi.export_file(path, format=None)`
+
+Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state.
+
+### `operandi.select_items(ids, mode="set")`
+
+Selects items by id for Merge Meshes, Parent to Group Locator or Delete: mode "set" makes them the item selection (the first one primary), "add" adds them, "remove" takes them out, "toggle" flips each. One step for the whole list.
+
+### `operandi.item_get(item)`
+
+One item as a dict: id, name, kind, parent, visible and its local transform (translation m, rotation radians XYZ, scale, shear), plus a mesh's counts and Mesh Operations, as the MCP bridge's item_get answers. Changes nothing.
+
+### `operandi.select(mode, item=None, vertices=None, edges=None, faces=None, add=False)`
+
+Sets the selection mode ("vertex", "edge", "polygon" or "item") and selects components of `item` (default the active item) by index: vertices [i, ...], edges [[a, b], ...], faces [i, ...]. Replaces the selection unless add is True. One undo step. The item becomes the active one, so tool_run() works on it.
+
+### `operandi.selection_op(op, **args)`
+
+Grows, shrinks, loops ... the current component selection, as the MCP bridge's selection_op does (op "grow", "shrink", "loop", ...).
+
+### `operandi.tool_run(tool, params=None, falloffs=None, action_center=None)`
+
+Runs an interactive tool once on the current selection and drops it (one undo step): activate, set params, apply. Parameters not given take the tool's Reset values. Same tools and params as the MCP bridge's tool_run, e.g. tool_run("edge.chamfer", {"chamfer": {"offset": 0.01}}) or tool_run("Bevel", {"inset": 0.02, "shift": 0.01}).
+
+### `operandi.meshop_set(op, values)`
+
+Sets options of one Mesh Operation (op is "op:<item>:<op>", as item_get lists them) as its Properties do, one undo step.
+
+### `operandi.keys_set(item, keys, slope=None)`
+
+Writes many keys on one item as one undo step and returns how many keys there were: keys maps a channel name to (frame, value) pairs, e.g. keys_set(chair, {"pos.Y": [(0, 0), (12, 0.4), (18, 0.32)], "rot.Z": [(0, 0), (24, 0.1)]}). slope (auto, smoothFlat, autoFlat, flat, linear, stepped, manual) sets both sides of each key. A key at a frame that has one replaces its value.
+
+### `operandi.material_get(material=None, layer=None)`
+
+One Material's channels and their units, as the MCP bridge's material_get answers: by material tag or Material layer name (default "Default"), or by layer id. Changes nothing.
+
+### `operandi.material_set(material=None, layer=None, **channels)`
+
+Sets a Material's channels by material_get's names (one undo step), e.g. material_set("Concrete", diffuse_color=[0.5, 0.5, 0.5], roughness=0.8). A material tag with no Material yet gets one first, in the same step, so polygons tagged with it (mesh_set materials=...) show it.
+
+### `operandi.shader_tree_get(layer=None)`
+
+The Shader Tree, top row first, or one layer in full.
+
+### `operandi.shader_layer_add(type, **settings)`
+
+Adds a Shader Tree layer of `type` with its settings (one undo step), as the bridge's shader_layer_add does; the answer's "layer" is its id.
+
+### `operandi.shader_layer_set(layer, **settings)`
+
+Sets any Shader Tree layer's settings by id (one undo step).
+
+### `operandi.light_set(item=None, **values)`
+
+Sets light properties as the bridge's light_set does (one undo step); item_get(light) lists them with their units.
+
+### `operandi.camera_set(item=None, **values)`
+
+Sets camera properties as the bridge's camera_set does (one undo step), e.g. camera_set(cam, angle_of_view=1.0).
+
+### `operandi.backdrop_set(item=None, **values)`
+
+Sets Backdrop properties as the bridge's backdrop_set does.
+
+### `operandi.environment_set(**values)`
+
+Sets the environment as the bridge's environment_set does; the answer's "environment" holds its id and values.
+
+### `operandi.subdivision_set(item=None, **values)`
+
+Subdivision levels and polygon kinds, as the bridge's subdivision_set does (one undo step).
+
+### `operandi.create_item(type, name=None, parent=None, position=None, rotation=None, scale=None)`
+
+Adds an item of `type` (a key from command_help item.create, e.g. "mesh", "locator", "camera", "light.area") and returns its id, as one undo step: named `name`, under `parent` (an item id; None: the scene root) and with its local position (m), rotation (radians, XYZ) and scale given as (x, y, z). The new item is selected, as Add Item leaves it.
 
 ### `operandi.undo(steps=1)`
 
@@ -66,6 +152,10 @@ Every item as a dict: id, name, kind, parent, visible, selected, tags. With tag,
 
 The item's tag of type kind ("" when it has none).
 
+### `operandi.tags(item)`
+
+Every tag of the item as {type: value}: its key/value metadata (set with set_tag, found with items(tag=..., value=...)).
+
 ### `operandi.set_tag(item, kind, value)`
 
 Sets the item's tag of type kind; "" removes it (one undo step).
@@ -77,6 +167,10 @@ The evaluated scene for a bridge to an outside renderer, as a dict: time, render
 ### `operandi.view_camera()`
 
 The active 3D view's eye, in the shape scene_snapshot() gives the render camera (world rows, horizontal fov, projection, ortho_width), with the view's aspect, size and name: for a bridge whose renderer follows the viewport. Only the app answers it.
+
+### `operandi.project_paths()`
+
+The active project, read-only, as a dict: name, root and folders (renders, cache, sourceimages, exports, ...) as full paths; None without a project. For a kit that saves renders or caches where the project keeps them. Only the app answers it.
 
 ### `operandi.post(fn, label="Kit", kit=None)`
 
@@ -116,6 +210,13 @@ These commands answer a question and change nothing. Ask them with `operandi.que
 | `operandi.channel.state` | Reads keyable channels' values and states (static, animated, key, edited, driven, driver), as JSON: an item's, a shader layer's or the listed ones. | `operandi.channel.state item:3` |
 | `operandi.curveDeformer.query` | Reads every curve deformer step and where its curve comes from, as JSON. | `operandi.curveDeformer.query` |
 | `operandi.eval.graph` | Reads the scene's evaluation graph (who reads whom: time, channels, fields, transforms, shown meshes) as JSON nodes and edges (the Schematic's data). | `operandi.eval.graph` |
+| `operandi.graph.canConnect` | Says whether an output port can be wired to an input port, and why not (node graph 1.9, NG-22, NG-34). | `operandi.graph.canConnect from:item:3.pos.X to:piece:7.a` |
+| `operandi.graph.groups` | Reads the rig level's groups and their ports as JSON (node graph, NG-53, NG-54). | `operandi.graph.groups` |
+| `operandi.graph.kinds` | Reads the kinds of node a level's Add menu makes, with their ports and types, as JSON (node graph 1.9, NG-170). | `operandi.graph.kinds level:rig` |
+| `operandi.graph.levels` | Reads the node graph levels and their pages as JSON (node graph 1.9, NG-50). | `operandi.graph.levels` |
+| `operandi.graph.ngPorts` | Reads the rig level's nodegraph ports as JSON (node graph, NG-64). | `operandi.graph.ngPorts` |
+| `operandi.graph.query` | Reads a level's nodes, ports, wires, groups and stubs as JSON, built from what the canvas draws (node graph 1.9, NG-370..373). | `operandi.graph.query level:rig page:rig/Workspace` |
+| `operandi.graph.types` | Reads the node graph's port types, their components and what each connects to, as JSON (node graph 1.9, NG-21). | `operandi.graph.types` |
 | `operandi.ik.jointQuery` | Reads a joint's IK settings and limits as JSON (angles in degrees). | `operandi.ik.jointQuery joint:4` |
 | `operandi.ik.query` | Reads IK solvers as JSON: chain joints' solved positions and rotations at a time, goal, pole, and whether the goal is met. | `operandi.ik.query` |
 | `operandi.item.list` | Reads every item (id, name, kind, parent, visible, selected, tags) as JSON; tag: (and value:) keep only the items with that tag. | `operandi.item.list tag:PLID` |
@@ -146,11 +247,11 @@ The commands behind the **Script Console** and **System > Run Script…**. You c
 |---|---|
 | `operandi.python.console [open:toggle\|true\|false]` | Shows or hides the Script Console. |
 | `operandi.python.run [code:text] [file:path]` | Runs Python: code:{...} or file:&lt;path.py>. The script is one undo step; its output goes to the Script Console. |
-| `operandi.python.runScript` | Run Script…: chooses a .py file (starting in the Scripts folder) and runs it. |
+| `operandi.python.runScript` | Run Script…: chooses a .py file (starting in the project's scripts folder, else the Scripts folder) and runs it. |
 | `operandi.python.stop` | Stops the running script (KeyboardInterrupt); Ctrl+C in the Script Console does the same. |
 
 The bulk mesh write that `operandi.mesh_set` makes is also a command of its own, for the test bridge and typed lines:
 
 | Command | What it does |
 |---|---|
-| `operandi.mesh.setData [item:integer] points:array [polygons:array]` | Set Mesh Data: replaces a mesh item's points, and its polygons when given, as one undo step (scripts, K9). |
+| `operandi.mesh.setData [item:integer] points:array [polygons:array] [materials:array] [parts:array] [kinds:array] [uvs:object] [weights:object] [colors:object] [morphs:object] [creases:array]` | Set Mesh Data: replaces a mesh item's points, and its polygons when given, as one undo step (scripts, K9). |

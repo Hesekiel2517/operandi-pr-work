@@ -146,6 +146,8 @@ impl Operandi {
             ready.candidate.scene.use_new_scene_render_settings();
         }
         item_mode_after_import(&mut ready.candidate.scene);
+        // Its textures are copied into the active project (project_files.rs).
+        self.adopt_scene_files(&mut ready.candidate.scene);
         self.import_message = Some(ready.candidate.report.summary());
         self.make_room_for_document();
         self.editor = Editor {
@@ -155,6 +157,7 @@ impl Operandi {
             scene: ready.candidate.scene,
             ..Default::default()
         };
+        self.keep_tool_memory();
         // This import becomes a new, unsaved document. Provenance can also
         // appear in a saved native template, so it does not imply edits.
         self.saved = Scene::default();

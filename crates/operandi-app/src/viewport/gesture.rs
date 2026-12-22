@@ -177,6 +177,7 @@ impl Operandi {
             input::GestureKind::CenterDrag { height_from } => {
                 self.center_drag_move(*height_from, pos, r)
             }
+            input::GestureKind::CenterGrip(drag) => self.center_grip_move(*drag, pos, r),
             input::GestureKind::SolidDraw {
                 cone,
                 plane,
@@ -189,7 +190,9 @@ impl Operandi {
                 self.session_handle_drag(*id, *base, g.start, pos, r)
             }
             input::GestureKind::EdgeInsert { tool, a, b, ends } => {
-                self.edge_insert_slide(*tool, *a, *b, *ends, pos)
+                if *tool != edge_panel::EdgeClick::AddLoop || pos != g.last {
+                    self.edge_insert_slide(*tool, *a, *b, *ends, pos);
+                }
             }
             input::GestureKind::Navigate(kind) => {
                 self.navigate_gesture(*kind, g.start, g.last, pos, r)
@@ -303,6 +306,7 @@ impl Operandi {
         if self.editor.selection_start.is_some() {
             self.run(Command::EndSelection { cancel: true });
         }
+        self.resume_select_through();
         if self.pointer_held
             && let Err(error) = self.editor.cancel_falloff_edit()
         {

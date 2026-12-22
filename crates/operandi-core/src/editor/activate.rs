@@ -45,6 +45,10 @@ impl Editor {
         if self.session.has_active_task() {
             return Err("Drop or Cancel the active tool first".into());
         }
+        // TLM3-02..05: a tool starts from its last counts and settings but
+        // never its last amounts.
+        self.presets
+            .reset_amounts(&crate::tool_memory::preset_amounts_of(t));
         self.multi_extrude = None;
         // Several active meshes: the tool starts on each (multi_tools.rs).
         if let Some(targets) = Self::tool_mesh_targets(t, &self.scene) {
@@ -60,6 +64,10 @@ impl Editor {
             && !self.scene.selection.mode.is_item_selection()
         {
             self.dispatch(Command::Mode(Mode::Item))?;
+        }
+        // PNM-02..04, PNM-D1: a primitive finds or makes its mesh.
+        if t.is_primitive() {
+            self.primitive_target()?;
         }
         let item = self
             .scene
@@ -167,7 +175,13 @@ impl Editor {
         // with its own message.
         if t.is_primitive() {
             self.scene.world_to_local(item.id)?;
-        } else if !item_transform && self.scene.world_matrix(item.id)?.determinant() == 0. {
+        } else if !item_transform
+            && self
+                .component_pivot_scene(&self.scene, t)
+                .world_matrix(item.id)?
+                .determinant()
+                == 0.
+        {
             return Err("Component tools need an invertible item transform".into());
         }
         // Move/Rotate/Scale also work on loose points (FAL-O weights are
@@ -184,12 +198,25 @@ impl Editor {
             // empty mesh (or one shaped only by its Mesh Stack) transforms
             // like any other item (GitHub issue #3).
             && !item_transform
+            // TP-54: Topology Pen starts on an empty mesh too; its Point,
+            // Ctrl+click quad and Fill make the first geometry (#1446).
+            && !self.topology_pen_starting(t)
             && item.is_mesh()
             && item.mesh.faces.is_empty()
         {
             return Err("The selected mesh is empty".into());
         }
         Ok(())
+    }
+
+    /// Tweak is starting as Topology Pen (its preset row is open).
+    fn topology_pen_starting(&self, t: Tool) -> bool {
+        t == Tool::Tweak
+            && self
+                .session
+                .preset
+                .as_ref()
+                .is_some_and(|p| p.row().actor.topology_pen)
     }
 
     /// The polygon tools' selection rules, and the Symmetry and Deform
@@ -205,7 +232,7 @@ impl Editor {
                 let faces = &self.scene.selection.faces;
                 let all: Vec<u32>;
                 let faces = if faces.is_empty() {
-                    all = (0..item.mesh.faces.len() as u32).collect();
+                    all = item.mesh.surface_faces();
                     &all
                 } else {
                     faces
@@ -215,15 +242,21 @@ impl Editor {
                 // PB-O-01: with nothing selected Bevel works on every polygon.
                 // Checked per polygon here; a closed mesh grouped as one
                 // region only shifts (GitHub #85).
-                let all: Vec<u32> = (0..item.mesh.faces.len() as u32).collect();
+                let all: Vec<u32> = item.mesh.surface_faces();
                 item.mesh.validate_polygon_selection(&all, false)?;
             } else if t == Tool::Bevel {
                 // A whole closed mesh grouped as one region shifts (#85).
-                item.mesh
-                    .validate_bevel_selection(&self.scene.selection.faces, true)?;
+                // Curves in the selection are skipped (#1868, CM-02).
+                let polygons = item.mesh.without_curves(&self.scene.selection.faces);
+                if !polygons.is_empty() {
+                    item.mesh.validate_bevel_selection(&polygons, true)?;
+                }
             } else if !t.is_smooth_shift() {
-                item.mesh
-                    .validate_polygon_selection(&self.scene.selection.faces, true)?;
+                let faces = &self.scene.selection.faces;
+                let polygons = item.mesh.without_curves(faces);
+                if !polygons.is_empty() || faces.is_empty() {
+                    item.mesh.validate_polygon_selection(&polygons, true)?;
+                }
             }
         }
         if t == Tool::SymmetryTool && self.active_symmetry().axis.is_none() {
@@ -259,7 +292,8 @@ impl Editor {
             transform_duplicate: *self
                 .presets
                 .get::<crate::transform_duplicate::TransformDuplicatePreset>(),
-            ..Default::default()
+            // TLM-01: the rest as the tool was last dropped.
+            ..self.remembered_parameters(t)
         };
         // Bend v2 (BN-02, BN-24 revised): the pivot is the action centre
         // and the spine is fitted from it over the target's box.
@@ -275,7 +309,8 @@ impl Editor {
             let frame = Self::extrude_frame(self.action_context, t, target)?;
             bend_frame = Some(frame);
             let fitted = crate::BendOptions::fitted(target, frame.center, plane, frame.basis)?;
-            // BN-47: later uses start from the last use's values. The
+            // BN-47: later uses start from the last use's values (the Angle
+            // from 0, TLM3-02: `TOOL_PRESET_AMOUNTS`). The
             // centre still comes from the action centre (BN-02; BH-Q13,
             // provisional), so the ring and the pivot agree.
             let bend = match *self.presets.get::<crate::bend::BendPreset>() {
@@ -576,7 +611,11 @@ impl Editor {
             params
         };
         let params = if t == Tool::Extrude {
-            self.presets.get::<crate::ExtrudePreset>().clone()
+            // Each new activation starts at zero extent (#1462).
+            Parameters {
+                extent: DVec3::ZERO,
+                ..self.presets.get::<crate::ExtrudePreset>().clone()
+            }
         } else {
             params
         };

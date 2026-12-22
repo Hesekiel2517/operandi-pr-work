@@ -12,14 +12,15 @@ use glam::{DMat4, DVec3};
 use std::collections::BTreeSet;
 
 /// Slice Mode: a count of cuts per axis, or a spacing.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AxisSliceMode {
     #[default]
     Number,
     Size,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct AxisSlice {
     pub mode: AxisSliceMode,
     /// Cuts per axis inside the box (Number mode); 0 = none on that axis.
@@ -31,6 +32,10 @@ pub struct AxisSlice {
     /// Hold Slice: pause cutting while adjusting values (the planes are
     /// still drawn).
     pub hold: bool,
+    /// The tool was clicked or dragged in the viewport this session. Until
+    /// then it cuts nothing, even with a remembered Number or after a
+    /// Number edit (#1694, AXR-01/05/07). Cleared with the session.
+    pub started: bool,
 }
 impl Default for AxisSlice {
     fn default() -> Self {
@@ -40,6 +45,7 @@ impl Default for AxisSlice {
             size: DVec3::ONE,
             offset: DVec3::ZERO,
             hold: false,
+            started: false,
         }
     }
 }

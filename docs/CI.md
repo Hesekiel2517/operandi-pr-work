@@ -84,6 +84,41 @@ extra alone, a Cycles+USD and a Python test build) and run every test
 twice; now it's two builds and one test run. A docs-only branch
 (Markdown, `docs/guide/`, `.github/`) skips the Mac half.
 
+**Only what a change can break** (Jason, 2026-12-17). Daytime checks
+test only the crates a change can break; the full set still runs every
+night and on merge trains.
+- `scripts/test-scope.py` turns the changed files into Cargo arguments:
+  a changed crate plus every crate built on it. Anything that reaches
+  `operandi-core` (almost everything is built on it), or a file outside
+  the crates (Cargo files, `vendor/`, `fixtures/`, `scripts/`, `tools/`),
+  means the whole workspace. In practice the saving is for changes inside
+  `operandi-app` and the crates only the app uses (USD, Cycles, MCP,
+  Python, layout, kit worker). `--self-test` checks its rules.
+- Cloud CI on a pull request: only the Linux job, with that scope. The
+  macOS job (the Mac merge check covers macOS) and Windows (advisory) run
+  on main, every night (08:30 UTC, full) and by hand; macOS also on merge
+  trains.
+- `merge-check.sh` for one branch uses the same scope. Merge trains
+  (`OPERANDI_MERGE_CHECK_TRAIN=1`, set by `merge-train.sh`) and
+  `OPERANDI_MERGE_CHECK_ALL=1` test the whole workspace.
+- What can slip through: a narrowed run picks Cargo features for fewer
+  crates, so a feature-only break can wait for the train or the nightly;
+  a test that reads files from another crate isn't seen as affected. The
+  train and the nightly catch both before or soon after a merge.
+
+**Quick UI check** (2026-12-17). `OPERANDI_MERGE_CHECK_QUICK=1
+scripts/merge-check.sh` is the Mac half for small UI-only branches
+(colours, labels, layout tweaks): fmt, area dependencies, then clippy and
+tests for `operandi-app` alone, plain build (no Cycles or USD). That is
+safe because no other crate depends on the app, so an app-only change
+can't break another crate's tests. It runs once cloud CI is green. Use it
+only when the change touches no rendering, file format, geometry or core
+logic; when unsure, run the full check. The script falls back to the full
+check, and says why, when a changed file is outside `crates/operandi-app`
+(docs aside), is the app's `Cargo.toml` or `build.rs`, or is in its
+`render`, `graphics`, `viewport`, `files`, `materials` or `painting_ui`
+folders. The nightly still runs everything.
+
 **Merge trains.** `scripts/merge-train.sh [--push] <branch or PR number> ...`
 merges approved branches together onto `origin/main` (without touching any
 checkout), saves the result as `merge-train/<time>`, optionally pushes it so
@@ -172,10 +207,13 @@ step, failing tests, and failures that are new since the night before),
 - The first night builds from cold; later nights reuse the worktree's
   build folder.
 - Last, it runs the wiring sweep (`scripts/nightly-wiring-sweep.sh`, about
-  10 minutes): the three `wiring_sweep_*` report tests, then
+  20 minutes): the three `wiring_sweep_*` report tests and the field sweep
+  (`field_sweep`: every number field in Tool Properties, tool panels,
+  dialogs, Mini Properties and each item's Properties tabs is scrubbed,
+  typed into and undone like a hand would), then
   `scripts/wiring-sweep-diff.py` compares with the night before.
-  `latest-wiring-sweep.md` lists controls and Tool Properties settings that
-  newly crash or do nothing, and what got fixed; the full output is in
+  `latest-wiring-sweep.md` lists controls, Tool Properties settings and
+  number fields that newly crash or do nothing, and what got fixed; the full output is in
   `wiring-sweep/<date>/` (pictures kept for 7 nights). A macOS
   notification appears only when something new broke. It never fails the
   night; `OPERANDI_NIGHTLY_WIRING=0` leaves it out.

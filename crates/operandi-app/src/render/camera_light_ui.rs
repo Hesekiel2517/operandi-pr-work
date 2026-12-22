@@ -19,8 +19,8 @@ use crate::camera::View;
 pub(crate) use crate::camera::view_camera;
 use crate::*;
 use operandi_core::camera_light::{
-    AreaShape, Frame, LightEdit, LightFalloff, LightKind, LightRender, LightSettings, Projection,
-    ShadowType, item_frame, local_transform_for,
+    AreaShape, CameraSettings, Frame, LightEdit, LightFalloff, LightKind, LightRender,
+    LightSettings, Projection, ShadowType, item_frame, local_transform_for,
 };
 use operandi_core::camera_light_defaults as defaults;
 
@@ -479,6 +479,10 @@ pub(crate) enum Mark {
     },
     /// LS-06 Point: a small dot a constant size on screen.
     Dot(DVec3),
+    /// The render camera's marker above its glyph (2+ cameras): a filled
+    /// dot a constant size on screen, always in the Render Camera colour,
+    /// so it still shows while the camera is selected.
+    RenderMarker(DVec3),
 }
 
 /// `n` lines round an ellipse of half-sizes `a` (local X) and `b` (Y) at
@@ -700,6 +704,12 @@ pub(crate) struct MarkLook {
 /// LS-06 Point: the dot's radius in points (LS-Q1: "a pixel or so" in the
 /// reference; 2 points stays visible on high-density screens).
 pub(crate) const LOCATOR_DOT_RADIUS: f32 = 2.0;
+/// The render camera marker's radius in points: clearly bigger than a
+/// locator dot so it reads as a badge, small enough not to hide the reels.
+pub(crate) const RENDER_MARKER_RADIUS: f32 = 4.0;
+/// Where the marker sits in the camera glyph's own units: centred over
+/// the body, just above the top of the film reels (their tops are at 0.44).
+const RENDER_MARKER_AT: [f64; 3] = [0.0, 0.62, 0.3];
 /// Solid locator faces: the light every face gets, and the share that
 /// follows how squarely a face looks at the view (a headlight). Chosen by
 /// eye so a box's three visible faces read as three tones.
@@ -758,6 +768,17 @@ fn paint_marks(
             Mark::Dot(p) => {
                 if let Some((c, _)) = projector.project(p) {
                     painter.circle_filled(c, LOCATOR_DOT_RADIUS, color);
+                }
+            }
+            Mark::RenderMarker(p) => {
+                if let Some((c, _)) = projector.project(p) {
+                    // A dark rim keeps it readable on a light background.
+                    painter.circle(
+                        c,
+                        RENDER_MARKER_RADIUS,
+                        theme::viewport::render_camera(),
+                        Stroke::new(1.0f32, theme::viewport::edge_backing()),
+                    );
                 }
             }
         }
@@ -852,15 +873,7 @@ pub(crate) fn camera_marks(
     size: f64,
     selected: bool,
 ) -> Vec<Mark> {
-    // The glyph ignores the item's scale; the frame is the item's.
-    let frame = Frame::from_matrix(world).map_or(world, |f| {
-        glam::DMat4::from_cols(
-            f.right.extend(0.0),
-            f.up.extend(0.0),
-            (-f.forward).extend(0.0),
-            f.position.extend(1.0),
-        )
-    });
+    let frame = camera_glyph_frame(world);
     let m = frame * glam::DMat4::from_scale(DVec3::splat(size));
     let p = |x: f64, y: f64, z: f64| m.transform_point3(DVec3::new(x, y, z));
     let mut out = Vec::new();
@@ -921,6 +934,25 @@ pub(crate) fn camera_marks(
         }
     }
     out
+}
+
+/// The camera glyph's frame: the item's placement without its scale.
+fn camera_glyph_frame(world: glam::DMat4) -> glam::DMat4 {
+    Frame::from_matrix(world).map_or(world, |f| {
+        glam::DMat4::from_cols(
+            f.right.extend(0.0),
+            f.up.extend(0.0),
+            (-f.forward).extend(0.0),
+            f.position.extend(1.0),
+        )
+    })
+}
+
+/// The render camera's marker for a camera glyph `size` metres long:
+/// above the glyph's reels, in the camera's own up direction.
+pub(crate) fn render_marker_mark(world: glam::DMat4, size: f64) -> Mark {
+    let m = camera_glyph_frame(world) * glam::DMat4::from_scale(DVec3::splat(size));
+    Mark::RenderMarker(m.transform_point3(DVec3::from_array(RENDER_MARKER_AT)))
 }
 
 /// A light's glyph (CL-13), by kind. Directional, point and spot scale with
@@ -1043,6 +1075,21 @@ pub(crate) fn render_frame_rect(r: Rect) -> Rect {
     crate::camera_props_ui::frame_rect_for(r, fw as f32 / fh.max(1) as f32)
 }
 
+/// Fit the entire picture in the view, keeping the optical axis at the
+/// viewport centre. The offset is measured in half picture widths/heights.
+fn camera_picture_rect(r: Rect, settings: &CameraSettings, aspect: f64) -> Rect {
+    let [x, y] = match settings.projection {
+        Projection::Perspective | Projection::Orthographic => settings.film_shift(aspect),
+        // Panoramic renders do not apply Film Offset.
+        _ => [0., 0.],
+    };
+    let height = (f64::from(r.width()) / (aspect * (1. + x.abs())))
+        .min(f64::from(r.height()) / (1. + y.abs()));
+    let size = vec2((height * aspect) as f32, height as f32);
+    let center = r.center() + vec2(x as f32 * size.x, -y as f32 * size.y) * 0.5;
+    Rect::from_center_size(center, size)
+}
+
 /// The picture size renders through camera `id` use (its Resolution
 /// Override, else the render frame), CP-V17.
 pub(crate) fn camera_render_size(scene: &operandi_core::Scene, id: u64) -> [u32; 2] {
@@ -1134,14 +1181,9 @@ impl Operandi {
     /// Camera view: dim what lies outside the render picture and outline
     /// it, so what's inside the frame is what Render Viewport renders.
     pub(crate) fn draw_render_frame(&self, painter: &egui::Painter, r: Rect) {
-        if !self.camera.through {
-            return;
-        }
-        let Some(id) = self.through_camera() else {
+        let Some(f) = self.camera_view_picture(r) else {
             return;
         };
-        let [fw, fh] = camera_render_size(&self.editor.scene, id);
-        let f = crate::camera_props_ui::frame_rect_for(r, fw as f32 / fh.max(1) as f32);
         let shade = theme::viewport::camera_frame_shade();
         for band in [
             Rect::from_min_max(r.min, pos2(r.max.x, f.min.y)),
@@ -1163,7 +1205,12 @@ impl Operandi {
 
     /// UIC-316: the mesh's origin can still be seen and picked with no
     /// polygons. Use the same cross and visibility control as locators.
-    fn mesh_locator_marks(&self, item: &operandi_core::Item, r: Rect) -> Option<Vec<Mark>> {
+    fn mesh_locator_marks(
+        &self,
+        item: &operandi_core::Item,
+        r: Rect,
+        posed: &std::cell::OnceCell<operandi_core::rig_eval::RigResult>,
+    ) -> Option<Vec<Mark>> {
         let scene = &self.editor.scene;
         if item
             .usd_origin
@@ -1173,7 +1220,10 @@ impl Operandi {
         {
             return None;
         }
-        let world = scene.world_matrix(item.id).ok()?;
+        let rig_world = (!scene.animation.rig.pieces.is_empty())
+            .then(|| posed.get_or_init(|| operandi_core::rig_eval::evaluate(scene)))
+            .and_then(|rig| rig.world.get(&item.id).copied());
+        let world = rig_world.or_else(|| scene.world_matrix(item.id).ok())?;
         let at = world.w_axis.truncate();
         let mpp = self.camera.metres_per_pixel(at, r)?;
         // Reuse the Group Locator's screen width for the whole cross.
@@ -1197,8 +1247,8 @@ impl Operandi {
     }
 
     /// [`Self::glyph_marks`] sharing one rig evaluation (`posed`, filled at
-    /// the first controller) across many items: Auto Rig controllers draw
-    /// where the rig puts them (the spine's Tweaks ride on the spline spine).
+    /// the first item that needs it) across mesh origins and Auto Rig
+    /// controllers, so their marks follow the rig's evaluated transforms.
     pub(crate) fn glyph_marks_posed(
         &self,
         item: &operandi_core::Item,
@@ -1210,7 +1260,7 @@ impl Operandi {
             return None;
         }
         if item.is_mesh() {
-            return self.mesh_locator_marks(item, r);
+            return self.mesh_locator_marks(item, r, posed);
         }
         let drawing = &self.display.settings.drawing;
         let through = self.camera.through.then(|| self.through_camera()).flatten();
@@ -1246,20 +1296,25 @@ impl Operandi {
                 // CP-V10 Set Focus Distance: the frustum ends where
                 // renders focus.
                 let focus = scene.camera_focus_distance(item.id);
-                if focus.is_some_and(|d| d != camera.focus_distance) {
+                let mut marks = if focus.is_some_and(|d| d != camera.focus_distance) {
                     let mut shown = camera.clone();
                     shown.focus_distance = focus.unwrap_or(camera.focus_distance);
                     camera_marks(world, &shown, size * grow, selected)
                 } else {
                     camera_marks(world, camera, size * grow, selected)
+                };
+                if scene.highlighted_render_camera() == Some(item.id) {
+                    marks.push(render_marker_mark(world, size * grow));
                 }
+                marks
             }
             (_, Some(light)) if through_light != Some(item.id) => {
                 let world = scene.world_matrix(item.id).ok()?;
+                let light = crate::light_preview::shown(self.light_preview(), item.id, light);
                 if grow == 1. {
-                    light_marks(world, light, selected)
+                    light_marks(world, &light, selected)
                 } else {
-                    let mut grown = light.clone();
+                    let mut grown = light.into_owned();
                     grown.stored.display_size *= grow;
                     light_marks(world, &grown, selected)
                 }
@@ -1355,10 +1410,14 @@ impl Operandi {
         // The rig is evaluated once, at the first controller drawn (ACS3 port).
         let posed = std::cell::OnceCell::new();
         let bond_shades = std::cell::OnceCell::new();
+        let render_camera = scene.highlighted_render_camera();
         let mut mesh_crosses = operandi_core::fxhash::FxHashSet::default();
         for item in scene.items.iter().filter(|i| scene.shows(i)) {
             if item.texture_locator().is_some() {
                 self.draw_texture_locator(painter, &projector, item, &shown_locators);
+                continue;
+            }
+            if self.draw_grown_smoke_domain(painter, r, item) {
                 continue;
             }
             // KIT-1: an item whose kit is missing draws as its bounding
@@ -1412,35 +1471,8 @@ impl Operandi {
                     } else {
                         theme::viewport::locator()
                     };
-                    let corner = |i: usize| {
-                        world.transform_point3(DVec3::new(
-                            if i & 1 == 0 { lo.x } else { hi.x },
-                            if i & 2 == 0 { lo.y } else { hi.y },
-                            if i & 4 == 0 { lo.z } else { hi.z },
-                        ))
-                    };
-                    for a in 0..8usize {
-                        for bit in [1, 2, 4] {
-                            if a & bit != 0 {
-                                continue;
-                            }
-                            if let (Some((p, _)), Some((q, _))) = (
-                                projector.project(corner(a)),
-                                projector.project(corner(a | bit)),
-                            ) {
-                                if dashed {
-                                    painter.extend(egui::Shape::dashed_line(
-                                        &[p, q],
-                                        Stroke::new(1.0f32, color),
-                                        4.0,
-                                        3.0,
-                                    ));
-                                } else {
-                                    painter.line_segment([p, q], Stroke::new(1.0f32, color));
-                                }
-                            }
-                        }
-                    }
+                    let stroke = Stroke::new(1.0f32, color);
+                    self.draw_box_edges(painter, r, [lo, hi], world, stroke, dashed);
                 }
                 continue;
             }
@@ -1454,6 +1486,9 @@ impl Operandi {
             {
                 continue;
             }
+            if item.continuum().is_some() {
+                self.draw_material_domain(painter, r, item);
+            }
             let Some(marks) = self.glyph_marks_posed(item, r, &posed) else {
                 continue;
             };
@@ -1466,7 +1501,13 @@ impl Operandi {
                 painter.circle_filled(c, 2.5, Color32::from_rgb(r, g, b));
             }
             let wire = crate::item_extras_ui::draw_options_color(item);
-            let color = glyph_color(scene, item, selected, wire, &bond_shades);
+            let color = if !selected && render_camera == Some(item.id) {
+                // The whole unselected render camera; selected, it takes
+                // the selection colour and its marker stays green.
+                theme::viewport::render_camera()
+            } else {
+                glyph_color(scene, item, selected, wire, &bond_shades)
+            };
             let stroke = Stroke::new(if selected { 1.5f32 } else { 1.0 }, color);
             let solid_color = if selected {
                 Some(color)
@@ -1487,6 +1528,43 @@ impl Operandi {
                 continue;
             }
             paint_marks(painter, &projector, marks, &look);
+        }
+    }
+
+    /// The twelve edges of the box `lo`..`hi` in `world`'s space: a missing
+    /// kit's, a volume's, a cloud's or a material body's domain.
+    pub(crate) fn draw_box_edges(
+        &self,
+        painter: &egui::Painter,
+        r: Rect,
+        [lo, hi]: [DVec3; 2],
+        world: glam::DMat4,
+        stroke: Stroke,
+        dashed: bool,
+    ) {
+        let corner = |i: usize| {
+            world.transform_point3(DVec3::new(
+                if i & 1 == 0 { lo.x } else { hi.x },
+                if i & 2 == 0 { lo.y } else { hi.y },
+                if i & 4 == 0 { lo.z } else { hi.z },
+            ))
+        };
+        for a in 0..8usize {
+            for bit in [1, 2, 4] {
+                if a & bit != 0 {
+                    continue;
+                }
+                // An edge running past the eye keeps its visible part.
+                let Some((p, q)) = self.camera.project_segment(corner(a), corner(a | bit), r)
+                else {
+                    continue;
+                };
+                if dashed {
+                    painter.extend(egui::Shape::dashed_line(&[p, q], stroke, 4.0, 3.0));
+                } else {
+                    painter.line_segment([p, q], stroke);
+                }
+            }
         }
     }
 
@@ -1596,21 +1674,14 @@ impl Operandi {
     }
 
     /// Put this view's camera where the camera item is, with its lens.
-    fn camera_from_item(
-        &mut self,
-        frame: &Frame,
-        settings: &operandi_core::camera_light::CameraSettings,
-        r: Rect,
-    ) {
+    fn camera_from_item(&mut self, frame: &Frame, settings: &CameraSettings, r: Rect) {
         let toward = -frame.forward;
-        // The view shows the render picture (the frame's shape) as large
-        // as fits, with the lens worked out for that picture; the rest of
-        // the view is extra seen around it, so the framing matches the
-        // render.
+        // Size the lens from the shifted picture so its contents match
+        // the render, including when the offset needs more room around it.
         let [fw, fh] = settings.render_size(self.editor.scene.render.frame);
         let aspect = f64::from(fw) / f64::from(fh.max(1));
-        let picture = crate::camera_props_ui::frame_rect_for(r, aspect as f32);
-        let grow = f64::from(r.height() / picture.height().max(1.));
+        let picture = camera_picture_rect(r, settings, aspect);
+        let grow = f64::from(r.height() / picture.height().max(f32::EPSILON));
         let c = &mut self.camera;
         c.distance = settings.target_distance;
         c.target = frame.position + frame.forward * settings.target_distance;
@@ -1752,15 +1823,17 @@ impl Operandi {
         c.settling = None;
     }
 
-    /// Where the render picture sits in this Camera view of `r`: the
-    /// picture's shape, as large as fits, centred. `None` outside Camera
-    /// view.
+    /// Where the render picture sits in this Camera view of `r`, with
+    /// Film Offset applied. `None` outside Camera view.
     pub(crate) fn camera_view_picture(&self, r: Rect) -> Option<Rect> {
         let id = self.through_camera().filter(|_| self.camera.through)?;
-        let [fw, fh] = camera_render_size(&self.editor.scene, id);
-        Some(crate::camera_props_ui::frame_rect_for(
+        let scene = &self.editor.scene;
+        let settings = scene.item(id)?.camera.as_ref()?;
+        let [fw, fh] = settings.render_size(scene.render.frame);
+        Some(camera_picture_rect(
             r,
-            fw as f32 / fh.max(1) as f32,
+            settings,
+            f64::from(fw) / f64::from(fh.max(1)),
         ))
     }
 
@@ -1983,6 +2056,7 @@ impl Operandi {
             .inner;
         if response.changed() {
             self.locator_draft = Some((item, key, shown));
+            self.preview_light_row(key, make(shown / scale));
         }
         let finished = response.drag_stopped()
             || response.lost_focus()
@@ -1993,6 +2067,7 @@ impl Operandi {
             && k == key
         {
             self.locator_draft = None;
+            self.light_preview = None;
             if (v / scale - value).abs() > 1e-12 {
                 self.run_light(make(v / scale));
             }
@@ -2565,6 +2640,49 @@ mod tests {
             );
             assert!((frame.width() / frame.height() - aspect as f32).abs() < 1e-3);
             assert!(frame.width() <= size.x + 1e-3 && frame.height() <= size.y + 1e-3);
+        }
+    }
+
+    #[test]
+    fn camera_view_respects_both_film_offsets() {
+        use operandi_core::camera_light::CameraEdit;
+
+        for projection in [Projection::Perspective, Projection::Orthographic] {
+            let mut a = app();
+            let id = camera_item(&a).id;
+            for edit in [
+                CameraEdit::Projection(projection),
+                CameraEdit::FilmOffsetX(0.007),
+                CameraEdit::FilmOffsetY(-0.003),
+            ] {
+                a.run(Command::EditCamera { item: id, edit });
+            }
+            a.enter_camera_view();
+            for size in [vec2(900., 900.), vec2(2000., 600.)] {
+                let r = Rect::from_min_size(pos2(30., 40.), size);
+                a.sync_camera_view(r);
+                let [w, h] = camera_render_size(&a.editor.scene, id);
+                let aspect = f64::from(w) / f64::from(h);
+                let view = operandi_cycles::camera_view(&a.editor.scene, id, aspect).unwrap();
+                let picture = a.camera_view_picture(r).unwrap();
+                assert!(r.expand(0.01).contains_rect(picture));
+                let depth = 4.;
+                let half_h = view.orthographic.unwrap_or(depth * view.half_height_tan);
+                for (x, y, corner) in [
+                    (-1., 1., picture.left_top()),
+                    (1., -1., picture.right_bottom()),
+                ] {
+                    let world = view.position
+                        + view.forward * depth
+                        + view.right * ((x + view.shift[0]) * half_h * aspect)
+                        + view.up * ((y + view.shift[1]) * half_h);
+                    let (pixel, _) = a.camera.project(world, r).unwrap();
+                    assert!(
+                        (pixel - corner).length() < 0.01,
+                        "{projection:?}: {pixel:?} vs {corner:?}"
+                    );
+                }
+            }
         }
     }
 

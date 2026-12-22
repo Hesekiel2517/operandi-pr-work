@@ -48,7 +48,13 @@ impl crate::Operandi {
     /// entry checked. Changing it touches neither scene nor history (DA-3).
     pub(crate) fn drop_action_menu(&mut self, ui: &mut Ui) {
         let current = self.drop_action.action;
-        let button = Button::new(format!("Drop Action: {} ⏷", current.label()));
+        let button = crate::icons::mode_bar_button(
+            ui,
+            crate::icons::Icon::DropAction,
+            format!("Drop Action: {} ⏷", current.label()),
+        )
+        // UIC-01 / UIC-23: lit while an action is chosen (Jason, 2026-12-21).
+        .selected(current != DropAction::None);
         egui::containers::menu::MenuButton::from_button(button)
             .ui(ui, |ui| {
                 self.menu_owned_input = true;

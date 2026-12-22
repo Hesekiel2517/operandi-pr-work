@@ -41,6 +41,9 @@ pub struct SolverSetup {
     /// The bodies an Instancer's copies became (stage 5), by Instancer
     /// item: a force whose body list names the Instancer pushes them all.
     pub replicas: BTreeMap<u64, Vec<u64>>,
+    /// The Mesh Stacks of the bodies with Reshape Each Frame on (stage 6):
+    /// the simulation runs them after every frame.
+    pub reshapes: crate::physics::physics_reshape::StackHook,
 }
 
 /// The setup of Dynamics Solver `solver_id`; `None` when it is off or not
@@ -61,9 +64,16 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
         plain.physics_poses = Default::default();
         &plain
     };
-    let settings = solver_settings(scene, solver)?;
+    let range = solver_settings(scene, solver)?;
     let rate = scene.time.rate;
-    let start = crate::animation::evaluate_at(scene, rate.tick_of(settings.frame_start.into()));
+    let start = crate::animation::evaluate_at(scene, rate.tick_of(range.frame_start.into()));
+    // Keyed solver channels (physics_channels.rs) take their value at the
+    // start frame, like every other part of the setup.
+    let settings = match start.item(solver_id).and_then(Item::dynamics_solver) {
+        Some(keyed) if !keyed.enabled => return Ok(None),
+        Some(keyed) => solver_settings(&start, keyed)?,
+        None => range,
+    };
     let mut out = SolverSetup {
         setup: op::SimSetup {
             settings,
@@ -75,15 +85,19 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
             forces: Vec::new(),
             goals: Vec::new(),
             hook_key: None,
+            shape_hook_key: None,
             particles: Vec::new(),
             cloths: Vec::new(),
             mpms: Vec::new(),
             smokes: Vec::new(),
+            whitewaters: Vec::new(),
+            rules: Vec::new(),
         },
         scales: BodyScales::new(),
         problems: Vec::new(),
         followers: Vec::new(),
         replicas: BTreeMap::new(),
+        reshapes: Default::default(),
     };
     let mut kinematic = Vec::new();
     for item in &start.items {
@@ -119,9 +133,16 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
     crate::physics_particle_adapter::add_particles(&start, scene, solver_id, &mut out)?;
     crate::physics_cloth_adapter::add_cloths(&start, scene, solver_id, &mut out)?;
     crate::physics_continua_adapter::add_continua(&start, solver_id, &mut out)?;
+    crate::physics::physics_whitewater_adapter::add_whitewaters(&start, &mut out);
     crate::physics_smoke_adapter::add_smokes(&start, scene, solver_id, &mut out)?;
     crate::physics_force_adapter::add_forces_and_goals(&start, scene, &mut out)?;
+    if let Some(keyed) = start.item(solver_id).and_then(Item::dynamics_solver) {
+        crate::physics::physics_rules_adapter::add_rules(scene, &keyed.rules, &mut out)?;
+    }
     out.setup.kinematic_tracks = kinematic_tracks(scene, &out.setup.settings, &kinematic)?;
+    if !out.reshapes.is_empty() {
+        out.setup.shape_hook_key = Some(out.reshapes.key());
+    }
     Ok(Some(out))
 }
 
@@ -242,9 +263,44 @@ pub(crate) fn world_parts(scene: &Scene, id: u64) -> Result<(DVec3, DQuat, DVec3
 
 fn add_body(scene: &Scene, item: &Item, body: &PhysicsBody, out: &mut SolverSetup) -> Result<()> {
     let (scale, rotation, position) = world_parts(scene, item.id)?;
+    if body.reshape && body.role != BodyRole::Collider {
+        return add_reshaping_body(scene, item, body, (scale, rotation, position), out);
+    }
     let (shape, offset) = collider_shape(item, body, scale)?;
     push_body(item.id, body, pose(position, rotation), shape, offset, out);
     out.scales.insert(item.id, scale);
+    Ok(())
+}
+
+/// A body with Reshape Each Frame on: its collider is the hull of its
+/// points, which its Mesh Stack changes after every frame.
+fn add_reshaping_body(
+    scene: &Scene,
+    item: &Item,
+    body: &PhysicsBody,
+    (scale, rotation, position): (DVec3, DQuat, DVec3),
+    out: &mut SolverSetup,
+) -> Result<()> {
+    let shape = crate::physics::physics_reshape::body_shape(&item.mesh, scale);
+    if shape.points.len() < 4 || shape.faces.is_empty() {
+        return Err("Reshape Each Frame needs a mesh with polygons".into());
+    }
+    let hull = op::ColliderShape::ConvexHull {
+        points: shape.points.clone(),
+    };
+    push_body(
+        item.id,
+        body,
+        pose(position, rotation),
+        hull,
+        op::Pose::IDENTITY,
+        out,
+    );
+    if let Some(last) = out.setup.bodies.last_mut() {
+        last.reshape = Some(shape);
+    }
+    out.scales.insert(item.id, scale);
+    out.reshapes.add(scene, item, scale);
     Ok(())
 }
 
@@ -276,6 +332,7 @@ pub(crate) fn push_body(
         },
         may_sleep: body.may_sleep,
         start_asleep: body.start_asleep,
+        reshape: None,
     });
     out.setup.colliders.push(op::ColliderDesc {
         body: id,

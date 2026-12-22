@@ -102,7 +102,7 @@ fn start_like_the_app(
     app.start_layouts();
     app.load_palettes();
     app.load_form_groups();
-    app.finish_layout_migration(ctx);
+    app.finish_layouts_at_launch(ctx);
     // On macOS Operandi::new puts File…Help in the system menu bar
     // (native_menu::install) and the window's top row leaves them out.
     // Offscreen there is no AppKit menu to install, so follow the same rule
@@ -1362,7 +1362,7 @@ pub fn offscreen(environment: app_environment::AppEnvironment) -> Result<()> {
         Default::default(),
     ))
     .map_err(|e| e.to_string())?;
-    crate::gpu_backend::watch_device_lost(&state.device);
+    crate::graphics::gpu_reset::watch(&state.device, None);
     let mut app = Operandi::with_environment(environment);
     let ctx = Context::default();
     start_like_the_app(&mut app, &ctx, &state, shot.zoom);

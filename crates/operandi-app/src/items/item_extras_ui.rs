@@ -70,14 +70,14 @@ impl Operandi {
         let r = crate::option_row::row(ui, label, |ui| {
             if multiline {
                 ui.add(
-                    TextEdit::multiline(&mut text)
+                    crate::controls::field_edit::multiline(&mut text)
                         .desired_rows(3)
                         .hint_text(hint)
                         .desired_width(ui.available_width()),
                 )
             } else {
                 ui.add(
-                    TextEdit::singleline(&mut text)
+                    crate::controls::field_edit::singleline(&mut text)
                         .hint_text(hint)
                         .desired_width(ui.available_width()),
                 )
@@ -202,7 +202,7 @@ impl Operandi {
                 let mut w = d.wireframe;
                 crate::option_row::choice(ui, "item-wireframe", "Wireframe", &mut w, &wires)
                     .response
-                    .on_hover_text("Sets the wire colour for locators, cameras and lights");
+                    .on_hover_text("Sets the item's wire colour");
                 if w != d.wireframe {
                     self.run_extra(ExtraEdit::Wireframe(w));
                 }
@@ -463,7 +463,10 @@ impl Operandi {
                     }
                     ui.separator();
                     let mut name: String = ui.data_mut(|d| d.get_temp(custom).unwrap_or_default());
-                    let r = ui.add(TextEdit::singleline(&mut name).hint_text("Custom tag type"));
+                    let r = ui.add(
+                        crate::controls::field_edit::singleline(&mut name)
+                            .hint_text("Custom tag type"),
+                    );
                     self.text_editors.insert(r.id);
                     crate::numeric_tab::register(ui, &r, Some(&name));
                     ui.data_mut(|d| d.insert_temp(custom, name.clone()));
@@ -635,6 +638,11 @@ impl Operandi {
         if self.editor.scene.selection.mode != Mode::Item
             || self.editor.session.live.is_some()
             || ctx.input(|i| crate::anim_keys::owns_arrow(i.modifiers))
+            // #1473: over a list the arrows walk its rows instead.
+            || (crate::controls::tree_list_keys::pointer_over_tree_list(ctx)
+                && !ctx
+                    .pointer_hover_pos()
+                    .is_some_and(|p| self.viewport_rect.contains(p)))
         {
             return false;
         }
@@ -659,7 +667,7 @@ impl Operandi {
     }
 }
 
-/// CP-D07 for viewport glyphs: the colour Draw Options gives
+/// CP-D07: the colour Draw Options gives
 /// `item`'s lines, or `None` for the view's usual colour.
 pub(crate) fn draw_options_color(item: &operandi_core::Item) -> Option<Color32> {
     let d = enabled_draw_options(item)?;

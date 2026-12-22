@@ -92,6 +92,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   layout to its shipped default. Never reset without asking. [ref]
 - **UIC-16** A collapse control at the bar's left end hides the bar,
   leaving a thin strip; clicking the strip brings it back. [ref]
+  Update (the maintainer, 2026-12-17, "centred modes" mock-up): retired
+  for the old top row: that row (logo and tool set buttons) is gone, and
+  its logo collapse with it. The tool sets moved into the mode bar
+  (UIC-197).
 - **UIC-17** A selector on the bar chooses between layout sets (e.g. the
   current set and an older one). [ref]
 - **UIC-18** Quick layout switcher: a popup lists layouts in
@@ -151,6 +155,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
 - **UIC-25** Pop-up buttons (a button with a list or panel behind it) carry
   a small triangle in their lower-right corner. Right-click, or press and
   hold, opens the list. A quick plain click runs the button itself [OP][Q].
+  The press that opened the list by holding can keep going: slide onto an
+  option and let go to pick it; letting go anywhere else picks nothing. A
+  press that moves before the list opens is a drag (e.g. scrolling the
+  tool list), never a hold [OP, Jason 2026-12-19].
   Viewport-header buttons for view type and shading open their choices on
   right-click. [ref]
 - **UIC-26** A preference sets pop-up transparency as a percentage, applied
@@ -186,6 +194,8 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   time are a double-click (UIC-38), never a rename. [OP]
   Also (the maintainer, 2026-12-12, #1167): with the list focused, Enter opens
   the selected row's rename (the primary row when several are selected).
+  In the Items list, hovering over the list also enables Enter for rename
+  when no text field, menu or dialog owns input (#1581).
   Exception (the maintainer, 2026-12-09): Mesh Stack and selection operation rows also open rename on double-click.
 - **UIC-40** List search: a small "F" toggle at the list's top right shows
   a filter field. Typing filters the list live. Toggling F off restores the
@@ -256,7 +266,11 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   three at once: Shift = brightness, Ctrl = hue, Alt = saturation. A click
   anywhere on the swatch (no drag) opens the colour picker popover, which
   is non-modal and closes when the pointer leaves it. [ref] Details: CN
-  spec. Double-clicking the numbers to type a value is an Operandi
+  spec. Amended (the maintainer, 2026-12-16, #1513): on macOS and
+  Windows the click opens the system colour picker by default
+  (Preferences > Defaults > Use OS Color Picker); Operandi's popover
+  opens on Linux, for a colour above 1 (HDR), and with the preference
+  off. Double-clicking the numbers to type a value is an Operandi
   addition (an exception to UIC-51).
 - **UIC-59** One preference sets colour units everywhere colours are shown
   or typed: 0–1 decimals (default), percent, 0–255 integers, or hex. [ref]
@@ -303,6 +317,17 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   default, but remappable like any other key, and plain Space can be bound
   to any action (for example Space for Select Next Mode and Shift+Space
   for Items). Whatever key opens it closes it. (the maintainer, 2026-11-30.)
+  **C** (Channel Haul) opens the same popover as the **Channel Haul
+  panel**: one row per channel being hauled (name, value you can drag or
+  type, a yellow dot on a value changed since the panel opened that puts
+  it back when clicked). It opens centred just above the bottom of the 3D
+  view, or where it was last left until you quit, and closes when Channel
+  Haul is dropped; a Space-opened popover stays open. The status line
+  reads "Channel Haul [Snap: ON/OFF]". [OP] (the maintainer, 2026-12-16.)
+  The Channel Haul panel is about 30% narrower than Mini Properties and
+  see-through (60% opaque by default, set in Preferences > Display > Tool
+  Handles > Channel Haul > Panel Opacity); in each row the mark and name
+  sit left and the value right. [OP] (the maintainer, 2026-12-16, later.)
 
 ## 7. Viewports, windows, drag and drop
 
@@ -341,6 +366,18 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   widening the window puts them back. Nothing in the bar is ever clipped
   out of reach (#445; same idea as the tab row's ▾, UIC-155).
   [The maintainer's OK, 2026-12-03]
+  Update (2026-12-17): the zone buttons at the bar's right end reserve
+  their room first and never move into the **»** menu; the tool set
+  segment at the left end has its own ▾ (UIC-197).
+- **UIC-330** A mode bar button whose text changes with its state is
+  always as wide as its longest text, so it and the parts after it never
+  move or resize. The icon stays at the left; the text is centred in the
+  rest. Action Center and Falloff show one word: "Action Center" or
+  "Falloff" when off, otherwise the centre's or type's name (Selection
+  Border reads "Border"; Selection Center Auto Axis "Selection"; the
+  Pivot and Item modes "Pivot"; Vertex Map "Map"; Soft Selection "Soft").
+  Their menus keep the full names. Symmetry is left as it is.
+  [The maintainer's OK, 2026-12-20]
 - **UIC-73** Floating windows (where they are, what's in them) survive
   restarts. [ref]
 - **UIC-74** Dropping files onto the app [ref]:
@@ -368,9 +405,23 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   Empty until hovered (a faint mouse); lit mouse plus arrow for each button
   and direction that drives it. Drag on it with a button and direction:
   that button and direction also drive this value; with Ctrl it replaces
-  what that button and direction drove. Click: Clear This / Clear All. The
+  what that button and direction drove. A left or right click opens the
+  haul menu: the six buttons and directions, ticked where they drive the
+  value (an unticked one moves the value to it, a ticked one takes it
+  off, the tool's own drag shows ticked and greyed), a separator, then
+  Clear This / Clear All, a separator, then Save Hauling as Default /
+  Load Default Hauling / Restore Factory Hauling (per tool, kept in the
+  data folder). Pointing at an unhauled value's row shows its faint
+  icon. [OP] (Jason 2026-12-14.) The
   cell's column is always reserved so rows don't shift. Fields with no haul
   owner show no cell. [OP] (Jason 2026-12-12, FreeHaul stage 2.)
+  The Properties panel's keyable number rows have the same cell at the
+  row's left edge; there it gives the row's channels to Channel Haul, as
+  the Channels panel's Haul column does. [OP] (Jason 2026-12-13.)
+  The cell shows only on picked rows (click a row's name; Shift for a
+  range, Ctrl to toggle; Cmd toggles too on a Mac) or on rows that already drive a value, so picking
+  a row is what offers it to Channel Haul. Mesh Stack op rows are channels
+  too and get the same light and cell. [OP] (the maintainer, 2026-12-16.)
 - **UIC-77** Tools start live or wait for a click. **A tool that only
   uses your selection starts live:** picking it shows its handles straight
   away (Move, the bevels, Extrude, Smooth Shift, Thicken, Inset). **A tool
@@ -405,6 +456,11 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   Duplicate and Paste placing, Pen, Tube and Path points). If the tool
   can't apply, the click changes nothing and the status line says why.
   [OP] (the maintainer, 2026-11-25.)
+- **UIC-329** Viewport clicks act on mouse down; buttons act on release.
+  A tool that acts on a click in a 3D view acts on mouse down; a toolbar
+  or panel button acts on release, so press-and-drag on a button still
+  works. (Built first for Bridge and Spike's applying click, UIC-78.)
+  [OP] (Jason 2026-12-15.)
 - **UIC-306** Grow and Shrink keep a transform tool live. While Move,
   Rotate, Scale or Transform is on, Grow (Shift+Up) and Shrink
   (Shift+Down) change the component selection without dropping the tool:
@@ -469,6 +525,17 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   plane, on the side of the plane's two positive axes, outside the ring,
   so a press on a circle never lands on a ring. Scale's circles and
   centre circle keep their place. [OP] (Same approval, GitHub #392.)
+- **UIC-328** Move cross: under the Action Centers whose centre the user
+  can move (Automatic and (none)), Move, Rotate, Scale and Transform draw
+  a small cyan 3D cross on the handle's centre square, one arm along each
+  handle axis, starting just outside the square and reaching a little
+  past it both ways. Dragging an arm moves the handle itself (the centre)
+  along that axis, never the model, snapping to the snap target's spot
+  along the axis when snapping is on. The centre square keeps its own
+  press; the arms win over the inner stretch of the axis lines they lie
+  on. Cyan sets it apart from the rest of the handle. [OP] (Jason
+  2026-12-14; an approved visual departure, made easier to see and grab
+  than the reference.)
 
 ## 8. Dialogs (command option boxes)
 
@@ -524,7 +591,10 @@ showing its key. Nothing else.
   UIC-50 (dark square off; accent square with dark tick on). [ref]
 - **UIC-88** **Choice from a list:** a full-width dark field showing the
   current choice on the left and a small down-triangle on the right; click
-  opens the list (long lists get the filter of UIC-42). [ref]
+  opens the list (long lists get the filter of UIC-42). [ref] A press
+  opens it at once, so one gesture can pick: press, slide onto an entry,
+  let go. Letting go off the list closes it, picking nothing (as UIC-25's
+  press-drag pick) [OP, Jason 2026-12-19].
 - **UIC-89** **Choice from a few short options** (2–4, like X / Y / Z):
   a full-width row of equal joined segments; the chosen one is filled in
   accent (UIC-01), the rest are plain field colour. [ref]
@@ -615,6 +685,11 @@ small header row at the top holds the preset pop-ups.
   Viewport Properties uses the toolbox's wheel and drag scrolling without
   scrollbars. In a short window, the tab strip scrolls independently of
   the settings. [Owner-approved, 2026-12-10]
+  The tool bar's tool list (and the Collapsed pop-out) has no scroll bar
+  either, unless Preferences > Defaults > UI > **Tool Bar Scroll Bars**
+  is on (off by default): then a thin bar shows beside the tools when they
+  overflow, with room of its own so nothing sits under it; Compact and the
+  pop-out widen by that room. [the maintainer, 2026-12-19]
 - **UIC-103** Header row at the top of the content, right-aligned: three
   small text pop-ups, each a word plus ▾: **Presets**, **One Tab**,
   **All Tabs**. [ref] They hold **presets** for the panel's values
@@ -848,7 +923,15 @@ type icons and names; the selected rows darker with names in accent.
   - top-level scene/root row: **bold**, with "*" after the name when it
     has unsaved changes;
   - instances: *italic* (with a tinted icon);
-  - disabled/hidden rows: dimmed name [OP].
+  - disabled/hidden rows: dimmed name [OP];
+  - a short note after the name in dimmed text, e.g. "(Full Mesh)" on a
+    deformer operator that moves the whole mesh (MOL-03, 2026-12-16).
+  - the render camera, when the scene has two or more cameras: its name
+    in the theme's Render Camera colour (a light yellow-green), selected
+    or not, and still **bold** (CL-21). In the viewport the unselected
+    render camera draws in that colour, and a small filled marker of that
+    colour above it stays while it is selected (selection orange wins on
+    the body). One camera: no highlight [OP, Jason 2026-12-22].
 - **UIC-142** A row can carry a user-chosen **editor colour**, drawn as a
   tint behind the row (12 colours to choose from). [ref]
 - **UIC-143** Drag rows to reorder or reparent them. Dropping **on** a row
@@ -1130,6 +1213,31 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   set with no tools shows an empty toolbox with a short note (UIC-209).
   Update (2026-11-28, TMB-02): the tabs are a vertical strip beside the
   toolbox, never a row along the top.
+  Update (the maintainer, 2026-12-17, "centred modes" mock-up): the set
+  buttons sit at the mode bar's left end, in a segment as wide as the
+  toolbox column right under it, so the selection modes start at the 3D
+  view's left edge. Sets that don't fit the column go into a ▾ menu at
+  the segment's end (as UIC-155). The zone buttons end the mode bar,
+  always shown.
+  Update (the maintainer, 2026-12-18): each set button shows a small flat
+  single-tone picture instead of its name (the name is in its tooltip,
+  UIC-04); the picture takes the button's text colour, so the current
+  set is highlighted like a selected label. The ▾ menu lists picture and
+  name. These glyphs are the one exception to studio-rendered icons.
+  Update (the maintainer, 2026-12-20, "make room for more buttons"):
+  docked at the top, the mode bar takes two rows. The selection switches
+  through the zone buttons sit on their own top row, centred in the
+  window; the set buttons stay on the row under it, over the toolbox
+  column, and the rest of that row is free for buttons to come. When the
+  top row doesn't fit, it starts at the left and overflows as UIC-323
+  says. Docked at the bottom the bar keeps its single row.
+  Update (the maintainer, 2026-12-21): back to one row; the two-row bar
+  spent a strip of the views on the set buttons. The set buttons keep the
+  row's left end; the timeline button and the zone buttons keep the
+  window's right edge and never go into the » menu. The selection
+  switches through Render/Preview are centred in the window between them,
+  coming no further left than the toolbox column's edge (nor onto the
+  set buttons), then overflow as UIC-323 says.
 - **UIC-198** Every way of switching runs one command, `layout.restore`.
   Switching back shows a layout exactly as it was left. [ref]
 - **UIC-199** Changes are remembered automatically. Save Layout, Save
@@ -1161,9 +1269,17 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   to set label, tooltip, icon, width, style, proficiency; dividers with
   labels make collapsible sections; add the current tool chain as a preset.
   Any form can be made a workbench. [ref]
-- **UIC-213** Form Editor (System > Form Editor): tree of groups, forms and
-  controls; search; Find Form by clicking the UI; properties; preview; save
-  a form to its own file. [ref]
+- **UIC-213** Form Editor (System > Form Editor): a top bar (search, Find
+  on Screen by clicking the UI, one + New for a menu, tool bar, toolbox
+  form, pie or group) over three columns. Left, the Library: groups of
+  forms by name with the id in grey, sub-forms indented under their
+  parent. Middle, the canvas: the selected form drawn the way it shows,
+  edited on the drawing (click selects, drag moves, double-click opens a
+  sub-form, an Add row inserts after the selection), with its path, Undo
+  Edit, Revert to Shipped and Try It above. Right, the Inspector: the
+  selection's settings in folding sections; save a form to its own file.
+  Controls are not listed in the Library. (Redesigned 2026-12-20 with the
+  maintainer's OK; was a tree of groups, forms and controls.) [ref]
 - **UIC-214** Head and tail slots: a form can add itself to the start or
   end of any other form, in sort order, without editing it. [ref]
 - **UIC-215** A form or section can be shown only while a named command is
@@ -1244,7 +1360,9 @@ TMB-32, TMB-43..45.
   and hides under two cells, and under 150 pt (grip-set) Tool
   Properties is Compact's popover. Dragging outward stops at the width
   where every button of the set's tabs shows whole (full name and key,
-  each row on one line; the maintainer's OK 2026-12-02). Resizing the window never changes the bar's
+  each row on one line; the maintainer's OK 2026-12-02), measured over
+  the widest tool set, so every set stops at the same width (UV's short
+  names had capped it far narrower; the maintainer, 2026-12-17). Resizing the window never changes the bar's
   width. No side tab, arrows, pin dot or double-click toggle
   (removed 2026-11-29, the maintainer). Mode commands stay for scripts
   and keys. One drag passes every mode and can turn back without a
@@ -1481,3 +1599,5 @@ later rules in the same topic; never renumber an existing rule.
 
 UIC-325 · 7 Viewports · Items Over Card Memory.
 UIC-326 · 7 Viewports · Haul icon on number fields (FreeHaul).
+UIC-328 · 7 Viewports · Move cross on the transform handle's centre.
+UIC-329 · 7 Viewports · Viewport clicks act on mouse down; buttons on release.

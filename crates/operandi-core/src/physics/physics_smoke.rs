@@ -12,14 +12,15 @@
 //! programs read the same files.
 //!
 //! The box sits on the domain item: Size wide and deep, centred on the
-//! item's position, Size high upward from it. Its rotation and scale are
+//! item's position, Size high upward from it. With Grow it is only where
+//! the air starts: the solver follows the smoke past the open sides. Its rotation and scale are
 //! ignored (the grid stays lined up with the world axes).
 //!
 //! Scene data only, like `physics_cloth.rs`. Every name, default and range
 //! here is Operandi's own and *provisional* (PHYS-Q21 in
 //! docs/SPECIFICATION_QUESTIONS.md).
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glam::DVec3;
@@ -60,6 +61,10 @@ pub struct SmokeDomain {
     /// The floor of the box is a wall (smoke spreads along it); the other
     /// sides are open.
     pub closed_floor: bool,
+    /// The air goes on past the open sides: the box grows with the smoke.
+    /// Off in files from before it (native version 155).
+    #[serde(default = "held", skip_serializing_if = "is_held")]
+    pub grow: bool,
     /// Kelvin above ambient at which fuel catches fire.
     pub ignition: f64,
     /// Fuel burned per second in a voxel hot enough.
@@ -70,6 +75,60 @@ pub struct SmokeDomain {
     pub flame_smoke: f64,
     /// The fewest steps per frame.
     pub substeps: u32,
+    /// Faster air takes more steps: none moves it further than this many
+    /// voxels (the CFL number). [`OLD_CFL`] in files from before it (native
+    /// version 158).
+    #[serde(default = "old_cfl", skip_serializing_if = "is_old_cfl")]
+    pub cfl: f64,
+    /// The most steps per frame, however fast the air. [`OLD_MAX_SUBSTEPS`]
+    /// in files from before it (native version 158).
+    #[serde(
+        default = "old_max_substeps",
+        skip_serializing_if = "is_old_max_substeps"
+    )]
+    pub max_substeps: u32,
+}
+
+/// What a file that says nothing about growing means: the domain holds
+/// its smoke, as every one did.
+pub(crate) fn held() -> bool {
+    false
+}
+
+pub(crate) fn is_held(grow: &bool) -> bool {
+    !*grow
+}
+
+/// The CFL number and the most steps per frame of every smoke domain and
+/// liquid before they were settings: fine steps, as many as it takes.
+pub const OLD_CFL: f64 = 2.0;
+pub const OLD_MAX_SUBSTEPS: u32 = 64;
+/// What new ones start with: half the steps, and at most four a frame
+/// (what Blender's fluid domain starts with too).
+pub const DEFAULT_CFL: f64 = 4.0;
+pub const DEFAULT_MAX_SUBSTEPS: u32 = 4;
+/// The CFL number's range.
+pub const MIN_CFL: f64 = 0.5;
+pub const MAX_CFL: f64 = 16.0;
+/// The most steps per frame the solvers take
+/// (`operandi_physics::MAX_SMOKE_SUBSTEPS` and `MAX_FLIP_SUBSTEPS`, checked
+/// where the adapters build the descriptions).
+pub const MAX_SUBSTEPS: u32 = 64;
+
+pub(crate) fn old_cfl() -> f64 {
+    OLD_CFL
+}
+
+pub(crate) fn is_old_cfl(v: &f64) -> bool {
+    *v == OLD_CFL
+}
+
+pub(crate) fn old_max_substeps() -> u32 {
+    OLD_MAX_SUBSTEPS
+}
+
+pub(crate) fn is_old_max_substeps(v: &u32) -> bool {
+    *v == OLD_MAX_SUBSTEPS
 }
 
 impl Default for SmokeDomain {
@@ -86,11 +145,14 @@ impl Default for SmokeDomain {
             swirl: 0.3,
             collide: true,
             closed_floor: true,
+            grow: true,
             ignition: 150.0,
             burn_rate: 2.0,
             flame_heat: 400.0,
             flame_smoke: 0.5,
             substeps: 1,
+            cfl: DEFAULT_CFL,
+            max_substeps: DEFAULT_MAX_SUBSTEPS,
         }
     }
 }
@@ -178,6 +240,25 @@ pub struct SmokeSource {
     pub start: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end: Option<i32>,
+    /// The simulated item it emits from (native version 161): a Particles
+    /// item or a Material Body (a ball of Radius around each point), a
+    /// cloth (a shell of Thickness around it) or a rigid body (it rides
+    /// the body). `None`: its own ball or mesh where it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub emit_from: Option<u64>,
+    /// How much of the motion of what it emits from the air takes, 0 to 1
+    /// (native version 161).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub inherit: f64,
+    /// With Emit From: a simulation value of what it emits from that
+    /// says how much each particle or point emits, 0 to 1 (native version
+    /// 164). `None`: all alike.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_value: Option<String>,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 impl Default for SmokeSource {
@@ -200,6 +281,9 @@ impl SmokeSource {
             thickness: 0.1,
             start: None,
             end: None,
+            emit_from: None,
+            inherit: 0.0,
+            by_value: None,
         }
     }
 }
@@ -218,11 +302,14 @@ pub enum DomainEdit {
     Swirl(f64),
     Collide(bool),
     ClosedFloor(bool),
+    Grow(bool),
     Ignition(f64),
     BurnRate(f64),
     FlameHeat(f64),
     FlameSmoke(f64),
     Substeps(u32),
+    Cfl(f64),
+    MaxSubsteps(u32),
 }
 
 fn between(name: &str, v: f64, lo: f64, hi: f64) -> Result<()> {
@@ -247,11 +334,14 @@ impl DomainEdit {
             DomainEdit::Swirl(_) => "Swirl",
             DomainEdit::Collide(_) => "Smoke Collisions",
             DomainEdit::ClosedFloor(_) => "Closed Floor",
+            DomainEdit::Grow(_) => "Grow Domain",
             DomainEdit::Ignition(_) => "Ignition",
             DomainEdit::BurnRate(_) => "Burn Rate",
             DomainEdit::FlameHeat(_) => "Flame Heat",
             DomainEdit::FlameSmoke(_) => "Flame Smoke",
             DomainEdit::Substeps(_) => "Smoke Substeps",
+            DomainEdit::Cfl(_) => "Smoke CFL Number",
+            DomainEdit::MaxSubsteps(_) => "Smoke Max Substeps",
         }
     }
 
@@ -274,8 +364,12 @@ impl DomainEdit {
             DomainEdit::BurnRate(v) => between("Burn Rate", *v, 0.0, 1.0e3)?,
             DomainEdit::FlameHeat(v) => between("Flame Heat", *v, 0.0, 1.0e5)?,
             DomainEdit::FlameSmoke(v) => between("Flame Smoke", *v, 0.0, 1.0e3)?,
-            DomainEdit::Substeps(v) if !(1..=64).contains(v) => {
+            DomainEdit::Substeps(v) if !(1..=MAX_SUBSTEPS).contains(v) => {
                 return Err("Substeps must be between 1 and 64".into());
+            }
+            DomainEdit::Cfl(v) => between("CFL Number", *v, MIN_CFL, MAX_CFL)?,
+            DomainEdit::MaxSubsteps(v) if !(1..=MAX_SUBSTEPS).contains(v) => {
+                return Err("Max Substeps must be between 1 and 64".into());
             }
             _ => {}
         }
@@ -303,11 +397,21 @@ impl DomainEdit {
             DomainEdit::Swirl(v) => d.swirl = *v,
             DomainEdit::Collide(v) => d.collide = *v,
             DomainEdit::ClosedFloor(v) => d.closed_floor = *v,
+            DomainEdit::Grow(v) => d.grow = *v,
             DomainEdit::Ignition(v) => d.ignition = *v,
             DomainEdit::BurnRate(v) => d.burn_rate = *v,
             DomainEdit::FlameHeat(v) => d.flame_heat = *v,
             DomainEdit::FlameSmoke(v) => d.flame_smoke = *v,
-            DomainEdit::Substeps(v) => d.substeps = *v,
+            // The fewest steps are never more than the most.
+            DomainEdit::Substeps(v) => {
+                d.substeps = *v;
+                d.max_substeps = d.max_substeps.max(*v);
+            }
+            DomainEdit::Cfl(v) => d.cfl = *v,
+            DomainEdit::MaxSubsteps(v) => {
+                d.max_substeps = *v;
+                d.substeps = d.substeps.min(*v);
+            }
         }
     }
 }
@@ -325,6 +429,9 @@ pub enum SourceEdit {
     Thickness(f64),
     Start(Option<i32>),
     End(Option<i32>),
+    EmitFrom(Option<u64>),
+    Inherit(f64),
+    ByValue(Option<String>),
 }
 
 impl SourceEdit {
@@ -340,6 +447,9 @@ impl SourceEdit {
             SourceEdit::Thickness(_) => "Source Thickness",
             SourceEdit::Start(_) => "Source Start",
             SourceEdit::End(_) => "Source End",
+            SourceEdit::EmitFrom(_) => "Emit From",
+            SourceEdit::Inherit(_) => "Inherit Motion",
+            SourceEdit::ByValue(_) => "Emit by Value",
         }
     }
     pub fn check(&self) -> Result<()> {
@@ -350,6 +460,8 @@ impl SourceEdit {
             SourceEdit::Velocity(v) if !v.is_finite() => Err("Velocity must be finite".into()),
             SourceEdit::Radius(v) => between("Radius", *v, 0.001, 1.0e3),
             SourceEdit::Thickness(v) => between("Thickness", *v, 0.001, 1.0e3),
+            SourceEdit::Inherit(v) => between("Inherit Motion", *v, 0.0, 1.0),
+            SourceEdit::ByValue(Some(name)) => crate::physics_values::check(name, None),
             _ => Ok(()),
         }
     }
@@ -365,11 +477,23 @@ impl SourceEdit {
             SourceEdit::Thickness(v) => s.thickness = *v,
             SourceEdit::Start(v) => s.start = *v,
             SourceEdit::End(v) => s.end = *v,
+            SourceEdit::EmitFrom(v) => s.emit_from = *v,
+            SourceEdit::Inherit(v) => s.inherit = *v,
+            SourceEdit::ByValue(v) => s.by_value = v.clone(),
         }
     }
 }
 
 impl Item {
+    /// Whether a smoke source can emit from it: a Particles item, a
+    /// Material Body, a cloth or a rigid body (not an Instancer's).
+    pub fn can_emit_smoke(&self) -> bool {
+        self.particles().is_some()
+            || self.continuum().is_some()
+            || self.cloth().is_some()
+            || self.physics_body().is_some() && self.replicator.is_none()
+    }
+
     /// Its Smoke Domain settings (a VDB Volume item).
     pub fn smoke_domain(&self) -> Option<&SmokeDomain> {
         self.volume.as_ref()?;
@@ -454,6 +578,10 @@ impl SmokeFiles {
     pub fn new(files: BTreeMap<u64, PathBuf>) -> Self {
         Self(Arc::new(files))
     }
+    /// Cache identity, as `PhysicsPoses::same_snapshot`.
+    pub(crate) fn same_snapshot(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || (self.is_empty() && other.is_empty())
+    }
     pub fn get(&self, id: u64) -> Option<&PathBuf> {
         self.0.get(&id)
     }
@@ -479,6 +607,23 @@ impl std::fmt::Debug for SmokeFiles {
 
 /// The scene with every simulated domain's volume reading its current
 /// frame's file; `None` when nothing is simulated (`meshops/evaluate.rs`).
+/// A domain's volume as it shows simulated frame `file`: read from that
+/// file, as it was written.
+pub fn shown_volume(volume: &crate::volume::Volume, file: &Path) -> crate::volume::Volume {
+    let mut v = volume.clone();
+    v.file = file.to_string_lossy().into_owned();
+    v.sequence = false;
+    // Warm smoke also has temperature. Only burning fuel emits by
+    // default, unless the artist picks a different grid.
+    if v.temperature_grid.is_empty() {
+        v.temperature_grid = "flame".into();
+    }
+    v.center = false;
+    v.unit_scale = 1.0;
+    v.axis_order = crate::volume::AxisOrder::Xyz;
+    v
+}
+
 pub fn with_smoke(scene: &Scene) -> Option<Scene> {
     if scene.smoke_files.is_empty() {
         return None;
@@ -505,16 +650,7 @@ pub fn with_smoke(scene: &Scene) -> Option<Scene> {
             item.transform.shear = Default::default();
         }
         if let Some(v) = item.volume.as_deref_mut() {
-            v.file = file.to_string_lossy().into_owned();
-            v.sequence = false;
-            // Warm smoke also has temperature. Only burning fuel emits
-            // by default, unless the artist picks a different grid.
-            if v.temperature_grid.is_empty() {
-                v.temperature_grid = "flame".into();
-            }
-            v.center = false;
-            v.unit_scale = 1.0;
-            v.axis_order = crate::volume::AxisOrder::Xyz;
+            *v = shown_volume(v, file);
             let (lo, hi) = domain.local_box();
             v.bounds = Some([lo, hi]);
             changed = true;

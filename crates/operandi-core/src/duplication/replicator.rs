@@ -8,6 +8,10 @@
 //! ("proto (Instancer)"). The original stays and counts as the first copy,
 //! so the cloud has a point for each other copy.
 //!
+//! The Instancer's own transform (and its group's) moves, turns and scales
+//! all its copies (Leo, 2026-12-18; `replica_carry::points_world`). In the
+//! view such a move keeps the copies made and carries them along.
+//!
 //! Each point is where that copy's pivot goes; its rotation and scale (a
 //! mirror is a negative X scale) are kept in two vector maps on the cloud,
 //! [`ROTATION_MAP`] (XYZ angles, radians, as item rotations) and
@@ -334,7 +338,7 @@ impl Replicator {
 // ---------------------------------------------------------- tool options
 
 /// RP-6: what a Replica tool replicates.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ReplicaSource {
     /// The selected (active) items, each its own Replicator.
     #[default]
@@ -369,7 +373,7 @@ impl ReplicaSource {
 }
 
 /// RP-6: where a Replica tool's new group goes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ReplicaParent {
     /// At the root.
     #[default]
@@ -388,7 +392,8 @@ impl ReplicaParent {
 }
 
 /// A Replica tool's Replica section (RP-6).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ReplicaOptions {
     pub source: ReplicaSource,
     pub parent: ReplicaParent,
@@ -585,7 +590,8 @@ pub struct Copy {
     /// The copy's own offset from its point: its single-copy override,
     /// the Replicator's random position, rotation and scale and the
     /// prototype's own turn and size (`world` = cloud × point × `offset`,
-    /// before any simulation).
+    /// before any simulation; the cloud as the Instancer's own transform
+    /// moves it, `replica_carry::points_world`).
     pub offset: DMat4,
 }
 
@@ -597,9 +603,57 @@ fn linear_only(m: DMat4) -> DMat4 {
 /// Replicator `id`'s copies: for renders (`display` off, Density) or the
 /// viewport (Display Density). Empty when its cloud or prototype is gone.
 pub fn copies(scene: &Scene, id: u64, display: bool) -> Vec<Copy> {
-    let Some((cloud_world, placed)) = place(scene, id, Some(display), None) else {
+    timed_copies(scene, id, display).0
+}
+
+/// [`copies`] with the scene posed at each copy's own time (per-instance
+/// time) and, per copy, the time it reads ([`copy_poses`]). With Use
+/// Source Transforms on, a copy's own turn and size are the prototype's
+/// at that time too, so an animated prototype grows or turns with each
+/// copy's offset, as its children do.
+pub(crate) fn timed_copies(
+    scene: &Scene,
+    id: u64,
+    display: bool,
+) -> (
+    Vec<Copy>,
+    super::instance_time::Poses<'_>,
+    Vec<crate::time_tick::Tick>,
+) {
+    let settings = scene.item(id).and_then(|i| i.replicator.as_deref());
+    let mut made = posed_copies(scene, id, display, None);
+    let (poses, times) = copy_poses(scene, &made, settings);
+    if settings.is_some_and(|r| r.use_source_transforms) && !times.is_empty() {
+        let at: crate::fxhash::FxHashMap<u64, crate::time_tick::Tick> = made
+            .iter()
+            .map(|c| c.id)
+            .zip(times.iter().copied())
+            .collect();
+        let own = |copy: u64, member: u64| {
+            let time = at.get(&copy)?;
+            poses.at(*time).world_matrix(member).ok()
+        };
+        let timed: crate::fxhash::FxHashMap<u64, Copy> =
+            posed_copies(scene, id, display, Some(&own))
+                .into_iter()
+                .map(|c| (c.id, c))
+                .collect();
+        for c in &mut made {
+            if let Some(t) = timed.get(&c.id) {
+                *c = *t;
+            }
+        }
+    }
+    (made, poses, times)
+}
+
+/// The copies as [`copies`] gives them, with a copy's own turn and size
+/// read through `own` (copy id, item copied) when it answers.
+fn posed_copies(scene: &Scene, id: u64, display: bool, own: Option<OwnAt<'_>>) -> Vec<Copy> {
+    let Some((points, placed)) = place(scene, id, Some(display), None, own) else {
         return Vec::new();
     };
+    let cloud_world = super::replica_carry::points_world(scene, id, points);
     // A simulated copy (physics stage 5) is where its body is.
     let simulated = !scene.physics_poses.is_empty();
     let pose = |c: &Copy| {
@@ -617,6 +671,10 @@ pub fn copies(scene: &Scene, id: u64, display: bool) -> Vec<Copy> {
         .collect()
 }
 
+/// A copy's prototype world matrix at the copy's own time: (copy id, item
+/// copied) to its matrix, or `None` for the scene's.
+type OwnAt<'a> = &'a dyn Fn(u64, u64) -> Option<DMat4>;
+
 /// For each point of `set`, the copy Replicator `rep` would put there
 /// (every point, whatever the Density): the item copied and its matrix in
 /// the set's space. Point operators read the copies' shapes from it
@@ -627,7 +685,7 @@ pub(crate) fn placements(
     set: &super::point_set::PointSet,
 ) -> Vec<Option<(u64, DMat4)>> {
     let mut out = vec![None; set.len()];
-    if let Some((_, placed)) = place(scene, rep, None, Some(set)) {
+    if let Some((_, placed)) = place(scene, rep, None, Some(set), None) {
         for (v, c) in placed {
             out[v] = Some((c.source, c.world));
         }
@@ -638,12 +696,14 @@ pub(crate) fn placements(
 /// Replicator `id`'s copies as (point index, copy with its matrix in the
 /// points' space), and the points' world matrix. `display`: Display
 /// Density, Density, or every point (`None`). `given` points stand in for
-/// the Point Source's own.
+/// the Point Source's own. `own_at` reads a copy's prototype at the
+/// copy's own time.
 fn place(
     scene: &Scene,
     id: u64,
     display: Option<bool>,
     given: Option<&super::point_set::PointSet>,
+    own_at: Option<OwnAt<'_>>,
 ) -> Option<(DMat4, Vec<(usize, Copy)>)> {
     let rep = scene.item(id).and_then(|i| i.replicator.as_deref())?;
     let cloud = scene
@@ -760,8 +820,9 @@ fn place(
             .unwrap_or(member);
         let tweak = tweak.map_or(DMat4::IDENTITY, |o| o.matrix());
         let own = if rep.use_source_transforms {
-            scene
-                .world_matrix(member)
+            own_at
+                .and_then(|at| at(id, member))
+                .or_else(|| scene.world_matrix(member).ok())
                 .map_or(DMat4::IDENTITY, linear_only)
         } else {
             DMat4::IDENTITY
@@ -838,18 +899,19 @@ pub fn expand(scene: &Scene, display: bool) -> Option<Scene> {
         return None;
     }
     let slot = &EXPAND_MEMO[usize::from(display)];
-    if let Ok(memo) = slot.lock()
-        && let Some(memo) = memo.as_ref()
-        && memo.answers(scene)
+    if let Ok(mut memo) = slot.lock()
+        && let Some(memo) = memo.as_mut()
+        && let Some(carried) = memo.answers(scene, display)
     {
         let mut out = scene.clone();
         out.items = memo.out.clone();
+        out.carried = carried;
         return Some(out);
     }
     let out = expand_anew(scene, display)?;
     if let Ok(mut memo) = slot.lock() {
         *memo = Some(ExpandMemo {
-            items: scene.items.clone(),
+            base: super::replica_carry::Base::new(scene.items.clone()),
             time: scene.time,
             animation: scene.animation.clone(),
             physics: scene.physics_poses.clone(),
@@ -865,7 +927,7 @@ static EXPAND_MEMO: [std::sync::Mutex<Option<ExpandMemo>>; 2] =
 
 /// What one [`expand`] read and made.
 struct ExpandMemo {
-    items: crate::scene_items::stamped_items::StampedItems,
+    base: super::replica_carry::Base,
     time: crate::scene_time::SceneTime,
     animation: crate::animation::Animation,
     physics: crate::physics_items::PhysicsPoses,
@@ -876,16 +938,28 @@ impl ExpandMemo {
     /// Whether `scene` makes the same copies: its items equal (at once
     /// when the stamps match, else item by item, meshes by address
     /// first), the same time and the same animation (per-instance time).
-    fn answers(&self, scene: &Scene) -> bool {
-        self.time == scene.time
-            && self.physics.same_snapshot(&scene.physics_poses)
-            && (self.items.stamp() == scene.items.stamp() || self.items == scene.items)
-            && self.animation == scene.animation
+    /// For the view (`display`) also when only an Instancer, its group or
+    /// its cloud moved: the answer is what carries the copies along.
+    fn answers(&mut self, scene: &Scene, display: bool) -> Option<super::replica_carry::Carried> {
+        if self.time != scene.time || !self.physics.same_snapshot(&scene.physics_poses) {
+            return None;
+        }
+        let items = self.base.items();
+        let carried = if items.stamp() == scene.items.stamp() {
+            Default::default()
+        } else if display && scene.physics_poses.is_empty() {
+            self.base.carry(scene)?
+        } else if *items == scene.items {
+            Default::default()
+        } else {
+            return None;
+        };
+        (self.animation == scene.animation).then_some(carried)
     }
 }
 
 /// [`expand`] without the memo.
-fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
+pub(super) fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
     let reps: Vec<u64> = scene
         .items
         .iter()
@@ -908,10 +982,9 @@ fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
         let Some(settings) = item.replicator.as_deref() else {
             continue;
         };
-        let made = copies(scene, rep, display);
         // Per-instance time: each copy reads its prototype from the scene
         // posed at its own time (instance_time.rs).
-        let (poses, times) = copy_poses(scene, &made, Some(settings));
+        let (made, poses, times) = timed_copies(scene, rep, display);
         // A copy's evaluated id comes from its instance id, so it stays
         // put when other points come and go; children (and any id past
         // the id space) take free numbers above the copies' ids.
@@ -1280,24 +1353,24 @@ pub(super) fn box_mesh(m: &Mesh) -> Mesh {
 /// `shaded` turns down drawn as wire boxes of their prototype; `None` when
 /// nothing changes.
 pub fn boxed(scene: &Scene, shaded: impl Fn(u64) -> bool) -> Option<Scene> {
-    let boxes: Vec<usize> = scene
-        .items
+    let stamp = scene.items.stamp();
+    let copies = mesh_copies(scene, stamp);
+    let boxed: Vec<u64> = copies
+        .owners
         .iter()
-        .enumerate()
-        .filter(|(_, i)| copy_replicator(i.id).is_some_and(|r| !shaded(r)) && i.is_mesh())
-        .map(|(n, _)| n)
+        .copied()
+        .filter(|&r| !shaded(r))
         .collect();
-    if boxes.is_empty() {
+    if boxed.is_empty() {
         return None;
     }
     // The last answer is given again while the items are the same list
-    // (an unchanged `expand` keeps its stamp) and the same copies are
+    // (an unchanged `expand` keeps its stamp) and the same Replicators are
     // boxed: making 20,000 boxes copied the whole item list every frame.
-    let stamp = scene.items.stamp();
     if let Ok(memo) = BOXED_MEMO.lock()
         && let Some((s, b, items)) = memo.as_ref()
         && *s == stamp
-        && *b == boxes
+        && *b == boxed
     {
         let mut out = scene.clone();
         out.items = items.clone();
@@ -1306,7 +1379,10 @@ pub fn boxed(scene: &Scene, shaded: impl Fn(u64) -> bool) -> Option<Scene> {
     let mut out = scene.clone();
     // Copies of one prototype share one box.
     let mut made: crate::fxhash::FxHashMap<usize, crate::MeshSlot> = Default::default();
-    for &n in &boxes {
+    for &(n, owner) in &copies.items {
+        if boxed.binary_search(&owner).is_err() {
+            continue;
+        }
         let item = &mut out.items[n];
         item.mesh = made
             .entry(item.mesh.cache_id())
@@ -1316,15 +1392,52 @@ pub fn boxed(scene: &Scene, shaded: impl Fn(u64) -> bool) -> Option<Scene> {
         item.instance_of = None;
     }
     if let Ok(mut memo) = BOXED_MEMO.lock() {
-        *memo = Some((stamp, boxes, out.items.clone()));
+        *memo = Some((stamp, boxed, out.items.clone()));
     }
     Some(out)
 }
 
-/// The last [`boxed`]: the items' stamp, the boxed indexes, the result.
+/// The Replicator copies among a scene's items that are meshes.
+struct MeshCopies {
+    /// Their indexes and Replicators.
+    items: Vec<(usize, u64)>,
+    /// Those Replicators, sorted, each once.
+    owners: Vec<u64>,
+}
+
+/// `scene`'s mesh copies, found once per item list (`stamp`): walking
+/// 88,000 items for them took most of a frame's scene preparation.
+fn mesh_copies(scene: &Scene, stamp: u64) -> std::sync::Arc<MeshCopies> {
+    static MEMO: std::sync::Mutex<Option<(u64, std::sync::Arc<MeshCopies>)>> =
+        std::sync::Mutex::new(None);
+    if let Ok(memo) = MEMO.lock()
+        && let Some((s, copies)) = memo.as_ref()
+        && *s == stamp
+    {
+        return copies.clone();
+    }
+    let items: Vec<(usize, u64)> = scene
+        .items
+        .iter()
+        .enumerate()
+        .filter_map(|(n, i)| {
+            let owner = copy_replicator(i.id)?;
+            i.is_mesh().then_some((n, owner))
+        })
+        .collect();
+    let owners: std::collections::BTreeSet<u64> = items.iter().map(|c| c.1).collect();
+    let owners = owners.into_iter().collect();
+    let copies = std::sync::Arc::new(MeshCopies { items, owners });
+    if let Ok(mut memo) = MEMO.lock() {
+        *memo = Some((stamp, copies.clone()));
+    }
+    copies
+}
+
+/// The last [`boxed`]: the items' stamp, the boxed Replicators, the result.
 type BoxedMemo = (
     u64,
-    Vec<usize>,
+    Vec<u64>,
     crate::scene_items::stamped_items::StampedItems,
 );
 static BOXED_MEMO: std::sync::Mutex<Option<BoxedMemo>> = std::sync::Mutex::new(None);
@@ -1523,7 +1636,7 @@ pub(crate) fn freeze(
         .ok_or("Select an Instancer to freeze")?
         .clone();
     let rep = item.replicator.as_deref().cloned().unwrap_or_default();
-    let made = copies(evaluated, id, false);
+    let (made, poses, times) = timed_copies(evaluated, id, false);
     let group = match item.parent {
         Some(g) => g,
         None => {
@@ -1542,7 +1655,6 @@ pub(crate) fn freeze(
         return Err(format!("Too many copies ({} items)", made.len()));
     }
     let mut new_items = Vec::with_capacity(made.len());
-    let (poses, times) = copy_poses(evaluated, &made, Some(&rep));
     let mut taken: std::collections::BTreeSet<String> =
         scene.items.iter().map(|i| i.name.clone()).collect();
     for (index, copy) in made.iter().enumerate() {

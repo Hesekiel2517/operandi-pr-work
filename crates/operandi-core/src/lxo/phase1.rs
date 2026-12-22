@@ -21,6 +21,7 @@
 use super::wire::{Chunk, Reader};
 use super::{Candidate, Control, Error, MAX_LAYER_SETTINGS_BYTES, Report, Result};
 use crate::scene_items::transform_stack::{StackKind, TransformStack};
+use crate::statistics::MapKind;
 use crate::{
     Face,
     Mesh,
@@ -126,6 +127,8 @@ struct Layer {
     /// LXA-90, offsets with Z negated like the points).
     weights: BTreeMap<String, BTreeMap<u32, f64>>,
     morphs: BTreeMap<String, BTreeMap<u32, DVec3>>,
+    /// Every read map in file order, which the mesh keeps (VMO-02).
+    map_order: Vec<(MapKind, String)>,
 }
 
 /// A channel value: the type's low 4 bits give the kind (1 integer, 2
@@ -143,8 +146,15 @@ pub(super) fn value(r: &mut Reader<'_>, kind: u16, c: &mut Control<'_>) -> Resul
 /// `decode`/`convert` read).
 /// `preset`: the file is a mesh preset (`LXPM`), whose layers may have no
 /// mesh item; each such layer then imports as a mesh of its own.
-pub(super) fn read(chunks: &[Chunk<'_>], c: &mut Control<'_>, preset: bool) -> Result<Candidate> {
-    let (layers, items, mut extras, mut report) = gather(chunks, c)?;
+pub(super) fn read(
+    chunks: &[Chunk<'_>],
+    c: &mut Control<'_>,
+    preset: bool,
+    bytes: &[u8],
+) -> Result<Candidate> {
+    let (layers, mut items, mut extras, mut report) = gather(chunks, c)?;
+    // ACS3 rigs are rebuilt as Auto Rigs, not copied (spec lxo-acs3-rigs).
+    let acs3 = super::acs3_import::plan(bytes, &mut items, &mut report, false);
     let shaders = if preset {
         None
     } else {
@@ -179,6 +189,7 @@ pub(super) fn read(chunks: &[Chunk<'_>], c: &mut Control<'_>, preset: bool) -> R
         candidate.scene.shader_tree = shaders.tree;
     }
     super::render_pass_import::apply(&mut candidate.scene, passes, &mut candidate.report);
+    super::acs3_import::rebuild(&mut candidate, acs3);
     Ok(candidate)
 }
 
@@ -414,6 +425,7 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
                 let layer = layers
                     .last_mut()
                     .ok_or_else(|| r.error("missing_geometry_scope", "Geometry before any LAYR"))?;
+                note_map_order(ch, layer, c);
                 geometry(
                     layer,
                     ch,
@@ -486,197 +498,258 @@ fn geometry(
     skipped_records: &mut BTreeMap<String, usize>,
     c: &mut Control<'_>,
 ) -> Result<()> {
-    let mut skip = |record: String| *skipped_records.entry(record).or_default() += 1;
     let mut r = Reader::new(ch.data, ch.offset);
-    let point = |r: &Reader<'_>, layer: &Layer, v: u32| {
-        if (v as usize) < layer.points.len() {
-            Ok(v)
-        } else {
-            Err(r.error("invalid_point_index", "A point index is out of range"))
-        }
-    };
     match &ch.id {
-        b"PNTS" => {
-            if !ch.data.len().is_multiple_of(12) {
-                return Err(r.error("invalid_points", "PNTS size is not a multiple of 12"));
-            }
-            c.charge(ch.data.len() / 12 * 48)?;
-            while !r.done() {
-                // Q-LX-04: stored points are absolute; the pivot doesn't
-                // move them.
-                let p = DVec3::new(r.f32()?, r.f32()?, r.f32()?);
-                layer.points.push(DVec3::new(p.x, p.y, -p.z));
-            }
-        }
-        b"POLS" => {
-            let kind = r.id()?;
-            let representation = match &kind {
-                b"FACE" => Some(PolygonRepresentation::Face),
-                b"SUBD" => Some(PolygonRepresentation::Subdivs),
-                b"PSUB" => Some(PolygonRepresentation::CatmullClark),
-                _ => None,
-            };
-            layer.latest.clear();
-            if &kind == b"HCRV" && hermite_curves(&mut r, layer, c)? {
-                return Ok(());
-            }
-            if representation.is_none() {
-                // Curves (BCRV, CURV, BEZR), text, bones and other types
-                // don't share the face record layout (a B-spline curve
-                // stores more after its count), so their records aren't
-                // parsed: the whole chunk is skipped and named in the
-                // report, and its PTAGs find no polygons.
-                skip(format!("POLS.{}", String::from_utf8_lossy(&kind)));
-                return Ok(());
-            }
-            while !r.done() {
-                c.check("polygons")?;
-                let n = (r.u16()? & 0x3ff) as usize;
-                let mut corners = Vec::with_capacity(n);
-                for _ in 0..n {
-                    let v = r.vx()?;
-                    corners.push(point(&r, layer, v)?);
-                }
-                c.charge(256 + n * 64)?;
-                let Some(representation) = representation else {
-                    *skipped_types += 1;
-                    layer.latest.push(None);
-                    continue;
-                };
-                // Modo's corner order: the first corner, then the rest reversed.
-                if corners.len() > 1 {
-                    corners[1..].reverse();
-                }
-                layer.latest.push(Some(layer.faces.len()));
-                layer.faces.push(Face {
-                    vertices: corners,
-                    uv: None,
-                    material: "Default".into(),
-                    smooth: false,
-                    part: None,
-                    material_label: None,
-                });
-                layer.representations.push(representation);
-            }
-        }
-        b"PTAG" => {
-            let kind = r.id()?;
-            if !matches!(&kind, b"MATR" | b"PART") {
-                // Text and smoothing tags etc. aren't imported yet.
-                skip(format!("PTAG.{}", String::from_utf8_lossy(&kind)));
-                return Ok(());
-            }
-            while !r.done() {
-                let polygon = r.vx()? as usize;
-                let tag = r.u16()? as usize;
-                let name = tags
-                    .get(tag)
-                    .ok_or_else(|| r.error("invalid_tag_index", "A tag index is out of range"))?;
-                let Some(Some(f)) = layer.latest.get(polygon).copied() else {
-                    continue;
-                };
-                match &kind {
-                    b"MATR" => {
-                        layer.faces[f].material = name.clone();
-                        layer.faces[f].material_label = Some(name.clone());
-                    }
-                    b"PART" => layer.faces[f].part = Some(name.clone()),
-                    _ => {}
-                }
-            }
-        }
-        b"VMAP" | b"VMAD" => {
-            let kind = r.id()?;
-            let dimension = r.u16()? as usize;
-            let name = r.string(c)?;
-            let uv = &kind == b"TXUV" && dimension == 2;
-            let point_map = &ch.id == b"VMAP";
-            let weight = point_map && &kind == b"WGHT" && dimension == 1;
-            let morph = point_map && &kind == b"MORF" && dimension == 3;
-            if weight {
-                layer.weights.entry(name.clone()).or_default();
-            }
-            if morph {
-                layer.morphs.entry(name.clone()).or_default();
-            }
-            if !uv && !weight && !morph {
-                skip(format!(
-                    "{}.{}",
-                    String::from_utf8_lossy(&ch.id),
-                    String::from_utf8_lossy(&kind)
-                ));
-            }
-            if uv {
-                layer.point_uvs.entry(name.clone()).or_default();
-            }
-            while !r.done() {
-                let v = r.vx()?;
-                let v = point(&r, layer, v)?;
-                let polygon = if &ch.id == b"VMAD" {
-                    Some(r.vx()? as usize)
-                } else {
-                    None
-                };
-                let mut values = Vec::with_capacity(dimension);
-                for _ in 0..dimension {
-                    values.push(r.f32()?);
-                }
-                if weight {
-                    c.charge(48)?;
-                    layer.weights.get_mut(&name).unwrap().insert(v, values[0]);
-                    continue;
-                }
-                if morph {
-                    c.charge(64)?;
-                    layer
-                        .morphs
-                        .get_mut(&name)
-                        .unwrap()
-                        .insert(v, DVec3::new(values[0], values[1], -values[2]));
-                    continue;
-                }
-                if !uv {
-                    continue;
-                }
-                let value = DVec2::new(values[0], values[1]);
-                match polygon {
-                    None => {
-                        layer.point_uvs.get_mut(&name).unwrap().insert(v, value);
-                    }
-                    Some(p) => {
-                        if let Some(Some(f)) = layer.latest.get(p).copied() {
-                            layer
-                                .corner_uvs
-                                .entry(name.clone())
-                                .or_default()
-                                .insert((v, f), value);
-                        }
-                    }
-                }
-            }
-        }
-        b"VMED" => {
-            let kind = r.id()?;
-            let dimension = r.u16()? as usize;
-            let _name = r.string(c)?;
-            while !r.done() {
-                let a = r.vx()?;
-                let a = point(&r, layer, a)?;
-                let b = r.vx()?;
-                let b = point(&r, layer, b)?;
-                let mut values = Vec::with_capacity(dimension);
-                for _ in 0..dimension {
-                    values.push(r.f32()?);
-                }
-                if &kind == b"SUBV"
-                    && let Some(&w) = values.first()
-                {
-                    layer.creases.insert((a.min(b), a.max(b)), w);
-                }
-            }
-        }
-        _ => {}
+        b"PNTS" => points_chunk(layer, ch, &mut r, c),
+        b"POLS" => polygons_chunk(layer, &mut r, skipped_types, skipped_records, c),
+        b"PTAG" => tag_chunk(layer, &mut r, tags, skipped_records),
+        b"VMAP" | b"VMAD" => map_chunk(layer, ch, &mut r, skipped_records, c),
+        b"VMED" => edge_map_chunk(layer, &mut r, c),
+        _ => Ok(()),
     }
+}
+
+/// A point index read from `r`, checked against the layer's points.
+fn point(r: &Reader<'_>, layer: &Layer, v: u32) -> Result<u32> {
+    if (v as usize) < layer.points.len() {
+        Ok(v)
+    } else {
+        Err(r.error("invalid_point_index", "A point index is out of range"))
+    }
+}
+
+/// Counts a record that isn't imported, for the report.
+fn skip(skipped_records: &mut BTreeMap<String, usize>, record: String) {
+    *skipped_records.entry(record).or_default() += 1;
+}
+
+/// `PNTS`: the layer's points, Z negated.
+fn points_chunk(
+    layer: &mut Layer,
+    ch: &Chunk<'_>,
+    r: &mut Reader<'_>,
+    c: &mut Control<'_>,
+) -> Result<()> {
+    if !ch.data.len().is_multiple_of(12) {
+        return Err(r.error("invalid_points", "PNTS size is not a multiple of 12"));
+    }
+    c.charge(ch.data.len() / 12 * 48)?;
+    while !r.done() {
+        // Q-LX-04: stored points are absolute; the pivot doesn't
+        // move them.
+        let p = DVec3::new(r.f32()?, r.f32()?, r.f32()?);
+        layer.points.push(DVec3::new(p.x, p.y, -p.z));
+    }
+
+    Ok(())
+}
+
+/// `POLS`: Face, Subdivs and Catmull-Clark polygons; other types skipped.
+fn polygons_chunk(
+    layer: &mut Layer,
+    r: &mut Reader<'_>,
+    skipped_types: &mut usize,
+    skipped_records: &mut BTreeMap<String, usize>,
+    c: &mut Control<'_>,
+) -> Result<()> {
+    let kind = r.id()?;
+    let representation = match &kind {
+        b"FACE" => Some(PolygonRepresentation::Face),
+        b"SUBD" => Some(PolygonRepresentation::Subdivs),
+        b"PSUB" => Some(PolygonRepresentation::CatmullClark),
+        _ => None,
+    };
+    layer.latest.clear();
+    if &kind == b"HCRV" && hermite_curves(r, layer, c)? {
+        return Ok(());
+    }
+    if representation.is_none() {
+        // Curves (BCRV, CURV, BEZR), text, bones and other types
+        // don't share the face record layout (a B-spline curve
+        // stores more after its count), so their records aren't
+        // parsed: the whole chunk is skipped and named in the
+        // report, and its PTAGs find no polygons.
+        skip(
+            skipped_records,
+            format!("POLS.{}", String::from_utf8_lossy(&kind)),
+        );
+        return Ok(());
+    }
+    while !r.done() {
+        c.check("polygons")?;
+        let n = (r.u16()? & 0x3ff) as usize;
+        let mut corners = Vec::with_capacity(n);
+        for _ in 0..n {
+            let v = r.vx()?;
+            corners.push(point(r, layer, v)?);
+        }
+        c.charge(256 + n * 64)?;
+        let Some(representation) = representation else {
+            *skipped_types += 1;
+            layer.latest.push(None);
+            continue;
+        };
+        // Modo's corner order: the first corner, then the rest reversed.
+        if corners.len() > 1 {
+            corners[1..].reverse();
+        }
+        layer.latest.push(Some(layer.faces.len()));
+        layer.faces.push(Face {
+            vertices: corners,
+            uv: None,
+            material: "Default".into(),
+            smooth: false,
+            part: None,
+            material_label: None,
+        });
+        layer.representations.push(representation);
+    }
+
+    Ok(())
+}
+
+/// `PTAG`: material and part tags of the latest `POLS` chunk's polygons.
+fn tag_chunk(
+    layer: &mut Layer,
+    r: &mut Reader<'_>,
+    tags: &[String],
+    skipped_records: &mut BTreeMap<String, usize>,
+) -> Result<()> {
+    let kind = r.id()?;
+    if !matches!(&kind, b"MATR" | b"PART") {
+        // Text and smoothing tags etc. aren't imported yet.
+        skip(
+            skipped_records,
+            format!("PTAG.{}", String::from_utf8_lossy(&kind)),
+        );
+        return Ok(());
+    }
+    while !r.done() {
+        let polygon = r.vx()? as usize;
+        let tag = r.u16()? as usize;
+        let name = tags
+            .get(tag)
+            .ok_or_else(|| r.error("invalid_tag_index", "A tag index is out of range"))?;
+        let Some(Some(f)) = layer.latest.get(polygon).copied() else {
+            continue;
+        };
+        match &kind {
+            b"MATR" => {
+                layer.faces[f].material = name.clone();
+                layer.faces[f].material_label = Some(name.clone());
+            }
+            b"PART" => layer.faces[f].part = Some(name.clone()),
+            _ => {}
+        }
+    }
+
+    Ok(())
+}
+
+/// `VMAP` and `VMAD`: UV, weight and morph maps.
+fn map_chunk(
+    layer: &mut Layer,
+    ch: &Chunk<'_>,
+    r: &mut Reader<'_>,
+    skipped_records: &mut BTreeMap<String, usize>,
+    c: &mut Control<'_>,
+) -> Result<()> {
+    let kind = r.id()?;
+    let dimension = r.u16()? as usize;
+    let name = r.string(c)?;
+    let uv = &kind == b"TXUV" && dimension == 2;
+    let point_map = &ch.id == b"VMAP";
+    let weight = point_map && &kind == b"WGHT" && dimension == 1;
+    let morph = point_map && &kind == b"MORF" && dimension == 3;
+    if weight {
+        layer.weights.entry(name.clone()).or_default();
+    }
+    if morph {
+        layer.morphs.entry(name.clone()).or_default();
+    }
+    if !uv && !weight && !morph {
+        skip(
+            skipped_records,
+            format!(
+                "{}.{}",
+                String::from_utf8_lossy(&ch.id),
+                String::from_utf8_lossy(&kind)
+            ),
+        );
+    }
+    if uv {
+        layer.point_uvs.entry(name.clone()).or_default();
+    }
+    while !r.done() {
+        let v = r.vx()?;
+        let v = point(r, layer, v)?;
+        let polygon = if &ch.id == b"VMAD" {
+            Some(r.vx()? as usize)
+        } else {
+            None
+        };
+        let mut values = Vec::with_capacity(dimension);
+        for _ in 0..dimension {
+            values.push(r.f32()?);
+        }
+        if weight {
+            c.charge(48)?;
+            layer.weights.get_mut(&name).unwrap().insert(v, values[0]);
+            continue;
+        }
+        if morph {
+            c.charge(64)?;
+            layer
+                .morphs
+                .get_mut(&name)
+                .unwrap()
+                .insert(v, DVec3::new(values[0], values[1], -values[2]));
+            continue;
+        }
+        if !uv {
+            continue;
+        }
+        let value = DVec2::new(values[0], values[1]);
+        match polygon {
+            None => {
+                layer.point_uvs.get_mut(&name).unwrap().insert(v, value);
+            }
+            Some(p) => {
+                if let Some(Some(f)) = layer.latest.get(p).copied() {
+                    layer
+                        .corner_uvs
+                        .entry(name.clone())
+                        .or_default()
+                        .insert((v, f), value);
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// `VMED`: subdivision edge weights.
+fn edge_map_chunk(layer: &mut Layer, r: &mut Reader<'_>, c: &mut Control<'_>) -> Result<()> {
+    let kind = r.id()?;
+    let dimension = r.u16()? as usize;
+    let _name = r.string(c)?;
+    while !r.done() {
+        let a = r.vx()?;
+        let a = point(r, layer, a)?;
+        let b = r.vx()?;
+        let b = point(r, layer, b)?;
+        let mut values = Vec::with_capacity(dimension);
+        for _ in 0..dimension {
+            values.push(r.f32()?);
+        }
+        if &kind == b"SUBV"
+            && let Some(&w) = values.first()
+        {
+            layer.creases.insert((a.min(b), a.max(b)), w);
+        }
+    }
+
     Ok(())
 }
 
@@ -985,7 +1058,7 @@ fn rotation_order(word: &str) -> Option<crate::scene::RotationOrder> {
 
 /// A plain mesh item `id` named `name`, as a layer without an item
 /// imports (the converted items start from it too).
-fn layer_item(id: u64, name: String, mesh: Mesh) -> Item {
+pub(super) fn layer_item(id: u64, name: String, mesh: Mesh) -> Item {
     Item {
         id,
         name,
@@ -1290,6 +1363,29 @@ fn short_polygons_as_lines(faces: &[Face], representations: &mut [PolygonReprese
     turned
 }
 
+/// A UV, weight or morph map chunk's name joins the layer's file order
+/// (VMO-02), with the kinds `geometry` reads. `geometry` reads and checks
+/// the chunk itself.
+fn note_map_order(ch: &Chunk<'_>, layer: &mut Layer, c: &mut Control<'_>) {
+    if ch.id != *b"VMAP" && ch.id != *b"VMAD" {
+        return;
+    }
+    let mut r = Reader::new(ch.data, ch.offset);
+    let (Ok(kind), Ok(dimension), Ok(name)) = (r.id(), r.u16(), r.string(c)) else {
+        return;
+    };
+    let point_map = ch.id == *b"VMAP";
+    let kind = match (&kind, dimension) {
+        (b"TXUV", 2) => MapKind::Uv,
+        (b"WGHT", 1) if point_map => MapKind::Weight,
+        (b"MORF", 3) if point_map => MapKind::Morph,
+        _ => return,
+    };
+    if !layer.map_order.contains(&(kind, name.clone())) {
+        layer.map_order.push((kind, name));
+    }
+}
+
 /// Builds one layer's mesh, with notes on what was dropped or marked.
 fn build_mesh(
     mut layer: Layer,
@@ -1308,6 +1404,12 @@ fn build_mesh(
         let map = renames.and_then(|r| r.get(&map)).cloned().unwrap_or(map);
         mesh.attributes.point_weights.insert(map, values);
     }
+    let file_order: Vec<(MapKind, String)> = (layer.map_order.into_iter())
+        .map(|(k, n)| match (k, renames.and_then(|r| r.get(&n))) {
+            (MapKind::Weight, Some(to)) => (k, to.clone()),
+            _ => (k, n),
+        })
+        .collect();
     mesh.attributes.relative_morphs = layer.morphs;
     // Every mesh carries a "Texture" UV map, empty when the file has none.
     let mut maps: BTreeSet<String> = layer.point_uvs.keys().cloned().collect();
@@ -1334,6 +1436,7 @@ fn build_mesh(
             .collect();
         mesh.uv_maps.insert(name, rows);
     }
+    crate::scene_items::vertex_map_order::record_file_orders(&mut mesh, &file_order);
     if mesh
         .faces
         .iter()

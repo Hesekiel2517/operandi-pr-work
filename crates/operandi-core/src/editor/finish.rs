@@ -19,6 +19,16 @@ impl Editor {
                 return Err(e);
             }
         }
+        // #1694: Apply on an Axis Slice that waits for its first click
+        // cuts at the panel's values, as that click would (AXR-07).
+        if let Some(l) = self.session.live.as_ref()
+            && l.tool == Tool::AxisSlice
+            && !l.params.slice.axis_slice.started
+        {
+            let mut p = l.params.clone();
+            p.slice.axis_slice.started = true;
+            self.dispatch(Command::Preview(p))?;
+        }
         if let Some(l) = self
             .session
             .live
@@ -281,6 +291,7 @@ impl Editor {
             // RPT-08: dropping the tool forgets the amount a middle-click
             // repeats.
             self.session.last_transform_step = None;
+            self.remember_live(&l);
             if l.tool.is_smooth_shift() {
                 self.retain_surface(l.tool, l.params.smooth_shift);
             }

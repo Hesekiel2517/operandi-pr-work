@@ -21,7 +21,7 @@ use crate::{Mesh, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How the width is measured (EBC-D-01/02, EBC-P-04, EBC-B3-01).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EdgeBevelMode {
     /// Each side moves the width along its polygon.
     #[default]
@@ -33,7 +33,7 @@ pub enum EdgeBevelMode {
 
 /// Profile shape (EBC-D-01: Round, Square, Sharp; Edge Chamfer has Round and
 /// Square).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EdgeBevelShape {
     #[default]
     Round,
@@ -45,7 +45,7 @@ pub enum EdgeBevelShape {
 }
 
 /// Edge Chamfer's Edge End (EBC-D-02, EBC-B3-07).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EdgeEnd {
     #[default]
     Profile,
@@ -56,7 +56,7 @@ pub enum EdgeEnd {
 /// Corner Pattern until 2026-11-25; proposal, EBC-Q-CP1): how the opening
 /// is filled where strips of two or more rows meet at a point. The panel
 /// shows `NoMitering` as Neutral and `Balanced` as Default.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CornerPattern {
     /// Balanced's layout with nothing bent sideways (the tester's Maya No
     /// Mitering picture, 2026-11-24; shown as Neutral): the
@@ -95,7 +95,8 @@ impl CornerPattern {
 
 /// The options of Edge Bevel and Edge Chamfer besides width, rows and Depth.
 /// Defaults are the values after Reset (EBC-D-01/02).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct EdgeBevelOptions {
     pub mode: EdgeBevelMode,
     pub shape: EdgeBevelShape,
@@ -146,9 +147,11 @@ impl Default for EdgeBevelOptions {
     }
 }
 
-/// What Edge Bevel / Edge Chamfer keep between uses: everything but the
-/// width, which starts at zero each time (provisional, EBC-Q10).
-#[derive(Clone, Debug, PartialEq)]
+/// What Edge Bevel / Edge Chamfer keep between uses besides the width,
+/// which the tool memory keeps (tool_memory.rs; TLM-01/02 replaced
+/// EBC-Q10's "starts at zero", #1424).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct EdgeBevelPreset {
     pub segments: u32,
     pub depth: f64,
@@ -573,12 +576,14 @@ fn add_support_edges(
 /// EdgeBevelTool's last-used values (preset_store.rs).
 pub enum EdgeBevelToolPreset {}
 impl crate::PresetKey for EdgeBevelToolPreset {
+    const NAME: &str = "EdgeBevelToolPreset";
     type Value = EdgeBevelPreset;
 }
 
 /// EdgeChamferTool's last-used values (preset_store.rs).
 pub enum EdgeChamferToolPreset {}
 impl crate::PresetKey for EdgeChamferToolPreset {
+    const NAME: &str = "EdgeChamferToolPreset";
     type Value = EdgeBevelPreset;
 }
 /// The picked profile laid across a strip (PR-21): `rows` + 1 points from

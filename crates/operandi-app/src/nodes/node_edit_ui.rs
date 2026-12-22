@@ -34,13 +34,18 @@ pub(crate) enum BoardAction {
     /// A Properties edit of a layer (NE-01, NE-05).
     Layer(Box<operandi_core::shader_tree::Node>, bool),
     Refused(String),
+    /// Go into the level this layer opens (NG-153, One Schematic 5A).
+    Open(NodeId),
 }
 
-/// The board's right-click menu: Delete and Hide on a box; Add and Show
-/// All on empty space (NE-06, NE-07, NE-12).
+/// The board's right-click menu: Delete, Remove from Page and Hide on a
+/// box; Add, Add to Page and Show All on empty space (NE-06, NE-07, NE-12,
+/// NG-201).
 pub(crate) fn board_menu(
     response: &egui::Response,
     board: &Board,
+    tree: &operandi_core::shader_tree::ShaderTree,
+    group: NodeId,
     state: &BoardState,
     out: &mut Vec<BoardAction>,
 ) {
@@ -64,8 +69,19 @@ pub(crate) fn board_menu(
                     out.push(BoardAction::Edit(NodeEdit::Delete(vec![name.clone()])));
                     ui.close();
                 }
+                remove_from_page_item(ui, name, locked || output, out);
                 if ui.button("Hide Node").clicked() {
                     out.push(BoardAction::Edit(NodeEdit::Hide(vec![name.clone()])));
+                    ui.close();
+                }
+                // NG-153: Open goes into the level the box holds.
+                if let Some(layer) = crate::nodes::node_board_canvas::opens_level(tree, name)
+                    && ui
+                        .button("Open")
+                        .on_hover_text("Go into this level (or double-click the box's go-in mark)\noperandi.graph.openLevel")
+                        .clicked()
+                {
+                    out.push(BoardAction::Open(layer));
                     ui.close();
                 }
             }
@@ -92,6 +108,7 @@ pub(crate) fn board_menu(
                         });
                     }
                 });
+                add_to_page_menu(ui, &tree.removed_boxes(group), out);
                 let any_hidden = board.boxes.iter().any(|b| b.hidden);
                 if ui
                     .gated(
@@ -103,6 +120,40 @@ pub(crate) fn board_menu(
                     out.push(BoardAction::Edit(NodeEdit::ShowAll));
                     ui.close();
                 }
+            }
+        }
+    });
+}
+
+/// Remove from Page on a box's menu (NG-201): the mixing nodes and the
+/// Output belong to the material and stay.
+fn remove_from_page_item(ui: &mut Ui, name: &str, belongs: bool, out: &mut Vec<BoardAction>) {
+    let why = belongs.then_some("It belongs to the material and stays on the page");
+    if ui
+        .gated(why, egui::Button::new("Remove from Page"))
+        .on_hover_text("Take the box off this page; the layer or node stays in the material and its wires show as stubs (NG-201)\noperandi.nodes.removeFromPage")
+        .clicked()
+    {
+        out.push(BoardAction::Edit(NodeEdit::RemoveFromPage(vec![name.to_owned()])));
+        ui.close();
+    }
+}
+
+/// Add to Page on the background menu (NG-201): the boxes taken off the
+/// page, by title.
+fn add_to_page_menu(ui: &mut Ui, removed: &[(String, String)], out: &mut Vec<BoardAction>) {
+    if removed.is_empty() {
+        ui.gated(
+            Some("No nodes were taken off this page"),
+            egui::Button::new("Add to Page"),
+        );
+        return;
+    }
+    ui.menu_button("Add to Page", |ui| {
+        for (name, title) in removed {
+            if ui.button(title).clicked() {
+                out.push(BoardAction::Edit(NodeEdit::AddToPage(vec![name.clone()])));
+                ui.close();
             }
         }
     });
@@ -128,7 +179,7 @@ pub(crate) fn box_value(
         match &s.value {
             Value::Choice(options, current) => {
                 let mut pick = *current;
-                egui::ComboBox::from_id_salt(id)
+                ComboBox::from_id_salt(id)
                     .width(cell.width())
                     .selected_text(options.get(pick).copied().unwrap_or_default())
                     .show_ui(ui, |ui| {
@@ -229,7 +280,7 @@ pub(crate) fn board_values(
                     }
                 });
                 let mut blend = edited.layer.blend;
-                egui::ComboBox::from_label("Blend")
+                ComboBox::from_label("Blend")
                     .selected_text(blend.label())
                     .show_ui(ui, |ui| {
                         for m in BlendMode::ALL {
@@ -367,6 +418,10 @@ pub(crate) fn edit_line(group: NodeId, edit: &NodeEdit) -> Option<String> {
         NodeEdit::Hide(n) => format!("operandi.nodes.hide {g} node:{}", list(n)),
         NodeEdit::Show(n) => format!("operandi.nodes.show {g} node:{}", list(n)),
         NodeEdit::ShowAll => format!("operandi.nodes.showAll {g}"),
+        NodeEdit::RemoveFromPage(n) => {
+            format!("operandi.nodes.removeFromPage {g} node:{}", list(n))
+        }
+        NodeEdit::AddToPage(n) => format!("operandi.nodes.addToPage {g} node:{}", list(n)),
         NodeEdit::Move { places, .. } => {
             let (name, at) = places.first()?;
             format!(
@@ -387,6 +442,7 @@ impl Operandi {
         for a in actions {
             match a {
                 BoardAction::Refused(why) => self.status = why,
+                BoardAction::Open(layer) => self.schematic_go_into_layer(layer),
                 BoardAction::Layer(node, continuing) => self.replace_layer(*node, continuing),
                 // A drag's frames fold into one step (NE-16, UIC-226).
                 // A drag's frames fold into one step (NE-16, UIC-226):
