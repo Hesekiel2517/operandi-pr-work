@@ -969,7 +969,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.view3d.advancedLighting value:text` | Choose the Advanced view lighting source. Query: use `operandi.query`. Needs the window. | `operandi.view3d.advancedLighting ?` |
 | `operandi.view3d.advancedMultisampleCount value:text` | Set the sample count for surface MSAA in the active Advanced view. Query: use `operandi.query`. Needs the window. | `operandi.view3d.advancedMultisampleCount 4x` |
 | `operandi.view3d.advancedNormalMaps state:bool` | Show normal maps in the active Advanced view. Query: use `operandi.query`. Needs the window. | `operandi.view3d.advancedNormalMaps ?` |
-| `operandi.view3d.advancedPreset name:text` | Apply an Advanced viewport preset to the active view. Needs the window. | `operandi.view3d.advancedPreset Quality` |
+| `operandi.view3d.advancedPreset name:text` | Apply an Advanced viewport preset to the active view. Needs the window. | `operandi.view3d.advancedPreset {Quality (AVP)}` |
 | `operandi.view3d.advancedProgressiveAa value:number` | Set the number of still frames used for progressive anti-aliasing. One disables it. Query: use `operandi.query`. Needs the window. | `operandi.view3d.advancedProgressiveAa 16` |
 | `operandi.view3d.advancedProgressiveDof state:bool` | Refine depth of field while the active Advanced view is still. Query: use `operandi.query`. Needs the window. | `operandi.view3d.advancedProgressiveDof true` |
 | `operandi.view3d.advancedScreenSpaceReflections value:text` | Set screen-space reflections to Off, Fast or Blurry in the active Advanced view. Query: use `operandi.query`. Needs the window. | `operandi.view3d.advancedScreenSpaceReflections ?` |
@@ -1063,7 +1063,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Transparency Normal` | This view's active meshes drawn solid (Transparency Overrides off). Needs the window. | `Transparency Normal` |
 | `Transparency X-Ray` | This view's active meshes in X-Ray: polygons facing you clear. Needs the window. | `Transparency X-Ray` |
 | `Vertex Map View` | Vertex Map drawing style. Needs the window. | `Vertex Map View` |
-| `Viewport Preset name:text` | Applies the viewport preset named name: to this view: a built-in (Wireframe, Vertex Map, Matcap, Random, Hidden Line, Lux, Quick) or one you saved. Needs the window. | `viewport preset Lux` |
+| `Viewport Preset name:text` | Applies the viewport preset named name: to this view: a built-in (Wireframe, Vertex Map, Matcap, Random, Hidden Line, Quality, Performance) or one you saved. Needs the window. | `viewport preset Quality` |
 | `Viewport Properties` | Opens the view's Properties popover. Needs the window. | `Viewport Properties` |
 | `Wireframe Overlay Colored` | Coloured wireframe over active meshes. Needs the window. | `Wireframe Overlay Colored` |
 | `Wireframe Overlay None` | No wireframe over active meshes. Needs the window. | `Wireframe Overlay None` |
