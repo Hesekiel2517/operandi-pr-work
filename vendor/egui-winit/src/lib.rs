@@ -1293,6 +1293,8 @@ fn key_from_key_code(key: winit::keyboard::KeyCode) -> Option<egui::Key> {
         KeyCode::Paste => Key::Paste,
         KeyCode::Minus | KeyCode::NumpadSubtract => Key::Minus,
         KeyCode::NumpadAdd => Key::Plus,
+        // OPERANDI PATCH: egui has no key for the keypad's * and dropped it.
+        KeyCode::NumpadMultiply => Key::F35,
         KeyCode::Equal => Key::Equals,
 
         KeyCode::Digit0 | KeyCode::Numpad0 => Key::Num0,

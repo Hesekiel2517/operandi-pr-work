@@ -171,7 +171,7 @@ fn set_match_and_work_plane_share_the_selection_mode() {
     line(&mut e, "item.drop action:match_position");
     close(e.scene.item_pivot(first).unwrap(), destination);
     line(&mut e, "operandi.transform.setRotation mode:world y:0.5");
-    assert!((e.scene.animation.rig.pivots[&first].rotation.y - 0.5).abs() < 1e-9);
+    assert!((e.scene.pivot_of(first).unwrap().rotation.y - 0.5).abs() < 1e-9);
     let points = world_points(&e.scene, first);
     let pivot = e.scene.item_frame(first, Mode::Pivot).unwrap();
     line(&mut e, "Center");
@@ -192,11 +192,13 @@ fn set_match_and_work_plane_share_the_selection_mode() {
     let center = e.scene.item_frame(first, Mode::Center).unwrap();
     close(center.w_axis.truncate(), e.scene.workplane.center);
     assert!(glam::DMat3::from_mat4(center).abs_diff_eq(e.scene.workplane.frame(), 1e-9));
+    // The pivot went along with the center's moves and stayed at its turn.
+    let moved = DMat4::from_translation(e.scene.workplane.center - DVec3::X * 2.);
     assert!(
         e.scene
             .item_frame(first, Mode::Pivot)
             .unwrap()
-            .abs_diff_eq(pivot, 1e-9)
+            .abs_diff_eq(moved * pivot, 1e-9)
     );
     let world = e.scene.world_matrix(first).unwrap();
     line(&mut e, "Pivot");
@@ -338,7 +340,7 @@ fn duplicate_and_instance_keep_imported_item_frames() {
         }
         e.dispatch(Command::Undo).unwrap();
         assert!(e.scene.item(copy).is_none());
-        assert!(!e.scene.animation.rig.pivots.contains_key(&copy));
+        assert!(e.scene.pivot_of(copy).is_none());
         e.dispatch(Command::Redo).unwrap();
         assert!(
             e.scene

@@ -473,6 +473,11 @@ fn active_tab() -> panel::Tab {
         "Colour meshes by the selected weight map (whole view)",
     ));
     active_shading.push(check(
+        key::EDGE_WEIGHTS,
+        "Show Edge Weights",
+        "Colour edges that carry a subdivision weight (whole view)",
+    ));
+    active_shading.push(check(
         key::DISTORTION,
         "Show UV Distortion",
         "Colour polygons by UV stretch in the selected UV map (whole view)",
@@ -591,6 +596,7 @@ pub(super) fn panel_values(
         (key::UV_SEAMS, d.uv_seams),
         (key::WEIGHTS, d.weights),
         (key::DISTORTION, d.distortion),
+        (key::EDGE_WEIGHTS, d.edge_weights),
         (key::SAME_AS_ACTIVE, d.inactive_same_as_active),
         (key::INVISIBLE, d.inactive_invisible),
     ] {
@@ -785,6 +791,7 @@ pub(super) fn apply_value(
         key::UV_SEAMS => d.uv_seams = flag(values),
         key::WEIGHTS => d.weights = flag(values),
         key::DISTORTION => d.distortion = flag(values),
+        key::EDGE_WEIGHTS => d.edge_weights = flag(values),
         key::SAME_AS_ACTIVE => d.inactive_same_as_active = flag(values),
         key::INVISIBLE => d.inactive_invisible = flag(values),
         key::BACKGROUND => {

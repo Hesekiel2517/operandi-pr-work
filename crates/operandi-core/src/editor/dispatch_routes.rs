@@ -54,6 +54,10 @@ impl Editor {
             Some(cmd) => cmd,
             None => return Ok(None),
         };
+        let cmd = match self.route_weight_map_edit(cmd)? {
+            Some(cmd) => cmd,
+            None => return Ok(None),
+        };
         let cmd = match self.route_color_commands(cmd)? {
             Some(cmd) => cmd,
             None => return Ok(None),

@@ -8,6 +8,15 @@ Notable changes, newest first. The day-to-day build log is
 - Vertex Color tool: puts one color on the selected points, edges or
   polygons of the picked color map, with alpha and hard color edges
   between polygons (Discontinuous).
+- Triple cuts four-sided polygons along their shorter diagonal, so long,
+  leaning quads no longer turn into thin slivers.
+
+- Edge Chamfer works on open edges: with Boundary Extend on (the default)
+  each one grows a strip in line with its polygon. It used to refuse them.
+- Edge Chamfer's Mitering works: it adds an edge beside the chamfer on
+  each side, to hold its shape when smoothed. In the tool and as a Mesh
+  Stack step.
+
 - Color maps: make an RGB or RGBA map with New Map… in the Vertex Maps
   list, pick it, type values with Set Value… and see it in the Vertex Map
   display.
@@ -24,6 +33,11 @@ Notable changes, newest first. The day-to-day build log is
   pulls it back to its start shape or to `goalX/Y/Z`. Rules set them
   per point while it runs, and `posx(Item)`, `posy(Item)`, `posz(Item)`
   give an item's place for a target.
+
+- Edge Chamfer's Mitering works: it adds an edge beside the chamfer on
+  each side, to hold its shape when smoothed. In the tool and as a Mesh
+  Stack step.
+
 - Every other physics item's settings are channels too: Particles,
   constraints, cloth, sand/snow/liquid Material Bodies, Smoke Domains and
   Sources and Particle Surfaces. Key them, set them with `item.channel`,

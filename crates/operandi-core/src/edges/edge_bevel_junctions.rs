@@ -23,6 +23,7 @@ use crate::corner_uv::{UvRows, corner_uv, lerp, records_from_uvs};
 use crate::edge_bevel::{
     CornerPattern, EdgeBevelMode, EdgeBevelResult, EdgeBevelSettings, EdgeBevelShape, EdgeEnd,
 };
+use crate::edges::edge_chamfer_mitering::{Ahead, Around, Outline};
 use crate::topology::edge_key;
 use crate::{Face, Mesh, Result};
 use glam::{DVec2, DVec3};
@@ -448,11 +449,15 @@ struct RowShape<'a> {
     /// both side points: the round turns about the old point so it stays
     /// in that polygon ([`end_in_cap`]).
     in_cap: bool,
-    /// Square or Sharp where two or more strips meet: how far the middle
+    /// Square or Sharp where [`CORNER_STRIPS`] or more meet: how far the middle
     /// row ends along the strip's own edge (EBQ-02, research 2026-12-14),
     /// the Inset every edge at the kept point slides.
     square_slide: Option<f64>,
 }
+
+/// From this many strips on, a point is a corner whose Square middle rows
+/// stop short of it (EBQ-01..05); two strips just pass through.
+const CORNER_STRIPS: usize = 3;
 
 /// The one other selected edge at `v`'s point when exactly two selected
 /// edges meet there (a strip turning a corner), its far point; `None` at a
@@ -944,6 +949,18 @@ pub(crate) fn general(
     weights: Option<&[f64]>,
     what: &str,
 ) -> Result<EdgeBevelResult> {
+    general_with(mesh, selected, settings, weights, what, None).map(|(result, _)| result)
+}
+
+/// Edge Chamfer with where its new points came from, for its Mitering
+/// (`edge_chamfer_mitering.rs`).
+pub(crate) fn outlined(
+    mesh: &Mesh,
+    selected: &BTreeSet<(u32, u32)>,
+    settings: &EdgeBevelSettings,
+    weights: Option<&[f64]>,
+    what: &str,
+) -> Result<(EdgeBevelResult, Outline)> {
     general_with(mesh, selected, settings, weights, what, None)
 }
 
@@ -1298,7 +1315,7 @@ fn general_with(
     weights: Option<&[f64]>,
     what: &str,
     pushed: Option<&PushedPoints>,
-) -> Result<EdgeBevelResult> {
+) -> Result<(EdgeBevelResult, Outline)> {
     let make_room = pushed.is_none();
     let facts = Strips::new(mesh, selected, settings, weights, what, pushed)?;
     let chamfer = settings.chamfer;
@@ -1352,7 +1369,39 @@ fn general_with(
     close_openings(&facts, &mut build)?;
     let mut welds = closed;
     welds.extend(square_corner_welds(&facts, &build));
-    finish(&facts, build, welds)
+    let outline = outline(&facts, &build);
+    let (result, now) = finish(&facts, build, welds)?;
+    Ok((result, outline.renumbered(&now)))
+}
+
+/// Where Edge Chamfer's new points came from; empty for Edge Bevel, which
+/// doesn't use it.
+fn outline(facts: &Strips, build: &Build) -> Outline {
+    let mut outline = Outline::default();
+    if !facts.shape.chamfer {
+        return outline;
+    }
+    outline.slid = build.on_edge.iter().map(|(&(v, _), &id)| (id, v)).collect();
+    outline.corners = build.inside.iter().map(|(&(_, v), &id)| (id, v)).collect();
+    outline.around = Around::of(facts.mesh, facts.selected);
+    for &(v, s) in &outline.around.ahead {
+        // The far end: the edge's own point, or where a strip there cut it.
+        let to = build.on_edge.get(&(s, v)).copied().unwrap_or(s);
+        outline.ahead.push(match build.on_edge.get(&(v, s)) {
+            // Triangle Fan slid the end along this edge already.
+            Some(&slid) => Ahead {
+                from: slid,
+                to,
+                offset: 0.,
+            },
+            None => Ahead {
+                from: v,
+                to,
+                offset: facts.width * facts.weight(v) * facts.mean_factor(v),
+            },
+        });
+    }
+    outline
 }
 
 /// Square and Sharp keep the corner sharp: each strip's middle row runs
@@ -2548,7 +2597,11 @@ fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
                     // rows are mitred first (EB-FOLD-01).
                     at_point: !chamfer,
                     in_cap: false,
-                    square_slide: (square && !chamfer && facts.strips_at(v) >= 2)
+                    // Two strips running on through a point aren't such a
+                    // corner: their shared middle row is the old point
+                    // itself (EBQ-09), also where they run dead straight
+                    // on and have no mitre to find it (#1672).
+                    square_slide: (square && !chamfer && facts.strips_at(v) >= CORNER_STRIPS)
                         .then(|| facts.width * facts.weight(v) * facts.mean_factor(v)),
                 };
                 let turn = turn_partner(&corners[&v], other, |s| is_sel(v, s)).map(p);
@@ -3167,18 +3220,24 @@ fn close_openings(facts: &Strips, build: &mut Build) -> Result<()> {
     let on_border = |v: u32| facts.on_border(v);
     let local = new_point_owners(build);
     let used = half_edge_uses(&build.out, &build.new_faces, &local);
+    // Sorted by source point once: looking through every half-edge again at
+    // each point took minutes with every edge of a dense mesh selected.
+    let mut open_at: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
+    for (&(a, b), &count) in &used {
+        if count == 1
+            && !used.contains_key(&(b, a))
+            && let Some(&v) = local.get(&a)
+            && local.get(&b) == Some(&v)
+        {
+            open_at.entry(v).or_default().push((a, b));
+        }
+    }
     for &v in &facts.touched {
         let mut next: BTreeMap<u32, u32> = BTreeMap::new();
-        for (&(a, b), &count) in &used {
-            if local.get(&a) == Some(&v)
-                && local.get(&b) == Some(&v)
-                && count == 1
-                && !used.contains_key(&(b, a))
-            {
-                // The opening runs against the existing polygons.
-                if next.insert(b, a).is_some() {
-                    return Err(format!("{what} can't close the opening at a point here"));
-                }
+        for &(a, b) in open_at.get(&v).into_iter().flatten() {
+            // The opening runs against the existing polygons.
+            if next.insert(b, a).is_some() {
+                return Err(format!("{what} can't close the opening at a point here"));
             }
         }
         let border = on_border(v);
@@ -3199,8 +3258,13 @@ fn close_openings(facts: &Strips, build: &mut Build) -> Result<()> {
     Ok(())
 }
 
-/// Carry the maps over, weld, clean up and work out the selection.
-fn finish(facts: &Strips, build: Build, closed: Vec<(Vec<u32>, DVec3)>) -> Result<EdgeBevelResult> {
+/// Carry the maps over, weld, clean up and work out the selection. Also
+/// returns the number each point of the built mesh has now, if it's left.
+fn finish(
+    facts: &Strips,
+    build: Build,
+    closed: Vec<(Vec<u32>, DVec3)>,
+) -> Result<(EdgeBevelResult, Vec<Option<u32>>)> {
     let mesh = facts.mesh;
     let width = facts.width;
     let what = facts.what;
@@ -3240,6 +3304,7 @@ fn finish(facts: &Strips, build: Build, closed: Vec<(Vec<u32>, DVec3)>) -> Resul
             .collect::<BTreeSet<_>>()
     };
     let mut touched = touched;
+    let mut welded_to: Option<Vec<Option<u32>>> = None;
     let mut groups = closed;
     if options.auto_weld {
         // New points that landed on another point (Stop At Edge, coincident
@@ -3258,6 +3323,7 @@ fn finish(facts: &Strips, build: Build, closed: Vec<(Vec<u32>, DVec3)>) -> Resul
         through_corner = renumber(&through_corner, &to_welded);
         touched = touched.iter().filter_map(|&v| remap[v as usize]).collect();
         out = welded;
+        welded_to = Some(remap);
     }
     out.validate().map_err(invalid)?;
     let cleaned = crate::mesh_cleanup::remove_unreferenced(&out, Some(&touched))?;
@@ -3283,11 +3349,16 @@ fn finish(facts: &Strips, build: Build, closed: Vec<(Vec<u32>, DVec3)>) -> Resul
     } else {
         through_corner.into_iter().collect()
     };
-    Ok(EdgeBevelResult {
+    let now = match welded_to {
+        Some(remap) => remap.iter().map(|&x| to_cleaned(x?)).collect(),
+        None => new_of_old,
+    };
+    let result = EdgeBevelResult {
         mesh: mesh_out,
         strip_edges,
         selected_after,
-    })
+    };
+    Ok((result, now))
 }
 
 /// Append the new polygons, copying attributes from their first home.

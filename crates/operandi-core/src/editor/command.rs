@@ -1088,6 +1088,12 @@ pub enum Command {
         name: String,
         value: Option<f64>,
     },
+    /// Vertex Map Math into a weight map (WX-60..64,
+    /// `operandi.weightMap.math`) on the active meshes that have it.
+    WeightMapMath(Box<crate::weight_map_math::WeightMapMath>),
+    /// Clamp, Quantize, Jitter, Cull, Normalize or Smooth the selected weight map's
+    /// values (WX-01..83, `operandi.weightMap.*`) on the active meshes.
+    EditWeightMap(crate::weight_map_values::WeightMapEdit),
     /// New morph map (MRF-10/11, `vertMap.new type:morf|spot`) on the
     /// active meshes: relative starts empty, absolute holds every point's
     /// position. It becomes the picked morph.
