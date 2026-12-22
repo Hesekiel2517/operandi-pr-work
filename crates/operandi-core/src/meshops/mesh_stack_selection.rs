@@ -10,8 +10,9 @@
 //! redo carry it like any selection, and it remembers its level and the
 //! element counts there (MSS-32).
 //!
-//! - In a component mode the viewport shows the current level and picks
-//!   on it ([`Editor::stack_view_on`], read by `Editor::evaluated`).
+//! - In a component mode or while a selection row is picked the viewport
+//!   shows the current level and picks on it ([`Editor::stack_view_on`],
+//!   read by `Editor::evaluated`).
 //! - Selection commands aimed at that mesh run on a scratch copy whose
 //!   mesh is the level's, and only the selection comes back
 //!   ([`Editor::stack_select`]). Direct tools still never run on the
@@ -253,22 +254,27 @@ impl Editor {
     }
 
     /// The viewport's view of the scene (Display and Pick, AR-01): in a
-    /// component mode the active mesh with a stack shows, and is picked
-    /// on, its geometry at the current row, with the selection made
-    /// there (MSS-31). `None` when nothing changes. `base` is the scene
+    /// component mode or with a selection row picked, the active mesh
+    /// with a stack shows, and is picked on, its geometry at the current
+    /// row, with the selection made there (MSS-31). `None` when nothing
+    /// changes. `base` is the scene
     /// the stacks evaluate on ([`Editor::stack_scene`]), so the level is
     /// read from the view's cached results, once ([`Self::stack_view`]
     /// and [`Self::stack_selection`] in one).
     /// `base_edit` is an item the caller shows as its Base Mesh.
     pub(crate) fn stack_view_on(&self, base: &Scene, base_edit: Option<u64>) -> Option<StackView> {
-        if self.scene.selection.mode == Mode::Item {
-            return None;
-        }
         let item = self
             .scene
             .selection
             .item
             .filter(|i| Some(*i) != base_edit)?;
+        // Selection operation highlights number the op's input in every
+        // mode (#1920, MSS-90), including Item mode.
+        if self.scene.selection.mode == Mode::Item
+            && !self.picked_sel_row().is_some_and(|(r, _)| r.item == item)
+        {
+            return None;
+        }
         let level = self.stack_level(item)?;
         let (mesh, _) = self.level_mesh_on(base, item, level)?;
         let shown = self
