@@ -735,30 +735,11 @@ impl Operandi {
                 "poly.remove takes no arguments; nothing was removed. Use help poly.remove",
             ),
             "edge.addloop" => self.edge_insert_command(edge_panel::EdgeClick::AddLoop, &args[1..]),
-            // `edge.join average:true` (or `edge.join 1`) is Join Averaged.
-            "edge.join" if args.len() > 1 => {
-                use operandi_core::command_args::{bind, boolean};
-                match bind("edge.join", &args[1..], &["average"])
-                    .and_then(|b| b[0].map(|v| boolean("average", v)).transpose())
-                {
-                    Ok(Some(true)) => self.run_edge_command(EdgeCommand::JoinAveraged),
-                    Ok(_) => self.run_edge_command(EdgeCommand::Join),
-                    Err(e) => fail(self, &e),
-                }
-            }
             verb if EdgeCommand::ALL
                 .iter()
                 .any(|c| c.verb().eq_ignore_ascii_case(verb)) =>
             {
-                let command = *EdgeCommand::ALL
-                    .iter()
-                    .find(|c| c.verb().eq_ignore_ascii_case(verb))
-                    .unwrap();
-                if args.len() == 1 {
-                    self.run_edge_command(command);
-                } else {
-                    fail(self, &format!("{} takes no arguments", command.verb()));
-                }
+                self.edge_verb(verb, &args)
             }
             "edge.addpoint" => {
                 self.edge_insert_command(edge_panel::EdgeClick::AddPoint, &args[1..])
@@ -906,6 +887,34 @@ impl Operandi {
             let names: Vec<String> = found.iter().map(|e| self.listed_name(e)).collect();
             format!("{} commands: {}", names.len(), names.join(", "))
         };
+    }
+
+    /// `edge.<verb>`: an Edge command row by its command name. `args` is the
+    /// whole line's words, `verb` the first one in lower case.
+    fn edge_verb(&mut self, verb: &str, args: &[String]) {
+        // `edge.join average:true` (or `edge.join 1`) is Join Averaged.
+        if verb == "edge.join" && args.len() > 1 {
+            use operandi_core::command_args::{bind, boolean};
+            match bind("edge.join", &args[1..], &["average"])
+                .and_then(|b| b[0].map(|v| boolean("average", v)).transpose())
+            {
+                Ok(Some(true)) => self.run_edge_command(EdgeCommand::JoinAveraged),
+                Ok(_) => self.run_edge_command(EdgeCommand::Join),
+                Err(e) => fail(self, &e),
+            }
+            return;
+        }
+        let Some(&command) = EdgeCommand::ALL
+            .iter()
+            .find(|c| c.verb().eq_ignore_ascii_case(verb))
+        else {
+            return;
+        };
+        if args.len() == 1 {
+            self.run_edge_command(command);
+        } else {
+            fail(self, &format!("{} takes no arguments", command.verb()));
+        }
     }
 
     /// `help edge.<verb>`: an Edge command row's topic.
