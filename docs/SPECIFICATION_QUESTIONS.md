@@ -199,8 +199,9 @@ Readings and open points:
   were; Operandi makes none.
 - Edge Relax: only bevel strips are relaxed (as before), so the zig-zag
   cases can't run; Offset's weighted share is tested on a bevel strip.
-- Merge's weighted distance rule isn't derived (FOM-08), so Merge still
-  refuses a falloff, with Smart Inset, Chamfer Edit, Poly Haul and Tear.
+- Merge has no weighted distance: a falloff only leaves out the points of
+  weight 0 (SSF-06, 2026-12-22, which answers FOM-08). Smart Inset,
+  Poly Haul and Tear still refuse a falloff.
 
 - **PF-01, falloff tints only where the tool acts (provisional for edges).** With components selected, View > Show Falloffs tints only the points the tool moves: the selection's points plus those a reaching layer (Soft Selection, Coplanar, Element) gives weight. No selection, or Item mode: every point, as before. Edge tints follow the same rule (an edge shows only when both its points are tinted). Is that the reference's edge rule too?
 

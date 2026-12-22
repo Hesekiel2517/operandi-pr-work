@@ -45,6 +45,7 @@ fn old_supports_falloff(tool: Tool) -> bool {
             | EdgeRelax
             | VertexSlide
             | Chamfer // added 2026-12-22 (SSF-06)
+            | VertexMerge // added 2026-12-22 (SSF-06)
     )
 }
 
@@ -342,7 +343,7 @@ fn the_falloff_refusal_names_the_falloff_tools() {
         "This tool doesn't work with a falloff yet; set Falloff to None, or use \
          Cube, Sphere, Cylinder, Bevel, Twist Bevel, Chamfer Edit, Extrude, Smooth Shift, Thicken, Transform, \
          Move, Rotate, Scale, Extend, Edge Extrude, Slide, Edge Bevel, Edge Chamfer, Edge Relax, \
-         Vertex Bevel, Vertex Extrude, Vertex Slide, Push, Smooth, Jitter, Quantize, Radial Align, \
+         Vertex Bevel, Vertex Extrude, Merge Tool, Vertex Slide, Push, Smooth, Jitter, Quantize, Radial Align, \
          Linear Align, Bend, Inset, Shift, UV Relax, Unwrap & Relax or Box Transform"
     );
 }
