@@ -13,6 +13,11 @@ Notable changes, newest first. The day-to-day build log is
 - Edge Chamfer's Mitering works: it adds an edge beside the chamfer on
   each side, to hold its shape when smoothed. In the tool and as a Mesh
   Stack step.
+
+- Color maps: make an RGB or RGBA map with New Map… in the Vertex Maps
+  list, pick it, type values with Set Value… and see it in the Vertex Map
+  display.
+
 - The Advanced viewport shapes a Photometric light by its IES file, as
   Cycles does: the floor under a downlight falls off toward the sides
   instead of being lit evenly, and a Cone Angle under 180° cuts the

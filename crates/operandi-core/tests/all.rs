@@ -216,6 +216,8 @@ mod checks_ac_mesh_stack_replay;
 mod click_start;
 #[path = "clipboard.rs"]
 mod clipboard;
+#[path = "color_maps.rs"]
+mod color_maps;
 #[path = "command_conventions_clean_spec.rs"]
 mod command_conventions_clean_spec;
 #[path = "command_runtime.rs"]
