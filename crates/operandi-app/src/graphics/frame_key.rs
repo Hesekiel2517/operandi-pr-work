@@ -356,6 +356,12 @@ impl Key {
             for row in light.rows {
                 self.floats(&row);
             }
+            // A different IES file changes the light without its record.
+            let table = light.profile.as_ref().map_or(&[][..], |t| &t.rows[..]);
+            self.count(table.len());
+            for row in table {
+                self.floats(row);
+            }
         }
         self.flag(*shadows);
         self.count(display_override.index());

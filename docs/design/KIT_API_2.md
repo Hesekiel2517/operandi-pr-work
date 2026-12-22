@@ -48,6 +48,7 @@ in normal use, and outside physics must meet the built-in speed test.
 | Item drawings (kit hooks A1, part of section 7) | Built for Python workers: `[[item]] draw`, `item_metres`, `polyline` | #2024 |
 | Item preview meshes (kit hooks A2) | Built: a `mesh` draw entry, shaded on the graphics card, not editable or rendered | this PR |
 | F, I, J, K, L, M | Not started. Each needs the maintainer's go. | – |
+| Kit hooks P1, B1: full lights in `scene_snapshot` | Built: one core light description for ORS and `scene_snapshot` | #2027 |
 
 What shipped differs from this design in these places:
 
