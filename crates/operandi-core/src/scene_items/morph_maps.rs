@@ -21,6 +21,7 @@
 //! - MRF-31 Clear removes every value (statistics_edit.rs `clear_map`).
 use crate::{Mesh, Result};
 use glam::DVec3;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 /// What a morph map stores per point (MRF-01).
@@ -69,7 +70,9 @@ pub fn new_morph(mesh: &mut Mesh, name: &str, kind: MorphKind) -> Result<()> {
         return Err("A morph map needs a name".into());
     }
     if mesh.attributes.relative_morphs.contains_key(name) {
-        return Err(format!("This mesh already has a morph map \u{201c}{name}\u{201d}"));
+        return Err(format!(
+            "This mesh already has a morph map \u{201c}{name}\u{201d}"
+        ));
     }
     let values: BTreeMap<u32, DVec3> = match kind {
         MorphKind::Relative => BTreeMap::new(),
@@ -97,6 +100,27 @@ pub fn morphed_points(mesh: &Mesh, name: &str) -> Option<Vec<DVec3>> {
     Some(out)
 }
 
+/// Morph `name` as offsets from the base, whatever its kind: an absolute
+/// value becomes value − base, so readers that add offsets (exports,
+/// falloffs, Morph Influence) see the same shape. `None` without the map.
+pub fn offsets<'a>(mesh: &'a Mesh, name: &str) -> Option<Cow<'a, BTreeMap<u32, DVec3>>> {
+    let map = mesh.attributes.relative_morphs.get(name)?;
+    if !mesh.attributes.absolute_morphs.contains(name) {
+        return Some(Cow::Borrowed(map));
+    }
+    let base = &mesh.vertices;
+    let out = map
+        .iter()
+        .filter_map(|(&v, &p)| Some((v, p - *base.get(v as usize)?)))
+        .collect();
+    Some(Cow::Owned(out))
+}
+
+/// Every morph of `mesh` by name, as [`offsets`].
+pub fn all_offsets(mesh: &Mesh) -> impl Iterator<Item = (&String, Cow<'_, BTreeMap<u32, DVec3>>)> {
+    (mesh.attributes.relative_morphs.keys()).filter_map(|n| Some((n, offsets(mesh, n)?)))
+}
+
 /// Where morph `name` puts point `v` (the base position without the map).
 pub fn morphed_point(mesh: &Mesh, name: &str, v: u32) -> DVec3 {
     let base = mesh.vertices[v as usize];
@@ -112,7 +136,10 @@ pub fn morphed_point(mesh: &Mesh, name: &str, v: u32) -> DVec3 {
 /// relative stores new − base, absolute the position; the base stays.
 pub fn write_points(mesh: &mut Mesh, name: &str, moves: &[(u32, DVec3)]) {
     let absolute = mesh.attributes.absolute_morphs.contains(name);
-    let base: Vec<DVec3> = moves.iter().map(|&(v, _)| mesh.vertices[v as usize]).collect();
+    let base: Vec<DVec3> = moves
+        .iter()
+        .map(|&(v, _)| mesh.vertices[v as usize])
+        .collect();
     if let Some(map) = mesh.attributes.relative_morphs.get_mut(name) {
         for (&(v, p), b) in moves.iter().zip(base) {
             map.insert(v, if absolute { p } else { p - b });
@@ -134,22 +161,25 @@ pub fn lens_mesh(mesh: &Mesh, name: &str) -> Option<Mesh> {
 /// [`lens_mesh`] of `base`), back into `base`'s positions plus the edit
 /// written into morph `name` (MRF-14): every point the edit moved stores
 /// its new offset (relative) or position (absolute); the others keep what
-/// they had. `false`, leaving `result` alone, when the edit changed the
-/// topology (MRF-17: such tools act on the base instead).
-pub fn fold_mesh(base: &Mesh, lensed: &Mesh, result: &mut Mesh, name: &str) -> bool {
+/// they had. `None` when the edit changed the topology (MRF-17: such
+/// tools act on the base instead).
+pub fn fold_mesh(base: &Mesh, lensed: &Mesh, result: &Mesh, name: &str) -> Option<Mesh> {
     if result.vertices.len() != base.vertices.len()
         || !(crate::Shared::same(&result.faces, &base.faces) || *result.faces == *base.faces)
     {
-        return false;
+        return None;
     }
     let moved = crate::geometry::mesh::moved_points(&lensed.vertices, &result.vertices);
+    // One copy of the points: the base's, under the result's other data.
+    let mut out = Mesh {
+        vertices: base.vertices.clone(),
+        ..result.clone_without_points()
+    };
     if moved.is_empty() {
-        result.vertices.clone_from(&base.vertices);
-        return true;
+        return Some(out);
     }
     let absolute = base.attributes.absolute_morphs.contains(name);
-    let new_points = std::mem::replace(&mut result.vertices, base.vertices.clone());
-    let a = &mut *result.attributes;
+    let a = &mut *out.attributes;
     // A result whose attributes the tool rebuilt without the map (it
     // shouldn't) gets the base's map back first.
     let map = a
@@ -157,7 +187,7 @@ pub fn fold_mesh(base: &Mesh, lensed: &Mesh, result: &mut Mesh, name: &str) -> b
         .entry(name.to_owned())
         .or_insert_with(|| base.attributes.relative_morphs[name].clone());
     for v in moved {
-        let p = new_points[v as usize];
+        let p = result.vertices[v as usize];
         let value = if absolute {
             p
         } else {
@@ -168,7 +198,7 @@ pub fn fold_mesh(base: &Mesh, lensed: &Mesh, result: &mut Mesh, name: &str) -> b
     if absolute {
         a.absolute_morphs.insert(name.to_owned());
     }
-    true
+    Some(out)
 }
 
 /// MRF-18: Set Value on the points `points` of morph `name`: component
@@ -176,7 +206,13 @@ pub fn fold_mesh(base: &Mesh, lensed: &Mesh, result: &mut Mesh, name: &str) -> b
 /// components become 0 where the point had no value. Absolute: the stored
 /// position's other two are kept (a point with no value starts from its
 /// base position).
-pub fn set_value(mesh: &mut Mesh, name: &str, points: &[u32], axis: usize, value: f64) -> Result<()> {
+pub fn set_value(
+    mesh: &mut Mesh,
+    name: &str,
+    points: &[u32],
+    axis: usize,
+    value: f64,
+) -> Result<()> {
     if axis > 2 {
         return Err("The component is 0 (X), 1 (Y) or 2 (Z)".into());
     }

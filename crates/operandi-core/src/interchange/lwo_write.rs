@@ -278,9 +278,11 @@ impl Job<'_> {
             out.chunk(b"VMAP", v);
         }
         let morphs = kept(MapKind::Morph);
+        // Absolute morphs go out as offsets too (value − base).
         let morphs =
-            (morphs.iter()).filter_map(|n| mesh.attributes.relative_morphs.get_key_value(n));
+            (morphs.iter()).filter_map(|n| Some((n, crate::morph_maps::offsets(mesh, n)?)));
         for (name, deltas) in morphs {
+            let deltas = &*deltas;
             let mut v = W::default();
             v.id(b"MORF").u16(3).s0(name);
             for (p, d) in deltas {

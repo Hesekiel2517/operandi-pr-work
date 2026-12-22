@@ -5709,3 +5709,12 @@ Provisional material, lighting and overlay choices are recorded under
   / B-Spline Curve, Create New Mesh); the Mesh Stack op gains B-Spline,
   a working Bezier Tangent Weight and all-edges default.
   `curve_tools/edges_to_curves.rs`. GUI check: `docs/EDGES_TO_CURVES_GUI_QA.md`.
+- 2026-12-22 Morph maps PR 1 (SPEC-MORPHS v1.1): relative and absolute
+  morphs (native v178), pick in the Vertex Maps list, point tools and
+  sculpt edit the picked morph, views draw it, Apply Morph, Set Value,
+  Clear removes values, no 64-morph cap. `scene_items/morph_maps.rs`,
+  `morph_edit.rs`; tests `tests/morph_maps.rs`. Speed (1M-point grid,
+  32x32 patch, Linux release, `tests/morph_speed_probe.rs`): drag frame
+  no morph 40 ms before / 35-44 ms after; relative morph picked 71 ms,
+  absolute 123 ms (whole-mesh compare + copy per frame, to cut later);
+  drawing the picked morph 0.04 ms.

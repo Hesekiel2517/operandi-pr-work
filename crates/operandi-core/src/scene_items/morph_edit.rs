@@ -54,6 +54,12 @@ impl LensCache {
             return Some(e.slot.clone());
         }
         let lensed: MeshSlot = morph_maps::lens_mesh(slot, name)?.into();
+        self.remember(item, stamp, name, lensed.clone());
+        Some(lensed)
+    }
+
+    /// Keeps `lensed` as mesh `item` (content `stamp`) drawn at morph `name`.
+    fn remember(&self, item: u64, stamp: u64, name: &str, lensed: MeshSlot) {
         if let Ok(mut entries) = self.0.lock() {
             if entries.len() >= LENS_CACHE_SIZE {
                 entries.remove(0);
@@ -62,10 +68,9 @@ impl LensCache {
                 item,
                 stamp,
                 name: name.to_owned(),
-                slot: lensed.clone(),
+                slot: lensed,
             });
         }
-        Some(lensed)
     }
 }
 
@@ -147,7 +152,13 @@ impl Editor {
         if let Err(e) = result {
             return Some(Err(e));
         }
-        if fold_scene(&canonical, &lensed, &mut self.scene, &name) {
+        if fold_scene(
+            &self.morph_lens,
+            &canonical,
+            &lensed,
+            &mut self.scene,
+            &name,
+        ) {
             return Some(Ok(()));
         }
         // MRF-17: the tool adds or removes geometry, so it acts on the base
@@ -238,7 +249,9 @@ impl Editor {
             })
             .collect();
         if ids.is_empty() {
-            return Err(format!("No active mesh has a morph map \u{201c}{source}\u{201d}"));
+            return Err(format!(
+                "No active mesh has a morph map \u{201c}{source}\u{201d}"
+            ));
         }
         let into = self.edit_morph().map(str::to_owned);
         let before = self.scene.clone();
@@ -292,7 +305,13 @@ impl Editor {
 /// `canonical`), back to base points plus morph `name` (MRF-14) for every
 /// mesh that was drawn morphed. `false` when one of them changed topology;
 /// `result` may then be partly folded and must be recomputed.
-pub(crate) fn fold_scene(canonical: &Scene, lensed: &Scene, result: &mut Scene, name: &str) -> bool {
+pub(crate) fn fold_scene(
+    cache: &LensCache,
+    canonical: &Scene,
+    lensed: &Scene,
+    result: &mut Scene,
+    name: &str,
+) -> bool {
     for item in result.items.iter_mut().filter(|i| i.is_mesh()) {
         let (Some(base), Some(morphed)) = (canonical.item(item.id), lensed.item(item.id)) else {
             continue;
@@ -304,11 +323,18 @@ pub(crate) fn fold_scene(canonical: &Scene, lensed: &Scene, result: &mut Scene, 
             item.mesh = base.mesh.clone();
             continue;
         }
-        let mut mesh: crate::Mesh = (*item.mesh).clone();
-        if !morph_maps::fold_mesh(&base.mesh, &morphed.mesh, &mut mesh, name) {
+        let Some(folded) = morph_maps::fold_mesh(&base.mesh, &morphed.mesh, &item.mesh, name)
+        else {
             return false;
-        }
-        item.mesh = mesh.into();
+        };
+        let folded = MeshSlot::from(folded);
+        // The tool's own result is how the folded mesh looks at the morph,
+        // so the views reuse it instead of morphing a big mesh every frame.
+        let mut view =
+            crate::Shared::<crate::Mesh>::from(std::mem::take(&mut item.mesh)).into_value();
+        view.attributes = folded.attributes.clone();
+        cache.remember(item.id, folded.stamp(), name, view.into());
+        item.mesh = folded;
     }
     true
 }
@@ -326,9 +352,8 @@ pub(crate) fn script_command(
     a: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<Option<Command>> {
     use crate::command_exec::{opt_str, req_num, req_str};
-    let morph_type = || -> Result<Option<MorphKind>> {
-        Ok(opt_str(a, "type")?.and_then(MorphKind::parse))
-    };
+    let morph_type =
+        || -> Result<Option<MorphKind>> { Ok(opt_str(a, "type")?.and_then(MorphKind::parse)) };
     Ok(Some(match name {
         "vertMap.new" => match morph_type()? {
             Some(kind) => Command::NewMorph {
@@ -343,7 +368,13 @@ pub(crate) fn script_command(
             }
             let map = opt_str(a, "name")?.map(str::to_owned);
             let mut picked = e.picked_morphs.clone();
-            match (opt_str(a, "mode")?.unwrap_or("set").to_ascii_lowercase().as_str(), map) {
+            match (
+                opt_str(a, "mode")?
+                    .unwrap_or("set")
+                    .to_ascii_lowercase()
+                    .as_str(),
+                map,
+            ) {
                 ("set", Some(m)) => picked = vec![m],
                 ("add", Some(m)) => picked.push(m),
                 ("remove", Some(m)) => picked.retain(|p| *p != m),
@@ -368,4 +399,36 @@ pub(crate) fn script_command(
         }
         _ => return Ok(None),
     }))
+}
+
+/// A sculpt stroke on the picked morph (MRF-14): the document as it was
+/// and the pick, put back by [`Editor::end_morph_stroke`].
+pub struct MorphStroke {
+    scene: Scene,
+    picked: Vec<String>,
+}
+
+impl Editor {
+    /// The start of a sculpt stroke while a morph is picked: the meshes
+    /// that have it are swapped for their morphed copies, so the stroke
+    /// shapes the points as they are drawn and shows its dabs as they land,
+    /// and the pick is set aside so the views don't add the morph twice.
+    /// `None` (and nothing changed) with no picked morph on any mesh.
+    pub fn begin_morph_stroke(&mut self) -> Option<MorphStroke> {
+        let name = self.edit_morph()?.to_owned();
+        let lensed = self.lensed_scene(&self.scene, &name)?;
+        let scene = std::mem::replace(&mut self.scene, lensed);
+        Some(MorphStroke {
+            scene,
+            picked: std::mem::take(&mut self.picked_morphs),
+        })
+    }
+
+    /// The end of a stroke [`Self::begin_morph_stroke`] started: the
+    /// document and the pick come back, ready for `Command::SculptStroke`
+    /// to write the stroke into the morph.
+    pub fn end_morph_stroke(&mut self, stroke: MorphStroke) {
+        self.scene = stroke.scene;
+        self.picked_morphs = stroke.picked;
+    }
 }

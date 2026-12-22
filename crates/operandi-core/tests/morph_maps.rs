@@ -115,7 +115,10 @@ fn case_01_a_new_relative_morph_is_empty_and_takes_a_move() {
     base_is_cube(&e);
     let m = values(&e, "M");
     assert!(close(m[6], [0., 0.25, 0.]));
-    assert!(m.iter().enumerate().all(|(v, x)| v == 6 || x.is_none()), "MRF-14");
+    assert!(
+        m.iter().enumerate().all(|(v, x)| v == 6 || x.is_none()),
+        "MRF-14"
+    );
 }
 
 #[test]
@@ -218,7 +221,10 @@ fn cancel_leaves_the_morph_as_it_was() {
     let mut p = e.session.live.as_ref().unwrap().params.clone();
     p.delta = DVec3::Y;
     e.dispatch(Command::Preview(p)).unwrap();
-    assert!(close(values(&e, "M")[6], [0., 1., 0.]), "the preview writes the morph");
+    assert!(
+        close(values(&e, "M")[6], [0., 1., 0.]),
+        "the preview writes the morph"
+    );
     base_is_cube(&e);
     e.dispatch(Command::Cancel).unwrap();
     assert!(values(&e, "M")[6].is_none());
@@ -233,7 +239,11 @@ fn views_and_picking_show_the_picked_morph_and_renders_the_base() {
     let morphed = DVec3::new(0.5, 0.75, 0.5);
     assert_eq!(shown(&e, Purpose::Pick), morphed);
     assert_eq!(shown(&e, Purpose::Display { base_edit: None }), morphed);
-    assert_eq!(shown(&e, Purpose::Final), DVec3::splat(0.5), "renders read the base");
+    assert_eq!(
+        shown(&e, Purpose::Final),
+        DVec3::splat(0.5),
+        "renders read the base"
+    );
     pick(&mut e, &[]);
     assert_eq!(shown(&e, Purpose::Pick), DVec3::splat(0.5), "MRF-22");
 }
@@ -250,7 +260,10 @@ fn case_06_apply_morph_into_the_base() {
     })
     .unwrap();
     assert_eq!(mesh(&e).vertices[6], DVec3::new(0.5, 0.625, 0.5));
-    assert!(close(values(&e, "M")[6], [0., 0.25, 0.]), "source unchanged");
+    assert!(
+        close(values(&e, "M")[6], [0., 0.25, 0.]),
+        "source unchanged"
+    );
 }
 
 #[test]
@@ -332,7 +345,10 @@ fn case_08_and_17_clear_removes_every_value() {
             .unwrap(),
     )
     .unwrap();
-    assert!(mesh(&e).attributes.relative_morphs.contains_key("M"), "the map stays");
+    assert!(
+        mesh(&e).attributes.relative_morphs.contains_key("M"),
+        "the map stays"
+    );
     assert!(values(&e, "M").iter().all(Option::is_none));
     // MRF-31 for weights too.
     e.dispatch(Command::NewWeightMap {
@@ -381,8 +397,18 @@ fn script_lines_make_pick_and_apply_morphs() {
     let run = |e: &mut Editor, name: &str, args: serde_json::Value| {
         command_exec::run(e, name, args.as_object().unwrap())
     };
-    run(&mut e, "vertMap.new", serde_json::json!({"name": "M", "type": "morf"})).unwrap();
-    run(&mut e, "vertMap.new", serde_json::json!({"name": "A", "type": "spot"})).unwrap();
+    run(
+        &mut e,
+        "vertMap.new",
+        serde_json::json!({"name": "M", "type": "morf"}),
+    )
+    .unwrap();
+    run(
+        &mut e,
+        "vertMap.new",
+        serde_json::json!({"name": "A", "type": "spot"}),
+    )
+    .unwrap();
     assert!(mesh(&e).attributes.absolute_morphs.contains("A"));
     run(
         &mut e,
@@ -405,11 +431,26 @@ fn script_lines_make_pick_and_apply_morphs() {
     .unwrap();
     assert_eq!(e.picked_morphs, ["A"]);
     select_points(&mut e, &[6]);
-    run(&mut e, "operandi.morph.setValue", serde_json::json!({"axis": 0, "value": 2})).unwrap();
+    run(
+        &mut e,
+        "operandi.morph.setValue",
+        serde_json::json!({"axis": 0, "value": 2}),
+    )
+    .unwrap();
     assert!(close(values(&e, "A")[6], [2., 0.5, 0.5]));
-    run(&mut e, "select.vertexMap", serde_json::json!({"type": "morf"})).unwrap();
+    run(
+        &mut e,
+        "select.vertexMap",
+        serde_json::json!({"type": "morf"}),
+    )
+    .unwrap();
     assert!(e.picked_morphs.is_empty());
-    run(&mut e, "operandi.morph.apply", serde_json::json!({"source": "A", "amount": 1})).unwrap();
+    run(
+        &mut e,
+        "operandi.morph.apply",
+        serde_json::json!({"source": "A", "amount": 1}),
+    )
+    .unwrap();
     assert_eq!(mesh(&e).vertices[6], DVec3::new(2., 0.5, 0.5));
 }
 
@@ -422,7 +463,10 @@ fn absolute_morphs_survive_save_and_reopen() {
     let reopened = persistence::decode(&bytes).unwrap();
     let m = &reopened.active().unwrap().mesh;
     assert!(m.attributes.absolute_morphs.contains("A"));
-    assert_eq!(m.attributes.relative_morphs["A"][&6], DVec3::new(0.5, 0.75, 0.5));
+    assert_eq!(
+        m.attributes.relative_morphs["A"][&6],
+        DVec3::new(0.5, 0.75, 0.5)
+    );
 }
 
 #[test]
@@ -460,11 +504,15 @@ fn case_25_26_a_new_point_goes_into_the_base_with_no_morph_value() {
         move_points(&mut e, &[6], [0., 0.25, 0.]);
         new_morph(&mut e, "A", MorphKind::Absolute);
         pick(&mut e, &[picked]);
-        e.dispatch(Command::NewVertex(DVec3::new(0., 2., 0.))).unwrap();
+        e.dispatch(Command::NewVertex(DVec3::new(0., 2., 0.)))
+            .unwrap();
         let m = mesh(&e);
         assert_eq!(m.vertices.len(), 9);
         assert_eq!(m.vertices[8], DVec3::new(0., 2., 0.), "MRF-17: in the base");
-        assert!(values(&e, "M")[8].is_none() && values(&e, "A")[8].is_none(), "MRF-43");
+        assert!(
+            values(&e, "M")[8].is_none() && values(&e, "A")[8].is_none(),
+            "MRF-43"
+        );
         assert!(close(values(&e, "M")[6], [0., 0.25, 0.]));
     }
 }

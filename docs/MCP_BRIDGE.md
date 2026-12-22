@@ -2517,14 +2517,20 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `sets` (array of strings): Set names; default every set of the current mode.
 - **`vertMap.new`** — Add a weight map to the active meshes and select it (the one the Vertex Map Tools and the Vertex Map falloff use), or with type uv a UV map to the active mesh that becomes its selected UV map; one undo step.
   - `name` (string, required): The new map's name.
-  - `type` (string): "weight" (the default) or "uv" (also "txuv").
+  - `type` (string): "weight" (the default), "uv" (also "txuv"), "morf" (a relative morph, starts empty) or "spot" (an absolute morph, starts at every point's position; MRF-11). A new morph becomes the picked morph.
   - `init` (boolean): Fill every point with value (0 when value is left out); false leaves the map empty. Default: filled only when value is given.
   - `color` (string): Accepted and ignored.
   - `value` (number): The weight every point gets, e.g. 0.5.
 - **`select.vertexMap`** — Select the weight map the Vertex Map Tools and the Vertex Map falloff use (one at a time).
   - `name` (string): The map's name; left out selects none.
-  - `type` (string): "weight" (default) or "wght".
+  - `type` (string): "weight" (default) or "wght"; "morf" or "spot" picks morph maps: set picks only this one, add adds it after the picked ones (edits go to the first), remove takes it out; no name picks none (MRF-13).
   - `mode` (string): "set" (default) or "add" select it; "remove" selects none.
+- **`operandi.morph.apply`** — Add amount times morph source to every active mesh that has it: into the picked morph where the mesh has one, else into the base points. The source map is unchanged; one undo step.
+  - `source` (string, required): The morph map to apply.
+  - `amount` (number, required): 1 = 100 %; may be negative or past 1.
+- **`operandi.morph.setValue`** — Set one component of the picked morph on the selected points of the active meshes. Relative: the other components become 0 where a point had no value; absolute: the other two are kept. One undo step.
+  - `axis` (number, required): 0 (X), 1 (Y) or 2 (Z).
+  - `value` (number, required): The component's new value.
 - **`scene.saveAs`** — Export the scene to an interchange file, as File > Export does (Mesh Stack results, hidden items as hidden). The document keeps its own file name and unsaved state, and nothing is added to the history. Here it only exports: it needs filename plus a format (format:, or a file extension that names one); to save the .opscene use scene_save.
   - `filename` (string, required): The file to write.
   - `format` (string): obj, stl, stlAscii, gltf, glb, geo, svg, lxo, ply, plyAscii, abc, usd, usda, usdc, usdz, fbx, 3mf, step, iges, lwo or lws; default from the file's extension (.stl and .ply mean binary, .stp and .igs are STEP and IGES). USD needs the running app's exporter (operandi-mcp --attach).

@@ -248,12 +248,22 @@ impl crate::Editor {
     /// runs again, and the two would take turns forever.
     pub fn stack_scene(&self) -> Cow<'_, Scene> {
         match self.morph_shown_document(Purpose::Pick) {
-            Cow::Borrowed(doc) => {
-                evaluate(doc, &self.mesh_stack, &self.eval, doc.time.current, Purpose::Pick)
-            }
+            Cow::Borrowed(doc) => evaluate(
+                doc,
+                &self.mesh_stack,
+                &self.eval,
+                doc.time.current,
+                Purpose::Pick,
+            ),
             Cow::Owned(doc) => Cow::Owned(
-                evaluate(&doc, &self.mesh_stack, &self.eval, doc.time.current, Purpose::Pick)
-                    .into_owned(),
+                evaluate(
+                    &doc,
+                    &self.mesh_stack,
+                    &self.eval,
+                    doc.time.current,
+                    Purpose::Pick,
+                )
+                .into_owned(),
             ),
         }
     }

@@ -180,7 +180,17 @@ fn weight_maps_are_created_and_selected() {
         operandi_core::uv_maps::current_map(mesh).as_deref(),
         Some("UV")
     );
-    assert!(command(&mut b, "vertMap.new", json!({"name": "M", "type": "morph"})).is_err());
+    // Morph maps (MRF-10): a new morph becomes the picked one.
+    command(&mut b, "vertMap.new", json!({"name": "M", "type": "morph"})).unwrap();
+    assert_eq!(b.editor.picked_morphs, ["M"]);
+    assert!(
+        command(
+            &mut b,
+            "vertMap.new",
+            json!({"name": "X", "type": "nonsense"})
+        )
+        .is_err()
+    );
     assert!(command(&mut b, "vertMap.new", json!({})).is_err());
     assert!(command(&mut b, "select.vertexMap", json!({"mode": "toggle"})).is_err());
 }

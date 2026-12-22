@@ -814,13 +814,32 @@ pub enum SculptLine {
 }
 
 /// Parses a sculpt line. `None` when it isn't one.
+/// `vertMap.new` or `select.vertexMap` naming a morph type (`type:morf`,
+/// `type:spot` or the type as the second word): not a sculpt line.
+fn morph_map_line(lower: &[String]) -> bool {
+    let is_map_line = matches!(
+        lower.first().map(String::as_str),
+        Some("vertmap.new" | "select.vertexmap")
+    );
+    // As `parse_sculpt`'s arguments: keyed, else the second positional word.
+    let args = || lower.iter().skip(1);
+    let kind = args().find_map(|w| w.strip_prefix("type:")).or_else(|| {
+        args()
+            .filter(|w| !w.contains(':'))
+            .nth(1)
+            .map(String::as_str)
+    });
+    is_map_line && kind.is_some_and(|w| crate::morph_maps::MorphKind::parse(w).is_some())
+}
+
 pub fn parse_sculpt(text: &str) -> Option<SculptLine> {
     use crate::SculptBrush;
     use crate::sculpt::TipKind;
     let words: Vec<String> =
         tokens(text).unwrap_or_else(|_| text.split_whitespace().map(str::to_owned).collect());
     let lower: Vec<String> = words.iter().map(|w| w.to_ascii_lowercase()).collect();
-    let first = lower.first()?;
+    // Morph map lines go to their commands (morph_edit.rs, MRF-10/13).
+    let first = lower.first().filter(|_| !morph_map_line(&lower))?;
     // Input-map actions of the Vertex Map Tools ("Vertex Map Paint").
     if lower.len() >= 3 && lower[0] == "vertex" && lower[1] == "map" {
         let name = lower[2..].join(" ");
@@ -982,10 +1001,6 @@ pub fn parse_sculpt(text: &str) -> Option<SculptLine> {
                     "Use vertMap.new <name> [weight] [init] [value:<number>]".into(),
                 ));
             };
-            // Morph maps go to the command (morph_edit.rs, MRF-10).
-            if keyed("type", 1).is_some_and(|t| crate::morph_maps::MorphKind::parse(&t).is_some()) {
-                return None;
-            }
             if keyed("type", 1).is_some_and(|t| !t.eq_ignore_ascii_case("weight")) {
                 return Some(SculptLine::Usage("Operandi makes weight maps only".into()));
             }
@@ -1008,10 +1023,6 @@ pub fn parse_sculpt(text: &str) -> Option<SculptLine> {
         "select.vertexmap" => {
             // select.vertexMap name type mode: set or add selects, remove
             // deselects (one map at a time, VM-02).
-            // Picking morphs goes to the command (morph_edit.rs, MRF-13).
-            if keyed("type", 1).is_some_and(|t| crate::morph_maps::MorphKind::parse(&t).is_some()) {
-                return None;
-            }
             let name = keyed("name", 0);
             let mode = keyed("mode", 2).unwrap_or_else(|| "set".into());
             return Some(match mode.to_ascii_lowercase().as_str() {

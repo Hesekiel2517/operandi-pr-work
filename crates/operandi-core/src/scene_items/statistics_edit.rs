@@ -729,10 +729,7 @@ pub fn clear_map(e: &mut Editor, row: &Row) -> Result<()> {
 /// Removes every value of `mesh`'s map `name` of `kind`; the map stays.
 fn clear_values(m: &mut crate::Mesh, kind: MapKind, name: &str) -> Result<()> {
     fn none_corners<V>(rows: Option<&mut Vec<Vec<Option<V>>>>) {
-        rows.into_iter()
-            .flatten()
-            .flatten()
-            .for_each(|v| *v = None);
+        rows.into_iter().flatten().flatten().for_each(|v| *v = None);
     }
     match kind {
         MapKind::Weight => {
@@ -769,7 +766,11 @@ fn clear_values(m: &mut crate::Mesh, kind: MapKind, name: &str) -> Result<()> {
         .get(name)
         .is_some_and(|t| MapKind::of_typed(&t.kind) == kind)
     {
-        let t = m.attributes.typed_maps.get_mut(name).expect("checked above");
+        let t = m
+            .attributes
+            .typed_maps
+            .get_mut(name)
+            .expect("checked above");
         t.points.clear();
         t.corners.iter_mut().flatten().for_each(|v| *v = None);
     }
@@ -871,7 +872,9 @@ fn paste_map(m: &mut crate::Mesh, kind: MapKind, src: &str, to: &str) -> Result<
                 && a.relative_morphs.contains_key(src)
                 && a.relative_morphs.contains_key(to) =>
         {
-            return Err("Paste needs two morph maps of the same kind (relative or absolute)".into());
+            return Err(
+                "Paste needs two morph maps of the same kind (relative or absolute)".into(),
+            );
         }
         MapKind::Morph => points(&mut a.relative_morphs, src, to),
         MapKind::Uv => {
