@@ -334,6 +334,61 @@ fn its25_a_pivot_with_one_keyed_channel_drifts_as_measured() {
     }
 }
 
+/// Dragging a pivot that has keys keys all its axes and the compensation,
+/// so the item stays put at every time (ours; the measured app leaves the
+/// compensation unkeyed there and the item shifts at the other times).
+#[test]
+fn a_dragged_pivot_with_keys_holds_the_item_still_at_every_time() {
+    for auto_key in [
+        animation::AutoKey::Off,
+        animation::AutoKey::Animated,
+        animation::AutoKey::All,
+    ] {
+        let (mut e, id) = posed();
+        e.scene.animation.settings.auto_key = auto_key;
+        let x = pivot(&e, id).position.x;
+        line(
+            &mut e,
+            &format!("operandi.key.add channel:{id}:pivot.pos.X frame:0 value:{x}"),
+        );
+        line(&mut e, "operandi.time.set frame:12");
+        drag_pivot(&mut e, DVec3::new(0.5, 0.25, 0.));
+        for frame in [0., 3., 6., 12., 20.] {
+            let mut scene = e.scene.clone();
+            pose(&mut scene, animation::at_frames(e.scene.time.rate, frame));
+            let origin = scene.world_matrix(id).unwrap().w_axis.truncate();
+            near(origin, DVec3::new(1., 2., 3.), EXACT);
+        }
+        let then = keyed_at(&e, animation::at_frames(e.scene.time.rate, 12.));
+        assert_eq!(then.len(), 6, "{auto_key:?}: {then:?}");
+    }
+}
+
+/// Measured: a drag of a pivot without keys makes them only with Auto Key
+/// set to All, for the edited part and its compensation.
+#[test]
+fn a_dragged_pivot_without_keys_follows_auto_key() {
+    for (auto_key, keys) in [
+        (animation::AutoKey::Off, 0),
+        (animation::AutoKey::Animated, 0),
+        (animation::AutoKey::All, 6),
+    ] {
+        let (mut e, _) = posed();
+        e.scene.animation.settings.auto_key = auto_key;
+        line(&mut e, "operandi.time.set frame:12");
+        drag_pivot(&mut e, DVec3::X);
+        assert_eq!(e.scene.animation.channels.len(), keys, "{auto_key:?}");
+    }
+}
+
+fn drag_pivot(e: &mut Editor, by: DVec3) {
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    let mut params = e.session.live.as_ref().unwrap().params.clone();
+    params.delta = by;
+    e.dispatch(Command::Preview(params)).unwrap();
+    e.dispatch(Command::Drop).unwrap();
+}
+
 /// ITS-24: Rotation X keyed 0, -90, -180, -270 and the pivot moved to the
 /// next edge at each of those keys (stepped) rolls a cube along the ground.
 #[test]

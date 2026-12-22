@@ -12754,9 +12754,11 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 - **PIV-D01 (with Jason):** turning a Center whose pivot is offset. The
   measured behaviour makes the geometry jump; ours keeps the geometry and
   the pivot still, as before, until it is decided.
-- **PIV-Q1 (open):** a hand drag of a pivot with Auto Key on. Scripted
-  edits are measured (they key only the pivot channels that have keys); a
-  drag still follows the Auto Key setting, as before.
+- **PIV-Q1 (measured; our difference is with Jason):** dragging a pivot
+  keys all three axes of the dragged part when it has keys, also with Auto
+  Key off; without keys only Auto Key All makes them. The measured app then
+  leaves the compensation without keys, so the item shifts at the other
+  times. Ours keys the compensation too, which was measured to hold it.
 - **PIV-Q2 (open):** Scale in Pivot mode (CP-32) still does nothing.
 - **PIV-Q3 (answered, measured):** in a stack with added entries, the
   position rows go around the whole list and the rotation rows around the
