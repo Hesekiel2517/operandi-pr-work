@@ -36,7 +36,7 @@ const SIZE: Vec2 = vec2(1440., 900.);
 /// `t` means with the Move tool active. "Cmd" is the spec's Ctrl (Cmd on a
 /// Mac, Control elsewhere, spec v1.1); "Ctrl" is the real Control key.
 /// Sorted by id.
-const SPEC: &[&str] = &[
+pub(super) const SPEC: &[&str] = &[
     "KD-Q1 | Shift+R | VEPI | Quick Align",
     "PF-10 | Shift+Tab | VEPI | Toggle Subdivision",
     "PF-10 | Tab | VEPI | Toggle Catmull-Clark",

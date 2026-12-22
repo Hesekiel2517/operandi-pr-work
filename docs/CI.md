@@ -247,4 +247,10 @@ step, failing tests, and failures that are new since the night before),
     `results.json`, each case's app log). A notification appears only when
     a case newly fails. It never fails
     the night; `OPERANDI_NIGHTLY_REAL_KEYS=0` leaves it out.
+  - After the cases, the shortcut sweep presses every shortcut in
+    `scripts/real-keys-sweep.json` (each specified shortcut the helper
+    can type, in each selection mode) in one copy of the app, and checks
+    each press runs the same command lines as the app's own key rules,
+    from the keyboard and not the Mac menu bar. The list is written by
+    `real_key_sweep_tests.rs`; a stale list fails `cargo test`.
   - Add a case for every shortcut bug that only the real app shows.
