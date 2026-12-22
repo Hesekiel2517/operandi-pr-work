@@ -1,5 +1,6 @@
 //! Finite reviewed command vocabulary. Modeling behavior remains in Editor.
 use crate::*;
+use operandi_core::MakeType;
 pub(crate) use operandi_core::command_line::chamfer_edit_arguments;
 use operandi_core::command_line::{set_part_argument, set_position_arguments};
 use scale_offset_dialog::SCALE_OFFSET_COMMAND;
@@ -281,6 +282,14 @@ fn fixed_help(topic: &str) -> &'static str {
     }
 }
 
+/// `poly.make`'s Type and Close Curve, by name or position; `None` when bare.
+fn make_arguments(args: &[String]) -> Result<Option<(MakeType, bool)>> {
+    use operandi_core::command_args::{bind, boolean};
+    let bound = bind("poly.make", args, &["type", "close"])?;
+    let close = bound[1].map(|v| boolean("close", v)).transpose()?;
+    MakeType::from_args(bound[0], close)
+}
+
 /// Whether `first` (lower case) is a command `canonical_command` parses itself.
 fn is_canonical_verb(first: &str) -> bool {
     matches!(
@@ -352,19 +361,38 @@ impl Operandi {
     /// input action share this one dispatch of `Command::MakePolygon`. Field
     /// drafts of other tools are neither confirmed nor discarded (see `run`).
     pub(crate) fn polygon_make(&mut self) {
+        self.polygon_make_as(MakeType::Auto, false);
+    }
+    /// Make Polygon with a Type and Close Curve (`poly.make`'s arguments and
+    /// its options box). Returns whether it made something.
+    pub(crate) fn polygon_make_as(&mut self, kind: MakeType, close: bool) -> bool {
         if self.has_modal() {
             self.status = "Close the open dialog before Make".into();
-            return;
+            return false;
         }
         // Success is the authored Scene actually changing. Undo length is not
         // a success signal: bounded history evicts its oldest entry at 100.
         // Make never succeeds without a change, and a refusal leaves the Scene
         // exactly as it was.
         let before = self.editor.scene.clone();
-        let succeeded = self.run_ok(Command::MakePolygon);
-        if succeeded && self.editor.scene != before {
-            self.status = "Make: added one polygon".into();
+        let command = match kind {
+            MakeType::Auto => Command::MakePolygon,
+            _ => Command::MakePolygonAs { kind, close },
+        };
+        let made = self.run_ok(command) && self.editor.scene != before;
+        if made {
+            let picked = before.selection.vertices.len();
+            let dropped = kind == MakeType::Bezier
+                && before.selection.mode == Mode::Vertex
+                && picked > 3
+                && MakeType::bezier_points_used(picked) < picked;
+            self.status = if dropped {
+                "Make: added one Bezier; it takes 4, 7, 10... points, so the first picked ones were left out".into()
+            } else {
+                "Make: added one polygon".into()
+            };
         }
+        made
     }
     pub(crate) fn polygon_split(&mut self) {
         if self.has_modal() {
@@ -839,22 +867,13 @@ impl Operandi {
                 }
             }
             "chamfer.edit" => self.command_chamfer_edit(args),
-            "poly.make" => {
-                // `type:auto` is the map's name for the positional mode.
-                let mode = args.get(1).map(|a| {
-                    a.split_once(':')
-                        .filter(|(k, _)| k.eq_ignore_ascii_case("type"))
-                        .map_or(a.as_str(), |(_, v)| v)
-                });
-                if args.len() != 2 || !mode.is_some_and(|m| m.eq_ignore_ascii_case("auto")) {
-                    fail(
-                        self,
-                        "Use poly.make auto; other Make modes and arguments are unavailable",
-                    );
-                } else {
-                    self.polygon_make();
+            "poly.make" => match make_arguments(&args[1..]) {
+                Ok(None) => self.open_make_polygon(),
+                Ok(Some((kind, close))) => {
+                    self.polygon_make_as(kind, close);
                 }
-            }
+                Err(e) => fail(self, &e),
+            },
             "poly.flip" => {
                 if args.len() != 1 {
                     fail(self, "poly.flip takes no arguments");
@@ -1192,7 +1211,7 @@ impl Operandi {
                 .filter(|b| !b.is_empty())
                 .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
             self.status = format!(
-                "Help: poly.make auto (Polygon panel Make; {binding}, Edge mode; remap \"Make\" in the Input Map) builds one quad from two selected boundary edges of the active visible mesh, in Edge mode with no active tool. Two edges meeting at a corner get their missing fourth point (an existing opening or coincident point is reused); two separate edges are joined. The quad is wound like its neighbours and takes the tags of the polygon next to the first selected edge; the edge selection is kept. Filled, ambiguous or folded results are refused. Only the auto argument is supported."
+                "Help: poly.make type:<auto|face|subdiv|psubdiv|curve|bezier|line> [close:true|false] (Polygon panel Make; {binding} runs auto; remap \"Make\" in the Input Map). In Vertex mode it makes one polygon or curve through the selected vertices in the order they were selected; close joins a curve's or line's ends. A Bezier takes 4, 7, 10... vertices, the last ones selected. In Edge mode type and close don't apply: a chain or loop of edges makes one polygon through its points, and two boundary edges make a quad. Bare poly.make opens the options. No active tool."
             );
             return true;
         }

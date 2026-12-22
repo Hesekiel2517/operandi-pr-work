@@ -154,7 +154,7 @@ and the archived reports it links to; they already describe the exact setup.
 | Sync Index Order | Two-step capture (source, then target): Operandi's reading. | Provisional | M3 packet |
 | Show Vertices | Draws points in Edge/Polygon modes too: Operandi's reading. | Provisional | M3 packet |
 | Merge (command) | "Keep 1-Vertex Polygons" greyed out; other range modes. | Missing | M3 packet |
-| Make Polygon | Other polygon types, curves, mixed-neighbor Auto. | Missing | plan "later" |
+| Make Polygon | Closed Bezier, Spline Patch from loose points, Text, mixed-neighbor Auto. | Missing | plan "later" |
 | Align / Reorder Index / Collapse / Remove / Remove Edge / Join | Planar constraints, complex groups and valence, boundary/nonplanar cases. | Basic limit | plan "later" |
 | Vertex-only dialogs | Whether Vertex-tab dialogs should open outside Vertex mode. | Provisional | M3 packet F3–F5 |
 

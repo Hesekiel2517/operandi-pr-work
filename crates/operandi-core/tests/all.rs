@@ -650,6 +650,8 @@ mod m3_vertex_tools;
 mod make_edges_clean_spec;
 #[path = "make_polygon_symmetry.rs"]
 mod make_polygon_symmetry;
+#[path = "make_polygon_types.rs"]
+mod make_polygon_types;
 #[cfg(operandi_specs)]
 #[path = "make_split_clean_spec.rs"]
 mod make_split_clean_spec;

@@ -12716,3 +12716,12 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   `vertex_weights` (VW-01).
 - LXV-00: research opens the exported test files in the reference app
   before this is done.
+
+## Make Polygon's options (MTS-01, MTS-05, 2026-12-22)
+
+- **MTS-Q1 (open, asked):** the type the options box shows the first time,
+  whether it remembers the last one, and whether Close Curve is greyed for
+  types it doesn't affect. Built from our own dialog rules: Auto first, the
+  last choice remembered (UIC-95), Close Curve greyed (UIC-92).
+- **MTS-Q2 (open):** an explicit type with edges selected beside a
+  subdivision polygon. Built: as Auto, which takes the neighbour's type.

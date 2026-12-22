@@ -594,7 +594,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`poly.remove`** — Remove the selected polygons. No arguments.
 - **`poly.merge`** — Merge the selected polygons into one. No arguments.
 - **`poly.collapse`** — Collapse each selected polygon to a point. No arguments.
-- **`poly.make`** — Make a polygon from the selected vertices, in selection order. No arguments.
+- **`poly.make`** — Make a polygon or curve from the selected vertices, in selection order. Selected edges always make what auto makes.
+  - `type` (string): auto (default), face, subdiv, psubdiv (Catmull-Clark), curve, bezier or line (Polyline).
+  - `close` (boolean): Close a curve or line (default false).
 - **`poly.makeCurveOpen`** — Make an open Curve through the selected vertices in selection order; Polygon mode with the curve selected after. No arguments.
 - **`poly.makeCurveClosed`** — Make a closed Curve through the selected vertices in selection order; Polygon mode with the curve selected after. No arguments.
 - **`poly.makeCurveFill`** — Add a Curve Fill polygon to each selected closed curve. No arguments.
