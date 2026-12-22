@@ -44,6 +44,7 @@ fn old_supports_falloff(tool: Tool) -> bool {
             | EdgeExtrude
             | EdgeRelax
             | VertexSlide
+            | VertexColor // added 2026-12-22
     )
 }
 

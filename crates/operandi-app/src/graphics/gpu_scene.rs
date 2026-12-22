@@ -124,9 +124,10 @@ fn op_tint(base: vec3<f32>, tw: vec4<f32>, td: vec4<f32>) -> vec3<f32> {{
 /// Which map the Vertex Map shading style should prefer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum VertexMapFill {
+    /// The mesh's first weight map; colours show only when picked (CLR-12).
     First,
     Weight(String),
-    /// The picked colour map (CLR-10).
+    /// The picked colour map (CLR-10). A mesh without it is plain grey.
     Color(String),
 }
 
@@ -3604,19 +3605,10 @@ impl<'a> VertexMap<'a> {
         {
             return map;
         }
-        if let Some(VertexMapFill::Color(name)) = fill
-            && let Some(map) = Self::named_color(mesh, name)
-        {
-            return map;
+        if let Some(VertexMapFill::Color(name)) = fill {
+            return Self::named_color(mesh, name).unwrap_or(Self::None);
         }
-        if let Some((name, map)) = a.corner_colors.iter().next() {
-            Self::Colors {
-                corners: Some(map),
-                points: fill.and_then(|_| a.point_colors.get(name)),
-            }
-        } else if let Some(map) = a.typed_maps.values().find(|m| Self::is_typed(m, true)) {
-            Self::Typed(map, true)
-        } else if let Some((name, map)) = a.corner_weights.iter().next() {
+        if let Some((name, map)) = a.corner_weights.iter().next() {
             Self::Weights {
                 corners: Some(map),
                 points: fill.and_then(|_| a.point_weights.get(name)),
@@ -3669,7 +3661,8 @@ impl<'a> VertexMap<'a> {
         }
     }
 
-    /// Corner `c` of polygon `f`: a color map's color; a weight map's
+    /// Corner `c` of polygon `f`: a color map's stored color, black where
+    /// it has none (CLR-12); a weight map's
     /// weight as red (positive), green (zero or unassigned) or blue
     /// (negative); neutral grey without a map.
     fn color(&self, mesh: &Mesh, f: usize, c: usize) -> Color32 {
@@ -3684,8 +3677,7 @@ impl<'a> VertexMap<'a> {
                     let point = mesh.faces.get(f)?.vertices.get(c)?;
                     (*points)?.get(point).copied()
                 })
-                .map(|v| rgb(v.x, v.y, v.z))
-                .unwrap_or(palette::vertex_map_none()),
+                .map_or(UNSET_COLOR, |v| rgb(v.x, v.y, v.z)),
             VertexMap::Weights { corners, points } => {
                 let weight = corners.and_then(|rows| corner(rows, f, c)).or_else(|| {
                     let point = mesh.faces.get(f)?.vertices.get(c)?;
@@ -3696,8 +3688,7 @@ impl<'a> VertexMap<'a> {
             VertexMap::Typed(map, true) => map
                 .effective(mesh, f, c)
                 .filter(|v| v.len() >= 3)
-                .map(|v| rgb(v[0], v[1], v[2]))
-                .unwrap_or(palette::vertex_map_none()),
+                .map_or(UNSET_COLOR, |v| rgb(v[0], v[1], v[2])),
             VertexMap::Typed(map, false) => weight_color(
                 map.effective(mesh, f, c)
                     .and_then(|v| v.first().copied())
@@ -3706,6 +3697,9 @@ impl<'a> VertexMap<'a> {
         }
     }
 }
+/// A point with no value in the shown colour map (CLR-12).
+const UNSET_COLOR: Color32 = Color32::BLACK;
+
 fn rgb(r: f64, g: f64, b: f64) -> Color32 {
     let c = |x: f64| (x.clamp(0., 1.) * 255.).round() as u8;
     Color32::from_rgb(c(r), c(g), c(b))
@@ -10376,7 +10370,7 @@ mod tests {
     }
 
     #[test]
-    fn vertex_map_prefers_color_maps_and_falls_back_to_neutral() {
+    fn vertex_map_shows_colors_only_when_picked() {
         let mut mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
         fn corners<T: Clone>(m: &Mesh) -> Vec<Vec<Option<T>>> {
             m.faces
@@ -10403,10 +10397,16 @@ mod tests {
         let mut colors: Vec<Vec<Option<glam::DVec4>>> = corners(&mesh);
         colors[0][0] = Some(glam::DVec4::new(0., 0., 1., 1.));
         mesh.attributes.corner_colors.insert("c".into(), colors);
+        // CLR-12: not picked, no colours; picked, the stored values, black
+        // where the map has none.
         assert_eq!(
-            VertexMap::of(&mesh, None).color(&mesh, 0, 0),
-            Color32::from_rgb(0, 0, 255)
+            VertexMap::of(&mesh, Some(&VertexMapFill::First)).color(&mesh, 0, 0),
+            weight_color(1.)
         );
+        let picked = VertexMapFill::Color("c".into());
+        let map = VertexMap::of(&mesh, Some(&picked));
+        assert_eq!(map.color(&mesh, 0, 0), Color32::from_rgb(0, 0, 255));
+        assert_eq!(map.color(&mesh, 0, 1), Color32::BLACK);
     }
 
     #[test]
@@ -10434,11 +10434,11 @@ mod tests {
         let map = VertexMap::of(&mesh, Some(&fill));
         assert_eq!(map.color(&mesh, 0, 0), Color32::from_rgb(0, 255, 0));
         assert_eq!(map.color(&mesh, 0, 1), Color32::from_rgb(255, 0, 0));
-        // A mesh without the picked map draws as it did.
+        // A mesh without the picked map is plain.
         let fill = VertexMapFill::Color("gone".into());
         assert_eq!(
             VertexMap::of(&mesh, Some(&fill)).color(&mesh, 0, 0),
-            Color32::from_rgb(0, 0, 255)
+            palette::vertex_map_none()
         );
     }
 

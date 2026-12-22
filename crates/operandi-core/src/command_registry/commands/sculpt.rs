@@ -36,9 +36,9 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt(
                 "init",
                 "boolean",
-                "Fill every point with value (0 when value is left out); false leaves the map empty. Default: filled only when value is given.",
+                "Fill every point with value (0 when value is left out; a colour map takes color, or light grey when color is left out); false leaves the map empty. Default: filled only when value or color is given.",
             ),
-            jopt("color", "string", "For type rgb or rgba: the colour every point gets, \"r g b\" or \"r g b a\", e.g. \"0.2 0.4 0.6\"; left out, the map starts empty. Ignored for other types."),
+            jopt("color", "string", "For type rgb or rgba: the colour every point gets, \"r g b\" or \"r g b a\" (rgba, alpha 1 when left out), linear, e.g. \"0.2 0.4 0.6\". Ignored for other types."),
             jopt("value", "number", "The weight every point gets, e.g. 0.5."),
         ],
         )

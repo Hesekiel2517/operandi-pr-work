@@ -2230,7 +2230,7 @@ fn vertex_color_form(app: &Operandi, p: &Parameters, f: &mut Form) {
         .tip("Color only the selected polygons, so the color stops at their edges instead of blending into their neighbours")
         .enabled_if(polygons, "Discontinuous works on polygons; switch to Polygon mode"),
     )
-    .note("Colors the selection in the picked color map; with nothing selected, the whole mesh. Choose Vertex Map in the view's Display menu to see it.");
+    .note("Click in the view to color the selection in the picked color map; with nothing selected, the whole mesh. Choose Vertex Map in the view's Display menu to see it.");
 }
 
 /// Settings with no effect grey out in place (UIC-92, UIC-117).

@@ -13,10 +13,12 @@
 //! | Polygon, Discontinuous | nothing | every corner (CLR-29) |
 //!
 //! A corner that has a value of its own and isn't in that table keeps it
-//! (CLR-27, 28). Starting the tool writes nothing (CLR-29c); like the other
-//! panel tools it writes when a setting changes or on Apply. When the
-//! interactive tool should first write is CLR-Q04 and a falloff's blend
-//! CLR-Q03, so the tool ignores the falloff.
+//! (CLR-27, 28).
+//!
+//! The tool waits for the first click in a view, then every change of a
+//! setting rewrites the result (CLR-29c, 29d): the shared click to start
+//! layer (`tools/click_start.rs`), by its row in the preset table. A falloff
+//! blends from the old colour to the new one (CLR-26a).
 use crate::color_maps::{self, ColorKind};
 use crate::{Editor, Mesh, Mode, Parameters, Result, Scene};
 use glam::{DVec3, DVec4};
@@ -38,15 +40,23 @@ pub struct VertexColorOptions {
 impl Default for VertexColorOptions {
     fn default() -> Self {
         Self {
-            // The very first colour isn't measured yet (CLR-Q06).
-            color: DVec3::ONE,
-            alpha: 1.,
+            // The first use's (CLR-20a).
+            color: DVec3::ZERO,
+            alpha: 0.,
             use_alpha: false,
             discontinuous: false,
         }
     }
 }
 impl VertexColorOptions {
+    /// What a reset gives (CLR-20): the colour stays, Alpha is 100 %.
+    pub fn reset(self) -> Self {
+        Self {
+            color: self.color,
+            alpha: 1.,
+            ..Self::default()
+        }
+    }
     /// CLR-23: what a map of `kind` stores. An RGB map keeps alpha 1.
     fn value(&self, kind: ColorKind) -> DVec4 {
         let own_alpha = kind == ColorKind::Rgba && self.use_alpha;
@@ -91,44 +101,70 @@ pub fn target(scene: &Scene, mesh: &Mesh, discontinuous: bool) -> ColorTarget {
     ColorTarget { points, polygons }
 }
 
-/// Writes `options`' colour to `target` in map `name`.
+/// `value` blended over `old` by falloff strength `f` (CLR-26a); no old
+/// value counts as black. `None` where the falloff doesn't reach.
+fn blended(old: Option<DVec4>, value: DVec4, f: f64, kind: ColorKind) -> Option<DVec4> {
+    if f <= 0. {
+        return None;
+    }
+    let old = old.unwrap_or(DVec4::ZERO);
+    Some(color_maps::of_kind(old + f * (value - old), kind))
+}
+
+/// Writes `options`' colour to `target` in map `name`; `falloff` is each
+/// point's strength.
 pub fn paint(
     mesh: &mut Mesh,
     name: &str,
     target: &ColorTarget,
     options: &VertexColorOptions,
+    falloff: Option<&[f64]>,
 ) -> Result<()> {
     if !options.color.is_finite() || !options.alpha.is_finite() {
         return Err("The colour and alpha must be numbers".into());
     }
     let kind = editable_kind(mesh, name)?;
     let value = options.value(kind);
+    let strength = |v: u32| falloff.map_or(1., |w| w.get(v as usize).copied().unwrap_or(0.));
     let point_count = mesh.vertices.len();
-    let rows: Option<Vec<Vec<Option<DVec4>>>> = (!target.polygons.is_empty()
-        && !mesh.attributes.corner_colors.contains_key(name))
-    .then(|| {
-        let faces = mesh.faces.iter();
-        faces.map(|f| vec![None; f.vertices.len()]).collect()
-    });
-    let a = &mut *mesh.attributes;
-    let points = a.point_colors.entry(name.to_owned()).or_default();
-    for &v in target
-        .points
-        .iter()
-        .filter(|&&v| (v as usize) < point_count)
-    {
-        points.insert(v, value);
-    }
-    if let Some(rows) = rows {
-        a.corner_colors.insert(name.to_owned(), rows);
-    }
-    if let Some(rows) = a.corner_colors.get_mut(name) {
-        for &f in &target.polygons {
-            if let Some(row) = rows.get_mut(f as usize) {
-                row.fill(Some(value));
+    let old_points = (mesh.attributes.point_colors.get(name)).cloned();
+    let old_point = |v: u32| old_points.as_ref().and_then(|m| m.get(&v).copied());
+
+    if !target.points.is_empty() {
+        let a = &mut *mesh.attributes;
+        let points = a.point_colors.entry(name.to_owned()).or_default();
+        for &v in target
+            .points
+            .iter()
+            .filter(|&&v| (v as usize) < point_count)
+        {
+            if let Some(c) = blended(old_point(v), value, strength(v), kind) {
+                points.insert(v, c);
             }
         }
     }
+    if target.polygons.is_empty() {
+        return Ok(());
+    }
+    let mut rows = match mesh.attributes.corner_colors.get(name) {
+        Some(rows) => rows.clone(),
+        None => (mesh.faces.iter())
+            .map(|f| vec![None; f.vertices.len()])
+            .collect(),
+    };
+    for &f in &target.polygons {
+        let (Some(row), Some(face)) = (rows.get_mut(f as usize), mesh.faces.get(f as usize)) else {
+            continue;
+        };
+        for (corner, &v) in row.iter_mut().zip(&face.vertices) {
+            // A corner without its own colour shows its point's.
+            let old = corner.or_else(|| old_point(v));
+            if let Some(c) = blended(old, value, strength(v), kind) {
+                *corner = Some(c);
+            }
+        }
+    }
+    (mesh.attributes.corner_colors).insert(name.to_owned(), rows);
     Ok(())
 }
 
@@ -158,7 +194,14 @@ impl Editor {
         let name = self.vertex_color_map()?;
         let item = scene.active().ok_or("Select a mesh for Vertex Color")?;
         let target = target(scene, &item.mesh, p.vertex_color.discontinuous);
+        let falloff = self.falloff_weights(scene, item.id)?;
         let item = scene.active_mut().ok_or("Select a mesh for Vertex Color")?;
-        paint(&mut item.mesh, name, &target, &p.vertex_color)
+        paint(
+            &mut item.mesh,
+            name,
+            &target,
+            &p.vertex_color,
+            falloff.as_deref(),
+        )
     }
 }

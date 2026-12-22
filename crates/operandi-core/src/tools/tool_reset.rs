@@ -91,8 +91,7 @@ impl Editor {
             .params
             .clone();
         if tool == Tool::VertexColor {
-            // CLR-20: a reset leaves Color at the last one used.
-            factory.vertex_color.color = live.params.vertex_color.color;
+            factory.vertex_color = live.params.vertex_color.reset();
         }
         if let Some(shown) = self.transform_field_params() {
             return if factory == *shown {

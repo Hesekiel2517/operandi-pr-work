@@ -2,9 +2,8 @@
 //!
 //! - New Map… in the list's tool row (MRF-10, CLR-01): Type (Weight,
 //!   Relative Morph, Absolute Morph, RGB or RGBA Map) and Name; Init Value
-//!   with Value for a weight map or Color for an RGB map (CLR-02). They do
-//!   nothing on a morph, and an RGBA map's starting alpha isn't measured
-//!   yet (CLR-Q01), so those start without. Runs `vertMap.new`.
+//!   with Value for a weight map, or Color and Alpha for a colour map
+//!   (CLR-02, CLR-03). It does nothing on a morph. Runs `vertMap.new`.
 //! - Apply Morph… on a morph's row menu (MRF-30): Amount in percent, into
 //!   the base, or into the picked morph when one is picked. Runs
 //!   `operandi.morph.apply`.
@@ -42,6 +41,13 @@ impl NewMapType {
             NewMapType::Color(kind) => kind.label(),
         }
     }
+    /// The name the form starts with: the type's own, or Color (CLR-03).
+    fn start_name(self) -> &'static str {
+        match self {
+            NewMapType::Color(_) => operandi_core::color_maps::START_NAME,
+            other => other.label(),
+        }
+    }
 }
 
 /// The forms' fields (view state, not saved).
@@ -50,8 +56,11 @@ pub(crate) struct VertexMapDrafts {
     pub name: String,
     pub init: bool,
     pub value: f64,
-    /// An RGB map's Init colour.
+    /// A colour map's Init Value, its colour (linear) and an RGBA map's
+    /// alpha (CLR-03).
+    pub color_init: bool,
     pub color: [f64; 3],
+    pub alpha: f64,
     /// Apply Morph's Amount, in percent.
     pub amount: f64,
     /// Set Value's component (0 X, 1 Y, 2 Z) and value.
@@ -67,7 +76,11 @@ impl Default for VertexMapDrafts {
             name: "Weight Map".into(),
             init: false,
             value: 0.,
-            color: [1.; 3],
+            color_init: true,
+            color: operandi_core::color_maps::start_color()
+                .truncate()
+                .to_array(),
+            alpha: 1.,
             amount: 100.,
             axis: 0,
             set_value: 0.,
@@ -80,6 +93,31 @@ impl Default for VertexMapDrafts {
 fn form_config() -> egui::containers::menu::MenuConfig {
     egui::containers::menu::MenuConfig::new()
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+}
+
+/// A new colour map's Init Value rows (CLR-03): Color, and Alpha, which
+/// only an RGBA map has.
+fn color_init_rows(ui: &mut Ui, drafts: &mut VertexMapDrafts, kind: ColorKind) {
+    use crate::unavailable::{Gate, unless};
+    ui.checkbox(&mut drafts.color_init, "Init Value");
+    let off = unless(
+        drafts.color_init,
+        "Turn on Init Value to give every point a color",
+    );
+    ui.gated_ui(off, |ui| {
+        ui.horizontal(|ui| {
+            crate::option_row::label(ui, "Color");
+            let options = crate::colour_field::Options::scene();
+            crate::colour_field::show(ui, &mut drafts.color, options);
+        });
+    });
+    let no_alpha = unless(kind == ColorKind::Rgba, "An RGB map has no alpha");
+    ui.gated_ui(no_alpha.or(off), |ui| {
+        ui.horizontal(|ui| {
+            crate::option_row::label(ui, "Alpha");
+            ui.add(crate::numeric_tab::DragValue::new(&mut drafts.alpha).speed(0.01));
+        });
+    });
 }
 
 impl Operandi {
@@ -105,8 +143,8 @@ impl Operandi {
                             .clicked()
                         {
                             // A name still at the old type's start follows the type.
-                            if drafts.name == drafts.kind.label() || drafts.name.is_empty() {
-                                drafts.name = kind.label().into();
+                            if drafts.name == drafts.kind.start_name() || drafts.name.is_empty() {
+                                drafts.name = kind.start_name().into();
                             }
                             drafts.kind = kind;
                         }
@@ -117,8 +155,10 @@ impl Operandi {
             crate::option_row::label(ui, "Name");
             crate::controls::field_edit::add_singleline(ui, &mut drafts.name);
         });
-        let rgb = drafts.kind == NewMapType::Color(ColorKind::Rgb);
-        if rgb || drafts.kind == NewMapType::Weight {
+        if let NewMapType::Color(kind) = drafts.kind {
+            color_init_rows(ui, &mut drafts, kind);
+        }
+        if drafts.kind == NewMapType::Weight {
             ui.checkbox(&mut drafts.init, "Init Value");
             use crate::unavailable::Gate;
             ui.gated_ui(
@@ -128,15 +168,8 @@ impl Operandi {
                 ),
                 |ui| {
                     ui.horizontal(|ui| {
-                        if rgb {
-                            crate::option_row::label(ui, "Color");
-                            let options = crate::colour_field::Options::scene();
-                            crate::colour_field::show(ui, &mut drafts.color, options);
-                        } else {
-                            crate::option_row::label(ui, "Value");
-                            let value = &mut drafts.value;
-                            ui.add(crate::numeric_tab::DragValue::new(value).speed(0.01));
-                        }
+                        crate::option_row::label(ui, "Value");
+                        ui.add(crate::numeric_tab::DragValue::new(&mut drafts.value).speed(0.01));
                     });
                 },
             );
@@ -154,8 +187,9 @@ impl Operandi {
                 NewMapType::Color(kind) => Command::NewColorMap {
                     name: drafts.name.clone(),
                     kind,
-                    value: (rgb && drafts.init)
-                        .then(|| glam::DVec3::from_array(drafts.color).extend(1.)),
+                    value: drafts
+                        .color_init
+                        .then(|| glam::DVec3::from_array(drafts.color).extend(drafts.alpha)),
                 },
             };
             if self.run_ok(cmd) {

@@ -93,15 +93,24 @@ fn case_02_init_value_colours_every_point() {
     assert!(values(&e, "E").iter().all(|v| *v == Some(want)), "CLR-02");
 }
 
+/// CLR-03: Init Value without a colour is the form's grey, 0.9 as shown;
+/// an RGBA colour has full alpha unless it names one.
 #[test]
-fn an_rgba_start_colour_has_to_name_its_alpha() {
-    // CLR-Q01: the starting alpha isn't measured, so it is never assumed.
+fn init_value_starts_at_light_grey_and_full_alpha() {
     let mut e = cube();
-    let args = json!({"name": "D", "type": "rgba", "init": true, "color": "1 0 0"});
-    assert!(run(&mut e, "vertMap.new", args).is_err());
-    let args = json!({"name": "D", "type": "rgba", "init": true, "color": "1 0 0 0.5"});
+    for (name, kind) in [("C", "rgb"), ("D", "rgba")] {
+        let args = json!({"name": name, "type": kind, "init": true});
+        run(&mut e, "vertMap.new", args).unwrap();
+        let c = values(&e, name)[3].unwrap();
+        assert!((c.x - 0.787).abs() < 1e-3 && c.x == c.y && c.y == c.z);
+        assert_eq!(c.w, 1.);
+    }
+    let args = json!({"name": "E", "type": "rgba", "color": "1 0 0"});
     run(&mut e, "vertMap.new", args).unwrap();
-    assert_eq!(values(&e, "D")[3], Some(DVec4::new(1., 0., 0., 0.5)));
+    assert_eq!(values(&e, "E")[3], Some(DVec4::new(1., 0., 0., 1.)));
+    let args = json!({"name": "F", "type": "rgba", "color": "1 0 0 0.5"});
+    run(&mut e, "vertMap.new", args).unwrap();
+    assert_eq!(values(&e, "F")[3], Some(DVec4::new(1., 0., 0., 0.5)));
 }
 
 #[test]
@@ -137,10 +146,10 @@ fn set_value_also_sets_the_component_in_the_points_corners() {
     let green = DVec4::new(0., 1., 0., 1.);
     let mut m = mesh(&e).clone();
     let face = (m.faces.iter())
-        .position(|f| (4..8).all(|v| f.contains(&v)))
+        .position(|f| (4..8).all(|v| f.vertices.contains(&v)))
         .unwrap();
     let rows = (m.faces.iter().enumerate())
-        .map(|(f, c)| vec![(f == face).then_some(green); c.len()])
+        .map(|(f, c)| vec![(f == face).then_some(green); c.vertices.len()])
         .collect();
     m.attributes.corner_colors.insert("C".into(), rows);
     e.scene.active_mut().unwrap().mesh = m.into();
@@ -150,7 +159,7 @@ fn set_value_also_sets_the_component_in_the_points_corners() {
     assert_eq!(values(&e, "C")[6], Some(DVec4::new(0.5, 0., 0., 1.)));
     let m = mesh(&e);
     for (f, row) in m.attributes.corner_colors["C"].iter().enumerate() {
-        for (&v, c) in m.faces[f].iter().zip(row) {
+        for (&v, c) in m.faces[f].vertices.iter().zip(row) {
             let want = match (f == face, v) {
                 (true, 6) => Some(DVec4::new(0.5, 1., 0., 1.)),
                 (true, _) => Some(green),
@@ -170,7 +179,7 @@ fn set_value_with_polygons_selected_writes_their_points() {
     select_points(&mut e, &[0]);
     e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
     let face = (mesh(&e).faces.iter())
-        .position(|f| (4..8).all(|v| f.contains(&v)))
+        .position(|f| (4..8).all(|v| f.vertices.contains(&v)))
         .unwrap();
     e.scene.selection.faces = vec![face as u32].into();
     let args = json!({"component": 0, "value": 0.5});
@@ -496,7 +505,7 @@ fn vertex_color_starts_quietly_and_remembers_its_colour() {
     let start = e.session.live.as_ref().unwrap().params.vertex_color;
     assert_eq!(
         (start.alpha, start.use_alpha, start.discontinuous),
-        (1., false, false)
+        (0., false, false)
     );
     e.dispatch(Command::Drop).unwrap();
     assert!(e.scene == before, "nothing written");
@@ -507,7 +516,59 @@ fn vertex_color_starts_quietly_and_remembers_its_colour() {
     e.dispatch(Command::Activate(Tool::VertexColor)).unwrap();
     e.dispatch(Command::ResetToolAttributes).unwrap();
     let kept = e.session.live.as_ref().unwrap().params.vertex_color;
-    assert_eq!((kept.color, kept.use_alpha), (RED, false));
+    assert_eq!((kept.color, kept.alpha, kept.use_alpha), (RED, 1., false));
+}
+
+/// CLR-29d: as the app starts it, nothing is written before the first
+/// click; after it each change of a setting is.
+#[test]
+fn vertex_color_waits_for_the_first_click() {
+    let mut e = cube_with(&[("C", "rgb")]);
+    e.auto_activate_flags = true;
+    select_points(&mut e, &[6]);
+    let before = e.scene.clone();
+    e.dispatch(Command::Activate(Tool::VertexColor)).unwrap();
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    p.vertex_color.color = RED;
+    e.dispatch(Command::Preview(p.clone())).unwrap();
+    assert!(e.scene == before, "no click yet");
+    let click = Command::ToolClick {
+        point: DVec3::new(9., 0., 9.),
+        plane: 1,
+    };
+    e.dispatch(click).unwrap();
+    assert_eq!(points(&e, "C"), [(6, RED)]);
+    p.vertex_color.color = GREEN;
+    e.dispatch(Command::Preview(p)).unwrap();
+    assert_eq!(points(&e, "C"), [(6, GREEN)]);
+    e.dispatch(Command::Drop).unwrap();
+    e.dispatch(Command::Undo).unwrap();
+    assert!(points(&e, "C").is_empty(), "one undo step");
+}
+
+/// CLR-26a: old + f * (colour - old), black where there was none, and
+/// nothing written at f = 0.
+#[test]
+fn vertex_color_blends_through_a_falloff() {
+    use operandi_core::vertex_color::{ColorTarget, VertexColorOptions, paint};
+    let mut e = cube_with(&[("C", "rgb")]);
+    select_points(&mut e, &[6]);
+    color(&mut e, |p| p.vertex_color.color = BLUE);
+    let mut m = mesh(&e).clone();
+    let options = VertexColorOptions {
+        color: RED,
+        ..Default::default()
+    };
+    let target = ColorTarget {
+        points: [5, 6, 7].into(),
+        ..Default::default()
+    };
+    let weights = [0., 0., 0., 0., 0., 0.25, 0.25, 0.];
+    paint(&mut m, "C", &target, &options, Some(&weights)).unwrap();
+    let c = &m.attributes.point_colors["C"];
+    assert_eq!(c.get(&6), Some(&DVec4::new(0.25, 0., 0.75, 1.)));
+    assert_eq!(c.get(&5), Some(&DVec4::new(0.25, 0., 0., 1.)));
+    assert_eq!(c.get(&7), None);
 }
 
 /// Picking another map while the tool is live keeps what it did to the
