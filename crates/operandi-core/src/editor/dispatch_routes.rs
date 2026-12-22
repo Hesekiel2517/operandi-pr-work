@@ -54,6 +54,10 @@ impl Editor {
             Some(cmd) => cmd,
             None => return Ok(None),
         };
+        let cmd = match self.route_weight_map_edit(cmd)? {
+            Some(cmd) => cmd,
+            None => return Ok(None),
+        };
         if let Command::SelectWeightMap(name) = cmd {
             // VM-02: tool context; a live tool under a Vertex Map falloff
             // re-applies with the new map.

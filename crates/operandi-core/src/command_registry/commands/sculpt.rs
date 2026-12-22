@@ -94,6 +94,113 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.morph.setValue 1 0.25"),
+    script("operandi.weightMap.clamp", Modeling, "Clamp the selected weight map: values above cutoff become cutoff (WX-10).")
+        .headless(
+            "Lower every value of the selected weight map that is above cutoff to cutoff. Lower values, negatives included, are left. Selected points only, or every point when nothing is selected; points with no value stay empty. One undo step.",
+            &[jreq("cutoff", "number", "The highest value left (1 = 100 %).")],
+        )
+        .args(&[arg("cutoff", FLOAT, N)])
+        .undo()
+        .operandi()
+        .example("operandi.weightMap.clamp 0.4"),
+    script("operandi.weightMap.cull", Modeling, "Cull the selected weight map: values below cutoff are removed (WX-40).")
+        .headless(
+            "Remove every value of the selected weight map that is below cutoff, so those points have none. hollow keeps the ones joined by an edge to a kept value, as a one-point ring. Selected points only, or every point when nothing is selected. One undo step.",
+            &[
+                jreq("cutoff", "number", "The lowest value kept (1 = 100 %)."),
+                jopt("hollow", "boolean", "Keep a one-point ring of low values round the kept ones (default false)."),
+            ],
+        )
+        .args(&[arg("cutoff", FLOAT, N), opt("hollow", BOOL, N, Some("false"))])
+        .undo()
+        .operandi()
+        .example("operandi.weightMap.cull 0.4 hollow:true"),
+    script("operandi.weightMap.jitter", Modeling, "Jitter the selected weight map: add a random offset to each value (WX-30).")
+        .headless(
+            "Add to each value of the selected weight map its own random offset, anywhere from -amount to amount. Selected points only, or every point when nothing is selected; points with no value stay empty. One undo step.",
+            &[
+                jreq("amount", "number", "The largest offset (0.1 = 10 %)."),
+                jopt("seed", "number", "A whole number; the same seed gives the same offsets. Left out, every run is different."),
+            ],
+        )
+        .args(&[arg("amount", FLOAT, N), opt("seed", INT, N, None)])
+        .undo()
+        .operandi()
+        .example("operandi.weightMap.jitter 0.1"),
+    script("operandi.weightMap.math", Modeling, "Vertex Map Math: combines two scaled maps into a weight map (WX-60).")
+        .headless(
+            "Combine aScale x (A + aOffset) and bScale x (B + bOffset) by operation, and blend the result into weight map destination by amount, wherever A or B has a value; a source with no value on a point counts as 0 there. A point where divide would divide by zero keeps its value. Selected points only, or every point when nothing is selected; other values stay. The destination must exist. One undo step.",
+            &[
+                jreq("destination", "string", "The weight map written."),
+                jopt("operation", "string", "\"add\" (default), \"multiply\", \"average\", \"subtract\" (A - B) or \"divide\" (A / B); all but add need bMap."),
+                jopt("amount", "number", "How much of the result replaces the old value, 1 = 100 % (default 1)."),
+                jreq("aMap", "string", "The first source map."),
+                jopt("aType", "string", "\"weight\" (default) or \"morf\" (a relative morph)."),
+                jopt("aMode", "string", "How a morph gives one number: \"direct\" (X, the default), \"component\", \"magnitude\", \"maximum\" or \"minimum\"."),
+                jopt("aIndex", "number", "The component for \"component\": 0 (X, the default), 1 (Y) or 2 (Z)."),
+                jopt("aScale", "number", "1 = 100 % (default 1)."),
+                jopt("aOffset", "number", "Added to the value before the scale (default 0)."),
+                jopt("bMap", "string", "The second source map; left out, only the first is used."),
+                jopt("bType", "string", "\"weight\" (default) or \"morf\" (a relative morph)."),
+                jopt("bMode", "string", "How a morph gives one number: \"direct\" (X, the default), \"component\", \"magnitude\", \"maximum\" or \"minimum\"."),
+                jopt("bIndex", "number", "The component for \"component\": 0 (X, the default), 1 (Y) or 2 (Z)."),
+                jopt("bScale", "number", "1 = 100 % (default 1)."),
+                jopt("bOffset", "number", "Added to the value before the scale (default 0)."),
+            ],
+        )
+        .args(&[
+            arg("destination", TEXT, N),
+            opt("operation", ArgType::Choice(&["add", "multiply", "average", "subtract", "divide"]), N, Some("add")),
+            opt("amount", FLOAT, N, Some("1")),
+            arg("aMap", TEXT, N),
+            opt("aType", ArgType::Choice(&["weight", "morf"]), N, Some("weight")),
+            opt("aMode", ArgType::Choice(&["direct", "component", "magnitude", "maximum", "minimum"]), N, Some("direct")),
+            opt("aIndex", INT, N, Some("0")),
+            opt("aScale", FLOAT, N, Some("1")),
+            opt("aOffset", FLOAT, N, Some("0")),
+            opt("bMap", TEXT, N, None),
+            opt("bType", ArgType::Choice(&["weight", "morf"]), N, Some("weight")),
+            opt("bMode", ArgType::Choice(&["direct", "component", "magnitude", "maximum", "minimum"]), N, Some("direct")),
+            opt("bIndex", INT, N, Some("0")),
+            opt("bScale", FLOAT, N, Some("1")),
+            opt("bOffset", FLOAT, N, Some("0")),
+        ])
+        .undo()
+        .operandi()
+        .example("operandi.weightMap.math Mask multiply aMap:Height bMap:Noise"),
+    script("operandi.weightMap.normalize", Modeling, "Normalize the selected weight map: spread its values from min to max (WX-70).")
+        .headless(
+            "Remap the selected weight map's values in proportion so the lowest becomes min and the highest max. With points selected, only they are measured and changed. When all the values are equal they become max. One undo step.",
+            &[
+                jopt("min", "number", "The new lowest value (default -1 = -100 %)."),
+                jopt("max", "number", "The new highest value (default 1 = 100 %)."),
+            ],
+        )
+        .args(&[opt("min", FLOAT, N, Some("-1")), opt("max", FLOAT, N, Some("1"))])
+        .undo()
+        .operandi()
+        .example("operandi.weightMap.normalize 0 1"),
+    script("operandi.weightMap.quantize", Modeling, "Quantize the selected weight map: round values to multiples of amount (WX-20).")
+        .headless(
+            "Round every value of the selected weight map to the nearest multiple of amount. Selected points only, or every point when nothing is selected; points with no value stay empty. One undo step.",
+            &[jreq("amount", "number", "The step size, above 0 (0.25 = 25 %).")],
+        )
+        .args(&[arg("amount", FLOAT, N)])
+        .undo()
+        .operandi()
+        .example("operandi.weightMap.quantize 0.25"),
+    script("operandi.weightMap.smooth", Modeling, "Smooth the selected weight map across the points' edges (WX-80).")
+        .headless(
+            "Blend each point's value in the selected weight map with the points it shares an edge with, count times. Selected points only, or every point when nothing is selected; a point with no value counts as 0 and gets one. Amount 0 changes nothing. One undo step.",
+            &[
+                jopt("amount", "number", "How strongly the neighbours pull, 1 = 100 % (default 0)."),
+                jopt("count", "number", "How many passes (default 3)."),
+            ],
+        )
+        .args(&[opt("amount", FLOAT, N, Some("0")), opt("count", INT, N, Some("3"))])
+        .undo()
+        .operandi()
+        .example("operandi.weightMap.smooth 0.5 3"),
     script("sculpt.liveWeightEdit", Sculpt, "Updates what a weight map drives during a stroke.")
         .args(&[opt("live", BOOL, N, None)])
         .example("sculpt.liveWeightEdit live:false").ui(),

@@ -20,6 +20,8 @@
 //!   New Map… adds weight and morph maps (MRF-10); a morph's menu has
 //!   Apply Morph… and Set Value… (vertex_map_forms.rs); every map's menu
 //!   has Clear, which removes its values (MRF-31).
+//! - A weight map's menu has Edit Values: Clamp, Quantize, Jitter, Cull,
+//!   Normalize, Smooth and Math (weight_map_forms.rs, WX-xx).
 use crate::controls::unavailable::Gate;
 use crate::tree_list::{self, Cell, ClickHow, Column, RowIcon, Selected, TreeEvent, TreeHooks};
 use crate::tree_list::{DropAt, TreeRow, TreeSpec};
@@ -136,6 +138,9 @@ impl TreeHooks<usize> for Hooks<'_> {
             if self.app.editor.picked_morphs.first() == Some(&name) {
                 self.app.morph_set_value_menu(ui);
             }
+        }
+        if kind == MapKind::Weight {
+            self.app.weight_map_values_menu(ui, &name);
         }
         // VMO-04: one place up or down among the kind's maps; greyed with
         // the reason at either end (UIC-07 via unavailable::Gate).

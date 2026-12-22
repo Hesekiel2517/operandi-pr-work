@@ -1484,6 +1484,8 @@ mod vertex_tool_options;
 mod vertex_tool_options_clean_spec;
 #[path = "vertex_variation.rs"]
 mod vertex_variation;
+#[path = "weight_map_values.rs"]
+mod weight_map_values;
 #[path = "weld_drag.rs"]
 mod weld_drag;
 #[path = "workflow.rs"]

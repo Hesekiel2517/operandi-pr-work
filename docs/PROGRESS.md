@@ -5746,3 +5746,9 @@ Provisional material, lighting and overlay choices are recorded under
   no morph 40 ms before / 35-44 ms after; relative morph picked 71 ms,
   absolute 123 ms (whole-mesh compare + copy per frame, to cut later);
   drawing the picked morph 0.04 ms.
+- 2026-12-22 Weight map values (SPEC-WEIGHT-EXTRAS v1.4): Clamp, Quantize,
+  Jitter, Cull (Hollow Area), Normalize, Smooth and Vertex Map Math on weight
+  maps, from a weight map row's Edit Values menu and `operandi.weightMap.*`.
+  `scene_items/weight_map_values.rs`, `weight_map_math.rs`,
+  `weight_map_edit.rs`; tests `tests/weight_map_values.rs`. Not built: Unify,
+  maps with corner values (docs/SPECIFICATION_QUESTIONS.md).
