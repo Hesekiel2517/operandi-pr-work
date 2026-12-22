@@ -13074,3 +13074,10 @@ purpose:
   empty groups yet, so D1 and M1's shader tree group don't apply to it and
   a group's contents move to the top level in place. FBX export writes
   meshes only.
+
+## Selected polygons in Wireframe (#2096, VIEW-AND-HIGHLIGHT E1, branch wireframe-selected-fill)
+
+- Built as measured: one screen pixel in four in the full Selection Fill colour, only in Polygons mode on the active meshes, the same from behind, not adding up where polygons overlap.
+- **WFS-Q1 (open).** Which setting, if any, controls the weaker fill seen through a solid inactive mesh. About 7 % on average was measured, so ours is fixed at 30 % of the dots. Two selected polygons that are both hidden there add up a little (not measured).
+- **WFS-Q2 (not changed).** The reference uses the same dots in its shaded styles. Operandi's shaded views keep their own full fill.
+- Kept from Operandi's own settings: Selection Style Wires Only turns the dots off, and a lower Selection Fill Opacity mixes their colour with the material's. Symmetry's selection fills in its own colour. Locked polygons don't fill.

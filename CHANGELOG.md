@@ -33,6 +33,9 @@ Notable changes, newest first. The day-to-day build log is
   Bevel now use the mesh's own units, like Polygon Bevel, Thicken and
   their Mesh Stack steps. 0.2 on an item scaled by 2 looks like 0.4 in the
   scene. Dragging a bevel's handle follows the pointer on scaled items.
+
+- Wireframe views fill the selected polygons with a fine dot pattern, so
+  you can see which ones are picked (#2096).
 - Triple cuts four-sided polygons along their shorter diagonal, so long,
   leaning quads no longer turn into thin slivers.
 

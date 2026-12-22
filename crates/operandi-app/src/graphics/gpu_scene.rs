@@ -19,6 +19,7 @@ pub(crate) mod triangle_counts;
 pub(crate) use face_looks::FaceLooks;
 
 use crate::camera::{Camera, View};
+use crate::gpu::wire_marks::LOCKED_MARK;
 use crate::theme::viewport as palette;
 use eframe::egui::{Color32, Rect};
 use glam::{DMat4, DVec3};
@@ -5887,6 +5888,8 @@ struct FaceLook {
     /// The polygon fills as selected, and with a highlight colour.
     selected: bool,
     highlight: bool,
+    /// The highlight is only the locked colour (`LOCKED_MARK`).
+    locked_only: bool,
 }
 
 /// One triangle's corners added to `fill`, wound for the item's placement.
@@ -6596,6 +6599,7 @@ impl<'a> Source<'a> {
             // (`marked`).
             selected: self.filled(f).0,
             highlight: self.highlighted(f),
+            locked_only: self.locked(f) && self.filled(f) == (false, false),
         }
     }
 
@@ -6635,7 +6639,12 @@ impl<'a> Source<'a> {
             Some(base) if look.selected && !self.whole_selected() => map.lerp_to_gamma(base, 0.45),
             _ => map,
         };
-        marked(map, look.highlight)
+        let mark = marked(map, look.highlight);
+        if look.locked_only {
+            let [r, g, b, _] = mark.to_array();
+            return Color32::from_rgba_premultiplied(r, g, b, LOCKED_MARK);
+        }
+        mark
     }
 
     /// A polygon drawn as patches on the graphics card: the look the patch
