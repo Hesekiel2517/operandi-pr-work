@@ -217,6 +217,7 @@ impl Operandi {
         let root = ip::root(&id).to_owned();
         let shipped = self.forms.shipped(&root).is_some();
         let changed = self.forms.is_changed(&root);
+        self.form_link_banner(ui, &id);
         ui.horizontal_wrapped(|ui| {
             let path = self.form_path(&id);
             let last = path.len().saturating_sub(1);
@@ -614,7 +615,9 @@ impl Operandi {
         }
         let tip = match (&c.command, &c.form) {
             (Some(line), _) => format!("{} · runs {line}", control_name(c)),
-            (_, Some(FormRef::Id(sub))) => format!("Opens {sub} (double-click to edit it)"),
+            (_, Some(FormRef::Id(sub))) => format!(
+                "A link to {sub}, shared: double-click to edit it, which changes it everywhere it shows"
+            ),
             (_, Some(FormRef::Inline(inner))) if inner.style == Style::Horizontal => {
                 format!("{} · drag the grip to move the row", control_name(c))
             }

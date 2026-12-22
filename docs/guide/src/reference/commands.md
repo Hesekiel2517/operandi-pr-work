@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1597 of them: 1158 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1598 of them: 1159 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -792,6 +792,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.form.exportAll [filename:path]` | Saves every form you changed or made (menus, tool bars, toolbox tabs, pies), the Form Editor's groups and their custom icons to one JSON file: filename:, else a save panel. Needs the window. | `operandi.form.exportAll` |
 | `operandi.form.find [on:bool]` | Find Form: the next button clicked shows its form in the Form Editor instead of running; bare toggles. Esc stops. Needs the window. | `operandi.form.find` |
 | `operandi.form.importAll [filename:path] [onClash:text]` | Reads a file written by Export All Forms: its forms become your copies. onClash: ask (default), replace, or keep your own copies where they differ. Needs the window. | `operandi.form.importAll` |
+| `operandi.form.makeCopy [form:text] index:int` | Make My Own Copy: the link to another form at index: in form: becomes a copy written inside form:, so changing it no longer changes the linked form. Needs the window. | `operandi.form.makeCopy form:toolbox.mine#0 index:0` |
 | `operandi.form.move from:int to:int [form:text] [toForm:text]` | Moves control from: of form: to place to: (the Form Editor's drag); with toForm:, to place to: of that part of the same form (a button from one row to another). Needs the window. | `operandi.form.move from:0 to:1 form:toolbox.workbench` |
 | `operandi.form.new id:text [label:text] [style:text] [group:text] [preset:text]` | Makes a new, empty form called id: (your own form, kept in the Forms folder). preset:dynamic starts a Dynamic Toolbox: one group per selection mode, each shown only in its mode. Needs the window. | `operandi.form.new my.tools label:{My Tools}` |
 | `operandi.form.newGroup name:text` | Adds an empty group called name: to the Form Editor's tree (groups are for tidiness only). Needs the window. | `operandi.form.newGroup {My Forms}` |

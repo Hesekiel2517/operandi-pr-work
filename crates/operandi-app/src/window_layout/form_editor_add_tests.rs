@@ -260,3 +260,27 @@ fn groups_draw_open_and_a_rows_plus_stays() {
     // The canvas still shows the whole toolbox, not the group alone.
     assert_eq!(a.canvas_form_id_for_test(row), "toolbox.mine");
 }
+
+/// A group's link to the shared Vertex tab becomes a copy of its own, so
+/// changing it leaves the Vertex tab alone (Jason, 2026-12-22).
+#[test]
+fn make_my_own_copy_unlinks_a_shared_tab() {
+    let root = data_root();
+    let (mut a, _ctx) = app(&root);
+    a.form_editor_make(crate::form_editor::NewKind::Dynamic, "Mine");
+    let vertex = form(&a, "toolbox.vertex");
+    a.execute("operandi.form.makeCopy form:toolbox.mine#0 index:0");
+    let copy = form(&a, "toolbox.mine#0#0");
+    assert_eq!(copy.controls, vertex.controls, "{}", a.status);
+    a.execute("operandi.form.delete index:0 form:toolbox.mine#0#0");
+    assert_eq!(
+        form(&a, "toolbox.vertex"),
+        vertex,
+        "the shared tab is untouched"
+    );
+    assert!(!a.forms.is_changed("toolbox.vertex"));
+    // Not a link: an error, nothing changes.
+    let before = form(&a, "toolbox.mine");
+    a.execute("operandi.form.makeCopy form:toolbox.mine#0 index:0");
+    assert_eq!(form(&a, "toolbox.mine"), before);
+}

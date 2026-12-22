@@ -278,6 +278,7 @@ impl Operandi {
                     self.form_editor.selected = Some((sub.clone(), None));
                 }
             });
+            self.form_link_note(ui, id, i, sub);
         }
         if let Some(FormRef::Inline(inner)) = &c.form {
             let address = ip::child(id, i);

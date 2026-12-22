@@ -1031,6 +1031,7 @@ const FORM_COMMANDS: &[&str] = &[
     "operandi.form.select",
     "operandi.form.find",
     "operandi.form.copyButton",
+    "operandi.form.makeCopy",
     "operandi.form.preview",
     "operandi.form.export",
     "operandi.form.exportAll",

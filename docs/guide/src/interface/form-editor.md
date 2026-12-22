@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.form.newGroup, operandi.form.new, operandi.form.add, operandi.form.addForm, operandi.form.addDivider, operandi.form.addRow, operandi.form.move, operandi.form.set, operandi.form.delete, operandi.form.select, operandi.form.find, operandi.form.preview, operandi.form.export, operandi.form.exportAll, operandi.form.importAll, operandi.form.revert ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.form.newGroup, operandi.form.new, operandi.form.add, operandi.form.addForm, operandi.form.addDivider, operandi.form.addRow, operandi.form.move, operandi.form.set, operandi.form.delete, operandi.form.select, operandi.form.makeCopy, operandi.form.find, operandi.form.preview, operandi.form.export, operandi.form.exportAll, operandi.form.importAll, operandi.form.revert ; template: concept ; since: 0.1.0 -->
 # The Form Editor
 
 Every menu, tool bar, toolbox tab and pie in Operandi is a **form**: a list
@@ -105,9 +105,11 @@ to Edges mode swaps in the edge tools. The canvas draws every group
 open, with its modes beside its title and a **+ Row** button under it.
 Click a group's title to select it, then change its **In Mode** to share
 it between modes. The standard Vertex, Edge and Polygon tabs
-sit in their groups as links: opening one and changing it changes the
-toolbox's own tab, and **Revert to Shipped** there puts it back. Add rows
-of your own to a group to keep your changes apart.
+sit in their groups as links. A link is shared: changing what is inside
+it changes the toolbox's own tab everywhere it shows, and the canvas says
+so while one is open. Select a link and press **Make My Own Copy** in the
+Inspector to put a copy of the tab there instead, which you can change
+freely. Rows you add to a group are your own already.
 
 To open it next to the pointer, give a key or pie slot this line (use
 your form's id, shown under its name in the Library):

@@ -47,6 +47,8 @@ pub(crate) mod backup;
 pub(crate) mod copy;
 #[path = "form_editor_dynamic.rs"]
 pub(crate) mod dynamic;
+#[path = "form_editor_link.rs"]
+pub(crate) mod link;
 
 /// The Form Editor palette's hash (`layout.window hash:formEditor`).
 pub(crate) const PALETTE: &str = "formEditor";
@@ -424,6 +426,7 @@ impl Operandi {
             "operandi.form.select" => self.form_run_select(name, rest),
             "operandi.form.find" => self.form_run_find(name, rest),
             "operandi.form.copybutton" => self.form_run_copy_button(name, rest),
+            "operandi.form.makecopy" => self.form_run_make_copy(name, rest),
             "operandi.form.preview" => self.form_run_preview(name, rest),
             "operandi.form.export" => self.form_run_export(name, rest),
             "operandi.form.exportall" => self.form_run_export_all(name, rest),
