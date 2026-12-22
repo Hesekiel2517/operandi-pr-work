@@ -1429,12 +1429,16 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         "Grow Quads" | "Fill Quads" | "Edge Split" | "Split Normals" | "Edge Spin" | "Join"
         | "Join Averaged" | "Edge Collapse" | "Edge Remove" | "Edges To Curves" | "Unbevel"
         | "Edge Subdivide" => mode == operandi_core::Mode::Edge,
+        "Instance Without Children" => matches!(
+            mode,
+            operandi_core::Mode::Item | operandi_core::Mode::Center | operandi_core::Mode::Pivot
+        ),
         // SUB-03: D runs SDS Subdivide in every mode but Edge.
         "SDS Subdivide" => mode != operandi_core::Mode::Edge,
         // SUB-03: Shift+D is the options in component modes, Instance in
         // Item mode.
         "Subdivide Options" => mode != operandi_core::Mode::Item,
-        "Instance" | "Instance Without Children" => mode == operandi_core::Mode::Item,
+        "Instance" => mode == operandi_core::Mode::Item,
         "Extrude" => !matches!(
             mode,
             operandi_core::Mode::Edge | operandi_core::Mode::Vertex
