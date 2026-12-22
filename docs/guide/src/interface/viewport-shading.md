@@ -50,11 +50,13 @@ still see its material and texture.
 Under graphics memory pressure, the viewport can temporarily skip screen-space
 curvature to keep meshes visible.
 
-Choosing **Lux** sets **Full** materials, **Default + Environment** lighting,
-**Fast** screen-space reflections, **Hybrid** ambient occlusion at 100%
-**AO Intensity**, **System** surface anti-aliasing and **Full** wireframe
-anti-aliasing. The scene's own lights don't light this look: to see them,
-change **Lighting Source** to **Scene + Environment**.
+Choosing **Lux** sets **Full** materials, shadows, **Fast** screen-space
+reflections, **Hybrid** ambient occlusion at 100% **AO Intensity**, **System**
+surface anti-aliasing and **Full** wireframe anti-aliasing.
+
+Switching to **Lux** or **Quick** keeps the view's own **Lighting Source**,
+**Ambient Intensity**, **Ambient Color** and **Background**. A new view starts
+with **Default Viewport** lighting, so lights you place in the scene light it.
 
 Choose **Quality** from **Presets** for Full materials, filtered High shadows
 with **x2** cascades, both kinds of surface detail, **Full** wireframe anti-aliasing

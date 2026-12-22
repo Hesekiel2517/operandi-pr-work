@@ -74,10 +74,9 @@ impl Default for Transparency {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Preset {
     /// The Lux built-in viewport preset: Quality plus screen-space
-    /// reflections, ambient occlusion and System surface anti-aliasing, lit
-    /// by the built-in light and the environment (Jason 2026-12-22; it used
-    /// the scene's lights before). Not in CHOICES: the viewport preset
-    /// carries it.
+    /// reflections, ambient occlusion and System surface anti-aliasing
+    /// (Jason 2026-12-22). The view's lighting stays as it is. Not in
+    /// CHOICES: the viewport preset carries it.
     Lux,
     Quality,
     Simple,
@@ -307,6 +306,14 @@ pub(crate) const PROGRESSIVE_AA_MAX: u8 = u8::MAX;
 const MODELLING_AA_FRAMES: u8 = 16;
 /// The Lux preset's AO Intensity, in percent (Jason 2026-12-22).
 const LUX_AO_INTENSITY: u8 = 100;
+/// The lighting a new view starts with. The Lux and Simple presets leave
+/// lighting alone, so it is the user's from then on (Jason 2026-12-22).
+/// Default Viewport lights with the built-in light, the scene's lights and
+/// the environment.
+const STARTING_LIGHTING: Lighting = Lighting::DefaultViewport;
+/// A new view's Ambient Intensity, in percent: what Quality sets. It shows
+/// only where no environment lights the view.
+const STARTING_AMBIENT_INTENSITY: u8 = 15;
 
 fn progressive_aa_off(frames: &u8) -> bool {
     *frames == PROGRESSIVE_AA_OFF
@@ -448,14 +455,20 @@ impl Preset {
         self.apply_shading(&mut settings.drawing);
     }
 
+    /// Leaves the background alone: it is the user's own choice and must
+    /// not change when they switch modes. So is the lighting (Lighting
+    /// Source, Ambient Intensity and Color) for Lux and Simple, the
+    /// presets behind the viewport modes (Jason 2026-12-22). The Lux
+    /// Options presets Quality and Simplified still set theirs.
     fn apply_shading(self, drawing: &mut Drawing) {
-        let mut options = Options::default();
+        let kept = drawing.advanced.lighting.unwrap_or(STARTING_LIGHTING);
+        let mut options = Options {
+            lighting: Some(kept),
+            ..Options::default()
+        };
         drawing.shadows = matches!(self, Self::Quality | Self::Lux);
         match self {
             Self::Quality | Self::Lux => {
-                drawing.ambient_intensity = 15;
-                drawing.ambient_color = [255; 3];
-                options.lighting = Some(Lighting::DefaultEnvironment);
                 options.shadow_cascades = ShadowCascades::X2;
                 options.surface_aa = SurfaceAa::Off;
                 options.wireframe_aa = WireframeAa::Full;
@@ -466,9 +479,10 @@ impl Preset {
                     options.occlusion.mode = AmbientOcclusion::Hybrid;
                     options.occlusion.intensity_percent = LUX_AO_INTENSITY;
                     options.surface_aa = SurfaceAa::System;
-                    // Lux shows the scene's HDRI behind everything, like a
-                    // quick Storm preview (Jason 2026-12-20).
-                    drawing.background = super::view_display::Background::Environment;
+                } else {
+                    drawing.ambient_intensity = STARTING_AMBIENT_INTENSITY;
+                    drawing.ambient_color = [255; 3];
+                    options.lighting = Some(Lighting::DefaultEnvironment);
                 }
             }
             Self::Simplified => {
@@ -486,12 +500,6 @@ impl Preset {
                 // plus the view lamp, smoothed, image maps on, nothing
                 // costly (viewport-modes trial, 2026-12-19).
                 options.detail = Detail::Simple;
-                options.lighting = Some(Lighting::DefaultViewport);
-                // Quick keeps modeling uncluttered: no HDRI behind (a
-                // flat or gradient background the user chose stays).
-                if drawing.background == super::view_display::Background::Environment {
-                    drawing.background = super::view_display::Background::None;
-                }
                 options.normal_maps = false;
                 options.bump_maps = false;
                 options.simple = SimpleLevels {
@@ -505,6 +513,13 @@ impl Preset {
         drawing.scene_lighting = options.lighting.is_some_and(Lighting::scene);
         drawing.advanced = options;
     }
+}
+
+/// Give a new view its starting lighting.
+pub(crate) fn start_lighting(drawing: &mut Drawing) {
+    drawing.advanced.lighting = Some(STARTING_LIGHTING);
+    drawing.scene_lighting = STARTING_LIGHTING.scene();
+    drawing.ambient_intensity = STARTING_AMBIENT_INTENSITY;
 }
 
 impl crate::Operandi {

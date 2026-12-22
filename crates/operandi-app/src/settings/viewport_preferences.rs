@@ -197,6 +197,7 @@ impl crate::Operandi {
     /// all of it.
     pub(crate) fn new_view_display(&self) -> crate::view_display::ViewDisplay {
         let mut display = crate::view_display::ViewDisplay::default();
+        crate::view::advanced_view::start_lighting(&mut display.settings.drawing);
         if let Some(simple) = crate::view_display::built_in()
             .into_iter()
             .find(|p| p.name == crate::view_display::STARTING_PRESET)

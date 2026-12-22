@@ -102,11 +102,11 @@ either draw like the active ones or in their own inactive style. The view's grad
 is a viewport preset. Clockwise from the top: **Wire**, **Hidden Line** (a wireframe you
 can't see through: surfaces take the background colour and hide the
 edges behind them),
-**Lux** (reflections, ambient occlusion and shadows on, lit by a built-in light plus the environment, with the scene's HDRI shown behind), **Materials** (turns image, normal and bump
+**Lux** (reflections, ambient occlusion and shadows on), **Materials** (turns image, normal and bump
 maps on or off together), **Quick** (Lux with only basic lighting, for
 speed), **Random** (a different colour per item), **VMap** and
-**Matcap**. Each one restyles selected and unselected meshes alike. A preset changes only how things draw. The view's direction,
-perspective or orthographic, stays as it is.
+**Matcap**. Each one restyles selected and unselected meshes alike. A preset changes only how things draw. The view's lighting setup, background, direction,
+and perspective or orthographic stay as they are.
 
 ### Putting your own viewport preset on a pie
 
