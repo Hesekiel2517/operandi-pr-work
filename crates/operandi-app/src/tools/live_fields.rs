@@ -2191,7 +2191,6 @@ fn tweak_form(p: &Parameters, f: &mut Form) {
     let later = "Not built yet (Tweak slice TWK-3)";
     f.unbuilt("Always Raycast", "on", later)
         .unbuilt("Mix Mode", "Multiply", later)
-        .unbuilt("Slip UVs", "off", later)
         .note("Hover to see what you'd grab, then drag a vertex, edge or polygon. Range spreads the move to nearby points. Each drag is one undo step; the selection is left alone.");
 }
 
