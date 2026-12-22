@@ -86,6 +86,20 @@ it to add: 100 % adds all of it, 50 % half, -100 % the opposite.
 
 The morph you apply doesn't change.
 
+### Mirror a morph
+
+Turn **Symmetry** on, right-click a morph and open **Mirror…**. Each point
+copies its morph value to its mirror partner across the symmetry plane:
+a relative morph's move is flipped across the plane, an absolute morph's
+position is reflected.
+
+- With points selected, only the selected points copy across.
+- With nothing selected, points on the + side copy to the − side, and a
+  value that exists on one side only is copied to the other.
+- **Destination** is the map to write into. Leave it empty to write into
+  the same morph; type another morph's name to write into it (its other
+  values stay), or a new name to make a new morph holding just the copies.
+
 ### Type a value
 
 With a morph picked and points selected, right-click the picked morph and

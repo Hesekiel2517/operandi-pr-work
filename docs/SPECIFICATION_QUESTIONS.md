@@ -12652,5 +12652,8 @@ Not built; each waits for research (no guessed behaviour):
 - **MRF-30 gap (answered 12-22, built):** absolute source into a picked
   absolute morph: T += Amount × (S − T) where the source has a value; a
   picked point with no value starts at its base (MRF-D04, CASE-61/62).
+- **MRF-Q06 (open):** Mirror for points on the symmetry plane or without a
+  partner: they write nothing, *provisional*. Mirroring into a morph of
+  the other kind (relative into absolute) is refused until measured.
 - **MRF-Q03 (open, not built):** the Cage drawing style and its colours;
   PR 1 draws the morphed mesh (the measured Default style) only.
