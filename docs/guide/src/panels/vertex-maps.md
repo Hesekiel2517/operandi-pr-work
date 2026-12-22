@@ -102,9 +102,12 @@ A color map stores a color on each point. An **RGB** map holds red, green
 and blue; an **RGBA** map also holds alpha.
 
 1. Click **New Map…**, choose **RGB Map** or **RGBA Map**, name it and
-   click **OK**. The new map is picked.
+   click **OK**. The new map is picked. **Init Value** gives every point
+   the **Color** below it, light gray to start with; turn it off for an
+   empty map.
 2. To see it, choose **Vertex Map** from the 3D viewport's **Display**
    menu. The view shows the map you picked last, color or weight.
+   Points with no color are black.
 3. To type a value, select points, edges or polygons (with nothing
    selected, every point gets it), right-click the picked map and open
    **Set Value…**. Choose a **Component** (**R**, **G**, **B**, or **A**

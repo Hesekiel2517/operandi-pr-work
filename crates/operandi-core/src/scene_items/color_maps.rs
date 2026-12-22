@@ -16,7 +16,7 @@
 //!   (statistics_edit.rs).
 use crate::statistics::MapKind;
 use crate::{Command, Editor, Mesh, Mode, Result};
-use glam::DVec4;
+use glam::{DVec3, DVec4};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a colour map stores (CLR-01).
@@ -48,6 +48,17 @@ impl ColorKind {
             Self::Rgba => 4,
         }
     }
+}
+
+/// The grey Init Value starts from, as the colour field shows it, and the
+/// name a new map starts with (CLR-03).
+const START_GREY: f64 = 0.9;
+pub const START_NAME: &str = "Color";
+
+/// The colour Init Value starts from: `START_GREY`, stored linear, with
+/// full alpha (CLR-03).
+pub fn start_color() -> DVec4 {
+    DVec3::splat(crate::colour_math::srgb_to_linear(START_GREY)).extend(1.)
 }
 
 /// Whether `mesh` has a colour map `name`, in either storage.
@@ -317,9 +328,7 @@ pub(crate) fn script_command(
             let color = opt_str(a, "color")?;
             let value = match (opt_bool(a, "init")?, color) {
                 (Some(false), _) | (None, None) => None,
-                (Some(true), None) => {
-                    return Err("Give color: too, e.g. color:{0.2 0.4 0.6}".into());
-                }
+                (Some(true), None) => Some(start_color()),
                 (_, Some(text)) => Some(parse_color(text, kind)?),
             };
             Command::NewColorMap {
@@ -358,8 +367,8 @@ pub(crate) fn script_command(
     }))
 }
 
-/// `r g b` for an RGB map, `r g b a` for RGBA. The starting alpha isn't
-/// assumed: an RGBA colour has to name it (CLR-Q01).
+/// `r g b` for an RGB map, `r g b` or `r g b a` for RGBA (alpha 1 unless
+/// given, CLR-03).
 fn parse_color(text: &str, kind: ColorKind) -> Result<DVec4> {
     let values: Vec<f64> = text
         .split([' ', ','])
@@ -368,9 +377,9 @@ fn parse_color(text: &str, kind: ColorKind) -> Result<DVec4> {
         .collect::<Option<_>>()
         .ok_or("color is numbers, e.g. {0.2 0.4 0.6}")?;
     match (kind, values.as_slice()) {
-        (ColorKind::Rgb, &[r, g, b]) => Ok(DVec4::new(r, g, b, 1.)),
+        (_, &[r, g, b]) => Ok(DVec4::new(r, g, b, 1.)),
         (ColorKind::Rgba, &[r, g, b, a]) => Ok(DVec4::new(r, g, b, a)),
         (ColorKind::Rgb, _) => Err("An RGB map's color is three numbers: r g b".into()),
-        (ColorKind::Rgba, _) => Err("An RGBA map's color is four numbers: r g b a".into()),
+        (ColorKind::Rgba, _) => Err("An RGBA map's color is three or four numbers: r g b a".into()),
     }
 }
