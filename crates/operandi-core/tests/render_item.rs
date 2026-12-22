@@ -534,3 +534,37 @@ fn denoise_rows_save_and_reopen() {
     let err = persistence::decode(&as_version(&bytes, 167)).unwrap_err();
     assert!(err.contains("version 168"), "{err}");
 }
+
+/// CP-05..CP-08: the Geometry rows save, reopen, and need version 172.
+#[test]
+fn geometry_rows_save_and_reopen() {
+    use operandi_core::render_settings::CyclesExtras;
+    let mut e = new_scene();
+    let tuned = RenderSettings {
+        cycles: CyclesExtras {
+            dicing_rate: 2.5,
+            offscreen_dicing_scale: 4.0,
+            max_subdivisions: 8,
+            dicing_camera: Some(7),
+            ..Default::default()
+        },
+        ..e.scene.render.clone()
+    };
+    e.dispatch(Command::SetRenderSettings(tuned.clone()))
+        .unwrap();
+    let bytes = persistence::encode(&e.scene).unwrap();
+    assert_eq!(version(&bytes), 172);
+    assert_eq!(persistence::decode(&bytes).unwrap().render, tuned);
+    let err = persistence::decode(&as_version(&bytes, 171)).unwrap_err();
+    assert!(err.contains("version 172"), "{err}");
+    // Out of range is refused, and leaves the scene as it was.
+    let bad = RenderSettings {
+        cycles: CyclesExtras {
+            max_subdivisions: 17,
+            ..Default::default()
+        },
+        ..tuned.clone()
+    };
+    assert!(e.dispatch(Command::SetRenderSettings(bad)).is_err());
+    assert_eq!(e.scene.render, tuned);
+}

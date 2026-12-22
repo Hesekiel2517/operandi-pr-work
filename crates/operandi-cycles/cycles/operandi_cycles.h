@@ -59,7 +59,9 @@ extern "C" {
 /* v34 (viewport quality): OcSettings.texture_size_limit caps uploaded images. */
 /* v35 (Antialiasing Filter, RS-S05): OcSettings.pixel_filter and
  * filter_width at its end. Before, Cycles' own 1 px Box was used. */
-#define OC_ABI_VERSION 42
+/* v44 (Geometry rows, CP-05..CP-08; 43 is the live viewport's): OcView
+ * and OcSettings.dicing at its end. Defaults render as in v42. */
+#define OC_ABI_VERSION 44
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -599,6 +601,35 @@ typedef struct OcEnvironment {
   float aerosol;
 } OcEnvironment;
 
+/* A camera as Cycles sees it: the same fields OcSettings has for the
+ * render camera (camera_right .. clip_far, panorama, panorama_range). */
+typedef struct OcView {
+  float right[3];
+  float up[3];
+  float forward[3];
+  float position[3];
+  float fov;
+  uint32_t orthographic;
+  float ortho_half_short;
+  float shift[2];
+  float clip_near;
+  float clip_far;
+  uint32_t panorama;
+  float panorama_range[4];
+} OcView;
+
+/* Settings ▸ Geometry (ABI 44): how displaced surfaces are diced, besides
+ * OcSettings.dicing_rate. offscreen_scale coarsens pieces out of view
+ * (Cycles' Camera offscreen_dicing_scale; 1 = not at all). max_level caps
+ * the dicing (Cycles' Mesh subd_max_level). use_view 1 = dice as seen
+ * through `view` (the Dicing Camera row), else through the render camera. */
+typedef struct OcDicing {
+  float offscreen_scale;
+  uint32_t max_level;
+  uint32_t use_view;
+  OcView view;
+} OcDicing;
+
 typedef struct OcSettings {
   uint32_t width;
   uint32_t height;
@@ -812,6 +843,8 @@ typedef struct OcSettings {
   uint32_t denoise_quality;
   uint32_t denoise_passes;
   uint32_t denoise_prefilter;
+  /* Settings ▸ Geometry (ABI 44). */
+  OcDicing dicing;
 } OcSettings;
 
 /* OcSettings.denoiser. Automatic: OptiX when a card has it, otherwise

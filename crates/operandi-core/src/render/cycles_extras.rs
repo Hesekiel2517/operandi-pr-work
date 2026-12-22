@@ -9,7 +9,9 @@
 //! Direct, Time Limit), Global Illumination ▸ Lights (Light Tree, Light
 //! Threshold, Direct Light Sampling), ▸ Caustics (Filter Glossy) and ▸ Path Guiding; Frame
 //! (Transparent Background, Transparent Glass), Settings ▸ Volumes
-//! (Biased, Step Rate, Max Steps) and the Performance tab
+//! (Biased, Step Rate, Max Steps), Settings ▸ Geometry (Dicing Rate,
+//! Offscreen Dicing Scale, Max Subdivision Level, Dicing Camera) and the
+//! Performance tab
 //! (Tiling, Tile Size, Texture Size Limit).
 //!
 //! `Default` is what a scene saved before these rows rendered with
@@ -53,6 +55,22 @@ pub const DEFAULT_SCRAMBLING_DISTANCE: f64 = 1.0;
 /// (the Cycles add-on's ranges).
 pub const MAX_SCRAMBLING_DISTANCE: f64 = 1.0;
 pub const MAX_TRANSPARENT_ROUGHNESS: f64 = 1.0;
+/// CP-05 Dicing Rate: displaced surfaces are diced into pieces about this
+/// many pixels across. 1 px is what every render used before the row
+/// (Cycles `Mesh` socket `subd_dicing_rate` and the Cycles add-on's
+/// `dicing_rate` default); the range is the add-on's.
+pub const DEFAULT_DICING_RATE: f64 = 1.0;
+pub const DICING_RATE_RANGE: std::ops::RangeInclusive<f64> = 0.1..=1000.0;
+/// CP-06 Offscreen Dicing Scale: 1 (no coarsening off screen) is Cycles'
+/// `Camera` socket default and what every render used so far. The
+/// add-on's floor is 1; it has no ceiling, so the row shares Dicing
+/// Rate's.
+pub const DEFAULT_OFFSCREEN_DICING_SCALE: f64 = 1.0;
+pub const OFFSCREEN_DICING_SCALE_RANGE: std::ops::RangeInclusive<f64> = 1.0..=1000.0;
+/// CP-07 Max Subdivision Level: 12 is the fixed level every render used
+/// and the Cycles add-on's `max_subdivisions` default; 16 is its most.
+pub const DEFAULT_MAX_SUBDIVISIONS: u32 = 12;
+pub const MAX_SUBDIVISIONS: u32 = 16;
 
 /// CP-01 Sampling Pattern: how each pixel's random numbers are drawn. The
 /// three the Cycles add-on offers outside its developer mode (Cycles
@@ -299,6 +317,13 @@ pub struct CyclesExtras {
     pub denoise_quality: DenoiseQuality,
     pub denoise_guides: DenoiseGuides,
     pub denoise_prefilter: DenoisePrefilter,
+    /// CP-05..CP-08 (Settings ▸ Geometry): how finely Cycles dices
+    /// displaced surfaces, and through which camera (`None`: the render
+    /// camera; a camera item that is gone falls back to it too).
+    pub dicing_rate: f64,
+    pub offscreen_dicing_scale: f64,
+    pub max_subdivisions: u32,
+    pub dicing_camera: Option<u64>,
 }
 
 impl Default for CyclesExtras {
@@ -336,6 +361,10 @@ impl Default for CyclesExtras {
             denoise_quality: DenoiseQuality::default(),
             denoise_guides: DenoiseGuides::default(),
             denoise_prefilter: DenoisePrefilter::default(),
+            dicing_rate: DEFAULT_DICING_RATE,
+            offscreen_dicing_scale: DEFAULT_OFFSCREEN_DICING_SCALE,
+            max_subdivisions: DEFAULT_MAX_SUBDIVISIONS,
+            dicing_camera: None,
         }
     }
 }
@@ -399,6 +428,14 @@ impl CyclesExtras {
         ) != (d.denoise_quality, d.denoise_guides, d.denoise_prefilter)
     }
 
+    /// Whether a Geometry row (CP-05..CP-08) leaves its default.
+    pub fn has_geometry_rows(&self) -> bool {
+        let d = Self::default();
+        (self.max_subdivisions, self.dicing_camera) != (d.max_subdivisions, d.dicing_camera)
+            || self.dicing_rate != d.dicing_rate
+            || self.offscreen_dicing_scale != d.offscreen_dicing_scale
+    }
+
     /// The seed Cycles renders `frame` with.
     pub fn seed_at(&self, frame: i64) -> u32 {
         if self.animate_seed {
@@ -416,7 +453,18 @@ impl CyclesExtras {
     pub fn validate(&self) -> crate::Result<()> {
         let in_range = |v: f64, hi: f64| v.is_finite() && (0.0..=hi).contains(&v);
         let max_depth = crate::render_settings::MAX_DEPTH;
-        let checks: [(bool, String); 12] = [
+        let checks: [(bool, String); 13] = [
+            (
+                self.dicing_rate.is_finite()
+                    && DICING_RATE_RANGE.contains(&self.dicing_rate)
+                    && self.offscreen_dicing_scale.is_finite()
+                    && OFFSCREEN_DICING_SCALE_RANGE.contains(&self.offscreen_dicing_scale)
+                    && self.max_subdivisions <= MAX_SUBDIVISIONS,
+                format!(
+                    "Dicing Rate must be 0.1 to 1000 px, Offscreen Dicing Scale 1 to 1000, \
+                     Max Subdivision Level 0 to {MAX_SUBDIVISIONS}"
+                ),
+            ),
             (
                 in_range(self.scrambling_distance, MAX_SCRAMBLING_DISTANCE)
                     && in_range(self.transparent_roughness, MAX_TRANSPARENT_ROUGHNESS),
@@ -503,6 +551,10 @@ mod tests {
         assert_eq!(c.scrambling_distance, 1.0);
         // CP-32..34: Cycles' own defaults, what every render used so far.
         assert!(!c.has_denoise_rows());
+        // CP-05..07: the fixed values every render used before the rows.
+        assert!(!c.has_geometry_rows());
+        assert_eq!((c.dicing_rate, c.max_subdivisions), (1.0, 12));
+        assert_eq!(c.offscreen_dicing_scale, 1.0);
         assert_eq!(c.denoise_quality.cycles_code(), 1);
         assert_eq!(c.denoise_guides.cycles_passes(), 5);
         assert_eq!(c.denoise_prefilter.cycles_code(), 3);
@@ -561,6 +613,18 @@ mod tests {
             },
             CyclesExtras {
                 min_bounces: 129,
+                ..Default::default()
+            },
+            CyclesExtras {
+                dicing_rate: 0.0,
+                ..Default::default()
+            },
+            CyclesExtras {
+                offscreen_dicing_scale: 0.5,
+                ..Default::default()
+            },
+            CyclesExtras {
+                max_subdivisions: 17,
                 ..Default::default()
             },
         ] {

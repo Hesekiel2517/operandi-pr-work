@@ -13,6 +13,8 @@ from the shader tree) and streams progressive renders back.
 - `src/outputs.rs`: render outputs and passes.
 - `src/motion_samples.rs`: motion blur samples (scene states across the
   shutter) attached to meshes and the camera.
+- `src/dicing.rs`: the Render item's Geometry rows (how displaced
+  surfaces are diced, and through which camera).
 - `src/snapshot.rs`: the render snapshot ("ORS") for renderer kits.
 - `src/surface_export.rs`: one item's polygons as render meshes, grouped by shader tree surface.
 - `src/kit_renderer.rs`, `kit_outputs.rs`: outside renderers through kits.

@@ -2378,8 +2378,9 @@ void build_displaced(Mesh *mesh, const OcMesh &src, const OcSettings &s, const T
   mesh->tag_subd_ptex_offset_modified();
   mesh->set_subd_adaptive_space(Mesh::SUBDIVISION_ADAPTIVE_SPACE_PIXEL);
   mesh->set_subd_dicing_rate(s.dicing_rate > 0.0f ? s.dicing_rate : 1.0f);
-  /* Each level halves a piece; 12 is Blender's default limit. */
-  mesh->set_subd_max_level(12);
+  /* CP-07: each level halves a piece; 12 (the Cycles add-on's default)
+   * when unset. */
+  mesh->set_subd_max_level(s.dicing.max_level <= 16 ? int(s.dicing.max_level) : 12);
   mesh->set_subd_objecttoworld(tfm);
 }
 
@@ -2748,69 +2749,113 @@ void sync_camera_motion(Camera *cam, const OcSettings &s, bool panorama)
   cam->set_motion(motion);
 }
 
+/* The render camera's fields of OcSettings as an OcView. */
+OcView render_view(const OcSettings &s)
+{
+  OcView v;
+  std::copy(s.camera_right, s.camera_right + 3, v.right);
+  std::copy(s.camera_up, s.camera_up + 3, v.up);
+  std::copy(s.camera_forward, s.camera_forward + 3, v.forward);
+  std::copy(s.camera_position, s.camera_position + 3, v.position);
+  v.fov = s.fov;
+  v.orthographic = s.camera_orthographic;
+  v.ortho_half_short = s.ortho_half_short;
+  std::copy(s.shift, s.shift + 2, v.shift);
+  v.clip_near = s.clip_near;
+  v.clip_far = s.clip_far;
+  v.panorama = s.panorama;
+  std::copy(s.panorama_range, s.panorama_range + 4, v.panorama_range);
+  return v;
+}
+
+/* Places `cam` as `v` sees, for a picture of the render's size. */
+void set_camera_view(Camera *cam, const OcView &v, const OcSettings &s)
+{
+  cam->set_full_width(int(s.width));
+  cam->set_full_height(int(s.height));
+  const bool panorama = v.panorama == 1 || v.panorama == 2;
+  cam->set_camera_type(panorama       ? CAMERA_PANORAMA :
+                       v.orthographic ? CAMERA_ORTHOGRAPHIC :
+                                        CAMERA_PERSPECTIVE);
+  cam->set_fov(v.fov);
+  cam->set_nearclip(v.clip_near > 0.0f ? v.clip_near : 0.01f);
+  cam->set_farclip(v.clip_far > v.clip_near ? v.clip_far : 1.0e5f);
+  cam->set_matrix(camera_frame(v.right, v.up, v.forward, v.position, panorama));
+  if (panorama) {
+    if (v.panorama == 1) {
+      cam->set_panorama_type(PANORAMA_EQUIRECTANGULAR);
+      cam->set_longitude_min(v.panorama_range[0]);
+      cam->set_longitude_max(v.panorama_range[1]);
+      cam->set_latitude_min(v.panorama_range[2]);
+      cam->set_latitude_max(v.panorama_range[3]);
+    }
+    else {
+      cam->set_panorama_type(PANORAMA_CENTRAL_CYLINDRICAL);
+      cam->set_central_cylindrical_range_u_min(v.panorama_range[0]);
+      cam->set_central_cylindrical_range_u_max(v.panorama_range[1]);
+      cam->set_central_cylindrical_range_v_min(v.panorama_range[2]);
+      cam->set_central_cylindrical_range_v_max(v.panorama_range[3]);
+    }
+  }
+}
+
+/* The auto view plane spans -1..1 across the shorter side. An
+ * orthographic camera measures it in metres; a film offset moves it. */
+void set_view_plane(Camera *cam, const OcView &v)
+{
+  cam->compute_auto_viewplane();
+  if (v.panorama == 1 || v.panorama == 2) {
+    return;
+  }
+  float left = cam->get_viewplane_left(), right = cam->get_viewplane_right();
+  float bottom = cam->get_viewplane_bottom(), top = cam->get_viewplane_top();
+  if (v.orthographic) {
+    left *= v.ortho_half_short;
+    right *= v.ortho_half_short;
+    bottom *= v.ortho_half_short;
+    top *= v.ortho_half_short;
+  }
+  const float dx = v.shift[0] * 0.5f * (right - left);
+  const float dy = v.shift[1] * 0.5f * (top - bottom);
+  cam->set_viewplane_left(left + dx);
+  cam->set_viewplane_right(right + dx);
+  cam->set_viewplane_bottom(bottom + dy);
+  cam->set_viewplane_top(top + dy);
+}
+
 void sync_camera(Scene *scene, const OcSettings &s)
 {
   /* Camera (camera_frame). Displaced meshes are diced as seen through the
-   * same camera. Motion blur is the render camera's (CP-21). */
+   * render camera, or the Dicing Camera row's (CP-08). Motion blur and
+   * depth of field are the render camera's (CP-21, CP-Q6). */
   scene->integrator->set_motion_blur(s.motion_blur != 0);
+  const OcView view = render_view(s);
+  const bool own_dicing = s.dicing.use_view != 0;
   for (Camera *cam : {scene->camera, scene->dicing_camera}) {
-    cam->set_full_width(int(s.width));
-    cam->set_full_height(int(s.height));
-    const bool panorama = s.panorama == 1 || s.panorama == 2;
-    cam->set_camera_type(panorama                 ? CAMERA_PANORAMA :
-                         s.camera_orthographic ? CAMERA_ORTHOGRAPHIC :
-                                                 CAMERA_PERSPECTIVE);
-    cam->set_fov(s.fov);
-    cam->set_nearclip(s.clip_near > 0.0f ? s.clip_near : 0.01f);
-    cam->set_farclip(s.clip_far > s.clip_near ? s.clip_far : 1.0e5f);
-    cam->set_matrix(camera_frame(
-        s.camera_right, s.camera_up, s.camera_forward, s.camera_position, panorama));
-    if (panorama) {
-      if (s.panorama == 1) {
-        cam->set_panorama_type(PANORAMA_EQUIRECTANGULAR);
-        cam->set_longitude_min(s.panorama_range[0]);
-        cam->set_longitude_max(s.panorama_range[1]);
-        cam->set_latitude_min(s.panorama_range[2]);
-        cam->set_latitude_max(s.panorama_range[3]);
-      }
-      else {
-        cam->set_panorama_type(PANORAMA_CENTRAL_CYLINDRICAL);
-        cam->set_central_cylindrical_range_u_min(s.panorama_range[0]);
-        cam->set_central_cylindrical_range_u_max(s.panorama_range[1]);
-        cam->set_central_cylindrical_range_v_min(s.panorama_range[2]);
-        cam->set_central_cylindrical_range_v_max(s.panorama_range[3]);
-      }
+    const bool dicing_only = own_dicing && cam == scene->dicing_camera;
+    const OcView &v = dicing_only ? s.dicing.view : view;
+    set_camera_view(cam, v, s);
+    if (dicing_only) {
+      array<Transform> still;
+      cam->set_motion(still);
+      cam->set_aperturesize(0.0f);
     }
-    sync_camera_motion(cam, s, panorama);
-    /* Depth of field (renders only, CP-Q6). */
-    cam->set_aperturesize(s.aperture_size > 0.0f ? s.aperture_size : 0.0f);
-    cam->set_focaldistance(s.focal_distance > 0.0f ? s.focal_distance : 10.0f);
-    cam->set_blades(s.blades >= 3 ? s.blades : 0);
-    cam->set_bladesrotation(s.blades_rotation);
-    cam->compute_auto_viewplane();
-    if (!panorama) {
-      /* The auto view plane spans -1..1 across the shorter side. An
-       * orthographic camera measures it in metres; a film offset moves it. */
-      float left = cam->get_viewplane_left(), right = cam->get_viewplane_right();
-      float bottom = cam->get_viewplane_bottom(), top = cam->get_viewplane_top();
-      if (s.camera_orthographic) {
-        left *= s.ortho_half_short;
-        right *= s.ortho_half_short;
-        bottom *= s.ortho_half_short;
-        top *= s.ortho_half_short;
-      }
-      const float dx = s.shift[0] * 0.5f * (right - left);
-      const float dy = s.shift[1] * 0.5f * (top - bottom);
-      cam->set_viewplane_left(left + dx);
-      cam->set_viewplane_right(right + dx);
-      cam->set_viewplane_bottom(bottom + dy);
-      cam->set_viewplane_top(top + dy);
+    else {
+      sync_camera_motion(cam, s, v.panorama == 1 || v.panorama == 2);
+      cam->set_aperturesize(s.aperture_size > 0.0f ? s.aperture_size : 0.0f);
+      cam->set_focaldistance(s.focal_distance > 0.0f ? s.focal_distance : 10.0f);
+      cam->set_blades(s.blades >= 3 ? s.blades : 0);
+      cam->set_bladesrotation(s.blades_rotation);
     }
+    /* CP-06: Cycles reads it off the dicing camera (Camera socket default
+     * 1, no coarsening); set on both so they agree. */
+    cam->set_offscreen_dicing_scale(s.dicing.offscreen_scale >= 1.0f ? s.dicing.offscreen_scale :
+                                                                       1.0f);
+    set_view_plane(cam, v);
     if (cam->is_modified()) {
       cam->need_flags_update = true;
     }
   }
-
 }
 
 /* Default material: a plain principled surface. */

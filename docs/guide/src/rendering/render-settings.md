@@ -29,6 +29,17 @@ Click **Render** at the top of the Shader Tree, then click **Settings** in the P
 | **Minimum Bounces** | Bounces every path takes before it may stop early. Higher cuts noise in the first bounces but can be slower in complex scenes. | 0 |
 | **Minimum Transparent Bounces** | See-through layers every path passes before it may stop early. | 0 |
 
+### Geometry
+
+How finely surfaces with true displacement are cut up before they move. Other surfaces render as they are.
+
+| Name | What it does | Default |
+|---|---|---|
+| **Dicing Rate** | Displaced surfaces are cut into pieces about this many pixels across. Lower shows finer detail and uses more memory. | 1 px |
+| **Offscreen Dicing Scale** | Pieces out of view grow coarser, up to this many times **Dicing Rate**, to save memory. 1 cuts them like the rest; higher can blur them in reflections and shadows. | 1 |
+| **Max Subdivision Level** | The most times a piece is halved, even when **Dicing Rate** asks for finer. A safety cap on memory. | 12 |
+| **Dicing Camera** | The camera displaced surfaces are cut up as seen from. **Render Camera** uses the render camera. A still camera stops detail crawling while the render camera moves. | Render Camera |
+
 ### Volumes
 
 Folded at first.
@@ -89,6 +100,10 @@ Depth and normal pictures for image generators:
 
 ### Stop noise crawling in an animation
 1. Under **Advanced Sampling**, turn **Animate Seed** on.
+
+### Stop displaced detail crawling in a camera move
+1. Add a camera that stays still and sees the displaced surfaces.
+2. Under **Geometry**, set **Dicing Camera** to that camera.
 
 ### Fix black leaves on a tree
 1. Under **Ray Depth**, raise **Transparency Depth** until the leaves light up.

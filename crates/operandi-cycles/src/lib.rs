@@ -10,6 +10,7 @@
 use glam::{DMat4, DVec3};
 use operandi_core::Result;
 
+pub mod dicing;
 pub mod kit_outputs;
 pub mod kit_renderer;
 pub mod motion_samples;
@@ -2158,9 +2159,9 @@ pub struct Settings {
     /// Transparent film: the world still lights the scene but leaves alpha
     /// 0, so alpha is coverage.
     pub transparent: bool,
-    /// Displaced surfaces are diced into pieces about this many pixels
-    /// across (provisional fixed rate, ST-Q20).
-    pub dicing_rate: f32,
+    /// How displaced surfaces are diced (Settings ▸ Geometry,
+    /// CP-05..CP-08).
+    pub dicing: dicing::Dicing,
     /// Maximum texture dimension in pixels. Zero keeps source resolution.
     pub texture_size_limit: u32,
     /// The world lights diffuse surfaces (on for every render; off only
@@ -2640,7 +2641,7 @@ impl Settings {
             time_limit: 0.0,
             threads: 0,
             transparent: false,
-            dicing_rate: 1.0,
+            dicing: dicing::Dicing::default(),
             texture_size_limit: 0,
             world_lights_diffuse: true,
             world_lightgroup: None,
@@ -2682,13 +2683,7 @@ impl Settings {
 
     /// Cycles takes the field of view across the image's shorter side.
     pub fn cycles_fov(&self) -> f64 {
-        let aspect = self.width as f64 / self.height.max(1) as f64;
-        let half = if aspect >= 1.0 {
-            self.view.half_height_tan
-        } else {
-            self.view.half_height_tan * aspect
-        };
-        2.0 * half.atan()
+        dicing::cycles_fov(&self.view, self.width, self.height)
     }
 }
 
@@ -2722,6 +2717,8 @@ pub fn final_settings(
     // RS-C27 Transparent Background; RS-C56 the final Texture Size Limit.
     settings.transparent = r.cycles.transparent_background;
     settings.texture_size_limit = r.cycles.texture_limit;
+    // CP-05..CP-08: Settings ▸ Geometry.
+    settings.dicing = dicing::Dicing::for_scene(scene, width, height);
     settings
 }
 
@@ -4133,7 +4130,9 @@ mod abi {
     /// (CP-01..CP-17).
     /// v42: OcSettings denoiser, denoise_on_gpu and denoise quality,
     /// passes and prefilter (CP-32..CP-34, CP-42, CP-43).
-    pub const OC_ABI_VERSION: u32 = 42;
+    /// v44 (43 is the live viewport's): OcView, OcDicing and
+    /// OcSettings.dicing (Settings ▸ Geometry, CP-05..CP-08).
+    pub const OC_ABI_VERSION: u32 = 44;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4558,6 +4557,7 @@ mod ffi {
         transparent_roughness: f32,
         /// OcSettings.denoiser .. denoise_prefilter (ABI 42).
         denoising: OcDenoising,
+        dicing: crate::dicing::ffi::OcDicing,
     }
 
     /// The last five OcSettings fields, flat in C (five `uint32_t`, so the
@@ -5416,15 +5416,7 @@ mod ffi {
             world_group,
             camera_motion,
         } = parts;
-        let aspect = s.width as f64 / s.height.max(1) as f64;
-        // Cycles' orthographic view plane is sized by its shorter side.
-        let ortho_half_short = s.view.orthographic.map_or(0.0, |half_h| {
-            if aspect >= 1.0 {
-                half_h
-            } else {
-                half_h * aspect
-            }
-        });
+        let ortho_half_short = crate::dicing::ortho_half_short(&s.view, s.width, s.height);
         let bounces = s.light_paths.bounce_limits(s.rays.depths);
         OcSettings {
             width: s.width,
@@ -5462,8 +5454,8 @@ mod ffi {
             adaptive_threshold: s.adaptive_threshold.max(0.0),
             threads: s.threads,
             transparent_film: s.transparent as u32,
-            dicing_rate: if s.dicing_rate > 0.0 {
-                s.dicing_rate
+            dicing_rate: if s.dicing.rate > 0.0 {
+                s.dicing.rate
             } else {
                 1.0
             },
@@ -5472,11 +5464,7 @@ mod ffi {
             light_groups: group_name_ptrs.as_ptr(),
             light_group_out: group_out_ptrs.as_ptr(),
             light_group_count: group_name_ptrs.len() as u32,
-            panorama: match s.view.panorama {
-                None => 0,
-                Some(p) if p.cylindrical => 2,
-                Some(_) => 1,
-            },
+            panorama: crate::dicing::panorama_code(&s.view),
             panorama_range: s
                 .view
                 .panorama
@@ -5550,6 +5538,7 @@ mod ffi {
             transparent_glass: s.rays.transparent_glass.0 as u32,
             transparent_roughness: s.rays.transparent_glass.1,
             denoising: OcDenoising::new(s.denoise_options),
+            dicing: crate::dicing::ffi::OcDicing::new(&s.dicing, s.width, s.height),
         }
     }
 
