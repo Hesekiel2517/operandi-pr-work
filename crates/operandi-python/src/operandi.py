@@ -357,8 +357,7 @@ def set_tag(item, kind, value):
     run("item.channel", item=item, name="tag:" + kind, value=value)
 
 
-def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None,
-                   maps=None):
+def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None, maps=None):
     """The evaluated scene for a bridge to an outside renderer, as a dict:
     time, render size, render camera, every mesh (id, name, parent, visible,
     world, revision), materials by tag, lights, Replicators as scatters and

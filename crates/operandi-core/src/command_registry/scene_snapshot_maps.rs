@@ -562,6 +562,25 @@ mod tests {
         assert_eq!(s["meshes"][0]["maps"].as_array().unwrap().len(), 2);
     }
 
+    /// The typed line, as Python's `scene_snapshot(maps=[...])` sends it.
+    #[test]
+    fn a_typed_line_takes_names_separated_by_commas() {
+        let mut e = editor(cube());
+        let line = "operandi.scene.snapshot geometry:all maps:{Mask,Zeta}";
+        let text = crate::command_line::run_line(&mut e, line)
+            .expect("a headless query")
+            .expect("ok")
+            .expect("an answer");
+        let s: Value = serde_json::from_str(&text).expect("json");
+        assert_eq!(
+            summary(&s["meshes"][0]["maps"]),
+            vec![
+                triple("Mask", "weight", "point"),
+                triple("Zeta", "uv", "corner")
+            ]
+        );
+    }
+
     #[test]
     fn without_maps_the_answer_is_as_before() {
         let e = editor(cube());
