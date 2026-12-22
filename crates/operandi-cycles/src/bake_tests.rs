@@ -463,6 +463,33 @@ mod rendered {
         }
     }
 
+    /// A lit surface bakes the light a camera sees on it.
+    #[test]
+    fn light_falls_on_a_bake_as_on_a_render() {
+        let mut scene = Scene::default();
+        let target = add(&mut scene, low());
+        base_material(&mut scene).specular_amount = 0.0;
+        let [x, y, z] = [DVec3::X, DVec3::Y, DVec3::Z];
+        // Straight down onto the square, which is wider than the picture.
+        let view = crate::View::perspective(y * 5.0, x, -z, -y, 0.05);
+        let mut settings = Settings::studio(SIZE, SIZE, view);
+        settings.samples = 16;
+        settings.gpu = false;
+        settings.denoise = false;
+        let setup = own_look(&[target]);
+        let baked = bake_scene(&scene, &setup, &settings);
+        let meshes = bake_meshes(&scene, &setup).unwrap();
+        let control = RenderControl::default();
+        let render = Session::default().render(&meshes.rendered, &settings, None, &control);
+        let middle = |rgba: &[f32]| {
+            let at = ((SIZE * SIZE + SIZE) / 2 * 4) as usize;
+            Vec3::from_slice(&rgba[at..at + 3])
+        };
+        let (baked, seen) = (middle(&baked.image.rgba), middle(&render.unwrap().rgba));
+        assert!(seen.min_element() > 0.1, "the render is dark: {seen}");
+        assert!(baked.distance(seen) < 0.05, "{baked}, not {seen}");
+    }
+
     #[test]
     fn a_source_bakes_into_the_targets_uvs() {
         let mut scene = Scene::default();

@@ -1090,6 +1090,8 @@ operandi_state! {
     images_panel: materials::images_panel::ImagesPanel,
     /// The Render Passes panel and pass batch renders (render_passes_ui.rs).
     passes_ui: render_passes_ui::PassesUi,
+    /// The Bake Items panel (bake_items_panel.rs).
+    bake_items: Box<render::bake_items_panel::BakeItemsPanel>,
     panel_popovers: PanelPopovers,
     /// Snapping Options window, open at this position (SN-04).
     snapping_options: Option<Pos2>,

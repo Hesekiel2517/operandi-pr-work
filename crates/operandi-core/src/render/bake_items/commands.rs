@@ -60,6 +60,7 @@ fn step(e: &mut Editor, label: &str, edit: impl FnOnce(&mut Scene) -> Result<()>
     }
     if e.scene != before {
         e.record(label.into(), before);
+        e.revision = e.revision.wrapping_add(1);
     }
     Ok(())
 }
@@ -251,7 +252,11 @@ fn bake(e: &mut Editor, a: &Args) -> Result<()> {
     if ids.is_empty() {
         return Err("There are no bake items".into());
     }
-    e.anim.bake_requests.push(BakeRequest::Bake(ids));
+    let create_folders = bool_arg(a, "createFolder")?.unwrap_or(false);
+    e.anim.bake_requests.push(BakeRequest::Bake {
+        items: ids,
+        create_folders,
+    });
     Ok(())
 }
 

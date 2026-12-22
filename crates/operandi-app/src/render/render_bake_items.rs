@@ -71,11 +71,19 @@ impl Operandi {
                     }
                 }
                 (BakeRequest::Cancel, None) => self.status = "Nothing is baking".into(),
-                (BakeRequest::Bake(_), Some(_)) => self.status = "A bake is already running".into(),
-                (BakeRequest::Bake(_), None) if busy => {
+                (BakeRequest::Bake { .. }, Some(_)) => {
+                    self.status = "A bake is already running".into()
+                }
+                (BakeRequest::Bake { .. }, None) if busy => {
                     self.status = "A render is already running".into();
                 }
-                (BakeRequest::Bake(ids), None) => self.start_bakes(&ids),
+                (
+                    BakeRequest::Bake {
+                        items,
+                        create_folders,
+                    },
+                    None,
+                ) => self.start_bakes(&items, create_folders),
             }
         }
         self.bake_step();
@@ -83,11 +91,17 @@ impl Operandi {
 
     /// Lines up `ids`' bakes. An item with a problem that stops it is left
     /// out, and the others still bake.
-    fn start_bakes(&mut self, ids: &[u64]) {
+    fn start_bakes(&mut self, ids: &[u64], create_folders: bool) {
         let mut run = BakeRun::default();
         {
             let scene = self.editor.evaluated(Purpose::Final);
             for item in ids.iter().filter_map(|&id| scene.bake_item(id)) {
+                if let Some(folder) = item.missing_folder().filter(|_| create_folders)
+                    && let Err(e) = std::fs::create_dir_all(folder)
+                {
+                    let why = format!("Couldn't make {}: {e}", folder.display());
+                    run.notes.push(format!("{}: {why}", item.name));
+                }
                 let problems = bake_problems(&scene, item);
                 let notes = problems
                     .iter()

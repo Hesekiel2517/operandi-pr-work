@@ -88,10 +88,12 @@ fn a_new_item_has_the_measured_defaults() {
 fn every_change_is_one_undo_step_and_refused_ones_change_nothing() {
     let (mut e, [low, high, _]) = scene();
     let fresh = item(&e);
+    let revision = e.revision;
     ok(
         &mut e,
         "operandi.bake.item.set width:512 fromSource:true format:{TIFF (16-bit)}",
     );
+    assert_ne!(e.revision, revision, "panels see the change");
     let set = item(&e);
     assert_eq!((set.width, set.from_source), (512, true));
     assert_eq!(set.format, BakeFormat::Tiff16);
@@ -306,12 +308,16 @@ fn bake_asks_the_app_for_all_of_them_or_the_named_ones() {
     ok(&mut e, "operandi.bake.item.bake index:1");
     ok(&mut e, "operandi.bake.item.bake cancel:true");
     let asked = std::mem::take(&mut e.anim.bake_requests);
+    let bake = |items| BakeRequest::Bake {
+        items,
+        create_folders: false,
+    };
     assert_eq!(
         asked,
         [
-            BakeRequest::Bake(ids.clone()),
-            BakeRequest::Bake(vec![ids[1], ids[0]]),
-            BakeRequest::Bake(vec![ids[1]]),
+            bake(ids.clone()),
+            bake(vec![ids[1], ids[0]]),
+            bake(vec![ids[1]]),
             BakeRequest::Cancel,
         ]
     );

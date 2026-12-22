@@ -168,13 +168,28 @@ fn cancel_stops_the_running_bake_and_the_waiting_ones() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// The whole way with Cycles itself: a bake item's file shows the box.
+/// The whole way with Cycles itself: a bake item's file shows the box's
+/// top, the one side with UVs.
 #[cfg(feature = "cycles")]
 #[test]
 fn cycles_bakes_an_item_to_its_file() {
     let (mut a, ctx, folder) = app("cycles");
     a.render.baker = operandi_cycles::render_card::bake_final;
     a.editor.scene.render.samples = 4;
+    let mesh = &mut a.editor.scene.active_mut().unwrap().mesh;
+    let is_top = |f: &operandi_core::Face| {
+        let height = |&v: &u32| mesh.vertices[v as usize].y;
+        f.vertices.iter().all(|v| height(v) > 0.0)
+    };
+    let tops: Vec<bool> = mesh.faces.iter().map(is_top).collect();
+    assert_eq!(tops.iter().filter(|&&top| top).count(), 1);
+    for (corners, top) in mesh.uv_maps.get_mut("Bake").unwrap().iter_mut().zip(tops) {
+        if !top {
+            corners.fill(None);
+        }
+    }
+    // The box app's scene is dark; light it as a new scene is.
+    a.editor.scene.add_default_camera_and_light().unwrap();
     run(
         &mut a,
         "operandi.bake.item.set width:64 height:64 pattern:wall",
@@ -186,6 +201,7 @@ fn cycles_bakes_an_item_to_its_file() {
     for (x, y, pixel) in picture.enumerate_pixels() {
         assert_eq!(pixel.0[3], 255, "at {x}, {y}");
     }
-    assert!(picture.get_pixel(32, 32).0[..3].iter().any(|&c| c > 20));
+    let middle = picture.get_pixel(32, 32);
+    assert!(middle.0[..3].iter().any(|&c| c > 20), "{middle:?}");
     let _ = std::fs::remove_dir_all(&folder);
 }

@@ -209,6 +209,7 @@
 - [Rendering]()
     - [Render item: Settings tab](rendering/render-settings.md)
     - [Render item: Global Illumination tab](rendering/global-illumination.md)
+    - [Bake items](rendering/bake-items.md)
     - [Image Processing: Bloom and Glare](rendering/image-processing.md)
     - [Render passes](rendering/render-passes.md)
     - [Cycles in the viewport](rendering/cycles-viewport.md)

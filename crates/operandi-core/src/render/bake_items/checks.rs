@@ -4,7 +4,6 @@
 use super::files::bake_files;
 use super::{BakeItem, BakePlan};
 use crate::{Item, Scene};
-use std::path::Path;
 
 /// One thing wrong with a bake item.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -209,7 +208,7 @@ fn file_problems(scene: &Scene, item: &BakeItem) -> Vec<BakeProblem> {
     let mut found = Vec::new();
     if item.folder.is_empty() {
         found.push(stop("Pick the folder to save in"));
-    } else if !Path::new(&item.folder).is_dir() {
+    } else if item.missing_folder().is_some() {
         found.push(stop(format!("There is no folder {}", item.folder)));
     }
     let outputs = BakePlan::new(scene, item).outputs;

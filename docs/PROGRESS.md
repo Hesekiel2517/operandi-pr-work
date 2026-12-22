@@ -5779,3 +5779,10 @@ Provisional material, lighting and overlay choices are recorded under
   turned pivot; Reset All zeroes the pivot. Freeze now keeps the geometry
   of an item with a pivot or added entries. LXO still writes the evaluated
   placement. GUI check: `docs/ITEM_PIVOTS_GUI_QA.md`.
+- 2026-12-22 Bake Items panel (bake items spec v2, sections 3, 8 and 9;
+  branch bake-panel, on bake-items): Render > Bake Items. App
+  `render/bake_items_panel.rs` (list, bake buttons, the question before a
+  bake) and `render/bake_items_form.rs` (settings, lists, drops).
+  `operandi.bake.item.bake` gains `createFolder:`. No preference for the
+  border size yet: only 32 was measured (spec 16.1). Guide:
+  rendering/bake-items.md.

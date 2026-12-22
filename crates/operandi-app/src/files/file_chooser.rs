@@ -273,6 +273,8 @@ pub(crate) enum Purpose {
     ExportForms,
     ImportForms,
 
+    /// The folder bake item `0` saves in (bake_items_panel.rs).
+    BakeFolder(u64),
     /// Render Passes › ⋯ › Export CSV… or Import CSV… for pass group
     /// `group`; `semicolon` exports for a German spreadsheet (#2009).
     PassCsv {
@@ -1046,6 +1048,7 @@ impl crate::Operandi {
             }
             Purpose::WorkbenchIcon => self.workbench_icon_chosen(&path),
             Purpose::BakeTo => self.bake_to(&path),
+            Purpose::BakeFolder(item) => self.bake_folder_chosen(item, &path),
             Purpose::RigFile(line) => self.rig_file_chosen(line, &path),
             Purpose::PassCsv {
                 group,

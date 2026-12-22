@@ -137,6 +137,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
                 jopt("items", "string", "Bake item ids or names, comma separated, baked in this order (default all)."),
                 jopt("index", "integer", "The bake item at this place instead, counted from 0."),
+                jopt("createFolder", "boolean", "Make the folders the items save in when they aren't there (default false: such an item is skipped)."),
                 jopt("cancel", "boolean", "Stop the running bake."),
             ],
             crate::bake_items::commands::run,

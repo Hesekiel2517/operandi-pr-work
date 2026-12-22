@@ -11,6 +11,7 @@ use crate::render_outputs::RenderOutput;
 use crate::shader_tree::{NodeId, NodeKind, OutputEffect};
 use crate::{Item, Scene};
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 pub mod checks;
 pub mod commands;
@@ -182,6 +183,12 @@ impl BakeItem {
         }
     }
 
+    /// The folder it saves in, when that isn't there.
+    pub fn missing_folder(&self) -> Option<&Path> {
+        let folder = Path::new(&self.folder);
+        (self.save && !self.folder.is_empty() && !folder.is_dir()).then_some(folder)
+    }
+
     /// The UDIM tiles it bakes, one set of pictures each.
     pub fn tiles(&self) -> std::ops::RangeInclusive<u32> {
         match self.udim {
@@ -270,7 +277,11 @@ fn keep_outputs(scene: &mut Scene, item: &BakeItem) {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BakeRequest {
     /// These items, in this order.
-    Bake(Vec<u64>),
+    Bake {
+        items: Vec<u64>,
+        /// Makes the folders the items save in when they aren't there.
+        create_folders: bool,
+    },
     Cancel,
 }
 

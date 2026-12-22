@@ -47,6 +47,8 @@ pub enum PanelKind {
     /// Render passes (render_passes_ui.rs): the pass table and
     /// combinations.
     RenderPasses,
+    /// Bakes of render outputs into textures (bake_items_panel.rs).
+    BakeItems,
     /// Tool Properties as a panel of its own (TMB-43): a tab in any panel
     /// group, torn off, docked or floated. While one is anywhere in the
     /// layout, the tool bar shows no Tool Properties (TMB-44).
@@ -227,6 +229,12 @@ pub static REGISTRY: &[PanelType] = &[
         name: "Render Passes",
         category: Category::Editors,
         draw: |a, ui, rect| a.render_passes_panel(ui, rect),
+    },
+    PanelType {
+        kind: PanelKind::BakeItems,
+        name: "Bake Items",
+        category: Category::Editors,
+        draw: |a, ui, rect| a.bake_items_panel(ui, rect),
     },
     PanelType {
         kind: PanelKind::ToolProperties,
@@ -662,6 +670,7 @@ mod tests {
             PanelKind::Statistics,
             PanelKind::ImportStructure,
             PanelKind::RenderPasses,
+            PanelKind::BakeItems,
             PanelKind::ToolProperties,
             PanelKind::Channels,
             PanelKind::ToolPresets,

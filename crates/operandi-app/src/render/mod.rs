@@ -38,6 +38,10 @@ pub(crate) mod usd_render_tests;
 #[cfg(test)]
 pub(crate) mod background_ui_tests;
 pub(crate) mod bake_dialogs;
+pub(crate) mod bake_items_form;
+pub(crate) mod bake_items_panel;
+#[cfg(test)]
+pub(crate) mod bake_items_panel_tests;
 #[cfg(test)]
 pub(crate) mod camera_props_tests;
 #[cfg(test)]
