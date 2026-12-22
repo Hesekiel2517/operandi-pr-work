@@ -60,6 +60,12 @@ impl When {
     pub const IDLE: Self = Self(0x55);
 
     fn bit(mode: Mode, live: bool) -> u8 {
+        // Center and Pivot modes use the Items keys (measured 2026-12-22).
+        let mode = if input::uses_item_keys(mode) {
+            Mode::Item
+        } else {
+            mode
+        };
         let index = MODES.iter().position(|m| *m == mode).unwrap_or(0);
         1 << (index * 2 + usize::from(live))
     }

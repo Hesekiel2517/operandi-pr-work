@@ -5785,3 +5785,7 @@ Provisional material, lighting and overlay choices are recorded under
 - **Graph Editor fits (GE-21, 2026-12-22, branch graph-editor-fit-keys):**
   F fits values and Shift+F time (they were swapped); both and Ctrl+F go by
   the keys in the time range showing. Time fits leave a tenth free.
+- **Tap 8, and Items keys in Center and Pivot modes (2026-12-22, branch
+  lasso-tap-pivot-keys):** a tap of 8 switches Lasso Partial until the next
+  tap, holding works as before (`input_devices/lasso_partial_key.rs`).
+  Center and Pivot modes now take the Items-mode keys (they took Vertices').

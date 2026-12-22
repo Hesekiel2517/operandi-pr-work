@@ -12811,6 +12811,14 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   own (Normalize takes its own range); with a selection on any of them,
   meshes with nothing selected stay as they are.
 
+## Lasso Partial on 8 (2026-12-22, branch lasso-tap-pivot-keys)
+
+- **LP-Q1 (open):** how long a press of 8 can last and still be a tap. Only
+  a quick tap and a two second hold were measured. Ours: under half a
+  second with no pointer press meanwhile.
+- **LP-Q2 (open):** letting go after a hold while a tap had switched it on.
+  Ours: it stays on.
+
 ## Morphs in FBX and glTF (FXM-01..12, GLM-01..03, spec v1.1, 2026-12-22)
 
 - **Morph Influence Strength (FXM-04/05/11, GLM-01/02):** not built yet; it

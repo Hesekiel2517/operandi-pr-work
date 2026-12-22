@@ -1323,6 +1323,12 @@ pub fn keeps_transform(action: &str) -> bool {
     )
 }
 
+/// Whether `mode` takes the Items-mode keys: Items, Center and Pivot.
+pub fn uses_item_keys(mode: operandi_core::Mode) -> bool {
+    use operandi_core::Mode;
+    matches!(mode, Mode::Item | Mode::Center | Mode::Pivot)
+}
+
 pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
     match action {
         "Add Next Loop" | "Add Previous Loop" => {
@@ -1421,7 +1427,7 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         // SUB-03: Shift+D is the options in component modes, Instance in
         // Item mode.
         "Subdivide Options" => mode != operandi_core::Mode::Item,
-        "Instance" => mode == operandi_core::Mode::Item,
+        "Instance" => uses_item_keys(mode),
         "Extrude" => !matches!(
             mode,
             operandi_core::Mode::Edge | operandi_core::Mode::Vertex
@@ -1438,9 +1444,9 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         // it duplicates instead (MN-05.3: with no tool the reset is a no-op).
         "Reset Tool Attributes" => live || mode != operandi_core::Mode::Item,
         "Items: Duplicate Hierarchy" | "Items: Duplicate" => {
-            mode == operandi_core::Mode::Item && !live
+            uses_item_keys(mode) && !live
         }
-        "Items: Frame Selection" => mode == operandi_core::Mode::Item,
+        "Items: Frame Selection" => uses_item_keys(mode),
         // KD-03: Items-mode keys; P is Make in Edge and Vertex mode, L
         // Loop and Z Extend in component modes.
         "Parent"
@@ -1449,7 +1455,7 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         | "Unparent in Place"
         | "Add Locator"
         | "Select Item Channels"
-        | "Select Animated Items" => mode == operandi_core::Mode::Item && !live,
+        | "Select Animated Items" => uses_item_keys(mode) && !live,
         // TK-65 / UIC-201: the animation keys are Items-mode keys.
         // #1204: the Graph Editor key works in every mode.
         "Graph Editor" => crate::anim_switch::enabled(),
