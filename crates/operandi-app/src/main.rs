@@ -952,8 +952,9 @@ operandi_state! {
     /// The panel Shift+A frames the selection in: the one under the
     /// pointer at the last key press (#1285).
     frame_panel: crate::input_devices::frame_panel::FramePanel,
-    /// An Alt+click "show only this one" on an Items eye, and what it hid.
-    item_solo: Option<(u64, Vec<u64>)>,
+    /// The Items list's isolate (UIC-138): the items Alt+click left shown
+    /// and Shift+click added, a layer over the eyes; `None` when off.
+    isolate: Option<std::collections::BTreeSet<u64>>,
     /// The Groups list's view state.
     groups_tree: Box<tree_list::TreeState<groups_ui::GroupKey>>,
     /// The UV Maps panel's list state and its picked rows (uv_edit_ui.rs).
@@ -4021,6 +4022,7 @@ impl eframe::App for Operandi {
         self.restart_after_gpu_reset();
         self.frame_stats.begin();
         self.frame_ctx = Some(ctx.clone());
+        self.sync_isolate();
         self.update_floating_level(ctx);
         if let Some(text) = self.copy_next.take() {
             ctx.copy_text(text);
