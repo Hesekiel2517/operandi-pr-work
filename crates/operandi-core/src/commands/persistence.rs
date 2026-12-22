@@ -112,8 +112,7 @@ fn has_gi_rows(scene: &Scene) -> bool {
 }
 
 /// Version 177: per-point SubD weights (VW-01, `vertex_weights`). Older
-/// builds refuse the unknown field. (175 and 176 are taken by the Cycles
-/// options work in flight; whichever lands second renumbers.)
+/// builds refuse the unknown field.
 const VERTEX_WEIGHTS_VERSION: u32 = 177;
 
 fn has_vertex_weights(scene: &Scene) -> bool {
