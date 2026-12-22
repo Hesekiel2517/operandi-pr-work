@@ -159,14 +159,9 @@ pub fn paint(
             continue;
         };
         for (corner, &v) in row.iter_mut().zip(&face.vertices) {
-            // CLR-26b: a corner written with its point blends again, from
-            // the point's new colour. A corner alone (Discontinuous) blends
-            // from its own colour, else from its point's, which it shows.
-            let old = if target.points.contains(&v) {
-                new_point(v)
-            } else {
-                corner.or_else(|| old_point(v))
-            };
+            // CLR-26d: a corner blends from its own colour, else from its
+            // point's, as it is after this write (CLR-26b).
+            let old = corner.or_else(|| new_point(v));
             if let Some(c) = blended(old, value, strength(v), kind) {
                 *corner = Some(c);
             }

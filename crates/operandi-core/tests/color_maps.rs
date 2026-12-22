@@ -606,6 +606,42 @@ fn vertex_color_falloff_blends_the_corners_from_the_new_point() {
     }
 }
 
+/// CLR-26d: a corner's own colour is what it blends from; without one,
+/// and with the points left alone (Discontinuous), it's the point's.
+#[test]
+fn vertex_color_falloff_blends_corners_from_their_own_colour() {
+    use operandi_core::vertex_color::{ColorTarget, VertexColorOptions, paint};
+    let mut e = cube_with(&[("C", "rgb")]);
+    color(&mut e, |p| p.vertex_color.color = BLUE);
+    let blue = mesh(&e).clone();
+    let with = |color| VertexColorOptions {
+        color,
+        ..Default::default()
+    };
+    let corners = ColorTarget {
+        polygons: [0].into(),
+        ..Default::default()
+    };
+    let both = ColorTarget {
+        points: blue.faces[0].vertices.iter().copied().collect(),
+        polygons: [0].into(),
+    };
+    let f = [0.25; 8];
+    let first = |m: &operandi_core::Mesh| m.attributes.corner_colors["C"][0][0];
+    let point = |m: &operandi_core::Mesh| m.attributes.point_colors["C"][&m.faces[0].vertices[0]];
+
+    let mut m = blue.clone();
+    paint(&mut m, "C", &corners, &with(RED), Some(&f)).unwrap();
+    assert_eq!(first(&m), Some(DVec4::new(0.25, 0., 0.75, 1.)));
+    assert_eq!(point(&m), BLUE.extend(1.));
+
+    let mut m = blue;
+    paint(&mut m, "C", &corners, &with(GREEN), None).unwrap();
+    paint(&mut m, "C", &both, &with(RED), Some(&f)).unwrap();
+    assert_eq!(first(&m), Some(DVec4::new(0.25, 0.75, 0., 1.)));
+    assert_eq!(point(&m), DVec4::new(0.25, 0., 0.75, 1.));
+}
+
 /// CLR-26c: from no value, an RGBA map's four values all blend up from 0.
 #[test]
 fn vertex_color_falloff_blends_alpha_up_from_nothing() {
