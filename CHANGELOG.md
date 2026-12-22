@@ -5,6 +5,8 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Top, Front and the other straight-on views stay straight-on: the orbit
+  drag slides them instead of turning them into a free view (#2097).
 - Triple cuts four-sided polygons along their shorter diagonal, so long,
   leaning quads no longer turn into thin slivers.
 - The Advanced viewport shapes a Photometric light by its IES file, as

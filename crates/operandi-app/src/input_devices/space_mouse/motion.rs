@@ -57,12 +57,6 @@ impl Step {
     }
 }
 
-/// Whether `view` is one of the fixed views (Top, Front ...), which the
-/// puck pans and zooms but never turns.
-pub fn is_fixed(view: View) -> bool {
-    !matches!(view, View::Perspective | View::Orthographic)
-}
-
 /// The view change for `axes` held for `dt` seconds. In a `fixed` view
 /// (Top, Front ...) the cap's twist and tilt do nothing, pushing it
 /// forward and back pans up and down, and lifting and pressing it zooms
@@ -119,7 +113,7 @@ pub fn step(axes: RawAxes, prefs: &SpaceMousePreferences, dt: f64, fixed: bool) 
 /// that view (Jason, 2026-11-10). Perspective and the free orthographic
 /// view turn as before. Returns whether anything moved.
 pub fn apply(camera: &mut Camera, mut s: Step) -> bool {
-    if is_fixed(camera.view) {
+    if camera.is_fixed() {
         s.yaw = 0.;
         s.pitch = 0.;
         s.roll = 0.;

@@ -12838,3 +12838,8 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   light still just moves to the pivot (not measured).
 - **PIV-Q6 (answered, measured):** Freeze keeps the pivot's values, so
   Freeze Position moves the pivot by the old Position. Built so.
+
+## Fixed views don't turn (#2097, spec VH-01, branch fixed-views-dont-turn)
+
+- Built as measured: the orbit drag pans, the look around drag does nothing. Measured in Top, Front and Left; Bottom, Back and Right follow the same rule.
+- **VH-Q1** The roll drag (Alt+middle) still turns a fixed view into a tilted Orthographic one, as before. What the reference does there isn't measured. The 3D mouse isn't either: it keeps panning and never turning these views (Jason, 2026-11-10), which matches the drags.

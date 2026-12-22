@@ -368,6 +368,8 @@ use input_devices::{
     drop_keys_tests, input_focus_tests, key_toggles_tests, look_around_tests, mouse_rule_tests,
     nav_lock_hide_tests, shifted_key_tests,
 };
+#[cfg(test)]
+use view::fixed_view_tests;
 mod duplication;
 #[cfg(test)]
 #[allow(unused_imports)]

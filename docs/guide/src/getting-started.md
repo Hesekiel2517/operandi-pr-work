@@ -175,6 +175,11 @@ You move around with the **Alt** key held down and a mouse drag in the
 | Pan up and down only | **Alt+Shift** + right drag |
 | Zoom to a box | **Alt+Control** + right drag a rectangle |
 
+**Top**, **Bottom**, **Front**, **Back**, **Left** and **Right** views
+always face the same way: there the orbit drag slides the view instead,
+and the look around drag does nothing. To turn, switch the view to
+**Perspective** or **Orthographic** in its view menu.
+
 As soon as you hold the keys over a view, and while you drag, the
 pointer shows what the drag does: a circular arrow to orbit (also for
 roll and look around), four arrowheads to pan, a magnifying glass to
