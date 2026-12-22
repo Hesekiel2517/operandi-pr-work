@@ -1254,6 +1254,9 @@ operandi_state! {
     lasso_style: lasso::Style,
     lasso_partial: bool,
     lasso_partial_held: bool,
+    /// Go to Command Line ran: the command line takes the cursor when it
+    /// is next drawn.
+    focus_command_line: bool,
     /// Lasso within selection (beyond Modo, Taz's SelectWithinSelection):
     /// a plain lasso keeps only the selected elements it encloses, through.
     lasso_within: bool,

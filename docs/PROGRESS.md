@@ -5757,3 +5757,9 @@ Provisional material, lighting and overlay choices are recorded under
   mode / , . Shift+R Shift+Y (play, step, key scale, key all) and Shift+/
   Turn. A key the user set wins over a new one
   (`input_devices/new_defaults.rs`).
+- **Missing default keys, batch 2 (shortcut audit, 2026-12-22, branch
+  parity-shortcut-commands):** small commands with keys: ' Swap Active and
+  Background, Shift+Numpad 1/2/3 Bottom/Back/Left, Shift+. and Shift+, two
+  zoom steps, Ctrl+Alt+2 Boundary Edges, Shift+End Work Plane Settings, F5
+  Command History, Alt+Enter command line, Shift+U Unhide, Shift+1..0 over
+  the Items list picks a mesh (`selections/mesh_picks.rs`).

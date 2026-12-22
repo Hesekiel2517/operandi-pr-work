@@ -117,7 +117,8 @@ report a problem.
     back to the automatic plane. Each edit shows the grid and gives you
     one **Work Plane** undo step. A fixed plane is saved with the scene.
 
-    Option-click or right-click **Work Plane** to open **Work Plane Settings**.
+    Option-click or right-click **Work Plane**, or press **Shift+End**, to
+    open **Work Plane Settings**.
     You can navigate the 3D view and use tools while the settings stay open.
     Use **Position and Rotation** to enter the centre and angles in world
     coordinates. The angles apply in Y, X, Z order. Set all six fields to

@@ -19,6 +19,7 @@ active meshes, and geometry lock and quick hide.
 - `selection_sets.rs`, `tag_selection.rs`: sets and tag modes.
 - `multi_active.rs`: every selected mesh item is active.
 - `element_state.rs`: locks and hides.
+- `mesh_picks.rs`: swap active and background meshes, pick the Nth mesh.
 - `selection_symmetry.rs`, `mode_eligibility.rs`.
 
 ## Testing

@@ -12730,6 +12730,13 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 - LXV-00: research opens the exported test files in the reference app
   before this is done.
 
+## Shortcut audit, second batch (2026-12-22, branch parity-shortcut-commands)
+
+- **BE-Q1 (open):** Shift+1 to 0 over the Items list when a mesh sits under
+  a folded row. Ours: it counts like any other.
+- **BE-Q2 (open):** Swap Active and Background with lights or locators
+  selected. Ours: they stay selected, as a camera was seen to do.
+
 ## Morphs in FBX and glTF (FXM-01..12, GLM-01..03, spec v1.1, 2026-12-22)
 
 - **Morph Influence Strength (FXM-04/05/11, GLM-01/02):** not built yet; it
