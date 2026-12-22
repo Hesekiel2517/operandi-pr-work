@@ -1,0 +1,28 @@
+{
+  "about": "Cases for scripts/real-keys.py: each starts a fresh Operandi, sets it up through the MCP bridge (mcp: tool + args) or app command lines (line), presses real keys (keys, Mac names like cmd+shift+z), then checks scene_info (expect). expect keys: live_tool (active tool's name or null), last_undo (newest undo step's name), no_undo (a step name that must not appear since the keys), items_added and undo_delta (counted from just before the keys). The first case only proves keys reach the app at all, so a failure there is the harness, not a shortcut.",
+  "cases": [
+    {
+      "name": "keys-reach-the-app",
+      "steps": [
+        {"mcp": "primitive_add", "args": {"shape": "cube"}},
+        {"keys": ["cmd+z"]},
+        {"expect": {"undo_delta": -1}},
+        {"keys": ["cmd+shift+z"]},
+        {"expect": {"undo_delta": 1}}
+      ]
+    },
+    {
+      "name": "cmd-d-resets-the-active-tool",
+      "about": "Bug #1990: with a tool active, Cmd+D resets it (MN-05); the Mac menu bar ran Duplicate Hierarchy instead.",
+      "steps": [
+        {"mcp": "primitive_add", "args": {"shape": "cube"}},
+        {"line": "Polygons"},
+        {"line": "Select All"},
+        {"keys": ["w"]},
+        {"expect": {"live_tool": "Move"}},
+        {"keys": ["cmd+d"]},
+        {"expect": {"live_tool": "Move", "last_undo": "Reset Move", "items_added": 0}}
+      ]
+    }
+  ]
+}
