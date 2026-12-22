@@ -156,3 +156,38 @@ fn escape_drops_a_tool_before_the_action_center() {
     assert_eq!(a.editor.action_context, ActionContext::default());
     assert!(!a.editor.scene.selection.vertices.is_empty());
 }
+
+/// #1814 (checked in Modo 17.1, factory keymap): the key of the Action
+/// Center mode in force sets (none), another mode's key switches straight
+/// to its mode. The menu's line picks the mode again and keeps it.
+#[test]
+fn the_key_of_the_mode_in_force_turns_the_action_center_off() {
+    let ctx = Context::default();
+    let mut a = selected_box_with(&ctx, "action center automatic");
+    let picked = |line: &str| {
+        let mut b = box_app();
+        b.execute(line);
+        b.editor.action_context
+    };
+    let (auto, local, none) = (
+        picked("action center automatic"),
+        picked("action center local"),
+        ActionContext::default(),
+    );
+    for (key, want) in [
+        (Key::A, none),
+        (Key::A, auto),
+        (Key::X, local),
+        (Key::X, none),
+        (Key::X, local),
+        (Key::A, auto),
+        (Key::A, none),
+    ] {
+        draw(&mut a, &ctx, SIZE, vec![alt(key, true)]);
+        draw(&mut a, &ctx, SIZE, vec![alt(key, false)]);
+        assert_eq!(a.editor.action_context, want, "Alt+{key:?}: {}", a.status);
+    }
+    a.execute("action center local");
+    a.execute("action center local");
+    assert_eq!(a.editor.action_context, local);
+}

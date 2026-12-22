@@ -3551,7 +3551,8 @@ impl Operandi {
                 self.activate_view(scope.hovered_view);
             }
             let before = self.editor.session.active_task();
-            self.execute_from(operandi_core::Source::Key, &c);
+            let line = self.action_center_key_line(&c);
+            self.execute_from(operandi_core::Source::Key, &line);
             if let Some(&(_, key)) = command_keys.iter().find(|(a, _)| *a == c) {
                 if c == "Drop" {
                     self.note_drop_hold(key, before);

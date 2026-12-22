@@ -249,6 +249,25 @@ impl Operandi {
         }
     }
 
+    /// The line a key runs: an Action Center key names a mode, and when
+    /// that mode is already in force the key sets (none) instead, as in
+    /// Modo, where pressing the key of the mode in force turns the Action
+    /// Center off and another mode's key switches to it (#1814, checked in
+    /// Modo 17.1 with the factory keymap). Only keys do this: the menu,
+    /// the pies and typed lines pick the mode again, as before.
+    pub(crate) fn action_center_key_line(&self, line: &str) -> String {
+        let lowered = line.trim().to_lowercase();
+        let in_force = lowered
+            .strip_prefix("action center ")
+            .and_then(NamedMode::named)
+            .is_some_and(|m| m.key != "none" && self.editor.action_context.is(m));
+        if in_force {
+            "action center none".into()
+        } else {
+            line.into()
+        }
+    }
+
     /// Esc over a view with an Action Center in force and no tool on (no
     /// tool session, Pen draft, draw tool, utility or brush) sets it to
     /// (none), as in Modo (#1814, Jason checked it in Modo 2026-12-20): the
