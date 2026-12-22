@@ -19,11 +19,11 @@ fn fake(
     s: &Settings,
     control: &RenderControl,
 ) -> operandi_core::Result<Baked> {
-    while s.samples == 100 {
-        if control.cancelled() {
-            return Err("Cancelled".into());
+    if s.samples == 100 {
+        while !control.cancelled() {
+            std::thread::sleep(Duration::from_millis(5));
         }
-        std::thread::sleep(Duration::from_millis(5));
+        return Err("Cancelled".into());
     }
     let (w, h) = (s.width as usize, s.height as usize);
     let covered: Vec<bool> = (0..w * h).map(|i| i % w < ISLAND).collect();
@@ -63,7 +63,7 @@ fn app(name: &str) -> (Operandi, egui::Context, PathBuf) {
         (0..f.vertices.len()).map(uv).collect::<Vec<_>>()
     };
     let map: Vec<_> = mesh.faces.iter().map(polygon).collect();
-    mesh.uv_maps.insert("Bake".into(), map.into());
+    mesh.uv_maps.insert("Bake".into(), map);
     let set = format!(
         "operandi.bake.item.add uvMap:Bake width:{SIDE} height:{SIDE} save:true \
          folder:{{{}}} pattern:{{wall[_<output>]}}",
