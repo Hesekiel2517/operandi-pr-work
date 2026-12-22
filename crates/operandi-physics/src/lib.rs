@@ -16,6 +16,7 @@ mod avbd_solver;
 pub mod bake;
 mod cache;
 mod cloth;
+mod cloth_drive;
 mod cloth_vbd;
 mod cloth_world;
 mod collider_mesh;
@@ -135,6 +136,8 @@ mod cache_tests;
 mod cloth_burn_tests;
 #[cfg(test)]
 mod cloth_contact_tests;
+#[cfg(test)]
+mod cloth_drive_tests;
 #[cfg(test)]
 mod cloth_tests;
 #[cfg(test)]

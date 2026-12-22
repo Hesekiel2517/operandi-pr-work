@@ -11,7 +11,7 @@ Rules belong to a Dynamics Solver. Select the solver; its **Rules** section list
 | **Rule 1**, **Rule 2**… | Turns the rule on or off. The ✕ deletes it. |
 | **Target** | The Particles item, the sand, snow, soil or slurry Material Body, or the cloth it changes. |
 | **When** | The condition. Empty means everywhere. |
-| **Set** | The value it sets: a name such as `sleep`, `stick`, `remove` or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
+| **Set** | The value it sets: a name such as `sleep`, `stick`, `remove`, a cloth's `inflate`, `stiffness`, `pin`, `goal`, or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
 | **To** | The new value. |
 
 Type in **When** or **To** and press Enter. Rules run in their order, so a later rule sees what an earlier one set. A rule the solver can't run (no target, a name `near()` can't find) is listed on the solver's tab and left out.
@@ -24,6 +24,7 @@ Type in **When** or **To** and press Enter. Rules run in their order, so a later
 - `@x`, `@y`, `@z` are where it is, `@vx`, `@vy`, `@vz` how fast it moves along each axis, `@speed` how fast it moves, `@age` how many seconds a particle has lived, `@id` its number.
 - `frame`, `time` (seconds), `dt` (seconds per frame) and `pi`.
 - `near(Ember)` is the distance to the item named Ember, which may be animated. Put names with spaces in quotes: `near("Big Ember")`.
+- `posx(Ember)`, `posy(Ember)`, `posz(Ember)` are where that item is, for a target such as a cloth's `pinX` (see [Cloth](cloth.md#values-the-cloth-reads)).
 - `rand()` is a random number from 0 to 1, different for each particle and each frame, the same every time you simulate.
 - `around(@burn, 0.05)` is the largest `burn` among the other particles or points of the same target within 0.05 m (0 when there are none). This is how something spreads from neighbour to neighbour: fire along a cloth, a glow through a heap of grains. The distance is a plain number.
 - `+ - * / % ^`, brackets, and `abs`, `min`, `max`, `clamp(x, low, high)`, `sqrt`, `sin`, `cos`, `floor`, `smoothstep(low, high, x)`, `if(condition, then, otherwise)`.
