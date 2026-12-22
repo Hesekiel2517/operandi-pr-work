@@ -5710,3 +5710,8 @@ Provisional material, lighting and overlay choices are recorded under
   / B-Spline Curve, Create New Mesh); the Mesh Stack op gains B-Spline,
   a working Bezier Tangent Weight and all-edges default.
   `curve_tools/edges_to_curves.rs`. GUI check: `docs/EDGES_TO_CURVES_GUI_QA.md`.
+- 2026-12-22 #1990 Mac: Cmd+D resets the active tool again instead of
+  running Duplicate Hierarchy. The menu bar's drawn-only shortcuts sit on
+  their items only while that menu is open, so AppKit can't run a nested
+  entry's key (Geometry > Duplicate) past the input map's mode rules.
+  `menus/native_menu.rs`.
