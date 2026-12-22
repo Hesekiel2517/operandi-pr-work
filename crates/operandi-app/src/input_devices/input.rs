@@ -1408,7 +1408,7 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         // KD-01: component-mode keys (Items mode has its own Shift+W and
         // Ctrl+P meanings); the commands refuse a live tool with feedback.
         // SW-01/SW-04: Edge Weight's Shift+W reaches Vertex mode too, where
-        // the tool says it works in Edge or Polygon mode.
+        // it weights the points (VW-02).
         "Edge Weight" | "Vertex Map Set Value" | "Make Closed Curve" | "Make Open Curve" => {
             mode != operandi_core::Mode::Item
         }

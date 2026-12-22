@@ -446,6 +446,7 @@ pub(crate) fn remap_mesh(
         smoothing_labels,
         representations,
         creases,
+        vertex_weights,
         uv_records,
         normal_map_order,
         corner_normals,
@@ -491,6 +492,8 @@ pub(crate) fn remap_mesh(
             map_order: map_order.clone(),
             typed_maps,
             vertex_sets: vertex_sets.clone(),
+            // Points keep their numbers.
+            vertex_weights: vertex_weights.clone(),
             // Points keep their numbers; edges the edit removed leave their
             // sets when the edit is recorded.
             edge_sets: edge_sets.clone(),

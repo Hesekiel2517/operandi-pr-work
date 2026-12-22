@@ -328,7 +328,7 @@ pub use edge_commands::{
     EdgeCommand, edge_bridge, edge_bridge_geometry, edge_command_geometry, edge_delete_geometry,
     edge_join_symmetric_geometry, edge_subdivide_geometry,
 };
-pub use edge_crease::edge_crease_geometry;
+pub use edge_crease::{edge_crease_geometry, vertex_weight_geometry};
 pub use edge_extend::{
     EXTEND_UV_MAP, EdgeExtendOptions, ExtendHandles, ExtendHaul, ExtendPlane, ExtendShape,
     ExtendUvs, edge_extend_at_zero, edge_extend_geometry, edge_extend_shaped,

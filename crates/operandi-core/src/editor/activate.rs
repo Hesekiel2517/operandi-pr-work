@@ -330,6 +330,11 @@ impl Editor {
     /// The edge tools need edges they can work on; each is probed with a
     /// tiny change.
     fn check_start_edges(&self, t: Tool, item: &crate::Item) -> Result<()> {
+        // VW-02: Edge Weight in Vertex mode weights points, any or none
+        // selected (none: every point).
+        if t == Tool::EdgeCrease && self.scene.selection.mode == Mode::Vertex {
+            return Ok(());
+        }
         if t.card().family == crate::tool_card::Family::Edge {
             // TA-06 (tool-activation v1): Edge Bevel with nothing selected
             // acts on every edge, and so do Edge Extrude (extrude-2026-11-05,

@@ -15,5 +15,17 @@ Spec shift-w-edge-weights 2026-12-22 (SW-01..11). On a SubD (Tab) cube:
    last value; the new edge stays as it was until you drag.
 7. Polygons mode, one polygon selected, Shift+W + drag: its 4 edges get
    weighted. Nothing selected: every edge.
-8. Vertices mode, Shift+W: a message says Edge Weight works in Polygon or
-   Edge mode. Items mode, Shift+W: still keys position.
+8. Items mode, Shift+W: still keys position.
+
+## Vertices mode (point weights, VW-01..06)
+
+On a cube set to Catmull-Clark subdivision:
+
+9. Vertices mode, select one corner, Shift+W, drag right to about 10 %:
+   that corner of the smooth surface pulls out to a sharp point. Edge
+   weights don't change.
+10. Drag to about 30 % and raise the subdivision level: the point stays
+    sharp up to level 3. Drag below 0: the corner is round again.
+11. Save, reopen: the corner is still sharp.
+12. Same on a Subdivision (Tab) cube: the weight is kept but the shape
+    doesn't change. Show Weight shows nothing for points.

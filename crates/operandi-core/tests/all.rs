@@ -1471,6 +1471,9 @@ mod vertex_merge;
 mod vertex_normals;
 #[path = "vertex_remove_cases.rs"]
 mod vertex_remove_cases;
+#[cfg(operandi_specs)]
+#[path = "vertex_subd_weights.rs"]
+mod vertex_subd_weights;
 #[path = "vertex_tool_options.rs"]
 mod vertex_tool_options;
 #[path = "vertex_tool_options_clean_spec.rs"]
