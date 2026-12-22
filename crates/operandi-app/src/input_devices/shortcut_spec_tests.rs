@@ -9,7 +9,8 @@
 //! as in the reference), UIC-18 (Ctrl+Tab and Ctrl+Shift+Tab page the
 //! tool tabs, owner-approved 2026-11-25), UIC-206 (` hides and shows
 //! the palettes), SW-01 (Shift+W is the Edge Weight tool, measured
-//! 2026-12-22). Each row presses its key in the app's real key dispatch
+//! 2026-12-22), SC-117 in Polygons mode (P makes no polygon there,
+//! measured 2026-12-22, tool-recheck P-KEY-MAKE-POLYGON). Each row presses its key in the app's real key dispatch
 //! (`key_event_commands`, what a key press runs) with the pointer over the
 //! 3D view, in each selection mode it names, and checks that exactly the
 //! named command runs (or nothing, for "-").
@@ -35,7 +36,7 @@ const SIZE: Vec2 = vec2(1440., 900.);
 /// `t` means with the Move tool active. "Cmd" is the spec's Ctrl (Cmd on a
 /// Mac, Control elsewhere, spec v1.1); "Ctrl" is the real Control key.
 /// Sorted by id.
-const SPEC: &[&str] = &[
+pub(super) const SPEC: &[&str] = &[
     "KD-Q1 | Shift+R | VEPI | Quick Align",
     "PF-10 | Shift+Tab | VEPI | Toggle Subdivision",
     "PF-10 | Tab | VEPI | Toggle Catmull-Clark",
@@ -120,6 +121,7 @@ const SPEC: &[&str] = &[
     "SC-114 | F | P | Flip",
     "SC-116 | Ctrl+L | V | Split",
     "SC-117 | P | VE | Make",
+    "SC-117 | P | P | -",
     "SC-118 | Shift+T | VEPI | Triple",
     "SC-119 | V | E | Edge Spin",
     "SC-120 | Alt+V | P | Spin Quad",
@@ -217,8 +219,7 @@ const SPEC: &[&str] = &[
 /// what the app runs | what the spec says`, for the maintainer to rule on.
 /// The test checks the app still runs that, so a fix (or a new change)
 /// shows up here first. Sorted by id.
-const DIFFERS: &[&str] =
-    &["SC-117 | P | P | - | make a polygon from the selected vertices, in every component mode"];
+const DIFFERS: &[&str] = &[];
 
 /// Spec rows whose key opens something before the dispatch this file
 /// presses (pies, the Mini Properties, Tool Properties), `id | chord |
