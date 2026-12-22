@@ -266,6 +266,9 @@ fn weights(mesh: &mut Mesh, map: &MapRecords, dropped: &mut Dropped) {
 
 /// RGB and RGBA colour maps; an RGB value has alpha 1.
 fn colours(mesh: &mut Mesh, map: &MapRecords, dropped: &mut Dropped) {
+    if &map.kind == b"RGBA" {
+        mesh.attributes.rgba_colors.insert(map.name.clone());
+    }
     let value = |i: usize| {
         let v = map.value(i);
         let alpha = v.get(3).copied().unwrap_or(1.0);
