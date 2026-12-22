@@ -81,3 +81,8 @@ the current result. Each new haul keeps the previous edit as its own undo
 step. You can also **Shift**-click to keep the current result.
 In **Extrude** mode, dragging the same polygon again adds another step;
 in **Offset** mode it just moves further.
+
+While **Poly Haul** is active, the numeric keypad picks its **Mode**:
+**0** Offset, **1** Extrude, **2** Split, **4** Scale and **5** Bevel. The
+keys only change the mode; drag to use it. Drop the tool and they do their
+usual jobs again.

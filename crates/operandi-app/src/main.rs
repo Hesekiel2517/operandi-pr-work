@@ -1195,6 +1195,9 @@ operandi_state! {
     /// and the panel a Maximise key was pressed over.
     panel_maximized: Option<operandi_layout::Pane>,
     panel_target: Option<operandi_layout::Pane>,
+    /// The tab group under the pointer, for the panel tab keys
+    /// (`panel_tab_keys.rs`).
+    tab_target: Option<window_layout::panel_tab_keys::TabGroup>,
     /// Where the side panels drew last frame, outside the dock tree.
     side_panel_rects: std::collections::BTreeMap<operandi_layout::Pane, Rect>,
     /// Every panel's corner dot (panel_dot.rs) and View > Layout's locks.
