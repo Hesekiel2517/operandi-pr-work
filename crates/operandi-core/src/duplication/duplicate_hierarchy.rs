@@ -102,7 +102,6 @@ impl Editor {
                     scene.renumber_environment(env)?;
                 }
                 scene.copy_hauls(*id, new_id[id]);
-                scene.copy_item_pivot(*id, new_id[id]);
                 copies.push(copy);
             }
             made_roots.push(new_id[&root]);

@@ -79,6 +79,7 @@ pub(super) fn build(entries: &[(FileEntry, bool)]) -> Option<TransformStack> {
     Some(TransformStack {
         slots: bottom_first,
         next_id,
+        ..Default::default()
     })
 }
 

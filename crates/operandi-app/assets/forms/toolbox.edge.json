@@ -55,14 +55,16 @@
       "id": "Edge Commands"
     },
     {
-      "command": "Grow Quads",
+      "command": "edge.growQuads",
       "compactIcon": "edge-grow-quads",
-      "tooltip": "Grow Quads · edge.growQuads{binding}"
+      "label": "Grow Quads...",
+      "tooltip": "Grow Quads... · add a row of quads along the selected border edges · edge.growQuads"
     },
     {
       "command": "Fill Quads",
       "compactIcon": "edge-fill-quads",
-      "tooltip": "Fill Quads · edge.fillQuads{binding}"
+      "label": "Fill Quads...",
+      "tooltip": "Fill Quads... · fill the hole inside the selected border edges · edge.fillQuads{binding}"
     },
     {
       "command": "Set Position",
