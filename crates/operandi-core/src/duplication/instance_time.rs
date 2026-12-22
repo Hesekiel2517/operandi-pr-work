@@ -180,8 +180,9 @@ impl<'a> Poses<'a> {
                 if t == scene.time.current {
                     return Cow::Borrowed(scene);
                 }
-                let mut s = scene.clone();
-                crate::animation::pose_items(&mut s, t, |id| items.contains(&id));
+                let values = crate::animation::pose_values(scene, t, |id| items.contains(&id));
+                let mut s = items_only(scene);
+                crate::animation::write_values(&mut s, values);
                 s.time.current = t;
                 Cow::Owned(s)
             });
@@ -193,6 +194,24 @@ impl<'a> Poses<'a> {
     pub(crate) fn at(&self, time: Tick) -> &Scene {
         self.posed.get(&time).map_or(self.scene, |s| s.as_ref())
     }
+}
+
+/// A scene with `scene`'s items, time and rig and nothing else: what a
+/// copy reads from its pose (its prototype and children, and their
+/// Mesh Instance sources), posed without copying the animation's keys,
+/// the shader tree or the rest of a big scene for every copy time. (A
+/// whole copy of an animated office cost a third of each playback frame,
+/// 2026-12-22.)
+fn items_only(scene: &Scene) -> Scene {
+    let mut s = Scene {
+        items: scene.items.clone(),
+        next_id: scene.next_id,
+        time: scene.time,
+        ..Scene::default()
+    };
+    s.animation.rig = scene.animation.rig.clone();
+    s.animation.setup = scene.animation.setup;
+    s
 }
 
 pub(crate) fn bucket_times(times: &[Tick]) -> Vec<Tick> {

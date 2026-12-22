@@ -299,7 +299,14 @@ fn detached_and_frozen_lights_keep_their_copy_time() {
 #[test]
 fn instancers_sharing_poses_each_read_their_own_prototype() {
     let (mut e, light, rep) = scene(3);
-    let cloud = e.scene.item(rep).unwrap().replicator.as_ref().unwrap().point_source;
+    let cloud = e
+        .scene
+        .item(rep)
+        .unwrap()
+        .replicator
+        .as_ref()
+        .unwrap()
+        .point_source;
     let other = add(&mut e, AddItemKind::Light(LightKind::Point));
     let rate = e.scene.time.rate;
     let mut curve = Curve::default();
