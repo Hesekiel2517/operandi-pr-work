@@ -235,16 +235,16 @@ use render::usd_render_tests;
 use render::{
     backdrop_ui, background_ui, bake_dialogs, camera_light_handles, camera_light_ui,
     camera_motion_ui, camera_props_ui, environment_preset_ui, environment_ui, exr_multilayer,
-    light_preview, light_tier2_ui, light_tier3_ui, lpe_rows, pass_group_tree_ui, post_effects_ui,
-    preview, preview_ui, render_finish, render_item_ui, render_motion, render_passes_ui, render_ui,
-    storm_view,
+    light_preview, light_tier2_ui, light_tier3_ui, lpe_rows, pass_group_tree_ui, pass_list_ui,
+    post_effects_ui, preview, preview_ui, render_finish, render_item_ui, render_motion,
+    render_passes_ui, render_ui, storm_view,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
 use render::{
     background_ui_tests, camera_props_tests, environment_image_tests, environment_preset_tests,
     environment_ui_tests, light_properties_tests, light_view_tests, pass_group_tree_ui_tests,
-    perspective_camera_key_tests, picture_capture_tests, post_effects_ui_tests,
+    pass_list_ui_tests, perspective_camera_key_tests, picture_capture_tests, post_effects_ui_tests,
     render_item_ui_tests, render_kit_tests, render_outputs_save_tests, render_passes_ui_tests,
     storm_view_tests, viewport_transparency_capture_tests,
 };
@@ -658,6 +658,9 @@ operandi_state! {
     saved: Scene,
     path: Option<PathBuf>,
     status: String = "Ready · New Mesh to begin".into(),
+    /// Undo steps the memory budget had dropped at the last frame
+    /// (undo_dropped_notice.rs).
+    undo_dropped_seen: usize,
     /// "Operandi crashed last time. Report it?" (bug_report.rs).
     crash_prompt: bug_report::CrashPrompt,
     /// Help > Check for Updates and the launch check (update_check.rs).
@@ -952,8 +955,9 @@ operandi_state! {
     /// The panel Shift+A frames the selection in: the one under the
     /// pointer at the last key press (#1285).
     frame_panel: crate::input_devices::frame_panel::FramePanel,
-    /// An Alt+click "show only this one" on an Items eye, and what it hid.
-    item_solo: Option<(u64, Vec<u64>)>,
+    /// The Items list's isolate (UIC-138): the items Alt+click left shown
+    /// and Shift+click added, a layer over the eyes; `None` when off.
+    isolate: Option<std::collections::BTreeSet<u64>>,
     /// The Groups list's view state.
     groups_tree: Box<tree_list::TreeState<groups_ui::GroupKey>>,
     /// The UV Maps panel's list state and its picked rows (uv_edit_ui.rs).
@@ -2727,6 +2731,7 @@ impl Operandi {
             scene: scene.clone(),
             ..Default::default()
         };
+        self.collapsed_items = scene.folded_items.clone();
         self.keep_tool_memory();
         self.editor.restore_tool_curves();
         self.saved = scene;
@@ -2780,6 +2785,7 @@ impl Operandi {
         if !self.save_field_edits() {
             return false;
         }
+        self.keep_folded_items();
         match self.editor.save_committed(&path) {
             Ok(()) => {
                 self.clear_fields();
@@ -3334,6 +3340,19 @@ impl Operandi {
             ctx.request_repaint();
             return true;
         }
+        // #1814: Esc over a view with no tool on sets the Action Center to
+        // (none) and leaves the selection; the next Esc clears the
+        // selection.
+        if self.escape_clears_action_center()
+            && ctx
+                .pointer_hover_pos()
+                .is_some_and(|p| self.viewport_rect.contains(p))
+            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.clear_action_center();
+            ctx.request_repaint();
+            return true;
+        }
         let i2_escape_owner = self.i2_escape_owner();
         // Create's points are a scratch preview: Escape over the viewport
         // cancels them, as its panel says ("Esc cancels").
@@ -3538,7 +3557,8 @@ impl Operandi {
                 self.activate_view(scope.hovered_view);
             }
             let before = self.editor.session.active_task();
-            self.execute_from(operandi_core::Source::Key, &c);
+            let line = self.action_center_key_line(&c);
+            self.execute_from(operandi_core::Source::Key, &line);
             if let Some(&(_, key)) = command_keys.iter().find(|(a, _)| *a == c) {
                 if c == "Drop" {
                     self.note_drop_hold(key, before);
@@ -4019,8 +4039,10 @@ impl eframe::App for Operandi {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         // A graphics driver reset: keep the work and restart (gpu_reset.rs).
         self.restart_after_gpu_reset();
+        self.note_dropped_undo_steps();
         self.frame_stats.begin();
         self.frame_ctx = Some(ctx.clone());
+        self.sync_isolate();
         self.update_floating_level(ctx);
         if let Some(text) = self.copy_next.take() {
             ctx.copy_text(text);

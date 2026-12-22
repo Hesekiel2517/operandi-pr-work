@@ -45,6 +45,9 @@ pub struct History {
     pub settings: crate::HistorySettings,
     /// The undo memory budget in bytes; `None` is `UNDO_MEMORY_BUDGET`.
     pub undo_memory_budget: Option<usize>,
+    /// How many old undo steps the memory budget has dropped so far, so
+    /// the app and scripts can say so (#1964). Never saved.
+    pub memory_dropped: usize,
     /// Set while a multi-mesh command records one step per mesh that it
     /// then joins into one (multi_tools.rs): trimming in between would
     /// shift the steps it is about to join (Astra P9-001).

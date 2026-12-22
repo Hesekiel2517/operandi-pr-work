@@ -282,10 +282,10 @@ fn a_rule_holds_a_dynamic_body_in_the_air() {
 }
 
 /// Every Substep (PHYS-Q43): set by command, listed, saved as native
-/// version 178 (older files refuse it), and refused on anything but
+/// version 182 (older files refuse it), and refused on anything but
 /// particles with a problem on the solver's tab.
 #[test]
-fn a_rule_runs_every_substep_and_saves_as_178() {
+fn a_rule_runs_every_substep_and_saves_as_182() {
     let (mut e, s, solver) = sleeping();
     ok(
         &mut e,
@@ -304,7 +304,7 @@ fn a_rule_runs_every_substep_and_saves_as_178() {
     assert!(e.physics_problems(solver).is_empty());
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 178);
+    assert_eq!(doc["version"], 182);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(
         back.item(solver).unwrap().dynamics_solver().unwrap().rules,
@@ -312,7 +312,7 @@ fn a_rule_runs_every_substep_and_saves_as_178() {
     );
     doc["version"] = 177.into();
     let older = serde_json::to_vec(&doc).unwrap();
-    assert!(persistence::decode(&older).unwrap_err().contains("178"));
+    assert!(persistence::decode(&older).unwrap_err().contains("182"));
     ok(
         &mut e,
         &format!("operandi.physics.rule.set index:1 attr:target value:{solver}"),

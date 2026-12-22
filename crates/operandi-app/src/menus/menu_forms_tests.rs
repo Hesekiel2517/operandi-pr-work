@@ -30,7 +30,7 @@ fn submenu<'a>(m: &'a Menu, title: &str) -> &'a Menu {
 
 #[test]
 fn duplicate_shortcuts_are_visible_and_work() {
-    use crate::tests::{PLATFORM_CMD, box_app, draw};
+    use crate::tests::{box_app, draw};
 
     let mut a = box_app();
     a.run(Command::Mode(Mode::Item));
@@ -47,7 +47,7 @@ fn duplicate_shortcuts_are_visible_and_work() {
             physical_key: None,
             pressed: true,
             repeat: false,
-            modifiers: PLATFORM_CMD,
+            modifiers: Modifiers::CTRL,
         }],
     );
     assert_eq!(a.editor.scene.items.len(), before + 1, "{}", a.status);

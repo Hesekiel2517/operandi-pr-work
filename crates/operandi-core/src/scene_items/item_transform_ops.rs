@@ -186,7 +186,7 @@ fn reset_groups(part: TransformReset) -> &'static [&'static str] {
         TransformReset::Rotation => &["rot"],
         TransformReset::Scale => &["scl"],
         TransformReset::Shear => &[],
-        TransformReset::All => &["pos", "rot", "scl"],
+        TransformReset::All => &["pos", "rot", "scl", "pivot"],
     }
 }
 
@@ -256,6 +256,13 @@ impl Editor {
         for id in &open {
             if let Some(item) = self.scene.item_mut(*id) {
                 item.transform = part.apply(&item.transform);
+                // ITS-42: Reset All zeroes the pivot's values too and keeps
+                // its entries.
+                if part == TransformReset::All
+                    && let Some(stack) = item.transform_stack.as_mut()
+                {
+                    stack.set_pivot(crate::rig::Pivot::default());
+                }
             }
             key_reset_channels(&mut self.scene, *id, part);
         }
@@ -339,9 +346,14 @@ impl Editor {
         let item = self.scene.item(id).ok_or("Missing item")?;
         let name = item.name.clone();
         let t = item.transform.clone();
-        let (kept, b) = freeze_split(&t, part);
+        let (kept, mut b) = freeze_split(&t, part);
         if kept == t {
             return Ok(()); // already at identity
+        }
+        if item.transform_stack.is_some() {
+            // The pivot and added entries sit between the channels and the
+            // points: bake what the whole stack loses.
+            b = item.placement_with(&kept).inverse() * item.placement_matrix();
         }
         if t.scale.abs().min_element() < 1e-12 || !b.is_finite() {
             return Err(format!("{name} has a zero Scale, Freeze skipped"));

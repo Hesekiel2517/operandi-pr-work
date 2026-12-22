@@ -146,9 +146,7 @@ fn channels_json(node: &Node) -> (Value, Value) {
 }
 
 fn number(key: &str, v: &Value) -> Result<f64> {
-    v.as_f64()
-        .filter(|n| n.is_finite())
-        .ok_or_else(|| format!("{key} must be a number"))
+    crate::commands::number_value(v).ok_or_else(|| format!("{key} must be a number"))
 }
 
 fn set_channel(key: &str, c: Channel<'_>, v: &Value) -> Result<()> {
@@ -251,7 +249,7 @@ fn find_material(tree: &ShaderTree, args: &Map<String, Value>) -> Result<NodeId>
         .collect();
     known.sort();
     Err(format!(
-        "No material {name:?}; poly.setMaterial makes one. Material layers: {}",
+        "No material {name:?}; material_set or poly.setMaterial makes one. Material layers: {}",
         known.join(", ")
     ))
 }
@@ -484,9 +482,9 @@ pub fn material_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
 
 /// `material_set`: channels (flat or under `channels`), the Layer block,
 /// name and shading model of one Material, one undo step.
+/// A material tag with no Material yet gets one first, in the same step,
+/// as poly.setMaterial makes it (#1960).
 pub fn material_set(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
-    let tree = e.scene.render_shader_tree().into_owned();
-    let id = find_material(&tree, args)?;
     let mut settings = args.clone();
     settings.remove("material");
     settings.remove("layer");
@@ -494,7 +492,32 @@ pub fn material_set(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
     if settings.is_empty() {
         return Err("Give at least one channel to set; material_get lists them".into());
     }
-    edit_layer(e, id, &settings)
+    let start = e.history_mark();
+    let tree = e.scene.render_shader_tree().into_owned();
+    let id = match (find_material(&tree, args), new_tag(args)) {
+        (Ok(id), _) => id,
+        (Err(_), Some(tag)) => e.ensure_material_tag(tag)?,
+        (Err(err), None) => return Err(err),
+    };
+    edit_layer(e, id, &settings)?;
+    let name = e
+        .scene
+        .shader_tree
+        .get(id)
+        .map_or_else(|| "Material".to_owned(), |n| n.name.clone());
+    crate::properties::fold_steps(e, start, &format!("Edit {name}"));
+    Ok(())
+}
+
+/// The material tag `material_set` may make: a name given as `material`
+/// (not a layer id).
+fn new_tag(args: &Map<String, Value>) -> Option<&str> {
+    if args.get("layer").is_some_and(|v| !v.is_null()) {
+        return None;
+    }
+    args.get("material")?
+        .as_str()
+        .filter(|t| !t.trim().is_empty())
 }
 
 /// Settings with every key that isn't a layer setting moved into

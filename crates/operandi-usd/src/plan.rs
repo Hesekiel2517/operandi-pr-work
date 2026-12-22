@@ -1047,9 +1047,11 @@ fn mesh_prim(
     }
     // Weight, typed and colour maps, morphs, parts and sets.
     let taken: Vec<String> = prim.uv_sets.iter().map(|(n, _)| n.clone()).collect();
+    // Blend shapes are offsets: absolute morphs go out as value − base.
+    let offset_mesh = operandi_core::morph_maps::with_offsets(mesh);
     prim.extras = crate::plan_extras::extras(
         &crate::plan_extras::PrimSlice {
-            mesh,
+            mesh: &offset_mesh,
             faces,
             points: &kept,
             point_map: &map,

@@ -302,6 +302,7 @@ impl Editor {
             excess += 1;
         }
         self.history.undo.drain(..excess);
+        self.history.memory_dropped += excess;
     }
     /// The history's mark now; pass it to `recorded_since` or
     /// `steps_since` after running something (Astra P4-003: "did that

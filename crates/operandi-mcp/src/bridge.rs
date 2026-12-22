@@ -16,7 +16,7 @@ pub type Result<T> = std::result::Result<T, String>;
 /// resolve through `operandi_core::command_names`.
 /// Kept in sorted order (case-insensitive), so parallel branches add
 /// lines in different places (AGENTS.md, "Code"); a test checks it.
-pub const TOOLS: [(&str, Tool); 29] = [
+pub const TOOLS: [(&str, Tool); 30] = [
     // BRQ-10: the Edit panel's slices (with Primitive Slice and
     // poly.julienne); their options go in params.slice.
     ("Curve Slice", Tool::CurveSlice),
@@ -33,6 +33,9 @@ pub const TOOLS: [(&str, Tool); 29] = [
     // Bridge request 2026-11-20: Inset (params.inset, m).
     ("poly.inset", Tool::Inset),
     ("poly.julienne", Tool::AxisSlice),
+    // #2006: several loops across each ring at once; options in
+    // params.slice.
+    ("poly.loopSlice", Tool::LoopSlice),
     ("poly.smshift", Tool::SmoothShift),
     ("prim.cube", Tool::Box),
     ("prim.cylinder", Tool::Cylinder),
@@ -211,7 +214,7 @@ impl Bridge {
             ),
             def(
                 "python_run",
-                "Run a Python script (kits plan K3). It imports operandi: operandi.run(line) runs any command (raises operandi.CommandError with the command's own message on failure), operandi.query(line) answers a query (JSON answers as Python values), with operandi.undo_group(name): folds steps into one, operandi.mesh_get()/mesh_set(points, polygons) read and write a mesh in bulk, operandi.put_items(entries) makes many items at once, and operandi.item_get(id), select(mode, item, vertices/edges/faces), selection_op(op), tool_run(tool, params) and meshop_set(op, values) make this bridge's calls of the same names (transforms, component selection, interactive tools such as edge.chamfer). The whole script is one undo step (UIC-227). Returns what it printed; a Python exception is an error with its traceback and leaves the scene as it was.",
+                "Run a Python script (kits plan K3). It imports operandi: operandi.run(line) runs any command (raises operandi.CommandError with the command's own message on failure), operandi.query(line) answers a query (JSON answers as Python values), with operandi.undo_group(name): folds steps into one, operandi.mesh_get()/mesh_set(points, polygons) read and write a mesh in bulk, operandi.put_items(entries) makes many items at once, operandi.keys_set(item, {channel: [(frame, value), ...]}) writes many keys in one call, and operandi.item_get(id), select(mode, item, vertices/edges/faces), selection_op(op), tool_run(tool, params), meshop_set(op, values), material_get/material_set, shader_tree_get, shader_layer_add/shader_layer_set, light_set, camera_set, backdrop_set, environment_set and subdivision_set make this bridge's calls of the same names (transforms, component selection, interactive tools such as edge.chamfer, materials, lights, cameras). The whole script is one undo step (UIC-227). Returns what it printed; a Python exception is an error with its traceback and leaves the scene as it was.",
                 json!({"type": "object", "properties": {
                     "code": {"type": "string", "description": "The script's Python source."}
                 }, "required": ["code"], "additionalProperties": false}),
@@ -257,7 +260,7 @@ impl Bridge {
             ),
             def(
                 "item_get",
-                "One item's kind (mesh, camera, light, backdrop), transform and own properties: for a camera its lens, film, clipping, depth of field and render resolution; for a light its type, intensity, colour and shape; for a backdrop its image (file, pixel size), projection, sizes, flip/invert/blend, contrast, brightness, transparency and show in perspective. Every field's unit is listed next to it (camera_units / light_units / backdrop_units).",
+                "One item's kind (mesh, camera, light, backdrop), transform and own properties: for a camera its lens, film, clipping, depth of field and render resolution; for a light its type, intensity, colour and shape; for a backdrop its image (file, pixel size), projection, sizes, flip/invert/blend, contrast, brightness, transparency and show in perspective; for an Instancer (replicator), Surface or Curve Generator (generator) or Push Apart (push_apart) its settings as the matching operandi.*.set command takes them (merge:true there changes only the fields given). Every field's unit is listed next to it (camera_units / light_units / backdrop_units).",
                 json!({"type": "object", "properties": {"item": {"type": "integer", "description": "Item id; default the active item."}}, "additionalProperties": false}),
             ),
         ]
@@ -380,7 +383,9 @@ impl Bridge {
                     "camera": {"type": "integer", "description": "Look through this camera item (implies view camera)."},
                     "path": {"type": "string", "description": "Where to save the PNG; default the next 'Viewport NNN.png' in ~/Pictures/Operandi Renders."},
                     "include_image": {"type": "boolean", "description": "Return the picture in the result (default true)."},
-                    "max_size": {"type": "integer", "description": "Longest side of the returned image in pixels (default 1024; the saved file keeps full size)."}
+                    "max_size": {"type": "integer", "description": "Longest side of the returned image in pixels (default 1024; the saved file keeps full size)."},
+                    "frame_item": {"description": "An item id or a list of them: the view fits them (with their children and an Instancer's copies) for this picture, like Fit Selected, then goes back."},
+                    "full_copies": {"type": "boolean", "description": "Draw every Instancer copy in full for this picture instead of as wire boxes (the Instancers drawing setting goes back afterwards)."}
                 }, "additionalProperties": false}),
             ),
             def(
@@ -430,7 +435,7 @@ impl Bridge {
             ),
             def(
                 "material_set",
-                "Set a Material's channels as the Shading panel does (one undo step). Channels go at the top level or under channels, by material_get's names, e.g. {\"material\": \"Red\", \"diffuse_color\": [0.8, 0.05, 0.05], \"roughness\": 0.25, \"metallic\": 1}. Units: fractions 0-1 (the panel's percent), radians, metres, linear RGB 0-1. Also name, enable, opacity, blend, invert, shading_model (Principled, Physically Based, Traditional, Energy Conserving). An unknown channel is an error listing the right names.",
+                "Set a Material's channels as the Shading panel does (one undo step). Channels go at the top level or under channels, by material_get's names, e.g. {\"material\": \"Red\", \"diffuse_color\": [0.8, 0.05, 0.05], \"roughness\": 0.25, \"metallic\": 1}. Units: fractions 0-1 (the panel's percent), radians, metres, linear RGB 0-1. Also name, enable, opacity, blend, invert, shading_model (Principled, Physically Based, Traditional, Energy Conserving). A material tag that has no Material yet gets one (Material Group and Material, as poly.setMaterial makes them) in the same step. An unknown channel is an error listing the right names.",
                 json!({"type": "object", "properties": {
                     "material": {"type": "string", "description": "Material tag or Material layer name; default \"Default\"."},
                     "layer": {"type": "integer", "description": "Material layer id (instead of material)."},
@@ -794,6 +799,7 @@ impl Bridge {
             "selection": selection_json(e),
             "undo": e.history.undo.len(),
             "redo": e.history.redo.len(),
+            "undo_dropped": e.history.memory_dropped,
         })
     }
 
@@ -846,6 +852,8 @@ impl Bridge {
             "symmetry": {"axis": e.symmetry.axis, "offset": e.symmetry.offset},
             "undo": e.history.undo.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(),
             "redo": e.history.redo.iter().rev().map(|c| c.label.as_str()).collect::<Vec<_>>(),
+            // Old steps the undo memory budget dropped this session (#1964).
+            "undo_dropped": e.history.memory_dropped,
             "references": crate::references::references_json(&e.scene),
         })
     }
@@ -1155,7 +1163,7 @@ fn tool_run_definition(tool_ids: &[&str]) -> Value {
     let ids = |v: &[&str]| json!(v);
     def(
         "tool_run",
-        "Activate an interactive tool, set its parameters, and drop it (one undo step). Parameters not given keep the tool's starting values (for prim.* that is the last-used segment counts; primitive_add starts from Reset values instead). Units: metres, radians, factors. TransformMove delta is an offset in metres; TransformRotate delta is radians about X, Y, Z; TransformScale delta is factors; Transform uses delta (m), rotation_delta (rad) and scale_delta (factors); Extrude uses extent (m); Bevel uses inset and shift (m); vert.bevel uses inset (m) and round_level; prim.cube uses position (centre) and size (FULL edge lengths) and segments [x, y, z]; prim.sphere and prim.cylinder use position (centre), radius (HALF extents [x, y, z]), sides (around the axis) and radial_segments (divisions along the Y axis: latitude bands for the sphere, height rows for the cylinder); Smooth Shift and Thicken use smooth_shift {offset m, scale factor, angle rad, thicken, sharp, angle_weight, both_sides}; edge.bevel/edge.chamfer use chamfer {offset m, segments, depth 0-1}; ElementMove/tweak moves the element in tweak (on the active mesh) by the world offset delta (m), with tweak_options {mode, range (m), connect (Ignore / Use Connectivity / Rigid Connections / Edge Loops), shape (Linear / Ease-In / Ease-Out / Smooth)}. edge.bridge bridges the selection (two edge runs, or two polygons or clusters) with bridge {segments, mode (linear, curve, smooth), twist, tension, remove, flip, reverse}, applied at once; Bridge's other panel options aren't built and are refused. Curve Slice, Primitive Slice and poly.julienne (Polygon Axis Slice, the Edit panel's Dice) take their options in slice {...} and start from Reset values each call. falloffs [{type, ...options, mix?}] runs the tool under that falloff stack for this call only: linear {start, end, shape, in, out, symmetric, world}, radial {center, size, shape, in, out, world}, cylinder {center, size, axis, shape, world}, vertexMap {mode, index}, invert, selection {steps, shape, p0, p1}, softSelection {radius, connectivity, shape}, element {mode, range, connect, shape}, coplanar {angle, connectivity, shape}, noise {scale, world}, curvature {scale}; mix multiply (default), add, subtract, max or min.",
+        "Activate an interactive tool, set its parameters, and drop it (one undo step). Parameters not given keep the tool's starting values (for prim.* that is the last-used segment counts; primitive_add starts from Reset values instead). Units: metres, radians, factors. TransformMove delta is an offset in metres; TransformRotate delta is radians about X, Y, Z; TransformScale delta is factors; Transform uses delta (m), rotation_delta (rad) and scale_delta (factors); Extrude uses extent (m); Bevel uses inset and shift (m); vert.bevel uses inset (m) and round_level; prim.cube uses position (centre) and size (FULL edge lengths) and segments [x, y, z]; prim.sphere and prim.cylinder use position (centre), radius (HALF extents [x, y, z]), sides (around the axis) and radial_segments (divisions along the Y axis: latitude bands for the sphere, height rows for the cylinder); Smooth Shift and Thicken use smooth_shift {offset m, scale factor, angle rad, thicken, sharp, angle_weight, both_sides}; edge.bevel/edge.chamfer use chamfer {offset m, segments, depth 0-1}; ElementMove/tweak moves the element in tweak (on the active mesh) by the world offset delta (m), with tweak_options {mode, range (m), connect (Ignore / Use Connectivity / Rigid Connections / Edge Loops), shape (Linear / Ease-In / Ease-Out / Smooth)}. edge.bridge bridges the selection (two edge runs, or two polygons or clusters) with bridge {segments, mode (linear, curve, smooth), twist, tension, remove, flip, reverse}, applied at once; Bridge's other panel options aren't built and are refused. Curve Slice, Primitive Slice, poly.julienne (Polygon Axis Slice, the Edit panel's Dice) and poly.loopSlice (Loop Slice: several edge loops across each ring at once, e.g. {\"tool\": \"poly.loopSlice\", \"params\": {\"slice\": {\"count\": 3}}} on a selected edge) take their options in slice {...} and start from Reset values each call. falloffs [{type, ...options, mix?}] runs the tool under that falloff stack for this call only: linear {start, end, shape, in, out, symmetric, world}, radial {center, size, shape, in, out, world}, cylinder {center, size, axis, shape, world}, vertexMap {mode, index}, invert, selection {steps, shape, p0, p1}, softSelection {radius, connectivity, shape}, element {mode, range, connect, shape}, coplanar {angle, connectivity, shape}, noise {scale, world}, curvature {scale}; mix multiply (default), add, subtract, max or min.",
         json!({"type": "object", "properties": {
             "tool": {"enum": ids(tool_ids)},
             "params": {"type": "object", "properties": {

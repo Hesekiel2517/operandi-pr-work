@@ -9,7 +9,7 @@ pub(crate) use transforms::{absolute_scaling, set_position};
 #[allow(unused_imports)]
 pub use transforms::{
     action_center, align_tools, angle_snap, auto_axis, element_center, freeze, item_pivots,
-    multi_tools, multi_transform, part_action_center, pivot_service, selection_axes,
+    morph_mirror, multi_tools, multi_transform, part_action_center, pivot_service, selection_axes,
     symmetrize_tool, symmetry, symmetry_fix, symmetry_sides, symmetry_support, transform_repeat,
     units,
 };
@@ -103,7 +103,7 @@ pub use slicing::add_loop_split::add_loop_with;
 #[allow(unused_imports)]
 pub(crate) use slicing::support_edges;
 #[allow(unused_imports)]
-pub use slicing::{axis_slice, boolean, dicer, drill, multi_slice, path_slice, slice};
+pub use slicing::{axis_slice, boolean, dicer, drill, multi_slice, path_slice, point_loop, slice};
 mod meshops;
 #[allow(unused_imports)]
 pub use meshops::meshop_cable_geometry;
@@ -154,9 +154,9 @@ pub use scene_items::{
     background_constraint, guides, identity, identity_block, item_common, item_common_channels,
     item_delete, item_extras, item_groups, item_list, item_merge, item_put, item_query,
     item_reference, item_shear, item_target, item_transform_ops, kept_records, kit_item, last_mesh,
-    polygon_groups, profile, profile_preset, project, project_paths, scene, scene_index,
-    scene_time, splat_bake_sequence, splat_item, stamped_items, static_mesh, statistics,
-    statistics_edit, transform_stack, transform_stack_commands, usd_origin, vdb_write,
+    morph_edit, morph_maps, polygon_groups, profile, profile_preset, project, project_paths, scene,
+    scene_index, scene_time, splat_bake_sequence, splat_item, stamped_items, static_mesh,
+    statistics, statistics_edit, transform_stack, transform_stack_commands, usd_origin, vdb_write,
     vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence,
 };
 #[allow(unused_imports)]
@@ -328,7 +328,7 @@ pub use edge_commands::{
     EdgeCommand, edge_bridge, edge_bridge_geometry, edge_command_geometry, edge_delete_geometry,
     edge_join_symmetric_geometry, edge_subdivide_geometry,
 };
-pub use edge_crease::edge_crease_geometry;
+pub use edge_crease::{edge_crease_geometry, vertex_weight_geometry};
 pub use edge_extend::{
     EXTEND_UV_MAP, EdgeExtendOptions, ExtendHandles, ExtendHaul, ExtendPlane, ExtendShape,
     ExtendUvs, edge_extend_at_zero, edge_extend_geometry, edge_extend_shaped,

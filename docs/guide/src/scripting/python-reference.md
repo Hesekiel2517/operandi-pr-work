@@ -48,9 +48,9 @@ Makes mesh item `item` (default the active item) a points-only cloud for Replica
 
 Adds the meshes of an interchange file (OBJ, STL, glTF/GLB, PLY, FBX, Alembic, 3MF, USD ...) to the open scene as one undo step, as File > Import does but without a dialog, and returns the new items' ids. The new items become the item selection.
 
-### `operandi.export_file(path, format=None)`
+### `operandi.export_file(path, format=None, selected=False)`
 
-Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state.
+Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). selected=True writes only the selected items, what is under them and the items above them. The document keeps its own file name and saved state.
 
 ### `operandi.select_items(ids, mode="set")`
 
@@ -75,6 +75,50 @@ Runs an interactive tool once on the current selection and drops it (one undo st
 ### `operandi.meshop_set(op, values)`
 
 Sets options of one Mesh Operation (op is "op:<item>:<op>", as item_get lists them) as its Properties do, one undo step.
+
+### `operandi.keys_set(item, keys, slope=None)`
+
+Writes many keys on one item as one undo step and returns how many keys there were: keys maps a channel name to (frame, value) pairs, e.g. keys_set(chair, {"pos.Y": [(0, 0), (12, 0.4), (18, 0.32)], "rot.Z": [(0, 0), (24, 0.1)]}). slope (auto, smoothFlat, autoFlat, flat, linear, stepped, manual) sets both sides of each key. A key at a frame that has one replaces its value.
+
+### `operandi.material_get(material=None, layer=None)`
+
+One Material's channels and their units, as the MCP bridge's material_get answers: by material tag or Material layer name (default "Default"), or by layer id. Changes nothing.
+
+### `operandi.material_set(material=None, layer=None, **channels)`
+
+Sets a Material's channels by material_get's names (one undo step), e.g. material_set("Concrete", diffuse_color=[0.5, 0.5, 0.5], roughness=0.8). A material tag with no Material yet gets one first, in the same step, so polygons tagged with it (mesh_set materials=...) show it.
+
+### `operandi.shader_tree_get(layer=None)`
+
+The Shader Tree, top row first, or one layer in full.
+
+### `operandi.shader_layer_add(type, **settings)`
+
+Adds a Shader Tree layer of `type` with its settings (one undo step), as the bridge's shader_layer_add does; the answer's "layer" is its id.
+
+### `operandi.shader_layer_set(layer, **settings)`
+
+Sets any Shader Tree layer's settings by id (one undo step).
+
+### `operandi.light_set(item=None, **values)`
+
+Sets light properties as the bridge's light_set does (one undo step); item_get(light) lists them with their units.
+
+### `operandi.camera_set(item=None, **values)`
+
+Sets camera properties as the bridge's camera_set does (one undo step), e.g. camera_set(cam, angle_of_view=1.0).
+
+### `operandi.backdrop_set(item=None, **values)`
+
+Sets Backdrop properties as the bridge's backdrop_set does.
+
+### `operandi.environment_set(**values)`
+
+Sets the environment as the bridge's environment_set does; the answer's "environment" holds its id and values.
+
+### `operandi.subdivision_set(item=None, **values)`
+
+Subdivision levels and polygon kinds, as the bridge's subdivision_set does (one undo step).
 
 ### `operandi.create_item(type, name=None, parent=None, position=None, rotation=None, scale=None)`
 
@@ -118,7 +162,7 @@ Sets the item's tag of type kind; "" removes it (one undo step).
 
 ### `operandi.scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None)`
 
-The evaluated scene for a bridge to an outside renderer, as a dict: time, render size, render camera, every mesh (id, name, parent, visible, world, revision), materials by tag, lights, Replicators as scatters and the environment. geometry: mesh ids (or "all") whose points, polygons, tags, UVs and normals come too. time: seconds, the scene at that moment (the document doesn't move). lxo: True adds "lxo", the records an LXO import kept for kits (plug-in materials, node graphs and settings). matrices: which scatters carry their copies' world rows: None or "all" (every one), "none", or scatter ids. Every scatter has a count and a revision, so a bridge that polls asks for rows only when one changed. transforms: True answers only where things are (camera, lights, meshes' id, visible and world), cheap enough for every tick.
+The evaluated scene for a bridge to an outside renderer, as a dict: time, render size, render camera, every mesh (id, name, parent, visible, world, revision), materials by tag, lights, Replicators as scatters and the environment. Each light also carries what the render snapshot says about it: intensity_unit, dissolve, size, shape, falloff, visibility, light_group, links, a mesh light's mesh and use_mesh_transform, a dome light's radiance (keys a kind doesn't use are left out). geometry: mesh ids (or "all") whose points, polygons, tags, UVs and normals come too. time: seconds, the scene at that moment (the document doesn't move). lxo: True adds "lxo", the records an LXO import kept for kits (plug-in materials, node graphs and settings). matrices: which scatters carry their copies' world rows: None or "all" (every one), "none", or scatter ids. Every scatter has a count and a revision, so a bridge that polls asks for rows only when one changed. transforms: True answers only where things are (camera, lights, meshes' id, visible and world), cheap enough for every tick.
 
 ### `operandi.view_camera()`
 
@@ -127,6 +171,10 @@ The active 3D view's eye, in the shape scene_snapshot() gives the render camera 
 ### `operandi.project_paths()`
 
 The active project, read-only, as a dict: name, root and folders (renders, cache, sourceimages, exports, ...) as full paths; None without a project. For a kit that saves renders or caches where the project keeps them. Only the app answers it.
+
+### `operandi.scene_file()`
+
+Where the open scene is saved, read-only, as a dict: path and name (None before its first save) and modified (it has unsaved changes). For a kit that names what it writes after the scene. Only the app answers it.
 
 ### `operandi.post(fn, label="Kit", kit=None)`
 

@@ -46,11 +46,15 @@ pub(crate) mod parity_keys;
 pub(crate) mod pen_feed;
 #[cfg(target_os = "linux")]
 pub(crate) mod pen_x11;
+#[cfg(test)]
+mod real_key_sweep_tests;
 pub(crate) mod reference_keymap;
 #[cfg(test)]
 pub(crate) mod reference_keymap_tests;
 #[cfg(test)]
 pub(crate) mod shifted_key_tests;
+#[cfg(test)]
+mod shortcut_spec_tests;
 pub(crate) mod space_mode_keys;
 pub(crate) mod space_mouse;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]

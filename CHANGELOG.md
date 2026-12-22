@@ -6,9 +6,9 @@ Notable changes, newest first. The day-to-day build log is
 ## Unreleased
 
 - A rule on particles can run every substep instead of once a frame,
-  so fast particles react at once (native version 178).
+  so fast particles react at once (native version 182).
 - A force can push only some particles, cloth points or grains: its
-  **Scale by Value** names a value that a rule sets (native version 177).
+  **Scale by Value** names a value that a rule sets (native version 181).
 - Liquids take simulation values and rules: values follow each
   particle, `remove` takes particles out, and a rule's `vx`, `vy`, `vz`
   push the flow.
@@ -21,12 +21,24 @@ Notable changes, newest first. The day-to-day build log is
 - Cloth tears: a point's **breakStretch** says how far the cloth may
   stretch there before it rips. The polygons on the tear are gone, and
   the torn points get **torn** 1 for rules to react to.
+- Triple cuts four-sided polygons along their shorter diagonal, so long,
+  leaning quads no longer turn into thin slivers.
+- The Advanced viewport shapes a Photometric light by its IES file, as
+  Cycles does: the floor under a downlight falls off toward the sides
+  instead of being lit evenly, and a Cone Angle under 180° cuts the
+  light off like a spot. The light's web shape in the viewport now
+  points the file's horizontal angles the same way Cycles does.
+
 - A cloth reads four new values on each point: **inflate** blows it up
   or sucks it in, **stiffness** makes it softer or stiffer there,
   **pin** holds a point (and moves it where `pinX/Y/Z` say), **goal**
   pulls it back to its start shape or to `goalX/Y/Z`. Rules set them
   per point while it runs, and `posx(Item)`, `posy(Item)`, `posz(Item)`
   give an item's place for a target.
+
+- Edge Chamfer's Mitering works: it adds an edge beside the chamfer on
+  each side, to hold its shape when smoothed. In the tool and as a Mesh
+  Stack step.
 - Every other physics item's settings are channels too: Particles,
   constraints, cloth, sand/snow/liquid Material Bodies, Smoke Domains and
   Sources and Particle Surfaces. Key them, set them with `item.channel`,

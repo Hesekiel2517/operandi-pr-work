@@ -301,7 +301,7 @@ fn a_landing_is_one_impact_event() {
 }
 
 /// Scale by Value (PHYS-Q42): set, checked, listed, saved as native
-/// version 177 (older files refuse it), and a body, which has no values,
+/// version 181 (older files refuse it), and a body, which has no values,
 /// isn't pushed by such a force.
 #[test]
 fn scale_by_value_is_set_saved_and_leaves_bodies_alone() {
@@ -324,7 +324,7 @@ fn scale_by_value_is_set_saved_and_leaves_bodies_alone() {
     assert_eq!(q["forces"][0]["byValue"], "windy");
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 177);
+    assert_eq!(doc["version"], 181);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(
         back.item(id).unwrap().physics_force(),
@@ -332,7 +332,7 @@ fn scale_by_value_is_set_saved_and_leaves_bodies_alone() {
     );
     doc["version"] = 176.into();
     let older = serde_json::to_vec(&doc).unwrap();
-    assert!(persistence::decode(&older).unwrap_err().contains("177"));
+    assert!(persistence::decode(&older).unwrap_err().contains("181"));
     let start = position(&e, b);
     ok(&mut e, "operandi.physics.simulate frame:12");
     go_to(&mut e, 12);
