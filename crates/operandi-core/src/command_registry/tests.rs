@@ -292,7 +292,8 @@ fn headless_entries_carry_their_arguments() {
     // operandi.physics.rule.add / set / remove (simulation rules).
     // select.itemInstances / itemSource / itemSourceSelected (instance-select), item.instanceSource,
     // item.instanceToMesh.
-    assert_eq!(crate::command_exec::specs().count(), 657);
+    // operandi.render.addOutput (scripts and kits add Render Outputs).
+    assert_eq!(crate::command_exec::specs().count(), 658);
 }
 
 #[test]

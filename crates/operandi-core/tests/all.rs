@@ -1137,6 +1137,8 @@ mod quadruple_clean_spec;
 mod ready_to_edit;
 #[path = "reference_item.rs"]
 mod reference_item;
+#[path = "render_add_output.rs"]
+mod render_add_output;
 #[path = "render_item.rs"]
 mod render_item;
 #[path = "render_normal_space.rs"]
