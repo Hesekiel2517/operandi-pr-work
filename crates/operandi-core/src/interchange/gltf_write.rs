@@ -334,6 +334,14 @@ struct Writer<'s> {
     skipped: BTreeMap<&'static str, usize>,
 }
 
+/// What decides a polygon's material: (tag, part, selection sets).
+type FaceContext<'k> = (String, Option<String>, Vec<&'k str>);
+
+/// `face`'s material context, `sets` being the selection sets it is in.
+fn face_context<'k>(face: &crate::Face, sets: &[&'k str]) -> FaceContext<'k> {
+    (face.material.clone(), face.part.clone(), sets.to_vec())
+}
+
 impl Writer<'_> {
     /// The node for an item, `None` for kinds glTF has no node for.
     fn node(&mut self, item: &Item, local: DMat4) -> Result<Option<Value>> {
@@ -449,8 +457,6 @@ impl Writer<'_> {
         } else {
             uv_list.clone()
         };
-        // (tag, part, selection sets) → material.
-        type FaceContext<'k> = (String, Option<String>, Vec<&'k str>);
         let mut seen: HashMap<FaceContext, Option<usize>> = HashMap::new();
         type Key = (u32, [u64; 3], Vec<[u64; 2]>, Option<[u64; 4]>);
         let mut key_of: HashMap<Key, u32> = HashMap::new();
@@ -461,33 +467,12 @@ impl Writer<'_> {
         let mut by_material: BTreeMap<Option<usize>, Vec<u32>> = BTreeMap::new();
         for f in wm.surface_faces() {
             let face = &mesh.faces[f];
-            let key = (
-                face.material.clone(),
-                face.part.clone(),
-                set_names[f].clone(),
-            );
+            let key = face_context(face, &set_names[f]);
             let material = match seen.get(&key) {
                 Some(m) => *m,
                 None => {
-                    let m = if self.options.gltf_materials {
-                        let ctx = Context {
-                            item: owner.id,
-                            ancestors: &ancestors,
-                            material: &key.0,
-                            part: key.1.as_deref(),
-                            sets: &key.2,
-                            locators: &locators,
-                        };
-                        let surface = crate::materialx::saved::surface(
-                            self.scene,
-                            &ctx,
-                            self.tree.evaluate(&ctx).principled(),
-                        );
-                        Some(self.material(surface, &key.0))
-                    } else {
-                        None
-                    };
-                    seen.insert(key.clone(), m);
+                    let m = self.context_material(owner.id, &ancestors, &locators, &key);
+                    seen.insert(key, m);
                     m
                 }
             };
@@ -631,6 +616,34 @@ impl Writer<'_> {
             primitives.push(primitive);
         }
         Ok(Some(json!({"name": owner.name, "primitives": primitives})))
+    }
+    /// The glTF material of polygons in context `key` on item `item`, as
+    /// the renderer reads their surface; none when materials aren't
+    /// exported.
+    fn context_material(
+        &mut self,
+        item: u64,
+        ancestors: &[u64],
+        locators: &[crate::texture_locator::LocatorFrame],
+        key: &FaceContext,
+    ) -> Option<usize> {
+        if !self.options.gltf_materials {
+            return None;
+        }
+        let ctx = Context {
+            item,
+            ancestors,
+            material: &key.0,
+            part: key.1.as_deref(),
+            sets: &key.2,
+            locators,
+        };
+        let surface = crate::materialx::saved::surface(
+            self.scene,
+            &ctx,
+            self.tree.evaluate(&ctx).principled(),
+        );
+        Some(self.material(surface, &key.0))
     }
 
     /// The glTF material for a surface on polygons tagged `tag`, shared by
