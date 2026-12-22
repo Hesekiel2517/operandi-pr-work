@@ -1,3 +1,6 @@
+//! When a view shows edge weights (`edge_weights_shown`), and Edge Weight's
+//! labels.
+//!
 //! Edge Weight's Show Weight (SW-10, shift-w-edge-weights 2026-12-22):
 //! while the tool is live with Show Weight on, each weighted target edge
 //! shows its weight as text near its middle ("58.5 %"). The targets are the
@@ -35,6 +38,18 @@ pub(crate) fn weighted_targets(
         .filter(|c| wanted.is_empty() || wanted.contains(&(c.a, c.b)))
         .map(|c| ((c.a, c.b), c.weight))
         .collect()
+}
+
+/// Whether a view draws its weighted edges in the Edge Weight colour
+/// (EW-08): its Show Edge Weights is on, or the Edge Weight tool is live, so
+/// weights can always be seen while they change (Jason, 2026-12-22).
+pub(crate) fn edge_weights_shown(editor: &Editor, display: &view_display::ViewDisplay) -> bool {
+    display.settings.drawing.edge_weights
+        || editor
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|live| live.tool == Tool::EdgeCrease)
 }
 
 impl Operandi {
