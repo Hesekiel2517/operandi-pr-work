@@ -20,6 +20,11 @@
 //!   New Map… adds weight and morph maps (MRF-10); a morph's menu has
 //!   Apply Morph… and Set Value… (vertex_map_forms.rs); every map's menu
 //!   has Clear, which removes its values (MRF-31).
+//! - A weight map's menu has Edit Values: Clamp, Quantize, Jitter, Cull,
+//!   Normalize, Smooth and Math (weight_map_forms.rs, WX-xx).
+//! - Colour maps (SPEC-COLOUR-MAPS, CLR-10): a click picks the one that
+//!   colour edits write and the views' Vertex Map style shows; its menu
+//!   has Set Value… (CLR-30).
 use crate::controls::unavailable::Gate;
 use crate::tree_list::{self, Cell, ClickHow, Column, RowIcon, Selected, TreeEvent, TreeHooks};
 use crate::tree_list::{DropAt, TreeRow, TreeSpec};
@@ -36,7 +41,8 @@ pub(crate) struct VertexMapsPanel {
     /// Kinds whose group is closed.
     pub closed: BTreeSet<MapKind>,
     /// Maps picked in the list, beyond the selected weight and UV maps
-    /// (morphs are picked in the editor, `Editor::picked_morphs`).
+    /// (morphs and colour maps are picked in the editor,
+    /// `Editor::picked_morphs` and `Editor::picked_color_maps`).
     pub picked: Vec<(MapKind, String)>,
     /// The New Map…, Apply Morph… and Set Value… fields.
     pub drafts: crate::items::vertex_map_forms::VertexMapDrafts,
@@ -138,6 +144,16 @@ impl TreeHooks<usize> for Hooks<'_> {
                 self.app.morph_set_value_menu(ui);
             }
         }
+        if kind == MapKind::Weight {
+            self.app.weight_map_values_menu(ui, &name);
+        }
+        if kind == MapKind::Color
+            && self.app.editor.edit_color_map() == Some(name.as_str())
+            && let Some(color) = (self.app.editor.scene.active())
+                .and_then(|i| operandi_core::color_maps::kind_of(&i.mesh, &name))
+        {
+            self.app.color_set_value_menu(ui, color);
+        }
         // VMO-04: one place up or down among the kind's maps; greyed with
         // the reason at either end (UIC-07 via unavailable::Gate).
         let (place, count) = place_in_kind(&self.entries, key);
@@ -210,6 +226,7 @@ impl Operandi {
         let current_uv = mesh.and_then(|i| current_map(&i.mesh));
         let weight = self.editor.selected_weight_map.clone();
         let morphs = self.editor.picked_morphs.clone();
+        let color = self.editor.picked_color_maps.clone();
         let mesh_ok = mesh.is_some() && idle;
         if mesh.is_none() {
             ui.weak("Select a mesh to see its vertex maps");
@@ -245,6 +262,7 @@ impl Operandi {
                         MapKind::Uv => current_uv.as_deref() == Some(name.as_str()),
                         // MRF-13: the first picked morph takes the edits.
                         MapKind::Morph => morphs.first() == Some(name),
+                        MapKind::Color => color.first() == Some(name),
                         _ => false,
                     };
                     row.selected = if current {
@@ -312,6 +330,12 @@ impl Operandi {
                     self.pick_morph_click(&name, how);
                     return;
                 }
+                if kind == MapKind::Color {
+                    let mut names = self.editor.picked_color_maps.clone();
+                    pick_click(&mut names, &name, how);
+                    self.run(Command::PickColorMaps(names));
+                    return;
+                }
                 let picked = (kind, name.clone());
                 match how {
                     ClickHow::Toggle => {
@@ -366,13 +390,7 @@ impl Operandi {
     /// Ctrl-click adds it to the pick or takes it out, Shift-click adds it.
     pub(crate) fn pick_morph_click(&mut self, name: &str, how: ClickHow) {
         let mut names = self.editor.picked_morphs.clone();
-        let picked = names.iter().any(|n| n == name);
-        match how {
-            ClickHow::Only => names = vec![name.to_owned()],
-            ClickHow::Toggle if picked => names.retain(|n| n != name),
-            ClickHow::Toggle | ClickHow::Range if !picked => names.push(name.to_owned()),
-            _ => {}
-        }
+        pick_click(&mut names, name, how);
         self.run(Command::PickMorphs(names));
     }
 
@@ -392,6 +410,19 @@ impl Operandi {
             MapKind::Uv => self.run(Command::UvMap(UvMapEdit::Select(name.to_owned()))),
             _ => {}
         }
+    }
+}
+
+/// A click on map `name` in the pick `names`, first-picked first: a plain
+/// click picks only it, Ctrl-click adds it or takes it out, Shift-click
+/// adds it (MRF-13, CLR-29b).
+fn pick_click(names: &mut Vec<String>, name: &str, how: ClickHow) {
+    let picked = names.iter().any(|n| n == name);
+    match how {
+        ClickHow::Only => *names = vec![name.to_owned()],
+        ClickHow::Toggle if picked => names.retain(|n| n != name),
+        ClickHow::Toggle | ClickHow::Range if !picked => names.push(name.to_owned()),
+        _ => {}
     }
 }
 

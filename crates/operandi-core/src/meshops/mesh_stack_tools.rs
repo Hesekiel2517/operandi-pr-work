@@ -756,6 +756,7 @@ impl TypedOp for EdgeChamferOp {
                 use_material: self.use_mat,
                 material: self.mat_name.clone(),
                 support: self.mitering,
+                boundary_extend: self.bound_extend,
                 corner: crate::edge_bevel::CornerPattern::Patch,
                 profile: Default::default(),
             },
@@ -875,12 +876,15 @@ pub struct EdgeSplitOp {
 }
 impl TypedOp for EdgeSplitOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        Ok(crate::edge_commands::edge_command_geometry(
+        finite(&[self.gap], "Gap")?;
+        crate::edge_split_geometry(
             ctx.input,
             &chosen_edges(ctx),
-            crate::EdgeCommand::Split,
-        )?
-        .0)
+            crate::EdgeSplitOptions {
+                caps: self.caps,
+                gap: self.gap,
+            },
+        )
     }
 }
 
@@ -949,6 +953,7 @@ pub(crate) fn edge_entries() -> Vec<Arc<dyn OpDef>> {
         Field::new("depth", "Depth", FieldKind::Percent),
         check("parallel", "Offset in Parallel"),
         choice("edgeEnd", "Edge End", &["Profile", "Triangle Fan"]),
+        check("boundExtend", "Boundary Extend"),
     ];
     chamfer.extend(material());
     chamfer.extend(
@@ -957,7 +962,6 @@ pub(crate) fn edge_entries() -> Vec<Arc<dyn OpDef>> {
             "flatness",
             "reversex",
             "reversey",
-            "boundExtend",
             "sharpCorner",
             "bCoplanar",
         ]
@@ -997,7 +1001,7 @@ pub(crate) fn edge_entries() -> Vec<Arc<dyn OpDef>> {
             "Edge Split",
             "Edge",
             true,
-            vec![hidden("caps"), hidden("gap")],
+            vec![check("caps", "Cap Sections"), distance("gap", "Gap")],
         )),
         Arc::new(
             Typed::<EdgeExtrudeOp>::new("edge.extrude.item", "Edge Extrude", "Edge", true, extrude)

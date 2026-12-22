@@ -252,6 +252,30 @@ fn edge_chamfer_mitering_field_and_script_attribute() {
     assert!(a.status.contains("Mitering"), "{}", a.status);
 }
 
+/// ECO-06: Boundary Extend is on from the start, so an open edge grows a
+/// strip; off leaves it alone. Set by script, for Edge Chamfer only.
+#[test]
+fn edge_chamfer_boundary_extend_script_attribute() {
+    let mut a = live(Mode::Edge, Tool::EdgeChamfer, |a| {
+        let item = a.editor.scene.active_mut().unwrap();
+        let rest: Vec<u32> = (1..item.mesh.faces.len() as u32).collect();
+        let open = operandi_core::polygon_remove::delete_geometry(&item.mesh, &rest, &[]);
+        item.mesh = open.unwrap().into();
+        let side = mesh(a).faces[0].vertices[..2].to_vec();
+        let edge = (side[0].min(side[1]), side[0].max(side[1]));
+        a.editor.scene.selection.edges = vec![edge].into();
+    });
+    a.fields.insert("chamfer_offset".into(), "0.2 m".into());
+    assert!(a.confirm_fields(), "{}", a.status);
+    assert_eq!(mesh(&a).faces.len(), 2);
+    a.execute("tool.attr edge.chamfer boundExtend ?");
+    assert_eq!(a.status, "1");
+    a.execute("tool.attr edge.chamfer boundExtend off");
+    assert_eq!(mesh(&a).faces.len(), 1);
+    a.execute("tool.attr edge.chamfer boundExtend on");
+    assert_eq!(mesh(&a).faces.len(), 2);
+}
+
 /// Edge Bevel's Mitering Style dropdown (2026-11-24; Corner Pattern until
 /// 2026-11-25): Default first and the default (2026-11-26), set by script,
 /// and Uniform and Pinch fill the corner where the box's three edges meet

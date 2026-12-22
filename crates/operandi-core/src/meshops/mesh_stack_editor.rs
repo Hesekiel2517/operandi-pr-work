@@ -245,6 +245,12 @@ impl Editor {
                     .collect();
                 let mut values = values.clone();
                 def.created_in(&mut values, &picked, &self.scene, id);
+                // MIF-01: a Morph Influence uses the picked morph.
+                crate::meshop_morph_influence::use_picked(
+                    type_id,
+                    &mut values,
+                    &self.picked_morphs,
+                );
                 // MSF-01: falloffs go in an op's own Tool Chain now.
                 if type_id == crate::meshop_tool_pipe::FALLOFF_ID {
                     return Err(
