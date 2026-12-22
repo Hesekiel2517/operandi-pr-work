@@ -859,7 +859,10 @@ fn mrf_14_align_works_on_the_morphed_points() {
     let m = values(&e, "M");
     let six = DVec3::new(0.5, 0.5, 0.5) + m[6].unwrap();
     assert!((six.y - 0.5).abs() < 1e-9, "6 lands on the line: {m:?}");
-    assert!(m.iter().enumerate().all(|(v, x)| v == 6 || x.is_none()), "{m:?}");
+    assert!(
+        m.iter().enumerate().all(|(v, x)| v == 6 || x.is_none()),
+        "{m:?}"
+    );
 }
 
 #[test]
@@ -875,5 +878,9 @@ fn mrf_40_legacy_extrude_copies_morph_values() {
     assert_eq!(copies.len(), 1, "only the copy of point 6 gets a value");
     assert_eq!(morph[&copies[0]], DVec3::new(0., 0.25, 0.));
     assert_eq!(out.vertices[copies[0] as usize], DVec3::new(0.5, 0.7, 0.5));
-    assert_eq!(morph[&6], DVec3::new(0., 0.25, 0.), "the source keeps its value");
+    assert_eq!(
+        morph[&6],
+        DVec3::new(0., 0.25, 0.),
+        "the source keeps its value"
+    );
 }

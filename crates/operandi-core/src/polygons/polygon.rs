@@ -224,7 +224,10 @@ impl Mesh {
             return Err("Bevel on extended Extrude attributes is outside its current remapping domain; source retained".into());
         }
         if !self.attributes.smoothing_labels.is_empty() {
-            return Err("Bevel/Extrude remapping of smoothing groups is not implemented; source retained".into());
+            return Err(
+                "Bevel/Extrude remapping of smoothing groups is not implemented; source retained"
+                    .into(),
+            );
         }
 
         let PolygonEdit::Extrude { extent, sides } = edit else {
