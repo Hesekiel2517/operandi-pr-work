@@ -2,7 +2,6 @@
 use super::*;
 
 impl Editor {
-    /// Apply the live tool or numeric session.
     /// Records the live tool's work so far as an undo step; the tool stays
     /// open and its next edit starts from that result.
     pub(super) fn keep_live_stage(&mut self) {
@@ -22,6 +21,7 @@ impl Editor {
         self.session.live = Some(next);
     }
 
+    /// Apply the live tool or numeric session.
     pub(super) fn handle_apply(&mut self) -> Result<AfterCommand> {
         // PF-12: Apply on an Edge Extend still at its Reset values adds the
         // new zero-width row, as a click start does (`extend_from_click`);
