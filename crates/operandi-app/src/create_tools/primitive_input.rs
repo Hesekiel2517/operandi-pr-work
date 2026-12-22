@@ -86,9 +86,9 @@ impl Operandi {
             return;
         };
         if g.modifiers.ctrl {
-            // Ctrl grows every radius alike, from the centre (#1451, PR2).
-            let grown = (amount * sign).max(-radial.radius.min_element());
-            radial.radius += grown;
+            // Ctrl gives every axis the dragged side's radius, round the
+            // centre (#1451, PR4).
+            radial.radius = DVec3::splat((radial.radius[*axis] + amount * sign).max(0.));
         } else if *tool == Tool::Sphere {
             radial.radius[*axis] += amount * sign;
         } else {
@@ -183,8 +183,8 @@ impl Operandi {
             return;
         };
         // An end-on side has no screen place to jump to: it moves
-        // from where it is. A Ctrl drag grows the box from its present
-        // size, so it doesn't jump either (#1451).
+        // from where it is. A Ctrl drag starts from the side's present
+        // place, so it doesn't jump either (#1451).
         let jump = *jump && !end_on && !g.modifiers.ctrl;
         let bounds = BoxBounds::new(params.position, params.size);
         let Ok(bounds) = bounds else {
@@ -216,7 +216,7 @@ impl Operandi {
         let aim = self.snap_aim(start, moved, r);
         let coordinate = self.snap_along_line(at, aim, direction, r)[*axis];
         let mode = params.box_handle_mode;
-        // Ctrl grows every axis alike (#1451, PR2); Move All stays a move.
+        // Ctrl makes every axis equal (#1451, PR4); Move All stays a move.
         let hauled = if g.modifiers.ctrl && mode != BoxHandleMode::MoveAll {
             bounds.haul_evenly(*axis, coordinate)
         } else {
@@ -582,7 +582,7 @@ impl Operandi {
                     ));
                 }
                 // A flat base seen edge-on gives its depth to a drag
-                // anywhere (with Ctrl the nearest side grows every axis).
+                // anywhere (with Ctrl the nearest side sizes every axis).
                 if !modifiers.ctrl
                     && let Some(radial) = live.params.radial
                     && let Some(axis) =
@@ -597,7 +597,7 @@ impl Operandi {
                 }
                 // Away from the handles the nearest side handle is dragged,
                 // as for the Cube (BOX-Q02; Jason, 2026-11-04; DRAG-Q01).
-                // With Ctrl that grows every axis (#1451).
+                // With Ctrl that sizes every axis (#1451).
                 let side = self
                     .handles(r)
                     .into_iter()
@@ -661,14 +661,14 @@ impl Operandi {
             return input::GestureKind::draw(live.params, plane, anchor);
         }
         // A flat base seen edge-on gives its depth to a drag anywhere
-        // (with Ctrl the nearest side grows every axis, #1451).
+        // (with Ctrl the nearest side sizes every axis, #1451).
         if !modifiers.ctrl
             && let Some(axis) = self.flat_end_on_axis(live.params.position, live.params.size, r)
         {
             return input::GestureKind::side(axis, true, live.params, false);
         }
         // BOX-Q02 approved bounded selector, separate from reference fidelity.
-        // With Ctrl the nearest side grows every axis (#1451).
+        // With Ctrl the nearest side sizes every axis (#1451).
         let side = self
             .handles(r)
             .into_iter()

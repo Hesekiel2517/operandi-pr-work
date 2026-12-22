@@ -355,7 +355,7 @@ fn hm71_ctrl_tweak_keeps_to_the_first_axis() {
 }
 
 #[test]
-fn ctrl_drag_away_from_a_drawn_cube_grows_it_evenly() {
+fn ctrl_drag_away_from_a_drawn_cube_makes_all_sides_equal() {
     // #1451, measured on the handles; away from them the nearest side is
     // the one dragged (BOX-Q02). Replaces HM-52, which had it move.
     let mut rig = Rig::new();
@@ -365,10 +365,17 @@ fn ctrl_drag_away_from_a_drawn_cube_grows_it_evenly() {
     let drawn = rig.params();
     rig.drag(corner + vec2(300., 200.), vec2(40., 0.), Modifiers::CTRL);
     let grown = rig.params();
-    let by = grown.size - drawn.size;
-    let status = &rig.a.status;
-    assert!(by.x.abs() > 1e-3 && by.x.abs() < 2., "{by} ({status})");
-    assert!(by.abs_diff_eq(DVec3::splat(by.x), 1e-9), "{by} ({status})");
+    let (size, status) = (grown.size, &rig.a.status);
+    let by = drawn.size - size.x;
+    // The dragged side only moved a little: no jump to the pointer.
+    assert!(
+        by.abs().min_element() < 2. && size.x > 1e-3,
+        "{by} ({status})"
+    );
+    assert!(
+        size.abs_diff_eq(DVec3::splat(size.x), 1e-9),
+        "{size} ({status})"
+    );
     assert!(grown.position.abs_diff_eq(drawn.position, 1e-9), "{status}");
 }
 

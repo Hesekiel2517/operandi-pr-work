@@ -367,7 +367,7 @@ fn pm_t01_t11_uniform_sphere_geometry_seams_history_and_persistence() {
 }
 
 #[test]
-fn pm_t04_ctrl_side_drags_grow_every_axis_from_the_centre_and_keep_the_rest() {
+fn pm_t04_ctrl_side_drags_make_every_axis_equal_and_keep_the_rest() {
     for tool in [Tool::Box, Tool::Sphere, Tool::Cylinder] {
         for mode in [BoxHandleMode::Resize, BoxHandleMode::FromCenter] {
             for axis in 0..3 {
@@ -408,10 +408,12 @@ fn pm_t04_ctrl_side_drags_grow_every_axis_from_the_centre_and_keep_the_rest() {
                         Modifiers::CTRL,
                     );
                     let actual = &a.editor.session.live.as_ref().unwrap().params;
-                    // #1451: every axis by the same amount, centre kept.
+                    // #1451: every axis as long as the dragged one, centre kept.
                     if tool == Tool::Box {
                         assert!(
-                            actual.size.abs_diff_eq(params.size + 0.8, 1e-5),
+                            actual
+                                .size
+                                .abs_diff_eq(DVec3::splat(params.size[axis] + 0.8), 1e-5),
                             "{axis}/{maximum}: {:?}: {}",
                             actual.size,
                             a.status
@@ -419,7 +421,8 @@ fn pm_t04_ctrl_side_drags_grow_every_axis_from_the_centre_and_keep_the_rest() {
                     } else {
                         let radius = |p: &Parameters| p.radial.unwrap().radius;
                         assert!(
-                            radius(actual).abs_diff_eq(radius(&params) + 0.4, 1e-5),
+                            radius(actual)
+                                .abs_diff_eq(DVec3::splat(radius(&params)[axis] + 0.4), 1e-5),
                             "{tool:?}/{axis}/{maximum}: {:?}",
                             radius(actual)
                         );

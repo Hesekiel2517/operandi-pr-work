@@ -667,7 +667,7 @@ fn vp2_flat_cube_center_square_grows_depth_instead_of_crossing_the_minimum_bound
             );
             let p = &a.editor.session.live.as_ref().unwrap().params;
             let moving = mode == BoxHandleMode::MoveAll;
-            // Ctrl grows from the centre in every mode but Move All (#1451).
+            // Ctrl resizes from the centre in every mode but Move All (#1451).
             let centred = ctrl || mode == BoxHandleMode::FromCenter;
             let expected_size = if moving {
                 0.
@@ -696,8 +696,12 @@ fn vp2_flat_cube_center_square_grows_depth_instead_of_crossing_the_minimum_bound
             );
             for axis in 0..3 {
                 if axis != normal {
-                    let grown = if ctrl { expected_size } else { 0. };
-                    assert!((p.size[axis] - flat.size[axis] - grown).abs() < 1e-5);
+                    let size = if ctrl && !moving {
+                        expected_size
+                    } else {
+                        flat.size[axis]
+                    };
+                    assert!((p.size[axis] - size).abs() < 1e-5);
                     assert!((p.position[axis] - flat.position[axis]).abs() < 1e-9);
                 }
             }
