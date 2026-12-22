@@ -113,7 +113,10 @@ projects the velocity to preserve volume. The projection uses a ghost-fluid
 free surface, cut-cell wall fractions and volume correction
 (`flip_pressure.rs`, `flip_level.rs`). The resulting grid velocity advances
 the particles. Optional surface tension, reseeding and thin-sheet support
-shape the free surface. A narrow band can store only the surface particles
+shape the free surface. Optional viscosity (`flip_viscosity.rs`) is one
+implicit step on the whole viscous stress with a traction-free surface
+(Batty and Bridson 2008), so thick liquid buckles, coils and keeps a
+rigid spin; with `no_slip` it sticks to bodies and closed walls. A narrow band can store only the surface particles
 and carry the deeper liquid on the grid. Each step works only in a box
 around the liquid, so an empty part of the domain costs nothing (a dam
 break in a tank 16 times as tall: 48 ms a frame, 109 ms on the whole

@@ -35,6 +35,7 @@ mod flip_pressure;
 mod flip_reseed;
 mod flip_seed;
 mod flip_sheet;
+mod flip_viscosity;
 mod flip_world;
 mod forces;
 pub mod hooks;
@@ -91,7 +92,8 @@ pub use error::{PhysicsError, Result};
 pub use events::{SimEvent, events_between};
 pub use flip::{
     FlipDesc, FlipEmitter, FlipEmitterShape, FlipFill, FlipFrame, FlipId, FlipShape, FlipTransfer,
-    InteriorCell, MAX_FLIP_PARTICLES, MAX_FLIP_SUBSTEPS, MAX_FLIP_VOXELS, MAX_NARROW_BAND,
+    InteriorCell, MAX_FLIP_PARTICLES, MAX_FLIP_SUBSTEPS, MAX_FLIP_VISCOSITY, MAX_FLIP_VOXELS,
+    MAX_NARROW_BAND,
 };
 pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceSurface,
@@ -157,6 +159,8 @@ mod flip_rest_tests;
 mod flip_tank_tests;
 #[cfg(test)]
 mod flip_tests;
+#[cfg(test)]
+mod flip_viscosity_tests;
 #[cfg(test)]
 mod forces_tests;
 #[cfg(test)]

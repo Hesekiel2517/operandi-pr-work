@@ -56,6 +56,7 @@ use crate::flip_pressure::{
 use crate::flip_reseed::{ReseedTime, reseed};
 use crate::flip_seed::{PlacedCollider, StepTime, emit, fill};
 use crate::flip_sheet::keep_sheets;
+use crate::flip_viscosity::{ViscousGrid, apply_viscosity};
 use crate::forces::{ForceField, Probe};
 use crate::particle_world::blend;
 use crate::rest::{self, RestLayers};
@@ -500,6 +501,18 @@ impl FlipWorld {
         if !self.forces.is_empty() {
             self.add_field_forces(run, &mut vel, &liquid, m);
         }
+        let mut viscous = None;
+        if run.desc.viscosity > 0.0 {
+            let grid = ViscousGrid {
+                d,
+                liquid: &liquid,
+                solids,
+                closed: run.desc.closed_walls,
+                no_slip: run.desc.no_slip,
+            };
+            let nu = run.desc.viscosity / WATER_DENSITY;
+            viscous = Some(apply_viscosity(&grid, &mut vel, nu, m.h).solved);
+        }
         let mut placed = if run.desc.collide {
             self.placed(m.before, m.now, m.t)
         } else {
@@ -519,6 +532,15 @@ impl FlipWorld {
             m.h,
         );
         let mut known = liquid_faces(d, &wet);
+        if let Some(solved) = &viscous {
+            // The faces in the air beside thick liquid keep what its
+            // stress gave them (`flip_viscosity.rs`).
+            for (known, solved) in known.iter_mut().zip(solved) {
+                for (k, &s) in known.iter_mut().zip(solved) {
+                    *k |= s;
+                }
+            }
+        }
         let free = vel.clone();
         extrapolate(d, &mut vel, &mut known, layers);
         fall_freely(&mut vel, &known, &free, &old_known);
