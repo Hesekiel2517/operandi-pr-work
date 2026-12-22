@@ -207,6 +207,22 @@ they keep the position they had.
 Renders always show the mesh's own shape: a picked morph is a view for
 editing.
 
+### Morphs and modeling tools
+
+Morphs stay with the mesh when you model:
+
+- **Bevel** and **Extrude**: each new point copies its source point's
+  values.
+- **Subdivide**, **Join Averaged** and **Merge**: a new or welded point
+  takes the average of its parent points. A parent with no value counts as
+  not moved. A point whose average doesn't move it gets no value.
+- **Join** (not averaged): the joined point keeps the last picked point's
+  values.
+- **Delete**, **Reduction**: the points that stay keep their values.
+- **Spike**: the tip point gets no value in any morph.
+- **Symmetry**: each side's new points copy their own source points'
+  values; nothing is mirrored across.
+
 ## Morphs in FBX and glTF files
 
 Exporting to FBX writes each morph map as a blend shape, and exporting to

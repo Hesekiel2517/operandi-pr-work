@@ -126,7 +126,10 @@ pub(crate) fn detach(
         let root = new_ids.take()?;
         let mut detached = super::replicator::virtual_copy(posed, source, root);
         detached.parent = parent;
-        detached.transform = crate::duplicate_items::local_transform(parent_world, copy.world)?;
+        detached.place_whole(crate::duplicate_items::local_transform(
+            parent_world,
+            copy.world,
+        )?);
         items.push(detached);
         roots.push(root);
         if settings.hierarchy {

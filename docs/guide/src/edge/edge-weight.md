@@ -1,4 +1,4 @@
-<!-- help-ids: Edge Weight ; template: tool ; since: 0.1.0 -->
+<!-- help-ids: Edge Weight, operandi.view3d.showEdgeWeights ; template: tool ; since: 0.1.0 -->
 # Edge Weight
 
 **Edge Weight** sets how sharp edges, or corner points, stay when the mesh is shown as a subdivision surface.
@@ -16,6 +16,12 @@
 - **Additive**: adds Weight to each edge's weight from when the tool started, instead of giving every edge the same value.
 - **Show Weight**: shows each weighted edge's value in the view.
 - **Fine Steps**: drags change Weight in much smaller steps.
+
+## See the weights
+
+While the tool is on, edges with a weight are drawn in red, brighter and wider for more weight. Afterwards they go back to normal. To keep them coloured, click **Show Edge Weights** in the view's header, next to **Show Weightmaps**. It works in every selection mode, each view has its own setting, and it is off to begin with.
+
+If the view is too narrow for the button, use **Show Edge Weights** in **Viewport Properties** (press **O** over the view), on the **Active Meshes** tab. The colour is **Edge Weight** in Preferences > Display > Colors.
 
 ## Point weights
 

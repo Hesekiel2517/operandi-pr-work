@@ -25,16 +25,28 @@ pub(super) const COMMANDS: &[Entry] = &[
         )
         .args(&[opt("position", FLOAT, Unit::Percent, Some("0.5"))])
         .undo(),
-    script("edge.growQuads", Modeling, "Grow Quads on the selected edges.")
+    script("edge.growQuads", Modeling, "Grows a row of quads from the selected border edges; bare, opens the options.")
         .headless(
-            "Grow quads from the selected boundary edges.",
-            &[],
-        ).undo(),
-    script("edge.fillQuads", Modeling, "Fill Quads on the selected edges.")
+            "Grow quads from the selected boundary edges, along their side edges.",
+            &[
+                jopt("auto", "boolean", "Auto Offset: each point goes as far as its own side edge is long (true, default) or by offset (false)."),
+                jopt("offset", "number", "How far to grow in metres with auto false (default 0; below 0 counts as 0)."),
+            ],
+        )
+        .args(&[
+            arg("auto", BOOL, N),
+            opt("offset", FLOAT, Unit::Distance, Some("0")),
+        ])
+        .undo()
+        .example("edge.growQuads auto:false offset:0.1"),
+    script("edge.fillQuads", Modeling, "Fills the hole inside the selected border edges with quads; bare, opens the options.")
         .headless(
             "Fill the hole bounded by the selected edges with quads.",
-            &[],
-        ).undo(),
+            &[jopt("grid", "boolean", "Grid Pattern: an even grid that may add points (true), or only the border's own points (false, default).")],
+        )
+        .args(&[arg("grid", BOOL, N)])
+        .undo()
+        .example("edge.fillQuads grid:true"),
     script("edge.split", Modeling, "Splits the mesh along the selected edges.")
         .headless(
             "Split the mesh along the selected edges.",
