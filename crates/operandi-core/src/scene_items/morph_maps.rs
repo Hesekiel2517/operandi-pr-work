@@ -295,10 +295,7 @@ pub fn apply_morph(mesh: &mut Mesh, source: &str, amount: f64, into: Option<&str
             .map(|(v, p)| (v, p - base[v as usize]))
             .collect(),
         (MorphKind::Absolute, MorphKind::Absolute) => {
-            return Err(
-                "Applying an absolute morph into another absolute morph isn't specified yet; apply it with no morph or a relative morph picked"
-                    .into(),
-            );
+            return apply_absolute_into_absolute(mesh, &values, amount, target);
         }
     };
     let map = mesh
@@ -314,6 +311,29 @@ pub fn apply_morph(mesh: &mut Mesh, source: &str, amount: f64, into: Option<&str
             MorphKind::Absolute => base[v as usize],
         };
         *map.entry(v).or_insert(start) += amount * offset;
+    }
+    Ok(())
+}
+
+/// MRF-30, absolute source into the picked absolute morph `target`: at
+/// each point where the source has a value, the picked value moves
+/// `amount` of the way to it (T += amount × (S − T)); other points keep
+/// theirs. A picked point with no value starts at its base position
+/// (MRF-D04, decided 2026-12-22).
+fn apply_absolute_into_absolute(
+    mesh: &mut Mesh,
+    source: &BTreeMap<u32, DVec3>,
+    amount: f64,
+    target: &str,
+) -> Result<()> {
+    let base = &mesh.vertices;
+    let map = (mesh.attributes.relative_morphs.get_mut(target)).expect("kind_of found the map");
+    for (&v, &s) in source {
+        let Some(&b) = base.get(v as usize) else {
+            continue;
+        };
+        let t = map.entry(v).or_insert(b);
+        *t += amount * (s - *t);
     }
     Ok(())
 }

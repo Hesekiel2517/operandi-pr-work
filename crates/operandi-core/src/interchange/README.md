@@ -20,6 +20,9 @@ separate [`operandi-usd`](../../../operandi-usd/README.md) crate.
   builds packed meshes directly), `stl.rs`, `ply.rs`, `gltf_*.rs`,
   `fbx.rs` / `fbx_write.rs`, `abc.rs`, `threemf.rs` + `zip.rs`,
   `lwo.rs` / `lwo_write.rs`, `lws.rs`, `geo.rs`, `svg.rs`.
+- `morph_io.rs`: morph maps through FBX (blend shapes) and glTF (morph
+  targets), both ways (spec SPEC-FBX-GLTF-MORPHS). `gltf_scene/mesh.rs`
+  and `gltf_write/mesh.rs` hold the glTF mesh read and write.
 - `lwo/lwo3.rs` reads nested FORM SURF records. Follow NNME references from
   the Surface input, since unused nodes can precede the active material.
   `lwo/lwo3/channels.rs` maps static values to OpenPBR. Material group tags
@@ -122,7 +125,7 @@ the format list, a test file next to it (`<format>_tests.rs`) or a case in
 ## Testing
 
 `tests.rs`, `gltf_scene_tests.rs`, `gltf_write_tests.rs`, `lwo_tests.rs`,
-`lws_tests.rs`, `cad_tests.rs`, `obj_read_tests.rs` (the parallel OBJ
+`lws_tests.rs`, `cad_tests.rs`, `morph_io_tests.rs`, `obj_read_tests.rs` (the parallel OBJ
 reader against the old line-by-line one), `obj_static_tests.rs` (the
 direct Static Mesh route against the old one; all unit tests in this
 folder):
