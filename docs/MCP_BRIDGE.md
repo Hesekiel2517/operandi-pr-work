@@ -692,8 +692,11 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `a` (integer, required): Edge start vertex index.
   - `b` (integer, required): Edge end vertex index.
   - `t` (number, required): Position along a→b, 0–1.
-- **`edge.growQuads`** — Grow quads from the selected boundary edges, along their side edges. `auto?` (Auto Offset: as far as each side edge is long; default true), `offset?` (metres, used with `auto:false`; default 0). Nothing is selected afterwards.
-- **`edge.fillQuads`** — Fill the hole bounded by the selected edges with quads. `grid?` (Grid Pattern: an even grid that may add points; default false).
+- **`edge.growQuads`** — Grow quads from the selected boundary edges, along their side edges.
+  - `auto` (boolean): Auto Offset: each point goes as far as its own side edge is long (true, default) or by offset (false).
+  - `offset` (number): How far to grow in metres with auto false (default 0; below 0 counts as 0).
+- **`edge.fillQuads`** — Fill the hole bounded by the selected edges with quads.
+  - `grid` (boolean): Grid Pattern: an even grid that may add points (true), or only the border's own points (false, default).
 - **`edge.split`** — Split the mesh along the selected edges. No arguments.
 - **`edge.spinQuads`** — Spin the selected edges. No arguments.
 - **`edge.join`** — Join each selected edge's ends.
