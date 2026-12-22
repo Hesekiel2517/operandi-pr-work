@@ -10,7 +10,6 @@
 //!   (the face weights of Batty, Bertails and Bridson 2007, "A Fast
 //!   Variational Framework for Accurate Solid-Fluid Coupling"), and the
 //!   bodies' velocity there. Closed walls are shut faces.
-//! * **The surface's curvature**, for surface tension.
 //!
 //! Only the grid points near a body get an exact distance (a body's
 //! distance query is the expensive part); the rest only need to know
@@ -29,7 +28,7 @@ const KERNEL_REACH: f32 = 2.0;
 const AVERAGED_RADIUS: f32 = 0.54;
 /// How far past the surface the level set is worked out, in voxels:
 /// further is just "outside".
-const FAR: f32 = 3.0;
+pub(crate) const FAR: f32 = 3.0;
 /// The level set of a liquid voxel is at most this far inside, and of an
 /// air voxel at least this far outside, in voxels, so the surface between
 /// them never lands on either centre.
@@ -37,9 +36,6 @@ const SIDE_MARGIN: f32 = 1.0e-3;
 /// Faces less open than this share are shut: a sliver of a face would
 /// only add a near-zero weight to the solve.
 const MIN_OPEN: f32 = 0.01;
-/// Curvature is clamped to this many times the voxel's inverse: a sharper
-/// bend than the grid can show is noise.
-const MAX_CURVATURE: f32 = 1.0;
 
 /// Particle indices per voxel, voxel by voxel.
 struct Bins {
@@ -523,50 +519,6 @@ fn cell_side_velocity(
         }
     }
     if count > 0.0 { sum / count } else { 0.0 }
-}
-
-/// The surface's mean curvature (the sum of the two principal ones, 1/m,
-/// positive where the liquid bulges out) at each voxel centre, from the
-/// level set; zero where the level set is flat or cut off.
-pub(crate) fn curvature(d: &Dims, phi: &[f32]) -> Vec<f32> {
-    let n = d.n;
-    let stride = [1, n[0], n[0] * n[1]];
-    let far = FAR * d.dx;
-    let normal = par_map(d.cells(), |c| {
-        let ijk = ijk_of(d, c);
-        let mut g = [0f32; 3];
-        for a in 0..3 {
-            let lo = if ijk[a] > 0 { c - stride[a] } else { c };
-            let hi = if ijk[a] + 1 < n[a] { c + stride[a] } else { c };
-            let span = (hi - lo) / stride[a];
-            if span > 0 {
-                g[a] = (phi[hi] - phi[lo]) / (span as f32 * d.dx);
-            }
-        }
-        let len = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
-        if len > 0.0 {
-            g.map(|v| v / len)
-        } else {
-            [0.0; 3]
-        }
-    });
-    let limit = MAX_CURVATURE / d.dx;
-    par_map(d.cells(), |c| {
-        if phi[c].abs() >= far {
-            return 0.0;
-        }
-        let ijk = ijk_of(d, c);
-        let mut div = 0.0;
-        for a in 0..3 {
-            let lo = if ijk[a] > 0 { c - stride[a] } else { c };
-            let hi = if ijk[a] + 1 < n[a] { c + stride[a] } else { c };
-            let span = (hi - lo) / stride[a];
-            if span > 0 {
-                div += (normal[hi][a] - normal[lo][a]) / (span as f32 * d.dx);
-            }
-        }
-        div.clamp(-limit, limit)
-    })
 }
 
 #[cfg(test)]

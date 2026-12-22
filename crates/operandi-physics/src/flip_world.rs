@@ -43,12 +43,13 @@ use crate::flip::{
 };
 use crate::flip_apic::{affine_at, to_grid_affine};
 use crate::flip_band::{BandStep, merge, unpack, update_band};
+use crate::flip_curvature::curvature;
 use crate::flip_grid::{
     Faces, cell_of, centre_velocities, extrapolate, grid_point, liquid_cells, liquid_faces,
     to_grid, velocity_at,
 };
 use crate::flip_islands::{boxes, members, rejoin};
-use crate::flip_level::{SolidFaces, curvature, liquid_level, solid_faces};
+use crate::flip_level::{SolidFaces, liquid_level, solid_faces};
 use crate::flip_pressure::{
     LiquidBoundary, enforce_shut, liquid_outflow, project_liquid, volume_targets,
     with_solid_neighbours,
