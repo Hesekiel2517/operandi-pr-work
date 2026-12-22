@@ -205,6 +205,134 @@ fn fail(app: &mut Operandi, message: &str) {
     app.last_failure = Some(message.into());
 }
 
+/// Help topics with one fixed text; `_` is the topic list's last resort, Pen.
+fn fixed_help(topic: &str) -> &'static str {
+    match topic {
+        "" => {
+            "Help: topics: tool.set, tool.attr, tool.reset, tool.apply, tool.drop, operandi.pen.create, poly.setPart, poly.setMaterial, poly.unify, mesh.cleanup, @ppi_PolyScale_Offset.py, @ppi_flatten_ngons.py, poly.split, poly.quadruple, poly.spinQuads, poly.align, poly.triple, poly.flip, vert.set, poly.remove, poly.merge, poly.collapse, poly.make, chamfer.edit, poly.haul, operandi.sketch.sweep, poly.reduct, edge.addLoop, edge.addPoint, vert.new, vert.split, vert.splitEdge, vert.align, vert.merge, vert.join, vert.collapse, vert.remove, vert.removeEdge, vert.reorder, vert.syncOrder, vert.weld, DragWeld, view3d.showVertices, select.editSet, select.useSet, select.deleteSet, select.convertGroup, backdrop.add, backdrop.fit, @ppi_PolyScale_Offset_Detach.py, @ppi_vert_tear.py. Old names (selset.*, view.showVertices, edge.spin, tweak…) still work and are deprecated. Use help <topic>; no scripting or history browser. Interactive Polygon Pen: tool.set prim.pen on. command.list lists every command."
+        }
+        "poly.reduct" => {
+            "Help: poly.reduct (Polygon panel row Polygon Reduction; no default shortcut, remap \"Polygon Reduction\" in the Input Map). tool.set poly.reduct on arms it with Number 0; a stationary click in the viewport initializes from the active visible mesh in Polygon mode from the selected polygons and shows the mesh's current polygon count. Reduction triangulates the selection and removes edges cheapest-first by quadric error, keeping the selection border, mesh boundary and material borders. tool.attr poly.reduct number <integer|?> previews that count from the original (boundaryWeight, materialWeight and legacy are unavailable); Apply records one edit and stays armed, Drop records and exits, Cancel discards only the preview. Boundary Weight, Material Border Weight and Legacy Mode are unavailable in this basic release."
+        }
+        "poly.triple" => {
+            "Help: poly.triple (Polygon panel Triple, default Shift+T) splits each selected simple planar polygon of the active visible mesh into triangles over its existing vertices, in Polygon mode with no active tool. Existing triangles are kept; an all-triangle selection changes nothing. Nonplanar, self-intersecting, degenerate and Polyline selections are refused. It takes no arguments."
+        }
+        "poly.remove" => {
+            "Help: poly.remove (no arguments) removes the selected polygons of the active visible mesh in Polygon mode with no active tool. All vertices are kept, including ones left unused; the mesh item remains even with no polygons. No cleanup or capping. The Polygons panel Commands › Remove row and the Input Map action Remove (default Shift+Backspace, Polygon mode) run the same operation. Arguments and queries are unsupported."
+        }
+        "edge.addloop" => {
+            "Help: edge.addLoop [position:<0–1 or %>] adds a loop through the polygon band crossing each selected edge (Edge mode), at the given position (default 50%); the loop ends at a boundary or triangle. Panel row Add Loop or tool.set edge.addLoop on arms click mode: click an edge (Ctrl: middle)."
+        }
+        "edge.addpoint" => {
+            "Help: edge.addPoint [position:<0–1 or %>] splits each selected edge (Edge mode) with a new point at the given position (default 50%). Panel row Add Point or tool.set edge.addPoint on arms click mode: click an edge (Ctrl: middle)."
+        }
+        "poly.quadruple" => {
+            "Help: poly.quadruple converts each selected polygon laid down as two opposing rows of vertices (an even corner count) into a row of quads, joining opposite row corners."
+        }
+        "poly.spinquads" => {
+            "Help: poly.spinQuads immediately rotates the shared edge of two selected adjacent polygons with the same number of edges one step around their outline; Spin Quad uses Alt+V by default and supports remapping."
+        }
+        "mesh.cleanup" => {
+            "Help: mesh.cleanup requires twelve explicit boolean options; only floatingVertex:true is supported. Use the Mesh Cleanup dialog for options."
+        }
+        "poly.unify" => {
+            "Help: poly.unify opens options; poly.unify false or true removes polygons that duplicate another (same vertices, either winding), keeping the lowest one of each group. Force also removes duplicates whose tags or corner data differ."
+        }
+        "poly.split" => {
+            "Help: poly.split immediately connects each consecutive pair of selected vertices that are corners of one polygon with a new edge, in Vertex mode. Already connected pairs are skipped; a cut that would leave the polygon is refused."
+        }
+        "poly.setmaterial" => {
+            "Help: poly.setMaterial {Warm Clay} tags the selected polygons (every polygon when none are selected) with a material, creating it if new; {Default} clears the tag. Bare poly.setMaterial opens the dialog for color and shading too."
+        }
+        "poly.setpart" => {
+            "Help: poly.setPart <name> (or name:<name>) assigns a part name to the selected polygons of the active visible mesh (every polygon when none are selected) in Polygon mode with no active tool. Group spaces with quotes or braces: poly.setPart {Road Part}. Bare poly.setPart opens the Polygon Set Part dialog. Blank names, clearing, queries and other arguments are unsupported."
+        }
+        "poly.flip" => {
+            "poly.flip: reverse polygon winding (Sub-D faces too; not curves); no active tool or authored normals."
+        }
+        "vert.set" => {
+            "Help: vert.set opens Set Vertex Position; vert.set axis:z value:2m [workPlane:false] [worldSpace:false] (named or by position) gives every affected point that coordinate."
+        }
+        "poly.merge" => {
+            "Help: poly.merge (Polygon panel Merge, no default shortcut) merges each edge-connected region of two or more selected polygons of the active visible mesh into one polygon along its outer boundary, in Polygon mode with no active tool. Internal edges are removed and points left without edges are deleted; the merged polygon takes the lowest selected polygon's tags. A region with holes is cut into a few ordinary polygons (a ring makes two; Operandi has no polygons with holes); inconsistent winding is refused. It takes no arguments."
+        }
+        "tool.set" => {
+            "Help: tool.set <preset> <on|off|?>. IDs: prim.pen|cube|sphere|cylinder|ellipsoid|cone|toroid|capsule|arc|tube|makeVertex, poly.bevel|extrude|smshift|spikey|haul|sweep|reduct|inset|shift|loopSlice|knife, chamfer.edit, Thicken, Transform, TransformMove|Rotate|Scale, edge.bridge|extend|extrude|slide|crease|bevel|chamfer|relax|knife|addLoop|addPoint, vert.bevel|extrude|merge|tear|slide, *.Slide (vert.slide or edge.slide by mode), DragWeld, ElementMove, xfrm.push|smooth. Old ids (tweak, prim.torus, vert.create, vert.mergeTool, vert.weld, deform.*, slice.*) still work and are deprecated. Names: box or cube, prim.cube; smooth shift, poly.smshift."
+        }
+        "tool.attr" => {
+            "Help: tool.attr poly.spikey factor <scalar|?>; tool.attr poly.smshift <shift|scale|maxAngle|thicken|sharp|angleWeight|bothSides> <value|?>. Shift is distance, scale factor (1 = 100 %) or %, maxAngle radians (or 30deg), others booleans. Percents are 0–1 (or 50%) and angles radians, as in scripts. Bridge: tool.attr edge.bridge <segments|twist|mode|remove|flip|orient|tension> <value|?>; tension is factor or percent. Edge Bevel/Chamfer: tool.attr edge.bevel|edge.chamfer <option> <value|?>, options as in the panel (stopAtEdge, useMat, matName…). Polygon Reduction: tool.attr poly.reduct <number|boundaryWeight|materialWeight|method>. Edge Extend: tool.attr edge.extend <offX|offY|offZ|rotX|rotY|rotZ|sclX|sclY|sclZ|segs|inset|shift|moveHandle|rotateHandle|scaleHandle|localHandle|planeHandle none/move/scale|hauling global/local|uvs none/u/v>. Other properties unsupported."
+        }
+        "tool.reset" => {
+            "Help: tool.reset [owner] resets the active tool's values to the factory ones; the tool stays active (Edit > Reset Tool Attributes, Ctrl+D)."
+        }
+        "tool.apply" => {
+            "Help: tool.apply applies the active tool using its existing lifecycle. tool.doApply is the same."
+        }
+        "tool.drop" => "Help: tool.drop drops the active tool using its existing lifecycle.",
+        "@ppi_polyscale_offset_detach.py" => {
+            "Help: @ppi_PolyScale_Offset_Detach.py opens Enter Inset Amount for Scale Offset on new, unconnected points (the old spelling @ppi_PolyScale_Offset.py detach still works). It takes no arguments."
+        }
+        "@ppi_vert_tear.py" => {
+            "Help: @ppi_vert_tear.py starts the Tear tool (Vertex panel Tear), like tool.set vert.tear on. It takes no arguments."
+        }
+        _ => {
+            "Help: operandi.pen.create <JSON> (alias pen <JSON>) creates Pen geometry in one step from four XY positions. Interactive Polygon Pen: tool.set prim.pen on; finish with tool.drop. See command reference for the numeric schema."
+        }
+    }
+}
+
+/// Whether `first` (lower case) is a command `canonical_command` parses itself.
+fn is_canonical_verb(first: &str) -> bool {
+    matches!(
+        first,
+        "help"
+            | "command.list"
+            | "tool.set"
+            | "tool.handlestyle"
+            | "tool.attr"
+            | "tool.reset"
+            | "tool.apply"
+            | "tool.drop"
+            | "tool.doapply"
+            | "attr.formpopover"
+            | "operandi.pen.create"
+            | "poly.setpart"
+            | "poly.setmaterial"
+            | "poly.unify"
+            | "poly.boolean"
+            | "mesh.retopo"
+            | "sculpt.remesh"
+            | "operandi.remesh"
+            | "operandi.solidsketch.strip"
+            | "poly.soliddrill"
+            | "poly.drill"
+            | "mesh.cleanup"
+            | "chamfer.edit"
+            | "poly.haul"
+            | "operandi.sketch.sweep"
+            | "@ppi_polyscale_offset.py"
+            | "@ppi_polyscale_offset_detach.py"
+            | "@ppi_flatten_ngons.py"
+            | "@ppi_vert_tear.py"
+            | "poly.split"
+            | "poly.quadruple"
+            | "poly.spinquads"
+            | "poly.align"
+            | "poly.triple"
+            | "poly.flip"
+            | "poly.remove"
+            | "poly.merge"
+            | "poly.collapse"
+            | "poly.make"
+            | "vert.set"
+            | "scale.absolute"
+            | "edge.addloop"
+            | "edge.addpoint"
+    ) || EdgeCommand::ALL
+        .iter()
+        .any(|c| c.verb().eq_ignore_ascii_case(first))
+}
+
 impl Operandi {
     pub(crate) fn polygon_quadruple(&mut self) {
         if self.has_modal() {
@@ -501,6 +629,121 @@ impl Operandi {
             }
             return true;
         }
+        if self.feature_canonical(trimmed) {
+            return true;
+        }
+        let first = trimmed
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !is_canonical_verb(&first) {
+            return false;
+        }
+        let args = match tokens(trimmed) {
+            Ok(v) => v,
+            Err(e) => {
+                self.status = e.into();
+                return true;
+            }
+        };
+        if self.polygon_canonical(&first, trimmed, &args) {
+            return true;
+        }
+        match first.as_str() {
+            "operandi.sketch.sweep" => {
+                #[derive(serde::Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct WorldPath {
+                    path: Vec<DVec3>,
+                }
+                let json = trimmed[first.len()..].trim();
+                match serde_json::from_str::<WorldPath>(json) {
+                    Ok(path) => self.run(Command::SketchExtrudeOnce(path.path)),
+                    Err(_) => fail(
+                        self,
+                        "Use operandi.sketch.sweep {\"path\":[[0,0,0],[2,0,0]]}",
+                    ),
+                }
+            }
+            "scale.absolute" => self.command_absolute_scale(&args[1..]),
+            "vert.set" => {
+                if args.len() == 1 {
+                    self.open_set_position();
+                } else {
+                    match set_position_arguments(&args[1..]) {
+                        Ok((axis, value, space)) => {
+                            self.assign_position(axis, value, space, None);
+                        }
+                        Err(error) => fail(self, &error),
+                    }
+                }
+            }
+            "operandi.solidsketch.strip" => {
+                if args.len() != 1 {
+                    fail(self, "operandi.solidSketch.strip takes no arguments");
+                } else if self.run_ok(Command::SolidSketchStrip) {
+                    self.status = "Solid Sketch data removed".into();
+                }
+            }
+            "help" => self.command_help(&args),
+            "command.list" => self.command_list(&args[1..]),
+            "tool.set" => self.command_tool_set(&args),
+            "tool.handlestyle" => self.command_handle_style(&args[1..]),
+            "tool.attr" => self.command_tool_attr(&args),
+            "tool.reset" => {
+                if args.len() > 2 {
+                    fail(self, "Use tool.reset [owner]");
+                    return true;
+                }
+                let active = self.command_active().map(|i| IDS[i].0);
+                if args.len() == 2
+                    && !(active.is_some_and(|a| a.eq_ignore_ascii_case(&args[1]))
+                        || args[1].eq_ignore_ascii_case("poly.smshift")
+                            && matches!(active, Some("poly.smshift" | "Thicken")))
+                {
+                    fail(self, "Reset owner does not match active tool");
+                    return true;
+                }
+                // MN-05.1: every tool resets through one command
+                // (`tool_reset.rs` keeps each tool's own reset where it
+                // had one).
+                if self.editor.session.has_active_task() {
+                    self.run(Command::ResetToolAttributes);
+                } else {
+                    fail(self, "No tool is active, so there is nothing to reset");
+                }
+            }
+            "edge.addloop" => self.edge_insert_command(edge_panel::EdgeClick::AddLoop, &args[1..]),
+            verb if EdgeCommand::ALL
+                .iter()
+                .any(|c| c.verb().eq_ignore_ascii_case(verb)) =>
+            {
+                self.edge_verb(verb, &args)
+            }
+            "edge.addpoint" => {
+                self.edge_insert_command(edge_panel::EdgeClick::AddPoint, &args[1..])
+            }
+            "attr.formpopover" => {
+                if let Err(e) = self.form_popover(&args[1..]) {
+                    fail(self, &e);
+                }
+            }
+            "tool.apply" | "tool.doapply" | "tool.drop" if args.len() == 1 => {
+                self.run(if first != "tool.drop" {
+                    Command::Apply
+                } else {
+                    Command::Drop
+                })
+            }
+            _ => fail(self, "Unsupported command or arguments; use help"),
+        }
+        true
+    }
+
+    /// The commands other files own, each parsed next to its feature. Returns
+    /// false when `trimmed` is none of them.
+    fn feature_canonical(&mut self, trimmed: &str) -> bool {
         // Edit tab Subdivide group, Center and Freeze (subdivide_ui.rs).
         if self.subdivide_canonical(trimmed) {
             return true;
@@ -552,85 +795,14 @@ impl Operandi {
         if self.selection_set_canonical(trimmed) {
             return true;
         }
-        let first = trimmed
-            .split_whitespace()
-            .next()
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if !matches!(
-            first.as_str(),
-            "help"
-                | "command.list"
-                | "tool.set"
-                | "tool.handlestyle"
-                | "tool.attr"
-                | "tool.reset"
-                | "tool.apply"
-                | "tool.drop"
-                | "tool.doapply"
-                | "attr.formpopover"
-                | "operandi.pen.create"
-                | "poly.setpart"
-                | "poly.setmaterial"
-                | "poly.unify"
-                | "poly.boolean"
-                | "mesh.retopo"
-                | "sculpt.remesh"
-                | "operandi.remesh"
-                | "operandi.solidsketch.strip"
-                | "poly.soliddrill"
-                | "poly.drill"
-                | "mesh.cleanup"
-                | "chamfer.edit"
-                | "poly.haul"
-                | "operandi.sketch.sweep"
-                | "@ppi_polyscale_offset.py"
-                | "@ppi_polyscale_offset_detach.py"
-                | "@ppi_flatten_ngons.py"
-                | "@ppi_vert_tear.py"
-                | "poly.split"
-                | "poly.quadruple"
-                | "poly.spinquads"
-                | "poly.align"
-                | "poly.triple"
-                | "poly.flip"
-                | "poly.remove"
-                | "poly.merge"
-                | "poly.collapse"
-                | "poly.make"
-                | "vert.set"
-                | "scale.absolute"
-                | "edge.addloop"
-                | "edge.addpoint"
-        ) && !EdgeCommand::ALL
-            .iter()
-            .any(|c| c.verb().eq_ignore_ascii_case(&first))
-        {
-            return false;
-        }
-        let args = match tokens(trimmed) {
-            Ok(v) => v,
-            Err(e) => {
-                self.status = e.into();
-                return true;
-            }
-        };
-        match first.as_str() {
-            "operandi.sketch.sweep" => {
-                #[derive(serde::Deserialize)]
-                #[serde(deny_unknown_fields)]
-                struct WorldPath {
-                    path: Vec<DVec3>,
-                }
-                let json = trimmed[first.len()..].trim();
-                match serde_json::from_str::<WorldPath>(json) {
-                    Ok(path) => self.run(Command::SketchExtrudeOnce(path.path)),
-                    Err(_) => fail(
-                        self,
-                        "Use operandi.sketch.sweep {\"path\":[[0,0,0],[2,0,0]]}",
-                    ),
-                }
-            }
+        false
+    }
+
+    /// `canonical_command`, continued: the polygon commands (`poly.*`, the
+    /// `@ppi_*` scripts, Mesh Cleanup, Retopology and Chamfer Edit). Returns
+    /// false when `first` is none of them.
+    fn polygon_canonical(&mut self, first: &str, trimmed: &str, args: &[String]) -> bool {
+        match first {
             "poly.haul" => {
                 if args.len() != 2 {
                     fail(self, "Use poly.haul offset:<metres>");
@@ -647,20 +819,7 @@ impl Operandi {
                     fail(self, "Use poly.haul offset:<metres>");
                 }
             }
-            "chamfer.edit" => self.command_chamfer_edit(&args),
-            "scale.absolute" => self.command_absolute_scale(&args[1..]),
-            "vert.set" => {
-                if args.len() == 1 {
-                    self.open_set_position();
-                } else {
-                    match set_position_arguments(&args[1..]) {
-                        Ok((axis, value, space)) => {
-                            self.assign_position(axis, value, space, None);
-                        }
-                        Err(error) => fail(self, &error),
-                    }
-                }
-            }
+            "chamfer.edit" => self.command_chamfer_edit(args),
             "poly.make" => {
                 // `type:auto` is the map's name for the positional mode.
                 let mode = args.get(1).map(|a| {
@@ -684,41 +843,6 @@ impl Operandi {
                     self.run(Command::FlipPolygons);
                 }
             }
-            "operandi.solidsketch.strip" => {
-                if args.len() != 1 {
-                    fail(self, "operandi.solidSketch.strip takes no arguments");
-                } else if self.run_ok(Command::SolidSketchStrip) {
-                    self.status = "Solid Sketch data removed".into();
-                }
-            }
-            "help" => self.command_help(&args),
-            "command.list" => self.command_list(&args[1..]),
-            "tool.set" => self.command_tool_set(&args),
-            "tool.handlestyle" => self.command_handle_style(&args[1..]),
-            "tool.attr" => self.command_tool_attr(&args),
-            "tool.reset" => {
-                if args.len() > 2 {
-                    fail(self, "Use tool.reset [owner]");
-                    return true;
-                }
-                let active = self.command_active().map(|i| IDS[i].0);
-                if args.len() == 2
-                    && !(active.is_some_and(|a| a.eq_ignore_ascii_case(&args[1]))
-                        || args[1].eq_ignore_ascii_case("poly.smshift")
-                            && matches!(active, Some("poly.smshift" | "Thicken")))
-                {
-                    fail(self, "Reset owner does not match active tool");
-                    return true;
-                }
-                // MN-05.1: every tool resets through one command
-                // (`tool_reset.rs` keeps each tool's own reset where it
-                // had one).
-                if self.editor.session.has_active_task() {
-                    self.run(Command::ResetToolAttributes);
-                } else {
-                    fail(self, "No tool is active, so there is nothing to reset");
-                }
-            }
             "mesh.cleanup" => self.mesh_cleanup_command(&args[1..]),
             "poly.merge" if args.len() == 1 => self.polygon_merge(),
             "poly.merge" => fail(self, "poly.merge takes no arguments; use help poly.merge"),
@@ -734,16 +858,6 @@ impl Operandi {
                 self,
                 "poly.remove takes no arguments; nothing was removed. Use help poly.remove",
             ),
-            "edge.addloop" => self.edge_insert_command(edge_panel::EdgeClick::AddLoop, &args[1..]),
-            verb if EdgeCommand::ALL
-                .iter()
-                .any(|c| c.verb().eq_ignore_ascii_case(verb)) =>
-            {
-                self.edge_verb(verb, &args)
-            }
-            "edge.addpoint" => {
-                self.edge_insert_command(edge_panel::EdgeClick::AddPoint, &args[1..])
-            }
             "poly.quadruple" if args.len() == 1 => self.polygon_quadruple(),
             "poly.quadruple" => fail(self, "poly.quadruple takes no arguments"),
             "poly.align" if args.len() == 1 => self.polygon_align(),
@@ -826,19 +940,7 @@ impl Operandi {
                 }
                 Err(e) => fail(self, e),
             },
-            "attr.formpopover" => {
-                if let Err(e) = self.form_popover(&args[1..]) {
-                    fail(self, &e);
-                }
-            }
-            "tool.apply" | "tool.doapply" | "tool.drop" if args.len() == 1 => {
-                self.run(if first != "tool.drop" {
-                    Command::Apply
-                } else {
-                    Command::Drop
-                })
-            }
-            _ => fail(self, "Unsupported command or arguments; use help"),
+            _ => return false,
         }
         true
     }
@@ -1013,124 +1115,10 @@ impl Operandi {
                 self.edge_command_help(command);
                 return;
             }
-            if topic == "chamfer.edit" {
-                let binding = self
-                    .bindings
-                    .get("Chamfer Edit")
-                    .filter(|b| !b.is_empty())
-                    .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
-                self.status = format!(
-                    "Help: chamfer.edit offset:0.1 segments:2 sourceSegs:1 depth:0.5 (depth 0–1, or 50%) applies a rounded strip. Polygon panel Chamfer Edit ({binding}) or tool.set chamfer.edit on opens the live tool; use its Offset handle or numeric fields, then tool.drop. One selected simple quad strip, identity transform and neutral context required; unsupported maps and shapes are refused. Drag sensitivity and the rounded shape may change."
-                );
+            if self.help_with_shortcut(&topic) {
                 return;
             }
-            if topic == "poly.haul" {
-                let binding = self
-                    .bindings
-                    .get("Poly Haul")
-                    .filter(|b| !b.is_empty())
-                    .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
-                self.status = format!(
-                    "Help: poly.haul offset:0.2 applies Poly Haul once. Polygon panel Poly Haul ({binding}) or tool.set poly.haul on starts the live tool; drag over a selected polygon (up pulls out, down pushes in) or enter Offset, then Drop. Offset mode moves the selected polygons along their normal without adding edges; default action center only. Drag sensitivity may change."
-                );
-                return;
-            }
-            if topic == "operandi.sketch.sweep" {
-                let binding = self
-                    .bindings
-                    .get("Sketch Extrude")
-                    .filter(|b| !b.is_empty())
-                    .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
-                self.status = format!(
-                    "Help: operandi.sketch.sweep {{\"path\":[[0,0,0],[2,0,0]]}} applies an explicit world path. Polygon panel Sketch Extrude ({binding}, candidate Alt+B) or tool.set poly.sweep on starts a live stroke that extrudes the selected polygons along the drawn path, one span per Precision step. Fixed-section Sweep only; drag sensitivity may change. Drag to draw, then Drop or Cancel."
-                );
-                return;
-            }
-            if topic == "poly.align" {
-                let binding = self
-                    .bindings
-                    .get("Polygon Align")
-                    .filter(|b| !b.is_empty())
-                    .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
-                self.status = format!(
-                    "Help: poly.align (Polygon panel Align; {binding}; remap \"Polygon Align\" in the Input Map) makes the selected polygons face the same way, in Polygon mode with no active tool. The first selected polygon is the reference; with one polygon selected, its whole connected piece is aligned. Orientation spreads across shared manifold edges; the flipped count is shown. Nonorientable or authored-normal selections are refused. It takes no arguments."
-                );
-                return;
-            }
-            if topic == "@ppi_flatten_ngons.py" {
-                let binding = self
-                    .bindings
-                    .get("Flatten Ngons")
-                    .filter(|b| !b.is_empty())
-                    .map_or("no shortcut assigned (unassigned by default)".into(), |b| {
-                        format!("shortcut {b}")
-                    });
-                self.status = format!(
-                    "Help: @ppi_flatten_ngons.py (Polygon panel Flatten Ngons; {binding}; remap \"Flatten Ngons\" in the Input Map) flattens eligible nonplanar surface polygons throughout the active visible mesh, starting with an explicitly selected polygon. It uses a best-fit plane and refuses unsupported or uncertain geometry without partial changes. Polygon mode, no active tool; takes no arguments."
-                );
-                return;
-            }
-            if topic == "@ppi_polyscale_offset.py" {
-                let binding = self
-                    .bindings
-                    .get("Scale Offset")
-                    .filter(|b| !b.is_empty())
-                    .map_or("no shortcut assigned (unassigned by default)".into(), |b| {
-                        format!("shortcut {b}")
-                    });
-                self.status = format!(
-                    "Help: {SCALE_OFFSET_COMMAND} (Polygon panel Scale Offset...; {binding}; remap \"Scale Offset\" in the Input Map) opens Enter Inset Amount. The selected polygons of the active visible mesh shrink by Inset in their own planes, every edge moved inward (negative grows); their points move and the neighbours follow, nothing is added. {SCALE_OFFSET_COMMAND} detach does the same on new points, leaving the polygons unconnected, and clears the selection. 0 changes nothing. Polygon mode with no active tool. Collapsing or folding results are refused."
-                );
-                return;
-            }
-            if topic == "poly.make" {
-                let binding = self
-                    .bindings
-                    .get("Make")
-                    .filter(|b| !b.is_empty())
-                    .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
-                self.status = format!(
-                    "Help: poly.make auto (Polygon panel Make; {binding}, Edge mode; remap \"Make\" in the Input Map) builds one quad from two selected boundary edges of the active visible mesh, in Edge mode with no active tool. Two edges meeting at a corner get their missing fourth point (an existing opening or coincident point is reused); two separate edges are joined. The quad is wound like its neighbours and takes the tags of the polygon next to the first selected edge; the edge selection is kept. Filled, ambiguous or folded results are refused. Only the auto argument is supported."
-                );
-                return;
-            }
-            if topic == "poly.collapse" {
-                let binding = self
-                    .bindings
-                    .get("Polygon Collapse")
-                    .filter(|b| !b.is_empty())
-                    .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
-                self.status = format!(
-                    "Help: poly.collapse (Polygon panel Collapse; {binding}, Polygon mode; remap \"Polygon Collapse\" in the Input Map) removes the selected polygons of the active visible mesh without leaving a hole, in Polygon mode with no active tool: each connected piece of the selection becomes one new point at the mean of its points and the neighbouring polygons close up. Pinching or folding results and differing point-map values are refused. It takes no arguments."
-                );
-                return;
-            }
-            self.status = match topic.as_str() {
-                "" => "Help: topics: tool.set, tool.attr, tool.reset, tool.apply, tool.drop, operandi.pen.create, poly.setPart, poly.setMaterial, poly.unify, mesh.cleanup, @ppi_PolyScale_Offset.py, @ppi_flatten_ngons.py, poly.split, poly.quadruple, poly.spinQuads, poly.align, poly.triple, poly.flip, vert.set, poly.remove, poly.merge, poly.collapse, poly.make, chamfer.edit, poly.haul, operandi.sketch.sweep, poly.reduct, edge.addLoop, edge.addPoint, vert.new, vert.split, vert.splitEdge, vert.align, vert.merge, vert.join, vert.collapse, vert.remove, vert.removeEdge, vert.reorder, vert.syncOrder, vert.weld, DragWeld, view3d.showVertices, select.editSet, select.useSet, select.deleteSet, select.convertGroup, backdrop.add, backdrop.fit, @ppi_PolyScale_Offset_Detach.py, @ppi_vert_tear.py. Old names (selset.*, view.showVertices, edge.spin, tweak…) still work and are deprecated. Use help <topic>; no scripting or history browser. Interactive Polygon Pen: tool.set prim.pen on. command.list lists every command.",
-                "poly.reduct" => "Help: poly.reduct (Polygon panel row Polygon Reduction; no default shortcut, remap \"Polygon Reduction\" in the Input Map). tool.set poly.reduct on arms it with Number 0; a stationary click in the viewport initializes from the active visible mesh in Polygon mode from the selected polygons and shows the mesh's current polygon count. Reduction triangulates the selection and removes edges cheapest-first by quadric error, keeping the selection border, mesh boundary and material borders. tool.attr poly.reduct number <integer|?> previews that count from the original (boundaryWeight, materialWeight and legacy are unavailable); Apply records one edit and stays armed, Drop records and exits, Cancel discards only the preview. Boundary Weight, Material Border Weight and Legacy Mode are unavailable in this basic release.",
-                "poly.triple" => "Help: poly.triple (Polygon panel Triple, default Shift+T) splits each selected simple planar polygon of the active visible mesh into triangles over its existing vertices, in Polygon mode with no active tool. Existing triangles are kept; an all-triangle selection changes nothing. Nonplanar, self-intersecting, degenerate and Polyline selections are refused. It takes no arguments.",
-                "poly.remove" => "Help: poly.remove (no arguments) removes the selected polygons of the active visible mesh in Polygon mode with no active tool. All vertices are kept, including ones left unused; the mesh item remains even with no polygons. No cleanup or capping. The Polygons panel Commands › Remove row and the Input Map action Remove (default Shift+Backspace, Polygon mode) run the same operation. Arguments and queries are unsupported.",
-                "edge.addloop" => "Help: edge.addLoop [position:<0–1 or %>] adds a loop through the polygon band crossing each selected edge (Edge mode), at the given position (default 50%); the loop ends at a boundary or triangle. Panel row Add Loop or tool.set edge.addLoop on arms click mode: click an edge (Ctrl: middle).",
-                "edge.addpoint" => "Help: edge.addPoint [position:<0–1 or %>] splits each selected edge (Edge mode) with a new point at the given position (default 50%). Panel row Add Point or tool.set edge.addPoint on arms click mode: click an edge (Ctrl: middle).",
-                "poly.quadruple" => "Help: poly.quadruple converts each selected polygon laid down as two opposing rows of vertices (an even corner count) into a row of quads, joining opposite row corners.",
-                "poly.spinquads" => "Help: poly.spinQuads immediately rotates the shared edge of two selected adjacent polygons with the same number of edges one step around their outline; Spin Quad uses Alt+V by default and supports remapping.",
-                "mesh.cleanup" => "Help: mesh.cleanup requires twelve explicit boolean options; only floatingVertex:true is supported. Use the Mesh Cleanup dialog for options.",
-                "poly.unify" => "Help: poly.unify opens options; poly.unify false or true removes polygons that duplicate another (same vertices, either winding), keeping the lowest one of each group. Force also removes duplicates whose tags or corner data differ.",
-                "poly.split" => "Help: poly.split immediately connects each consecutive pair of selected vertices that are corners of one polygon with a new edge, in Vertex mode. Already connected pairs are skipped; a cut that would leave the polygon is refused.",
-                "poly.setmaterial" => "Help: poly.setMaterial {Warm Clay} tags the selected polygons (every polygon when none are selected) with a material, creating it if new; {Default} clears the tag. Bare poly.setMaterial opens the dialog for color and shading too.",
-                "poly.setpart" => "Help: poly.setPart <name> (or name:<name>) assigns a part name to the selected polygons of the active visible mesh (every polygon when none are selected) in Polygon mode with no active tool. Group spaces with quotes or braces: poly.setPart {Road Part}. Bare poly.setPart opens the Polygon Set Part dialog. Blank names, clearing, queries and other arguments are unsupported.",
-                "poly.flip" => "poly.flip: reverse polygon winding (Sub-D faces too; not curves); no active tool or authored normals.",
-                "vert.set" => "Help: vert.set opens Set Vertex Position; vert.set axis:z value:2m [workPlane:false] [worldSpace:false] (named or by position) gives every affected point that coordinate.",
-                "poly.merge" => "Help: poly.merge (Polygon panel Merge, no default shortcut) merges each edge-connected region of two or more selected polygons of the active visible mesh into one polygon along its outer boundary, in Polygon mode with no active tool. Internal edges are removed and points left without edges are deleted; the merged polygon takes the lowest selected polygon's tags. A region with holes is cut into a few ordinary polygons (a ring makes two; Operandi has no polygons with holes); inconsistent winding is refused. It takes no arguments.",
-                "tool.set" => "Help: tool.set <preset> <on|off|?>. IDs: prim.pen|cube|sphere|cylinder|ellipsoid|cone|toroid|capsule|arc|tube|makeVertex, poly.bevel|extrude|smshift|spikey|haul|sweep|reduct|inset|shift|loopSlice|knife, chamfer.edit, Thicken, Transform, TransformMove|Rotate|Scale, edge.bridge|extend|extrude|slide|crease|bevel|chamfer|relax|knife|addLoop|addPoint, vert.bevel|extrude|merge|tear|slide, *.Slide (vert.slide or edge.slide by mode), DragWeld, ElementMove, xfrm.push|smooth. Old ids (tweak, prim.torus, vert.create, vert.mergeTool, vert.weld, deform.*, slice.*) still work and are deprecated. Names: box or cube, prim.cube; smooth shift, poly.smshift.",
-                "tool.attr" => "Help: tool.attr poly.spikey factor <scalar|?>; tool.attr poly.smshift <shift|scale|maxAngle|thicken|sharp|angleWeight|bothSides> <value|?>. Shift is distance, scale factor (1 = 100 %) or %, maxAngle radians (or 30deg), others booleans. Percents are 0–1 (or 50%) and angles radians, as in scripts. Bridge: tool.attr edge.bridge <segments|twist|mode|remove|flip|orient|tension> <value|?>; tension is factor or percent. Edge Bevel/Chamfer: tool.attr edge.bevel|edge.chamfer <option> <value|?>, options as in the panel (stopAtEdge, useMat, matName…). Polygon Reduction: tool.attr poly.reduct <number|boundaryWeight|materialWeight|method>. Edge Extend: tool.attr edge.extend <offX|offY|offZ|rotX|rotY|rotZ|sclX|sclY|sclZ|segs|inset|shift|moveHandle|rotateHandle|scaleHandle|localHandle|planeHandle none/move/scale|hauling global/local|uvs none/u/v>. Other properties unsupported.",
-                "tool.reset" => "Help: tool.reset [owner] resets the active tool's values to the factory ones; the tool stays active (Edit > Reset Tool Attributes, Ctrl+D).",
-                "tool.apply" => "Help: tool.apply applies the active tool using its existing lifecycle. tool.doApply is the same.",
-                "tool.drop" => "Help: tool.drop drops the active tool using its existing lifecycle.",
-                "@ppi_polyscale_offset_detach.py" => "Help: @ppi_PolyScale_Offset_Detach.py opens Enter Inset Amount for Scale Offset on new, unconnected points (the old spelling @ppi_PolyScale_Offset.py detach still works). It takes no arguments.",
-                "@ppi_vert_tear.py" => "Help: @ppi_vert_tear.py starts the Tear tool (Vertex panel Tear), like tool.set vert.tear on. It takes no arguments.",
-                _ => "Help: operandi.pen.create <JSON> (alias pen <JSON>) creates Pen geometry in one step from four XY positions. Interactive Polygon Pen: tool.set prim.pen on; finish with tool.drop. See command reference for the numeric schema.",
-            }.into();
+            self.status = fixed_help(&topic).into();
             if topic == "poly.unify" {
                 let binding = self
                     .bindings
@@ -1143,6 +1131,104 @@ impl Operandi {
                 );
             }
         }
+    }
+
+    /// Help topics whose text names the current shortcut. Returns false when
+    /// `topic` is none of them.
+    fn help_with_shortcut(&mut self, topic: &str) -> bool {
+        if topic == "chamfer.edit" {
+            let binding = self
+                .bindings
+                .get("Chamfer Edit")
+                .filter(|b| !b.is_empty())
+                .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
+            self.status = format!(
+                "Help: chamfer.edit offset:0.1 segments:2 sourceSegs:1 depth:0.5 (depth 0–1, or 50%) applies a rounded strip. Polygon panel Chamfer Edit ({binding}) or tool.set chamfer.edit on opens the live tool; use its Offset handle or numeric fields, then tool.drop. One selected simple quad strip, identity transform and neutral context required; unsupported maps and shapes are refused. Drag sensitivity and the rounded shape may change."
+            );
+            return true;
+        }
+        if topic == "poly.haul" {
+            let binding = self
+                .bindings
+                .get("Poly Haul")
+                .filter(|b| !b.is_empty())
+                .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
+            self.status = format!(
+                "Help: poly.haul offset:0.2 applies Poly Haul once. Polygon panel Poly Haul ({binding}) or tool.set poly.haul on starts the live tool; drag over a selected polygon (up pulls out, down pushes in) or enter Offset, then Drop. Offset mode moves the selected polygons along their normal without adding edges; default action center only. Drag sensitivity may change."
+            );
+            return true;
+        }
+        if topic == "operandi.sketch.sweep" {
+            let binding = self
+                .bindings
+                .get("Sketch Extrude")
+                .filter(|b| !b.is_empty())
+                .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
+            self.status = format!(
+                "Help: operandi.sketch.sweep {{\"path\":[[0,0,0],[2,0,0]]}} applies an explicit world path. Polygon panel Sketch Extrude ({binding}, candidate Alt+B) or tool.set poly.sweep on starts a live stroke that extrudes the selected polygons along the drawn path, one span per Precision step. Fixed-section Sweep only; drag sensitivity may change. Drag to draw, then Drop or Cancel."
+            );
+            return true;
+        }
+        if topic == "poly.align" {
+            let binding = self
+                .bindings
+                .get("Polygon Align")
+                .filter(|b| !b.is_empty())
+                .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
+            self.status = format!(
+                "Help: poly.align (Polygon panel Align; {binding}; remap \"Polygon Align\" in the Input Map) makes the selected polygons face the same way, in Polygon mode with no active tool. The first selected polygon is the reference; with one polygon selected, its whole connected piece is aligned. Orientation spreads across shared manifold edges; the flipped count is shown. Nonorientable or authored-normal selections are refused. It takes no arguments."
+            );
+            return true;
+        }
+        if topic == "@ppi_flatten_ngons.py" {
+            let binding = self
+                .bindings
+                .get("Flatten Ngons")
+                .filter(|b| !b.is_empty())
+                .map_or("no shortcut assigned (unassigned by default)".into(), |b| {
+                    format!("shortcut {b}")
+                });
+            self.status = format!(
+                "Help: @ppi_flatten_ngons.py (Polygon panel Flatten Ngons; {binding}; remap \"Flatten Ngons\" in the Input Map) flattens eligible nonplanar surface polygons throughout the active visible mesh, starting with an explicitly selected polygon. It uses a best-fit plane and refuses unsupported or uncertain geometry without partial changes. Polygon mode, no active tool; takes no arguments."
+            );
+            return true;
+        }
+        if topic == "@ppi_polyscale_offset.py" {
+            let binding = self
+                .bindings
+                .get("Scale Offset")
+                .filter(|b| !b.is_empty())
+                .map_or("no shortcut assigned (unassigned by default)".into(), |b| {
+                    format!("shortcut {b}")
+                });
+            self.status = format!(
+                "Help: {SCALE_OFFSET_COMMAND} (Polygon panel Scale Offset...; {binding}; remap \"Scale Offset\" in the Input Map) opens Enter Inset Amount. The selected polygons of the active visible mesh shrink by Inset in their own planes, every edge moved inward (negative grows); their points move and the neighbours follow, nothing is added. {SCALE_OFFSET_COMMAND} detach does the same on new points, leaving the polygons unconnected, and clears the selection. 0 changes nothing. Polygon mode with no active tool. Collapsing or folding results are refused."
+            );
+            return true;
+        }
+        if topic == "poly.make" {
+            let binding = self
+                .bindings
+                .get("Make")
+                .filter(|b| !b.is_empty())
+                .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
+            self.status = format!(
+                "Help: poly.make auto (Polygon panel Make; {binding}, Edge mode; remap \"Make\" in the Input Map) builds one quad from two selected boundary edges of the active visible mesh, in Edge mode with no active tool. Two edges meeting at a corner get their missing fourth point (an existing opening or coincident point is reused); two separate edges are joined. The quad is wound like its neighbours and takes the tags of the polygon next to the first selected edge; the edge selection is kept. Filled, ambiguous or folded results are refused. Only the auto argument is supported."
+            );
+            return true;
+        }
+        if topic == "poly.collapse" {
+            let binding = self
+                .bindings
+                .get("Polygon Collapse")
+                .filter(|b| !b.is_empty())
+                .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
+            self.status = format!(
+                "Help: poly.collapse (Polygon panel Collapse; {binding}, Polygon mode; remap \"Polygon Collapse\" in the Input Map) removes the selected polygons of the active visible mesh without leaving a hole, in Polygon mode with no active tool: each connected piece of the selection becomes one new point at the mean of its points and the neighbouring polygons close up. Pinching or folding results and differing point-map values are refused. It takes no arguments."
+            );
+            return true;
+        }
+        false
     }
 
     /// `tool.set <id> on|off|?`: start, stop or query a tool.
