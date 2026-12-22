@@ -31,3 +31,18 @@ fn hauling_past_the_opposite_side_flips_and_from_center_stays_symmetric() {
         .unwrap();
     assert_eq!((centered.min.z, centered.max.z), (-3., 3.));
 }
+
+/// #1451: a Ctrl drag grows every axis by the same amount from the centre
+/// and stops when the thinnest axis is flat.
+#[test]
+fn hauling_evenly_grows_every_axis_from_the_centre() {
+    let b = BoxBounds::new(DVec3::new(1., 2., 3.), DVec3::new(2., 1., 4.)).unwrap();
+    for (axis, coordinate) in [(0, 2.25), (0, -0.25), (1, 2.75), (2, 0.75)] {
+        let grown = b.haul_evenly(axis, coordinate).unwrap();
+        assert!(grown.position().abs_diff_eq(b.position(), 1e-12));
+        assert!(grown.size().abs_diff_eq(b.size() + 0.5, 1e-12), "{axis}");
+    }
+    let thin = b.haul_evenly(0, 1.).unwrap();
+    assert!(thin.size().abs_diff_eq(DVec3::new(1., 0., 3.), 1e-12));
+    assert!(b.haul_evenly(3, 1.).is_err() && b.haul_evenly(0, f64::NAN).is_err());
+}

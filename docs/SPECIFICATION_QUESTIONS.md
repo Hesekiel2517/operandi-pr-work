@@ -12899,3 +12899,11 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   a tenth on each side, as Shift+F was seen to do.
 - **GE-21c (open):** F, Shift+F and Ctrl+F while keys are selected. Not
   measured; the selection is ignored.
+
+## Ctrl on primitive side handles (#1451, MOUSE-RESULTS PR2, branch ctrl-side-handles-even)
+
+- Built: Ctrl held at the press grows all three axes from the centre, in Resize and Resize from Center; Move All still moves. Replaces HM-52 and PM-C04, which were read from documentation.
+- **PHC-Q1 (asked 2026-12-22).** The side drag was measured on a 1 x 1 x 1 shape, so whether a longer shape grows by the same amount or in proportion isn't known. Built as the same amount, which is what the corner handles were measured to do.
+- **PHC-Q2 (asked 2026-12-22).** The Sphere wasn't measured; it follows the Cylinder.
+- **PHC-Q3, deliberate difference.** The reference counts a Ctrl drag from where the shape was first drawn, so it jumps after a typed size. Ours starts from the present size.
+- Away from the handles, a Ctrl drag acts on the nearest side handle, as a plain drag does (BOX-Q02).

@@ -666,10 +666,12 @@ fn vp2_flat_cube_center_square_grows_depth_instead_of_crossing_the_minimum_bound
                 ],
             );
             let p = &a.editor.session.live.as_ref().unwrap().params;
-            let moving = ctrl || mode == BoxHandleMode::MoveAll;
+            let moving = mode == BoxHandleMode::MoveAll;
+            // Ctrl grows from the centre in every mode but Move All (#1451).
+            let centred = ctrl || mode == BoxHandleMode::FromCenter;
             let expected_size = if moving {
                 0.
-            } else if mode == BoxHandleMode::FromCenter {
+            } else if centred {
                 1.5
             } else {
                 0.75
@@ -682,10 +684,10 @@ fn vp2_flat_cube_center_square_grows_depth_instead_of_crossing_the_minimum_bound
             let expected_center = flat.position[normal]
                 + if moving {
                     0.75
-                } else if mode == BoxHandleMode::Resize {
-                    0.375
-                } else {
+                } else if centred {
                     0.
+                } else {
+                    0.375
                 };
             assert!(
                 (p.position[normal] - expected_center).abs() < 1e-5,
@@ -694,8 +696,9 @@ fn vp2_flat_cube_center_square_grows_depth_instead_of_crossing_the_minimum_bound
             );
             for axis in 0..3 {
                 if axis != normal {
-                    assert_eq!(p.size[axis], flat.size[axis]);
-                    assert_eq!(p.position[axis], flat.position[axis]);
+                    let grown = if ctrl { expected_size } else { 0. };
+                    assert!((p.size[axis] - flat.size[axis] - grown).abs() < 1e-5);
+                    assert!((p.position[axis] - flat.position[axis]).abs() < 1e-9);
                 }
             }
             let item = a.editor.scene.active().unwrap();

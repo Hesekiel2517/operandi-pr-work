@@ -5,6 +5,8 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Holding Ctrl while dragging a side handle of a Cube, Sphere or Cylinder
+  grows the shape evenly from its middle instead of moving it (#1451).
 - Triple cuts four-sided polygons along their shorter diagonal, so long,
   leaning quads no longer turn into thin slivers.
 

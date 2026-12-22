@@ -71,14 +71,6 @@ impl Operandi {
             return;
         };
         let mut amount = (pos - g.start).dot(screen) as f64 / screen.length_sq() as f64;
-        // PM-C04: approved provisional Operandi policy. Reuse the
-        // picked side's world axis; no dimensions or stored mode change.
-        if g.modifiers.ctrl {
-            params.position[*axis] += amount;
-            self.run(Command::Preview(params));
-            self.clear_fields();
-            return;
-        }
         let sign = if *maximum { 1. } else { -1. };
         // SN2-41: the dragged side snaps, staying on its axis. Either
         // shape's side moves by `amount` from where it was.
@@ -93,7 +85,11 @@ impl Operandi {
         let Some(radial) = params.radial.as_mut() else {
             return;
         };
-        if *tool == Tool::Sphere {
+        if g.modifiers.ctrl {
+            // Ctrl grows every radius alike, from the centre (#1451, PR2).
+            let grown = (amount * sign).max(-radial.radius.min_element());
+            radial.radius += grown;
+        } else if *tool == Tool::Sphere {
             radial.radius[*axis] += amount * sign;
         } else {
             radial.radius[*axis] += amount * sign * 0.5;
@@ -187,8 +183,9 @@ impl Operandi {
             return;
         };
         // An end-on side has no screen place to jump to: it moves
-        // from where it is.
-        let jump = *jump && !end_on;
+        // from where it is. A Ctrl drag grows the box from its present
+        // size, so it doesn't jump either (#1451).
+        let jump = *jump && !end_on && !g.modifiers.ctrl;
         let bounds = BoxBounds::new(params.position, params.size);
         let Ok(bounds) = bounds else {
             return;
@@ -218,12 +215,14 @@ impl Operandi {
         };
         let aim = self.snap_aim(start, moved, r);
         let coordinate = self.snap_along_line(at, aim, direction, r)[*axis];
-        let mode = if g.modifiers.ctrl {
-            BoxHandleMode::MoveAll
+        let mode = params.box_handle_mode;
+        // Ctrl grows every axis alike (#1451, PR2); Move All stays a move.
+        let hauled = if g.modifiers.ctrl && mode != BoxHandleMode::MoveAll {
+            bounds.haul_evenly(*axis, coordinate)
         } else {
-            params.box_handle_mode
+            bounds.haul_side(*axis, *maximum, coordinate, mode)
         };
-        match bounds.haul_side(*axis, *maximum, coordinate, mode) {
+        match hauled {
             Ok(bounds) => {
                 let mut p = params.clone();
                 p.position = bounds.position();
@@ -583,8 +582,7 @@ impl Operandi {
                     ));
                 }
                 // A flat base seen edge-on gives its depth to a drag
-                // anywhere (with Ctrl the nearest side still moves it
-                // whole, HM-52).
+                // anywhere (with Ctrl the nearest side grows every axis).
                 if !modifiers.ctrl
                     && let Some(radial) = live.params.radial
                     && let Some(axis) =
@@ -599,7 +597,7 @@ impl Operandi {
                 }
                 // Away from the handles the nearest side handle is dragged,
                 // as for the Cube (BOX-Q02; Jason, 2026-11-04; DRAG-Q01).
-                // With Ctrl that moves the whole shape (HM-52, PM-C04).
+                // With Ctrl that grows every axis (#1451).
                 let side = self
                     .handles(r)
                     .into_iter()
@@ -663,14 +661,14 @@ impl Operandi {
             return input::GestureKind::draw(live.params, plane, anchor);
         }
         // A flat base seen edge-on gives its depth to a drag anywhere
-        // (with Ctrl the nearest side still moves it whole, HM-52).
+        // (with Ctrl the nearest side grows every axis, #1451).
         if !modifiers.ctrl
             && let Some(axis) = self.flat_end_on_axis(live.params.position, live.params.size, r)
         {
             return input::GestureKind::side(axis, true, live.params, false);
         }
         // BOX-Q02 approved bounded selector, separate from reference fidelity.
-        // With Ctrl the nearest side moves the whole Cube (HM-52, Move All).
+        // With Ctrl the nearest side grows every axis (#1451).
         let side = self
             .handles(r)
             .into_iter()

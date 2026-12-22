@@ -367,7 +367,7 @@ fn pm_t01_t11_uniform_sphere_geometry_seams_history_and_persistence() {
 }
 
 #[test]
-fn pm_t04_ctrl_side_moves_preserve_all_dimensions_modes_and_unrelated_geometry() {
+fn pm_t04_ctrl_side_drags_grow_every_axis_from_the_centre_and_keep_the_rest() {
     for tool in [Tool::Box, Tool::Sphere, Tool::Cylinder] {
         for mode in [BoxHandleMode::Resize, BoxHandleMode::FromCenter] {
             for axis in 0..3 {
@@ -399,23 +399,33 @@ fn pm_t04_ctrl_side_moves_preserve_all_dimensions_modes_and_unrelated_geometry()
                     let direction = [DVec3::X, DVec3::Y, DVec3::Z][axis];
                     let unit = a.camera.project(params.position + direction, r).unwrap().0
                         - a.camera.project(params.position, r).unwrap().0;
-                    drag(&mut a, &ctx, start, start + unit * 0.4, Modifiers::CTRL);
+                    let sign = if maximum { 1. } else { -1. };
+                    drag(
+                        &mut a,
+                        &ctx,
+                        start,
+                        start + unit * (0.4 * sign),
+                        Modifiers::CTRL,
+                    );
                     let actual = &a.editor.session.live.as_ref().unwrap().params;
-                    // The move goes through the box's sides (max - min),
-                    // which can round the last bit of a size.
-                    assert!(
-                        actual.size.abs_diff_eq(params.size, SIZE_ROUNDING),
-                        "{tool:?}/{axis}/{maximum}: {:?}",
-                        actual.size
-                    );
-                    assert_eq!(actual.radial, params.radial);
+                    // #1451: every axis by the same amount, centre kept.
+                    if tool == Tool::Box {
+                        assert!(
+                            actual.size.abs_diff_eq(params.size + 0.8, 1e-5),
+                            "{axis}/{maximum}: {:?}: {}",
+                            actual.size,
+                            a.status
+                        );
+                    } else {
+                        let radius = |p: &Parameters| p.radial.unwrap().radius;
+                        assert!(
+                            radius(actual).abs_diff_eq(radius(&params) + 0.4, 1e-5),
+                            "{tool:?}/{axis}/{maximum}: {:?}",
+                            radius(actual)
+                        );
+                    }
+                    assert!(actual.position.abs_diff_eq(params.position, SIZE_ROUNDING));
                     assert_eq!(actual.box_handle_mode, mode);
-                    let delta = actual.position - params.position;
-                    assert!(
-                        delta.abs_diff_eq(direction * 0.4, 1e-5),
-                        "{tool:?}/{axis}/{maximum}: {delta:?}: {}",
-                        a.status
-                    );
                     let base_count = a
                         .editor
                         .session
@@ -432,18 +442,12 @@ fn pm_t04_ctrl_side_moves_preserve_all_dimensions_modes_and_unrelated_geometry()
                     let prior = &before.active().unwrap().mesh;
                     assert_eq!(&mesh.vertices[..base_count], &prior.vertices[..base_count]);
                     assert_eq!(mesh.faces, prior.faces);
-                    assert_eq!(mesh.uv_maps, prior.uv_maps);
-                    for (v, p) in mesh.vertices[base_count..]
-                        .iter()
-                        .zip(&prior.vertices[base_count..])
-                    {
-                        assert!(v.abs_diff_eq(*p + delta, 1e-8));
-                    }
+                    // The shape's own map may round in the last bit.
+                    assert_eq!(mesh.uv_maps["seam"], prior.uv_maps["seam"]);
                     // The next ordinary drag resizes again; Ctrl never changes
                     // the stored mode or drops the current creation task.
-                    let moved = actual.clone();
+                    let grown = actual.clone();
                     let start = a.handles(r).into_iter().find(|h| h.0 == id).unwrap().2;
-                    let sign = if maximum { 1. } else { -1. };
                     drag(
                         &mut a,
                         &ctx,
@@ -453,9 +457,9 @@ fn pm_t04_ctrl_side_moves_preserve_all_dimensions_modes_and_unrelated_geometry()
                     );
                     let resized = &a.editor.session.live.as_ref().unwrap().params;
                     if tool == Tool::Box {
-                        assert_ne!(resized.size, moved.size);
+                        assert_ne!(resized.size, grown.size);
                     } else {
-                        assert_ne!(resized.radial, moved.radial);
+                        assert_ne!(resized.radial, grown.radial);
                     }
                     assert_eq!(resized.box_handle_mode, mode);
                     a.run(Command::Cancel);
