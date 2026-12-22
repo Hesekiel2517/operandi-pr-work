@@ -179,6 +179,40 @@ impl Scene {
     }
 }
 
+impl Scene {
+    /// A copy with only `ids`, everything under them and the items above
+    /// them (which keep them where they are), for exporting a selection
+    /// (`scene.saveAs selected:true`). Every other item is deleted as
+    /// Delete does it, environments too.
+    pub fn only_items(&self, ids: &[u64]) -> Result<Scene> {
+        let mut keep = self.deleted_with(ids, ChildrenOnDelete::Delete);
+        if keep.is_empty() {
+            return Err("Select the items to export".into());
+        }
+        for &id in ids {
+            let mut parent = self.item(id).and_then(|i| i.parent);
+            // Acyclic (Scene::validate); the bound only guards a corrupt scene.
+            for _ in 0..self.items.len() {
+                let Some(p) = parent.filter(|p| keep.insert(*p)) else {
+                    break;
+                };
+                parent = self.item(p).and_then(|i| i.parent);
+            }
+        }
+        let doomed: Vec<u64> = (self.items.iter())
+            .map(|i| i.id)
+            .filter(|id| !keep.contains(id))
+            .collect();
+        let mut out = self.clone();
+        if !doomed.is_empty() {
+            let locators = out.environment_locators(&doomed);
+            out.delete_items(&doomed, ChildrenOnDelete::Delete)?;
+            out.drop_environment_locators(&locators);
+        }
+        Ok(out)
+    }
+}
+
 /// The status line note for children placed without keeping their place.
 pub fn unplaced_note(names: &[String]) -> Option<String> {
     (!names.is_empty()).then(|| {
