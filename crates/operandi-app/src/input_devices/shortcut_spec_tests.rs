@@ -387,6 +387,38 @@ fn every_specified_shortcut_runs_exactly_its_command() {
     );
 }
 
+/// Center and Pivot modes take the Items-mode keys (seen by hand for F, L,
+/// P and S, 2026-12-22): every Items row runs the same there.
+#[test]
+fn center_and_pivot_modes_use_the_items_keys() {
+    let mut wrong = vec![];
+    for line in SPEC {
+        let r = row(line);
+        if !r.modes.contains(&Mode::Item) {
+            continue;
+        }
+        for mode in [Mode::Center, Mode::Pivot] {
+            let got = runs(r.chord, mode, r.tool);
+            if got != r.expect {
+                wrong.push(format!("{} in {mode:?}: runs {got:?}", r.line));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_locator_and_a_fit_work_in_pivot_mode() {
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Pivot));
+    let items = a.editor.scene.items.len();
+    a.execute("Add Locator");
+    assert_eq!(a.editor.scene.items.len(), items + 1, "{}", a.status);
+    a.run(Command::Mode(Mode::Pivot));
+    a.execute("Items: Frame Selection");
+    assert!(!a.status.contains("Switch to"), "{}", a.status);
+}
+
 #[test]
 fn the_lists_stay_sorted() {
     for list in [SPEC, DIFFERS, OTHER_PATH, NO_SPEC] {

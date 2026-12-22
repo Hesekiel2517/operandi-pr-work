@@ -216,6 +216,8 @@ mod checks_ac_mesh_stack_replay;
 mod click_start;
 #[path = "clipboard.rs"]
 mod clipboard;
+#[path = "color_maps.rs"]
+mod color_maps;
 #[path = "command_conventions_clean_spec.rs"]
 mod command_conventions_clean_spec;
 #[path = "command_runtime.rs"]
@@ -337,6 +339,8 @@ mod edge_bevel_stuck;
 mod edge_bevel_support;
 #[path = "edge_bevel_tapered_caps.rs"]
 mod edge_bevel_tapered_caps;
+#[path = "edge_chamfer_boundary_extend.rs"]
+mod edge_chamfer_boundary_extend;
 #[path = "edge_chamfer_mitering.rs"]
 mod edge_chamfer_mitering;
 #[path = "edge_commands.rs"]
@@ -1419,6 +1423,8 @@ mod transformed_component_tools;
 mod tree_list_commands;
 #[path = "tree_select_keeps_tool.rs"]
 mod tree_select_keeps_tool;
+#[path = "tube_profile.rs"]
+mod tube_profile;
 #[cfg(operandi_specs)]
 #[path = "tweak_oracles.rs"]
 mod tweak_oracles;
@@ -1498,6 +1504,8 @@ mod vertex_tool_options;
 mod vertex_tool_options_clean_spec;
 #[path = "vertex_variation.rs"]
 mod vertex_variation;
+#[path = "weight_map_values.rs"]
+mod weight_map_values;
 #[path = "weld_drag.rs"]
 mod weld_drag;
 #[path = "workflow.rs"]
