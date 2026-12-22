@@ -4,6 +4,7 @@
 
 pub mod best_fit;
 pub mod cloud_set;
+pub mod copy_pick;
 pub mod curve_generator;
 pub mod duplicate;
 pub mod duplicate_copier;

@@ -268,18 +268,9 @@ impl Operandi {
             .any(|c| selected(c) == remove)
     }
     /// Picks at `p` and applies the click; true when it hit a component.
+    /// A click on an Instancer copy selects the whole Instancer (a
+    /// double-click picks the copy alone, copy_pick_click.rs).
     pub(crate) fn select_at(&mut self, p: Pos2, r: Rect, mods: Modifiers) -> bool {
-        self.click_at(None, p, r, mods)
-    }
-    /// `select_at` for a click in a view: it also keeps the Instancer copy
-    /// it hit for the Picked Copies rows (in `ctx`'s memory).
-    pub(crate) fn click_at(
-        &mut self,
-        ctx: Option<&egui::Context>,
-        p: Pos2,
-        r: Rect,
-        mods: Modifiers,
-    ) -> bool {
         // A copy in front of the meshes wins the click; a glyph, drawn over
         // everything, still wins over the copy.
         let copy_hit = self
@@ -296,15 +287,6 @@ impl Operandi {
             })
             // UIC-243: Backdrops go through the same click selection service.
             .or_else(|| self.pick_backdrop(p, r).map(|id| (id, Component::Item)));
-        if let Some(ctx) = ctx {
-            let copy = copy_hit.and_then(|(rep, i)| i.map(|i| (rep, i)));
-            crate::items::replicator_ui::remember_picked_copy(
-                ctx,
-                self.scenes.active_tab().id,
-                copy,
-                mods.shift,
-            );
-        }
         let how = ClickHow::from_keys(mods.shift, mods.ctrl);
         // Only a plain click on nothing needs to know what it missed.
         let over_skipped_mesh =
