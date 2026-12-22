@@ -61,6 +61,7 @@ use dense_box::{
 use operandi_core::click_select::{self, Click, ClickHow};
 use operandi_core::tool_card::{HandleAnchor, HandleAxes, HandleKind};
 use plane_handles::is_plane_handle;
+pub(crate) use select_through::SelectThroughTool;
 #[cfg(test)]
 pub(crate) use view_tool_handles::scale_look_handle;
 #[cfg(test)]
