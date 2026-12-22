@@ -685,11 +685,7 @@ pub(crate) fn slide_extras(p: &Parameters, f: &mut Form, edges: bool) {
         );
         crate::tools::edge_slide_panel::edge_slide_duplicate_rows(p, f);
     } else {
-        f.unbuilt(
-            "Duplicate",
-            "off",
-            "Not built yet for points: copying a point and filling around it is a bigger change",
-        );
+        crate::tools::edge_slide_panel::vertex_slide_duplicate_rows(p, f);
     }
     f.field(
         check(

@@ -55,8 +55,41 @@ pub(crate) fn edge_slide_mode_rows(p: &Parameters, f: &mut Form) {
     }
 }
 
-/// Duplicate and Segments.
+/// Edge Slide's Duplicate, Segments and the profile rows after them.
 pub(crate) fn edge_slide_duplicate_rows(p: &Parameters, f: &mut Form) {
+    duplicate_rows(
+        p,
+        f,
+        "Leave the edges where they are and slide a new copy, joined by new polygons",
+        "Extra rows of polygons between the edges and the copy",
+    );
+    edge_slide_profile_rows(f);
+}
+
+/// Vertex Slide's Duplicate and Segments (SSF-05). Greyed along the
+/// normal, where Duplicate isn't measured (VS-Q12, UIC-117).
+pub(crate) fn vertex_slide_duplicate_rows(p: &Parameters, f: &mut Form) {
+    duplicate_rows(
+        p,
+        f,
+        "Leave the points where they are and slide new ones along their edges",
+        "Extra points evenly spaced between each point and its copy",
+    );
+    if p.vertex_slide_along_normal {
+        for key in ["slide_duplicate", "slide_segments"] {
+            if let Some(field) = f.field_mut(key) {
+                field.row.when = crate::form::When::Never;
+                field.disabled_tip = Some(ALONG_NORMAL.into());
+            }
+        }
+    }
+}
+
+/// Why Duplicate greys out during a slide along the normal.
+const ALONG_NORMAL: &str = "Only when sliding along an edge, not along the normal";
+
+/// Duplicate and Segments, which both Slides have.
+fn duplicate_rows(p: &Parameters, f: &mut Form, tip: &str, segments_tip: &str) {
     f.field(
         check(
             "slide_duplicate",
@@ -64,7 +97,7 @@ pub(crate) fn edge_slide_duplicate_rows(p: &Parameters, f: &mut Form) {
             |p| p.slide_extras.duplicate,
             |p, on| p.slide_extras.duplicate = on,
         )
-        .tip("Leave the edges where they are and slide a new copy, joined by new polygons"),
+        .tip(tip),
     )
     .field(
         whole(
@@ -76,9 +109,8 @@ pub(crate) fn edge_slide_duplicate_rows(p: &Parameters, f: &mut Form) {
             |p, n| p.slide_extras.segments = n,
         )
         .enabled_if(p.slide_extras.duplicate, "Turn on Duplicate first")
-        .tip("Extra rows of polygons between the edges and the copy"),
+        .tip(segments_tip),
     );
-    edge_slide_profile_rows(f);
 }
 
 /// Why Inset greys out (SL-01, the reference's own wording).
@@ -251,6 +283,26 @@ mod tests {
             greyed(&a, &["Snapping", "Face Handle", "Handle Line Size"]),
             vec![None, None, None]
         );
+    }
+
+    /// Vertex Slide has Duplicate and Segments too, greyed along the normal
+    /// (SSF-05, VS-Q12).
+    #[test]
+    fn vertex_slide_duplicates_except_along_the_normal() {
+        let mut a = sliding();
+        a.execute("tool.set edge.slide off");
+        a.run(Command::Mode(Mode::Vertex));
+        a.editor.scene.selection.vertices = vec![0].into();
+        a.run(Command::Activate(Tool::VertexSlide));
+        let rows = ["Duplicate", "Segments"];
+        let mut p = LiveFields::params(&a).unwrap().params;
+        p.slide_extras.duplicate = true;
+        a.run(Command::Preview(p.clone()));
+        assert_eq!(greyed(&a, &rows), vec![None, None]);
+        p.vertex_slide_along_normal = true;
+        a.run(Command::Preview(p));
+        let why = Some(ALONG_NORMAL.to_owned());
+        assert_eq!(greyed(&a, &rows), vec![why.clone(), why]);
     }
 
     /// SL-03 defaults, and the stored options change nothing in a typed
