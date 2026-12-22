@@ -72,9 +72,7 @@
 161 crates/operandi-core/src/geometry/mesh.rs triangulate
 249 crates/operandi-core/src/interchange/gltf_material.rs material
 213 crates/operandi-core/src/interchange/gltf_scene.rs inputs
-158 crates/operandi-core/src/interchange/gltf_scene.rs mesh
 162 crates/operandi-core/src/interchange/gltf_write.rs write
-206 crates/operandi-core/src/interchange/gltf_write.rs write_mesh
 186 crates/operandi-core/src/interchange/ply.rs read
 204 crates/operandi-core/src/interchange/step.rs write
 223 crates/operandi-core/src/interchange/threemf.rs read

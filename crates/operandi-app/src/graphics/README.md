@@ -18,6 +18,8 @@ watching.
 - `viewport_lighting.rs` and `viewport_lighting.wgsl`: the Advanced view's
   direct-light table and shading. `viewport_shadows.rs` fits the directional
   splits and local-light projections drawn by `gpu/advanced_shadows.rs`.
+  `viewport_ies.rs` packs photometric lights' IES files into that table
+  so the shader shapes them as Cycles does.
   The card watch budgets the shared depth array before planning mesh stand-ins.
 -   `gpu/screen_reflections.rs` captures the opaque color and depth for
   optional screen-space reflections. The material shader uses these
