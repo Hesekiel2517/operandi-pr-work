@@ -39,6 +39,12 @@ id, or in `NO_SPEC` until it has one. `DIFFERS` lists where the app and
 the spec disagree, waiting for a ruling. The real Mac menu bar is covered
 by the nightly real-key test (`scripts/real-keys.py`).
 
+`real_key_sweep_tests.rs` writes `scripts/real-keys-sweep.json`: every
+`SPEC` row the Mac Key Tester can type, with the command lines a press
+records. The nightly presses each one as a real key and compares. When a
+shortcut changes, rewrite the list with
+`OPERANDI_WRITE_REAL_KEYS=1 cargo test -p operandi-app real_key_sweep`.
+
 ## Gotchas
 
 - Shortcuts shown on buttons and tooltips come from the editable input

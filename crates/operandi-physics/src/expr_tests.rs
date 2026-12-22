@@ -35,6 +35,9 @@ impl Scope for Fixed {
     fn near(&self, _: usize) -> f32 {
         3.0
     }
+    fn pos(&self, _: usize, axis: usize) -> f32 {
+        [4.0, 5.0, 6.0][axis]
+    }
     fn around(&self, k: usize) -> f32 {
         [5.0, 6.0][k]
     }
@@ -147,4 +150,19 @@ fn bad_text_says_what_and_where() {
             .message
             .contains("at most")
     );
+}
+
+#[test]
+fn pos_reads_where_an_item_is_and_shares_its_name_with_near() {
+    assert_eq!(
+        value("posx(Holder) + posy(Holder) * 10 + posz(Holder) * 100"),
+        654.0
+    );
+    let p = parse("posy(Holder) - near(Holder) + posz(\"Other one\")").unwrap();
+    assert_eq!(
+        p.points,
+        vec!["Holder".to_string(), "Other one".to_string()]
+    );
+    let e = parse("posx(1)").unwrap_err();
+    assert!(e.message.starts_with("posx( ) takes an item"), "{e}");
 }
