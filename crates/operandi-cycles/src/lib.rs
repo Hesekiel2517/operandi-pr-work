@@ -366,6 +366,36 @@ pub struct RenderGraph {
     pub free: Vec<(std::sync::Arc<operandi_core::node_view::NodeOut>, usize)>,
 }
 impl RenderGraph {
+    /// No nodes yet.
+    fn empty() -> Self {
+        RenderGraph {
+            graph: Default::default(),
+            drivers: Vec::new(),
+            mix: -1,
+            sockets: Vec::new(),
+            free: Vec::new(),
+        }
+    }
+    /// Adds `more`'s nodes after the ones here.
+    fn append(&mut self, more: operandi_core::node_graph::FlatGraph) {
+        let at = self.graph.nodes.len();
+        self.graph.nodes.extend(more.nodes);
+        self.graph.links.extend(more.links.into_iter().map(|mut l| {
+            l.from += at;
+            l.to += at;
+            l
+        }));
+    }
+    /// The number of output socket `name` in `sockets`.
+    fn socket(&mut self, name: &str) -> usize {
+        match self.sockets.iter().position(|s| s == name) {
+            Some(i) => i,
+            None => {
+                self.sockets.push(name.to_owned());
+                self.sockets.len() - 1
+            }
+        }
+    }
     /// Whether the graph moves the surface (its output's Displacement).
     pub fn displaces(&self) -> bool {
         self.graph.feeding("Displacement").is_some()
@@ -555,16 +585,16 @@ impl RenderShader {
             // Material's nodes follow them.
             match &mut out.node_graph {
                 Some(free) => {
-                    let at = free.graph.nodes.len();
-                    free.graph.nodes.extend(g.graph.nodes);
-                    free.graph
-                        .links
-                        .extend(g.graph.links.into_iter().map(|mut l| {
-                            l.from += at;
-                            l.to += at;
-                            l
-                        }));
-                    free.drivers = g.drivers;
+                    // Its drivers follow those the nodes here read.
+                    let first = free.drivers.len();
+                    let mut graph = g.graph;
+                    for (_, v) in graph.nodes.iter_mut().flat_map(|n| &mut n.values) {
+                        if let operandi_core::node_graph::FlatValue::Driven(k) = v {
+                            *k += first;
+                        }
+                    }
+                    free.append(graph);
+                    free.drivers.extend(g.drivers);
                     free.mix = g.mix;
                 }
                 None => out.node_graph = Some(g),
@@ -663,40 +693,36 @@ impl RenderShader {
             // A free node's output (NE-03): its Cycles nodes join the
             // surface's node list once, and the op reads their output.
             Expr::Nodes(n) => {
-                let g = self.node_graph.get_or_insert_with(|| RenderGraph {
-                    graph: Default::default(),
-                    drivers: Vec::new(),
-                    mix: -1,
-                    sockets: Vec::new(),
-                    free: Vec::new(),
-                });
+                let g = self.node_graph.get_or_insert_with(RenderGraph::empty);
                 let start = match g.free.iter().find(|(x, _)| **x == **n) {
                     Some((_, at)) => *at,
                     None => {
                         let at = g.graph.nodes.len();
-                        g.graph.nodes.extend(n.flat.nodes.iter().cloned());
-                        g.graph
-                            .links
-                            .extend(n.flat.links.iter().cloned().map(|mut l| {
-                                l.from += at;
-                                l.to += at;
-                                l
-                            }));
+                        g.append(n.flat.clone());
                         g.free.push((n.clone(), at));
                         at
                     }
                 };
-                let socket = match g.sockets.iter().position(|s| *s == n.at.1) {
-                    Some(i) => i,
-                    None => {
-                        g.sockets.push(n.at.1.clone());
-                        g.sockets.len() - 1
-                    }
-                };
+                let socket = g.socket(&n.at.1);
                 ShaderOp {
                     op: ShaderOp::NODE,
                     a: (start + n.at.0) as i32,
                     image: socket as i32,
+                    ..blank
+                }
+            }
+            // Its nodes join the surface's node list too, fed by the point.
+            Expr::Dots { of, field } => {
+                let point = self.emit(of, raw, scene, seen);
+                let g = self.node_graph.get_or_insert_with(RenderGraph::empty);
+                g.drivers.push(point);
+                let nodes = field.cycles_nodes(g.drivers.len() - 1);
+                let (start, count) = (g.graph.nodes.len(), nodes.nodes.len());
+                g.append(nodes);
+                ShaderOp {
+                    op: ShaderOp::NODE,
+                    a: (start + count - 1) as i32,
+                    image: g.socket("Value") as i32,
                     ..blank
                 }
             }
@@ -9900,6 +9926,8 @@ mod kit_renderer_hydra_tests;
 #[cfg(all(test, unix))]
 mod kit_renderer_partial_tests;
 
+#[cfg(all(test, feature = "cycles"))]
+mod stitch_holes_tests;
 #[cfg(all(test, feature = "cycles"))]
 mod tile_outline_tests;
 

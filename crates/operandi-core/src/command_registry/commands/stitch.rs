@@ -19,6 +19,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .undo()
         .example("operandi.stitch.shape shape:twisted"),
+    script("operandi.stitch.setup", Items, "Stitch Mesh Setup: asks for the stitch and where its curves come from, then runs stitchPtGen.addNew.")
+        .operandi(),
     script("stitchPtGen.addBBall", Items, "Baseball stitches: a line on each side of the curve, leaning towards each other.")
         .on_editor("Turns Baseball on; refused with Double, Cross or V.", ONE, run)
         .undo()
@@ -31,11 +33,19 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor("Turns Double on; refused with Baseball.", ONE, run)
         .undo()
         .example("stitchPtGen.addDouble"),
+    script("stitchPtGen.addEyes", Items, "Stitch Holes: a small soft dot pressed into the surface at both ends of every stitch.")
+        .on_editor(
+            "Adds a Stitch Holes texture layer above the Base Material; its Opacity, Effect and Hole Size are the layer's. Refused when the stitches have holes already.",
+            ONE,
+            run,
+        )
+        .undo()
+        .example("stitchPtGen.addEyes"),
     script("stitchPtGen.addNew", Items, "Stitch Mesh: lays copies of a small stitch along curves or selected edges, resting on another mesh.")
         .on_editor(
             "Makes a Stitch Generator with an Instancer under it, selected, in one undo step. What isn't given comes from the selection: in Edge mode the selected edges on the active mesh, otherwise a mesh of curves, then the alignment mesh, then the stitch mesh in the order picked. With no stitch mesh, a built-in shape is added. Says what is missing.",
             &[
-                jopt("along", "string", "curves; edges (the selected edges, followed live); or unlinked (one smooth curve made from them)."),
+                jopt("along", "string", "curves; edges (the selected edges, followed live); unlinked (one smooth curve made from them); or new (an empty mesh, selected, to draw curves in)."),
                 jopt("source", "integer", "The mesh with the curves."),
                 jopt("surface", "integer", "The alignment mesh the stitches rest on."),
                 jopt("stitch", "integer", "The stitch mesh."),
@@ -70,6 +80,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor("The stitches go back onto the curve.", ONE, run)
         .undo()
         .example("stitchPtGen.remDouble"),
+    script("stitchPtGen.remEyes", Items, "Takes the Stitch Holes off again.")
+        .on_editor("Removes the stitches' Stitch Holes layers.", ONE, run)
+        .undo()
+        .example("stitchPtGen.remEyes"),
     script("stitchPtGen.remV", Items, "Turns V stitches off.")
         .on_editor("The stitches turn back to straight.", ONE, run)
         .undo()

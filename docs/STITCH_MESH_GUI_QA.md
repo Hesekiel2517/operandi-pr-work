@@ -6,7 +6,8 @@ first (Viewport Properties, Instancers: All) or the stitches show as boxes.
 
 1. Make a cube 1 m wide (Cube, then Q). Press 2 (Edge mode), left-click one
    top edge, Shift+left-click the next one along.
-2. Item menu: left-click **Stitch Mesh**. Small thread stitches run along both
+2. Item menu: left-click **Stitch Mesh…**. Set **Curve Source** to Selected
+   Edges (Procedural), left-click **OK**. Small thread stitches run along both
    edges, and an item **Cube_StitchItem** is selected (named after your mesh),
    with an Instancer and a hidden Thread Stitch under it. Cmd+Z removes it all
    in one step; Cmd+Shift+Z brings it back.
@@ -22,8 +23,26 @@ first (Viewport Properties, Instancers: All) or the stitches show as boxes.
 8. Move the Stitch item 1 m up: the stitches move 1 m, not 2. Cmd+Z.
 9. **Freeze Stitches**: one new mesh **Stitches_Cube**, selected; the live
    stitches are hidden. Cmd+Z brings them back.
-10. Select nothing and choose Item > Stitch Mesh: the status line says what to
+10. Select nothing and choose Item > Stitch Mesh…: the status line says what to
     select.
+11. Select the cube in Item mode, Item > Stitch Mesh…, Curve Source **New
+    Mesh**: Existing Curve Mesh is greyed. OK, then draw a curve on top of the
+    cube with the Curve tool and drop it: stitches run along it.
+12. Select the Stitch item. In Properties, open **Stitch Holes** and tick it.
+    Set Hole Size 0.01 and Opacity 100: a small dent at both ends of each
+    stitch, in the 3D view (Lux) and in the Cycles preview. Drag Opacity: one
+    Cmd+Z takes the whole drag back.
+13. Effect **Displacement**: the surface itself sinks at each dot (Cycles).
+    Effect **Diffuse Amount** with a Physically Based material: dark dots.
+14. Move the curve: the holes move with the stitches. Untick Stitch Holes:
+    they are gone, and so is the Stitch Holes layer in the Shader Tree.
+
+## Not confirmed yet
+
+The setup window's start values and greying come from the reference's
+documentation and our own rules, not from seeing it; both sit at the top of
+`items/stitch_setup.rs`. Curve Type is left out: it changes nothing that was
+measured, and which curve tool it starts after New Mesh is not known.
 
 ## Where Operandi differs on purpose
 

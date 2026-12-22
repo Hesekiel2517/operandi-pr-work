@@ -18,12 +18,14 @@ use super::doc::{self, Element, Port};
 use crate::Result;
 use crate::Scene;
 use crate::material_values::MaterialValue;
+use crate::materials::dot_field::DotField;
 use crate::shader_eval::{
     AoToward, Expr, FaceKind, GeometryInput, ImageLookup, Input, Mix, NodeUse, PatternLookup,
     Principled, SeeThrough, SeeThroughKind,
 };
 use crate::shader_tree::Filtering;
 use crate::texture_locator::{FalloffType, Tiling};
+use glam::DVec3;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -654,6 +656,17 @@ impl Writer<'_> {
                 .into(),
                 vec![self.string("attribute", name)],
             ),
+            Expr::Dots { of, field } => {
+                let flat: Vec<f64> = field.points().iter().flatten().copied().collect();
+                (
+                    "operandi_dots".into(),
+                    vec![
+                        self.expr("in", of),
+                        self.floats("points", &flat),
+                        self.float("radius", field.radius()),
+                    ],
+                )
+            }
             Expr::Ramp {
                 input,
                 lo,
@@ -1105,6 +1118,15 @@ impl Reader<'_> {
                 name: text_of(get("attribute")?)?,
                 alpha: cat == "operandi_attribute_alpha",
             },
+            "operandi_dots" => {
+                let flat = numbers(get("points")?)?;
+                let points = flat.as_chunks::<3>().0.iter().map(|p| DVec3::from(*p));
+                let field = DotField::new(points, float(get("radius")?)?);
+                Expr::Dots {
+                    of: input(self, "in")?,
+                    field: Arc::new(field.ok_or("dots without a point or a size")?),
+                }
+            }
             "operandi_ramp" => {
                 let flat = numbers(get("stops")?)?;
                 if flat.len() % 4 != 0 {

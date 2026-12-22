@@ -8,7 +8,7 @@ The entries of the **Item** menu, in order. A **▸** opens a submenu. Keys in b
 - **Create Locator** · `item.create locator`
 - **Add Reference…** · `reference.add`
 - **Freeze Instancer** · `Freeze Instancer`
-- **Stitch Mesh** · `stitchPtGen.addNew`
+- **Stitch Mesh…** · `operandi.stitch.setup`
 - **Transform ▸**
   - **Reset Position** · `transform.reset translation`
   - **Reset Rotation** · `transform.reset rotation`

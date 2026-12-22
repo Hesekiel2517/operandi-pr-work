@@ -594,6 +594,7 @@ fn texture_value(
             }
             (weighted_sum(values), weighted_sum(alphas))
         }
+        TextureSource::StitchHoles(h) => (Expr::scalar(1.), h.strength(ctx.locators)?),
         TextureSource::ImageMap { image: None, .. } => return None,
         TextureSource::Procedural(p) => {
             let raw = weighted_sum(
@@ -1120,7 +1121,16 @@ impl ShaderTree {
                             coverage: cov.clone(),
                             blend: layer.blend,
                         });
-                        state.channels[i] = blend(layer.blend, below, v, cov);
+                        // Subtract stops at 0 elsewhere; a hole goes on
+                        // down from a flat surface (STM-14).
+                        let sinks = matches!(t.source, TextureSource::StitchHoles(_))
+                            && layer.blend == BlendMode::Subtract
+                            && matches!(ch, Ch::Bump | Ch::Displacement);
+                        state.channels[i] = if sinks {
+                            Expr::mix(Mix::Subtract, cov, below, v)
+                        } else {
+                            blend(layer.blend, below, v, cov)
+                        };
                     }
                 },
                 NodeKind::Material(m) => {

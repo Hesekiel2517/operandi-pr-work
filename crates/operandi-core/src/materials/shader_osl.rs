@@ -413,6 +413,15 @@ impl Gen<'_> {
                     i32::from(*alpha)
                 ))
             }
+            Expr::Dots { of, field } => {
+                let p = self.emit(of);
+                let centres: Vec<String> = (field.points().iter())
+                    .map(|c| vec3(c[0], c[1], c[2]))
+                    .collect();
+                let n = centres.len();
+                let c = self.stmt("vector", format!("[{n}] = {{ {} }}", centres.join(", ")));
+                self.bind(format!("op_dots({p}, {c}, {})", num(field.radius())))
+            }
             Expr::Func(_) => self.fail(),
         }
     }

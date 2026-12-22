@@ -12957,11 +12957,13 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 
 ## Stitch Mesh (STM, 2026-12-22)
 
-- **STM-Q1 (answered by STM-14, not built yet):** how Stitch Holes render.
+- **STM-Q1 (answered by STM-14 and STM-18, built):** how Stitch Holes render.
   Seam Texture stays out (STM-16: it can't be measured).
-- **STM-Q2 (partly answered by STM-17, not built yet):** the setup window's
-  fields are known; its start values, what greys out when, the panel's limits
-  and which tool Curve Source New Mesh starts are not.
+- **STM-Q2 (partly answered by STM-17 and STM-19):** the setup window is
+  built, with its start values and greying unconfirmed (top of
+  `items/stitch_setup.rs`). Curve Type is left out: it changes nothing except,
+  perhaps, which curve tool New Mesh starts, which is not known. Nor are the
+  panel's limits.
 - **STM-Q3 (open):** Cross and Baseball together. Not in the measured list
   of refused pairs; ours refuses it, as each stitch takes one pattern.
 - **STM-Q4 (open):** a side line's mitre at a very sharp corner. One right

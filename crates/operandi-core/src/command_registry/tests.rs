@@ -123,12 +123,14 @@ const RECORDED: &[&str] = &[
     "stitchPtGen.addBBall",
     "stitchPtGen.addCross",
     "stitchPtGen.addDouble",
+    "stitchPtGen.addEyes",
     "stitchPtGen.addNew",
     "stitchPtGen.addV",
     "stitchPtGen.freeze",
     "stitchPtGen.remBBall",
     "stitchPtGen.remCross",
     "stitchPtGen.remDouble",
+    "stitchPtGen.remEyes",
     "stitchPtGen.remV",
 ];
 
@@ -307,8 +309,8 @@ fn headless_entries_carry_their_arguments() {
     // operandi.colorMap.setValue (colour maps).
     // operandi.render.addOutput (scripts and kits add Render Outputs).
     // operandi.weightMap.* (7, weight map values and Math).
-    // stitchPtGen.* (10) and operandi.stitch.shape (Stitch Mesh).
-    assert_eq!(crate::command_exec::specs().count(), 681);
+    // stitchPtGen.* (12) and operandi.stitch.shape (Stitch Mesh).
+    assert_eq!(crate::command_exec::specs().count(), 683);
 }
 
 #[test]

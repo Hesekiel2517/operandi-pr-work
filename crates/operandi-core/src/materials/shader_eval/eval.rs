@@ -122,6 +122,9 @@ impl Expr {
         let ev = |e: &Expr| e.eval_inner(at, sample, average);
         match self {
             Expr::Pattern(_) if average => [0.5; 3],
+            // Dots are far smaller than the surface: its average has none.
+            Expr::Dots { .. } if average => [0.; 3],
+            Expr::Dots { of, field } => [field.strength(ev(of)); 3],
             Expr::CellRandom(_) if average => [0.5; 3],
             Expr::CellRandom(p) => p
                 .pattern
@@ -293,7 +296,7 @@ impl Expr {
     /// pattern (the viewport evaluates those per mesh point).
     pub fn varies_by_pattern(&self) -> bool {
         match self {
-            Expr::Pattern(_) | Expr::CellRandom(_) => true,
+            Expr::Pattern(_) | Expr::CellRandom(_) | Expr::Dots { .. } => true,
             Expr::Func(c) => c.func.procedural() || c.args.iter().any(Expr::varies_by_pattern),
             Expr::Nodes(n) => n.lowered.varies_by_pattern(),
             Expr::Const(_)
@@ -340,7 +343,7 @@ impl Expr {
             | Expr::Occlusion { .. }
             | Expr::LocatorIncidence(_)
             | Expr::DistanceTo(_) => {}
-            Expr::Hsv { of, .. } => of.images(out),
+            Expr::Hsv { of, .. } | Expr::Dots { of, .. } => of.images(out),
             Expr::Ramp { input, .. } => input.images(out),
             Expr::Wrap { of: a, .. }
             | Expr::Probe { of: a, .. }

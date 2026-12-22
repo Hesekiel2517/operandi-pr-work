@@ -2345,6 +2345,7 @@ fn retopo_and_polygon_phrases(r: &mut Commands) {
     on_words(r, &[edges_to_curves_ui::VERB], |a, c| {
         a.edges_to_curves_line(c.rest)
     });
+    on(r, &[items::stitch_setup::VERB], |a, _| a.stitch_setup());
     on(r, &["select.shortestPath"], |a, _| a.shortest_path());
     on(r, &["select.conditionalLoop"], |a, _| a.conditional_loop());
     on(r, &["select.lazyState"], |a, _| {
