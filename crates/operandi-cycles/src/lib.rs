@@ -11,6 +11,7 @@ use glam::{DMat4, DVec3};
 use operandi_core::Result;
 
 pub mod dicing;
+pub mod gi_rows;
 pub mod kit_outputs;
 pub mod kit_renderer;
 pub mod live;
@@ -2314,6 +2315,8 @@ pub struct Rays {
     pub direct_light_sampling: u32,
     /// Transparent Glass (CP-16) and its Roughness Threshold (CP-17).
     pub transparent_glass: (bool, f32),
+    /// Fast GI and Light Paths (CP-11..CP-15).
+    pub gi: gi_rows::GiRows,
 }
 
 impl Default for Rays {
@@ -2360,6 +2363,7 @@ impl Rays {
                 r.cycles.transparent_glass,
                 r.cycles.transparent_roughness as f32,
             ),
+            gi: gi_rows::GiRows::from_rows(&r.cycles),
         }
     }
 
@@ -4159,7 +4163,8 @@ mod abi {
     /// OcSettings.dicing (Settings ▸ Geometry, CP-05..CP-08).
     /// v45: OC_PASS_MIST .. OC_PASS_DENOISING_NORMAL (CP-37..CP-40).
     /// v46: OcSettings mist_start, mist_depth, mist_falloff (CP-37a..c).
-    pub const OC_ABI_VERSION: u32 = 46;
+    /// v47: OcGi and OcSettings.gi (Fast GI, Light Paths; CP-11..CP-15).
+    pub const OC_ABI_VERSION: u32 = 47;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4590,6 +4595,7 @@ mod ffi {
         lights_rig_key: u64,
         dicing: crate::dicing::ffi::OcDicing,
         mist: [f32; 3],
+        gi: crate::gi_rows::ffi::OcGi,
     }
 
     /// The last seven OcSettings fields, flat in C (seven `uint32_t`, so
@@ -5586,6 +5592,7 @@ mod ffi {
             lights_rig_key: lights_rig_key(s),
             dicing: crate::dicing::ffi::OcDicing::new(&s.dicing, s.width, s.height),
             mist: s.mist,
+            gi: crate::gi_rows::ffi::OcGi::new(&s.rays.gi),
         }
     }
 

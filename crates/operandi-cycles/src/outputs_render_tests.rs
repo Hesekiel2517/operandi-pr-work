@@ -495,3 +495,41 @@ fn illumination_uv_segment_and_cryptomatte_render() {
         "preview"
     );
 }
+
+/// CP-15: Light Paths reach Cycles' integrator. With direct and indirect
+/// light both off, a plain lit box goes black; Fast GI (CP-11) still
+/// renders.
+#[test]
+fn light_paths_and_fast_gi_reach_cycles() {
+    let mut scene = Scene::default();
+    scene.new_mesh().unwrap();
+    scene.items.last_mut().unwrap().mesh =
+        Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap().into();
+    let mut settings = Settings::studio(
+        8,
+        8,
+        View::perspective(
+            DVec3::new(0.0, 0.0, 5.5),
+            DVec3::X,
+            DVec3::Y,
+            -DVec3::Z,
+            0.05,
+        ),
+    );
+    settings.samples = 4;
+    settings.gpu = false;
+    settings.denoise = false;
+    let meshes = scene_meshes(&scene).unwrap();
+    let centre = |image: &Image| image.rgba[(4 * 8 + 4) * 4];
+    let lit = centre(&render(&meshes, &settings).unwrap());
+    assert!(lit > 0.05, "lit {lit}");
+    let mut dark = settings.clone();
+    dark.rays.gi.light_paths[0] = false;
+    dark.rays.gi.light_paths[1] = false;
+    let unlit = centre(&render(&meshes, &dark).unwrap());
+    assert!(unlit < 0.01, "no light paths: {unlit}");
+    let mut fast = settings.clone();
+    fast.rays.gi.fast_gi = Some((1, 1.0, 10.0));
+    let quick = centre(&render(&meshes, &fast).unwrap());
+    assert!(quick > 0.05, "fast GI {quick}");
+}

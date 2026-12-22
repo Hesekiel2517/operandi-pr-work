@@ -2875,6 +2875,28 @@ void sync_camera(Scene *scene, const OcSettings &s)
   }
 }
 
+/* Global Illumination ▸ Fast GI and ▸ Light Paths (CP-11..CP-15), set
+ * every render so a kept session forgets an earlier one's. Fast GI
+ * replaces later bounces with ambient occlusion (the Cycles add-on's
+ * Replace method); Cycles has one AO distance, so with Fast GI on the
+ * Ambient Occlusion output measures Fast GI's. */
+void sync_gi_rows(Integrator *integrator, const OcGi &g)
+{
+  const bool fast = g.fast_gi != 0;
+  integrator->set_ao_bounces(fast ? int(g.ao_bounces) : 0);
+  integrator->set_ao_factor(fast ? g.ao_factor : 0.0f);
+  integrator->set_ao_additive_factor(0.0f);
+  if (fast) {
+    integrator->set_ao_distance(g.ao_distance > 0.0f ? g.ao_distance : 1e10f);
+  }
+  integrator->set_use_direct_light(g.light_paths[0] != 0);
+  integrator->set_use_indirect_light(g.light_paths[1] != 0);
+  integrator->set_use_diffuse(g.light_paths[2] != 0);
+  integrator->set_use_glossy(g.light_paths[3] != 0);
+  integrator->set_use_transmission(g.light_paths[4] != 0);
+  integrator->set_use_emission(g.light_paths[5] != 0);
+}
+
 /* Default material: a plain principled surface. */
 void sync_default_surface(Kept &kept, Scene *scene, const OcSettings &s)
 {
@@ -4312,6 +4334,8 @@ int render(OcSession &state,
     set_sampling_rows(scene, s);
     set_denoise_rows(scene->integrator, s, denoise, denoise_pick);
     sync_passes(state.kept, scene, s, driver_ptr->groups);
+    /* After sync_passes: Fast GI's distance overrides the AO pass's. */
+    sync_gi_rows(scene->integrator, s.gi);
   }
   const BufferParams buffer_params = buffer_params_for(s, area);
 
@@ -4868,6 +4892,7 @@ int live_update(OcLive &live,
     set_denoise_start(scene->integrator, s);
     vector<std::pair<std::string, float *>> no_outputs;
     sync_passes(live.kept, scene, s, no_outputs);
+    sync_gi_rows(scene->integrator, s.gi);
     live.display->generations.begin(generation);
     session.reset(params, buffer_params_for(s, area));
   }
