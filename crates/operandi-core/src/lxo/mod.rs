@@ -6,6 +6,7 @@ pub mod acs3_import;
 pub mod acs3_lxp_presets;
 pub mod acs3_preset_read;
 pub mod acs3_rig_read;
+mod action_clip_import;
 mod actions;
 mod anim_import;
 mod cameras_lights;

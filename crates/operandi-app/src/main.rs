@@ -237,7 +237,7 @@ use render::{
     camera_motion_ui, camera_props_ui, environment_preset_ui, environment_ui, exr_multilayer,
     light_preview, light_tier2_ui, light_tier3_ui, lpe_rows, pass_group_tree_ui, pass_list_ui,
     post_effects_ui, preview, preview_ui, render_finish, render_item_ui, render_motion,
-    render_passes_ui, render_ui, storm_view,
+    render_passes_ui, render_ui, shots_ui, storm_view,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -1090,6 +1090,8 @@ operandi_state! {
     images_panel: materials::images_panel::ImagesPanel,
     /// The Render Passes panel and pass batch renders (render_passes_ui.rs).
     passes_ui: render_passes_ui::PassesUi,
+    /// The Shots panel (shots_ui.rs).
+    shots_ui: shots_ui::ShotsUi,
     panel_popovers: PanelPopovers,
     /// Snapping Options window, open at this position (SN-04).
     snapping_options: Option<Pos2>,

@@ -355,18 +355,50 @@ pub struct PassRun {
     pub label: String,
     /// (group, pass) to activate before rendering.
     pub activate: Vec<(u64, u64)>,
+    /// A shot list run (shots/shot_render.rs): the (shot, take) to enter,
+    /// with `activate` as its Look combination; its file name is the
+    /// label alone.
+    pub shot: Option<(u64, u64)>,
+    /// This run's own frames, instead of the batch's.
+    pub frames: Option<Vec<i64>>,
 }
 
 impl PassBatch {
+    /// The frames run `r` renders (empty: one picture at the current time).
+    fn run_frames<'a>(&'a self, r: &'a PassRun) -> &'a [i64] {
+        r.frames.as_deref().unwrap_or(&self.frames)
+    }
+
     /// Pictures in all: one per run, or one per run and frame.
     pub fn pictures(&self) -> usize {
-        self.runs.len() * self.frames.len().max(1)
+        self.runs
+            .iter()
+            .map(|r| self.run_frames(r).len().max(1))
+            .sum()
     }
 
     /// Picture `k`'s run and frame (`None`: the current time).
     pub fn picture(&self, k: usize) -> (&PassRun, Option<i64>) {
-        let per = self.frames.len().max(1);
-        (&self.runs[k / per], self.frames.get(k % per).copied())
+        let (r, i) = self.place(k);
+        let run = &self.runs[r];
+        (run, self.run_frames(run).get(i).copied())
+    }
+
+    /// Picture `k` as (run index, picture index inside the run).
+    fn place(&self, mut k: usize) -> (usize, usize) {
+        for (r, run) in self.runs.iter().enumerate() {
+            let n = self.run_frames(run).len().max(1);
+            if k < n {
+                return (r, k);
+            }
+            k -= n;
+        }
+        (self.runs.len().saturating_sub(1), 0)
+    }
+
+    /// Whether picture `k` is its run's first (where passes switch).
+    pub fn first_of_run(&self, k: usize) -> bool {
+        self.place(k).1 == 0
     }
 
     /// The file picture `k` writes: `<name>_<pass>.<format>`, with
@@ -378,6 +410,13 @@ impl PassBatch {
             let sign = if f < 0 { "-" } else { "" };
             format!("_{sign}{:04}", f.unsigned_abs())
         });
+        if run.shot.is_some() {
+            return folder.join(format!(
+                "{}{frame}.{}",
+                safe_file_part(&run.label),
+                self.format
+            ));
+        }
         folder.join(format!(
             "{}_{}{frame}.{}",
             safe_file_part(&self.name),
@@ -1791,6 +1830,8 @@ fn pass_runs(scene: &Scene, a: &Map<String, Value>) -> Result<Vec<PassRun>> {
             Ok(PassRun {
                 label: p.name.clone(),
                 activate: vec![(gid, id)],
+                shot: None,
+                frames: None,
             })
         })
         .collect()
@@ -1887,6 +1928,8 @@ fn combination_runs(scene: &Scene) -> Result<Vec<PassRun>> {
             Ok(activate) => runs.push(PassRun {
                 label: combination_name(scene, c),
                 activate,
+                shot: None,
+                frames: None,
             }),
             Err(e) => skipped.push(e),
         }

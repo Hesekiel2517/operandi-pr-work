@@ -187,6 +187,7 @@ pub(super) fn read(
         candidate.scene.shader_tree = shaders.tree;
     }
     super::render_pass_import::apply(&mut candidate.scene, passes, &mut candidate.report);
+    super::action_clip_import::looks(&mut candidate.scene);
     super::acs3_import::rebuild(&mut candidate, acs3);
     Ok(candidate)
 }
@@ -1321,6 +1322,7 @@ fn scene(
     super::user_channels::create(&mut scene, &items, &mut report);
     let pieces = super::rig_import::pieces(&mut scene, &items, &extras, &rig_plan, &mut report)?;
     super::anim_import::apply(&mut scene, &items, &extras, &pieces, &mut report)?;
+    super::action_clip_import::apply(&mut scene, &items, &extras, &pieces, &mut report)?;
     super::rig_import::finish(&mut scene, &rig_plan, &mut report);
     super::schematic_import::apply(&mut scene, &items, &pieces, &mut report);
     super::import_extras::keep(&mut scene, &items, &extras);

@@ -248,6 +248,9 @@ impl Editor {
         if capture_channel_changes {
             self.auto_key_from(before);
         }
+        // A key edit inside the active shot goes into its clip (after Auto
+        // Key, so keys it adds go there too).
+        crate::shots::shot_activate::sync(&mut self.scene);
         // Mesh Instances share their sources' meshes again (an edit made
         // on an instance reaches its source and the other instances).
         self.scene.sync_instances(Some(before));

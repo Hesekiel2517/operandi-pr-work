@@ -63,6 +63,7 @@ at the top of `src/`.
 | `scene_items/` | The scene, its items, identities, projects, presets and statistics. |
 | `sculpting/` | Sculpting, multires, remeshing and the shared brush engine. |
 | `selections/` | Selection, selection sets, inference, locks and hides. |
+| `shots/` | The shot list: sequences, shots, takes, Looks (pass groups), clips and compiled clip stacks. |
 | `slicing/` | Slices, booleans, Dicer, Drill and profiles. |
 | `tools/` | The tool lifecycle: tasks, click to start, drop actions, hauls, numeric entry, tool presets. |
 | `transforms/` | Transforms, the action center, pivots, alignment, symmetry and units. |

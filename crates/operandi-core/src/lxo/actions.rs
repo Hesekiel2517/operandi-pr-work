@@ -32,7 +32,7 @@ pub struct Actions {
     pub setup: Layer,
     pub scene: Layer,
     pub edit: Layer,
-    /// Layers of other kinds, not read (counted for the report).
+    /// Layers of other kinds (counted for the report; kept in `extra`).
     pub other: usize,
     /// Whether `scene` is the layer named "scene". Render passes are
     /// scene-kind layers with their own names (`02_Schwarz`); a file can
@@ -45,6 +45,18 @@ pub struct Actions {
     pub passes: Vec<PassLayer>,
     /// The name of the pass now standing in as `scene`, if one is.
     pub stand_in: Option<String>,
+    /// Layers of every other kind (actions an actor or a user made), in
+    /// file order: `action_clip_import.rs` turns their keys into clips
+    /// (provisional, SHOT-Q9).
+    pub extra: Vec<ExtraLayer>,
+}
+
+/// An action layer of another kind than setup, scene or edit.
+#[derive(Clone, Debug, Default)]
+pub struct ExtraLayer {
+    pub name: String,
+    pub kind: String,
+    pub layer: Layer,
 }
 
 /// One render pass's action layer: its name and its records. (The ID in
@@ -100,7 +112,13 @@ pub(super) fn read(
         "edit" => &mut actions.edit,
         _ => {
             actions.other += 1;
-            return Ok(not_utf8);
+            actions.extra.push(ExtraLayer {
+                name,
+                kind,
+                layer: Layer::default(),
+            });
+            let last = actions.extra.len() - 1;
+            &mut actions.extra[last].layer
         }
     };
     let mut owner: Option<u32> = None;

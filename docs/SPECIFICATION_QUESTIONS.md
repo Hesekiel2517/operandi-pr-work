@@ -12748,3 +12748,31 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   keeps the first vertex's offset.
 - **Morph-kind typed maps** (from other formats, not made in Operandi)
   are not written to FBX or glTF and are named in the export notes.
+
+## Shot list, Looks and clips (SHOT-Q1..Q8, 2026-12-22)
+
+Original Operandi design (no Modo spec), from the shot list proposal
+discussed with the maintainer. Choices are *provisional*.
+
+- **SHOT-Q1 (open):** a Look the shot, its take and its sequence leave
+  unset keeps whatever option is active when the shot is entered; an
+  alternative is to switch the Look to its base. *Provisional:* keep.
+- **SHOT-Q2 (open):** shots with no frames of their own follow their
+  strips; a shot with neither renders one picture at the current frame.
+- **SHOT-Q3 (open):** the clip stack is compiled into plain curves on
+  entering (and after each strip edit), not evaluated live per frame, so
+  every existing animation tool, render range and exporter works
+  unchanged. A stack of more than one strip is sampled once per frame.
+- **SHOT-Q4 (open):** rotations mix per component, not as quaternions.
+- **SHOT-Q5 (open):** key edits go back into a clip only when the stack is
+  one unchanged strip, or in tweak mode; otherwise the next compile
+  overwrites them.
+- **SHOT-Q6 (open):** the default output name is `{code}_{looks}_v{take}`;
+  empty tokens leave no doubled separators.
+- **SHOT-Q7 (open):** CSV import matches rows by `code`; a column named like
+  a pass group is a Look; `look:Name` makes a new Look with `create`;
+  any other column is kept for templates. In a `;` file, `,` separates
+  several options in a cell; in a `,` file, `|` does.
+- **SHOT-Q8 (open):** shot renders reuse the pass batch runner; each shot
+  run enters the shot (with its matrix combination) and renders its
+  frames to `<name>_<frame>.<format>`.
