@@ -16,9 +16,12 @@
 pub(crate) mod command_form;
 mod dialog;
 pub(crate) mod layout;
+pub(crate) mod node_ports;
 pub(crate) mod panel;
 pub(crate) use crate::range_labels;
 pub(crate) mod rows;
+#[cfg(test)]
+mod rows_port_tests;
 pub(crate) mod status;
 mod widgets;
 

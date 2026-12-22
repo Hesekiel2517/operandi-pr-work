@@ -306,9 +306,7 @@ impl Operandi {
         if self.editor.selection_start.is_some() {
             self.run(Command::EndSelection { cancel: true });
         }
-        if let Some(tool) = self.select_through_resume.take() {
-            self.activate(tool);
-        }
+        self.resume_select_through();
         if self.pointer_held
             && let Err(error) = self.editor.cancel_falloff_edit()
         {

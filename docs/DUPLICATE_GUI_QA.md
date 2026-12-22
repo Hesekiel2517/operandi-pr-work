@@ -25,8 +25,10 @@ do this → expect that. Spec: `docs/specs/duplicate-tools/`.
    mirrored half appears, joined at the seam: a closed cube, no seam
    points doubled, nothing inside-out (Toggle Subdivision: smooth across
    the seam).
-3. Drag the centre dot → the plane slides along X and the copy follows;
-   with snapping on (X) it snaps back onto the origin when near.
+3. Drag the plane's centre grip diagonally in the view. The grip follows
+   both directions of the drag, Axis stays X, and the copy follows the
+   plane. With snapping on (X), drag near a source vertex to snap to it,
+   then near the X = 0 seam away from any vertex to snap the plane to it.
 4. Angle starts at 0°. Drag the edge cube round → Angle changes and the
    plane turns about its hinge (the Left line): on a flat square, 90° puts
    the copy beside it, flipped, sharing the edge.

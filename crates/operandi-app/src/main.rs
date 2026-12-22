@@ -1274,7 +1274,7 @@ operandi_state! {
     select_press_hit: bool,
     /// Select Through's paint drag dropped this tool; the release (or a
     /// cancel) turns it back on (select_through.rs).
-    select_through_resume: Option<Tool>,
+    select_through_resume: Option<viewport::SelectThroughTool>,
     /// A Shift press that missed every component (empty_expand.rs), so a
     /// second one there makes Expand Selection.
     last_empty_shift_press: Option<(f64, Pos2)>,
@@ -4294,6 +4294,9 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    // A launcher that stops reading our output must not crash the app
+    // (Linux startup crash "failed printing to stderr: Broken pipe").
+    files::stdio_guard::protect_stdout_and_stderr();
     let environment = app_environment::AppEnvironment::capture();
     // Windows with the console hidden: its output goes to a log file per
     // launch, so a launch that dies early still says why (#1747).

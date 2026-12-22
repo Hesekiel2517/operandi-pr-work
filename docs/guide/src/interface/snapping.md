@@ -7,6 +7,8 @@ Snapping makes a dragged handle land exactly on something: a grid crossing, a ve
 
 Tick the types you want. When several are ticked, the candidate nearest the pointer on screen wins. **Grid** only wins when nothing else is within **Inner Range**, because there is always a grid crossing somewhere near.
 
+In **Wireframe**, **Ghost** and **X-Ray** views, you can snap to mesh points, edges and centers through other meshes. Opaque views, including **Hidden Line**, hide snap targets behind surfaces.
+
 | Type | Snaps to |
 |---|---|
 | **Grid** | The nearest grid crossing (see below). |

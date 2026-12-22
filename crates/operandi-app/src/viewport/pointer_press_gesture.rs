@@ -96,6 +96,8 @@ impl Operandi {
         {
             // #37: the drawn shape's move arrows and radius squares.
             handle
+        } else if let Some(kind) = self.bridge_select_through_press(press) {
+            kind
         } else if self.editor.session.reduction.is_some()
             || self.editor.session.bridge.is_some()
             || self.editor.session.spike.is_some()

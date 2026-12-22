@@ -55,6 +55,7 @@ pub(crate) mod scenes;
 pub(crate) mod scenes_tests;
 pub(crate) mod startup_failure;
 pub(crate) mod startup_log;
+pub(crate) mod stdio_guard;
 pub(crate) mod system_open;
 pub(crate) mod update_check;
 pub(crate) mod update_check_ui;

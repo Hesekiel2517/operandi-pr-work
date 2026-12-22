@@ -360,6 +360,9 @@ impl Request {
         s.time_limit = self.time_limit;
         s.threads = self.threads;
         s.transparent = self.transparent;
+        // CP-05..CP-08: displaced surfaces dice as in the final render.
+        s.dicing = operandi_cycles::dicing::Dicing::for_scene(scene, self.width, self.height);
+        s.mist = operandi_cycles::mist_of(scene.scene_mist());
         s
     }
 
