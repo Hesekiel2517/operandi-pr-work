@@ -1309,6 +1309,8 @@ mod skin_bind;
 mod skin_influence;
 #[path = "skin_weights.rs"]
 mod skin_weights;
+#[path = "slice_solids.rs"]
+mod slice_solids;
 #[path = "slice_tools.rs"]
 mod slice_tools;
 #[path = "smart_inset.rs"]

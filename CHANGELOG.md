@@ -17,6 +17,12 @@ Notable changes, newest first. The day-to-day build log is
 - Vertex Color tool: puts one color on the selected points, edges or
   polygons of the picked color map, with alpha and hard color edges
   between polygons (Discontinuous).
+
+- Curve Slice, Pen Slice and Primitive Slice can use their outline as a
+  solid: **Union**, **Intersect**, **Subtract** and **Add**, from
+  **Negative Depth** to **Positive Depth**. Subtract cuts a pocket with
+  walls and a floor. They work on open meshes too, and in the Mesh Stack.
+  Primitive Slice's **Exponent** makes rounded corners squarer.
 - Triple cuts four-sided polygons along their shorter diagonal, so long,
   leaning quads no longer turn into thin slivers.
 
