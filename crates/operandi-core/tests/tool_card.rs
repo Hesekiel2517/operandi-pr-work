@@ -346,7 +346,7 @@ fn the_falloff_refusal_names_the_falloff_tools() {
          Cube, Sphere, Cylinder, Bevel, Twist Bevel, Extrude, Smooth Shift, Thicken, Transform, \
          Move, Rotate, Scale, Extend, Edge Extrude, Slide, Edge Bevel, Edge Chamfer, Edge Relax, \
          Vertex Bevel, Vertex Extrude, Vertex Slide, Push, Smooth, Jitter, Quantize, Radial Align, \
-         Linear Align, Bend, Inset, Shift, UV Relax, Unwrap & Relax or Box Transform"
+         Linear Align, Bend, Inset, Shift, UV Relax, Unwrap & Relax, Box Transform or Vertex Color"
     );
 }
 

@@ -571,6 +571,65 @@ fn vertex_color_blends_through_a_falloff() {
     assert_eq!(c.get(&7), None);
 }
 
+/// CLR-26b: with polygons selected the corners blend a second time, from
+/// the point's new colour; other polygons get none.
+#[test]
+fn vertex_color_falloff_blends_the_corners_from_the_new_point() {
+    use operandi_core::vertex_color::{ColorTarget, VertexColorOptions, paint};
+    for (f, point, corner) in [
+        (0.25, (0.25, 0.75), Some((0.4375, 0.5625))),
+        (0.5, (0.5, 0.5), Some((0.75, 0.25))),
+        (0.75, (0.75, 0.25), Some((0.9375, 0.0625))),
+        (1., (1., 0.), Some((1., 0.))),
+        (0., (0., 1.), None),
+    ] {
+        let mut e = cube_with(&[("C", "rgb")]);
+        color(&mut e, |p| p.vertex_color.color = BLUE);
+        let mut m = mesh(&e).clone();
+        let options = VertexColorOptions {
+            color: RED,
+            ..Default::default()
+        };
+        let target = ColorTarget {
+            points: m.faces[0].vertices.iter().copied().collect(),
+            polygons: [0].into(),
+        };
+        paint(&mut m, "C", &target, &options, Some(&[f; 8])).unwrap();
+        let rgb = |(r, b): (f64, f64)| DVec4::new(r, 0., b, 1.);
+        let a = &m.attributes;
+        for v in &target.points {
+            assert_eq!(a.point_colors["C"].get(v), Some(&rgb(point)), "f {f}");
+        }
+        let rows = &a.corner_colors["C"];
+        assert!(rows[0].iter().all(|c| *c == corner.map(rgb)), "f {f}");
+        assert!(rows[1..].iter().flatten().all(Option::is_none), "f {f}");
+    }
+}
+
+/// CLR-26c: from no value, an RGBA map's four values all blend up from 0.
+#[test]
+fn vertex_color_falloff_blends_alpha_up_from_nothing() {
+    use operandi_core::vertex_color::{ColorTarget, VertexColorOptions, paint};
+    for use_alpha in [false, true] {
+        let e = cube_with(&[("C", "rgba")]);
+        let mut m = mesh(&e).clone();
+        let options = VertexColorOptions {
+            color: RED,
+            alpha: 1.,
+            use_alpha,
+            ..Default::default()
+        };
+        let target = ColorTarget {
+            points: [0, 1].into(),
+            ..Default::default()
+        };
+        paint(&mut m, "C", &target, &options, Some(&[0.25, 0.])).unwrap();
+        let c = &m.attributes.point_colors["C"];
+        assert_eq!(c.get(&0), Some(&DVec4::new(0.25, 0., 0., 0.25)));
+        assert_eq!(c.get(&1), None);
+    }
+}
+
 /// Picking another map while the tool is live keeps what it did to the
 /// first; the next change goes to the new pick.
 #[test]
