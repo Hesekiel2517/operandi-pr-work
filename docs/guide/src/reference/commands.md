@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1591 of them: 1152 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1592 of them: 1153 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -1608,6 +1608,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.kit.enable id:text` | Turns a kit on (id:). A kit can run programs on this computer: only turn on kits you trust. Its file types join File > Import. Not undoable. | `operandi.kit.enable id:off_import` |
 | `operandi.kit.get id:text [install:bool=false]` | Downloads the newest release of a renderer kit Operandi knows (id:, such as arnold) for this computer from its GitHub releases, checks its SHA-256 and shows the Install Kit dialog; install:true installs it and turns it on without asking. Gets only the kit: the renderer itself (Arnold) comes from its maker. Not undoable. | `operandi.kit.get id:arnold` |
 | `operandi.kit.install [path:path] [replace:bool=false]` | Installs the kit in a .opkit package, .zip or kit folder (path:) into the Kits folder, left off; replace:true installs over the same kit. With no path it asks for a package and shows what the kit adds first (Install Kit…). Not undoable. | `operandi.kit.install path:/nonexistent/off_import-1.0.0.zip` |
+| `operandi.kit.itemDraw item:int` | Asks a running kit for a kit item's own drawing now (item:&lt;id>) and returns it as JSON, checked as the viewport checks it: valid, its bytes and the draw list, or why it is refused. For tests and agents; the viewport doesn't change. Query: use `operandi.query`. | `operandi.kit.itemDraw item:12` |
 | `operandi.kit.libraryFolder pref:text [path:path] [auto:bool=false]` | Sets the folder of a library a renderer kit needs you to install yourself (pref:, such as arnold_folder for Arnold): path:&lt;folder>, or auto:true to find it in the usual install places again. With neither it asks for the folder. Saved in Preferences > Rendering; the kits load again. Not undoable. | `operandi.kit.libraryFolder pref:arnold_folder auto:true` |
 | `operandi.kit.list` | Lists the kits in the Kits folder: id, version, on or off, and what each adds or why it can't load. Not undoable. Needs the window. | `operandi.kit.list` |
 | `operandi.kit.manager` | Shows or hides the Kit Manager window (System > Kits…): every kit, on or off, what it adds, Install, Remove, Reload. Needs the window. | `operandi.kit.manager` |

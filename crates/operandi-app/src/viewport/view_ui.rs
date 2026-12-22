@@ -348,6 +348,7 @@ impl Operandi {
                 selections_drawn: resident_view.selections_drawn,
                 wide_wire: projected.wide_wire,
                 radii: resident_view.radii,
+                kit_draws: &mut self.kit_pythons.item_draws,
             }
             .build()
         });

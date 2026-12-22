@@ -1454,6 +1454,10 @@ impl Operandi {
             if (item.volume.is_some() || item.splats.is_some()) && volume_box.is_none() {
                 continue;
             }
+            // A kit item with its own drawing draws that, not its box.
+            if self.draw_kit_item_drawing(painter, r, item) {
+                continue;
+            }
             // An unloaded USD payload (#230): a dashed box where it goes.
             let payload_box = item.usd_origin.as_ref().and_then(|o| o.unloaded);
             if item.kit.is_some() || volume_box.is_some() || payload_box.is_some() {

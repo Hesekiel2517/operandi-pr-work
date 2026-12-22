@@ -89,6 +89,8 @@ pub(super) struct WorldFrame<'a> {
     pub wide_wire: bool,
     /// Point sizes (`point_radii`).
     pub radii: [f32; 2],
+    /// Kit items' own drawings and their stroke lists.
+    pub kit_draws: &'a mut crate::kits::kit_item_draw::ItemDraws,
 }
 
 /// What one frame's walks over the items share.
@@ -170,6 +172,7 @@ impl<'a> WorldFrame<'a> {
         self.add_point_dots(&mut draw, selection, &pass);
         self.add_edge_mode_edges(&mut draw, selection, &pass);
         self.add_tag_outline(&mut draw, selection);
+        self.add_kit_drawings(&mut draw, &pass);
         self.resident_cache.retain(&self.sets.held);
         self.gpu_memory
             .restoring
@@ -294,6 +297,7 @@ impl<'a> WorldFrame<'a> {
             replica_boxes: Vec::new(),
             instances: Vec::new(),
             seams: Vec::new(),
+            kit_drawings: Vec::new(),
             shadows: drawing.shadows && lights.iter().any(|light| light.casts),
             lights,
             display_override,
@@ -1499,6 +1503,45 @@ impl<'a> WorldFrame<'a> {
                     );
                 }
             }
+        }
+    }
+}
+
+impl WorldFrame<'_> {
+    /// Kit items that draw themselves: their depth-tested strokes, kept on
+    /// the graphics card, and their depth-tested points for this frame.
+    /// The overlay marks and labels are painted with the locators
+    /// (camera_light_ui.rs `draw_kit_item_drawing`).
+    fn add_kit_drawings(&mut self, draw: &mut crate::gpu::WorldDraw, pass: &ItemPass) {
+        let scene = self.display_scene;
+        let locators = self.display.settings.drawing.locators;
+        for item in &scene.items {
+            if item.kit.is_none() || !scene.drawn_in_viewport(item.id, locators) {
+                continue;
+            }
+            let Some(drawing) = self.kit_draws.drawing(item.id).cloned() else {
+                continue;
+            };
+            let Ok(world) = scene.world_matrix(item.id) else {
+                continue;
+            };
+            let selected = scene.selection.has_item(item.id);
+            let (strokes, generation, placement) = self
+                .kit_draws
+                .strokes
+                .strokes(item.id, &drawing, world, selected, pass.live);
+            if !strokes.is_empty() {
+                draw.kit_drawings
+                    .push((item.id, generation, strokes, placement));
+            }
+            crate::kits::kit_item_draw::view::append_tested_points(
+                &drawing,
+                world,
+                selected,
+                self.camera,
+                self.r,
+                &mut draw.overlay.edges,
+            );
         }
     }
 }

@@ -3166,7 +3166,7 @@ pub const RELEASE_BYTES: u64 = 256 << 20;
 /// rebuilding it every frame. `None` means rebuild: outside a live drag
 /// (the settled geometry is exact again), and for a mirroring change,
 /// whose triangles must be wound the other way.
-fn delta(now: DMat4, built: DMat4, live: bool) -> Option<glam::Mat4> {
+pub(crate) fn delta(now: DMat4, built: DMat4, live: bool) -> Option<glam::Mat4> {
     if now.to_cols_array() == built.to_cols_array() {
         return Some(glam::Mat4::IDENTITY);
     }
@@ -3262,7 +3262,7 @@ fn dots_still_match(entry: &DotEntry, key: &DotKey) -> bool {
 /// switch and item ids repeat between scenes, so a per-cache counter that
 /// restarted let the GPU side keep the previous scene's mesh for an item
 /// whose new build happened to get the same number.
-fn fresh_generation() -> u64 {
+pub(crate) fn fresh_generation() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
