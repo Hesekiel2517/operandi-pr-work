@@ -13,4 +13,5 @@ pub mod point_loop;
 pub(crate) mod polygon_slice_apply;
 mod selected_cone_cut;
 pub mod slice;
+pub mod slice_solid;
 pub(crate) mod support_edges;

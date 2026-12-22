@@ -23,3 +23,9 @@ One pass, after part B lands too. Item mode unless said.
    the cube alone.
 9. Bridge, Tack Tool and Paste on this tab start the same tools as on the
    Polygon / Topology / Create tabs.
+10. Bottom of the tab, Instances: with a plain cube selected all four rows
+    are grey and their tooltips say why. Alt+click Clone and click in the
+    view to make an instance; select the cube and click Select Instances,
+    then Select Source of Instance: the selection goes to the instance and
+    back. Select the instance and click Convert to Mesh: it looks the same,
+    and editing the cube no longer changes it. Undo links it again.

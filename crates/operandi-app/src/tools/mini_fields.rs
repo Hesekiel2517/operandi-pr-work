@@ -206,6 +206,14 @@ const LIVE: &[(Tool, &[&str])] = &[
     (Tool::UvViewProject, &["uvmap", "autoScale"]),
     (Tool::VertexBevel, &["inset"]),
     (
+        Tool::VertexColor,
+        &[
+            "vertex_color",
+            "vertex_color_alpha",
+            "vertex_color_use_alpha",
+        ],
+    ),
+    (
         Tool::VertexSlide,
         &["vertex-slide-interpolation", "vertex_slide_percent"],
     ),

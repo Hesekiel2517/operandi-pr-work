@@ -756,3 +756,36 @@ fn mirror_script_line() {
     command_exec::run(&mut e, "operandi.morph.mirror", args.as_object().unwrap()).unwrap();
     only(&e, "N", &[(7, [0., 0.25, 0.])]);
 }
+
+/// Switching the picked morph while a tool is live keeps the work done so
+/// far in the morph it was made in, as an undo step of its own.
+#[test]
+fn switching_the_pick_mid_tool_keeps_the_work_so_far() {
+    let mut e = cube();
+    new_morph(&mut e, "A", MorphKind::Relative);
+    new_morph(&mut e, "B", MorphKind::Relative);
+    pick(&mut e, &["A"]);
+    select_points(&mut e, &[6]);
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    p.delta = DVec3::new(0., 0.25, 0.);
+    e.dispatch(Command::Preview(p)).unwrap();
+    let steps = e.history.undo.len();
+    pick(&mut e, &["B"]);
+    assert_eq!(e.history.undo.len(), steps + 1, "the work so far is a step");
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    p.delta = DVec3::new(0.1, 0., 0.);
+    e.dispatch(Command::Preview(p)).unwrap();
+    e.dispatch(Command::Drop).unwrap();
+    base_is_cube(&e);
+    assert!(
+        close(values(&e, "A")[6], [0., 0.25, 0.]),
+        "{:?}",
+        values(&e, "A")[6]
+    );
+    assert!(
+        close(values(&e, "B")[6], [0.1, 0., 0.]),
+        "{:?}",
+        values(&e, "B")[6]
+    );
+}

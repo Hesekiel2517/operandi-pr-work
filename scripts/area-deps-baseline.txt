@@ -413,6 +413,7 @@ core/interchange -> core/geometry
 core/interchange -> core/lxo
 core/interchange -> core/materials
 core/interchange -> core/materialx
+core/interchange -> core/meshops
 core/interchange -> core/nodes
 core/interchange -> core/preset
 core/interchange -> core/scene_items

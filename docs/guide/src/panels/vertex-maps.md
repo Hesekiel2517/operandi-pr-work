@@ -1,7 +1,7 @@
 <!-- help-ids: Vertex Maps ; template: panel ; since: 0.1.1 -->
 # Vertex Maps
 
-The **Vertex Maps** panel lists every vertex map of the selected mesh,
+The **Vertex Maps** panel lists every vertex map of the selected meshes,
 grouped by kind: **Weight Maps**, **UV Maps**, **Morph Maps**, **Color
 Maps**, **Normal Maps** and **Other Maps**. Add it to a panel group with
 **+** > **Data Lists** > **Vertex Maps**.
@@ -10,9 +10,28 @@ Maps**, **Normal Maps** and **Other Maps**. Add it to a panel group with
 
 | Part | What it does |
 |---|---|
-| Kind rows | One row per kind the mesh has. Click the triangle to close or open the kind. |
+| Kind rows | One row per kind. Click the triangle to close or open the kind. **Normal Maps** and **Other Maps** show only when a mesh has some. |
 | Map rows | The maps of that kind, in their list order. The selected weight map, the current UV map, the picked color map and the picked morphs are highlighted. |
-| **New Map…** | Adds a weight map, a relative or absolute morph map, or an RGB or RGBA color map to the selected meshes. |
+| **(new map)** | The last row of a kind. Click it to open **New Map…** with that kind chosen. |
+| **New Map…** | Adds a weight map, a UV map, a relative or absolute morph map, or an RGB or RGBA color map to the selected meshes. |
+
+## Several meshes at once
+
+With more than one mesh selected, the list shows the maps of all of them
+together. A name that several meshes share appears once.
+
+- A new map goes on every selected mesh. If one of them already has a map
+  of that kind by that name, the new one gets a number on all of them:
+  **Weight (2)**, **Weight (3)** and so on. A morph and a weight map can
+  share a name.
+- Picking a map picks it on every selected mesh that has it. **Rename**,
+  **Delete**, **Clear** and **Set Value…** change it on all of those, and
+  leave meshes without it alone.
+- To drag a map to another place, the mesh you selected last must have it.
+
+A map you rename is no longer picked; click it to pick it again. Deleting
+a picked map leaves nothing of its kind picked, except that a mesh always
+keeps a current UV map.
 
 ## Common tasks
 
@@ -187,9 +206,15 @@ points that move are written, and an absolute morph goes out as the
 distance each point moves. Opening those files brings every blend shape
 or morph target back as a relative morph map. A blend shape with
 in-between shapes keeps only its full shape, and the import report names
-it. Morph Influence strengths aren't written or read yet: blend shapes
-go out at 0 %, and the export report names the meshes that have a
-Morph Influence.
+it.
+
+Each blend shape or morph target also carries its map's **Morph
+Influence** strength at the current frame: 0 when the map has none, the
+last one in the **Mesh Stack** when it has several, and 0 when that one
+is turned off. Keys on a strength aren't written, and the export report
+says so. Opening an FBX file gives every blend shape a Morph Influence
+named after the mesh and the blend shape, at the file's strength, with
+its animation as keys. A glTF file's weights come in the same way.
 
 ## Color maps
 
@@ -209,6 +234,23 @@ and blue; an **RGBA** map also holds alpha.
    on an RGBA map) and a **Value**, then click **OK**. The other
    components become 0 on points that had no color. Where a polygon has
    its own color at one of the points, that color gets the value too.
+
+To color a mesh, use the **Vertex Color** tool:
+
+1. Pick the color map in the **Vertex Maps** list.
+2. Select points, edges or polygons, or nothing for the whole mesh.
+3. Choose **Vertex Color** in the **Game** tab's **Vertex Maps** section.
+4. Set **Color**, then click in the 3D view, on the mesh or not. The
+   selection takes the color, and follows each setting you change after
+   that.
+5. Turn on **Use Alpha** to write **Alpha** too. This needs an RGBA map;
+   otherwise the map gets full alpha.
+6. In **Polygon** mode, turn on **Discontinuous** to color only the
+   selected polygons, so the color stops at their edges instead of
+   blending into their neighbors.
+
+With a falloff on, the color fades into what was there, black where a
+point had no color.
 
 Click a color map to pick it. **Control**-click (**Cmd**-click on a Mac)
 adds a map to the pick or takes it out. With several picked, only the one

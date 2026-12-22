@@ -108,6 +108,7 @@ center-mode CenterMode
 center-x CenterX
 center-y CenterY
 center-z CenterZ
+change-instance-source ChangeInstanceSource
 channel-links ChannelLinks
 channels-animated-only ChannelsAnimatedOnly
 channels-group-members ChannelsGroupMembers
@@ -286,6 +287,7 @@ instance-clone InstanceClone
 instance-mirror InstanceMirror
 instance-radial-array InstanceRadialArray
 instance-scatter InstanceScatter
+instance-to-mesh InstanceToMesh
 isolate-curve IsolateCurve
 isolate-weights IsolateWeights
 item-list-area-light ListAreaLight
@@ -523,6 +525,8 @@ select-edge Edge
 select-grow SelectGrow
 select-hard-edges SelectHardEdges
 select-ik-solvers SelectIkSolvers
+select-instance-source SelectInstanceSource
+select-instances SelectInstances
 select-invert SelectInvert
 select-invert-connected SelectInvertConnected
 select-item SelectItem
@@ -738,6 +742,7 @@ vertex-weld VertexWeld
 vmap-erase VmapErase
 vmap-paint VmapPaint
 vmap-scale-down VmapScaleDown
+vmap-set-color VmapSetColor
 vmap-set-value VmapSetValue
 vmap-smooth VmapSmooth
 vmap-transfer VmapTransfer
