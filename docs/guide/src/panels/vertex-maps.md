@@ -39,6 +39,11 @@ keeps a current UV map.
   tools use it. You can also pick it without this panel: open the mode
   bar's **Falloff** menu and choose a map under **Weight Map** at the
   bottom.
+  **Control**-click (**Cmd**-click on a Mac) the selected one to unselect
+  it.
+- **Set weights by dragging**: with a weight map selected, press
+  **Shift+W** and drag sideways. See
+  [Edge Weight](../edge/edge-weight.md#on-a-weight-map).
 - **See painted weights on the surface**: select a weight map, then choose
   **Vertex Map** from the 3D viewport’s **Display** menu. This shading
   style colours the surface from the weights and updates as you paint or
@@ -65,6 +70,23 @@ keeps a current UV map.
   takes a move back. The order is saved with the scene and used when you
   export.
 
+## Tangent basis maps
+
+A tangent basis map stores which way a normal map's red and green point at
+each polygon corner. Operandi works it out with MikkTSpace, the method most
+game engines and bakers share.
+
+1. Right-click a UV map and choose **Create Tangent Basis**. If several UV
+   maps are picked, each gets one.
+2. The new map has the UV map's name and is listed under **Other Maps**.
+
+- The map doesn't follow later edits. After you change the mesh or its UVs,
+  run **Create Tangent Basis** again; it replaces the old map.
+- Only triangles and quads get values. Polygons with 5 or more sides don't.
+- **Bevel** and some other tools refuse a mesh with this map, so make it
+  last, or delete it and make it again.
+- glTF, FBX and LXO files don't carry this map yet.
+
 ## Edit weight map values
 
 Right-click a weight map and open **Edit Values** to change the whole map
@@ -85,6 +107,7 @@ a command back.
 | **Normalize…** | Spreads the values so the lowest becomes **Min** and the highest **Max**. If they are all the same, they all become **Max**. |
 | **Smooth…** | Blends each value with the points next to it. **Amount** is how strongly, **Count** how many times. Empty points get a value. |
 | **Math…** | Combines two maps and writes the result into this one. See below. |
+| **Falloff Weight…** | Fills the map from the selected points outwards. See below. |
 
 ### Combine maps with Math
 
@@ -106,6 +129,32 @@ Only points where a source has a value are written; the others keep what
 they had. A source with no value on a point counts as 0 there. A point
 where **Divide** would divide by 0 also keeps what it had.
 
+### Fade out from a selection
+
+1. Select the points, edges or polygons to start from.
+2. Right-click the weight map to fill, and choose **Edit Values** >
+   **Falloff Weight…**.
+3. Set **Radius**: the weight is 100 % at the selection and falls evenly
+   to 0 at this distance.
+4. Leave **Use Connectivity** on to measure along the mesh's edges, so the
+   weight stays on the connected part. Turn it off to measure in a straight
+   line, across gaps too.
+5. Click **OK**.
+
+This replaces everything in the map: points out of reach end up with no
+value. With nothing selected, every point gets 100 %.
+
+### Mirror a weight map
+
+Turn **Symmetry** on, right-click a weight map and open **Mirror…**.
+
+- With **Destination** empty, the + side's values are copied to the − side.
+  A value that exists on one side only is copied to the other.
+- Type another weight map's name, or a new one, to write a flipped copy of
+  the whole map into it. The map you right-clicked doesn't change, and the
+  other values in the destination stay.
+- With points selected, only the selected points copy across.
+
 A weight map imported with different values per polygon at the same point
 can't be changed by these commands yet. Operandi says so and leaves the
 map alone.
@@ -122,6 +171,8 @@ point where it is now.
 
 1. Click **New Map…**, choose **Relative Morph Map** or **Absolute Morph
    Map**, name it and click **OK**. The new morph is picked.
+   For an absolute morph, turn **Init Value** off to start with no
+   stored points. A relative morph always starts empty.
 2. Move, rotate, scale, sculpt or deform points as usual. The 3D views
    show the mesh in its morphed shape, and every change goes into the
    morph. The mesh's own shape doesn't move. Typed edits work the same
@@ -253,6 +304,25 @@ To color a mesh, use the **Vertex Color** tool:
 
 With a falloff on, the color fades into what was there, black where a
 point had no color.
+
+To change the whole map at once, right-click the picked map and open
+**Edit Values**. The numbers are for each component: red, green, blue, and
+alpha on an RGBA map.
+
+| Command | What it does |
+|---|---|
+| **Clamp…** | Lowers every component above **Cutoff** to **Cutoff**. |
+| **Quantize…** | Rounds every component to the nearest multiple of **Amount**, so a smooth blend becomes flat steps. |
+| **Jitter…** | Adds a random offset to every component, up to **Amount** either way. Each run is different. |
+| **Smooth…** | Blends each point's color with the points next to it. **Amount** is how strongly, **Count** how many times. RGB maps only. |
+| **Unify…** | Where a polygon has its own color at a point and it is within **Cutoff** of the point's color, removes the polygon's color, so the point's color shows there. |
+
+With nothing selected they change the whole map. With polygons selected,
+**Clamp**, **Quantize** and **Jitter** change the colors of the polygons'
+points and the polygons' own colors; with points or edges selected, only
+the points' colors. **Smooth** gives each point one color, so polygons lose
+their own colors at the points it changes. **Unify** needs polygons
+selected, or nothing.
 
 Click a color map to pick it. **Control**-click (**Cmd**-click on a Mac)
 adds a map to the pick or takes it out. With several picked, only the one

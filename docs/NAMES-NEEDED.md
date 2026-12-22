@@ -57,6 +57,11 @@ Weight map values (2026-12-22): placeholders:
 |---|---|
 | `operandi.weightMap.clamp` / `quantize` / `jitter` / `cull` / `normalize` / `smooth` | Change the selected weight map's values |
 | `operandi.weightMap.math` | Vertex Map Math into a weight map |
+| `operandi.weightMap.falloff` | Falloff Weight: fill a weight map from the selected points outwards |
+| `operandi.weightMap.mirror` | Mirror a weight map across the symmetry plane |
+| `operandi.weightMap.setVertex` | Set one point's value in a weight map |
+
+| `operandi.colorMap.clamp` / `quantize` / `jitter` / `smooth` / `unify` | Change the picked colour map's values |
 
 UV tools finish (2026-11-18): the name map has the `uv.unwrap`,
 `uv.relax` and `uv.pelt` tools (used as their `tool.set` ids), but nothing
@@ -193,3 +198,9 @@ them, placeholders (class "ui", side effect: they save the input map):
 | `operandi.key.bind` (`key:`, `command:`, `panel:`, `modes:`, `tool:`) | Add an extra key for any command line |
 | `operandi.key.unbind` (`key:`, `command:`) | Take a key away (extra keys and Input Map rows) |
 | `operandi.key.query` (`key:`) | Report what a key runs and where |
+
+Tangent basis maps (2026-12-22), placeholder:
+
+| Placeholder | What it does |
+|---|---|
+| `operandi.tangentBasis.create` (`uvMap:`) | Make a tangent basis map for a UV map, or for each |

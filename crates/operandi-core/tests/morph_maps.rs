@@ -79,6 +79,7 @@ fn new_morph(e: &mut Editor, name: &str, kind: MorphKind) {
     e.dispatch(Command::NewMorph {
         name: name.into(),
         kind,
+        init: true,
     })
     .unwrap();
 }
@@ -883,4 +884,26 @@ fn mrf_40_legacy_extrude_copies_morph_values() {
         DVec3::new(0., 0.25, 0.),
         "the source keeps its value"
     );
+}
+
+/// MRF-11: Init off starts an absolute morph with no values; moved points
+/// then get theirs, the rest stay with the base.
+#[test]
+fn an_absolute_morph_with_init_off_starts_empty() {
+    let mut e = cube();
+    let args = serde_json::json!({"name": "A", "type": "spot", "init": false});
+    command_exec::run(&mut e, "vertMap.new", args.as_object().unwrap()).unwrap();
+    assert!(mesh(&e).attributes.absolute_morphs.contains("A"));
+    assert!(values(&e, "A").iter().all(Option::is_none));
+    move_points(&mut e, &[6], [0., 0.25, 0.]);
+    base_is_cube(&e);
+    let a = values(&e, "A");
+    assert!(close(a[6], [0.5, 0.75, 0.5]));
+    assert_eq!(a.iter().flatten().count(), 1);
+    e.dispatch(Command::Undo).unwrap();
+    e.dispatch(Command::Undo).unwrap();
+    assert!(mesh(&e).attributes.relative_morphs.is_empty());
+    e.dispatch(Command::Redo).unwrap();
+    assert!(mesh(&e).attributes.absolute_morphs.contains("A"));
+    assert!(values(&e, "A").iter().all(Option::is_none));
 }

@@ -15,8 +15,8 @@ const OFFSET: DVec3 = DVec3::new(0., 0.25, 0.);
 /// at its position + (0, 0, 0.2)).
 fn editor() -> (Editor, u64) {
     let mut m = cube();
-    morph_maps::new_morph(&mut m, "M", MorphKind::Relative).unwrap();
-    morph_maps::new_morph(&mut m, "A", MorphKind::Absolute).unwrap();
+    morph_maps::new_morph(&mut m, "M", MorphKind::Relative, true).unwrap();
+    morph_maps::new_morph(&mut m, "A", MorphKind::Absolute, true).unwrap();
     let p = m.vertices[MOVED as usize];
     let a = &mut m.attributes.relative_morphs;
     a.get_mut("M").unwrap().insert(MOVED, OFFSET);

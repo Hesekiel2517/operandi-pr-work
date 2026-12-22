@@ -66,27 +66,15 @@ pub(crate) fn edge_slide_duplicate_rows(p: &Parameters, f: &mut Form) {
     edge_slide_profile_rows(f);
 }
 
-/// Vertex Slide's Duplicate and Segments (SSF-05). Greyed along the
-/// normal, where Duplicate isn't measured (VS-Q12, UIC-117).
+/// Vertex Slide's Duplicate and Segments (SSF-05, VS-Q12).
 pub(crate) fn vertex_slide_duplicate_rows(p: &Parameters, f: &mut Form) {
     duplicate_rows(
         p,
         f,
-        "Leave the points where they are and slide new ones along their edges",
+        "Leave the points where they are and slide new ones instead",
         "Extra points evenly spaced between each point and its copy",
     );
-    if p.vertex_slide_along_normal {
-        for key in ["slide_duplicate", "slide_segments"] {
-            if let Some(field) = f.field_mut(key) {
-                field.row.when = crate::form::When::Never;
-                field.disabled_tip = Some(ALONG_NORMAL.into());
-            }
-        }
-    }
 }
-
-/// Why Duplicate greys out during a slide along the normal.
-const ALONG_NORMAL: &str = "Only when sliding along an edge, not along the normal";
 
 /// Duplicate and Segments, which both Slides have.
 fn duplicate_rows(p: &Parameters, f: &mut Form, tip: &str, segments_tip: &str) {
@@ -285,10 +273,10 @@ mod tests {
         );
     }
 
-    /// Vertex Slide has Duplicate and Segments too, greyed along the normal
-    /// (SSF-05, VS-Q12).
+    /// Vertex Slide has Duplicate and Segments too, along the edges and
+    /// along the normal (SSF-05, VS-Q12).
     #[test]
-    fn vertex_slide_duplicates_except_along_the_normal() {
+    fn vertex_slide_duplicates_along_edges_and_the_normal() {
         let mut a = sliding();
         a.execute("tool.set edge.slide off");
         a.run(Command::Mode(Mode::Vertex));
@@ -301,8 +289,7 @@ mod tests {
         assert_eq!(greyed(&a, &rows), vec![None, None]);
         p.vertex_slide_along_normal = true;
         a.run(Command::Preview(p));
-        let why = Some(ALONG_NORMAL.to_owned());
-        assert_eq!(greyed(&a, &rows), vec![why.clone(), why]);
+        assert_eq!(greyed(&a, &rows), vec![None, None]);
     }
 
     /// SL-03 defaults, and the stored options change nothing in a typed

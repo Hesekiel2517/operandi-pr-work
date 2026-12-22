@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = RGBA_COLORS_VERSION;
+const CURRENT_VERSION: u32 = SHOTS_VERSION;
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -122,6 +122,15 @@ const PERFORMANCE_ROWS_VERSION: u32 = 176;
 /// with no folded rows keeps its older number.
 const FOLDED_ITEMS_VERSION: u32 = 179;
 
+/// Version 183: the shot list (`Scene::shots`,
+/// shots/shot_list.rs). Older builds refuse the unknown field; a scene
+/// with no shot list keeps its older number.
+const SHOTS_VERSION: u32 = 183;
+
+fn has_shots(scene: &Scene) -> bool {
+    !scene.shots.is_default()
+}
+
 fn has_folded_items(scene: &Scene) -> bool {
     !scene.folded_items.is_empty()
 }
@@ -167,6 +176,16 @@ fn has_rgba_colors(scene: &Scene) -> bool {
         .items
         .iter()
         .any(|i| !i.mesh.read().as_read().attributes().rgba_colors.is_empty())
+}
+
+/// Version 182: Stitch Generators (`Generator::stitch`, STM-01). Older
+/// builds don't know the kind.
+const STITCH_VERSION: u32 = 182;
+
+fn has_stitches(scene: &Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|i| i.generator.as_ref())
+        .any(|g| g.stitch.is_some())
 }
 
 fn has_environment_mist(scene: &Scene) -> bool {
@@ -2056,7 +2075,9 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 83] = [
+    let checks: [(VersionCheck, u32); 85] = [
+        (has_shots, SHOTS_VERSION),
+        (has_stitches, STITCH_VERSION),
         (has_rgba_colors, RGBA_COLORS_VERSION),
         (has_pivot_rows, PIVOT_ROWS_VERSION),
         (has_folded_items, FOLDED_ITEMS_VERSION),
@@ -3084,6 +3105,11 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < STITCH_VERSION && has_stitches(&doc.scene) {
+        return Err(format!(
+            "Stitch Generators require native version {STITCH_VERSION}"
+        ));
+    }
     if doc.version < RGBA_COLORS_VERSION && has_rgba_colors(&doc.scene) {
         return Err(format!(
             "RGBA colour maps require native version {RGBA_COLORS_VERSION}"
@@ -3218,6 +3244,11 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
 /// [`check_newer_features`] for versions 178 and later, kept apart so
 /// `check_newer_features` stays under the function size limit.
 fn check_features_from_178(doc: &Document) -> Result<()> {
+    if doc.version < SHOTS_VERSION && has_shots(&doc.scene) {
+        return Err(format!(
+            "A shot list requires native version {SHOTS_VERSION}"
+        ));
+    }
     if doc.version < FOLDED_ITEMS_VERSION && has_folded_items(&doc.scene) {
         return Err(format!(
             "Folded Items list rows require native version {FOLDED_ITEMS_VERSION}"

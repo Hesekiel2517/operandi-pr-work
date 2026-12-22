@@ -1605,6 +1605,9 @@ fn control_command(context: &str, surface: &str, label: &str) -> Option<String> 
     if surface.starts_with("properties/") && (label == "Reset" || label == "Freeze") {
         return Some(format!("transform.{}", label.to_ascii_lowercase()));
     }
+    if surface.starts_with("properties/") && label == "Zero" {
+        return Some("operandi.transform.zero".to_owned());
+    }
     // Item Transform > Rotation Order runs item.channel rotOrder.
     if label == "Rotation Order" && surface.starts_with("properties/") {
         return Some("item.channel rotOrder ?".to_owned());

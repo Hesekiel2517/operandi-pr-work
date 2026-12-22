@@ -343,6 +343,28 @@ fn audit_extra_keys() -> Vec<Binding> {
             },
         )
     }));
+    // Poly Haul's modes on the keypad while the tool is active (measured
+    // 2026-12-22). 3 is Add Loop's, which isn't built (Q-PH-05), so it
+    // keeps its everyday key.
+    keys.extend(
+        [
+            (0, "offset"),
+            (1, "extrude"),
+            (2, "split"),
+            (4, "scale"),
+            (5, "bevel"),
+        ]
+        .map(|(digit, mode)| {
+            extra(
+                &format!("Numpad{digit}"),
+                format!("tool.attr poly.haul poly-haul-mode {mode}"),
+                Scope {
+                    tools: vec![operandi_core::Tool::PolyHaul.label().to_owned()],
+                    ..Scope::default()
+                },
+            )
+        }),
+    );
     keys
 }
 

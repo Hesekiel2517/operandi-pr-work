@@ -1229,6 +1229,7 @@ fn panel_name(kind: panel_registry::PanelKind) -> &'static str {
         PanelKind::VertexNormalTools => "vertex_normal_tools",
         PanelKind::Statistics => "statistics",
         PanelKind::RenderPasses => "render_passes",
+        PanelKind::Shots => "shots",
         PanelKind::NodeView => "node_view",
         PanelKind::ImportStructure => "import_structure",
         PanelKind::ToolProperties => "tool_properties",

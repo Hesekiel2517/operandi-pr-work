@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The newest edition of the factory keys. Files saved before editions
 /// existed count as edition 0.
-pub const EDITION: u32 = 3;
+pub const EDITION: u32 = 5;
 
 /// Input Map rows that got their factory key in an edition.
 const ROWS: &[(u32, &str)] = &[
@@ -49,6 +49,14 @@ const ROWS: &[(u32, &str)] = &[
     (2, "Zoom In More"),
     (2, "Zoom Out More"),
     (3, "Instance Without Children"),
+    (4, "Catmull-Clark Level Down"),
+    (4, "Catmull-Clark Level Up"),
+    (4, "Subdivision Level Down"),
+    (4, "Subdivision Level Up"),
+    (5, "First Panel Tab"),
+    (5, "Last Panel Tab"),
+    (5, "Next Panel Tab"),
+    (5, "Previous Panel Tab"),
 ];
 
 /// Extra keys added in an edition: chord and command.
@@ -68,6 +76,11 @@ const EXTRAS: &[(u32, &str, &str)] = &[
     (2, "Shift+8", "Select Mesh Number 8"),
     (2, "Shift+9", "Select Mesh Number 9"),
     (2, "Shift+0", "Select Mesh Number 10"),
+    (5, "Numpad0", "tool.attr poly.haul poly-haul-mode offset"),
+    (5, "Numpad1", "tool.attr poly.haul poly-haul-mode extrude"),
+    (5, "Numpad2", "tool.attr poly.haul poly-haul-mode split"),
+    (5, "Numpad4", "tool.attr poly.haul poly-haul-mode scale"),
+    (5, "Numpad5", "tool.attr poly.haul poly-haul-mode bevel"),
 ];
 
 /// The rows that are new to a file saved with edition `seen`.

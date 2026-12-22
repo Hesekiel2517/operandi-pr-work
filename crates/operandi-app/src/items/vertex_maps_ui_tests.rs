@@ -230,6 +230,24 @@ fn dragging_a_map_within_its_group_reorders_it_one_undo_step() {
 }
 
 #[test]
+fn ctrl_click_unselects_the_selected_weight_map() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let list = list(&a);
+    let key = key_of(&a, &Entry::Map(MapKind::Weight, "Bend".into()));
+    assert_eq!(a.editor.selected_weight_map.as_deref(), Some("Bend"));
+    let mut panel = VertexMapsPanel::default();
+    let click = || TreeEvent::Click {
+        key,
+        how: ClickHow::Toggle,
+    };
+    a.vertex_maps_event(&mut panel, &list, click());
+    assert_eq!(a.editor.selected_weight_map, None);
+    a.vertex_maps_event(&mut panel, &list, click());
+    assert_eq!(a.editor.selected_weight_map.as_deref(), Some("Bend"));
+}
+
+#[test]
 fn drop_places_count_the_moved_map_out_first() {
     use crate::vertex_maps_ui::drop_place;
     let list = vec![
@@ -325,4 +343,48 @@ fn a_new_map_row_opens_the_form_on_its_kind() {
     // It stays open: the click that opened it isn't a click outside.
     draw(&mut a, &ctx, SIZE, vec![]);
     assert!(egui::Popup::is_id_open(&ctx, form));
+}
+
+/// RVM-02: Create Tangent Basis acts on the picked UV maps, or on the row
+/// right-clicked when that one isn't picked.
+#[test]
+fn tangent_basis_takes_the_picked_uv_maps() {
+    let picked = ["A".to_owned(), "B".to_owned()];
+    let run = |name| crate::vertex_maps_ui::tangent_basis_uvs(&picked, name);
+    assert_eq!(run("B"), picked);
+    assert_eq!(run("C"), ["C"]);
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    a.run(Command::CreateTangentBasis {
+        uvs: vec!["Iris".into()],
+    });
+    let list = entries(&[mesh(&a)], &BTreeSet::new());
+    assert!(list.contains(&Entry::Map(MapKind::Other, "Iris".into())));
+}
+
+/// MRF-10a/MRF-11: the Morph group's "(new map)" row starts a relative
+/// morph called "Morph"; an absolute one is filled unless Init Value is off.
+#[test]
+fn a_new_absolute_morph_follows_init_value() {
+    use crate::items::vertex_map_forms::NewMapType;
+    use operandi_core::morph_maps::MorphKind;
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    a.vertex_maps.drafts.start(MapKind::Morph);
+    assert_eq!(
+        a.vertex_maps.drafts.kind,
+        NewMapType::Morph(MorphKind::Relative)
+    );
+    assert_eq!(a.vertex_maps.drafts.name, "Morph");
+    let points = mesh(&a).vertices.len();
+    a.vertex_maps.drafts.kind = NewMapType::Morph(MorphKind::Absolute);
+    for (init, name, filled) in [(true, "Full", points), (false, "Empty", 0)] {
+        a.vertex_maps.drafts.name = name.into();
+        a.vertex_maps.drafts.morph_init = init;
+        let command = a.vertex_maps.drafts.new_map_command();
+        assert!(a.run_ok(command));
+        let maps = &mesh(&a).attributes;
+        assert_eq!(maps.relative_morphs[name].len(), filled);
+        assert!(maps.absolute_morphs.contains(name));
+    }
 }

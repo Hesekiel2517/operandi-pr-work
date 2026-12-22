@@ -84,7 +84,9 @@ selection looks in the views:
   with the polygons' own colour. In the UV view, 100% gives a translucent
   tint with 40% opacity so the texture and tool handles stay visible.
   While a polygon is selected in the 3D view, its image or
-  pattern shows as its base colour. Greyed with **Wires Only**.
+  pattern shows as its base colour. Greyed with **Wires Only**. In a
+  **Wireframe** view, selected polygons fill with a fine pattern of dots
+  instead, in **Polygons** mode, so you can see the wires behind them.
 - **Item Highlight**: how a selected item shows in Item mode.
   **Outline** (the default) draws only the item's outer silhouette in the
   selection colour: no tint, and the edges inside it keep their usual
