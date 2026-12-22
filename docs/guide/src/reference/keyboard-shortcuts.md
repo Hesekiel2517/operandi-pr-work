@@ -29,6 +29,11 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Offset Work Plane to Surface | **Alt+O** |
 | Shaded View | **Numpad 4** |
 | Wireframe View | **Numpad 7** |
+| Texture View | **Numpad 5** |
+| Matcap View | **Numpad 6** |
+| Solid View | **Numpad 8** |
+| Vertex Map View | **Numpad 9** |
+| Toggle Work Plane Display | **Numpad \*** |
 | Wireframe Overlay None | **Numpad /** |
 | Wireframe Overlay Uniform | **Shift+Numpad /** |
 | Wireframe Overlay Colored | **Ctrl+Numpad /** |
@@ -67,6 +72,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Transform | **Y** |
 | Flex | **Shift+Y** |
 | Soft Drag | **Control+T** |
+| Smooth | **Shift+S** |
 | Bend | **Control+E** |
 | Move | **W** |
 | Element Move | **T** |
@@ -163,6 +169,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Select More | **Up Arrow** |
 | Select Less | **Down Arrow** |
 | Select Between | **Shift+G** |
+| Select Through | **Semicolon** |
 | Previous Loop | **Left Arrow** |
 | Next Loop | **Right Arrow** |
 | Add Previous Loop | **Shift+Left Arrow** |
@@ -204,8 +211,11 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Node View | **Ctrl+Shift+N** |
 | What's This? | **F1** |
 | UI Build Mode | **Control+Shift+L** |
+| Play/Stop | **Slash** |
 | Back One Frame | **Shift+Left Arrow** |
 | Forward One Frame | **Shift+Right Arrow** |
+| Step Back | **Comma** |
+| Step Forward | **Period** |
 | First Frame | **Shift+Up Arrow** |
 | Last Frame | **Shift+Down Arrow** |
 | Previous Key | **Control+Left Arrow** |
@@ -216,6 +226,8 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Key Selected Items | **Shift+S** |
 | Key Position | **Shift+W** |
 | Key Rotation | **Shift+E** |
+| Key Scale | **Shift+R** |
+| Key Transforms | **Shift+Y** |
 | Graph Editor | **F7** |
 
 ## Panel and extra keys
@@ -224,6 +236,9 @@ These keys work only where the second column says, and there they win over the s
 
 | Action | Where | Key |
 |---|---|---|
+| Invert | Anywhere · Vertices, Edges, Polygons | **Shift+[** |
+| Turn | Anywhere · Items | **Shift+Slash** |
+| operandi.python.runScript | Anywhere · any mode | **Shift+F5** |
 | Frame Selection | Over the Items list · any mode | **F** |
 | Add Locator | Over the Items list · any mode · no active tool | **L** |
 | Items: Duplicate Hierarchy | Over the Items list · any mode · no active tool | **Control+D** |
