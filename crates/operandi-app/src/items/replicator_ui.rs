@@ -876,8 +876,13 @@ impl Operandi {
 }
 
 const EDIT_COMMANDS: &[&str] = &[
+    "operandi.generator.freeze",
     "operandi.generator.set",
+    "operandi.pointOp.move",
+    "operandi.pointOp.remove",
+    "operandi.pointOp.set",
     "operandi.pushApart.set",
+    "operandi.replicator.addOperator",
     "operandi.replicator.detach",
     "operandi.replicator.set",
 ];

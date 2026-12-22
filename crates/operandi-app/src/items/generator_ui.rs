@@ -11,6 +11,9 @@ impl Operandi {
         let Some(current) = item.generator.as_deref().cloned() else {
             return;
         };
+        if current.kind == generator::GeneratorKind::Array {
+            return self.array_generator_properties(ui, item);
+        }
         let mut next = current.clone();
         let kind = current.kind;
         let curve = kind == generator::GeneratorKind::Curve;
@@ -37,6 +40,7 @@ impl Operandi {
             })
             .map(|i| i.name.clone())
             .collect();
+        let mut freeze = false;
         let section =
             ui.scope(|ui| {
                 crate::form::rows::section(ui, kind.name(), false, |ui| {
@@ -97,6 +101,12 @@ impl Operandi {
                 } else {
                     ui.weak(format!("Used by {}.", users.join(", ")));
                 }
+                freeze = ui
+                    .button("Freeze Points")
+                    .on_hover_text(
+                        "A points-only mesh of these points; whatever read the generator reads                          the mesh instead",
+                    )
+                    .clicked();
             });
                 });
             });
@@ -105,6 +115,10 @@ impl Operandi {
             section.response.rect.intersect(ui.clip_rect()),
             "operandi.generator.set",
         );
+        if freeze {
+            self.run_command_line(&format!("operandi.generator.freeze item:{}", item.id));
+            return;
+        }
         // A field drag is one undo step: every change while the button is
         // held folds into the step the press started.
         if ui.input(|i| i.pointer.primary_pressed()) {

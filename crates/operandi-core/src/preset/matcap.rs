@@ -334,6 +334,7 @@ fn sphere_item(mesh: Mesh) -> crate::Item {
         reference: None,
         generator: None,
         push_apart: None,
+        point_op: None,
     })
 }
 

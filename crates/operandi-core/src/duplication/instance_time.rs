@@ -105,12 +105,26 @@ impl InstanceTime {
     /// whole frame. `random(c)` is the copy's repeatable random value in
     /// [0, 1) for channel `c`.
     pub fn copy_time(&self, scene: &Scene, random: impl Fn(u64) -> f64) -> Tick {
+        self.copy_time_with(scene, random, 0., 1.)
+    }
+
+    /// [`Self::copy_time`] with the point's own `time_offset` (seconds,
+    /// added to the offset) and `time_scale` (a factor on the speed) from
+    /// the point stream (point_set.rs).
+    pub fn copy_time_with(
+        &self,
+        scene: &Scene,
+        random: impl Fn(u64) -> f64,
+        own_offset: f64,
+        own_scale: f64,
+    ) -> Tick {
         let time = &scene.time;
         let start = time.start.seconds();
         let end = time.end.seconds();
         let now = time.current.seconds();
-        let speed = (self.speed + (random(12) * 2. - 1.) * self.random_speed).max(0.) / 100.;
-        let offset = self.offset + random(11) * self.random_offset;
+        let speed = (self.speed + (random(12) * 2. - 1.) * self.random_speed).max(0.) / 100.
+            * own_scale.max(0.);
+        let offset = self.offset + random(11) * self.random_offset + own_offset;
         let mut t = start + (now - start) * speed - offset;
         let span = end - start;
         if span > 0. {

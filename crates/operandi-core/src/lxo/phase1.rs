@@ -1086,6 +1086,7 @@ pub(super) fn layer_item(id: u64, name: String, mesh: Mesh) -> Item {
         replicator: None,
         generator: None,
         push_apart: None,
+        point_op: None,
         falloff: None,
         multires: None,
         usd_origin: None,

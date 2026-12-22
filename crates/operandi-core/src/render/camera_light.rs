@@ -1859,6 +1859,7 @@ impl Scene {
             reference: None,
             generator: None,
             push_apart: None,
+            point_op: None,
         }));
         Ok(id)
     }

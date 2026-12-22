@@ -44,11 +44,17 @@ pub enum AddItemKind {
     CurveGenerator,
     /// A Push Apart point operator (push_apart.rs) with no input yet.
     PushApart,
+    /// An Array Generator (generator.rs, array_generator.rs).
+    ArrayGenerator,
+    /// A Point Transform operator (point_op.rs) with no input yet.
+    PointTransform,
+    /// A Point Shade operator (point_op.rs) with no input yet.
+    PointShade,
 }
 
 impl AddItemKind {
     /// Every kind, for scripts and tests.
-    pub const ALL: [AddItemKind; 22] = [
+    pub const ALL: [AddItemKind; 25] = [
         AddItemKind::Backdrop,
         AddItemKind::Camera,
         AddItemKind::Environment,
@@ -71,6 +77,9 @@ impl AddItemKind {
         AddItemKind::SurfaceGenerator,
         AddItemKind::CurveGenerator,
         AddItemKind::PushApart,
+        AddItemKind::ArrayGenerator,
+        AddItemKind::PointTransform,
+        AddItemKind::PointShade,
     ];
     /// The menu entry, which is also the new item's name (IL-03 point 2).
     pub fn label(self) -> &'static str {
@@ -93,6 +102,11 @@ impl AddItemKind {
                 crate::duplication::generator::GeneratorKind::Curve.name()
             }
             AddItemKind::PushApart => crate::duplication::push_apart::PUSH_APART_NAME,
+            AddItemKind::ArrayGenerator => {
+                crate::duplication::generator::GeneratorKind::Array.name()
+            }
+            AddItemKind::PointTransform => crate::duplication::point_op::TRANSFORM_NAME,
+            AddItemKind::PointShade => crate::duplication::point_op::SHADE_NAME,
         }
     }
     /// Script key (provisional, IL-CMD), e.g. "mesh", "light.spot".
@@ -127,6 +141,10 @@ impl AddItemKind {
             AddItemKind::CurveGenerator => "generator.curve",
             // Provisional (RP2-Q07).
             AddItemKind::PushApart => "operator.pushApart",
+            // Provisional (Particles & Replicator concept).
+            AddItemKind::ArrayGenerator => "generator.array",
+            AddItemKind::PointTransform => "operator.transform",
+            AddItemKind::PointShade => "operator.shade",
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {

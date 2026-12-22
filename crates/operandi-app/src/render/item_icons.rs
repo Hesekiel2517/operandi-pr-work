@@ -8,6 +8,7 @@ use operandi_core::{
 
 pub(crate) fn add_icon(kind: Kind) -> Icon {
     match kind {
+        Kind::ArrayGenerator => Icon::ListArrayGenerator,
         Kind::Backdrop => Icon::ListBackdrop,
         Kind::Camera => Icon::ListCamera,
         Kind::CurveGenerator => Icon::ListCurveGenerator,
@@ -27,6 +28,8 @@ pub(crate) fn add_icon(kind: Kind) -> Icon {
         Kind::Locator => Icon::ListLocator,
         Kind::Mesh => Icon::ListMesh,
         Kind::Muscle => Icon::ListMuscle,
+        Kind::PointShade => Icon::ListPointShade,
+        Kind::PointTransform => Icon::ListPointTransform,
         Kind::PushApart => Icon::ListPushApart,
         Kind::Replicator => Icon::ListInstancer,
         Kind::Splats => Icon::ListGaussianSplats,
@@ -67,9 +70,14 @@ pub(crate) fn row_icon(item: &Item) -> RowIcon {
         None if item.splats.is_some() => Kind::Splats,
         None if item.replicator.is_some() => Kind::Replicator,
         None if item.push_apart.is_some() => Kind::PushApart,
+        None if let Some(op) = &item.point_op => match op.kind {
+            operandi_core::duplication::point_op::OpKind::Transform(_) => Kind::PointTransform,
+            operandi_core::duplication::point_op::OpKind::Shade(_) => Kind::PointShade,
+        },
         None if let Some(generator) = &item.generator => match generator.kind {
             GeneratorKind::Surface => Kind::SurfaceGenerator,
             GeneratorKind::Curve => Kind::CurveGenerator,
+            GeneratorKind::Array => Kind::ArrayGenerator,
         },
         None if item.instance_of.is_some() => return RowIcon::Icon(Icon::ListMeshInstance),
         None if operandi_core::muscle::is_muscle(item) => Kind::Muscle,

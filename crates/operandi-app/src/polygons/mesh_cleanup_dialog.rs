@@ -996,6 +996,7 @@ mod callback_tests {
                     reference: None,
                     generator: None,
                     push_apart: None,
+                    point_op: None,
                 }
             );
             assert_eq!(

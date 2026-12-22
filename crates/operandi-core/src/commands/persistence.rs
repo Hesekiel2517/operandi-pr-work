@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = RGBA_COLORS_VERSION;
+const CURRENT_VERSION: u32 = POINT_STREAM_VERSION;
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -968,6 +968,17 @@ fn has_stack_row_properties(scene: &Scene) -> bool {
             .any(|row| row.space.is_some())
 }
 
+/// Version 182: point operator items (`Item::point_op`, point_op.rs) and
+/// Array Generators (generator.rs). An older build would refuse the
+/// unknown field or kind; a scene without either keeps its older number.
+const POINT_STREAM_VERSION: u32 = 182;
+fn has_point_stream(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.point_op.is_some()
+            // An Array Generator is the only kind with an array layout.
+            || i.generator.as_ref().is_some_and(|g| g.array.is_some())
+    })
+}
 /// Version 99: Surface and Curve Generator items (`Item::generator`) and
 /// Push Apart items (`Item::push_apart`), and Instancers with Any Item
 /// Type on, per-instance time, copy overrides or viewport detail. An
@@ -2056,7 +2067,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 83] = [
+    let checks: [(VersionCheck, u32); 84] = [
+        (has_point_stream, POINT_STREAM_VERSION),
         (has_rgba_colors, RGBA_COLORS_VERSION),
         (has_pivot_rows, PIVOT_ROWS_VERSION),
         (has_folded_items, FOLDED_ITEMS_VERSION),

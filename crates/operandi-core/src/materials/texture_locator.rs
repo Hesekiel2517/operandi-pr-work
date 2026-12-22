@@ -575,6 +575,7 @@ impl Scene {
             reference: None,
             generator: None,
             push_apart: None,
+            point_op: None,
         }));
         *next = id + 1;
         self.next_id = self.next_id.max(*next);

@@ -257,6 +257,15 @@ fn reach() -> Vec<Reach> {
                 "pub enum BrushKind",
             ),
         ),
+        r(
+            "Point operator kinds",
+            No,
+            "",
+            (
+                "crates/operandi-core/src/duplication/point_op.rs",
+                "pub enum OpKind",
+            ),
+        ),
     ]
 }
 

@@ -92,8 +92,11 @@ pub(crate) const CATEGORIES: [(&str, &[Entry]); 5] = [
     (
         "Particles",
         &[
+            ("Array Generator", AddItemKind::ArrayGenerator),
             ("Curve Generator", AddItemKind::CurveGenerator),
             ("Instancer", AddItemKind::Replicator),
+            ("Point Shade", AddItemKind::PointShade),
+            ("Point Transform", AddItemKind::PointTransform),
             ("Push Apart", AddItemKind::PushApart),
             ("Surface Generator", AddItemKind::SurfaceGenerator),
         ],
