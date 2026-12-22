@@ -144,6 +144,9 @@ impl Surface {
     pub fn material_value(&self, v: MaterialValue) -> Option<Expr> {
         use MaterialValue::*;
         let c = |ch: Ch| self.get(ch).clone();
+        if let Some(baked) = self.baked.filter(|b| b.place() == v) {
+            return Some(c(baked.0));
+        }
         // MV-Q01: every shading model.
         let diffuse = || Expr::times(c(Ch::DiffuseColor), c(Ch::DiffuseAmount));
         // MV-Q03.

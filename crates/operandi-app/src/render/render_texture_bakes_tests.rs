@@ -27,6 +27,14 @@ fn fake(
     _control: &RenderControl,
 ) -> operandi_core::Result<Baked> {
     assert!(setup.geometry_only && s.passes == [Pass::Normal]);
+    let mut baked = blank(s);
+    let pixels = baked.covered.len();
+    baked.image.passes = vec![(Pass::Normal, [0.0, 0.8, 0.6, 1.0].repeat(pixels))];
+    Ok(baked)
+}
+
+/// A black bake with the island covered.
+fn blank(s: &Settings) -> Baked {
     let (w, h) = (s.width as usize, s.height as usize);
     let image = Image {
         width: s.width,
@@ -37,12 +45,12 @@ fn fake(
         denoised: false,
         samples: s.samples,
         light_groups: Vec::new(),
-        passes: vec![(Pass::Normal, [0.0, 0.8, 0.6, 1.0].repeat(w * h))],
+        passes: Vec::new(),
         values: Vec::new(),
         cryptomatte_manifests: Vec::new(),
     };
     let covered = (0..w * h).map(|i| i % w < ISLAND).collect();
-    Ok(Baked { image, covered })
+    Baked { image, covered }
 }
 
 fn run(a: &mut Operandi, line: &str) {
@@ -183,7 +191,7 @@ fn a_displacement_needs_no_render_and_a_bad_texture_is_named() {
     a.render.baker = |_, _, _, _| Err("Cycles was asked".into());
     let box_id = a.editor.scene.active_mut().unwrap().id;
     let id = texture(&mut a, "Height", TextureEffect::Displacement, Format::Gray);
-    texture(&mut a, "Shine", TextureEffect::Roughness, Format::Gray);
+    texture(&mut a, "Shine", TextureEffect::LayerMask, Format::Gray);
     // The box baked onto itself: no height anywhere.
     run(
         &mut a,
@@ -201,6 +209,71 @@ fn a_displacement_needs_no_render_and_a_bad_texture_is_named() {
     layer(&mut a, id).effect = TextureEffect::Normal;
     bake(&mut a, &ctx);
     assert!(a.status.contains("grey image"), "{}", a.status);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// A value bake asks for the one value and keeps it as the renderer reads
+/// it: a colour with the sRGB curve, a number plain. Clear outside.
+#[test]
+fn a_value_is_stored_for_its_effect_and_clear_outside() {
+    let (mut a, ctx, folder) = app("value");
+    a.render.baker = |_, setup, s, _| {
+        assert!(!setup.geometry_only && s.values.len() == 1);
+        let pixels = (s.width * s.height) as usize;
+        let mut baked = blank(s);
+        baked.image.values = vec![(s.values[0], [0.8, 0.4, 0.2, 1.0].repeat(pixels))];
+        Ok(baked)
+    };
+    let color = texture(&mut a, "Paint", TextureEffect::DiffuseColor, Format::Rgba);
+    let rough = texture(&mut a, "Shine", TextureEffect::Roughness, Format::Rgba);
+    bake(&mut a, &ctx);
+    assert_eq!(a.status, "Finished 2 bakes");
+    assert_eq!(stored(&mut a, color, 0), [231, 170, 124, 255]);
+    assert_eq!(stored(&mut a, rough, 0), [204, 204, 204, 255]);
+    assert_eq!(stored(&mut a, rough, OUTSIDE - 2), [204, 204, 204, 255]);
+    assert_eq!(stored(&mut a, rough, OUTSIDE), [0; 4]);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// With Cycles itself: the plain numbers, whatever the light and the
+/// texture's old picture, and the same when baked again.
+#[cfg(feature = "cycles")]
+#[test]
+fn cycles_bakes_the_materials_values_into_textures() {
+    let (mut a, ctx, folder) = app("cycles-values");
+    a.render.baker = operandi_cycles::render_card::bake_final;
+    a.editor.scene.render.samples = 4;
+    let color = texture(&mut a, "Paint", TextureEffect::DiffuseColor, Format::Rgba);
+    let rough = texture(&mut a, "Shine", TextureEffect::Roughness, Format::Rgba);
+    let clear = texture(
+        &mut a,
+        "Clear",
+        TextureEffect::TransparentAmount,
+        Format::Rgba,
+    );
+    let gone = texture(&mut a, "Gone", TextureEffect::Dissolve, Format::Rgba);
+    for node in &mut a.editor.scene.shader_tree.nodes {
+        if let NodeKind::Material(m) = &mut node.kind {
+            m.diffuse_color = [0.8, 0.4, 0.2];
+            m.roughness = 0.45;
+            m.transparent_amount = 0.6;
+            m.dissolve = 0.3;
+        }
+    }
+    for _ in 0..2 {
+        bake(&mut a, &ctx);
+        assert_eq!(a.status, "Finished 4 bakes");
+        for (id, want) in [
+            (color, [231, 170, 124, 255_u8]),
+            (rough, [115, 115, 115, 255]),
+            (clear, [153, 153, 153, 255]),
+            (gone, [77, 77, 77, 255]),
+        ] {
+            let got = stored(&mut a, id, SIDE / 2);
+            let near = (0..4).all(|k| got[k].abs_diff(want[k]) <= 1);
+            assert!(near, "{got:?}, not {want:?}");
+        }
+    }
     let _ = std::fs::remove_dir_all(&folder);
 }
 

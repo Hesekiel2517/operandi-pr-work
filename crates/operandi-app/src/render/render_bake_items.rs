@@ -13,7 +13,7 @@ use operandi_core::Scene;
 use operandi_core::bake::padding::DilationMap;
 use operandi_core::bake_items::checks::{bake_problems, texture_problems};
 use operandi_core::bake_items::files::bake_files;
-use operandi_core::bake_items::textures::TextureBake;
+use operandi_core::bake_items::textures::{TextureBake, TextureMap};
 use operandi_core::bake_items::{
     BakeFormat, BakeItem, BakeKind, BakePlan, BakeRequest, DEFAULT_BORDER, FIRST_TILE,
 };
@@ -241,7 +241,8 @@ impl Operandi {
                 distance: item.distance,
                 cage: Some(item.cage.clone()).filter(|c| !c.is_empty()),
             }),
-            geometry_only: texture.is_some(),
+            geometry_only: (texture.as_ref())
+                .is_some_and(|(job, _)| !matches!(job.bake.map, TextureMap::Value(_))),
         };
         let mut meshes = bake_meshes(&plan.scene, &setup)?;
         // Only shading that looks at the camera reads the view.

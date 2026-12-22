@@ -3,8 +3,13 @@
 //! which map is made, its image how large it is, and its Texture Locator
 //! which UV map lays it out. Switched off layers bake like the others.
 use super::{BakeItem, BakePlan, tangent_normal_output};
+use crate::backdrop::ImageColorspace;
+use crate::material_values::MaterialValue;
+use crate::render_outputs::RenderOutput;
+use crate::shader_eval::BakedValue;
 use crate::shader_tree::{
-    NodeId, NodeKind, Projection, TextureEffect, TextureLayer, TextureSource,
+    MaterialChannels, NodeId, NodeKind, OutputEffect, Projection, ShaderTree, ShadingModel,
+    TextureEffect, TextureLayer, TextureSource,
 };
 use crate::texture_locator::{TangentType, TextureLocator};
 use crate::{Scene, vertex_map_order};
@@ -17,17 +22,20 @@ pub enum TextureMap {
     WorldNormal,
     /// How far the sources lie from the surface; `distance` is the reach.
     Displacement,
+    /// The material's own value for the layer's effect, without any light
+    /// (TBE-01).
+    Value(BakedValue),
 }
 
 impl TextureMap {
-    /// The map a layer with `effect` takes. Baking into the other effects
-    /// isn't researched.
+    /// The map a layer with `effect` takes. Masks, RGBA and the effects that
+    /// give a surface no value have none.
     fn of(effect: TextureEffect) -> Option<Self> {
         match effect {
             TextureEffect::Normal => Some(Self::TangentNormal),
             TextureEffect::ObjectNormal => Some(Self::WorldNormal),
             TextureEffect::Displacement => Some(Self::Displacement),
-            _ => None,
+            _ => BakedValue::new(effect).map(Self::Value),
         }
     }
 }
@@ -61,9 +69,7 @@ impl TextureBake {
         };
         let map = TextureMap::of(texture.effect).ok_or_else(|| {
             let effect = texture.effect.label();
-            format!(
-                "Its Effect is {effect}; only Normal, Object Normal and Displacement can be baked"
-            )
+            format!("Its Effect is {effect}, which can't be baked")
         })?;
         let there = |id: &u64| scene.images.iter().any(|i| i.id == *id);
         let image = image.filter(there).ok_or("It has no image to bake into")?;
@@ -88,13 +94,34 @@ impl TextureBake {
         let layers = plan.scene.shader_tree.nodes.iter_mut();
         for layer in layers.filter(|n| n.id == self.layer) {
             layer.layer.enable = false;
+            if let TextureMap::Value(value) = self.map {
+                layer.extras.baked = Some(value);
+            }
         }
         plan.outputs = match self.map {
             TextureMap::Displacement => Vec::new(),
-            _ => vec![tangent_normal_output()],
+            TextureMap::TangentNormal | TextureMap::WorldNormal => vec![tangent_normal_output()],
+            TextureMap::Value(value) => {
+                fix_unused_settings(&mut plan.scene.shader_tree);
+                vec![value_output(value)]
+            }
         };
         plan.tangent_normal = (self.map == TextureMap::TangentNormal).then_some(0);
         plan
+    }
+
+    /// Whether the picture is stored with the sRGB curve: as the renderer
+    /// will read it back, so the texture gives the value baked into it.
+    /// `float` images hold linear numbers unless their Colorspace says sRGB.
+    pub fn stores_srgb(&self, scene: &Scene, float: bool) -> bool {
+        let image = scene.images.iter().find(|i| i.id == self.image);
+        match image.map(|i| i.colorspace).unwrap_or_default() {
+            ImageColorspace::Srgb => true,
+            ImageColorspace::Linear | ImageColorspace::Raw => false,
+            ImageColorspace::Default => {
+                !float && matches!(self.map, TextureMap::Value(v) if v.0.is_color())
+            }
+        }
     }
 
     /// Whether the texture shows its picture where the bake puts it.
@@ -106,6 +133,39 @@ impl TextureBake {
         locator(scene, texture).is_none_or(|l| {
             l.projection == Projection::UvMap && l.repeat == [1.0; 2] && l.uv_rotation == 0.0
         })
+    }
+}
+
+/// Stands for `value` among a bake's outputs.
+fn value_output(value: BakedValue) -> RenderOutput {
+    let effect = match value.place() {
+        MaterialValue::DiffuseCoefficient => OutputEffect::DiffuseCoefficient,
+        _ => OutputEffect::DriverA,
+    };
+    RenderOutput {
+        effect,
+        name: String::new(),
+        ..tangent_normal_output()
+    }
+}
+
+/// What our renderer never reads from a Principled material bakes as full,
+/// whatever was typed there (TBE-02). Layers over it still count.
+fn fix_unused_settings(tree: &mut ShaderTree) {
+    const FULL: f64 = 1.0;
+    for node in &mut tree.nodes {
+        let NodeKind::Material(material) = &mut node.kind else {
+            continue;
+        };
+        let material: &mut MaterialChannels = material;
+        if material.shading_model != ShadingModel::Principled {
+            continue;
+        }
+        material.diffuse_amount = FULL;
+        material.fresnel = FULL;
+        if material.match_specular {
+            material.reflection_fresnel = FULL;
+        }
     }
 }
 

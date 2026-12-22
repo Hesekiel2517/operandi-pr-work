@@ -2,11 +2,16 @@
 //! its bake, what is wrong with one, the list and its undo, and save/reopen
 //! at native version 186.
 use glam::DVec2;
+use operandi_core::backdrop::ImageColorspace;
 use operandi_core::bake_items::checks::bake_problems;
 use operandi_core::bake_items::textures::{TextureBake, TextureMap};
 use operandi_core::bake_items::{BakeItem, BakeKind};
 use operandi_core::paint::{NewImage, PaintEdit, TextureKind};
-use operandi_core::shader_tree::{NodeId, NodeKind, TextureEffect, TextureLayer, TextureSource};
+use operandi_core::shader_eval::Context;
+use operandi_core::shader_tree::{
+    BlendMode, GroupMask, MaterialChannels, NewLayer, NodeId, NodeKind, ShadingModel, TagMask,
+    TextureEffect, TextureLayer, TextureSource,
+};
 use operandi_core::texture_locator::{TangentType, TextureItem, TextureLocator};
 use operandi_core::*;
 
@@ -204,8 +209,8 @@ fn a_texture_without_a_uv_map_takes_the_listed_targets_first_one() {
 #[test]
 fn a_texture_that_cannot_bake_is_left_out_by_name() {
     let (mut e, _, [normal, height]) = scene();
-    layer(&mut e, normal).effect = TextureEffect::Roughness;
-    let why = "Its Effect is Roughness; only Normal, Object Normal and Displacement can be baked";
+    layer(&mut e, normal).effect = TextureEffect::LayerMask;
+    let why = "Its Effect is Layer Mask, which can't be baked";
     says(&e, false, &format!("Bumps: {why}, left out"));
     // Alone it stops the item.
     ok(
@@ -284,4 +289,204 @@ fn texture_bakes_save_and_reopen_as_version_186() {
     let older = older.replacen("\"version\":186", "\"version\":185", 1);
     let older = older.replacen("\"version\": 186", "\"version\": 185", 1);
     assert!(persistence::decode(older.as_bytes()).is_err());
+}
+
+/// What baking `layer` gives on polygons tagged `material`: the numbers the
+/// renderer is handed (TBE-01).
+fn value(e: &Editor, layer: NodeId, material: &str) -> [f64; 3] {
+    let plan = bake(e, layer).plan(&e.scene);
+    let wanted = plan.outputs[0].effect.material_value().unwrap();
+    let context = Context {
+        item: plan.targets[0],
+        ancestors: &[],
+        material,
+        part: None,
+        sets: &[],
+        locators: &[],
+    };
+    let surface = plan.scene.shader_tree.evaluate(&context);
+    let value = surface.material_value(wanted).unwrap();
+    value.constant().expect("plain numbers")
+}
+
+fn base(e: &mut Editor, change: impl FnOnce(&mut MaterialChannels)) {
+    let mut nodes = e.scene.shader_tree.nodes.iter_mut();
+    let material = nodes.find_map(|n| match &mut n.kind {
+        NodeKind::Material(m) => Some(m),
+        _ => None,
+    });
+    change(material.unwrap());
+}
+
+/// A Constant layer directly under (`above`: over) `beside`.
+fn constant(e: &mut Editor, beside: NodeId, above: bool, color: [f64; 3], value: f64) -> NodeId {
+    let effect = layer(e, beside).effect;
+    let tree = &mut e.scene.shader_tree;
+    let parent = tree.get(beside).unwrap().parent;
+    let id = tree.add(NewLayer::Constant, parent).unwrap();
+    let texture = layer(e, id);
+    texture.effect = effect;
+    texture.source = TextureSource::Constant { color, value };
+    let nodes = &mut e.scene.shader_tree.nodes;
+    let from = nodes.iter().position(|n| n.id == id).unwrap();
+    let node = nodes.remove(from);
+    let at = nodes.iter().position(|n| n.id == beside).unwrap();
+    nodes.insert(at + usize::from(!above), node);
+    id
+}
+
+fn set_layer(e: &mut Editor, id: NodeId, blend: BlendMode, opacity: f64) {
+    let mut nodes = e.scene.shader_tree.nodes.iter_mut();
+    let node = nodes.find(|n| n.id == id).unwrap();
+    (node.layer.blend, node.layer.opacity) = (blend, opacity);
+}
+
+fn near(got: [f64; 3], want: [f64; 3]) {
+    let close = (0..3).all(|i| (got[i] - want[i]).abs() < 1e-9);
+    assert!(close, "{got:?}, not {want:?}");
+}
+
+const COLOR: [f64; 3] = [0.8, 0.4, 0.2];
+const OVER: [f64; 3] = [0.1, 0.7, 0.3];
+
+/// TBE-02: the material's own numbers, by shading model.
+#[test]
+fn a_value_bake_gives_the_materials_own_number() {
+    use TextureEffect::*;
+    let (mut e, _, [texture, _]) = scene();
+    let set = |m: &mut MaterialChannels| {
+        m.diffuse_color = COLOR;
+        m.diffuse_amount = 0.8;
+        m.roughness = 0.45;
+        m.metallic = 0.37;
+        m.specular_amount = 0.35;
+        m.luminous_color = [3.0, 0.6, 0.1];
+        m.luminous_intensity = 2.5;
+        m.transparent_amount = 0.15;
+        m.fresnel = 0.6;
+    };
+    base(&mut e, set);
+    let grey = |v: f64| [v; 3];
+    let cases = [
+        (DiffuseColor, COLOR),
+        (Roughness, grey(0.45)),
+        (Metallic, grey(0.37)),
+        (SpecularAmount, grey(0.35)),
+        (LuminousColor, [3.0, 0.6, 0.1]),
+        (LuminousAmount, grey(2.5)),
+        (TransparentAmount, grey(0.15)),
+        (Bump, grey(0.0)),
+        (Stencil, grey(0.0)),
+        (DriverB, grey(0.0)),
+    ];
+    for (effect, want) in cases {
+        layer(&mut e, texture).effect = effect;
+        near(value(&e, texture, "Default"), want);
+    }
+    for (model, amount, fresnel) in [
+        (ShadingModel::Principled, 1.0, 1.0),
+        (ShadingModel::PhysicallyBased, 0.8, 0.6),
+    ] {
+        base(&mut e, |m| m.shading_model = model);
+        layer(&mut e, texture).effect = DiffuseAmount;
+        near(value(&e, texture, "Default"), grey(amount));
+        layer(&mut e, texture).effect = SpecularFresnel;
+        near(value(&e, texture, "Default"), grey(fresnel));
+    }
+}
+
+/// TBE-04: only what lies under the texture counts, blended as it shows.
+#[test]
+fn only_layers_under_the_texture_count() {
+    let (mut e, _, [texture, _]) = scene();
+    base(&mut e, |m| m.diffuse_color = COLOR);
+    layer(&mut e, texture).effect = TextureEffect::DiffuseColor;
+    let above = constant(&mut e, texture, true, [1.0; 3], 1.0);
+    near(value(&e, texture, "Default"), COLOR);
+    let under = constant(&mut e, texture, false, OVER, 0.15);
+    near(value(&e, texture, "Default"), OVER);
+    set_layer(&mut e, under, BlendMode::Normal, 0.5);
+    near(value(&e, texture, "Default"), [0.45, 0.55, 0.25]);
+    set_layer(&mut e, under, BlendMode::Multiply, 1.0);
+    near(value(&e, texture, "Default"), [0.08, 0.28, 0.06]);
+    // The texture's own blend and opacity don't matter, nor its picture.
+    set_layer(&mut e, texture, BlendMode::Multiply, 0.3);
+    near(value(&e, texture, "Default"), [0.08, 0.28, 0.06]);
+    set_layer(&mut e, under, BlendMode::Normal, 1.0);
+    let mask = constant(&mut e, under, false, [0.25; 3], 0.25);
+    layer(&mut e, mask).effect = TextureEffect::LayerMask;
+    near(value(&e, texture, "Default"), [0.625, 0.475, 0.225]);
+    let _ = above;
+}
+
+/// TBE-07: a material the texture isn't in bakes with all its layers, also
+/// those above the texture.
+#[test]
+fn another_material_keeps_the_layers_above_the_texture() {
+    let (mut e, _, [texture, _]) = scene();
+    base(&mut e, |m| m.diffuse_color = COLOR);
+    layer(&mut e, texture).effect = TextureEffect::DiffuseColor;
+    let mut group = |name: &str| {
+        let tree = &mut e.scene.shader_tree;
+        let id = tree.add(NewLayer::Group, None).unwrap();
+        let node = tree.nodes.iter_mut().find(|n| n.id == id).unwrap();
+        node.kind = NodeKind::Group(GroupMask {
+            tag: TagMask::Name(name.into()),
+            ..Default::default()
+        });
+        id
+    };
+    let (mine, other) = (group("Mine"), group("Other"));
+    let nodes = &mut e.scene.shader_tree.nodes;
+    nodes.iter_mut().find(|n| n.id == texture).unwrap().parent = Some(mine);
+    // Under the Shader: Other, then Mine, then the Base Material.
+    for id in [other, mine] {
+        let at = nodes.iter().position(|n| n.id == id).unwrap();
+        let node = nodes.remove(at);
+        let base = |n: &operandi_core::shader_tree::Node| matches!(n.kind, NodeKind::Material(_));
+        let at = nodes.iter().position(base).unwrap();
+        nodes.insert(at, node);
+    }
+    let id = e
+        .scene
+        .shader_tree
+        .add(NewLayer::Constant, Some(other))
+        .unwrap();
+    layer(&mut e, id).effect = TextureEffect::DiffuseColor;
+    layer(&mut e, id).source = TextureSource::Constant {
+        color: OVER,
+        value: 0.0,
+    };
+    near(value(&e, texture, "Other"), OVER);
+    near(value(&e, texture, "Mine"), COLOR);
+}
+
+/// The picture is stored as the renderer reads it back.
+#[test]
+fn the_colorspace_decides_the_curve() {
+    let (mut e, _, [texture, _]) = scene();
+    let stores = |e: &mut Editor, effect, space, float| {
+        layer(e, texture).effect = effect;
+        let image = bake(e, texture).image;
+        let mut images = e.scene.images.iter_mut();
+        images.find(|i| i.id == image).unwrap().colorspace = space;
+        bake(e, texture).stores_srgb(&e.scene, float)
+    };
+    use ImageColorspace::*;
+    use TextureEffect::{DiffuseColor, Normal, Roughness};
+    let cases = [
+        (DiffuseColor, Default, false, true),
+        (DiffuseColor, Default, true, false),
+        (DiffuseColor, Raw, false, false),
+        (Roughness, Default, false, false),
+        (Roughness, Srgb, false, true),
+        (Normal, Default, false, false),
+    ];
+    for (effect, space, float, srgb) in cases {
+        assert_eq!(
+            stores(&mut e, effect, space, float),
+            srgb,
+            "{effect:?} {space:?} {float}"
+        );
+    }
 }

@@ -3391,7 +3391,9 @@ fn scene_meshes_of(
     let tree = scene.shading_tree();
     // Material-value outputs (material_values.rs), read once: the material
     // values go into every surface; dPdu/dPdv need the mesh's UVs.
-    let wanted_values = outputs::output_values(&tree.render_outputs());
+    let mut wanted_values = outputs::output_values(&tree.render_outputs());
+    // A texture bake's value takes the place of one of them.
+    wanted_values.extend(tree.baked_value().map(|b| b.place()));
     let material_values: Vec<MaterialValue> = wanted_values
         .iter()
         .copied()

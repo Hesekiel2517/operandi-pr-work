@@ -8,12 +8,11 @@ use crate::render_finish::Finish;
 use crate::render_ui::Finished;
 use crate::{Operandi, image_viewer};
 use operandi_core::Command;
-use operandi_core::backdrop::ImageColorspace;
 use operandi_core::bake::padding::DilationMap;
 use operandi_core::bake_items::DEFAULT_BORDER;
 use operandi_core::bake_items::textures::{TextureBake, TextureMap};
 use operandi_core::paint::PaintEdit;
-use operandi_core::paint::pixels::{Format, Layout, PaintImage};
+use operandi_core::paint::pixels::{Depth, Format, Layout, PaintImage};
 use operandi_core::render_outputs::{OutputColorspace, OutputSettings, RenderOutput};
 use operandi_core::shader_tree::{NodeId, OutputEffect};
 use operandi_cycles::bake::displacement::displacement;
@@ -27,7 +26,7 @@ pub(crate) struct TextureJob {
     pub bake: TextureBake,
     /// The picture baked into.
     pub layout: Layout,
-    /// The image is read as sRGB, so the values are stored that way.
+    /// The renderer reads the image as sRGB, so it is stored that way.
     srgb: bool,
     done: mpsc::Sender<PaintImage>,
 }
@@ -52,12 +51,10 @@ impl Operandi {
             .layer_picture(bake.layer)
             .map_err(named)?
             .layout();
-        if layout.format == Format::Gray && bake.map != TextureMap::Displacement {
+        if layout.format == Format::Gray && is_normal(&bake) {
             return Err(named("A grey image can't hold a normal map".into()));
         }
-        let images = &self.editor.scene.images;
-        let image = images.iter().find(|i| i.id == bake.image);
-        let srgb = image.is_some_and(|i| i.colorspace == ImageColorspace::Srgb);
+        let srgb = bake.stores_srgb(&self.editor.scene, layout.depth == Depth::F32);
         let (done, baked) = mpsc::channel();
         let waiting = WaitingTexture {
             name: bake.name.clone(),
@@ -118,7 +115,10 @@ pub(crate) fn bake_texture(
         TextureMap::Displacement => displacement(meshes, setup, settings, control)?,
         _ => baker(meshes, setup, settings, control)?,
     };
-    let mut rgba = texture_picture(&job.bake, meshes, setup, &baked);
+    let mut rgba = match job.bake.map {
+        TextureMap::Value(_) => value_picture(&finish, &baked)?,
+        _ => texture_picture(&job.bake, meshes, setup, &baked),
+    };
     let Baked { image, covered } = baked;
     let (width, height) = (image.width, image.height);
     add_border(
@@ -126,11 +126,12 @@ pub(crate) fn bake_texture(
         &covered,
         &DilationMap::cut_corners(&covered, width, height, DEFAULT_BORDER - 1),
     );
-    let empty = match job.bake.map {
-        TextureMap::TangentNormal => FLAT,
-        TextureMap::WorldNormal | TextureMap::Displacement => [0.0; 3],
-    };
-    fill_empty(&mut rgba, empty);
+    match job.bake.map {
+        TextureMap::TangentNormal => fill_empty(&mut rgba, FLAT),
+        TextureMap::WorldNormal | TextureMap::Displacement => fill_empty(&mut rgba, [0.0; 3]),
+        // Clear, so the layers below show there (TBE-06).
+        TextureMap::Value(_) => {}
+    }
     let mut pixels = PaintImage::new(job.layout)?;
     let stored = job.srgb.then(|| image_viewer::srgb_floats(&rgba));
     let stored = stored.as_deref().unwrap_or(&rgba);
@@ -153,7 +154,7 @@ fn texture_picture(
     let mut rgba = match bake.map {
         TextureMap::TangentNormal => tangent_normals(meshes, setup, baked, bake.tangent),
         TextureMap::WorldNormal => world_normals(meshes, setup, baked),
-        TextureMap::Displacement => baked.image.rgba.clone(),
+        TextureMap::Displacement | TextureMap::Value(_) => baked.image.rgba.clone(),
     };
     if bake.invert_green {
         for pixel in rgba.as_chunks_mut::<4>().0 {
@@ -161,6 +162,22 @@ fn texture_picture(
         }
     }
     rgba
+}
+
+/// The value the bake asked for as its one output.
+fn value_picture(finish: &Finish, baked: &Baked) -> Result<Vec<f32>, String> {
+    let context = &finish.output_context;
+    let mut pictures =
+        operandi_cycles::output_pictures_in(&finish.outputs, &baked.image, context).into_iter();
+    let (_, rgba) = pictures.next().ok_or("The bake made no picture")?;
+    Ok(rgba)
+}
+
+fn is_normal(bake: &TextureBake) -> bool {
+    matches!(
+        bake.map,
+        TextureMap::TangentNormal | TextureMap::WorldNormal
+    )
 }
 
 /// Stands for the texture as the Render window's main picture, shown as

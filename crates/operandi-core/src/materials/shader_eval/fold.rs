@@ -29,6 +29,8 @@ pub struct Surface {
     pub scale: [f64; 6],
     /// The Node Material reaching this context (NM-11), if any.
     pub node: Option<NodeUse>,
+    /// The value a texture bake takes from here (baked_value.rs).
+    pub baked: Option<BakedValue>,
 }
 
 /// A Node Material over the folded surface (NM-11..13, NM-31): the
@@ -85,6 +87,7 @@ impl Surface {
             subsurface_uses_diffuse: m.openpbr.subsurface_uses_diffuse,
             scale: [1.; 6],
             node: None,
+            baked: None,
         }
     }
 }
@@ -830,8 +833,11 @@ fn image_value(lookup: ImageLookup, s: &ImageSettings, color: bool, below: &Belo
 impl ShaderTree {
     /// Folds the whole tree for one polygon context (§8).
     pub fn evaluate(&self, ctx: &Context) -> Surface {
-        let above = self.above_winning_shader(ctx);
-        self.fold(None, Surface::start(), ctx, &above)
+        let mut left_out = self.above_winning_shader(ctx);
+        left_out.extend(self.over_baked(ctx));
+        let mut surface = self.fold(None, Surface::start(), ctx, &left_out);
+        surface.baked = self.baked_value();
+        surface
     }
 
     /// Fold viewport material values and resolve the Curvature layer opt-in.

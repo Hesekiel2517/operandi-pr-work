@@ -3,7 +3,7 @@
 
 Baking renders the look of a mesh into pictures laid out by its UV map: the final colour with its lighting, or any other render output, such as the diffuse colour or the depth. Use the pictures as textures in a game engine or another program, or to copy the look of a detailed mesh onto a simple one.
 
-A bake can also go straight into the normal and displacement textures of a material: see [Bake into a material's textures](#bake-into-a-materials-textures).
+A bake can also go straight into the textures of a material, such as its colour, roughness and normal map: see [Bake into a material's textures](#bake-into-a-materials-textures).
 
 A **bake item** is one bake with its settings. The scene keeps it, so you can repeat the same bake after a change. A scene can hold any number of them.
 
@@ -62,6 +62,16 @@ A **texture bake item** fills the images of textures that are already in the Sha
 | **Normal** | A normal map for the texture's UV map, green up. With **Invert Green** on in the texture, green is baked down, as the texture then reads it. | The colour of a flat surface |
 | **Object Normal** | Normals in the scene's directions, stored from 0 to 1. The viewport and renders don't read this Effect; it is for other programs. | Black |
 | **Displacement** | How far the source surface lies from the mesh. Middle grey is the mesh's own surface, white is **Distance** above it and black **Distance** below. It needs **Bake from Source** with a **Distance**, and no **Cage**. | Black |
+| Any other colour or value, such as **Diffuse Color**, **Roughness**, **Metallic**, **Luminous Color** or **Bump** | The material's own value for that Effect, without any light or shadow. With **Bake from Source** on, the source's material is the one read. | Clear |
+
+**Group Mask**, **Layer Mask**, **RGBA**, **Texture Offset**, **Anisotropy Direction**, **Vector Displacement** and **Environment Color** can't be baked.
+
+### What counts in a colour or value bake
+
+- **The layers under the texture count, the ones above it don't.** Masks, opacity and blend modes work as they do in a render. The texture itself is left out. To bake several layers into one image, put the texture above them.
+- **On a mesh with several materials**, each surface bakes its own material. The rule above holds for the material the texture is in; the others bake with all their layers.
+- **Settings the Principled shading model doesn't use** bake as 100 % whatever is typed there: **Diffuse Amount**, **Specular Fresnel**, and **Reflection Fresnel** while **Match Specular** is on.
+- **Colours are stored as sRGB and values as plain numbers**, which is how renders read them back and what most other programs expect. The image's **Colorspace** changes that. A floating point image holds plain numbers and keeps values above 1, such as a strong **Luminous Amount**.
 
 Several textures can share one bake item, and are baked one after another, each at its own size. A texture that is switched off in the Shader Tree is baked too. What a texture's image held before never shows in its own bake.
 

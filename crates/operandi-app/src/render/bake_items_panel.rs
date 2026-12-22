@@ -127,7 +127,7 @@ impl Operandi {
                 (
                     "Add Texture Bake Item",
                     BakeKind::Textures,
-                    "Add a bake into normal and displacement textures of the Shader Tree",
+                    "Add a bake into textures of the Shader Tree, such as colour or normal maps",
                 ),
             ] {
                 if ui.button(label).on_hover_text(tip).clicked() {
