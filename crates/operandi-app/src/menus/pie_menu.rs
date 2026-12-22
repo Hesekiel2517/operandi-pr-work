@@ -1305,6 +1305,7 @@ impl Operandi {
     /// Draw the open pie (and open one asked for by id).
     pub(crate) fn pie_window(&mut self, ctx: &Context) {
         self.pie_import_dialog(ctx);
+        self.forms_import_dialog(ctx);
         if let Some(id) = self.pie_request.take() {
             match self.pie_named(&id) {
                 Some(pie) => self.open_pie(ctx, pie, None),

@@ -1031,6 +1031,8 @@ const FORM_COMMANDS: &[&str] = &[
     "operandi.form.find",
     "operandi.form.preview",
     "operandi.form.export",
+    "operandi.form.exportAll",
+    "operandi.form.importAll",
 ];
 
 /// Layouts stage 7: the answers the menus drawn from forms read (UIC-223;

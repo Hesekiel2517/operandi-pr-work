@@ -241,6 +241,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .args(&[opt("form", TEXT, N, None), opt("filename", ArgType::Path, N, None)])
         .ui(),
+    // Jason, 2026-12-22: every form you changed or made, in one file.
+    script("operandi.form.exportAll", View, "Saves every form you changed or made (menus, tool bars, toolbox tabs, pies), the Form Editor's groups and their custom icons to one JSON file: filename:, else a save panel.")
+        .operandi()
+        .args(&[opt("filename", ArgType::Path, N, None)])
+        .ui(),
+    script("operandi.form.importAll", View, "Reads a file written by Export All Forms: its forms become your copies. onClash: ask (default), replace, or keep your own copies where they differ.")
+        .operandi()
+        .args(&[opt("filename", ArgType::Path, N, None), opt("onClash", TEXT, N, None)])
+        .ui(),
     // Layouts stage 3 (UIC-221/223): a toolbox placeholder for a command
     // Operandi doesn't have yet. Its state answer greys it with that
     // reason, so the button needs no UI-side logic.

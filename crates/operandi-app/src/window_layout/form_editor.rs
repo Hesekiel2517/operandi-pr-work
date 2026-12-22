@@ -40,6 +40,9 @@ mod canvas;
 mod inspector;
 #[path = "form_editor_library.rs"]
 mod library;
+// Export All Forms / Import Forms (Jason, 2026-12-22).
+#[path = "form_editor_backup.rs"]
+pub(crate) mod backup;
 
 /// The Form Editor palette's hash (`layout.window hash:formEditor`).
 pub(crate) const PALETTE: &str = "formEditor";
@@ -102,6 +105,8 @@ pub(crate) struct State {
     /// A pie slot whose editor shows a command field, the sub-pie pick or
     /// the window pick before it holds one.
     pie_kind: Option<(String, usize, pie_editor::Kind)>,
+    /// Import Forms asked whether to replace the user's copies.
+    pub import: Option<backup::PendingImport>,
 }
 
 /// What + New makes (UIC-213): a form of one kind, or a group.
@@ -409,6 +414,8 @@ impl Operandi {
             "operandi.form.find" => self.form_run_find(name, rest),
             "operandi.form.preview" => self.form_run_preview(name, rest),
             "operandi.form.export" => self.form_run_export(name, rest),
+            "operandi.form.exportall" => self.form_run_export_all(name, rest),
+            "operandi.form.importall" => self.form_run_import_all(name, rest),
             other => Err(format!("{other} isn't a form command")),
         }
     }
@@ -941,6 +948,25 @@ impl Operandi {
                 egui::containers::menu::MenuButton::new("+ New")
                     .config(canvas::popover())
                     .ui(ui, |ui| self.form_editor_new_menu(ui));
+                // Jason, 2026-12-22: all your forms in one file and back.
+                ui.menu_button("Backup ▾", |ui| {
+                    if ui
+                        .button("Export All Forms…")
+                        .on_hover_text("Saves every form you changed or made, with your groups and icons, to one file")
+                        .clicked()
+                    {
+                        self.execute("operandi.form.exportAll");
+                        ui.close();
+                    }
+                    if ui
+                        .button("Import Forms…")
+                        .on_hover_text("Reads a file saved with Export All Forms")
+                        .clicked()
+                    {
+                        self.execute("operandi.form.importAll");
+                        ui.close();
+                    }
+                });
             });
         });
     }

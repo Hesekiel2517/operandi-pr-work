@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.form.newGroup, operandi.form.new, operandi.form.add, operandi.form.addForm, operandi.form.addDivider, operandi.form.addRow, operandi.form.move, operandi.form.set, operandi.form.delete, operandi.form.select, operandi.form.find, operandi.form.preview, operandi.form.export, operandi.form.revert ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.form.newGroup, operandi.form.new, operandi.form.add, operandi.form.addForm, operandi.form.addDivider, operandi.form.addRow, operandi.form.move, operandi.form.set, operandi.form.delete, operandi.form.select, operandi.form.find, operandi.form.preview, operandi.form.export, operandi.form.exportAll, operandi.form.importAll, operandi.form.revert ; template: concept ; since: 0.1.0 -->
 # The Form Editor
 
 Every menu, tool bar, toolbox tab and pie in Operandi is a **form**: a list
@@ -9,7 +9,7 @@ The window has a bar along the top and three columns under it.
 
 | Part | What it does |
 |---|---|
-| **Top bar** | **Search** narrows the Library to forms whose name, id, buttons or commands match. **Find on Screen**: click any button in the window and its form opens here instead of the button running (**Esc** stops). **+ New** makes a form or a group. |
+| **Top bar** | **Search** narrows the Library to forms whose name, id, buttons or commands match. **Find on Screen**: click any button in the window and its form opens here instead of the button running (**Esc** stops). **+ New** makes a form or a group. **Backup** saves all your forms to one file and reads them back. |
 | **Library** (left) | Every form, in groups. Each shows its name, with its id in grey after it. An orange dot means it has your changes. A sub-menu sits indented under the menu that opens it. Click a form to open it. |
 | **Canvas** (middle) | The open form, drawn the way it shows: a menu as a menu, a tool bar as a row of buttons, a pie as its ring, and a toolbox tab as it looks in the toolbox, with its icons, its rows of buttons and its section titles. You edit it right on the drawing. |
 | **Inspector** (right) | The settings of what you clicked on the canvas, in sections that fold. |
@@ -89,6 +89,19 @@ Pie…**. See [Pie menus](pie-menus.md).
 
 **Import Pie…** in the same pop-up reads a pie file saved with **Export
 Pie…**.
+
+## Backing up your forms
+
+**Backup > Export All Forms…** saves every form you changed or made
+(menus, tool bars, toolbox tabs, pies, with their rows and button
+stacks), your Library groups and any custom icon pictures your buttons
+use, all in one JSON file. Keep it somewhere safe, or take it to another
+computer.
+
+**Backup > Import Forms…** reads such a file back. Its forms become your
+copies, and its groups join yours. If you have since changed one of those
+forms again, Operandi asks first: **Replace** uses the file's version,
+**Keep Mine** leaves yours and brings in the rest.
 
 ## Undo, Revert and Try It
 

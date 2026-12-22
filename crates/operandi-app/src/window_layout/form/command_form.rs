@@ -821,6 +821,11 @@ impl FormStore {
     pub(crate) fn is_changed(&self, id: &str) -> bool {
         self.user.contains_key(super::inline_path::root(id))
     }
+    /// The user's own forms: the ones they made and their copies of
+    /// shipped ones (Export All Forms).
+    pub(crate) fn user_forms(&self) -> impl Iterator<Item = &Form> {
+        self.user.values()
+    }
     /// Every form id, shipped and the user's.
     pub(crate) fn ids(&self) -> Vec<&str> {
         let mut ids: Vec<&str> = self

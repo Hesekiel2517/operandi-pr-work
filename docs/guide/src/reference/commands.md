@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1592 of them: 1153 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1594 of them: 1155 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -786,7 +786,9 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.form.chooseIcon index:int [form:text]` | Choose File…: asks for a picture (PNG, JPEG or SVG) to be control index: of form:'s icon. Needs the window. | `operandi.form.chooseIcon index:0 form:my.pie` |
 | `operandi.form.delete index:int [form:text]` | Deletes control index: from form:. Needs the window. | `operandi.form.delete index:0 form:toolbox.workbench` |
 | `operandi.form.export [form:text] [filename:path]` | Saves form: to its own file: filename:, else the data folder's Saved Forms folder. Needs the window. | `operandi.form.export` |
+| `operandi.form.exportAll [filename:path]` | Saves every form you changed or made (menus, tool bars, toolbox tabs, pies), the Form Editor's groups and their custom icons to one JSON file: filename:, else a save panel. Needs the window. | `operandi.form.exportAll` |
 | `operandi.form.find [on:bool]` | Find Form: the next button clicked shows its form in the Form Editor instead of running; bare toggles. Esc stops. Needs the window. | `operandi.form.find` |
+| `operandi.form.importAll [filename:path] [onClash:text]` | Reads a file written by Export All Forms: its forms become your copies. onClash: ask (default), replace, or keep your own copies where they differ. Needs the window. | `operandi.form.importAll` |
 | `operandi.form.move from:int to:int [form:text] [toForm:text]` | Moves control from: of form: to place to: (the Form Editor's drag); with toForm:, to place to: of that part of the same form (a button from one row to another). Needs the window. | `operandi.form.move from:0 to:1 form:toolbox.workbench` |
 | `operandi.form.new id:text [label:text] [style:text] [group:text]` | Makes a new, empty form called id: (your own form, kept in the Forms folder). Needs the window. | `operandi.form.new my.tools label:{My Tools}` |
 | `operandi.form.newGroup name:text` | Adds an empty group called name: to the Form Editor's tree (groups are for tidiness only). Needs the window. | `operandi.form.newGroup {My Forms}` |
