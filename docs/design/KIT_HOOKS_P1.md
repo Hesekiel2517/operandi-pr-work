@@ -282,10 +282,9 @@ answer.
 
 - **D1. Kit colours: yes.** An item drawing may give its own sRGB colour per
   primitive (optional `color`; without it, the theme role's colour). When the
-  item is selected, the selection colour still wins, like locators. This is
-  a UI bible change Jason has approved: the A1 PR adds the rule to
-  `docs/UI_BIBLE.md` (and we mirror it in the private copy).
-- **D2. Treat them as locators.** Item drawings show and hide wherever
+  item is selected, the selection colour still wins, like locators. Bible
+  rule UIC-331 (added in this PR, both copies).
+- **D2. Treat them as locators** (UIC-331). Item drawings show and hide wherever
   locators do (viewport locator visibility, playblasts, screenshots), and
   never in renders or exports.
 
