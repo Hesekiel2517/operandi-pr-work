@@ -5746,3 +5746,10 @@ Provisional material, lighting and overlay choices are recorded under
   no morph 40 ms before / 35-44 ms after; relative morph picked 71 ms,
   absolute 123 ms (whole-mesh compare + copy per frame, to cut later);
   drawing the picked morph 0.04 ms.
+- **Missing default keys, batch 1 (shortcut audit, 2026-12-22, branch
+  parity-shortcut-keys):** new factory keys: Numpad 5/6/8/9 (texture,
+  matcap, solid, vertex map style), Numpad * (work plane on/off), Shift+S
+  Smooth, ; Select Through, Shift+[ Invert, Shift+F5 Run Script; in Items
+  mode / , . Shift+R Shift+Y (play, step, key scale, key all) and Shift+/
+  Turn. A key the user set wins over a new one
+  (`input_devices/new_defaults.rs`).

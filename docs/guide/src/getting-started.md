@@ -194,9 +194,11 @@ These keys help you find your model again:
 |---|---|
 | Fit the whole scene in the view | **A** (**View > Frame All**) |
 | Fit the selection in the view | **Shift+A** (**View > Frame Selection**) |
-| Zoom in or out a step | **.** (period) or **,** (comma) |
+| Zoom in or out a step | **.** (period) or **,** (comma), except in **Items** mode, where they step through time |
 | Top, Front or Right view | **Numpad 1**, **Numpad 2** or **Numpad 3** |
 | Back to the perspective view; again to look through the scene's camera, and again to come back to where you were | **Numpad .** |
+| Draw the active meshes shaded, textured, with a matcap, as wireframe, solid or by vertex map | **Numpad 4**, **5**, **6**, **7**, **8** or **9** |
+| Show or hide the work plane | **Numpad \*** |
 | Show the active meshes' wireframe: none, light or dark | **Numpad /**, **Shift+Numpad /** or **Ctrl+Numpad /** |
 | Fill the window with this view, and back | **Numpad 0** or **Alt+0** |
 

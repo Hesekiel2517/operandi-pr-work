@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1602 of them: 1163 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1607 of them: 1163 script commands (dotted names such as `poly.flip`) and 444 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -1011,17 +1011,22 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Inactive Transparency X-Ray` | This view's inactive meshes in X-Ray. Needs the window. | `Inactive Transparency X-Ray` |
 | `Instancers` | Steps the view's Instancers option: None (every copy a box), Selected (the selected Instancer's copies shaded), All (missing-tools-g8 RP-3). Needs the window. Also: `Replicators`. | `Instancers` |
 | `Lux Preset preset:quality\|simple` | Switches the active meshes to Lux with one of its presets: quality (everything on) or simple (the old Default look, nothing costly). Needs the window. | `lux preset simple` |
+| `Matcap View` | Matcap drawing style. Needs the window. | `Matcap View` |
 | `Pie: Inactive Meshes` | Opens the Inactive Meshes pie: how this view draws the meshes that aren't active, Invisible, Same as Active, Wireframe, Flat Shaded or Show Weightmaps (Ctrl+6). Needs the window. | `Pie: Inactive Meshes` |
 | `Pie: Shading Style` | Opens the Shading Style pie. Needs the window. | `Pie: Shading Style` |
 | `Pie: Viewport Toggles` | Opens the Viewport Toggles pie. Needs the window. | `Pie: Viewport Toggles` |
 | `Shaded View` | Shaded drawing style. Needs the window. | `Shaded View` |
 | `Shading style:wireframe\|shaded\|advanced\|texture\|default\|gooch\|vertex map\|reflection\|solid\|cel\|lux\|matcap\|random\|hidden line` | Sets the active meshes' drawing style. Needs the window. | `shading shaded` |
 | `Show Vertices` | Toggles vertex display. Needs the window. | `Show Vertices` |
+| `Solid View` | Solid drawing style: flat, unlit fill. Needs the window. | `Solid View` |
+| `Texture View` | Texture drawing style: material colours and image maps. Needs the window. | `Texture View` |
 | `Toggle option:lights\|cameras\|wireframe overlay\|show verts\|grid\|background gradient\|texture locators\|locators\|inactive invisible\|inactive same as active\|show weightmaps\|materials` | Toggles a viewport display option. Needs the window. | `toggle grid` |
 | `Toggle Orbit Selected` | Flips Orbit Selected in the active view. No default key. Needs the window. | `Toggle Orbit Selected` |
+| `Toggle Work Plane Display` | Shows the work plane's grid in the views, or hides it. Needs the window. | `Toggle Work Plane Display` |
 | `Transparency Ghost` | This view's active meshes in Ghost: polygons facing you see-through and tinted. Needs the window. | `Transparency Ghost` |
 | `Transparency Normal` | This view's active meshes drawn solid (Transparency Overrides off). Needs the window. | `Transparency Normal` |
 | `Transparency X-Ray` | This view's active meshes in X-Ray: polygons facing you clear. Needs the window. | `Transparency X-Ray` |
+| `Vertex Map View` | Vertex Map drawing style. Needs the window. | `Vertex Map View` |
 | `Viewport Preset name:text` | Applies the viewport preset named name: to this view: a built-in (Wireframe, Vertex Map, Matcap, Random, Hidden Line, Lux, Quick) or one you saved. Needs the window. | `viewport preset Lux` |
 | `Viewport Properties` | Opens the view's Properties popover. Needs the window. | `Viewport Properties` |
 | `Wireframe Overlay Colored` | Coloured wireframe over active meshes. Needs the window. | `Wireframe Overlay Colored` |
@@ -1474,10 +1479,10 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Instance` | Adds an instance of each selected mesh item in the same place: it shares its source's mesh. Undoable. | `Instance` |
 | `Key Position` | Keys the selected items' position (TK-22, Shift+W). Needs the window. | `Key Position` |
 | `Key Rotation` | Keys the selected items' rotation (TK-22, Shift+E). Needs the window. | `Key Rotation` |
-| `Key Scale` | Keys the selected items' scale (Shift+R in the Animate layout). Needs the window. | `Key Scale` |
+| `Key Scale` | Keys the selected items' scale (Shift+R in Items mode). Needs the window. | `Key Scale` |
 | `Key Selected Channels` | Keys the selected channels, or the live transform tool's (TK-21, S). Needs the window. | `Key Selected Channels` |
 | `Key Selected Items` | Keys every animated channel of the selected items (TK-23, Shift+S). Needs the window. | `Key Selected Items` |
-| `Key Transforms` | Keys the selected items' position, rotation and scale (Shift+Y in the Animate layout). Needs the window. | `Key Transforms` |
+| `Key Transforms` | Keys the selected items' position, rotation and scale (Shift+Y in Items mode). Needs the window. | `Key Transforms` |
 | `Last Frame` | Goes to the current range's last frame (TK-63, Shift+Down). Needs the window. | `Last Frame` |
 | `Last Key` | Goes to the last key of the selected items or channels (TK-63, Ctrl+Down). Needs the window. | `Last Key` |
 | `Merge Instance` | Bakes the selected mesh's one instance back into it, placed where the instance is; the instance item goes (missing-tools-g3 MT12). Undoable. | `Merge Instance` |
@@ -1487,14 +1492,14 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Parent in Place` | Puts the other selected items under the item picked last, staying where they are (P). Undoable. | `Parent in Place` |
 | `Parent to Group Locator` | Parents the selected items to a new Group Locator, in place. Undoable. | `Parent to Group Locator` |
 | `Play Backwards` | Plays backwards through the current range. Needs the window. | `Play Backwards` |
-| `Play/Stop` | Plays or stops playback (/ in the Animate layout). Needs the window. | `Play/Stop` |
+| `Play/Stop` | Plays or stops playback (/ in Items mode). Needs the window. | `Play/Stop` |
 | `Previous Key` | Goes to the previous key of the selected items or channels (TK-63, Ctrl+Left). Needs the window. | `Previous Key` |
 | `Select Animated Items` | Selects every item that has keys (Shift+Z). Needs the window. | `Select Animated Items` |
 | `Select Input Items` | Selects the items that drive the selected channels (I over the Channels panel). Needs the window. | `Select Input Items` |
 | `Select Item Channels` | Selects every keyable channel of the selected items (Z). Needs the window. | `Select Item Channels` |
 | `Select Output Items` | Selects the items the selected channels drive (O over the Channels panel). Needs the window. | `Select Output Items` |
-| `Step Back` | Steps back one frame (comma in the Animate layout). Needs the window. | `Step Back` |
-| `Step Forward` | Steps forward one frame (period in the Animate layout). Needs the window. | `Step Forward` |
+| `Step Back` | Steps back one frame (comma in Items mode). Needs the window. | `Step Back` |
+| `Step Forward` | Steps forward one frame (period in Items mode). Needs the window. | `Step Forward` |
 | `Unparent` | Moves every selected item with a parent to the top level; each keeps its own transform (Ctrl+Shift+P). Undoable. | `Unparent` |
 | `Unparent in Place` | Moves every selected item with a parent to the top level, staying where it is (Shift+P). Undoable. | `Unparent in Place` |
 

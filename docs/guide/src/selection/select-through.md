@@ -6,11 +6,10 @@
 
 ## Turning it on
 
-Click its button, the first of the four small switches just left of
-**Vertices** on the **Mode bar**, or run the **Select Through** command (type
-it in the command line, or give it a key in **Edit > Input Map…**). The
-button is lit while it is on. It is off until you turn it on, and it stays
-as you left it.
+Press **;** (semicolon), or click its button, the first of the four small
+switches just left of **Vertices** on the **Mode bar**. The button is lit
+while it is on. It is off until you turn it on, and it stays as you left it.
+To use another key, change **Select Through** in **Edit > Input Map…**.
 
 ## What a press does
 

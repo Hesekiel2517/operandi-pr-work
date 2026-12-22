@@ -41,6 +41,9 @@ pub(crate) mod native;
 #[cfg(test)]
 pub(crate) mod nav_lock_hide_tests;
 pub(crate) mod nav_pointer;
+pub(crate) mod new_defaults;
+#[cfg(test)]
+pub(crate) mod new_defaults_tests;
 pub(crate) mod parity_keys;
 #[cfg(any(test, not(target_os = "macos")))]
 pub(crate) mod pen_feed;
