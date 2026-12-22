@@ -1002,13 +1002,11 @@ fn instancer_display_follows_pivots_and_simulation_at_the_same_time() {
     for purpose in [Purpose::Display { base_edit: None }, Purpose::Final] {
         assert_eq!(position(&e, purpose), DVec3::ZERO);
     }
-    e.scene.animation.rig.pivots.insert(
-        cloud,
-        Pivot {
-            position: DVec3::X,
-            ..Default::default()
-        },
-    );
+    let pivot = Pivot {
+        position: DVec3::X,
+        ..Default::default()
+    };
+    e.scene.set_pivot_of(cloud, pivot).unwrap();
 
     for purpose in [Purpose::Display { base_edit: None }, Purpose::Final] {
         assert_eq!(position(&e, purpose), DVec3::NEG_X);

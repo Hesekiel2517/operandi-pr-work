@@ -578,7 +578,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `sourceSegs` (integer): Default 1.
   - `depth` (number): Factor, 1 = 100 % (default 1).
   - `mode` (string): inset (default) or width: what Offset changes.
-  - `absSize` (boolean): Absolute Size: Offset is the inset or width itself (default false).
+  - `absSize` (boolean): Absolute Size: Offset is the inset itself, not a change to it (default false).
   - `swapSide` (boolean): Swap Side: the strip runs the other way; Offset moves its open ends (default false).
   - `reverseX` (boolean): Reverse Direction; no effect without a profile (default false).
   - `reverseY` (boolean): Reverse Depth; no effect without a profile (default false).
@@ -609,7 +609,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`poly.remove`** — Remove the selected polygons. No arguments.
 - **`poly.merge`** — Merge the selected polygons into one. No arguments.
 - **`poly.collapse`** — Collapse each selected polygon to a point. No arguments.
-- **`poly.make`** — Make a polygon from the selected vertices, in selection order. No arguments.
+- **`poly.make`** — Make a polygon or curve from the selected vertices, in selection order. Selected edges always make what auto makes.
+  - `type` (string): auto (default), face, subdiv, psubdiv (Catmull-Clark), curve, bezier or line (Polyline).
+  - `close` (boolean): Close a curve or line (default false).
 - **`poly.makeCurveOpen`** — Make an open Curve through the selected vertices in selection order; Polygon mode with the curve selected after. No arguments.
 - **`poly.makeCurveClosed`** — Make a closed Curve through the selected vertices in selection order; Polygon mode with the curve selected after. No arguments.
 - **`poly.makeCurveFill`** — Add a Curve Fill polygon to each selected closed curve. No arguments.
@@ -690,8 +692,11 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `a` (integer, required): Edge start vertex index.
   - `b` (integer, required): Edge end vertex index.
   - `t` (number, required): Position along a→b, 0–1.
-- **`edge.growQuads`** — Grow quads from the selected boundary edges. No arguments.
-- **`edge.fillQuads`** — Fill the hole bounded by the selected edges with quads. No arguments.
+- **`edge.growQuads`** — Grow quads from the selected boundary edges, along their side edges.
+  - `auto` (boolean): Auto Offset: each point goes as far as its own side edge is long (true, default) or by offset (false).
+  - `offset` (number): How far to grow in metres with auto false (default 0; below 0 counts as 0).
+- **`edge.fillQuads`** — Fill the hole bounded by the selected edges with quads.
+  - `grid` (boolean): Grid Pattern: an even grid that may add points (true), or only the border's own points (false, default).
 - **`edge.split`** — Split the mesh along the selected edges. No arguments.
 - **`edge.spinQuads`** — Spin the selected edges. No arguments.
 - **`edge.join`** — Join each selected edge's ends.
