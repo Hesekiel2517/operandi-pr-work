@@ -1,6 +1,6 @@
 # Node graphs: interaction
 
-**Draft 33, 2026-12-20** (switching the flow arranges the whole graph, NG-156; Compact / Expanded arranges when nodes end up too close, NG-157; a wire dragged from the + menu, NG-178b; Arrange puts sources before what reads them, unwired nodes after the rest, and keeps room for the + buttons, NG-212f, NG-212g; opening and folding a group or stack arrange around it, NG-212h; right button: click opens the Add menu, drag pans, needs Jason's OK; adding on empty space places an unwired node; adding into a link: NG-455..458; group A decided by Jason: Q4, Q14, Q19; Q47 settled: group to group in one drag; Q16, Q17, Q18, Q20 settled; Arrange packs nodes down to a safe zone; orientation per domain with a nodegraph override; wire elbows; notes; Q46 settled: Cmd on macOS; groups reached by Shift+drag move as one block; Ctrl+Shift+drag moves upstream; box and lasso select groups and nodegraph ports; Shift+drag a group; Ctrl+drag into and out of groups; Shift+drag moves downstream; attached nodegraph port instances; drop menu with nodegraph ports; paste makes another node of the same target (Q38); wire to add connector opens a searchable channel menu (Q40); zoom like the viewport; X cut tool; channel editing as in Properties; pinned nodes; Arrange: fewer crossings, groups as blocks; every button is a command; minimap gestures; double-click expands; Delete on reference nodes, Q15 settled; Alt+Shift+drag cuts; pan, box/lasso, cut line, port fan; Ctrl/Cmd+G; moving nodes in and out with a modifier; groups; targets; the user-built channel mapping; orientation and compact nodes). Part of the node graph specification. It covers
+**Draft 34, 2026-12-21** (Add Node Port In / Out on a channel's menu in Properties and the Channels list, NG-178c; **Draft 33, 2026-12-20**: switching the flow arranges the whole graph, NG-156; Compact / Expanded arranges when nodes end up too close, NG-157; a wire dragged from the + menu, NG-178b; Arrange puts sources before what reads them, unwired nodes after the rest, and keeps room for the + buttons, NG-212f, NG-212g; opening and folding a group or stack arrange around it, NG-212h; right button: click opens the Add menu, drag pans, needs Jason's OK; adding on empty space places an unwired node; adding into a link: NG-455..458; group A decided by Jason: Q4, Q14, Q19; Q47 settled: group to group in one drag; Q16, Q17, Q18, Q20 settled; Arrange packs nodes down to a safe zone; orientation per domain with a nodegraph override; wire elbows; notes; Q46 settled: Cmd on macOS; groups reached by Shift+drag move as one block; Ctrl+Shift+drag moves upstream; box and lasso select groups and nodegraph ports; Shift+drag a group; Ctrl+drag into and out of groups; Shift+drag moves downstream; attached nodegraph port instances; drop menu with nodegraph ports; paste makes another node of the same target (Q38); wire to add connector opens a searchable channel menu (Q40); zoom like the viewport; X cut tool; channel editing as in Properties; pinned nodes; Arrange: fewer crossings, groups as blocks; every button is a command; minimap gestures; double-click expands; Delete on reference nodes, Q15 settled; Alt+Shift+drag cuts; pan, box/lasso, cut line, port fan; Ctrl/Cmd+G; moving nodes in and out with a modifier; groups; targets; the user-built channel mapping; orientation and compact nodes). Part of the node graph specification. It covers
 what the user does with a node graph: moving around, selecting, adding
 nodes, connecting, splitting a composed port, deleting, arranging, editing
 values, and how the graph links to the rest of Operandi. The words come
@@ -245,6 +245,24 @@ Default keys are *provisional*: every one lives in the editable Input Map.
   changes nothing. Clicking a row's name still maps the channel with no
   wire (NG-178a). Rows taken on that side, or that don't fit a wire the
   menu was opened with, are grey, dot included, and can't be dragged.
+- **NG-178c** **A node port from the Properties and Channels panels**
+  (Sylvain, 2026-12-20; plan 1.10). Right-clicking a channel's name in
+  **Properties**, or a channel row in the **Channels** list, offers
+  **Add Node Port In** and **Add Node Port Out**, after *Add Channel to
+  Schematic*. They run the same `graph.map` as the node's hover "+"
+  (NG-178a), mapping that channel on its item's node with no wire, in one
+  undo step, for any node tied to a scene item with channels. A row
+  holding a composed channel's parts (`pos.X`, `pos.Y`, `pos.Z`) maps the
+  group (`pos`, NG-17d). In the Channels list they act on the row
+  clicked, not on every selected channel. An entry is greyed, with the
+  map command's own reason as its hover text (NG-179), when the channel
+  is already mapped on that side, when mapping it there would loop
+  (NG-17b), or when the row isn't an item's channel (a shader layer's
+  setting). *Provisional:* only the rig level maps channels so far, so
+  the port goes on the item's rig node; once an item has mappable nodes
+  on several levels, the entry maps it on the graph shown in the last
+  used Schematic panel. A row showing several selected items' channels
+  maps the first item's. The mesh step case is plan 4.11.
 - **NG-179** Refusals while mapping say why: a channel already mapped the
   other way (NG-17b), a channel the domain won't let the graph drive (a
   read-only channel can only be an output).
