@@ -75,8 +75,8 @@
     {
       "command": "Edge Split",
       "compactIcon": "edge-split",
-      "label": "Split",
-      "tooltip": "Split · edge.split{binding}"
+      "label": "Split...",
+      "tooltip": "Split... · edge.split{binding}"
     },
     {
       "command": "Split Normals",
