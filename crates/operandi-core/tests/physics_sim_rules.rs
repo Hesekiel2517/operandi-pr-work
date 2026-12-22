@@ -224,3 +224,24 @@ fn rules_save_as_version_163_and_older_files_refuse_them() {
     let older = serde_json::to_vec(&doc).unwrap();
     assert!(persistence::decode(&older).unwrap_err().contains("163"));
 }
+
+/// `posx(Item)` reads where the item is, sampled like `near()`: the
+/// particles wake only where Ember stands at x = 0 (PHYS-Q37).
+#[test]
+fn a_rule_reads_where_an_item_is() {
+    let rule = |e: &mut Editor, s: u64| {
+        let line =
+            format!("operandi.physics.rule.add target:{s} when:\"posx(Ember) < 1\" set:sleep to:0");
+        ok(e, &line);
+    };
+    let (mut e, s, _) = sleeping();
+    rule(&mut e, s);
+    let still = lowest(&mut e, s, 20);
+    assert!(still > 0.95, "Ember at x = 5: they sleep: {still}");
+    let (mut e, s, _) = sleeping();
+    let ember = e.scene.items.iter().find(|i| i.name == "Ember").unwrap().id;
+    e.scene.item_mut(ember).unwrap().transform.translation = dvec3(0., 9., 0.);
+    rule(&mut e, s);
+    let woke = lowest(&mut e, s, 20);
+    assert!(woke < 0.5, "Ember at x = 0: they fall: {woke}");
+}

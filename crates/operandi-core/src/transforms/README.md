@@ -19,6 +19,8 @@ distance units.
   the 5 mm step.
 - `symmetry.rs` (+ `symmetry_sides.rs`, `symmetry_support.rs`,
   `symmetry_fix.rs`, `symmetrize_tool.rs`): Symmetry and its tools.
+- `morph_mirror.rs`: Mirror Morph (copies morph values across the
+  Symmetry plane; it lives here because it needs Symmetry).
 - `multi_transform.rs`, `multi_tools.rs`: tools on several active meshes.
 - `absolute_scaling.rs`, `set_position.rs`, `align_tools.rs`,
   `workplane_fit.rs` (Align to Selection), `workplane_frame.rs` (the
