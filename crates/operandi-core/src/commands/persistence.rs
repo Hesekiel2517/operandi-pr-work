@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = PIVOT_ROWS_VERSION;
+const CURRENT_VERSION: u32 = RGBA_COLORS_VERSION;
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -148,10 +148,25 @@ fn has_vertex_weights(scene: &Scene) -> bool {
 const ABSOLUTE_MORPHS_VERSION: u32 = 178;
 
 fn has_absolute_morphs(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        !i.mesh
+            .read()
+            .as_read()
+            .attributes()
+            .absolute_morphs
+            .is_empty()
+    })
+}
+
+/// Version 181: colour maps made as RGBA (`MeshAttributes::rgba_colors`,
+/// CLR-01). Older builds refuse the unknown field.
+const RGBA_COLORS_VERSION: u32 = 181;
+
+fn has_rgba_colors(scene: &Scene) -> bool {
     scene
         .items
         .iter()
-        .any(|i| !i.mesh.is_packed() && !i.mesh.attributes.absolute_morphs.is_empty())
+        .any(|i| !i.mesh.read().as_read().attributes().rgba_colors.is_empty())
 }
 
 fn has_environment_mist(scene: &Scene) -> bool {
@@ -2041,7 +2056,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 82] = [
+    let checks: [(VersionCheck, u32); 83] = [
+        (has_rgba_colors, RGBA_COLORS_VERSION),
         (has_pivot_rows, PIVOT_ROWS_VERSION),
         (has_folded_items, FOLDED_ITEMS_VERSION),
         (has_absolute_morphs, ABSOLUTE_MORPHS_VERSION),
@@ -3068,6 +3084,11 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < RGBA_COLORS_VERSION && has_rgba_colors(&doc.scene) {
+        return Err(format!(
+            "RGBA colour maps require native version {RGBA_COLORS_VERSION}"
+        ));
+    }
     if doc.version < PIVOT_ROWS_VERSION && has_pivot_rows(&doc.scene) {
         return Err(format!(
             "Pivots in the transform stack require native version {PIVOT_ROWS_VERSION}"

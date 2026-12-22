@@ -814,9 +814,10 @@ pub enum SculptLine {
 }
 
 /// Parses a sculpt line. `None` when it isn't one.
-/// `vertMap.new` or `select.vertexMap` naming a morph type (`type:morf`,
-/// `type:spot` or the type as the second word): a morph command
-/// (morph_edit.rs, MRF-10/13), not a sculpt line, so callers skip
+/// `vertMap.new` or `select.vertexMap` naming a morph or colour type
+/// (`type:morf`, `type:spot`, `type:rgb`, `type:rgba` or the type as the
+/// second word): a command of its own (morph_edit.rs, MRF-10/13;
+/// color_maps.rs, CLR-01/10), not a sculpt line, so callers skip
 /// [`parse_sculpt`] for it.
 pub fn morph_map_line(text: &str) -> bool {
     let words: Vec<String> =
@@ -834,7 +835,11 @@ pub fn morph_map_line(text: &str) -> bool {
             .nth(1)
             .map(String::as_str)
     });
-    is_map_line && kind.is_some_and(|w| crate::morph_maps::MorphKind::parse(w).is_some())
+    is_map_line
+        && kind.is_some_and(|w| {
+            crate::morph_maps::MorphKind::parse(w).is_some()
+                || crate::color_maps::ColorKind::parse(w).is_some()
+        })
 }
 
 pub fn parse_sculpt(text: &str) -> Option<SculptLine> {

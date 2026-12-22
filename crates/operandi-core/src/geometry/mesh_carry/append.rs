@@ -337,6 +337,7 @@ fn carry_attributes(target: &Mesh, generated: &Mesh, out: &mut Mesh) -> Result<(
     join_point_maps(&mut out.relative_morphs, &from.relative_morphs, at);
     out.absolute_morphs
         .extend(from.absolute_morphs.iter().cloned());
+    out.rgba_colors.extend(from.rgba_colors.iter().cloned());
     join_polygon_list(
         &mut out.smoothing_labels,
         &from.smoothing_labels,
@@ -402,6 +403,7 @@ pub(crate) fn append(target: &mut Mesh, generated: Mesh) -> Result<()> {
         point_uvs: _,
         relative_morphs: _,
         absolute_morphs: _,
+        rgba_colors: _,
         point_weights: _,
         point_colors: _,
         // Polygon data, renumbered: join by name.
