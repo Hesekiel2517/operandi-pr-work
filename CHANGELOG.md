@@ -5,6 +5,13 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Double-click an Instancer copy in the view to pick it on its own
+  (Shift+double-click adds more). Move, Rotate and Scale then move only
+  the picked copies, and **Item > Detach Picked Copies** (also in the
+  view's right-click menu) turns them into real items. A single click
+  still selects the whole Instancer. Scripts list, pick and change single
+  copies too.
+
 - The Advanced viewport shapes a Photometric light by its IES file, as
   Cycles does: the floor under a downlight falls off toward the sides
   instead of being lit evenly, and a Cone Angle under 180° cuts the

@@ -159,6 +159,14 @@ pub enum Command {
         item: u64,
         ids: Vec<u64>,
     },
+    /// Picks an Instancer's copies (instance ids) on their own, so the
+    /// transform tools move them (copy_pick.rs); `add` toggles them in
+    /// the current pick.
+    PickInstanceCopies {
+        item: u64,
+        ids: Vec<u64>,
+        add: bool,
+    },
     /// A Push Apart's settings (Properties, push_apart.rs).
     SetPushApart {
         item: u64,

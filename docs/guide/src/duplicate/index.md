@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.generator.set, operandi.pushApart.set, operandi.replicator.detach, operandi.replicator.set ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.generator.set, operandi.pushApart.set, operandi.replicator.detach, operandi.replicator.pickCopies, operandi.replicator.set ; template: concept ; since: 0.1.0 -->
 # Duplicate tab
 
 The **Duplicate** tool tab makes copies: in a line, a grid, round a circle,
@@ -106,18 +106,30 @@ More on the **Instancer** tab:
   selected one shows all its copies in the selection color: boxes as
   colored boxes, shaded copies as **Item Highlight** says (an outline by
   default).
-  With the extended options on, that click also picks the copy (Shift+click adds more of
-  the same Instancer's copies) for the **Picked Copies** rows: with one
-  copy picked, **Copy Offset**, **Copy Rotation**, **Copy Scale** and
-  **Copy Variant** change only that copy; **Hide Copies** hides the picked
-  copies, **Reset Copies** gives them back what the Instancer gives them,
-  and **Clear Overrides** does that for every copy. **Detach Selected**
-  turns the picked viewport copies into items beside the Instancer, even
-  if **Density** would leave them out of the render. When **Hierarchy** is
-  on, each detached item keeps its copied children. The original copies
-  are hidden in the Instancer. Overrides follow stable ids when other
-  points change (a generator's points, or
-  **Assign Instance Ids**).
+- **Double-click** a copy to pick that copy on its own (Shift+double-click
+  adds more copies of the same Instancer, or takes one out again). While
+  copies are picked, **Move**, **Rotate**, **Scale** and **Transform** move
+  only them: the handle sits on the picked copies, and a drag is one undo
+  step. The copies stay part of the Instancer; the drag changes their
+  overrides. A single click, a pick in the Items list or another mode ends
+  the pick, and the tools move the whole Instancer again.
+- The picked copies show in the Instancer tab's **Picked Copies** rows:
+  with one copy picked, **Copy Offset**, **Copy Rotation**, **Copy Scale**
+  and **Copy Variant** change only that copy; **Hide Copies** hides the
+  picked copies, **Reset Copies** gives them back what the Instancer gives
+  them, and **Clear Overrides** does that for every copy.
+- **Detach Selected** (or **Item > Detach Picked Copies**, also in the
+  view's right-click menu) turns the picked copies into real items beside
+  the Instancer, even if **Density** would leave them out of the render.
+  When **Hierarchy** is on, each detached item keeps its copied children.
+  The original copies are hidden in the Instancer. Overrides follow stable
+  ids when other points change (a generator's points, or **Assign Instance
+  Ids**).
+- Scripts reach single copies too: `item_get` with `copies:true` lists
+  them (Python `operandi.instancer_copies`), `operandi.replicator.pickCopies`
+  picks them (Python `operandi.pick_copies`), and
+  `operandi.replicator.set merge:true` changes one override (Python
+  `operandi.copy_set`).
 - To turn the copies into ordinary instance items, right-click the
   Instancer (or its group) in the Items list and choose **Freeze
   Instancer**. It keeps the copied children when **Hierarchy** is on and
