@@ -127,6 +127,18 @@ Morphs stay with the mesh when you model:
 - **Symmetry**: each side's new points copy their own source points'
   values; nothing is mirrored across.
 
+## Morphs in FBX and glTF files
+
+Exporting to FBX writes each morph map as a blend shape, and exporting to
+glTF writes each one as a morph target, in the list's order. Only the
+points that move are written, and an absolute morph goes out as the
+distance each point moves. Opening those files brings every blend shape
+or morph target back as a relative morph map. A blend shape with
+in-between shapes keeps only its full shape, and the import report names
+it. Morph Influence strengths aren't written or read yet: blend shapes
+go out at 0 %, and the export report names the meshes that have a
+Morph Influence.
+
 ## Map order
 
 Maps keep the order a file gave them. A mesh imported from an FBX, LXO

@@ -172,6 +172,11 @@ It answers `None` (`null`) without a project; otherwise the project's
 project is set, so they land next to the user's other files. It only
 reads: a kit can't change the project.
 
+`operandi.scene_file()` (`operandi.scene.file`) tells where the open scene
+is saved: its `path` and `name`, both `None` before its first save, and
+`modified`, True when it has unsaved changes. Name what the kit writes
+after the scene with it, such as `chair.usdc` for `chair_v003.opscene`.
+
 ## Read the environment from a scene snapshot
 
 Call `operandi.scene_snapshot()` in Python or run `operandi.scene.snapshot`.
@@ -184,3 +189,32 @@ For daylight, `sun_light` is the scene item ID of the assigned sun, or
 the sun. The material also supplies `haze`, `disc_size` (1 means 100%),
 `disc_color`, `disc_in_scatter`, `sky_gamma`, `clamp_sky_brightness`
 and `ground_albedo`. With all environments hidden, `environment` is `null`.
+
+## Read lights from a scene snapshot
+
+Call `operandi.scene_snapshot()` in Python or run `operandi.scene.snapshot`.
+`lights` lists every light that renders. Each light gives its `kind`,
+`world` rows (it shines down its local −Z), `intensity` (already dimmed by
+Dissolve), `color`, `shadows`, `visible_to_camera` and its raw sizes and
+angles (`radius`, `width`, `height`, `length`, `spread_angle`,
+`cone_angle`, `soft_edge` in degrees, `ellipse`).
+
+The full snapshot also gives what a [render snapshot](ors.md#lights)
+says about the light, under the same names and with the same values:
+
+| Key | Meaning |
+|---|---|
+| `intensity_unit` | `W/m2` (directional), `W/sr` (point, spot, photometric) or `W/sr/m2` (area, portal, cylinder, mesh, dome). |
+| `dissolve` | How much Dissolve dims it (0..1). |
+| `size`, `shape` | Area and portal: `[width, height]` in metres with the item's scale applied, and `rectangle` or `ellipse`. |
+| `falloff` | Point, spot, area: `inverse_square`, `linear` or `none`. |
+| `visibility` | `camera`, `diffuse`, `specular`, `reflection`, `refraction`. |
+| `light_group` | The light's own pass name (LPE Label), if it has one. |
+| `links` | Light linking, if it is on: `mode` (`include` or `exclude`) and `items` (item IDs). |
+| `mesh`, `use_mesh_transform` | Mesh light: the item ID of the mesh that glows, or `null` without one, and whether the glow stays where that mesh is (otherwise the light's transform places the mesh's shape). A render draws that mesh as the light, not as itself: send the mesh or the light, not both. |
+| `radiance` | Dome light: the even light it adds from every direction, linear RGB (colour × intensity, with Dissolve and the light material's opacity applied). |
+
+A key a light kind doesn't use is left out. `intensity` keeps its old
+meaning: the light material's opacity is not in it (a render snapshot's
+`intensity` has it). `transforms:true` answers stay as small as before and
+don't carry these keys.

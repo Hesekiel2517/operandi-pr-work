@@ -17,6 +17,14 @@ For each case in scripts/real-keys-cases.json it:
      front;
   4. reads the result back through the bridge (scene_info) and quits.
 
+Then the shortcut sweep (scripts/real-keys-sweep.json, written by
+crates/operandi-app/src/input_devices/real_key_sweep_tests.rs) presses every
+shortcut the Key Tester can type, in one copy of the app: a fresh scene with
+a cube, the selection mode, Select All (and the Move tool where the list
+says), the keys, then the command records the press left (scene_info's
+recent_commands). Each must match the list, with source "key"; a record
+from the Mac menu bar ("menu") is the #1990 kind of bug.
+
 It skips the run when someone has used the Mac in the last --min-idle
 seconds, and stops at once if they touch the keyboard or mouse during it.
 
@@ -45,6 +53,11 @@ SETTLE_TIMEOUT = 5.0
 POLL_EVERY = 0.2
 # How long the Key Tester may take to write its answer.
 ANSWER_TIMEOUT = 15
+# How long the sweep waits to be sure a press ran nothing.
+NOTHING_WAIT = 1.0
+# The sweep's longest run; past it the rest is reported as not reached.
+SWEEP_BUDGET = 40 * 60
+MODE_LINES = {"V": "Vertices", "E": "Edges", "P": "Polygons", "I": "Items"}
 # Update check off: no network and no Update Available prompt in front.
 UPDATE_PREFS = {"version": 1, "channel": "Release", "check_on_launch": False,
                 "install": False, "skipped": ""}
@@ -95,7 +108,7 @@ class Bridge:
 
 class Tester:
     """The Key Tester helper app, started with `open` so macOS treats it as
-    its own app (its own Accessibility permission)."""
+    its own app (its own permission to send keys)."""
 
     def __init__(self, app, scratch):
         self.app = app
@@ -116,6 +129,16 @@ class Tester:
             except (OSError, ValueError):
                 time.sleep(POLL_EVERY)
         raise Skip("the Key Tester helper gave no answer")
+
+
+def check_answer(answer):
+    """Raise for a press the Key Tester refused."""
+    if answer.get("error") in ("not_frontmost", "lost_front"):
+        raise Skip("the test's Operandi couldn't stay in front "
+                   "(screen locked, or another app took over), so no keys were sent")
+    if answer.get("error") == "no_permission":
+        raise Skip("Operandi Key Tester doesn't have permission to send keys")
+    raise RuntimeError(f"Key Tester: {answer}")
 
 
 def scene(bridge):
@@ -189,12 +212,7 @@ class Run:
             state["before"] = scene(bridge)
             answer = self.tester.run("press", "--pid", str(proc.pid), *step["keys"])
             if not answer.get("ok"):
-                if answer.get("error") in ("not_frontmost", "lost_front"):
-                    raise Skip("the test's Operandi couldn't stay in front "
-                               "(screen locked, or another app took over), so no keys were sent")
-                if answer.get("error") == "no_permission":
-                    raise Skip("Operandi Key Tester doesn't have permission to send keys")
-                raise RuntimeError(f"Key Tester: {answer}")
+                check_answer(answer)
         elif "expect" in step:
             deadline = time.time() + SETTLE_TIMEOUT
             while True:
@@ -221,6 +239,102 @@ class Run:
             quit_app(proc)
 
 
+class Sweep:
+    """Every press in the sweep list, in one copy of the app (relaunched
+    if a press leaves it unable to take bridge calls)."""
+
+    def __init__(self, run):
+        self.run = run
+        self.proc = self.bridge = None
+        self.launches = 0
+
+    def ensure_app(self):
+        if self.proc is None or self.proc.poll() is not None:
+            self.close()
+            self.launches += 1
+            self.proc, self.bridge = self.run.launch(f"sweep-{self.launches}")
+
+    def close(self):
+        if self.bridge:
+            self.bridge.close()
+        if self.proc:
+            quit_app(self.proc)
+        self.proc = self.bridge = None
+
+    def setup(self, press):
+        info = scene(self.bridge)
+        if info.get("live_tool"):
+            self.bridge.call("app_command", {"line": "Drop"})
+        self.bridge.call("scene_new", {"discard": True})
+        self.bridge.call("primitive_add", {"shape": "cube"})
+        self.bridge.call("app_command", {"line": MODE_LINES[press["mode"]]})
+        self.bridge.call("app_command", {"line": "Select All"})
+        if press["tool"]:
+            self.bridge.call("app_command", {"line": "Move"})
+
+    def records_since(self, since):
+        return [r for r in scene(self.bridge).get("recent_commands", [])
+                if r["time"] > since and r["source"] in ("key", "menu")]
+
+    def press(self, press):
+        """The problem with one press, or None."""
+        self.ensure_app()
+        try:
+            self.setup(press)
+            since = max((r["time"] for r in scene(self.bridge).get("recent_commands", [])),
+                        default=-1.0)
+        except RuntimeError as e:
+            self.close()
+            return f"setup failed ({e})"
+        self.run.guard_idle()
+        answer = self.run.tester.run("press", "--pid", str(self.proc.pid), press["keys"])
+        if not answer.get("ok"):
+            check_answer(answer)
+        want = press["expect"]
+        deadline = time.time() + (SETTLE_TIMEOUT if want else NOTHING_WAIT)
+        while True:
+            if self.proc.poll() is not None:
+                return f"the app crashed (code {self.proc.returncode})"
+            got = self.records_since(since)
+            if len(got) >= len(want) and want or time.time() > deadline:
+                break
+            time.sleep(POLL_EVERY)
+        menu = [r["line"] for r in got if r["source"] == "menu"]
+        if menu:
+            return f"the Mac menu bar ran {menu} instead of the shortcut (expected {want})"
+        lines = [r["line"] for r in got]
+        return None if lines == want else f"ran {lines}, expected {want}"
+
+
+def sweep_name(press):
+    return f"sweep {press['spec']} {press['mode']}{' with Move' if press['tool'] else ''}"
+
+
+def run_sweep(run, presses, rows):
+    """Add result rows: one per failed press, then one summary row (kept
+    when the run stops part way)."""
+    passed, started = 0, time.time()
+    sweep = Sweep(run)
+    try:
+        for done, press in enumerate(presses):
+            if time.time() - started > SWEEP_BUDGET:
+                rows.append({"name": "sweep (time limit)", "keys": "",
+                             "result": "fail",
+                             "problem": f"stopped after {done} of {len(presses)} presses"})
+                break
+            problem = sweep.press(press)
+            if problem:
+                rows.append({"name": sweep_name(press), "keys": press["keys"],
+                             "result": "fail", "problem": problem})
+            else:
+                passed += 1
+    finally:
+        sweep.close()
+        rows.append({"name": "sweep", "keys": f"{len(presses)} presses",
+                     "result": "pass", "problem": None,
+                     "summary": f"{passed} of {len(presses)} presses ran what they should"})
+
+
 def quit_app(proc):
     if proc.poll() is None:
         os.killpg(proc.pid, signal.SIGTERM)
@@ -239,9 +353,9 @@ def report(out, results, note):
     lines += [f"{len(results) - len(failed)} of {len(results)} case(s) passed.", "",
               "| Case | Keys | Result |", "|---|---|---|"]
     for r in results:
-        detail = "pass" if r["result"] == "pass" else f"**FAIL**: {r['problem']}"
+        detail = r.get("summary", "pass") if r["result"] == "pass" else f"**FAIL**: {r['problem']}"
         lines.append(f"| {r['name']} | {r['keys']} | {detail} |")
-    lines += ["", "Cases: `scripts/real-keys-cases.json`. App logs: `scratch/<case>/app.log`."]
+    lines += ["", "Cases: `scripts/real-keys-cases.json` and `scripts/real-keys-sweep.json`. App logs: `scratch/<case>/app.log`."]
     (out / "REPORT.md").write_text("\n".join(lines) + "\n")
     (out / "results.json").write_text(json.dumps({"note": note, "cases": results}, indent=1))
 
@@ -255,6 +369,8 @@ def main():
     p.add_argument("--min-idle", type=float, default=600,
                    help="skip when the Mac was used less than this many seconds ago")
     p.add_argument("--only", help="run only the case with this name")
+    p.add_argument("--sweep", default=str(Path(__file__).with_name("real-keys-sweep.json")),
+                   help="the shortcut sweep list ('' leaves the sweep out)")
     args = p.parse_args()
     run = Run(args)
     cases = json.loads(Path(args.cases).read_text())["cases"]
@@ -276,6 +392,9 @@ def main():
                 problem = str(e)
             results.append({"name": case["name"], "keys": keys,
                             "result": "fail" if problem else "pass", "problem": problem})
+        if args.sweep and not args.only:
+            presses = json.loads(Path(args.sweep).read_text())["presses"]
+            run_sweep(run, presses, results)
     except Skip as e:
         note = str(e)
     report(run.out, results, note)
