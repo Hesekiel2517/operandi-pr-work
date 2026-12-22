@@ -8,7 +8,7 @@
 //! doesn't depend on the frame rate.
 use super::decode::{FULL_SCALE, RawAxes};
 use super::prefs::{AxisLock, SpaceMousePreferences, ZoomWith};
-use crate::camera::{Camera, View};
+use crate::camera::Camera;
 
 /// Orbit rate at full deflection, radians per second (provisional).
 pub const ROTATE_RATE: f64 = 2.;
@@ -142,6 +142,7 @@ pub fn apply(camera: &mut Camera, mut s: Step) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::camera::View;
 
     fn axes(t: [i16; 3], r: [i16; 3]) -> RawAxes {
         RawAxes { t, r }
