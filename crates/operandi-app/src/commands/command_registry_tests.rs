@@ -177,8 +177,8 @@ fn every_parser_name_is_in_the_registry() {
     // The script verbs `canonical_command` takes.
     names.extend(literals(
         include_str!("command.rs"),
-        "if !matches!(",
-        ") && !EdgeCommand::ALL",
+        "fn is_canonical_verb",
+        ") || EdgeCommand::ALL",
         false,
     ));
     names.extend(literals(
@@ -319,7 +319,8 @@ fn every_parser_name_is_in_the_registry() {
     );
 }
 
-/// The sub-parsers `execute` and `canonical_command` hand lines to. Each
+/// The sub-parsers `execute`, `canonical_command` and its
+/// `feature_canonical` hand lines to. Each
 /// one's names are read in `every_parser_name_is_in_the_registry`; a new
 /// sub-parser fails here until that test reads its table too.
 #[test]
@@ -330,6 +331,11 @@ fn every_sub_parser_is_read_by_the_registry_test() {
             include_str!("command.rs"),
             "fn canonical_command",
             "let first = trimmed",
+        ),
+        (
+            include_str!("command.rs"),
+            "fn feature_canonical",
+            "fn polygon_canonical",
         ),
         (
             include_str!("../main.rs"),
@@ -355,6 +361,7 @@ fn every_sub_parser_is_read_by_the_registry_test() {
     assert_eq!(
         calls,
         [
+            "feature_canonical",
             "subdivide_canonical",
             "vertex_canonical",
             "pref_value_command",
