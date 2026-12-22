@@ -294,7 +294,8 @@ fn headless_entries_carry_their_arguments() {
     // item.instanceToMesh.
     // operandi.morph.apply / setValue (morph maps).
     // operandi.key.addMany (keys in bulk, #1965).
-    assert_eq!(crate::command_exec::specs().count(), 660);
+    // operandi.render.addOutput (scripts and kits add Render Outputs).
+    assert_eq!(crate::command_exec::specs().count(), 661);
 }
 
 #[test]
