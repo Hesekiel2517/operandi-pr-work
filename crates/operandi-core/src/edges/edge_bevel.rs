@@ -16,6 +16,7 @@
 //! shared provisional rule in `corner_uv`; corner weights, colors and typed
 //! maps are interpolated the same way, and new polygons join their
 //! template polygon's sets.
+use crate::edges::edge_chamfer_rim;
 use crate::topology::edge_key;
 use crate::{Mesh, Result};
 use std::collections::{BTreeMap, BTreeSet};
@@ -121,6 +122,10 @@ pub struct EdgeBevelOptions {
     /// polygons' planes; 0 adds none. Edge Chamfer's Mitering, with its own
     /// rules (ECO-03, `edge_chamfer_mitering.rs`).
     pub support: f64,
+    /// Edge Chamfer: a selected open rim edge grows a flap (on), or is left
+    /// alone (off) (ECO-06, `edge_chamfer_rim.rs`). Edge Bevel refuses rim
+    /// edges either way.
+    pub boundary_extend: bool,
     /// Edge Bevel: how corners where strips meet are filled (Patch, the
     /// measured fill, by default). Edge Chamfer ignores it.
     pub corner: CornerPattern,
@@ -142,6 +147,7 @@ impl Default for EdgeBevelOptions {
             use_material: false,
             material: "Default".into(),
             support: 0.,
+            boundary_extend: true,
             corner: CornerPattern::Balanced,
             profile: crate::ProfilePick::default(),
         }
@@ -279,6 +285,23 @@ pub fn edge_bevel_with(
         return Err(format!(
             "{what}: Mitering Offset must be a distance of 0 or more"
         ));
+    }
+    if settings.chamfer {
+        let rims = edge_chamfer_rim::rim_edges(mesh, &selected);
+        if !rims.is_empty() {
+            mesh_can_be_bevelled(mesh, weights, what)?;
+            let others = edge_chamfer_rim::others(&selected, &rims);
+            let chamfered = if others.is_empty() {
+                EdgeBevelResult {
+                    mesh: mesh.clone(),
+                    strip_edges: Vec::new(),
+                    selected_after: Vec::new(),
+                }
+            } else {
+                edge_bevel_with(mesh, &others, settings, weights)?
+            };
+            return edge_chamfer_rim::extend(chamfered, mesh, &rims, settings, weights, what);
+        }
     }
     if width == 0. && support > 0. && settings.chamfer {
         mesh_can_be_bevelled(mesh, weights, what)?;

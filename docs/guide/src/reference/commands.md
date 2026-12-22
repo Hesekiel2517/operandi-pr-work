@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1606 of them: 1167 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1619 of them: 1175 script commands (dotted names such as `poly.flip`) and 444 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -91,6 +91,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.cage.add [item:integer] [cage:integer]` | Add Cage Deformer: any mesh item becomes a cage that deforms another mesh, bound as things are now. Undoable.<br>`item` (integer): The mesh to deform (default the last selected item).<br>`cage` (integer): The cage mesh item (default the first other selected item). | `operandi.cage.add item:3 cage:7` |
 | `operandi.cage.bind [deformer:string] [item:integer]` | Bind / Rebind a Cage Deformer step: the cage's rest shape becomes its points as they are now. Undoable.<br>`deformer` (string): The step, op:&lt;item>:&lt;op> (default: item's top cage step, else the selected step).<br>`item` (integer): A mesh whose top Cage Deformer step to bind. | `operandi.cage.bind item:3` |
 | `operandi.cage.query [item:integer]` | Reads every Cage Deformer step as JSON: its cage, strength and binding. Query: use `operandi.query`.<br>`item` (integer): Only this item's steps. | `operandi.cage.query` |
+| `operandi.colorMap.setValue component:number value:number` | Set Value on the picked colour map: one component, on the selection or on every point. Undoable.<br>`component` (number, required): 0 (R), 1 (G), 2 (B) or 3 (A, RGBA maps only).<br>`value` (number, required): The component's new value, 1 = full. | `operandi.colorMap.setValue 0 0.5` |
 | `operandi.curveDeformer.clearCurve [deformer:string]` | Clears a curve deformer step's Curve Item, so it follows the mesh's own curves again. Undoable.<br>`deformer` (string): The step, op:&lt;item>:&lt;op>; default the selected one. | `operandi.curveDeformer.clearCurve deformer:op:2:5` |
 | `operandi.curveDeformer.query [item:integer]` | Reads every curve deformer step and where its curve comes from, as JSON. Query: use `operandi.query`.<br>`item` (integer): Only this item's steps. | `operandi.curveDeformer.query` |
 | `operandi.curveDeformer.setCurve [deformer:string] [curve:integer]` | Sets a curve deformer step's Curve Item: the other mesh item whose curve it follows. Undoable.<br>`deformer` (string): The step, op:&lt;item>:&lt;op>; default the selected one.<br>`curve` (integer): The curve item's id; 0 clears it. | `operandi.curveDeformer.setCurve deformer:op:2:5 curve:7` |
@@ -156,6 +157,13 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.uvMap.rename name:text newName:text` | Renames a UV map of the active mesh. Undoable.<br>`name` (string, required): The map's name now.<br>`newName` (string, required): Its new name. | `operandi.uvMap.rename Texture Iris` |
 | `operandi.uvMap.select name:text` | Selects a UV map of the active mesh: the one the UV view, UV tools and Unwrap use. Undoable.<br>`name` (string, required): The map's name. | `operandi.uvMap.select Iris` |
 | `operandi.vertMap.transfer [source:string] [type:string] [space:string] [method:string]` | Copies a vertex map from the background mesh by sampling its surface. Undoable.<br>`source` (string): The map's name (Position needs none).<br>`type` (string): position, weight, uv, morph, rgb or rgba (default position).<br>`space` (string): world (the items' placements count, default) or local.<br>`method` (string): distance (nearest spot, default) or raycast (along each point's normal; misses get no value, GO-34). | `operandi.vertMap.transfer` |
+| `operandi.weightMap.clamp cutoff:number` | Clamp the selected weight map: values above cutoff become cutoff. Undoable.<br>`cutoff` (number, required): The highest value left (1 = 100 %). | `operandi.weightMap.clamp 0.4` |
+| `operandi.weightMap.cull cutoff:number [hollow:bool=false]` | Cull the selected weight map: values below cutoff are removed. Undoable.<br>`cutoff` (number, required): The lowest value kept (1 = 100 %).<br>`hollow` (boolean): Keep a one-point ring of low values round the kept ones (default false). | `operandi.weightMap.cull 0.4 hollow:true` |
+| `operandi.weightMap.jitter amount:number [seed:int]` | Jitter the selected weight map: add a random offset to each value. Undoable.<br>`amount` (number, required): The largest offset (0.1 = 10 %).<br>`seed` (number): A whole number; the same seed gives the same offsets. Left out, every run is different. | `operandi.weightMap.jitter 0.1` |
+| `operandi.weightMap.math destination:text [operation:add\|multiply\|average\|subtract\|divide=add] [amount:number=1] aMap:text [aType:weight\|morf=weight] [aMode:direct\|component\|magnitude\|maximum\|minimum=direct] [aIndex:int=0] [aScale:number=1] [aOffset:number=0] [bMap:text] [bType:weight\|morf=weight] [bMode:direct\|component\|magnitude\|maximum\|minimum=direct] [bIndex:int=0] [bScale:number=1] [bOffset:number=0]` | Vertex Map Math: combines two scaled maps into a weight map. Undoable.<br>`destination` (string, required): The weight map written.<br>`operation` (string): "add" (default), "multiply", "average", "subtract" (A - B) or "divide" (A / B); all but add need bMap.<br>`amount` (number): How much of the result replaces the old value, 1 = 100 % (default 1).<br>`aMap` (string, required): The first source map.<br>`aType` (string): "weight" (default) or "morf" (a relative morph).<br>`aMode` (string): How a morph gives one number: "direct" (X, the default), "component", "magnitude", "maximum" or "minimum".<br>`aIndex` (number): The component for "component": 0 (X, the default), 1 (Y) or 2 (Z).<br>`aScale` (number): 1 = 100 % (default 1).<br>`aOffset` (number): Added to the value before the scale (default 0).<br>`bMap` (string): The second source map; left out, only the first is used.<br>`bType` (string): "weight" (default) or "morf" (a relative morph).<br>`bMode` (string): How a morph gives one number: "direct" (X, the default), "component", "magnitude", "maximum" or "minimum".<br>`bIndex` (number): The component for "component": 0 (X, the default), 1 (Y) or 2 (Z).<br>`bScale` (number): 1 = 100 % (default 1).<br>`bOffset` (number): Added to the value before the scale (default 0). | `operandi.weightMap.math Mask multiply aMap:Height bMap:Noise` |
+| `operandi.weightMap.normalize [min:number=-1] [max:number=1]` | Normalize the selected weight map: spread its values from min to max. Undoable.<br>`min` (number): The new lowest value (default -1 = -100 %).<br>`max` (number): The new highest value (default 1 = 100 %). | `operandi.weightMap.normalize 0 1` |
+| `operandi.weightMap.quantize amount:number` | Quantize the selected weight map: round values to multiples of amount. Undoable.<br>`amount` (number, required): The step size, above 0 (0.25 = 25 %). | `operandi.weightMap.quantize 0.25` |
+| `operandi.weightMap.smooth [amount:number=0] [count:int=3]` | Smooth the selected weight map across the points' edges. Undoable.<br>`amount` (number): How strongly the neighbours pull, 1 = 100 % (default 0).<br>`count` (number): How many passes (default 3). | `operandi.weightMap.smooth 0.5 3` |
 | `paste` | Pastes the clipboard. Undoable. | `paste` |
 | `pmodel.edgeToCurveCMD [curveType:text] [createNewMesh:bool=false]` | Edges To Curves: makes Polyline, Spline Curve, Bezier Curve or B-Spline Curve curves from the selected edges, in the mesh or in a new Curve Mesh item (E2C-01..17); without curveType: opens its dialog. Undoable. | `pmodel.edgeToCurveCMD` |
 | `poly.align` | Makes the selected polygons face the same way. Undoable. | `poly.align` |
@@ -741,8 +749,8 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `sculpt.vmapScale` | Starts the Scale Down Vertex Map Tool. Starts a tool. | `sculpt.vmapScale` |
 | `sculpt.vmapSetVal` | Starts the Set Value Vertex Map Tool. Starts a tool. | `sculpt.vmapSetVal` |
 | `sculpt.vmapSmooth` | Starts the Smooth Vertex Map Tool. Starts a tool. | `sculpt.vmapSmooth` |
-| `select.vertexMap [name:text] [type:weight\|wght\|morf\|spot=weight] [mode:set\|add\|remove=set]` | Selects the weight map the Vertex Map Tools and falloff use, or picks morph maps (type morf). Needs the window.<br>`name` (string): The map's name; left out selects none.<br>`type` (string): "weight" (default) or "wght"; "morf" or "spot" picks morph maps: set picks only this one, add adds it after the picked ones (edits go to the first), remove takes it out; no name picks none.<br>`mode` (string): "set" (default) or "add" select it; "remove" selects none. | `select.vertexMap Mask weight set` |
-| `vertMap.new name:text [type:weight\|uv\|txuv\|morf\|spot=weight] [init:bool=false] [color:text] [value:number]` | Adds a vertex map (type weight, uv, morf for a relative morph or spot for an absolute morph) to the active meshes and selects it. Undoable.<br>`name` (string, required): The new map's name.<br>`type` (string): "weight" (the default), "uv" (also "txuv"), "morf" (a relative morph, starts empty) or "spot" (an absolute morph, starts at every point's position). A new morph becomes the picked morph.<br>`init` (boolean): Fill every point with value (0 when value is left out); false leaves the map empty. Default: filled only when value is given.<br>`color` (string): Accepted and ignored.<br>`value` (number): The weight every point gets, e.g. 0.5. | `vertMap.new Mask weight true value:0.5` |
+| `select.vertexMap [name:text] [type:weight\|wght\|morf\|spot\|rgb\|rgba=weight] [mode:set\|add\|remove=set]` | Selects the weight map the Vertex Map Tools and falloff use, picks morph maps (type morf) or a colour map (type rgb). Needs the window.<br>`name` (string): The map's name; left out selects none.<br>`type` (string): "weight" (default) or "wght"; "morf" or "spot" picks morph maps: set picks only this one, add adds it after the picked ones (edits go to the first), remove takes it out; no name picks none. "rgb" or "rgba" picks the colour map that colour edits write and the Vertex Map style shows, one at a time.<br>`mode` (string): "set" (default) or "add" select it; "remove" selects none. | `select.vertexMap Mask weight set` |
+| `vertMap.new name:text [type:weight\|uv\|txuv\|morf\|spot\|rgb\|rgba=weight] [init:bool=false] [color:text] [value:number]` | Adds a vertex map (type weight, uv, rgb, rgba, morf for a relative morph or spot for an absolute morph) to the active meshes and selects it. Undoable.<br>`name` (string, required): The new map's name.<br>`type` (string): "weight" (the default), "uv" (also "txuv"), "morf" (a relative morph, starts empty) or "spot" (an absolute morph, starts at every point's position). A new morph becomes the picked morph. "rgb" or "rgba" makes a colour map, which becomes the picked colour map.<br>`init` (boolean): Fill every point with value (0 when value is left out; a colour map takes color, or light grey when color is left out); false leaves the map empty. Default: filled only when value or color is given.<br>`color` (string): For type rgb or rgba: the colour every point gets, "r g b" or "r g b a" (rgba, alpha 1 when left out), linear, e.g. "0.2 0.4 0.6". Ignored for other types.<br>`value` (number): The weight every point gets, e.g. 0.5. | `vertMap.new Mask weight true value:0.5` |
 
 ### Action phrases
 
@@ -1013,17 +1021,22 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Inactive Transparency X-Ray` | This view's inactive meshes in X-Ray. Needs the window. | `Inactive Transparency X-Ray` |
 | `Instancers` | Steps the view's Instancers option: None (every copy a box), Selected (the selected Instancer's copies shaded), All (missing-tools-g8 RP-3). Needs the window. Also: `Replicators`. | `Instancers` |
 | `Lux Preset preset:quality\|simple` | Switches the active meshes to Lux with one of its presets: quality (everything on) or simple (the old Default look, nothing costly). Needs the window. | `lux preset simple` |
+| `Matcap View` | Matcap drawing style. Needs the window. | `Matcap View` |
 | `Pie: Inactive Meshes` | Opens the Inactive Meshes pie: how this view draws the meshes that aren't active, Invisible, Same as Active, Wireframe, Flat Shaded or Show Weightmaps (Ctrl+6). Needs the window. | `Pie: Inactive Meshes` |
 | `Pie: Shading Style` | Opens the Shading Style pie. Needs the window. | `Pie: Shading Style` |
 | `Pie: Viewport Toggles` | Opens the Viewport Toggles pie. Needs the window. | `Pie: Viewport Toggles` |
 | `Shaded View` | Shaded drawing style. Needs the window. | `Shaded View` |
 | `Shading style:wireframe\|shaded\|advanced\|texture\|default\|gooch\|vertex map\|reflection\|solid\|cel\|lux\|matcap\|random\|hidden line` | Sets the active meshes' drawing style. Needs the window. | `shading shaded` |
 | `Show Vertices` | Toggles vertex display. Needs the window. | `Show Vertices` |
+| `Solid View` | Solid drawing style: flat, unlit fill. Needs the window. | `Solid View` |
+| `Texture View` | Texture drawing style: material colours and image maps. Needs the window. | `Texture View` |
 | `Toggle option:lights\|cameras\|wireframe overlay\|show verts\|grid\|background gradient\|texture locators\|locators\|inactive invisible\|inactive same as active\|show weightmaps\|materials` | Toggles a viewport display option. Needs the window. | `toggle grid` |
 | `Toggle Orbit Selected` | Flips Orbit Selected in the active view. No default key. Needs the window. | `Toggle Orbit Selected` |
+| `Toggle Work Plane Display` | Shows the work plane's grid in this view, or hides it. Needs the window. | `Toggle Work Plane Display` |
 | `Transparency Ghost` | This view's active meshes in Ghost: polygons facing you see-through and tinted. Needs the window. | `Transparency Ghost` |
 | `Transparency Normal` | This view's active meshes drawn solid (Transparency Overrides off). Needs the window. | `Transparency Normal` |
 | `Transparency X-Ray` | This view's active meshes in X-Ray: polygons facing you clear. Needs the window. | `Transparency X-Ray` |
+| `Vertex Map View` | Vertex Map drawing style. Needs the window. | `Vertex Map View` |
 | `Viewport Preset name:text` | Applies the viewport preset named name: to this view: a built-in (Wireframe, Vertex Map, Matcap, Random, Hidden Line, Lux, Quick) or one you saved. Needs the window. | `viewport preset Lux` |
 | `Viewport Properties` | Opens the view's Properties popover. Needs the window. | `Viewport Properties` |
 | `Wireframe Overlay Colored` | Coloured wireframe over active meshes. Needs the window. | `Wireframe Overlay Colored` |
@@ -1476,10 +1489,10 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Instance` | Adds an instance of each selected mesh item in the same place: it shares its source's mesh. Undoable. | `Instance` |
 | `Key Position` | Keys the selected items' position (TK-22, Shift+W). Needs the window. | `Key Position` |
 | `Key Rotation` | Keys the selected items' rotation (TK-22, Shift+E). Needs the window. | `Key Rotation` |
-| `Key Scale` | Keys the selected items' scale (Shift+R in the Animate layout). Needs the window. | `Key Scale` |
+| `Key Scale` | Keys the selected items' scale (Shift+R in Items mode). Needs the window. | `Key Scale` |
 | `Key Selected Channels` | Keys the selected channels, or the live transform tool's (TK-21, S). Needs the window. | `Key Selected Channels` |
 | `Key Selected Items` | Keys every animated channel of the selected items (TK-23, Shift+S). Needs the window. | `Key Selected Items` |
-| `Key Transforms` | Keys the selected items' position, rotation and scale (Shift+Y in the Animate layout). Needs the window. | `Key Transforms` |
+| `Key Transforms` | Keys the selected items' position, rotation and scale (Shift+Y in Items mode). Needs the window. | `Key Transforms` |
 | `Last Frame` | Goes to the current range's last frame (TK-63, Shift+Down). Needs the window. | `Last Frame` |
 | `Last Key` | Goes to the last key of the selected items or channels (TK-63, Ctrl+Down). Needs the window. | `Last Key` |
 | `Merge Instance` | Bakes the selected mesh's one instance back into it, placed where the instance is; the instance item goes (missing-tools-g3 MT12). Undoable. | `Merge Instance` |
@@ -1489,14 +1502,14 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Parent in Place` | Puts the other selected items under the item picked last, staying where they are (P). Undoable. | `Parent in Place` |
 | `Parent to Group Locator` | Parents the selected items to a new Group Locator, in place. Undoable. | `Parent to Group Locator` |
 | `Play Backwards` | Plays backwards through the current range. Needs the window. | `Play Backwards` |
-| `Play/Stop` | Plays or stops playback (/ in the Animate layout). Needs the window. | `Play/Stop` |
+| `Play/Stop` | Plays or stops playback (/ in Items mode). Needs the window. | `Play/Stop` |
 | `Previous Key` | Goes to the previous key of the selected items or channels (TK-63, Ctrl+Left). Needs the window. | `Previous Key` |
 | `Select Animated Items` | Selects every item that has keys (Shift+Z). Needs the window. | `Select Animated Items` |
 | `Select Input Items` | Selects the items that drive the selected channels (I over the Channels panel). Needs the window. | `Select Input Items` |
 | `Select Item Channels` | Selects every keyable channel of the selected items (Z). Needs the window. | `Select Item Channels` |
 | `Select Output Items` | Selects the items the selected channels drive (O over the Channels panel). Needs the window. | `Select Output Items` |
-| `Step Back` | Steps back one frame (comma in the Animate layout). Needs the window. | `Step Back` |
-| `Step Forward` | Steps forward one frame (period in the Animate layout). Needs the window. | `Step Forward` |
+| `Step Back` | Steps back one frame (comma in Items mode). Needs the window. | `Step Back` |
+| `Step Forward` | Steps forward one frame (period in Items mode). Needs the window. | `Step Forward` |
 | `Unparent` | Moves every selected item with a parent to the top level; each keeps its own transform (Ctrl+Shift+P). Undoable. | `Unparent` |
 | `Unparent in Place` | Moves every selected item with a parent to the top level, staying where it is (Shift+P). Undoable. | `Unparent in Place` |
 
