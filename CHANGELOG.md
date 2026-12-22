@@ -19,6 +19,12 @@ Notable changes, newest first. The day-to-day build log is
 - Dimensions stays on while you use other tools, and its sizes follow as
   you move, scale or bevel. Click it again, or press Esc, to turn it off.
 
+- Curve Extrude and Curve Clone take the curve you made first as their
+  path, even after you reorder the Items list.
+
+- Curve Extrude and Curve Clone light up the background curve your next
+  click will use as the path (#2095).
+
 - The Duplicate tab has an Instances group at the bottom: Select Source of
   Instance, Select Instances, Change Source of Instance and Convert to
   Mesh, each with its own icon. They were only in the right-click menu.
@@ -63,6 +69,7 @@ Notable changes, newest first. The day-to-day build log is
 
 - Curve Extrude and Curve Clone light up the background curve your next
   click will use as the path (#2095).
+
 - Triple cuts four-sided polygons along their shorter diagonal, so long,
   leaning quads no longer turn into thin slivers.
 
