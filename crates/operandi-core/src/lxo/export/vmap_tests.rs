@@ -633,7 +633,10 @@ fn lxv_14_vertex_subdivision_weights_are_listed_not_kept_as_edges() {
 #[ignore = "writes files for a hand check"]
 fn write_research_files() {
     let dir = std::path::PathBuf::from(std::env::var("LXV_EXPORT_DIR").unwrap());
-    for (file, mesh) in [("lxv-case-01.lxo", case_01()), ("lxv-case-02.lxo", case_02())] {
+    for (file, mesh) in [
+        ("lxv-case-01.lxo", case_01()),
+        ("lxv-case-02.lxo", case_02()),
+    ] {
         let (bytes, notes) = export(mesh);
         assert!(notes.is_empty(), "{notes:?}");
         std::fs::write(dir.join(file), bytes).unwrap();
