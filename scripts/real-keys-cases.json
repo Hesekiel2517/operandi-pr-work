@@ -100,6 +100,75 @@
           }
         }
       ]
+    },
+    {
+      "name": "ctrl-option-d-duplicates-in-items-mode",
+      "about": "PR 1995: Duplicate is Control+Option+D in Items mode only; the Mac menu could take it before PR 1993.",
+      "steps": [
+        {
+          "mcp": "primitive_add",
+          "args": {
+            "shape": "cube"
+          }
+        },
+        {
+          "line": "Items"
+        },
+        {
+          "line": "Select All"
+        },
+        {
+          "keys": [
+            "ctrl+alt+d"
+          ]
+        },
+        {
+          "expect": {
+            "live_tool": null,
+            "items_added": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "ctrl-option-d-does-nothing-with-a-tool-on",
+      "about": "PR 1995: Control+Option+D must not duplicate in Polygons mode with a tool on.",
+      "steps": [
+        {
+          "mcp": "primitive_add",
+          "args": {
+            "shape": "cube"
+          }
+        },
+        {
+          "line": "Polygons"
+        },
+        {
+          "line": "Select All"
+        },
+        {
+          "keys": [
+            "w"
+          ]
+        },
+        {
+          "expect": {
+            "live_tool": "Move"
+          }
+        },
+        {
+          "keys": [
+            "ctrl+alt+d"
+          ]
+        },
+        {
+          "expect": {
+            "live_tool": "Move",
+            "items_added": 0,
+            "undo_delta": 0
+          }
+        }
+      ]
     }
   ]
 }
