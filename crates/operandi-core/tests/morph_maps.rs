@@ -333,7 +333,7 @@ fn case_51_absolute_into_the_picked_relative_morph_adds_the_moves() {
 }
 
 #[test]
-fn case_61_absolute_into_the_picked_absolute_morph_moves_toward_it() {
+fn case_61_63_absolute_into_the_picked_absolute_morph_moves_toward_it() {
     let mut e = cube();
     new_morph(&mut e, "A", MorphKind::Absolute);
     move_points(&mut e, &[6], [0., 0.5, 0.]);
@@ -344,9 +344,11 @@ fn case_61_absolute_into_the_picked_absolute_morph_moves_toward_it() {
         amount: 0.25,
     })
     .unwrap();
-    // MRF-30: T += Amount × (S − T). (Point 7 waits on research: the
-    // case keeps it, the rule as written moves it toward A's value.)
+    // MRF-30: T += Amount × (S − T). A new absolute morph here starts
+    // filled (Init on), so A's point 7 is its base and T7 moves toward it
+    // (CASE-63; CASE-61's source started empty).
     assert!(close(values(&e, "T")[6], [0.65, 0.625, 0.5]));
+    assert!(close(values(&e, "T")[7], [-0.35, 0.5, 0.5]), "CASE-63");
     base_is_cube(&e);
 }
 

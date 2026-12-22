@@ -2535,6 +2535,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.morph.apply`** — Add amount times morph source to every active mesh that has it: into the picked morph where the mesh has one, else into the base points. The source map is unchanged; one undo step.
   - `source` (string, required): The morph map to apply.
   - `amount` (number, required): 1 = 100 %; may be negative or past 1.
+- **`operandi.morph.mirror`** — Write each point's morph value, reflected across the symmetry plane, to its mirror partner on every active mesh with morph source. Selected points are the sources; with none selected the + side wins. Needs Symmetry on. One undo step.
+  - `source` (string, required): The morph map to mirror.
+  - `dest` (string): The map to write into: the source (default), another morph of the same kind, or a new name.
 - **`operandi.morph.setValue`** — Set one component of the picked morph on the selected points of the active meshes. Relative: the other components become 0 where a point had no value; absolute: the other two are kept. One undo step.
   - `axis` (number, required): 0 (X), 1 (Y) or 2 (Z).
   - `value` (number, required): The component's new value.

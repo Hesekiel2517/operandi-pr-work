@@ -12692,6 +12692,10 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 
 ## Morph maps (SPEC-MORPHS v1.1, 2026-12-22)
 
+- **MRF-11 Init (open, not built):** a new absolute morph starts filled
+  with the base positions only with Init on (measured); Operandi always
+  fills it. The Create form's Init default isn't measured yet, so there is
+  no Init switch for morphs.
 - **MRF-Q01 (open):** the Create form's starting name for a morph. New
   Map… offers the type's own label ("Relative Morph Map"), *provisional*.
 - **MRF-30 gap (answered 12-22, built):** absolute source into a picked
