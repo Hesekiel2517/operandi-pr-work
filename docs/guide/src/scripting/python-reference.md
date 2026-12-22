@@ -172,6 +172,10 @@ The active 3D view's eye, in the shape scene_snapshot() gives the render camera 
 
 The active project, read-only, as a dict: name, root and folders (renders, cache, sourceimages, exports, ...) as full paths; None without a project. For a kit that saves renders or caches where the project keeps them. Only the app answers it.
 
+### `operandi.scene_file()`
+
+Where the open scene is saved, read-only, as a dict: path and name (None before its first save) and modified (it has unsaved changes). For a kit that names what it writes after the scene. Only the app answers it.
+
 ### `operandi.post(fn, label="Kit", kit=None)`
 
 Runs fn() on Operandi's turn, as its own undo step named label. Any thread may post (a socket thread, a timer); fn itself may call everything in this module. Inside a kit's code kit= is known.

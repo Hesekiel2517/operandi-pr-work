@@ -489,6 +489,14 @@ def project_paths():
     project keeps them. Only the app answers it."""
     return query("operandi.project.paths")
 
+
+def scene_file():
+    """Where the open scene is saved, read-only, as a dict: path and name
+    (None before its first save) and modified (it has unsaved changes).
+    For a kit that names what it writes after the scene. Only the app
+    answers it."""
+    return query("operandi.scene.file")
+
 # -- kits (kit API 2, docs/KITS.md) ------------------------------------------
 
 import collections as _collections

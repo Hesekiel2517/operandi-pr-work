@@ -172,6 +172,11 @@ It answers `None` (`null`) without a project; otherwise the project's
 project is set, so they land next to the user's other files. It only
 reads: a kit can't change the project.
 
+`operandi.scene_file()` (`operandi.scene.file`) tells where the open scene
+is saved: its `path` and `name`, both `None` before its first save, and
+`modified`, True when it has unsaved changes. Name what the kit writes
+after the scene with it, such as `chair.usdc` for `chair_v003.opscene`.
+
 ## Read the environment from a scene snapshot
 
 Call `operandi.scene_snapshot()` in Python or run `operandi.scene.snapshot`.

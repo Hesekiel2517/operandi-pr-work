@@ -394,6 +394,13 @@ missing), and falls back to its own place otherwise. Kits can't make,
 set or change a project. Only the app answers it. Code:
 `operandi-app/src/commands/project_query.rs`.
 
+**Naming files after the scene.** `operandi.scene.file`, in Python
+`operandi.scene_file()`, answers where the open scene is saved, read-only:
+`path` and `name` (`null` before its first save) and `modified` (unsaved
+changes), as the MCP bridge's `scene_info` gives its document. An exporter
+writes `<project cache>/usd/<scene>.usdc` with it. Only the app answers it
+(same file).
+
 ## Kit UI: `[[menu]]` and `[[panel]]` (API 2)
 
 Kits describe their UI as data and Operandi draws it (KIT-4); both parts
