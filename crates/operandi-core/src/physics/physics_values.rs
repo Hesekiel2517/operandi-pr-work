@@ -26,6 +26,40 @@ pub const KNOWN: [(&str, &str); 3] = [
     ("remove", "Above 0.5 a particle is taken out"),
 ];
 
+/// The names a cloth's solver reads, with what they do (PHYS-Q31,
+/// PHYS-Q37).
+pub const CLOTH_KNOWN: [(&str, &str); 5] = [
+    (
+        "goal",
+        "0 to 1: the share of the way to goalX/Y/Z (or the start shape) the point is pulled each frame",
+    ),
+    (
+        "inflate",
+        "Pascals pushing the point along the cloth's normal; below 0 it sucks in",
+    ),
+    (
+        "pin",
+        "Above 0.5 the point is held, and moves to pinX/Y/Z on each axis that has one",
+    ),
+    (
+        "remove",
+        "Above 0.5 the point burns away with its triangles",
+    ),
+    (
+        "stiffness",
+        "Times the cloth's stiffness on the springs at the point: 1 as set, below 1 softer, 0 none",
+    ),
+];
+
+/// What a value added from the Add Value list starts at: its default in
+/// the solver (1 for stiffness, else 0).
+pub fn start_of(name: &str) -> f64 {
+    match name {
+        "stiffness" => 1.0,
+        _ => 0.0,
+    }
+}
+
 /// Names the solver writes itself.
 const WRITTEN: [&str; 4] = ["stuck", "stuckX", "stuckY", "stuckZ"];
 
