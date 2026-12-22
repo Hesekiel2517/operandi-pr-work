@@ -203,7 +203,7 @@ fn transforms(scene: &crate::Scene) -> Value {
         .collect();
     json!({
         "camera": camera_id.and_then(|id| camera(scene, id, size)),
-        "lights": lights(scene),
+        "lights": lights(scene, false),
         "meshes": meshes,
     })
 }
@@ -433,7 +433,7 @@ fn snapshot(scene: &crate::Scene, geometry: &Geometry) -> Map<String, Value> {
         "camera": camera_id.and_then(|id| camera(scene, id, size)),
         "materials": materials,
         "environment": environment(scene),
-        "lights": lights(scene),
+        "lights": lights(scene, true),
         "kit_items": scene.kit_items_snapshot(rows),
         "kit_layers": tree.kit_layers_snapshot(),
         "outputs": outputs(&tree),
@@ -535,9 +535,11 @@ fn write_rows(out: &mut Vec<u8>, m: &DMat4) {
 /// Every light that takes part in a render: its kind (lower case, as the
 /// Create Light menu names it), world rows (lights shine down their local
 /// −Z), intensity (dimmed by Dissolve), colour and the sizes its kind
-/// uses; angles in degrees. Mesh and Dome lights are listed with their
-/// kind only so a bridge can say it skips them.
-fn lights(scene: &crate::Scene) -> Value {
+/// uses; angles in degrees. `full` adds the render snapshot's own light
+/// keys (`scene_snapshot_lights.rs`): unit, Dissolve, size, shape,
+/// falloff, ray visibility, light group, linking, a mesh light's mesh and
+/// a dome's radiance.
+fn lights(scene: &crate::Scene, full: bool) -> Value {
     use crate::camera_light::{AreaShape, LightKind, ShadowType};
     let mut out = Vec::new();
     for item in &scene.items {
@@ -583,6 +585,9 @@ fn lights(scene: &crate::Scene) -> Value {
             && let Value::Object(o) = &mut v
         {
             o.insert("ies".into(), json!(l.photometry_file));
+        }
+        if full && let Value::Object(o) = &mut v {
+            o.extend(super::scene_snapshot_lights::extra(scene, item));
         }
         out.push(v);
     }
