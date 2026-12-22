@@ -21,6 +21,7 @@ use crate::hooks::{HookBody, HookStep, StepHook};
 use rapier3d::parry::shape::TriMesh;
 
 use crate::setup::{BodyId, Pose, Vec3};
+use crate::values::Values;
 
 /// A force's identity, stable across edits; forces apply in id order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -154,6 +155,12 @@ pub struct ForceDesc {
     /// The mesh a Surface force pulls to, in the force frame's space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface: Option<ForceSurface>,
+    /// Scale by Value: the force pushes each particle, cloth point or
+    /// material point by this value of its, held to 0 to 1 (0 where it
+    /// has none), and pushes nothing without values: bodies, liquid and
+    /// smoke (PHYS-Q42, *provisional*).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_value: Option<String>,
 }
 
 /// A triangle mesh for [`ForceKind::Surface`].
@@ -271,7 +278,7 @@ impl ForceField {
     /// The velocity change of every probe for the substep of `h` seconds
     /// that ends `t` (0 to 1) through the step to `frame`.
     pub fn pushes(&self, probes: &[Probe], frame: i32, t: f32, h: f32) -> Vec<Push> {
-        let mut pushes = self.force_pushes(probes, frame, t, h, true);
+        let mut pushes = self.force_pushes(probes, None, frame, t, h, true);
         if let Some(hook) = &self.hook {
             add_hook_pushes(hook.as_ref(), probes, &mut pushes, frame, t, h);
         }
@@ -280,12 +287,34 @@ impl ForceField {
 
     /// The forces' velocity change on particles (stage 4): no goals and no
     /// hook. Every probe carries its system's id, which a force's body
-    /// list may name.
-    pub fn pushes_on_points(&self, probes: &[Probe], frame: i32, t: f32, h: f32) -> Vec<Push> {
-        self.force_pushes(probes, frame, t, h, false)
+    /// list may name; `values` are the points' own, in probe order.
+    pub fn pushes_on_points(
+        &self,
+        probes: &[Probe],
+        values: Option<&Values>,
+        frame: i32,
+        t: f32,
+        h: f32,
+    ) -> Vec<Push> {
+        self.force_pushes(probes, values, frame, t, h, false)
     }
 
-    fn force_pushes(&self, probes: &[Probe], frame: i32, t: f32, h: f32, goals: bool) -> Vec<Push> {
+    /// Whether a force scales by a value (so its points stay off the
+    /// graphics card, which doesn't read values).
+    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
+    pub fn by_value(&self) -> bool {
+        self.forces.iter().any(|f| f.by_value.is_some())
+    }
+
+    fn force_pushes(
+        &self,
+        probes: &[Probe],
+        values: Option<&Values>,
+        frame: i32,
+        t: f32,
+        h: f32,
+        goals: bool,
+    ) -> Vec<Push> {
         let time =
             (frame - 1 - self.frame_start) as f32 * self.frame_seconds + t * self.frame_seconds;
         let forces: Vec<(&ForceDesc, Pose, f32, Option<&TriMesh>)> = (self.forces.iter())
@@ -297,13 +326,21 @@ impl ForceField {
             .collect();
         probes
             .iter()
-            .map(|p| {
+            .enumerate()
+            .map(|(i, p)| {
                 let mut push = Push::default();
                 for (desc, pose, strength, mesh) in &forces {
                     if desc.bodies.as_ref().is_some_and(|b| !b.contains(&p.id)) {
                         continue;
                     }
-                    let (lin, ang) = force_on(desc, (*pose, *mesh), *strength, p, time);
+                    let share = match &desc.by_value {
+                        None => 1.0,
+                        Some(name) => values.map_or(0.0, |v| share_of(v.value(name, i))),
+                    };
+                    if share == 0.0 {
+                        continue;
+                    }
+                    let (lin, ang) = force_on(desc, (*pose, *mesh), *strength * share, p, time);
                     let scale = if desc.per_mass { h } else { h / p.mass };
                     add(&mut push.linear, scale_v(lin, scale));
                     // Angular drag is a rate, never a torque.
@@ -324,6 +361,15 @@ impl ForceField {
             .binary_search_by_key(&id, |g| g.body)
             .ok()
             .map(|i| &self.goals[i])
+    }
+}
+
+/// A value as a force's share: 0 to 1, 0 when it isn't a number.
+fn share_of(v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(0.0, 1.0)
+    } else {
+        0.0
     }
 }
 

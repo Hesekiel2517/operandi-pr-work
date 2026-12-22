@@ -97,7 +97,7 @@ impl Operandi {
     }
 
     /// A rule's text row, committed on Enter or focus loss (UIC-51).
-    fn rule_text(
+    pub(crate) fn rule_text(
         &mut self,
         ui: &mut Ui,
         key: (u64, usize, &str),

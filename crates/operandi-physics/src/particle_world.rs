@@ -459,7 +459,8 @@ impl ParticleWorld {
                     mass: s.mass * p.scales[i].powi(3),
                 })
                 .collect();
-            self.forces.pushes_on_points(&probes, frame, t, h)
+            self.forces
+                .pushes_on_points(&probes, Some(&p.values), frame, t, h)
         };
         let drag = 1.0 / (1.0 + s.drag * h);
         for i in 0..p.len() {

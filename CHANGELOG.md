@@ -5,6 +5,8 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- A force can push only some particles, cloth points or grains: its
+  **Scale by Value** names a value that a rule sets (native version 177).
 - Liquids take simulation values and rules: values follow each
   particle, `remove` takes particles out, and a rule's `vx`, `vy`, `vz`
   push the flow.

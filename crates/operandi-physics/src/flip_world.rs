@@ -758,7 +758,9 @@ impl FlipWorld {
                 }
             }
         }
-        let pushes = self.forces.pushes_on_points(&probes, m.frame, m.t, m.h);
+        let pushes = self
+            .forces
+            .pushes_on_points(&probes, None, m.frame, m.t, m.h);
         let mut dv = vec![[0.0f32; 3]; d.cells()];
         for (&c, push) in cells.iter().zip(&pushes) {
             dv[c] = push.linear;

@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = PERFORMANCE_ROWS_VERSION;
+const CURRENT_VERSION: u32 = FORCE_BY_VALUE_VERSION;
 
 /// Version 166 (161 to 165 are taken by open branches; renumber at merge):
 /// a camera's Motion Blur rows or a mesh's own motion blur rows
@@ -102,6 +102,14 @@ const GI_ROWS_VERSION: u32 = 175;
 /// (cycles_extras.rs CP-18..CP-20). Older builds refuse the unknown
 /// fields.
 const PERFORMANCE_ROWS_VERSION: u32 = 176;
+
+/// Version 177: a Dynamics Force's Scale by Value (physics_forces.rs,
+/// PHYS-Q42). An older build would push everything fully.
+const FORCE_BY_VALUE_VERSION: u32 = 177;
+
+fn has_force_by_value(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| item.physics_force().is_some_and(|f| f.by_value.is_some()))
+}
 
 fn has_performance_rows(scene: &Scene) -> bool {
     scene.render.cycles.has_performance_rows()
@@ -1998,7 +2006,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 78] = [
+    let checks: [(VersionCheck, u32); 79] = [
+        (has_force_by_value, FORCE_BY_VALUE_VERSION),
         (has_performance_rows, PERFORMANCE_ROWS_VERSION),
         (has_gi_rows, GI_ROWS_VERSION),
         (has_environment_mist, ENVIRONMENT_MIST_VERSION),
@@ -2907,6 +2916,11 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
 /// [`check_newer_features`] for simulation rules and values, Emit From, Whitewater items, growing domains and the
 /// cloth and Material Body methods.
 fn check_simulation_methods(doc: &Document) -> Result<()> {
+    if doc.version < FORCE_BY_VALUE_VERSION && has_force_by_value(&doc.scene) {
+        return Err(format!(
+            "Scale by Value on a force requires native version {FORCE_BY_VALUE_VERSION}"
+        ));
+    }
     if doc.version < DISPLAY_SIZE_VERSION && has_display_size(&doc.scene) {
         return Err(format!(
             "Display Size on particles requires native version {DISPLAY_SIZE_VERSION}"

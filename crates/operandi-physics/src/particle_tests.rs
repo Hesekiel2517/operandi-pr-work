@@ -202,6 +202,7 @@ both_solvers! {
         setup.settings.gravity = [0.0; 3];
         setup.particles[0].drag = 0.0;
         let push = ForceDesc {
+        by_value: None,
             id: ForceId(300),
             kind: ForceKind::Directional,
             frame: Pose {

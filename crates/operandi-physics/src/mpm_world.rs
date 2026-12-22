@@ -276,6 +276,7 @@ impl MpmWorld {
         #[cfg(feature = "gpu")]
         if carried.is_empty()
             && points.values.is_empty()
+            && !self.forces.by_value()
             && self.step_on_gpu(run, points, before, now)
         {
             return;
@@ -300,7 +301,7 @@ impl MpmWorld {
             }
             let t = (k + 1) as f32 / substeps as f32;
             if !self.forces.is_empty() {
-                self.push_with_forces(run, &mut s, frame, t, dt);
+                self.push_with_forces(run, &mut s, &points.values, (frame, t, dt));
             }
             posed.clear();
             if d.collide {
@@ -356,7 +357,13 @@ impl MpmWorld {
     }
 
     /// Forces as velocity changes on every point.
-    fn push_with_forces(&self, run: &MpmRun, s: &mut State, frame: i32, t: f32, dt: f32) {
+    fn push_with_forces(
+        &self,
+        run: &MpmRun,
+        s: &mut State,
+        values: &Values,
+        (frame, t, dt): (i32, f32, f32),
+    ) {
         let probes: Vec<Probe> = (0..s.x.len())
             .map(|i| Probe {
                 id: BodyId(run.desc.id.0),
@@ -369,8 +376,10 @@ impl MpmWorld {
             })
             .collect();
         for (v, push) in
-            s.v.iter_mut()
-                .zip(self.forces.pushes_on_points(&probes, frame, t, dt))
+            s.v.iter_mut().zip(
+                self.forces
+                    .pushes_on_points(&probes, Some(values), frame, t, dt),
+            )
         {
             *v += vector(push.linear);
         }

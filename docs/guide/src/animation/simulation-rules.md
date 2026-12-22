@@ -1,4 +1,4 @@
-<!-- Operandi User Guide: Simulation rules. Provisional names: PHYS-Q30, PHYS-Q40, PHYS-Q41. -->
+<!-- Operandi User Guide: Simulation rules. Provisional names: PHYS-Q30, PHYS-Q40, PHYS-Q41, PHYS-Q42. -->
 <!-- requires-feature: physics -->
 # Simulation rules
 
@@ -41,6 +41,14 @@ Type in **When** or **To** and press Enter. Rules run in their order, so a later
 - Fire spreads along a cloth: **Set** `burn`, **To** `max(@burn, around(@burn, 0.05))`, after a first rule that lights one point. [Cloth](cloth.md#values-and-burning) shows a whole burning flag.
 
 Particles a rule changes are simulated on the processor, not the graphics card. A liquid takes rules too: they run on its particles after each frame, `remove` takes particles out, and a rule's `vx`, `vy`, `vz` go into the liquid's flow. A particle the liquid adds between frames starts with the liquid's given values. On a cloth, `@age` is 0 and `@id` is the point's number in the mesh.
+
+## Forces that push only some
+
+A force's **Scale by Value** row (see [Rigid-body physics](rigid-body-physics.md#push-bodies-with-forces)) names a value: the force then pushes each particle, cloth point or grain by that value, from 0 to 1. A rule decides where:
+
+- Hot smoke particles rise, cold ones don't: a Directional force up with **Scale by Value** `hot`, and a rule **Set** `hot`, **To** `smoothstep(0.2, 0.8, @heat)`.
+- A leaf blower only reaches what it touches first: **Set** `blown`, **To** `max(@blown, near(Blower) < 0.5)`.
+- Only grains that are on the ground get swept: **Set** `swept`, **To** `@hit`.
 
 ## Rules on bodies
 

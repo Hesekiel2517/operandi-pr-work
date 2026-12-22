@@ -449,6 +449,7 @@ pub(crate) fn busy() -> SimSetup {
     desc.emitters.push(emitter);
     let mut setup = with_block(scene(desc, 12), [0.55, 0.05, 0.125], [0.05, 0.05, 0.2]);
     setup.forces.push(ForceDesc {
+        by_value: None,
         id: ForceId(1),
         kind: ForceKind::Wind { speed: 1.0 },
         frame: Pose {

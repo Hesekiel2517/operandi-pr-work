@@ -511,7 +511,7 @@ impl SmokeWorld {
                 }
             }
         }
-        let pushes = self.forces.pushes_on_points(&probes, frame, t, h);
+        let pushes = self.forces.pushes_on_points(&probes, None, frame, t, h);
         for (&c, push) in cells.iter().zip(&pushes) {
             for (change, add) in dv[c].iter_mut().zip(push.linear) {
                 *change += add;

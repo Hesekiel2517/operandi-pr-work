@@ -156,6 +156,7 @@ fn a_hundred_thousand_particles_per_frame() {
         constraints: Vec::new(),
         flips: Vec::new(),
         forces: vec![ForceDesc {
+            by_value: None,
             id: ForceId(4),
             kind: ForceKind::Turbulence {
                 frequency: 0.5,

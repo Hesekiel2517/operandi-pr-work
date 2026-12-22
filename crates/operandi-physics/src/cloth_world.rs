@@ -320,7 +320,7 @@ impl ClothWorld {
                     .collect();
                 for (i, push) in self
                     .forces
-                    .pushes_on_points(&probes, frame, t, h)
+                    .pushes_on_points(&probes, Some(&cloth.values), frame, t, h)
                     .iter()
                     .enumerate()
                 {

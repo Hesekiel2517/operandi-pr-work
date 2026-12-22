@@ -66,6 +66,7 @@ fn floating(positions: &[Vec3], frames: i32, forces: Vec<ForceDesc>) -> SimSetup
 
 fn force(kind: ForceKind, strength: f32) -> ForceDesc {
     ForceDesc {
+        by_value: None,
         id: ForceId(1),
         kind,
         frame: Pose::IDENTITY,
