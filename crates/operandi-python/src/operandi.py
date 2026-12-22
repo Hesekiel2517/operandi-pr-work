@@ -186,14 +186,17 @@ def import_file(path):
     return sorted(_item_ids() - before)
 
 
-def export_file(path, format=None):
+def export_file(path, format=None, selected=False):
     """Writes the scene to an interchange file as File > Export does (the
     format from format, e.g. "obj", "glb", "fbx", "usd", or from the
-    file's extension). The document keeps its own file name and saved
-    state."""
+    file's extension). selected=True writes only the selected items, what
+    is under them and the items above them. The document keeps its own
+    file name and saved state."""
     args = {"filename": str(path)}
     if format is not None:
         args["format"] = format
+    if selected:
+        args["selected"] = True
     run("scene.saveAs", **args)
 
 

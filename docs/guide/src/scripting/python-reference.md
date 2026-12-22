@@ -48,9 +48,9 @@ Makes mesh item `item` (default the active item) a points-only cloud for Replica
 
 Adds the meshes of an interchange file (OBJ, STL, glTF/GLB, PLY, FBX, Alembic, 3MF, USD ...) to the open scene as one undo step, as File > Import does but without a dialog, and returns the new items' ids. The new items become the item selection.
 
-### `operandi.export_file(path, format=None)`
+### `operandi.export_file(path, format=None, selected=False)`
 
-Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state.
+Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). selected=True writes only the selected items, what is under them and the items above them. The document keeps its own file name and saved state.
 
 ### `operandi.select_items(ids, mode="set")`
 

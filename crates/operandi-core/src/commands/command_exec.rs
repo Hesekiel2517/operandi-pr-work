@@ -1901,7 +1901,11 @@ fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange
             ..before.clone()
         });
     }
-    let result = interchange::export(path, &e.evaluated(crate::evaluate::Purpose::Final), format)
+    let mut scene = e.evaluated(crate::evaluate::Purpose::Final);
+    if opt_bool(a, "selected")?.unwrap_or(false) {
+        scene = std::borrow::Cow::Owned(scene.only_items(&e.scene.selected_items())?);
+    }
+    let result = interchange::export(path, &scene, format)
         .map_err(|err| format!("Export {}: {err}", path.display()));
     interchange::set_io_options(before);
     result
