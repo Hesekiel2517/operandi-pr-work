@@ -5750,3 +5750,6 @@ Provisional material, lighting and overlay choices are recorded under
   no morph 40 ms before / 35-44 ms after; relative morph picked 71 ms,
   absolute 123 ms (whole-mesh compare + copy per frame, to cut later);
   drawing the picked morph 0.04 ms.
+- **Graph Editor fits (GE-21, 2026-12-22, branch graph-editor-fit-keys):**
+  F fits values and Shift+F time (they were swapped); both and Ctrl+F go by
+  the keys in the time range showing. Time fits leave a tenth free.

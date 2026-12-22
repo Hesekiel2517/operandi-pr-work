@@ -12748,3 +12748,13 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   keeps the first vertex's offset.
 - **Morph-kind typed maps** (from other formats, not made in Operandi)
   are not written to FBX or glTF and are named in the export notes.
+
+## Graph Editor fits (2026-12-22, branch graph-editor-fit-keys)
+
+- **GE-21a (open):** fits with one key time to go by. The reference shows a
+  wider range whose rule is unknown; ours keeps one frame on each side.
+- **GE-21b (open):** F or Ctrl+F with no key in the time range showing now.
+  Not measured. Values stay as they are; time goes to the scene range with
+  a tenth on each side, as Shift+F was seen to do.
+- **GE-21c (open):** F, Shift+F and Ctrl+F while keys are selected. Not
+  measured; the selection is ignored.
