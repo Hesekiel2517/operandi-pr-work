@@ -158,7 +158,16 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     empty folder: one .vdb per simulated frame; load one into a new VDB
     Volume item: the same smoke. Save, reopen: domain and source settings
     come back.
-40. Particles shown by their values. Add Particles (Point Emitter), two
+40. Motion blur of simulations. A ground collider and a 0.5 m box above it
+    made Dynamic with Spin 0,15,0 and Velocity 4,3,0; a camera looking
+    at it with Motion Blur on (Shutter 0.5). Simulate, go to a frame
+    where the box flies, F9: the box is smeared along its path and its
+    corners along an arc, not frozen. Shutter Position Start and End move
+    the smear ahead of or behind the box. Make a 1 m sheet cloth above
+    the ground and drop it: F9 mid-fall blurs it downwards. Add particles
+    with a Particle Surface: F9 blurs the surface where it moves fast.
+    Motion Blur off: everything sharp again.
+41. Particles shown by their values. Add Particles (Point Emitter), two
     small meshes (a box and a sphere), Replicate on Particles with both.
     On the emitter's Values, Add Value scale 0.5: the copies and the
     viewport balls are half as big, and the particles fly the same way.

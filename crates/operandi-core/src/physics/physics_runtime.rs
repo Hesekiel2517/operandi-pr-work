@@ -29,6 +29,7 @@ use crate::physics::physics_shown::{PhysicsShown, ShownKey};
 use crate::physics_adapter::{self, BodyScales};
 use crate::physics_forces::PhysicsEvent;
 use crate::physics_items::{BodyRole, PhysicsPoses};
+use crate::physics_motion::{BodySteps, MotionParts, PhysicsMotion};
 use crate::physics_particles::{ParticlePoints, PointData};
 use crate::{Editor, Result, Scene};
 
@@ -745,27 +746,85 @@ fn poses_at(state: &State, frame: i64) -> BTreeMap<u64, DMat4> {
         if frame <= start {
             continue;
         }
-        let Some(view) = run.sim.frame_bodies(frame.min(end) as i32) else {
-            continue;
-        };
-        for &id in &run.moved {
-            if let (Some(state), Some(scale)) =
-                (view.state.body(op::BodyId(id)), run.scales.get(&id))
-            {
-                out.insert(id, physics_adapter::world_from_pose(&state.pose, *scale));
-            }
-        }
-        for &(item, body, local) in &run.followers {
-            if !run.moved.contains(&body) {
-                continue;
-            }
-            if let Some(state) = view.state.body(op::BodyId(body)) {
-                let unscaled = physics_adapter::world_from_pose(&state.pose, DVec3::ONE);
-                out.insert(item, unscaled * local);
-            }
-        }
+        run_poses(run, frame.min(end), &mut out);
     }
     out
+}
+
+/// The world matrices of `run`'s moved bodies and the items riding on
+/// them at `frame`, added to `out`; nothing where the frame isn't cached.
+fn run_poses(run: &SolverRun, frame: i64, out: &mut BTreeMap<u64, DMat4>) {
+    let Some(view) = run.sim.frame_bodies(frame as i32) else {
+        return;
+    };
+    for &id in &run.moved {
+        if let (Some(state), Some(scale)) = (view.state.body(op::BodyId(id)), run.scales.get(&id)) {
+            out.insert(id, physics_adapter::world_from_pose(&state.pose, *scale));
+        }
+    }
+    for &(item, body, local) in &run.followers {
+        if !run.moved.contains(&body) {
+            continue;
+        }
+        if let Some(state) = view.state.body(op::BodyId(body)) {
+            let unscaled = physics_adapter::world_from_pose(&state.pose, DVec3::ONE);
+            out.insert(item, unscaled * local);
+        }
+    }
+}
+
+/// How what `state` shows at `frame` moves around it (physics_motion.rs):
+/// bodies' places a frame before and after, cloth velocities, and each
+/// shown item's simulated seconds per frame. Nothing for a solver at or
+/// before its start (nothing shown) or after its end (held still).
+fn motion_at(state: &State, frame: i64) -> MotionParts {
+    let mut parts = MotionParts {
+        frame,
+        ..Default::default()
+    };
+    for id in &state.order {
+        let Some(run) = state.runs.get(id) else {
+            continue;
+        };
+        let s = &run.sim.setup().settings;
+        let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
+        if frame <= start || frame > end {
+            continue;
+        }
+        let (mut before, mut after) = (BTreeMap::new(), BTreeMap::new());
+        run_poses(run, frame - 1, &mut before);
+        if frame < end {
+            run_poses(run, frame + 1, &mut after);
+        }
+        let posed = (run.moved.iter()).chain(run.followers.iter().map(|(item, _, _)| item));
+        for &item in posed {
+            let steps = BodySteps {
+                before: before.get(&item).copied(),
+                after: after.get(&item).copied(),
+            };
+            if steps.before.is_some() || steps.after.is_some() {
+                parts.bodies.insert(item, steps);
+            }
+        }
+        let seconds = s.frame_rate.frame_seconds();
+        let Some(view) = run.sim.frame(frame as i32) else {
+            continue;
+        };
+        let v3 = |v: &op::Vec3| DVec3::from_array(v.map(f64::from));
+        for c in &view.state.cloths {
+            let velocities = c.velocities.iter().map(v3).collect();
+            parts.cloth.insert(c.cloth.0, Arc::new(velocities));
+            parts.seconds.insert(c.cloth.0, seconds);
+        }
+        let points = (run.systems.iter().copied())
+            .chain(view.state.mpms.iter().map(|m| m.mpm.0))
+            .chain(view.state.flips.iter().map(|f| f.flip.0))
+            .chain(view.state.whitewaters.iter().map(|w| w.whitewater.0));
+        for item in points {
+            parts.seconds.insert(item, seconds);
+        }
+    }
+    parts
 }
 
 /// The particles `state`'s caches hold at `frame`, by Particles item:
@@ -1160,11 +1219,13 @@ impl Editor {
         let mut points = points_at(&state, frame);
         continua_at(&state, frame, &mut points);
         let cloth = cloth_at(&state, frame);
+        let motion = motion_at(&state, frame);
         let shapes = shapes_at(&state, frame);
         let smoke = smoke_at(&runtime, &mut state, &self.scene, frame);
         state.trim();
         drop(state);
         self.scene.physics_poses = PhysicsPoses::new(poses);
+        self.scene.physics_motion = PhysicsMotion::new(motion);
         // Each system's points in its item's space, for the world matrix
         // it has now (bodies already in their simulated place).
         let points = points
@@ -1543,6 +1604,7 @@ impl Editor {
         let before = self.scene.clone();
         let mut shown = self.scene.clone();
         shown.physics_poses = Default::default();
+        shown.physics_motion = Default::default();
         shown.particle_points = Default::default();
         shown.cloth_points = Default::default();
         shown.body_shapes = Default::default();
