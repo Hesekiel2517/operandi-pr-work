@@ -13,6 +13,7 @@ mod edge_weight_display_tests;
 #[cfg(test)]
 mod edge_weight_shift_w_tests;
 pub(crate) mod edges_to_curves_ui;
+pub(crate) mod quads_ui;
 pub(crate) mod vertex_panel;
 #[cfg(test)]
 pub(crate) mod vertex_panel_tests;

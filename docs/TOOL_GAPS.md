@@ -130,8 +130,8 @@ and the archived reports it links to; they already describe the exact setup.
 | Edge Relax | Simple strips only; propagation, custom falloff, added points, convergence. | Basic limit / Missing | M2 packet |
 | Add Loop / Add Point | Built 2026-11-06: Split at the Middle, Both Sides, Absolute Distance / Offset from End / Distance 1–2, Preserve Curvature/Tension, Show Position/Distance. Missing: Keep Quads, Split, Cap Sections, Gap (greyed); branches, n-gon centre cuts. | Provisional / Missing | TA1-Q01..Q03 |
 | Edge Weight (was Edge Crease) | Built 2026-11-05 with evaluated subdivision (edge-weights-2026-11-05); new edges start at 0 %, split edges keep the weight. | Built | EW-09 |
-| Grow Quads | Background constraints, advanced smoothing. | Missing | plan "later" |
-| Fill Quads | Partial borders, corner detection, grid mode. | Missing | M2 packet |
+| Grow Quads | Background Constraint, Max. Smoothing Angle (shown greyed; not measured). | Missing | GQ-Q2 |
+| Fill Quads | Grid Pattern on L-shaped and odd-edged holes; Grid Pattern off cuts a 4x2 hole differently. | Missing | FQ-Q2, FQ-Q3 |
 | Split | Gap and cap variants. | Missing | M2 packet |
 | Split Normals | Intermediate hardness levels; normal-map creation and editing. | Missing | M2 packet |
 | Spin / Join / Join Averaged / Collapse / Remove | Quad/ngon spin; unequal or ambiguous pairs; region collapse; boundary and nonplanar removal. | Basic limit | plan "later" |

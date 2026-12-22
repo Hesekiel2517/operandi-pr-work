@@ -2823,6 +2823,12 @@ fn edge_row(a: &mut Operandi, c: &Call<'_>) {
             a.edges_to_curves_line("");
             return;
         }
+        // FQ-05: Fill Quads asks first. Grow Quads (Shift+Q) doesn't; its
+        // button runs `edge.growQuads`, which does (GQ-02).
+        if command == EdgeCommand::FillQuads {
+            a.quads_line(edges::quads_ui::QuadsKind::Fill, &[]);
+            return;
+        }
         a.run_edge_command(command);
     }
 }

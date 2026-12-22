@@ -433,6 +433,8 @@ mod falloff_reach;
 mod falloff_screen;
 #[path = "falloff_solid_core.rs"]
 mod falloff_solid_core;
+#[path = "fill_grow_quads.rs"]
+mod fill_grow_quads;
 #[path = "fix_black_dots_spec.rs"]
 mod fix_black_dots_spec;
 #[path = "flip_basic.rs"]

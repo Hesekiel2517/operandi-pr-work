@@ -12790,3 +12790,22 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   and with Close Curve greyed for Bezier too (closing one loses points).
 - **MTS-Q2 (open):** an explicit type with edges selected beside a
   subdivision polygon. Built: as Auto, which takes the neighbour's type.
+
+## Grow Quads and Fill Quads settings (GQ-01, GQ-02, FQ-01..05, 2026-12-22)
+
+- **GQ-Q1 (open):** with Auto Offset on, how far a border corner with both
+  its edges selected goes. Built: as before, along the middle of the two
+  directions by the average length of its side edges.
+- **GQ-Q2 (open):** what Max. Smoothing Angle and Background Constraint do.
+  Both are shown greyed.
+- **FQ-Q2 (open):** Grid Pattern on a round hole where several points tie
+  for the sharpest (FQ-06). Built: the lowest-numbered one, so the grid may
+  come out rotated against the reference. Refused until measured: odd edge
+  counts, points touching one or four or more polygons, and open holes
+  whose sides don't meet at points touching three polygons.
+- **FQ-Q3 (open):** Grid Pattern off on a 4x2 hole. Measured (FQ-05), with
+  the hole from (-2,-1) to (2,1): (-2,-1)(-2,0)(-2,1)(-1,-1);
+  (-1,-1)(-2,1)(1,-1)(0,-1); (2,1)(2,0)(2,-1)(1,1); (1,1)(2,-1)(1,-1)(0,1);
+  (0,1)(1,-1)(-2,1)(-1,1). Ours is also five quads and no new points, but
+  cut as a ladder from one end. Not changed: one measured size doesn't give
+  the rule. A 4x3 hole is refused with Grid Pattern off.
