@@ -149,10 +149,10 @@ fn shown_from<'a>(
     let shown = match purpose {
         Purpose::Pick => shown,
         Purpose::Display { .. } => {
-            crate::replicator::expand(shown.as_ref().unwrap_or(scene), true).or(shown)
+            crate::replicator::expand(shown.as_ref().unwrap_or(scene), scene, true).or(shown)
         }
         Purpose::Final => {
-            crate::replicator::expand(shown.as_ref().unwrap_or(scene), false).or(shown)
+            crate::replicator::expand(shown.as_ref().unwrap_or(scene), scene, false).or(shown)
         }
     };
     match shown {

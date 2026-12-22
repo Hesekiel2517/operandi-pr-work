@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- An Instancer's Time Offset and Speed now reach deformed prototypes
+  too: a walking character, a bending plant or an MDD cache plays at
+  each copy's own time instead of in lockstep.
+
 - The Advanced viewport shapes a Photometric light by its IES file, as
   Cycles does: the floor under a downlight falls off toward the sides
   instead of being lit evenly, and a Cone Angle under 180° cuts the

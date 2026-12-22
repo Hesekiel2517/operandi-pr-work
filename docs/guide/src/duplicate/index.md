@@ -83,7 +83,11 @@ More on the **Instancer** tab:
   more, per copy), **Speed** and **Random Speed** (percent), and **Time
   Loop** (Hold, Loop or Ping-Pong within the scene's range). Copies of
   flickering lights or a rig of moving parts then don't move in
-  lockstep. Deformed meshes still show the scene's time.
+  lockstep. A prototype shaped by its Mesh Stack (deformers, a skin on a
+  rig, an MDD cache, keyed op values) plays offset too: each copy shows
+  the stack's result at its own time. Each distinct time costs one more
+  evaluation of the stack, so many random times on a heavy rig slow
+  playback. Simulated cloth and smoke still show the scene's time.
   **Viewport Detail** keeps big fields quick to navigate: past the
   **Detail Distance** from the view (or everywhere, at 0) copies draw as
   a **Proxy** (a lighter mesh you pick, placed like each copy), a
