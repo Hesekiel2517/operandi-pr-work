@@ -7,8 +7,9 @@ use crate::tests::{draw, draw_held, pointer};
 use crate::*;
 use operandi_core::{DropAction, LinearFalloff};
 
-// Wide enough that Preview, the last centred part, isn't in the » menu.
-const SIZE: Vec2 = vec2(2000., 900.);
+// Wide enough that Preview, the last centred part, isn't in the » menu
+// (the Mac's fonts make the row wider than the cloud's).
+const SIZE: Vec2 = vec2(2600., 900.);
 
 /// The colour of the first drawn text that starts with `needle`: its own
 /// colour, or the widget's fallback where the text left it open.
