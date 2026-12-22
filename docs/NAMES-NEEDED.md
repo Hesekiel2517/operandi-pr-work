@@ -61,6 +61,8 @@ Weight map values (2026-12-22): placeholders:
 | `operandi.weightMap.mirror` | Mirror a weight map across the symmetry plane |
 | `operandi.weightMap.setVertex` | Set one point's value in a weight map |
 
+| `operandi.colorMap.clamp` / `quantize` / `jitter` / `smooth` / `unify` | Change the picked colour map's values |
+
 UV tools finish (2026-11-18): the name map has the `uv.unwrap`,
 `uv.relax` and `uv.pelt` tools (used as their `tool.set` ids), but nothing
 for these, so they are placeholders:

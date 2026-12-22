@@ -1442,6 +1442,9 @@ fn built_in_maps_and_scene(
     if let Some(cmd) = crate::color_maps::script_command(e, name, a)? {
         return Ok(Some(cmd));
     }
+    if let Some(cmd) = crate::color_map_edit::script_command(name, a)? {
+        return Ok(Some(cmd));
+    }
     if let Some(cmd) = crate::morph_edit::script_command(e, name, a)? {
         return Ok(Some(cmd));
     }

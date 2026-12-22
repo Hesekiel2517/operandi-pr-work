@@ -301,6 +301,25 @@ To color a mesh, use the **Vertex Color** tool:
 With a falloff on, the color fades into what was there, black where a
 point had no color.
 
+To change the whole map at once, right-click the picked map and open
+**Edit Values**. The numbers are for each component: red, green, blue, and
+alpha on an RGBA map.
+
+| Command | What it does |
+|---|---|
+| **Clamp…** | Lowers every component above **Cutoff** to **Cutoff**. |
+| **Quantize…** | Rounds every component to the nearest multiple of **Amount**, so a smooth blend becomes flat steps. |
+| **Jitter…** | Adds a random offset to every component, up to **Amount** either way. Each run is different. |
+| **Smooth…** | Blends each point's color with the points next to it. **Amount** is how strongly, **Count** how many times. RGB maps only. |
+| **Unify…** | Where a polygon has its own color at a point and it is within **Cutoff** of the point's color, removes the polygon's color, so the point's color shows there. |
+
+With nothing selected they change the whole map. With polygons selected,
+**Clamp**, **Quantize** and **Jitter** change the colors of the polygons'
+points and the polygons' own colors; with points or edges selected, only
+the points' colors. **Smooth** gives each point one color, so polygons lose
+their own colors at the points it changes. **Unify** needs polygons
+selected, or nothing.
+
 Click a color map to pick it. **Control**-click (**Cmd**-click on a Mac)
 adds a map to the pick or takes it out. With several picked, only the one
 you picked first is shown and changed.

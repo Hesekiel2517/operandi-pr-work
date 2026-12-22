@@ -1174,6 +1174,9 @@ pub enum Command {
         component: usize,
         value: f64,
     },
+    /// Clamp, Quantize, Jitter, Smooth or Unify the picked colour map's
+    /// values (WX-140..161, `operandi.colorMap.*`) on the active meshes.
+    EditColorMap(crate::color_map_edit::ColorMapEdit),
     /// Mirror morph `source` into `dest` across the symmetry plane
     /// (`operandi.morph.mirror`, MRF-34; morph_mirror.rs).
     MirrorMorph {
