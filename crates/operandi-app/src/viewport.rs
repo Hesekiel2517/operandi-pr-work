@@ -64,6 +64,8 @@ use operandi_core::tool_card::{HandleAnchor, HandleAxes, HandleKind};
 use plane_handles::is_plane_handle;
 pub(crate) use select_through::SelectThroughTool;
 #[cfg(test)]
+pub(crate) use view_components::weighted_edge_color;
+#[cfg(test)]
 pub(crate) use view_tool_handles::scale_look_handle;
 #[cfg(test)]
 mod add_loop_gesture_tests;

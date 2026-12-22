@@ -700,6 +700,9 @@ Not built:
 - EW-07: Operandi's Edge Crease tool is now the Edge Weight tool (input-map
   name "Edge Weight"; the command id stays edge.crease). An empty selection
   refuses with "Select edges to weight", like the other edge tools.
+- EW-08 (the maintainer, 2026-12-22): weighted edges are coloured only while
+  the view's Show Edge Weights is on or the Edge Weight tool is live, not
+  always in Edge mode. On, they show in every selection mode (provisional).
 - EW-09: Bridge and the other tools that make new edges give them no
   weight; Add Loop and Edge Insert split a weighted edge into two weighted
   halves. Extrude, Bevel and Smooth Shift keep weights on the moved copies
@@ -739,8 +742,7 @@ other option in OPTIONS-TOOLS.md is shown greyed at its recorded default
 Tool options that have no measured behavior are shown greyed out at a fixed value with a
 tooltip, not guessed: Pen Merge, Make Quads, Wall Mode/Offset/Inset/Segments,
 Show Angles/Handles/Numbers, Make UVs, Project To, other Types and Tool
-States; Chamfer Edit Mode (other than Inset), Absolute Size, Swap Editing
-Side, Reverse Direction/Depth, Profiles; Sketch Extrude Move by Path,
+States; Chamfer Edit Reverse Direction/Depth, Profiles; Sketch Extrude Move by Path,
 Uniform, Align to Path, Scale, Spin, Make UVs, U/V Repeat, U Rotate,
 Profiles; Bridge and Polygon Reduction Tool States.
 
@@ -917,7 +919,8 @@ Provisional, for Jason to take back:
   Level, Segments and Depth; Depth blends Round's middle points linearly
   from flat to the arc and does nothing at Level 0. Built. Still open:
   EBS-05, Square vs Sharp on a non-90° edge (identical at 90°).
-- EBC-Q03 still open: Mitering, Coplanar, Flatness, Sharp, Sharp Corner,
+- EBC-Q03 still open (Mitering is built: Edge Bevel's in EBC-Q-MO1, Edge
+  Chamfer's in EBC-Q-MIT1): Coplanar, Flatness, Sharp, Sharp Corner,
   Boundary Extend, Boundary Coplanar and Reverse X/Y are shown greyed out at
   their Reset values. Each needs at least one measured case where it
   changes the result.
@@ -10154,6 +10157,17 @@ node definitions (no behaviour spec; the plan is Jason's A31 approval).
   Absolute Size 0 closes a chamfer, rule 4). Research question: what the
   reference does when a relative Offset narrows past the corner, and its
   drag rate.
+- **Q-CE-08 Chamfer Edit, what CEO-01..08 (2026-12-22) leave open.** Built:
+  one growth factor for all the selected strips, from each end's sharp
+  corner. *Deliberate differences:* at a slanted end the points stay on
+  their side edges (as CE15, Q-CE-02), where the reference pulls one end's
+  points off the end face; selecting only the two polygons beside a chamfer
+  still edits the strip between them, where the reference moves nothing;
+  Source Segments above 1 with an Offset keeps the borders on their faces.
+  *Not settled:* a ring round leaning walls keeps Operandi's older rule
+  (Inset moves both borders by Offset); a tapered strip uses the one factor,
+  within 0.007 of the measured points on a 1 m strip; part of a ring is still
+  refused.
 - **Q-SS-03 Sharp with split smoothing groups.** Operandi: a face split off
   by the smoothing angle moves exactly Offset (SS11b moved 0.3; not copied).
 - **Q-SS-05 Both Sides on a closed corner.** Operandi moves original points
@@ -11329,6 +11343,14 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - Built: EBV-03/06 (the ring also goes round the cap closing a strip's end where four or more polygons meet: one band in each polygon bordering it, the cap unchanged), EBV-05 (a strip's far cap too). EBV-01/02 (the caps themselves) already held. V4, V5 and T4 match point and polygon counts with mitering on and off.
 - Built: EBV-04 (two strips meeting at a corner share an edge; with mitering their bands meet on a mitre edge from the shared corner to the bands' inset corner) and Square/Sharp at a four-polygon corner (the old point stays as the strip's middle point, no cap). T3 and V4 Square/Sharp match the reference counts.
 - **EBV-Q1** Round Level above 0 at a cap corner, three or more bevelled edges at one corner, and Width mode's distance rule weren't measured. *Provisional.*
+
+## Edge Chamfer Mitering (research ECO-03, 03a..03m, 2026-12-22, branch edge-chamfer-mitering)
+
+- Built: a support line in each polygon beside a chamfered edge, Mitering further along its side edges (ECO-03a); two chamfered edges in a polygon meet at one inset point, Mitering square from both borders (03b, 03c, 03j, 03k); at a point with three edges, all chamfered, the lines cross and cut the strips (03d); one straight line outside a turn on a surface and one point ahead of an end that stops partway, none where two edges lie ahead (03e, 03m); Offset 0 keeps the edges and adds only the lines (03h, 03l). Edge Bevel's own ring is unchanged.
+- **EBC-Q-MIT1 (deliberate difference).** A line that reaches or passes its side edge's far end, and lines that would pass each other, are left out, each polygon on its own; the reference has no limit and runs them off the mesh or over each other (03g, 03i). Lines that meet exactly become one, as measured. The open rim edge's lopsided result isn't copied: Edge Chamfer still refuses a rim edge.
+- **EBC-Q-MIT2 (open).** Mitering is a world distance on a scaled item, like the Offset. Edge Bevel's Mitering Offset is not divided by the item's scale, so on an item scaled by 2 it comes out twice as wide as typed. Left alone here (Edge Bevel's behaviour was not to change); needs its own fix.
+- **EBC-Q-MIT3 (found, not changed).** The plain Edge Chamfer differs from the reference on a flat surface: an end inside it is refused at even Segments ("Degenerate face"; reference: 32 points, 23 polygons), the outside of a turn isn't rounded, and a Triangle Fan end on half a cut cube's edge has 27 polygons (reference: 28).
+- **EBC-Q-MIT4 (open).** Four or more edges at a solid corner (a pyramid's tip), all chamfered: built like the flat plus, no crossing. Falloff weights: Mitering isn't scaled by them.
 
 ## Setup toolset gaps (MISSING-TOOLS 2026-11-23, branch setup-toolset-gaps)
 
@@ -12711,6 +12733,14 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   the other kind (relative into absolute) is refused until measured.
 - **MRF-Q03 (open, not built):** the Cage drawing style and its colours;
   PR 1 draws the morphed mesh (the measured Default style) only.
+- **MRF-40..48 (built, part 2):** Bevel, Subdivide, Delete, Join, Merge,
+  Spike and Reduction keep morphs. Spike's tip now gets no value
+  (MRF-47 replaces SA-007's stored zero).
+- **MRF-Q11 (open):** Reduction's unwelded duplicate points. Operandi's
+  Reduction leaves none; survivors keep their values (MRF-48).
+- **Not measured, still refused with morphs:** Symmetrize/Mirror geometry
+  (`check_mirrorable`) and the legacy `cap_edit` Extrude path (no tool
+  reaches it).
 
 ## LXO vertex maps (LXV-00..30, spec lxo-vmaps-2026-12-22)
 
@@ -12753,6 +12783,16 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   maps assigned to joints. On plain weight maps it does nothing (measured).
 - **Weight tool, Show Weight on a weight map:** not measured; no readout.
 
+## Triple: a quad's diagonal (MTS-06, 2026-12-22)
+
+- **MTS-Q01 (known difference):** Triple cuts a quad along its shorter
+  usable diagonal, 1-3 on a tie. That matches 58 of the 63 measured quads.
+  The other five are cut 1-3 in the reference although 0-2 is 4.9 to 7.1 %
+  shorter (two more at 6.2 % and 6.8 % are cut 0-2, as here). The exact rule
+  is unknown; don't guess at one without new research.
+- **MTS-Q02 (open):** the Mesh Stack's Triangulate step and Static Mesh
+  still cut quads in corner order (1-3). MTS-06 covers only the command.
+
 ## Morphs in FBX and glTF (FXM-01..12, GLM-01..03, spec v1.1, 2026-12-22)
 
 - **Morph Influence Strength (FXM-04/05/11, GLM-01/02):** not built yet; it
@@ -12771,3 +12811,53 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   keeps the first vertex's offset.
 - **Morph-kind typed maps** (from other formats, not made in Operandi)
   are not written to FBX or glTF and are named in the export notes.
+
+## Make Polygon's options (MTS-01, MTS-05, 2026-12-22)
+
+- **MTS-Q1 (answered 2026-12-22, by hand):** the options box opens on Auto,
+  remembers the last type after OK, and greys Close Curve for types that
+  can't be closed. Order: Face, Subdivs, Curve, Spline Patch, Catmull-Clark,
+  Polyline, Bezier, B-Spline, Auto. Built without Spline Patch and B-Spline,
+  and with Close Curve greyed for Bezier too (closing one loses points).
+- **MTS-Q2 (open):** an explicit type with edges selected beside a
+  subdivision polygon. Built: as Auto, which takes the neighbour's type.
+
+## Grow Quads and Fill Quads settings (GQ-01, GQ-02, FQ-01..05, 2026-12-22)
+
+- **GQ-Q1 (open):** with Auto Offset on, how far a border corner with both
+  its edges selected goes. Built: as before, along the middle of the two
+  directions by the average length of its side edges.
+- **GQ-Q2 (open):** what Max. Smoothing Angle and Background Constraint do.
+  Both are shown greyed.
+- **FQ-Q2 (open):** Grid Pattern on a round hole where several points tie
+  for the sharpest (FQ-06). Built: the lowest-numbered one, so the grid may
+  come out rotated against the reference. Refused until measured: odd edge
+  counts, points touching one or four or more polygons, and open holes
+  whose sides don't meet at points touching three polygons.
+- **FQ-Q3 (open):** Grid Pattern off on a 4x2 hole. Measured (FQ-05), with
+  the hole from (-2,-1) to (2,1): (-2,-1)(-2,0)(-2,1)(-1,-1);
+  (-1,-1)(-2,1)(1,-1)(0,-1); (2,1)(2,0)(2,-1)(1,1); (1,1)(2,-1)(1,-1)(0,1);
+  (0,1)(1,-1)(-2,1)(-1,1). Ours is also five quads and no new points, but
+  cut as a ladder from one end. Not changed: one measured size doesn't give
+  the rule. A 4x3 hole is refused with Grid Pattern off.
+
+## Item pivots in the transform stack (#1074, ITS-10..25; branch item-pivots-in-stack)
+
+- **PIV-D01 (with Jason):** turning a Center whose pivot is offset. The
+  measured behaviour makes the geometry jump; ours keeps the geometry and
+  the pivot still, as before, until it is decided.
+- **PIV-Q1 (open):** a hand drag of a pivot with Auto Key on. Scripted
+  edits are measured (they key only the pivot channels that have keys); a
+  drag still follows the Auto Key setting, as before.
+- **PIV-Q2 (open):** Scale in Pivot mode (CP-32) still does nothing.
+- **PIV-Q3 (answered, measured):** in a stack with added entries, the
+  position rows go around the whole list and the rotation rows around the
+  item's own Rotation only. Built so.
+- **PIV-Q4 (open):** a pivot turned to a world rotation on an item with a
+  parent. Built, as before: the angles are read in the parent's axes.
+- **PIV-Q5 (answered, measured):** Center to Pivot takes the pivot's place
+  and turn, removes the pivot's rows and keeps the geometry. Built so for
+  meshes, with the pivot's keys removed too (ours). A locator, camera or
+  light still just moves to the pivot (not measured).
+- **PIV-Q6 (answered, measured):** Freeze keeps the pivot's values, so
+  Freeze Position moves the pivot by the old Position. Built so.
