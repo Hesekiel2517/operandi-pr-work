@@ -11,6 +11,9 @@ pub enum Command {
     ToggleSubdivision(crate::subdivision::Toggle),
     /// SDV-03: the active mesh's subdivision levels and rules.
     SetSubdivision(crate::subdivision::SubdivisionSettings),
+    /// The selected mesh's view level for one kind of smooth polygon, one
+    /// up (`true`) or down (subdivision/view_levels.rs).
+    StepSubdivisionLevel(crate::subdivision::Toggle, bool),
     /// FRZ-01..10 / SDV-12: freeze the active mesh's curves and (with
     /// Tessellation) its subdivision surfaces, one undo step.
     Freeze(crate::freeze::FreezeOptions),
@@ -518,6 +521,13 @@ pub enum Command {
         items: Vec<u64>,
         part: crate::camera_props::TransformReset,
     },
+    /// ITS-41 Zero: part of every item's transform moved into a new entry
+    /// of its transform stack, nothing moving; one undo step
+    /// (zero_transform.rs).
+    ZeroTransform {
+        items: Vec<u64>,
+        part: crate::camera_props::TransformReset,
+    },
     /// One light panel control, applied to `item` and to every other
     /// selected light (LP-51). One undo step named after the property.
     EditLight {
@@ -612,8 +622,11 @@ pub enum Command {
     /// selected (transform_duplicate.rs).
     DuplicateForDrag(crate::transform_duplicate::TransformDuplicate),
     /// DX-38 Instance: an instance of each selected mesh item in the same
-    /// place (duplicate_items.rs); the instances end up selected.
+    /// place, with everything under it (duplicate_items.rs); the instances
+    /// end up selected.
     InstanceItems,
+    /// The same without the items under it, unless selected themselves.
+    InstanceItemsAlone,
     /// DX-51 Duplicate Hierarchy: each selected item copied with all its
     /// children, links kept (duplicate_hierarchy.rs). One undo step.
     DuplicateHierarchy,
@@ -941,6 +954,11 @@ pub enum Command {
     /// The UV map list (UVE-1 section 1): new, select, rename, delete,
     /// copy, paste.
     UvMap(crate::uv_maps::UvMapEdit),
+    /// Tangent basis maps for the UV maps named, or for every UV map when
+    /// empty (RVM-02, `operandi.tangentBasis.create`).
+    CreateTangentBasis {
+        uvs: Vec<String>,
+    },
     /// One island affine run (E7: Fit, Flip, Mirror, Axis Align).
     UvIsland(crate::uv_edit::IslandOp),
     /// One of the UV tab's other buttons (uv_ops.rs: align, orient,
@@ -1097,12 +1115,32 @@ pub enum Command {
     /// Clamp, Quantize, Jitter, Cull, Normalize or Smooth the selected weight map's
     /// values (WX-01..83, `operandi.weightMap.*`) on the active meshes.
     EditWeightMap(crate::weight_map_values::WeightMapEdit),
+    /// Falloff Weight (WX-130, `operandi.weightMap.falloff`): a weight map
+    /// filled from the selected points outwards, on the active meshes.
+    /// Selects it.
+    FalloffWeight(crate::weight_map_falloff::FalloffWeight),
+    /// Mirror weight map `source` into `dest` across the symmetry plane
+    /// (`operandi.weightMap.mirror`, WX-100..102; weight_map_mirror.rs).
+    MirrorWeightMap {
+        source: String,
+        dest: String,
+    },
+    /// Set Vertex Value (WX-110, `operandi.weightMap.setVertex`) on the
+    /// active mesh. A point or map it doesn't have: nothing happens.
+    SetVertexWeight {
+        name: String,
+        point: u32,
+        value: f64,
+    },
     /// New morph map (MRF-10/11, `vertMap.new type:morf|spot`) on the
-    /// active meshes: relative starts empty, absolute holds every point's
-    /// position. It becomes the picked morph.
+    /// active meshes: relative starts empty; absolute holds every point's
+    /// position with `init` on and nothing with it off. It becomes the
+    /// picked morph.
     NewMorph {
         name: String,
         kind: crate::morph_maps::MorphKind,
+        /// Init Value; a relative morph ignores it.
+        init: bool,
     },
     /// The picked morph maps, first-picked first (MRF-13,
     /// `select.vertexMap type:morf`). Point-moving edits go to the first;
@@ -1139,6 +1177,9 @@ pub enum Command {
         component: usize,
         value: f64,
     },
+    /// Clamp, Quantize, Jitter, Smooth or Unify the picked colour map's
+    /// values (WX-140..161, `operandi.colorMap.*`) on the active meshes.
+    EditColorMap(crate::color_map_edit::ColorMapEdit),
     /// Mirror morph `source` into `dest` across the symmetry plane
     /// (`operandi.morph.mirror`, MRF-34; morph_mirror.rs).
     MirrorMorph {

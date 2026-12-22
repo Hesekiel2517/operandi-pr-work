@@ -21,6 +21,7 @@ mod bvh;
 mod cad;
 #[cfg(test)]
 mod cad_tests;
+pub mod export_selected;
 mod fbx;
 mod fbx_write;
 mod geo;
@@ -49,6 +50,8 @@ pub mod mdd;
 mod morph_io;
 #[cfg(test)]
 mod morph_io_tests;
+#[cfg(test)]
+mod morph_strength_tests;
 mod obj;
 mod obj_mtl;
 #[cfg(test)]
@@ -708,6 +711,9 @@ pub struct IoOptions {
     pub obj_save_groups: bool,
     /// Write a .mtl beside the .obj.
     pub obj_save_mtl: bool,
+    /// Give each .mtl material its color. Off, the file only lists the
+    /// names (Export Selected Layers' Just Layers; not a preference).
+    pub obj_mtl_colors: bool,
     pub stl_import_units: FileUnit,
     pub stl_export_units: FileUnit,
     pub gltf_export: GltfExportType,
@@ -767,6 +773,7 @@ impl Default for IoOptions {
             obj_export_units: FileUnit::Meters,
             obj_save_groups: false,
             obj_save_mtl: true,
+            obj_mtl_colors: true,
             stl_import_units: FileUnit::Meters,
             stl_export_units: FileUnit::Meters,
             gltf_export: GltfExportType::All,
@@ -934,6 +941,7 @@ pub fn export(path: &Path, scene: &Scene, format: ExportFormat) -> Result<Export
                 &meshes,
                 options.obj_save_groups,
                 options.obj_save_mtl.then_some(mtl_name.as_str()),
+                options.obj_mtl_colors,
                 &mut report.notes,
             );
             if let Some(library) = library {
@@ -1135,6 +1143,8 @@ pub(crate) struct RawMesh {
     /// Morph maps in file order (FBX blend shapes, glTF morph targets):
     /// name and offset by index into `points` (morph_io.rs).
     pub morphs: Vec<(String, BTreeMap<u32, DVec3>)>,
+    /// Morph Influences the file sets on those morphs (FXM-11, GLM-02).
+    pub influences: Vec<morph_io::RawInfluence>,
 }
 
 /// Build the new scene. Each non-empty raw mesh becomes one item; each
@@ -1159,10 +1169,13 @@ fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>, steps: Steps) -> Re
         }
         let name = raw.name.clone();
         scene.materials.append(&mut raw.materials);
+        let influences = std::mem::take(&mut raw.influences);
         let Some(mesh) = built_mesh(raw, notes, &mut untriangulated)? else {
             continue;
         };
-        first.get_or_insert(add_mesh_item(&mut scene, name, mesh, static_mesh)?);
+        let id = add_mesh_item(&mut scene, name, mesh, static_mesh)?;
+        morph_io::add_influences(&mut scene, id, &influences)?;
+        first.get_or_insert(id);
         let done = built as f32 / total as f32;
         steps.within(BUILDING_MESHES, CHECKING, done, "Building the meshes")?;
     }
@@ -1712,6 +1725,8 @@ pub(crate) struct WorldMesh {
     pub smoothing: crate::shading::SmoothingSettings,
     /// The scene's stored materials, by tag name.
     pub materials: BTreeMap<String, crate::Material>,
+    /// Each morph map's Morph Influence strength now (morph_io::strengths).
+    pub morph_strengths: BTreeMap<String, f64>,
 }
 impl WorldMesh {
     /// Triangles of a polygon as corner indices. Uses the same ear clipping as
@@ -1804,6 +1819,7 @@ fn world_mesh(scene: &Scene, item: &Item) -> Result<WorldMesh> {
         smoothing: scene.smoothing.clone(),
         materials: scene.materials.clone(),
         name: item.name.clone(),
+        morph_strengths: morph_io::strengths(scene, item.id),
         mesh,
         polyline,
         uvs,

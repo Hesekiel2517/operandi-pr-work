@@ -1230,6 +1230,7 @@ fn panel_name(kind: panel_registry::PanelKind) -> &'static str {
         PanelKind::Statistics => "statistics",
         PanelKind::RenderPasses => "render_passes",
         PanelKind::BakeItems => "bake_items",
+        PanelKind::Shots => "shots",
         PanelKind::NodeView => "node_view",
         PanelKind::ImportStructure => "import_structure",
         PanelKind::ToolProperties => "tool_properties",

@@ -57,7 +57,7 @@ fn the_cycles_outputs_save_reopen_and_take_version_173_only_when_used() {
     assert!(!left.contains(&OutputEffect::DenoisingNormal));
 }
 
-/// #1192: the Driver outputs are offered, save, reopen and need 182.
+/// #1192: the Driver outputs are offered, save, reopen and need 184.
 #[test]
 fn the_driver_outputs_save_reopen_and_take_version_182() {
     use OutputEffect::{DriverA, DriverB, DriverC, DriverD};
@@ -73,7 +73,7 @@ fn the_driver_outputs_save_reopen_and_take_version_182() {
         }))
         .unwrap();
     }
-    assert_eq!(version(&e), 182);
+    assert_eq!(version(&e), 184);
     let bytes = persistence::encode(&e.scene).unwrap();
     let back = persistence::decode(&bytes).unwrap();
     let effects: Vec<OutputEffect> = (back.shader_tree.render_outputs().iter())
@@ -85,5 +85,5 @@ fn the_driver_outputs_save_reopen_and_take_version_182() {
     let mut v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     v["version"] = 178.into();
     let err = persistence::decode(&serde_json::to_vec(&v).unwrap()).unwrap_err();
-    assert!(err.contains("version 182"), "{err}");
+    assert!(err.contains("version 184"), "{err}");
 }

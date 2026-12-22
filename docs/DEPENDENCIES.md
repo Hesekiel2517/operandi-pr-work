@@ -212,6 +212,7 @@ compatibility warning; the current build passes. Milestone 1 had no authored uns
 | atspi-connection | 0.9.0 | Apache-2.0 OR MIT | [source](https://github.com/odilia-app/atspi/) |
 | atspi-proxies | 0.9.0 | Apache-2.0 OR MIT | [source](https://github.com/odilia-app/atspi) |
 | autocfg | 1.5.1 | Apache-2.0 OR MIT | [source](https://github.com/cuviper/autocfg) |
+| bevy_mikktspace | 1.0.0 | Zlib AND (MIT OR Apache-2.0) | [source](https://github.com/bevyengine/bevy_mikktspace) |
 | bit-set | 0.8.0 | Apache-2.0 OR MIT | [source](https://github.com/contain-rs/bit-set) |
 | bit-vec | 0.8.0 | Apache-2.0 OR MIT | [source](https://github.com/contain-rs/bit-vec) |
 | bit_field | 0.10.3 | Apache-2.0 OR MIT | [source](https://github.com/phil-opp/rust-bit-field) |

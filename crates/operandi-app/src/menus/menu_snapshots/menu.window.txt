@@ -21,6 +21,7 @@
   Import Structure
   Render Passes
   Bake Items
+  Shots
   Tool Properties
   Node View	Ctrl+Shift+N
   Schematic
@@ -57,6 +58,7 @@ Standard
   Import Structure
   Render Passes
   Bake Items
+  Shots
   Tool Properties
   Node View	Ctrl+Shift+N
   Schematic
@@ -93,6 +95,7 @@ Standard
   Import Structure
   Render Passes
   Bake Items
+  Shots
   Tool Properties
   Node View	Ctrl+Shift+N
   Schematic
@@ -129,6 +132,7 @@ Standard
   Import Structure
   Render Passes
   Bake Items
+  Shots
   Tool Properties
   Node View	Ctrl+Shift+N
   Schematic
@@ -165,6 +169,7 @@ Standard
   Import Structure
   Render Passes
   Bake Items
+  Shots
   Tool Properties
   Node View	Ctrl+Shift+N
   Schematic
@@ -201,6 +206,7 @@ Standard
   Import Structure
   Render Passes
   Bake Items
+  Shots
   Tool Properties
   Node View	Ctrl+Shift+N
   Schematic
@@ -237,6 +243,7 @@ Standard
   Import Structure (greyed: Finish the open dialog, menu or drag first)
   Render Passes (greyed: Finish the open dialog, menu or drag first)
   Bake Items (greyed: Finish the open dialog, menu or drag first)
+  Shots (greyed: Finish the open dialog, menu or drag first)
   Tool Properties (greyed: Finish the open dialog, menu or drag first)
   Node View	Ctrl+Shift+N (greyed: Finish the open dialog, menu or drag first)
   Schematic (greyed: Finish the open dialog, menu or drag first)
@@ -273,6 +280,7 @@ Standard (greyed: Finish the open dialog, menu or drag first)
   Import Structure
   Render Passes
   Bake Items
+  Shots
   Tool Properties
   Node View	Ctrl+Shift+N
   Schematic

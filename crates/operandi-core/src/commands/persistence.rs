@@ -122,13 +122,13 @@ const PERFORMANCE_ROWS_VERSION: u32 = 176;
 /// with no folded rows keeps its older number.
 const FOLDED_ITEMS_VERSION: u32 = 179;
 
-/// Version 183: bake items (`Scene::bake_items`, render/bake_items). Older
+/// Version 185: bake items (`Scene::bake_items`, render/bake_items). Older
 /// builds refuse the unknown field.
-const BAKE_ITEMS_VERSION: u32 = 183;
+const BAKE_ITEMS_VERSION: u32 = 185;
 
-/// Version 184: bake items that bake into textures (`BakeItem::kind`,
+/// Version 186: bake items that bake into textures (`BakeItem::kind`,
 /// `BakeItem::textures`). Older builds refuse the unknown fields.
-const TEXTURE_BAKES_VERSION: u32 = 184;
+const TEXTURE_BAKES_VERSION: u32 = 186;
 
 fn has_texture_bakes(scene: &Scene) -> bool {
     let bakes_textures = |b: &crate::bake_items::BakeItem| {
@@ -139,6 +139,15 @@ fn has_texture_bakes(scene: &Scene) -> bool {
 
 fn has_bake_items(scene: &Scene) -> bool {
     !scene.bake_items.is_empty()
+}
+
+/// Version 183: the shot list (`Scene::shots`,
+/// shots/shot_list.rs). Older builds refuse the unknown field; a scene
+/// with no shot list keeps its older number.
+const SHOTS_VERSION: u32 = 183;
+
+fn has_shots(scene: &Scene) -> bool {
+    !scene.shots.is_default()
 }
 
 fn has_folded_items(scene: &Scene) -> bool {
@@ -166,14 +175,14 @@ fn has_vertex_weights(scene: &Scene) -> bool {
 /// other open work; whichever lands second renumbers.)
 const ABSOLUTE_MORPHS_VERSION: u32 = 178;
 
-/// Version 182: the Driver A to D outputs (#1192). Older builds refuse the
+/// Version 184: the Driver A to D outputs (#1192). Older builds refuse the
 /// unknown effect.
-const DRIVER_OUTPUTS_VERSION: u32 = 182;
+const DRIVER_OUTPUTS_VERSION: u32 = 184;
 
 fn has_driver_outputs(scene: &Scene) -> bool {
     use crate::shader_tree::NodeKind;
     let tree = &scene.shader_tree;
-    (tree.nodes.iter()).any(|n| matches!(n.kind, NodeKind::RenderOutput(e) if e.needs_v182()))
+    (tree.nodes.iter()).any(|n| matches!(n.kind, NodeKind::RenderOutput(e) if e.needs_v184()))
 }
 
 fn has_absolute_morphs(scene: &Scene) -> bool {
@@ -196,6 +205,16 @@ fn has_rgba_colors(scene: &Scene) -> bool {
         .items
         .iter()
         .any(|i| !i.mesh.read().as_read().attributes().rgba_colors.is_empty())
+}
+
+/// Version 182: Stitch Generators (`Generator::stitch`, STM-01). Older
+/// builds don't know the kind.
+const STITCH_VERSION: u32 = 182;
+
+fn has_stitches(scene: &Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|i| i.generator.as_ref())
+        .any(|g| g.stitch.is_some())
 }
 
 fn has_environment_mist(scene: &Scene) -> bool {
@@ -2085,10 +2104,12 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 86] = [
+    let checks: [(VersionCheck, u32); 88] = [
         (has_texture_bakes, TEXTURE_BAKES_VERSION),
         (has_bake_items, BAKE_ITEMS_VERSION),
         (has_driver_outputs, DRIVER_OUTPUTS_VERSION),
+        (has_shots, SHOTS_VERSION),
+        (has_stitches, STITCH_VERSION),
         (has_rgba_colors, RGBA_COLORS_VERSION),
         (has_pivot_rows, PIVOT_ROWS_VERSION),
         (has_folded_items, FOLDED_ITEMS_VERSION),
@@ -3118,6 +3139,11 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < STITCH_VERSION && has_stitches(&doc.scene) {
+        return Err(format!(
+            "Stitch Generators require native version {STITCH_VERSION}"
+        ));
+    }
     if doc.version < RGBA_COLORS_VERSION && has_rgba_colors(&doc.scene) {
         return Err(format!(
             "RGBA colour maps require native version {RGBA_COLORS_VERSION}"
@@ -3260,6 +3286,11 @@ fn check_features_from_178(doc: &Document) -> Result<()> {
     if doc.version < BAKE_ITEMS_VERSION && has_bake_items(&doc.scene) {
         return Err(format!(
             "Bake items require native version {BAKE_ITEMS_VERSION}"
+        ));
+    }
+    if doc.version < SHOTS_VERSION && has_shots(&doc.scene) {
+        return Err(format!(
+            "A shot list requires native version {SHOTS_VERSION}"
         ));
     }
     if doc.version < FOLDED_ITEMS_VERSION && has_folded_items(&doc.scene) {

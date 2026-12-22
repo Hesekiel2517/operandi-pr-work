@@ -126,7 +126,7 @@ pub struct BakeItem {
     /// From the scene's id counter, so renames keep links.
     pub id: u64,
     pub name: String,
-    /// Saved from native version 184 on, like `textures`.
+    /// Saved from native version 186 on, like `textures`.
     #[serde(skip_serializing_if = "BakeKind::is_outputs")]
     pub kind: BakeKind,
     /// The Image Map layers baked into, one after another.

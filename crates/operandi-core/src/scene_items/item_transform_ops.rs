@@ -224,7 +224,7 @@ fn key_reset_channels(scene: &mut Scene, id: u64, part: TransformReset) {
 }
 
 /// "1 locked item skipped" / "3 locked items skipped".
-fn locked_note(n: usize) -> String {
+pub(crate) fn locked_note(n: usize) -> String {
     format!("{n} locked item{} skipped", if n == 1 { "" } else { "s" })
 }
 

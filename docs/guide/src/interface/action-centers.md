@@ -214,7 +214,7 @@ The lean is stored with the item, next to its position, rotation and scale, and 
 
 To stretch an item along its own axes instead, use an Action Center with the item's own axes (**Local**, **Pivot** or **Selection**). A scale by the same amount on all three axes never leans anything.
 
-To take a lean out, choose **Shear** from **Reset** in **Item Transform**, or bake it into the mesh with **Shear** from **Freeze** (see [Reset and Freeze transforms](../modeling/reset-freeze-transforms.md)). The Shear rows key and animate like position, rotation and scale; a script knows them as the channels `shearXY`, `shearXZ` and `shearYZ`.
+To take a lean out, choose **Shear** from **Reset** in **Item Transform**, or bake it into the mesh with **Shear** from **Freeze** (see [Reset, Freeze and Zero transforms](../modeling/reset-freeze-transforms.md)). The Shear rows key and animate like position, rotation and scale; a script knows them as the channels `shearXY`, `shearXZ` and `shearYZ`.
 
 ## Press in the view to move the center
 

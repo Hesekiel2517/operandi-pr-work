@@ -129,6 +129,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("select.convert edge").undo(),
     script("select.boundary", Selection, "Selects the selection's boundary.")
         .spelled("Boundary").undo(),
+    action("Boundary Edges", Selection, "Selects the outline of the selected polygons, or every open border edge from Vertices or Edges mode, and switches to Edges mode.")
+        .operandi().undo(),
     action("Select Set", Selection, "Selects a polygon set by name.")
         .operandi()
         .args(&[arg("name", TEXT, N)])

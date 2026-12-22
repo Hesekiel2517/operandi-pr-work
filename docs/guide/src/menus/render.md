@@ -10,6 +10,8 @@ The entries of the **Render** menu, in order. A **▸** opens a submenu. Keys in
 - **Render Passes** · `operandi.panel.show kind:{Render Passes}`
 - **Render Passes of Current Group** · `operandi.pass.render`
 - **Bake Items** · `operandi.panel.show kind:{Bake Items}`
+- **Shots** · `operandi.panel.show kind:Shots`
+- **Render Marked Shots** · `operandi.shot.render`
 - **Add Per-Light Render Outputs** · `operandi.render.addPerLightOutputs`
 
 ## Related

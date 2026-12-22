@@ -1,6 +1,6 @@
 //! Texture bakes (render/bake_items/textures.rs): what a texture says about
 //! its bake, what is wrong with one, the list and its undo, and save/reopen
-//! at native version 184.
+//! at native version 186.
 use glam::DVec2;
 use operandi_core::bake_items::checks::bake_problems;
 use operandi_core::bake_items::textures::{TextureBake, TextureMap};
@@ -269,7 +269,7 @@ fn each_kind_has_its_own_settings_and_lists() {
 }
 
 #[test]
-fn texture_bakes_save_and_reopen_as_version_184() {
+fn texture_bakes_save_and_reopen_as_version_186() {
     let version = |scene: &Scene| {
         let bytes = persistence::encode(scene).unwrap();
         let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -277,11 +277,11 @@ fn texture_bakes_save_and_reopen_as_version_184() {
     };
     let (e, ..) = scene();
     let (number, saved) = version(&e.scene);
-    assert_eq!(number, 184);
+    assert_eq!(number, 186);
     let reopened = persistence::decode(&saved).unwrap();
     assert_eq!(reopened.bake_items, e.scene.bake_items);
     let older = String::from_utf8(saved).unwrap();
-    let older = older.replacen("\"version\":184", "\"version\":183", 1);
-    let older = older.replacen("\"version\": 184", "\"version\": 183", 1);
+    let older = older.replacen("\"version\":186", "\"version\":185", 1);
+    let older = older.replacen("\"version\": 186", "\"version\": 185", 1);
     assert!(persistence::decode(older.as_bytes()).is_err());
 }

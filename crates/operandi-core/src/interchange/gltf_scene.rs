@@ -23,13 +23,15 @@
 //! extensions; the order of decisions follows glTFKit's importer (MIT,
 //! © 2026 Leonard Billeke, ported to Rust; docs/DEPENDENCIES.md).
 //!
-//! Morph targets come in as relative morph maps (morph_io.rs, GLM-02);
-//! their weights don't yet.
+//! Morph targets come in as relative morph maps (morph_io.rs), their
+//! weights and `weights` animation as Morph Influences (morph_weights.rs,
+//! GLM-02).
 //!
-//! Not yet (later glTF stages): skins, morph weights, animation,
+//! Not yet (later glTF stages): skins, other animation,
 //! KHR_materials_variants, Draco/meshopt compression, WebP and KTX2
 //! pictures, points and lines.
 mod mesh;
+mod morph_weights;
 
 use super::{UV_MAP, gltf_io};
 use crate::camera_light::{FilmFit, LightKind, LightSettings, Projection};
@@ -173,10 +175,14 @@ pub(super) fn import(
         ));
     }
     notes.extend(more);
-    let left_out = [
-        ("skins", "skins not imported yet"),
-        ("animations", "animation not imported yet"),
-    ];
+    if document
+        .animations()
+        .flat_map(|a| a.channels())
+        .any(|c| c.target().property() != gltf::animation::Property::MorphTargetWeights)
+    {
+        notes.push("glTF animation other than morph weights not imported yet".into());
+    }
+    let left_out = [("skins", "skins not imported yet")];
     for (key, note) in left_out {
         if root
             .get(key)
@@ -185,17 +191,6 @@ pub(super) fn import(
         {
             notes.push(format!("glTF {note}"));
         }
-    }
-    if document
-        .meshes()
-        .any(|m| m.weights().is_some_and(|w| w.iter().any(|&w| w != 0.0)))
-        || document
-            .nodes()
-            .any(|n| n.weights().is_some_and(|w| w.iter().any(|&w| w != 0.0)))
-    {
-        notes.push(
-            "glTF morph target weights not imported yet; the morph maps came in without a Morph Influence".into(),
-        );
     }
     if root.pointer("/extensions/KHR_materials_variants").is_some() {
         notes.push("glTF material variants not imported yet; the default materials came in".into());
@@ -253,6 +248,7 @@ impl Reader<'_> {
             None => Vec::new(),
         };
         let turn = DMat4::from_mat3(turn);
+        let mut seen = BTreeSet::new();
         if roots.is_empty() {
             // No scene: every mesh at the origin.
             for mesh in self.document.meshes() {
@@ -260,7 +256,6 @@ impl Reader<'_> {
                 self.place(id, None, turn);
             }
         } else {
-            let mut seen = BTreeSet::new();
             let mut visit: Vec<(gltf::Node, Option<u64>)> =
                 roots.into_iter().rev().map(|n| (n, None)).collect();
             while let Some((node, parent)) = visit.pop() {
@@ -284,6 +279,7 @@ impl Reader<'_> {
                 );
             }
         }
+        self.morph_weights(&seen)?;
         self.scene.select_item(self.first_mesh);
         Ok(())
     }

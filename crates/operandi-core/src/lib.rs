@@ -11,7 +11,7 @@ pub use transforms::{
     action_center, align_tools, angle_snap, auto_axis, element_center, freeze, item_pivots,
     morph_mirror, multi_tools, multi_transform, part_action_center, pivot_service, selection_axes,
     symmetrize_tool, symmetry, symmetry_fix, symmetry_sides, symmetry_support, transform_repeat,
-    units,
+    units, weight_map_mirror,
 };
 pub mod bake;
 mod sculpting;
@@ -28,8 +28,8 @@ pub use painting::{
 mod selections;
 #[allow(unused_imports)]
 pub use selections::{
-    click_select, element_state, instance_select, multi_active, select_conditional, select_tools,
-    selection, selection_inference, selection_sets, tag_selection, uv_copy_selection,
+    click_select, element_state, instance_select, mesh_picks, multi_active, select_conditional,
+    select_tools, selection, selection_inference, selection_sets, tag_selection, uv_copy_selection,
 };
 #[allow(unused_imports)]
 pub(crate) use selections::{
@@ -48,11 +48,11 @@ pub(crate) use physics::{
 pub use physics::{
     physics_bond_strength, physics_cloth, physics_cloth_commands, physics_commands,
     physics_constraint_commands, physics_constraints, physics_continua, physics_continua_commands,
-    physics_force_commands, physics_forces, physics_items, physics_particle_commands,
-    physics_particles, physics_replicas, physics_rules, physics_runtime, physics_shatter,
-    physics_shatter_presets, physics_smoke, physics_smoke_commands, physics_surface,
-    physics_surface_cache, physics_surface_commands, physics_surface_mesh, physics_values,
-    physics_whitewater, physics_whitewater_commands,
+    physics_force_commands, physics_forces, physics_items, physics_motion,
+    physics_particle_commands, physics_particles, physics_replicas, physics_rules, physics_runtime,
+    physics_shatter, physics_shatter_presets, physics_smoke, physics_smoke_commands,
+    physics_surface, physics_surface_cache, physics_surface_commands, physics_surface_mesh,
+    physics_values, physics_whitewater, physics_whitewater_commands,
 };
 mod splats;
 #[allow(unused_imports)]
@@ -62,8 +62,8 @@ mod uv;
 pub(crate) use uv::corner_uv;
 #[allow(unused_imports)]
 pub use uv::{
-    planar_texture, primitive_uv, uv_atlas, uv_box, uv_charts, uv_edit, uv_export, uv_maps, uv_ops,
-    uv_peel, uv_pipe, uv_project, uv_relax, uv_seams, uv_symmetry, uv_tools,
+    planar_texture, primitive_uv, tangent_basis, uv_atlas, uv_box, uv_charts, uv_edit, uv_export,
+    uv_maps, uv_ops, uv_peel, uv_pipe, uv_project, uv_relax, uv_seams, uv_symmetry, uv_tools,
 };
 /// Largest file read whole: interchange imports, Gaussian Splats captures
 /// and VDB files. Text OBJ files of real models can be large;
@@ -103,7 +103,9 @@ pub use slicing::add_loop_split::add_loop_with;
 #[allow(unused_imports)]
 pub(crate) use slicing::support_edges;
 #[allow(unused_imports)]
-pub use slicing::{axis_slice, boolean, dicer, drill, multi_slice, path_slice, point_loop, slice};
+pub use slicing::{
+    axis_slice, boolean, dicer, drill, multi_slice, path_slice, point_loop, slice, slice_solid,
+};
 mod meshops;
 #[allow(unused_imports)]
 pub use meshops::meshop_cable_geometry;
@@ -150,14 +152,15 @@ mod scene_items;
 pub use clipboard::{Clipboard, PastePlacement};
 #[allow(unused_imports)]
 pub use scene_items::{
-    background_constraint, color_maps, guides, identity, identity_block, item_common,
-    item_common_channels, item_delete, item_extras, item_groups, item_list, item_merge, item_put,
-    item_query, item_reference, item_shear, item_target, item_transform_ops, kept_records,
-    kit_item, last_mesh, morph_edit, morph_maps, polygon_groups, profile, profile_preset, project,
-    project_paths, scene, scene_index, scene_time, splat_bake_sequence, splat_item, stamped_items,
-    static_mesh, statistics, statistics_edit, transform_stack, transform_stack_commands,
-    usd_origin, vdb_write, vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence,
-    weight_map_edit, weight_map_math, weight_map_values,
+    background_constraint, color_map_edit, color_maps, guides, identity, identity_block,
+    item_common, item_common_channels, item_delete, item_extras, item_groups, item_list,
+    item_merge, item_put, item_query, item_reference, item_shear, item_target, item_transform_ops,
+    kept_records, kit_item, last_mesh, morph_edit, morph_maps, polygon_groups, profile,
+    profile_preset, project, project_paths, scene, scene_index, scene_time, splat_bake_sequence,
+    splat_item, stamped_items, static_mesh, statistics, statistics_edit, transform_stack,
+    transform_stack_commands, usd_origin, vdb_write, vertex_color, vertex_map_names,
+    vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence, weight_map_edit,
+    weight_map_falloff, weight_map_math, weight_map_values,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};
@@ -189,6 +192,7 @@ pub use render::{
     light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs, photometry,
     physical_sun, post_effects, render_outputs, render_passes, render_settings,
 };
+pub mod shots;
 mod tools;
 pub use tools::kit_tool;
 #[allow(unused_imports)]

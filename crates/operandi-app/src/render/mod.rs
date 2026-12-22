@@ -88,6 +88,7 @@ pub(crate) mod render_texture_bakes;
 #[cfg(test)]
 pub(crate) mod render_texture_bakes_tests;
 pub(crate) mod render_ui;
+pub(crate) mod shots_ui;
 pub(crate) mod storm_pose;
 pub(crate) mod storm_view;
 #[cfg(test)]
