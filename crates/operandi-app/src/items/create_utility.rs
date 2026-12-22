@@ -51,6 +51,9 @@ impl ToolFields for UtilityFields {
         // (they kept the last typed value; field sweep, 2026-12-14).
         match app.utility {
             Some(Utility::Guides(edit)) => Some(Utility::Guides(app.guide_in_scene(edit))),
+            None if app.dimensions.on => Some(Utility::Dimensions {
+                orient: app.dimensions.orient,
+            }),
             u => u,
         }
     }
@@ -300,6 +303,10 @@ impl ToolFields for UtilityFields {
             app.publish_guide(edit);
             return Ok(());
         }
+        if let Utility::Dimensions { orient } = u {
+            app.dimensions.orient = orient;
+            return Ok(());
+        }
         if app.utility.is_some() {
             app.utility = Some(u);
             // #46: Mesh Paint keeps its settings for the next start.
@@ -452,6 +459,10 @@ fn snap_angle(dir: DVec3, normal: DVec3, step_degrees: f64) -> DVec3 {
 impl Operandi {
     /// Turn a utility tool on, or off when it is already on.
     pub(crate) fn activate_utility(&mut self, utility: Utility) {
+        if matches!(utility, Utility::Dimensions { .. }) {
+            self.toggle_dimensions();
+            return;
+        }
         if self
             .utility
             .is_some_and(|u| std::mem::discriminant(&u) == std::mem::discriminant(&utility))
@@ -480,6 +491,10 @@ impl Operandi {
                 utility.label()
             );
             return;
+        }
+        if matches!(utility, Utility::Ruler(_) | Utility::Protractor(_)) {
+            // DMN-01: the three measuring tools share one place.
+            self.dimensions.on = false;
         }
         self.utility = Some(utility);
         self.tool_properties_open = true;
@@ -555,6 +570,8 @@ impl Operandi {
     pub(crate) fn drop_utility(&mut self) {
         if let Some(u) = self.utility.take() {
             self.status = format!("{} off", u.label());
+        } else if self.dimensions.on {
+            self.drop_dimensions();
         }
     }
 
@@ -947,9 +964,9 @@ impl Operandi {
     /// Dimensions: the measured box as (size, centre, axes), world space.
     /// Nothing selected measures every point of the active mesh (DIM-03).
     pub(crate) fn dimension_box(&self) -> Option<(DVec3, DVec3, [DVec3; 3])> {
-        let Some(Utility::Dimensions { orient }) = self.utility else {
+        if !self.dimensions.on {
             return None;
-        };
+        }
         let item = self.editor.scene.active().filter(|i| i.is_mesh())?;
         let world = self.editor.scene.world_matrix(item.id).ok()?;
         let s = &self.editor.scene.selection;
@@ -966,7 +983,7 @@ impl Operandi {
         if pts.is_empty() {
             return None;
         }
-        let axes = if orient {
+        let axes = if self.dimensions.orient {
             principal_axes(&pts)
         } else {
             [DVec3::X, DVec3::Y, DVec3::Z]
@@ -988,19 +1005,20 @@ impl Operandi {
     /// `view_hover`: the pointer while it is over the view itself (none
     /// while it works a panel field), for overlays that follow it.
     pub(crate) fn draw_utility(&self, painter: &egui::Painter, r: Rect, view_hover: Option<Pos2>) {
+        self.draw_dimensions(painter, r);
         let Some(utility) = self.utility else {
             return;
         };
         match utility {
             Utility::Ruler(ruler) => self.draw_ruler(painter, r, ruler),
             Utility::Protractor(p) => self.draw_protractor(painter, r, p),
-            Utility::Dimensions { .. } => self.draw_dimensions(painter, r),
             Utility::QuickAlign(_) => self.draw_quick_align(painter, r),
             Utility::RetopoSketch => self.draw_retopo_stroke(painter, r),
             // #46.4: the brush circle only over the view, not over a field
             // whose arrows are being dragged.
             Utility::MeshPaint(_) => self.draw_mesh_paint(painter, view_hover, r),
             Utility::PasteTool(_)
+            | Utility::Dimensions { .. }
             | Utility::GroundAlign(_)
             | Utility::Tack(_)
             | Utility::Guides(_) => {}

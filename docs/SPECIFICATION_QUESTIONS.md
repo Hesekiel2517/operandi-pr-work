@@ -13147,3 +13147,13 @@ wait for the actors and actions measurements. Choices are *provisional*.
 - **PHC-Q3, deliberate difference.** The reference counts a Ctrl drag from where the shape was first drawn, so it can jump after a typed size. Ours starts from the present size.
 - **PHC-Q4 (not built).** The reference's corner handles with Ctrl add one amount to two axes. Operandi's primitives have no corner handles.
 - Away from the handles, a Ctrl drag acts on the nearest side handle, as a plain drag does (BOX-Q02).
+
+## Dimensions beside other tools (2026-12-22, branch dimensions-stays-on)
+
+- **DMN-Q1 (open):** which corner of the box the three lines meet at. Not
+  measured; ours keeps the edges its numbers were already on.
+- **DMN-Q2 (gap):** the reference draws the lines and numbers fainter where
+  the mesh is in front. Ours draws them at full strength everywhere.
+- **DMN-Q3 (gap):** the reference also writes the sizes in the info bar.
+  Ours shows them in the view, and in Tool Properties while no other tool
+  is on.

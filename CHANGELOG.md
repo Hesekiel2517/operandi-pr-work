@@ -16,6 +16,8 @@ Notable changes, newest first. The day-to-day build log is
   too: a walking character, a bending plant or an MDD cache plays at
   each copy's own time instead of in lockstep.
 
+- Dimensions stays on while you use other tools, and its sizes follow as
+  you move, scale or bevel. Click it again, or press Esc, to turn it off.
 
 - The Duplicate tab has an Instances group at the bottom: Select Source of
   Instance, Select Instances, Change Source of Instance and Convert to
