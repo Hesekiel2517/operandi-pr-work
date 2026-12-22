@@ -8,6 +8,19 @@ Notable changes, newest first. The day-to-day build log is
 - Edge Chamfer's Mitering works: it adds an edge beside the chamfer on
   each side, to hold its shape when smoothed. In the tool and as a Mesh
   Stack step.
+
+- The Advanced viewport shapes a Photometric light by its IES file, as
+  Cycles does: the floor under a downlight falls off toward the sides
+  instead of being lit evenly, and a Cone Angle under 180° cuts the
+  light off like a spot. The light's web shape in the viewport now
+  points the file's horizontal angles the same way Cycles does.
+
+- A cloth reads four new values on each point: **inflate** blows it up
+  or sucks it in, **stiffness** makes it softer or stiffer there,
+  **pin** holds a point (and moves it where `pinX/Y/Z` say), **goal**
+  pulls it back to its start shape or to `goalX/Y/Z`. Rules set them
+  per point while it runs, and `posx(Item)`, `posy(Item)`, `posz(Item)`
+  give an item's place for a target.
 - Every other physics item's settings are channels too: Particles,
   constraints, cloth, sand/snow/liquid Material Bodies, Smoke Domains and
   Sources and Particle Surfaces. Key them, set them with `item.channel`,

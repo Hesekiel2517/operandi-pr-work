@@ -25,7 +25,7 @@
 
 ## Exporting LXO
 
-**File > Export > LXO Scene…** writes every vertex map with the meshes: UV, weight, color, vertex normal and morph maps (relative and absolute), vertex, edge and polygon selection sets, and edge and vertex weights. Maps keep their order. The export notes list anything that can't go into an LXO file, by name, such as a map type LXO has no kind for, or a polygon selection set whose name contains a semicolon (LXO uses the semicolon to join set names). Nothing is left out without a note.
+**File > Export > LXO Scene…** writes every vertex map with the meshes: UV, weight, color, vertex normal and morph maps (relative and absolute), vertex, edge and polygon selection sets, and edge and vertex weights. Maps keep their order. The export notes list anything that can't go into an LXO file, by name, such as a map type LXO has no kind for. A polygon selection set whose name contains a semicolon is exported, but LXO uses the semicolon to join set names, so it reopens as several sets (a set named `x;y` comes back as sets `x` and `y`); the notes say so. Nothing is left out without a note.
 
 ## ACS3 characters and older samples
 

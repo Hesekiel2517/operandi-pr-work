@@ -3,7 +3,8 @@
 //! own state (`@x`, `@vy`, `@age`, ...), `frame`, `time`, `dt`, `pi`,
 //! arithmetic, comparisons (1 true, 0 false), `&&`, `||`, `!`, and a few
 //! functions (`abs`, `min`, `max`, `clamp`, `sqrt`, `sin`, `cos`,
-//! `floor`, `smoothstep`, `if`, `rand()`, `near(Item)`, and
+//! `floor`, `smoothstep`, `if`, `rand()`, `near(Item)`, `posx(Item)`,
+//! `posy(Item)`, `posz(Item)` (where the item is), and
 //! `around(@name, radius)`: the largest `@name` of the other elements of
 //! the same list within `radius` metres, which is how a value spreads).
 //!
@@ -34,6 +35,9 @@ pub enum Expr {
     /// `near(Item)`: distance to the point, by its index in
     /// [`Parsed::points`].
     Near(usize),
+    /// `posx(Item)`, `posy(Item)`, `posz(Item)`: the point's place on
+    /// one axis, by its index in [`Parsed::points`] and the axis.
+    Pos(usize, usize),
     /// `around(@name, radius)`, by its index in [`Parsed::arounds`].
     Around(usize),
     Rand,
@@ -112,7 +116,8 @@ pub struct Parsed {
     pub expr: Expr,
     /// The `@name` values it reads, each once.
     pub values: Vec<String>,
-    /// The items `near()` names, each once.
+    /// The items `near()` and `posx()`/`posy()`/`posz()` name, each
+    /// once.
     pub points: Vec<String>,
     /// The values and radii `around()` reads, each pair once.
     pub arounds: Vec<(String, f32)>,
@@ -418,14 +423,20 @@ impl Parser {
                 self.expect(")")?;
                 Ok(Expr::Rand)
             }
-            "near" => {
+            "near" | "posx" | "posy" | "posz" => {
                 let item = match self.peek().cloned() {
                     Some(Token::Name(n) | Token::Text(n)) if !n.is_empty() => n,
-                    _ => return Err(self.error("near( ) takes an item's name")),
+                    _ => return Err(self.error(&format!("{name}( ) takes an item's name"))),
                 };
                 self.at += 1;
                 self.expect(")")?;
-                Ok(Expr::Near(index_of(&mut self.points, &item)))
+                let k = index_of(&mut self.points, &item);
+                Ok(match name {
+                    "posx" => Expr::Pos(k, 0),
+                    "posy" => Expr::Pos(k, 1),
+                    "posz" => Expr::Pos(k, 2),
+                    _ => Expr::Near(k),
+                })
             }
             "around" => self.around(),
             _ => {
@@ -496,6 +507,8 @@ pub trait Scope {
     fn value(&self, k: usize) -> f32;
     fn global(&self, g: Global) -> f32;
     fn near(&self, k: usize) -> f32;
+    /// Where point `k` is along `axis` (0 x, 1 y, 2 z).
+    fn pos(&self, k: usize, axis: usize) -> f32;
     fn around(&self, k: usize) -> f32;
     fn rand(&self) -> f32;
 }
@@ -513,6 +526,7 @@ pub fn eval(e: &Expr, scope: &dyn Scope) -> f32 {
         Expr::Value(k) => scope.value(*k),
         Expr::Global(g) => scope.global(*g),
         Expr::Near(k) => scope.near(*k),
+        Expr::Pos(k, axis) => scope.pos(*k, *axis),
         Expr::Around(k) => scope.around(*k),
         Expr::Rand => scope.rand(),
         Expr::Unary(Op1::Neg, a) => -eval(a, scope),

@@ -212,14 +212,18 @@ fn the_panel_draws_both_views_and_both_orientations() {
         (false, true, true),
         (true, false, false),
     ] {
-        a.passes_ui.combinations = combos;
+        a.passes_ui.view = if combos {
+            crate::pass_list_ui::PassView::Combinations
+        } else {
+            crate::pass_list_ui::PassView::Table
+        };
         a.passes_ui.as_rows = rows;
         a.passes_ui.highlight = highlight;
         for _ in 0..2 {
             draw(&mut a, &ctx, Vec2::new(1000., 700.), vec![]);
         }
     }
-    a.passes_ui.combinations = false;
+    a.passes_ui.view = crate::pass_list_ui::PassView::Table;
     a.passes_ui.filter = "Right".into();
     a.passes_ui.differences_only = true;
     draw(&mut a, &ctx, Vec2::new(1000., 700.), vec![]);
