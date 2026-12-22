@@ -18,6 +18,8 @@ pub(crate) mod form_editor_add_tests;
 #[cfg(test)]
 pub(crate) mod form_editor_backup_tests;
 #[cfg(test)]
+pub(crate) mod form_editor_copy_tests;
+#[cfg(test)]
 pub(crate) mod form_editor_dynamic_tests;
 #[cfg(test)]
 pub(crate) mod form_editor_inline_tests;

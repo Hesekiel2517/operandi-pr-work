@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1596 of them: 1157 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1597 of them: 1158 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -786,6 +786,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.form.addForm sub:text [form:text] [index:int]` | Places form sub: inside form: as a sub-form (at index:, else the end). Needs the window. | `operandi.form.addForm sub:toolbox.uv.ops form:toolbox.uv` |
 | `operandi.form.addRow [form:text] [index:int]` | Adds an empty row of buttons inside form: (at index:, else the end); add buttons to it with form:&lt;form>#&lt;its place>. Needs the window. | `operandi.form.addRow index:2 form:my.tools` |
 | `operandi.form.chooseIcon index:int [form:text]` | Choose File…: asks for a picture (PNG, JPEG or SVG) to be control index: of form:'s icon. Needs the window. | `operandi.form.chooseIcon index:0 form:my.pie` |
+| `operandi.form.copyButton [form:text] [index:int] [on:bool]` | Copy from Screen: each button clicked in the app is copied (command, label, icon, tooltip) into form: at index: (else the end), one after another, instead of running; bare toggles. Esc or a right-click stops. Needs the window. | `operandi.form.copyButton form:toolbox.mine#0 index:0` |
 | `operandi.form.delete index:int [form:text]` | Deletes control index: from form:. Needs the window. | `operandi.form.delete index:0 form:toolbox.workbench` |
 | `operandi.form.export [form:text] [filename:path]` | Saves form: to its own file: filename:, else the data folder's Saved Forms folder. Needs the window. | `operandi.form.export` |
 | `operandi.form.exportAll [filename:path]` | Saves every form you changed or made (menus, tool bars, toolbox tabs, pies), the Form Editor's groups and their custom icons to one JSON file: filename:, else a save panel. Needs the window. | `operandi.form.exportAll` |

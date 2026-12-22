@@ -871,7 +871,23 @@ impl Operandi {
                     "A whole form placed here (a new one or one you have): it shows inside this one"
                 });
         });
-        ui.weak("Click to select · drag to move · double-click to open what's inside");
+        if self.form_copying() {
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(
+                    theme::orange(),
+                    "Copying: click any button in the app to copy it here",
+                );
+                if ui
+                    .button("Stop")
+                    .on_hover_text("Esc or a right-click stops too")
+                    .clicked()
+                {
+                    self.execute(&format!("{} on:false", super::copy::COMMAND));
+                }
+            });
+        } else {
+            ui.weak("Click to select · drag to move · double-click to open what's inside");
+        }
     }
 
     /// An empty row: a + that adds a button into it, and a drop place for
@@ -914,6 +930,21 @@ impl Operandi {
     /// Command History, and Add.
     fn form_add_command_menu(&mut self, ui: &mut Ui, id: &str, at: usize) {
         ui.set_min_width(320.);
+        // Jason, 2026-12-22: copy a button straight off the screen.
+        if ui
+            .button("Copy From Screen")
+            .on_hover_text(
+                "Then click any toolbox, tool bar or menu button in the app: a copy of it lands here. Click more to keep copying; Esc stops.",
+            )
+            .clicked()
+        {
+            self.execute(&format!(
+                "{} form:{id} index:{at} on:true",
+                super::copy::COMMAND
+            ));
+            ui.close();
+        }
+        ui.separator();
         let edit = ui.add(
             crate::controls::field_edit::singleline(&mut self.form_editor.add_line)
                 .hint_text("Command line, e.g. tool.set poly.bevel")

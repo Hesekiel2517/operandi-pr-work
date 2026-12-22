@@ -140,7 +140,7 @@ impl Operandi {
 
     /// The label and icon a button running `line` wears: its control in
     /// any form, else its tool's.
-    fn picked_face(&self, line: &str) -> (String, Option<String>, Option<String>) {
+    pub(crate) fn picked_face(&self, line: &str) -> (String, Option<String>, Option<String>) {
         let control = self
             .forms
             .ids()

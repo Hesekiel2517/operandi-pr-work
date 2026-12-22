@@ -1030,6 +1030,7 @@ const FORM_COMMANDS: &[&str] = &[
     "operandi.form.delete",
     "operandi.form.select",
     "operandi.form.find",
+    "operandi.form.copyButton",
     "operandi.form.preview",
     "operandi.form.export",
     "operandi.form.exportAll",
@@ -1683,7 +1684,11 @@ fn form_editor(r: &mut Commands) {
     on_words(r, FORM_COMMANDS, |a, c| {
         a.form_command(&c.entry.name.to_ascii_lowercase(), c.rest)
     });
-    for name in ["operandi.form.find", "operandi.form.preview"] {
+    for name in [
+        "operandi.form.find",
+        "operandi.form.copyButton",
+        "operandi.form.preview",
+    ] {
         r.answer(name, |a, c| a.form_state(c.entry.name, c.rest))
             .unwrap_or_else(|e| panic!("{e}"));
     }

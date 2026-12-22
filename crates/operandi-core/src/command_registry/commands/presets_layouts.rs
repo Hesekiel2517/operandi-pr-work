@@ -233,6 +233,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .args(&[opt("on", BOOL, N, None)])
         .ui(),
+    // Copy from Screen (Jason, 2026-12-22; form_editor_copy.rs).
+    script("operandi.form.copyButton", View, "Copy from Screen: each button clicked in the app is copied (command, label, icon, tooltip) into form: at index: (else the end), one after another, instead of running; bare toggles. Esc or a right-click stops.")
+        .operandi()
+        .args(&[opt("form", TEXT, N, None), opt("index", INT, N, None), opt("on", BOOL, N, None)])
+        .example("operandi.form.copyButton form:toolbox.mine#0 index:0")
+        .ui(),
     script("operandi.form.preview", View, "Shows (or hides) the selected form, or form:, drawn in the Form Editor; bare toggles.")
         .operandi()
         .args(&[opt("on", BOOL, N, None), opt("form", TEXT, N, None)])

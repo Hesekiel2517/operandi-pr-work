@@ -43,6 +43,8 @@ mod library;
 // Export All Forms / Import Forms (Jason, 2026-12-22).
 #[path = "form_editor_backup.rs"]
 pub(crate) mod backup;
+#[path = "form_editor_copy.rs"]
+pub(crate) mod copy;
 #[path = "form_editor_dynamic.rs"]
 pub(crate) mod dynamic;
 
@@ -109,6 +111,9 @@ pub(crate) struct State {
     pie_kind: Option<(String, usize, pie_editor::Kind)>,
     /// Import Forms asked whether to replace the user's copies.
     pub import: Option<backup::PendingImport>,
+    /// Copy from Screen (form_editor_copy.rs): the form and place the
+    /// next copied button goes.
+    pub copy_to: Option<(String, usize)>,
 }
 
 /// What + New makes (UIC-213): a form of one kind, or a group.
@@ -418,6 +423,7 @@ impl Operandi {
             "operandi.form.delete" => self.form_run_delete(name, rest),
             "operandi.form.select" => self.form_run_select(name, rest),
             "operandi.form.find" => self.form_run_find(name, rest),
+            "operandi.form.copybutton" => self.form_run_copy_button(name, rest),
             "operandi.form.preview" => self.form_run_preview(name, rest),
             "operandi.form.export" => self.form_run_export(name, rest),
             "operandi.form.exportall" => self.form_run_export_all(name, rest),
@@ -846,6 +852,7 @@ impl Operandi {
     pub(crate) fn form_state(&self, name: &str, _rest: &str) -> CommandState {
         match name {
             "operandi.form.find" => CommandState::lit(self.form_editor.finding),
+            "operandi.form.copyButton" => CommandState::lit(self.form_editor.copy_to.is_some()),
             "operandi.form.preview" => {
                 if self.form_editor.selected.is_none() {
                     CommandState::unless(Some("Select a form to preview"))

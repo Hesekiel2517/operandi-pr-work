@@ -274,6 +274,7 @@ impl Operandi {
         self.workbench.rects.clear();
         // The Form Editor's Pick (UIC-212, UIC-314) stops the same way.
         self.form_pick_frame_begin(ctx);
+        self.form_copy_frame_begin(ctx);
         if self.workbench.picking && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
             self.workbench.picking = false;
@@ -293,7 +294,7 @@ impl Operandi {
             self.workbench.draft = None;
             self.workbench_set_draft(draft);
         }
-        if !self.workbench.picking && !self.form_picking() {
+        if !self.workbench.picking && !self.form_picking() && !self.form_copying() {
             return;
         }
         // Picking shows the system's pointing hand (Jason, 2026-11-27).
@@ -326,6 +327,10 @@ impl Operandi {
         }
         // The Form Editor's Pick fills a control from it (UIC-314).
         if self.form_pick_take(line) {
+            return true;
+        }
+        // Copy from Screen copies the clicked button into a form.
+        if self.form_copy_take(line) {
             return true;
         }
         if !self.workbench.picking || !self.workbench.click_now {
