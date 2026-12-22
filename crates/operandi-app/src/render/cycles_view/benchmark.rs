@@ -148,6 +148,38 @@ fn settle(app: &mut Operandi, ctx: &egui::Context) -> (Duration, u32, Duration, 
     (first, size, full.unwrap_or(done), done)
 }
 
+/// Display frames a steady orbit lasts, and the time between them (60 Hz):
+/// a hand on the mouse turns the camera every frame, whether or not a
+/// picture of the last pose arrived.
+const STEADY_FRAMES: u32 = 120;
+const DISPLAY_FRAME: Duration = Duration::from_micros(16_667);
+
+/// New pictures shown per second while the camera turns every display
+/// frame, as in the app (the per-pose timings above wait for each pose).
+fn steady_orbit(app: &mut Operandi, ctx: &egui::Context) -> f64 {
+    let key = |app: &Operandi| {
+        let cycles = app.storm_views.cycles.as_ref().unwrap();
+        cycles.picture.as_ref().map(|picture| picture.key)
+    };
+    let mut last = key(app);
+    let mut pictures = 0u32;
+    let start = Instant::now();
+    for frame in 0..STEADY_FRAMES {
+        app.camera.yaw += ORBIT_STEP / 4.;
+        let next = start + DISPLAY_FRAME * (frame + 1);
+        while Instant::now() < next {
+            app.cycles_frame(ctx, app.active_view, SIZE);
+            let now = key(app);
+            if now != last {
+                pictures += 1;
+                last = now;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    f64::from(pictures) / start.elapsed().as_secs_f64()
+}
+
 fn devices() -> Vec<(&'static str, operandi_cycles::render_device::DeviceChoice)> {
     use operandi_cycles::render_device::DeviceChoice;
     let wanted = std::env::var("BENCH_DEVICES").unwrap_or_else(|_| "cpu,gpu".into());
@@ -217,6 +249,12 @@ fn cycles_view_navigation_timings() {
             }
             wait_for_frame(&mut app, &ctx, converged);
 
+            for (name, navigation) in [("1/8", Navigation::Eighth), ("Auto", Navigation::Auto)] {
+                set_navigation(&mut app, navigation);
+                let rate = steady_orbit(&mut app, &ctx);
+                println!("{label}: steady 60 Hz orbit {name}: {rate:.1} new pictures/s");
+                wait_for_frame(&mut app, &ctx, converged);
+            }
             set_navigation(&mut app, Navigation::Auto);
             auto_frame(&mut app, &ctx);
             let start = Instant::now();
