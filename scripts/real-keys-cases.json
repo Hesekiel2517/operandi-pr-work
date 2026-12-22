@@ -4,24 +4,101 @@
     {
       "name": "keys-reach-the-app",
       "steps": [
-        {"mcp": "primitive_add", "args": {"shape": "cube"}},
-        {"keys": ["cmd+z"]},
-        {"expect": {"undo_delta": -1}},
-        {"keys": ["cmd+shift+z"]},
-        {"expect": {"undo_delta": 1}}
+        {
+          "mcp": "primitive_add",
+          "args": {
+            "shape": "cube"
+          }
+        },
+        {
+          "keys": [
+            "cmd+z"
+          ]
+        },
+        {
+          "expect": {
+            "undo_delta": -1
+          }
+        },
+        {
+          "keys": [
+            "cmd+shift+z"
+          ]
+        },
+        {
+          "expect": {
+            "undo_delta": 1
+          }
+        }
       ]
     },
     {
-      "name": "cmd-d-resets-the-active-tool",
-      "about": "Bug #1990: with a tool active, Cmd+D resets it (MN-05); the Mac menu bar ran Duplicate Hierarchy instead.",
+      "name": "ctrl-d-resets-the-active-tool",
+      "about": "Bug #1990 + Jason 12-22: on a Mac the REAL Control+D resets an active tool (MN-05); the menu bar used to run Duplicate Hierarchy instead.",
       "steps": [
-        {"mcp": "primitive_add", "args": {"shape": "cube"}},
-        {"line": "Polygons"},
-        {"line": "Select All"},
-        {"keys": ["w"]},
-        {"expect": {"live_tool": "Move"}},
-        {"keys": ["cmd+d"]},
-        {"expect": {"live_tool": "Move", "last_undo": "Reset Move", "items_added": 0}}
+        {
+          "mcp": "primitive_add",
+          "args": {
+            "shape": "cube"
+          }
+        },
+        {
+          "line": "Polygons"
+        },
+        {
+          "line": "Select All"
+        },
+        {
+          "keys": [
+            "w"
+          ]
+        },
+        {
+          "expect": {
+            "live_tool": "Move"
+          }
+        },
+        {
+          "keys": [
+            "ctrl+d"
+          ]
+        },
+        {
+          "expect": {
+            "live_tool": "Move",
+            "last_undo": "Reset Move",
+            "items_added": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "ctrl-d-duplicates-in-items-mode",
+      "about": "Jason 12-22: in Items mode, no tool active, an item selected: Control+D makes a duplicate mesh item.",
+      "steps": [
+        {
+          "mcp": "primitive_add",
+          "args": {
+            "shape": "cube"
+          }
+        },
+        {
+          "line": "Items"
+        },
+        {
+          "line": "Select All"
+        },
+        {
+          "keys": [
+            "ctrl+d"
+          ]
+        },
+        {
+          "expect": {
+            "live_tool": null,
+            "items_added": 1
+          }
+        }
       ]
     }
   ]
