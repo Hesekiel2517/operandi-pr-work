@@ -73,12 +73,22 @@ pub(crate) struct Springs {
 }
 
 impl Springs {
-    /// The stretch and bend pairs of a cloth with `n` points.
-    pub(crate) fn new(n: usize, groups: &[(&[Pair], f32)]) -> Springs {
+    /// The stretch and bend pairs of a cloth with `n` points: each group
+    /// with its compliance and a scale of the stiffness per pair (1 when
+    /// the list is empty; a pair at 0 is left out; see
+    /// `cloth_drive::scaled_compliance`).
+    pub(crate) fn new(n: usize, groups: &[(&[Pair], f32, &[f32])]) -> Springs {
         let mut around = vec![Vec::new(); n];
-        for &(pairs, compliance) in groups {
-            let k = 1.0 / compliance.max(MIN_COMPLIANCE);
-            for &(i, j, rest) in pairs {
+        for &(pairs, compliance, scale) in groups {
+            for (p, &(i, j, rest)) in pairs.iter().enumerate() {
+                let c = match scale.get(p) {
+                    None => compliance,
+                    Some(s) => match crate::cloth_drive::scaled_compliance(compliance, *s) {
+                        Some(c) => c,
+                        None => continue,
+                    },
+                };
+                let k = 1.0 / c.max(MIN_COMPLIANCE);
                 around[i as usize].push((j, rest, k));
                 around[j as usize].push((i, rest, k));
             }

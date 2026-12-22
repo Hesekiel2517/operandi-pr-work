@@ -5,7 +5,7 @@
 //! Labels are provisional (PHYS-Q29).
 use crate::unavailable::Gate;
 use crate::*;
-use operandi_core::physics_values::{GivenValues, KNOWN};
+use operandi_core::physics_values::GivenValues;
 
 /// The most a value's field goes either way.
 const LIMIT: f64 = 1.0e9;
@@ -16,22 +16,27 @@ const NAME_WIDTH: f32 = 120.;
 /// `None` to take it away.
 pub(crate) type ValueChange = (String, Option<f64>);
 
+/// Names and what they do, for the Add Value list.
+pub(crate) type Known = [(&'static str, &'static str)];
+
 /// What `name` does, for a row's hover text.
-fn meaning(name: &str) -> &'static str {
-    (KNOWN.iter()).find(|(known, _)| *known == name).map_or(
+fn meaning(known: &Known, name: &str) -> &'static str {
+    (known.iter()).find(|(k, _)| *k == name).map_or(
         "A value of your own; rules and other solvers can read it",
         |(_, says)| *says,
     )
 }
 
 impl Operandi {
-    /// The Values section's rows for `values` of item `item`; `why_not`
-    /// greys them with the reason (a liquid can't take them yet).
+    /// The Values section's rows for `values` of item `item`, with the
+    /// names its solver reads in `known`; `why_not` greys them with the
+    /// reason (a liquid can't take them yet).
     pub(crate) fn sim_value_rows(
         &mut self,
         ui: &mut Ui,
         item: u64,
         values: &GivenValues,
+        known: &Known,
         why_not: Option<&str>,
     ) -> Option<ValueChange> {
         let why = crate::unavailable::unless(why_not.is_none(), why_not.unwrap_or(""));
@@ -58,9 +63,9 @@ impl Operandi {
                     }
                 })
                 .response
-                .on_hover_text(meaning(name));
+                .on_hover_text(meaning(known, name));
             }
-            let missing: Vec<&(&str, &str)> = (KNOWN.iter())
+            let missing: Vec<&(&str, &str)> = (known.iter())
                 .filter(|(n, _)| !values.contains_key(*n))
                 .collect();
             let picked = crate::option_row::dropdown(
@@ -84,7 +89,8 @@ impl Operandi {
             )
             .inner;
             if let Some(name) = picked {
-                change = Some((name, Some(0.0)));
+                let start = operandi_core::physics_values::start_of(&name);
+                change = Some((name, Some(start)));
             }
             if let Some(name) = self.new_value_row(ui, item) {
                 change = Some((name, Some(0.0)));

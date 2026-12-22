@@ -135,6 +135,7 @@ impl TreeHooks<usize> for Hooks<'_> {
                 ui.close();
             }
             self.app.apply_morph_menu(ui, &name);
+            self.app.mirror_morph_menu(ui, &name);
             if self.app.editor.picked_morphs.first() == Some(&name) {
                 self.app.morph_set_value_menu(ui);
             }
