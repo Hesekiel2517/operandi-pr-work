@@ -12739,6 +12739,16 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 - LXV-00: research opens the exported test files in the reference app
   before this is done.
 
+## Triple: a quad's diagonal (MTS-06, 2026-12-22)
+
+- **MTS-Q01 (known difference):** Triple cuts a quad along its shorter
+  usable diagonal, 1-3 on a tie. That matches 58 of the 63 measured quads.
+  The other five are cut 1-3 in the reference although 0-2 is 4.9 to 7.1 %
+  shorter (two more at 6.2 % and 6.8 % are cut 0-2, as here). The exact rule
+  is unknown; don't guess at one without new research.
+- **MTS-Q02 (open):** the Mesh Stack's Triangulate step and Static Mesh
+  still cut quads in corner order (1-3). MTS-06 covers only the command.
+
 ## Morphs in FBX and glTF (FXM-01..12, GLM-01..03, spec v1.1, 2026-12-22)
 
 - **Morph Influence Strength (FXM-04/05/11, GLM-01/02):** not built yet; it
