@@ -8605,6 +8605,18 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   edited. A whole closed sweep from attached polygons builds a separate
   ring and keeps the source polygons, so the ring's seam has two walls.
   Research to confirm the procedural picker and attached closed sweeps.
+- **ESR-04, ESR-07..09 (2026-12-22, measured), built:** Bank Angle per path
+  point on Curve Extrude and Curve Clone, Weight on B-Spline paths, Curve
+  Cage and curves as Curve Extrude's swept shape. Open: Bank Angle on a
+  Bezier path (greyed; the whole path's Bank stays there). Deliberate
+  differences on swept curves: caps have every point and face the way the
+  walls do (the reference drops an open curve's last point and turns the
+  caps against the walls); a closed B-Spline has 18 points per control
+  point at every count (the reference has one fewer or two fewer at 4 and
+  6); plain curves and Beziers use Radial Sweep's cut, so their point counts
+  differ (the reference's rule is unknown). Not measured: UVs on swept
+  curves (none written) and which centre a swept curve turns about (its
+  points' box, as for polygons).
 - **CC-Q3 (Curve Clone)** — the source counts as the first copy: Steps 3
   makes the source plus 2 copies; with Start at Source off the copies
   still skip the first position. Scale Pivot Bottom is the bounding box's
