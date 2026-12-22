@@ -21,7 +21,7 @@ it as a floating palette from **Layout** > **Palettes**.
 | **Search** (funnel) | Opens the search row: type part of a channel name to narrow the list. |
 | **Options** (gear) | **Group by Item** or **Flat List**, **Show Merged** (one row per channel for all the listed items), **Show Group Members** and **Show Add Transform Entries**. |
 | Name heading | The first listed item's name, or "Name, etc." when there are more. |
-| Item rows | One per item, in bold. Its **Position**, **Rotation** and **Scale** sit in their own rows under it, each with a greyed **Transform** row (added transforms sit among them in stack order), then the item's type with its matrices and other channels, user channels last. |
+| Item rows | One per item, in bold. Its **Position**, **Rotation** and **Scale** sit in their own rows under it, each with a greyed **Transform** row (added transforms, and a moved [pivot](../modeling/center-pivot.md#pivot-values-and-keys)'s values, sit among them in stack order), then the item's type with its matrices and other channels, user channels last. |
 | Add rows | **(add position)**, **(add rotation)** and **(add scale)**. A click adds another transform of that kind at the top of the item's transform stack, listed as its own node (for example **Position (Cube) (2)**) above the item's own. Right-click an added node to **Reset Transform** or **Delete Transform**. Hide the add rows in **Options**. |
 | **Value** | The channel's value as plain text. Driven values are blue. |
 | **S** | A mark for the channel's state: nothing at its default, a grey dot for a changed value, green when animated, red on a key, a gear for values Operandi works out, and an arrow for a channel link. Hover it for the words. Click it to set a key here. |

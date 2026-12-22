@@ -5,10 +5,8 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
-- Edge Chamfer's Mitering works: it adds an edge beside the chamfer on
-  each side, to hold its shape when smoothed. In the tool and as a Mesh
-  Stack step.
-
+- Triple cuts four-sided polygons along their shorter diagonal, so long,
+  leaning quads no longer turn into thin slivers.
 - The Advanced viewport shapes a Photometric light by its IES file, as
   Cycles does: the floor under a downlight falls off toward the sides
   instead of being lit evenly, and a Cone Angle under 180° cuts the
@@ -21,6 +19,10 @@ Notable changes, newest first. The day-to-day build log is
   pulls it back to its start shape or to `goalX/Y/Z`. Rules set them
   per point while it runs, and `posx(Item)`, `posy(Item)`, `posz(Item)`
   give an item's place for a target.
+
+- Edge Chamfer's Mitering works: it adds an edge beside the chamfer on
+  each side, to hold its shape when smoothed. In the tool and as a Mesh
+  Stack step.
 - Every other physics item's settings are channels too: Particles,
   constraints, cloth, sand/snow/liquid Material Bodies, Smoke Domains and
   Sources and Particle Surfaces. Key them, set them with `item.channel`,

@@ -195,6 +195,8 @@ mod chamfer_basic;
 #[cfg(operandi_specs)]
 #[path = "chamfer_edit_clean_spec.rs"]
 mod chamfer_edit_clean_spec;
+#[path = "chamfer_edit_options.rs"]
+mod chamfer_edit_options;
 #[path = "channel_copy_paste.rs"]
 mod channel_copy_paste;
 #[path = "channel_haul_drag.rs"]
@@ -433,6 +435,8 @@ mod falloff_reach;
 mod falloff_screen;
 #[path = "falloff_solid_core.rs"]
 mod falloff_solid_core;
+#[path = "fill_grow_quads.rs"]
+mod fill_grow_quads;
 #[path = "fix_black_dots_spec.rs"]
 mod fix_black_dots_spec;
 #[path = "flip_basic.rs"]
@@ -536,6 +540,8 @@ mod item_groups;
 mod item_list_header;
 #[path = "item_menu_many.rs"]
 mod item_menu_many;
+#[path = "item_pivot_stack.rs"]
+mod item_pivot_stack;
 #[path = "item_reorder.rs"]
 mod item_reorder;
 #[path = "item_shear.rs"]
@@ -654,6 +660,8 @@ mod m3_vertex_tools;
 mod make_edges_clean_spec;
 #[path = "make_polygon_symmetry.rs"]
 mod make_polygon_symmetry;
+#[path = "make_polygon_types.rs"]
+mod make_polygon_types;
 #[cfg(operandi_specs)]
 #[path = "make_split_clean_spec.rs"]
 mod make_split_clean_spec;
@@ -857,6 +865,8 @@ mod meshop_weight_ops;
 mod mid_tool_undo;
 #[path = "mode_availability.rs"]
 mod mode_availability;
+#[path = "morph_carry.rs"]
+mod morph_carry;
 #[path = "morph_maps.rs"]
 mod morph_maps;
 #[path = "morph_speed_probe.rs"]
