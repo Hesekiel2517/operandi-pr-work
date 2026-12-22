@@ -4,6 +4,14 @@ use super::*;
 
 impl Editor {
     pub(crate) fn preview(&mut self, p: Parameters, apply: bool) -> Result<()> {
+        // MRF-14: with a morph picked, the tool edits the morph.
+        if let Some(result) = self.preview_through_morph(&p, apply) {
+            return result;
+        }
+        self.preview_plain(p, apply)
+    }
+    /// [`Self::preview`] on the live tool's start scene as it is.
+    pub(crate) fn preview_plain(&mut self, p: Parameters, apply: bool) -> Result<()> {
         // Bend's centre is the action centre: the frame follows `bend.base`
         // however it changed (panel fields, a click, undo inside the tool).
         let bend_center = (self

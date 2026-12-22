@@ -95,6 +95,7 @@ impl Editor {
             preview_error: None,
             point_copy_drag: false,
             pivots: Default::default(),
+            morph_on_base: false,
             // The action-centre layer: tools that work about a frame
             // capture it now.
             placed_centre: None,

@@ -292,7 +292,8 @@ fn headless_entries_carry_their_arguments() {
     // operandi.physics.rule.add / set / remove (simulation rules).
     // select.itemInstances / itemSource / itemSourceSelected (instance-select), item.instanceSource,
     // item.instanceToMesh.
-    assert_eq!(crate::command_exec::specs().count(), 657);
+    // operandi.morph.apply / setValue (morph maps).
+    assert_eq!(crate::command_exec::specs().count(), 659);
 }
 
 #[test]

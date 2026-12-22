@@ -853,6 +853,10 @@ mod meshop_weight_ops;
 mod mid_tool_undo;
 #[path = "mode_availability.rs"]
 mod mode_availability;
+#[path = "morph_maps.rs"]
+mod morph_maps;
+#[path = "morph_speed_probe.rs"]
+mod morph_speed_probe;
 #[path = "motion_blur.rs"]
 mod motion_blur;
 #[path = "multi_active_meshes.rs"]

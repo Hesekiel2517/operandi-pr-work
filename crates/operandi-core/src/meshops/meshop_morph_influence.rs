@@ -32,7 +32,9 @@ impl Default for MorphInfluenceOp {
 }
 impl TypedOp for MorphInfluenceOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        let Some(morph) = ctx.input.attributes.relative_morphs.get(&self.map_name) else {
+        // An absolute morph reads as value − base, which makes this a blend
+        // from the base toward its positions.
+        let Some(morph) = crate::morph_maps::offsets(ctx.input, &self.map_name) else {
             return Err(format!(
                 "Morph Influence: the mesh has no morph map \u{201c}{}\u{201d}",
                 self.map_name

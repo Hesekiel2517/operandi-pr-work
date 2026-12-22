@@ -5737,3 +5737,12 @@ Provisional material, lighting and overlay choices are recorded under
   Catmull-Clark (all 52 measured cases match), no effect on the
   Subdivision kind. Open: boundary points and 3+ weighted edges (VW-Q1),
   LXO (VW-Q2), display (VW-Q3).
+- 2026-12-22 Morph maps PR 1 (SPEC-MORPHS v1.1): relative and absolute
+  morphs (native v178), pick in the Vertex Maps list, point tools and
+  sculpt edit the picked morph, views draw it, Apply Morph, Set Value,
+  Clear removes values, no 64-morph cap. `scene_items/morph_maps.rs`,
+  `morph_edit.rs`; tests `tests/morph_maps.rs`. Speed (1M-point grid,
+  32x32 patch, Linux release, `tests/morph_speed_probe.rs`): drag frame
+  no morph 40 ms before / 35-44 ms after; relative morph picked 71 ms,
+  absolute 123 ms (whole-mesh compare + copy per frame, to cut later);
+  drawing the picked morph 0.04 ms.

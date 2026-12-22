@@ -215,6 +215,7 @@ fn carried_attributes(
         corner_colors,
         extrude_edge_uses,
         relative_morphs,
+        absolute_morphs,
         smoothing_labels,
         representations,
         uv_records,
@@ -278,6 +279,7 @@ fn carried_attributes(
         // mesh that has one.
         extrude_edge_uses: extrude_edge_uses.clone(),
         relative_morphs: relative_morphs.clone(),
+        absolute_morphs: absolute_morphs.clone(),
         smoothing_labels: by_template(smoothing_labels, faces),
         representations: by_template(representations, faces),
         uv_records,

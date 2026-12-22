@@ -78,6 +78,12 @@ pub struct MeshAttributes {
     /// specifies zero new Spike deltas, not a universal attribute-average rule.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub relative_morphs: BTreeMap<String, BTreeMap<u32, DVec3>>,
+    /// The maps in `relative_morphs` that are absolute morphs: they store
+    /// a position per point instead of an offset (MRF-01; morph_maps.rs).
+    /// Kept beside the offsets so every tool that carries morph values
+    /// carries both kinds. Native version 178.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub absolute_morphs: BTreeSet<String>,
     /// Optional per-face smoothing group labels. Empty is the legacy bool-only
     /// representation; this records identity without claiming evaluated shading.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -300,11 +306,15 @@ impl MeshAttributes {
         {
             return Err("Invalid smoothing label face count".into());
         }
-        if self.relative_morphs.len() > 64
+        // MRF-04: no count limit on morph maps (no arbitrary limits).
+        if self
+            .relative_morphs
+            .keys()
+            .any(|name| name.len() > 1_048_576)
             || self
-                .relative_morphs
-                .keys()
-                .any(|name| name.len() > 1_048_576)
+                .absolute_morphs
+                .iter()
+                .any(|name| !self.relative_morphs.contains_key(name))
             || self
                 .smoothing_labels
                 .iter()

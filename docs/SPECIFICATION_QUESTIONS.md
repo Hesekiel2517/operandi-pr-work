@@ -12689,3 +12689,13 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   the LXO work builds it.
 - **VW-Q3 (open):** no viewport readout or display for weighted points;
   Show Weight labels edges only (VW-03).
+
+## Morph maps (SPEC-MORPHS v1.1, 2026-12-22)
+
+- **MRF-Q01 (open):** the Create form's starting name for a morph. New
+  Map… offers the type's own label ("Relative Morph Map"), *provisional*.
+- **MRF-30 gap (open, not built):** Apply Morph from an absolute source into
+  a picked absolute morph isn't specified; Operandi refuses it with a
+  message (MRF-D01 covers absolute into relative only).
+- **MRF-Q03 (open, not built):** the Cage drawing style and its colours;
+  PR 1 draws the morphed mesh (the measured Default style) only.

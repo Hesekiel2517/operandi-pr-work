@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = VERTEX_WEIGHTS_VERSION;
+const CURRENT_VERSION: u32 = ABSOLUTE_MORPHS_VERSION;
 
 /// Version 166 (161 to 165 are taken by open branches; renumber at merge):
 /// a camera's Motion Blur rows or a mesh's own motion blur rows
@@ -117,6 +117,18 @@ const VERTEX_WEIGHTS_VERSION: u32 = 177;
 
 fn has_vertex_weights(scene: &Scene) -> bool {
     (scene.items.iter()).any(|i| !i.mesh.attributes.vertex_weights.is_empty())
+}
+
+/// Version 178: absolute morph maps (`MeshAttributes::absolute_morphs`,
+/// MRF-01). Older builds refuse the unknown field. (177 belongs to
+/// other open work; whichever lands second renumbers.)
+const ABSOLUTE_MORPHS_VERSION: u32 = 178;
+
+fn has_absolute_morphs(scene: &Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .any(|i| !i.mesh.is_packed() && !i.mesh.attributes.absolute_morphs.is_empty())
 }
 
 fn has_environment_mist(scene: &Scene) -> bool {
@@ -2006,7 +2018,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 79] = [
+    let checks: [(VersionCheck, u32); 80] = [
+        (has_absolute_morphs, ABSOLUTE_MORPHS_VERSION),
         (has_vertex_weights, VERTEX_WEIGHTS_VERSION),
         (has_performance_rows, PERFORMANCE_ROWS_VERSION),
         (has_gi_rows, GI_ROWS_VERSION),
@@ -3154,6 +3167,11 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
 /// (versions 52, 55 and 76 onwards; decode_document checks the rest).
 fn check_newer_features(doc: &Document) -> Result<()> {
     check_features_from_120(doc)?;
+    if doc.version < ABSOLUTE_MORPHS_VERSION && has_absolute_morphs(&doc.scene) {
+        return Err(format!(
+            "Absolute morph maps require native version {ABSOLUTE_MORPHS_VERSION}"
+        ));
+    }
     if doc.version < TRANSFORM_STACK_VERSION && has_transform_stack(&doc.scene) {
         return Err(format!(
             "Transform stacks require native version {TRANSFORM_STACK_VERSION}"
