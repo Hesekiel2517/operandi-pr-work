@@ -1405,6 +1405,9 @@ impl Maps<'_> {
                         })
                         .collect();
                     if rows.iter().flatten().any(Option::is_some) {
+                        if kind == b"RGBA" {
+                            mesh.attributes.rgba_colors.insert(label.clone());
+                        }
                         mesh.attributes.corner_colors.insert(label, rows);
                     }
                 }

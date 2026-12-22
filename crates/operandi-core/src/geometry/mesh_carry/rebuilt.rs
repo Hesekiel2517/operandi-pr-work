@@ -137,7 +137,11 @@ pub(crate) fn rebuilt_with_face_uv(
         .iter()
         .map(|(name, rows)| Ok((name.clone(), remap_uv_rows(rows, &faces, what)?)))
         .collect::<Result<_>>()?;
-    let attributes = carried_attributes(&source.attributes, &uv_maps, &faces, points, what)?;
+    let mut attributes = carried_attributes(&source.attributes, &uv_maps, &faces, points, what)?;
+    if !attributes.relative_morphs.is_empty() {
+        let averages: Vec<(u32, &[u32])> = averages(points).collect();
+        super::morph_carry::average_morphs(&mut attributes, &averages, &source.vertices);
+    }
     // Consumed one by one: each polygon's corner list moves over and the
     // rest of its family tree goes as soon as it is used.
     let new_faces: Vec<Face> = faces
@@ -216,6 +220,7 @@ fn carried_attributes(
         extrude_edge_uses,
         relative_morphs,
         absolute_morphs,
+        rgba_colors,
         smoothing_labels,
         representations,
         uv_records,
@@ -280,6 +285,7 @@ fn carried_attributes(
         extrude_edge_uses: extrude_edge_uses.clone(),
         relative_morphs: relative_morphs.clone(),
         absolute_morphs: absolute_morphs.clone(),
+        rgba_colors: rgba_colors.clone(),
         smoothing_labels: by_template(smoothing_labels, faces),
         representations: by_template(representations, faces),
         uv_records,
@@ -462,7 +468,7 @@ fn carry_points(a: &mut MeshAttributes, points: &(impl NewPoints + ?Sized)) {
 }
 
 /// Each `Average` point's parents.
-fn averages(points: &(impl NewPoints + ?Sized)) -> impl Iterator<Item = (u32, &[u32])> {
+pub(super) fn averages(points: &(impl NewPoints + ?Sized)) -> impl Iterator<Item = (u32, &[u32])> {
     (0..points.count()).filter_map(|i| match points.origin(i) {
         (new, PointOrigin::Average(parents)) => Some((new, parents)),
         (_, PointOrigin::Copy(_)) => None,
@@ -513,9 +519,6 @@ fn average_points(a: &mut MeshAttributes, points: &(impl NewPoints + ?Sized)) {
         average(m, points);
     }
     for m in a.point_colors.values_mut() {
-        average(m, points);
-    }
-    for m in a.relative_morphs.values_mut() {
         average(m, points);
     }
     for m in a.point_uvs.values_mut() {

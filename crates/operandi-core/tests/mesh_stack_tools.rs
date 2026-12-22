@@ -267,6 +267,41 @@ fn edge_chamfer_segments_add_rows() {
     assert!(ok(&e, id).faces.len() > one);
 }
 
+/// Edge Chamfer's Mitering (ECO-03) works in the stack as in the tool.
+#[test]
+fn edge_chamfer_mitering_adds_lines() {
+    let (mut e, id) = with_base(cube());
+    let op = add(&mut e, id, "edge.chamfer.item", json!({ "offset": 0.1 }));
+    only(&mut e, op, "0");
+    let plain = ok(&e, id).faces.len();
+    let set = |e: &mut Editor, name: &str, value: f64| {
+        let mut v = serde_json::Map::new();
+        v.insert(name.into(), value.into());
+        e.dispatch(Command::MeshOpSet { op, values: v }).unwrap();
+    };
+    set(&mut e, "mitering", 0.05);
+    // One line on each side of the chosen edge.
+    assert_eq!(ok(&e, id).faces.len(), plain + 2);
+    // Offset 0 keeps the edge and adds only the lines.
+    set(&mut e, "offset", 0.);
+    assert_eq!(ok(&e, id).faces.len(), 6 + 2);
+}
+
+/// Edge Chamfer's Boundary Extend (ECO-06) in the stack: the step runs on
+/// an open mesh, and the tick box adds or drops the flaps.
+#[test]
+fn edge_chamfer_boundary_extend_grows_flaps() {
+    let quad =
+        operandi_core::polygon_remove::delete_geometry(&cube(), &[1, 2, 3, 4, 5], &[]).unwrap();
+    let (mut e, id) = with_base(quad);
+    let op = add(&mut e, id, "edge.chamfer.item", json!({ "offset": 0.1 }));
+    assert_eq!(ok(&e, id).faces.len(), 1 + 4);
+    let mut off = serde_json::Map::new();
+    off.insert("boundExtend".into(), false.into());
+    e.dispatch(Command::MeshOpSet { op, values: off }).unwrap();
+    assert_eq!(ok(&e, id).faces.len(), 1);
+}
+
 #[test]
 fn edge_extrude_and_relax_and_subdivide_and_split_run() {
     // Extrude the open edges of a single quad.

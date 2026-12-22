@@ -5,7 +5,7 @@
 //! a column. It never stores scene changes: a pass edited while a shot is
 //! entered changes for every shot that picks it, as Render Passes do.
 //!
-//! Saved with the scene (native version 180). Original Operandi design
+//! Saved with the scene (native version 182). Original Operandi design
 //! (no Modo spec); provisional choices are SHOT-Q* in
 //! docs/SPECIFICATION_QUESTIONS.md.
 use crate::time_tick::Tick;

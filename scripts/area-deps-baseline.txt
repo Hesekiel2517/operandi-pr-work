@@ -525,6 +525,7 @@ core/preset -> core/render
 core/preset -> core/rigging
 core/preset -> core/scene_items
 core/preset -> core/uv
+core/primitives -> core/anim
 core/primitives -> core/commands
 core/primitives -> core/curve_tools
 core/primitives -> core/deformers

@@ -8,7 +8,7 @@ in the app's [`render/shots_ui.rs`](../../../operandi-app/src/render/shots_ui.rs
 
 ## Start here
 
-- `shot_list.rs`: the saved data (`Scene::shots`, native v180) and the
+- `shot_list.rs`: the saved data (`Scene::shots`, native v182) and the
   limits a file is checked against.
 - `shot_activate.rs`: entering and leaving a shot, and `sync` (run after
   every undo step), which drops picks of deleted passes and cameras.

@@ -200,9 +200,11 @@ fn new_points_carry_weights_colours_and_morphs() {
         vec![Some(0.1), Some(0.2), Some(0.3), Some(0.4)]
     );
     assert_eq!(out.validate(), Ok(()));
-    // Plain Bevel still refuses morphs (BV-Q04), as before.
+    // Plain Bevel keeps morphs too now (MRF-40): new points copy values.
     let p = BevelOptions::default();
-    assert!(bevel_geometry_with_profile(&m, &[0], 0.5, 0.2, false, &p, None, None).is_err());
+    let plain = bevel_geometry_with_profile(&m, &[0], 0.5, 0.2, false, &p, None, None).unwrap();
+    let bulge = &plain.mesh.attributes.relative_morphs["Bulge"];
+    assert!(bulge.len() > m.attributes.relative_morphs["Bulge"].len());
 }
 
 fn subd_editor() -> Editor {

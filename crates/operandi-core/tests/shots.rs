@@ -2,7 +2,7 @@
 //! shot picks passes, a camera and frames and never stores scene changes;
 //! renders are named from a template, several picked passes render once
 //! per combination, CSV goes both ways with `|` inside cells, and the
-//! list survives undo and save/reopen at native version 180.
+//! list survives undo and save/reopen at native version 182.
 use glam::DVec3;
 use operandi_core::shots::{shot_csv, shot_render};
 use operandi_core::*;
@@ -269,7 +269,7 @@ fn csv_group_columns_can_make_a_pass_group() {
 }
 
 #[test]
-fn shots_save_and_reopen_at_version_180() {
+fn shots_save_and_reopen_at_version_182() {
     let (mut e, _, _) = materials();
     ok(&mut e, "operandi.shot.add code:SH010 note:{Check DOF}");
     ok(
@@ -279,16 +279,16 @@ fn shots_save_and_reopen_at_version_180() {
     ok(&mut e, "operandi.shot.enter shot:SH010");
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"].as_u64(), Some(180));
+    assert_eq!(doc["version"].as_u64(), Some(182));
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(back.shots, e.scene.shots);
     let mut old = doc.clone();
-    old["version"] = 179.into();
+    old["version"] = 181.into();
     assert!(persistence::decode(&serde_json::to_vec(&old).unwrap()).is_err());
     let plain = Editor::default();
     let v: serde_json::Value =
         serde_json::from_slice(&persistence::encode(&plain.scene).unwrap()).unwrap();
-    assert!(v["version"].as_u64().unwrap() < 180);
+    assert!(v["version"].as_u64().unwrap() < 182);
 }
 
 #[test]
