@@ -95,6 +95,9 @@ paint. So moving, rotating or parenting the item never calls the kit again.
 the world); `LogicalPoints` is refused for item drawings (they aren't tied to
 one view).
 
+**Colour.** `DrawPrimitive` gains an optional `color` (sRGB, three numbers
+0–1), used by item drawings (D1). Tools and widgets keep theme roles only.
+
 **One new primitive.** `Polyline { points, closed, dashed }`, so a curve ring
 or a dashed cutter outline is one primitive, not hundreds of `Line`s. Tools
 and widgets may use it too.
@@ -111,13 +114,12 @@ asked.
 - With a valid list, the box is not drawn; the list is.
 - Kit off, worker failed, reply refused, or no reply yet the first time:
   the dashed box, as today, so nothing ever disappears.
-- Colours come from theme roles, as for tools. A selected item draws its
-  `Guide` lines in the selection colour, like locators. (A kit's own colours,
-  e.g. qkSDF's red cutters, need a UI bible decision: see question Q1.)
+- Colours: a primitive's own `color` (sRGB) if given, else its theme role's
+  colour (D1). A selected item draws in the selection colour, like locators.
 - `Tested` depth for world/item-space lines, rings, points and polylines;
   `Overlay` for labels, as `KitDraw::validate` already enforces.
-- Drawings are viewport-only: not in ORS, `scene_snapshot`, renders or
-  exports, the same rule as tool guides.
+- Drawings follow locators (D2): shown wherever locators are shown,
+  including playblasts; never in ORS, `scene_snapshot`, renders or exports.
 
 **Picking.** Clicking on a drawn line, ring, point or polyline picks the item
 (item-level only, like clicking a locator's shape). Handles in item drawings
@@ -155,7 +157,9 @@ agents; it uses the same worker call.
 4. Bad list (NaN, oversized label, `LogicalPoints`, a handle): that item
    shows its box, one diagnostic, the rest of the scene draws.
 5. `draw_time = true`: scrubbing re-asks; without it, scrubbing doesn't.
-6. Click on the ring selects the item; selected ring uses the selection colour.
+6. Click on the ring selects the item; a ring with its own red colour turns
+   the selection colour when selected and red again when deselected.
+10. Turning locator display off hides item drawings too; a playblast shows them.
 7. Save, reopen with and without the kit: same item, same values (no new
    saved data).
 8. `operandi.kit.itemDraw` returns the same list headless.
@@ -274,15 +278,16 @@ answer.
 
 ---
 
-## Open questions for Jason
+## Decisions (Jason, 22 December 2026)
 
-- **Q1. Kit colours.** Should kit item drawings use only theme roles
-  (Guide, Handle, Active, Text), or may a kit give its own colour (qkSDF's red
-  cutters)? Recommended: allow an optional sRGB colour on `Guide` lines of
-  item drawings, with the selection colour still winning when selected. This
-  is a UI bible change, so it needs Jason's OK. Until then, A1 ships roles only.
-- **Q2. Drawings in playblasts and viewport screenshots?** Recommended: same
-  as locators (shown where locators are shown).
+- **D1. Kit colours: yes.** An item drawing may give its own sRGB colour per
+  primitive (optional `color`; without it, the theme role's colour). When the
+  item is selected, the selection colour still wins, like locators. This is
+  a UI bible change Jason has approved: the A1 PR adds the rule to
+  `docs/UI_BIBLE.md` (and we mirror it in the private copy).
+- **D2. Treat them as locators.** Item drawings show and hide wherever
+  locators do (viewport locator visibility, playblasts, screenshots), and
+  never in renders or exports.
 
 ## After these
 
