@@ -216,6 +216,25 @@ fn zxy_angles(t: &crate::Transform) -> glam::DVec3 {
     glam::DVec3::new(x, y, z)
 }
 
+/// Labels, shared by every mesh (LXE-08): the TAGS strings in first-use
+/// order, and each one's index.
+fn tag_table(layers: &[Layer]) -> Result<(Vec<String>, BTreeMap<String, u16>)> {
+    let mut tags: Vec<String> = Vec::new();
+    let mut tag_index: BTreeMap<String, u16> = BTreeMap::new();
+    for l in layers {
+        for (m, p) in &l.labels {
+            for label in [m, p].into_iter().flatten() {
+                if !tag_index.contains_key(label) {
+                    let i = u16::try_from(tags.len()).map_err(|_| "Too many distinct labels")?;
+                    tag_index.insert(label.clone(), i);
+                    tags.push(label.clone());
+                }
+            }
+        }
+    }
+    Ok((tags, tag_index))
+}
+
 /// Encode the scene as an LXO file for Modo 17.1v1.
 pub fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
     scene.validate()?;
@@ -303,20 +322,7 @@ pub fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
     }
     let channel = |name: &str| channels.iter().position(|c| *c == name).unwrap() as u32;
 
-    // Labels, shared by every mesh (LXE-08).
-    let mut tags: Vec<String> = Vec::new();
-    let mut tag_index: BTreeMap<String, u16> = BTreeMap::new();
-    for l in &layers {
-        for (m, p) in &l.labels {
-            for label in [m, p].into_iter().flatten() {
-                if !tag_index.contains_key(label) {
-                    let i = u16::try_from(tags.len()).map_err(|_| "Too many distinct labels")?;
-                    tag_index.insert(label.clone(), i);
-                    tags.push(label.clone());
-                }
-            }
-        }
-    }
+    let (tags, tag_index) = tag_table(&layers)?;
 
     let mut body = Bytes::default();
     // LXE-02: VRSN, APPV, ENCO, in that order.

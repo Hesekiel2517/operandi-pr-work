@@ -105,6 +105,16 @@ fn clicking_render_selects_it_and_shows_its_tabs() {
             "Preview tab misses {label}: {rects:?}"
         );
     }
+    // CP-18: Performance ▸ Memory ends with Persistent Data (Acceleration
+    // starts folded).
+    a.properties_tab = crate::render_item_ui::PERFORMANCE_TAB.into();
+    let rects = field_rects(&mut a, &ctx);
+    for label in ["Texture Size Limit", "Persistent Data"] {
+        assert!(
+            rects.contains_key(label),
+            "Performance tab misses {label}: {rects:?}"
+        );
+    }
     // RI-P01/P02 reach the Preview's request, not F9.
     a.run(Command::SetRenderSettings(
         operandi_core::render_settings::RenderSettings {

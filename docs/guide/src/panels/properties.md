@@ -110,6 +110,13 @@ Lights don't blur yet, and an item that is displaced blurs its movement but not 
 - **Animate a value**: click the dot before a field to set a key on it.
   Right-click a row for Add Key, Remove Key, Remove Animation, Reset and
   Bake; on a selected row they act on every selected channel.
+- **Give a node a port for a channel**: right-click the channel's name
+  and choose **Add Node Port In** or **Add Node Port Out**. The item's
+  node on the Schematic gets a port for that channel on that side, as
+  its **+ IN** or **+ OUT** button would, with nothing wired yet. A
+  Position, Rotation or Scale row maps the whole group. An entry is
+  greyed when the channel already has a port on that side, or when a
+  port there would read back a value the graph drives; hover it for why.
 - **Haul a channel**: drag on the small mouse at a number row's left
   edge with a mouse button, sideways or up and down. That button and
   direction then change the channel when you drag in a 3D view, and

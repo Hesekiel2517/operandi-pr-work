@@ -1271,7 +1271,7 @@ operandi_state! {
     select_press_hit: bool,
     /// Select Through's paint drag dropped this tool; the release (or a
     /// cancel) turns it back on (select_through.rs).
-    select_through_resume: Option<Tool>,
+    select_through_resume: Option<viewport::SelectThroughTool>,
     /// A Shift press that missed every component (empty_expand.rs), so a
     /// second one there makes Expand Selection.
     last_empty_shift_press: Option<(f64, Pos2)>,

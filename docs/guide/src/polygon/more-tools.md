@@ -32,6 +32,7 @@ so. Chamfer Edit doesn't work with a falloff turned on.
 
 ## Haul again from the current result
 
-With **Poly Haul** active, **Shift**-click in the viewport to keep the
-current result as its own undo step. Drag again to haul from that result.
+With **Poly Haul** active, release the mouse and drag again to haul from
+the current result. Each new haul keeps the previous edit as its own undo
+step. You can also **Shift**-click to keep the current result.
 In **Extrude** mode, the next drag extrudes the caps from the previous haul.
