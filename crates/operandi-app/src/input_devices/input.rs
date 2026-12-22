@@ -358,7 +358,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Matcap View", "Numpad6"),
     ("Solid View", "Numpad8"),
     ("Vertex Map View", "Numpad9"),
-    (crate::viewport::WORK_PLANE_ACTION, "NumpadMultiply"),
+    (WORK_PLANE_ACTION, "NumpadMultiply"),
     // VP-30..34: the active meshes' Wireframe Overlay in the view under the
     // pointer, on the keypad's / (FK-4, forum report 2026-12-02); the main
     // row's / and Shift+/ stay Turn and Turn Upright (VP-Q01).
@@ -907,6 +907,8 @@ const M2_EDGE_ACTIONS: &[&str] = &[
     "Edge Remove",
     "Edge Subdivide",
 ];
+/// The action that shows or hides the work plane's grid (keypad *).
+pub(crate) const WORK_PLANE_ACTION: &str = "Toggle Work Plane Display";
 /// NAV-12: the view centre moves to the point under the pointer.
 pub const RECENTRE: &str = "Re-centre";
 /// Navigation, geometry lock and hide actions (nav-lock-hide-2026-11-07).

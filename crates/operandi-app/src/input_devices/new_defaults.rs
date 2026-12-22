@@ -37,7 +37,7 @@ const ROWS: &[(u32, &str)] = &[
     (1, "Step Back"),
     (1, "Step Forward"),
     (1, "Texture View"),
-    (1, crate::viewport::WORK_PLANE_ACTION),
+    (1, crate::input::WORK_PLANE_ACTION),
     (1, "Vertex Map View"),
 ];
 

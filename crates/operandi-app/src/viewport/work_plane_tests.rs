@@ -385,10 +385,10 @@ fn toggle_work_plane_display_changes_only_this_view() {
     app.viewport_preferences.workplane_display = true;
     app.display.settings.drawing.work_plane = WorkPlaneShow::Always;
     let before = app.editor.scene.clone();
-    app.execute(crate::viewport::WORK_PLANE_ACTION);
+    app.execute(crate::input::WORK_PLANE_ACTION);
     assert!(!app.display.settings.drawing.work_plane_grid(true));
     assert!(app.viewport_preferences.workplane_display);
-    app.execute(crate::viewport::WORK_PLANE_ACTION);
+    app.execute(crate::input::WORK_PLANE_ACTION);
     assert!(app.display.settings.drawing.work_plane_grid(false));
     assert_eq!(app.editor.scene, before);
 }

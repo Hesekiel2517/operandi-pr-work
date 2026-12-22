@@ -2,9 +2,6 @@
 //! by Locked Plane Offset, and the depth a view without perspective keeps.
 use super::*;
 
-/// The action that shows or hides the work plane's grid (keypad *).
-pub(crate) const WORK_PLANE_ACTION: &str = "Toggle Work Plane Display";
-
 impl Operandi {
     /// `operandi.workPlane.alignToSelection` (WP-11, WP-20..28; issue
     /// #142): fix the work plane onto the selection, turned to face it

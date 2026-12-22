@@ -1976,7 +1976,7 @@ fn history_and_view_phrases(r: &mut Commands) {
     on(r, &["vertex map view"], |a, _| {
         a.display.set_style(view_display::Style::VertexMap, false)
     });
-    on(r, &[crate::viewport::WORK_PLANE_ACTION], |a, _| {
+    on(r, &[crate::input::WORK_PLANE_ACTION], |a, _| {
         a.toggle_workplane_display()
     });
     on(r, &["wireframe overlay none"], |a, _| {
