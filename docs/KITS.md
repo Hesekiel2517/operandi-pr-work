@@ -335,7 +335,10 @@ materials by tag (main values and image files), the top visible environment
 (its image or its material, including gradient exponents, sun light ID,
 sun direction and daylight settings as described in the [kit command guide](guide/src/kits/commands.md)),
 every light that renders (kind, world rows, intensity, colour, sizes and
-angles), the enabled Render Outputs (type, depth range,
+angles, and the render snapshot's own light keys: unit, Dissolve, scaled
+area size and shape, falloff, ray visibility, light group, linking, a mesh
+light's mesh and a dome light's radiance, from the same core description,
+`render_snapshot_lights.rs`), the enabled Render Outputs (type, depth range,
 Cryptomatte kind, file), every shown Replicator's copies as scatters (one per source
 mesh: its id, count, revision and a world matrix per copy) and every mesh with id, visible, world matrix and `revision`.
 Use `matrices:none` (Python `matrices="none"`) to poll scatter counts and
