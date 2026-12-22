@@ -1,7 +1,7 @@
 <!-- help-ids: Vertex Maps ; template: panel ; since: 0.1.1 -->
 # Vertex Maps
 
-The **Vertex Maps** panel lists every vertex map of the selected mesh,
+The **Vertex Maps** panel lists every vertex map of the selected meshes,
 grouped by kind: **Weight Maps**, **UV Maps**, **Morph Maps**, **Color
 Maps**, **Normal Maps** and **Other Maps**. Add it to a panel group with
 **+** > **Data Lists** > **Vertex Maps**.
@@ -10,9 +10,28 @@ Maps**, **Normal Maps** and **Other Maps**. Add it to a panel group with
 
 | Part | What it does |
 |---|---|
-| Kind rows | One row per kind the mesh has. Click the triangle to close or open the kind. |
+| Kind rows | One row per kind. Click the triangle to close or open the kind. **Normal Maps** and **Other Maps** show only when a mesh has some. |
 | Map rows | The maps of that kind, in their list order. The selected weight map, the current UV map, the picked color map and the picked morphs are highlighted. |
-| **New Map…** | Adds a weight map, a relative or absolute morph map, or an RGB or RGBA color map to the selected meshes. |
+| **(new map)** | The last row of a kind. Click it to open **New Map…** with that kind chosen. |
+| **New Map…** | Adds a weight map, a UV map, a relative or absolute morph map, or an RGB or RGBA color map to the selected meshes. |
+
+## Several meshes at once
+
+With more than one mesh selected, the list shows the maps of all of them
+together. A name that several meshes share appears once.
+
+- A new map goes on every selected mesh. If one of them already has a map
+  of that kind by that name, the new one gets a number on all of them:
+  **Weight (2)**, **Weight (3)** and so on. A morph and a weight map can
+  share a name.
+- Picking a map picks it on every selected mesh that has it. **Rename**,
+  **Delete**, **Clear** and **Set Value…** change it on all of those, and
+  leave meshes without it alone.
+- To drag a map to another place, the mesh you selected last must have it.
+
+A map you rename is no longer picked; click it to pick it again. Deleting
+a picked map leaves nothing of its kind picked, except that a mesh always
+keeps a current UV map.
 
 ## Common tasks
 

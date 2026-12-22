@@ -9,6 +9,11 @@ Notable changes, newest first. The day-to-day build log is
   Instance, Select Instances, Change Source of Instance and Convert to
   Mesh, each with its own icon. They were only in the right-click menu.
 
+- The Vertex Maps list shows the maps of all selected meshes together, and
+  a new map, a rename or a delete reaches every one of them. Each group
+  has a "(new map)" row, a name that is taken gets a number instead of
+  being refused, and picking a map no longer drops the picks of other
+  kinds. New Map… also makes UV maps, and starts a weight map at 1.
 - Vertex Color tool: puts one color on the selected points, edges or
   polygons of the picked color map, with alpha and hard color edges
   between polygons (Discontinuous).

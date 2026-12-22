@@ -204,7 +204,8 @@ impl Editor {
     }
 
     /// CLR-01/02: a colour map named `name` on every active mesh, which
-    /// becomes the picked colour map. One undo step.
+    /// becomes the picked colour map; a used name is numbered (VML-21). One
+    /// undo step.
     fn new_color_map(&mut self, name: String, kind: ColorKind, value: Option<DVec4>) -> Result<()> {
         self.require_idle()?;
         let name = name.trim().to_owned();
@@ -212,6 +213,7 @@ impl Editor {
         if ids.is_empty() {
             return Err("Select a mesh to add a colour map to".into());
         }
+        let name = self.free_map_name(&ids, MapKind::Color, &name);
         let before = self.scene.clone();
         for id in ids {
             let Some(item) = self.scene.item_mut(id) else {

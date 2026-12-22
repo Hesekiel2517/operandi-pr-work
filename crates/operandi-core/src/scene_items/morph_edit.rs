@@ -188,7 +188,8 @@ impl Editor {
     }
 
     /// MRF-10/11: a morph map named `name` on every active mesh, which
-    /// becomes the picked morph. One undo step.
+    /// becomes the picked morph; a used name is numbered (VML-21). One undo
+    /// step.
     fn new_morph(&mut self, name: String, kind: MorphKind) -> Result<()> {
         self.require_idle()?;
         let name = name.trim().to_owned();
@@ -196,6 +197,7 @@ impl Editor {
         if ids.is_empty() {
             return Err("Select a mesh to add a morph map to".into());
         }
+        let name = self.free_map_name(&ids, crate::statistics::MapKind::Morph, &name);
         let before = self.scene.clone();
         for id in ids {
             let Some(item) = self.scene.item_mut(id) else {
