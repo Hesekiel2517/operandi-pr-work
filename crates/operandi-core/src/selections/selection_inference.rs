@@ -177,6 +177,11 @@ impl Editor {
             Takes::Edges => Mode::Edge,
             Takes::Polygons => Mode::Polygon,
         };
+        // A card narrowed with `only_in` (Edge Weight, SW-04) refuses the
+        // modes it leaves out.
+        if matches!(from, Mode::Vertex | Mode::Edge | Mode::Polygon) && !card.modes.contains(from) {
+            return Err(format!("{} works in {}", t.label(), card.modes.describe()));
+        }
         if from == target {
             return Ok(());
         }

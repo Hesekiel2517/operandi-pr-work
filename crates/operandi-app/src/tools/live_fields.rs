@@ -2124,8 +2124,8 @@ fn tweak_form(p: &Parameters, f: &mut Form) {
 /// Twist Bevel's panel (twist-bevel-2026-11-15 section 2), rows in the
 /// spec's order with a half-row between its groups (UIC-107): size, twist,
 /// shape, ring spacing, bend. Values are kept in range as they're entered.
-/// Edge Weight: Weight in percent and Additive (split out of
-/// `live_body`, no behaviour change).
+/// Edge Weight (SW-05): Weight in percent, Additive, Show Weight and Fine
+/// Steps.
 fn edge_weight_form(f: &mut Form) {
     f.field(
         tf::percent(
@@ -2145,17 +2145,30 @@ fn edge_weight_form(f: &mut Form) {
             "edge_weight_additive",
             "Additive",
             |p| p.edge_weight_additive,
-            |p, on| {
-                p.edge_weight_additive = on;
-                // The field becomes the amount added, from 0.
-                if on {
-                    p.shift = 0.;
-                }
-            },
+            // SW-08a: switching Additive keeps the Weight value.
+            |p, on| p.edge_weight_additive = on,
         )
-        .tip("Add Weight to each edge's current weight instead of replacing it"),
+        .tip("Add Weight to each edge's weight from when the tool started, instead of replacing it"),
     )
-    .note("Positive pulls the surface toward the edge, negative pushes it away (Tab surfaces only; Catmull-Clark ignores negatives). The effect stops at ±100%.");
+    .field(
+        check(
+            "edge_weight_show",
+            "Show Weight",
+            |p| p.edge_weight_show,
+            |p, on| p.edge_weight_show = on,
+        )
+        .tip("Show each weighted edge's value in the view"),
+    )
+    .field(
+        check(
+            "edge_weight_fine",
+            "Fine Steps",
+            |p| p.edge_weight_fine,
+            |p, on| p.edge_weight_fine = on,
+        )
+        .tip("Drag in much smaller steps (1/32 of the normal rate)"),
+    )
+    .note("Drag left or right anywhere in the view to change Weight. With nothing selected, every edge is weighted; in Polygon mode, the polygons' outline. Positive pulls the surface toward the edge, negative pushes it away (Tab surfaces only; Catmull-Clark ignores negatives). Any value is kept; the effect stops at ±100%.");
 }
 
 /// Settings with no effect grey out in place (UIC-92, UIC-117).

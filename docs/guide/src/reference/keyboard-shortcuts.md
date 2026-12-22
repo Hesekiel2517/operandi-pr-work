@@ -44,7 +44,6 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Center | **7** |
 | Drop Cube | **Escape** |
 | Bridge | **Ctrl+Shift+B** |
-| Vertex Map Set Value | **Shift+W** |
 | Bevel | **B** |
 | Polygon Bevel | **Shift+B** |
 | Sketch Extrude | **Alt+B** |
@@ -52,6 +51,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Extend | **Z** |
 | Edge Extrude | **Shift+X** |
 | Slide | **S** |
+| Edge Weight | **Shift+W** |
 | Edge Bevel | **B** |
 | Grow Quads | **Shift+Q** |
 | Edge Spin | **V** |

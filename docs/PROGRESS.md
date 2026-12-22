@@ -5720,3 +5720,12 @@ Provisional material, lighting and overlay choices are recorded under
   Hierarchy in Items mode, or over the Items list in any mode. Maps saved
   with the old factory Cmd+D move over. `input_devices/input.rs`,
   `keymap.rs`.
+
+## 2026-12-22 — Shift+W Edge Weight (branch shift-w-edge-weight)
+
+- **Shift+W** in Edge/Polygon mode starts Edge Weight (spec SW-01..11):
+  sideways drag anywhere (1 % per point, Fine Steps 1/32), no handle, no
+  ±100 % drag limit, polygons give their outline, nothing selected gives
+  every edge, Weight remembered between uses, Show Weight labels. Vertex
+  Map Set Value has no key now; Vertices mode refuses with a message until
+  per-vertex weights land. GUI check: docs/SHIFT_W_EDGE_WEIGHT_GUI_QA.md.

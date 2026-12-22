@@ -418,9 +418,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Vertex Map Smooth", ""),
     ("Vertex Map Scale Down", ""),
     ("Vertex Map Erase", ""),
-    // KD-01 (key defaults 2026-12-02): the reference's Set Weight tool key,
-    // component modes only (Items mode keeps Shift+W = Key Position).
-    ("Vertex Map Set Value", "Shift+W"),
+    // SW-01 (shift-w-edge-weights 2026-12-22): Shift+W is Edge Weight in
+    // component modes (Items mode keeps Shift+W = Key Position); the Set
+    // Value brush is left without a key.
+    ("Vertex Map Set Value", ""),
     ("Polygon Pen", ""),
     // KEY-01/02: plain B is Polygon Bevel in Polygon mode (Shift+B stays
     // in the reference's key map but isn't needed here).
@@ -442,7 +443,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Extend", "Z"),
     ("Edge Extrude", "Shift+X"),
     ("Slide", "S"),
-    ("Edge Weight", ""),
+    ("Edge Weight", "Shift+W"),
     // KEY-02: B opens Edge Bevel in Edge mode (measured).
     ("Edge Bevel", "B"),
     ("Edge Chamfer", ""),
@@ -1387,8 +1388,9 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         // KEY-02: B is Polygon Bevel only in Polygon mode.
         "Bevel" => mode == operandi_core::Mode::Polygon,
         "Inset" | "Shift" | "Smart Inset" | "Twist Bevel" => mode == operandi_core::Mode::Polygon,
-        "Edge Extrude" | "Extend" | "Slide" | "Edge Weight" | "Edge Bevel" | "Edge Chamfer"
-        | "Edge Relax" => mode == operandi_core::Mode::Edge,
+        "Edge Extrude" | "Extend" | "Slide" | "Edge Bevel" | "Edge Chamfer" | "Edge Relax" => {
+            mode == operandi_core::Mode::Edge
+        }
         "Grow Quads" | "Fill Quads" | "Edge Split" | "Split Normals" | "Edge Spin" | "Join"
         | "Join Averaged" | "Edge Collapse" | "Edge Remove" | "Edges To Curves" | "Unbevel"
         | "Edge Subdivide" => mode == operandi_core::Mode::Edge,
@@ -1405,7 +1407,9 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         "Drop" | "Drop Cube" => live,
         // KD-01: component-mode keys (Items mode has its own Shift+W and
         // Ctrl+P meanings); the commands refuse a live tool with feedback.
-        "Vertex Map Set Value" | "Make Closed Curve" | "Make Open Curve" => {
+        // SW-01/SW-04: Edge Weight's Shift+W reaches Vertex mode too, where
+        // the tool says it works in Edge or Polygon mode.
+        "Edge Weight" | "Vertex Map Set Value" | "Make Closed Curve" | "Make Open Curve" => {
             mode != operandi_core::Mode::Item
         }
         // KD-03: Ctrl+D resets the live tool; in Items mode with no tool on
