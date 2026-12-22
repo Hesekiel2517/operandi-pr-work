@@ -53,7 +53,7 @@ Look just left of **Vertices**. The table lists the switches from left to right.
 | Switch | Icon | When it is on |
 |---|---|---|
 | **Select Through** | Cube with a gold point | as above |
-| **Lasso Partial** | Loop crossing a square | the lasso also takes edges and polygons it only partly covers (hold **8** while lassoing for just one lasso) |
+| **Lasso Partial** | Loop crossing a square | the lasso also takes edges and polygons it only partly covers (tap **8** to turn it on or off, or hold **8** while lassoing for just one lasso) |
 | **Shortest Path** | Three connected points | **Shift**-click adds the element and the shortest path to it ([Between and shortest path](between-and-paths.md)) |
 | **Auto Select** | Pointer with a sparkle | with nothing selected in **Vertices**, **Edges** or **Polygons** mode, a click on another kind of element switches to its mode and selects it |
 

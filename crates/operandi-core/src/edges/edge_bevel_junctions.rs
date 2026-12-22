@@ -449,11 +449,15 @@ struct RowShape<'a> {
     /// both side points: the round turns about the old point so it stays
     /// in that polygon ([`end_in_cap`]).
     in_cap: bool,
-    /// Square or Sharp where two or more strips meet: how far the middle
+    /// Square or Sharp where [`CORNER_STRIPS`] or more meet: how far the middle
     /// row ends along the strip's own edge (EBQ-02, research 2026-12-14),
     /// the Inset every edge at the kept point slides.
     square_slide: Option<f64>,
 }
+
+/// From this many strips on, a point is a corner whose Square middle rows
+/// stop short of it (EBQ-01..05); two strips just pass through.
+const CORNER_STRIPS: usize = 3;
 
 /// The one other selected edge at `v`'s point when exactly two selected
 /// edges meet there (a strip turning a corner), its far point; `None` at a
@@ -2593,7 +2597,11 @@ fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
                     // rows are mitred first (EB-FOLD-01).
                     at_point: !chamfer,
                     in_cap: false,
-                    square_slide: (square && !chamfer && facts.strips_at(v) >= 2)
+                    // Two strips running on through a point aren't such a
+                    // corner: their shared middle row is the old point
+                    // itself (EBQ-09), also where they run dead straight
+                    // on and have no mitre to find it (#1672).
+                    square_slide: (square && !chamfer && facts.strips_at(v) >= CORNER_STRIPS)
                         .then(|| facts.width * facts.weight(v) * facts.mean_factor(v)),
                 };
                 let turn = turn_partner(&corners[&v], other, |s| is_sel(v, s)).map(p);
@@ -3212,18 +3220,24 @@ fn close_openings(facts: &Strips, build: &mut Build) -> Result<()> {
     let on_border = |v: u32| facts.on_border(v);
     let local = new_point_owners(build);
     let used = half_edge_uses(&build.out, &build.new_faces, &local);
+    // Sorted by source point once: looking through every half-edge again at
+    // each point took minutes with every edge of a dense mesh selected.
+    let mut open_at: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
+    for (&(a, b), &count) in &used {
+        if count == 1
+            && !used.contains_key(&(b, a))
+            && let Some(&v) = local.get(&a)
+            && local.get(&b) == Some(&v)
+        {
+            open_at.entry(v).or_default().push((a, b));
+        }
+    }
     for &v in &facts.touched {
         let mut next: BTreeMap<u32, u32> = BTreeMap::new();
-        for (&(a, b), &count) in &used {
-            if local.get(&a) == Some(&v)
-                && local.get(&b) == Some(&v)
-                && count == 1
-                && !used.contains_key(&(b, a))
-            {
-                // The opening runs against the existing polygons.
-                if next.insert(b, a).is_some() {
-                    return Err(format!("{what} can't close the opening at a point here"));
-                }
+        for &(a, b) in open_at.get(&v).into_iter().flatten() {
+            // The opening runs against the existing polygons.
+            if next.insert(b, a).is_some() {
+                return Err(format!("{what} can't close the opening at a point here"));
             }
         }
         let border = on_border(v);
