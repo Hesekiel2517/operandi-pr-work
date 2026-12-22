@@ -1253,7 +1253,8 @@ operandi_state! {
     input_map_ui: input_map_editor::State,
     lasso_style: lasso::Style,
     lasso_partial: bool,
-    lasso_partial_held: bool,
+    /// The 8 key while it is down (lasso_partial_key.rs).
+    lasso_partial_key: Option<input_devices::lasso_partial_key::PartialPress>,
     /// Lasso within selection (beyond Modo, Taz's SelectWithinSelection):
     /// a plain lasso keeps only the selected elements it encloses, through.
     lasso_within: bool,
@@ -3100,7 +3101,12 @@ impl Operandi {
             (self.subdivide_ui.open(), "Subdivide dialog"),
             (self.detriangulate.is_some(), "Detriangulate dialog"),
             (self.curves_color.is_some(), "Set Curves Color dialog"),
-            (self.cut_dialog.is_some(), "Dicer dialog"),
+            (
+                self.cut_dialog.is_some(),
+                self.cut_dialog
+                    .as_ref()
+                    .map_or("", |d| d.kind.dialog_name()),
+            ),
             (self.curve_dialog.is_some(), "curve dialog"),
             (self.relax_mesh.is_some(), "Relax Mesh dialog"),
             (self.select_dialog.is_some(), "selection tool dialog"),
@@ -4023,18 +4029,8 @@ impl eframe::App for Operandi {
             && !self.has_modal()
             && !egui::Popup::is_any_open(ctx)
             && !native_menu::tracking();
-        for number in &self.native_numbers {
-            if number.digit == 8 && !number.keypad {
-                self.lasso_partial_held = number.pressed && allowed;
-            }
-        }
-        if input
-            .events
-            .iter()
-            .any(|event| matches!(event, Event::WindowFocused(false)))
-        {
-            self.lasso_partial_held = false;
-        }
+        let now = input.time.unwrap_or_else(|| ctx.input(|i| i.time));
+        self.lasso_partial_frame(input, allowed, now);
     }
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         // A graphics driver reset: keep the work and restart (gpu_reset.rs).
@@ -4134,7 +4130,7 @@ impl eframe::App for Operandi {
             // digit navigation or a released accelerator cannot also model.
             self.menu_owned_input = true;
             self.editor_owned_input = true;
-            self.lasso_partial_held = false;
+            self.lasso_partial_key = None;
         }
         self.compose(ctx);
         self.settle_curve_previews(ctx);
