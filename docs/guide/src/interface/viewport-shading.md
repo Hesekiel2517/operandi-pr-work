@@ -4,8 +4,9 @@
 Lux (named Advanced before) shows materials and lighting as you work in a
 3D view.
 
-1. Choose **Lux** from the view header's **Display** menu, or **Lux** or
-   **Quick** from the **Shading Style** pie (**Control+2**).
+1. Choose **Lux** or **Quick** from the view header's **Display** menu or
+   the **Shading Style** pie (**Control+2**). Quick is a lighter look for
+   modeling, without shadows or the environment behind.
 2. Press **O** over the view to open **Viewport Properties**, then choose
    **Lux Options**, the tab just above **Cycles Options**. You can edit
    these settings before choosing **Lux**.
