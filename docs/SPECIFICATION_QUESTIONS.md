@@ -12721,9 +12721,9 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 ## Edge Split with Gap and Cap Sections (MTS-03, MTS-04, 2026-12-22)
 
 - **ESP-D01 (deliberate difference, D2):** with a Gap, both caps of a closed
-  loop use their own side's moved corners. The reference builds one cap on a
-  left-over original corner and leaves a loose point there; Operandi does
-  neither.
+  loop use their own side's moved corners. The reference builds one cap on
+  left-over original corners. With or without caps it also leaves loose
+  points at those corners; Operandi does neither.
 - **ESP-Q1 (closed, checked by hand 2026-12-22):** the button is "Split…"
   and opens a dialog: Cap Sections (off), Gap (0), OK, Cancel. It remembers
   the accepted values.
