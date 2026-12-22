@@ -91,6 +91,7 @@ in the bridge's `python_run`, refused elsewhere):
 operandi.item_get(item)                    # name, kind, parent, local transform, Mesh Operations
 operandi.select("edge", item=cube, edges=[[4, 5], [5, 6]])
 operandi.tool_run("edge.chamfer", {"chamfer": {"offset": 0.01}})
+operandi.tool_run("poly.loopSlice", {"slice": {"rings": [[4, 5]], "count": 3}})  # three loops at once
 operandi.selection_op("loop"); operandi.meshop_set("op:2:1", {"inset": 0.02})
 ```
 
