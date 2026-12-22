@@ -13048,8 +13048,10 @@ purpose:
   flat onto a neighbour it shares a point with, which Stacked never finds.
 - **SEU-D03:** hidden and locked polygons are checked and counted in the
   message but not selected (LCK-22, HID-04). The reference selects them.
-- **SEU-Q01 (open):** which map the window offers first, and whether it
-  remembers the choices. Built: the selected map, and yes.
+- **SEU-Q01 (answered, measured):** the window first offers the selected
+  map; after OK it remembers the ticks and the map, after Cancel nothing.
+  Built so. When no selected mesh has the remembered map (not measured),
+  it offers the selected one.
 
 ## Graph Editor fits (2026-12-22, branch graph-editor-fit-keys)
 
