@@ -775,7 +775,8 @@ impl Operandi {
         let menu = form.style == Style::Menu;
         let column = shape_of(form) == Shape::Column;
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!("Add to this {}:", kind_word(form)));
+            ui.label("Add:")
+                .on_hover_text(format!("Adds to this {}", kind_word(form)));
             let button_word = if menu {
                 "+ Menu Item…"
             } else {
