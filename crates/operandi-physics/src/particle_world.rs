@@ -216,6 +216,7 @@ impl ParticleWorld {
         // read the step before), so each runs all its substeps in turn.
         for (si, system) in self.systems.iter().enumerate() {
             let p = &mut state[si];
+            size_by_radius(system, p);
             let every_substep = rules.every_substep(system.id);
             #[cfg(feature = "gpu")]
             if !every_substep && self.step_on_gpu(si, p, frame, impacts, &last_hits, &colliders, h)
@@ -984,5 +985,21 @@ fn normalized(a: Vec3) -> Vec3 {
         scale(a, 1.0 / l)
     } else {
         [0.0; 3]
+    }
+}
+
+/// A particle whose `radius` value is above 0 takes it as its size: its
+/// scale becomes that radius over the system's (PHYS-Q44).
+fn size_by_radius(s: &ParticleSystemDesc, p: &mut ParticleFrame) {
+    let Some(radius) = p.values.get(crate::values::RADIUS) else {
+        return;
+    };
+    if s.radius <= 0.0 {
+        return;
+    }
+    for (scale, r) in p.scales.iter_mut().zip(radius) {
+        if *r > 0.0 && r.is_finite() {
+            *scale = r / s.radius;
+        }
     }
 }

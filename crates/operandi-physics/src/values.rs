@@ -50,6 +50,14 @@ pub const ACTIVE: &str = "active";
 /// the smaller of its two points' (where both have one). The triangles on
 /// a torn spring leave the cloth. 0 or less never tears.
 pub const BREAK_STRETCH: &str = "breakStretch";
+/// Read by material bodies of sand and soil: extra cohesion in pascals
+/// on top of the material's own, so a wet patch holds together
+/// (PHYS-Q44).
+pub const COHESION: &str = "cohesion";
+/// Read by particles: the particle's radius in metres; above 0 it sets
+/// the particle's scale (size, mass and collisions) before each frame
+/// (PHYS-Q44).
+pub const RADIUS: &str = "radius";
 
 /// Names the solvers write; set from outside they are overwritten.
 /// `stuck`: 1 + the index of the collider a stuck particle rides, 0 when

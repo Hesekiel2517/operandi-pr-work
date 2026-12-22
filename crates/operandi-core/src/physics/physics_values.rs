@@ -14,7 +14,7 @@ pub type GivenValues = BTreeMap<String, f64>;
 
 /// The names the solvers read, with what they do (the Values rows' hover
 /// text).
-pub const KNOWN: [(&str, &str); 3] = [
+pub const KNOWN: [(&str, &str); 5] = [
     (
         "stick",
         "0 to 1: at 1 a particle stays where it touches a body and rides it; less cuts its sliding and bouncing",
@@ -24,6 +24,14 @@ pub const KNOWN: [(&str, &str); 3] = [
         "Above 0.5 it doesn't move; other material still lands on it",
     ),
     ("remove", "Above 0.5 a particle is taken out"),
+    (
+        "radius",
+        "Above 0: a particle's radius in metres, its size, mass and collisions",
+    ),
+    (
+        "cohesion",
+        "Sand and soil: pascals that hold the grains together, on top of the material's own",
+    ),
 ];
 
 /// The names a liquid's solver reads (PHYS-Q41).

@@ -5,6 +5,9 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Particles read **radius** (their size) and sand reads **cohesion**
+  (pascals that hold grains together), so rules can grow particles or
+  make sand wet.
 - A rule on particles can run every substep instead of once a frame,
   so fast particles react at once (native version 178).
 - A force can push only some particles, cloth points or grains: its

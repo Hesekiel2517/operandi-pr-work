@@ -91,6 +91,25 @@ impl Law {
         }
     }
 
+    /// This law with `pa` pascals more cohesion, for a point whose
+    /// `cohesion` value says so; only sand and soil have cohesion.
+    pub fn with_cohesion(self, pa: f32) -> Law {
+        match self {
+            Law::DruckerPrager {
+                mu,
+                lambda,
+                alpha,
+                cohesion,
+            } if pa.is_finite() && pa != 0.0 => Law::DruckerPrager {
+                mu,
+                lambda,
+                alpha,
+                cohesion: (cohesion + pa / (3.0 * lambda + 2.0 * mu)).max(0.0),
+            },
+            other => other,
+        }
+    }
+
     /// Whether points keep a deformation gradient (liquids keep only a
     /// volume ratio).
     pub fn keeps_deformation(&self) -> bool {

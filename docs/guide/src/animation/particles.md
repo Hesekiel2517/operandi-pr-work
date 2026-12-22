@@ -53,6 +53,7 @@ The **Values** section gives every particle the emitter makes a few numbers the 
 - **stick** (0 to 1): at 1 a particle stays where it first touches a body and rides along with it, moving or not. Between 0 and 1 it slides and bounces less.
 - **sleep**: above 0.5 a particle holds still where it was made, until something changes the value.
 - **remove**: above 0.5 the particle is taken out.
+- **radius**: above 0, the particle's radius in metres. It sets the particle's size, so it also weighs more or less and collides at that size. A rule can grow or shrink particles with it.
 
 Pick one with **Add Value**, or type a name of your own in **New Value** and press Enter; your own values travel with the particles for [rules](simulation-rules.md) to read and change. The ✕ takes a value away. Particles with values are simulated on the processor, not the graphics card. In scripts: `operandi.physics.emitter.set attr:value name:stick value:1` (and `value:none` to take it away).
 
