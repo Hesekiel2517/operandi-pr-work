@@ -1,5 +1,5 @@
 //! Select Through (Jason, 2026-12-19, from Greg's Discord ask): a global
-//! switch. While it is on and Move, Rotate, Scale or Transform is live,
+//! switch. While it is on and Move, Rotate, Scale, Transform or Bridge is live,
 //! the tool never has to be dropped to pick something else.
 //!
 //! Component modes (Jason, 2026-12-21): a press on the working mesh's
@@ -9,6 +9,8 @@
 //! through its handles, or by a drag that starts off the working mesh
 //! (empty space or another mesh), which keeps the selection. When the
 //! selection drag ends the tool comes back on the new selection.
+//! Bridge uses the same selection gesture; a press off its mesh applies
+//! or adjusts the bridge (UIC-78, #1951).
 //!
 //! Item mode (unchanged, 2026-12-19): a plain press on an item that isn't
 //! selected selects it and the same drag moves it; a press on a selected
@@ -23,7 +25,33 @@
 use super::pointer_press::Press;
 use super::*;
 
+pub(crate) enum SelectThroughTool {
+    Transform(Tool),
+    Bridge,
+}
+
 impl Operandi {
+    /// Bridge is a numeric session, so it has no `Live` transform.
+    pub(super) fn bridge_select_through_press(
+        &mut self,
+        press: Press,
+    ) -> Option<input::GestureKind> {
+        let bridge = self.editor.session.bridge.as_ref()?;
+        let m = press.modifiers;
+        let add_or_remove = !m.alt && !m.mac_cmd && (m.shift != m.ctrl);
+        if !self.selection_preferences.select_through
+            || !(m.is_none() || add_or_remove)
+            || !matches!(self.editor.scene.selection.mode, Mode::Polygon | Mode::Edge)
+        {
+            return None;
+        }
+        let (item, _) = self.pick_component(press.pos, press.r)?;
+        if item != bridge.target {
+            return None;
+        }
+        Some(self.select_through_paint(SelectThroughTool::Bridge, press))
+    }
+
     /// The Select Through press, when it applies (see the module notes):
     /// component modes paint-select on the working mesh; Item mode picks
     /// an unselected item and starts the tool's drag on it, and Shift or
@@ -50,7 +78,7 @@ impl Operandi {
             if !self.editor.scene.shown_active_meshes().contains(&item) {
                 return None;
             }
-            return Some(self.select_through_paint(l.tool, press));
+            return Some(self.select_through_paint(SelectThroughTool::Transform(l.tool), press));
         }
         if add_or_remove {
             // Over an element only; in empty space Shift and Ctrl keep
@@ -73,12 +101,24 @@ impl Operandi {
     /// and the press starts the selection drag a press with no tool starts
     /// (click picks, drag paints, Shift adds, Ctrl removes). The release
     /// brings `tool` back (`select_through_resume`).
-    fn select_through_paint(&mut self, tool: Tool, press: Press) -> input::GestureKind {
+    fn select_through_paint(
+        &mut self,
+        tool: SelectThroughTool,
+        press: Press,
+    ) -> input::GestureKind {
         self.run(Command::Drop);
         self.run(Command::BeginSelection);
         self.select_press_hit = self.click_at(None, press.pos, press.r, press.modifiers);
         self.select_through_resume = Some(tool);
         input::GestureKind::Select
+    }
+
+    pub(super) fn resume_select_through(&mut self) {
+        match self.select_through_resume.take() {
+            Some(SelectThroughTool::Transform(tool)) => self.activate(tool),
+            Some(SelectThroughTool::Bridge) => self.run(Command::ArmBridge),
+            None => {}
+        }
     }
 
     /// The step made so far is kept, as a Drop keeps it; the click (with

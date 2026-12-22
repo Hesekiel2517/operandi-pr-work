@@ -78,6 +78,14 @@ The **Performance** tab holds rows that change how fast a render runs and how mu
 | **Use Tiling** | Renders big pictures a piece at a time, which needs much less memory. | On |
 | **Tile Size** | Width and height of each piece, in pixels. Smaller saves memory, bigger is faster. Greyed while **Use Tiling** is off. | 2048 px |
 | **Texture Size Limit** | Final renders shrink images bigger than this many pixels a side, to save memory. 0 keeps full size. | 0 |
+| **Persistent Data** | Keeps the built scene in memory after a final render, so the next one (or the next frame of a range) only rebuilds what changed. The memory stays in use between renders; turning it off frees it. The Preview always works this way. | Off |
+
+The folded **Acceleration** section tunes the structure the renderer builds to find what each ray hits:
+
+| Name | What it does | Default |
+|---|---|---|
+| **Spatial Splits** | Builds a better structure: the build takes longer, the render is faster. | Off |
+| **Compact BVH** | Packs the structure tighter: uses less memory, renders a little slower. | On |
 
 ## Render Output properties
 

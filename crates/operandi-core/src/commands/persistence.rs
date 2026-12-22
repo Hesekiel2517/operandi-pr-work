@@ -93,9 +93,26 @@ const CYCLES_OUTPUTS_VERSION: u32 = 173;
 /// refuse the unknown field.
 const ENVIRONMENT_MIST_VERSION: u32 = 174;
 
+/// Version 175: Global Illumination's Fast GI and Light Paths rows
+/// (cycles_extras.rs CP-11..CP-15). Older builds refuse the unknown
+/// fields.
+const GI_ROWS_VERSION: u32 = 175;
+
+/// Version 176: Performance's Persistent Data and Acceleration rows
+/// (cycles_extras.rs CP-18..CP-20). Older builds refuse the unknown
+/// fields.
+const PERFORMANCE_ROWS_VERSION: u32 = 176;
+
+fn has_performance_rows(scene: &Scene) -> bool {
+    scene.render.cycles.has_performance_rows()
+}
+
+fn has_gi_rows(scene: &Scene) -> bool {
+    scene.render.cycles.has_gi_rows()
+}
+
 /// Version 177: per-point SubD weights (VW-01, `vertex_weights`). Older
-/// builds refuse the unknown field. (175 and 176 are taken by the Cycles
-/// options work in flight; whichever lands second renumbers.)
+/// builds refuse the unknown field.
 const VERTEX_WEIGHTS_VERSION: u32 = 177;
 
 fn has_vertex_weights(scene: &Scene) -> bool {
@@ -1989,8 +2006,10 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 77] = [
+    let checks: [(VersionCheck, u32); 79] = [
         (has_vertex_weights, VERTEX_WEIGHTS_VERSION),
+        (has_performance_rows, PERFORMANCE_ROWS_VERSION),
+        (has_gi_rows, GI_ROWS_VERSION),
         (has_environment_mist, ENVIRONMENT_MIST_VERSION),
         (has_cycles_outputs, CYCLES_OUTPUTS_VERSION),
         (has_geometry_rows, GEOMETRY_ROWS_VERSION),
@@ -2848,9 +2867,16 @@ fn settle_document(
 
 /// `check_newer_features` for the Render item's rows (versions 122 to 125,
 /// 167, 168 and 172), the motion blur rows (166) and the placement
-/// spec's outputs (173) and an Environment's Mist rows (174).
+/// spec's outputs (173) an Environment's Mist rows (174) and the Fast
+/// GI and Light Paths rows (175) and the Performance rows (176).
 fn check_newer_render_rows(doc: &Document) -> Result<()> {
-    let rows: [(VersionCheck, u32, &str); 10] = [
+    let rows: [(VersionCheck, u32, &str); 12] = [
+        (
+            has_performance_rows,
+            PERFORMANCE_ROWS_VERSION,
+            "Persistent Data and Acceleration rows",
+        ),
+        (has_gi_rows, GI_ROWS_VERSION, "Fast GI and Light Paths rows"),
         (has_environment_mist, ENVIRONMENT_MIST_VERSION, "Mist rows"),
         (has_cycles_outputs, CYCLES_OUTPUTS_VERSION, "Render outputs"),
         (has_geometry_rows, GEOMETRY_ROWS_VERSION, "Geometry rows"),

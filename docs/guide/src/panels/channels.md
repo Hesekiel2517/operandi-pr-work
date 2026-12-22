@@ -83,6 +83,7 @@ clicked. An entry that can't apply is greyed, and its hover text says why.
 | **Remove All** | Deletes all keys and puts the channel back to its default. |
 | **Select Input Items**, **Select Output Items** | Select the items that drive the channels, or the items they drive. |
 | **Add Channel to Schematic** | Shows the channels as ports on the Schematic. |
+| **Add Node Port In**, **Add Node Port Out** | Give the item's node on the Schematic a port for the row you clicked, on that side, with nothing wired, as the node's **+ IN** or **+ OUT** does. They act on that row only, not on every selected channel, and are greyed (hover for why) when the channel already has a port there. |
 
 Clicking a light only adds a key. Taking one away is **Remove Key** here.
 

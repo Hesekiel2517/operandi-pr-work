@@ -568,3 +568,57 @@ fn geometry_rows_save_and_reopen() {
     assert!(e.dispatch(Command::SetRenderSettings(bad)).is_err());
     assert_eq!(e.scene.render, tuned);
 }
+
+/// CP-11..CP-15: Fast GI and Light Paths save, reopen, and need version
+/// 175.
+#[test]
+fn fast_gi_and_light_paths_save_and_reopen() {
+    use operandi_core::render_settings::CyclesExtras;
+    let mut e = new_scene();
+    let mut cycles = CyclesExtras {
+        fast_gi: true,
+        fast_gi_bounces: 2,
+        fast_gi_ao_distance: 3.5,
+        ..Default::default()
+    };
+    cycles.light_paths.glossy = false;
+    let tuned = RenderSettings {
+        cycles,
+        ..e.scene.render.clone()
+    };
+    e.dispatch(Command::SetRenderSettings(tuned.clone()))
+        .unwrap();
+    let bytes = persistence::encode(&e.scene).unwrap();
+    assert_eq!(version(&bytes), 175);
+    assert_eq!(persistence::decode(&bytes).unwrap().render, tuned);
+    let err = persistence::decode(&as_version(&bytes, 174)).unwrap_err();
+    assert!(err.contains("version 175"), "{err}");
+    e.dispatch(Command::Undo).unwrap();
+    assert!(!e.scene.render.cycles.has_gi_rows());
+}
+
+/// CP-18..CP-20: Persistent Data and the Acceleration rows save, reopen,
+/// need version 176 and undo in one step.
+#[test]
+fn performance_rows_save_and_reopen() {
+    use operandi_core::render_settings::CyclesExtras;
+    let mut e = new_scene();
+    let tuned = RenderSettings {
+        cycles: CyclesExtras {
+            persistent_data: true,
+            bvh_spatial_splits: true,
+            bvh_compact: false,
+            ..Default::default()
+        },
+        ..e.scene.render.clone()
+    };
+    e.dispatch(Command::SetRenderSettings(tuned.clone()))
+        .unwrap();
+    let bytes = persistence::encode(&e.scene).unwrap();
+    assert_eq!(version(&bytes), 176);
+    assert_eq!(persistence::decode(&bytes).unwrap().render, tuned);
+    let err = persistence::decode(&as_version(&bytes, 175)).unwrap_err();
+    assert!(err.contains("version 176"), "{err}");
+    e.dispatch(Command::Undo).unwrap();
+    assert!(!e.scene.render.cycles.has_performance_rows());
+}
