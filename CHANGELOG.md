@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- The Advanced viewport shapes a Photometric light by its IES file, as
+  Cycles does: the floor under a downlight falls off toward the sides
+  instead of being lit evenly, and a Cone Angle under 180° cuts the
+  light off like a spot. The light's web shape in the viewport now
+  points the file's horizontal angles the same way Cycles does.
 - Every other physics item's settings are channels too: Particles,
   constraints, cloth, sand/snow/liquid Material Bodies, Smoke Domains and
   Sources and Particle Surfaces. Key them, set them with `item.channel`,
