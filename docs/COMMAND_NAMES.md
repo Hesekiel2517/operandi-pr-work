@@ -37,6 +37,7 @@ map commands; unchanged), toolbox config (labels only).
 | **deform.push** | xfrm.push | **renamed**, old aliased | – |
 | **deform.smooth** | xfrm.smooth | **renamed**, old aliased | – |
 | xfrm.jitter, xfrm.quantize, xfrm.radialAlign, xfrm.linearAlign (new, deform finish) | same (button invocations) | new; `tool.set <id> on\|off`; buttons "Jitter", "Quantize", "Radial Align" ("Radial"), "Linear Align" ("Linear") | tool attrs are the panel keys (`jitter_range0`, `radial_mode` ...); reference attr names not mapped yet |
+| vertMap.setColor (new, Vertex Color) | same | new; `tool.set vertMap.setColor on\|off`; button "Vertex Color" | tool attrs are the panel keys (`vertex_color`, `vertex_color_alpha`, `vertex_color_use_alpha`, `vertex_color_discontinuous`) |
 | xfrm.vortex (new preset) | same | new preset row; "Vortex" | – |
 | select.shortestPath, select.edgeSharp, select.edgeCoplanar, select.vertexColinear, select.edgeDiagonal, select.conditionalLoop, select.lazyState (new) | same | new; bare "..." commands open their dialogs; "Shortest Path Mode" is Operandi's toggle | edgeSharp `min max`, edgeCoplanar `flatness`, vertexColinear `distance`, edgeDiagonal `flatness max_angle keep_*` (Operandi names, SL spec gives none) |
 | tool.set select.polygonCoplanar / seam.marker | Coplanar Polygons Tool / Conditional Loop Tool | dialogs for now (SL-Q3/Q4) | – |

@@ -9,6 +9,9 @@ Notable changes, newest first. The day-to-day build log is
   Instance, Select Instances, Change Source of Instance and Convert to
   Mesh, each with its own icon. They were only in the right-click menu.
 
+- Vertex Color tool: puts one color on the selected points, edges or
+  polygons of the picked color map, with alpha and hard color edges
+  between polygons (Discontinuous).
 - Triple cuts four-sided polygons along their shorter diagonal, so long,
   leaning quads no longer turn into thin slivers.
 

@@ -180,6 +180,7 @@ impl Editor {
             Tool::Jitter | Tool::Quantize | Tool::RadialAlign | Tool::LinearAlign => {
                 self.preview_point_arrange(&mut scene, live, &p)?
             }
+            Tool::VertexColor => self.preview_vertex_color(&mut scene, &p)?,
             Tool::SymmetryTool => {
                 self.symmetry_unpaired = self.preview_symmetry_fix(&mut scene, &p)?;
             }

@@ -113,6 +113,8 @@ pub struct Parameters {
     /// Edge Weight's Fine Steps (SW-07): drags move Weight at 1/32 of the
     /// normal rate. Factory off (SW-05a).
     pub edge_weight_fine: bool,
+    /// Vertex Color's settings (vertex_color.rs, CLR-20).
+    pub vertex_color: crate::vertex_color::VertexColorOptions,
     /// Tweak: the element the current drag holds; `None` between drags.
     /// One use only: not kept in tool memory (tool_memory.rs).
     #[serde(skip)]
@@ -245,6 +247,7 @@ impl Default for Parameters {
             edge_weight_additive: false,
             edge_weight_show: false,
             edge_weight_fine: false,
+            vertex_color: Default::default(),
             tweak: None,
             tweak_options: Default::default(),
             tweak_plan: None,
