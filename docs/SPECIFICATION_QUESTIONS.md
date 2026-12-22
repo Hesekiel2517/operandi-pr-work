@@ -12751,16 +12751,15 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   constant, glTF STEP) stay stepped. Curved keys (FBX cubic, glTF
   CUBICSPLINE) come in as Smooth Flat keys at the same times and values,
   and the notes say so; their handles aren't read.
-- **glTF influence names:** GLM-02 names none, so each glTF influence gets
-  the default name, its map's name (MIF-01). FBX uses "<mesh>_<channel>"
-  (FXM-11).
 - **glTF copies:** copies of one mesh share its Mesh Stack, so the first
   node showing the mesh gives the weights; copies with other weights or
   their own animation are named in the notes.
 - **FXM-Q03 (answered for now):** in-between shapes: the full shape is
   imported and the channel named in the notes, as the spec says.
-- **GLM-Q01 (open):** the reference's glTF exporter crashed; GLM rules
-  follow the public format.
+- **GLM-Q01 (closed, GLM-01a):** not measurable (the reference's glTF
+  exporter crashes with a Morph Influence and otherwise drops targets).
+  Operandi's own clean rule: weights = influence strength (0 with none);
+  import makes one influence per target, named after its map.
 - **Welded glTF points:** points at the same position are welded on
   import, as before. A target that moves two welded vertices differently
   keeps the first vertex's offset.
