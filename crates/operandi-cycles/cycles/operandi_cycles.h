@@ -65,7 +65,8 @@ extern "C" {
  * Renders without them render as in v44. */
 /* v46 (Environment Mist rows): OcSettings.mist_start .. mist_falloff at
  * its end. */
-#define OC_ABI_VERSION 46
+/* v47 (Fast GI, Light Paths): OcGi and OcSettings.gi at its end. */
+#define OC_ABI_VERSION 47
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -634,6 +635,18 @@ typedef struct OcDicing {
   OcView view;
 } OcDicing;
 
+/* Global Illumination ▸ Fast GI and ▸ Light Paths (ABI 47, CP-11..CP-15).
+ * fast_gi 0 leaves Cycles' ambient occlusion bounces off. light_paths:
+ * Cycles' integrator use_direct_light, use_indirect_light, use_diffuse,
+ * use_glossy, use_transmission, use_emission. */
+typedef struct OcGi {
+  uint32_t fast_gi;
+  uint32_t ao_bounces;
+  float ao_factor;
+  float ao_distance;
+  uint32_t light_paths[6];
+} OcGi;
+
 typedef struct OcSettings {
   uint32_t width;
   uint32_t height;
@@ -854,6 +867,7 @@ typedef struct OcSettings {
   float mist_start;
   float mist_depth;
   float mist_falloff;
+  OcGi gi;
 } OcSettings;
 
 /* OcSettings.denoiser. Automatic: OptiX when a card has it, otherwise
