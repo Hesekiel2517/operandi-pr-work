@@ -95,7 +95,7 @@ class Bridge:
 
 class Tester:
     """The Key Tester helper app, started with `open` so macOS treats it as
-    its own app (its own Accessibility permission)."""
+    its own app (its own permission to send keys)."""
 
     def __init__(self, app, scratch):
         self.app = app
