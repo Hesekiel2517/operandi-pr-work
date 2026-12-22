@@ -158,7 +158,7 @@ pub use scene_items::{
     project_paths, scene, scene_index, scene_time, splat_bake_sequence, splat_item, stamped_items,
     static_mesh, statistics, statistics_edit, transform_stack, transform_stack_commands,
     usd_origin, vdb_write, vertex_color, vertex_map_names, vertex_map_order, volume, volume_bricks,
-    volume_memory, volume_sequence,
+    volume_memory, volume_sequence, weight_map_edit, weight_map_math, weight_map_values,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};
@@ -175,7 +175,7 @@ pub use pen::*;
 #[allow(unused_imports)]
 pub use primitives::{
     cone, cone_editor, ellipsoid, plane_item, primitive, primitive_shapes, shape_falloff, shapes,
-    teapot, unit_insert,
+    teapot, tube_profile, unit_insert,
 };
 #[allow(unused_imports)]
 pub(crate) use primitives::{cone_grid, ellipsoid_editor, shape_editor};
@@ -447,6 +447,7 @@ pub use selections::shared_list::SharedList;
 pub use shared::Shared;
 pub use symmetry::{Side, SymmetrizeSide, Symmetry};
 pub use tool_card::ToolCard;
+pub use tube_profile::TubeProfile;
 pub type Result<T> = std::result::Result<T, String>;
 
 pub use cone::*;

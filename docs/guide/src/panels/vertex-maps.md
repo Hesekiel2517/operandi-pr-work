@@ -52,6 +52,8 @@ keeps a current UV map.
   and click **OK**. A weight map can start with a value on every point
   (**Init Value** and **Value**), and an RGB map with a color on every
   point (**Init Value** and **Color**).
+- **Change all of a weight map's values**: right-click it and open **Edit
+  Values**. See [Edit weight map values](#edit-weight-map-values).
 - **Empty a map**: right-click it and choose **Clear**. Every value goes;
   the map stays, empty. One **Undo** brings the values back.
 - **Rename a map**: click it, pause, and click it again, or right-click it
@@ -62,6 +64,51 @@ keeps a current UV map.
   right-click it and choose **Move Up** or **Move Down**. One **Undo**
   takes a move back. The order is saved with the scene and used when you
   export.
+
+## Edit weight map values
+
+Right-click a weight map and open **Edit Values** to change the whole map
+at once. Each command opens a small form; click **OK** to run it. The map
+you right-clicked becomes the selected weight map.
+
+With points selected, only those points change. With nothing selected,
+every point does. Selected edges and polygons stand for their points.
+Points with no value stay empty, except in **Smooth**. One **Undo** takes
+a command back.
+
+| Command | What it does |
+|---|---|
+| **Clamp…** | Lowers every value above **Cutoff** to **Cutoff**. Lower values stay. |
+| **Quantize…** | Rounds every value to the nearest multiple of **Amount**, so a smooth fade becomes steps. |
+| **Jitter…** | Adds a random offset to every value, up to **Amount** either way. Each run is different. |
+| **Cull…** | Removes every value below **Cutoff**. **Hollow Area** keeps a ring, one point wide, of low values around the ones that stay. |
+| **Normalize…** | Spreads the values so the lowest becomes **Min** and the highest **Max**. If they are all the same, they all become **Max**. |
+| **Smooth…** | Blends each value with the points next to it. **Amount** is how strongly, **Count** how many times. Empty points get a value. |
+| **Math…** | Combines two maps and writes the result into this one. See below. |
+
+### Combine maps with Math
+
+1. Right-click the weight map to write into, and choose **Edit Values** >
+   **Math…**.
+2. Choose an **Operation**: **Add**, **Multiply**, **Average**,
+   **Subtract** (A minus B) or **Divide** (A by B).
+3. Set **Amount**: 100 % replaces the old values with the result, 50 %
+   goes halfway.
+4. Choose **Source A** and **Source B**: weight maps or relative morph
+   maps. For a morph, **Mode** picks the number to use: one of its
+   components, its length (**Magnitude**), or its largest or smallest
+   component.
+5. Set each source's **Scale** and **Offset**. The offset is added to the
+   value first, then the scale is applied.
+6. Click **OK**.
+
+Only points where a source has a value are written; the others keep what
+they had. A source with no value on a point counts as 0 there. A point
+where **Divide** would divide by 0 also keeps what it had.
+
+A weight map imported with different values per polygon at the same point
+can't be changed by these commands yet. Operandi says so and leaves the
+map alone.
 
 ## Morph maps
 
@@ -130,6 +177,22 @@ they keep the position they had.
 
 Renders always show the mesh's own shape: a picked morph is a view for
 editing.
+
+### Morphs and modeling tools
+
+Morphs stay with the mesh when you model:
+
+- **Bevel** and **Extrude**: each new point copies its source point's
+  values.
+- **Subdivide**, **Join Averaged** and **Merge**: a new or welded point
+  takes the average of its parent points. A parent with no value counts as
+  not moved. A point whose average doesn't move it gets no value.
+- **Join** (not averaged): the joined point keeps the last picked point's
+  values.
+- **Delete**, **Reduction**: the points that stay keep their values.
+- **Spike**: the tip point gets no value in any morph.
+- **Symmetry**: each side's new points copy their own source points'
+  values; nothing is mirrored across.
 
 ## Morphs in FBX and glTF files
 
