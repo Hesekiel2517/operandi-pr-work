@@ -12899,3 +12899,15 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   a tenth on each side, as Shift+F was seen to do.
 - **GE-21c (open):** F, Shift+F and Ctrl+F while keys are selected. Not
   measured; the selection is ignored.
+
+## Stitch Mesh (STM, 2026-12-22)
+
+- **STM-Q1 (open, not built):** how Stitch Holes render, and Seam Texture.
+- **STM-Q2 (open, not built):** the setup window's layout, the panel's
+  limits, and which tool Curve Source New Mesh starts.
+- **STM-Q3 (open):** Cross and Baseball together. Not in the measured list
+  of refused pairs; ours refuses it, as each stitch takes one pattern.
+- **STM-Q4 (open):** a side line's mitre at a very sharp corner. One right
+  angle was measured; ours reaches at most 4 times Stitch Radius.
+- **STM-Q5 (open):** stitches on an alignment mesh with deformers. Ours
+  follow the mesh as it shows.

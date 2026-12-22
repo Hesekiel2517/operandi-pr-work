@@ -214,6 +214,9 @@ impl Editor {
             AddItemKind::PushApart => {
                 self.scene.add_push_apart()?;
             }
+            AddItemKind::StitchGenerator => {
+                self.scene.add_stitches()?;
+            }
         }
         let id = self.scene.items.last().map(|i| i.id);
         // A muscle stays at the end, after the locators it
@@ -239,6 +242,7 @@ impl Editor {
             AddItemKind::SurfaceGenerator => "New Surface Generator",
             AddItemKind::CurveGenerator => "New Curve Generator",
             AddItemKind::PushApart => "New Push Apart",
+            AddItemKind::StitchGenerator => "New Stitch Generator",
         })
     }
 

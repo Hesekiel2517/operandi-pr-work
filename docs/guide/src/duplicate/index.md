@@ -34,7 +34,7 @@ More on the **Instancer** tab:
   along its polygon's normal (its Y axis), so **Random Rotation Y** spins
   copies on the surface. One generator can feed several Instancers. Good
   for scattering stones or plants on a ground mesh.
-- **Max Points** (on both generators, 1,000 to start) is a safety limit:
+- **Max Points** (on the Surface and Curve Generators, 1,000 to start) is a safety limit:
   when Spacing would make more points than that, the generator spreads
   them wider so they still cover the whole Source, and the count under
   the settings says how many Spacing alone would make. Raise it when you
@@ -47,6 +47,8 @@ More on the **Instancer** tab:
   follows the curve and its Y axis stays upright. Good for fence posts,
   lamps along a road or beads on a wire. Editing one curve leaves the
   copies on the other curves alone.
+- A **Stitch Generator** lays stitches along curves or edges, resting on
+  another mesh. See [Stitch Mesh](stitch-mesh.md).
 - A **Push Apart** (**Add Item ▾ › Particles › Push Apart**) sits between
   a generator (or a mesh) and the Instancer so copies don't overlap: set
   its **Input** to the generator and pick the Push Apart as the

@@ -123,6 +123,7 @@
         - [Mirror](duplicate/mirror.md)
         - [Path tools](duplicate/path-tools.md)
         - [Radial Sweep](duplicate/radial-sweep.md)
+        - [Stitch Mesh](duplicate/stitch-mesh.md)
         - [Symmetrize](duplicate/symmetrize.md)
         - [Bridge](duplicate/bridge.md)
         - [Tack Tool](duplicate/tack-tool.md)
