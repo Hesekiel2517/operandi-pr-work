@@ -287,6 +287,21 @@ fn edge_chamfer_mitering_adds_lines() {
     assert_eq!(ok(&e, id).faces.len(), 6 + 2);
 }
 
+/// Edge Chamfer's Boundary Extend (ECO-06) in the stack: the step runs on
+/// an open mesh, and the tick box adds or drops the flaps.
+#[test]
+fn edge_chamfer_boundary_extend_grows_flaps() {
+    let quad =
+        operandi_core::polygon_remove::delete_geometry(&cube(), &[1, 2, 3, 4, 5], &[]).unwrap();
+    let (mut e, id) = with_base(quad);
+    let op = add(&mut e, id, "edge.chamfer.item", json!({ "offset": 0.1 }));
+    assert_eq!(ok(&e, id).faces.len(), 1 + 4);
+    let mut off = serde_json::Map::new();
+    off.insert("boundExtend".into(), false.into());
+    e.dispatch(Command::MeshOpSet { op, values: off }).unwrap();
+    assert_eq!(ok(&e, id).faces.len(), 1);
+}
+
 #[test]
 fn edge_extrude_and_relax_and_subdivide_and_split_run() {
     // Extrude the open edges of a single quad.
@@ -311,6 +326,25 @@ fn edge_extrude_and_relax_and_subdivide_and_split_run() {
     only(&mut e, op, "0");
     let m = ok(&e, id);
     assert!(edges_of(&m) >= 12, "{}", edges_of(&m));
+
+    // MTS-03: the step's Cap Sections and Gap, on the top's four edges.
+    let c = cube();
+    let high = |v: u32| c.vertices[v as usize].y > 0.4;
+    let edges = c.edges().into_iter().enumerate();
+    let top: Vec<String> = edges
+        .filter(|(_, (a, b))| high(*a) && high(*b))
+        .map(|(i, _)| i.to_string())
+        .collect();
+    let (mut e, id) = with_base(c.clone());
+    let op = add(
+        &mut e,
+        id,
+        "pmodel.splitEdges.item",
+        json!({ "caps": true, "gap": 0.1 }),
+    );
+    only(&mut e, op, &top.join(","));
+    let m = ok(&e, id);
+    assert_eq!((m.vertices.len(), m.faces.len()), (12, 8));
 
     let (mut e, id) = with_base(cube());
     add(&mut e, id, "edge.relax.item", json!({}));
