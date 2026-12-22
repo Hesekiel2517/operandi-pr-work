@@ -149,12 +149,11 @@ impl TransformStack {
 
     /// The matrix of the primaries alone (move · turn · shear · scale) for a
     /// wanted whole placement, every other row held fixed (ITS-02). With A
-    /// the product of the rows above the primaries, B of those below, and Q
-    /// and I the pivot's turns before and after Rotation:
-    /// `placement = A · move · Q · turn · I · (shear · scale) · B`.
-    /// Provisional: refuses when an added entry sits between the primaries
-    /// or they are reordered, since the span then is no plain move, turn and
-    /// scale.
+    /// the product of the rows above the primaries, B of those below, and M
+    /// and N of those before and after Rotation:
+    /// `placement = A · move · M · turn · N · (shear · scale) · B`.
+    /// Refuses when the primaries are reordered: the span then is no plain
+    /// move, turn and scale.
     pub fn primaries_for(&self, transform: &Transform, placement: DMat4) -> Result<DMat4, String> {
         let at = |kind| {
             self.slots
@@ -168,14 +167,9 @@ impl TransformStack {
         ) else {
             return Err("The transform stack lost a primary entry".into());
         };
-        let turns = |slots: &[StackSlot]| {
-            slots
-                .iter()
-                .all(|s| matches!(s, StackSlot::Pivot(row) if row.turns_only()))
-        };
-        if r <= p || s <= r || !turns(&self.slots[p + 1..r]) || !turns(&self.slots[r + 1..s]) {
+        if r <= p || s <= r {
             return Err(
-                "Can't solve the item's channels: its Position, Rotation and Scale are not in one block"
+                "Can't solve the item's channels: its Position, Rotation and Scale are reordered"
                     .into(),
             );
         }
@@ -192,9 +186,9 @@ impl TransformStack {
         if s == p + 2 {
             return Ok(span);
         }
-        let before = DMat3::from_mat4(product(&self.slots[p + 1..r]));
-        let after = DMat3::from_mat4(product(&self.slots[r + 1..s]));
-        untilted(transform, span, before, after)
+        let before = product(&self.slots[p + 1..r]);
+        let after = product(&self.slots[r + 1..s]);
+        without_rows_between(transform, span, before, after)
     }
 
     /// The added entry at `index`, if that row is one.
@@ -297,28 +291,43 @@ impl TransformStack {
 
 /// The channels' matrix (move · turn · shear · scale) for `span` =
 /// move · `before` · turn · `after` · shear · scale, with `before` and
-/// `after` the pivot's turns. `transform` is what the channels hold now.
-fn untilted(
+/// `after` the rows between the primaries (the pivot's turns, Zero entries).
+/// `transform` is what the channels hold now.
+fn without_rows_between(
     transform: &Transform,
     span: DMat4,
-    before: DMat3,
-    after: DMat3,
+    before: DMat4,
+    after: DMat4,
 ) -> Result<DMat4, String> {
-    let at = span.w_axis.truncate();
+    const FLAT: &str = "The item would be squashed flat";
     let linear = DMat3::from_mat4(span);
-    let own = DMat3::from_mat4(transform.matrix());
-    let shape = crate::item_shear::shape(transform.shear, transform.scale);
-    let turn = DMat3::from_quat(transform.rotation_quat());
+    let (first, second) = (DMat3::from_mat4(before), DMat3::from_mat4(after));
+    let own_turn = DMat3::from_quat(transform.rotation_quat());
+    let own_shape = crate::item_shear::shape(transform.shear, transform.scale);
+    // The rows between also carry the item along when they move it.
+    let position = |turn: DMat3| {
+        span.w_axis.truncate() - before.w_axis.truncate() - first * (turn * after.w_axis.truncate())
+    };
     // Only moved: the turn and shape stay exactly, also of a flat item.
     let size = linear.abs().to_cols_array().into_iter().fold(1., f64::max);
-    if linear.abs_diff_eq(before * turn * after * shape, SAME_LINEAR * size) {
-        return Ok(crate::item_shear::placed(own, at));
+    if linear.abs_diff_eq(first * own_turn * second * own_shape, SAME_LINEAR * size) {
+        return Ok(crate::item_shear::placed(
+            own_turn * own_shape,
+            position(own_turn),
+        ));
     }
-    let parts = crate::item_shear::split(linear, transform.scale)
-        .ok_or("The item would be squashed flat")?;
-    let turn = before.transpose() * parts.rotation * after.transpose();
-    let shape = crate::item_shear::shape(parts.shear, parts.scale);
-    Ok(crate::item_shear::placed(turn * shape, at))
+    // With second = Q · G, a turn and a shape, the turn and shape of
+    // first⁻¹ · linear are (turn · Q) and (G · the channels' shape).
+    let fixed = crate::item_shear::split(second, DVec3::ONE).ok_or(FLAT)?;
+    if first.determinant().abs() < 1e-12 {
+        return Err(FLAT.into());
+    }
+    let signs = transform.scale * fixed.scale.signum();
+    let parts = crate::item_shear::split(first.inverse() * linear, signs).ok_or(FLAT)?;
+    let turn = parts.rotation * fixed.rotation.transpose();
+    let shape = crate::item_shear::shape(fixed.shear, fixed.scale).inverse()
+        * crate::item_shear::shape(parts.shear, parts.scale);
+    Ok(crate::item_shear::placed(turn * shape, position(turn)))
 }
 
 /// Relative roundoff under which a wanted turn and shape are the ones the
@@ -378,11 +387,33 @@ mod tests {
     }
 
     #[test]
-    fn primaries_for_refuses_split_primaries() {
+    fn primaries_for_refuses_reordered_primaries() {
+        let mut stack = TransformStack::default();
+        stack.slots.swap(0, 1);
+        assert!(stack.primaries_for(&turned(), DMat4::IDENTITY).is_err());
+    }
+
+    #[test]
+    fn primaries_for_solves_past_entries_between_the_primaries() {
         let t = turned();
         let mut stack = TransformStack::default();
-        stack.insert(1, StackKind::Position, "A".into()).unwrap();
-        assert!(stack.primaries_for(&t, DMat4::IDENTITY).is_err());
+        for (row, kind, value) in [
+            (1, StackKind::Rotation, DVec3::new(0.4, 0.2, -0.9)),
+            (1, StackKind::Position, DVec3::new(1., -2., 0.5)),
+            (4, StackKind::Position, DVec3::new(0.3, 0.6, 2.)),
+            (4, StackKind::Rotation, DVec3::new(-0.5, 1.2, 0.1)),
+            (4, StackKind::Scale, DVec3::new(2., -1.5, 0.5)),
+        ] {
+            stack.insert(row, kind, String::new()).unwrap();
+            stack.extra_mut(row).unwrap().value = value;
+        }
+        let wanted = stack.matrix(&t);
+        for from in [t.clone(), Transform::default()] {
+            let got = stack.primaries_for(&from, wanted).unwrap();
+            let next = crate::item_shear::from_matrix(got, &from).unwrap();
+            let placed = stack.matrix(&next);
+            assert!(placed.abs_diff_eq(wanted, TOLERANCE), "{placed} {wanted}");
+        }
     }
 
     #[test]
