@@ -1467,6 +1467,7 @@ fn duplicate_tab_instance_rows_grey_and_run() {
     }
 
     a.run(Command::SelectItem(Some(source)));
+    draw(&mut a, &ctx, TALL, vec![]);
     click_tall(&mut a, &ctx, "select.itemInstances", Modifiers::NONE);
     assert_eq!(a.editor.scene.selected_items(), vec![copy]);
     click_tall(&mut a, &ctx, "select.itemSourceSelected", Modifiers::NONE);
