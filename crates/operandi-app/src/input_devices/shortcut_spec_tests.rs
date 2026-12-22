@@ -5,9 +5,9 @@
 //! `SPEC` is the expected list, written from the behaviour specs, not from
 //! the code: Default shortcuts v1.1 (SC-xxx), the missing-keys spec of
 //! 2026-12-02 (KD-xx) and the maintainer's later rulings (named in the
-//! row). Later rulings replace SC rows: KD-Q1 (Shift+R stays Quick Align,
-//! as in the reference), UIC-18 (Ctrl+Tab and Ctrl+Shift+Tab page the
-//! tool tabs, owner-approved 2026-11-25), UIC-206 (` hides and shows
+//! row). Later rulings replace SC rows: KD-Q1 (Shift+R is Key Scale in
+//! Items mode and Quick Align elsewhere, Jason 2026-12-22), UIC-18
+//! (Ctrl+Tab and Ctrl+Shift+Tab page the tool tabs, owner-approved 2026-11-25), UIC-206 (` hides and shows
 //! the palettes), SW-01 (Shift+W is the Edge Weight tool, measured
 //! 2026-12-22), SC-117 in Polygons mode (P makes no polygon there,
 //! measured 2026-12-22, tool-recheck P-KEY-MAKE-POLYGON). Each row presses its key in the app's real key dispatch
@@ -37,7 +37,8 @@ const SIZE: Vec2 = vec2(1440., 900.);
 /// Mac, Control elsewhere, spec v1.1); "Ctrl" is the real Control key.
 /// Sorted by id.
 pub(super) const SPEC: &[&str] = &[
-    "KD-Q1 | Shift+R | VEPI | Quick Align",
+    "KD-Q1 | Shift+R | I | Key Scale",
+    "KD-Q1 | Shift+R | VEP | Quick Align",
     "PF-10 | Shift+Tab | VEPI | Toggle Subdivision",
     "PF-10 | Tab | VEPI | Toggle Catmull-Clark",
     "SC-001 | F1 | VEPI | What's This?",
@@ -64,6 +65,7 @@ pub(super) const SPEC: &[&str] = &[
     "SC-042 | Comma | VEP | Zoom Out",
     "SC-044 | Slash | VEP | Turn",
     "SC-045 | Shift+Slash | VEP | Turn Upright",
+    "SC-046 | Shift+Slash | I | Turn",
     "SC-047 | A | VEPI | Frame All",
     "SC-048 | Shift+A | VEPI | Frame Selection",
     "SC-049 | F | I | Items: Frame Selection",
@@ -76,10 +78,15 @@ pub(super) const SPEC: &[&str] = &[
     "SC-057 | Numpad2 | VEPI | Front View",
     "SC-059 | Numpad3 | VEPI | Right View",
     "SC-061 | Numpad4 | VEPI | Shaded View",
+    "SC-062 | Numpad5 | VEPI | Texture View",
+    "SC-063 | Numpad6 | VEPI | Matcap View",
     "SC-064 | Numpad7 | VEPI | Wireframe View",
+    "SC-065 | Numpad8 | VEPI | Solid View",
+    "SC-066 | Numpad9 | VEPI | Vertex Map View",
     "SC-069 | NumpadDivide | VEPI | Wireframe Overlay None",
     "SC-070 | Shift+NumpadDivide | VEPI | Wireframe Overlay Uniform",
     "SC-071 | Cmd+NumpadDivide | VEPI | Wireframe Overlay Colored",
+    "SC-073 | NumpadMultiply | VEPI | Toggle Work Plane Display",
     "SC-074 | O | VEPI | Viewport Properties",
     "SC-078 | Q | VEPIt | Drop",
     "SC-080 | Escape | VEPI | Drop Selection",
@@ -98,6 +105,8 @@ pub(super) const SPEC: &[&str] = &[
     "SC-095 | Ctrl+T | VEPI | Soft Drag",
     "SC-096 | Ctrl+E | VEPI | Bend",
     "SC-097 | Shift+Y | VEP | Flex",
+    "SC-097 | Shift+Y | I | Key Transforms",
+    "SC-098 | Shift+S | VEP | Smooth",
     "SC-099 | Shift+X | P | Extrude",
     "SC-099 | Shift+X | E | Edge Extrude",
     "SC-099 | Shift+X | V | Vertex Extrude",
@@ -159,8 +168,11 @@ pub(super) const SPEC: &[&str] = &[
     "SC-154 | Alt+L | VEP | Ring",
     "SC-155 | CloseBracket | VEP | Connected",
     "SC-156 | OpenBracket | VEP | Invert",
+    "SC-157 | Shift+OpenBracket | VEP | Invert",
     "SC-158 | Shift+CloseBracket | VEPI | Close Loop",
     "SC-159 | Shift+G | VEP | Select Between",
+    "SC-161 | Semicolon | VEPI | Select Through",
+    "SC-161 | Semicolon | VEPIt | Select Through",
     "SC-163 | H | VEPI | Hide Selected",
     "SC-164 | Shift+H | VEPI | Hide Unselected",
     "SC-165 | Ctrl+H | VEPI | Hide Invert",
@@ -198,10 +210,13 @@ pub(super) const SPEC: &[&str] = &[
     "SC-241 | Shift+ArrowUp | I | First Frame",
     "SC-242 | Shift+ArrowLeft | I | Back One Frame",
     "SC-242 | Shift+ArrowRight | I | Forward One Frame",
+    "SC-243 | Comma | I | Step Back",
+    "SC-243 | Period | I | Step Forward",
     "SC-244 | Ctrl+ArrowDown | I | Last Key",
     "SC-244 | Ctrl+ArrowUp | I | First Key",
     "SC-245 | Ctrl+ArrowLeft | I | Previous Key",
     "SC-245 | Ctrl+ArrowRight | I | Next Key",
+    "SC-246 | Slash | I | Play/Stop",
     "SC-247 | S | I | Key Selected Channels",
     "SC-248 | Shift+E | I | Key Rotation",
     "SC-248 | Shift+W | I | Key Position",
@@ -210,6 +225,7 @@ pub(super) const SPEC: &[&str] = &[
     "SC-250 | Z | I | Select Item Channels",
     "SC-258 | F9 | VEPI | Render",
     "SC-263 | Alt+Shift+F9 | VEPI | Open Render Window",
+    "SC-AUDIT-3 | Shift+F5 | VEPI | operandi.python.runScript",
     "UIC-18 | Ctrl+Shift+Tab | VEPI | Previous Tool Tab",
     "UIC-18 | Ctrl+Tab | VEPI | Next Tool Tab",
     "UIC-206 | ` | VEPI | Toggle Palettes",
@@ -357,6 +373,38 @@ fn every_specified_shortcut_runs_exactly_its_command() {
         problems.len(),
         problems.join("\n")
     );
+}
+
+/// Center and Pivot modes take the Items-mode keys (seen by hand for F, L,
+/// P and S, 2026-12-22): every Items row runs the same there.
+#[test]
+fn center_and_pivot_modes_use_the_items_keys() {
+    let mut wrong = vec![];
+    for line in SPEC {
+        let r = row(line);
+        if !r.modes.contains(&Mode::Item) {
+            continue;
+        }
+        for mode in [Mode::Center, Mode::Pivot] {
+            let got = runs(r.chord, mode, r.tool);
+            if got != r.expect {
+                wrong.push(format!("{} in {mode:?}: runs {got:?}", r.line));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_locator_and_a_fit_work_in_pivot_mode() {
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Pivot));
+    let items = a.editor.scene.items.len();
+    a.execute("Add Locator");
+    assert_eq!(a.editor.scene.items.len(), items + 1, "{}", a.status);
+    a.run(Command::Mode(Mode::Pivot));
+    a.execute("Items: Frame Selection");
+    assert!(!a.status.contains("Switch to"), "{}", a.status);
 }
 
 #[test]

@@ -578,7 +578,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `sourceSegs` (integer): Default 1.
   - `depth` (number): Factor, 1 = 100 % (default 1).
   - `mode` (string): inset (default) or width: what Offset changes.
-  - `absSize` (boolean): Absolute Size: Offset is the inset or width itself (default false).
+  - `absSize` (boolean): Absolute Size: Offset is the inset itself, not a change to it (default false).
   - `swapSide` (boolean): Swap Side: the strip runs the other way; Offset moves its open ends (default false).
   - `reverseX` (boolean): Reverse Direction; no effect without a profile (default false).
   - `reverseY` (boolean): Reverse Depth; no effect without a profile (default false).
@@ -609,7 +609,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`poly.remove`** — Remove the selected polygons. No arguments.
 - **`poly.merge`** — Merge the selected polygons into one. No arguments.
 - **`poly.collapse`** — Collapse each selected polygon to a point. No arguments.
-- **`poly.make`** — Make a polygon from the selected vertices, in selection order. No arguments.
+- **`poly.make`** — Make a polygon or curve from the selected vertices, in selection order. Selected edges always make what auto makes.
+  - `type` (string): auto (default), face, subdiv, psubdiv (Catmull-Clark), curve, bezier or line (Polyline).
+  - `close` (boolean): Close a curve or line (default false).
 - **`poly.makeCurveOpen`** — Make an open Curve through the selected vertices in selection order; Polygon mode with the curve selected after. No arguments.
 - **`poly.makeCurveClosed`** — Make a closed Curve through the selected vertices in selection order; Polygon mode with the curve selected after. No arguments.
 - **`poly.makeCurveFill`** — Add a Curve Fill polygon to each selected closed curve. No arguments.
@@ -690,8 +692,11 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `a` (integer, required): Edge start vertex index.
   - `b` (integer, required): Edge end vertex index.
   - `t` (number, required): Position along a→b, 0–1.
-- **`edge.growQuads`** — Grow quads from the selected boundary edges. No arguments.
-- **`edge.fillQuads`** — Fill the hole bounded by the selected edges with quads. No arguments.
+- **`edge.growQuads`** — Grow quads from the selected boundary edges, along their side edges.
+  - `auto` (boolean): Auto Offset: each point goes as far as its own side edge is long (true, default) or by offset (false).
+  - `offset` (number): How far to grow in metres with auto false (default 0; below 0 counts as 0).
+- **`edge.fillQuads`** — Fill the hole bounded by the selected edges with quads.
+  - `grid` (boolean): Grid Pattern: an even grid that may add points (true), or only the border's own points (false, default).
 - **`edge.split`** — Split the mesh along the selected edges. No arguments.
 - **`edge.spinQuads`** — Spin the selected edges. No arguments.
 - **`edge.join`** — Join each selected edge's ends.
@@ -2543,14 +2548,17 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `sets` (array of strings): Set names; default every set of the current mode.
 - **`vertMap.new`** — Add a weight map to the active meshes and select it (the one the Vertex Map Tools and the Vertex Map falloff use), or with type uv a UV map to the active mesh that becomes its selected UV map; one undo step.
   - `name` (string, required): The new map's name.
-  - `type` (string): "weight" (the default), "uv" (also "txuv"), "morf" (a relative morph, starts empty) or "spot" (an absolute morph, starts at every point's position; MRF-11). A new morph becomes the picked morph.
-  - `init` (boolean): Fill every point with value (0 when value is left out); false leaves the map empty. Default: filled only when value is given.
-  - `color` (string): Accepted and ignored.
+  - `type` (string): "weight" (the default), "uv" (also "txuv"), "morf" (a relative morph, starts empty) or "spot" (an absolute morph, starts at every point's position; MRF-11). A new morph becomes the picked morph. "rgb" or "rgba" makes a colour map, which becomes the picked colour map (CLR-01).
+  - `init` (boolean): Fill every point with value (0 when value is left out; a colour map takes color, or light grey when color is left out); false leaves the map empty. Default: filled only when value or color is given.
+  - `color` (string): For type rgb or rgba: the colour every point gets, "r g b" or "r g b a" (rgba, alpha 1 when left out), linear, e.g. "0.2 0.4 0.6". Ignored for other types.
   - `value` (number): The weight every point gets, e.g. 0.5.
 - **`select.vertexMap`** — Select the weight map the Vertex Map Tools and the Vertex Map falloff use (one at a time).
   - `name` (string): The map's name; left out selects none.
-  - `type` (string): "weight" (default) or "wght"; "morf" or "spot" picks morph maps: set picks only this one, add adds it after the picked ones (edits go to the first), remove takes it out; no name picks none (MRF-13).
+  - `type` (string): "weight" (default) or "wght"; "morf" or "spot" picks morph maps: set picks only this one, add adds it after the picked ones (edits go to the first), remove takes it out; no name picks none (MRF-13). "rgb" or "rgba" picks the colour map that colour edits write and the Vertex Map style shows, one at a time (CLR-10).
   - `mode` (string): "set" (default) or "add" select it; "remove" selects none.
+- **`operandi.colorMap.setValue`** — Set one component of the picked colour map (select.vertexMap type:rgb) on the active meshes: the selected points, or the selected edges' or polygons' points, or every point when nothing is selected. The other components become 0 where a point had no value; corners of those points with a colour of their own get the component too. One undo step.
+  - `component` (number, required): 0 (R), 1 (G), 2 (B) or 3 (A, RGBA maps only).
+  - `value` (number, required): The component's new value, 1 = full.
 - **`operandi.morph.apply`** — Add amount times morph source to every active mesh that has it: into the picked morph where the mesh has one, else into the base points. The source map is unchanged; one undo step.
   - `source` (string, required): The morph map to apply.
   - `amount` (number, required): 1 = 100 %; may be negative or past 1.
@@ -2560,6 +2568,38 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.morph.setValue`** — Set one component of the picked morph on the selected points of the active meshes. Relative: the other components become 0 where a point had no value; absolute: the other two are kept. One undo step.
   - `axis` (number, required): 0 (X), 1 (Y) or 2 (Z).
   - `value` (number, required): The component's new value.
+- **`operandi.weightMap.clamp`** — Lower every value of the selected weight map that is above cutoff to cutoff. Lower values, negatives included, are left. Selected points only, or every point when nothing is selected; points with no value stay empty. One undo step.
+  - `cutoff` (number, required): The highest value left (1 = 100 %).
+- **`operandi.weightMap.cull`** — Remove every value of the selected weight map that is below cutoff, so those points have none. hollow keeps the ones joined by an edge to a kept value, as a one-point ring. Selected points only, or every point when nothing is selected. One undo step.
+  - `cutoff` (number, required): The lowest value kept (1 = 100 %).
+  - `hollow` (boolean): Keep a one-point ring of low values round the kept ones (default false).
+- **`operandi.weightMap.jitter`** — Add to each value of the selected weight map its own random offset, anywhere from -amount to amount. Selected points only, or every point when nothing is selected; points with no value stay empty. One undo step.
+  - `amount` (number, required): The largest offset (0.1 = 10 %).
+  - `seed` (number): A whole number; the same seed gives the same offsets. Left out, every run is different.
+- **`operandi.weightMap.math`** — Combine aScale x (A + aOffset) and bScale x (B + bOffset) by operation, and blend the result into weight map destination by amount, wherever A or B has a value; a source with no value on a point counts as 0 there. A point where divide would divide by zero keeps its value. Selected points only, or every point when nothing is selected; other values stay. The destination must exist. One undo step.
+  - `destination` (string, required): The weight map written.
+  - `operation` (string): "add" (default), "multiply", "average", "subtract" (A - B) or "divide" (A / B); all but add need bMap.
+  - `amount` (number): How much of the result replaces the old value, 1 = 100 % (default 1).
+  - `aMap` (string, required): The first source map.
+  - `aType` (string): "weight" (default) or "morf" (a relative morph).
+  - `aMode` (string): How a morph gives one number: "direct" (X, the default), "component", "magnitude", "maximum" or "minimum".
+  - `aIndex` (number): The component for "component": 0 (X, the default), 1 (Y) or 2 (Z).
+  - `aScale` (number): 1 = 100 % (default 1).
+  - `aOffset` (number): Added to the value before the scale (default 0).
+  - `bMap` (string): The second source map; left out, only the first is used.
+  - `bType` (string): "weight" (default) or "morf" (a relative morph).
+  - `bMode` (string): How a morph gives one number: "direct" (X, the default), "component", "magnitude", "maximum" or "minimum".
+  - `bIndex` (number): The component for "component": 0 (X, the default), 1 (Y) or 2 (Z).
+  - `bScale` (number): 1 = 100 % (default 1).
+  - `bOffset` (number): Added to the value before the scale (default 0).
+- **`operandi.weightMap.normalize`** — Remap the selected weight map's values in proportion so the lowest becomes min and the highest max. With points selected, only they are measured and changed. When all the values are equal they become max. One undo step.
+  - `min` (number): The new lowest value (default -1 = -100 %).
+  - `max` (number): The new highest value (default 1 = 100 %).
+- **`operandi.weightMap.quantize`** — Round every value of the selected weight map to the nearest multiple of amount. Selected points only, or every point when nothing is selected; points with no value stay empty. One undo step.
+  - `amount` (number, required): The step size, above 0 (0.25 = 25 %).
+- **`operandi.weightMap.smooth`** — Blend each point's value in the selected weight map with the points it shares an edge with, count times. Selected points only, or every point when nothing is selected; a point with no value counts as 0 and gets one. Amount 0 changes nothing. One undo step.
+  - `amount` (number): How strongly the neighbours pull, 1 = 100 % (default 0).
+  - `count` (number): How many passes (default 3).
 - **`scene.saveAs`** — Export the scene to an interchange file, as File > Export does (Mesh Stack results, hidden items as hidden). The document keeps its own file name and unsaved state, and nothing is added to the history. Here it only exports: it needs filename plus a format (format:, or a file extension that names one); to save the .opscene use scene_save.
   - `filename` (string, required): The file to write.
   - `format` (string): obj, stl, stlAscii, gltf, glb, geo, svg, lxo, ply, plyAscii, abc, usd, usda, usdc, usdz, fbx, 3mf, step, iges, lwo or lws; default from the file's extension (.stl and .ply mean binary, .stp and .igs are STEP and IGES). USD needs the running app's exporter (operandi-mcp --attach).

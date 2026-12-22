@@ -269,7 +269,7 @@ impl UvProxy {
         // proxy once here. An out-of-budget starting UV can still be moved
         // back into range, so only the resulting preview must pass.
         let _ = it.mesh.validate();
-        it.transform = Default::default();
+        it.place_whole(Default::default());
         it.parent = None;
         it.subdivision = None;
         it.elements = Default::default();

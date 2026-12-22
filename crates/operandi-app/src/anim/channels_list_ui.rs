@@ -38,6 +38,7 @@ use crate::*;
 use operandi_core::animation::{self, ChannelKey};
 use operandi_core::channel_state::{self, ChannelState};
 use operandi_core::channels::{self, ChannelType, Target};
+use operandi_core::transform_stack::StackSlot;
 use std::collections::{BTreeSet, HashMap};
 
 /// The columns after Name, in the reference's default order (CHL-170).
@@ -171,6 +172,14 @@ pub(crate) fn listed_channels(scene: &operandi_core::Scene, id: u64) -> Vec<Stri
     if scene.item(id).is_none() {
         return out;
     }
+    // A pivot's compensation lists once the pivot has been moved or turned.
+    let stack = scene.item(id).and_then(|i| i.transform_stack.as_ref());
+    out.retain(|n| match operandi_core::rig::pivot_part(n) {
+        Some((row, _)) if row.compensates() => {
+            stack.is_some_and(|s| s.slots.contains(&StackSlot::Pivot(row)))
+        }
+        _ => true,
+    });
     // Text and divider user channels hold no number, so they aren't keyable.
     for u in scene.animation.rig.user.iter().filter(|u| u.item == id) {
         if !u.ty.numeric() {
@@ -224,6 +233,9 @@ pub(crate) fn display_name(scene: &operandi_core::Scene, key: &ChannelKey) -> St
             .find(|(g, _)| *g == group)
             .map_or(group, |(_, t)| t);
         return format!("{title} {}", ["X", "Y", "Z"][axis]);
+    }
+    if let Some((row, axis)) = operandi_core::rig::pivot_part(&key.channel) {
+        return format!("{} {}", row.label(), ["X", "Y", "Z"][axis]);
     }
     if let Some(u) = scene
         .animation

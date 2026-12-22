@@ -19,6 +19,7 @@ use crate::{Mesh, MeshAttributes, Result, TypedMap};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod append;
+pub(crate) mod morph_carry;
 pub(crate) mod rebuilt;
 mod subset;
 pub(crate) use append::append;
@@ -210,6 +211,7 @@ pub fn carry_faces(mesh: &mut Mesh, map: &FaceMap) {
         extrude_edge_uses,
         relative_morphs: _,
         absolute_morphs: _,
+        rgba_colors: _,
         smoothing_labels,
         representations,
         uv_records,
@@ -298,6 +300,7 @@ fn carried_attributes(a: &MeshAttributes, map: &FaceMap) -> MeshAttributes {
         extrude_edge_uses,
         relative_morphs,
         absolute_morphs,
+        rgba_colors,
         smoothing_labels,
         representations,
         uv_records,
@@ -343,6 +346,7 @@ fn carried_attributes(a: &MeshAttributes, map: &FaceMap) -> MeshAttributes {
         extrude_edge_uses: uses,
         relative_morphs: relative_morphs.clone(),
         absolute_morphs: absolute_morphs.clone(),
+        rgba_colors: rgba_colors.clone(),
         smoothing_labels: map.picked(smoothing_labels, false),
         representations: map.picked(representations, false),
         uv_records: picked_rows(uv_records, map),

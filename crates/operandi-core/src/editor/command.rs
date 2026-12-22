@@ -1096,6 +1096,12 @@ pub enum Command {
         name: String,
         value: Option<f64>,
     },
+    /// Vertex Map Math into a weight map (WX-60..64,
+    /// `operandi.weightMap.math`) on the active meshes that have it.
+    WeightMapMath(Box<crate::weight_map_math::WeightMapMath>),
+    /// Clamp, Quantize, Jitter, Cull, Normalize or Smooth the selected weight map's
+    /// values (WX-01..83, `operandi.weightMap.*`) on the active meshes.
+    EditWeightMap(crate::weight_map_values::WeightMapEdit),
     /// New morph map (MRF-10/11, `vertMap.new type:morf|spot`) on the
     /// active meshes: relative starts empty, absolute holds every point's
     /// position. It becomes the picked morph.
@@ -1117,6 +1123,25 @@ pub enum Command {
     /// component `axis` (0 X, 1 Y, 2 Z) of the selected points.
     SetMorphValue {
         axis: usize,
+        value: f64,
+    },
+    /// New colour map (CLR-01/02, `vertMap.new type:rgb|rgba`) on the
+    /// active meshes: empty, or `value` on every point (an RGB map keeps
+    /// alpha 1). It becomes the picked colour map.
+    NewColorMap {
+        name: String,
+        kind: crate::color_maps::ColorKind,
+        value: Option<glam::DVec4>,
+    },
+    /// The picked colour maps, first-picked first (CLR-10, CLR-29b,
+    /// `select.vertexMap type:rgb`). Tool context, not scene data.
+    PickColorMaps(Vec<String>),
+    /// Set Value on the picked colour map (CLR-30,
+    /// `operandi.colorMap.setValue`): component `component` (0 R, 1 G,
+    /// 2 B, 3 A) of the selection's points, or of every
+    /// point with nothing selected.
+    SetColorMapValue {
+        component: usize,
         value: f64,
     },
     /// Mirror morph `source` into `dest` across the symmetry plane

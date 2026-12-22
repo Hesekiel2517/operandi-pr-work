@@ -421,7 +421,7 @@ impl Editor {
         for v in &mut item.mesh.vertices {
             *v = world.transform_point3(*v);
         }
-        item.transform = Default::default();
+        item.place_whole(Default::default());
         item.parent = None;
         let frame = context.resolve(&basis_scene)?;
         // AFS-03: the Selection family's centre is the middle of the

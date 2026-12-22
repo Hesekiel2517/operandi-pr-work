@@ -294,9 +294,11 @@ fn headless_entries_carry_their_arguments() {
     // item.instanceToMesh.
     // operandi.morph.apply / setValue / mirror (morph maps).
     // operandi.key.addMany (keys in bulk, #1965).
+    // operandi.colorMap.setValue (colour maps).
     // operandi.render.addOutput (scripts and kits add Render Outputs).
+    // operandi.weightMap.* (7, weight map values and Math).
     // operandi.replicator.pickCopies (single copies in the view, RP2-Q13).
-    assert_eq!(crate::command_exec::specs().count(), 663);
+    assert_eq!(crate::command_exec::specs().count(), 671);
 }
 
 #[test]
