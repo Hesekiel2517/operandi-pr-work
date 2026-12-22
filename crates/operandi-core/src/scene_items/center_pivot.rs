@@ -75,6 +75,43 @@ pub(crate) fn set_center(scene: &mut Scene, id: u64, world: DMat4) -> Result<()>
     if old.abs_diff_eq(world, FRAME_EPSILON) {
         return Ok(());
     }
+    check_center_edit(scene, id)?;
+    // Moving the center takes the pivot along and changes nothing but the
+    // item's Position. Turning it leaves the pivot where it is.
+    let turns = !DMat3::from_mat4(old).abs_diff_eq(DMat3::from_mat4(world), FRAME_EPSILON);
+    let fixed_pivot = (turns && scene.pivot_of(id).is_some())
+        .then(|| frame(scene, id, Mode::Pivot))
+        .transpose()?;
+    keep_geometry(scene, id, |scene| {
+        write_item_world(scene, id, world)?;
+        match fixed_pivot {
+            Some(pivot) => set_pivot(scene, id, pivot),
+            None => Ok(()),
+        }
+    })
+}
+
+/// Center to Pivot on a mesh item: the item takes its pivot's place and
+/// turn and keeps its scale. The pivot, now the same as the center, loses
+/// its rows and their keys; the geometry stays (measured 2026-12-22).
+pub(crate) fn center_to_pivot(scene: &mut Scene, id: u64) -> Result<()> {
+    let Some(pivot) = scene.pivot_of(id) else {
+        return Ok(());
+    };
+    check_center_edit(scene, id)?;
+    let parent = parent_world(scene, id)?;
+    let at = inverse(parent)?.transform_point3(scene.item_pivot(id)?);
+    let t = &scene.item(id).ok_or("Missing item")?.transform;
+    let shape = crate::item_shear::shape(t.shear, t.scale);
+    let local = crate::item_shear::placed(DMat3::from_quat(pivot.turn()) * shape, at);
+    keep_geometry(scene, id, |scene| {
+        scene.remove_pivot_of(id);
+        write_item_world(scene, id, parent * local)
+    })
+}
+
+/// Refuses a center edit of a mesh item whose points others depend on.
+fn check_center_edit(scene: &Scene, id: u64) -> Result<()> {
     let item = scene.item(id).ok_or("Missing item")?;
     if item.is_mesh()
         && (item.instance_of.is_some()
@@ -88,22 +125,24 @@ pub(crate) fn set_center(scene: &mut Scene, id: u64, world: DMat4) -> Result<()>
     {
         return Err("Center editing needs an independent base mesh".into());
     }
+    Ok(())
+}
+
+/// Runs `edit`, which places item `id` anew, then puts a mesh item's points
+/// and the item's children back where they were in the world.
+fn keep_geometry(
+    scene: &mut Scene,
+    id: u64,
+    edit: impl FnOnce(&mut Scene) -> Result<()>,
+) -> Result<()> {
+    let old = scene.world_matrix(id)?;
     let children = scene
         .items
         .iter()
         .filter(|child| child.parent == Some(id))
         .map(|child| Ok((child.id, scene.world_matrix(child.id)?)))
         .collect::<Result<Vec<_>>>()?;
-    // Moving the center takes the pivot along and changes nothing but the
-    // item's Position. Turning it leaves the pivot where it is.
-    let turns = !DMat3::from_mat4(old).abs_diff_eq(DMat3::from_mat4(world), FRAME_EPSILON);
-    let fixed_pivot = (turns && scene.pivot_of(id).is_some())
-        .then(|| frame(scene, id, Mode::Pivot))
-        .transpose()?;
-    write_item_world(scene, id, world)?;
-    if let Some(pivot) = fixed_pivot {
-        set_pivot(scene, id, pivot)?;
-    }
+    edit(scene)?;
     let actual = scene.world_matrix(id)?;
     let item = scene.item_mut(id).ok_or("Missing item")?;
     if item.is_mesh() {

@@ -23,7 +23,7 @@ With snapping on, a pivot snaps to the item's own points, edges and polygons as 
 
 In **Setup > Set**, choose **Position…** or **Rotation…** and enter X, Y and Z. **Local** adds an offset in the current frame. **World** sets an absolute position or rotation. The selection mode chooses the frame to change.
 
-Use [Set to Work Plane](../interface/window.md#place-a-locator-on-the-work-plane) in **Center** or **Pivot** mode to match that frame to the plane. In **Items** mode, **Center to Pivot** moves the center onto the pivot.
+Use [Set to Work Plane](../interface/window.md#place-a-locator-on-the-work-plane) in **Center** or **Pivot** mode to match that frame to the plane. In **Items** mode, **Center to Pivot** gives a mesh its pivot's position and rotation while the geometry stays in place. The item then has no separate pivot, so the pivot's values and keys are removed.
 
 To match another item, select the items to change first and the item to match last. Use **Setup > Match > Position** or **Rotation**. In **Center** or **Pivot** mode, the command matches that frame.
 

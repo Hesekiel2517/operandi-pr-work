@@ -12726,12 +12726,14 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   edits are measured (they key only the pivot channels that have keys); a
   drag still follows the Auto Key setting, as before.
 - **PIV-Q2 (open):** Scale in Pivot mode (CP-32) still does nothing.
-- **PIV-Q3 (open):** where pivot rows go in a stack that already has added
-  entries. Built: position rows around the whole list, rotation rows
-  around the item's own Rotation.
+- **PIV-Q3 (answered, measured):** in a stack with added entries, the
+  position rows go around the whole list and the rotation rows around the
+  item's own Rotation only. Built so.
 - **PIV-Q4 (open):** a pivot turned to a world rotation on an item with a
   parent. Built, as before: the angles are read in the parent's axes.
-- **PIV-Q5 (open):** Center to Pivot. Built, as before: the pivot stays
-  where it is, so both end up at one place.
-- **PIV-Q6 (open):** Freeze Position on an item with an offset pivot.
-  Built: the geometry stays; the pivot keeps its values.
+- **PIV-Q5 (answered, measured):** Center to Pivot takes the pivot's place
+  and turn, removes the pivot's rows and keeps the geometry. Built so for
+  meshes, with the pivot's keys removed too (ours). A locator, camera or
+  light still just moves to the pivot (not measured).
+- **PIV-Q6 (answered, measured):** Freeze keeps the pivot's values, so
+  Freeze Position moves the pivot by the old Position. Built so.

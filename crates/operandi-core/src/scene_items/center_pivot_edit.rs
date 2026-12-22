@@ -1,5 +1,7 @@
 //! One-shot Center and Pivot edits from Edit and Setup (CP-40..46).
-use super::center_pivot::{frame, rotation, set_center, set_pivot, write_item_world};
+use super::center_pivot::{
+    center_to_pivot, frame, rotation, set_center, set_pivot, write_item_world,
+};
 use crate::{Command, Editor, Mode, Result, RotationOrder, Scene};
 use glam::{DMat3, DMat4, DVec3};
 
@@ -79,15 +81,17 @@ impl Edit {
         if self != Self::CenterToPivot {
             return apply_changes(scene, subject, changes);
         }
-        // The center goes to the pivot, so the pivot stays where it is.
-        let pivots = targets
-            .iter()
-            .map(|&id| Ok((id, frame(scene, id, Mode::Pivot)?)))
-            .collect::<Result<Vec<_>>>()?;
+        // An item with nothing to hold still just moves there (CP-24).
+        let (meshes, others): (Vec<_>, Vec<_>) = changes
+            .into_iter()
+            .partition(|&(id, _, _)| scene.item(id).is_some_and(|item| item.is_mesh()));
+        let mut meshes: Vec<u64> = meshes.into_iter().map(|(id, _, _)| id).collect();
+        super::center_pivot::validate_targets(scene, &meshes)?;
+        meshes.sort_by_key(|&id| (crate::item_transform_ops::depth(scene, id), id));
         let mut next = scene.clone();
-        apply_changes(&mut next, subject, changes)?;
-        for (id, pivot) in pivots {
-            set_pivot(&mut next, id, pivot)?;
+        apply_changes(&mut next, subject, others)?;
+        for id in meshes {
+            center_to_pivot(&mut next, id)?;
         }
         *scene = next;
         Ok(())

@@ -291,6 +291,22 @@ impl Scene {
         Ok(())
     }
 
+    /// Takes item `id`'s pivot rows out of its stack, with their keys.
+    pub(crate) fn remove_pivot_of(&mut self, id: u64) {
+        let Some(item) = self.item_mut(id) else {
+            return;
+        };
+        if let Some(mut stack) = item.transform_stack.take() {
+            stack.slots.retain(|s| !matches!(s, StackSlot::Pivot(_)));
+            stack.pivot = Pivot::default();
+            item.transform_stack = (!stack.is_default()).then_some(stack);
+        }
+        for name in crate::rig::PIVOT_CHANNELS {
+            let key = ChannelKey::new(id, name);
+            self.animation.channels.remove(&key);
+        }
+    }
+
     /// Moves item `id`'s pivot to `position` (in the item's space) and turns
     /// it to `turn` (in its parent's) without moving the item (ITS-20).
     pub(crate) fn move_pivot_of(&mut self, id: u64, position: DVec3, turn: DQuat) -> Result<()> {

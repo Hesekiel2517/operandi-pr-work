@@ -846,7 +846,11 @@ pub fn is_stepped(scene: &Scene, key: &ChannelKey) -> bool {
         }
         return crate::layer_channels::is_stepped(scene, layer, &key.channel);
     }
-    if transform_part(&key.channel).is_some() || stack_part(&key.channel).is_some() {
+    // `pivot.pos.X` is a number too, not a part of the marker choice `pivot`.
+    if transform_part(&key.channel).is_some()
+        || stack_part(&key.channel).is_some()
+        || crate::rig::pivot_part(&key.channel).is_some()
+    {
         return false;
     }
     let base = key.channel.split('.').next().unwrap_or("");

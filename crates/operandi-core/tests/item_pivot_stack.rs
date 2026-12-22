@@ -221,6 +221,64 @@ fn a_moved_center_takes_the_pivot_along() {
     near(after, corner, EXACT);
 }
 
+/// Measured: the item takes the pivot's place and its own turn, the pivot's
+/// rows go, and the geometry stays.
+#[test]
+fn center_to_pivot_takes_the_pivot_s_place_and_turn_and_removes_its_rows() {
+    for turned in [false, true] {
+        let (mut e, id) = pivot_mode();
+        let t = &mut e.scene.item_mut(id).unwrap().transform;
+        t.translation = DVec3::new(1., 2., 3.);
+        t.scale = DVec3::new(2., 1., 0.5);
+        rotate_item(&mut e, id, 0., 40., 0.);
+        move_pivot(&mut e, 2., 2., 3.);
+        if turned {
+            turn_pivot(&mut e, 30., 0., 0.);
+        }
+        line(
+            &mut e,
+            &format!("operandi.key.add channel:{id}:pivot.pos.X frame:0 value:0.5"),
+        );
+        let corner = |e: &Editor| {
+            let world = e.scene.world_matrix(id).unwrap();
+            world.transform_point3(e.scene.item(id).unwrap().mesh.vertices[0])
+        };
+        let before = corner(&e);
+        let place = e.scene.item_pivot(id).unwrap();
+        e.dispatch(Command::Mode(Mode::Item)).unwrap();
+        line(&mut e, "operandi.center.toPivot");
+        let item = e.scene.item(id).unwrap();
+        assert!(item.pivot().is_none() && item.transform_stack.is_none());
+        near(item.transform.translation, place, EXACT);
+        let turn = if turned { DVec3::X * 30. } else { DVec3::ZERO };
+        near(item.transform.rotation.map(f64::to_degrees), turn, 1e-6);
+        near(corner(&e), before, EXACT);
+        assert!(e.scene.animation.channels.is_empty());
+    }
+}
+
+/// Measured: the frozen entry becomes 0 and the pivot keeps its values, so
+/// Freeze Position moves the pivot by the old Position.
+#[test]
+fn freeze_keeps_the_pivot_values() {
+    for (part, center, place) in [
+        ("translation", DVec3::ZERO, DVec3::X),
+        (
+            "rotation",
+            DVec3::new(1.20979, 2.18108, 2.41453),
+            DVec3::new(2., 2., 3.),
+        ),
+    ] {
+        let (mut e, id) = posed();
+        let before = pivot(&e, id);
+        e.dispatch(Command::Mode(Mode::Item)).unwrap();
+        line(&mut e, &format!("transform.freeze {part}"));
+        assert_eq!(pivot(&e, id), before);
+        near(origin(&e, id), center, MEASURED);
+        near(e.scene.item_pivot(id).unwrap(), place, MEASURED);
+    }
+}
+
 fn keyed_at(e: &Editor, at: time_tick::Tick) -> Vec<String> {
     let channels = e.scene.animation.channels.iter();
     channels
@@ -249,6 +307,30 @@ fn its25_a_pivot_command_keys_the_pivot_channels_that_have_keys() {
             assert_eq!(then.len(), keyed.len(), "{then:?}");
             assert!(keyed.iter().all(|n| then.iter().any(|k| k == n)));
         }
+    }
+}
+
+/// Measured: with only Pivot Position X keyed, the rest of the edit holds at
+/// every time, so the item is off its place at the first key.
+#[test]
+fn its25_a_pivot_with_one_keyed_channel_drifts_as_measured() {
+    let (mut e, id) = posed();
+    let x = pivot(&e, id).position.x;
+    line(
+        &mut e,
+        &format!("operandi.key.add channel:{id}:pivot.pos.X frame:0 value:{x}"),
+    );
+    line(&mut e, "operandi.time.set frame:12");
+    move_pivot(&mut e, 2.5, 2., 3.);
+    for (frame, at) in [
+        (0., DVec3::new(0.91039, 2., 2.7538)),
+        (6., DVec3::new(0.95519, 2., 2.8769)),
+        (12., DVec3::new(1., 2., 3.)),
+    ] {
+        let mut scene = e.scene.clone();
+        pose(&mut scene, animation::at_frames(e.scene.time.rate, frame));
+        let origin = scene.world_matrix(id).unwrap().w_axis.truncate();
+        near(origin, at, MEASURED);
     }
 }
 
