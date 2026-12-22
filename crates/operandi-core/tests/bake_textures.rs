@@ -138,6 +138,10 @@ fn the_texture_says_the_map_the_uv_map_and_the_green() {
     );
     // With no meshes listed the ones with the texture's UV map are targets.
     let plan = made.plan(&e.scene);
+    // Its old picture doesn't bake into the new one.
+    let shown = |s: &Scene, id| s.shader_tree.get(id).unwrap().layer.enable;
+    assert!(!shown(&plan.scene, normal) && shown(&plan.scene, height));
+    assert!(shown(&e.scene, normal), "the scene stays");
     assert_eq!((plan.targets, plan.sources), (vec![low], Some(vec![high])));
     assert_eq!(plan.outputs.len(), 1);
     let displacement = bake(&e, height);

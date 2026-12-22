@@ -63,7 +63,7 @@ A **texture bake item** fills the images of textures that are already in the Sha
 | **Object Normal** | Normals in the scene's directions, stored from 0 to 1. The viewport and renders don't read this Effect; it is for other programs. | Black |
 | **Displacement** | How far the source surface lies from the mesh. Middle grey is the mesh's own surface, white is **Distance** above it and black **Distance** below. It needs **Bake from Source** with a **Distance**, and no **Cage**. | Black |
 
-Several textures can share one bake item, and are baked one after another, each at its own size. A texture that is switched off in the Shader Tree is baked too.
+Several textures can share one bake item, and are baked one after another, each at its own size. A texture that is switched off in the Shader Tree is baked too. What a texture's image held before never shows in its own bake.
 
 The bake changes the image in the scene, not its file, and **Undo** takes it back. Save the image with **File › Save Image** to keep it. Renders read the file too, so save before you render.
 

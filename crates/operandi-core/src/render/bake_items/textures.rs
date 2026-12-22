@@ -81,9 +81,14 @@ impl TextureBake {
     }
 
     /// What this bakes in `scene` (the evaluated one). A displacement needs
-    /// no render, so it has no outputs.
+    /// no render, so it has no outputs. The texture itself is switched off:
+    /// what its image held before would bend the normals baked into it.
     pub fn plan(&self, scene: &Scene) -> BakePlan {
         let mut plan = BakePlan::new(scene, &self.item);
+        let layers = plan.scene.shader_tree.nodes.iter_mut();
+        for layer in layers.filter(|n| n.id == self.layer) {
+            layer.layer.enable = false;
+        }
         plan.outputs = match self.map {
             TextureMap::Displacement => Vec::new(),
             _ => vec![tangent_normal_output()],
