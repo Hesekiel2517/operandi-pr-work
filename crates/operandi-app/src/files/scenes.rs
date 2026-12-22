@@ -431,7 +431,7 @@ impl Operandi {
         self.field_focus = None;
         self.rename_item = None;
         *self.items_tree = Default::default();
-        self.item_solo = None;
+        self.isolate = None;
         self.item_fields.clear();
         self.item_field_owner = None;
         self.edge_click = None;

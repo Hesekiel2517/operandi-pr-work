@@ -3905,8 +3905,11 @@ feature behind a column doesn't exist yet:
   group, and adding one open in the other group moves it there (not when it
   is that group's only tab). Close Tab is on a tab's right-click menu and
   never closes a group's last tab.
-- **TREE-Q08 Alt+click solo** (UIC-138) remembers what it hid; Alt+click
-  the same eye again shows those again. Locked items are left alone.
+- **TREE-Q08 Alt+click isolate** (UIC-138): a layer over the eyes, as in
+  Modo (observed 2026-12-22): it never changes an eye, so ending it shows
+  what the eyes say, whichever eye was Alt+clicked. Open: whether it should
+  show an isolated item its own eye or a parent's eye hides (now it only
+  hides), and whether locked items stay out of it (now they don't).
 - Double-click on a row now selects its children (UIC-38) instead of
   renaming (FLAGS F9); rename is click, pause, click (UIC-39) or the row
   menu's Rename….
