@@ -59,6 +59,10 @@ impl SliceOperation {
             Self::Add => "Add",
         }
     }
+    /// Cut in here by [`path_cut`]; the rest are `slice_solid`'s.
+    pub fn is_built(self) -> bool {
+        !self.is_boolean()
+    }
     /// The solid operations: Negative and Positive Depth apply.
     pub fn is_boolean(self) -> bool {
         matches!(
@@ -507,8 +511,8 @@ pub fn path_cut(
         selected: selected.to_vec(),
         ..Default::default()
     };
-    if o.operation.is_boolean() {
-        return Err("Union, Intersect, Subtract and Add need a solid (slice_solid)".into());
+    if !o.operation.is_built() {
+        return Err(format!("{} isn't built yet", o.operation.label()));
     }
     let local = world.inverse();
     let d = local.transform_vector3(direction);
