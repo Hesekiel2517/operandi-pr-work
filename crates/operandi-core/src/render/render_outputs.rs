@@ -409,8 +409,8 @@ impl OutputEffect {
             Mist | WorldCoordinates | DenoisingAlbedo | DenoisingNormal
         )
     }
-    /// The Driver outputs (#1192; native v181).
-    pub fn needs_v181(self) -> bool {
+    /// The Driver outputs (#1192; native v182).
+    pub fn needs_v182(self) -> bool {
         use OutputEffect::*;
         matches!(self, DriverA | DriverB | DriverC | DriverD)
     }

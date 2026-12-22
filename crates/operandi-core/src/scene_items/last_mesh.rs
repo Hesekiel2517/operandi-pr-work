@@ -284,6 +284,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::FalloffStamps { .. }
             | Command::FalloffPath { .. }
             | Command::SelectWeightMap { .. }
+            | Command::PickColorMaps { .. }
             | Command::EnterTagMode { .. }
             | Command::SetPolygonTagKind { .. }
     )

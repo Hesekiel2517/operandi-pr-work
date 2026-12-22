@@ -287,6 +287,21 @@ fn edge_chamfer_mitering_adds_lines() {
     assert_eq!(ok(&e, id).faces.len(), 6 + 2);
 }
 
+/// Edge Chamfer's Boundary Extend (ECO-06) in the stack: the step runs on
+/// an open mesh, and the tick box adds or drops the flaps.
+#[test]
+fn edge_chamfer_boundary_extend_grows_flaps() {
+    let quad =
+        operandi_core::polygon_remove::delete_geometry(&cube(), &[1, 2, 3, 4, 5], &[]).unwrap();
+    let (mut e, id) = with_base(quad);
+    let op = add(&mut e, id, "edge.chamfer.item", json!({ "offset": 0.1 }));
+    assert_eq!(ok(&e, id).faces.len(), 1 + 4);
+    let mut off = serde_json::Map::new();
+    off.insert("boundExtend".into(), false.into());
+    e.dispatch(Command::MeshOpSet { op, values: off }).unwrap();
+    assert_eq!(ok(&e, id).faces.len(), 1);
+}
+
 #[test]
 fn edge_extrude_and_relax_and_subdivide_and_split_run() {
     // Extrude the open edges of a single quad.
