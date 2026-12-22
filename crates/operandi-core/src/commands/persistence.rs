@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = ABSOLUTE_MORPHS_VERSION;
+const CURRENT_VERSION: u32 = FOLDED_ITEMS_VERSION;
 
 /// Version 166 (161 to 165 are taken by open branches; renumber at merge):
 /// a camera's Motion Blur rows or a mesh's own motion blur rows
@@ -102,6 +102,15 @@ const GI_ROWS_VERSION: u32 = 175;
 /// (cycles_extras.rs CP-18..CP-20). Older builds refuse the unknown
 /// fields.
 const PERFORMANCE_ROWS_VERSION: u32 = 176;
+
+/// Version 179: the Items list rows folded when the scene was saved
+/// (`Scene::folded_items`). Older builds refuse the unknown field; a scene
+/// with no folded rows keeps its older number.
+const FOLDED_ITEMS_VERSION: u32 = 179;
+
+fn has_folded_items(scene: &Scene) -> bool {
+    !scene.folded_items.is_empty()
+}
 
 fn has_performance_rows(scene: &Scene) -> bool {
     scene.render.cycles.has_performance_rows()
@@ -2018,7 +2027,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 80] = [
+    let checks: [(VersionCheck, u32); 81] = [
+        (has_folded_items, FOLDED_ITEMS_VERSION),
         (has_absolute_morphs, ABSOLUTE_MORPHS_VERSION),
         (has_vertex_weights, VERTEX_WEIGHTS_VERSION),
         (has_performance_rows, PERFORMANCE_ROWS_VERSION),
@@ -3163,15 +3173,27 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
     Ok(())
 }
 
-/// Refuses a file that says it is older than the features it holds
-/// (versions 52, 55 and 76 onwards; decode_document checks the rest).
-fn check_newer_features(doc: &Document) -> Result<()> {
-    check_features_from_120(doc)?;
+/// [`check_newer_features`] for versions 178 and later, kept apart so
+/// `check_newer_features` stays under the function size limit.
+fn check_features_from_178(doc: &Document) -> Result<()> {
+    if doc.version < FOLDED_ITEMS_VERSION && has_folded_items(&doc.scene) {
+        return Err(format!(
+            "Folded Items list rows require native version {FOLDED_ITEMS_VERSION}"
+        ));
+    }
     if doc.version < ABSOLUTE_MORPHS_VERSION && has_absolute_morphs(&doc.scene) {
         return Err(format!(
             "Absolute morph maps require native version {ABSOLUTE_MORPHS_VERSION}"
         ));
     }
+    Ok(())
+}
+
+/// Refuses a file that says it is older than the features it holds
+/// (versions 52, 55 and 76 onwards; decode_document checks the rest).
+fn check_newer_features(doc: &Document) -> Result<()> {
+    check_features_from_120(doc)?;
+    check_features_from_178(doc)?;
     if doc.version < TRANSFORM_STACK_VERSION && has_transform_stack(&doc.scene) {
         return Err(format!(
             "Transform stacks require native version {TRANSFORM_STACK_VERSION}"
