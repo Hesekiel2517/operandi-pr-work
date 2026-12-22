@@ -3,6 +3,7 @@ Create Environment
 Create Locator
 Add Reference…
 Freeze Instancer
+Detach Picked Copies
 > Transform
   Reset Position (greyed: Select an item)
   Reset Rotation (greyed: Select an item)
@@ -36,6 +37,7 @@ Create Environment
 Create Locator
 Add Reference…
 Freeze Instancer
+Detach Picked Copies
 > Transform
   Reset Position
   Reset Rotation
@@ -69,6 +71,7 @@ Create Environment
 Create Locator
 Add Reference…
 Freeze Instancer
+Detach Picked Copies
 > Transform
   Reset Position
   Reset Rotation
@@ -102,6 +105,7 @@ Create Environment
 Create Locator
 Add Reference…
 Freeze Instancer
+Detach Picked Copies
 > Transform
   Reset Position (greyed: Drop or Cancel the active tool first)
   Reset Rotation (greyed: Drop or Cancel the active tool first)
@@ -135,6 +139,7 @@ Create Environment
 Create Locator
 Add Reference…
 Freeze Instancer
+Detach Picked Copies
 > Transform
   Reset Position
   Reset Rotation
@@ -168,6 +173,7 @@ Create Environment
 Create Locator
 Add Reference…
 Freeze Instancer
+Detach Picked Copies
 > Transform
   Reset Position
   Reset Rotation
@@ -201,6 +207,7 @@ Create Environment (greyed: Finish the open dialog, menu or drag first)
 Create Locator (greyed: Finish the open dialog, menu or drag first)
 Add Reference… (greyed: Finish the open dialog, menu or drag first)
 Freeze Instancer (greyed: Finish the open dialog, menu or drag first)
+Detach Picked Copies (greyed: Finish the open dialog, menu or drag first)
 > Transform
   Reset Position (greyed: Finish the open dialog, menu or drag first)
   Reset Rotation (greyed: Finish the open dialog, menu or drag first)
@@ -234,6 +241,7 @@ Create Environment
 Create Locator
 Add Reference…
 Freeze Instancer
+Detach Picked Copies
 > Transform
   Reset Position
   Reset Rotation

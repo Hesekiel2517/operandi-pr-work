@@ -240,7 +240,7 @@ def item_get(item, copies=False):
 def instancer_copies(item):
     """An Instancer's copies as the view shows them: a list of dicts with
     the instance id, source (item copied), world position (m), rotation
-    (degrees XYZ), scale and override (None without one); hidden copies
+    (radians XYZ), scale and override (None without one); hidden copies
     come last with hidden True. Changes nothing."""
     return item_get(item, copies=True)["copies"]["list"]
 

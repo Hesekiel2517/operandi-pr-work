@@ -167,7 +167,8 @@ pub fn light_json(l: &LightSettings) -> Value {
 const MAX_LISTED_COPIES: usize = 10_000;
 
 /// Instancer `rep`'s copies as the view shows them (Display Density):
-/// instance id, item copied, world place, turn (degrees, XYZ) and scale,
+/// instance id, item copied, world place, turn (radians, XYZ, as the
+/// bridge's other rotations) and scale,
 /// and its override when it has one. Hidden copies are listed with
 /// `hidden: true` from their override.
 fn instancer_copies(e: &Editor, rep: u64) -> Value {
@@ -183,9 +184,7 @@ fn instancer_copies(e: &Editor, rep: u64) -> Value {
         .take(MAX_LISTED_COPIES)
         .map(|c| {
             let (scale, turn, at) = c.world.to_scale_rotation_translation();
-            let angles = operandi_core::Transform::default()
-                .angles_for(turn)
-                .map(f64::to_degrees);
+            let angles = operandi_core::Transform::default().angles_for(turn);
             json!({
                 "id": c.id, "source": c.source,
                 "position": [at.x, at.y, at.z],
@@ -206,7 +205,7 @@ fn instancer_copies(e: &Editor, rep: u64) -> Value {
         "list": list,
         "count": copies.len(),
         "truncated": copies.len() > MAX_LISTED_COPIES,
-        "units": {"position": "m, world", "rotation": "degrees, Euler XYZ, world", "scale": "factor"},
+        "units": {"position": "m, world", "rotation": "rad, Euler XYZ, world", "scale": "factor"},
     })
 }
 

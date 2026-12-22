@@ -62,7 +62,7 @@ One item as a dict: id, name, kind, parent, visible and its local transform (tra
 
 ### `operandi.instancer_copies(item)`
 
-An Instancer's copies as the view shows them: a list of dicts with the instance id, source (item copied), world position (m), rotation (degrees XYZ), scale and override (None without one); hidden copies come last with hidden True. Changes nothing.
+An Instancer's copies as the view shows them: a list of dicts with the instance id, source (item copied), world position (m), rotation (radians XYZ), scale and override (None without one); hidden copies come last with hidden True. Changes nothing.
 
 ### `operandi.pick_copies(item, ids, add=False)`
 
