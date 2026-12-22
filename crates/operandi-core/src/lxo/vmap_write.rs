@@ -295,9 +295,7 @@ fn morph_maps(
 ) -> Result<()> {
     let a = &s.mesh.attributes;
     for name in crate::scene_items::vertex_map_order::ordered(s.mesh, MapKind::Morph) {
-        let (kind, values) = if let Some(m) = a.relative_morphs.get(&name) {
-            (b"MORF", m.clone())
-        } else if let Some(m) = super::vmap_storage::absolute_morph(s.mesh, &name) {
+        let (kind, values) = if let Some(m) = super::vmap_storage::absolute_morph(s.mesh, &name) {
             if super::vmap_storage::absolute_has_corners(s.mesh, &name) {
                 notes.push(format!(
                     "{}: per-corner positions of morph '{name}' not exported (LXO morphs are per point)",
@@ -305,6 +303,8 @@ fn morph_maps(
                 ));
             }
             (b"SPOT", m)
+        } else if let Some(m) = a.relative_morphs.get(&name) {
+            (b"MORF", m.clone())
         } else if let Some(t) = typed(s.mesh, &name, &["relative_morph3"]) {
             let m = (t.points.iter())
                 .map(|(&v, d)| (v, glam::DVec3::new(d[0], d[1], d[2])))

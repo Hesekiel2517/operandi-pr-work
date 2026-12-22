@@ -663,6 +663,28 @@ fn lxv_30_vertex_subdivision_weights_round_trip() {
     assert_eq!(m.attributes.creases.len(), 1);
 }
 
+/// LXV-06/07: an absolute morph comes back as an absolute morph map
+/// (MRF-01 storage) and a relative one as relative, through both readers.
+#[test]
+fn lxv_30_morph_kinds_survive_the_round_trip() {
+    use crate::scene_items::morph_maps::{MorphKind, kind_of};
+    let (bytes, _) = export(case_02());
+    let mut all = chunks(&bytes);
+    for header in [false, true] {
+        if header {
+            let appv = all.iter_mut().find(|c| &c.0 == b"APPV").unwrap();
+            appv.1[4..8].copy_from_slice(&4000u32.to_be_bytes());
+        }
+        let c = import(&form(&all));
+        let m = &c.scene.items[0].mesh;
+        assert_eq!(kind_of(m, "A"), Some(MorphKind::Absolute));
+        assert_eq!(kind_of(m, "M"), Some(MorphKind::Relative));
+        let a = m.attributes.relative_morphs["A"][&6];
+        assert!(a.distance(DVec3::new(0.5, 0.5, 0.7)) < 1e-6, "{a}");
+        assert!(m.attributes.typed_maps.is_empty());
+    }
+}
+
 /// LXV-00: writes the three cases' exports for research to open in the
 /// reference app. Run with `LXV_EXPORT_DIR=<folder> cargo test -- --ignored
 /// write_research_files`.
