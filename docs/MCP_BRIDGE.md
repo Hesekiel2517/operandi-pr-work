@@ -993,7 +993,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `points` (array, required): Points as [x, y, z] lists.
   - `rotations` (array): Per point [x, y, z] rotation in radians; default none.
   - `scales` (array): Per point [x, y, z] scale, or one number for a uniform scale; default 1.
-- **`operandi.generator.set`** — Sets kind (surface or curve, matching the item), source mesh ID, spacing in metres, seed and align.
+- **`operandi.generator.set`** — Sets kind (surface, curve or stitch, matching the item), source mesh ID, spacing in metres, seed and align. A Stitch Generator's other settings are under stitch: surface and mesh item IDs, edges (an edge selection set's name), placement (stitch_size, stitch_count, spacing_distance or stitches_per_inch), count, offset, gap_scale, vary_placement, vary_rotation, vary_scale, double, pattern (straight, cross, v or baseball), turn and insets.
   - `item` (integer, required): The item ID.
   - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults, unless merge is true. In a typed line, enclose the JSON object in another pair of braces.
   - `merge` (boolean): True: only the fields given change; the rest keep their current values (item_get reports them).
@@ -2533,6 +2533,35 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `from` (string, required): The copied row.
 - **`operandi.statistics.clear`** — Clear a vertex map's values to zero (the map stays), one undo step.
   - `row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.
+- **`operandi.stitch.shape`** — Adds the shape as a hidden mesh under the Stitch Generator and lays copies of it; the mesh can be edited like any other.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+  - `shape` (string, required): thread, twisted or flat.
+- **`stitchPtGen.addBBall`** — Turns Baseball on; refused with Double, Cross or V.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.addCross`** — Turns Cross on; refused with V or Baseball.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.addDouble`** — Turns Double on; refused with Baseball.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.addNew`** — Makes a Stitch Generator with an Instancer under it, selected, in one undo step. What isn't given comes from the selection: in Edge mode the selected edges on the active mesh, otherwise a mesh of curves, then the alignment mesh, then the stitch mesh in the order picked. With no stitch mesh, a built-in shape is added. Says what is missing.
+  - `along` (string): curves; edges (the selected edges, followed live); or unlinked (one smooth curve made from them).
+  - `source` (integer): The mesh with the curves.
+  - `surface` (integer): The alignment mesh the stitches rest on.
+  - `stitch` (integer): The stitch mesh.
+  - `shape` (string): A built-in stitch instead: thread, twisted or flat.
+  - `name` (string): The new item's name (default the alignment mesh's name with _StitchItem).
+- **`stitchPtGen.addV`** — Turns V on; refused with Cross or Baseball.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.freeze`** — One new mesh with every stitch where it shows, its materials kept; the Stitch Generator and its Instancer are hidden, not removed. One undo step.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+  - `name` (string): The mesh's name (default Stitches_ and the alignment mesh's name).
+- **`stitchPtGen.remBBall`** — The stitches go back to one straight line.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.remCross`** — The stitches turn back to straight.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.remDouble`** — The stitches go back onto the curve.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.remV`** — The stitches turn back to straight.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
 - **`select.editSet`** — Store the current selection as a named selection set.
   - `name` (string, required): Set name.
 - **`select.useSet`** — Select a named selection set.

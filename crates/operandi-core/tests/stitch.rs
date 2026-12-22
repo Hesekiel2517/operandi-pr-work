@@ -41,13 +41,15 @@ fn meter() -> Mesh {
 
 /// A 20 m square facing up.
 fn floor() -> Mesh {
-    let mut m = Mesh::default();
-    m.vertices = vec![
-        at(-10., 0., 10.),
-        at(10., 0., 10.),
-        at(10., 0., -10.),
-        at(-10., 0., -10.),
-    ];
+    let mut m = Mesh {
+        vertices: vec![
+            at(-10., 0., 10.),
+            at(10., 0., 10.),
+            at(10., 0., -10.),
+            at(-10., 0., -10.),
+        ],
+        ..Default::default()
+    };
     let mut face = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap().faces[0].clone();
     face.vertices = vec![0, 1, 2, 3];
     face.uv = None;
