@@ -219,3 +219,17 @@ fn a_rows_grip_selects_the_whole_row() {
         "the row went"
     );
 }
+
+/// A narrow window: the side columns give way so the canvas keeps room
+/// for a toolbox column (Mac check, 2026-12-22).
+#[test]
+fn a_narrow_window_keeps_room_for_the_canvas() {
+    // Wide: the columns keep the widths they'd like.
+    assert_eq!(Operandi::side_widths(1200., 250., 300.), (250., 300.));
+    // 820 pt: still fits.
+    let (l, r) = Operandi::side_widths(804., 190., 240.);
+    assert!(804. - l - r >= 320., "{l} {r}");
+    // 500 pt: both shrink, to their floor at most.
+    let (l, r) = Operandi::side_widths(484., 190., 240.);
+    assert_eq!((l, r), (120., 120.));
+}
