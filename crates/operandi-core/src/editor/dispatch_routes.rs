@@ -58,6 +58,10 @@ impl Editor {
             Some(cmd) => cmd,
             None => return Ok(None),
         };
+        let cmd = match self.route_color_commands(cmd)? {
+            Some(cmd) => cmd,
+            None => return Ok(None),
+        };
         if let Command::SelectWeightMap(name) = cmd {
             return self.select_weight_map(name).map(|()| None);
         }
@@ -168,6 +172,7 @@ impl Editor {
         {
             next.keep_live_stage();
         }
+        next.color_map_shown = name.is_none() && !next.picked_color_maps.is_empty();
         next.selected_weight_map = name;
         if next.spatial_falloff.is_some()
             && let Some(l) = next.session.live.as_ref().filter(|l| l.applied)

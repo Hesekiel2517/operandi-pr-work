@@ -119,7 +119,7 @@ impl Operandi {
         through: bool,
         r: Rect,
     ) -> operandi_core::Result<Vec<Component>> {
-        let partial = self.lasso_partial || self.lasso_partial_held;
+        let partial = self.lasso_takes_partial();
         // Shaded/right culls; shaded/middle through; Wireframe reverses it.
         // Polygon Selection and Lasso: Ignore Shading Style (preferences).
         let prefs = self.selection_preferences;

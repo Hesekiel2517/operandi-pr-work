@@ -84,6 +84,12 @@ pub struct MeshAttributes {
     /// carries both kinds. Native version 178.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub absolute_morphs: BTreeSet<String>,
+    /// The colour maps made as RGBA (CLR-01): their alpha is a value of its
+    /// own. Any other colour map is RGB and stores alpha 1. Kept as names
+    /// so an empty map keeps its kind (`color_maps::kind_of`). A name with
+    /// no map means nothing. Native version 181.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub rgba_colors: BTreeSet<String>,
     /// Optional per-face smoothing group labels. Empty is the legacy bool-only
     /// representation; this records identity without claiming evaluated shading.
     #[serde(skip_serializing_if = "Vec::is_empty")]

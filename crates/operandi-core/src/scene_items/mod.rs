@@ -5,6 +5,7 @@
 pub mod background_constraint;
 pub mod center_pivot;
 pub mod center_pivot_edit;
+pub mod color_maps;
 pub mod guides;
 pub mod identity;
 pub mod identity_block;
