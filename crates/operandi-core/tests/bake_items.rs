@@ -88,10 +88,12 @@ fn a_new_item_has_the_measured_defaults() {
 fn every_change_is_one_undo_step_and_refused_ones_change_nothing() {
     let (mut e, [low, high, _]) = scene();
     let fresh = item(&e);
+    let revision = e.revision;
     ok(
         &mut e,
         "operandi.bake.item.set width:512 fromSource:true format:{TIFF (16-bit)}",
     );
+    assert_ne!(e.revision, revision, "panels see the change");
     let set = item(&e);
     assert_eq!((set.width, set.from_source), (512, true));
     assert_eq!(set.format, BakeFormat::Tiff16);

@@ -60,6 +60,7 @@ fn step(e: &mut Editor, label: &str, edit: impl FnOnce(&mut Scene) -> Result<()>
     }
     if e.scene != before {
         e.record(label.into(), before);
+        e.revision = e.revision.wrapping_add(1);
     }
     Ok(())
 }
