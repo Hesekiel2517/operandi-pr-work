@@ -312,6 +312,9 @@ const ADDED_LATER: &[&str] = &[
     crate::pie_menu::SHADING_LINE,
     crate::pie_menu::TOGGLES_LINE,
     crate::pie_menu::INACTIVE_LINE,
+    // Ctrl+` (Jason, 2026-12-22): an old map holding it for the Layouts
+    // pie keeps it there.
+    crate::form_editor::dynamic::OPEN_LINE,
     "Action Center Automatic",
     "Action Center Origin",
     "Action Center Selection",
@@ -415,9 +418,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Vertex Map Smooth", ""),
     ("Vertex Map Scale Down", ""),
     ("Vertex Map Erase", ""),
-    // KD-01 (key defaults 2026-12-02): the reference's Set Weight tool key,
-    // component modes only (Items mode keeps Shift+W = Key Position).
-    ("Vertex Map Set Value", "Shift+W"),
+    // SW-01 (shift-w-edge-weights 2026-12-22): Shift+W is Edge Weight in
+    // component modes (Items mode keeps Shift+W = Key Position); the Set
+    // Value brush is left without a key.
+    ("Vertex Map Set Value", ""),
     ("Polygon Pen", ""),
     // KEY-01/02: plain B is Polygon Bevel in Polygon mode (Shift+B stays
     // in the reference's key map but isn't needed here).
@@ -439,7 +443,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Extend", "Z"),
     ("Edge Extrude", "Shift+X"),
     ("Slide", "S"),
-    ("Edge Weight", ""),
+    ("Edge Weight", "Shift+W"),
     // KEY-02: B opens Edge Bevel in Edge mode (measured).
     ("Edge Bevel", "B"),
     ("Edge Chamfer", ""),
@@ -541,12 +545,15 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Make Open Curve", "Shift+O"),
     ("Redo", "Shift+Cmd+Z"),
     ("Preferences", "Cmd+,"),
-    // MN-05.3 / SC-083: Ctrl+D (Cmd+D on a Mac) while a tool is active.
-    ("Reset Tool Attributes", "Cmd+D"),
+    // MN-05.3 / SC-083: Ctrl+D while a tool is active. The real Control
+    // key on a Mac too (Jason, 2026-12-22, #1990: "with modo it IS
+    // CTRL-D"); maps saved with the old Cmd+D move over (`load_keys`).
+    ("Reset Tool Attributes", "Ctrl+D"),
     // KD-03: in Items mode with no tool on, the same chord duplicates the
-    // selected items with their children; Ctrl+Alt+D (the real Control
+    // selected items with their children (and over the Items list in any
+    // mode: keymap.rs extra key, #1990); Ctrl+Alt+D (the real Control
     // key: Cmd+Option+D is the Dock's) copies the items alone.
-    ("Items: Duplicate Hierarchy", "Cmd+D"),
+    ("Items: Duplicate Hierarchy", "Ctrl+D"),
     ("Items: Duplicate", "Ctrl+Alt+D"),
     ("Flip", "F"),
     // SDV-01/02 (subdivision-2026-11-03), keys swapped by Jason
@@ -790,8 +797,11 @@ pub const ACTIONS: &[(&str, &str)] = &[
     // the factory map and every shipped layout's keys.
     (crate::pie_menu::INACTIVE_LINE, "Ctrl+6"),
     // Layouts stage 2 (UIC-18, LAY-32): "Ctrl" is the real Control key on
-    // macOS (Cmd+Shift+Tab and Cmd+` are the system's).
-    (crate::pie_menu::LAYOUTS_LINE, "Ctrl+`"),
+    // macOS (Cmd+Shift+Tab and Cmd+` are the system's). Jason, 2026-12-22:
+    // the Layouts pie moves to Ctrl+Alt+` and Ctrl+` opens the Dynamic
+    // Toolbox beside the pointer (form_editor_dynamic.rs).
+    (crate::pie_menu::LAYOUTS_LINE, "Ctrl+Alt+`"),
+    (crate::form_editor::dynamic::OPEN_LINE, "Ctrl+`"),
     // The Windows pie (window_pie.rs): Option+Space, as Leo asked
     // (2026-11-29). Deviates from UIC-63, which gives Alt+Space to the
     // quick-access popover (not built yet); WIN-PIE-Q2 asks the maintainer.
@@ -1092,6 +1102,10 @@ fn migrate_version_1(bytes: Option<Vec<u8>>) -> std::collections::BTreeMap<Strin
         ("Edge Chamfer", "B"),
         ("Edge Bevel", ""),
         ("Transform", ""),
+        // #1990 (Jason, 2026-12-22): Ctrl+D is the real Control key on a
+        // Mac; the old factory Cmd+D moves over.
+        ("Reset Tool Attributes", "Cmd+D"),
+        ("Items: Duplicate Hierarchy", "Cmd+D"),
     ] {
         if stored.get(action).map(String::as_str) != Some(old_default) {
             continue;
@@ -1374,8 +1388,9 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         // KEY-02: B is Polygon Bevel only in Polygon mode.
         "Bevel" => mode == operandi_core::Mode::Polygon,
         "Inset" | "Shift" | "Smart Inset" | "Twist Bevel" => mode == operandi_core::Mode::Polygon,
-        "Edge Extrude" | "Extend" | "Slide" | "Edge Weight" | "Edge Bevel" | "Edge Chamfer"
-        | "Edge Relax" => mode == operandi_core::Mode::Edge,
+        "Edge Extrude" | "Extend" | "Slide" | "Edge Bevel" | "Edge Chamfer" | "Edge Relax" => {
+            mode == operandi_core::Mode::Edge
+        }
         "Grow Quads" | "Fill Quads" | "Edge Split" | "Split Normals" | "Edge Spin" | "Join"
         | "Join Averaged" | "Edge Collapse" | "Edge Remove" | "Edges To Curves" | "Unbevel"
         | "Edge Subdivide" => mode == operandi_core::Mode::Edge,
@@ -1392,7 +1407,9 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         "Drop" | "Drop Cube" => live,
         // KD-01: component-mode keys (Items mode has its own Shift+W and
         // Ctrl+P meanings); the commands refuse a live tool with feedback.
-        "Vertex Map Set Value" | "Make Closed Curve" | "Make Open Curve" => {
+        // SW-01/SW-04: Edge Weight's Shift+W reaches Vertex mode too, where
+        // it weights the points (VW-02).
+        "Edge Weight" | "Vertex Map Set Value" | "Make Closed Curve" | "Make Open Curve" => {
             mode != operandi_core::Mode::Item
         }
         // KD-03: Ctrl+D resets the live tool; in Items mode with no tool on

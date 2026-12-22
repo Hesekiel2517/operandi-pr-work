@@ -377,7 +377,7 @@ remember their settings](tool-properties.md#tools-remember-their-settings)).
 **Preferences > Defaults > Tool Settings > Reset All Tool Settings** makes
 every tool forget them and start from its starting values again. The
 button is grey while no tool remembers anything. To reset only the tool
-you have picked, press **Ctrl+D**.
+you have picked, press **Control+D**.
 
 ## Icon packs
 

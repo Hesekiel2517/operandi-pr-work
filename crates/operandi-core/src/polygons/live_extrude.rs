@@ -206,6 +206,7 @@ impl Editor {
                 preview_error: None,
                 point_copy_drag: false,
                 pivots: Default::default(),
+                morph_on_base: false,
             })
         };
         self.extrude_moved_caps = if cursor == 0 {
@@ -606,6 +607,7 @@ impl Editor {
                 preview_error: None,
                 point_copy_drag: false,
                 pivots: Default::default(),
+                morph_on_base: false,
                 action_frame: Some(self.pivot_request(&self.scene, Tool::Extrude).frame()?),
                 placed_centre: None,
                 main_axis: None,
@@ -629,6 +631,7 @@ impl Editor {
             preview_error: None,
             point_copy_drag: false,
             pivots: Default::default(),
+            morph_on_base: false,
             action_frame: frame,
             placed_centre: None,
             main_axis: None,

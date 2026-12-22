@@ -3678,20 +3678,11 @@ fn rgb(r: f64, g: f64, b: f64) -> Color32 {
     let c = |x: f64| (x.clamp(0., 1.) * 255.).round() as u8;
     Color32::from_rgb(c(r), c(g), c(b))
 }
-/// Weight shading: zero green, toward red at +1 and blue at −1.
+/// Weight shading for the Vertex Map style: VMT-30's colours, the same
+/// ones the Show Weight Maps tint uses (`viewport::weight_colour`), so a
+/// weight map looks alike in every shading style.
 pub fn weight_color(w: f64) -> Color32 {
-    let t = w.abs().clamp(0., 1.);
-    let zero = [0.25, 0.7, 0.25];
-    let end = if w >= 0. {
-        [0.9, 0.15, 0.1]
-    } else {
-        [0.15, 0.3, 0.95]
-    };
-    rgb(
-        zero[0] + (end[0] - zero[0]) * t,
-        zero[1] + (end[1] - zero[1]) * t,
-        zero[2] + (end[2] - zero[2]) * t,
-    )
+    crate::viewport::weight_colour(w)
 }
 
 /// `newell` over `n` points read through `at`, without collecting them
@@ -10346,9 +10337,10 @@ mod tests {
 
     #[test]
     fn weight_colors() {
-        assert_eq!(weight_color(0.), rgb(0.25, 0.7, 0.25));
-        assert_eq!(weight_color(1.), rgb(0.9, 0.15, 0.1));
-        assert_eq!(weight_color(-2.), rgb(0.15, 0.3, 0.95));
+        // VMT-30: the same grey-green, red and blue as the weight tint.
+        assert_eq!(weight_color(0.), Color32::from_rgb(128, 140, 128));
+        assert_eq!(weight_color(1.), Color32::from_rgb(255, 0, 0));
+        assert_eq!(weight_color(-2.), Color32::from_rgb(0, 0, 255));
     }
 
     #[test]

@@ -164,22 +164,21 @@ fn layer(
     validate_layer_topology(mesh, name, legacy, &keyholes, report)?;
     validate_layer_maps(mesh, &mut maps, name, legacy, &mut layer.bad, report, c)?;
     apply_layer_uvs(mesh, &maps, c)?;
-    apply_layer_edge_weights(mesh, &maps, name, report);
-    if legacy {
-        for map in maps
-            .iter()
-            .filter(|m| m.kind == *b"WGHT" && m.domain == *b"VMAP")
-        {
-            mesh.attributes.point_weights.insert(
-                map.name.clone(),
-                map.entries
-                    .iter()
-                    .map(|(point, _, values)| (*point, values[0]))
-                    .collect(),
-            );
-        }
-    }
-    apply_layer_tags(mesh, polygon_tags, tags, name, legacy, report)?;
+    let mut gathered = gather_maps(&maps);
+    apply_layer_tags(
+        mesh,
+        polygon_tags,
+        tags,
+        name,
+        legacy,
+        &mut gathered,
+        report,
+    )?;
+    // Weight, colour, normal and morph maps, selection sets and
+    // subdivision weights (LXV-30).
+    let mut notes = Vec::new();
+    super::vmap_read::apply(mesh, gathered, name, &mut notes);
+    notes.iter().for_each(|n| report.omit(n));
     if !keyholes.is_empty() {
         let (split, done) = crate::split_keyholes(mesh)
             .map_err(|e| err("invalid_or_unsupported_topology", &format!("{name}: {e}")))?;
@@ -567,10 +566,10 @@ impl LayerGeometry<'_> {
         // subdivision edge weights (LEG-06: kept now that Operandi stores
         // them). Other maps, odd layouts and repeats are left out with a note.
         let uv = kind == *b"TXUV" && dimension == 2 && domain != *b"VMED";
-        let weight = kind == *b"WGHT" && dimension == 1 && domain == *b"VMAP" && !r.done();
-        let edge_weight = is_edge_weight_map(domain, kind, dimension);
+        let other = super::vmap_read::Domain::of(&domain)
+            .is_some_and(|d| super::vmap_read::supported(&kind, dimension, d));
         if self.legacy
-            && (!(uv || weight || edge_weight)
+            && (!(uv || other)
                 || (domain == *b"VMAD" && self.poly_base.is_none())
                 || !self.identities.insert((domain, kind, map_name.clone())))
         {
@@ -663,14 +662,15 @@ impl LayerGeometry<'_> {
         c: &mut Control<'_>,
     ) -> Result<()> {
         let kind = r.id()?;
-        if self.legacy && (!matches!(&kind, b"MATR" | b"PART") || self.poly_base.is_none()) {
+        let known = matches!(&kind, b"MATR" | b"PART" | b"PICK");
+        if self.legacy && (!known || self.poly_base.is_none()) {
             report.omit(format!(
                 "{} polygon tags not imported",
                 String::from_utf8_lossy(&kind)
             ));
             return Ok(());
         }
-        if !matches!(&kind, b"MATR" | b"PART") {
+        if !known {
             return Err(r.error(
                 "unsupported_polygon_membership",
                 "Unknown PTAG classification",
@@ -863,14 +863,14 @@ fn validate_layer_maps(
                 }
             }
         }
-        if legacy && map.kind == *b"WGHT" && map.domain == *b"VMAP" {
+        let domain = super::vmap_read::Domain::of(&map.domain);
+        if domain.is_some_and(|d| super::vmap_read::supported(&map.kind, map.dimension, d)) {
+            // Read by `vmap_read` (LXV-30).
             continue;
         }
         if map.kind != *b"TXUV" {
             if map.kind == *b"BSPL" && map.name == "B-Spline" && map.entries.is_empty() {
                 report.omit("unused empty BSPL/B-Spline declaration");
-            } else if is_edge_weight_map(map.domain, map.kind, map.dimension) {
-                // Applied as edge weights (`apply_layer_edge_weights`).
             } else if map.kind == *b"SUBV" {
                 // LEG-06: point subdivision weights aren't stored yet.
                 report.omit("subdivision weight/crease map not applied");
@@ -890,53 +890,34 @@ fn validate_layer_maps(
     Ok(())
 }
 
-/// A subdivision edge weight map: type SUBV, one value per edge, on the
-/// edge domain (lxo-import-phase1 "Edge weights: VMED"; EWL-01: formats
-/// 3.0, 4.0 and 4.1 use the same layout; 2.x is assumed, EWL-Q1).
-fn is_edge_weight_map(domain: [u8; 4], kind: [u8; 4], dimension: u16) -> bool {
-    domain == *b"VMED" && kind == *b"SUBV" && dimension == 1
-}
-
-/// LEG-06: subdivision edge weights become the mesh's edge weights, as
-/// the format 16/17 reader keeps them, raw and unclamped (EWL-03). An
-/// entry naming the same point twice is skipped silently, as Modo does
-/// (EWL-03). Only polygon edges can carry one: weights on edges no polygon
-/// has (curve spans, deleted polygons) are counted in a note. Zero is no
-/// weight.
-fn apply_layer_edge_weights(mesh: &mut Mesh, maps: &[Map], name: &str, report: &mut Report) {
-    let mut weights = BTreeMap::new();
-    for map in maps
-        .iter()
-        .filter(|m| is_edge_weight_map(m.domain, m.kind, m.dimension))
-    {
-        for (a, b, values) in &map.entries {
-            if let (Some(b), Some(&w)) = (b, values.first())
-                && a != b
-            {
-                weights.insert(((*a).min(*b), (*a).max(*b)), w);
-            }
+/// The maps `vmap_read` reads (all but UVs), as its records.
+fn gather_maps(maps: &[Map]) -> super::vmap_read::Gathered {
+    use super::vmap_read::{Domain, MapRecords, supported};
+    let mut gathered = super::vmap_read::Gathered::default();
+    for map in maps {
+        let Some(domain) = Domain::of(&map.domain) else {
+            continue;
+        };
+        if map.kind == *b"TXUV" || !supported(&map.kind, map.dimension, domain) {
+            continue;
         }
+        let mut records = MapRecords {
+            kind: map.kind,
+            dimension: map.dimension as usize,
+            name: map.name.clone(),
+            domain,
+            a: Vec::with_capacity(map.entries.len()),
+            b: Vec::new(),
+            values: Vec::with_capacity(map.entries.len() * map.dimension as usize),
+        };
+        for (a, b, values) in &map.entries {
+            records.a.push(*a);
+            records.b.extend(*b);
+            records.values.extend(values.iter().map(|&v| v as f32));
+        }
+        gathered.maps.push(records);
     }
-    if weights.is_empty() {
-        return;
-    }
-    let edges: BTreeSet<(u32, u32)> = mesh.edges().into_iter().collect();
-    let mut stray = 0usize;
-    mesh.attributes.creases = weights
-        .into_iter()
-        .filter(|&(_, w)| w != 0.)
-        .filter(|&(edge, w)| {
-            let keep = w.is_finite() && edges.contains(&edge);
-            stray += usize::from(!keep);
-            keep
-        })
-        .map(|((a, b), weight)| crate::MeshCrease { a, b, weight })
-        .collect();
-    if stray > 0 {
-        report.omit(format!(
-            "{name}: {stray} edge weights on edges no polygon has were not imported"
-        ));
-    }
+    gathered
 }
 
 fn apply_layer_uvs(mesh: &mut Mesh, maps: &[Map], c: &mut Control<'_>) -> Result<()> {
@@ -984,12 +965,15 @@ fn apply_layer_uvs(mesh: &mut Mesh, maps: &[Map], c: &mut Control<'_>) -> Result
     Ok(())
 }
 
+/// Material and part tags, and polygon selection set tags (LXV-12), which
+/// go to `gathered`.
 fn apply_layer_tags(
     mesh: &mut Mesh,
     polygon_tags: Vec<PolygonTag>,
     tags: &[String],
     name: &str,
     legacy: bool,
+    gathered: &mut super::vmap_read::Gathered,
     report: &mut Report,
 ) -> Result<()> {
     let mut assigned = BTreeSet::new();
@@ -1021,11 +1005,13 @@ fn apply_layer_tags(
                 "Repeated polygon tag assignment",
             ));
         }
-        if kind == *b"MATR" {
-            face_mut.material = label.clone();
-            face_mut.material_label = Some(label.clone());
-        } else {
-            face_mut.part = Some(label.clone());
+        match &kind {
+            b"MATR" => {
+                face_mut.material = label.clone();
+                face_mut.material_label = Some(label.clone());
+            }
+            b"PICK" => gathered.picks.push((face, label.clone())),
+            _ => face_mut.part = Some(label.clone()),
         }
     }
     if broken_tags > 0 {

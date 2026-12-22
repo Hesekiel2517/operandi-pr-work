@@ -869,6 +869,7 @@ fn build() -> Commands {
     key_commands(&mut r);
     crate::window_layout::tool_set_cycle::register(&mut r);
     crate::window_layout::tool_tab_order::register(&mut r);
+    crate::window_layout::toolbox_user_tabs::register(&mut r);
     on_words(&mut r, &["operandi.channel.applyPreset"], |a, c| {
         a.apply_panel_preset_line(c.line)
     });
@@ -1025,13 +1026,19 @@ const FORM_COMMANDS: &[&str] = &[
     "operandi.form.add",
     "operandi.form.addForm",
     "operandi.form.addDivider",
+    "operandi.form.addRow",
     "operandi.form.move",
     "operandi.form.set",
     "operandi.form.delete",
     "operandi.form.select",
     "operandi.form.find",
+    "operandi.form.copyButton",
+    "operandi.form.makeCopy",
+    "operandi.form.assignKey",
     "operandi.form.preview",
     "operandi.form.export",
+    "operandi.form.exportAll",
+    "operandi.form.importAll",
 ];
 
 /// Layouts stage 7: the answers the menus drawn from forms read (UIC-223;
@@ -1681,7 +1688,11 @@ fn form_editor(r: &mut Commands) {
     on_words(r, FORM_COMMANDS, |a, c| {
         a.form_command(&c.entry.name.to_ascii_lowercase(), c.rest)
     });
-    for name in ["operandi.form.find", "operandi.form.preview"] {
+    for name in [
+        "operandi.form.find",
+        "operandi.form.copyButton",
+        "operandi.form.preview",
+    ] {
         r.answer(name, |a, c| a.form_state(c.entry.name, c.rest))
             .unwrap_or_else(|e| panic!("{e}"));
     }

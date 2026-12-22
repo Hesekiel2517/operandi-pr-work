@@ -194,7 +194,21 @@ impl Editor {
             crate::meshop_python_data::apply_extra(&old, &mut mesh, &extra, !topology)?;
         }
         mesh.validate()?;
+        // Each material tag given gets its Material in the Shader Tree, in
+        // the same step, as put_items and poly.setMaterial make them (#1960).
+        let tags: std::collections::BTreeSet<String> = if data.contains_key("materials") {
+            mesh.faces.iter().map(|f| f.material.clone()).collect()
+        } else {
+            Default::default()
+        };
         self.anim_step("Set Mesh Data", move |e| {
+            if !tags.is_empty() {
+                e.scene.map_materials_into_default_tree()?;
+                for tag in &tags {
+                    let shown = e.scene.material_or_default(tag);
+                    e.scene.shader_tree.ensure_material(tag, &shown)?;
+                }
+            }
             let i = e.scene.item_mut(id).expect("checked");
             i.mesh = MeshSlot::from(mesh);
             if topology {

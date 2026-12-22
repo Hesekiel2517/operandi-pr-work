@@ -595,6 +595,8 @@ mod locator_shapes;
 mod lock_hide;
 #[path = "loop_ngon_rim.rs"]
 mod loop_ngon_rim;
+#[path = "loop_slice_cone.rs"]
+mod loop_slice_cone;
 #[path = "loop_slice_options.rs"]
 mod loop_slice_options;
 #[path = "loop_slice_selection.rs"]
@@ -851,6 +853,10 @@ mod meshop_weight_ops;
 mod mid_tool_undo;
 #[path = "mode_availability.rs"]
 mod mode_availability;
+#[path = "morph_maps.rs"]
+mod morph_maps;
+#[path = "morph_speed_probe.rs"]
+mod morph_speed_probe;
 #[path = "motion_blur.rs"]
 mod motion_blur;
 #[path = "multi_active_meshes.rs"]
@@ -1469,6 +1475,9 @@ mod vertex_merge;
 mod vertex_normals;
 #[path = "vertex_remove_cases.rs"]
 mod vertex_remove_cases;
+#[cfg(operandi_specs)]
+#[path = "vertex_subd_weights.rs"]
+mod vertex_subd_weights;
 #[path = "vertex_tool_options.rs"]
 mod vertex_tool_options;
 #[path = "vertex_tool_options_clean_spec.rs"]

@@ -102,6 +102,12 @@ pub(crate) enum Choose {
     },
     /// A picture for a control's custom icon (UIC-314): PNG, JPEG or SVG.
     IconFile { folder: PathBuf },
+    /// The Form Editor's backup of every form you changed or made (Jason,
+    /// 2026-12-22): where to save one, `name` suggested, or one to open.
+    FormsFile {
+        folder: PathBuf,
+        name: Option<String>,
+    },
     /// An Auto Rig preset or retarget map (auto_rig_files_ui.rs): where to
     /// save one, `name` suggested, or with no name one to open.
     RigFile {
@@ -256,6 +262,9 @@ pub(crate) enum Purpose {
     KeyMapFile(bool),
     /// Choose File… for the control in `pie_edit.icon_target` (UIC-314).
     FormIcon,
+    /// Export All Forms / Import Forms (form_editor_backup.rs).
+    ExportForms,
+    ImportForms,
 }
 
 /// A native panel shown as a sheet on the window. It doesn't block: a modal
@@ -510,6 +519,18 @@ fn scene_panel(request: Choose, purpose: &Purpose) -> Answer {
                 .set_title(title)
                 .set_directory(folder)
                 .add_filter("Operandi pie", &types);
+            save_or_pick(d, name)
+        }
+        Choose::FormsFile { folder, name } => {
+            let title = if name.is_some() {
+                "Export All Forms"
+            } else {
+                "Import Forms"
+            };
+            let d = D::new()
+                .set_title(title)
+                .set_directory(folder)
+                .add_filter("Operandi forms", &["json"]);
             save_or_pick(d, name)
         }
         Choose::IconFile { folder } => {
@@ -990,6 +1011,8 @@ impl crate::Operandi {
             Purpose::ImportPie => self.import_pie_chosen(path),
             Purpose::KeyMapFile(save) => self.key_map_file_chosen(save, &path),
             Purpose::FormIcon => self.form_icon_chosen(path),
+            Purpose::ExportForms => self.forms_file_chosen(true, path),
+            Purpose::ImportForms => self.forms_file_chosen(false, path),
             Purpose::ImportMaterialX(beside) => self.import_materialx_from(&path, beside),
             Purpose::ExportMaterialX(node) => self.export_materialx_to(path, node),
             Purpose::PresetBrowserRoot => {
