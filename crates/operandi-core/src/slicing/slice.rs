@@ -1133,7 +1133,14 @@ fn rings_to_cut(
                 if !counts.contains_key(&edge_key(a, b)) {
                     return Err("A ring edge is no longer in the mesh".into());
                 }
-                let ring = super::point_loop::ring_or_point_loop(mesh, a, b, o.slice_ngon)?;
+                // LSC-09..15 are measured for a picked edge; a polygon
+                // selection's cut (LSC-19, LSC-20) isn't fully measured yet,
+                // so it keeps the plain walk.
+                let ring = if selected_faces.is_empty() {
+                    super::point_loop::ring_or_point_loop(mesh, a, b, o.slice_ngon)?
+                } else {
+                    walk_ring(mesh, a, b, None, o.slice_ngon)?
+                };
                 covered.extend(ring.edges.iter().map(|&(x, y)| edge_key(x, y)));
                 walked.push(ring);
             }
