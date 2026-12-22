@@ -1,5 +1,5 @@
 //! A profile along a Tube (#1457), against the measured tables of
-//! TUBE-PROFILE (TP-01..28).
+//! TUBE-PROFILE (TP-01..32).
 use glam::{DVec2, DVec3};
 use operandi_core::*;
 use std::sync::Arc;
@@ -219,6 +219,35 @@ fn full_scale_closes_to_points_without_caps() {
     assert_eq!(used.len(), mesh.vertices.len());
 }
 
+/// TP-29..31.
+#[test]
+fn big_scales_raised_and_doubling_profiles() {
+    let mut p = tube(&[0., 2.], 3);
+    p.profile.scale = 1.5;
+    let mesh = tube_geometry(&p).unwrap();
+    mesh.validate().unwrap();
+    // The first ring is half the Radius, on the other side of the path.
+    let plain = tube_geometry(&tube(&[0., 2.], 3)).unwrap();
+    let (flipped, first) = (mesh.vertices[0], plain.vertices[0]);
+    assert!((flipped + first.with_y(0.)).length() < 1e-12, "{flipped}");
+    assert_eq!(mesh.faces.len(), 3 * 4 + 2, "caps stay");
+
+    let mut p = tube(&[0., 2.], 2);
+    p.profile.shape = Some(profile(&[(0., 0.2), (0.5, 0.6), (1., 0.3)], None));
+    close(&p, &[(0., 0.125), (1., 0.25), (2., 0.15625)], 1e-9);
+    p.profile.reverse_inset = true;
+    close(&p, &[(0., 0.25), (1., 0.125), (2., 0.21875)], 1e-9);
+
+    let mut p = tube(&[0., 2.], 3);
+    let points = [(0., 0.), (0.7, 0.5), (0.3, 1.), (1., 0.)];
+    p.profile.shape = Some(profile(&points, None));
+    close(
+        &p,
+        &[(0., 0.125), (1.4, 0.1875), (0.6, 0.25), (2., 0.125)],
+        1e-9,
+    );
+}
+
 fn drawn(curve: CurveKind, points: &[(f64, f64)]) -> Profile {
     profile(
         &MEASURED,
@@ -244,34 +273,27 @@ fn a_single_bezier_piece_is_measured_by_its_handles() {
 
 #[test]
 fn profiles_nobody_measured_are_refused() {
-    let refused = |shape: Profile, reverse_inset: bool, scale: f64| {
+    let refused = |shape: Profile| {
         let mut p = tube(&[0., 2.], 10);
         p.profile = TubeProfile {
             shape: Some(shape),
-            reverse_inset,
-            scale,
             ..Default::default()
         };
         tube_geometry(&p).unwrap_err()
     };
     let two_pieces: Vec<_> = (0..7).map(|k| (f64::from(k), f64::from(k % 3))).collect();
     let curve = drawn(CurveKind::Bezier, &two_pieces);
-    assert!(refused(curve, false, 0.5).contains("more than one piece"));
-    for shape in [ProfileShape::TSlot, ProfileShape::Bead] {
-        assert!(refused(shape.into(), false, 0.5).contains("doubles back"));
-    }
-    let below = profile(&[(0., 0.), (0.5, -0.2), (1., 0.3)], None);
-    assert!(refused(below, true, 0.5).contains("Reverse Inset"));
-    let plain = profile(&MEASURED, None);
-    assert!(refused(plain, false, 1.1).contains("100 %"));
+    assert!(refused(curve).contains("more than one piece"));
+    let slot = refused(ProfileShape::TSlot.into());
+    assert!(slot.contains("past its own ends"));
     let flat = profile(&[(0., 0.), (1., 0.)], None);
-    assert!(refused(flat, false, 0.5).contains("flat"));
+    assert!(refused(flat).contains("flat"));
 }
 
 #[test]
 fn every_other_built_in_profile_makes_a_sound_tube() {
     for shape in ProfileShape::ALL {
-        if matches!(shape, ProfileShape::TSlot | ProfileShape::Bead) {
+        if shape == ProfileShape::TSlot {
             continue;
         }
         for reverse_inset in [false, true] {

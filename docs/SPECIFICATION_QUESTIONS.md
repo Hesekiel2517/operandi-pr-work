@@ -1212,14 +1212,13 @@ numbers BD-Q12..15; they are listed here as BD-Q12o..15o.
 
 ## Tube with a profile (#1457) — 2026-12-22
 
-Built from measured rules TP-01..28. Two deliberate differences: a closed
+Built from measured rules TP-01..32. Two deliberate differences: a closed
 tube with Repeat off makes no ring on top of its first one (TP-19), and an
 end closed by Scale 100 % is one point with no cap (TP-28). Refused until
 measured: TPQ-1 a curved profile with more than one piece; TPQ-2 a profile
-that doubles back along the tube (T Slot, Bead); TPQ-3 Scale above 100 %;
-TPQ-4 Reverse Inset on a profile whose lowest place isn't zero. With fewer
-Segments than profile points, Reverse Direction mirrors the same rings
-(TP-07's rule; that mix wasn't measured on its own).
+that runs past its own first or last point (T Slot). With fewer Segments
+than profile points, Reverse Direction mirrors the same rings (TP-07's
+rule; that mix wasn't measured on its own).
 
 ## New primitives: Torus, Capsule, Arc, Tube — 2026-11-04 (provisional readings)
 

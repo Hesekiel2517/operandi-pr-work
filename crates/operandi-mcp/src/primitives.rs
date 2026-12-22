@@ -5,7 +5,8 @@
 use glam::DVec3;
 use operandi_core::{
     ArcParameters, CapsuleEnds, CapsuleParameters, Command, ConeCap, ConeParameters, Editor,
-    EllipsoidParameters, ShapeKind, ShapeParameters, Tool, TorusParameters, TubeParameters,
+    EllipsoidParameters, ProfileShape, ShapeKind, ShapeParameters, Tool, TorusParameters,
+    TubeParameters,
 };
 use serde_json::{Map, Value, json};
 
@@ -59,7 +60,7 @@ pub const SHAPE_PARAMS: [(&str, &str); 9] = [
     ),
     (
         "tube",
-        "points [[x,y,z], ...] (required; at least 2, 3 when closed); radius m; sides; segments; caps (bool); closed; by_length; twist radians; make_uvs",
+        "points [[x,y,z], ...] (required; at least 2, 3 when closed); radius m; sides; segments; caps (bool); closed; by_length; twist radians; make_uvs; profile (a built-in profile, such as \"round\" or \"v-groove\") with profile_scale (1 = 100 %, default 0.5), profile_repeat (default true), reverse_inset, reverse_direction",
     ),
 ];
 
@@ -78,7 +79,7 @@ pub fn definition() -> Value {
             .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
             .unwrap_or_default()
     }));
-    json!({
+    let mut definition = json!({
         "name": "primitive_add",
         "description": format!("Add a primitive to the active mesh (one undo step). position is the centre in world space (default the world origin; the active mesh's transform is allowed for). Settings not given take the tool's Reset values, so a call does the same thing whatever the app used last. Units: metres, radians. shape is required (any case). Per shape — {}. A setting the shape doesn't take is an error.", per_shape.join(" | ")),
         "inputSchema": {"type": "object", "properties": {
@@ -109,7 +110,40 @@ pub fn definition() -> Value {
                 "twist": {"type": "number", "description": "tube: radians from the first ring to the last"}
             }, "additionalProperties": false}
         }, "required": ["shape"], "additionalProperties": false}
-    })
+    });
+    // Apart from the literal above, which is as deep as `json!` goes.
+    let params = &mut definition["inputSchema"]["properties"]["params"]["properties"];
+    let (number, flag, text) = (
+        json!({"type": "number"}),
+        json!({"type": "boolean"}),
+        json!({"type": "string"}),
+    );
+    for (name, schema, help) in [
+        (
+            "profile",
+            &text,
+            "tube: a built-in profile that narrows it along its length",
+        ),
+        (
+            "profile_scale",
+            &number,
+            "tube: how far the profile pulls in; 1 = 100 %, below 0 pushes out",
+        ),
+        (
+            "profile_repeat",
+            &flag,
+            "tube: the whole profile between each two points",
+        ),
+        ("reverse_inset", &flag, "tube: flip the profile in and out"),
+        (
+            "reverse_direction",
+            &flag,
+            "tube: read the profile from the other end",
+        ),
+    ] {
+        params[name] = described(schema, help);
+    }
+    definition
 }
 
 fn described(schema: &Value, description: &str) -> Value {
@@ -403,6 +437,19 @@ fn tube(fields: &mut Fields) -> Result<(Command, Command)> {
         t.twist = twist.to_degrees();
     }
     fields.flag("make_uvs", &mut t.make_uvs)?;
+    if let Some(profile) = fields.take("profile") {
+        let shape = (profile.as_str())
+            .and_then(ProfileShape::from_slug)
+            .ok_or_else(|| {
+                let names = ProfileShape::ALL.map(ProfileShape::slug).join(", ");
+                format!("Unknown profile {profile}; use one of {names}")
+            })?;
+        t.profile.shape = Some(shape.into());
+    }
+    fields.number("profile_scale", &mut t.profile.scale)?;
+    fields.flag("profile_repeat", &mut t.profile.repeat)?;
+    fields.flag("reverse_inset", &mut t.profile.reverse_inset)?;
+    fields.flag("reverse_direction", &mut t.profile.reverse_direction)?;
     Ok(shape_commands(ShapeParameters::Tube(t)))
 }
 

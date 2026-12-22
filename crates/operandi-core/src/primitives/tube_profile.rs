@@ -1,4 +1,4 @@
-//! A profile along a Tube (#1457; measured spec TUBE-PROFILE, TP-01..28):
+//! A profile along a Tube (#1457; measured spec TUBE-PROFILE, TP-01..32):
 //! where the rings land and how wide each one is. `shapes.rs` puts the
 //! rings on the tube's curve.
 use crate::{CurveKind, Profile, Result};
@@ -11,7 +11,8 @@ pub struct TubeProfile {
     /// `None` = a plain round tube.
     pub shape: Option<Profile>,
     /// How far the profile pulls the tube in: 0 leaves it plain, 1 closes
-    /// it to a point where the profile is narrowest, below 0 pushes out.
+    /// it to a point where the profile is narrowest, more turns it inside
+    /// out there (TP-29), below 0 pushes out.
     pub scale: f64,
     /// The whole profile between each two control points instead of once
     /// over the tube.
@@ -51,7 +52,7 @@ enum Laid {
 
 /// Smallest along or across size a profile can be stretched from.
 const FLAT: f64 = 1e-12;
-/// How finely a Bezier profile is checked for doubling back.
+/// How finely a Bezier profile is checked for running past its ends.
 const BEZIER_CHECKS: u32 = 64;
 
 /// `t*t*(3-2t)`: a straight piece's steps bunch towards its ends (TP-06).
@@ -160,9 +161,6 @@ impl TubeProfile {
         if !self.scale.is_finite() {
             return Err("Profile Scale must be a number".into());
         }
-        if self.scale > 1. {
-            return Err("Profile Scale can't be above 100 % on a Tube".into());
-        }
         let curve = match shape {
             Profile::Shape(_) => None,
             Profile::Custom(c) => (c.source.as_ref())
@@ -201,7 +199,7 @@ impl TubeProfile {
 
     /// `points` stretched to 0..=1 along and across (TP-15; a Bezier's
     /// handles count across, TP-26). `path` gives the places the profile
-    /// passes through, to refuse one that doubles back.
+    /// passes through, to refuse one that runs past its ends.
     fn stretched(
         &self,
         points: Vec<DVec2>,
@@ -210,21 +208,19 @@ impl TubeProfile {
         let (Some(&first), Some(&last)) = (points.first(), points.last()) else {
             return Err("The profile has no points".into());
         };
+        // TP-31: a profile may double back between its ends. What one that
+        // runs past an end does isn't measured.
         let length = last.x - first.x;
-        if length <= FLAT || path(&points).windows(2).any(|w| w[1].x < w[0].x - FLAT) {
+        let outside = |p: &DVec2| p.x < first.x - FLAT || p.x > last.x + FLAT;
+        if length <= FLAT || path(&points).iter().any(outside) {
             return Err(
-                "Tube can't use a profile that doubles back along the tube; pick another".into(),
+                "Tube can't use a profile that runs past its own ends; pick another".into(),
             );
         }
         let low = points.iter().fold(f64::MAX, |m, p| m.min(p.y));
         let high = points.iter().fold(f64::MIN, |m, p| m.max(p.y));
         if high - low <= FLAT {
             return Err("The profile is flat, so it can't shape a Tube; pick another".into());
-        }
-        if self.reverse_inset && low.abs() > FLAT {
-            return Err(
-                "Reverse Inset on a Tube needs a profile that starts from zero depth".into(),
-            );
         }
         Ok(points
             .into_iter()

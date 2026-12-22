@@ -691,9 +691,6 @@ fn tube_profile(
                 " %",
                 get!(Tube, |t| t.profile.scale),
                 |p: &mut P, v| {
-                    if v > 100. {
-                        return Err("Scale can't be above 100 %".into());
-                    }
                     if let ShapeParameters::Tube(t) = p {
                         t.profile.scale = v / 100.;
                     }
@@ -968,8 +965,8 @@ mod tests {
         assert_eq!(counts(&a), (8, 6));
     }
 
-    /// #1457: a profile picked in the panel shapes the tube, its switches
-    /// wait for one, and a refused Scale leaves the tube alone.
+    /// #1457: a profile picked in the panel shapes the tube, and its
+    /// switches wait for one.
     #[test]
     fn tube_profile_from_the_panel() {
         use operandi_core::ProfileShape;
@@ -993,12 +990,10 @@ mod tests {
         });
         assert!(!greyed(&a, "tub_profile_scale") && !greyed(&a, "tub-profile-repeat"));
         a.sync_form::<ShapeFields>(true);
-        enter(&mut a, "tub_profile_scale", "150");
         let scale = |a: &Operandi| match &a.editor.session.shape.as_ref().unwrap().requested {
             ShapeParameters::Tube(t) => t.profile.scale,
             _ => panic!("tube"),
         };
-        assert_eq!(scale(&a), 0.5);
         enter(&mut a, "tub_profile_scale", "100");
         assert_eq!(scale(&a), 1.);
         a.run(Command::Drop);
