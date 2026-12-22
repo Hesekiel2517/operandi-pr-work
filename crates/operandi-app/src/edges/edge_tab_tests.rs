@@ -662,6 +662,52 @@ fn every_m2_edge_row_is_callable_from_the_command_line() {
     assert!(a.status.starts_with("Help: "), "{}", a.status);
 }
 
+#[test]
+fn edge_split_takes_caps_and_gap_by_name_or_position() {
+    let top = |a: &Operandi| -> Vec<(u32, u32)> {
+        let m = &a.editor.scene.active().unwrap().mesh;
+        let high = |v: u32| m.vertices[v as usize].y > 0.4;
+        let edges = m.edges();
+        edges
+            .into_iter()
+            .filter(|&(x, y)| high(x) && high(y))
+            .collect()
+    };
+    let run = |line: &str| {
+        let mut a = Operandi::empty();
+        a.run(Command::NewMesh);
+        a.editor.scene.active_mut().unwrap().mesh =
+            operandi_core::Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0)
+                .unwrap()
+                .into();
+        a.run(Command::Mode(Mode::Edge));
+        a.editor.scene.selection.edges = top(&a).into();
+        a.execute(line);
+        a
+    };
+    let faces = |a: &Operandi| a.editor.scene.active().unwrap().mesh.faces.len();
+    let named = run("edge.split caps:true gap:100mm");
+    assert_eq!(faces(&named), 8, "{}", named.status);
+    let mesh = |a: &Operandi| a.editor.scene.active().unwrap().mesh.clone();
+    assert_eq!(mesh(&run("edge.split true 0.1")), mesh(&named));
+    // The bare line and the panel row stay the plain split.
+    assert_eq!(faces(&run("edge.split")), 6);
+    assert_eq!(mesh(&run("edge.split")), mesh(&run("Edge Split")));
+    for bad in [
+        "edge.split maybe",
+        "edge.split true 0.1 3",
+        "edge.split size:1",
+    ] {
+        let a = run(bad);
+        assert!(a.last_failure.is_some(), "{bad}: {}", a.status);
+        assert_eq!(a.editor.scene.selection.edges.len(), 4, "{bad}");
+    }
+    let mut a = run("help edge.split");
+    assert!(a.status.contains("caps:"), "{}", a.status);
+    a.execute("help edge.subdivide");
+    assert!(a.status.contains("(no arguments)"), "{}", a.status);
+}
+
 /// Edge Bevel / Edge Chamfer options through `tool.attr` and the panel's
 /// fields share one preview; options come back on the next use.
 #[test]

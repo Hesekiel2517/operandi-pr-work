@@ -916,8 +916,13 @@ impl Operandi {
             .get(action)
             .filter(|b| !b.is_empty())
             .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
+        let arguments = if command == EdgeCommand::Split {
+            "[caps:true|false] [gap:<distance>]"
+        } else {
+            "(no arguments)"
+        };
         self.status = format!(
-            "Help: {} (no arguments) runs {} on the selected edges in Edge mode, as one undo step. Edge panel row {} ({binding}).",
+            "Help: {} {arguments} runs {} on the selected edges in Edge mode, as one undo step. Edge panel row {} ({binding}).",
             command.verb(),
             command.label(),
             command.label()

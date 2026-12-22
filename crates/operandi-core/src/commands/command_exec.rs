@@ -10,8 +10,8 @@
 //! current one; "offset" means it is added.
 use crate::command_names;
 use crate::{
-    Command, EdgeCommand, Editor, MaterialAssignment, Mode, PartAssignment, Symmetry, UseSetMode,
-    VertexCommand,
+    Command, EdgeCommand, EdgeSplitOptions, Editor, MaterialAssignment, Mode, PartAssignment,
+    Symmetry, UseSetMode, VertexCommand,
 };
 use glam::DVec3;
 use serde_json::{Map, Value, json};
@@ -1041,7 +1041,10 @@ fn built_in_sets_and_edges(
         "edge.collapse" => Command::EdgeCommand(EdgeCommand::Collapse),
         "edge.remove" => Command::EdgeCommand(EdgeCommand::Remove),
         "edge.spinQuads" => Command::EdgeCommand(EdgeCommand::Spin),
-        "edge.split" => Command::EdgeCommand(EdgeCommand::Split),
+        "edge.split" => Command::SplitEdges(EdgeSplitOptions {
+            caps: opt_bool(a, "caps")?.unwrap_or(false),
+            gap: a.get("gap").map(num).transpose()?.unwrap_or(0.),
+        }),
         "edge.join" => Command::EdgeCommand(if opt_bool(a, "average")?.unwrap_or(false) {
             EdgeCommand::JoinAveraged
         } else {

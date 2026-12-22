@@ -216,6 +216,9 @@ impl Editor {
         if let Command::EdgeCommand(command) = cmd {
             return self.edge_command(command);
         }
+        if let Command::SplitEdges(options) = cmd {
+            return self.split_edges(options);
+        }
         if let Command::SubdivideEdges { count, percent } = cmd {
             return self.subdivide_edges(count, percent);
         }

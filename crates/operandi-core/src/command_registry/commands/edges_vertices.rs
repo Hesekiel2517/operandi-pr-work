@@ -38,7 +38,10 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("edge.split", Modeling, "Splits the mesh along the selected edges.")
         .headless(
             "Split the mesh along the selected edges.",
-            &[],
+            &[
+                jopt("caps", "boolean", "Cap Sections: close both sides of a closed loop with a polygon (default false)."),
+                jopt("gap", "number", "Distance between the two sides, in metres (default 0)."),
+            ],
         ).undo(),
     script("edge.splitNormals", Modeling, "Splits normals along the selected edges.").undo(),
     script("edge.spinQuads", Modeling, "Spins the selected edges.")

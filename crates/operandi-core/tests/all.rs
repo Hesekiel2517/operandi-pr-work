@@ -360,6 +360,8 @@ mod edge_slide_duplicate;
 mod edge_slide_measured;
 #[path = "edge_slide_stop.rs"]
 mod edge_slide_stop;
+#[path = "edge_split.rs"]
+mod edge_split;
 #[path = "edge_zip_spec.rs"]
 mod edge_zip_spec;
 #[path = "edges_to_curves.rs"]

@@ -10,6 +10,8 @@ Chamfer Edit and the one-shot edge commands.
   junctions file (3,600 lines) builds the corners where bevelled edges
   meet; most bevel bugs end up there.
 - `edge_commands.rs`: the one-shot edge commands (ME-C01..C13).
+- `edge_split.rs`: Split with Gap and Cap Sections (also the Mesh Stack
+  step).
 - `edge_insert.rs`: Add Loop and Add Point.
 - `edge_extend.rs`, `edge_extrude.rs`, `edge_slide.rs`, `edge_relax.rs`,
   `edge_crease.rs`, `edge_zip.rs`, `diagonal_redirect.rs`.

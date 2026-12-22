@@ -22,4 +22,5 @@ pub(crate) mod edge_relax_loop;
 pub(crate) mod edge_relax_propagate;
 pub mod edge_slide;
 pub(crate) mod edge_slide_duplicate;
+pub mod edge_split;
 pub mod edge_zip;

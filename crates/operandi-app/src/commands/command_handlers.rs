@@ -2324,6 +2324,9 @@ fn retopo_and_polygon_phrases(r: &mut Commands) {
     on_words(r, &["poly.skeleton"], |a, c| {
         a.kit_dialog_line(taz_kits_dialog::KitDialogKind::Skeleton, c.rest)
     });
+    on_words(r, &[edge_panel::SPLIT_VERB], |a, c| {
+        a.edge_split_line(c.rest)
+    });
     on_words(r, &[edges_to_curves_ui::VERB], |a, c| {
         a.edges_to_curves_line(c.rest)
     });

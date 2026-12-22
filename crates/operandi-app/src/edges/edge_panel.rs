@@ -304,6 +304,25 @@ impl EdgeClick {
     }
 }
 
+/// Edge Split's command name.
+pub(crate) const SPLIT_VERB: &str = "edge.split";
+
+fn parse_split(rest: &str) -> std::result::Result<operandi_core::EdgeSplitOptions, String> {
+    use operandi_core::{command_args, command_line};
+    let tokens = command_line::tokens(rest)?;
+    let args = command_args::bind(SPLIT_VERB, &tokens, &["caps", "gap"])?;
+    let caps = args[0]
+        .map(|v| command_args::boolean("caps", v))
+        .transpose()?;
+    let gap = args[1]
+        .map(|v| numeric::parse_quantity(v, numeric::Quantity::Distance))
+        .transpose()?;
+    Ok(operandi_core::EdgeSplitOptions {
+        caps: caps.unwrap_or(false),
+        gap: gap.unwrap_or(0.),
+    })
+}
+
 /// Input-map action of an Edge command row (distinct from Polygon actions
 /// that share a label, such as Remove and Collapse).
 pub(crate) fn edge_action(command: EdgeCommand) -> &'static str {
@@ -496,6 +515,22 @@ impl Operandi {
         let succeeded = self.run_ok(Command::EdgeCommand(command));
         if succeeded {
             self.status = format!("{} done", command.label());
+        }
+    }
+
+    /// `edge.split [caps:<bool>] [gap:<distance>]` (MTS-04), by name or
+    /// position. Without either it is the panel row's plain Split.
+    pub(crate) fn edge_split_line(&mut self, rest: &str) {
+        match parse_split(rest) {
+            Ok(options) => {
+                if self.run_ok(Command::SplitEdges(options)) {
+                    self.status = format!("{} done", EdgeCommand::Split.label());
+                }
+            }
+            Err(why) => {
+                self.last_failure = Some(why.clone());
+                self.status = why;
+            }
         }
     }
 

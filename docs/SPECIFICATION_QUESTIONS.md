@@ -458,7 +458,8 @@ geometry, all of CMD-B3-01/02/03 and the gap-0 closed-loop Split.
 Not built yet:
 - CMD-B3-04 Align repairing a flipped polygon in a strip: Operandi refuses a
   mesh whose windings disagree, so the input can't be loaded.
-- CMD-B3-05 Edge Split with a Gap or Caps on a closed loop.
+- CMD-B3-05 Edge Split with a Gap or Caps on a closed loop. (Built
+  2026-12-22; see "Edge Split" below.)
 - EBC-B3-01 Width mode, EBC-B3-04 corner patches past two rows, EBC-B3-05
   centre UVs, EBC-B3-06 edges ending on a border, EBC-B3-07 Edge End, and
   EBC-B3-08 Square/Sharp.
@@ -12716,3 +12717,20 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   `vertex_weights` (VW-01).
 - LXV-00: research opens the exported test files in the reference app
   before this is done.
+
+## Edge Split with Gap and Cap Sections (MTS-03, MTS-04, 2026-12-22)
+
+- **ESP-D01 (deliberate difference, D2):** with a Gap, both caps of a closed
+  loop use their own side's moved corners. The reference builds one cap on a
+  left-over original corner and leaves a loose point there; Operandi does
+  neither.
+- **ESP-Q1 (open):** the toolbar's Split button. The reference's label
+  suggests a dialog, not checked yet. The button stays the plain split;
+  Gap and Cap Sections are on the Mesh Stack step and `edge.split`.
+- **ESP-Q2 (open, rule left out):** Cap Sections when a closed loop also has
+  a branch or a border edge. Not measured; Operandi adds no caps there.
+- **ESP-Q3 (open):** a side whose first edge, going anticlockwise, is a
+  border edge with more unselected edges after it. MTS-04's rule read to the
+  letter picks the border edge; not measured on its own.
+- **ESP-Q4 (open):** whether Split that opens nothing is an undo step in the
+  reference. Here clearing the selection is a selection step, like any other.

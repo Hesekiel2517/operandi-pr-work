@@ -338,6 +338,7 @@ pub use edge_relax::edge_relax_geometry;
 pub use edge_slide::{
     SlideExtras, edge_slide_extra, edge_slide_geometry, edge_slide_weighted, edge_slide_with,
 };
+pub use edges::edge_split::{EdgeSplitOptions, edge_split_geometry};
 pub use mesh_cleanup::*;
 pub use part_action_center::{PartBox, PartCenter, PartSource, part_clusters};
 pub use polygon_collapse::*;

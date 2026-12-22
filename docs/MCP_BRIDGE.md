@@ -677,7 +677,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `t` (number, required): Position along a→b, 0–1.
 - **`edge.growQuads`** — Grow quads from the selected boundary edges. No arguments.
 - **`edge.fillQuads`** — Fill the hole bounded by the selected edges with quads. No arguments.
-- **`edge.split`** — Split the mesh along the selected edges. No arguments.
+- **`edge.split`** — Split the mesh along the selected edges.
+  - `caps` (boolean): Cap Sections: close both sides of a closed loop with a polygon (default false).
+  - `gap` (number): Distance between the two sides, in metres (default 0).
 - **`edge.spinQuads`** — Spin the selected edges. No arguments.
 - **`edge.join`** — Join each selected edge's ends.
   - `average` (boolean): At their average position (true) or not (false, default).
