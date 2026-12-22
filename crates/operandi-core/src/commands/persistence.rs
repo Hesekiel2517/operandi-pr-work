@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = CYCLES_OUTPUTS_VERSION;
+const CURRENT_VERSION: u32 = ENVIRONMENT_MIST_VERSION;
 
 /// Version 166 (161 to 165 are taken by open branches; renumber at merge):
 /// a camera's Motion Blur rows or a mesh's own motion blur rows
@@ -88,6 +88,16 @@ fn has_geometry_rows(scene: &Scene) -> bool {
 /// Denoising Normal outputs (CP-37..CP-40). Older builds refuse the
 /// unknown effect.
 const CYCLES_OUTPUTS_VERSION: u32 = 173;
+
+/// Version 174: an Environment's Mist rows (CP-37a..c). Older builds
+/// refuse the unknown field.
+const ENVIRONMENT_MIST_VERSION: u32 = 174;
+
+fn has_environment_mist(scene: &Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|i| i.environment.as_ref())
+        .any(|e| !e.mist.is_default())
+}
 
 fn has_cycles_outputs(scene: &Scene) -> bool {
     use crate::shader_tree::NodeKind;
@@ -1970,7 +1980,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 75] = [
+    let checks: [(VersionCheck, u32); 76] = [
+        (has_environment_mist, ENVIRONMENT_MIST_VERSION),
         (has_cycles_outputs, CYCLES_OUTPUTS_VERSION),
         (has_geometry_rows, GEOMETRY_ROWS_VERSION),
         (has_display_size, DISPLAY_SIZE_VERSION),
@@ -2827,9 +2838,10 @@ fn settle_document(
 
 /// `check_newer_features` for the Render item's rows (versions 122 to 125,
 /// 167, 168 and 172), the motion blur rows (166) and the placement
-/// spec's outputs (173).
+/// spec's outputs (173) and an Environment's Mist rows (174).
 fn check_newer_render_rows(doc: &Document) -> Result<()> {
-    let rows: [(VersionCheck, u32, &str); 9] = [
+    let rows: [(VersionCheck, u32, &str); 10] = [
+        (has_environment_mist, ENVIRONMENT_MIST_VERSION, "Mist rows"),
         (has_cycles_outputs, CYCLES_OUTPUTS_VERSION, "Render outputs"),
         (has_geometry_rows, GEOMETRY_ROWS_VERSION, "Geometry rows"),
         (has_denoise_rows, DENOISE_ROWS_VERSION, "Denoise rows"),

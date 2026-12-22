@@ -113,6 +113,13 @@ fn cycles_placement_outputs_reach_the_outputs() {
         let p = (4 * 8 + 4) * 4;
         [pics[k].1[p], pics[k].1[p + 1], pics[k].1[p + 2]]
     };
+    // CP-37a..c: the Environment's Mist rows. Start 4 m, Depth 2 m: the
+    // face, 5 m away, is half way in.
+    let mut misty = settings.clone();
+    misty.mist = [4.0, 2.0, 1.0];
+    let half = render(&scene_meshes(&scene).unwrap(), &misty).unwrap();
+    let half = output_pictures(&outputs[..1], &half)[0].1[(4 * 8 + 4) * 4];
+    assert!((half - 0.5).abs() < 0.05, "mist {half}");
     // Cycles' film mist defaults: Start 0, Depth 100, linear. The face is
     // 5 m away.
     let mist = centre(0)[0];

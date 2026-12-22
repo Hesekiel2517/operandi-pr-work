@@ -63,7 +63,9 @@ extern "C" {
  * and OcSettings.dicing at its end. Defaults render as in v42. */
 /* v45 (render outputs CP-37..CP-40): OC_PASS_MIST ... OC_PASS_COUNT 57.
  * Renders without them render as in v44. */
-#define OC_ABI_VERSION 45
+/* v46 (Environment Mist rows): OcSettings.mist_start .. mist_falloff at
+ * its end. */
+#define OC_ABI_VERSION 46
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -847,6 +849,11 @@ typedef struct OcSettings {
   uint32_t denoise_prefilter;
   /* Settings ▸ Geometry (ABI 44). */
   OcDicing dicing;
+  /* The Environment's Mist rows (ABI 46, CP-37a..c): Cycles' film
+   * mist_start, mist_depth (metres) and mist_falloff. */
+  float mist_start;
+  float mist_depth;
+  float mist_falloff;
 } OcSettings;
 
 /* OcSettings.denoiser. Automatic: OptiX when a card has it, otherwise

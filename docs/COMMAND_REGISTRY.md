@@ -384,7 +384,8 @@ Wired so far:
   it belongs to the image, so every layer showing it changes together.
 - **Environment items** (`environment_channels.rs`): `intensity` (float),
   `visCamera`, `visIndirect`, `visReflection`, `visRefraction` (bool),
-  `lpeLabel` (text).
+  `lpeLabel` (text), `mistStart`, `mistDepth` (distance), `mistFalloff`
+  (float).
 - **Environment Material** (`layer:<its id>`): `enable`, `invert`, `blend`,
   `opacity`; `type` (enum Constant | 2 Color Gradient | 4 Color Gradient |
   Overcast | Physically-based Daylight); `zenColor`, `skyColor`,

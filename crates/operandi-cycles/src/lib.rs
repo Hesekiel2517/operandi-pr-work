@@ -2162,6 +2162,9 @@ pub struct Settings {
     /// How displaced surfaces are diced (Settings ▸ Geometry,
     /// CP-05..CP-08).
     pub dicing: dicing::Dicing,
+    /// The Mist output's start, depth (metres) and falloff: the scene's
+    /// Environment Mist rows (CP-37a..c).
+    pub mist: [f32; 3],
     /// Maximum texture dimension in pixels. Zero keeps source resolution.
     pub texture_size_limit: u32,
     /// The world lights diffuse surfaces (on for every render; off only
@@ -2642,6 +2645,7 @@ impl Settings {
             threads: 0,
             transparent: false,
             dicing: dicing::Dicing::default(),
+            mist: mist_of(operandi_core::environment::EnvironmentMist::default()),
             texture_size_limit: 0,
             world_lights_diffuse: true,
             world_lightgroup: None,
@@ -2719,7 +2723,14 @@ pub fn final_settings(
     settings.texture_size_limit = r.cycles.texture_limit;
     // CP-05..CP-08: Settings ▸ Geometry.
     settings.dicing = dicing::Dicing::for_scene(scene, width, height);
+    // CP-37a..c: the Mist output's rows, from the Environment.
+    settings.mist = mist_of(scene.scene_mist());
     settings
+}
+
+/// `Settings::mist` from an Environment's Mist rows.
+pub fn mist_of(m: operandi_core::environment::EnvironmentMist) -> [f32; 3] {
+    [m.start as f32, m.depth as f32, m.falloff as f32]
 }
 
 /// The scene's render camera as a Cycles view for a picture of `aspect`
@@ -4140,7 +4151,8 @@ mod abi {
     /// v44 (43 is the live viewport's): OcView, OcDicing and
     /// OcSettings.dicing (Settings ▸ Geometry, CP-05..CP-08).
     /// v45: OC_PASS_MIST .. OC_PASS_DENOISING_NORMAL (CP-37..CP-40).
-    pub const OC_ABI_VERSION: u32 = 45;
+    /// v46: OcSettings mist_start, mist_depth, mist_falloff (CP-37a..c).
+    pub const OC_ABI_VERSION: u32 = 46;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4566,6 +4578,7 @@ mod ffi {
         /// OcSettings.denoiser .. denoise_prefilter (ABI 42).
         denoising: OcDenoising,
         dicing: crate::dicing::ffi::OcDicing,
+        mist: [f32; 3],
     }
 
     /// The last five OcSettings fields, flat in C (five `uint32_t`, so the
@@ -5547,6 +5560,7 @@ mod ffi {
             transparent_roughness: s.rays.transparent_glass.1,
             denoising: OcDenoising::new(s.denoise_options),
             dicing: crate::dicing::ffi::OcDicing::new(&s.dicing, s.width, s.height),
+            mist: s.mist,
         }
     }
 

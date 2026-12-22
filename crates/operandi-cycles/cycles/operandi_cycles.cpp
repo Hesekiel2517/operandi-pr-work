@@ -3995,6 +3995,11 @@ int render(OcSession &state,
       const uint32_t kind = s.pixel_filter < 3 ? s.pixel_filter : uint32_t(OC_FILTER_GAUSSIAN);
       scene->film->set_filter_type(filters[kind]);
       scene->film->set_filter_width(s.filter_width > 0.0f ? s.filter_width : 1.5f);
+      /* CP-37a..c: the Environment's Mist rows (Cycles' film defaults
+       * when unset: start 0, depth 100, falloff 1). */
+      scene->film->set_mist_start(s.mist_start >= 0.0f ? s.mist_start : 0.0f);
+      scene->film->set_mist_depth(s.mist_depth > 0.0f ? s.mist_depth : 100.0f);
+      scene->film->set_mist_falloff(s.mist_falloff > 0.0f ? s.mist_falloff : 1.0f);
     }
     integrator->set_use_adaptive_sampling(s.adaptive_threshold > 0.0f);
     if (s.adaptive_threshold > 0.0f) {

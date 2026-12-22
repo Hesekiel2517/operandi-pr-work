@@ -89,10 +89,18 @@ More outputs come straight from the renderer, with no rows of their own beyond t
 
 | Output | What it holds |
 |---|---|
-| **Mist** | How far each surface is into the mist, from 0 at the mist's start to 1 at its end. For fading distant things in compositing. Until the Environment gets its mist rows, it starts at the camera and ends 100 m away, rising evenly. |
+| **Mist** | How far each surface is into the mist, from 0 at the mist's start to 1 at its end. For fading distant things in compositing. Set where it starts and ends on the Environment (below). |
 | **World Coordinates** | Each pixel's position in the scene, in metres. **Object Coordinates** is the same in each item's own space. |
 | **Denoising Albedo** | The surface colours the denoiser uses as a guide, for denoising later in compositing. |
 | **Denoising Normal** | The surface directions the denoiser uses as a guide, as the camera sees them. |
+
+The Environment item's **Environment** tab ends with a **Mist** section that sets what every Mist output measures. The environment the camera sees decides (or the newest environment if the camera sees none):
+
+| Name | What it does | Default |
+|---|---|---|
+| **Mist Start** | How far from the camera the mist starts. Nearer is clear (0). | 0 m |
+| **Mist Depth** | How far past **Mist Start** the mist is full (1). | 100 m |
+| **Mist Falloff** | How the mist rises in between: 1 evenly, 2 slowly then fast, 0.5 fast then slowly. | 1 |
 
 Rows only some outputs use appear only on those outputs: **Cryptomatte Type** and **Levels** on a Cryptomatte output, the **Light Path Expression** rows on a Light Path Expressions output, **Remap Pixel Values**, **Normalize** and **Maximum Depth** on a Depth output, **Occlusion Range** on an Ambient Occlusion output, and **Normalize** and **Normal Space** on the normal outputs. A row that needs another row turned on is greyed until it is, such as **Clamp Threshold** under **Clamp Colors**, or **Film Speed (ISO)** until **Exposure Control** is **Photographic**.
 
