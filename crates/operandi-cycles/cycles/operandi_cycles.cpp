@@ -1136,6 +1136,10 @@ const char *const OC_VALUE_NAMES[OC_VALUE_COUNT] = {
     "operandi_value_transparent_color",
     "operandi_value_dpdu",
     "operandi_value_dpdv",
+    "operandi_value_driver_a",
+    "operandi_value_driver_b",
+    "operandi_value_driver_c",
+    "operandi_value_driver_d",
 };
 
 /* Whether the render asks for material value `which` (OC_VALUE_*). */

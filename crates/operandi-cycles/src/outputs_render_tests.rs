@@ -316,6 +316,32 @@ fn material_values_reach_their_outputs() {
     );
 }
 
+/// #1192: a layer with the Driver A effect reaches the Driver A output as a
+/// soft value; a Driver no layer uses is black.
+#[test]
+fn a_driver_layer_reaches_its_output() {
+    use operandi_core::shader_tree::{NewLayer, TextureEffect, TextureSource};
+    const MASK: f32 = 0.35;
+    let mut scene = boxed_scene();
+    let tree = &mut scene.shader_tree;
+    let parent = (tree.nodes.iter())
+        .find(|n| matches!(n.kind, NodeKind::Material(_)))
+        .and_then(|n| n.parent);
+    let id = tree.add(NewLayer::Constant, parent).unwrap();
+    let mut node = tree.get(id).unwrap().clone();
+    if let NodeKind::Texture(t) = &mut node.kind {
+        t.effect = TextureEffect::DriverA;
+        t.source = TextureSource::Constant {
+            color: [1.; 3],
+            value: f64::from(MASK),
+        };
+    }
+    tree.replace(node).unwrap();
+    let got = material_value_pictures(&mut scene, &[OutputEffect::DriverA, OutputEffect::DriverB]);
+    assert!(near3(got[0].1, [MASK; 3], 0.02), "Driver A {got:?}");
+    assert!(near3(got[1].1, [0.; 3], 0.02), "Driver B {got:?}");
+}
+
 /// MV-Q07: an untouched scene would render as the studio clay, whose
 /// shader writes no values; with the output it writes the default
 /// material's Diffuse Amount instead of 0.

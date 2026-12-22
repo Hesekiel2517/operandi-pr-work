@@ -1,5 +1,6 @@
 //! Cycles placement spec CP-37..CP-40: the Mist, World Coordinates,
-//! Denoising Albedo and Denoising Normal outputs.
+//! Denoising Albedo and Denoising Normal outputs. Also the Driver outputs
+//! (#1192).
 use operandi_core::shader_tree::{NewLayer, OutputEffect, ShaderTreeEdit};
 use operandi_core::{Command, Editor, persistence};
 
@@ -54,4 +55,35 @@ fn the_cycles_outputs_save_reopen_and_take_version_173_only_when_used() {
         .map(|o| o.effect)
         .collect();
     assert!(!left.contains(&OutputEffect::DenoisingNormal));
+}
+
+/// #1192: the Driver outputs are offered, save, reopen and need 181.
+#[test]
+fn the_driver_outputs_save_reopen_and_take_version_181() {
+    use OutputEffect::{DriverA, DriverB, DriverC, DriverD};
+    let mut e = Editor::default();
+    let new = [DriverA, DriverB, DriverC, DriverD];
+    for effect in new {
+        assert!(OutputEffect::MATERIAL_VALUES.contains(&effect));
+        // A mask: raw numbers, not light.
+        assert!(effect.is_data());
+        e.dispatch(Command::ShaderTree(ShaderTreeEdit::Add {
+            layer: NewLayer::RenderOutput(effect),
+            selected: None,
+        }))
+        .unwrap();
+    }
+    assert_eq!(version(&e), 181);
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let back = persistence::decode(&bytes).unwrap();
+    let effects: Vec<OutputEffect> = (back.shader_tree.render_outputs().iter())
+        .map(|o| o.effect)
+        .collect();
+    for effect in new {
+        assert!(effects.contains(&effect), "{effect:?} lost");
+    }
+    let mut v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    v["version"] = 178.into();
+    let err = persistence::decode(&serde_json::to_vec(&v).unwrap()).unwrap_err();
+    assert!(err.contains("version 181"), "{err}");
 }

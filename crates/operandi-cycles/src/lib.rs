@@ -4180,7 +4180,8 @@ mod abi {
     /// v46: OcSettings mist_start, mist_depth, mist_falloff (CP-37a..c).
     /// v47: OcGi and OcSettings.gi (Fast GI, Light Paths; CP-11..CP-15).
     /// v48: OcSettings bvh_spatial_splits, bvh_compact (CP-19, CP-20).
-    pub const OC_ABI_VERSION: u32 = 48;
+    /// v49: OC_VALUE_DRIVER_A .. OC_VALUE_DRIVER_D (#1192).
+    pub const OC_ABI_VERSION: u32 = 49;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {

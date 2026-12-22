@@ -44,7 +44,11 @@ fn passes_of(effect: OutputEffect) -> &'static [Pass] {
         | O::TransparentAmount
         | O::TransparentColor
         | O::Dpdu
-        | O::Dpdv => &[],
+        | O::Dpdv
+        | O::DriverA
+        | O::DriverB
+        | O::DriverC
+        | O::DriverD => &[],
         // The diffuse light passes are light divided by the albedo: the
         // light arriving, without the surface colour (RO-Q10).
         O::IlluminationDirect => &[DiffuseDirect],
@@ -638,7 +642,11 @@ impl PixelSource<'_> {
             | O::TransparentAmount
             | O::TransparentColor
             | O::Dpdu
-            | O::Dpdv => self.material_value_pixel(o.effect, i),
+            | O::Dpdv
+            | O::DriverA
+            | O::DriverB
+            | O::DriverC
+            | O::DriverD => self.material_value_pixel(o.effect, i),
             O::IlluminationDirect => px(Pass::DiffuseDirect),
             O::IlluminationIndirect => px(Pass::DiffuseIndirect),
             O::IlluminationTotal => {

@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = ABSOLUTE_MORPHS_VERSION;
+const CURRENT_VERSION: u32 = DRIVER_OUTPUTS_VERSION;
 
 /// Version 166 (161 to 165 are taken by open branches; renumber at merge):
 /// a camera's Motion Blur rows or a mesh's own motion blur rows
@@ -123,6 +123,17 @@ fn has_vertex_weights(scene: &Scene) -> bool {
 /// MRF-01). Older builds refuse the unknown field. (177 belongs to
 /// other open work; whichever lands second renumbers.)
 const ABSOLUTE_MORPHS_VERSION: u32 = 178;
+
+/// Version 181: the Driver A to D outputs (#1192). Older builds refuse the
+/// unknown effect. (179 and 180 belong to other open work; whichever lands later
+/// renumbers.)
+const DRIVER_OUTPUTS_VERSION: u32 = 181;
+
+fn has_driver_outputs(scene: &Scene) -> bool {
+    use crate::shader_tree::NodeKind;
+    let tree = &scene.shader_tree;
+    (tree.nodes.iter()).any(|n| matches!(n.kind, NodeKind::RenderOutput(e) if e.needs_v181()))
+}
 
 fn has_absolute_morphs(scene: &Scene) -> bool {
     scene
@@ -2018,7 +2029,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 80] = [
+    let checks: [(VersionCheck, u32); 81] = [
+        (has_driver_outputs, DRIVER_OUTPUTS_VERSION),
         (has_absolute_morphs, ABSOLUTE_MORPHS_VERSION),
         (has_vertex_weights, VERTEX_WEIGHTS_VERSION),
         (has_performance_rows, PERFORMANCE_ROWS_VERSION),
@@ -2881,9 +2893,11 @@ fn settle_document(
 /// `check_newer_features` for the Render item's rows (versions 122 to 125,
 /// 167, 168 and 172), the motion blur rows (166) and the placement
 /// spec's outputs (173) an Environment's Mist rows (174) and the Fast
-/// GI and Light Paths rows (175) and the Performance rows (176).
+/// GI and Light Paths rows (175), the Performance rows (176) and the
+/// Driver outputs (181).
 fn check_newer_render_rows(doc: &Document) -> Result<()> {
-    let rows: [(VersionCheck, u32, &str); 12] = [
+    let rows: [(VersionCheck, u32, &str); 13] = [
+        (has_driver_outputs, DRIVER_OUTPUTS_VERSION, "Driver outputs"),
         (
             has_performance_rows,
             PERFORMANCE_ROWS_VERSION,
