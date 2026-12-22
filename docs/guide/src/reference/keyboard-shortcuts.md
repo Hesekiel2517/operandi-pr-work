@@ -44,7 +44,6 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Center | **7** |
 | Drop Cube | **Escape** |
 | Bridge | **Ctrl+Shift+B** |
-| Vertex Map Set Value | **Shift+W** |
 | Bevel | **B** |
 | Polygon Bevel | **Shift+B** |
 | Sketch Extrude | **Alt+B** |
@@ -52,6 +51,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Extend | **Z** |
 | Edge Extrude | **Shift+X** |
 | Slide | **S** |
+| Edge Weight | **Shift+W** |
 | Edge Bevel | **B** |
 | Grow Quads | **Shift+Q** |
 | Edge Spin | **V** |
@@ -87,8 +87,8 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Make Open Curve | **Shift+O** |
 | Redo | **Shift+Ctrl+Z** |
 | Preferences | **Ctrl+,** |
-| Reset Tool Attributes | **Ctrl+D** |
-| Items: Duplicate Hierarchy | **Ctrl+D** |
+| Reset Tool Attributes | **Control+D** |
+| Items: Duplicate Hierarchy | **Control+D** |
 | Items: Duplicate | **Control+Alt+D** |
 | Flip | **F** |
 | Toggle Subdivision | **Shift+Tab** |
@@ -193,7 +193,8 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | operandi.pie.open pie.brushes | **B** |
 | Pie: Panels | **Control+3** |
 | Pie: Inactive Meshes | **Control+6** |
-| Pie: Layouts | **Control+` (backtick)** |
+| Pie: Layouts | **Control+Alt+` (backtick)** |
+| operandi.panel.popover panel:form.toolbox.dynamic | **Control+` (backtick)** |
 | operandi.pie.open pie.windows | **Alt+Space** |
 | Next Tool Tab | **Control+Tab** |
 | Previous Tool Tab | **Control+Shift+Tab** |
@@ -225,6 +226,7 @@ These keys work only where the second column says, and there they win over the s
 |---|---|---|
 | Frame Selection | Over the Items list · any mode | **F** |
 | Add Locator | Over the Items list · any mode · no active tool | **L** |
+| Items: Duplicate Hierarchy | Over the Items list · any mode · no active tool | **Control+D** |
 | Group Stack Rows | Over the Mesh Stack · any mode | **Control+G** |
 | Channel Haul | Over a view · any mode | **C** |
 | Key Selected Channels | Over the Channels panel · any mode | **S** |

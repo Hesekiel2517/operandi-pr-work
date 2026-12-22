@@ -347,6 +347,9 @@ struct Net {
     /// Per point: whether it keeps its place at every step (SUV-04/05: UV
     /// corners of a UV mesh, `smooth_uvs.rs`). Empty: none is pinned.
     pinned: Vec<bool>,
+    /// Per point: its corner sharpness (VW-04: 10 × vertex weight), 0 for
+    /// none. Empty: no point has one.
+    corner: Vec<f64>,
 }
 
 /// The cage edge a refined polygon side lies on, if any.
@@ -409,12 +412,24 @@ fn catmull_clark_step(net: &Net, rule: BoundaryRule, soften: bool) -> Net {
         pinned
     };
     Net {
+        corner: child_corners(&net.corner, points.len()),
         points,
         faces,
         sharp,
         sides,
         pinned,
     }
+}
+
+/// VW-04: each old point carries its corner sharpness s - 1 into the next
+/// step (never below 0); new edge and polygon points have none.
+fn child_corners(corner: &[f64], count: usize) -> Vec<f64> {
+    if corner.iter().all(|&s| s <= 1.0) {
+        return Vec::new();
+    }
+    let mut out: Vec<f64> = corner.iter().map(|&s| (s - 1.0).max(0.0)).collect();
+    out.resize(count, 0.0);
+    out
 }
 
 /// What one Catmull-Clark step works out before its quads are written.
@@ -494,20 +509,6 @@ fn step_points(net: &Net, rule: BoundaryRule, soften: bool) -> Stepped {
             smooth + (mid - smooth) * s
         };
     }
-    // Per point: adjacent face-point sum and count, edge-midpoint sum and
-    // count, and the first two boundary / sharp neighbours with counts.
-    #[derive(Clone, Copy, Default)]
-    struct Around {
-        faces: DVec3,
-        face_count: u32,
-        mids: DVec3,
-        edge_count: u32,
-        boundary: [DVec3; 2],
-        boundary_count: u32,
-        sharp: [DVec3; 2],
-        sharp_count: u32,
-        sharp_sum: f64,
-    }
     let mut around = vec![Around::default(); n_points];
     for (fi, f) in net.faces.iter().enumerate() {
         for &v in f {
@@ -540,42 +541,8 @@ fn step_points(net: &Net, rule: BoundaryRule, soften: bool) -> Stepped {
             }
         }
     }
-    for v in 0..n_points {
-        let p = net.points[v];
-        let a = around[v];
-        if a.edge_count == 0 {
-            points[v] = p;
-            continue;
-        }
-        if net.pinned.get(v).copied().unwrap_or(false) {
-            points[v] = p;
-            continue;
-        }
-        if a.boundary_count > 0 {
-            // SDV-06: a corner is a boundary point used by one polygon.
-            let corner = a.face_count == 1;
-            points[v] = if a.boundary_count == 2 && (!corner || rule != BoundaryRule::Crease) {
-                (a.boundary[0] + 6.0 * p + a.boundary[1]) / 8.0
-            } else {
-                p
-            };
-            continue;
-        }
-        let n = a.edge_count as f64;
-        let f = a.faces / a.face_count as f64;
-        let r = a.mids / n;
-        let smooth = (f + 2.0 * r + (n - 3.0) * p) / n;
-        let average = a.sharp_sum / a.sharp_count.max(1) as f64;
-        let rule_point = match a.sharp_count {
-            0 | 1 => None,
-            2 => Some((a.sharp[0] + 6.0 * p + a.sharp[1]) / 8.0),
-            _ => Some(p),
-        };
-        points[v] = match rule_point {
-            None => smooth,
-            Some(q) if average >= 1.0 => q,
-            Some(q) => smooth + (q - smooth) * average,
-        };
+    for (v, a) in around.iter().enumerate() {
+        points[v] = old_point_place(net, v, a, rule, soften);
     }
     // Polygon points.
     let face_base = n_points + edges.len();
@@ -587,6 +554,73 @@ fn step_points(net: &Net, rule: BoundaryRule, soften: bool) -> Stepped {
         corner_edge,
         edge_id,
         edge_uses: edge_faces.iter().map(|f| f.1).collect(),
+    }
+}
+
+/// Per point: adjacent face-point sum and count, edge-midpoint sum and
+/// count, and the first two boundary / sharp neighbours with counts.
+#[derive(Clone, Copy, Default)]
+struct Around {
+    faces: DVec3,
+    face_count: u32,
+    mids: DVec3,
+    edge_count: u32,
+    boundary: [DVec3; 2],
+    boundary_count: u32,
+    sharp: [DVec3; 2],
+    sharp_count: u32,
+    sharp_sum: f64,
+}
+
+/// An old point's new place in one Catmull-Clark step (SDV-05..07, VW-04),
+/// from what `step_points` gathered around it.
+fn old_point_place(net: &Net, v: usize, a: &Around, rule: BoundaryRule, soften: bool) -> DVec3 {
+    let p = net.points[v];
+    if a.edge_count == 0 {
+        return p;
+    }
+    if net.pinned.get(v).copied().unwrap_or(false) {
+        return p;
+    }
+    if a.boundary_count > 0 {
+        // SDV-06: a corner is a boundary point used by one polygon.
+        let corner = a.face_count == 1;
+        return if a.boundary_count == 2 && (!corner || rule != BoundaryRule::Crease) {
+            (a.boundary[0] + 6.0 * p + a.boundary[1]) / 8.0
+        } else {
+            p
+        };
+    }
+    let n = a.edge_count as f64;
+    let f = a.faces / a.face_count as f64;
+    let r = a.mids / n;
+    let smooth = (f + 2.0 * r + (n - 3.0) * p) / n;
+    let average = a.sharp_sum / a.sharp_count.max(1) as f64;
+    // VW-04 (Catmull-Clark only; VW-05: the Subdivision kind ignores
+    // it): a corner sharpness of 1 or more keeps the point in place;
+    // a fraction blends it with the PLAIN smooth point, edge weights
+    // ignored for this step. With 3+ weighted edges a fraction is
+    // left out until measured (VW-Q1, provisional).
+    let corner = if soften {
+        0.0
+    } else {
+        net.corner.get(v).copied().unwrap_or(0.0)
+    };
+    if corner >= 1.0 {
+        return p;
+    }
+    if corner > 0.0 && a.sharp_count < 3 {
+        return p * corner + smooth * (1.0 - corner);
+    }
+    let rule_point = match a.sharp_count {
+        0 | 1 => None,
+        2 => Some((a.sharp[0] + 6.0 * p + a.sharp[1]) / 8.0),
+        _ => Some(p),
+    };
+    match rule_point {
+        None => smooth,
+        Some(q) if average >= 1.0 => q,
+        Some(q) => smooth + (q - smooth) * average,
     }
 }
 
@@ -910,6 +944,7 @@ pub fn same_topology(a: &Mesh, b: &Mesh) -> bool {
         && a.faces.len() == b.faces.len()
         && a.attributes.representations == b.attributes.representations
         && a.attributes.creases == b.attributes.creases
+        && a.attributes.vertex_weights == b.attributes.vertex_weights
         && a.faces
             .iter()
             .zip(&b.faces)
@@ -950,6 +985,21 @@ fn changed_points(old: &Mesh, new: &Mesh) -> Option<Vec<usize>> {
         for &(a, b) in was.keys().chain(now.keys()) {
             if was.get(&(a, b)) != now.get(&(a, b)) {
                 changed.extend([a as usize, b as usize]);
+            }
+        }
+        changed.sort_unstable();
+        changed.dedup();
+        changed.retain(|&v| v < new.vertices.len());
+    }
+    // VW-04: a reweighted corner changes the rules at that point only.
+    if old.attributes.vertex_weights != new.attributes.vertex_weights {
+        let (was, now) = (
+            &old.attributes.vertex_weights,
+            &new.attributes.vertex_weights,
+        );
+        for &v in was.keys().chain(now.keys()) {
+            if was.get(&v).map(|w| w.to_bits()) != now.get(&v).map(|w| w.to_bits()) {
+                changed.push(v as usize);
             }
         }
         changed.sort_unstable();
@@ -1141,6 +1191,12 @@ pub fn update_surface(
             })
         })
         .collect();
+    sub.attributes.vertex_weights = new
+        .attributes
+        .vertex_weights
+        .iter()
+        .filter_map(|(&v, &w)| Some((in_region(v)?, w)))
+        .collect();
     RESUBDIVIDED.set(RESUBDIVIDED.get() + order.len() as u64);
     let (sub_out, sub_sources, _) = self::surface(&sub, settings, false).ok()?;
     let sub_blocks = source_blocks(&sub_sources, order.len());
@@ -1206,6 +1262,17 @@ fn local_net(mesh: &Mesh, source: &[usize]) -> Net {
         if let (Some(&a), Some(&b)) = (local.get(&c.a), local.get(&c.b)) {
             net.sharp
                 .insert(edge_key(a, b), 10.0 * c.weight.clamp(-1.0, 1.0));
+        }
+    }
+    // VW-04: corner sharpness = 10 × vertex weight; negatives do nothing.
+    for (&v, &w) in &mesh.attributes.vertex_weights {
+        if w > 0.0
+            && let Some(&l) = local.get(&v)
+        {
+            if net.corner.is_empty() {
+                net.corner = vec![0.0; net.points.len()];
+            }
+            net.corner[l as usize] = 10.0 * w;
         }
     }
     net

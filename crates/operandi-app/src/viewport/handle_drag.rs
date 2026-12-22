@@ -6,6 +6,21 @@ use super::*;
 /// PF-04: the smallest Radius a Radial Align drag leaves; 0 would mean
 /// "measured" (DP-11) and jump the ring back out.
 const RADIAL_DRAG_MIN_RADIUS: f64 = 1e-4;
+/// SW-07: Edge Weight's drag rate, as a fraction per screen point
+/// (1 % per point, measured on slow drags), and Fine Steps' share of it.
+const EDGE_WEIGHT_PER_POINT: f64 = 0.01;
+const EDGE_WEIGHT_FINE_SHARE: f64 = 1. / 32.;
+
+/// How much a sideways drag of `dx` screen points changes Edge Weight's
+/// Weight (a fraction: 0.01 = 1 %).
+pub(crate) fn edge_weight_step(dx: f32, fine: bool) -> f64 {
+    let rate = if fine {
+        EDGE_WEIGHT_PER_POINT * EDGE_WEIGHT_FINE_SHARE
+    } else {
+        EDGE_WEIGHT_PER_POINT
+    };
+    dx as f64 * rate
+}
 
 /// Honor Negative Scale while keeping an item's scale invertible (IT-04).
 pub(super) fn clamp_drag_scale(value: f64, floor: f64, negative_scale: bool) -> f64 {
@@ -313,12 +328,6 @@ impl Operandi {
             // (rule 2: 0.5 - 0.1 = 0.4), so it goes below 0 to narrow it.
             Tool::Chamfer => params.chamfer.offset += amount,
             Tool::EdgeExtend => params.delta[axis] += amount,
-            Tool::EdgeCrease => {
-                // Dragging the handle by the camera's quarter-view raises
-                // the weight by 100 %; it runs from -100 % to 100 % (EW-01).
-                let span = (self.camera.distance * 0.25).max(1e-9);
-                params.shift = (params.shift + amount / span).clamp(-1., 1.);
-            }
             // Edge Bevel's second handle: Support Edges (2026-11-23).
             Tool::EdgeBevel if axis == 1 => {
                 params.edge_bevel.support = (params.edge_bevel.support + amount).max(0.);
@@ -857,10 +866,10 @@ impl Operandi {
                     (params.smooth.strength + d.x as f64 / 200.).clamp(0., 100.);
             }
             Tool::VertexMerge => params.shift = (params.shift + horizontal).max(0.),
-            Tool::EdgeCrease => {
-                let span = (self.camera.distance * 0.25).max(1e-9);
-                params.shift = (params.shift + horizontal / span).clamp(-1., 1.);
-            }
+            // SW-07: sideways only, 1 % per screen point (1/32 of that with
+            // Fine Steps), added to the field's value at the press; no
+            // limit (the surface clamps the effect, EW2-01).
+            Tool::EdgeCrease => params.shift += edge_weight_step(d.x, params.edge_weight_fine),
             Tool::EdgeSlide => {
                 self.update_handle(0, params, start, p, tool, r);
                 return;

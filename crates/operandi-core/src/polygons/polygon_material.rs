@@ -180,4 +180,26 @@ impl Editor {
         self.record("Set Material".into(), before);
         Ok(())
     }
+
+    /// Makes material `tag`'s Material Group and Material in the Shader
+    /// Tree when it has none, as one undo step "New Material", without
+    /// tagging any polygon (scripts' material_set, #1960). Returns the
+    /// Material layer's id; an existing one changes nothing.
+    pub fn ensure_material_tag(&mut self, tag: &str) -> Result<crate::shader_tree::NodeId> {
+        let tag = tag.trim();
+        if tag.is_empty() {
+            return Err("A material needs a name".into());
+        }
+        if let Some(id) = self.scene.render_shader_tree().material_for_tag(tag) {
+            return Ok(id);
+        }
+        let mut made = None;
+        self.anim_step("New Material", |e| {
+            e.scene.map_materials_into_default_tree()?;
+            let shown = e.scene.material_or_default(tag);
+            made = Some(e.scene.shader_tree.ensure_material(tag, &shown)?);
+            Ok(true)
+        })?;
+        made.ok_or_else(|| "The material wasn't made".into())
+    }
 }

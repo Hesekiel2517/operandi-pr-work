@@ -1182,7 +1182,7 @@ pub fn transfer_vertex_map(
                 target.vertices[v as usize] = q[0] * w.x + q[1] * w.y + q[2] * w.z;
             }
             TransferType::RelativeMorph => {
-                let m = &sa.relative_morphs[map];
+                let m = crate::morph_maps::offsets(source, map).unwrap_or_default();
                 let d = blend(&|i| Some(m.get(&i).copied().unwrap_or_default().extend(0.)))
                     .unwrap_or_default()
                     .truncate();
