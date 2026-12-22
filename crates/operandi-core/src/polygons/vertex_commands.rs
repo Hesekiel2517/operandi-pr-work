@@ -785,20 +785,20 @@ pub enum MakeType {
 }
 
 impl MakeType {
-    /// Every type, in the options box's order.
+    /// Every type, in the options box's measured order.
     pub const ALL: [Self; 7] = [
-        Self::Auto,
         Self::Face,
         Self::Subdivs,
-        Self::CatmullClark,
         Self::Curve,
-        Self::Bezier,
+        Self::CatmullClark,
         Self::Polyline,
+        Self::Bezier,
+        Self::Auto,
     ];
 
     /// The words `poly.make type:` takes, in [`Self::ALL`]'s order.
     pub const WORDS: [&'static str; 7] = [
-        "auto", "face", "subdiv", "psubdiv", "curve", "bezier", "line",
+        "face", "subdiv", "curve", "psubdiv", "line", "bezier", "auto",
     ];
 
     pub fn label(self) -> &'static str {

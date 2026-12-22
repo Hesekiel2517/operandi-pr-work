@@ -1036,6 +1036,10 @@ fn bare_make_opens_the_make_polygon_options() {
     let dialog = a.vertex_dialog.as_mut().expect("the options are open");
     let form = &mut dialog.form;
     assert_eq!(form.title, "Make Polygon");
+    // It opens on Auto, last in the list (measured by hand).
+    let first = form.values.choice("type");
+    assert_eq!(operandi_core::MakeType::ALL[first].label(), "Auto");
+    assert_eq!(first, 6);
     let greyed_types: Vec<_> = operandi_core::MakeType::ALL
         .iter()
         .enumerate()
@@ -1047,7 +1051,7 @@ fn bare_make_opens_the_make_polygon_options() {
         .collect();
     assert_eq!(
         greyed_types,
-        ["Auto", "Face", "Subdivs", "Catmull-Clark", "Bezier"]
+        ["Face", "Subdivs", "Catmull-Clark", "Bezier", "Auto"]
     );
     assert!(a.editor.history.undo.is_empty());
 }

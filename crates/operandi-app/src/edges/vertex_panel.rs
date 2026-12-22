@@ -156,8 +156,9 @@ impl VertexDialogKind {
                 let closes = (0..types.len())
                     .filter(|&i| MakeType::ALL[i].closes())
                     .collect();
+                let auto = MakeType::ALL.iter().position(|t| *t == MakeType::Auto);
                 vec![
-                    Row::choice("type", "Type", &types, 0)
+                    Row::choice("type", "Type", &types, auto.unwrap_or(0))
                         .tip("What the selected vertices become. Selected edges always make what Auto makes"),
                     // UIC-92: only a Curve or Polyline can be closed.
                     Row::check("close", "Close Curve", false)
