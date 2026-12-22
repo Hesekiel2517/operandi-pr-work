@@ -78,6 +78,8 @@ Motion blur works on final renders (**F9**), not in the live Preview. Each mesh 
 
 Lights don't blur yet, and an item that is displaced blurs its movement but not its change of shape.
 
+Simulations blur too. A simulated body follows its simulated frames through the shutter, turning about its middle, so a spinning body blurs along its arc. Cloth, particles, sand, liquids and a [Particle Surface](../animation/particle-surface.md) move on at their simulated speed. At the last simulated frame, a body carries on as it moved in the frame before. Smoke and fire don't blur yet.
+
 ## Common tasks
 
 - **Load a Backdrop image**. Select the **Backdrop** in **Items**, or press

@@ -106,6 +106,7 @@ A few things you can build with them:
 ## Good to know
 
 - Cloth pushes nothing: bodies move it, it doesn't move bodies.
+- In a render with motion blur, cloth blurs as it moves at its simulated speed (keep **Deformation Blur** on in its **Render** section).
 - The cloth uses the mesh without its Mesh Stack. With deformers or operations on it, simulate the mesh before them.
 - If you edit the mesh's points or polygons, the simulation runs again from the start.
 - Cloth only tears where points burn (**remove**); it doesn't tear by stretching yet.
