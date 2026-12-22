@@ -185,6 +185,8 @@ pub fn apply(
     report: &mut Report,
 ) -> Result<()> {
     scene_time(scene, items, extras);
+    // Morph Influences first: their Strength and Enable take keys (MIF-31).
+    let morphs = &super::morph_influence_import::create(scene, items, report);
     let rate = scene.time.rate;
     let a = &extras.actions;
     // Keyed records: the scene layer's, then any keyed record of the edit
@@ -229,7 +231,9 @@ pub fn apply(
                 .get(&item)
                 .and_then(|i| text(i, "type"))
                 .is_some_and(|t| t != "core");
-        let Some(key) = target(items, Some(pieces), item, name) else {
+        // A Morph Influence's Strength and Enable (MIF-30).
+        let morph = super::morph_influence_import::channel(morphs, item, name);
+        let Some(key) = morph.or_else(|| target(items, Some(pieces), item, name)) else {
             let what = if pivot {
                 "keys on pivot transforms".to_owned()
             } else {

@@ -18,6 +18,9 @@
 //! Profiles are not built.
 //! No external profile asset.
 //!
+//! A falloff weighs Offset only (SSF-06): each border point goes its own
+//! weight's share of the way to its full-strength place ([`Weights`]).
+//!
 //! UV maps (provisional, SQ-UV-01): existing corners keep their UVs; a new
 //! profile point takes, in each polygon using it, the blend of its cross
 //! edge's end UVs at its position along the edge.
@@ -118,6 +121,15 @@ impl ChamferParameters {
     }
 }
 
+/// Each point's share of Offset, from the falloff; `None` is the whole of
+/// it everywhere.
+type Weights<'a> = Option<&'a [f64]>;
+
+/// Point `v`'s share of Offset.
+fn share(weights: Weights, v: u32) -> f64 {
+    weights.map_or(1., |w| w.get(v as usize).copied().unwrap_or(1.))
+}
+
 fn edge(face: &Face, a: u32, b: u32) -> bool {
     face.vertices.iter().enumerate().any(|(i, &x)| {
         let y = face.vertices[(i + 1) % face.vertices.len()];
@@ -184,7 +196,12 @@ fn resolve(source: &Mesh, selected: &[u32]) -> (Vec<u32>, Option<BTreeSet<usize>
 /// Depth has no effect. Absolute Size 0 or less closes the run to its middle
 /// (CEO-08). A closed run (no open ends anywhere, a cube with
 /// nothing selected) changes nothing.
-fn run_geometry(source: &Mesh, faces: &[usize], p: ChamferParameters) -> Result<Mesh> {
+fn run_geometry(
+    source: &Mesh,
+    faces: &[usize],
+    p: ChamferParameters,
+    weights: Weights,
+) -> Result<Mesh> {
     let set: BTreeSet<usize> = faces.iter().copied().collect();
     if set.is_empty() || set.iter().any(|&f| f >= source.faces.len()) {
         return Err("Chamfer Edit: select a run of polygons".into());
@@ -241,10 +258,17 @@ fn run_geometry(source: &Mesh, faces: &[usize], p: ChamferParameters) -> Result<
     for (&x, &y) in &partner {
         let middle = (pos[x as usize] + pos[y as usize]) / 2.;
         unit(pos[x as usize] - middle, "run")?;
-        out.vertices[x as usize] = middle + (pos[x as usize] - middle) * grow;
+        let full = middle + (pos[x as usize] - middle) * grow;
+        out.vertices[x as usize] = pos[x as usize].lerp(full, share(weights, x));
     }
-    if grow <= CLOSED {
-        if !p.absolute || set.len() == source.faces.len() {
+    // A falloff can hold some ends back, so look at each side's length left.
+    let left = |(&x, &y): (&u32, &u32)| {
+        let before = pos[y as usize] - pos[x as usize];
+        (out.vertices[y as usize] - out.vertices[x as usize]).dot(before) / before.length()
+    };
+    if partner.iter().any(|side| left(side) <= CLOSED) {
+        let all_met = partner.iter().all(|side| left(side) <= CLOSED);
+        if !all_met || !p.absolute || set.len() == source.faces.len() {
             return Err(ENDS_MEET.into());
         }
         let sides = partner.iter().map(|(&x, &y)| edge_key(x, y)).collect();
@@ -333,8 +357,13 @@ fn run_growth<'a>(
 /// between two outer polygons) as one strip: the first strip's outer rail
 /// joined to the last strip's, the rungs between them and the points only
 /// they used gone. A selection that isn't `count` strips across is refused
-/// (decided Q-CE-02). Returns the merged mesh and the strip's index.
-fn merge_source_segments(source: &Mesh, selected: &[u32], count: u32) -> Result<(Mesh, u32)> {
+/// (decided Q-CE-02). Returns the merged mesh, the strip's index
+/// and each remaining point's index before.
+fn merge_source_segments(
+    source: &Mesh,
+    selected: &[u32],
+    count: u32,
+) -> Result<(Mesh, u32, Vec<usize>)> {
     let chosen: BTreeSet<usize> = selected.iter().map(|&f| f as usize).collect();
     let mismatch = || {
         format!(
@@ -429,7 +458,7 @@ fn merge_source_segments(source: &Mesh, selected: &[u32], count: u32) -> Result<
     carry_face_data(source, &mut out, &sources);
     let was_used: BTreeSet<u32> = (0..source.vertices.len() as u32).collect();
     let cleaned = crate::mesh_cleanup::remove_unreferenced(&out, Some(&was_used))?;
-    Ok((cleaned.mesh, strip))
+    Ok((cleaned.mesh, strip, cleaned.survivors))
 }
 
 /// An end polygon without the points the merged strip's rungs (points
@@ -532,6 +561,7 @@ fn orient_strips(
     p: ChamferParameters,
     strip_set: &BTreeSet<usize>,
     outer_set: &Option<BTreeSet<usize>>,
+    weights: Weights,
 ) -> Result<Oriented> {
     let mut uses: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
     for (fi, f) in source.faces.iter().enumerate() {
@@ -596,7 +626,7 @@ fn orient_strips(
             if outer_set.is_none() && beside.len() < 2 {
                 let faces: Vec<usize> = selected.iter().map(|&f| f as usize).collect();
                 return Ok(Oriented::Run(
-                    run_geometry(source, &faces, p).map_err(|_| AMBIGUOUS.to_string())?,
+                    run_geometry(source, &faces, p, weights).map_err(|_| AMBIGUOUS.to_string())?,
                 ));
             }
             return Err(AMBIGUOUS.into());
@@ -830,8 +860,8 @@ fn unmeasured_offsets(
     }
 }
 
-/// Every border point's displacement for these settings and the direction it
-/// moves away from the corner in; refused when a point would reach its
+/// Every border point's displacement for these settings, its falloff share
+/// (SSF-06), and the direction it moves away from the corner in; refused when a point would reach its
 /// side's end.
 fn point_moves(
     source: &Mesh,
@@ -839,6 +869,7 @@ fn point_moves(
     motion: &Motion,
     reach: &BTreeMap<u32, f64>,
     p: ChamferParameters,
+    weights: Weights,
 ) -> Result<Motion> {
     let mut moves = Motion::new();
     let corners: Option<BTreeMap<Edge, DVec3>> = strips
@@ -863,6 +894,9 @@ fn point_moves(
                 moves.insert(v, (m * amount, direction));
             }
         }
+    }
+    for (&v, (by, _)) in &mut moves {
+        *by *= share(weights, v);
     }
     let past_the_side = |(v, &(by, direction)): (&u32, &(DVec3, DVec3))| {
         reach
@@ -1121,12 +1155,25 @@ fn rebuild_faces(
 /// Rebuild the selected chamfer (see the module notes). Unsupported
 /// associated attributes and shapes are refused before any output exists.
 pub fn chamfer_geometry(source: &Mesh, selected: &[u32], p: ChamferParameters) -> Result<Mesh> {
+    chamfer_geometry_weighted(source, selected, p, None)
+}
+
+/// [`chamfer_geometry`] under a falloff: `weights` has each point's share of
+/// Offset; Segments and Depth ignore it (SSF-06).
+pub fn chamfer_geometry_weighted(
+    source: &Mesh,
+    selected: &[u32],
+    p: ChamferParameters,
+    weights: Option<&[f64]>,
+) -> Result<Mesh> {
     source.validate()?;
     // CE12/CE14 (rule 6): a chamfer of several segments is first merged
     // into the one strip between its outer polygons, then rebuilt.
     if p.source_segments > 1 && p.source_segments <= 64 {
-        let (merged, strip) = merge_source_segments(source, selected, p.source_segments)?;
-        return chamfer_geometry(
+        let (merged, strip, kept) = merge_source_segments(source, selected, p.source_segments)?;
+        let kept: Option<Vec<f64>> =
+            weights.map(|_| kept.iter().map(|&v| share(weights, v as u32)).collect());
+        return chamfer_geometry_weighted(
             &merged,
             &[strip],
             ChamferParameters {
@@ -1134,6 +1181,7 @@ pub fn chamfer_geometry(source: &Mesh, selected: &[u32], p: ChamferParameters) -
                 swap_side: false,
                 ..p
             },
+            kept.as_deref(),
         );
     }
     check_request(source, p)?;
@@ -1142,13 +1190,13 @@ pub fn chamfer_geometry(source: &Mesh, selected: &[u32], p: ChamferParameters) -
     // selected), the selected run is a chamfer running the other way.
     if selected.is_empty() {
         let faces: Vec<usize> = (0..source.faces.len()).collect();
-        return run_geometry(source, &faces, p);
+        return run_geometry(source, &faces, p, weights);
     }
     let (strips, outer_set) = resolve(source, selected);
     // Swapping only means something for one strip on its own (CEO-08).
     if p.swap_side && strips.len() == 1 {
         let faces: Vec<usize> = strips.iter().map(|&f| f as usize).collect();
-        return run_geometry(source, &faces, p);
+        return run_geometry(source, &faces, p, weights);
     }
     if strips.is_empty() {
         return Err("Chamfer Edit: select the two polygons on either side of a chamfer".into());
@@ -1163,12 +1211,12 @@ pub fn chamfer_geometry(source: &Mesh, selected: &[u32], p: ChamferParameters) -
     if p.changes_nothing() {
         return Ok(source.clone());
     }
-    let strips = match orient_strips(source, selected, p, &strip_set, &outer_set)? {
+    let strips = match orient_strips(source, selected, p, &strip_set, &outer_set, weights)? {
         Oriented::Strips(strips) => strips,
         Oriented::Run(mesh) => return Ok(mesh),
     };
     let (motion, reach) = point_motion(source, &strip_set, &strips.rail_face)?;
-    let moves = point_moves(source, &strips, &motion, &reach, p)?;
+    let moves = point_moves(source, &strips, &motion, &reach, p, weights)?;
     let cross_edges = &strips.cross;
     let mut out = source.clone();
     for (&v, &(by, _)) in &moves {

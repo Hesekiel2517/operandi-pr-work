@@ -492,16 +492,6 @@ pub(crate) const KNOWN: &[(&str, Broken, &str)] = &[
         "changes the selection with no undo step when there are no points to merge",
     ),
     (
-        "edge.split points",
-        Broken::ChangeWithoutStep,
-        "changes the selection with no undo step when the points split nothing",
-    ),
-    (
-        "Edge Split points",
-        Broken::ChangeWithoutStep,
-        "changes the selection with no undo step when the points split nothing",
-    ),
-    (
         "edge.addPoint edges",
         Broken::ExtraSteps,
         "records 2 undo steps",

@@ -3,6 +3,15 @@
   "presses": [
     {
       "expect": [
+        "Key Scale"
+      ],
+      "keys": "shift+r",
+      "mode": "I",
+      "spec": "KD-Q1",
+      "tool": false
+    },
+    {
+      "expect": [
         "tool.set QuickAlign on"
       ],
       "keys": "shift+r",
@@ -25,15 +34,6 @@
       ],
       "keys": "shift+r",
       "mode": "P",
-      "spec": "KD-Q1",
-      "tool": false
-    },
-    {
-      "expect": [
-        "tool.set QuickAlign on"
-      ],
-      "keys": "shift+r",
-      "mode": "I",
       "spec": "KD-Q1",
       "tool": false
     },
@@ -1278,6 +1278,42 @@
       "keys": "shift+y",
       "mode": "P",
       "spec": "SC-097",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Key Transforms"
+      ],
+      "keys": "shift+y",
+      "mode": "I",
+      "spec": "SC-097",
+      "tool": false
+    },
+    {
+      "expect": [
+        "tool.set xfrm.smooth on"
+      ],
+      "keys": "shift+s",
+      "mode": "V",
+      "spec": "SC-098",
+      "tool": false
+    },
+    {
+      "expect": [
+        "tool.set xfrm.smooth on"
+      ],
+      "keys": "shift+s",
+      "mode": "E",
+      "spec": "SC-098",
+      "tool": false
+    },
+    {
+      "expect": [
+        "tool.set xfrm.smooth on"
+      ],
+      "keys": "shift+s",
+      "mode": "P",
+      "spec": "SC-098",
       "tool": false
     },
     {
