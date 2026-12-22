@@ -12696,11 +12696,18 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 
 ## Morph maps (SPEC-MORPHS v1.1, 2026-12-22)
 
+- **MRF-11 Init (open, not built):** a new absolute morph starts filled
+  with the base positions only with Init on (measured); Operandi always
+  fills it. The Create form's Init default isn't measured yet, so there is
+  no Init switch for morphs.
 - **MRF-Q01 (open):** the Create form's starting name for a morph. New
   Map… offers the type's own label ("Relative Morph Map"), *provisional*.
-- **MRF-30 gap (open, not built):** Apply Morph from an absolute source into
-  a picked absolute morph isn't specified; Operandi refuses it with a
-  message (MRF-D01 covers absolute into relative only).
+- **MRF-30 gap (answered 12-22, built):** absolute source into a picked
+  absolute morph: T += Amount × (S − T) where the source has a value; a
+  picked point with no value starts at its base (MRF-D04, CASE-61/62).
+- **MRF-Q06 (open):** Mirror for points on the symmetry plane or without a
+  partner: they write nothing, *provisional*. Mirroring into a morph of
+  the other kind (relative into absolute) is refused until measured.
 - **MRF-Q03 (open, not built):** the Cage drawing style and its colours;
   PR 1 draws the morphed mesh (the measured Default style) only.
 

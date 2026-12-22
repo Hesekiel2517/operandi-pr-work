@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1602 of them: 1163 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1603 of them: 1164 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -104,6 +104,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.meshStack.place item:integer [place:string] [forget:string]` | Moves nodes on a Mesh Stack's graph level (key@x/y), or forgets their places. Undoable.<br>`item` (integer, required): The mesh item whose stack it is.<br>`place` (string): Places, key@x/y,... (op:3@120/40).<br>`forget` (string): Keys whose places to forget, key,... | `operandi.meshStack.place item:2 place:{op:5@220/120,base@20/120}` |
 | `operandi.meshStack.unplug [deformer:string] [unplugged:boolean]` | Takes a Mesh Stack step off the chain (kept, not evaluated), or puts it back. Undoable.<br>`deformer` (string): The step, op:&lt;item>:&lt;op>; default the selected one.<br>`unplugged` (boolean): Off the chain (default true) or back on it. | `operandi.meshStack.unplug deformer:op:2:5` |
 | `operandi.morph.apply source:text amount:number` | Apply Morph: adds a share of a morph map to the base mesh, or to the picked morph. Undoable.<br>`source` (string, required): The morph map to apply.<br>`amount` (number, required): 1 = 100 %; may be negative or past 1. | `operandi.morph.apply Smile 0.5` |
+| `operandi.morph.mirror source:text [dest:text]` | Mirror a morph map across the symmetry plane. Undoable.<br>`source` (string, required): The morph map to mirror.<br>`dest` (string): The map to write into: the source (default), another morph of the same kind, or a new name. | `operandi.morph.mirror Smile` |
 | `operandi.morph.setValue axis:number value:number` | Set Value on the picked morph map: one component of the selected points. Undoable.<br>`axis` (number, required): 0 (X), 1 (Y) or 2 (Z).<br>`value` (number, required): The component's new value. | `operandi.morph.setValue 1 0.25` |
 | `operandi.pen.create json:json` | Creates Pen geometry in one step from JSON positions. Undoable. Also: `pen`. | `operandi.pen.create {}` |
 | `operandi.poly.diagonalRedirect` | Diagonal Re-Direct: turns the edge flow through two diagonal quads 45 degrees. Undoable. | `operandi.poly.diagonalRedirect` |

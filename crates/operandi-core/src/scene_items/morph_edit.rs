@@ -180,6 +180,9 @@ impl Editor {
             Command::SetMorphValue { axis, value } => {
                 self.set_morph_value(axis, value).map(|()| None)
             }
+            Command::MirrorMorph { source, dest } => {
+                self.mirror_morph(&source, &dest).map(|()| None)
+            }
             cmd => Ok(Some(cmd)),
         }
     }
@@ -345,7 +348,8 @@ pub(crate) fn fold_scene(
 ///   this morph, add adds it after the picked ones, remove takes it out
 ///   (no name: picks none),
 /// - `operandi.morph.apply source amount` (amount 1 = 100 %),
-/// - `operandi.morph.setValue axis value` (axis 0 X, 1 Y, 2 Z).
+/// - `operandi.morph.setValue axis value` (axis 0 X, 1 Y, 2 Z),
+/// - `operandi.morph.mirror source [dest]` (morph_mirror.rs).
 pub(crate) fn script_command(
     e: &Editor,
     name: &str,
@@ -397,6 +401,7 @@ pub(crate) fn script_command(
                 value: req_num(a, "value")?,
             }
         }
+        "operandi.morph.mirror" => crate::morph_mirror::script_command(a)?,
         _ => return Ok(None),
     }))
 }

@@ -333,6 +333,49 @@ fn case_51_absolute_into_the_picked_relative_morph_adds_the_moves() {
 }
 
 #[test]
+fn case_61_63_absolute_into_the_picked_absolute_morph_moves_toward_it() {
+    let mut e = cube();
+    new_morph(&mut e, "A", MorphKind::Absolute);
+    move_points(&mut e, &[6], [0., 0.5, 0.]);
+    new_morph(&mut e, "T", MorphKind::Absolute);
+    move_points(&mut e, &[6, 7], [0.2, 0., 0.]);
+    e.dispatch(Command::ApplyMorph {
+        source: "A".into(),
+        amount: 0.25,
+    })
+    .unwrap();
+    // MRF-30: T += Amount × (S − T). A new absolute morph here starts
+    // filled (Init on), so A's point 7 is its base and T7 moves toward it
+    // (CASE-63; CASE-61's source started empty).
+    assert!(close(values(&e, "T")[6], [0.65, 0.625, 0.5]));
+    assert!(close(values(&e, "T")[7], [-0.35, 0.5, 0.5]), "CASE-63");
+    base_is_cube(&e);
+}
+
+#[test]
+fn case_62_a_picked_point_without_a_value_starts_at_its_base() {
+    let mut e = cube();
+    new_morph(&mut e, "A", MorphKind::Absolute);
+    move_points(&mut e, &[6], [0., 0.5, 0.]);
+    new_morph(&mut e, "T", MorphKind::Absolute);
+    let id = e.scene.active().unwrap().id;
+    let mut mesh = (*e.scene.item(id).unwrap().mesh).clone();
+    mesh.attributes
+        .relative_morphs
+        .get_mut("T")
+        .unwrap()
+        .remove(&6);
+    e.scene.item_mut(id).unwrap().mesh = mesh.into();
+    e.dispatch(Command::ApplyMorph {
+        source: "A".into(),
+        amount: 0.5,
+    })
+    .unwrap();
+    assert!(close(values(&e, "T")[6], [0.5, 0.75, 0.5]), "MRF-D04");
+    base_is_cube(&e);
+}
+
+#[test]
 fn case_08_and_17_clear_removes_every_value() {
     let mut e = cube();
     new_morph(&mut e, "M", MorphKind::Relative);
@@ -515,4 +558,201 @@ fn case_25_26_a_new_point_goes_into_the_base_with_no_morph_value() {
         );
         assert!(close(values(&e, "M")[6], [0., 0.25, 0.]));
     }
+}
+
+// ---- Mirror (MRF-34) ----
+
+/// Morph `name` (made if missing) holding exactly `values`.
+fn set_values(e: &mut Editor, name: &str, kind: MorphKind, values: &[(u32, [f64; 3])]) {
+    if !mesh(e).attributes.relative_morphs.contains_key(name) {
+        new_morph(e, name, kind);
+    }
+    let id = e.scene.active().unwrap().id;
+    let mut m = mesh(e).clone();
+    let map = m.attributes.relative_morphs.get_mut(name).unwrap();
+    if kind == MorphKind::Relative {
+        map.clear();
+    }
+    for &(v, p) in values {
+        map.insert(v, DVec3::from_array(p));
+    }
+    e.scene.item_mut(id).unwrap().mesh = m.into();
+}
+
+fn mirror(e: &mut Editor, symmetry: Symmetry, selected: &[u32], source: &str, dest: &str) {
+    e.symmetry = symmetry;
+    select_points(e, selected);
+    e.dispatch(Command::MirrorMorph {
+        source: source.into(),
+        dest: dest.into(),
+    })
+    .unwrap();
+}
+
+fn only(e: &Editor, name: &str, want: &[(usize, [f64; 3])]) {
+    let got = values(e, name);
+    for (v, x) in got.iter().enumerate() {
+        match want.iter().find(|(w, _)| *w == v) {
+            Some((_, p)) => assert!(close(*x, *p), "{name} point {v}: {x:?} != {p:?}"),
+            None => assert!(x.is_none(), "{name} point {v} should have no value: {x:?}"),
+        }
+    }
+}
+
+#[test]
+fn case_30_mirror_into_itself() {
+    let mut e = cube();
+    set_values(
+        &mut e,
+        "M",
+        MorphKind::Relative,
+        &[(6, [0., 0.25, 0.]), (5, [0.5, 0., 0.])],
+    );
+    mirror(&mut e, Symmetry::x(), &[], "M", "M");
+    let want = [
+        (4, [-0.5, 0., 0.]),
+        (5, [0.5, 0., 0.]),
+        (6, [0., 0.25, 0.]),
+        (7, [0., 0.25, 0.]),
+    ];
+    only(&e, "M", &want);
+    base_is_cube(&e);
+    e.dispatch(Command::Undo).unwrap();
+    only(&e, "M", &[(5, [0.5, 0., 0.]), (6, [0., 0.25, 0.])]);
+}
+
+#[test]
+fn case_31_mirror_into_a_new_map() {
+    let mut e = cube();
+    set_values(
+        &mut e,
+        "M",
+        MorphKind::Relative,
+        &[(6, [0., 0.25, 0.]), (5, [0.5, 0., 0.])],
+    );
+    mirror(&mut e, Symmetry::x(), &[], "M", "Mm");
+    only(&e, "M", &[(5, [0.5, 0., 0.]), (6, [0., 0.25, 0.])]);
+    only(&e, "Mm", &[(4, [-0.5, 0., 0.]), (7, [0., 0.25, 0.])]);
+}
+
+#[test]
+fn case_32_mirror_needs_symmetry() {
+    let mut e = cube();
+    set_values(
+        &mut e,
+        "M",
+        MorphKind::Relative,
+        &[(6, [0., 0.25, 0.]), (5, [0.5, 0., 0.])],
+    );
+    let before = e.scene.clone();
+    let r = e.dispatch(Command::MirrorMorph {
+        source: "M".into(),
+        dest: "M".into(),
+    });
+    assert!(r.is_err());
+    assert_eq!(e.scene, before);
+}
+
+#[test]
+fn case_33_both_sides_the_plus_side_wins() {
+    let mut e = cube();
+    set_values(
+        &mut e,
+        "M",
+        MorphKind::Relative,
+        &[(6, [0., 0.25, 0.]), (7, [0., 0., 0.1])],
+    );
+    mirror(&mut e, Symmetry::x(), &[], "M", "M");
+    only(&e, "M", &[(6, [0., 0.25, 0.]), (7, [0., 0.25, 0.])]);
+}
+
+#[test]
+fn case_52_mirror_into_an_existing_map_keeps_its_other_values() {
+    let mut e = cube();
+    set_values(&mut e, "M", MorphKind::Relative, &[(6, [0., 0.25, 0.])]);
+    set_values(
+        &mut e,
+        "D",
+        MorphKind::Relative,
+        &[(0, [0., -0.5, 0.]), (5, [0., 0., 0.3])],
+    );
+    mirror(&mut e, Symmetry::x(), &[], "M", "D");
+    only(&e, "M", &[(6, [0., 0.25, 0.])]);
+    only(
+        &e,
+        "D",
+        &[(0, [0., -0.5, 0.]), (5, [0., 0., 0.3]), (7, [0., 0.25, 0.])],
+    );
+}
+
+#[test]
+fn case_53_mirror_across_y() {
+    let mut e = cube();
+    set_values(&mut e, "M", MorphKind::Relative, &[(6, [0.1, 0.25, 0.])]);
+    let y = Symmetry {
+        axis: Some(1),
+        ..Symmetry::OFF
+    };
+    mirror(&mut e, y, &[], "M", "M");
+    only(&e, "M", &[(2, [0.1, -0.25, 0.]), (6, [0.1, 0.25, 0.])]);
+}
+
+#[test]
+fn case_54_a_value_on_the_minus_side_only_copies_across() {
+    let mut e = cube();
+    set_values(&mut e, "M", MorphKind::Relative, &[(7, [0.1, 0.25, 0.])]);
+    mirror(&mut e, Symmetry::x(), &[], "M", "M");
+    only(&e, "M", &[(6, [-0.1, 0.25, 0.]), (7, [0.1, 0.25, 0.])]);
+}
+
+#[test]
+fn case_55_nothing_selected_the_plus_point_wins() {
+    let mut e = cube();
+    set_values(
+        &mut e,
+        "M",
+        MorphKind::Relative,
+        &[(4, [0., 0., 0.1]), (5, [0., 0.25, 0.])],
+    );
+    mirror(&mut e, Symmetry::x(), &[], "M", "M");
+    only(&e, "M", &[(4, [0., 0.25, 0.]), (5, [0., 0.25, 0.])]);
+}
+
+#[test]
+fn case_56_absolute_mirror_reflects_the_position() {
+    let mut e = cube();
+    new_morph(&mut e, "A", MorphKind::Absolute);
+    set_values(&mut e, "A", MorphKind::Absolute, &[(6, [0.6, 0.75, 0.5])]);
+    mirror(&mut e, Symmetry::x(), &[], "A", "A");
+    let mut want: Vec<(usize, [f64; 3])> = CUBE.iter().copied().enumerate().collect();
+    want[6].1 = [0.6, 0.75, 0.5];
+    want[7].1 = [-0.6, 0.75, 0.5];
+    only(&e, "A", &want);
+    base_is_cube(&e);
+}
+
+#[test]
+fn case_60_selected_points_are_the_sources() {
+    let start = [(4, [0., 0., 0.1]), (5, [0., 0.25, 0.])];
+    for (selected, want) in [
+        (vec![5], [(4, [0., 0.25, 0.]), (5, [0., 0.25, 0.])]),
+        (vec![4], [(4, [0., 0., 0.1]), (5, [0., 0., 0.1])]),
+        (vec![1, 2, 5, 6], [(4, [0., 0.25, 0.]), (5, [0., 0.25, 0.])]),
+    ] {
+        let mut e = cube();
+        set_values(&mut e, "M", MorphKind::Relative, &start);
+        mirror(&mut e, Symmetry::x(), &selected, "M", "M");
+        only(&e, "M", &want);
+    }
+}
+
+#[test]
+fn mirror_script_line() {
+    let mut e = cube();
+    set_values(&mut e, "M", MorphKind::Relative, &[(6, [0., 0.25, 0.])]);
+    e.symmetry = Symmetry::x();
+    select_points(&mut e, &[]);
+    let args = serde_json::json!({"source": "M", "dest": "N"});
+    command_exec::run(&mut e, "operandi.morph.mirror", args.as_object().unwrap()).unwrap();
+    only(&e, "N", &[(7, [0., 0.25, 0.])]);
 }
