@@ -742,8 +742,7 @@ other option in OPTIONS-TOOLS.md is shown greyed at its recorded default
 Tool options that have no measured behavior are shown greyed out at a fixed value with a
 tooltip, not guessed: Pen Merge, Make Quads, Wall Mode/Offset/Inset/Segments,
 Show Angles/Handles/Numbers, Make UVs, Project To, other Types and Tool
-States; Chamfer Edit Mode (other than Inset), Absolute Size, Swap Editing
-Side, Reverse Direction/Depth, Profiles; Sketch Extrude Move by Path,
+States; Chamfer Edit Reverse Direction/Depth, Profiles; Sketch Extrude Move by Path,
 Uniform, Align to Path, Scale, Spin, Make UVs, U/V Repeat, U Rotate,
 Profiles; Bridge and Polygon Reduction Tool States.
 
@@ -10158,6 +10157,17 @@ node definitions (no behaviour spec; the plan is Jason's A31 approval).
   Absolute Size 0 closes a chamfer, rule 4). Research question: what the
   reference does when a relative Offset narrows past the corner, and its
   drag rate.
+- **Q-CE-08 Chamfer Edit, what CEO-01..08 (2026-12-22) leave open.** Built:
+  one growth factor for all the selected strips, from each end's sharp
+  corner. *Deliberate differences:* at a slanted end the points stay on
+  their side edges (as CE15, Q-CE-02), where the reference pulls one end's
+  points off the end face; selecting only the two polygons beside a chamfer
+  still edits the strip between them, where the reference moves nothing;
+  Source Segments above 1 with an Offset keeps the borders on their faces.
+  *Not settled:* a ring round leaning walls keeps Operandi's older rule
+  (Inset moves both borders by Offset); a tapered strip uses the one factor,
+  within 0.007 of the measured points on a 1 m strip; part of a ring is still
+  refused.
 - **Q-SS-03 Sharp with split smoothing groups.** Operandi: a face split off
   by the smoothing angle moves exactly Offset (SS11b moved 0.3; not copied).
 - **Q-SS-05 Both Sides on a closed corner.** Operandi moves original points

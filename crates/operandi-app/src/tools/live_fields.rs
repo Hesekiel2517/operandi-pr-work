@@ -2041,46 +2041,29 @@ fn edge_bevel_unmeasured_fields(f: &mut Form, bevel: bool) {
     ));
 }
 
-/// Chamfer Edit (CE-P02 builds Mode Inset; PT-CHE-02/03/07/08/09/11 are
-/// unmeasured, so they're left out).
+/// Chamfer Edit (CEO-01..04). Reverse Direction, Reverse Depth and Profiles
+/// stay greyed until profiles are measured.
 fn chamfer_edit_form(f: &mut Form) {
-    use operandi_core::{EdgeBevelMode, EdgeBevelShape};
-    let later = "Not measured yet: Chamfer Edit works in Inset mode for now";
+    let later = "Not measured yet: needs a profile";
     f.field(dist(
         "chamfer_offset",
         "Offset",
         |p| p.chamfer.offset,
         |p, v| p.chamfer.offset = v,
     ))
-    .field(
-        pick(
-            "chamfer-edit-mode",
-            "Mode",
-            &[
-                (EdgeBevelMode::Inset, "Inset"),
-                (EdgeBevelMode::Width, "Width"),
-            ],
-            |_| EdgeBevelMode::Inset,
-            |_, _| {},
-        )
-        .unbuilt_option(1, "Width mode isn't measured yet"),
-    )
-    .field(
-        pick(
-            "chamfer-edit-shape",
-            "Edge Shape",
-            &[
-                (EdgeBevelShape::Round, "Round"),
-                (EdgeBevelShape::Square, "Square"),
-                (EdgeBevelShape::Sharp, "Sharp"),
-            ],
-            |_| EdgeBevelShape::Round,
-            |_, _| {},
-        )
-        .unbuilt_option(1, "Not measured yet: Chamfer Edit builds Round for now")
-        .unbuilt_option(2, "Not measured yet: Chamfer Edit builds Round for now"),
-    )
-    .unbuilt("Absolute Size", "Off", later)
+    .field(pick(
+        "chamfer-edit-mode",
+        "Mode",
+        &[(false, "Inset"), (true, "Width")],
+        |p| p.chamfer.width_mode,
+        |p, width| p.chamfer.width_mode = width,
+    ))
+    .field(check(
+        "chamfer_absolute",
+        "Absolute Size",
+        |p| p.chamfer.absolute,
+        |p, on| p.chamfer.absolute = on,
+    ))
     .field(whole(
         "chamfer_segments",
         "Segments",
@@ -2103,11 +2086,18 @@ fn chamfer_edit_form(f: &mut Form) {
         |p| p.chamfer.depth,
         |p, v| p.chamfer.depth = v,
     ))
-    .unbuilt("Swap Editing Side", "off", later)
+    .field(
+        check(
+            "chamfer_swap_side",
+            "Swap Editing Side",
+            |p| p.chamfer.swap_side,
+            |p, on| p.chamfer.swap_side = on,
+        )
+        .tip("Offset moves the strip's two ends instead of its sides. Works on one strip at a time, with Source Segments 1."),
+    )
     .unbuilt("Reverse Direction", "off", later)
     .unbuilt("Reverse Depth", "off", later)
-    .unbuilt("Profiles", "(none)", later)
-    .note("One strip at a time; Source Segments must be 1.");
+    .unbuilt("Profiles", "(none)", later);
 }
 
 /// Tweak's options (TWK-03, TWK-12, TWK-15/16). Those the spec lists but
