@@ -285,6 +285,26 @@ mod tests {
         );
     }
 
+    /// Vertex Slide has Duplicate and Segments too, greyed along the normal
+    /// (SSF-05, VS-Q12).
+    #[test]
+    fn vertex_slide_duplicates_except_along_the_normal() {
+        let mut a = sliding();
+        a.execute("tool.set edge.slide off");
+        a.run(Command::Mode(Mode::Vertex));
+        a.editor.scene.selection.vertices = vec![0].into();
+        a.run(Command::Activate(Tool::VertexSlide));
+        let rows = ["Duplicate", "Segments"];
+        let mut p = LiveFields::params(&a).unwrap().params;
+        p.slide_extras.duplicate = true;
+        a.run(Command::Preview(p.clone()));
+        assert_eq!(greyed(&a, &rows), vec![None, None]);
+        p.vertex_slide_along_normal = true;
+        a.run(Command::Preview(p));
+        let why = Some(ALONG_NORMAL.to_owned());
+        assert_eq!(greyed(&a, &rows), vec![why.clone(), why]);
+    }
+
     /// SL-03 defaults, and the stored options change nothing in a typed
     /// slide.
     #[test]
