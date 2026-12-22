@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- The Duplicate tab has an Instances group at the bottom: Select Source of
+  Instance, Select Instances, Change Source of Instance and Convert to
+  Mesh, each with its own icon. They were only in the right-click menu.
+
 - Triple cuts four-sided polygons along their shorter diagonal, so long,
   leaning quads no longer turn into thin slivers.
 

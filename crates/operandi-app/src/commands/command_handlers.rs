@@ -1049,6 +1049,7 @@ fn menu_answers(r: &mut Commands) {
     file_answers(r);
     select_answers(r);
     item_answers(r);
+    super::instance_commands::answers(r);
     view_answers(r);
     layout_answers(r);
     r.answer("app.undo", |a, _| {
