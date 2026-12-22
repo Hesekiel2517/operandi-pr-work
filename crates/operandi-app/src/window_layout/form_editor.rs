@@ -591,7 +591,9 @@ impl Operandi {
             id: String::new(),
             label: String::new(),
             style: Style::Horizontal,
-            icons: IconMode::Icon,
+            // Labels as its form shows them (Jason 2026-12-22: a lone
+            // Bevel in a row showed no label in an icons-and-text form).
+            icons: self.form_at(&id).map_or(IconMode::Icon, |f| f.icons),
             icon_size: IconSize::default(),
             exported: false,
             show_when: None,
@@ -907,25 +909,33 @@ impl Operandi {
     /// The Library's, canvas's and Inspector's widths at most and least.
     const LIBRARY_WIDTH: (f32, f32) = (190., 300.);
     const INSPECTOR_WIDTH: (f32, f32) = (240., 340.);
-    /// The middle keeps room for a toolbox column and its margins; in a
-    /// narrow window the side columns give way first (Jason's Mac check,
-    /// 2026-12-22: at 500 pt the middle was squeezed to 70).
-    const CANVAS_MIN_WIDTH: f32 = 320.;
+    /// The middle keeps room for a toolbox column (260) and its margins;
+    /// past that it gives up its space first, so the Inspector keeps the
+    /// width its controls need (Jason, 2026-12-22: the Inspector wrapped
+    /// and cut off Advanced while the middle had room to spare).
+    const CANVAS_MIN_WIDTH: f32 = 280.;
+    /// How narrow the Library gets before the Inspector gives way too:
+    /// its names truncate, the Inspector's buttons would wrap.
+    const LIBRARY_SQUEEZE_WIDTH: f32 = 150.;
     /// How narrow a side column may get while it gives way.
     const SIDE_MIN_WIDTH: f32 = 120.;
 
     /// The Library's and the Inspector's widths in `room` (the window
-    /// less the gaps), from the widths they'd like: both shrink by the
-    /// same share until the canvas has its minimum, but not below
-    /// `SIDE_MIN_WIDTH`.
+    /// less the gaps), from the widths they'd like: the canvas gives way
+    /// to its minimum, then the Library to `LIBRARY_SQUEEZE_WIDTH`, then
+    /// both by the same share, but not below `SIDE_MIN_WIDTH`.
     pub(crate) fn side_widths(room: f32, left: f32, right: f32) -> (f32, f32) {
         let sides = (room - Self::CANVAS_MIN_WIDTH).max(0.);
         if left + right <= sides {
             return (left, right);
         }
-        let share = sides / (left + right);
+        let squeezed = left.min(Self::LIBRARY_SQUEEZE_WIDTH);
+        if squeezed + right <= sides {
+            return (sides - right, right);
+        }
+        let share = sides / (squeezed + right);
         (
-            (left * share).max(Self::SIDE_MIN_WIDTH),
+            (squeezed * share).max(Self::SIDE_MIN_WIDTH),
             (right * share).max(Self::SIDE_MIN_WIDTH),
         )
     }
@@ -939,12 +949,14 @@ impl Operandi {
         ui.separator();
         let full = ui.available_rect_before_wrap();
         let (lmin, lmax) = Self::LIBRARY_WIDTH;
-        let (imin, imax) = Self::INSPECTOR_WIDTH;
+        let (_, imax) = Self::INSPECTOR_WIDTH;
         let gap = 8.;
         let (left_w, right_w) = Self::side_widths(
             full.width() - 2. * gap,
             (full.width() * 0.22).clamp(lmin, lmax),
-            (full.width() * 0.28).clamp(imin, imax),
+            // The Inspector always asks for its full width: the canvas
+            // has the spare room, not the Inspector.
+            imax,
         );
         let left = Rect::from_min_size(full.min, vec2(left_w, full.height()));
         let right = Rect::from_min_max(pos2(full.right() - right_w, full.top()), full.max);

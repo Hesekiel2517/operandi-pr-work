@@ -212,3 +212,51 @@ fn a_small_toolbox_from_scratch() {
     assert_eq!(rows, 2, "{plan:?}");
     assert_eq!(a.shown_category(), Some(crate::toolbox::Category::User(0)));
 }
+
+/// Typed text and Enter.
+fn type_line(a: &mut Operandi, ctx: &Context, text: &str) {
+    let size = crate::layouts_tests::SIZE;
+    crate::tests::draw(a, ctx, size, vec![Event::Text(text.into())]);
+    crate::tests::draw(
+        a,
+        ctx,
+        size,
+        vec![Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    frames(a, ctx, 2);
+}
+
+/// A Dynamic Toolbox's groups are drawn open (no double-click to get
+/// in); a group's + Row adds a row; the row's + stays at its end however
+/// many buttons it holds (Jason, 2026-12-22: "I can add one tool to a
+/// row and then the + button disappears").
+#[test]
+fn groups_draw_open_and_a_rows_plus_stays() {
+    let root = data_root();
+    let (mut a, ctx) = app(&root);
+    a.form_editor_make(crate::form_editor::NewKind::Dynamic, "Mine");
+    a.execute("layout.window hash:formEditor open:true");
+    frames(&mut a, &ctx, 3);
+    let add_row = a.form_editor.rects["toolbox.mine#0 + Row"].center();
+    click(&mut a, &ctx, add_row);
+    let group = form(&a, "toolbox.mine#0");
+    assert_eq!(group.controls.len(), 2, "{}", a.status);
+    let row = "toolbox.mine#0#1";
+    for (n, line) in ["Cube", "Sphere", "Cone"].into_iter().enumerate() {
+        frames(&mut a, &ctx, 1);
+        let plus = a.form_editor.rects[&format!("{row} +")].center();
+        click(&mut a, &ctx, plus);
+        // The field takes typing as soon as the pop-up opens.
+        type_line(&mut a, &ctx, line);
+        assert_eq!(lines(&form(&a, row)).len(), n + 1, "{}", a.status);
+    }
+    assert_eq!(lines(&form(&a, row)), ["Cube", "Sphere", "Cone"]);
+    // The canvas still shows the whole toolbox, not the group alone.
+    assert_eq!(a.canvas_form_id_for_test(row), "toolbox.mine");
+}

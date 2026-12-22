@@ -282,6 +282,16 @@ impl Operandi {
         if let Some(FormRef::Inline(inner)) = &c.form {
             let address = ip::child(id, i);
             self.inspect_contents(ui, &address, inner);
+            let icons = json_word(&inner.icons);
+            self.form_choice(
+                ui,
+                "Icons",
+                &address,
+                None,
+                "icons",
+                &icons,
+                &["icon", "text", "both"],
+            );
         }
         if c.divider.is_some() {
             ui.weak("A divider with a title starts a section that folds; leave the title empty for a plain line.");

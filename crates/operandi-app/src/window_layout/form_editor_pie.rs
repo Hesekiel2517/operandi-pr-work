@@ -410,6 +410,12 @@ impl Operandi {
     /// picture, and Clear; the chosen name or file shows underneath.
     pub(super) fn icon_picker(&mut self, ui: &mut Ui, form: &str, i: usize, c: &Control) {
         let builtin = c.icon.as_deref().and_then(icons::Icon::from_slug);
+        // The tool's own icon, worn when none is chosen (the canvas shows
+        // it; Jason 2026-12-22 saw "No icon" beside it).
+        let tool_icon = c
+            .command
+            .as_deref()
+            .and_then(|line| crate::toolbox_form::control_icon(c, line));
         let picture = c
             .icon_file
             .clone()
@@ -424,7 +430,7 @@ impl Operandi {
                 .rects
                 .insert("Browse Icons".into(), swatch.rect);
             let inner = swatch.rect.shrink(4.);
-            match (&c.icon_file, picture, builtin) {
+            match (&c.icon_file, picture, builtin.or(tool_icon)) {
                 (Some(path), _, _) => pie_menu::paint_slot_icon(
                     ui,
                     inner,
@@ -533,6 +539,9 @@ impl Operandi {
                 }
                 (None, Some(slug)) => {
                     ui.weak(slug.replace('-', " "));
+                }
+                (None, None) if tool_icon.is_some() => {
+                    ui.weak("The tool's own icon");
                 }
                 (None, None) => {
                     ui.weak("No icon");

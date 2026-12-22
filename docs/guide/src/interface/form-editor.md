@@ -37,8 +37,9 @@ The window has a bar along the top and three columns under it.
     press **Enter**, or pick one you ran recently. The new button is
     selected, so the next one goes beside it.
   - **+ Row** (toolbox tabs): an empty row of buttons side by side. It is
-    selected, so **+ Button…** fills it. An empty row also has its own
-    **+**, and you can drop a button onto it.
+    selected, so **+ Button…** fills it. Every row also keeps a **+** at
+    its end, however many buttons it holds, and you can drop a button
+    onto a row.
   - **+ Section** (toolbox tabs): a section title. The buttons under it
     fold away under the title. Elsewhere it is **+ Divider**, a line
     between buttons.
@@ -78,7 +79,8 @@ For the form itself:
 - **Save Form to File…** saves the form to its own file to share.
 
 For a row or a button stack: what's **Inside** it (click one to select
-it), its **Style**, how it shows its **Icons**, its **Columns** and **When
+it), its **Style**, how it shows its **Icons** (a new row starts like the
+form it sits in), its **Columns** and **When
 It Shows**. It has no group or file of its own; it is saved with the form
 it sits in.
 
@@ -99,9 +101,13 @@ A **Dynamic Toolbox** shows different tools in each selection mode. It
 starts with four groups: **Vertices**, **Edges** and **Polygons** hold the
 standard Vertex, Edge and Polygon tools, and **Items** starts empty. Each
 group shows only in its own mode (its **In Mode** setting), so switching
-to Edges mode swaps in the edge tools. Click a group and **Open** it to
-change what is inside, or change its **In Mode** to share it between
-modes.
+to Edges mode swaps in the edge tools. The canvas draws every group
+open, with its modes beside its title and a **+ Row** button under it.
+Click a group's title to select it, then change its **In Mode** to share
+it between modes. The standard Vertex, Edge and Polygon tabs
+sit in their groups as links: opening one and changing it changes the
+toolbox's own tab, and **Revert to Shipped** there puts it back. Add rows
+of your own to a group to keep your changes apart.
 
 To open it next to the pointer, give a key or pie slot this line (use
 your form's id, shown under its name in the Library):

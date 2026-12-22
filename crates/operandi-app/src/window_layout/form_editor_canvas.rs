@@ -121,6 +121,17 @@ fn inline_row(c: &Control) -> Option<&Form> {
     }
 }
 
+/// A group written inside a column (a Dynamic Toolbox's mode groups):
+/// drawn open in place, its title on top.
+fn inline_group(c: &Control) -> Option<&Form> {
+    match &c.form {
+        Some(FormRef::Inline(inner)) if matches!(inner.style, Style::Vertical | Style::Sheet) => {
+            Some(inner)
+        }
+        _ => None,
+    }
+}
+
 /// A form written inside another that opens on its own (a button stack,
 /// a tool flyout): it shows a corner mark.
 fn inline_stack(c: &Control) -> bool {
@@ -142,16 +153,25 @@ impl Operandi {
     pub(super) fn canvas_form_id(&self, id: &str) -> String {
         let mut at = id.to_owned();
         while let Some((outer, _)) = ip::parent(&at) {
-            let row = self
+            // Rows and groups draw inside their column (groups open in
+            // place, form_canvas_group).
+            let in_place = self.forms.get(&at).is_some_and(|f| {
+                matches!(f.style, Style::Horizontal | Style::Vertical | Style::Sheet)
+            }) && self
                 .forms
-                .get(&at)
-                .is_some_and(|f| f.style == Style::Horizontal);
-            if !row {
+                .get(outer)
+                .is_some_and(|o| shape_of(o) == Shape::Column);
+            if !in_place {
                 break;
             }
             at = outer.to_owned();
         }
         at
+    }
+
+    #[cfg(test)]
+    pub(crate) fn canvas_form_id_for_test(&self, id: &str) -> String {
+        self.canvas_form_id(id)
     }
 
     /// The middle column: header, the drawn form, the Add buttons.
@@ -388,6 +408,14 @@ impl Operandi {
                 self.form_canvas_row(ui, &row, Some((form, i)), drop);
                 continue;
             }
+            if shape == Shape::Column
+                && let Some(group) = inline_group(c)
+            {
+                let mut group = group.clone();
+                group.id = ip::child(&form.id, i);
+                self.form_canvas_group(ui, form, i, &group, drop);
+                continue;
+            }
             let size = match c {
                 _ if c.divider.as_deref().is_some_and(|d| !d.is_empty()) => {
                     vec2(ui.available_width(), ROW_HEIGHT)
@@ -398,6 +426,74 @@ impl Operandi {
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
             self.form_canvas_cell(ui, &form.id, i, c, shape, form.icons, rect, drop);
         }
+    }
+
+    /// A group inside a column, open in place (Jason, 2026-12-22: its
+    /// contents were behind a double-click): its title (select, drag,
+    /// its modes in the Inspector), then what is in it, indented, with a
+    /// + Row at its end.
+    fn form_canvas_group(
+        &mut self,
+        ui: &mut Ui,
+        column: &Form,
+        i: usize,
+        group: &Form,
+        drop: &mut Option<Drop>,
+    ) {
+        let (rect, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+        let c = &column.controls[i];
+        self.form_canvas_hit(ui, &column.id, i, c, Shape::Column, rect, drop);
+        let modes = group
+            .show_when
+            .as_deref()
+            .and_then(super::inspector::mode_names)
+            .map(|m| format!("  {m} only"));
+        let painter = ui.painter_at(rect);
+        let title = painter.text(
+            rect.left_center() + vec2(6., 0.),
+            Align2::LEFT_CENTER,
+            form_title(group),
+            TextStyle::Button.resolve(ui.style()),
+            theme::text(),
+        );
+        if let Some(modes) = modes {
+            painter.text(
+                pos2(title.right() + 4., rect.center().y),
+                Align2::LEFT_CENTER,
+                modes,
+                TextStyle::Small.resolve(ui.style()),
+                theme::orange(),
+            );
+        }
+        ui.indent(("form-canvas-group", &group.id), |ui| {
+            if group.controls.is_empty() {
+                let (empty, _) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+                self.form_canvas_drop_at(ui, &group.id, 0, Shape::Column, empty, drop);
+                ui.painter().text(
+                    empty.left_center() + vec2(6., 0.),
+                    Align2::LEFT_CENTER,
+                    "Empty: add a row below, or drop buttons here",
+                    TextStyle::Small.resolve(ui.style()),
+                    theme::weak_text(),
+                );
+            } else {
+                self.form_canvas_cells(ui, group, Shape::Column, drop);
+            }
+            let id = group.id.clone();
+            let end = group.controls.len();
+            let add = ui
+                .small_button("+ Row")
+                .on_hover_text("A row of buttons at the end of this group; its + adds buttons");
+            self.form_editor
+                .rects
+                .insert(format!("{id} + Row"), add.rect);
+            if add.clicked() {
+                self.execute(&format!("operandi.form.addRow index:{end} form:{id}"));
+            }
+        });
+        ui.add_space(CELL_GAP);
     }
 
     /// A row of buttons: its cells side by side, as the toolbox shares the
@@ -430,6 +526,11 @@ impl Operandi {
             self.form_canvas_empty_row(ui, row, cells, drop);
             return;
         }
+        // Jason, 2026-12-22: a row keeps a + at its end however many
+        // buttons it holds, so several go in one after another.
+        let plus = Rect::from_min_max(pos2(cells.right() - CELL_HEIGHT, cells.top()), cells.max);
+        cells.max.x = plus.left() - CELL_GAP;
+        self.row_plus(ui, &row.id, row.controls.len(), plus);
         // The toolbox shares a row's width as if it had at least `columns`
         // buttons (batch 7), so the canvas does too.
         let n = row.controls.len().max(row.columns.unwrap_or(0)).max(1);
@@ -901,14 +1002,7 @@ impl Operandi {
     ) {
         self.form_canvas_drop_at(ui, &row.id, 0, Shape::Row, cells, drop);
         let plus = Rect::from_min_size(cells.min, vec2(CELL_HEIGHT, cells.height()));
-        let id = row.id.clone();
-        ui.scope_builder(UiBuilder::new().max_rect(plus), |ui| {
-            egui::containers::menu::MenuButton::new("+")
-                .config(popover())
-                .ui(ui, |ui| self.form_add_command_menu(ui, &id, 0))
-                .0
-                .on_hover_text("Add a button to this row");
-        });
+        self.row_plus(ui, &row.id, 0, plus);
         ui.painter().text(
             pos2(plus.right() + 6., cells.center().y),
             Align2::LEFT_CENTER,
@@ -916,6 +1010,20 @@ impl Operandi {
             TextStyle::Small.resolve(ui.style()),
             theme::weak_text(),
         );
+    }
+
+    /// A row's + at `rect`: + Button's pop-up for that row, adding at `at`
+    /// (its end).
+    fn row_plus(&mut self, ui: &mut Ui, row: &str, at: usize, rect: Rect) {
+        let id = row.to_owned();
+        self.form_editor.rects.insert(format!("{row} +"), rect);
+        ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+            egui::containers::menu::MenuButton::new("+")
+                .config(popover())
+                .ui(ui, |ui| self.form_add_command_menu(ui, &id, at))
+                .0
+                .on_hover_text("Add a button to this row (type a command, pick a recent one, or Copy From Screen)");
+        });
     }
 
     /// The Add row's name for where things go: "Create", "the row".
@@ -950,6 +1058,16 @@ impl Operandi {
                 .hint_text("Command line, e.g. tool.set poly.bevel")
                 .desired_width(300.),
         );
+        self.form_editor.rects.insert("Add line".into(), edit.rect);
+        // Ready to type as soon as it opens: the first frame it draws
+        // after a frame it didn't.
+        let pass = ui.ctx().cumulative_pass_nr();
+        let key = Id::new("form-add-line-drawn");
+        let last = ui.ctx().data(|d| d.get_temp::<u64>(key));
+        if last.is_none_or(|l| l + 1 < pass) {
+            edit.request_focus();
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(key, pass));
         crate::numeric_tab::register(ui, &edit, None);
         let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         let line = self.form_editor.add_line.trim().to_owned();
