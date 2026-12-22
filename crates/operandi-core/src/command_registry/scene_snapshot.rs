@@ -11,7 +11,9 @@
 //! the same way: each scatter always has its `count` and `revision`, and
 //! its `matrices` unless `matrices:` leaves them out (a fluid's 200,000
 //! copies are about 18 MB of rows; sending them on every poll of a still
-//! scene took most of a second).
+//! scene took most of a second). `maps:` adds every vertex map of the
+//! geometry meshes (scene_snapshot_maps.rs).
+use super::scene_snapshot_maps::{self as maps, Surface};
 use crate::camera_light::Projection;
 use crate::shader_eval::{Context, Expr, Input, Principled};
 use glam::DMat4;
@@ -66,8 +68,8 @@ fn geometry_arg(a: &Map<String, Value>) -> Result<Geometry, String> {
         .map(Geometry::Some)
 }
 
-/// `operandi.scene.snapshot [geometry:<ids>|all] [time:<s>] [lxo:true]
-/// [matrices:all|none|<ids>] [transforms:true]`.
+/// `operandi.scene.snapshot [geometry:<ids>|all] [maps:all|<names>]
+/// [time:<s>] [lxo:true] [matrices:all|none|<ids>] [transforms:true]`.
 pub fn answer(
     e: &crate::Editor,
     name: &str,
@@ -124,9 +126,13 @@ pub fn answer(
         Ok(w) => w,
         Err(err) => return Some(Err(err)),
     };
+    let maps_wanted = match maps::maps_arg(a) {
+        Ok(w) => w,
+        Err(err) => return Some(Err(err)),
+    };
     Some(geometry_arg(a).and_then(|g| {
         let scatters = scatter_memo(&scene);
-        let mut answer = snapshot(&scene, &g);
+        let mut answer = snapshot(&scene, &g, &maps_wanted);
         // Always a short summary, so a kit polling the scene knows when to
         // ask for the records themselves (a new file opened).
         if !e.scene.lxo_kept.is_empty() {
@@ -321,7 +327,11 @@ fn revision(scene: &crate::Scene, item: &crate::Item) -> String {
     format!("{:x}-{:x}", item.mesh.stamp(), h.finish())
 }
 
-fn snapshot(scene: &crate::Scene, geometry: &Geometry) -> Map<String, Value> {
+fn snapshot(
+    scene: &crate::Scene,
+    geometry: &Geometry,
+    maps_wanted: &maps::Wanted,
+) -> Map<String, Value> {
     let frame = scene.render.frame;
     let camera_id = scene.render_camera();
     let size = camera_id
@@ -415,9 +425,12 @@ fn snapshot(scene: &crate::Scene, geometry: &Geometry) -> Map<String, Value> {
             Geometry::Some(ids) => ids.contains(&item.id),
         };
         if wanted && let Value::Object(o) = &mut m {
-            for (k, v) in mesh_geometry(scene, item) {
+            let surface =
+                maps::render_surface(&item.mesh, item.subdivision.as_ref(), maps_wanted.any());
+            for (k, v) in mesh_geometry(scene, item, surface.as_ref()) {
                 o.insert(k, v);
             }
+            maps::insert(o, &item.mesh, surface.as_ref(), maps_wanted);
         }
         meshes.push(m);
     }
@@ -570,30 +583,23 @@ fn lights(scene: &crate::Scene) -> Value {
     Value::Array(out)
 }
 
-/// The evaluated shape: subdivision at its render level, shading normals
-/// as the viewport (and Cycles) shade it, the polygon's UVs from its named
-/// first map, else its own.
-fn mesh_geometry(scene: &crate::Scene, item: &crate::Item) -> Map<String, Value> {
-    use crate::subdivision;
+/// The evaluated shape: subdivision at its render level (`surface`, from
+/// `maps::render_surface`), shading normals as the viewport (and Cycles)
+/// shade it, the polygon's UVs from its named first map, else its own.
+fn mesh_geometry(
+    scene: &crate::Scene,
+    item: &crate::Item,
+    surface: Option<&Surface>,
+) -> Map<String, Value> {
     let cage: &crate::Mesh = &item.mesh;
-    let evaluated = subdivision::has_smooth(cage)
-        .then(|| {
-            let mut settings = item.subdivision.clone().unwrap_or_default();
-            settings.subdivision_level = settings.subdivision_render_level;
-            settings.catmull_clark_level = settings.catmull_clark_render_level;
-            subdivision::display_surface(cage, &settings).ok()
-        })
-        .flatten();
-    let owned;
-    let mesh: &crate::Mesh = match evaluated {
-        Some((m, _)) => {
-            owned = m;
-            &owned
-        }
-        None => cage,
-    };
+    let mesh = surface.map_or(cage, |s| &s.mesh);
     let normals = crate::shading::mesh_corner_normals(mesh, &scene.smoothing);
-    let first_map = crate::scene_items::vertex_map_order::first_uv_map_name(mesh)
+    // A subdivided surface sends no `uvs`, as before `maps:` (which may
+    // have carried its UV maps onto it); `maps` has them.
+    let first_map = surface
+        .is_none()
+        .then(|| crate::scene_items::vertex_map_order::first_uv_map_name(mesh))
+        .flatten()
         .and_then(|n| mesh.uv_maps.get(n));
     let has_uvs = first_map.is_some() || mesh.faces.iter().any(|f| f.uv.is_some());
     let mut uvs: Vec<[f64; 2]> = Vec::new();

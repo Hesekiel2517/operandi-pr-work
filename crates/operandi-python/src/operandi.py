@@ -357,12 +357,17 @@ def set_tag(item, kind, value):
     run("item.channel", item=item, name="tag:" + kind, value=value)
 
 
-def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None):
+def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None,
+                   maps=None):
     """The evaluated scene for a bridge to an outside renderer, as a dict:
     time, render size, render camera, every mesh (id, name, parent, visible,
     world, revision), materials by tag, lights, Replicators as scatters and
     the environment. geometry: mesh ids (or "all") whose points, polygons,
-    tags, UVs and normals come too. time: seconds, the scene at that moment
+    tags, UVs and normals come too. maps: "all" or map names; each
+    geometry mesh then also has "maps", its vertex maps in the mesh's order:
+    name, kind ("uv", "weight", "color"), domain ("point" or "corner", in
+    polygons order), values (None where a map has no value) and, for UV
+    maps, selected. Maps it can't send are listed in "notes". time: seconds, the scene at that moment
     (the document doesn't move). lxo: True adds "lxo", the records an LXO
     import kept for kits (plug-in materials, node graphs and settings).
     matrices: which scatters carry their copies' world rows: None or "all"
@@ -378,6 +383,10 @@ def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matric
         if not isinstance(geometry, str):
             geometry = ",".join(str(int(g)) for g in geometry)
         args["geometry"] = geometry
+    if maps is not None:
+        if not isinstance(maps, str):
+            maps = ",".join(str(m) for m in maps)
+        args["maps"] = maps
     if time is not None:
         args["time"] = float(time)
     if lxo:

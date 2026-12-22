@@ -46,6 +46,7 @@ in normal use, and outside physics must meet the built-in speed test.
 | G. Mesh Stack and deformers | Built for position-only steps | #1008, #1009, #990 |
 | H. Channel modifiers | Built | #989 (on top of the driver work in #1009) |
 | F, I, J, K, L, M | Not started. Each needs the maintainer's go. | – |
+| Kit hooks P1, B2: every vertex map in `scene_snapshot` (`maps:`) | Built | – |
 
 What shipped differs from this design in these places:
 
