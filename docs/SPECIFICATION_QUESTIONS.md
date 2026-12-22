@@ -12754,7 +12754,7 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 - **PIV-D01 (with Jason):** turning a Center whose pivot is offset. The
   measured behaviour makes the geometry jump; ours keeps the geometry and
   the pivot still, as before, until it is decided.
-- **PIV-Q1 (measured; our difference is with Jason):** dragging a pivot
+- **PIV-Q1 (measured; our difference OK'd by the maintainer, 2026-12-22):** dragging a pivot
   keys all three axes of the dragged part when it has keys, also with Auto
   Key off; without keys only Auto Key All makes them. The measured app then
   leaves the compensation without keys, so the item shifts at the other

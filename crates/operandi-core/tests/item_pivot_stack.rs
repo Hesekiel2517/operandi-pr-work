@@ -290,7 +290,7 @@ fn keyed_at(e: &Editor, at: time_tick::Tick) -> Vec<String> {
 #[test]
 fn its25_a_pivot_command_keys_the_pivot_channels_that_have_keys() {
     let at = |e: &Editor, frame: f64| animation::at_frames(e.scene.time.rate, frame);
-    for auto_key in [animation::AutoKey::Off, animation::AutoKey::All] {
+    for auto_key in [animation::AutoKey::Off, animation::AutoKey::Animated] {
         for keyed in [&[][..], &["pivot.pos.X"], &rig::PIVOT_CHANNELS] {
             let (mut e, id) = pivot_mode();
             e.scene.animation.settings.auto_key = auto_key;
@@ -308,6 +308,19 @@ fn its25_a_pivot_command_keys_the_pivot_channels_that_have_keys() {
             assert!(keyed.iter().all(|n| then.iter().any(|k| k == n)));
         }
     }
+}
+
+/// Measured: with Auto Key set to All it keys the edited part and its
+/// compensation, there and nowhere else.
+#[test]
+fn its25_a_pivot_command_with_auto_key_all_keys_all_axes() {
+    let (mut e, _) = pivot_mode();
+    e.scene.animation.settings.auto_key = animation::AutoKey::All;
+    line(&mut e, "operandi.time.set frame:12");
+    move_pivot(&mut e, 1., 0., 0.);
+    let channels = &e.scene.animation.channels;
+    assert_eq!(channels.len(), 6, "{:?}", channels.keys());
+    assert!(channels.values().all(|c| c.curve.keys.len() == 1));
 }
 
 /// Measured: with only Pivot Position X keyed, the rest of the edit holds at

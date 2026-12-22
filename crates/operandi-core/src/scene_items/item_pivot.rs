@@ -24,7 +24,7 @@
 use super::scene::{RotationOrder, Transform};
 use super::transform_stack::{StackKind, StackSlot, TransformStack};
 use crate::anim_curve::Curve;
-use crate::animation::{AnimChannel, ChannelKey};
+use crate::animation::{AnimChannel, AutoKey, ChannelKey};
 use crate::time_tick::Tick;
 use crate::{Item, Result, Scene};
 use glam::{DMat3, DMat4, DQuat, DVec3};
@@ -338,7 +338,12 @@ impl Scene {
     /// position (or turn) channels that already have keys get one, the
     /// unchanged axes and the compensation too; the others get none
     /// (measured for scripted edits, with ITS-25).
+    /// With Auto Key set to `all` they key as a drag does.
     pub(crate) fn key_pivot_edits(&mut self, before: &Scene, at: Tick) {
+        if self.animation.settings.auto_key == AutoKey::All {
+            self.key_dragged_pivots(before, at, true);
+            return;
+        }
         for (id, old, new) in self.pivot_edits(before) {
             for name in old.edited_channels(&new) {
                 let key = ChannelKey::new(id, name);

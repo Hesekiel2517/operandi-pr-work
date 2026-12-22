@@ -24,3 +24,5 @@ open. About three minutes.
     is where it was.
 12. Roll a cube as the guide's Centers and Pivots page describes and play:
     it rolls along the ground without sliding or jumping.
+13. Key **Pivot Position X** at frame 0, go to frame 12 and drag the pivot
+    in **Pivot** mode. Scrub: the cube stays where it is at every frame.

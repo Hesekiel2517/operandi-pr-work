@@ -41,7 +41,7 @@ The first time you move or turn a pivot, its values appear among the item's tran
 
 You can key all of them. If you type a pivot value yourself, the compensation doesn't follow, so the item moves. To keep it still, move the pivot in **Pivot** mode or with **Setup > Set** instead.
 
-**Setup > Set** and **Setup > Match** add keys at the current time to the pivot channels that already have keys, whatever **Auto Key** is set to.
+**Setup > Set** and **Setup > Match** add keys at the current time to the pivot channels that already have keys. With **Auto Key** set to **All**, they key the pivot channels they change and their compensation, whether those had keys or not.
 
 Dragging a pivot that has keys, in **Pivot** mode, also adds keys at the current time on all three axes and on the matching compensation, whatever **Auto Key** is set to, so the item stays where it was at every frame. A pivot without keys gets some only with **Auto Key** set to **All**.
 
