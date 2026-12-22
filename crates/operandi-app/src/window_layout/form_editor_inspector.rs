@@ -259,8 +259,10 @@ impl Operandi {
             self.form_text_field(ui, "Tooltip", id, Some(i), "tooltip", &c.tooltip);
             // UIC-314: built-in icon, custom file, or none.
             self.icon_picker(ui, id, i, c);
+            self.form_key_row(ui, id, i, line);
+            // Not a key: which command's key the button shows (batch 6).
             let shortcut = c.shortcut.as_deref().unwrap_or_default();
-            self.form_text_field(ui, "Shortcut", id, Some(i), "shortcut", shortcut);
+            self.form_text_field(ui, "Shows Key Of", id, Some(i), "shortcut", shortcut);
         }
         if let Some(FormRef::Id(sub)) = &c.form {
             let name = self

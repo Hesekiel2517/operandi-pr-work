@@ -239,6 +239,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[opt("form", TEXT, N, None), opt("index", INT, N, None), opt("on", BOOL, N, None)])
         .example("operandi.form.copyButton form:toolbox.mine#0 index:0")
         .ui(),
+    // Assign Key for a button (Jason, 2026-12-22; form_editor_key.rs).
+    script("operandi.form.assignKey", View, "Assign Key: opens the Input Map on the command of the button at index: in form:, waiting for the keys to bind to it.")
+        .operandi()
+        .args(&[opt("form", TEXT, N, None), arg("index", INT, N)])
+        .example("operandi.form.assignKey form:toolbox.mine#0 index:0")
+        .ui(),
     // Make My Own Copy (Jason, 2026-12-22; form_editor_link.rs).
     script("operandi.form.makeCopy", View, "Make My Own Copy: the link to another form at index: in form: becomes a copy written inside form:, so changing it no longer changes the linked form.")
         .operandi()

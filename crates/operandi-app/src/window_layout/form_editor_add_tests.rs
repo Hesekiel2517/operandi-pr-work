@@ -284,3 +284,25 @@ fn make_my_own_copy_unlinks_a_shared_tab() {
     a.execute("operandi.form.makeCopy form:toolbox.mine#0 index:0");
     assert_eq!(form(&a, "toolbox.mine"), before);
 }
+
+/// Assign Key opens the Input Map on the button's own command, waiting
+/// for keys (the Shortcut field never set one; Jason, 2026-12-22).
+#[test]
+fn assign_key_records_for_the_buttons_line() {
+    let root = data_root();
+    let (mut a, _ctx) = app(&root);
+    a.form_editor_make(crate::form_editor::NewKind::Toolbox, "Mine");
+    a.execute("operandi.form.add form:toolbox.mine line:poly.bevel");
+    a.execute("operandi.form.assignKey form:toolbox.mine index:0");
+    assert!(a.show_bindings, "{}", a.status);
+    assert_eq!(a.input_map_ui.search, "poly.bevel");
+    assert!(
+        matches!(&a.input_map_ui.recording, Some(crate::input_map_editor::Recording::Action(l)) if l == "poly.bevel"),
+        "{}",
+        a.status
+    );
+    // A row or divider isn't a button: an error.
+    a.execute("operandi.form.addRow form:toolbox.mine");
+    a.execute("operandi.form.assignKey form:toolbox.mine index:1");
+    assert!(a.status.contains("isn't a button"), "{}", a.status);
+}

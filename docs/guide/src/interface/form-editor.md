@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.form.newGroup, operandi.form.new, operandi.form.add, operandi.form.addForm, operandi.form.addDivider, operandi.form.addRow, operandi.form.move, operandi.form.set, operandi.form.delete, operandi.form.select, operandi.form.makeCopy, operandi.form.find, operandi.form.preview, operandi.form.export, operandi.form.exportAll, operandi.form.importAll, operandi.form.revert ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.form.newGroup, operandi.form.new, operandi.form.add, operandi.form.addForm, operandi.form.addDivider, operandi.form.addRow, operandi.form.move, operandi.form.set, operandi.form.delete, operandi.form.select, operandi.form.makeCopy, operandi.form.assignKey, operandi.form.find, operandi.form.preview, operandi.form.export, operandi.form.exportAll, operandi.form.importAll, operandi.form.revert ; template: concept ; since: 0.1.0 -->
 # The Form Editor
 
 Every menu, tool bar, toolbox tab and pie in Operandi is a **form**: a list
@@ -54,7 +54,11 @@ For a button:
 
 - **Button**: its **Label**, the **Command** it runs (with **Pick**, to
   take the command from any button in the window, and recent commands),
-  **Tooltip**, **Icon** and **Shortcut**.
+  **Tooltip**, **Icon** and **Key**. **Assign Key…** opens the Input Map
+  on the button's command, ready for you to press the keys; the Input Map
+  warns if another command already uses them. **Shows Key Of** doesn't
+  set a key: it names another command whose key the button shows
+  instead of its own.
 - **Look** (not in menus): **Width**, **Toggle** and **Pop-up**.
 - **When It Shows**: the **Level** it shows from (Basic, Standard or
   Advanced). A section title, a row and a button stack can also show only
