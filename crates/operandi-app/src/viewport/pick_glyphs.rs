@@ -54,7 +54,8 @@ impl Operandi {
                             continue;
                         }
                     }
-                    Mark::Dot(q) => match project(*q) {
+                    // The render camera's marker picks its camera.
+                    Mark::Dot(q) | Mark::RenderMarker(q) => match project(*q) {
                         Some(q) => q.distance(p),
                         None => continue,
                     },

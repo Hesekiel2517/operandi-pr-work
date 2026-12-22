@@ -29,7 +29,8 @@ Last comes **(Add Selection)**.
   Ctrl+click the step's row (or click the row on the step's tab) to have
   both picked: the step's tab then comes with one tab per selection.
   While a selection's row is picked, the viewport outlines in green what
-  that row and the rows below it pick (on the step's input), so you can
+  that row and the rows below it pick (on the step's input) in every
+  selection mode, including Item mode, so you can
   see what the step will work on. A row that picks the whole mesh shows
   no green. Change the colour in **Preferences > Colors > Selection
   Operations**.

@@ -507,6 +507,12 @@ pub mod viewport {
     pub const LIGHT_HANDLE_GRAB: Color32 = swatch([0.3, 0.9, 1.]);
     /// Camera and light glyphs: light grey when unselected (CL-13).
     pub const LOCATOR: Color32 = swatch([0.78, 0.78, 0.78]);
+    /// The render camera's glyph, Items-list name and marker when the
+    /// scene has two or more cameras (Operandi addition, Jason
+    /// 2026-12-22). A light yellow-green, apart from the selection orange,
+    /// the green Y axis and handle, the bright Selection Operations green
+    /// and the teal-green geometry boundary.
+    pub const RENDER_CAMERA: Color32 = Color32::from_rgb(0xB4, 0xE6, 0x5A);
     /// Tweak's range sphere (TWK-14; the reference draws it yellow).
     pub const TWEAK_RANGE: Color32 = swatch([0.95, 0.82, 0.18]);
     /// Gooch tones (display_shading.rs): cool facing across the light,
@@ -636,6 +642,11 @@ pub mod viewport {
     }
     pub fn solid() -> Color32 {
         color(ColorId::Solid)
+    }
+    /// The render camera's highlight (viewport glyph, its marker and its
+    /// Items-list name).
+    pub fn render_camera() -> Color32 {
+        color(ColorId::RenderCamera)
     }
     pub fn selection() -> Color32 {
         color(ColorId::Selection)
@@ -846,6 +857,13 @@ pub mod workspace {
     pub fn selected_text() -> Color32 {
         color(ColorId::ItemsSelectedText)
     }
+    /// The render camera's name on an unselected row (2+ cameras). A
+    /// selected row's fill is dark in every scheme, so it uses the
+    /// viewport's Render Camera colour instead; this one lets light lists
+    /// (Hazy Gray, Pewter) take a darker green.
+    pub fn render_camera_text() -> Color32 {
+        color(ColorId::ItemsRenderCamera)
+    }
     /// The editable-mesh icon of the active mesh (N18).
     pub fn active_mesh() -> Color32 {
         color(ColorId::ItemsActiveMesh)
@@ -980,6 +998,8 @@ colors! {
         ItemsText "text.items" "Items Text" = workspace::FIELD_TEXT;
         ItemsHeaderText "text.items_header" "Items Header Text" = workspace::HEADER_TEXT;
         ItemsSelectedText "text.items_selected" "Items Selected Text" = ORANGE;
+        // Operandi addition (Jason 2026-12-22): unselected rows only.
+        ItemsRenderCamera "text.items_render_camera" "Items Render Camera Text" = viewport::RENDER_CAMERA;
         TabText "text.tab" "Tab Text" = TAB_TEXT;
         ItemsInactive "text.items_hidden" "Items Hidden Text" = workspace::INACTIVE;
     }
@@ -1028,6 +1048,8 @@ colors! {
         ColoredWire "viewport.colored_wire" "Dark Lines Overlay" = viewport::COLORED_WIRE;
         VertexMapNone "viewport.vertex_map_none" "No Vertex Map" = viewport::VERTEX_MAP_NONE;
         Locator "viewport.locator" "Cameras and Lights" = viewport::LOCATOR;
+        // Operandi addition (Jason 2026-12-22): shown with 2+ cameras.
+        RenderCamera "viewport.render_camera" "Render Camera" = viewport::RENDER_CAMERA;
         DenseMeshBox "viewport.dense_mesh_box" "Dense Mesh Box" = viewport::DENSE_MESH_BOX;
         // Topology Mode (missing-tools-g3 MT7-02): the spec's RGB defaults.
         TopoFace "viewport.topo_face" "Topo Face" = Color32::from_rgb(51, 51, 51);

@@ -1,5 +1,6 @@
 use crate::link_mode::LinkMode;
 use crate::unavailable::Gate;
+use crate::window_layout::mode_bar_overflow::ModeBarPart;
 use crate::*;
 
 /// The kinds of Tool Properties panel, each a declared field list
@@ -32,6 +33,12 @@ fn links_radial_primitive_radii(tool: Option<Tool>, base: &str, mode: LinkMode) 
         && base == "radius"
         && matches!(mode, LinkMode::Relative | LinkMode::Proportional)
 }
+
+/// The least room between the last tool set button and the centred mode
+/// bar buttons (Jason, 2026-12-21: they must never be squeezed into the
+/// tool sets). It only matters when the toolbox column is narrow: the
+/// buttons may otherwise come left as far as the column's right edge.
+const TOOL_SET_GAP: f32 = 8.;
 
 impl Operandi {
     pub(crate) fn number(
@@ -709,53 +716,74 @@ impl Operandi {
         self.mode_bar_grip(ui, row);
     }
 
-    /// The mode bar docked at the top (Jason, 2026-12-20, "make room for
-    /// more buttons"): two rows. The selection switches through the zone
-    /// toggles get a row of their own, centred in the window; the tool
-    /// sets stay on the row under it, over the toolbox column, with the
-    /// rest of that row free for buttons to come. Docked at the bottom
-    /// the bar keeps its single row beside the message line.
+    /// The mode bar docked at the top: one row (Jason, 2026-12-21; the
+    /// two-row bar of 2026-12-20 cost a strip of the views for seven
+    /// small buttons). The tool sets keep the row's left end, over the
+    /// toolbox column; the selection switches through the zone toggles
+    /// are centred in the window, but come no further left than the toolbox
+    /// column's right edge (nor within `TOOL_SET_GAP` of the last set), so
+    /// in a narrower window they sit right of centre. Docked at the bottom the bar keeps its plain
+    /// single row beside the message line.
     pub(crate) fn mode_bar_top(&mut self, ui: &mut Ui) {
-        let rows = ui
-            .vertical(|ui| {
-                ui.horizontal(|ui| self.mode_bar_centred_row(ui));
-                ui.horizontal(|ui| self.tool_set_segment(ui));
+        let window = ui.max_rect().x_range();
+        let row = ui
+            .horizontal(|ui| {
+                let buttons_end = self.tool_set_segment(ui);
+                // Jason, 2026-12-21: the centred buttons may come left as
+                // far as the toolbox column's edge, where the segment
+                // ends, but never closer than the gap to the last set.
+                let floor = buttons_end + TOOL_SET_GAP;
+                let here = ui.cursor().min.x;
+                if floor > here {
+                    ui.add_space(floor - here);
+                }
+                self.mode_bar_centred_row(ui, window.min);
             })
             .response
             .rect;
-        // The whole width: the stretches beside the centred row are the
+        // The whole width: the stretches beside the centred group are the
         // bar's empty space too (its grip menu, UIC-71).
-        let rows = Rect::from_x_y_ranges(ui.max_rect().x_range(), rows.y_range());
-        self.mode_bar_grip(ui, rows);
+        let row = Rect::from_x_y_ranges(window, row.y_range());
+        self.mode_bar_grip(ui, row);
     }
 
-    /// The top bar's first row: the mode bar's parts and the zone toggles,
-    /// centred while they all fit. In a window too narrow for them the
-    /// row starts at the left and works as the single-row bar does: the
-    /// zone toggles keep the right edge and the parts that don't fit go
-    /// into the "»" menu (#445, #809).
-    fn mode_bar_centred_row(&mut self, ui: &mut Ui) {
-        let spacing = ui.spacing().item_spacing.x;
-        let available = ui
-            .available_width()
-            .min(ui.clip_rect().right() - ui.cursor().min.x);
-        let zones = super::zone_toggles::width(spacing);
-        match self.mode_bar_centre_offset(ui, available, zones) {
-            Some(offset) => {
-                ui.add_space(offset);
-                self.mode_bar_parts(ui);
-                self.zone_toggles_left_to_right(ui);
-            }
-            None => {
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    self.zone_toggles(ui);
-                    ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                        ui.shrink_clip_rect(ui.max_rect());
-                        self.mode_bar_parts(ui);
-                    });
-                });
-            }
-        }
+    /// The rest of the top bar after the tool sets. The timeline clock
+    /// and the zone toggles keep the window's right edge (Jason,
+    /// 2026-12-21: they show and hide parts of the window, so they stay
+    /// put and never go into "»"). The other parts are centred in the
+    /// window (whose left edge is `window_left`) while they all fit
+    /// between the tool sets and that corner; when they don't, they start
+    /// at the left and the ones that don't fit go into the "»" menu
+    /// (#445, UIC-323).
+    fn mode_bar_centred_row(&mut self, ui: &mut Ui, window_left: f32) {
+        let parts = &ModeBarPart::ALL[..ModeBarPart::ALL.len() - 1];
+        debug_assert_eq!(ModeBarPart::ALL.last(), Some(&ModeBarPart::Timeline));
+        let window_right = ui.max_rect().right();
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            self.zone_toggles(ui);
+            let clock = ui.scope(|ui| self.mode_bar_part(ui, ModeBarPart::Timeline));
+            #[cfg(test)]
+            self.layouts.mode_bar_rects.insert(
+                format!("part:{}", ModeBarPart::Timeline.name()),
+                clock.response.rect,
+            );
+            #[cfg(not(test))]
+            let _ = clock;
+            ui.separator();
+            ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                ui.shrink_clip_rect(ui.max_rect());
+                let start = ui.cursor().min.x;
+                let available = ui.available_width().min(ui.clip_rect().right() - start);
+                let before = (start - window_left).max(0.);
+                let after = (window_right - (start + available)).max(0.);
+                if let Some(offset) =
+                    self.mode_bar_centre_offset(ui, parts, available, before, after)
+                {
+                    ui.add_space(offset);
+                }
+                self.mode_bar_parts_of(ui, parts);
+            });
+        });
     }
 
     /// UIC-71/72: the mode bar uses the hover grip and shortcut, with its
