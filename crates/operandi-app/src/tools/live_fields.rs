@@ -1780,7 +1780,7 @@ fn edge_bevel_form(
     edge_bevel_unmeasured_fields(f, bevel);
 }
 
-/// Mode, the width and Edge Bevel's Mitering Offset.
+/// Mode, the width and the mitering distance.
 fn edge_bevel_size_fields(p: &Parameters, f: &mut Form, bevel: bool) {
     use operandi_core::EdgeBevelMode;
     f.field(
@@ -1822,6 +1822,17 @@ fn edge_bevel_size_fields(p: &Parameters, f: &mut Form, bevel: bool) {
                 |p, v| p.edge_bevel.support = v.max(0.),
             )
             .tip("Adds an edge this far beyond the bevel on each side of the selected edges; with Inset 0 it adds them beside the edge itself. 0 adds none"),
+        );
+    } else {
+        // ECO-03: Edge Chamfer's own Mitering, under its usual name.
+        f.field(
+            dist(
+                "ebc_mitering",
+                "Mitering",
+                |p| p.edge_bevel.support,
+                |p, v| p.edge_bevel.support = v.max(0.),
+            )
+            .tip("Adds an edge this far beyond the chamfer on each side of the selected edges, to hold its shape when smoothed; with Offset 0 it adds them beside the edge itself. 0 adds none"),
         );
     }
 }
@@ -2010,10 +2021,6 @@ fn edge_bevel_unmeasured_fields(f: &mut Form, bevel: bool) {
     } else {
         greyed_check("ebc_sharp", "Sharp Corner", false, why)
     });
-    if !bevel {
-        // Edge Bevel's Mitering is live (above); Edge Chamfer's isn't yet.
-        f.field(tf::value("ebc_mitering", "Mitering", "0").enabled_if(false, why));
-    }
     f.field(greyed_check("ebc_coplanar", "Coplanar", false, why));
     if !bevel {
         f.field(tf::value("ebc_flatness", "Flatness", "0.00001").enabled_if(false, why))

@@ -34,6 +34,7 @@
 | **Mode** | **Inset** measures along the sides; **Width** measures across the corner, so the sides move further on sharp corners. | Inset |
 | **Inset** (or **Width**) | How far the bevel reaches from the edge. | 0 m |
 | **Mitering Offset** | Edge Bevel: adds an edge this far beyond the bevel, one ring around it (along both sides and across the end polygons), to hold its shape when smoothed. 0 adds none. | 0 m |
+| **Mitering** | Edge Chamfer: adds an edge this far beyond the chamfer, measured along the polygons beside it, to hold its shape when smoothed. Where two chamfered edges meet, the added edges meet at one point; where three or more meet with no other edge there, they cross and run on through the chamfer. Added edges that don't fit are left out. 0 adds none. | 0 m |
 | **Segments** | How many rows of polygons run across the bevel; 1 is a flat strip. Edge Bevel and Edge Chamfer count the same way. | 1 |
 | **Edge Shape** | **Round**, or **Square** and **Sharp** (two flat strips meeting at the original edge). Greyed while a **Profile** is picked. | Round |
 | **Profile** | Shapes the strip with one of the [profiles](../modeling/profiles.md) instead of **Edge Shape**. With **Segments** 1 the strip follows the profile's own points. | None |
