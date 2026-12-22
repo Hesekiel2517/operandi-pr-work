@@ -17,6 +17,9 @@ pub type MorphOps = BTreeMap<u32, (u64, u64)>;
 /// The LXO item type of a Morph Influence.
 pub const KIND: &str = "morphDeform";
 
+/// The omission rig_import writes for every `morphDeform`.
+const OLD_NOTE: &str = "morph influences (animated morph amounts) not imported";
+
 fn oid(id: u32) -> u64 {
     u64::from(id) + 1
 }
@@ -28,6 +31,10 @@ pub(super) fn create(
     items: &BTreeMap<u32, RawItem>,
     report: &mut Report,
 ) -> MorphOps {
+    // rig_import::pieces still lists every morphDeform as left out (that
+    // allowlisted function is split before it is edited); they're
+    // handled here, so that line goes.
+    report.omissions.remove(OLD_NOTE);
     let mut made = MorphOps::new();
     let mut found: Vec<&RawItem> = items.values().filter(|i| i.kind == KIND).collect();
     found.sort_by_key(|i| i.order);
