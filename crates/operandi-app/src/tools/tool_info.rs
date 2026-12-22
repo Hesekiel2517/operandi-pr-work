@@ -15,7 +15,7 @@ pub(crate) struct ToolInfo {
     pub names: &'static [&'static str],
 }
 
-pub(crate) const TOOLS: [ToolInfo; 64] = [
+pub(crate) const TOOLS: [ToolInfo; 65] = [
     ToolInfo {
         tool: Tool::Box,
         icon: icons::Icon::Cube,

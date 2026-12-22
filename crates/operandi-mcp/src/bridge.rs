@@ -16,7 +16,7 @@ pub type Result<T> = std::result::Result<T, String>;
 /// resolve through `operandi_core::command_names`.
 /// Kept in sorted order (case-insensitive), so parallel branches add
 /// lines in different places (AGENTS.md, "Code"); a test checks it.
-pub const TOOLS: [(&str, Tool); 30] = [
+pub const TOOLS: [(&str, Tool); 31] = [
     // BRQ-10: the Edit panel's slices (with Primitive Slice and
     // poly.julienne); their options go in params.slice.
     ("Curve Slice", Tool::CurveSlice),

@@ -62,7 +62,7 @@ pub(crate) const DUPLICATE_SELECTION_ATTR: &str = "duplicateSelection";
 /// `tool.set` ids, named as in the name map (command_names.rs, which also
 /// turns the old Operandi ids into these). The second field is the
 /// command-line name the id starts.
-pub(crate) const IDS: [(&str, &str); 73] = [
+pub(crate) const IDS: [(&str, &str); 74] = [
     ("prim.cube", "cube"),
     ("prim.sphere", "sphere"),
     ("prim.cylinder", "cylinder"),
@@ -1709,7 +1709,7 @@ mod tests {
     }
     #[test]
     fn catalog_is_unique_and_complete() {
-        assert_eq!(IDS.len(), 73);
+        assert_eq!(IDS.len(), 74);
         assert_eq!(ATTRS.len(), 8);
         for (i, (name, _)) in IDS.iter().enumerate() {
             assert_eq!(id(name), Some(i));

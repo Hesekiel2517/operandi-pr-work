@@ -2112,6 +2112,14 @@ mod tests {
                 sel.mode = Mode::Polygon;
                 sel.faces = vec![0].into();
             }
+            if tool == Tool::VertexColor {
+                // It needs a picked colour map.
+                a.run(Command::NewColorMap {
+                    name: "Color".into(),
+                    kind: operandi_core::color_maps::ColorKind::Rgba,
+                    value: None,
+                });
+            }
             a.activate(tool);
             if a.editor.session.live.is_none() {
                 // Some need particular geometry to start (a bevelled strip,
