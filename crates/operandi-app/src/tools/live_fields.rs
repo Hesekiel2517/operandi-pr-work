@@ -1783,7 +1783,42 @@ fn edge_bevel_form(
     bevel: bool,
     user: &[std::sync::Arc<operandi_core::CustomProfile>],
 ) {
-    use operandi_core::{CornerPattern, EdgeBevelMode, EdgeBevelShape, EdgeEnd};
+    use operandi_core::EdgeBevelShape;
+    edge_bevel_size_fields(p, f, bevel);
+    // UIC-92 / UIC-117: rows that don't apply grey in place. Square and
+    // Sharp ignore Level, Segments and Depth (EBS-03); Depth only moves the
+    // middle points, which Round Level 0 / Segments 1 doesn't have (EBS-02).
+    // PR-21: a picked profile replaces Edge Shape and keeps Segments and
+    // Depth live.
+    let profiled = p.edge_bevel.profile.active();
+    let round = profiled || p.edge_bevel.shape == EdgeBevelShape::Round;
+    let corner_shape = "Square and Sharp ignore this; they always run through the original edge";
+    chamfer_segments_field(f, round, corner_shape);
+    edge_bevel_shape_fields(p, f, user, (profiled, round), corner_shape);
+    if bevel {
+        mitering_style_field(p, f, round);
+    } else {
+        edge_chamfer_fields(f);
+    }
+    edge_bevel_material_fields(p, f);
+    edge_bevel_unmeasured_fields(f, bevel);
+    if !bevel {
+        // ECO-06: last, where the greyed box was.
+        f.field(
+            check(
+                "ebc_boundary_extend",
+                "Boundary Extend",
+                |p| p.edge_bevel.boundary_extend,
+                |p, on| p.edge_bevel.boundary_extend = on,
+            )
+            .tip("A selected open edge grows a strip of new polygons, Offset wide, in line with its polygon; off leaves open edges as they are"),
+        );
+    }
+}
+
+/// Mode, the width and the mitering distance.
+fn edge_bevel_size_fields(p: &Parameters, f: &mut Form, bevel: bool) {
+    use operandi_core::EdgeBevelMode;
     f.field(
         pick(
             "edge-bevel-mode",
@@ -1824,16 +1859,30 @@ fn edge_bevel_form(
             )
             .tip("Adds an edge this far beyond the bevel on each side of the selected edges; with Inset 0 it adds them beside the edge itself. 0 adds none"),
         );
+    } else {
+        // ECO-03: Edge Chamfer's own Mitering, under its usual name.
+        f.field(
+            dist(
+                "ebc_mitering",
+                "Mitering",
+                |p| p.edge_bevel.support,
+                |p, v| p.edge_bevel.support = v.max(0.),
+            )
+            .tip("Adds an edge this far beyond the chamfer on each side of the selected edges, to hold its shape when smoothed; with Offset 0 it adds them beside the edge itself. 0 adds none"),
+        );
     }
-    // UIC-92 / UIC-117: rows that don't apply grey in place. Square and
-    // Sharp ignore Level, Segments and Depth (EBS-03); Depth only moves the
-    // middle points, which Round Level 0 / Segments 1 doesn't have (EBS-02).
-    // PR-21: a picked profile replaces Edge Shape and keeps Segments and
-    // Depth live.
-    let profiled = p.edge_bevel.profile.active();
-    let round = profiled || p.edge_bevel.shape == EdgeBevelShape::Round;
-    let corner_shape = "Square and Sharp ignore this; they always run through the original edge";
-    chamfer_segments_field(f, round, corner_shape);
+}
+
+/// Edge Shape, Profile with its switches, and Depth. `profiled`: a profile
+/// is picked; `round`: the strip has the middle points Depth moves.
+fn edge_bevel_shape_fields(
+    p: &Parameters,
+    f: &mut Form,
+    user: &[std::sync::Arc<operandi_core::CustomProfile>],
+    (profiled, round): (bool, bool),
+    corner_shape: &str,
+) {
+    use operandi_core::EdgeBevelShape;
     let shape = pick(
         "edge-bevel-shape",
         "Edge Shape",
@@ -1901,72 +1950,82 @@ fn edge_bevel_form(
         .enabled_if(round && (profiled || p.chamfer.segments >= 2), depth_why)
         .tip("100% is the full round profile; lower values flatten it toward a straight chamfer"),
     );
-    if bevel {
-        // How corners where rounded strips meet are filled (a tester's
-        // request, 2026-11-24; EBC-Q-CP1). Named Mitering Style, with No
-        // Mitering as Neutral and Balanced as Default, by the tester
-        // (2026-11-25). (Loop Slide sat above it until 2026-12-03.)
-        f.field(
-            pick(
-                "edge-bevel-corner",
-                "Mitering Style",
-                // Default first and the default; Patch and Radial are left
-                // out until they're finished (the tester, 2026-11-26).
-                &[
-                    (CornerPattern::Balanced, "Default"),
-                    (CornerPattern::NoMitering, "Neutral"),
-                    (CornerPattern::Uniform, "Uniform"),
-                    (CornerPattern::Pinch, "Pinch"),
-                ],
-                |p| p.edge_bevel.corner,
-                |p, c| p.edge_bevel.corner = c,
-            )
-            .enabled_if(round && p.chamfer.segments >= 2, "Mitering Style fills corners of rounded strips: use Round with Segments 2 or more")
-            .tip("How bevelled strips meet at a corner. Default: a rounded corner, rows wrapping around in an even grid. Neutral: a rounded corner whose lines run straight up into it. Uniform: rows nest as smooth arches under a pointed arch. Pinch: rows meet in V seams under an arch pinched to a spike"),
-        );
-    }
-    if !bevel {
-        f.field(
-            check(
-                "edge_bevel_parallel",
-                "Parallel",
-                |p| p.edge_bevel.parallel,
-                |p, on| p.edge_bevel.parallel = on,
-            )
-            .tip("Keep each new edge the Offset away from the original edge; off moves the Offset along the side edges"),
+}
+
+/// Edge Bevel's Mitering Style.
+fn mitering_style_field(p: &Parameters, f: &mut Form, round: bool) {
+    use operandi_core::CornerPattern;
+    // How corners where rounded strips meet are filled (a tester's
+    // request, 2026-11-24; EBC-Q-CP1). Named Mitering Style, with No
+    // Mitering as Neutral and Balanced as Default, by the tester
+    // (2026-11-25). (Loop Slide sat above it until 2026-12-03.)
+    f.field(
+        pick(
+            "edge-bevel-corner",
+            "Mitering Style",
+            // Default first and the default; Patch and Radial are left
+            // out until they're finished (the tester, 2026-11-26).
+            &[
+                (CornerPattern::Balanced, "Default"),
+                (CornerPattern::NoMitering, "Neutral"),
+                (CornerPattern::Uniform, "Uniform"),
+                (CornerPattern::Pinch, "Pinch"),
+            ],
+            |p| p.edge_bevel.corner,
+            |p, c| p.edge_bevel.corner = c,
         )
-        .field(
-            check(
-                "edge_bevel_stop",
-                "Stop At Edge",
-                |p| p.edge_bevel.stop_at_edge,
-                |p, on| p.edge_bevel.stop_at_edge = on,
-            )
-            .tip("Side points stop at the far end of their edge instead of running past it"),
+        .enabled_if(round && p.chamfer.segments >= 2, "Mitering Style fills corners of rounded strips: use Round with Segments 2 or more")
+        .tip("How bevelled strips meet at a corner. Default: a rounded corner, rows wrapping around in an even grid. Neutral: a rounded corner whose lines run straight up into it. Uniform: rows nest as smooth arches under a pointed arch. Pinch: rows meet in V seams under an arch pinched to a spike"),
+    );
+}
+
+/// The options only Edge Chamfer has: Parallel, Stop At Edge, Auto Weld and
+/// Edge End.
+fn edge_chamfer_fields(f: &mut Form) {
+    use operandi_core::EdgeEnd;
+    f.field(
+        check(
+            "edge_bevel_parallel",
+            "Parallel",
+            |p| p.edge_bevel.parallel,
+            |p, on| p.edge_bevel.parallel = on,
         )
-        .field(
-            check(
-                "edge_bevel_weld",
-                "Auto Weld",
-                |p| p.edge_bevel.auto_weld,
-                |p, on| p.edge_bevel.auto_weld = on,
-            )
-            .tip("Merge new points that land on another point"),
+        .tip("Keep each new edge the Offset away from the original edge; off moves the Offset along the side edges"),
+    )
+    .field(
+        check(
+            "edge_bevel_stop",
+            "Stop At Edge",
+            |p| p.edge_bevel.stop_at_edge,
+            |p, on| p.edge_bevel.stop_at_edge = on,
         )
-        .field(
-            tf::segments(
-                "edge-bevel-end",
-                "Edge End",
-                &[
-                    (EdgeEnd::Profile, "Profile"),
-                    (EdgeEnd::TriangleFan, "Triangle Fan"),
-                ],
-                |p: &Parameters| p.edge_bevel.edge_end,
-                |p, e| p.edge_bevel.edge_end = e,
-            )
-            .tip("Profile: an interior end keeps its point. Triangle Fan: it slides along the edge beyond and closes with triangles"),
-        );
-    }
+        .tip("Side points stop at the far end of their edge instead of running past it"),
+    )
+    .field(
+        check(
+            "edge_bevel_weld",
+            "Auto Weld",
+            |p| p.edge_bevel.auto_weld,
+            |p, on| p.edge_bevel.auto_weld = on,
+        )
+        .tip("Merge new points that land on another point"),
+    )
+    .field(
+        tf::segments(
+            "edge-bevel-end",
+            "Edge End",
+            &[
+                (EdgeEnd::Profile, "Profile"),
+                (EdgeEnd::TriangleFan, "Triangle Fan"),
+            ],
+            |p: &Parameters| p.edge_bevel.edge_end,
+            |p, e| p.edge_bevel.edge_end = e,
+        )
+        .tip("Profile: an interior end keeps its point. Triangle Fan: it slides along the edge beyond and closes with triangles"),
+    );
+}
+
+fn edge_bevel_material_fields(p: &Parameters, f: &mut Form) {
     f.field(
         check(
             "edge_bevel_use_material",
@@ -1985,6 +2044,10 @@ fn edge_bevel_form(
         )
         .enabled_if(p.edge_bevel.use_material, "Turn on Use Material first"),
     );
+}
+
+/// The options nobody has measured yet, greyed at their Reset values.
+fn edge_bevel_unmeasured_fields(f: &mut Form, bevel: bool) {
     // Jason asked for these greyed (an exception to UIC-117, FORM-Q08).
     // Not measured yet (EBC-Q03): shown at their Reset values so the panel
     // reads like the reference, but they can't be changed.
@@ -1994,10 +2057,6 @@ fn edge_bevel_form(
     } else {
         greyed_check("ebc_sharp", "Sharp Corner", false, why)
     });
-    if !bevel {
-        // Edge Bevel's Mitering is live (above); Edge Chamfer's isn't yet.
-        f.field(tf::value("ebc_mitering", "Mitering", "0").enabled_if(false, why));
-    }
     f.field(greyed_check("ebc_coplanar", "Coplanar", false, why));
     if !bevel {
         f.field(tf::value("ebc_flatness", "Flatness", "0.00001").enabled_if(false, why))
@@ -2010,54 +2069,39 @@ fn edge_bevel_form(
                 why,
             ));
     }
-    f.field(greyed_check(
-        "ebc_boundary_extend",
-        "Boundary Extend",
-        true,
-        why,
-    ));
+    if bevel {
+        f.field(greyed_check(
+            "ebc_boundary_extend",
+            "Boundary Extend",
+            true,
+            why,
+        ));
+    }
 }
 
-/// Chamfer Edit (CE-P02 builds Mode Inset; PT-CHE-02/03/07/08/09/11 are
-/// unmeasured, so they're left out).
+/// Chamfer Edit (CEO-01..04). Reverse Direction, Reverse Depth and Profiles
+/// stay greyed until profiles are measured.
 fn chamfer_edit_form(f: &mut Form) {
-    use operandi_core::{EdgeBevelMode, EdgeBevelShape};
-    let later = "Not measured yet: Chamfer Edit works in Inset mode for now";
+    let later = "Not measured yet: needs a profile";
     f.field(dist(
         "chamfer_offset",
         "Offset",
         |p| p.chamfer.offset,
         |p, v| p.chamfer.offset = v,
     ))
-    .field(
-        pick(
-            "chamfer-edit-mode",
-            "Mode",
-            &[
-                (EdgeBevelMode::Inset, "Inset"),
-                (EdgeBevelMode::Width, "Width"),
-            ],
-            |_| EdgeBevelMode::Inset,
-            |_, _| {},
-        )
-        .unbuilt_option(1, "Width mode isn't measured yet"),
-    )
-    .field(
-        pick(
-            "chamfer-edit-shape",
-            "Edge Shape",
-            &[
-                (EdgeBevelShape::Round, "Round"),
-                (EdgeBevelShape::Square, "Square"),
-                (EdgeBevelShape::Sharp, "Sharp"),
-            ],
-            |_| EdgeBevelShape::Round,
-            |_, _| {},
-        )
-        .unbuilt_option(1, "Not measured yet: Chamfer Edit builds Round for now")
-        .unbuilt_option(2, "Not measured yet: Chamfer Edit builds Round for now"),
-    )
-    .unbuilt("Absolute Size", "Off", later)
+    .field(pick(
+        "chamfer-edit-mode",
+        "Mode",
+        &[(false, "Inset"), (true, "Width")],
+        |p| p.chamfer.width_mode,
+        |p, width| p.chamfer.width_mode = width,
+    ))
+    .field(check(
+        "chamfer_absolute",
+        "Absolute Size",
+        |p| p.chamfer.absolute,
+        |p, on| p.chamfer.absolute = on,
+    ))
     .field(whole(
         "chamfer_segments",
         "Segments",
@@ -2080,11 +2124,18 @@ fn chamfer_edit_form(f: &mut Form) {
         |p| p.chamfer.depth,
         |p, v| p.chamfer.depth = v,
     ))
-    .unbuilt("Swap Editing Side", "off", later)
+    .field(
+        check(
+            "chamfer_swap_side",
+            "Swap Editing Side",
+            |p| p.chamfer.swap_side,
+            |p, on| p.chamfer.swap_side = on,
+        )
+        .tip("Offset moves the strip's two ends instead of its sides. Works on one strip at a time, with Source Segments 1."),
+    )
     .unbuilt("Reverse Direction", "off", later)
     .unbuilt("Reverse Depth", "off", later)
-    .unbuilt("Profiles", "(none)", later)
-    .note("One strip at a time; Source Segments must be 1.");
+    .unbuilt("Profiles", "(none)", later);
 }
 
 /// Tweak's options (TWK-03, TWK-12, TWK-15/16). Those the spec lists but

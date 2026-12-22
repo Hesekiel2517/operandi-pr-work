@@ -282,7 +282,9 @@ unless it says otherwise; type values in the panel and press Enter.
 | EBO-08 Parallel | Move one top corner out so a side slants, Edge Chamfer Offset 0.1: the strip is even; untick Parallel: it tapers like Edge Bevel. |
 | EBO-09 Kept options | Drop, then start Edge Chamfer again: Shape, Segments and the ticks are as you left them, Offset is 0. Edge Bevel keeps its own. |
 | EBO-11 Bend end | Cube with 2×2 segments, select the edge from a face centre to the middle of the cube's top edge, Edge Bevel: refused with a message, nothing changes. Edge Chamfer (Profile) still works. |
-| EBO-10 Greyed | Mitering, Coplanar, Flatness, Sharp, Sharp Corner, Boundary Extend/Coplanar, Reverse X/Y are greyed out with a "Not measured yet" tooltip. |
+| EBO-10 Greyed | Coplanar, Flatness, Sharp, Sharp Corner, Boundary Coplanar, Edge Bevel's Boundary Extend, Reverse X/Y are greyed out with a "Not measured yet" tooltip. |
+| EBO-12 Chamfer Mitering | Edge Chamfer one cube edge, Offset 0.1, Mitering 0.05: one added edge on each side, none across the ends. Three edges at a corner: the added edges cross and cut the strips. Set Mitering back to 0: they go. |
+| EBO-13 Chamfer Boundary Extend | Delete a cube's top polygon, select two neighbouring open edges, Edge Chamfer Offset 0.1, Segments 2: both walls grow 0.1 upward in two rows, joined at the corner. Untick Boundary Extend: they go. |
 
 
 ## Preferences and Undo shortcut (2026-11-02)

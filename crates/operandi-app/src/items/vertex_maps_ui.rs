@@ -20,6 +20,8 @@
 //!   New Map… adds weight and morph maps (MRF-10); a morph's menu has
 //!   Apply Morph… and Set Value… (vertex_map_forms.rs); every map's menu
 //!   has Clear, which removes its values (MRF-31).
+//! - A weight map's menu has Edit Values: Clamp, Quantize, Jitter, Cull,
+//!   Normalize, Smooth and Math (weight_map_forms.rs, WX-xx).
 //! - Colour maps (SPEC-COLOUR-MAPS, CLR-10): a click picks the one that
 //!   colour edits write and the views' Vertex Map style shows; its menu
 //!   has Set Value… (CLR-30).
@@ -171,6 +173,9 @@ impl TreeHooks<usize> for Hooks<'_> {
             if self.app.editor.picked_morphs.first() == Some(&name) {
                 self.app.morph_set_value_menu(ui);
             }
+        }
+        if kind == MapKind::Weight {
+            self.app.weight_map_values_menu(ui, &name);
         }
         if kind == MapKind::Color
             && self.app.editor.edit_color_map() == Some(name.as_str())
