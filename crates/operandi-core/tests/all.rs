@@ -1405,6 +1405,8 @@ mod transformed_component_tools;
 mod tree_list_commands;
 #[path = "tree_select_keeps_tool.rs"]
 mod tree_select_keeps_tool;
+#[path = "tube_profile.rs"]
+mod tube_profile;
 #[cfg(operandi_specs)]
 #[path = "tweak_oracles.rs"]
 mod tweak_oracles;
