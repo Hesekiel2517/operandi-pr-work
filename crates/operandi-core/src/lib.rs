@@ -158,7 +158,7 @@ pub use scene_items::{
     scene_index, scene_time, splat_bake_sequence, splat_item, stamped_items, static_mesh,
     statistics, statistics_edit, transform_stack, transform_stack_commands, usd_origin, vdb_write,
     vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence, weight_map_edit,
-    weight_map_math, weight_map_values,
+    weight_map_falloff, weight_map_math, weight_map_values,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};

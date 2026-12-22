@@ -357,3 +357,92 @@ fn edges_and_polygons_stand_for_their_points() {
     want.extend([(5, 0.), (6, 0.)]);
     assert_close(&map(&e, "W"), &want);
 }
+
+/// WX-131's 4-segment 1 m cube is a 5 x 5 grid on each side; one side is
+/// enough for the measured distances. Point (x, z) is index x + 5 z.
+fn grid() -> Mesh {
+    let mut mesh = Mesh::default();
+    for z in 0..5 {
+        for x in 0..5 {
+            mesh.vertices
+                .push(DVec3::new(f64::from(x) * 0.25, 0., f64::from(z) * 0.25));
+        }
+    }
+    for z in 0..4u32 {
+        for x in 0..4u32 {
+            let v = x + 5 * z;
+            mesh.faces.push(Face {
+                vertices: vec![v, v + 5, v + 6, v + 1],
+                ..cube().faces[0].clone()
+            });
+        }
+    }
+    mesh
+}
+
+fn falloff(e: &mut Editor, radius: f64, connectivity: bool) -> Weights {
+    let args = json!({"name": "W", "radius": radius, "connectivity": connectivity});
+    command_exec::run(e, "operandi.weightMap.falloff", args.as_object().unwrap()).unwrap();
+    e.scene.active().unwrap().mesh.attributes.point_weights["W"].clone()
+}
+
+fn assert_near(got: Option<&f64>, want: f64) {
+    let got = *got.expect("a value");
+    assert!((got - want).abs() < 1e-12, "{got} is not {want}");
+}
+
+#[test]
+fn falloff_weight_fades_from_the_selected_points() {
+    let mut e = editor_with(weights(&[0.5; 7]));
+    e.scene.active_mut().unwrap().mesh = grid().into();
+    // Nothing selected: every point 1, and the map is made and selected.
+    e.selected_weight_map = None;
+    assert_eq!(falloff(&mut e, 0.6, true), weights(&[1.; 25]));
+    assert_eq!(e.selected_weight_map.as_deref(), Some("W"));
+    // From a corner, along edges: 0.25 away, the diagonal at 0.5, then the
+    // first ring past Radius at 0 and nothing further out.
+    e.scene.selection.vertices = vec![0].into();
+    let w = falloff(&mut e, 0.6, true);
+    assert_near(w.get(&0), 1.);
+    assert_near(w.get(&1), 1. - 0.25 / 0.6);
+    assert_near(w.get(&6), 1. - 0.5 / 0.6);
+    assert_eq!(w.get(&3), Some(&0.));
+    assert_eq!(w.get(&7), Some(&0.));
+    assert_eq!(w.get(&4), None);
+    assert_eq!(w.len(), 10);
+    // Straight: the diagonal is 0.3536 away, and no 0 is stored.
+    let w = falloff(&mut e, 0.6, false);
+    assert_near(w.get(&6), 1. - 0.125f64.sqrt() / 0.6);
+    assert_eq!(
+        w.keys().copied().collect::<Vec<_>>(),
+        [0, 1, 2, 5, 6, 7, 10, 11]
+    );
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(
+        e.scene.active().unwrap().mesh.attributes.point_weights["W"].len(),
+        10
+    );
+}
+
+#[test]
+fn falloff_weight_measures_from_the_nearest_source() {
+    let mut e = editor_with(Weights::new());
+    e.scene.active_mut().unwrap().mesh = grid().into();
+    let sources = [0u32, 3, 9, 16, 22];
+    e.scene.selection.vertices = sources.to_vec().into();
+    let w = falloff(&mut e, 0.4, false);
+    let points = grid().vertices;
+    for (v, p) in points.iter().enumerate() {
+        let d = sources
+            .iter()
+            .map(|&s| p.distance(points[s as usize]))
+            .fold(f64::INFINITY, f64::min);
+        match w.get(&(v as u32)) {
+            Some(&got) => assert!((got - (1. - d / 0.4)).abs() < 1e-12, "point {v}"),
+            None => assert!(d >= 0.4, "point {v}"),
+        }
+    }
+    let bad = json!({"radius": 0});
+    let bad = bad.as_object().unwrap();
+    assert!(command_exec::run(&mut e, "operandi.weightMap.falloff", bad).is_err());
+}

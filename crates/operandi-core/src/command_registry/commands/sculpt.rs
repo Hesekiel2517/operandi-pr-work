@@ -127,6 +127,23 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.weightMap.cull 0.4 hollow:true"),
+    script("operandi.weightMap.falloff", Modeling, "Falloff Weight: fills a weight map from the selected points outwards (WX-130).")
+        .headless(
+            "Write weight map name on the active meshes, making it when it is new: 1 at the selected points, falling evenly to 0 at radius from the nearest of them. connectivity measures along the mesh's edges, so only joined points are reached, and stores 0 on the first points past radius; off, distance is straight. The map keeps no other values. With nothing selected every point gets 1. Selects the map. One undo step.",
+            &[
+                jopt("name", "string", "The weight map written (default \"Weight\")."),
+                jopt("radius", "number", "Where the weight reaches 0, in metres (default 0.1)."),
+                jopt("connectivity", "boolean", "Measure along edges (default true) or straight."),
+            ],
+        )
+        .args(&[
+            opt("name", TEXT, N, None),
+            opt("radius", FLOAT, N, None),
+            opt("connectivity", BOOL, N, None),
+        ])
+        .undo()
+        .operandi()
+        .example("operandi.weightMap.falloff Mask 0.5"),
     script("operandi.weightMap.jitter", Modeling, "Jitter the selected weight map: add a random offset to each value (WX-30).")
         .headless(
             "Add to each value of the selected weight map its own random offset, anywhere from -amount to amount. Selected points only, or every point when nothing is selected; points with no value stay empty. One undo step.",

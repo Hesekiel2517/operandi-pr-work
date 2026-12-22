@@ -1,12 +1,13 @@
 //! The commands that edit the selected weight map's values (spec
 //! SPEC-WEIGHT-EXTRAS, WX-xx): Clamp, Quantize, Jitter, Cull, Normalize and
-//! Smooth, and Vertex Map Math, which writes a named one. The maths is in
-//! weight_map_values.rs and weight_map_math.rs.
+//! Smooth, and Vertex Map Math and Falloff Weight, which write a named one. The maths is in
+//! weight_map_values.rs, weight_map_math.rs and weight_map_falloff.rs.
 //!
 //! They act on that weight map on every active mesh that has it.
 //! Selected points (the points of selected edges or polygons in those
 //! modes) limit the change to those points; nothing selected on any of the
 //! meshes means every point (WX-01, WX-02). Each mesh is worked out on its own.
+use crate::weight_map_falloff::{FalloffWeight, falloff_weight};
 use crate::weight_map_math::{
     MathOperation, MathSource, SourceMap, SourceMode, WeightMapMath, apply_math,
 };
@@ -70,6 +71,19 @@ impl Editor {
                 })
                 .map(|()| None)
             }
+            Command::FalloffWeight(falloff) => {
+                self.require_idle()?;
+                falloff.validate()?;
+                let meshes = self.scene.active_meshes();
+                if meshes.is_empty() {
+                    return Err("Select a mesh to add a weight map to".into());
+                }
+                self.change_meshes(&meshes, "Falloff Weight", |mesh, points| {
+                    falloff_weight(mesh, points, &falloff)
+                })?;
+                self.selected_weight_map = Some(falloff.name);
+                Ok(None)
+            }
             cmd => Ok(Some(cmd)),
         }
     }
@@ -84,7 +98,7 @@ impl Editor {
         label: &str,
         change: impl Fn(&mut Mesh, &BTreeSet<u32>) -> Result<bool>,
     ) -> Result<()> {
-        let targets: Vec<(u64, BTreeSet<u32>)> = self
+        let meshes: Vec<u64> = self
             .scene
             .active_meshes()
             .into_iter()
@@ -93,13 +107,26 @@ impl Editor {
                     .item(id)
                     .is_some_and(|i| i.mesh.attributes.point_weights.contains_key(name))
             })
-            .map(|id| (id, selected_points(&self.scene, id)))
             .collect();
-        if targets.is_empty() {
+        if meshes.is_empty() {
             return Err(format!(
                 "No active mesh has the weight map \u{201c}{name}\u{201d}"
             ));
         }
+        self.change_meshes(&meshes, label, change)
+    }
+
+    /// `change_weight_map` on the meshes given.
+    fn change_meshes(
+        &mut self,
+        meshes: &[u64],
+        label: &str,
+        change: impl Fn(&mut Mesh, &BTreeSet<u32>) -> Result<bool>,
+    ) -> Result<()> {
+        let targets: Vec<(u64, BTreeSet<u32>)> = meshes
+            .iter()
+            .map(|&id| (id, selected_points(&self.scene, id)))
+            .collect();
         // With points selected on one mesh, a mesh with none stays as it is.
         let any_selected = targets.iter().any(|(_, points)| !points.is_empty());
         let before = self.scene.clone();
@@ -221,6 +248,14 @@ pub(crate) fn script_command(
                 a: math_source(a, "a")?.ok_or("aMap is required")?,
                 b: math_source(a, "b")?,
             }))));
+        }
+        // WX-130: the measured defaults.
+        "falloff" => {
+            return Ok(Some(Command::FalloffWeight(FalloffWeight {
+                name: opt_str(a, "name")?.unwrap_or("Weight").trim().to_owned(),
+                radius: opt_num(a, "radius")?.unwrap_or(0.1),
+                connectivity: opt_bool(a, "connectivity")?.unwrap_or(true),
+            })));
         }
         "cull" => WeightMapEdit::Cull {
             cutoff: req_num(a, "cutoff")?,

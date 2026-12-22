@@ -1094,6 +1094,10 @@ pub enum Command {
     /// Clamp, Quantize, Jitter, Cull, Normalize or Smooth the selected weight map's
     /// values (WX-01..83, `operandi.weightMap.*`) on the active meshes.
     EditWeightMap(crate::weight_map_values::WeightMapEdit),
+    /// Falloff Weight (WX-130, `operandi.weightMap.falloff`): a weight map
+    /// filled from the selected points outwards, on the active meshes.
+    /// Selects it.
+    FalloffWeight(crate::weight_map_falloff::FalloffWeight),
     /// New morph map (MRF-10/11, `vertMap.new type:morf|spot`) on the
     /// active meshes: relative starts empty, absolute holds every point's
     /// position. It becomes the picked morph.
