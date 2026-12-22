@@ -478,11 +478,11 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
             .continues(),
         // Chamfer Edit works on the strips it finds, never about an action
         // centre, so it ignores the setting (Jason, 2026-12-14: under
-        // Automatic it refused to start at all). Falloff stays refused
-        // (falloff-more-tools: not measured).
+        // Automatic it refused to start at all). A falloff weighs Offset
+        // (SSF-06).
         Tool::Chamfer => c(tool, F::Polygon, Modes::POLYGON)
             .takes(Takes::Polygons)
-            .layers(Unused, NO_FALLOFF, ViaSelection, Snap::None)
+            .layers(Unused, FALLOFF, ViaSelection, Snap::None)
             .handles(K::Normal, At::ChamferStrip, Ax::Tool)
             .drag_anywhere()
             .multi_mesh(),

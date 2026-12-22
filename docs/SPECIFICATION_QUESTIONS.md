@@ -203,7 +203,7 @@ Readings and open points:
   cases can't run; Offset's weighted share is tested on a bevel strip.
 - Merge has no weighted distance: a falloff only leaves out the points of
   weight 0 (SSF-06, 2026-12-22, which answers FOM-08). Smart Inset,
-  Chamfer Edit, Poly Haul and Tear still refuse a falloff.
+  Poly Haul and Tear still refuse a falloff.
 
 - **PF-01, falloff tints only where the tool acts (provisional for edges).** With components selected, View > Show Falloffs tints only the points the tool moves: the selection's points plus those a reaching layer (Soft Selection, Coplanar, Element) gives weight. No selection, or Item mode: every point, as before. Edge tints follow the same rule (an edge shows only when both its points are tinted). Is that the reference's edge rule too?
 
@@ -10195,6 +10195,11 @@ node definitions (no behaviour spec; the plan is Jason's A31 approval).
   (Inset moves both borders by Offset); a tapered strip uses the one factor,
   within 0.007 of the measured points on a 1 m strip; part of a ring is still
   refused.
+- **Q-CE-09 Chamfer Edit under a falloff (SSF-06, 2026-12-22).** Built as
+  measured: Offset only, each border point by its own weight. *Not
+  measured:* a falloff strong enough at one end to close the chamfer there
+  while the other end stays open. Refused, like any Offset that narrows a
+  chamfer to nothing.
 - **Q-SS-03 Sharp with split smoothing groups.** Operandi: a face split off
   by the smoothing angle moves exactly Offset (SS11b moved 0.3; not copied).
 - **Q-SS-05 Both Sides on a closed corner.** Operandi moves original points
