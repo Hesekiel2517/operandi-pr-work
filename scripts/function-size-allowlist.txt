@@ -144,7 +144,6 @@
 210 crates/operandi-core/src/slicing/drill.rs drill_pieces
 239 crates/operandi-core/src/slicing/path_slice.rs path_cut
 163 crates/operandi-core/src/slicing/slice.rs edge_slice_geometry
-161 crates/operandi-core/src/slicing/slice.rs loop_slice_cut
 154 crates/operandi-core/src/subdivision/patches.rs new
 194 crates/operandi-core/src/uv/uv_charts.rs charts
 163 crates/operandi-core/src/uv/uv_peel.rs peel_mesh

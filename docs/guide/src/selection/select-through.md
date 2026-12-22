@@ -2,7 +2,7 @@
 # Select Through
 
 **Select Through** lets you pick something new while **Move**, **Rotate**,
-**Scale** or **Transform** is on, without dropping the tool first.
+**Scale**, **Transform** or **Bridge** is on, without dropping the tool first.
 
 ## Turning it on
 
@@ -41,6 +41,11 @@ In **Items** mode:
 
 The step you made before selecting something new is kept, as if you had
 dropped the tool. Selecting and moving are separate undo steps.
+
+With **Bridge** on, click or paint-select polygons or edges of the working
+mesh, then press in empty space or use **Apply** to bridge the new selection.
+Dragging in empty space still adjusts Segments. Selecting again keeps the
+previous bridge and its settings ready for another pair.
 
 ## The other selection switches
 

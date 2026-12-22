@@ -271,6 +271,65 @@ fn poly_haul_hauls_from_anywhere() {
 }
 
 #[test]
+fn poly_haul_consecutive_drags_keep_previous_edits() {
+    use operandi_core::PolyHaulMode;
+
+    for mode in [PolyHaulMode::Tear, PolyHaulMode::Slide] {
+        let mut rig = Rig::new(Mode::Polygon);
+        rig.a.camera.target = DVec3::new(1.5, 1.5, 0.);
+        rig.activate(Tool::PolyHaul);
+        let mut params = rig.params();
+        params.poly_haul_mode = mode;
+        rig.a.run(Command::Preview(params));
+        let original = rig.a.editor.scene.clone();
+        let project = |rig: &Rig, point: usize| {
+            let p = rig.a.editor.scene.active().unwrap().mesh.vertices[point];
+            rig.a.camera.project(p, rig.a.viewport_rect).unwrap().0
+        };
+        let from = project(&rig, 5);
+        let by = (project(&rig, 6) - from) * 0.25;
+        rig.drag(from, by);
+        let first = rig.a.editor.scene.clone();
+        assert_ne!(first, original, "{mode:?}: {}", rig.a.status);
+        let first_mesh = &first.active().unwrap().mesh;
+
+        let from = project(&rig, 10);
+        let by = (project(&rig, 9) - from) * 0.25;
+        rig.drag(from, by);
+        let second = &rig.a.editor.scene.active().unwrap().mesh;
+        assert_ne!(second, first_mesh, "{mode:?}: {}", rig.a.status);
+        if mode == PolyHaulMode::Tear {
+            assert_eq!(second.vertices.len(), first_mesh.vertices.len() + 1);
+            assert_eq!(second.vertices[16], first_mesh.vertices[16]);
+        } else {
+            assert_eq!(second.vertices[5], first_mesh.vertices[5]);
+            assert_ne!(second.vertices[10], first_mesh.vertices[10]);
+        }
+        rig.a.run(Command::Cancel);
+        assert_eq!(rig.a.editor.scene, first);
+        rig.a.run(Command::Undo);
+        assert_eq!(rig.a.editor.scene, original);
+    }
+}
+
+#[test]
+fn poly_haul_consecutive_extrusions_add_new_caps() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::PolyHaul);
+    let mut params = rig.params();
+    params.poly_haul_mode = operandi_core::PolyHaulMode::Extrude;
+    rig.a.run(Command::Preview(params));
+    rig.drag(rig.corner(), vec2(0., -40.));
+    let first = rig.a.editor.scene.clone();
+    assert_eq!(first.active().unwrap().mesh.faces.len(), 13);
+    rig.drag(rig.corner(), vec2(0., -40.));
+    let second = &rig.a.editor.scene.active().unwrap().mesh;
+    assert_eq!(second.faces.len(), 17);
+    rig.a.run(Command::Cancel);
+    assert_eq!(rig.a.editor.scene, first);
+}
+
+#[test]
 fn a_drawn_sphere_resizes_from_anywhere() {
     let mut rig = Rig::new(Mode::Polygon);
     rig.a.run(Command::Drop);
