@@ -231,7 +231,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("edge.growQuads auto:true").undo(),
     action("Fill Quads", Modeling, "Fills the hole inside the selected border edges (opens its options).")
         .modo("edge.fillQuads").undo(),
-    action("Edge Split", Modeling, "Splits along the selected edges.")
+    action("Edge Split", Modeling, "Opens Split: Cap Sections and Gap, for the selected edges.")
         .modo("edge.split").undo(),
     action("Split Normals", Modeling, "Splits normals along the selected edges.")
         .modo("edge.splitNormals").undo(),

@@ -3104,7 +3104,12 @@ impl Operandi {
             (self.subdivide_ui.open(), "Subdivide dialog"),
             (self.detriangulate.is_some(), "Detriangulate dialog"),
             (self.curves_color.is_some(), "Set Curves Color dialog"),
-            (self.cut_dialog.is_some(), "Dicer dialog"),
+            (
+                self.cut_dialog.is_some(),
+                self.cut_dialog
+                    .as_ref()
+                    .map_or("", |d| d.kind.dialog_name()),
+            ),
             (self.curve_dialog.is_some(), "curve dialog"),
             (self.relax_mesh.is_some(), "Relax Mesh dialog"),
             (self.select_dialog.is_some(), "selection tool dialog"),

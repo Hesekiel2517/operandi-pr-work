@@ -93,9 +93,21 @@ scripts/huge-scene-test.sh --scale 0.01              # a quick try, no check
 scripts/huge-scene-test.sh --machine mac --repeat 2  # run-to-run noise
 ```
 
-`development/huge-scene/report.md` has a table per scene. Nightly it runs
-from `.github/workflows/huge-scene-nightly.yml` on the Windows box (3 AM
-Central) and the Mac (5 AM); the report is the run's summary.
+`development/huge-scene/report.md` has a table per scene.
+
+Nightly, on main:
+
+- **Windows box** (3 AM Central): `.github/workflows/huge-scene-nightly.yml`
+  on its self-hosted runner; the report is the run's summary.
+- **Mac** (5 AM, after the nightly test run): its own scheduler, with no
+  GitHub runner, because a runner on a public repository would let a pull
+  request run code on the Mac. `scripts/huge-scene-nightly.sh` waits until
+  no nightly test run, merge check or other cargo build is going (and
+  skips the night if they still are at 7 AM), then runs three times a
+  scene against the Mac's limits. Result:
+  `~/Developer/Operandi-Test-Results/huge-scene/latest.md`. Switch it on
+  with `scripts/huge-scene-nightly-install.sh`, off with
+  `scripts/huge-scene-nightly-install.sh remove`.
 
 ### UV Move
 

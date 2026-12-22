@@ -1133,3 +1133,78 @@ fn render_pass_material_values_become_layer_channels() {
         stored
     );
 }
+
+// --- Morph Influences (SPEC-MORPH-INFLUENCE MIF-30/31) ---------------------
+
+/// A CHNS string channel by name.
+fn named_string(name: &str, value: &str) -> ([u8; 4], Vec<u8>) {
+    let mut d = Vec::new();
+    text(&mut d, name);
+    text(&mut d, value);
+    (*b"CHNS", d)
+}
+
+fn int_channel(index: u32, v: i32) -> ([u8; 4], Vec<u8>) {
+    let mut d = Vec::new();
+    vx(&mut d, index);
+    u16(&mut d, 1);
+    u32(&mut d, v as u32);
+    (*b"CHAN", d)
+}
+
+#[test]
+fn mif_31_morph_influences_import_into_the_mesh_stack_with_keys() {
+    use operandi_core::meshop_morph_influence::morph_influences;
+    use operandi_core::time_tick::Tick;
+    // CHNM: type, order, visible, enable, strength, useLocal, fps.
+    let mut f = File::new(
+        &["Default"],
+        &[
+            "type", "order", "visible", "enable", "strength", "useLocal", "fps",
+        ],
+    );
+    f.layer(0, "Box", 1);
+    f.points(&QUAD);
+    f.polygons(b"FACE", &[&[0, 3, 2, 1]]);
+    f.item("mesh", "Box", 1, &[]);
+    f.item("scene", "", 20, &[float_channel(6, 24.)]);
+    let influence = |map: &str, enable: i32, strength: f64, local: i32, mesh: u32| {
+        vec![
+            named_string("mapName", map),
+            int_channel(3, enable),
+            float_channel(4, strength),
+            int_channel(5, local),
+            link("deformers", mesh),
+            link("deformTree", 20),
+        ]
+    };
+    f.item("morphDeform", "Smile", 40, &influence("M", 1, 0., 0, 1));
+    f.item("morphDeform", "Blink", 41, &influence("B", 0, 0.25, 1, 1));
+    // Linked to an item the file doesn't have.
+    f.item("morphDeform", "Lost", 42, &influence("M", 1, 1., 0, 99));
+    envelope(&mut f, 0, &[(0., 0., 0.), (10. / 24., 1., 0.)]);
+    f.action("scene", 1, &[owner(40), keyed(4, 0, 0.)]);
+    let c = import(&f.bytes()).unwrap();
+    let s = &c.scene;
+    let b = s.items.iter().find(|i| i.name == "Box").unwrap();
+    let found = morph_influences(s, b.id, None, Tick::from_seconds(10. / 24.));
+    assert_eq!(found.len(), 2, "{:?}", c.report.summary());
+    assert_eq!(found[0].label.as_deref(), Some("Smile"));
+    assert_eq!(found[0].settings.map_name, "M");
+    assert!(found[0].settings.enable && !found[0].settings.use_local);
+    assert!(
+        (found[0].settings.strength - 1.).abs() < 1e-6,
+        "keyed Strength"
+    );
+    assert_eq!(found[1].label.as_deref(), Some("Blink"));
+    assert!(!found[1].settings.enable && found[1].settings.use_local);
+    assert!((found[1].settings.strength - 0.25).abs() < 1e-6);
+    let at_start = morph_influences(s, b.id, None, Tick::from_seconds(0.));
+    assert!(at_start[0].settings.strength.abs() < 1e-6);
+    let summary = c.report.summary();
+    assert!(!summary.contains("animated morph amounts"), "{summary}");
+    assert!(
+        summary.contains("morph influences whose mesh isn't imported"),
+        "{summary}"
+    );
+}

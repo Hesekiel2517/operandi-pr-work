@@ -915,6 +915,9 @@ pub enum Command {
     },
     /// ME-C01..C13 one-shot Edge command rows on the selected edges.
     EdgeCommand(crate::EdgeCommand),
+    /// MTS-03/04 Edge Split with its Gap (world metres) and Cap Sections;
+    /// `EdgeCommand::Split` is the plain one.
+    SplitEdges(crate::EdgeSplitOptions),
     /// E2C-01..17 Edges To Curves (`pmodel.edgeToCurveCMD`) on the
     /// selected edges: curves of `kind`, in place or in a new mesh item.
     EdgesToCurves {
