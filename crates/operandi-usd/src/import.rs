@@ -1363,12 +1363,12 @@ impl<'a> Builder<'a> {
     /// (negative: none). A material named "Default" is the default
     /// material (Operandi writes untagged polygons that way), so it gives
     /// no tag; its group still comes in.
-    fn face_tag(&self, material: i64) -> String {
+    fn face_tag(&self, material: i64) -> operandi_core::Tag {
         usize::try_from(material)
             .ok()
             .and_then(|m| self.tags.get(m))
             .filter(|t| !operandi_core::material::is_default_name(t))
-            .cloned()
+            .map(|t| t.as_str().into())
             .unwrap_or_default()
     }
 
@@ -1482,7 +1482,7 @@ impl<'a> Builder<'a> {
             out.faces.push(Face {
                 vertices: kept.iter().map(|&c| base + indices[c] as u32).collect(),
                 uv: None,
-                material: tag.into(),
+                material: tag,
                 smooth,
                 part: None,
                 material_label: None,

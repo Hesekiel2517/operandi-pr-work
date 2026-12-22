@@ -19,7 +19,7 @@ fn mesh(points: &[[f64; 3]], polygons: &[&[u32]]) -> Mesh {
             .map(|p| Face {
                 vertices: p.to_vec(),
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,
