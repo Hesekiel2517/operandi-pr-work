@@ -12737,3 +12737,8 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   light still just moves to the pivot (not measured).
 - **PIV-Q6 (answered, measured):** Freeze keeps the pivot's values, so
   Freeze Position moves the pivot by the old Position. Built so.
+- **ZER-Q1 (open, asked):** a second Zero on the same part. Built as
+  ITS-41 reads: another entry directly above the item's own row.
+- **ZER-Q2 (open, asked):** Zero on a value already at 0 (100%). Ours adds
+  no entry.
+- **ZER-Q3 (open, asked):** Zero on a keyed channel.

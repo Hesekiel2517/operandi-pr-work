@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1602 of them: 1163 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1603 of them: 1164 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -1442,6 +1442,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.transform.setEntry entry:integer value:array [item:integer]` | Sets an added transform entry's X, Y and Z value. Undoable.<br>`entry` (integer, required): The entry's id, as `operandi.transform.addEntry` made it. Rows can move; the id stays.<br>`value` (array, required): [x, y, z].<br>`item` (integer): Item id; default the active item. | `operandi.transform.setEntry entry:0 value:[1,0,0]` |
 | `operandi.transform.setPosition [mode:string] [x:number] [y:number] [z:number]` | Set the selected item, center or pivot position. Undoable.<br>`mode` (string): local (default) or world<br>`x` (number): X value (default 0)<br>`y` (number): Y value (default 0)<br>`z` (number): Z value (default 0) | `operandi.transform.setPosition` |
 | `operandi.transform.setRotation [mode:string] [x:number] [y:number] [z:number]` | Set the selected item, center or pivot rotation (radians). Undoable.<br>`mode` (string): local (default) or world<br>`x` (number): X value (default 0)<br>`y` (number): Y value (default 0)<br>`z` (number): Z value (default 0) | `operandi.transform.setRotation` |
+| `operandi.transform.zero [type:string]` | Moves the selected items' translation, rotation, scale or all three into new transform entries, so their own values read zero; nothing moves. Undoable.<br>`type` (string): translation, rotation, scale or all; default all. | `operandi.transform.zero rotation` |
 | `operandi.workPlane.matchCenterPosition` | Move the selected items' centers to the Work Plane origin. Undoable. | `operandi.workPlane.matchCenterPosition` |
 | `operandi.workPlane.matchCenterRotation` | Turn the selected items' centers to the Work Plane axes. Undoable. | `operandi.workPlane.matchCenterRotation` |
 | `operandi.workPlane.matchItemPosition` | Move the selected items to the Work Plane origin. Undoable. | `operandi.workPlane.matchItemPosition` |
