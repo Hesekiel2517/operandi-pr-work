@@ -335,6 +335,12 @@ impl Operandi {
             let when = form.show_when.as_deref().unwrap_or_default();
             self.when_picker(ui, &id, None, when);
         });
+        // A toolbox-shaped form can be a tab or float (form_editor_dynamic.rs).
+        if matches!(form.style, Style::Vertical | Style::Sheet) {
+            rows::section_keyed(ui, &key("FormUse"), "Use It", false, |ui| {
+                self.form_use_section(ui, &id)
+            });
+        }
         rows::section_keyed(ui, &key("FormAdvanced"), "Advanced", true, |ui| {
             // UIC-214: the head/tail slot.
             let slot = form.slot.clone();

@@ -868,7 +868,7 @@ impl Operandi {
             return false;
         }
         // The toolbox tab showing first, then the other forms by id.
-        let showing = format!("toolbox.{}", self.category.label().to_lowercase());
+        let showing = self.tab_form(self.category);
         let found = std::iter::once(showing.as_str())
             .chain(self.forms.ids())
             .find_map(|id| find_line(self.forms.get(id)?, id, line));

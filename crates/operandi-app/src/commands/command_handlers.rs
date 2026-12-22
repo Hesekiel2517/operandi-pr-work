@@ -869,6 +869,7 @@ fn build() -> Commands {
     key_commands(&mut r);
     crate::window_layout::tool_set_cycle::register(&mut r);
     crate::window_layout::tool_tab_order::register(&mut r);
+    crate::window_layout::toolbox_user_tabs::register(&mut r);
     on_words(&mut r, &["operandi.channel.applyPreset"], |a, c| {
         a.apply_panel_preset_line(c.line)
     });

@@ -61,3 +61,66 @@ pub(crate) fn controls() -> Vec<Control> {
         })
         .collect()
 }
+
+impl Operandi {
+    /// The Inspector's Use It section (Jason, 2026-12-22: "load it into a
+    /// tab on the tool bar OR float it"): add the form as a toolbox tab of
+    /// a tool set or take it off, or float it beside the pointer.
+    pub(super) fn form_use_section(&mut self, ui: &mut Ui, id: &str) {
+        use crate::toolbox::{Category, ToolSet, form_for};
+        let built_in = Category::ALL.iter().any(|c| form_for(*c) == id);
+        if built_in {
+            ui.weak("One of the toolbox's own tabs.");
+        } else if self.is_user_tab(id) {
+            if ui
+                .button("Remove From Toolbox")
+                .on_hover_text("Takes the tab off the toolbox; the form stays here")
+                .clicked()
+            {
+                self.execute(&format!(
+                    "{} form:{id}",
+                    crate::window_layout::toolbox_user_tabs::REMOVE
+                ));
+            }
+        } else {
+            ui.menu_button("Add as Toolbox Tab ▸", |ui| {
+                ui.weak("Show it as a tab of:");
+                for set in ToolSet::ALL {
+                    if ui.button(set.label()).clicked() {
+                        self.execute(&format!(
+                            "{} form:{id} set:{}",
+                            crate::window_layout::toolbox_user_tabs::ADD,
+                            word(set.label())
+                        ));
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .on_hover_text("Adds it after the set's own tabs");
+        }
+        if ui
+            .button("Float It")
+            .on_hover_text("Opens it beside the pointer, pinned so it stays")
+            .clicked()
+        {
+            self.float_form(id);
+        }
+    }
+
+    /// Opens form `id` as a pinned popover beside the pointer.
+    pub(crate) fn float_form(&mut self, id: &str) {
+        let panel = crate::panel_popover::PopPanel::Form(id.into());
+        if !self.panel_popover_open(&panel) {
+            self.execute(&panel.line());
+        }
+        if let Some(open) = self
+            .panel_popovers
+            .active
+            .as_mut()
+            .filter(|p| p.panel == panel)
+        {
+            open.pinned = true;
+        }
+    }
+}

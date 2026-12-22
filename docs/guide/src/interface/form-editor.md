@@ -108,6 +108,21 @@ operandi.panel.popover panel:form.toolbox.my-tools
 It opens just right of the pointer. Click the circle in its title strip
 to pin it so it stays, and drag the strip to move it.
 
+**Ctrl+`** opens the toolbox's own Dynamic Toolbox the same way. You can
+edit that one here too.
+
+### Using a toolbox: tab or float
+
+Select a toolbox form (one of your own, or the Dynamic Toolbox) and open
+**Use It** in the Inspector:
+
+- **Add as Toolbox Tab ▸** puts it in the toolbox as a tab of the tool set
+  you pick, after that set's own tabs, and opens it. Drag the tab along
+  the strip to move it like any other tab.
+- **Remove From Toolbox** takes the tab away again. The form stays here.
+- **Float It** opens it beside the pointer, pinned, so it stays open
+  while you work. Click the circle in its title strip to close it.
+
 **Import Pie…** in the same pop-up reads a pie file saved with **Export
 Pie…**.
 

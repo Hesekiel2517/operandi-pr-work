@@ -119,14 +119,6 @@ impl ToolSet {
     pub(crate) fn first_category(self) -> Option<Category> {
         self.tabs().first().copied()
     }
-
-    /// The first set, in bar order, with `tab` among its tabs.
-    pub(crate) fn with_tab(tab: Category) -> Option<Self> {
-        Self::ALL
-            .iter()
-            .copied()
-            .find(|set| set.tabs().contains(&tab))
-    }
 }
 
 impl Operandi {
@@ -141,8 +133,8 @@ impl Operandi {
     /// Open toolbox tab `tab`: in the current set when it has it, else in
     /// the first set that does. False when no set has it.
     pub(crate) fn show_toolbox_tab(&mut self, tab: Category) -> bool {
-        if !self.layouts.tool_set.tabs().contains(&tab) {
-            let Some(set) = ToolSet::with_tab(tab) else {
+        if !self.set_tabs(self.layouts.tool_set).contains(&tab) {
+            let Some(set) = self.set_with_tab(tab) else {
                 return false;
             };
             self.layouts.tool_set = set;
@@ -156,11 +148,11 @@ impl Operandi {
     /// brings up the first set that has it. A set without tabs keeps its
     /// empty body.
     fn follow_tab_set(&mut self) {
-        let tabs = self.layouts.tool_set.tabs();
+        let tabs = self.set_tabs(self.layouts.tool_set);
         if tabs.is_empty() || tabs.contains(&self.category) {
             return;
         }
-        if let Some(set) = ToolSet::with_tab(self.category) {
+        if let Some(set) = self.set_with_tab(self.category) {
             self.layouts.tool_set = set;
         }
     }
@@ -168,7 +160,7 @@ impl Operandi {
     /// The tab the toolbox body draws: the current one when its set has
     /// it, else the set's first (none for a set without tabs).
     pub(crate) fn shown_category(&self) -> Option<Category> {
-        let tabs = self.layouts.tool_set.tabs();
+        let tabs = self.set_tabs(self.layouts.tool_set);
         if tabs.contains(&self.category) {
             Some(self.category)
         } else {
@@ -205,6 +197,8 @@ pub(crate) fn form_for(shown: Category) -> &'static str {
         Category::Paint => forms::PAINT_FORM,
         Category::VertexMaps => forms::VERTEX_MAPS_FORM,
         Category::PaintUtilities => forms::PAINT_UTILITIES_FORM,
+        // Its form is the app's to look up (`Operandi::tab_form`).
+        Category::User(_) => "",
     }
 }
 
@@ -323,6 +317,9 @@ pub(crate) enum Category {
     VertexMaps,
     /// The Sculpt/Paint set's Utilities tab (PNT-212).
     PaintUtilities,
+    /// The user's own tab: the n-th of `layouts.user_tabs`
+    /// (toolbox_user_tabs.rs). Not in `ALL`.
+    User(u8),
 }
 impl Category {
     pub(crate) const ALL: [Self; 24] = [
@@ -383,6 +380,8 @@ impl Category {
             Self::Paint => "Paint",
             Self::VertexMaps => "Vertex Maps",
             Self::PaintUtilities => "Utilities",
+            // Its form names it (`Operandi::category_tab_label`).
+            Self::User(_) => "Your Tab",
         }
     }
 }
@@ -1125,7 +1124,7 @@ impl Operandi {
                 let Some(shown) = self.shown_category() else {
                     return;
                 };
-                let form = form_for(shown);
+                let form = self.tab_form(shown);
                 // TMB-03, TMB-04: Compact draws the same form as one
                 // column of icons (toolbox_form.rs).
                 // TMB-15: a Compact tool shows its name sooner.
@@ -1134,7 +1133,7 @@ impl Operandi {
                 }
                 self.toolbar.drawing_compact = compact;
                 self.toolbar.bar_icons = compact.then(|| compact_look.icon_mode());
-                self.draw_form(ui, form);
+                self.draw_form(ui, &form);
                 self.toolbar.drawing_compact = false;
                 self.toolbar.bar_icons = None;
             });
@@ -1244,13 +1243,12 @@ impl Operandi {
             .unwrap_or(crate::toolbar_mode::BarButtons::Icons);
         self.toolbar.compact_fit =
             (compact_look != crate::toolbar_mode::BarButtons::Icons).then(|| {
-                let forms: Vec<&str> = self
-                    .layouts
-                    .tool_set
-                    .tabs()
+                let forms: Vec<String> = self
+                    .set_tabs(self.layouts.tool_set)
                     .into_iter()
-                    .map(form_for)
+                    .map(|tab| self.tab_form(tab))
                     .collect();
+                let forms: Vec<&str> = forms.iter().map(String::as_str).collect();
                 self.bar_fit_width(ui.ctx(), &forms, compact_look.icon_mode(), true)
             });
         compact_look
@@ -1288,7 +1286,7 @@ impl Operandi {
             .into_iter()
             .map(|category| {
                 let label = ui.painter().layout_no_wrap(
-                    self.category_tab_label(category).into(),
+                    self.category_tab_label(category),
                     FontId::proportional(CATEGORY_FONT_SIZE),
                     chrome::text(),
                 );
@@ -1394,7 +1392,7 @@ impl Operandi {
                         chrome::active(),
                     );
                 }
-                let text = category_text(ui, label, rect, category_color(active));
+                let text = category_text(ui, &label, rect, category_color(active));
                 let ink = text.visual_bounding_rect();
                 ui.painter().add(text);
                 self.tool_tab_drag(ui, category, &response);
@@ -1467,8 +1465,9 @@ impl Operandi {
         self.toolbox_rects
             .insert(format!("Category {label} ink"), ink);
         chrome::own_activation(ui, &response);
-        response
-            .widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, active, label));
+        response.widget_info(|| {
+            WidgetInfo::selected(WidgetType::SelectableLabel, true, active, &label)
+        });
         chrome::focus(ui, surface, &response);
         if response.clicked() && self.confirm_fields() {
             self.category = category;
@@ -1618,11 +1617,14 @@ impl Operandi {
 
 impl Operandi {
     /// A tab's name in the strip: a toolbox set names its own (PNT-211).
-    pub(crate) fn category_tab_label(&self, c: Category) -> &'static str {
-        if let Some(label) = self.paint_set_label(c) {
+    pub(crate) fn category_tab_label(&self, c: Category) -> String {
+        if let Some(label) = self.user_tab_label(c) {
             return label;
         }
-        c.label()
+        if let Some(label) = self.paint_set_label(c) {
+            return label.to_owned();
+        }
+        c.label().to_owned()
     }
 }
 

@@ -112,6 +112,9 @@ pub(crate) mod toolbox_rhythm;
 pub(crate) mod toolbox_rhythm_tests;
 #[cfg(test)]
 pub(crate) mod toolbox_sets_tests;
+pub(crate) mod toolbox_user_tabs;
+#[cfg(test)]
+pub(crate) mod toolbox_user_tabs_tests;
 #[cfg(test)]
 pub(crate) mod tooltip_names_tests;
 pub(crate) mod view_tab_presets;

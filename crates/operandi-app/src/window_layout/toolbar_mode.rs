@@ -1022,7 +1022,7 @@ impl Operandi {
     /// The inner tab strip's width `set` would draw: none for one tab or
     /// with the tabs along the top.
     pub(crate) fn set_strip_width(&self, set: crate::toolbox::ToolSet) -> f32 {
-        let strip = self.layouts.tool_tabs_horizontal.is_none() && set.tabs().len() > 1;
+        let strip = self.layouts.tool_tabs_horizontal.is_none() && self.set_tabs(set).len() > 1;
         if strip { INNER_STRIP_WIDTH } else { 0. }
     }
 

@@ -361,6 +361,17 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.toolbox.tab uv")
         .ui(),
     super::tool_tab_order::ENTRY,
+    // A user's own toolbox tabs (Jason, 2026-12-22; toolbox_user_tabs.rs).
+    script("operandi.toolbox.addTab", Tools, "Shows form: (a form of your own, such as a Dynamic Toolbox) as a toolbox tab of tool set set: (default the current set), after its built-in tabs, and opens it. A form that is already a tab moves to that set.")
+        .operandi()
+        .args(&[arg("form", TEXT, N), opt("set", TEXT, N, None)])
+        .example("operandi.toolbox.addTab form:toolbox.dynamic set:Model")
+        .ui(),
+    script("operandi.toolbox.removeTab", Tools, "Takes form: off the toolbox tabs; the form itself stays.")
+        .operandi()
+        .args(&[arg("form", TEXT, N)])
+        .example("operandi.toolbox.removeTab form:toolbox.dynamic")
+        .ui(),
     // The Help menu (Jason 2026-11-16): Report Bug moved off the layout bar.
     // Report Bug's capture (BUG-19): bare opens the dialog; all four
     // options skip it (UIC-162).
