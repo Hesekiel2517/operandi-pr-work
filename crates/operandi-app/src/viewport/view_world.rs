@@ -7,7 +7,7 @@
 //! drawing caches, so this can't be a method on `Operandi` (that would
 //! borrow all of it). `WorldFrame` borrows just the parts it needs, under
 //! the names they have on `Operandi`, so the code reads the same.
-use super::view_components::{HIGHLIGHT_EDGE_WIDTH, WEIGHTED_EDGE_BRIGHTNESS, WEIGHTED_EDGE_WIDTH};
+use super::view_components::{HIGHLIGHT_EDGE_WIDTH, WEIGHTED_EDGE_WIDTH, weighted_edge_color};
 use super::*;
 use crate::items::item_extras_ui::draw_options_color;
 
@@ -1318,8 +1318,9 @@ impl<'a> WorldFrame<'a> {
         }
     }
 
-    /// Edge mode: the active items' creased, locked and selected edges,
-    /// depth-tested on the graphics card like the points.
+    /// The active items' weighted edges (while the view shows edge weights,
+    /// in any mode), and Edge mode's locked and selected edges, depth-tested
+    /// on the graphics card like the points.
     fn add_edge_mode_edges(
         &mut self,
         draw: &mut crate::gpu::WorldDraw,
@@ -1330,14 +1331,16 @@ impl<'a> WorldFrame<'a> {
         let resident = self.resident;
         let selections_drawn = self.selections_drawn;
         let shows_selections = selections_drawn;
-        // Edge mode: the active item's creased and selected edges,
-        // depth-tested on the graphics card like the points (a CPU
+        // The active item's weighted and selected edges, depth-tested on the graphics card like the points (a CPU
         // hidden-line test needs the picking surface, which a drag
         // changes every frame). The pre-highlighted edge stays on
         // the CPU path below.
         let active = pass.active_items.iter().map(|&i| &display_scene.items[i]);
+        let edge_mode = selection.mode == Mode::Edge;
+        let shows_weights =
+            super::edge_weight_labels::edge_weights_shown(self.editor, self.display);
         for item in active.filter(|i| {
-            selection.mode == Mode::Edge
+            (edge_mode || shows_weights)
                 && resident.contains(&i.id)
                 && !self.gpu_memory.unloaded(i.id)
         }) {
@@ -1352,6 +1355,7 @@ impl<'a> WorldFrame<'a> {
                 .attributes
                 .creases
                 .iter()
+                .filter(|_| shows_weights)
                 .map(|c| {
                     (
                         (c.a.min(c.b), c.a.max(c.b)),
@@ -1363,11 +1367,11 @@ impl<'a> WorldFrame<'a> {
             let selected: std::collections::BTreeSet<(u32, u32)> = selection
                 .edges_of(item.id)
                 .iter()
-                .filter(|_| shows_selections)
+                .filter(|_| edge_mode && shows_selections)
                 .map(|&(a, b)| (a.min(b), a.max(b)))
                 .collect();
             // LCK-23: locked edges in the locked colour.
-            let locked: std::collections::BTreeSet<(u32, u32)> = if self.show_locked {
+            let locked: std::collections::BTreeSet<(u32, u32)> = if edge_mode && self.show_locked {
                 operandi_core::Protection::of(&item.mesh, &item.elements)
                     .map(|p| {
                         p.locked_edges()
@@ -1401,9 +1405,7 @@ impl<'a> WorldFrame<'a> {
                             pa,
                             pb,
                             WEIGHTED_EDGE_WIDTH[0] + WEIGHTED_EDGE_WIDTH[1] * w,
-                            palette::edge_weight().gamma_multiply(
-                                WEIGHTED_EDGE_BRIGHTNESS[0] + WEIGHTED_EDGE_BRIGHTNESS[1] * w,
-                            ),
+                            weighted_edge_color(w),
                         );
                     }
                 }

@@ -20,6 +20,10 @@ edits.
 - `item_list.rs`, `item_groups.rs`, `item_delete.rs`, `item_merge.rs`,
   `item_put.rs`, `item_query.rs`, `item_target.rs`, `item_shear.rs`,
   `item_transform_ops.rs`: named after what they do.
+- `transform_stack.rs`: an item's placement as an ordered list of
+  entries; `item_pivot.rs`: its pivot, as rows of that list.
+  `center_pivot.rs`, `center_pivot_edit.rs`: moving and turning centers
+  and pivots.
 - `last_mesh.rs`: with nothing selected, the last selected mesh stays
   active.
 - `statistics.rs`, `statistics_edit.rs`: the Statistics panel's counts

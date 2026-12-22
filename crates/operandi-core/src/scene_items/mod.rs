@@ -17,6 +17,7 @@ pub mod item_extras;
 pub mod item_groups;
 pub mod item_list;
 pub mod item_merge;
+pub mod item_pivot;
 pub mod item_put;
 pub mod item_query;
 pub mod item_reference;
