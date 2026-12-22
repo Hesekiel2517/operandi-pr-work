@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1677 of them: 1213 script commands (dotted names such as `poly.flip`) and 464 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1678 of them: 1214 script commands (dotted names such as `poly.flip`) and 464 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -984,6 +984,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.view3d.advancedTransparencyLayers value:int` | Set the number of nearest layers kept by Shallow depth peeling. Query: use `operandi.query`. Needs the window. | `operandi.view3d.advancedTransparencyLayers ?` |
 | `operandi.view3d.advancedWireframeAa value:text` | Choose the wireframe anti-aliasing mode for the active Advanced view. Query: use `operandi.query`. Needs the window. | `operandi.view3d.advancedWireframeAa Full` |
 | `operandi.view3d.backdropOverlay value:text [bgmesh:int=0]` | Backdrop Overlay of the active view: Backdrops draw on top of the meshes and grid, mixed by each one's Transparency; ? reads it. Query: use `operandi.query`. Needs the window. | `operandi.view3d.backdropOverlay true` |
+| `operandi.view3d.lockFlatView [value:bool] [jump:bool=true]` | Locks the active flat view (Top, Bottom, Front, Back, Left or Right) to the other locked ones, so they zoom and pan together; jump:false locks it from where it is instead of matching them first; bare toggles; ? reads it. Query: use `operandi.query`. Needs the window. | `operandi.view3d.lockFlatView true jump:false` |
 | `operandi.view3d.matcap name:text [image:text] [bgmesh:int=0] [all:bool=false]` | The active view's matcap (the Matcap style): a built-in name, or custom with image:&lt;path>; name:custom without image: opens the file chooser; all:true sets it in every 3D view, each switched to the Matcap style (the Preset Browser's Use in All 3D Views); ? reads it. Query: use `operandi.query`. Needs the window. | `operandi.view3d.matcap ?` |
 | `operandi.view3d.showEdgeWeights value:bool [bgmesh:int=0]` | Show Edge Weights in the active view: edges with a subdivision weight in the Edge Weight colour, brighter and wider with more weight (the Edge Weight tool shows them while it runs either way); ? reads it. Query: use `operandi.query`. Needs the window. | `operandi.view3d.showEdgeWeights true` |
 | `operandi.view3d.showSymmetryPlane value:text [bgmesh:int=0]` | Show Symmetry Plane of the active view: the mirror plane's outline while Symmetry is on (off hides only the outline); ? reads it. Query: use `operandi.query`. Needs the window. | `operandi.view3d.showSymmetryPlane false` |

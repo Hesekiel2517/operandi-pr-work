@@ -1016,6 +1016,10 @@ impl Operandi {
         let (include_image, max_size) = (image.is_some(), image.unwrap_or(DEFAULT_IMAGE_SIZE));
         let before = self.camera.clone();
         let view = self.mcp_point_view(args)?;
+        if changes_view {
+            // Borrowing the view for a picture moves no locked view.
+            self.camera.lock = None;
+        }
         let restore_display = match self.mcp_capture_setup(args) {
             Ok(r) => r,
             Err(err) => {

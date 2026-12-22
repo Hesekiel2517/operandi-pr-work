@@ -2224,6 +2224,7 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
     crate::panel_popover::register(r);
     crate::window_pie::register(r);
     crate::form_icons::register(r);
+    crate::view::view_lock::register(r);
     on_words(r, &["view.topologyMode"], |a, c| {
         a.set_topology_mode(c.rest)
     });

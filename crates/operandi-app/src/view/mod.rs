@@ -104,6 +104,9 @@ pub(crate) mod trackball_offer;
 pub(crate) mod view_display;
 pub(crate) mod view_display_ui;
 pub(crate) mod view_fov;
+pub(crate) mod view_lock;
+#[cfg(test)]
+pub(crate) mod view_lock_tests;
 pub(crate) mod view_nav;
 pub(crate) mod viewport_buttons;
 #[cfg(test)]

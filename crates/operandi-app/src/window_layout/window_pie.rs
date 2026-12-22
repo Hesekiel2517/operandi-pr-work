@@ -700,7 +700,7 @@ impl Operandi {
             }
             Content::View3d | Content::Uv => {
                 let key = next.new_viewport_key();
-                self.cameras.insert(key, self.camera.clone());
+                self.cameras.insert(key, self.camera.unlocked());
                 self.displays.insert(key, self.display.clone());
                 self.window_pie.views.insert(key, zone);
                 if content == Content::Uv {

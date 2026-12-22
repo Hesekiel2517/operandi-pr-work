@@ -114,6 +114,10 @@ struct ViewCamera {
     /// in layouts from builds whose Maximise scaled the lens instead.
     #[serde(default)]
     own_lens: bool,
+    /// LV-35: locked to the other locked flat views (view_lock.rs).
+    /// Missing, so off, in older layouts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    locked: bool,
 }
 
 impl From<&Camera> for ViewCamera {
@@ -128,6 +132,7 @@ impl From<&Camera> for ViewCamera {
             lens: camera.lens,
             near_depth: Some(camera.near_surface_depth()).filter(|d| d.is_finite()),
             own_lens: true,
+            locked: camera.lock.is_some(),
         }
     }
 }
@@ -164,6 +169,7 @@ pub(super) fn camera_from_slot(slot: &Slot) -> Camera {
         } else {
             f64::INFINITY
         },
+        lock: saved.locked.then(Default::default),
         ..Camera::default()
     }
 }
