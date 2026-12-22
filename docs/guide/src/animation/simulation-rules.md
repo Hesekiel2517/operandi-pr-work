@@ -1,4 +1,4 @@
-<!-- Operandi User Guide: Simulation rules. Provisional names: PHYS-Q30, PHYS-Q40. -->
+<!-- Operandi User Guide: Simulation rules. Provisional names: PHYS-Q30, PHYS-Q40, PHYS-Q41. -->
 <!-- requires-feature: physics -->
 # Simulation rules
 
@@ -9,7 +9,7 @@ Rules belong to a Dynamics Solver. Select the solver; its **Rules** section list
 | Row | What it does |
 |---|---|
 | **Rule 1**, **Rule 2**… | Turns the rule on or off. The ✕ deletes it. |
-| **Target** | The Particles item, the sand, snow, soil or slurry Material Body, the cloth or the dynamic body it changes. Pick the Dynamics Solver itself for all its dynamic bodies. |
+| **Target** | The Particles item, the Material Body (liquids too), the cloth or the dynamic body it changes. Pick the Dynamics Solver itself for all its dynamic bodies. |
 | **When** | The condition. Empty means everywhere. |
 | **Set** | The value it sets: a name such as `sleep`, `stick`, `remove`, a cloth's `inflate`, `stiffness`, `pin`, `goal`, a body's `active` and `goal`, or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
 | **To** | The new value. |
@@ -40,7 +40,7 @@ Type in **When** or **To** and press Enter. Rules run in their order, so a later
 - Some particles stick, at random: **When** `rand() < 0.3 && @age < dt`, **Set** `stick`, **To** `1`.
 - Fire spreads along a cloth: **Set** `burn`, **To** `max(@burn, around(@burn, 0.05))`, after a first rule that lights one point. [Cloth](cloth.md#values-and-burning) shows a whole burning flag.
 
-Particles a rule changes are simulated on the processor, not the graphics card. Liquids don't take rules yet. On a cloth, `@age` is 0 and `@id` is the point's number in the mesh.
+Particles a rule changes are simulated on the processor, not the graphics card. A liquid takes rules too: they run on its particles after each frame, `remove` takes particles out, and a rule's `vx`, `vy`, `vz` go into the liquid's flow. A particle the liquid adds between frames starts with the liquid's given values. On a cloth, `@age` is 0 and `@id` is the point's number in the mesh.
 
 ## Rules on bodies
 

@@ -51,6 +51,8 @@ fn desc(
         op::rules::RuleTarget::Material(op::MpmId(id))
     } else if setup.cloths.iter().any(|c| c.id.0 == id) {
         op::rules::RuleTarget::Cloth(op::ClothId(id))
+    } else if setup.flips.iter().any(|f| f.id.0 == id) {
+        op::rules::RuleTarget::Liquid(op::FlipId(id))
     } else {
         let name = scene
             .item(id)

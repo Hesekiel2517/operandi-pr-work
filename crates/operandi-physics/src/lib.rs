@@ -38,6 +38,7 @@ mod flip_pressure;
 mod flip_reseed;
 mod flip_seed;
 mod flip_sheet;
+mod flip_values;
 mod flip_world;
 mod forces;
 mod hits;
@@ -167,6 +168,8 @@ mod flip_rest_tests;
 mod flip_tank_tests;
 #[cfg(test)]
 mod flip_tests;
+#[cfg(test)]
+mod flip_values_tests;
 #[cfg(test)]
 mod forces_tests;
 #[cfg(test)]

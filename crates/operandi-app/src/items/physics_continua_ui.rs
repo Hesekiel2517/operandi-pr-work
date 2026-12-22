@@ -77,14 +77,12 @@ impl Operandi {
         });
         let mut value = None;
         crate::form::rows::section(ui, "Values", false, |ui| {
-            let why = (old.kind.is_flip()).then_some("Liquids don't take simulation values yet");
-            value = self.sim_value_rows(
-                ui,
-                item.id,
-                &old.values,
-                &operandi_core::physics_values::KNOWN,
-                why,
-            );
+            let known: &super::physics_values_ui::Known = if old.kind.is_flip() {
+                &operandi_core::physics_values::LIQUID_KNOWN
+            } else {
+                &operandi_core::physics_values::KNOWN
+            };
+            value = self.sim_value_rows(ui, item.id, &old.values, known, None);
         });
         self.add_particle_surface_button(ui);
         self.add_whitewater_button(ui, old.kind.is_flip());

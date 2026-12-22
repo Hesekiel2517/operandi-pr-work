@@ -26,6 +26,9 @@ pub const KNOWN: [(&str, &str); 3] = [
     ("remove", "Above 0.5 a particle is taken out"),
 ];
 
+/// The names a liquid's solver reads (PHYS-Q41).
+pub const LIQUID_KNOWN: [(&str, &str); 1] = [("remove", "Above 0.5 a particle is taken out")];
+
 /// The names a cloth's solver reads, with what they do (PHYS-Q31,
 /// PHYS-Q37).
 pub const CLOTH_KNOWN: [(&str, &str); 6] = [
