@@ -7,12 +7,10 @@ use tangent_basis::TANGENT_BASIS;
 /// A mesh of flat faces on the ground with UV map "Texture", u along x
 /// and v along -z where `uv` says so.
 fn mesh(points: &[[f64; 2]], faces: &[&[u32]], uv: impl Fn(usize) -> bool) -> Mesh {
-    let mut mesh = Mesh::default();
-    mesh.vertices = points
-        .iter()
-        .map(|p| DVec3::new(p[0], 0., p[1]))
-        .collect::<Vec<_>>()
-        .into();
+    let mut mesh = Mesh {
+        vertices: points.iter().map(|p| DVec3::new(p[0], 0., p[1])).collect(),
+        ..Default::default()
+    };
     let face = |ring: &&[u32]| Face {
         vertices: ring.to_vec(),
         uv: None,
@@ -134,8 +132,10 @@ fn the_basis_follows_smooth_normals() {
     });
     let rows = rows.collect();
     m.uv_maps.insert("Texture".into(), rows);
-    let mut smoothing = shading::SmoothingSettings::default();
-    smoothing.angle = 180.;
+    let smoothing = shading::SmoothingSettings {
+        angle: 180.,
+        ..Default::default()
+    };
     let normals = shading::mesh_corner_normals(&m, &smoothing);
     let map = tangent_basis::tangent_basis(&m, "Texture", &smoothing).unwrap();
     for (row, normals) in map.corners.iter().zip(&normals) {
