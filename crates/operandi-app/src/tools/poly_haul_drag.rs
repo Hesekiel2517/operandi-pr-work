@@ -21,6 +21,14 @@ pub(crate) struct HaulDrag {
 
 impl Operandi {
     pub(crate) fn begin_poly_haul(&mut self, l: &Live, pos: Pos2, r: Rect) -> input::GestureKind {
+        // UIC-78, #1932: each new press works on the last haul's result.
+        // Keep the completed preview editable until another haul begins.
+        if l.applied && l.base != self.editor.scene && !self.run_ok(Command::Continue) {
+            return input::GestureKind::Blocked;
+        }
+        let Some(l) = self.editor.session.live.as_ref() else {
+            return input::GestureKind::Blocked;
+        };
         let mode = l.params.poly_haul_mode;
         let mut drag = HaulDrag {
             mode,

@@ -1173,8 +1173,7 @@ impl crate::Operandi {
                 _ => world.owner_points(owner).into_iter().any(point_moves),
             }
         };
-        // Nearest first, skipping targets hidden behind a surface (Jason's
-        // QA: a point on the far side overlapping on screen won).
+        // Nearest first, with hidden-surface checks in opaque views.
         let role = crate::snap_service::Role::Handle;
         self.snap_service.nearest(
             world,
@@ -1187,6 +1186,7 @@ impl crate::Operandi {
                 skip: &skip,
                 extra: &[],
                 max_depth: self.snapping.depth_limit.then_some(self.snapping.depth),
+                cull_hidden: self.snap_culls_hidden(),
                 surface: occluder,
                 camera: &self.camera,
                 rect: r,
@@ -1247,8 +1247,8 @@ impl crate::Operandi {
                 .targets
                 .as_ref()
                 .and_then(|(world, occluder)| {
-                    // Mesh targets hidden behind a surface don't count; the
-                    // shape's own points are drawn on top, so they always do.
+                    // The shape's own points are drawn on top, so they
+                    // count in every shading style.
                     let own: Vec<DVec3> = own.iter().copied().filter(|&p| !is_moving(p)).collect();
                     let scene = &self.editor.scene;
                     let skip = |owner: &crate::snap_service::Owner| {
@@ -1268,6 +1268,7 @@ impl crate::Operandi {
                             skip: &skip,
                             extra: &own,
                             max_depth: self.snapping.depth_limit.then_some(self.snapping.depth),
+                            cull_hidden: self.snap_culls_hidden(),
                             surface: occluder,
                             camera: &self.camera,
                             rect: r,
