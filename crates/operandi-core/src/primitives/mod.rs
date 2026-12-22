@@ -19,4 +19,5 @@ pub mod shape_falloff;
 pub mod shapes;
 pub(crate) mod signed_radius;
 pub mod teapot;
+pub mod tube_profile;
 pub mod unit_insert;
