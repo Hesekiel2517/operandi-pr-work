@@ -13134,3 +13134,10 @@ wait for the actors and actions measurements. Choices are *provisional*.
 
 - Built as measured: the orbit drag pans, the look around drag does nothing. Measured in Top, Front and Left; Bottom, Back and Right follow the same rule.
 - **VH-Q1** The roll drag (Alt+middle) still turns a fixed view into a tilted Orthographic one, as before. What the reference does there isn't measured. The 3D mouse isn't either: it keeps panning and never turning these views (Jason, 2026-11-10), which matches the drags.
+
+## Ctrl on primitive side handles (#1451, MOUSE-RESULTS PR4, branch ctrl-side-handles-even)
+
+- Built as measured on uneven Cubes, Cylinders and Spheres: Ctrl held at the press gives all three axes the size the dragged side would reach in Resize from Center; the centre stays, also in Resize. Move All still moves. Replaces HM-52 and PM-C04, which were read from documentation. PHC-Q1 (amount or proportion: neither) and PHC-Q2 (the Sphere does the same) are answered.
+- **PHC-Q3, deliberate difference.** The reference counts a Ctrl drag from where the shape was first drawn, so it can jump after a typed size. Ours starts from the present size.
+- **PHC-Q4 (not built).** The reference's corner handles with Ctrl add one amount to two axes. Operandi's primitives have no corner handles.
+- Away from the handles, a Ctrl drag acts on the nearest side handle, as a plain drag does (BOX-Q02).

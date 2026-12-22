@@ -42,6 +42,10 @@ Notable changes, newest first. The day-to-day build log is
 
 - Poly Haul's Split mode works on a polygon: click to cut it in half, or
   drag sideways to place the cut (#1932).
+
+- Holding Ctrl while dragging a side handle of a Cube, Sphere or Cylinder
+  makes all three sizes equal, around its middle, instead of moving it
+  (#1451).
 - Triple cuts four-sided polygons along their shorter diagonal, so long,
   leaning quads no longer turn into thin slivers.
 
