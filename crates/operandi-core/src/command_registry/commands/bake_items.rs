@@ -9,6 +9,11 @@ const ITEM: JsonArg = jopt(
 );
 
 const NAME: JsonArg = jopt("name", "string", "Its name (default Bake Item).");
+const KIND: JsonArg = jopt(
+    "kind",
+    "string",
+    "outputs (default: render outputs into pictures) or textures (into the images of Image Map textures; it has no uvMap, outputs, size, file or UDIM settings).",
+);
 const UV_MAP: JsonArg = jopt("uvMap", "string", "The UV map baked into.");
 const CAGE: JsonArg = jopt(
     "cage",
@@ -76,11 +81,11 @@ const UDIM_START: JsonArg = jopt("udimStart", "integer", "First UDIM tile (defau
 const UDIM_END: JsonArg = jopt("udimEnd", "integer", "Last UDIM tile (default 1001).");
 
 pub(super) const COMMANDS: &[Entry] = &[
-    script("operandi.bake.item.add", Render, "Add a bake item: a bake of render outputs into textures, with settings the scene keeps.")
+    script("operandi.bake.item.add", Render, "Add a bake item: a bake of render outputs into pictures, or into textures of the Shader Tree, with settings the scene keeps.")
         .on_editor(
             "Add a bake item, one undo step. Its lists start empty: every mesh with the UV map is a target and every enabled render output is baked (none of them with tangentNormal:true).",
             &[
-                NAME, UV_MAP, CAGE, DISTANCE, FROM_SOURCE, HIDDEN_TARGETS, HIDDEN_SOURCES,
+                KIND, NAME, UV_MAP, CAGE, DISTANCE, FROM_SOURCE, HIDDEN_TARGETS, HIDDEN_SOURCES,
                 HIDDEN_OUTPUTS, TANGENT_NORMAL, SAVE, WIDTH, HEIGHT, PATTERN, FOLDER, FORMAT,
                 UDIM, UDIM_START, UDIM_END,
             ],
@@ -111,15 +116,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.bake.item.set fromSource:true distance:0.05"),
-    script("operandi.bake.item.link", Render, "Add meshes or render outputs to a bake item's lists, replace a list, or take them out.")
+    script("operandi.bake.item.link", Render, "Add meshes, render outputs or textures to a bake item's lists, replace a list, or take them out.")
         .on_editor(
             "Change one of a bake item's lists, one undo step.",
             &[
                 ITEM,
-                jreq("list", "string", "targets (meshes baked into), sources (meshes whose look is baked) or outputs."),
+                jreq("list", "string", "targets (meshes baked into), sources (meshes whose look is baked), outputs, or for a texture bake item textures (Image Map layers with the Effect Normal, Object Normal or Displacement)."),
                 jopt("mode", "string", "add (default), set or remove."),
                 jopt("from", "string", "Which meshes: selected (default), active or inactive."),
-                jopt("ids", "string", "These meshes or render outputs instead, ids or names, comma separated."),
+                jopt("ids", "string", "These meshes, render outputs or textures instead, ids or names, comma separated."),
             ],
             crate::bake_items::commands::run,
         )
@@ -128,7 +133,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.bake.item.link list:targets mode:set from:selected"),
     script("operandi.bake.item.query", Render, "Reads the bake items with their settings, lists and what is wrong with them, as JSON.")
         .on_editor(
-            "Read every bake item as JSON: id, name, settings, targets, sources, outputs, and problems (stops: the bake wouldn't start).",
+            "Read every bake item as JSON: id, name, kind, settings, targets, sources, outputs, textures, and problems (stops: the bake wouldn't start).",
             &[],
             crate::bake_items::commands::run,
         )

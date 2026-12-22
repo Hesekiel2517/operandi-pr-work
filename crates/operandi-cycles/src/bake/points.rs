@@ -219,6 +219,11 @@ impl Placed {
         mesh.triangles[t].map(|v| self.positions[v as usize])
     }
 
+    /// Where `p` of `mesh`, this one's mesh, lies.
+    pub fn at(&self, mesh: &RenderMesh, p: Point) -> Vec3 {
+        p.blend(self.corners(mesh, p.triangle as usize))
+    }
+
     /// The blended shading normal of `mesh` at `p`, or the polygon's own
     /// where there is none, at unit length.
     pub fn normal(&self, mesh: &RenderMesh, p: Point) -> Option<Vec3> {

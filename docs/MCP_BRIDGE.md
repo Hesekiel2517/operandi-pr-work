@@ -2776,6 +2776,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `create` (boolean): Make passes the file names but the group lacks.
   - `dryRun` (boolean): Only report the changes.
 - **`operandi.bake.item.add`** — Add a bake item, one undo step. Its lists start empty: every mesh with the UV map is a target and every enabled render output is baked (none of them with tangentNormal:true).
+  - `kind` (string): outputs (default: render outputs into pictures) or textures (into the images of Image Map textures; it has no uvMap, outputs, size, file or UDIM settings).
   - `name` (string): Its name (default Bake Item).
   - `uvMap` (string): The UV map baked into.
   - `cage` (string): A morph map of the targets that says how far to look for sources, instead of distance.
@@ -2818,11 +2819,11 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `udimEnd` (integer): Last UDIM tile (default 1001).
 - **`operandi.bake.item.link`** — Change one of a bake item's lists, one undo step.
   - `item` (string): Bake item id or name (default the only one).
-  - `list` (string, required): targets (meshes baked into), sources (meshes whose look is baked) or outputs.
+  - `list` (string, required): targets (meshes baked into), sources (meshes whose look is baked), outputs, or for a texture bake item textures (Image Map layers with the Effect Normal, Object Normal or Displacement).
   - `mode` (string): add (default), set or remove.
   - `from` (string): Which meshes: selected (default), active or inactive.
-  - `ids` (string): These meshes or render outputs instead, ids or names, comma separated.
-- **`operandi.bake.item.query`** — Read every bake item as JSON: id, name, settings, targets, sources, outputs, and problems (stops: the bake wouldn't start). No arguments.
+  - `ids` (string): These meshes, render outputs or textures instead, ids or names, comma separated.
+- **`operandi.bake.item.query`** — Read every bake item as JSON: id, name, kind, settings, targets, sources, outputs, textures, and problems (stops: the bake wouldn't start). No arguments.
 - **`operandi.bake.item.bake`** — Bake with Cycles, one bake item after another. The app runs it; an item with a problem that stops it is skipped and reported. cancel:true stops.
   - `items` (string): Bake item ids or names, comma separated, baked in this order (default all).
   - `index` (integer): The bake item at this place instead, counted from 0.

@@ -1,6 +1,7 @@
 //! The settings of the bake item picked in the Bake Items panel, on the
 //! shared form rows (UIC-125): its three lists, where it looks for other
-//! meshes, the picture and the files.
+//! meshes, the picture and the files. A texture bake item has textures for
+//! outputs, and no picture or file settings: its textures say those.
 //!
 //! The rows edit a copy of the item. A copy that differs becomes one
 //! `operandi.bake.item.set` line with the changed settings once nothing is
@@ -13,7 +14,10 @@ use crate::form::rows;
 use crate::unavailable::{Gate, unless};
 use crate::*;
 use operandi_core::bake_items::checks::{BakeProblem, bake_problems};
-use operandi_core::bake_items::{BakeFormat, BakeItem, FIRST_TILE, LAST_TILE, TANGENT_NORMAL};
+use operandi_core::bake_items::commands::is_image_map;
+use operandi_core::bake_items::{
+    BakeFormat, BakeItem, BakeKind, FIRST_TILE, LAST_TILE, TANGENT_NORMAL,
+};
 use operandi_core::evaluate::Purpose;
 use operandi_core::shader_tree::NodeKind;
 use operandi_files::MAX_TEXTURE_SIDE;
@@ -193,11 +197,16 @@ impl Operandi {
         ui.push_id(item.id, |ui| {
             let tip = "The bake item's name";
             note(rows::text_d(ui, "Name", &mut edited.name, &item.name, tip));
+            if edited.kind == BakeKind::Textures {
+                self.bake_texture_rows(ui, &edited);
+            }
             self.bake_into_rows(ui, &mut edited, facts, &mut note);
             self.bake_from_rows(ui, &mut edited, facts, &mut note);
-            self.bake_output_rows(ui, &mut edited);
-            picture_rows(ui, &mut edited, &mut note);
-            self.bake_file_rows(ui, &mut edited, &mut note);
+            if edited.kind == BakeKind::Outputs {
+                self.bake_output_rows(ui, &mut edited);
+                picture_rows(ui, &mut edited, &mut note);
+                self.bake_file_rows(ui, &mut edited, &mut note);
+            }
         });
         if edited == item || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             return;
@@ -256,14 +265,16 @@ impl Operandi {
         note: &mut impl FnMut(Response),
     ) {
         rows::section_keyed(ui, "Bake Item Targets", "Bake Into", false, |ui| {
-            note(rows::text_pick_d(
-                ui,
-                "UV Map",
-                &mut item.uv_map,
-                "",
-                facts.uv_maps.clone(),
-                "The UV map that lays the pictures out",
-            ));
+            if item.kind == BakeKind::Outputs {
+                note(rows::text_pick_d(
+                    ui,
+                    "UV Map",
+                    &mut item.uv_map,
+                    "",
+                    facts.uv_maps.clone(),
+                    "The UV map that lays the pictures out",
+                ));
+            }
             self.mesh_list_rows(ui, item, TARGETS);
             rows::check_d(
                 ui,
@@ -372,6 +383,57 @@ impl Operandi {
                 self.execute(&format!("{link} mode:add ids:{}", id_list(&meshes)));
             }
         }
+    }
+
+    /// The textures of a texture bake item, picked among the Shader Tree's
+    /// Image Map layers.
+    fn bake_texture_rows(&mut self, ui: &mut Ui, item: &BakeItem) {
+        rows::section_keyed(ui, "Bake Item Textures", "Textures", false, |ui| {
+            let layers = self.editor.scene.shader_tree.nodes.iter();
+            let textures: Vec<(u64, String)> = layers
+                .filter(|n| is_image_map(n))
+                .map(|n| {
+                    let effect = match &n.kind {
+                        NodeKind::Texture(t) => t.effect.label(),
+                        _ => "",
+                    };
+                    (n.id, format!("{} ({effect})", n.name))
+                })
+                .collect();
+            let listed = |id: &u64| item.textures.contains(id);
+            let entries = textures.iter().filter(|(id, _)| listed(id)).cloned();
+            let entries: Vec<_> = entries.collect();
+            let (out, _) = link_rows(ui, "Textures", &entries, "None");
+            let why = unless(
+                !textures.is_empty(),
+                "The Shader Tree has no Image Map textures",
+            );
+            let mut clicked = None;
+            ui.gated_ui(why, |ui| {
+                let popup = rows::popup_button(ui, "textures", "Add Textures", |ui| {
+                    let mut clicked = None;
+                    for (id, name) in &textures {
+                        if ui.selectable_label(listed(id), name).clicked() {
+                            clicked = Some(*id);
+                        }
+                    }
+                    clicked
+                });
+                popup.response.on_hover_text(
+                    "Pick the textures to bake into; picking one again takes it out. A \
+                     texture's Effect says what is baked: Normal, Object Normal or \
+                     Displacement. Its image gives the size and its Texture Locator the UV map",
+                );
+                clicked = popup.inner;
+            });
+            if let Some(id) = out.or(clicked) {
+                let mode = if listed(&id) { "remove" } else { "add" };
+                self.execute(&format!(
+                    "operandi.bake.item.link item:{} list:textures mode:{mode} ids:{id}",
+                    item.id
+                ));
+            }
+        });
     }
 
     fn bake_output_rows(&mut self, ui: &mut Ui, item: &mut BakeItem) {

@@ -13,7 +13,8 @@ from the shader tree) and streams progressive renders back.
 - `src/outputs.rs`: render outputs and passes.
 - `src/bake.rs`, `bake/points.rs`: texture bakes. The render outputs of
   one or more meshes laid out in a UV map, showing their own look or that
-  of other meshes near them.
+  of other meshes near them. `bake/tangents.rs` and
+  `bake/displacement.rs`: normal and displacement maps.
 - `src/motion_samples.rs`: motion blur samples (scene states across the
   shutter) attached to meshes and the camera.
 - `src/dicing.rs`: the Render item's Geometry rows (how displaced

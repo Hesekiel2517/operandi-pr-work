@@ -1,0 +1,223 @@
+//! Texture bakes in the app (render_texture_bakes.rs), through a stand-in
+//! for Cycles.
+use crate::Operandi;
+use eframe::egui;
+use operandi_core::Command;
+use operandi_core::backdrop::ImageColorspace;
+use operandi_core::paint::pixels::Format;
+use operandi_core::paint::{NewImage, PaintEdit, TextureKind};
+use operandi_core::shader_tree::{NodeId, NodeKind, TextureEffect, TextureLayer, TextureSource};
+use operandi_cycles::bake::{BakeMeshes, BakeSetup, Baked};
+use operandi_cycles::{Image, Pass, RenderControl, Settings};
+use std::path::PathBuf;
+use std::time::Duration;
+
+const SIDE: usize = 128;
+/// The stand-in's UV island: this many columns at the picture's left.
+const ISLAND: usize = 16;
+/// Right of the island and its border.
+const OUTSIDE: usize = ISLAND + operandi_core::bake_items::DEFAULT_BORDER as usize;
+
+/// Stands in for Cycles: normals leaning from the world's y to its z
+/// on the island.
+fn fake(
+    _meshes: &BakeMeshes,
+    setup: &BakeSetup,
+    s: &Settings,
+    _control: &RenderControl,
+) -> operandi_core::Result<Baked> {
+    assert!(setup.geometry_only && s.passes == [Pass::Normal]);
+    let (w, h) = (s.width as usize, s.height as usize);
+    let image = Image {
+        width: s.width,
+        height: s.height,
+        rgba: vec![0.0; w * h * 4],
+        device: "Test".into(),
+        used_gpu: false,
+        denoised: false,
+        samples: s.samples,
+        light_groups: Vec::new(),
+        passes: vec![(Pass::Normal, [0.0, 0.8, 0.6, 1.0].repeat(w * h))],
+        values: Vec::new(),
+        cryptomatte_manifests: Vec::new(),
+    };
+    let covered = (0..w * h).map(|i| i % w < ISLAND).collect();
+    Ok(Baked { image, covered })
+}
+
+fn run(a: &mut Operandi, line: &str) {
+    a.execute(line);
+    assert_eq!(a.last_failure, None, "{line}: {}", a.status);
+}
+
+/// The box, every side filling the UV map Bake.
+fn app(name: &str) -> (Operandi, egui::Context, PathBuf) {
+    let (mut a, ctx, folder) = crate::render_ui::tests::app(&format!("texture-bake-{name}"));
+    a.render.baker = fake;
+    let mesh = &mut a.editor.scene.active_mut().unwrap().mesh;
+    let polygon = |f: &operandi_core::Face| {
+        let corners = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+        let uv = |i: usize| Some(glam::DVec2::from(corners[i % 4]));
+        (0..f.vertices.len()).map(uv).collect::<Vec<_>>()
+    };
+    let map: Vec<_> = mesh.faces.iter().map(polygon).collect();
+    mesh.uv_maps.clear();
+    mesh.uv_maps.insert("Bake".into(), map);
+    run(&mut a, "operandi.bake.item.add kind:textures");
+    (a, ctx, folder)
+}
+
+/// A texture for the box with a new `format` image, listed in the bake item.
+fn texture(a: &mut Operandi, name: &str, effect: TextureEffect, format: Format) -> NodeId {
+    let mesh = a.editor.scene.active_mut().unwrap().id;
+    let image = NewImage {
+        name: Some(name.into()),
+        resolution: SIDE as u32,
+        format,
+        ..Default::default()
+    };
+    a.run(Command::Paint(PaintEdit::AddTexture {
+        kind: TextureKind::Color,
+        image,
+        selected: None,
+        item: Some(mesh),
+    }));
+    let nodes = &a.editor.scene.shader_tree.nodes;
+    let id = nodes.iter().map(|n| n.id).max().unwrap();
+    layer(a, id).effect = effect;
+    run(
+        a,
+        &format!("operandi.bake.item.link list:textures ids:{id}"),
+    );
+    id
+}
+
+fn layer(a: &mut Operandi, id: NodeId) -> &mut TextureLayer {
+    let nodes = &mut a.editor.scene.shader_tree.nodes;
+    match &mut nodes.iter_mut().find(|n| n.id == id).unwrap().kind {
+        NodeKind::Texture(t) => t,
+        _ => panic!("not a texture"),
+    }
+}
+
+/// Bakes the item and runs frames until nothing bakes.
+fn bake(a: &mut Operandi, ctx: &egui::Context) {
+    run(a, "operandi.bake.item.bake");
+    for _ in 0..12_000 {
+        a.bake_frame();
+        if a.render.bakes.is_none() {
+            return;
+        }
+        a.poll_render(ctx);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("the bake never finished: {}", a.status);
+}
+
+/// The 8-bit colour of `texture`'s image at column `x` of a middle row.
+fn stored(a: &mut Operandi, texture: NodeId, x: usize) -> [u8; 4] {
+    let pixels = a.editor.layer_picture(texture).unwrap();
+    pixels
+        .get(SIDE / 2 * SIDE + x)
+        .map(|v| (v * 255.0).round() as u8)
+}
+
+#[test]
+fn a_normal_bake_fills_the_image_as_one_undo_step_and_leaves_its_file() {
+    let (mut a, ctx, folder) = app("normal");
+    let id = texture(&mut a, "Bumps", TextureEffect::Normal, Format::Rgba);
+    let image = operandi_core::paint::layer_image(&a.editor.scene, id).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("bumps.png");
+    a.editor.save_image(image, &file).unwrap();
+    let saved = std::fs::read(&file).unwrap();
+    let steps = a.editor.history.undo.len();
+    let before = stored(&mut a, id, 0);
+    bake(&mut a, &ctx);
+    assert_eq!(a.status, "Finished 1 bake");
+    assert_ne!(stored(&mut a, id, 0), [128, 128, 255, 255]);
+    assert_eq!(stored(&mut a, id, OUTSIDE - 2), stored(&mut a, id, 0));
+    assert_eq!(stored(&mut a, id, OUTSIDE), [128, 128, 255, 255]);
+    assert!(a.editor.image_changed(image));
+    assert_eq!(std::fs::read(&file).unwrap(), saved);
+    let slot = a.render.picture.as_ref().unwrap().slot.unwrap();
+    assert!(a.render.history.get(slot).is_some(), "in the Render window");
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    a.run(Command::Undo);
+    assert_eq!(stored(&mut a, id, 0), before);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn green_and_the_colorspace_are_stored_as_the_texture_reads_them() {
+    let (mut a, ctx, folder) = app("green");
+    let id = texture(&mut a, "World", TextureEffect::ObjectNormal, Format::Rgb);
+    bake(&mut a, &ctx);
+    // The scene's directions, black outside.
+    assert_eq!(stored(&mut a, id, 0), [128, 230, 204, 255]);
+    assert_eq!(stored(&mut a, id, OUTSIDE), [0, 0, 0, 255]);
+    let image = operandi_core::paint::layer_image(&a.editor.scene, id);
+    let images = a.editor.scene.images.iter_mut();
+    let image = { images }.find(|i| Some(i.id) == image).unwrap();
+    image.colorspace = ImageColorspace::Srgb;
+    bake(&mut a, &ctx);
+    assert_eq!(stored(&mut a, id, 0), [188, 243, 231, 255]);
+
+    let id = texture(&mut a, "Bumps", TextureEffect::Normal, Format::Rgba);
+    bake(&mut a, &ctx);
+    let up = stored(&mut a, id, 0);
+    let TextureSource::ImageMap { settings, .. } = &mut layer(&mut a, id).source else {
+        panic!("not an image")
+    };
+    settings.invert_green = true;
+    bake(&mut a, &ctx);
+    let down = stored(&mut a, id, 0);
+    assert_eq!((down[0], down[2]), (up[0], up[2]));
+    assert!(up[1].abs_diff(255 - down[1]) <= 1, "{up:?} {down:?}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_displacement_needs_no_render_and_a_bad_texture_is_named() {
+    let (mut a, ctx, folder) = app("height");
+    a.render.baker = |_, _, _, _| Err("Cycles was asked".into());
+    let box_id = a.editor.scene.active_mut().unwrap().id;
+    let id = texture(&mut a, "Height", TextureEffect::Displacement, Format::Gray);
+    texture(&mut a, "Shine", TextureEffect::Roughness, Format::Gray);
+    // The box baked onto itself: no height anywhere.
+    run(
+        &mut a,
+        "operandi.bake.item.set fromSource:true distance:0.5",
+    );
+    run(
+        &mut a,
+        &format!("operandi.bake.item.link list:sources ids:{box_id}"),
+    );
+    bake(&mut a, &ctx);
+    assert!(a.status.starts_with("Finished 1 bake"), "{}", a.status);
+    assert!(a.status.contains("Shine"), "{}", a.status);
+    assert_eq!(stored(&mut a, id, SIDE / 2), [128, 128, 128, 255]);
+    // A grey image can't hold a direction.
+    layer(&mut a, id).effect = TextureEffect::Normal;
+    bake(&mut a, &ctx);
+    assert!(a.status.contains("grey image"), "{}", a.status);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The whole way with Cycles itself: a flat side baked onto itself has the
+/// flat normal.
+#[cfg(feature = "cycles")]
+#[test]
+fn cycles_bakes_a_normal_into_a_texture() {
+    let (mut a, ctx, folder) = app("cycles");
+    a.render.baker = operandi_cycles::render_card::bake_final;
+    a.editor.scene.render.samples = 4;
+    let id = texture(&mut a, "Bumps", TextureEffect::Normal, Format::Rgba);
+    bake(&mut a, &ctx);
+    assert_eq!(a.status, "Finished 1 bake");
+    let middle = stored(&mut a, id, SIDE / 2);
+    let flat = [128, 128, 255, 255_u8];
+    let near = (0..4).all(|k| middle[k].abs_diff(flat[k]) <= 1);
+    assert!(near, "{middle:?}");
+    let _ = std::fs::remove_dir_all(&folder);
+}

@@ -1,18 +1,25 @@
 //! Runs bake items (core `render/bake_items`): one render job per item and UDIM
 //! tile, one after another in the Render window. Each bake is kept there
-//! like a render, whether or not the item saves files.
+//! like a render, whether or not the item saves files. A texture bake item
+//! has a job per texture instead (render_texture_bakes.rs).
 use crate::Operandi;
 use crate::exr_multilayer::{self, OutputLayer};
 use crate::image_viewer::{self, OutputMeta, SaveFormat, Slot, ViewTransform};
 use crate::render_finish::Finish;
+use crate::render_texture_bakes::{WaitingTexture, bake_texture};
 use crate::render_ui::{Finished, Job, JobInfo};
 use glam::DVec3;
+use operandi_core::Scene;
 use operandi_core::bake::padding::DilationMap;
-use operandi_core::bake_items::checks::bake_problems;
+use operandi_core::bake_items::checks::{bake_problems, texture_problems};
 use operandi_core::bake_items::files::bake_files;
-use operandi_core::bake_items::{BakeFormat, BakeItem, BakePlan, BakeRequest, DEFAULT_BORDER};
+use operandi_core::bake_items::textures::TextureBake;
+use operandi_core::bake_items::{
+    BakeFormat, BakeItem, BakeKind, BakePlan, BakeRequest, DEFAULT_BORDER, FIRST_TILE,
+};
 use operandi_core::evaluate::Purpose;
-use operandi_core::shader_tree::OutputEffect;
+use operandi_core::shader_tree::{NodeId, OutputEffect};
+use operandi_core::texture_locator::TangentType;
 use operandi_cycles::bake::tangents::{FLAT, tangent_normals};
 use operandi_cycles::bake::{BakeMeshes, BakeSetup, BakeSources, Baked, bake_meshes};
 use operandi_cycles::{RenderControl, Settings};
@@ -23,15 +30,26 @@ use std::path::PathBuf;
 pub(crate) type Baker =
     fn(&BakeMeshes, &BakeSetup, &Settings, &RenderControl) -> operandi_core::Result<Baked>;
 
+/// The part of a bake item one job bakes.
+#[derive(Clone, Copy)]
+enum Part {
+    /// Its outputs in this UDIM tile.
+    Tile(u32),
+    /// This Image Map layer.
+    Texture(NodeId),
+}
+
 /// Bake items being baked.
 #[derive(Default)]
 pub(crate) struct BakeRun {
-    /// Item id and UDIM tile of the bakes still to start.
-    waiting: VecDeque<(u64, u32)>,
+    /// Item ids and parts of the bakes still to start.
+    waiting: VecDeque<(u64, Part)>,
     total: usize,
     done: usize,
     /// `RenderState::finished` when the bake now running started.
     started: Option<u64>,
+    /// The texture the bake now running goes into.
+    texture: Option<WaitingTexture>,
     /// What was wrong with the items, for the status line.
     notes: Vec<String>,
     cancel: bool,
@@ -109,7 +127,8 @@ impl Operandi {
                     .map(|p| format!("{}: {}", item.name, p.text));
                 run.notes.extend(notes);
                 if !problems.iter().any(|p| p.stops) {
-                    run.waiting.extend(item.tiles().map(|tile| (item.id, tile)));
+                    run.waiting
+                        .extend(parts(&scene, item).map(|part| (item.id, part)));
                 }
             }
         }
@@ -119,7 +138,10 @@ impl Operandi {
 
     /// Notes a finished bake and starts the next one.
     fn bake_step(&mut self) {
-        if self.render.busy() {
+        // A tool in use keeps the scene from changing: a baked texture waits
+        // for it.
+        let waits = |run: &BakeRun| run.texture.is_some() && self.editor.require_idle().is_err();
+        if self.render.busy() || self.render.bakes.as_ref().is_some_and(waits) {
             return;
         }
         let Some(mut run) = self.render.bakes.take() else {
@@ -134,6 +156,11 @@ impl Operandi {
                 let why = if run.cancel { None } else { Some(e.clone()) };
                 return self.finish_bakes(run, why);
             }
+            if let Some(texture) = run.texture.take()
+                && let Err(e) = self.fill_texture(texture)
+            {
+                return self.finish_bakes(run, Some(e));
+            }
             run.done += 1;
         }
         let next = if run.cancel {
@@ -141,15 +168,16 @@ impl Operandi {
         } else {
             run.waiting.pop_front()
         };
-        let Some((id, tile)) = next else {
+        let Some((id, part)) = next else {
             return self.finish_bakes(run, None);
         };
         self.render.open = true;
         // RP-Q9: never two Cycles renders flat out; the Preview waits.
         self.hold_preview_for_final();
         run.started = Some(self.render.finished);
-        match self.start_bake(id, tile) {
-            Ok(name) => {
+        match self.start_bake(id, part) {
+            Ok((name, texture)) => {
+                run.texture = texture;
                 self.watch_render_card(true);
                 self.status = format!("Baking {name}, {} of {}…", run.done + 1, run.total);
                 self.render.bakes = Some(run);
@@ -179,13 +207,30 @@ impl Operandi {
         self.status = lines.join(" · ");
     }
 
-    /// Starts one bake as the Render window's job; returns the item's name.
-    fn start_bake(&mut self, id: u64, tile: u32) -> Result<String, String> {
-        let (item, plan) = {
+    /// Starts one bake as the Render window's job; returns its name and the
+    /// texture it goes into.
+    fn start_bake(
+        &mut self,
+        id: u64,
+        part: Part,
+    ) -> Result<(String, Option<WaitingTexture>), String> {
+        let Prepared {
+            item,
+            plan,
+            texture,
+            tile,
+        } = {
             let scene = self.editor.evaluated(Purpose::Final);
-            let item = scene.bake_item(id).ok_or("The bake item is gone")?.clone();
-            let plan = BakePlan::new(&scene, &item);
-            (item, plan)
+            Prepared::new(&scene, id, part)?
+        };
+        let texture = texture.map(|t| self.texture_job(t)).transpose()?;
+        let (name, width, height) = match &texture {
+            Some((job, _)) => (
+                format!("{}: {}", item.name, job.bake.name),
+                job.layout.width,
+                job.layout.height,
+            ),
+            None => (item.name.clone(), item.width, item.height),
         };
         let setup = BakeSetup {
             uv_map: item.uv_map.clone(),
@@ -196,11 +241,11 @@ impl Operandi {
                 distance: item.distance,
                 cage: Some(item.cage.clone()).filter(|c| !c.is_empty()),
             }),
+            geometry_only: texture.is_some(),
         };
         let mut meshes = bake_meshes(&plan.scene, &setup)?;
         // Only shading that looks at the camera reads the view.
         let view = self.render_frame(self.render.pixels_per_point).map(|f| f.2);
-        let (width, height) = (item.width, item.height);
         let mut settings = operandi_cycles::final_settings(
             &plan.scene,
             width,
@@ -232,10 +277,10 @@ impl Operandi {
                 .iter()
                 .map(|m| m.triangles.len() as u64)
                 .sum(),
-            camera: format!("{} (bake)", item.name),
+            camera: format!("{name} (bake)"),
             scene: self.scene_label(),
         };
-        let files = item.save.then(|| bake_paths(&plan, &item, tile));
+        let files = (item.save && texture.is_none()).then(|| bake_paths(&plan, &item, tile));
         let finish = Finish {
             outputs: plan.outputs,
             output_context,
@@ -248,14 +293,67 @@ impl Operandi {
             image_options: self.file_io_preferences.image(),
         };
         let baker = self.render.baker;
+        let (job, waiting) = texture.unzip();
         self.render.job = Some(Job::start(info, move |control| {
+            if let Some(job) = job {
+                return bake_texture(job, baker, &meshes, &setup, &settings, finish, control);
+            }
             let baked = render_bake(baker, &meshes, &setup, &settings, &finish, control)?;
-            let tangent = plan
-                .tangent_normal
-                .map(|k| (k, tangent_normals(&meshes, &setup, &baked)));
+            let tangent = plan.tangent_normal.map(|k| {
+                let vectors = TangentType::DpduDpdv;
+                (k, tangent_normals(&meshes, &setup, &baked, vectors))
+            });
             finish_bake(&finish, baked, tangent, files.as_ref())
         })?);
-        Ok(item.name)
+        Ok((name, waiting))
+    }
+}
+
+/// The jobs `item` takes: one per UDIM tile, or per texture that can bake.
+fn parts(scene: &Scene, item: &BakeItem) -> impl Iterator<Item = Part> {
+    let bakes = |layer: &NodeId| {
+        let problems = texture_problems(scene, item, *layer);
+        !problems.iter().any(|p| p.stops)
+    };
+    let parts: Vec<Part> = match item.kind {
+        BakeKind::Outputs => item.tiles().map(Part::Tile).collect(),
+        BakeKind::Textures => {
+            let textures = item.textures.iter().copied().filter(bakes);
+            textures.map(Part::Texture).collect()
+        }
+    };
+    parts.into_iter()
+}
+
+/// What one job reads from the scene.
+struct Prepared {
+    /// The item, for a texture with its UV map.
+    item: BakeItem,
+    plan: BakePlan,
+    texture: Option<TextureBake>,
+    tile: u32,
+}
+
+impl Prepared {
+    fn new(scene: &Scene, id: u64, part: Part) -> Result<Self, String> {
+        let item = scene.bake_item(id).ok_or("The bake item is gone")?;
+        Ok(match part {
+            Part::Tile(tile) => Self {
+                item: item.clone(),
+                plan: BakePlan::new(scene, item),
+                texture: None,
+                tile,
+            },
+            Part::Texture(layer) => {
+                let bake = TextureBake::new(scene, item, layer)?;
+                Self {
+                    item: bake.item.clone(),
+                    plan: bake.plan(scene),
+                    texture: Some(bake),
+                    tile: FIRST_TILE,
+                }
+            }
+        })
     }
 }
 
@@ -331,7 +429,7 @@ fn finish_bake(
 
 /// Gives a baked picture its border: solid where the UVs are and around
 /// them, transparent black everywhere else.
-fn add_border(picture: &mut [f32], covered: &[bool], border: &DilationMap) {
+pub(crate) fn add_border(picture: &mut [f32], covered: &[bool], border: &DilationMap) {
     for (pixel, &covered) in picture.as_chunks_mut::<4>().0.iter_mut().zip(covered) {
         *pixel = match covered {
             true => [pixel[0], pixel[1], pixel[2], 1.0],
@@ -342,7 +440,7 @@ fn add_border(picture: &mut [f32], covered: &[bool], border: &DilationMap) {
 }
 
 /// Makes what a baked picture leaves transparent solid `color`.
-fn fill_empty(picture: &mut [f32], color: [f32; 3]) {
+pub(crate) fn fill_empty(picture: &mut [f32], color: [f32; 3]) {
     for pixel in picture.as_chunks_mut::<4>().0 {
         if pixel[3] == 0.0 {
             *pixel = [color[0], color[1], color[2], 1.0];

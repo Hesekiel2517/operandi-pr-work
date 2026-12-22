@@ -2,7 +2,9 @@
 //! the baking itself: these are only messages, and changing them changes no
 //! picture.
 use super::files::bake_files;
-use super::{BakeItem, BakePlan};
+use super::textures::{TextureBake, TextureMap};
+use super::{BakeItem, BakeKind, BakePlan};
+use crate::shader_tree::NodeId;
 use crate::{Item, Scene};
 
 /// One thing wrong with a bake item.
@@ -35,6 +37,9 @@ fn warn(text: impl Into<String>) -> BakeProblem {
 /// Everything wrong with `item` in `scene` (the evaluated one), the most
 /// basic first.
 pub fn bake_problems(scene: &Scene, item: &BakeItem) -> Vec<BakeProblem> {
+    if item.kind == BakeKind::Textures {
+        return textures_problems(scene, item);
+    }
     if item.uv_map.is_empty() {
         return vec![stop("Pick the UV map to bake into")];
     }
@@ -45,6 +50,78 @@ pub fn bake_problems(scene: &Scene, item: &BakeItem) -> Vec<BakeProblem> {
     // Without pictures there are no files to look at.
     if item.save && !found.iter().any(|p| p.stops) {
         found.extend(file_problems(scene, item));
+    }
+    found
+}
+
+/// Everything wrong with a texture bake item. A texture that can't be baked
+/// is left out as long as another one can; what is wrong with all of them
+/// alike is said once.
+fn textures_problems(scene: &Scene, item: &BakeItem) -> Vec<BakeProblem> {
+    let mut found: Vec<(BakeProblem, Vec<NodeId>)> = Vec::new();
+    for &layer in &item.textures {
+        for problem in texture_problems(scene, item, layer) {
+            match found.iter_mut().find(|(p, _)| *p == problem) {
+                Some((_, layers)) => layers.push(layer),
+                None => found.push((problem, vec![layer])),
+            }
+        }
+    }
+    let stopped = |layer: &NodeId| found.iter().any(|(p, on)| p.stops && on.contains(layer));
+    if item.textures.iter().all(stopped) {
+        // Also with an empty list.
+        let none = item.textures.is_empty();
+        let empty = none.then(|| stop("Pick the textures to bake into"));
+        let named = found.iter().map(|(p, on)| named(scene, item, p, on));
+        return empty.into_iter().chain(named).collect();
+    }
+    let left_out = |(p, on): &(BakeProblem, Vec<NodeId>)| {
+        let p = named(scene, item, p, on);
+        match p.stops {
+            true => warn(format!("{}, left out", p.text)),
+            false => p,
+        }
+    };
+    found.iter().map(left_out).collect()
+}
+
+/// `problem` with the names of the textures it is `on`, unless that is all
+/// of them.
+fn named(scene: &Scene, item: &BakeItem, problem: &BakeProblem, on: &[NodeId]) -> BakeProblem {
+    if on.len() == item.textures.len() {
+        return problem.clone();
+    }
+    let name = |&id: &NodeId| scene.shader_tree.get(id).map_or("", |n| n.name.as_str());
+    let names: Vec<&str> = on.iter().map(name).filter(|n| !n.is_empty()).collect();
+    let text = match names.is_empty() {
+        true => problem.text.clone(),
+        false => format!("{}: {}", names.join(", "), problem.text),
+    };
+    BakeProblem {
+        text,
+        ..problem.clone()
+    }
+}
+
+/// What is wrong with `item`'s bake into image layer `layer`.
+pub fn texture_problems(scene: &Scene, item: &BakeItem, layer: NodeId) -> Vec<BakeProblem> {
+    let bake = match TextureBake::new(scene, item, layer) {
+        Ok(bake) => bake,
+        Err(why) => return vec![stop(why)],
+    };
+    let mut found = target_problems(scene, &bake.item);
+    let by_distance = item.from_source && item.distance > 0.0 && item.cage.is_empty();
+    if bake.map == TextureMap::Displacement && !by_distance {
+        found.push(stop(
+            "A displacement bake needs Bake from Source with a Distance and no Cage",
+        ));
+    } else {
+        found.extend(source_problems(scene, &bake.item));
+    }
+    if !bake.shows_in_place(scene) {
+        found.push(warn(
+            "Its Texture Locator doesn't show the image straight on the UV map, so the bake won't line up",
+        ));
     }
     found
 }
@@ -106,9 +183,12 @@ fn target_problems(scene: &Scene, item: &BakeItem) -> Vec<BakeProblem> {
     );
     let mut found: Vec<BakeProblem> = no_map.into_iter().chain(hidden).collect();
     if !targets.is_empty() && !targets.iter().any(|i| any_uv_in_tiles(i, item)) {
-        found.push(stop(match item.udim {
-            true => format!("No UVs of {map} are in the UDIM tiles"),
-            false => format!("No UVs of {map} are in the 0-1 square; turn on UDIM for other tiles"),
+        found.push(stop(match (item.kind, item.udim) {
+            (BakeKind::Textures, _) => format!("No UVs of {map} are in the 0-1 square"),
+            (_, true) => format!("No UVs of {map} are in the UDIM tiles"),
+            (_, false) => {
+                format!("No UVs of {map} are in the 0-1 square; turn on UDIM for other tiles")
+            }
         }));
     }
     let no_cage = |i: &&Item| !i.mesh.attributes.relative_morphs.contains_key(&item.cage);

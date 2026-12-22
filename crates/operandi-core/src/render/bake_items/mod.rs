@@ -4,8 +4,9 @@
 //!
 //! An item lists the meshes baked into (targets), the meshes whose look is
 //! baked (sources) and the Render Outputs, and says where the pictures go.
-//! [`BakePlan`] is what one item bakes in a scene; the app hands it to
-//! Cycles. What's wrong with an item is `checks.rs`' business, the names of
+//! A texture bake item lists textures of the Shader Tree instead of outputs
+//! and bakes into their images (`textures.rs`). [`BakePlan`] is what one
+//! item bakes in a scene; the app hands it to Cycles. What's wrong with an item is `checks.rs`' business, the names of
 //! its files `files.rs`', the commands `commands.rs`'.
 use crate::render_outputs::RenderOutput;
 use crate::shader_tree::{NodeId, NodeKind, OutputEffect};
@@ -16,6 +17,7 @@ use std::path::Path;
 pub mod checks;
 pub mod commands;
 pub mod files;
+pub mod textures;
 
 /// The first UDIM tile: U and V 0 to 1.
 pub const FIRST_TILE: u32 = 1001;
@@ -89,13 +91,47 @@ impl BakeFormat {
     }
 }
 
-/// A Render Output Bake Item.
+/// What a bake item bakes into; it keeps the kind it was made with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BakeKind {
+    /// Render Outputs into pictures of their own.
+    #[default]
+    Outputs,
+    /// The images of textures in the Shader Tree.
+    Textures,
+}
+
+impl BakeKind {
+    pub const ALL: [Self; 2] = [Self::Outputs, Self::Textures];
+
+    /// The word commands use.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Outputs => "outputs",
+            Self::Textures => "textures",
+        }
+    }
+
+    fn is_outputs(&self) -> bool {
+        *self == Self::Outputs
+    }
+}
+
+/// A bake item. The settings of outputs and files are read only for
+/// [`BakeKind::Outputs`], `textures` only for [`BakeKind::Textures`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BakeItem {
     /// From the scene's id counter, so renames keep links.
     pub id: u64,
     pub name: String,
+    /// Saved from native version 184 on, like `textures`.
+    #[serde(skip_serializing_if = "BakeKind::is_outputs")]
+    pub kind: BakeKind,
+    /// The Image Map layers baked into, one after another.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub textures: Vec<NodeId>,
     /// The meshes baked into; empty: every mesh that has the UV map.
     pub targets: Vec<u64>,
     /// The meshes whose look is baked; empty: every mesh without the UV
@@ -133,6 +169,8 @@ impl Default for BakeItem {
         Self {
             id: 0,
             name: String::new(),
+            kind: BakeKind::default(),
+            textures: Vec::new(),
             targets: Vec::new(),
             sources: Vec::new(),
             outputs: Vec::new(),

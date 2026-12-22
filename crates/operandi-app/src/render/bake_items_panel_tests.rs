@@ -276,3 +276,42 @@ fn the_tangent_normal_is_picked_among_the_render_outputs() {
     draw(&mut a, &ctx, vec![]);
     assert!(!a.editor.scene.bake_items[0].tangent_normal);
 }
+
+#[test]
+fn a_texture_bake_lists_textures_and_has_no_picture_settings() {
+    let (mut a, ctx, _) = app("");
+    let at = |shown: &[(String, Pos2)], text: &str| {
+        let found = shown.iter().find(|(s, _)| s.starts_with(text));
+        found.unwrap_or_else(|| panic!("no {text} in {shown:?}")).1
+    };
+    let image = operandi_core::paint::NewImage {
+        name: Some("Bumps".into()),
+        ..Default::default()
+    };
+    a.run(Command::Paint(
+        operandi_core::paint::PaintEdit::AddTexture {
+            kind: operandi_core::paint::TextureKind::Color,
+            image,
+            selected: None,
+            item: None,
+        },
+    ));
+    let shown = draw(&mut a, &ctx, vec![]);
+    click(&mut a, &ctx, at(&shown, "Add Texture Bake Item"));
+    draw(&mut a, &ctx, vec![]);
+    let made = a.editor.scene.bake_items[1].clone();
+    assert_eq!(made.kind, operandi_core::bake_items::BakeKind::Textures);
+    assert_eq!(a.bake_items.picked, [made.id]);
+    let shown = draw(&mut a, &ctx, vec![]);
+    at(&shown, "Pick the textures to bake into");
+    for gone in ["UV Map", "Width", "Save to File", "Add Render Outputs"] {
+        assert!(!shown.iter().any(|(s, _)| s == gone), "{gone}");
+    }
+    click(&mut a, &ctx, at(&shown, "Add Textures"));
+    draw(&mut a, &ctx, vec![]);
+    let shown = draw(&mut a, &ctx, vec![]);
+    click(&mut a, &ctx, at(&shown, "Bumps (Diffuse Color)"));
+    draw(&mut a, &ctx, vec![]);
+    let textures = &a.editor.scene.bake_items[1].textures;
+    assert_eq!(textures.len(), 1, "{}", a.status);
+}

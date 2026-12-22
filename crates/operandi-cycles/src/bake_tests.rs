@@ -73,6 +73,7 @@ pub(super) fn own_look(targets: &[u64]) -> BakeSetup {
         targets: targets.to_vec(),
         tile: FIRST_TILE,
         sources: None,
+        geometry_only: false,
     }
 }
 
@@ -355,11 +356,16 @@ fn with_sources_nothing_else_is_rendered() {
 fn normal_and_position_get_renders_of_their_own() {
     let mut settings = dark(8, 8);
     settings.passes = vec![Pass::Normal, Pass::Depth, Pass::Background, Pass::Position];
-    let steps = bake_steps(&settings);
+    let steps = bake_steps(&settings, false);
     let passes: Vec<_> = steps.iter().map(|s| s.passes.clone()).collect();
     let want = [vec![Pass::Depth], vec![Pass::Normal], vec![Pass::Position]];
     assert_eq!(passes, want);
     assert!(steps.iter().all(|s| s.transparent && s.motion.is_none()));
+    let geometry: Vec<_> = bake_steps(&settings, true)
+        .into_iter()
+        .map(|s| s.passes)
+        .collect();
+    assert_eq!(geometry, want[1..]);
 }
 
 /// The material every polygon has.

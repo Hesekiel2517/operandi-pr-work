@@ -26,14 +26,14 @@ and the app's [`render/`](../../../operandi-app/src/render/README.md).
   scene keeps. `mod.rs` has their settings and `BakePlan`, what one bakes;
   `commands.rs` their commands; `files.rs` the names of the files they
   write; `checks.rs` what is wrong with one before it bakes (only
-  messages). The app's `render/render_bake_items.rs` runs them.
+  messages); `textures.rs` the bakes into Shader Tree textures. The app's `render/render_bake_items.rs` runs them.
 - `backdrop.rs`, `locator.rs`: reference pictures and Group Locators.
 - `photometry.rs`, `physical_sun.rs`: IES lights and the sun position.
 
 ## Testing
 
 `tests/camera_*.rs`, `light_*.rs`, `environments.rs`, `backdrop*.rs`,
-`render_*.rs`, `bake_items.rs`, `post_effects.rs`, `group_locators.rs`.
+`render_*.rs`, `bake_items.rs`, `bake_textures.rs`, `post_effects.rs`, `group_locators.rs`.
 
 ## Gotchas
 

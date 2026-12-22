@@ -22,7 +22,8 @@ renderer: [`operandi-cycles`](../../../operandi-cycles/README.md).
 - `render_bake_items.rs`: runs bake items (bakes of render outputs into
   textures) in the Render window; their data and commands are core
   `render/bake_items/`. `bake_items_panel.rs`, `bake_items_form.rs`: the
-  Bake Items panel and its settings rows.
+  Bake Items panel and its settings rows. `render_texture_bakes.rs`: bakes
+  into the images of Shader Tree textures.
 - `render_passes_ui.rs`, `pass_group_tree_ui.rs`, `render_item_ui.rs`,
   `post_effects_ui.rs`, `exr_multilayer.rs`, `lpe_rows.rs`.
 - `camera_light_ui.rs` (+ `camera_light_handles.rs`, `camera_props_ui.rs`,

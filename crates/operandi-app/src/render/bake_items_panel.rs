@@ -13,6 +13,7 @@ use crate::tree_list::{self, ClickHow, Column, RowIcon, Selected, TreeEvent, Tre
 use crate::tree_list::{TreeRow, TreeSpec};
 use crate::unavailable::{Gate, unless};
 use crate::*;
+use operandi_core::bake_items::BakeKind;
 use operandi_core::bake_items::checks::bake_problems;
 use operandi_core::evaluate::Purpose;
 
@@ -111,16 +112,28 @@ impl Operandi {
 
     /// The row above the list (UIC-132): add and delete.
     fn bake_items_tools(&mut self, ui: &mut Ui, panel: &mut BakeItemsPanel) {
-        let (mut add, mut delete) = (false, false);
+        let (mut add, mut delete) = (None, false);
         let picked = !panel.picked.is_empty();
         tree_list::tool_row(ui, &mut panel.tree, true, |ui, side| {
             if side != tree_list::Side::Left {
                 return;
             }
-            add = ui
-                .button("Add Bake Item")
-                .on_hover_text("Add a bake of render outputs into textures to the scene")
-                .clicked();
+            for (label, kind, tip) in [
+                (
+                    "Add Bake Item",
+                    BakeKind::Outputs,
+                    "Add a bake of render outputs into pictures to the scene",
+                ),
+                (
+                    "Add Texture Bake Item",
+                    BakeKind::Textures,
+                    "Add a bake into normal and displacement textures of the Shader Tree",
+                ),
+            ] {
+                if ui.button(label).on_hover_text(tip).clicked() {
+                    add = Some(kind);
+                }
+            }
             delete = ui
                 .gated(
                     unless(picked, "Pick a bake item first"),
@@ -129,8 +142,8 @@ impl Operandi {
                 .on_hover_text("Delete the picked bake items; pictures they saved stay on disk")
                 .clicked();
         });
-        if add {
-            self.execute("operandi.bake.item.add");
+        if let Some(kind) = add {
+            self.execute(&format!("operandi.bake.item.add kind:{}", kind.word()));
             panel.picked = self
                 .editor
                 .scene
@@ -157,7 +170,10 @@ impl Operandi {
         let rows: Vec<TreeRow<u64>> = (self.editor.scene.bake_items.iter())
             .map(|item| {
                 let mut row = TreeRow::new(item.id, 0, item.name.clone(), 1);
-                row.icon = RowIcon::Letter("B");
+                row.icon = RowIcon::Letter(match item.kind {
+                    BakeKind::Outputs => "B",
+                    BakeKind::Textures => "T",
+                });
                 row.renamable = true;
                 row.selected = match panel.picked.iter().position(|&id| id == item.id) {
                     None => Selected::No,

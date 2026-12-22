@@ -5805,6 +5805,17 @@ Provisional material, lighting and overlay choices are recorded under
   rules, default tangent type only). Normal outputs gain Remap Pixel
   Values. A double-sided source seen from behind bakes its normal as if it
   faced the target. Tests: `tangents_tests.rs`, occlusion included.
+- 2026-12-22 Texture bakes (bake items spec v2, sections 10 to 12; branch
+  bake-textures, on bake-normals and #2043): bake items of a second kind
+  (`kind:textures`, native v184) bake into the images of Image Map layers
+  with the Effect Normal, Object Normal or Displacement, one undo step per
+  image; its file changes when the image is saved. Core
+  `render/bake_items/textures.rs`, `operandi-cycles`
+  `bake/displacement.rs`, app `render/render_texture_bakes.rs`. The Texture
+  Locator's Tangent Type now does something. Not built, because not
+  measured: other Effects, Vector Displacement (spec 16.6), Use Normal Map
+  Preset (N15), Mikk tangent maps (N14, needs #2102). Tests: core
+  `tests/bake_textures.rs`, app `render_texture_bakes_tests.rs`.
 - **Missing default keys, batch 1 (shortcut audit, 2026-12-22, branch
   parity-shortcut-keys):** new factory keys: Numpad 5/6/8/9 (texture,
   matcap, solid, vertex map style), Numpad * (work plane on/off), Shift+S

@@ -1,15 +1,37 @@
 //! The bake item commands, `operandi.bake.item.*`: add, delete, change and
 //! fill the lists of bake items, read them, and ask the app to bake
 //! (bake items spec v2, sections 2, 3 and 8).
-use super::{BakeFormat, BakeItem, BakeRequest, FIRST_TILE, LAST_TILE};
-use crate::shader_tree::{NodeId, NodeKind};
+use super::{BakeFormat, BakeItem, BakeKind, BakeRequest, FIRST_TILE, LAST_TILE};
+use crate::shader_tree::{Node, NodeId, NodeKind, TextureLayer, TextureSource};
 use crate::{Command, Editor, Result, Scene};
 use operandi_files::MAX_TEXTURE_SIDE;
 use serde_json::{Map, Value, json};
 
 type Args = Map<String, Value>;
 
-const FIRST_NAME: &str = "Bake Item";
+/// Settings a texture bake item doesn't have: they come from the texture
+/// and its image.
+const OUTPUTS_ONLY: [&str; 12] = [
+    "uvMap",
+    "hiddenOutputs",
+    "tangentNormal",
+    "save",
+    "width",
+    "height",
+    "pattern",
+    "folder",
+    "format",
+    "udim",
+    "udimStart",
+    "udimEnd",
+];
+
+fn first_name(kind: BakeKind) -> &'static str {
+    match kind {
+        BakeKind::Outputs => "Bake Item",
+        BakeKind::Textures => "Texture Bake Item",
+    }
+}
 
 /// Runs the bake item commands that do something.
 pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
@@ -40,6 +62,8 @@ pub fn answer(e: &Editor, name: &str) -> Option<Result<String>> {
     }
     let items = e.scene.bake_items.iter().map(|item| {
         let mut row = json!(item);
+        row["kind"] = item.kind.word().into();
+        row["textures"] = json!(item.textures);
         row["format"] = item.format.label().into();
         row["problems"] = super::checks::bake_problems(&e.scene, item)
             .into_iter()
@@ -71,6 +95,12 @@ fn bake_item(s: &mut Scene, id: u64) -> Result<&mut BakeItem> {
 }
 
 fn add(e: &mut Editor, a: &Args) -> Result<()> {
+    let kind = match text_arg(a, "kind")? {
+        None => BakeKind::Outputs,
+        Some(word) => (BakeKind::ALL.into_iter())
+            .find(|k| k.word() == word)
+            .ok_or_else(|| format!("kind is outputs or textures, not {word}"))?,
+    };
     step(e, "Add Bake Item", |s| {
         if s.next_id >= u64::MAX - 1 {
             return Err("Scene item/identity budget exhausted".into());
@@ -78,7 +108,8 @@ fn add(e: &mut Editor, a: &Args) -> Result<()> {
         let taken = s.bake_items.iter().map(|b| b.name.as_str());
         let mut item = BakeItem {
             id: s.next_id,
-            name: crate::user_defaults::free_name_among(FIRST_NAME, taken),
+            name: crate::user_defaults::free_name_among(first_name(kind), taken),
+            kind,
             ..BakeItem::default()
         };
         edit(&mut item, a)?;
@@ -90,6 +121,13 @@ fn add(e: &mut Editor, a: &Args) -> Result<()> {
 
 /// Writes the settings named in `a` into `item`.
 fn edit(item: &mut BakeItem, a: &Args) -> Result<()> {
+    if item.kind == BakeKind::Textures
+        && let Some(key) = OUTPUTS_ONLY.iter().find(|k| a.contains_key(**k))
+    {
+        return Err(format!(
+            "A texture bake has no {key}: the texture and its image say it"
+        ));
+    }
     let texts = [
         ("uvMap", &mut item.uv_map),
         ("cage", &mut item.cage),
@@ -154,11 +192,25 @@ fn edit(item: &mut BakeItem, a: &Args) -> Result<()> {
 /// Adds to, replaces or takes from one of an item's lists.
 fn link(e: &mut Editor, a: &Args) -> Result<()> {
     let id = item_arg(&e.scene, a)?;
-    let list = text_arg(a, "list")?.ok_or("Give list (targets, sources or outputs)")?;
+    let list = text_arg(a, "list")?.ok_or("Give list (targets, sources, outputs or textures)")?;
+    let kind = e.scene.bake_item(id).map(|b| b.kind).unwrap_or_default();
+    if list == "outputs" && kind != BakeKind::Outputs {
+        return Err("A texture bake has no outputs; use list:textures".into());
+    }
+    if list == "textures" && kind != BakeKind::Textures {
+        return Err("Only a texture bake (kind:textures) has textures".into());
+    }
     let ids = match list.as_str() {
         "targets" | "sources" => mesh_ids(&e.scene, a)?,
-        "outputs" => output_ids(&e.scene, a)?,
-        _ => return Err(format!("list is targets, sources or outputs, not {list}")),
+        "outputs" => layer_ids(&e.scene, a, "render output", |n| {
+            matches!(n.kind, NodeKind::RenderOutput(_))
+        })?,
+        "textures" => layer_ids(&e.scene, a, "Image Map texture", is_image_map)?,
+        _ => {
+            return Err(format!(
+                "list is targets, sources, outputs or textures, not {list}"
+            ));
+        }
     };
     let mode = text_arg(a, "mode")?.unwrap_or_else(|| "add".into());
     step(e, "Bake Item Links", |s| {
@@ -166,6 +218,7 @@ fn link(e: &mut Editor, a: &Args) -> Result<()> {
         let links = match list.as_str() {
             "targets" => &mut item.targets,
             "sources" => &mut item.sources,
+            "textures" => &mut item.textures,
             _ => &mut item.outputs,
         };
         match mode.as_str() {
@@ -215,19 +268,30 @@ fn mesh_ids(scene: &Scene, a: &Args) -> Result<Vec<u64>> {
     }
 }
 
-/// The Render Outputs `link` works on.
-fn output_ids(scene: &Scene, a: &Args) -> Result<Vec<NodeId>> {
-    let words = list_arg(a, "ids")?.ok_or("Give ids (render output ids or names)")?;
-    let outputs = || {
-        let is_output = |n: &&crate::shader_tree::Node| matches!(n.kind, NodeKind::RenderOutput(_));
-        scene.shader_tree.nodes.iter().filter(is_output)
-    };
+/// Whether a layer shows an image, which a texture bake can bake into.
+pub fn is_image_map(node: &Node) -> bool {
+    matches!(
+        node.kind,
+        NodeKind::Texture(TextureLayer {
+            source: TextureSource::ImageMap { .. },
+            ..
+        })
+    )
+}
+
+/// The Shader Tree layers `link` works on: those `wanted`, called `what`.
+fn layer_ids(
+    scene: &Scene,
+    a: &Args,
+    what: &str,
+    wanted: impl Fn(&Node) -> bool,
+) -> Result<Vec<NodeId>> {
+    let words = list_arg(a, "ids")?.ok_or_else(|| format!("Give ids ({what} ids or names)"))?;
+    let layers = || scene.shader_tree.nodes.iter().filter(|n| wanted(n));
     let find = |w: &String| {
-        let by_id = outputs().find(|n| w.parse() == Ok(n.id));
-        let found = by_id.or_else(|| outputs().find(|n| n.name == *w));
-        found
-            .map(|n| n.id)
-            .ok_or_else(|| format!("No render output {w}"))
+        let by_id = layers().find(|n| w.parse() == Ok(n.id));
+        let found = by_id.or_else(|| layers().find(|n| n.name == *w));
+        found.map(|n| n.id).ok_or_else(|| format!("No {what} {w}"))
     };
     words.iter().map(find).collect()
 }

@@ -3,6 +3,8 @@
 
 Baking renders the look of a mesh into pictures laid out by its UV map: the final colour with its lighting, or any other render output, such as the diffuse colour or the depth. Use the pictures as textures in a game engine or another program, or to copy the look of a detailed mesh onto a simple one.
 
+A bake can also go straight into the normal and displacement textures of a material: see [Bake into a material's textures](#bake-into-a-materials-textures).
+
 A **bake item** is one bake with its settings. The scene keeps it, so you can repeat the same bake after a change. A scene can hold any number of them.
 
 Open the panel with **Render › Bake Items**. Baking needs the Cycles renderer.
@@ -44,11 +46,35 @@ A **Shading Normal** or **Geometric Normal** output bakes the normal's direction
 
 Add an [Ambient Occlusion render output](render-settings.md) to the list. Its **Occlusion Range** sets how far away a surface still darkens. With **Bake from Source** on, only the meshes baked from darken each other. With it off, every visible mesh does.
 
+## Bake into a material's textures
+
+A **texture bake item** fills the images of textures that are already in the Shader Tree, so there is no file to load afterwards.
+
+1. Add an Image Map texture with an image to the simple mesh's material. The image's size is the size of the bake.
+2. Set the texture's **Effect** to the map you want; see the table below.
+3. Pick the **UV Map** in its Texture Locator.
+4. In the Bake Items panel, press **Add Texture Bake Item**.
+5. Choose **Add Textures** and pick the texture.
+6. Set up **Bake Into** and **Bake from Source** as for any other bake, then bake.
+
+| Effect | What is baked | Where nothing is baked |
+|---|---|---|
+| **Normal** | A normal map for the texture's UV map, green up. With **Invert Green** on in the texture, green is baked down, as the texture then reads it. | The colour of a flat surface |
+| **Object Normal** | Normals in the scene's directions, stored from 0 to 1. The viewport and renders don't read this Effect; it is for other programs. | Black |
+| **Displacement** | How far the source surface lies from the mesh. Middle grey is the mesh's own surface, white is **Distance** above it and black **Distance** below. It needs **Bake from Source** with a **Distance**, and no **Cage**. | Black |
+
+Several textures can share one bake item, and are baked one after another, each at its own size. A texture that is switched off in the Shader Tree is baked too.
+
+The bake changes the image in the scene, not its file, and **Undo** takes it back. Save the image with **File › Save Image** to keep it. Renders read the file too, so save before you render.
+
+On skewed UVs, **Tangent Type** in the Texture Locator decides how a normal map's green is measured: **dPdu dPdv** along the UV map's own V, **dPdu Cross Product** at right angles to U.
+
 ## The list and its buttons
 
 | Name | What it does |
 |---|---|
 | **Add Bake Item** | Adds a bake item with the default settings. |
+| **Add Texture Bake Item** | Adds a bake item that bakes into textures of the Shader Tree. |
 | **Delete** | Deletes the picked bake items. Pictures they saved stay on disk. |
 | **Bake Selected** | Bakes the picked bake items, in the order you picked them. |
 | **Bake All** | Bakes every bake item in the scene. |
@@ -57,6 +83,14 @@ Add an [Ambient Occlusion render output](render-settings.md) to the list. Its **
 Click a bake item to see its settings; Shift-click and Ctrl-click (Cmd-click on a Mac) pick several. Double-click its name, or right-click it, to rename it.
 
 ## Settings
+
+A texture bake item has the settings of **Bake Into** and **Bake from Source**, without **UV Map**, and one list of its own:
+
+| Name | What it does | Default |
+|---|---|---|
+| **Textures** | The textures baked into. **Add Textures** lists the Shader Tree's Image Map textures with their Effects. Pick one to add it, and again to take it out. | Empty |
+
+The size comes from each texture's image and the UV map from its Texture Locator. When the locator names no UV map, list the meshes in **Bake Into** and their first one is used.
 
 ### Bake Into
 

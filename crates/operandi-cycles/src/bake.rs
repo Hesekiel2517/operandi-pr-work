@@ -22,6 +22,7 @@ use operandi_core::Result;
 use operandi_core::scene::Scene;
 use std::sync::Arc;
 
+pub mod displacement;
 mod points;
 pub mod tangents;
 pub use points::{BakeFaces, BakePoints, TargetTriangle};
@@ -49,6 +50,9 @@ pub struct BakeSetup {
     pub tile: u32,
     /// `None` bakes the targets' own surface.
     pub sources: Option<BakeSources>,
+    /// Only the Normal and Position passes are wanted: the lit picture, the
+    /// slow part, is left black.
+    pub geometry_only: bool,
 }
 
 /// The meshes whose look a bake takes, and how far from the targets.
@@ -133,7 +137,9 @@ pub fn bake_meshes(scene: &Scene, setup: &BakeSetup) -> Result<BakeMeshes> {
 
 /// The renders a bake of `settings` takes: everything Cycles can write
 /// together first, then a normal and a position each on their own.
-fn bake_steps(settings: &Settings) -> Vec<Settings> {
+///
+/// With `geometry_only` the first one is left out.
+fn bake_steps(settings: &Settings, geometry_only: bool) -> Vec<Settings> {
     let alone = |p: &Pass| matches!(p, Pass::Normal | Pass::Position);
     let mut main = settings.clone();
     main.region = None;
@@ -159,7 +165,8 @@ fn bake_steps(settings: &Settings) -> Vec<Settings> {
         s
     });
     let single: Vec<Settings> = single.collect();
-    std::iter::once(main).chain(single).collect()
+    let lit = (!geometry_only).then_some(main);
+    lit.into_iter().chain(single).collect()
 }
 
 /// A finished bake.
@@ -190,7 +197,7 @@ pub fn bake(
     shown.sort_unstable();
     shown.dedup();
     let mut whole: Option<Image> = None;
-    for step in bake_steps(settings) {
+    for step in bake_steps(settings, setup.geometry_only) {
         let mut step_image = empty_image(&step);
         for &mesh in &shown {
             let mut s = step.clone();

@@ -4,6 +4,7 @@ use crate::bake::tests::{MAP, SIZE, add, low, own_look, unwrap_with};
 use glam::{DVec2, DVec3, Quat};
 use operandi_core::mesh::Mesh;
 use operandi_core::scene::Scene;
+use operandi_core::texture_locator::TangentType::{self, DpduCross, DpduDpdv};
 use std::f64::consts::FRAC_PI_2;
 
 const MIDDLE: usize = (SIZE * SIZE / 2 + SIZE / 2) as usize;
@@ -37,9 +38,14 @@ fn middle(map: &[f32]) -> [u8; 3] {
 }
 
 fn color(scene: &Scene, target: u64, normal: Vec3) -> [u8; 3] {
+    color_by(scene, target, normal, DpduDpdv)
+}
+
+fn color_by(scene: &Scene, target: u64, normal: Vec3, vectors: TangentType) -> [u8; 3] {
     let setup = own_look(&[target]);
     let meshes = bake_meshes(scene, &setup).unwrap();
-    middle(&tangent_normals(&meshes, &setup, &baked_with(normal, true)))
+    let baked = baked_with(normal, true);
+    middle(&tangent_normals(&meshes, &setup, &baked, vectors))
 }
 
 /// [`low`] with its UVs moved by `change`, which keeps the middle in place.
@@ -101,6 +107,33 @@ fn skewed_uvs_are_solved_with_their_own_directions() {
     assert_eq!(color(&scene, target, leaning()), want);
 }
 
+/// The cross product puts V at right angles to U, on the side the UVs' own
+/// V is on: skewed UVs then read like straight ones along U.
+#[test]
+fn the_cross_product_squares_skewed_uvs() {
+    let mut scene = Scene::default();
+    let skewed = add(&mut scene, low_with(|uv| DVec2::new(uv.x, uv.y + uv.x)));
+    let straight = |scene: &Scene| color_by(scene, skewed, leaning(), DpduCross);
+    // v = x - z and u = x: at a fixed V, U grows along x + z.
+    let along_u = Vec3::new(1.0, 0.0, 1.0).normalize();
+    let along_v = Vec3::new(1.0, 0.0, -1.0).normalize();
+    let n = leaning();
+    let want = Vec3::new(n.dot(along_u), n.dot(along_v), n.y) * 0.5 + 0.5;
+    let want = want.to_array().map(|v| (v * 255.0).round() as u8);
+    assert_eq!(straight(&scene), want);
+    assert_ne!(color(&scene, skewed, leaning()), want);
+}
+
+#[test]
+fn world_normals_are_kept_and_black_outside() {
+    let mut scene = Scene::default();
+    let setup = own_look(&[add(&mut scene, low())]);
+    let meshes = bake_meshes(&scene, &setup).unwrap();
+    let map = world_normals(&meshes, &setup, &baked_with(Vec3::NEG_X, true));
+    assert_eq!(middle(&map), [0, 128, 128]);
+    assert_eq!(map[..4], [0.0, 0.0, 0.0, 1.0]);
+}
+
 #[test]
 fn turning_the_meshes_does_not_change_the_map() {
     let mut scene = Scene::default();
@@ -118,9 +151,13 @@ fn what_nothing_was_baked_to_is_flat() {
     let setup = own_look(&[add(&mut scene, low())]);
     let meshes = bake_meshes(&scene, &setup).unwrap();
     let is_flat = |p: &[f32; 4]| *p == [0.5, 0.5, 1.0, 1.0];
-    let missed = tangent_normals(&meshes, &setup, &baked_with(leaning(), false));
+    let map = |covered| {
+        let baked = baked_with(leaning(), covered);
+        tangent_normals(&meshes, &setup, &baked, DpduDpdv)
+    };
+    let missed = map(false);
     assert!(missed.as_chunks::<4>().0.iter().all(is_flat));
-    let hit = tangent_normals(&meshes, &setup, &baked_with(leaning(), true));
+    let hit = map(true);
     // The island is the middle quarter.
     let leaning = hit.as_chunks::<4>().0.iter().filter(|p| !is_flat(p));
     assert_eq!(leaning.count(), 16 * 16);
@@ -152,7 +189,8 @@ mod rendered {
         assert!(baked.covered[MIDDLE]);
         let world = Vec3::from_slice(&baked.image.passes[0].1[MIDDLE * 4..]);
         let meshes = bake_meshes(scene, &setup).unwrap();
-        (world, middle(&tangent_normals(&meshes, &setup, &baked)))
+        let map = tangent_normals(&meshes, &setup, &baked, DpduDpdv);
+        (world, middle(&map))
     }
 
     #[test]

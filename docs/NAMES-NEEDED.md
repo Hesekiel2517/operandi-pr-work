@@ -172,8 +172,8 @@ Bake items (2026-12-22): Operandi's own names, nothing in the name map:
 
 | Placeholder | Class | What it does |
 |---|---|---|
-| `operandi.bake.item.add` / `.delete` / `.set` | undoable | Add, delete or change a bake item |
-| `operandi.bake.item.link` (`list:`, `mode:`, `from:` or `ids:`) | undoable | Fill its targets, sources or outputs |
+| `operandi.bake.item.add` / `.delete` / `.set` | undoable | Add (`kind:` outputs or textures), delete or change a bake item |
+| `operandi.bake.item.link` (`list:`, `mode:`, `from:` or `ids:`) | undoable | Fill its targets, sources, outputs or textures |
 | `operandi.bake.item.query` | quiet | Read the bake items and their problems, as JSON |
 | `operandi.bake.item.bake` (`items:` or `index:`, `createFolder:`, `cancel:`) | side effect | Bake them with Cycles |
 
