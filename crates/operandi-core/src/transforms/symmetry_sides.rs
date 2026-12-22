@@ -364,6 +364,7 @@ pub fn mirrored_haul_target(
     after: &Mesh,
     target: crate::HaulTarget,
     symmetry: Symmetry,
+    tears: bool,
 ) -> Option<crate::HaulTarget> {
     use crate::HaulTarget;
     symmetry.axis?;
@@ -406,7 +407,13 @@ pub fn mirrored_haul_target(
                 return None;
             }
             let found = find(&end)?[0];
-            let (_, theirs) = polygon(f)?;
+            // Only Tear cares which polygon; another haul may have changed
+            // the one both points share.
+            let theirs = polygon(f).map(|(_, theirs)| theirs).or_else(|| {
+                let on = |face: &crate::Face| face.vertices.contains(&found);
+                let any = after.faces.iter().position(on)?;
+                (!tears).then_some(any as u32)
+            })?;
             Some(HaulTarget::Point {
                 point: found,
                 polygon: theirs,
