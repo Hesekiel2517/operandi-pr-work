@@ -43,6 +43,8 @@ LAUNCH_TIMEOUT = 120
 # How long a key press may take to show in the scene.
 SETTLE_TIMEOUT = 5.0
 POLL_EVERY = 0.2
+# How long the Key Tester may take to write its answer.
+ANSWER_TIMEOUT = 15
 # Update check off: no network and no Update Available prompt in front.
 UPDATE_PREFS = {"version": 1, "channel": "Release", "check_on_launch": False,
                 "install": False, "skipped": ""}
@@ -105,9 +107,15 @@ class Tester:
             out.unlink()
         subprocess.run(["open", "-n", "-W", str(self.app), "--args", *args, "--out", str(out)],
                        check=True, timeout=60)
-        if not out.exists():
-            raise Skip("the Key Tester helper gave no answer")
-        return json.loads(out.read_text())
+        # `open -W` can return before the helper has written its answer
+        # ("Unable to block on application"), so wait for the file.
+        deadline = time.time() + ANSWER_TIMEOUT
+        while time.time() < deadline:
+            try:
+                return json.loads(out.read_text())
+            except (OSError, ValueError):
+                time.sleep(POLL_EVERY)
+        raise Skip("the Key Tester helper gave no answer")
 
 
 def scene(bridge):
