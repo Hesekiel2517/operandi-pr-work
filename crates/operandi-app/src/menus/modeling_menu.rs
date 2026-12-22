@@ -126,7 +126,7 @@ pub(crate) fn entries(mode: Mode) -> (&'static str, &'static [Entry]) {
                 Action("Join", "Join"),
                 SplitEdges,
                 Action("Grow Quads", "Grow Quads"),
-                Action("Fill Quads", "Fill Quads"),
+                Action("Fill Quads…", "Fill Quads"),
                 Action("Split Normals", "Split Normals"),
                 Action("Edges to Curves", "Edges To Curves"),
                 Action("Unbevel", "Unbevel"),
@@ -615,7 +615,7 @@ mod tests {
                 "Join",
                 "Split",
                 "Grow Quads",
-                "Fill Quads",
+                "Fill Quads…",
                 "Split Normals",
                 "Edges to Curves",
                 "Unbevel"

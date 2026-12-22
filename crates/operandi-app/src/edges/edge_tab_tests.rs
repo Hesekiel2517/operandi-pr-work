@@ -418,7 +418,7 @@ fn edge_command_rows_shortcuts_and_verbs_share_one_operation() {
     let mut a = cube();
     draw(&mut a, &ctx, size, vec![]);
     for name in [
-        "Grow Quads",
+        "edge.growQuads",
         "Fill Quads",
         "Set Position",
         "Edge Split",

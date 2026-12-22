@@ -776,7 +776,12 @@ fn built_in_polygons_and_uvs(
         "operandi.edge.zip" => Command::EdgeZip,
         "operandi.mesh.fixBlackDots" => Command::FixBlackDots,
         "operandi.poly.diagonalRedirect" => Command::DiagonalRedirect,
-        "poly.make" => Command::MakePolygon,
+        "poly.make" => {
+            match crate::MakeType::from_args(opt_str(a, "type")?, opt_bool(a, "close")?)? {
+                None | Some((crate::MakeType::Auto, _)) => Command::MakePolygon,
+                Some((kind, close)) => Command::MakePolygonAs { kind, close },
+            }
+        }
         "poly.makeCurveOpen" => Command::MakeCurve { closed: false },
         "poly.makeCurveClosed" => Command::MakeCurve { closed: true },
         "poly.makeCurveFill" => Command::MakeCurveFill,
@@ -1050,8 +1055,19 @@ fn built_in_sets_and_edges(
         } else {
             EdgeCommand::Join
         }),
-        "edge.growQuads" => Command::EdgeCommand(EdgeCommand::GrowQuads),
-        "edge.fillQuads" => Command::EdgeCommand(EdgeCommand::FillQuads),
+        "edge.growQuads" => {
+            let offset = a.get("offset").map(num).transpose()?;
+            Command::EdgeCommand(if opt_bool(a, "auto")?.unwrap_or(true) {
+                EdgeCommand::GrowQuads
+            } else {
+                EdgeCommand::GrowQuadsBy(offset.unwrap_or(0.))
+            })
+        }
+        "edge.fillQuads" => Command::EdgeCommand(if opt_bool(a, "grid")?.unwrap_or(false) {
+            EdgeCommand::FillQuadsGrid
+        } else {
+            EdgeCommand::FillQuads
+        }),
         "edge.unbevel" => Command::EdgeCommand(EdgeCommand::Unbevel),
         "edge.addLoop" | "edge.addPoint" => {
             let (a_, b_, t) = (req_u32(a, "a")?, req_u32(a, "b")?, req_num(a, "t")?);
