@@ -1477,6 +1477,8 @@ mod vertex_merge;
 mod vertex_normals;
 #[path = "vertex_remove_cases.rs"]
 mod vertex_remove_cases;
+#[path = "vertex_slide_duplicate.rs"]
+mod vertex_slide_duplicate;
 #[cfg(operandi_specs)]
 #[path = "vertex_subd_weights.rs"]
 mod vertex_subd_weights;

@@ -11349,6 +11349,7 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **VS-Q9** Several points with the normal arrow: each moves along its own normal (the reference was seen with one point). *Provisional.*
 - **VS-Q4** Nothing ahead (every edge points backward): the core keeps taking the least-backward edge, not the reference's fixed edge (clean-rule principle).
 - **VS-17a** A press off the arrows is an ordinary selection drag in the reference; here it does nothing and the status line asks for a handle (the tool-live press route has no selection drag). *Provisional.*
+- **VS-Q12** Duplicate along the normal (and in the reference's Face mode) isn't measured (SSF-05), so it's greyed there and the normal arrow moves the points themselves. Duplicate past the neighbour (over 100 %) isn't measured either: refused, as Edge Slide's is.
 - **VS-Q7** Exact arrow length and drag scale: arrows are 72 points (Handle Scale) capped at 3/4 of the edge; the drag follows the pointer along the edge's line as the other arrows do. *Provisional.*
 
 ## Rigid-body physics, core side (physics handoff spec, stages 0 and 1, branch physics-core)
