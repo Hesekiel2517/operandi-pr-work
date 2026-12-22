@@ -1507,11 +1507,11 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Select Animated Items` | Selects every item that has keys (Shift+Z). Needs the window. | `Select Animated Items` |
 | `Select Input Items` | Selects the items that drive the selected channels (I over the Channels panel). Needs the window. | `Select Input Items` |
 | `Select Item Channels` | Selects every keyable channel of the selected items (Z). Needs the window. | `Select Item Channels` |
-| `Select Mesh Number number:int` | Selects the mesh with this number in the Items list, counting only meshes, in place of the selected meshes. | `select mesh number 2` |
+| `Select Mesh Number number:int` | Selects the mesh with this number in the Items list, counting only meshes, in place of the selected meshes. Needs the window. | `select mesh number 2` |
 | `Select Output Items` | Selects the items the selected channels drive (O over the Channels panel). Needs the window. | `Select Output Items` |
 | `Step Back` | Steps back one frame (comma in Items mode). Needs the window. | `Step Back` |
 | `Step Forward` | Steps forward one frame (period in Items mode). Needs the window. | `Step Forward` |
-| `Swap Active and Background` | Selects the visible meshes that aren't selected and deselects the selected ones. | `Swap Active and Background` |
+| `Swap Active and Background` | Selects the visible meshes that aren't selected and deselects the selected ones. Needs the window. | `Swap Active and Background` |
 | `Unparent` | Moves every selected item with a parent to the top level; each keeps its own transform (Ctrl+Shift+P). Undoable. | `Unparent` |
 | `Unparent in Place` | Moves every selected item with a parent to the top level, staying where it is (Shift+P). Undoable. | `Unparent in Place` |
 
