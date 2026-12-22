@@ -9,7 +9,7 @@ pub(crate) use transforms::{absolute_scaling, set_position};
 #[allow(unused_imports)]
 pub use transforms::{
     action_center, align_tools, angle_snap, auto_axis, element_center, freeze, item_pivots,
-    multi_tools, multi_transform, part_action_center, pivot_service, selection_axes,
+    morph_mirror, multi_tools, multi_transform, part_action_center, pivot_service, selection_axes,
     symmetrize_tool, symmetry, symmetry_fix, symmetry_sides, symmetry_support, transform_repeat,
     units,
 };
@@ -154,10 +154,10 @@ pub use scene_items::{
     background_constraint, guides, identity, identity_block, item_common, item_common_channels,
     item_delete, item_extras, item_groups, item_list, item_merge, item_put, item_query,
     item_reference, item_shear, item_target, item_transform_ops, kept_records, kit_item, last_mesh,
-    morph_edit, morph_maps, morph_mirror, polygon_groups, profile, profile_preset, project,
-    project_paths, scene, scene_index, scene_time, splat_bake_sequence, splat_item, stamped_items,
-    static_mesh, statistics, statistics_edit, transform_stack, transform_stack_commands,
-    usd_origin, vdb_write, vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence,
+    morph_edit, morph_maps, polygon_groups, profile, profile_preset, project, project_paths, scene,
+    scene_index, scene_time, splat_bake_sequence, splat_item, stamped_items, static_mesh,
+    statistics, statistics_edit, transform_stack, transform_stack_commands, usd_origin, vdb_write,
+    vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};

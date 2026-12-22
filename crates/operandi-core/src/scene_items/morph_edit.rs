@@ -349,7 +349,7 @@ pub(crate) fn fold_scene(
 ///   (no name: picks none),
 /// - `operandi.morph.apply source amount` (amount 1 = 100 %),
 /// - `operandi.morph.setValue axis value` (axis 0 X, 1 Y, 2 Z),
-/// - `operandi.morph.mirror source [dest]` (morph_mirror.rs).
+/// - `operandi.morph.mirror source [dest]` (transforms/morph_mirror.rs).
 pub(crate) fn script_command(
     e: &Editor,
     name: &str,
@@ -401,7 +401,12 @@ pub(crate) fn script_command(
                 value: req_num(a, "value")?,
             }
         }
-        "operandi.morph.mirror" => crate::morph_mirror::script_command(a)?,
+        "operandi.morph.mirror" => {
+            // `dest` defaults to the source.
+            let source = req_str(a, "source")?.to_owned();
+            let dest = opt_str(a, "dest")?.map_or_else(|| source.clone(), str::to_owned);
+            Command::MirrorMorph { source, dest }
+        }
         _ => return Ok(None),
     }))
 }
