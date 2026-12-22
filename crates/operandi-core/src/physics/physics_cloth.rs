@@ -406,22 +406,31 @@ pub fn set_pins(mesh: &mut crate::Mesh, points: &[u32], pinned: bool) {
 #[derive(Clone, Default)]
 pub struct ClothPoints {
     points: Arc<BTreeMap<u64, Arc<Vec<DVec3>>>>,
-    /// Per cloth with burnt points (`remove`), which points are burnt:
-    /// the polygons on them are gone.
-    burnt: Arc<BTreeMap<u64, Arc<Vec<bool>>>>,
+    /// Per cloth with burnt points (`remove`) or torn springs
+    /// (`breakStretch`), where it is cut: the polygons there are gone.
+    cuts: Arc<BTreeMap<u64, Arc<ClothCut>>>,
+}
+
+/// Where a simulated cloth is cut.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ClothCut {
+    /// Per point, whether it is burnt; empty when none is.
+    pub burnt: Vec<bool>,
+    /// The torn springs, each as its two points, lower first, sorted.
+    pub torn: Vec<[u32; 2]>,
 }
 
 impl ClothPoints {
     pub fn new(points: BTreeMap<u64, Arc<Vec<DVec3>>>) -> Self {
-        Self::with_burnt(points, BTreeMap::new())
+        Self::with_cuts(points, BTreeMap::new())
     }
-    pub fn with_burnt(
+    pub fn with_cuts(
         points: BTreeMap<u64, Arc<Vec<DVec3>>>,
-        burnt: BTreeMap<u64, Arc<Vec<bool>>>,
+        cuts: BTreeMap<u64, Arc<ClothCut>>,
     ) -> Self {
         Self {
             points: Arc::new(points),
-            burnt: Arc::new(burnt),
+            cuts: Arc::new(cuts),
         }
     }
     /// Cache identity, as `PhysicsPoses::same_snapshot`.
@@ -431,9 +440,9 @@ impl ClothPoints {
     pub fn get(&self, id: u64) -> Option<&Arc<Vec<DVec3>>> {
         self.points.get(&id)
     }
-    /// Which points of cloth `id` are burnt; `None` when none is.
-    pub fn burnt(&self, id: u64) -> Option<&Arc<Vec<bool>>> {
-        self.burnt.get(&id)
+    /// Where cloth `id` is cut; `None` when it is whole.
+    pub fn cut(&self, id: u64) -> Option<&Arc<ClothCut>> {
+        self.cuts.get(&id)
     }
     pub fn is_empty(&self) -> bool {
         self.points.is_empty()
@@ -444,12 +453,12 @@ impl ClothPoints {
     /// These cloths without the ones in `gone`.
     pub(crate) fn without(&self, gone: &[u64]) -> Self {
         let keep = |id: &u64| !gone.contains(id);
-        Self::with_burnt(
+        Self::with_cuts(
             (self.points.iter())
                 .filter(|(id, _)| keep(id))
                 .map(|(&id, p)| (id, p.clone()))
                 .collect(),
-            (self.burnt.iter())
+            (self.cuts.iter())
                 .filter(|(id, _)| keep(id))
                 .map(|(&id, b)| (id, b.clone()))
                 .collect(),
@@ -457,10 +466,13 @@ impl ClothPoints {
     }
 }
 
-/// Takes the polygons with a burnt point out of `mesh`.
-pub(crate) fn drop_burnt(mesh: &mut crate::Mesh, burnt: &[bool]) -> crate::Result<()> {
+/// Takes the polygons with a burnt point, or with both points of a torn
+/// spring, out of `mesh`.
+pub(crate) fn drop_cut(mesh: &mut crate::Mesh, cut: &ClothCut) -> crate::Result<()> {
+    let burnt = |v: u32| cut.burnt.get(v as usize) == Some(&true);
+    let torn = |f: &[u32]| (cut.torn.iter()).any(|[a, b]| f.contains(a) && f.contains(b));
     let gone: std::collections::BTreeSet<usize> = (mesh.faces.iter().enumerate())
-        .filter(|(_, f)| (f.vertices.iter()).any(|&v| burnt.get(v as usize) == Some(&true)))
+        .filter(|(_, f)| f.vertices.iter().any(|&v| burnt(v)) || torn(&f.vertices))
         .map(|(n, _)| n)
         .collect();
     mesh.remove_faces(&gone)
@@ -507,9 +519,9 @@ pub fn with_cloth(scene: &Scene) -> Option<Scene> {
             continue;
         };
         out.items[n].mesh.vertices = local_points(points, world);
-        if let Some(burnt) = scene.cloth_points.burnt(id) {
+        if let Some(cut) = scene.cloth_points.cut(id) {
             // Faces that can't be taken out leave the mesh whole.
-            let _ = drop_burnt(&mut out.items[n].mesh, burnt);
+            let _ = drop_cut(&mut out.items[n].mesh, cut);
         }
         changed = true;
     }

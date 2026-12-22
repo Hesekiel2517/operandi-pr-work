@@ -811,11 +811,11 @@ fn points_at(state: &State, frame: i64) -> BTreeMap<u64, Arc<PointData>> {
 }
 
 /// Every simulated cloth's points (world) at `frame`, by cloth item, and
-/// which of them are burnt. Nothing before a solver's first stepped
-/// frame: the mesh shows itself.
+/// where it is cut (burnt points, torn springs). Nothing before a
+/// solver's first stepped frame: the mesh shows itself.
 type ClothAt = (
     BTreeMap<u64, Arc<Vec<DVec3>>>,
-    BTreeMap<u64, Arc<Vec<bool>>>,
+    BTreeMap<u64, Arc<crate::physics_cloth::ClothCut>>,
 );
 /// Every reshaped body's simulated shape at `frame` from the caches, with
 /// the body's scale.
@@ -878,8 +878,12 @@ fn cloth_at(state: &State, frame: i64) -> ClothAt {
                 .collect();
             out.0.insert(c.cloth.0, Arc::new(points));
             let burnt = c.removed();
-            if !burnt.is_empty() {
-                out.1.insert(c.cloth.0, Arc::new(burnt));
+            if !burnt.is_empty() || !c.torn.is_empty() {
+                let cut = crate::physics_cloth::ClothCut {
+                    burnt,
+                    torn: c.torn.clone(),
+                };
+                out.1.insert(c.cloth.0, Arc::new(cut));
             }
         }
     }
@@ -1166,7 +1170,7 @@ impl Editor {
             .filter_map(|(id, data)| Some((id, (data, self.scene.world_matrix(id).ok()?))))
             .collect();
         self.scene.particle_points = ParticlePoints::new(points);
-        self.scene.cloth_points = crate::physics_cloth::ClothPoints::with_burnt(cloth.0, cloth.1);
+        self.scene.cloth_points = crate::physics_cloth::ClothPoints::with_cuts(cloth.0, cloth.1);
         self.scene.smoke_files = crate::physics_smoke::SmokeFiles::new(smoke);
         self.scene.body_shapes = shown_shapes(&self.scene, shapes);
         // The items' places with the bodies where they were just put.

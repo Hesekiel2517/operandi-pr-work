@@ -21,8 +21,8 @@ use crate::error::{PhysicsError, Result};
 use crate::flip::FlipFrame;
 use crate::mpm::MpmFrame;
 use crate::opsim::{
-    CLOTHS_FORMAT, CLOTHS_FORMAT_NO_VALUES, CODEC_STORED, CODEC_ZSTD, FLAG_ASLEEP,
-    FLAG_ONLY_WHITEWATER, FLAG_STALE, FLIPS_FORMAT, FLIPS_FORMAT_NO_AFFINE,
+    CLOTHS_FORMAT, CLOTHS_FORMAT_NO_TEARS, CLOTHS_FORMAT_NO_VALUES, CODEC_STORED, CODEC_ZSTD,
+    FLAG_ASLEEP, FLAG_ONLY_WHITEWATER, FLAG_STALE, FLIPS_FORMAT, FLIPS_FORMAT_NO_AFFINE,
     FLIPS_FORMAT_NO_INTERIOR, FLIPS_FORMAT_NO_REST, MAGIC, MPMS_FORMAT, MPMS_FORMAT_NO_REST,
     MPMS_FORMAT_NO_VALUES, PARTICLES_FORMAT, PARTICLES_FORMAT_NO_VALUES, PATH_CPU, PATH_GPU,
     SHAPES_FORMAT, SMOKES_FORMAT, TAG_BROKEN, TAG_CHECKPOINT, TAG_FRAMES, TAG_MADE_BY, TAG_SHAPES,
@@ -511,6 +511,16 @@ fn read_kind<R: Read>(
                 put(cache, keep, frame, |state| state.cloths = list)
             })
         }
+        Kind::Cloths if format == CLOTHS_FORMAT_NO_TEARS => each_pair::<ClothFrameNoTears, _, _>(
+            &mut pairs,
+            what,
+            |frame, list: Vec<ClothFrame>| {
+                if list.iter().any(|c| !c.is_consistent()) {
+                    return format_error("a cloth frame's lists differ in length");
+                }
+                put(cache, keep, frame, |state| state.cloths = list)
+            },
+        ),
         Kind::Cloths if format == CLOTHS_FORMAT_NO_VALUES => each_pair::<ClothFrameNoValues, _, _>(
             &mut pairs,
             what,
@@ -627,6 +637,28 @@ impl From<ClothFrameNoValues> for ClothFrame {
             positions: f.positions,
             velocities: f.velocities,
             values: crate::values::Values::default(),
+            torn: Vec::new(),
+        }
+    }
+}
+
+/// A cloth frame as format 2 wrote it, before torn springs.
+#[derive(serde::Deserialize)]
+struct ClothFrameNoTears {
+    cloth: crate::cloth::ClothId,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    values: crate::values::Values,
+}
+
+impl From<ClothFrameNoTears> for ClothFrame {
+    fn from(f: ClothFrameNoTears) -> ClothFrame {
+        ClothFrame {
+            cloth: f.cloth,
+            positions: f.positions,
+            velocities: f.velocities,
+            values: f.values,
+            torn: Vec::new(),
         }
     }
 }

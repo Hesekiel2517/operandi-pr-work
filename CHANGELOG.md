@@ -5,6 +5,9 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Cloth tears: a point's **breakStretch** says how far the cloth may
+  stretch there before it rips. The polygons on the tear are gone, and
+  the torn points get **torn** 1 for rules to react to.
 - A cloth reads four new values on each point: **inflate** blows it up
   or sucks it in, **stiffness** makes it softer or stiffer there,
   **pin** holds a point (and moves it where `pinX/Y/Z` say), **goal**

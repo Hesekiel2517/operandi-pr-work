@@ -20,7 +20,7 @@ Type in **When** or **To** and press Enter. Rules run in their order, so a later
 
 **When** and **To** are small formulas worked out for every particle or point:
 
-- `@name` reads one of its values: `@heat`, `@sleep`, `@stick`. A value it doesn't have yet is 0.
+- `@name` reads one of its values: `@heat`, `@sleep`, `@stick`. A value it doesn't have yet is 0 (`stiffness` is 1). `@torn` is 1 on a cloth point whose cloth has torn there.
 - `@x`, `@y`, `@z` are where it is, `@vx`, `@vy`, `@vz` how fast it moves along each axis, `@speed` how fast it moves, `@age` how many seconds a particle has lived, `@id` its number.
 - `frame`, `time` (seconds), `dt` (seconds per frame) and `pi`.
 - `near(Ember)` is the distance to the item named Ember, which may be animated. Put names with spaces in quotes: `near("Big Ember")`.

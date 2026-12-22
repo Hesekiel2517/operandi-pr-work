@@ -82,7 +82,7 @@ Then add a Fire Source with **Emit From** the flag and **Emit by Value** `fire` 
 
 ## Values the cloth reads
 
-Besides **remove**, the cloth solver reads four values on each point. Add them under **Values** for the whole cloth, or set them on single points with [rules](simulation-rules.md). A change made by a rule takes hold in the next frame.
+Besides **remove**, the cloth solver reads five values on each point. Add them under **Values** for the whole cloth, or set them on single points with [rules](simulation-rules.md). A change made by a rule takes hold in the next frame.
 
 | Value | What it does |
 |---|---|
@@ -90,12 +90,16 @@ Besides **remove**, the cloth solver reads four values on each point. Add them u
 | **stiffness** | How stiff the cloth is at the point, times its **Stretch** and **Bend** settings: 1 is as set, 2 stiffer, 0.1 much softer, 0 lets go there. Below 1 even a cloth that doesn't stretch gives. |
 | **pin** | Above 0.5 the point is held and the cloth hangs from it. On its own it stays where it is. With **pinX**, **pinY** or **pinZ** it moves there over the frame, on each axis that has one. |
 | **goal** | 0 to 1: how much of the way the point is pulled each frame to **goalX**, **goalY**, **goalZ**, or to its start place on an axis without one. At 1 it holds its start shape. |
+| **breakStretch** | Above 0 the cloth tears at the point once it stretches that much past its own length: 0.5 tears where it gets half as long again. The polygons on the tear are gone, and both points get **torn** 1, which rules can read. 0 never tears. |
 
 A few things you can build with them:
 
 - A vacuum-packed foil: a sheet over some objects with **goal** 1 on the rim (rule **When** at the rim, **Set** `goal`, **To** `1`), then **inflate** going negative over time (`-time * 5`), and **stiffness** rising once it has wrapped, so it keeps its shape.
 - A balloon pulled in on a string: the end of the string gets **pin** 1, and its **pinX**, **pinY**, **pinZ** follow a locator each frame with `posx(Holder)`, `posy(Holder)`, `posz(Holder)`.
 - A cloth that traces a shape and falls: **goalY** on a height, **goal** going from 1 to 0 over a second.
+- An air mattress that bursts: **inflate** rising with `time * 10` and **breakStretch** 0.3. Once a point reads `@torn`, a rule can let the pressure out: **When** `around(@torn, 0.5) > 0`, **Set** `inflate`, **To** `@inflate * 0.97`.
+
+A tear checks the cloth at the end of each frame and opens a gap one polygon wide, not a clean cut.
 
 ## Keep the shape
 
