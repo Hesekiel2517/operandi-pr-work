@@ -893,6 +893,7 @@ fn old_append_mesh(target: &mut Mesh, generated: Mesh) -> Result<()> {
         corner_colors: _,
         extrude_edge_uses: _,
         relative_morphs: _,
+        absolute_morphs: _,
         smoothing_labels: _,
         representations: _,
         creases: _,

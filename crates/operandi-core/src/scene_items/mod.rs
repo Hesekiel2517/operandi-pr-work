@@ -48,6 +48,8 @@ pub mod transform_stack;
 pub mod transform_stack_commands;
 pub mod usd_origin;
 pub mod vdb_write;
+pub mod morph_edit;
+pub mod morph_maps;
 pub mod vertex_map_order;
 pub mod volume;
 pub mod volume_bricks;

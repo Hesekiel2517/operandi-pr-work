@@ -982,6 +982,10 @@ pub fn parse_sculpt(text: &str) -> Option<SculptLine> {
                     "Use vertMap.new <name> [weight] [init] [value:<number>]".into(),
                 ));
             };
+            // Morph maps go to the command (morph_edit.rs, MRF-10).
+            if keyed("type", 1).is_some_and(|t| crate::morph_maps::MorphKind::parse(&t).is_some()) {
+                return None;
+            }
             if keyed("type", 1).is_some_and(|t| !t.eq_ignore_ascii_case("weight")) {
                 return Some(SculptLine::Usage("Operandi makes weight maps only".into()));
             }
@@ -1004,6 +1008,10 @@ pub fn parse_sculpt(text: &str) -> Option<SculptLine> {
         "select.vertexmap" => {
             // select.vertexMap name type mode: set or add selects, remove
             // deselects (one map at a time, VM-02).
+            // Picking morphs goes to the command (morph_edit.rs, MRF-13).
+            if keyed("type", 1).is_some_and(|t| crate::morph_maps::MorphKind::parse(&t).is_some()) {
+                return None;
+            }
             let name = keyed("name", 0);
             let mode = keyed("mode", 2).unwrap_or_else(|| "set".into());
             return Some(match mode.to_ascii_lowercase().as_str() {
