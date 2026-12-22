@@ -103,6 +103,15 @@ const GI_ROWS_VERSION: u32 = 175;
 /// fields.
 const PERFORMANCE_ROWS_VERSION: u32 = 176;
 
+/// Version 179: the Items list rows folded when the scene was saved
+/// (`Scene::folded_items`). Older builds refuse the unknown field; a scene
+/// with no folded rows keeps its older number.
+const FOLDED_ITEMS_VERSION: u32 = 179;
+
+fn has_folded_items(scene: &Scene) -> bool {
+    !scene.folded_items.is_empty()
+}
+
 fn has_performance_rows(scene: &Scene) -> bool {
     scene.render.cycles.has_performance_rows()
 }
@@ -2034,8 +2043,9 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 81] = [
+    let checks: [(VersionCheck, u32); 82] = [
         (has_rgba_colors, RGBA_COLORS_VERSION),
+        (has_folded_items, FOLDED_ITEMS_VERSION),
         (has_absolute_morphs, ABSOLUTE_MORPHS_VERSION),
         (has_vertex_weights, VERTEX_WEIGHTS_VERSION),
         (has_performance_rows, PERFORMANCE_ROWS_VERSION),
@@ -3185,15 +3195,27 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
     Ok(())
 }
 
-/// Refuses a file that says it is older than the features it holds
-/// (versions 52, 55 and 76 onwards; decode_document checks the rest).
-fn check_newer_features(doc: &Document) -> Result<()> {
-    check_features_from_120(doc)?;
+/// [`check_newer_features`] for versions 178 and later, kept apart so
+/// `check_newer_features` stays under the function size limit.
+fn check_features_from_178(doc: &Document) -> Result<()> {
+    if doc.version < FOLDED_ITEMS_VERSION && has_folded_items(&doc.scene) {
+        return Err(format!(
+            "Folded Items list rows require native version {FOLDED_ITEMS_VERSION}"
+        ));
+    }
     if doc.version < ABSOLUTE_MORPHS_VERSION && has_absolute_morphs(&doc.scene) {
         return Err(format!(
             "Absolute morph maps require native version {ABSOLUTE_MORPHS_VERSION}"
         ));
     }
+    Ok(())
+}
+
+/// Refuses a file that says it is older than the features it holds
+/// (versions 52, 55 and 76 onwards; decode_document checks the rest).
+fn check_newer_features(doc: &Document) -> Result<()> {
+    check_features_from_120(doc)?;
+    check_features_from_178(doc)?;
     if doc.version < TRANSFORM_STACK_VERSION && has_transform_stack(&doc.scene) {
         return Err(format!(
             "Transform stacks require native version {TRANSFORM_STACK_VERSION}"

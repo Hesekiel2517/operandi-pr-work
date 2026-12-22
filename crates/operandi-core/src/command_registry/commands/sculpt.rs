@@ -94,6 +94,18 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.morph.apply Smile 0.5"),
+    script("operandi.morph.mirror", Modeling, "Mirror a morph map across the symmetry plane (MRF-34).")
+        .headless(
+            "Write each point's morph value, reflected across the symmetry plane, to its mirror partner on every active mesh with morph source. Selected points are the sources; with none selected the + side wins. Needs Symmetry on. One undo step.",
+            &[
+                jreq("source", "string", "The morph map to mirror."),
+                jopt("dest", "string", "The map to write into: the source (default), another morph of the same kind, or a new name."),
+            ],
+        )
+        .args(&[arg("source", TEXT, N), opt("dest", TEXT, N, None)])
+        .undo()
+        .operandi()
+        .example("operandi.morph.mirror Smile"),
     script("operandi.morph.setValue", Modeling, "Set Value on the picked morph map: one component of the selected points (MRF-18).")
         .headless(
             "Set one component of the picked morph on the selected points of the active meshes. Relative: the other components become 0 where a point had no value; absolute: the other two are kept. One undo step.",

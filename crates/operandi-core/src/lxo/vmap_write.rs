@@ -398,9 +398,10 @@ fn subdivision_weights(body: &mut Bytes, s: &Source<'_>, off: &mut usize) -> Res
 }
 
 /// Each written polygon's polygon selection tag (LXV-12): its sets' names
-/// joined with `;`, in name order; `None` for a polygon in no set. Sets
-/// whose name holds `;` can't be told apart on reading (LXV-Q01) and are
-/// left out with a note, as are empty sets (no polygon to carry them).
+/// joined with `;`, in name order (readers ignore the order, LXV-12);
+/// `None` for a polygon in no set. A set whose name holds `;` is written
+/// as is, as the reference does, and reopens as several sets: the notes
+/// say which (LXV-12). Empty sets have no polygon to carry them.
 pub(super) fn polygon_set_tags(
     mesh: &Mesh,
     name: &str,
@@ -415,11 +416,18 @@ pub(super) fn polygon_set_tags(
     let mut written_face = vec![false; mesh.faces.len()];
     kept.iter().for_each(|&f| written_face[f] = true);
     for (set, faces) in sets {
-        if set.contains(';') || set.is_empty() {
+        if set.is_empty() {
             notes.push(format!(
-                "{name}: polygon selection set '{set}' not exported (LXO joins set names with ';')"
+                "{name}: a polygon selection set with no name was not exported"
             ));
             continue;
+        }
+        if set.contains(';') {
+            let parts: Vec<&str> = set.split(';').filter(|p| !p.is_empty()).collect();
+            notes.push(format!(
+                "{name}: polygon selection set '{set}' will reopen as the sets '{}' (LXO joins set names with ';')",
+                parts.join("', '")
+            ));
         }
         let mut written = false;
         for &f in faces {

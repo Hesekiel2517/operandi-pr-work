@@ -82,8 +82,24 @@ it to add: 100 % adds all of it, 50 % half, -100 % the opposite.
 
 - With no morph picked, it moves the mesh's own points.
 - With a morph picked, it adds into that morph instead.
+- Applying an absolute morph into a picked absolute morph moves each
+  point Amount of the way toward the applied morph's position.
 
 The morph you apply doesn't change.
+
+### Mirror a morph
+
+Turn **Symmetry** on, right-click a morph and open **Mirror…**. Each point
+copies its morph value to its mirror partner across the symmetry plane:
+a relative morph's move is flipped across the plane, an absolute morph's
+position is reflected.
+
+- With points selected, only the selected points copy across.
+- With nothing selected, points on the + side copy to the − side, and a
+  value that exists on one side only is copied to the other.
+- **Destination** is the map to write into. Leave it empty to write into
+  the same morph; type another morph's name to write into it (its other
+  values stay), or a new name to make a new morph holding just the copies.
 
 ### Type a value
 
@@ -95,6 +111,18 @@ they keep the position they had.
 
 Renders always show the mesh's own shape: a picked morph is a view for
 editing.
+
+## Morphs in FBX and glTF files
+
+Exporting to FBX writes each morph map as a blend shape, and exporting to
+glTF writes each one as a morph target, in the list's order. Only the
+points that move are written, and an absolute morph goes out as the
+distance each point moves. Opening those files brings every blend shape
+or morph target back as a relative morph map. A blend shape with
+in-between shapes keeps only its full shape, and the import report names
+it. Morph Influence strengths aren't written or read yet: blend shapes
+go out at 0 %, and the export report names the meshes that have a
+Morph Influence.
 
 ## Color maps
 
