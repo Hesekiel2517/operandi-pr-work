@@ -19,6 +19,7 @@ use crate::{Mesh, MeshAttributes, Result, TypedMap};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod append;
+pub(crate) mod morph_carry;
 pub(crate) mod rebuilt;
 mod subset;
 pub(crate) use append::append;

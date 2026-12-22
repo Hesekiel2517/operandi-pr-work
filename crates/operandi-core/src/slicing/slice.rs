@@ -1908,7 +1908,7 @@ pub(crate) fn plane_cut(
         .flat_map(|c| [c.from, c.to])
         .filter_map(|n| match n {
             Node::Cut(i) => Some(i),
-            Node::Point(_) => None,
+            Node::Point(_) | Node::Inner(_) => None,
         })
         .collect();
     let mut kept: Vec<EdgeCut> = Vec::new();

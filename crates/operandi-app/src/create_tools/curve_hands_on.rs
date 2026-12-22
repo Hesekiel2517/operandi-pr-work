@@ -21,6 +21,8 @@ pub(crate) enum CurveDialog {
     Boolean(form::Dialog),
     /// Edges To Curves (edges/edges_to_curves_ui.rs).
     EdgesToCurves(form::Dialog),
+    /// Grow Quads and Fill Quads (edges/quads_ui.rs).
+    Quads(edges::quads_ui::QuadsKind, form::Dialog),
 }
 
 fn named<'a>(rest: &'a str, key: &str) -> Option<&'a str> {
@@ -243,6 +245,14 @@ impl Operandi {
                 }
                 form::Outcome::Ok => self.edges_to_curves_ok(form),
                 _ => self.curve_dialog = Some(CurveDialog::EdgesToCurves(form)),
+            },
+            CurveDialog::Quads(kind, mut form) => match self.show_form(ctx, &mut form) {
+                form::Outcome::Cancel => {
+                    self.history.dialog_source = None;
+                    self.status = format!("{} canceled; nothing changed", kind.label());
+                }
+                form::Outcome::Ok => self.quads_ok(kind, form),
+                _ => self.curve_dialog = Some(CurveDialog::Quads(kind, form)),
             },
             CurveDialog::Offset(kind, mut form) => match self.show_form(ctx, &mut form) {
                 form::Outcome::Cancel => self.status = "Curve Offset canceled".into(),
