@@ -27,6 +27,13 @@ The slice tools cut new edges into a mesh: along a line, a curve, a loop round t
    marker to make it current.
 4. Press **Q** to keep them.
 
+A loop runs straight across four-sided polygons and stops at a triangle
+or a polygon with more sides, which only gets the new point. Where the
+loop would cross one four-sided polygon or none before such a stop, as
+on a cone, Loop Slice cuts round one end of the edge instead: every
+polygon at that point gets its corner cut off. On a cone's side edge
+that is a ring round the tip.
+
 ### Loop Slice properties
 
 | Name | What it does | Default |

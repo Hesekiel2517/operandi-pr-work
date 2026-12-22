@@ -9,6 +9,7 @@ pub mod dicer;
 pub mod drill;
 pub mod multi_slice;
 pub mod path_slice;
+mod point_loop;
 pub(crate) mod polygon_slice_apply;
 pub mod slice;
 pub(crate) mod support_edges;

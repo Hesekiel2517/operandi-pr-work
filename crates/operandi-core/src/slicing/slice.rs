@@ -594,11 +594,11 @@ pub fn rings_from_selection(scene: &Scene) -> Vec<(u32, u32)> {
 /// The polygon band crossing a ring edge: its edges, oriented so the first
 /// point is on the start edge's `a` side, and each cut polygon with its two
 /// ring edges (indices into `edges`).
-struct Ring {
-    edges: Vec<(u32, u32)>,
-    splits: Vec<(usize, [usize; 2])>,
+pub(super) struct Ring {
+    pub(super) edges: Vec<(u32, u32)>,
+    pub(super) splits: Vec<(usize, [usize; 2])>,
     /// The band came back to its start edge (a loop with no ends).
-    closed: bool,
+    pub(super) closed: bool,
 }
 
 /// The edge across polygon `f` from `p`–`q` (adjacent corners), oriented so
@@ -628,7 +628,7 @@ fn across(f: &[u32], p: u32, q: u32, ngon: bool) -> Option<(u32, u32)> {
 /// Walk the band in both directions from edge `a`→`b`. Polygons outside
 /// `allowed` end the walk like a triangle does (they take the points but
 /// aren't cut).
-fn walk_ring(
+pub(super) fn walk_ring(
     mesh: &Mesh,
     a: u32,
     b: u32,
@@ -1133,7 +1133,7 @@ fn rings_to_cut(
                 if !counts.contains_key(&edge_key(a, b)) {
                     return Err("A ring edge is no longer in the mesh".into());
                 }
-                let ring = walk_ring(mesh, a, b, None, o.slice_ngon)?;
+                let ring = super::point_loop::ring_or_point_loop(mesh, a, b, o.slice_ngon)?;
                 covered.extend(ring.edges.iter().map(|&(x, y)| edge_key(x, y)));
                 walked.push(ring);
             }

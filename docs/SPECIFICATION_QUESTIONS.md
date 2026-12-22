@@ -12632,3 +12632,24 @@ Not built; each waits for research (no guessed behaviour):
   MR-33 is kept as it was, and only applies when no target snapped.
 - **MS-Q1 (open, not built):** modifier-constrained centre drags, Free
   Rotation and Three Points handles, Left/Up handle snapping.
+
+## Loop Slice on cones and triangle fans (LSC-01..14, 2026-12-22)
+
+Built to the measured rules: a ring that crosses one quad or none before
+a triangle or n-gon becomes a loop round the picked edge's busier end
+(`slicing/point_loop.rs`).
+
+- **LSC-Q1 (open, provisional):** on a tie (same edge count at both
+  ends) the reference loops round the edge's first point in polygon
+  winding order, never the click spot (LSC-13, LSC-15, mouse-measured:
+  cone rim i to i+1 loops round i+1). Which of the edge's two polygons sets
+  that order isn't measured yet, so Operandi uses the stored ring's first
+  point (Edge mode stores the lower point number first). Asked research.
+- **LSC-16 (not built):** with nothing selected, a click on a cone rim
+  edge cuts something other than a point loop in the reference; not
+  explained yet.
+- **LSC-Q2 (provisional):** the corner cuts count Position from the point
+  (only 50% was measured), and Count above 1 gives nested loops round it.
+- **LSC-Q3 (provisional):** with Slice N-gon on, an even n-gon the walk
+  crosses counts as a crossed polygon; with Split, Gap or Keep Quads the
+  loop uses the same code as other rings. None of these was measured.
