@@ -20,6 +20,8 @@
 //!   New Map… adds weight and morph maps (MRF-10); a morph's menu has
 //!   Apply Morph… and Set Value… (vertex_map_forms.rs); every map's menu
 //!   has Clear, which removes its values (MRF-31).
+//! - A weight map's menu has Edit Values: Clamp, Quantize, Jitter, Cull,
+//!   Normalize, Smooth and Math (weight_map_forms.rs, WX-xx).
 use crate::controls::unavailable::Gate;
 use crate::tree_list::{self, Cell, ClickHow, Column, RowIcon, Selected, TreeEvent, TreeHooks};
 use crate::tree_list::{DropAt, TreeRow, TreeSpec};
@@ -135,7 +137,7 @@ impl TreeHooks<usize> for Hooks<'_> {
                 ui.close();
             }
             self.app.apply_morph_menu(ui, &name);
-            self.app.mirror_morph_menu(ui, &name);
+            self.app.mirror_map_menu(ui, kind, &name);
             if self.app.editor.picked_morphs.first() == Some(&name) {
                 self.app.morph_set_value_menu(ui);
             }
@@ -151,6 +153,10 @@ impl TreeHooks<usize> for Hooks<'_> {
             let uvs = tangent_basis_uvs(&self.picked_uvs, &name);
             self.app.run(Command::CreateTangentBasis { uvs });
             ui.close();
+        }
+        if kind == MapKind::Weight {
+            self.app.weight_map_values_menu(ui, &name);
+            self.app.mirror_map_menu(ui, kind, &name);
         }
         // VMO-04: one place up or down among the kind's maps; greyed with
         // the reason at either end (UIC-07 via unavailable::Gate).
@@ -343,10 +349,13 @@ impl Operandi {
                 let picked = (kind, name.clone());
                 match how {
                     ClickHow::Toggle => {
-                        if !panel.picked.contains(&picked) {
+                        let selected = kind == MapKind::Weight
+                            && self.editor.selected_weight_map.as_deref() == Some(&*name);
+                        if !selected && !panel.picked.contains(&picked) {
                             panel.picked.push(picked);
                         } else {
                             panel.picked.retain(|p| *p != picked);
+                            self.unselect_weight_map(kind, &name);
                             return;
                         }
                     }
@@ -410,6 +419,14 @@ impl Operandi {
         self.execute(&format!(
             "operandi.statistics.move row:{{{row}}} index:{to}"
         ));
+    }
+
+    /// Ctrl-click on the selected weight map takes it out of the pick, so
+    /// Edge Weight goes back to subdivision weights (WX-90).
+    fn unselect_weight_map(&mut self, kind: MapKind, name: &str) {
+        if kind == MapKind::Weight && self.editor.selected_weight_map.as_deref() == Some(name) {
+            self.run(Command::SelectWeightMap(None));
+        }
     }
 
     /// Makes a weight map the selected one, or a UV map the current one;

@@ -51,6 +51,16 @@ The E7 buttons are also tool preset rows (`uv.fitUVs`, `uv.flipU`,
 `uv.flipV`, `uv.mirrorU`, `uv.mirrorV`, `uv.alignUp`, `uv.alignDown`,
 `uv.alignLeft`, `uv.alignRight`), Operandi ids until the map names them.
 
+Weight map values (2026-12-22): placeholders:
+
+| Placeholder | What it does |
+|---|---|
+| `operandi.weightMap.clamp` / `quantize` / `jitter` / `cull` / `normalize` / `smooth` | Change the selected weight map's values |
+| `operandi.weightMap.math` | Vertex Map Math into a weight map |
+| `operandi.weightMap.falloff` | Falloff Weight: fill a weight map from the selected points outwards |
+| `operandi.weightMap.mirror` | Mirror a weight map across the symmetry plane |
+| `operandi.weightMap.setVertex` | Set one point's value in a weight map |
+
 UV tools finish (2026-11-18): the name map has the `uv.unwrap`,
 `uv.relax` and `uv.pelt` tools (used as their `tool.set` ids), but nothing
 for these, so they are placeholders:

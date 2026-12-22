@@ -20,6 +20,11 @@ Maps**, **Normal Maps** and **Other Maps**. Add it to a panel group with
   tools use it. You can also pick it without this panel: open the mode
   bar's **Falloff** menu and choose a map under **Weight Map** at the
   bottom.
+  **Control**-click (**Cmd**-click on a Mac) the selected one to unselect
+  it.
+- **Set weights by dragging**: with a weight map selected, press
+  **Shift+W** and drag sideways. See
+  [Edge Weight](../edge/edge-weight.md#on-a-weight-map).
 - **See painted weights on the surface**: select a weight map, then choose
   **Vertex Map** from the 3D viewport’s **Display** menu. This shading
   style colours the surface from the weights and updates as you paint or
@@ -32,6 +37,8 @@ Maps**, **Normal Maps** and **Other Maps**. Add it to a panel group with
 - **Add a map**: click **New Map…**, choose a **Type**, type a **Name**
   and click **OK**. A weight map can start with a value on every point
   (**Init Value** and **Value**).
+- **Change all of a weight map's values**: right-click it and open **Edit
+  Values**. See [Edit weight map values](#edit-weight-map-values).
 - **Empty a map**: right-click it and choose **Clear**. Every value goes;
   the map stays, empty. One **Undo** brings the values back.
 - **Rename a map**: click it, pause, and click it again, or right-click it
@@ -59,6 +66,78 @@ game engines and bakers share.
 - **Bevel** and some other tools refuse a mesh with this map, so make it
   last, or delete it and make it again.
 - glTF, FBX and LXO files don't carry this map yet.
+
+## Edit weight map values
+
+Right-click a weight map and open **Edit Values** to change the whole map
+at once. Each command opens a small form; click **OK** to run it. The map
+you right-clicked becomes the selected weight map.
+
+With points selected, only those points change. With nothing selected,
+every point does. Selected edges and polygons stand for their points.
+Points with no value stay empty, except in **Smooth**. One **Undo** takes
+a command back.
+
+| Command | What it does |
+|---|---|
+| **Clamp…** | Lowers every value above **Cutoff** to **Cutoff**. Lower values stay. |
+| **Quantize…** | Rounds every value to the nearest multiple of **Amount**, so a smooth fade becomes steps. |
+| **Jitter…** | Adds a random offset to every value, up to **Amount** either way. Each run is different. |
+| **Cull…** | Removes every value below **Cutoff**. **Hollow Area** keeps a ring, one point wide, of low values around the ones that stay. |
+| **Normalize…** | Spreads the values so the lowest becomes **Min** and the highest **Max**. If they are all the same, they all become **Max**. |
+| **Smooth…** | Blends each value with the points next to it. **Amount** is how strongly, **Count** how many times. Empty points get a value. |
+| **Math…** | Combines two maps and writes the result into this one. See below. |
+| **Falloff Weight…** | Fills the map from the selected points outwards. See below. |
+
+### Combine maps with Math
+
+1. Right-click the weight map to write into, and choose **Edit Values** >
+   **Math…**.
+2. Choose an **Operation**: **Add**, **Multiply**, **Average**,
+   **Subtract** (A minus B) or **Divide** (A by B).
+3. Set **Amount**: 100 % replaces the old values with the result, 50 %
+   goes halfway.
+4. Choose **Source A** and **Source B**: weight maps or relative morph
+   maps. For a morph, **Mode** picks the number to use: one of its
+   components, its length (**Magnitude**), or its largest or smallest
+   component.
+5. Set each source's **Scale** and **Offset**. The offset is added to the
+   value first, then the scale is applied.
+6. Click **OK**.
+
+Only points where a source has a value are written; the others keep what
+they had. A source with no value on a point counts as 0 there. A point
+where **Divide** would divide by 0 also keeps what it had.
+
+### Fade out from a selection
+
+1. Select the points, edges or polygons to start from.
+2. Right-click the weight map to fill, and choose **Edit Values** >
+   **Falloff Weight…**.
+3. Set **Radius**: the weight is 100 % at the selection and falls evenly
+   to 0 at this distance.
+4. Leave **Use Connectivity** on to measure along the mesh's edges, so the
+   weight stays on the connected part. Turn it off to measure in a straight
+   line, across gaps too.
+5. Click **OK**.
+
+This replaces everything in the map: points out of reach end up with no
+value. With nothing selected, every point gets 100 %.
+
+### Mirror a weight map
+
+Turn **Symmetry** on, right-click a weight map and open **Mirror…**.
+
+- With **Destination** empty, the + side's values are copied to the − side.
+  A value that exists on one side only is copied to the other.
+- Type another weight map's name, or a new one, to write a flipped copy of
+  the whole map into it. The map you right-clicked doesn't change, and the
+  other values in the destination stay.
+- With points selected, only the selected points copy across.
+
+A weight map imported with different values per polygon at the same point
+can't be changed by these commands yet. Operandi says so and leaves the
+map alone.
 
 ## Morph maps
 

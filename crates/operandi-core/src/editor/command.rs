@@ -1093,6 +1093,29 @@ pub enum Command {
         name: String,
         value: Option<f64>,
     },
+    /// Vertex Map Math into a weight map (WX-60..64,
+    /// `operandi.weightMap.math`) on the active meshes that have it.
+    WeightMapMath(Box<crate::weight_map_math::WeightMapMath>),
+    /// Clamp, Quantize, Jitter, Cull, Normalize or Smooth the selected weight map's
+    /// values (WX-01..83, `operandi.weightMap.*`) on the active meshes.
+    EditWeightMap(crate::weight_map_values::WeightMapEdit),
+    /// Falloff Weight (WX-130, `operandi.weightMap.falloff`): a weight map
+    /// filled from the selected points outwards, on the active meshes.
+    /// Selects it.
+    FalloffWeight(crate::weight_map_falloff::FalloffWeight),
+    /// Mirror weight map `source` into `dest` across the symmetry plane
+    /// (`operandi.weightMap.mirror`, WX-100..102; weight_map_mirror.rs).
+    MirrorWeightMap {
+        source: String,
+        dest: String,
+    },
+    /// Set Vertex Value (WX-110, `operandi.weightMap.setVertex`) on the
+    /// active mesh. A point or map it doesn't have: nothing happens.
+    SetVertexWeight {
+        name: String,
+        point: u32,
+        value: f64,
+    },
     /// New morph map (MRF-10/11, `vertMap.new type:morf|spot`) on the
     /// active meshes: relative starts empty, absolute holds every point's
     /// position. It becomes the picked morph.
