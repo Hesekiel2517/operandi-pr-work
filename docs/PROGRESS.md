@@ -5750,3 +5750,7 @@ Provisional material, lighting and overlay choices are recorded under
   no morph 40 ms before / 35-44 ms after; relative morph picked 71 ms,
   absolute 123 ms (whole-mesh compare + copy per frame, to cut later);
   drawing the picked morph 0.04 ms.
+- **Tap 8, and Items keys in Center and Pivot modes (2026-12-22, branch
+  lasso-tap-pivot-keys):** a tap of 8 switches Lasso Partial until the next
+  tap, holding works as before (`input_devices/lasso_partial_key.rs`).
+  Center and Pivot modes now take the Items-mode keys (they took Vertices').

@@ -32,6 +32,9 @@ pub(crate) mod keymap_file;
 pub(crate) mod keymap_file_tests;
 #[cfg(test)]
 pub(crate) mod keymap_tests;
+pub(crate) mod lasso_partial_key;
+#[cfg(test)]
+mod lasso_partial_key_tests;
 #[cfg(test)]
 pub(crate) mod look_around_tests;
 pub(crate) mod menu_chord_text;
