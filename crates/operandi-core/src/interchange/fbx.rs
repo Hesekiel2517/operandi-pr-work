@@ -5,11 +5,13 @@
 //! readers), polygons kept as n-gons, UV sets in file order (one set
 //! becomes Texture; two or more keep their names and order, VMO-02), FBX
 //! materials as polygon tags with their diffuse colour, and smoothing
-//! groups as smooth flags. Skinning, blend shapes, animation, cameras and
-//! lights are not imported.
+//! groups as smooth flags, and blend shapes as relative morph maps
+//! (morph_io.rs, FXM-10). Skinning, animation, cameras and lights are not
+//! imported.
 use super::{RawFace, RawMesh};
 use crate::Result;
 use glam::{DVec2, DVec3};
+use std::collections::BTreeMap;
 
 pub(super) fn read(bytes: &[u8], stem: &str, notes: &mut Vec<String>) -> Result<Vec<RawMesh>> {
     let opts = ufbx::LoadOpts {
@@ -36,8 +38,8 @@ pub(super) fn read(bytes: &[u8], stem: &str, notes: &mut Vec<String>) -> Result<
         let Some(mesh) = node.mesh.as_ref() else {
             continue;
         };
-        if !mesh.skin_deformers.is_empty() || !mesh.blend_deformers.is_empty() {
-            skipped.push("deformer");
+        if !mesh.skin_deformers.is_empty() {
+            skipped.push("skin deformer");
         }
         let matrix = &node.geometry_to_world;
         let mirrored = ufbx::matrix_determinant(matrix) < 0.0;
@@ -67,6 +69,7 @@ pub(super) fn read(bytes: &[u8], stem: &str, notes: &mut Vec<String>) -> Result<
             uv_names: if sets.len() > 1 { sets } else { Vec::new() },
             ..Default::default()
         };
+        raw.morphs = blend_shapes(mesh, matrix, &raw.name, notes);
         for (f, face) in mesh.faces.iter().enumerate() {
             let corners = face.index_begin as usize..(face.index_begin + face.num_indices) as usize;
             let mut vertices: Vec<u32> = corners.clone().map(|i| mesh.vertex_indices[i]).collect();
@@ -122,6 +125,41 @@ pub(super) fn read(bytes: &[u8], stem: &str, notes: &mut Vec<String>) -> Result<
         ));
     }
     Ok(meshes)
+}
+
+/// FXM-10: each blend shape channel of `mesh` as a morph: its name and
+/// its full (100 %) shape's offsets, taken through the node's transform
+/// like the points. A channel with in-between shapes keeps only the full
+/// shape and is named in the notes (FXM-12).
+fn blend_shapes(
+    mesh: &ufbx::Mesh,
+    matrix: &ufbx::Matrix,
+    mesh_name: &str,
+    notes: &mut Vec<String>,
+) -> Vec<(String, BTreeMap<u32, DVec3>)> {
+    let mut out = Vec::new();
+    for deformer in mesh.blend_deformers.iter() {
+        for channel in deformer.channels.iter() {
+            let Some(shape) = channel.target_shape.as_ref() else {
+                continue;
+            };
+            let name = channel.element.name.to_string();
+            if channel.keyframes.len() > 1 {
+                notes.push(format!(
+                    "{mesh_name}: blend shape '{name}' has in-between shapes; only its full shape was imported"
+                ));
+            }
+            let offsets = (shape.offset_vertices.iter())
+                .zip(shape.position_offsets.iter())
+                .map(|(&v, &d)| {
+                    let d = ufbx::transform_direction(matrix, d);
+                    (v, DVec3::new(d.x, d.y, d.z))
+                })
+                .collect();
+            out.push((name, offsets));
+        }
+    }
+    out
 }
 
 /// The mesh's UV set names in file order; a set with no name, or one
