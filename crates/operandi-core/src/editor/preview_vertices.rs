@@ -155,9 +155,22 @@ impl Editor {
             by_distance: p.edge_slide_distance,
             merge: p.vertex_slide_merge,
         };
-        // SSF-05. Along the normal Duplicate isn't measured (VS-Q12), so
-        // the points themselves move there.
-        if p.slide_extras.duplicate && !p.vertex_slide_along_normal {
+        // VS-Q12: along the normal the copies move and the points stay.
+        if p.slide_extras.duplicate && p.vertex_slide_along_normal {
+            let (mesh, selected) =
+                crate::polygons::vertex_slide_duplicate::vertex_duplicate_along_normals(
+                    &item.mesh,
+                    &points,
+                    amount,
+                    p.slide_extras.segments,
+                    weights.as_deref(),
+                )?;
+            scene.active_mut().unwrap().mesh = mesh.into();
+            scene.selection.vertices = selected.into();
+            return Ok(());
+        }
+        // SSF-05.
+        if p.slide_extras.duplicate {
             // SYM3-12: the rail is mirrored for the partner side.
             let symmetry = self.active_symmetry();
             let primary = self.symmetry_primary(scene);
