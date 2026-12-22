@@ -75,6 +75,10 @@ pub struct StackEntry {
     /// the caller (ITS-01).
     pub name: String,
     pub value: DVec3,
+    /// Made by Zero (zero_transform.rs), so a second Zero adds to it. Older
+    /// builds read past this; the item is placed the same.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub zero: bool,
 }
 
 impl StackEntry {
@@ -248,6 +252,7 @@ impl TransformStack {
             kind,
             name,
             value,
+            zero: false,
         };
         self.slots.insert(index, StackSlot::Extra(entry));
         Ok(())

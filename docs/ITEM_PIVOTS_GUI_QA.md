@@ -24,12 +24,16 @@ open. About three minutes.
     is where it was.
 12. Roll a cube as the guide's Centers and Pivots page describes and play:
     it rolls along the ground without sliding or jumping.
+13. Key **Pivot Position X** at frame 0, go to frame 12 and drag the pivot
+    in **Pivot** mode. Scrub: the cube stays where it is at every frame.
 
 ## Zero
 
-13. Move, turn and scale a cube, then **Zero > All** in **Item Transform**:
+14. Move, turn and scale a cube, then **Zero > All** in **Item Transform**:
     the cube stays, its Position and Rotation read 0 and Scale 100%, and
     **Position Zero**, **Rotation Zero** and **Scale Zero** are listed in
     **Channels**, each above its own row. Undo is one step.
-14. Redo, then Move and Rotate the cube with the tools: it follows the
+15. Redo, then Move and Rotate the cube with the tools: it follows the
     pointer as usual.
+16. Rotate it again and **Zero > Rotation**: there is still one **Rotation
+    Zero**, and the cube stays.

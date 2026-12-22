@@ -23,7 +23,8 @@
 //! (ITS-14): the Rotation Inverse sits above Scale.
 use super::scene::{RotationOrder, Transform};
 use super::transform_stack::{StackKind, StackSlot, TransformStack};
-use crate::animation::ChannelKey;
+use crate::anim_curve::Curve;
+use crate::animation::{AnimChannel, AutoKey, ChannelKey};
 use crate::time_tick::Tick;
 use crate::{Item, Result, Scene};
 use glam::{DMat3, DMat4, DQuat, DVec3};
@@ -132,6 +133,23 @@ impl Pivot {
             next.position_compensation += step - own.transform_vector3(step);
         }
         next
+    }
+
+    /// The channels an edit from this pivot to `new` counts for: all axes
+    /// of the position and its compensation when either changed, and the
+    /// same for the turn.
+    fn edited_channels(&self, new: &Self) -> Vec<&'static str> {
+        let moved = (self.position, self.position_compensation)
+            != (new.position, new.position_compensation);
+        let turned = (self.rotation, self.rotation_compensation)
+            != (new.rotation, new.rotation_compensation);
+        crate::rig::PIVOT_CHANNELS
+            .into_iter()
+            .filter(|name| {
+                crate::rig::pivot_part(name)
+                    .is_some_and(|(row, _)| if row.is_turn() { turned } else { moved })
+            })
+            .collect()
     }
 
     /// Its Pivot Rotation, as a rotation.
@@ -333,25 +351,16 @@ impl Scene {
     /// position (or turn) channels that already have keys get one, the
     /// unchanged axes and the compensation too; the others get none
     /// (measured for scripted edits, with ITS-25).
+    /// With Auto Key set to `all` they key as a drag does.
     pub(crate) fn key_pivot_edits(&mut self, before: &Scene, at: Tick) {
-        let edits: Vec<(u64, Pivot, Pivot)> = self
-            .items_changed_from(before)
-            .map(|(_, item, old)| {
-                let value = |i: &Item| i.pivot().copied().unwrap_or_default();
-                (item.id, value(old), value(item))
-            })
-            .filter(|(_, old, new)| old != new)
-            .collect();
-        for (id, old, new) in edits {
-            let moved = (old.position, old.position_compensation)
-                != (new.position, new.position_compensation);
-            let turned = (old.rotation, old.rotation_compensation)
-                != (new.rotation, new.rotation_compensation);
-            for name in crate::rig::PIVOT_CHANNELS {
-                let edited = crate::rig::pivot_part(name)
-                    .is_some_and(|(value, _)| if value.is_turn() { turned } else { moved });
+        if self.animation.settings.auto_key == AutoKey::All {
+            self.key_dragged_pivots(before, at, true);
+            return;
+        }
+        for (id, old, new) in self.pivot_edits(before) {
+            for name in old.edited_channels(&new) {
                 let key = ChannelKey::new(id, name);
-                if !edited || !self.animation.is_animated(&key) {
+                if !self.animation.is_animated(&key) {
                     continue;
                 }
                 let Some(value) = crate::animation::read(self, &key) else {
@@ -362,6 +371,84 @@ impl Scene {
                 }
             }
         }
+    }
+
+    /// Keys the pivots dragged since `before` at `at` (measured by hand,
+    /// question 12): all axes of the pivot's position (or turn) when any has
+    /// keys, or with Auto Key set to `all`, whatever else Auto Key says.
+    /// Ours: the compensation goes with them, and a channel without keys
+    /// first gets its old value at the others' key times, so the item stays
+    /// where it was at every time, not only at `at`.
+    pub(crate) fn key_dragged_pivots(&mut self, before: &Scene, at: Tick, all: bool) {
+        for (id, old, new) in self.pivot_edits(before) {
+            let held = before.item(id).zip(self.item(id)).is_some_and(|(a, b)| {
+                a.placement_matrix()
+                    .abs_diff_eq(b.placement_matrix(), HELD_STILL)
+            });
+            if !held {
+                continue;
+            }
+            let edited = old.edited_channels(&new);
+            for turns in [false, true] {
+                let part = |name: &&str| {
+                    crate::rig::pivot_part(name).is_some_and(|(row, _)| row.is_turn() == turns)
+                };
+                let names: Vec<&str> = edited.iter().copied().filter(part).collect();
+                self.key_together(id, &names, &old, at, all);
+            }
+        }
+    }
+
+    /// Keys the pivot channels `names` of item `id` at `at` with what they
+    /// read now, if one has keys or `all` is set.
+    fn key_together(&mut self, id: u64, names: &[&str], old: &Pivot, at: Tick, all: bool) {
+        let mut times: Vec<Tick> = Vec::new();
+        let mut stepped = false;
+        for name in names {
+            if let Some(channel) = self.animation.channels.get(&ChannelKey::new(id, name)) {
+                times.extend(channel.curve.keys.iter().map(|k| k.time));
+                stepped |= !channel.curve.is_empty() && channel.curve.stepped;
+            }
+        }
+        if times.is_empty() && !all {
+            return;
+        }
+        for name in names {
+            let key = ChannelKey::new(id, name);
+            let was =
+                crate::rig::pivot_part(name).and_then(|(row, axis)| Some(old.value(row)?[axis]));
+            let (Some(was), Some(now)) = (was, crate::animation::read(self, &key)) else {
+                continue;
+            };
+            let channel = self
+                .animation
+                .channels
+                .entry(key)
+                .or_insert_with(|| AnimChannel {
+                    curve: Curve {
+                        stepped,
+                        ..Default::default()
+                    },
+                    rest: was,
+                });
+            if channel.curve.is_empty() {
+                for &time in &times {
+                    channel.curve.set(time, was);
+                }
+            }
+            channel.curve.set(at, now);
+        }
+    }
+
+    /// Each item whose pivot differs from `before`: its values then and now.
+    fn pivot_edits(&self, before: &Scene) -> Vec<(u64, Pivot, Pivot)> {
+        self.items_changed_from(before)
+            .map(|(_, item, old)| {
+                let value = |i: &Item| i.pivot().copied().unwrap_or_default();
+                (item.id, value(old), value(item))
+            })
+            .filter(|(_, old, new)| old != new)
+            .collect()
     }
 
     /// Pivots from before native version 180 were kept with the rig, by
@@ -413,6 +500,9 @@ impl Scene {
 
 /// What the names of the Pivot Rotation channels start with.
 const PIVOT_TURN: &str = "pivot.rot.";
+
+/// An item that a pivot edit moved less than this was held still.
+const HELD_STILL: f64 = 1e-9;
 
 /// Two placements closer than this are the same: double-precision roundoff.
 const SAME_PLACE: f64 = 1e-12;

@@ -54,6 +54,7 @@ pub(super) fn build(entries: &[(FileEntry, bool)]) -> Option<TransformStack> {
                 kind: entry.kind,
                 name: entry.name.clone(),
                 value: entry.value,
+                zero: false,
             }));
             next_id += 1;
         }

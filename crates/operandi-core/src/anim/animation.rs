@@ -1532,6 +1532,10 @@ impl crate::Editor {
             return;
         }
         let at = self.anim.key_time.unwrap_or(self.scene.time.current);
+        if self.scene.selection.mode == crate::Mode::Pivot {
+            self.scene
+                .key_dragged_pivots(before, at, mode == AutoKey::All);
+        }
         let now = self.scene.time.current;
         let update = self.scene.animation.settings.auto_update_keys;
         for (k, old, new) in changed_channels(before, &self.scene, mode == AutoKey::All) {

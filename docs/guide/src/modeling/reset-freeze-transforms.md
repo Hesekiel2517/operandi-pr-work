@@ -40,7 +40,8 @@ Each choice is one undo step for the whole selection. If nothing would change, n
 - An item picks up a shear when an uneven scale leans it (see [Action Centers](../interface/action-centers.md)).
 - Freezing a negative (mirrored) scale reverses the polygons so they still face outward. UVs, weights and materials are kept as they are.
 - Freeze keeps a [pivot](center-pivot.md)'s values as they are. **Freeze Position** therefore moves the pivot by the item's old position.
-- Use Zero to set a rest pose before you animate: the item's keys then start from 0. The new entries are in the [Channels list](../panels/channels.md), right above the values they came from, and work on every item type.
+- Use Zero to set a rest pose before you animate: the item's keys then start from 0. The new entries are in the [Channels list](../panels/channels.md), right above the values they came from, and work on every item type. Using Zero again adds to the same entries.
+- Zero removes the keys of the values it zeroes: the item keeps the place it has at the current time.
 - Drop the active tool before you use Freeze or Zero.
 
 ## Related
