@@ -12999,6 +12999,10 @@ purpose:
   light still just moves to the pivot (not measured).
 - **PIV-Q6 (answered, measured):** Freeze keeps the pivot's values, so
   Freeze Position moves the pivot by the old Position. Built so.
+- **ZER-Q1..Q3 (answered, measured):** a second Zero adds to the first
+  one's entry; a value at its default adds none; a keyed part loses its
+  keys and the entry holds the current value. Ours: also with Auto Key off,
+  where the measured app loses the value and the item jumps.
 
 ## Graph Editor fits (2026-12-22, branch graph-editor-fit-keys)
 

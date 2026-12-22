@@ -63,3 +63,4 @@ pub mod volume_sequence;
 pub mod weight_map_edit;
 pub mod weight_map_math;
 pub mod weight_map_values;
+pub(crate) mod zero_transform;

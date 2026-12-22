@@ -2440,6 +2440,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `entry` (integer, required): The entry's id, as `operandi.transform.addEntry` made it. Rows can move; the id stays.
   - `value` (array, required): [x, y, z].
   - `item` (integer): Item id; default the active item.
+- **`operandi.transform.zero`** — Move part of every selected item's transform into a new entry of its transform stack, named Position Zero, Rotation Zero or Scale Zero, and set the item's own value to 0 (100% for scale), so nothing moves on screen. Locked items are skipped. One undo step, none when nothing changes.
+  - `type` (string): translation, rotation, scale or all; default all.
 - **`operandi.workPlane.matchPosition`** — Move to the Work Plane origin. No arguments.
 - **`operandi.workPlane.matchRotation`** — Turn to the Work Plane axes. No arguments.
 - **`operandi.workPlane.matchItemPosition`** — Move the selected items to the Work Plane origin. No arguments.
