@@ -193,3 +193,116 @@ fn strip_with_two_quads_cuts_a_plain_ring() {
     assert_eq!(edges.len(), 2);
     assert!(added(&base, &out).iter().all(|p| (p.y - 0.5).abs() < EPS));
 }
+
+/// Loop Slice with `faces` selected (Polygon mode), its ring started from
+/// the first polygon's first side as the tool does.
+fn slice_selected(mesh: &Mesh, faces: &[u32], selected_only: bool) -> slice::SliceResult {
+    let f = &mesh.faces[faces[0] as usize].vertices;
+    let o = LoopSlice {
+        positions: vec![0.5],
+        rings: vec![(f[0].min(f[1]), f[0].max(f[1]))],
+        slice_selected: selected_only,
+        ..Default::default()
+    };
+    slice::loop_slice_geometry(mesh, &o, faces).unwrap()
+}
+
+/// LSC-27: two neighbouring side triangles (rims 11-12 and 12-13) are cut
+/// in through 11-tip, across 12-tip and out through rim 12-13, the same with
+/// Slice Selected on or off (LSC-23).
+#[test]
+fn two_tip_triangles_cut_in_their_rim_order() {
+    let base = cone(1, ConeCap::Single);
+    let tip = SIDES;
+    for selected_only in [false, true] {
+        let (out, _, _) = slice_selected(&base, &[12, 11], selected_only);
+        assert_eq!((out.vertices.len(), out.faces.len()), (28, 27));
+        let new = added(&base, &out);
+        for p in [mid(&base, 11, tip), mid(&base, 12, tip), mid(&base, 12, 13)] {
+            assert!(has_point(&new, p), "point at {p}");
+        }
+    }
+}
+
+/// LSC-27: flipped triangles reverse the walk.
+#[test]
+fn flipped_tip_triangles_cut_the_other_way() {
+    // Every polygon flipped (a mesh with mixed winding is refused); without
+    // UVs, so reversing a polygon's points needs no UV fix-up.
+    let mut base = cone_geometry(&ConeParameters {
+        sides: SIDES,
+        segments: 1,
+        make_uvs: false,
+        ..Default::default()
+    })
+    .unwrap();
+    for f in &mut base.faces {
+        f.vertices.reverse();
+    }
+    let tip = SIDES;
+    let (out, _, _) = slice_selected(&base, &[11, 12], false);
+    assert_eq!((out.vertices.len(), out.faces.len()), (28, 27));
+    let new = added(&base, &out);
+    for p in [mid(&base, 13, tip), mid(&base, 12, tip), mid(&base, 11, 12)] {
+        assert!(has_point(&new, p), "point at {p}");
+    }
+}
+
+/// LSC-19 counts for three and four triangles, and the whole fan.
+#[test]
+fn tip_triangle_runs_match_the_measured_counts() {
+    let base = cone(1, ConeCap::Single);
+    for (faces, points, polys) in [
+        (vec![10, 11, 12], 29, 28),
+        (vec![9, 10, 11, 12], 30, 29),
+        ((0..SIDES).collect(), 49, 49),
+    ] {
+        let (out, _, _) = slice_selected(&base, &faces, false);
+        assert_eq!(
+            (out.vertices.len(), out.faces.len()),
+            (points, polys),
+            "{faces:?}"
+        );
+    }
+}
+
+/// LSC-28: the cap alone is cut from the middle of its side 0 (points 0-23)
+/// to the middle of side 12 (12-11): two 14-gons.
+#[test]
+fn cap_alone_is_cut_across_its_own_list() {
+    let base = cone(1, ConeCap::Single);
+    let cap = SIDES;
+    for selected_only in [false, true] {
+        let (out, _, _) = slice_selected(&base, &[cap], selected_only);
+        assert_eq!((out.vertices.len(), out.faces.len()), (27, 26));
+        let new = added(&base, &out);
+        assert!(has_point(&new, mid(&base, 0, 23)));
+        assert!(has_point(&new, mid(&base, 11, 12)));
+        assert_eq!(sides_count(&out, 14), 2);
+    }
+}
+
+/// LSC-D1 (Jason 2026-12-22): on a tie, a click stores the nearer end first
+/// and the loop goes round it; elsewhere the lower point goes first.
+#[test]
+fn a_click_picks_the_nearer_end_on_a_tie() {
+    let base = cone(1, ConeCap::Single);
+    assert_eq!(point_loop::picked_ring(&base, 0, 1, true, false), (0, 1));
+    assert_eq!(point_loop::picked_ring(&base, 0, 1, false, false), (1, 0));
+    let (out, _, _) = slice(&base, (1, 0));
+    let new = added(&base, &out);
+    for p in [mid(&base, 1, 0), mid(&base, 1, 2), mid(&base, 1, SIDES)] {
+        assert!(has_point(&new, p), "corner of point 1 cut at {p}");
+    }
+    // Not a tie (the tip has more edges): stored as usual.
+    assert_eq!(
+        point_loop::picked_ring(&base, SIDES, 0, true, false),
+        (0, SIDES)
+    );
+    // A plain ring: stored as usual.
+    let tall = cone(3, ConeCap::Single);
+    assert_eq!(
+        point_loop::picked_ring(&tall, SIDES, 0, true, false),
+        (0, SIDES)
+    );
+}

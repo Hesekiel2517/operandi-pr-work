@@ -32,7 +32,14 @@ or a polygon with more sides, which only gets the new point. Where the
 loop would cross one four-sided polygon or none before such a stop, as
 on a cone, Loop Slice cuts round one end of the edge instead: every
 polygon at that point gets its corner cut off. On a cone's side edge
-that is a ring round the tip.
+that is a ring round the tip. When both ends of the edge are alike (a
+base edge of a one-segment cone), it goes round the end nearer where you
+clicked.
+
+With polygons selected on a cone: a few neighbouring side triangles are
+cut only inside the selection, running round the cone the way the
+triangles' corners are listed; all the side triangles give the ring
+round the tip; the base alone is cut straight across.
 
 ### Loop Slice properties
 

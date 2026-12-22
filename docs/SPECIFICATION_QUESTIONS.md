@@ -12639,12 +12639,17 @@ Built to the measured rules: a ring that crosses one quad or none before
 a triangle or n-gon becomes a loop round the picked edge's busier end
 (`slicing/point_loop.rs`).
 
-- **LSC-Q1 (open, provisional):** on a tie (same edge count at both
-  ends) the reference loops round the edge's first point in polygon
-  winding order, never the click spot (LSC-13, LSC-15, mouse-measured:
-  cone rim i to i+1 loops round i+1). Which of the edge's two polygons sets
-  that order isn't measured yet, so Operandi uses the stored ring's first
-  point (Edge mode stores the lower point number first). Asked research.
+- **LSC-D1 (Jason 2026-12-22, departure):** on a tie (same edge count at
+  both ends) a click loops round the end of the edge nearer the click. The
+  reference ignores the click and depends on the view side (LSC-26).
+  Open: an edge chosen with no click (Edge mode selection, a script)
+  uses its lower point number; Jason hasn't picked that fallback yet.
+- **LSC-Q4 (provisional):** a lone n-gon is cut across its own point list
+  (LSC-28) only where the usual walk from its first side finds no quad (as
+  on a cone cap); a cylinder's cap keeps its ring round the sides. Caps on
+  other meshes weren't measured.
+- **LSC-Q5 (not built):** a lone selected triangle, and a cap selected
+  together with triangles (order-dependent, LSC-20), keep the old walk.
 - **LSC-16 (not built):** with nothing selected, a click on a cone rim
   edge cuts something other than a point loop in the reference; not
   explained yet.

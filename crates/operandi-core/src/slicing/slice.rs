@@ -846,7 +846,7 @@ fn group_ring(mesh: &Mesh, group: &[usize], inner: &SharedSides, ngon: bool) -> 
 /// its first point is on `p`'s side: the first of its points met going
 /// round from `p` away from `q`. Opposite sides keep the cut parallel;
 /// sides meeting at a corner keep several slices nested round it.
-fn orient_exit(f: &[u32], p: u32, q: u32, (x, y): (u32, u32)) -> Option<(u32, u32)> {
+pub(super) fn orient_exit(f: &[u32], p: u32, q: u32, (x, y): (u32, u32)) -> Option<(u32, u32)> {
     let n = f.len();
     let ip = f.iter().position(|&v| v == p)?;
     let iq = f.iter().position(|&v| v == q)?;
@@ -1094,6 +1094,13 @@ fn rings_to_cut(
     edge_selection: bool,
     allowed: Option<&BTreeSet<usize>>,
 ) -> Result<Vec<Ring>> {
+    // LSC-23/27/28: tip triangles or a cap cut the same way whether Slice
+    // Selected is on or off.
+    if let Some(ring) =
+        super::selected_cone_cut::selected_cone_ring(mesh, selected_faces, o.slice_ngon)?
+    {
+        return Ok(vec![ring]);
+    }
     let counts = mesh.edge_counts();
     let mut covered: BTreeSet<(u32, u32)> = BTreeSet::new();
     Ok(match allowed {
@@ -1133,9 +1140,9 @@ fn rings_to_cut(
                 if !counts.contains_key(&edge_key(a, b)) {
                     return Err("A ring edge is no longer in the mesh".into());
                 }
-                // LSC-09..15 are measured for a picked edge; a polygon
-                // selection's cut (LSC-19, LSC-20) isn't fully measured yet,
-                // so it keeps the plain walk.
+                // LSC-09..15 are measured for a picked edge. Polygon
+                // selections not covered by LSC-27/28 (a lone triangle, a
+                // cap with triangles) aren't explained yet: plain walk.
                 let ring = if selected_faces.is_empty() {
                     super::point_loop::ring_or_point_loop(mesh, a, b, o.slice_ngon)?
                 } else {

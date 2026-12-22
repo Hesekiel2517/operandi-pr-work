@@ -28,13 +28,42 @@ pub(super) fn ring_or_point_loop(mesh: &Mesh, a: u32, b: u32, ngon: bool) -> Res
         return walk_ring(mesh, a, b, None, ngon);
     }
     let ring = walk_ring(mesh, a, b, None, ngon).ok();
-    let short = ring
-        .as_ref()
-        .is_none_or(|r| !r.closed && r.splits.len() <= POINT_LOOP_MAX_CROSSED);
-    if short && ends_at_a_stop(mesh, &point_faces, (a, b), ring.as_ref()) {
-        return point_loop(mesh, &point_faces, busier_end(mesh, &point_faces, a, b));
+    if loops_round_a_point(mesh, &point_faces, (a, b), ring.as_ref()) {
+        return loop_round(mesh, busier_end(mesh, &point_faces, a, b));
     }
     ring.ok_or_else(|| "Loop Slice needs a quad next to the ring's edge".into())
+}
+
+/// The walked ring (`None`: nothing crossed) is short and stops at a
+/// triangle or n-gon, so the cut loops round a point (LSC-11).
+fn loops_round_a_point(
+    mesh: &Mesh,
+    point_faces: &PointFaces,
+    start: (u32, u32),
+    ring: Option<&Ring>,
+) -> bool {
+    let short = ring.is_none_or(|r| !r.closed && r.splits.len() <= POINT_LOOP_MAX_CROSSED);
+    short && ends_at_a_stop(mesh, point_faces, start, ring)
+}
+
+/// The ring to store for a click on edge `a`–`b`: lower point first, except
+/// where the cut loops round a point and both ends have as many edges.
+/// There the end nearer the click goes first, so the loop goes round it
+/// (Jason's call 2026-12-22, LSC-D1; the reference's pick depends on the
+/// view, LSC-26).
+pub fn picked_ring(mesh: &Mesh, a: u32, b: u32, near_a: bool, ngon: bool) -> (u32, u32) {
+    let key = (a.min(b), a.max(b));
+    let point_faces = mesh.point_faces();
+    if faces_of_edge(mesh, &point_faces, a, b).len() > 2 {
+        return key;
+    }
+    let ring = walk_ring(mesh, a, b, None, ngon).ok();
+    let tied = edges_at(mesh, &point_faces, a) == edges_at(mesh, &point_faces, b);
+    if tied && loops_round_a_point(mesh, &point_faces, (a, b), ring.as_ref()) {
+        if near_a { (a, b) } else { (b, a) }
+    } else {
+        key
+    }
 }
 
 /// The walk (or, with nothing crossed, the picked edge) ends beside a
@@ -67,9 +96,8 @@ fn ends_at_a_stop(
     })
 }
 
-/// The end of `a`–`b` with more edges meeting at it; `a` on a tie (LSC-12,
-/// LSC-13: the edge's first stored point; whether a mouse pick can change
-/// that order is still open, LSC-Q1).
+/// The end of `a`–`b` with more edges meeting at it; `a` on a tie (LSC-12;
+/// a click stores the end nearer it first, see [`picked_ring`]).
 fn busier_end(mesh: &Mesh, point_faces: &PointFaces, a: u32, b: u32) -> u32 {
     if edges_at(mesh, point_faces, b) > edges_at(mesh, point_faces, a) {
         b
@@ -104,6 +132,11 @@ fn corners_at(mesh: &Mesh, point_faces: &PointFaces, v: u32) -> Vec<(usize, u32,
             (n >= 3 && before != after && before != v && after != v).then_some((f, before, after))
         })
         .collect()
+}
+
+/// The loop round point `v` (see [`point_loop`]).
+pub(super) fn loop_round(mesh: &Mesh, v: u32) -> Result<Ring> {
+    point_loop(mesh, &mesh.point_faces(), v)
 }
 
 /// The loop round point `v`: each polygon there cut between its two edges
