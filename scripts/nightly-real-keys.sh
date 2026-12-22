@@ -72,17 +72,31 @@ EOF
     echo rebuilt
 }
 
+# Ask the helper (check or request) and print "allowed" when macOS lets it
+# send keys. `open -W` can't always wait on it, so this waits for its
+# answer file instead.
+ask_tester() {
+    answer=$(mktemp)
+    rm -f "$answer"
+    open -n "$TESTER" --args "$1" --out "$answer" || return 0
+    tries=0
+    while [ ! -s "$answer" ] && [ "$tries" -lt 30 ]; do
+        sleep 0.5
+        tries=$((tries + 1))
+    done
+    grep -q '"allowed":true' "$answer" 2>/dev/null && echo allowed
+    rm -f "$answer"
+}
+
 if [ "${1:-}" = --grant ]; then
     build_tester >/dev/null || { echo "Could not build the Key Tester helper." >&2; exit 1; }
-    answer=$(mktemp)
-    open -n -W "$TESTER" --args request --out "$answer"
-    if grep -q '"allowed":true' "$answer"; then
+    answer=$(ask_tester request)
+    if [ "$answer" = allowed ]; then
         echo "Operandi Key Tester can send keys. The nightly real-key test will run."
     else
         echo "macOS asked for permission. In System Settings > Privacy & Security >"
         echo "Accessibility, switch on \"Operandi Key Tester\", then run this again to check."
     fi
-    rm -f "$answer"
     exit 0
 fi
 
@@ -92,6 +106,13 @@ REBUILT=$(build_tester) || {
     echo "# Real-key test $STAMP: could not build the Key Tester helper" >"$LATEST"
     exit 0
 }
+
+# No permission yet (or a rebuilt helper lost it): skip quietly, before
+# spending time on a build. The note stays in latest-real-keys.md.
+if [ "$(ask_tester check)" != allowed ]; then
+    printf '# Real-key test %s: skipped\n\nOperandi Key Tester has no permission to send keys yet. Run `sh scripts/nightly-real-keys.sh --grant` once, then switch it on in System Settings > Privacy & Security > Accessibility.\n' "$STAMP" >"$LATEST"
+    exit 0
+fi
 
 # The app itself, as a person would run it (debug build; the nightly's
 # tests already built most of it).
@@ -114,7 +135,8 @@ if [ -n "$REBUILT" ]; then
 fi
 
 # Notify only about news: a case failing that passed (or didn't run)
-# before, or the run not finishing when it finished last time.
+# before. Skips (Mac in use, no permission) stay quiet; they are in
+# latest-real-keys.md.
 NEWS=$("$PY" - "$DIR/results.json" "${PREVIOUS%/}/results.json" 2>/dev/null <<'EOF'
 import json, sys
 def load(path):
@@ -126,13 +148,10 @@ now, before = load(sys.argv[1]), load(sys.argv[2])
 was_failing = {c["name"] for c in before["cases"] if c["result"] == "fail"}
 if any(c["result"] == "fail" and c["name"] not in was_failing for c in now["cases"]):
     print("broke")
-elif now["note"] and not before["note"]:
-    print("stopped")
 EOF
 )
 case "$NEWS" in
 broke) note "Operandi real-key test" "A shortcut broke in the real app. See latest-real-keys.md." ;;
-stopped) note "Operandi real-key test" "The real-key test didn't run. See latest-real-keys.md." ;;
 esac
 [ "$CODE" -le 4 ] || note "Operandi real-key test" "The test itself failed. See latest-real-keys.md."
 exit 0

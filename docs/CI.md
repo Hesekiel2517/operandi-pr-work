@@ -234,10 +234,11 @@ step, failing tests, and failures that are new since the night before),
     Privacy & Security > Accessibility. The permission covers that helper
     alone. It is rebuilt (and may need the permission again) only when
     its source changes; the report says so.
-  - It skips the night when the Mac was used in the last 10 minutes, and
-    stops and closes its copy if anyone touches the keyboard or mouse.
+  - It skips the night quietly (a note in the report, no build, no
+    notification) until the permission is on, and when the Mac was used
+    in the last 10 minutes. It stops and closes its copy if anyone touches the keyboard or mouse.
   - Results: `latest-real-keys.md` and `real-keys/<date>/` (report,
     `results.json`, each case's app log). A notification appears only when
-    a case newly fails or the test newly stops running. It never fails
+    a case newly fails. It never fails
     the night; `OPERANDI_NIGHTLY_REAL_KEYS=0` leaves it out.
   - Add a case for every shortcut bug that only the real app shows.
