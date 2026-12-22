@@ -12655,9 +12655,8 @@ Not built; each waits for research (no guessed behaviour):
 - **Colour map type:** Operandi colour maps have no RGB/RGBA flag. Export
   writes RGBA when any stored alpha isn't 1, else RGB (same rule as LWO
   export). Not a reference-behaviour question; reported to research.
-- **Absolute morphs** are stored as `absolute_position3` typed maps until
-  the morph maps build moves them (lxo/vmap_storage.rs is the one place to
-  change). **Vertex SubD weights** (VMED SUBV with a = b) are counted in the
+- **Absolute morphs** (SPOT) are stored as the morph maps build stores
+  them: in `relative_morphs`, named in `absolute_morphs` (MRF-01). **Vertex SubD weights** (VMED SUBV with a = b) are counted in the
   import notes until the Shift+W build adds per-vertex storage.
 - LXV-00: research opens the exported test files in the reference app
   before this is done.
