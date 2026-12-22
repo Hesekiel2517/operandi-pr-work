@@ -869,6 +869,8 @@ mod mid_tool_undo;
 mod mode_availability;
 #[path = "morph_carry.rs"]
 mod morph_carry;
+#[path = "morph_influence.rs"]
+mod morph_influence;
 #[path = "morph_maps.rs"]
 mod morph_maps;
 #[path = "morph_speed_probe.rs"]
