@@ -227,8 +227,11 @@ impl Editor {
         if unique == self.picked_morphs {
             return Ok(());
         }
+        // The live tool's work so far is kept as a step in the morph it was
+        // made in; the tool stays open and goes on in the new pick. (Apply
+        // records nothing for most live tools, so it lost that work.)
         if self.session.live.as_ref().is_some_and(|l| l.applied) {
-            self.dispatch(Command::Apply)?;
+            self.keep_live_stage();
         }
         self.picked_morphs = unique;
         if let Some(l) = self.session.live.as_mut() {
