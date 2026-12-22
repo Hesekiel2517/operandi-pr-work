@@ -292,6 +292,85 @@ fn detached_and_frozen_lights_keep_their_copy_time() {
     assert!(copied.into_iter().all(|value| near(value, 10.)));
 }
 
+/// #1957: with Use Source Transforms, the prototype's own keyed scale
+/// follows each copy's time too, not only its children's.
+#[test]
+fn the_prototypes_own_transform_follows_the_copy_time() {
+    let mut e = Editor::default();
+    e.dispatch(Command::NewMesh).unwrap();
+    let cloud = e.scene.active().unwrap().id;
+    e.scene.item_mut(cloud).unwrap().mesh = Mesh {
+        vertices: vec![DVec3::ZERO, DVec3::new(3., 0., 0.)],
+        ..Default::default()
+    }
+    .into();
+    e.dispatch(Command::NewMesh).unwrap();
+    let proto = e.scene.active().unwrap().id;
+    e.scene.item_mut(proto).unwrap().mesh = Mesh {
+        vertices: vec![DVec3::ZERO, DVec3::X, DVec3::Y],
+        ..Default::default()
+    }
+    .into();
+    let rate = e.scene.time.rate;
+    for axis in ["scl.X", "scl.Y", "scl.Z"] {
+        let mut curve = Curve::default();
+        curve.set(animation::at_frames(rate, 0.), 0.001);
+        curve.set(animation::at_frames(rate, 30.), 1.);
+        e.scene.animation.channels.insert(
+            ChannelKey::new(proto, axis),
+            AnimChannel { curve, rest: 1. },
+        );
+    }
+    e.scene.time.start = animation::at_frames(rate, 0.);
+    e.scene.time.end = animation::at_frames(rate, 100.);
+    let rep = add(&mut e, AddItemKind::Replicator);
+    e.dispatch(Command::SetReplicator {
+        item: rep,
+        settings: Box::new(Replicator {
+            point_source: cloud,
+            prototype: proto,
+            use_source_transforms: true,
+            ..Default::default()
+        }),
+    })
+    .unwrap();
+    at_frame(&mut e, 50.);
+    let scales = |e: &Editor| -> Vec<f64> {
+        replicator::copies(&e.evaluated(Purpose::Final), rep, false)
+            .iter()
+            .map(|c| c.world.x_axis.length())
+            .collect()
+    };
+    let now = scales(&e);
+    assert_eq!(now.len(), 2);
+    assert!(
+        now.iter().all(|s| near(*s, 1.)),
+        "no offset: grown, {now:?}"
+    );
+    // Two seconds behind: frame 50 plays frame 2, so the copies are
+    // still tiny.
+    set_time(
+        &mut e,
+        rep,
+        InstanceTime {
+            offset: 2.,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let late = scales(&e);
+    assert_eq!(late.len(), 2);
+    assert!(late.iter().all(|s| *s < 0.2), "{late:?}");
+    // The render's copies agree with the copies list.
+    let shown = e.evaluated(Purpose::Final);
+    let copy = shown
+        .items
+        .iter()
+        .find(|i| replicator::copy_replicator(i.id) == Some(rep))
+        .unwrap();
+    assert!(shown.world_matrix(copy.id).unwrap().x_axis.length() < 0.2);
+}
+
 /// Instancers share the scene's poses for the frames their copies read
 /// (instance_time.rs `Poses::at_times`): each copy still shows its own
 /// prototype at its own time, and an animated item no copy reads keeps

@@ -603,7 +603,68 @@ fn linear_only(m: DMat4) -> DMat4 {
 /// Replicator `id`'s copies: for renders (`display` off, Density) or the
 /// viewport (Display Density). Empty when its cloud or prototype is gone.
 pub fn copies(scene: &Scene, id: u64, display: bool) -> Vec<Copy> {
-    let Some((points, placed)) = place(scene, id, Some(display), None) else {
+    timed_copies(scene, id, display).0
+}
+
+/// [`copies`] with the scene posed at each copy's own time (per-instance
+/// time) and, per copy, the time it reads ([`copy_poses`]). With Use
+/// Source Transforms on, a copy's own turn and size are the prototype's
+/// at that time too, so an animated prototype grows or turns with each
+/// copy's offset, as its children do.
+pub(crate) fn timed_copies(
+    scene: &Scene,
+    id: u64,
+    display: bool,
+) -> (
+    Vec<Copy>,
+    super::instance_time::Poses<'_>,
+    Vec<crate::time_tick::Tick>,
+) {
+    let settings = scene.item(id).and_then(|i| i.replicator.as_deref());
+    let mut made = posed_copies(scene, id, display, None);
+    let (poses, times) = copy_poses(scene, &made, settings);
+    replace_at_own_times(scene, id, display, settings, &mut made, &times, &poses);
+    (made, poses, times)
+}
+
+/// With Use Source Transforms, places each copy again with its
+/// prototype's turn and size read at the copy's own time (#1957).
+fn replace_at_own_times(
+    scene: &Scene,
+    id: u64,
+    display: bool,
+    settings: Option<&Replicator>,
+    made: &mut [Copy],
+    times: &[crate::time_tick::Tick],
+    poses: &super::instance_time::Poses<'_>,
+) {
+    if !settings.is_some_and(|r| r.use_source_transforms) || times.is_empty() {
+        return;
+    }
+    let at: crate::fxhash::FxHashMap<u64, crate::time_tick::Tick> = made
+        .iter()
+        .map(|c| c.id)
+        .zip(times.iter().copied())
+        .collect();
+    let own = |copy: u64, member: u64| {
+        let time = at.get(&copy)?;
+        poses.at(*time).world_matrix(member).ok()
+    };
+    let timed: crate::fxhash::FxHashMap<u64, Copy> = posed_copies(scene, id, display, Some(&own))
+        .into_iter()
+        .map(|c| (c.id, c))
+        .collect();
+    for c in made {
+        if let Some(t) = timed.get(&c.id) {
+            *c = *t;
+        }
+    }
+}
+
+/// The copies as [`copies`] gives them, with a copy's own turn and size
+/// read through `own` (copy id, item copied) when it answers.
+fn posed_copies(scene: &Scene, id: u64, display: bool, own: Option<OwnAt<'_>>) -> Vec<Copy> {
+    let Some((points, placed)) = place(scene, id, Some(display), None, own) else {
         return Vec::new();
     };
     let cloud_world = super::replica_carry::points_world(scene, id, points);
@@ -624,6 +685,10 @@ pub fn copies(scene: &Scene, id: u64, display: bool) -> Vec<Copy> {
         .collect()
 }
 
+/// A copy's prototype world matrix at the copy's own time: (copy id, item
+/// copied) to its matrix, or `None` for the scene's.
+type OwnAt<'a> = &'a dyn Fn(u64, u64) -> Option<DMat4>;
+
 /// For each point of `set`, the copy Replicator `rep` would put there
 /// (every point, whatever the Density): the item copied and its matrix in
 /// the set's space. Point operators read the copies' shapes from it
@@ -634,7 +699,7 @@ pub(crate) fn placements(
     set: &super::point_set::PointSet,
 ) -> Vec<Option<(u64, DMat4)>> {
     let mut out = vec![None; set.len()];
-    if let Some((_, placed)) = place(scene, rep, None, Some(set)) {
+    if let Some((_, placed)) = place(scene, rep, None, Some(set), None) {
         for (v, c) in placed {
             out[v] = Some((c.source, c.world));
         }
@@ -645,12 +710,14 @@ pub(crate) fn placements(
 /// Replicator `id`'s copies as (point index, copy with its matrix in the
 /// points' space), and the points' world matrix. `display`: Display
 /// Density, Density, or every point (`None`). `given` points stand in for
-/// the Point Source's own.
+/// the Point Source's own. `own_at` reads a copy's prototype at the
+/// copy's own time.
 fn place(
     scene: &Scene,
     id: u64,
     display: Option<bool>,
     given: Option<&super::point_set::PointSet>,
+    own_at: Option<OwnAt<'_>>,
 ) -> Option<(DMat4, Vec<(usize, Copy)>)> {
     let rep = scene.item(id).and_then(|i| i.replicator.as_deref())?;
     let cloud = scene
@@ -767,8 +834,9 @@ fn place(
             .unwrap_or(member);
         let tweak = tweak.map_or(DMat4::IDENTITY, |o| o.matrix());
         let own = if rep.use_source_transforms {
-            scene
-                .world_matrix(member)
+            own_at
+                .and_then(|at| at(id, member))
+                .or_else(|| scene.world_matrix(member).ok())
                 .map_or(DMat4::IDENTITY, linear_only)
         } else {
             DMat4::IDENTITY
@@ -1102,8 +1170,9 @@ fn copy_times(
     })
 }
 
-/// Adds to `items` what a copy reads from its pose: its prototype and,
-/// with Hierarchy, the prototype's children.
+/// Adds to `items` what a copy reads from its pose: its prototype, the
+/// prototype's parents (its world matrix reads them, #1957) and, with
+/// Hierarchy, the prototype's children.
 fn add_prototypes(scene: &Scene, copies: &[Copy], items: &mut std::collections::HashSet<u64>) {
     let before = items.len();
     items.extend(copies.iter().map(|c| c.source));
@@ -1114,6 +1183,12 @@ fn add_prototypes(scene: &Scene, copies: &[Copy], items: &mut std::collections::
             if item.parent.is_some_and(|p| items.contains(&p)) && items.insert(item.id) {
                 grew = true;
             }
+        }
+    }
+    for c in copies {
+        let mut parent = scene.item(c.source).and_then(|i| i.parent);
+        while let Some(p) = parent.filter(|p| items.insert(*p)) {
+            parent = scene.item(p).and_then(|i| i.parent);
         }
     }
 }
@@ -1140,7 +1215,7 @@ fn planned_copies<'a>(
         let Some(settings) = item.replicator.as_deref() else {
             continue;
         };
-        let made = copies(scene, rep, display);
+        let made = posed_copies(scene, rep, display, None);
         let times = copy_times(scene, &made, Some(settings));
         let times = if times.is_empty() {
             times
@@ -1152,6 +1227,10 @@ fn planned_copies<'a>(
     }
     let all = planned.iter().flat_map(|p| p.2.iter().copied());
     let poses = super::instance_time::Poses::at_times(scene, all, &items);
+    for (rep, made, times) in &mut planned {
+        let settings = scene.item(*rep).and_then(|i| i.replicator.as_deref());
+        replace_at_own_times(scene, *rep, display, settings, made, times, &poses);
+    }
     (poses, planned)
 }
 
@@ -1642,7 +1721,7 @@ pub(crate) fn freeze(
         .ok_or("Select an Instancer to freeze")?
         .clone();
     let rep = item.replicator.as_deref().cloned().unwrap_or_default();
-    let made = copies(evaluated, id, false);
+    let (made, poses, times) = timed_copies(evaluated, id, false);
     let group = match item.parent {
         Some(g) => g,
         None => {
@@ -1661,7 +1740,6 @@ pub(crate) fn freeze(
         return Err(format!("Too many copies ({} items)", made.len()));
     }
     let mut new_items = Vec::with_capacity(made.len());
-    let (poses, times) = copy_poses(evaluated, &made, Some(&rep));
     let mut taken: std::collections::BTreeSet<String> =
         scene.items.iter().map(|i| i.name.clone()).collect();
     for (index, copy) in made.iter().enumerate() {
