@@ -926,6 +926,12 @@ type icons and names; the selected rows darker with names in accent.
   - disabled/hidden rows: dimmed name [OP];
   - a short note after the name in dimmed text, e.g. "(Full Mesh)" on a
     deformer operator that moves the whole mesh (MOL-03, 2026-12-16).
+  - the render camera, when the scene has two or more cameras: its name
+    in the theme's Render Camera colour (a light yellow-green), selected
+    or not, and still **bold** (CL-21). In the viewport the unselected
+    render camera draws in that colour, and a small filled marker of that
+    colour above it stays while it is selected (selection orange wins on
+    the body). One camera: no highlight [OP, Jason 2026-12-22].
 - **UIC-142** A row can carry a user-chosen **editor colour**, drawn as a
   tint behind the row (12 colours to choose from). [ref]
 - **UIC-143** Drag rows to reorder or reparent them. Dropping **on** a row
