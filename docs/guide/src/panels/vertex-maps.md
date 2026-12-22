@@ -70,6 +70,23 @@ keeps a current UV map.
   takes a move back. The order is saved with the scene and used when you
   export.
 
+## Tangent basis maps
+
+A tangent basis map stores which way a normal map's red and green point at
+each polygon corner. Operandi works it out with MikkTSpace, the method most
+game engines and bakers share.
+
+1. Right-click a UV map and choose **Create Tangent Basis**. If several UV
+   maps are picked, each gets one.
+2. The new map has the UV map's name and is listed under **Other Maps**.
+
+- The map doesn't follow later edits. After you change the mesh or its UVs,
+  run **Create Tangent Basis** again; it replaces the old map.
+- Only triangles and quads get values. Polygons with 5 or more sides don't.
+- **Bevel** and some other tools refuse a mesh with this map, so make it
+  last, or delete it and make it again.
+- glTF, FBX and LXO files don't carry this map yet.
+
 ## Edit weight map values
 
 Right-click a weight map and open **Edit Values** to change the whole map

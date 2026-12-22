@@ -45,6 +45,9 @@ impl Editor {
         if let Command::NewWeightMap { name, value } = cmd {
             return self.new_weight_map(name, value).map(|()| None);
         }
+        if let Command::CreateTangentBasis { uvs } = &cmd {
+            return self.create_tangent_basis(uvs).map(|()| None);
+        }
         let cmd = match self.route_morph_commands(cmd)? {
             Some(cmd) => cmd,
             None => return Ok(None),

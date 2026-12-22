@@ -498,6 +498,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless("Rotate Polygon UVs (UVT-95): each selected polygon's corners take the next corner's UV, one undo step.", &[])
         .undo()
         .example("operandi.uv.rotatePolygons"),
+    script("operandi.tangentBasis.create", Modeling, "Create Tangent Basis: stores each corner's tangents for a UV map (RVM-02).")
+        .operandi()
+        .headless(
+            "Store the tangent and bitangent of every triangle and quad corner for a UV map on the active meshes, by the MikkTSpace method, in a tangent basis map with the UV map's name; run again to refresh it after an edit. Polygons with 5 or more sides get no values. One undo step.",
+            &[jopt("uvMap", "string", "The UV map; left out, every UV map gets one.")],
+        )
+        .args(&[opt("uvMap", TEXT, N, None)])
+        .undo()
+        .example("operandi.tangentBasis.create Texture"),
     script("operandi.uv.straighten", Modeling, "Straighten UVs: lays each selected edge chain onto the straight line between its ends.")
         .operandi()
         .headless(

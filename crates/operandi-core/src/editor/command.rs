@@ -954,6 +954,11 @@ pub enum Command {
     /// The UV map list (UVE-1 section 1): new, select, rename, delete,
     /// copy, paste.
     UvMap(crate::uv_maps::UvMapEdit),
+    /// Tangent basis maps for the UV maps named, or for every UV map when
+    /// empty (RVM-02, `operandi.tangentBasis.create`).
+    CreateTangentBasis {
+        uvs: Vec<String>,
+    },
     /// One island affine run (E7: Fit, Flip, Mirror, Axis Align).
     UvIsland(crate::uv_edit::IslandOp),
     /// One of the UV tab's other buttons (uv_ops.rs: align, orient,

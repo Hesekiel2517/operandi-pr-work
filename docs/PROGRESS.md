@@ -5800,6 +5800,9 @@ Provisional material, lighting and overlay choices are recorded under
   Subdivision view level, with Alt the Catmull-Clark one; 0 switches both
   off (`subdivision/view_levels.rs`). The input map now tells the keypad's
   + and - from the main row's = and - (NumpadPlus, NumpadMinus).
+- 2026-12-22 Tangent basis maps (RVM-01..04): Create Tangent Basis on a UV map
+  row and `operandi.tangentBasis.create`, MikkTSpace by the `bevy_mikktspace`
+  crate. `uv/tangent_basis.rs`; tests `tests/tangent_basis.rs`.
 - 2026-12-22 Weight map values (SPEC-WEIGHT-EXTRAS v1.4): Clamp, Quantize,
   Jitter, Cull (Hollow Area), Normalize, Smooth and Vertex Map Math on weight
   maps, from a weight map row's Edit Values menu and `operandi.weightMap.*`.

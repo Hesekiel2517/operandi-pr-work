@@ -132,6 +132,8 @@ const NOT_ACTIVE: &str =
 struct Hooks<'a> {
     app: &'a mut Operandi,
     entries: Vec<Entry>,
+    /// The picked UV maps (RVM-02).
+    picked_uvs: Vec<String>,
 }
 
 impl TreeHooks<usize> for Hooks<'_> {
@@ -173,6 +175,18 @@ impl TreeHooks<usize> for Hooks<'_> {
             if self.app.editor.picked_morphs.first() == Some(&name) {
                 self.app.morph_set_value_menu(ui);
             }
+        }
+        if kind == MapKind::Uv
+            && ui
+                .button("Create Tangent Basis")
+                .on_hover_text(
+                    "operandi.tangentBasis.create · store each corner's tangents for this UV map, or for every picked one, in a map of the same name (MikkTSpace)",
+                )
+                .clicked()
+        {
+            let uvs = tangent_basis_uvs(&self.picked_uvs, &name);
+            self.app.run(Command::CreateTangentBasis { uvs });
+            ui.close();
         }
         if kind == MapKind::Weight {
             self.app.weight_map_values_menu(ui, &name);
@@ -242,6 +256,16 @@ impl TreeHooks<usize> for Hooks<'_> {
                 .execute(&format!("operandi.statistics.delete row:{{{row}}}"));
             ui.close();
         }
+    }
+}
+
+/// The UV maps Create Tangent Basis runs on from the row of `name`: the
+/// picked ones when it is one of them, else itself.
+pub(crate) fn tangent_basis_uvs(picked: &[String], name: &str) -> Vec<String> {
+    if picked.iter().any(|p| p == name) {
+        picked.to_vec()
+    } else {
+        vec![name.to_owned()]
     }
 }
 
@@ -332,6 +356,10 @@ impl Operandi {
         let mut hooks = Hooks {
             app: self,
             entries: list.clone(),
+            picked_uvs: (panel.picked.iter())
+                .filter(|(kind, _)| *kind == MapKind::Uv)
+                .map(|(_, name)| name.clone())
+                .collect(),
         };
         let events = tree_list::show(
             ui,

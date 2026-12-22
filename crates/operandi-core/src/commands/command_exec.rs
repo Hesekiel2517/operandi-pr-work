@@ -1445,6 +1445,9 @@ fn built_in_maps_and_scene(
     if let Some(cmd) = crate::morph_edit::script_command(e, name, a)? {
         return Ok(Some(cmd));
     }
+    if let Some(cmd) = crate::tangent_basis::script_command(name, a)? {
+        return Ok(Some(cmd));
+    }
     if let Some(cmd) = crate::weight_map_edit::script_command(name, a)? {
         return Ok(Some(cmd));
     }

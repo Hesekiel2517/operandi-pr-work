@@ -196,3 +196,9 @@ them, placeholders (class "ui", side effect: they save the input map):
 | `operandi.key.bind` (`key:`, `command:`, `panel:`, `modes:`, `tool:`) | Add an extra key for any command line |
 | `operandi.key.unbind` (`key:`, `command:`) | Take a key away (extra keys and Input Map rows) |
 | `operandi.key.query` (`key:`) | Report what a key runs and where |
+
+Tangent basis maps (2026-12-22), placeholder:
+
+| Placeholder | What it does |
+|---|---|
+| `operandi.tangentBasis.create` (`uvMap:`) | Make a tangent basis map for a UV map, or for each |

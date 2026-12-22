@@ -12961,6 +12961,20 @@ purpose:
 - **SB-Q7 (open):** what Preview Geometry draws. Not shown.
 - **SSF-04 (open):** Extend Open Edge stays greyed.
 
+## Tangent basis maps (SPEC-RARE-VMAPS v0.2, RVM-01..04, 2026-12-22)
+
+- **RVM-Q01 (open, not built):** the two methods other than MikkTSpace.
+- **RVM-Q06 (open):** the reference uses smooth normals, but which ones isn't
+  measured. Ours are the shading normals, vertex normal maps included;
+  `tangent_basis` in `uv/tangent_basis.rs` is the one place that chooses.
+- **RVM-Q07 (open, not built):** whether glTF, FBX and LXO files carry the
+  map. glTF's own Save Tangent Basis option is unchanged.
+- **RVM-03b, no UVs:** measured on one upright quad only. The tangent is
+  MikkTSpace's fallback (1, 0, 0) and the bitangent the normal's cross
+  product with it; a corner facing straight along X gets no value.
+- **Tools that refuse typed maps** (Bevel, Symmetry's copies, planar
+  Reduction) refuse a mesh with a tangent basis map too.
+
 ## Make Polygon's options (MTS-01, MTS-05, 2026-12-22)
 
 - **MTS-Q1 (answered 2026-12-22, by hand):** the options box opens on Auto,

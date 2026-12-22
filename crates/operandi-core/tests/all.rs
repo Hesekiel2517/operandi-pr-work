@@ -1378,6 +1378,8 @@ mod symmetry_phase2;
 mod symmetry_phase3;
 #[path = "symmetry_selection.rs"]
 mod symmetry_selection;
+#[path = "tangent_basis.rs"]
+mod tangent_basis;
 #[path = "taz_kits.rs"]
 mod taz_kits;
 #[path = "teapot_spec.rs"]
