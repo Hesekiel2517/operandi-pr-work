@@ -1508,8 +1508,9 @@ impl<'a> WorldFrame<'a> {
 }
 
 impl WorldFrame<'_> {
-    /// Kit items that draw themselves: their depth-tested strokes, kept on
-    /// the graphics card, and their depth-tested points for this frame.
+    /// Kit items that draw themselves: their depth-tested strokes and
+    /// preview meshes, kept on the graphics card, and their depth-tested
+    /// points for this frame.
     /// The overlay marks and labels are painted with the locators
     /// (camera_light_ui.rs `draw_kit_item_drawing`).
     fn add_kit_drawings(&mut self, draw: &mut crate::gpu::WorldDraw, pass: &ItemPass) {
@@ -1533,6 +1534,25 @@ impl WorldFrame<'_> {
             if !strokes.is_empty() {
                 draw.kit_drawings
                     .push((item.id, generation, strokes, placement));
+            }
+            if let Some((geometry, generation, placement)) = self
+                .kit_draws
+                .meshes
+                .mesh(item.id, &drawing, world, pass.live)
+            {
+                // Drawn like an inactive mesh, highlighted whole when
+                // selected; nothing edits it.
+                draw.items.push((
+                    item.id,
+                    generation,
+                    geometry,
+                    None,
+                    crate::gpu::LookGroup::Inactive,
+                    placement,
+                ));
+                if selected {
+                    draw.whole_selected.insert(item.id);
+                }
             }
             crate::kits::kit_item_draw::view::append_tested_points(
                 &drawing,

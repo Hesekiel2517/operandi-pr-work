@@ -1334,6 +1334,9 @@ pub struct ViewportGpu {
     seam_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
     /// Kit items' drawings (`WorldDraw::kit_drawings`), by item.
     kit_draw_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
+    /// Kit items whose preview mesh is resident like a mesh's
+    /// (`retain_kit_drawings`): `retain_resident` keeps them.
+    kit_meshes: operandi_core::fxhash::FxHashSet<u64>,
     /// Instancer box lists (`WorldDraw::replica_boxes`).
     box_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
     placement_layout: wgpu::BindGroupLayout,
@@ -1574,6 +1577,7 @@ impl ViewportGpu {
             edge_arena: Arena::new("Operandi shared wire", EDGE_STRIDE),
             seam_buffers: Default::default(),
             kit_draw_buffers: Default::default(),
+            kit_meshes: Default::default(),
             box_buffers: Default::default(),
             placement_layout,
             identity,
@@ -2494,7 +2498,9 @@ impl ViewportGpu {
         let gone: Vec<u64> = self
             .resident
             .keys()
-            .filter(|id| !items.contains(id) && !self.parked.contains(id))
+            .filter(|id| {
+                !items.contains(id) && !self.parked.contains(id) && !self.kit_meshes.contains(id)
+            })
             .copied()
             .collect();
         if gone.is_empty() && self.dot_buffers.len() + self.seam_buffers.len() == 0 {
@@ -2551,9 +2557,19 @@ impl ViewportGpu {
             copies.buffers.iter().map(move |copies| (geometry, copies))
         })
     }
-    /// Keep only these kit items' drawings (`ItemDraws::drawn`).
-    pub fn retain_kit_drawings(&mut self, items: &operandi_core::fxhash::FxHashSet<u64>) {
+    /// Keep only these kit items' drawings (`ItemDraws::drawn`) and, of
+    /// their preview meshes, only `meshes`' (`ItemDraws::meshed`).
+    pub fn retain_kit_drawings(
+        &mut self,
+        items: &operandi_core::fxhash::FxHashSet<u64>,
+        meshes: &operandi_core::fxhash::FxHashSet<u64>,
+    ) {
         self.kit_draw_buffers.retain(|id, _| items.contains(id));
+        let gone: Vec<u64> = self.kit_meshes.difference(meshes).copied().collect();
+        for id in gone {
+            self.release_mesh_buffers(id);
+        }
+        self.kit_meshes.clone_from(meshes);
     }
     /// Keep only these Instancer box lists (`ReplicaBoxes::ids`).
     pub fn retain_replica_boxes(&mut self, ids: &std::collections::BTreeSet<u64>) {

@@ -46,6 +46,7 @@ in normal use, and outside physics must meet the built-in speed test.
 | G. Mesh Stack and deformers | Built for position-only steps | #1008, #1009, #990 |
 | H. Channel modifiers | Built | #989 (on top of the driver work in #1009) |
 | Item drawings (kit hooks A1, part of section 7) | Built for Python workers: `[[item]] draw`, `item_metres`, `polyline` | this PR |
+| Item preview meshes (kit hooks A2) | Built: a `mesh` draw entry, shaded on the graphics card, not editable or rendered | this PR |
 | F, I, J, K, L, M | Not started. Each needs the maintainer's go. | – |
 
 What shipped differs from this design in these places:

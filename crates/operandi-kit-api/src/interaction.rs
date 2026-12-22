@@ -119,6 +119,17 @@ pub enum Primitive {
         #[serde(default)]
         dashed: bool,
     },
+    /// A shaded preview surface, for kit item drawings only: triangles
+    /// over `points` (corner numbers, counter-clockwise from the front),
+    /// with one sRGB colour (0-1) per point or none. It is drawn
+    /// depth-tested like a mesh but is no mesh: it can't be edited and
+    /// isn't rendered or exported.
+    Mesh {
+        points: Vec<[f64; 3]>,
+        triangles: Vec<[u32; 3]>,
+        #[serde(default)]
+        colors: Vec<[f32; 3]>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
