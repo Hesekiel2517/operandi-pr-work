@@ -5750,3 +5750,9 @@ Provisional material, lighting and overlay choices are recorded under
   no morph 40 ms before / 35-44 ms after; relative morph picked 71 ms,
   absolute 123 ms (whole-mesh compare + copy per frame, to cut later);
   drawing the picked morph 0.04 ms.
+- 2026-12-22 Texture bakes through Cycles, the engine (bake items spec v2,
+  sections 3 to 5; branch bake-cycles-plumbing): `operandi-cycles`
+  `bake.rs` lays the render outputs of one or more meshes out in a UV map,
+  with their own look or that of source meshes within a distance or a cage
+  morph map. One UDIM tile per call. Cycles ABI 49. No command or panel
+  yet: Bake Items come next. Tests: `bake_tests.rs`.

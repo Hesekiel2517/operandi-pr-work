@@ -844,12 +844,31 @@ impl ShaderTree {
                 NodeKind::Texture(TextureLayer { source: TextureSource::Occlusion(o), .. })
                     if o.kind == crate::process_occlusion::OcclusionType::Curvature
             ) && !above.contains(&node.id)
-                && self.curvature_layer_applies(node.id, ctx)
+                && self.layer_reaches(node.id, ctx)
         });
         surface
     }
 
-    fn curvature_layer_applies(&self, id: NodeId, ctx: &Context) -> bool {
+    /// Whether the topmost Material that reaches a polygon is Double Sided.
+    /// Only texture bakes from other meshes ask: renders show both sides.
+    pub fn double_sided(&self, ctx: &Context) -> bool {
+        let above = self.above_winning_shader(ctx);
+        self.rows(&|_| false)
+            .into_iter()
+            .find_map(|(node, _)| match &node.kind {
+                NodeKind::Material(m)
+                    if !above.contains(&node.id) && self.layer_reaches(node.id, ctx) =>
+                {
+                    Some(m.double_sided)
+                }
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
+    /// Whether layer `id` and everything around it is on and reaches a
+    /// polygon.
+    fn layer_reaches(&self, id: NodeId, ctx: &Context) -> bool {
         let mut at = Some(id);
         for _ in 0..=self.nodes.len() {
             let Some(node) = at.and_then(|id| self.get(id)) else {

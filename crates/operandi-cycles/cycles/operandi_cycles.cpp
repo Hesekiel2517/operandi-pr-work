@@ -23,6 +23,7 @@
 #include "device/device.h"
 #include "scene/attribute.h"
 #include "scene/background.h"
+#include "scene/bake.h"
 #include "scene/camera.h"
 #include "scene/film.h"
 #include "scene/light.h"
@@ -136,6 +137,37 @@ class BufferOutputDriver : public OutputDriver {
     area_.assign(size_t(width) * height * 4, 0.0f);
     written = false;
     groups.clear();
+    bake = OcBake{};
+  }
+
+  /* Tells Cycles which point of the baked mesh each pixel of the tile
+   * shows (OcSettings.bake). */
+  bool read_render_tile(const Tile &tile) override
+  {
+    if (bake.triangles == nullptr || bake.weights == nullptr || bake.spread == nullptr ||
+        tile.offset.x < 0 || tile.offset.y < 0 || tile.offset.x + tile.size.x > width_ ||
+        tile.offset.y + tile.size.y > height_)
+    {
+      return false;
+    }
+    const size_t pixels = size_t(tile.size.x) * tile.size.y;
+    vector<float> primitive(pixels * 3);
+    vector<float> differential(pixels * 4);
+    size_t to = 0;
+    for (int y = 0; y < tile.size.y; y++) {
+      /* Cycles' rows run bottom first, the caller's top first. */
+      const int top_row = height_ - 1 - (tile.offset.y + y);
+      size_t from = size_t(top_row) * width_ + tile.offset.x;
+      for (int x = 0; x < tile.size.x; x++, from++, to++) {
+        primitive[to * 3] = bake.weights[from * 2];
+        primitive[to * 3 + 1] = bake.weights[from * 2 + 1];
+        /* The kernel reads the index's bits; -1 marks an empty pixel. */
+        primitive[to * 3 + 2] = __int_as_float(bake.triangles[from]);
+        std::memcpy(&differential[to * 4], bake.spread + from * 4, 4 * sizeof(float));
+      }
+    }
+    return tile.set_pass_pixels("BakePrimitive", 3, primitive.data()) &&
+           tile.set_pass_pixels("BakeDifferential", 4, differential.data());
   }
 
   bool update_render_tile(const Tile &tile) override
@@ -183,6 +215,8 @@ class BufferOutputDriver : public OutputDriver {
   bool written = false;
   /* Light-group pass names and where each picture goes. */
   vector<std::pair<std::string, float *>> groups;
+  /* The bake this render is; triangles NULL for an ordinary render. */
+  OcBake bake = {};
 
  private:
   /* Tells the caller which tile is rendering, in the whole picture's
@@ -3462,6 +3496,7 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     }
     const Transform tfm = mesh_transform(src);
     const bool displaced = src.surface != nullptr && src.surface->displacement >= 0;
+    const bool baked = s.bake.triangles != nullptr && m == s.bake.mesh;
     Mesh *mesh = nullptr;
     const std::pair<uint64_t, Shader *> mesh_key(src.geometry_key, surface);
     if (!displaced && src.geometry_key != 0) {
@@ -3500,7 +3535,7 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
       array<Node *> used_shaders;
       used_shaders.push_back_slow(surface);
       mesh->set_used_shaders(used_shaders);
-      if (displaced) {
+      if (displaced && !baked) {
         /* Diced as the camera sees it, so never reused. */
         build_displaced(mesh, src, s, tfm);
       }
@@ -3539,6 +3574,7 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     object->set_color(f3(src.segment_color));
     /* Always set: a kept object may have had another mesh's id. */
     object->set_random_id(src.random_id);
+    object->set_is_bake_target(baked);
     if (surface != scene->default_surface && src.material_name != nullptr) {
       surface->name = ustring(src.material_name);
     }
@@ -4212,6 +4248,23 @@ BufferParams buffer_params_for(const OcSettings &s, const Area &area)
   return buffer_params;
 }
 
+/* Baking on or off (OcSettings.bake), set every render so a kept session
+ * forgets an earlier one's. False when the mesh to bake isn't there. */
+bool sync_bake(Kept &kept, Scene *scene, const OcSettings &s, BufferOutputDriver &driver)
+{
+  const bool baking = s.bake.triangles != nullptr;
+  scene->bake_manager->set_baking(scene, baking);
+  driver.bake = s.bake;
+  if (!baking) {
+    return true;
+  }
+  /* Another mesh, or the same one at another place in Cycles' lists. */
+  scene->bake_manager->tag_update();
+  return std::any_of(kept.objects.begin(), kept.objects.end(), [](const Object *object) {
+    return object->get_is_bake_target();
+  });
+}
+
 /* Cycles' manifests of the names it hashed (RO-Q16). */
 void send_cryptomatte_manifests(Scene *scene, const OcSettings &s)
 {
@@ -4339,6 +4392,10 @@ int render(OcSession &state,
     sync_passes(state.kept, scene, s, driver_ptr->groups);
     /* After sync_passes: Fast GI's distance overrides the AO pass's. */
     sync_gi_rows(scene->integrator, s.gi);
+    if (!sync_bake(state.kept, scene, s, *driver_ptr)) {
+      set_error(error, error_len, "The mesh to bake has no polygons");
+      return 1;
+    }
   }
   const BufferParams buffer_params = buffer_params_for(s, area);
 
