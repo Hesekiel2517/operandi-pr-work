@@ -4,6 +4,35 @@
 use super::*;
 
 impl Editor {
+    /// Edge Relax on the selected bevel rows, runs or loops of edges.
+    pub(super) fn preview_edge_relax(&self, scene: &mut Scene, p: &Parameters) -> Result<()> {
+        let edges = scene.selection.edges.clone();
+        let item = scene.active().ok_or("Select a mesh for Edge Relax")?;
+        let relax =
+            |offset| crate::edge_relax::edge_relax_with(&item.mesh, &edges, offset, &p.edge_relax);
+        let mut mesh = relax(p.shift)?;
+        let welded = mesh.vertices.len() != item.mesh.vertices.len();
+        // FOM-09: a falloff weighs only Offset, point by point: the relax
+        // without Offset, plus each point's weighted share of what Offset
+        // adds. Convergence welds the run and ignores Offset (ESR-02), so
+        // there's nothing to weigh, and the points no longer match `w`.
+        if !welded && let Some(w) = self.falloff_weights(scene, item.id)? {
+            let relaxed = relax(0.)?;
+            for (v, q) in mesh.vertices.iter_mut().enumerate() {
+                *q = relaxed.vertices[v] + (*q - relaxed.vertices[v]) * w[v];
+            }
+        }
+        scene.active_mut().unwrap().mesh = mesh.into();
+        // Welded points renumber the mesh, so nothing stays selected (as
+        // measured, ERX-relax-convergence).
+        if welded {
+            scene.selection.vertices.clear();
+            scene.selection.edges.clear();
+            scene.selection.faces.clear();
+        }
+        Ok(())
+    }
+
     /// Edge Extend with Symmetry and a rotation or scale: each half turns about its own centre.
     pub(super) fn preview_edge_extend_mirrored(
         &self,

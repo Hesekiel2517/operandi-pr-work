@@ -2426,15 +2426,26 @@ only; these readings are Operandi's own until measured.
   goes all the way round, Gap half each way). Both Sides confirmed by
   hands-on (v1.2); Offset from End still unmeasured (ALQ-2).
 
-- **ER-Q01 Edge Relax on plain edges** (2026-12-02, spec add-loop-options
-  v1.1 AL2-04). Built: a selection with no bevel strip relaxes each open
-  chain p0..pn-1 (3+ edges): p0, p1, pn-2, pn-1 stay; p2..pn-3 go onto a
-  cubic Hermite from p1 to pn-2 with unit end directions × chord length,
-  each at its projection fraction along p1→pn-2; Offset slides p1/pn-2
-  out along the end edges. Matches the spec's straight-end cases exactly
-  and its symmetric zig-zag closely; the asymmetric cases (ERX2-A, B2)
-  differ slightly: known differences until the rule is pinned down. Not built
-  yet: Tension, Depth, Propagate, Add Point. Closed loops: see ER-Q02.
+- **ER-Q01 Edge Relax on plain edges — answered 2026-12-22 (ESR-02).** The
+  points sit at even parameter steps of one cubic curve; each end's tangent
+  is chord × cos(the OTHER end's angle to the chord) × 2 / (c (1 + c)), c the
+  cosine of half the angle between the end directions. That gives ESR-02's
+  table and every ERX, ERX2 and ERX3 open-chain case, ERX2-A and B2
+  included, which used to be known differences. Add Point isn't built.
+- **ER-Q03 Edge Relax, backward ends and twisted runs — answered
+  2026-12-22 (ESR-11), built.** An end edge pointing back along the chord is
+  turned round first; on a twisted run (the end lines pass each other) the
+  first end aims at the last end's line. *Not settled:* which end is the
+  last (built: the one with the higher point number, as in every measured
+  case), and Arc Approximation on twisted runs and backward ends (built: no
+  effect, greyed when no selected run can use it).
+- **ER-Q04 A bevel's long rows (ESR-10, 2026-12-22).** Convergence is built
+  as measured: each row welds along its own length (rows of three or more
+  edges; shorter ones aren't measured and it's greyed). Arc Approximation
+  does nothing there, as measured. *Known difference, for the maintainer:*
+  without Convergence the reference relaxes each row along its length too
+  and never reshapes across the bevel; Operandi keeps its older rebuild,
+  which rounds and widens the bevel (ME-T06).
 - **ER-Q02 Edge Relax on closed loops — approved deviation** (Jason,
   2026-12-02: "design a proper close loop tool"). The reference treats a
   loop as a chain with an arbitrary start and throws points across it;

@@ -127,7 +127,7 @@ and the archived reports it links to; they already describe the exact setup.
 | Extend | Open boundary edges only; complex handles, local offsets, propagation, UV modes. | Basic limit / Missing | plan "later" |
 | Edge Bridge | Curved and unequal-count bridges, automatic connections, guide curves. | Missing | M2 packet |
 | Slide | Built 2026-11-06: Stop Negative Slide, Preserve Curvature/Tension, Slip UVs. Missing: Duplicate (greyed), Mode Linear/Radial as one tool, Direction, Use Handle Vector, Snapping, Relax, Projection; complex junctions, propagated regions. Loop Slide / Merge Vertices fixed on for edges. | Provisional / Missing | TA1-Q04..Q07 |
-| Edge Relax | Simple strips only; propagation, custom falloff, added points, convergence. | Basic limit / Missing | M2 packet |
+| Edge Relax | Bevel rows: Offset only. Added points. | Basic limit / Missing | M2 packet |
 | Add Loop / Add Point | Built 2026-11-06: Split at the Middle, Both Sides, Absolute Distance / Offset from End / Distance 1–2, Preserve Curvature/Tension, Show Position/Distance. Missing: Keep Quads, Split, Cap Sections, Gap (greyed); branches, n-gon centre cuts. | Provisional / Missing | TA1-Q01..Q03 |
 | Edge Weight (was Edge Crease) | Built 2026-11-05 with evaluated subdivision (edge-weights-2026-11-05); new edges start at 0 %, split edges keep the weight. | Built | EW-09 |
 | Grow Quads | Background constraints, advanced smoothing. | Missing | plan "later" |
