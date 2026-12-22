@@ -192,6 +192,12 @@ impl PackJob {
         // Asked while the open form is here to answer (`Shared` may
         // already remember it), before the packed form is seen.
         self.facts.valid.get_or_init(|| self.mesh.validate());
+        // The edge count too, here on the worker: the first command after
+        // packing numbers every mesh's identities (`identity_block::
+        // id_count`), and counting a packed form's edges sorts its sides.
+        // Scene b's 2,000 packed parts made that command take 0.8 s
+        // instead of 0.2 s (WinDev, 2026-12-22).
+        self.facts.edges.get_or_init(|| self.mesh.edges().len());
         let _ = self.facts.packed.set(packed);
         true
     }
