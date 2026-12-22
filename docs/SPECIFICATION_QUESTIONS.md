@@ -12706,6 +12706,14 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   the other kind (relative into absolute) is refused until measured.
 - **MRF-Q03 (open, not built):** the Cage drawing style and its colours;
   PR 1 draws the morphed mesh (the measured Default style) only.
+- **MRF-40..48 (built, part 2):** Bevel, Subdivide, Delete, Join, Merge,
+  Spike and Reduction keep morphs. Spike's tip now gets no value
+  (MRF-47 replaces SA-007's stored zero).
+- **MRF-Q11 (open):** Reduction's unwelded duplicate points. Operandi's
+  Reduction leaves none; survivors keep their values (MRF-48).
+- **Not measured, still refused with morphs:** Symmetrize/Mirror geometry
+  (`check_mirrorable`) and the legacy `cap_edit` Extrude path (no tool
+  reaches it).
 
 ## LXO vertex maps (LXV-00..30, spec lxo-vmaps-2026-12-22)
 

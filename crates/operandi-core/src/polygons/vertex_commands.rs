@@ -262,6 +262,9 @@ fn join(
         mesh.vertices[last as usize]
     };
     let (mut out, remap) = weld_with(mesh, &[(sel.to_vec(), position)], options.keep_small, what)?;
+    // Morphs: the mean, or the last pick's own values (MRF-41/44).
+    let keep = (!average).then_some(last);
+    crate::geometry::mesh_carry::morph_carry::weld_morphs(mesh, &mut out, &remap, &[(sel, keep)]);
     let kept: Vec<u32> = remap[last as usize].into_iter().collect();
     if options.merge_uvs {
         share_matching_uvs(&mut out, &kept);
@@ -384,14 +387,21 @@ fn merge_groups(
         i
     }
     let p = |i: usize| mesh.vertices[sel[i] as usize];
-    let morphs = &mesh.attributes.relative_morphs;
+    // Absolute morphs compare as offsets too (value − base).
+    let morphs: Vec<_> = if test_morphs {
+        crate::morph_maps::all_offsets(mesh)
+            .map(|(_, m)| m)
+            .collect()
+    } else {
+        Vec::new()
+    };
     let delta =
         |map: &BTreeMap<u32, DVec3>, i: usize| map.get(&sel[i]).copied().unwrap_or_default();
     let close = |i: usize, j: usize| {
         p(i).distance(p(j)) <= distance
             && (!test_morphs
                 || morphs
-                    .values()
+                    .iter()
                     .all(|m| (p(i) + delta(m, i)).distance(p(j) + delta(m, j)) <= distance))
     };
     let mut join = |i: usize, j: usize| {
@@ -445,6 +455,9 @@ fn merge(
         return Ok((mesh.clone(), Vec::new()));
     }
     let (mut out, remap) = weld_with(mesh, &groups, options.keep_small, "Merge")?;
+    // Morphs: each group's mean (MRF-45).
+    let means: Vec<_> = groups.iter().map(|(g, _)| (&g[..], None)).collect();
+    crate::geometry::mesh_carry::morph_carry::weld_morphs(mesh, &mut out, &remap, &means);
     if options.merge_uvs {
         let merged: Vec<u32> = groups
             .iter()
