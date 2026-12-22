@@ -1616,9 +1616,10 @@ fn layout_answers(r: &mut Commands) {
         ("operandi.layout.buildMode", |a, _| {
             CommandState::lit(a.dots.build_mode)
         }),
-        // Ticked while the Node View is open (node_view_open.rs).
+        // Ticked while the Schematic panel, the Node View since #1953, is
+        // open (node_view_open.rs).
         ("operandi.window.nodeView", |a, _| {
-            CommandState::lit(a.registry_panel_open(crate::panel_registry::PanelKind::NodeView))
+            CommandState::lit(a.registry_panel_open(crate::panel_registry::PanelKind::Schematic))
         }),
     ];
     for (name, state) in lit {

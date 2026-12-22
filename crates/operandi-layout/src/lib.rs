@@ -2448,7 +2448,7 @@ mod tests {
         layout
     }
 
-    /// Node View (dock below the views): a new editor tab docks under the
+    /// The Schematic (dock below the views): a new editor tab docks under the
     /// tile holding every view, not under the side column, and takes the
     /// asked share of the views' old height.
     #[test]
@@ -2463,7 +2463,7 @@ mod tests {
         layout.main = Tree::new("views-and-side", root, tiles);
         layout.next_viewport = 2;
         assert_eq!(layout.view_area_tile(), Some(views));
-        let (pane, source) = layout.new_dock_tab(Slot::new("Node View"));
+        let (pane, source) = layout.new_dock_tab(Slot::new("Schematic"));
         layout.dock_tile_below_views(source, 0.4).unwrap();
         layout.validate().unwrap();
         let (dir, children, shares) = parent_split(&layout.main, pane);

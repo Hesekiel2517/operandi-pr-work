@@ -317,7 +317,7 @@ of the main window.
 
 ### Use a bottom panel row
 
-Dock panels (for example **Schematic**, **Node View** or **Preset
+Dock panels (for example **Schematic** or **Preset
 Browser**) along the bottom edge of the views to make a bottom row. It
 works like the side columns: its tabs' **+** adds more panels, you drag
 its top edge to make it taller or shorter, and a double-click on that

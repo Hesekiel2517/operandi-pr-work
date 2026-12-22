@@ -29,7 +29,7 @@ Hover over a zone button to see its name and its shortcuts, including any you ma
 
 Each open zone has a row of icons along its top. Click an icon to show that in the zone; the one it shows is lit. Hover an icon to see its name:
 
-**3D View**, **UV View**, **Preview**, **Render**, **Mesh Stack**, **Schematic**, **Node View**, **Shader Tree**, **Items**, **Images** and **Preset Browser**.
+**3D View**, **UV View**, **Preview**, **Render**, **Mesh Stack**, **Schematic** (which also shows materials as nodes), **Shader Tree**, **Items**, **Images** and **Preset Browser**.
 
 The **Preset Browser** opens in a zone with its folders as big tiles, since a zone has more room than a side column. Click **Folder Tiles** in its footer to get the folder tree back. The zone and the side column each remember their own choice.
 

@@ -644,11 +644,19 @@ fn take_keys<T>(map: &mut BTreeMap<u32, T>, keys: &[u32]) -> BTreeMap<u32, T> {
         .collect()
 }
 
+/// A Node View tab's name in layouts saved before One Schematic step 6
+/// (#1953): it opens the Schematic panel, at the material level.
+pub(crate) const OLD_NODE_VIEW: &str = "Node View";
+
 /// A panel kind by its registry name (UIC-157). Older layout files call the
-/// Mesh Stack panel "Mesh Ops", its name before 2026-11-19; they still open.
+/// Mesh Stack panel "Mesh Ops", its name before 2026-11-19, and name the
+/// Node View tab the Schematic now is (`OLD_NODE_VIEW`); they still open.
 pub(super) fn kind_named(name: &str) -> Option<PanelKind> {
     if name.eq_ignore_ascii_case("Mesh Ops") {
         return Some(PanelKind::MeshStack);
+    }
+    if name.eq_ignore_ascii_case(OLD_NODE_VIEW) {
+        return Some(PanelKind::Schematic);
     }
     if name.eq_ignore_ascii_case(panel_registry::panel_type(PanelKind::Timeline).name) {
         return Some(PanelKind::Timeline);
@@ -1446,6 +1454,24 @@ impl Operandi {
         // per-view maps.
         self.forget_unlisted_views();
         self.uv_views.retain(|k, _| self.views.views().contains(k));
+        self.adopt_node_view_tab();
+    }
+
+    /// NG-453a (#1953): a layout saved with a Node View tab has the
+    /// Schematic panel there (`kind_named`). The tab takes the panel's own
+    /// name, so it saves as "Schematic" and this runs once, and the panel
+    /// shows the material level as the Node View did.
+    fn adopt_node_view_tab(&mut self) {
+        let mut found = false;
+        for slot in self.views.dock_tabs.values_mut() {
+            if slot.kind.eq_ignore_ascii_case(OLD_NODE_VIEW) {
+                slot.kind = panel_registry::panel_type(PanelKind::Schematic).name.into();
+                found = true;
+            }
+        }
+        if found {
+            self.schematic_panel_show_material();
+        }
     }
 
     /// Open `name` from its file: the user's copy, or the shipped file when

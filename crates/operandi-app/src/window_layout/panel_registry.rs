@@ -33,9 +33,6 @@ pub enum PanelKind {
     UvMaps,
     /// The Command History (UIC-228, command_history_ui.rs).
     CommandHistory,
-    /// A material's node view (node_material_ui.rs): docks like any panel
-    /// and follows the Shader Tree's selected material.
-    NodeView,
     /// Vertex Normal Tools (vertex_normal_ui.rs, G9 VN-0).
     VertexNormalTools,
     /// The Statistics panel (statistics_ui.rs): counts by group, +/− to
@@ -53,7 +50,10 @@ pub enum PanelKind {
     ToolProperties,
     /// The Schematic (schematic_ui.rs), docked in the main window: the
     /// Windows pie puts it under the views (window_pie.rs). Its own window
-    /// stays shut while it is docked.
+    /// stays shut while it is docked. Since One Schematic step 6 it is also
+    /// the material Node View: saved layouts and zones naming `node_view`
+    /// (or a "Node View" tab) open it (#1953).
+    #[serde(alias = "node_view")]
     Schematic,
     /// The Preview, docked in a viewport zone (window_pie.rs); its own
     /// window stays shut while it is.
@@ -233,12 +233,6 @@ pub static REGISTRY: &[PanelType] = &[
         name: "Tool Properties",
         category: Category::Properties,
         draw: |a, ui, rect| a.tool_properties_panel(ui, rect, false),
-    },
-    PanelType {
-        kind: PanelKind::NodeView,
-        name: "Node View",
-        category: Category::Editors,
-        draw: |a, ui, _| a.node_view_tab(ui),
     },
     PanelType {
         kind: PanelKind::Schematic,
@@ -657,7 +651,6 @@ mod tests {
             PanelKind::UvMaps,
             PanelKind::VertexMaps,
             PanelKind::CommandHistory,
-            PanelKind::NodeView,
             PanelKind::VertexNormalTools,
             PanelKind::Statistics,
             PanelKind::ImportStructure,

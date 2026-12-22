@@ -154,7 +154,7 @@ pub enum Content {
 }
 
 /// The contents a zone offers, in strip order: name and icon slug.
-pub const CONTENTS: [(Content, &str, &str); 12] = [
+pub const CONTENTS: [(Content, &str, &str); 11] = [
     (Content::View3d, "3D View", "cube"),
     (Content::Uv, "UV View", "uv-unwrap"),
     (Content::Panel(PanelKind::Preview), "Preview", "eye"),
@@ -168,11 +168,6 @@ pub const CONTENTS: [(Content, &str, &str); 12] = [
         Content::Panel(PanelKind::Schematic),
         "Schematic",
         "schematic",
-    ),
-    (
-        Content::Panel(PanelKind::NodeView),
-        "Node View",
-        "tree-node-material",
     ),
     (
         Content::Panel(PanelKind::ShaderTree),
@@ -588,14 +583,8 @@ impl Operandi {
             }
         }
         for content in want.values() {
-            match content {
-                Content::Panel(PanelKind::Schematic) => self.schematic.open = false,
-                Content::Panel(PanelKind::NodeView) => {
-                    if let Some(group) = self.node_view_group() {
-                        self.node_view_tab_show_group(group);
-                    }
-                }
-                _ => {}
+            if *content == Content::Panel(PanelKind::Schematic) {
+                self.schematic.open = false;
             }
         }
         // The Preview runs while a zone shows it, and stops when none does
@@ -983,7 +972,7 @@ pub(crate) fn register(r: &mut Commands) {
         table::script(
             ZONE,
             Area::View,
-            "Opens or closes viewport zone: (left, right or lower) around the view area, or with show: makes it show that (3D View, UV View, Preview, Render, Mesh Stack, Schematic, Node View, Shader Tree, Items, or any other panel by name, such as Properties or Channels) and opens it. Closing gives the views exactly their room back; each layout keeps its zones. Bare: toggles.",
+            "Opens or closes viewport zone: (left, right or lower) around the view area, or with show: makes it show that (3D View, UV View, Preview, Render, Mesh Stack, Schematic, Shader Tree, Items, or any other panel by name, such as Properties or Channels) and opens it. Closing gives the views exactly their room back; each layout keeps its zones. Bare: toggles.",
         )
         .args(ZONE_ARGS)
         .example("operandi.layout.zone zone:left show:Preview")
