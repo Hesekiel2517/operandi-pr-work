@@ -98,6 +98,9 @@ impl ToolFields for LiveFields {
         f.push(live_title(app, tool));
         f.items
             .extend(app.live_body(live, &p.params).lift((params, params_mut)));
+        if tool == Tool::EdgeRelax {
+            crate::tools::edge_relax_panel::grey_for_selection(&live.base, &p.params, &mut f);
+        }
         // Profile dropdowns show each profile's curve beside its name.
         crate::profile_library::add_picker_thumbs(&mut f, &app.profile_library.user);
         // The falloff's own sections follow the tool's (FalloffFields,
