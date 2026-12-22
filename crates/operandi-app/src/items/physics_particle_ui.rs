@@ -157,7 +157,13 @@ impl Operandi {
         });
         let mut value = None;
         crate::form::rows::section(ui, "Values", false, |ui| {
-            value = self.sim_value_rows(ui, item.id, &old.values, None);
+            value = self.sim_value_rows(
+                ui,
+                item.id,
+                &old.values,
+                &operandi_core::physics_values::KNOWN,
+                None,
+            );
         });
         if let Some(edit) = (value.map(|(name, v)| EmitterEdit::Value(name, v)))
             .or_else(|| emitter_change(&old, &next))
