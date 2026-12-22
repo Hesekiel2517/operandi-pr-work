@@ -8616,8 +8616,11 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   to Path. EC-33 (EC-Q1) the first click in empty space with no path yet
   takes a curve selected with the polygons, else a curve in a visible,
   unselected mesh other than the edited one; the click adds no point and
-  activation loads nothing. Provisional: with several background curves,
-  the first in Items order. Open: EC-30b for polygons joined to the mesh
+  activation loads nothing. With several background curves, the item made
+  first wins and in it the curve made first, whatever the Items order
+  (CPC-01, measured). A save keeps that order, there as here (ours by item
+  id, which is saved and never reused). CPC-Q1 (open): that the reference's
+  tools still go by it after a reopen is likely, not seen. Open: EC-30b for polygons joined to the mesh
   (keep CX-Q5's rule).
 - **EC-Q901 (provisional).** Follow Curve and EC-33 use evaluated Mesh
   Stack curves on other meshes. The active mesh stays at the level being
