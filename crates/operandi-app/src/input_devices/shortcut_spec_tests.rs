@@ -8,7 +8,8 @@
 //! row). Later rulings replace SC rows: KD-Q1 (Shift+R stays Quick Align,
 //! as in the reference), UIC-18 (Ctrl+Tab and Ctrl+Shift+Tab page the
 //! tool tabs, owner-approved 2026-11-25), UIC-206 (` hides and shows
-//! the palettes). Each row presses its key in the app's real key dispatch
+//! the palettes), SW-01 (Shift+W is the Edge Weight tool, measured
+//! 2026-12-22). Each row presses its key in the app's real key dispatch
 //! (`key_event_commands`, what a key press runs) with the pointer over the
 //! 3D view, in each selection mode it names, and checks that exactly the
 //! named command runs (or nothing, for "-").
@@ -124,7 +125,7 @@ const SPEC: &[&str] = &[
     "SC-120 | Alt+V | P | Spin Quad",
     "SC-121 | Shift+O | VEP | Make Open Curve",
     "SC-122 | Ctrl+P | VEP | Make Closed Curve",
-    "SC-123 | Shift+W | VEP | Vertex Map Set Value",
+    "SC-123 | Shift+W | VEP | Edge Weight",
     "SC-125 | M | VEPI | Set Material",
     "SC-126 | Backspace | VEP | delete",
     "SC-127 | Shift+Backspace | P | Remove",
@@ -223,7 +224,8 @@ const DIFFERS: &[&str] =
 /// presses (pies, the Mini Properties, Tool Properties), `id | chord |
 /// action`: checked as factory bindings only. Sorted by id.
 const OTHER_PATH: &[&str] = &[
-    "SC-019 | Ctrl+` | operandi.pie.open pie.layouts",
+    // Jason 2026-12-22: Ctrl+` opens the Dynamic Toolbox, Layouts moves.
+    "SC-019 | Ctrl+Alt+` | operandi.pie.open pie.layouts",
     "SC-079 | Space | Mini Properties",
     "SC-081 | K | Tool Properties",
     "SC-145 | Alt+Q | operandi.pie.open pie.selection",
@@ -259,6 +261,7 @@ const NO_SPEC: &[&str] = &[
     "Previous Tool Set | Windows and Linux only",
     "Toggle UV Tear Off | UV view only",
     "UI Build Mode | no spec",
+    "operandi.panel.popover panel:form.toolbox.dynamic | Dynamic Toolbox, Jason's pick 2026-12-22 (Ctrl+`)",
 ];
 
 struct Row<'a> {
