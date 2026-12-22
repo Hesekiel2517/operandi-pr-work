@@ -420,7 +420,7 @@ pub(super) const COMMANDS: &[Entry] = &[
                 jopt("sourceSegs", "integer", "Default 1."),
                 jopt("depth", "number", "Factor, 1 = 100 % (default 1)."),
                 jopt("mode", "string", "inset (default) or width: what Offset changes."),
-                jopt("absSize", "boolean", "Absolute Size: Offset is the inset or width itself (default false)."),
+                jopt("absSize", "boolean", "Absolute Size: Offset is the inset itself, not a change to it (default false)."),
                 jopt("swapSide", "boolean", "Swap Side: the strip runs the other way; Offset moves its open ends (default false)."),
                 jopt("reverseX", "boolean", "Reverse Direction; no effect without a profile (default false)."),
                 jopt("reverseY", "boolean", "Reverse Depth; no effect without a profile (default false)."),

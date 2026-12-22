@@ -195,6 +195,8 @@ mod chamfer_basic;
 #[cfg(operandi_specs)]
 #[path = "chamfer_edit_clean_spec.rs"]
 mod chamfer_edit_clean_spec;
+#[path = "chamfer_edit_options.rs"]
+mod chamfer_edit_options;
 #[path = "channel_copy_paste.rs"]
 mod channel_copy_paste;
 #[path = "channel_haul_drag.rs"]

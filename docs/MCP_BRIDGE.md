@@ -563,7 +563,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `sourceSegs` (integer): Default 1.
   - `depth` (number): Factor, 1 = 100 % (default 1).
   - `mode` (string): inset (default) or width: what Offset changes.
-  - `absSize` (boolean): Absolute Size: Offset is the inset or width itself (default false).
+  - `absSize` (boolean): Absolute Size: Offset is the inset itself, not a change to it (default false).
   - `swapSide` (boolean): Swap Side: the strip runs the other way; Offset moves its open ends (default false).
   - `reverseX` (boolean): Reverse Direction; no effect without a profile (default false).
   - `reverseY` (boolean): Reverse Depth; no effect without a profile (default false).
