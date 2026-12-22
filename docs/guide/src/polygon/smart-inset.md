@@ -7,7 +7,8 @@ Inset each selected polygon without the new edges ever crossing each other, even
 
 1. Select polygons in Polygons mode, or none to inset every polygon.
 2. Click **Smart Inset** in the Polygon tab or Geometry > Polygon.
-3. Drag the **Offset** handle, or type an **Offset** in Tool Properties.
+3. Drag right anywhere in the view to inset more, left for less. You can
+   also drag the **Offset** handle, or type an **Offset** in Tool Properties.
 4. Middle-click to inset the result again by the same **Offset**; a middle
    drag then changes the new inset.
 5. Pick another tool or press Space to keep the result. Esc cancels.
