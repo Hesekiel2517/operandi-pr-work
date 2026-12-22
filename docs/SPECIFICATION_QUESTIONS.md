@@ -12748,3 +12748,17 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   keeps the first vertex's offset.
 - **Morph-kind typed maps** (from other formats, not made in Operandi)
   are not written to FBX or glTF and are named in the export notes.
+
+## Tangent basis maps (SPEC-RARE-VMAPS v0.2, RVM-01..04, 2026-12-22)
+
+- **RVM-Q01 (open, not built):** the two methods other than MikkTSpace.
+- **RVM-Q06 (open):** the reference uses smooth normals, but which ones isn't
+  measured. Ours are the shading normals, vertex normal maps included;
+  `tangent_basis` in `uv/tangent_basis.rs` is the one place that chooses.
+- **RVM-Q07 (open, not built):** whether glTF, FBX and LXO files carry the
+  map. glTF's own Save Tangent Basis option is unchanged.
+- **RVM-03b, no UVs:** measured on one upright quad only. The tangent is
+  MikkTSpace's fallback (1, 0, 0) and the bitangent the normal's cross
+  product with it; a corner facing straight along X gets no value.
+- **Tools that refuse typed maps** (Bevel, Symmetry's copies, planar
+  Reduction) refuse a mesh with a tangent basis map too.

@@ -241,3 +241,20 @@ fn drop_places_count_the_moved_map_out_first() {
     assert_eq!(to(2, DropAt::After(1)), None);
     assert_eq!(to(1, DropAt::End), None);
 }
+
+/// RVM-02: Create Tangent Basis acts on the picked UV maps, or on the row
+/// right-clicked when that one isn't picked.
+#[test]
+fn tangent_basis_takes_the_picked_uv_maps() {
+    let picked = ["A".to_owned(), "B".to_owned()];
+    let run = |name| crate::vertex_maps_ui::tangent_basis_uvs(&picked, name);
+    assert_eq!(run("B"), picked);
+    assert_eq!(run("C"), ["C"]);
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    a.run(Command::CreateTangentBasis {
+        uvs: vec!["Iris".into()],
+    });
+    let list = entries(Some(mesh(&a)), &BTreeSet::new());
+    assert!(list.contains(&Entry::Map(MapKind::Other, "Iris".into())));
+}
