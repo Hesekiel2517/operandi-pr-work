@@ -486,7 +486,7 @@ fn mitering_runs_along_a_slanted_side() {
 /// uses 1 and 3.
 #[test]
 fn runs_on_a_flat_grid() {
-    for segments in [1, 3] {
+    for segments in 1..=4 {
         flat_grid_runs(segments);
     }
 }

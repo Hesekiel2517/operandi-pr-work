@@ -273,7 +273,7 @@ impl Editor {
         let mut options = p.edge_bevel.clone();
         if chamfer {
             // A world distance, as the Offset is. Edge Bevel's Mitering
-            // Offset isn't scaled yet (EBC-Q-MIT2).
+            // Offset is a mesh distance, as measured (EBC-Q-MIT2).
             options.support /= scale;
         }
         let settings = crate::EdgeBevelSettings {
