@@ -193,6 +193,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .query()
         .ui()
         .example("view3d.showweights true"),
+    script("operandi.view3d.showEdgeWeights", ViewportOptions, "Show Edge Weights in the active view: edges with a subdivision weight in the Edge Weight colour, brighter and wider with more weight (the Edge Weight tool shows them while it runs either way); ? reads it.")
+        .operandi()
+        .args(&[arg("value", BOOL, N), opt("bgmesh", INT, N, Some("0"))])
+        .query()
+        .ui()
+        .example("operandi.view3d.showEdgeWeights true"),
     script("view.topologyMode", ViewportOptions, "Topology Mode in the active view: the active meshes draw over the background meshes, see-through (missing-tools-g3 MT7); bare toggles.")
         .operandi()
         .args(&[opt("state", BOOL, N, None)])

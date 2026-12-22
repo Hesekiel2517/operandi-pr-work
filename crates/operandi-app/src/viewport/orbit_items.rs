@@ -6,7 +6,7 @@ use glam::DMat4;
 use operandi_core::fxhash::{FxHashMap, FxHashSet};
 use operandi_core::{PolygonRepresentation, Scene};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A number no other call returned: what the views work out from the items
@@ -40,7 +40,6 @@ pub(crate) struct OrbitItems {
     poses: Option<operandi_core::physics_items::PhysicsPoses>,
     /// The document's items the lists were made for.
     document: Option<operandi_core::stamped_items::StampedItems>,
-    pivots: BTreeMap<u64, operandi_core::rig::Pivot>,
     #[cfg(test)]
     placements_built: std::cell::Cell<u64>,
     matrices: RefCell<FxHashMap<u64, Option<DMat4>>>,
@@ -88,19 +87,17 @@ impl OrbitItems {
             also: document.selection.also.clone(),
             remembered: document.last_mesh.0,
         };
-        // Physics and rig pivots can move an entire branch without mutating
+        // Physics can move an entire branch without mutating
         // the item list, even twice at the same animation time.
         if self
             .poses
             .iter()
             .flat_map(|poses| poses.iter())
             .ne(scene.physics_poses.iter())
-            || self.pivots != scene.animation.rig.pivots
         {
             self.matrices.get_mut().clear();
             self.generation = next_generation();
             self.poses = Some(scene.physics_poses.clone());
-            self.pivots.clone_from(&scene.animation.rig.pivots);
         }
         if self.key.as_ref() == Some(&key) {
             return;

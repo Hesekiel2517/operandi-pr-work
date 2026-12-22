@@ -4,14 +4,11 @@
 # number: split the function instead (CONTRIBUTING.md, "Code style").
 # Format: <max code lines> <file> <fn name>, sorted by file.
 186 crates/operandi-app/src/anim/timeline.rs ruler
-346 crates/operandi-app/src/commands/command.rs canonical_command
-211 crates/operandi-app/src/commands/command.rs command_help
 163 crates/operandi-app/src/commands/command.rs command_tool_attr
 190 crates/operandi-app/src/commands/command_handlers.rs menu_commands
 269 crates/operandi-app/src/commands/command_handlers.rs tables
 151 crates/operandi-app/src/create_tools/solid_sketch_ui.rs form
 202 crates/operandi-app/src/deformers/deform_panel.rs deform_finish_form
-154 crates/operandi-app/src/edges/edge_panel.rs edge_bevel_property
 162 crates/operandi-app/src/files/image_viewer_ui.rs viewer_picture
 157 crates/operandi-app/src/graphics/frame_stats.rs step_drag_bench
 209 crates/operandi-app/src/graphics/splat_gpu.rs prepare
@@ -43,8 +40,6 @@
 157 crates/operandi-app/src/render/render_ui.rs poll_render
 269 crates/operandi-app/src/slicing/path_slice_panel.rs primitive_slice_form
 192 crates/operandi-app/src/tools/live_fields.rs bevel_form
-216 crates/operandi-app/src/tools/live_fields.rs edge_bevel_form
-370 crates/operandi-app/src/tools/live_fields.rs live_body
 216 crates/operandi-app/src/topology_tools/topology_pen_ui.rs pen_form
 314 crates/operandi-app/src/viewport/handles.rs all_handles
 154 crates/operandi-app/src/window_layout/form/command_form.rs add_form

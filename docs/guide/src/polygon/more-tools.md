@@ -21,6 +21,26 @@ Three more interactive polygon tools.
    and with the middle button **Depth** (how round it is).
 4. Or type **Offset**, **Segments** and **Depth** in the tool's panel.
 
+| Option | What it does |
+|---|---|
+| **Offset** | How far the chamfer's borders move, measured from the sharp corner the chamfer replaced. |
+| **Mode** | **Inset** moves the borders by **Offset**. **Width** moves them less, by an amount that depends on the corner's angle. On an even chamfer at a right angle, the chamfer gets wider by exactly **Offset**. |
+| **Absolute Size** | **Offset** becomes the size itself instead of a change to it. With **Inset** on an even chamfer, 0.1 m puts both borders 0.1 m from the sharp corner, and 0 closes the chamfer into that corner. |
+| **Segments** | How many polygons run across the chamfer. |
+| **Source Segments** | How many polygons run across the chamfer you selected. |
+| **Depth** | How round the chamfer is: 100 % is an arc, 0 % is flat, and below 0 % it bows inward. |
+| **Swap Editing Side** | **Offset** moves the strip's two ends instead of its long borders, and **Segments** cuts it the other way. Works on one strip at a time, with **Source Segments** 1. |
+
+If the chamfer's two sides are different sizes, they keep their proportions:
+the larger one changes by the full **Offset** and the smaller one by its
+share. The same goes for a ring, such as the one
+[Bevel](../modeling/polygon-bevel.md) leaves around a polygon, and for several
+chamfers selected together: the border point farthest from its sharp corner
+moves by the full **Offset**, and everything else keeps its proportion to it.
+
+With **Absolute Size** on, start by typing an **Offset**: at 0 the chamfer
+closes up or gets very narrow.
+
 Narrowing stops before the chamfer would close up; the status line says
 so. Chamfer Edit doesn't work with a falloff turned on.
 
