@@ -3334,6 +3334,19 @@ impl Operandi {
             ctx.request_repaint();
             return true;
         }
+        // #1814: Esc over a view with no tool on sets the Action Center to
+        // (none) and leaves the selection; the next Esc clears the
+        // selection.
+        if self.escape_clears_action_center()
+            && ctx
+                .pointer_hover_pos()
+                .is_some_and(|p| self.viewport_rect.contains(p))
+            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.clear_action_center();
+            ctx.request_repaint();
+            return true;
+        }
         let i2_escape_owner = self.i2_escape_owner();
         // Create's points are a scratch preview: Escape over the viewport
         // cancels them, as its panel says ("Esc cancels").
