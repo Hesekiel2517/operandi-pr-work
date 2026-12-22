@@ -171,6 +171,8 @@ point where it is now.
 
 1. Click **New Map…**, choose **Relative Morph Map** or **Absolute Morph
    Map**, name it and click **OK**. The new morph is picked.
+   For an absolute morph, turn **Init Value** off to start with no
+   stored points. A relative morph always starts empty.
 2. Move, rotate, scale, sculpt or deform points as usual. The 3D views
    show the mesh in its morphed shape, and every change goes into the
    morph. The mesh's own shape doesn't move.

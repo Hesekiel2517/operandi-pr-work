@@ -31,12 +31,12 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt(
                 "type",
                 "string",
-                "\"weight\" (the default), \"uv\" (also \"txuv\"), \"morf\" (a relative morph, starts empty) or \"spot\" (an absolute morph, starts at every point's position; MRF-11). A new morph becomes the picked morph. \"rgb\" or \"rgba\" makes a colour map, which becomes the picked colour map (CLR-01).",
+                "\"weight\" (the default), \"uv\" (also \"txuv\"), \"morf\" (a relative morph, starts empty) or \"spot\" (an absolute morph, starts at every point's position, or empty with init false; MRF-11). A new morph becomes the picked morph. \"rgb\" or \"rgba\" makes a colour map, which becomes the picked colour map (CLR-01).",
             ),
             jopt(
                 "init",
                 "boolean",
-                "Fill every point with value (0 when value is left out; a colour map takes color, or light grey when color is left out); false leaves the map empty. Default: filled only when value or color is given.",
+                "Fill every point with value (0 when value is left out; a colour map takes color, or light grey when color is left out); false leaves the map empty. A relative morph always starts empty. Default: an absolute morph is filled; other maps only when value or color is given.",
             ),
             jopt("color", "string", "For type rgb or rgba: the colour every point gets, \"r g b\" or \"r g b a\" (rgba, alpha 1 when left out), linear, e.g. \"0.2 0.4 0.6\". Ignored for other types."),
             jopt("value", "number", "The weight every point gets, e.g. 0.5."),

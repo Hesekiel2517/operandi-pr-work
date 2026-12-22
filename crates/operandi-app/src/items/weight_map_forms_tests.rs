@@ -106,6 +106,7 @@ fn math_offers_weight_maps_and_relative_morphs() {
         a.run(Command::NewMorph {
             name: name.into(),
             kind,
+            init: true,
         });
     }
     let maps = a.math_source_maps();

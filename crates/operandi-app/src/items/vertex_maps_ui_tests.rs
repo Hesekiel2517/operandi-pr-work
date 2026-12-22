@@ -361,3 +361,30 @@ fn tangent_basis_takes_the_picked_uv_maps() {
     let list = entries(&[mesh(&a)], &BTreeSet::new());
     assert!(list.contains(&Entry::Map(MapKind::Other, "Iris".into())));
 }
+
+/// MRF-10a/MRF-11: the Morph group's "(new map)" row starts a relative
+/// morph called "Morph"; an absolute one is filled unless Init Value is off.
+#[test]
+fn a_new_absolute_morph_follows_init_value() {
+    use crate::items::vertex_map_forms::NewMapType;
+    use operandi_core::morph_maps::MorphKind;
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    a.vertex_maps.drafts.start(MapKind::Morph);
+    assert_eq!(
+        a.vertex_maps.drafts.kind,
+        NewMapType::Morph(MorphKind::Relative)
+    );
+    assert_eq!(a.vertex_maps.drafts.name, "Morph");
+    let points = mesh(&a).vertices.len();
+    a.vertex_maps.drafts.kind = NewMapType::Morph(MorphKind::Absolute);
+    for (init, name, filled) in [(true, "Full", points), (false, "Empty", 0)] {
+        a.vertex_maps.drafts.name = name.into();
+        a.vertex_maps.drafts.morph_init = init;
+        let command = a.vertex_maps.drafts.new_map_command();
+        assert!(a.run_ok(command));
+        let maps = &mesh(&a).attributes;
+        assert_eq!(maps.relative_morphs[name].len(), filled);
+        assert!(maps.absolute_morphs.contains(name));
+    }
+}
