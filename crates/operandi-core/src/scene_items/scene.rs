@@ -608,6 +608,12 @@ pub struct Scene {
         skip_serializing_if = "crate::meshop_selection_items::SelectionItems::is_empty"
     )]
     pub selection_items: crate::meshop_selection_items::SelectionItems,
+    /// The items whose rows the Items list showed folded when the scene was
+    /// last saved, so it opens as it was left. The app writes them on Save
+    /// and reads them on Open; folding a row doesn't change the scene.
+    /// Saved only when there are any; native version 177.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub folded_items: std::collections::BTreeSet<u64>,
     /// The mesh that stays active while no mesh is selected (VP-04,
     /// last_mesh.rs). Not saved: a scene just opened has none.
     #[serde(skip)]
@@ -693,6 +699,7 @@ impl Default for Scene {
             animation: Default::default(),
             guides: Default::default(),
             selection_items: Default::default(),
+            folded_items: Default::default(),
             last_mesh: Default::default(),
             index: Default::default(),
             physics_poses: Default::default(),

@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = PERFORMANCE_ROWS_VERSION;
+const CURRENT_VERSION: u32 = FOLDED_ITEMS_VERSION;
 
 /// Version 166 (161 to 165 are taken by open branches; renumber at merge):
 /// a camera's Motion Blur rows or a mesh's own motion blur rows
@@ -102,6 +102,15 @@ const GI_ROWS_VERSION: u32 = 175;
 /// (cycles_extras.rs CP-18..CP-20). Older builds refuse the unknown
 /// fields.
 const PERFORMANCE_ROWS_VERSION: u32 = 176;
+
+/// Version 177: the Items list rows folded when the scene was saved
+/// (`Scene::folded_items`). Older builds refuse the unknown field; a scene
+/// with no folded rows keeps its older number.
+const FOLDED_ITEMS_VERSION: u32 = 177;
+
+fn has_folded_items(scene: &Scene) -> bool {
+    !scene.folded_items.is_empty()
+}
 
 fn has_performance_rows(scene: &Scene) -> bool {
     scene.render.cycles.has_performance_rows()
@@ -1998,7 +2007,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 78] = [
+    let checks: [(VersionCheck, u32); 79] = [
+        (has_folded_items, FOLDED_ITEMS_VERSION),
         (has_performance_rows, PERFORMANCE_ROWS_VERSION),
         (has_gi_rows, GI_ROWS_VERSION),
         (has_environment_mist, ENVIRONMENT_MIST_VERSION),
@@ -3140,6 +3150,11 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
 /// (versions 52, 55 and 76 onwards; decode_document checks the rest).
 fn check_newer_features(doc: &Document) -> Result<()> {
     check_features_from_120(doc)?;
+    if doc.version < FOLDED_ITEMS_VERSION && has_folded_items(&doc.scene) {
+        return Err(format!(
+            "Folded Items list rows require native version {FOLDED_ITEMS_VERSION}"
+        ));
+    }
     if doc.version < TRANSFORM_STACK_VERSION && has_transform_stack(&doc.scene) {
         return Err(format!(
             "Transform stacks require native version {TRANSFORM_STACK_VERSION}"

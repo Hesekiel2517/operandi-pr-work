@@ -2727,6 +2727,7 @@ impl Operandi {
             scene: scene.clone(),
             ..Default::default()
         };
+        self.collapsed_items = scene.folded_items.clone();
         self.keep_tool_memory();
         self.editor.restore_tool_curves();
         self.saved = scene;
@@ -2780,6 +2781,7 @@ impl Operandi {
         if !self.save_field_edits() {
             return false;
         }
+        self.keep_folded_items();
         match self.editor.save_committed(&path) {
             Ok(()) => {
                 self.clear_fields();
