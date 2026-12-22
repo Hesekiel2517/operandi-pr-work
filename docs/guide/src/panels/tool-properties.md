@@ -76,7 +76,7 @@ the remembered segments, sides and other shape settings carry over.
 Typing values into the panel before you draw only changes the panel;
 click **Apply** to make the shape from those values without dragging.
 
-**Ctrl+D** (**Reset Tool Attributes**) puts the active tool's settings back
+**Control+D** (**Reset Tool Attributes**) puts the active tool's settings back
 to their starting values, and the tool remembers those from then on. To
 make every tool forget its settings at once, click **Reset All Tool
 Settings** under **Preferences > Defaults > Tool Settings**.

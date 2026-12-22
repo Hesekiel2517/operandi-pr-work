@@ -541,12 +541,15 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Make Open Curve", "Shift+O"),
     ("Redo", "Shift+Cmd+Z"),
     ("Preferences", "Cmd+,"),
-    // MN-05.3 / SC-083: Ctrl+D (Cmd+D on a Mac) while a tool is active.
-    ("Reset Tool Attributes", "Cmd+D"),
+    // MN-05.3 / SC-083: Ctrl+D while a tool is active. The real Control
+    // key on a Mac too (Jason, 2026-12-22, #1990: "with modo it IS
+    // CTRL-D"); maps saved with the old Cmd+D move over (`load_keys`).
+    ("Reset Tool Attributes", "Ctrl+D"),
     // KD-03: in Items mode with no tool on, the same chord duplicates the
-    // selected items with their children; Ctrl+Alt+D (the real Control
+    // selected items with their children (and over the Items list in any
+    // mode: keymap.rs extra key, #1990); Ctrl+Alt+D (the real Control
     // key: Cmd+Option+D is the Dock's) copies the items alone.
-    ("Items: Duplicate Hierarchy", "Cmd+D"),
+    ("Items: Duplicate Hierarchy", "Ctrl+D"),
     ("Items: Duplicate", "Ctrl+Alt+D"),
     ("Flip", "F"),
     // SDV-01/02 (subdivision-2026-11-03), keys swapped by Jason
@@ -1092,6 +1095,10 @@ fn migrate_version_1(bytes: Option<Vec<u8>>) -> std::collections::BTreeMap<Strin
         ("Edge Chamfer", "B"),
         ("Edge Bevel", ""),
         ("Transform", ""),
+        // #1990 (Jason, 2026-12-22): Ctrl+D is the real Control key on a
+        // Mac; the old factory Cmd+D moves over.
+        ("Reset Tool Attributes", "Cmd+D"),
+        ("Items: Duplicate Hierarchy", "Cmd+D"),
     ] {
         if stored.get(action).map(String::as_str) != Some(old_default) {
             continue;

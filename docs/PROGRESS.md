@@ -5715,3 +5715,8 @@ Provisional material, lighting and overlay choices are recorded under
   their items only while that menu is open, so AppKit can't run a nested
   entry's key (Geometry > Duplicate) past the input map's mode rules.
   `menus/native_menu.rs`.
+- 2026-12-22 Ctrl+D is the real Control key on a Mac too (Jason, #1990):
+  with a tool active it resets the tool; with none it runs Duplicate
+  Hierarchy in Items mode, or over the Items list in any mode. Maps saved
+  with the old factory Cmd+D move over. `input_devices/input.rs`,
+  `keymap.rs`.
