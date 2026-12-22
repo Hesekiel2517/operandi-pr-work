@@ -106,6 +106,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Subdivide Options | **Shift+D** |
 | Toggle UV Tear Off | **Shift+D** |
 | Instance | **Shift+D** |
+| Instance Without Children | **Shift+Alt+D** |
 | Frame All | **A** |
 | Parent to Group Locator | **Control+G** |
 | Parent in Place | **P** |

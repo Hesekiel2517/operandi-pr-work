@@ -5763,3 +5763,7 @@ Provisional material, lighting and overlay choices are recorded under
   zoom steps, Ctrl+Alt+2 Boundary Edges, Shift+End Work Plane Settings, F5
   Command History, Alt+Enter command line, Shift+U Unhide, Shift+1..0 over
   the Items list picks a mesh (`selections/mesh_picks.rs`).
+- **Shift+D instances the children too (2026-12-22, branch
+  instance-children):** Instance takes everything under the selected items
+  along, nested the same way; Shift+Alt+D (Instance Without Children)
+  makes only the selected ones.

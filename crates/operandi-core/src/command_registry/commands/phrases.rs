@@ -34,7 +34,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().undo(),
     action("Merge Instance", Items, "Bakes the selected mesh's one instance back into it, placed where the instance is; the instance item goes (missing-tools-g3 MT12).")
         .operandi().undo(),
-    action("Instance", Items, "Adds an instance of each selected mesh item in the same place: it shares its source's mesh (DX-38).")
+    action("Instance", Items, "Adds an instance of each selected mesh item, with its children, in the same place: it shares its source's mesh (DX-38).")
+        .operandi().undo(),
+    action("Instance Without Children", Items, "Adds an instance of each selected mesh item in the same place, leaving its children out.")
         .operandi().undo(),
     action("Freeze Instancer", Items, "Turns the selected Instancer into a group of instance items, one per copy, at the same places; the Instancer and its point cloud go (missing-tools-g8 RP-5).")
         .aliases(&["Freeze Replicator"]).operandi().undo(),

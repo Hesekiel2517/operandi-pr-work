@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1620 of them: 1166 script commands (dotted names such as `poly.flip`) and 454 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1621 of them: 1166 script commands (dotted names such as `poly.flip`) and 455 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -1485,7 +1485,8 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Forward One Frame` | Steps forward one frame (TK-63, Shift+Right). Needs the window. | `Forward One Frame` |
 | `Freeze Instancer` | Turns the selected Instancer into a group of instance items, one per copy, at the same places; the Instancer and its point cloud go (missing-tools-g8 RP-5). Undoable. Also: `Freeze Replicator`. | `Freeze Instancer` |
 | `Group Stack Rows` | Puts the selection or falloff rows picked in the Mesh Stack panel into a new group, in place (Ctrl+G over the panel). Undoable. | `Group Stack Rows` |
-| `Instance` | Adds an instance of each selected mesh item in the same place: it shares its source's mesh. Undoable. | `Instance` |
+| `Instance` | Adds an instance of each selected mesh item, with its children, in the same place: it shares its source's mesh. Undoable. | `Instance` |
+| `Instance Without Children` | Adds an instance of each selected mesh item in the same place, leaving its children out. Undoable. | `Instance Without Children` |
 | `Key Position` | Keys the selected items' position (TK-22, Shift+W). Needs the window. | `Key Position` |
 | `Key Rotation` | Keys the selected items' rotation (TK-22, Shift+E). Needs the window. | `Key Rotation` |
 | `Key Scale` | Keys the selected items' scale (Shift+R in Items mode). Needs the window. | `Key Scale` |

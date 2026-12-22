@@ -586,6 +586,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Subdivide Options", "Shift+D"),
     (UV_TEAR_OFF_ACTION, "Shift+D"),
     ("Instance", "Shift+D"),
+    ("Instance Without Children", "Shift+Alt+D"),
     ("UnSubdivide", ""),
     // Edit tab Center row (CEN).
     ("Center X", ""),
@@ -1433,7 +1434,7 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         // SUB-03: Shift+D is the options in component modes, Instance in
         // Item mode.
         "Subdivide Options" => mode != operandi_core::Mode::Item,
-        "Instance" => mode == operandi_core::Mode::Item,
+        "Instance" | "Instance Without Children" => mode == operandi_core::Mode::Item,
         "Extrude" => !matches!(
             mode,
             operandi_core::Mode::Edge | operandi_core::Mode::Vertex

@@ -3236,6 +3236,15 @@
     },
     {
       "expect": [
+        "Instance Without Children"
+      ],
+      "keys": "shift+alt+d",
+      "mode": "I",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
         "unhide"
       ],
       "keys": "shift+u",

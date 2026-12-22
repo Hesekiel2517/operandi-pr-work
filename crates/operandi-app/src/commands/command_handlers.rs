@@ -2173,6 +2173,9 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
     on(r, &["subdivide options"], |a, _| a.open_subdivide_options());
     // DX-38: one instance of each selected mesh item.
     on(r, &["instance"], |a, _| a.run(Command::InstanceItems));
+    on(r, &["instance without children"], |a, _| {
+        a.run(Command::InstanceItemsAlone)
+    });
     on(r, &["merge instance"], |a, _| a.run(Command::MergeInstance));
     on(r, &["freeze instancer"], |a, _| {
         a.run(Command::FreezeReplicator)
