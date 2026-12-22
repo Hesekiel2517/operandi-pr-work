@@ -1344,7 +1344,8 @@ impl PatchGpu {
     /// Cull for one view: `to_item` takes the view's world into the
     /// item's own space (the placement and the build matrix, inverted);
     /// `camera` is the view's camera uniform (gpu.rs: eye, right, up,
-    /// forward, params, view). Writes this frame's arguments, then encodes
+    /// forward, params, view); `backs` keeps the fill's far side (the wire
+    /// culls as ever). Writes this frame's arguments, then encodes
     /// the culling in `pass`.
     pub fn cull(
         &self,
@@ -1353,6 +1354,7 @@ impl PatchGpu {
         pass: &mut wgpu::ComputePass<'_>,
         to_item: glam::DMat4,
         camera: &[f32; 24],
+        backs: bool,
     ) {
         let Some(c) = &self.culling else {
             return;
@@ -1377,11 +1379,12 @@ impl PatchGpu {
         };
         let on = CULLING.load(std::sync::atomic::Ordering::Relaxed);
         // A mirroring placement turns the faces over; don't guess.
-        let fill = on && to_item.determinant() > 0.;
+        let faces = on && to_item.determinant() > 0.;
+        let fill = faces && !backs;
         let [lo, hi] = self.net.bounds;
         let inside =
             perspective && (0..3).all(|i| eye[i] as f32 >= lo[i] && eye[i] as f32 <= hi[i]);
-        let wire = fill && self.net.closed && !inside;
+        let wire = faces && self.net.closed && !inside;
         let mut bytes = Vec::with_capacity(48);
         for f in eye.as_vec4().to_array() {
             bytes.extend_from_slice(&f.to_le_bytes());
@@ -1566,6 +1569,8 @@ pub(crate) struct PatchRaster {
     material_fill: Option<(String, wgpu::RenderPipeline)>,
     pub(crate) edges: wgpu::RenderPipeline,
     pub(crate) outline_mask: [wgpu::RenderPipeline; 2],
+    /// A Wireframe view's selected polygons (gpu/wire_marks.rs).
+    pub(crate) wire_marks: [wgpu::RenderPipeline; 2],
 }
 
 impl PatchRaster {
@@ -1600,6 +1605,16 @@ impl PatchRaster {
                 layout,
                 samples,
                 shader,
+                "vs_patch_fill",
+                &[],
+            ),
+            wire_marks: crate::gpu::wire_marks::pipelines(
+                &crate::gpu::PipelineParts {
+                    device,
+                    layout,
+                    shader,
+                    samples,
+                },
                 "vs_patch_fill",
                 &[],
             ),

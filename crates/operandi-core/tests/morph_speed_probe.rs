@@ -46,6 +46,7 @@ fn editor(morph: Option<MorphKind>) -> Editor {
         e.dispatch(Command::NewMorph {
             name: "M".into(),
             kind,
+            init: true,
         })
         .unwrap();
     }

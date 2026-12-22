@@ -24,6 +24,11 @@
       "tooltip": "Freeze Instancer · turns the selected Instancer into a group of instance items, one per copy"
     },
     {
+      "command": "stitchPtGen.addNew",
+      "label": "Stitch Mesh",
+      "tooltip": "Stitch Mesh · lays stitches along the selected curves or edges, resting on another mesh"
+    },
+    {
       "form": "menu.item.transform"
     },
     {

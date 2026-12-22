@@ -47,6 +47,9 @@ mod binding_impl {
                 let callable = evaluations
                     .get(&(*kind, callback.clone()))
                     .ok_or("Worker callback was not declared")?;
+                if *kind == EvaluationKind::ItemDraw {
+                    return draw_item(callable, request);
+                }
                 return evaluate(callable, request, bytes);
             }
             if callback.is_none() && request.target == operandi_kit_api::fixture::Target::Echo {
@@ -105,6 +108,30 @@ mod binding_impl {
                 values,
             },
             bulk,
+        ))
+    }
+
+    /// An item drawing callback takes the request's arguments and returns
+    /// its draw list: a list of draw primitives as dictionaries, the same
+    /// shape tool replies use. The host validates the whole list.
+    fn draw_item(callback: &Py<PyAny>, request: Request) -> Result<(Reply, Vec<u8>), String> {
+        let operandi_kit_api::interaction::Input::Evaluate { arguments } = request.input else {
+            return Err("Invalid item drawing input".into());
+        };
+        let draw = Python::attach(|py| -> PyResult<String> {
+            let json = PyModule::import(py, "json")?;
+            let arguments = json.call_method1("loads", (arguments.to_string(),))?;
+            let draw = callback.call1(py, (arguments,))?.into_bound(py);
+            json.call_method1("dumps", (draw,))?.extract()
+        })
+        .map_err(|e| e.to_string())?;
+        let draw = serde_json::from_str(&draw).map_err(|e| format!("Invalid item drawing: {e}"))?;
+        Ok((
+            Reply::Drawn {
+                basis: request.basis,
+                draw,
+            },
+            Vec::new(),
         ))
     }
 

@@ -5,6 +5,7 @@
 pub mod background_constraint;
 pub mod center_pivot;
 pub mod center_pivot_edit;
+pub mod color_map_edit;
 pub mod color_maps;
 pub mod guides;
 pub mod identity;
@@ -61,5 +62,7 @@ pub(crate) mod volume_channels;
 pub mod volume_memory;
 pub mod volume_sequence;
 pub mod weight_map_edit;
+pub mod weight_map_falloff;
 pub mod weight_map_math;
 pub mod weight_map_values;
+pub(crate) mod zero_transform;

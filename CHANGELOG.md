@@ -23,6 +23,25 @@ Notable changes, newest first. The day-to-day build log is
   **Negative Depth** to **Positive Depth**. Subtract cuts a pocket with
   walls and a floor. They work on open meshes too, and in the Mesh Stack.
   Primitive Slice's **Exponent** makes rounded corners squarer.
+
+- Select Error UVs checks every selected mesh, adds what it finds to the
+  selection and says how many polygons that is. You can pick which UV map
+  to check. Cross Intersection finds every overlap and no longer mistakes
+  touching or odd-shaped polygons for one, and Stacked starts unticked.
+
+- Typed distances on a scaled item: Edge Bevel, Edge Chamfer and Vertex
+  Bevel now use the mesh's own units, like Polygon Bevel, Thicken and
+  their Mesh Stack steps. 0.2 on an item scaled by 2 looks like 0.4 in the
+  scene. Dragging a bevel's handle follows the pointer on scaled items.
+
+- Wireframe views fill the selected polygons with a fine dot pattern, so
+  you can see which ones are picked (#2096).
+
+- Top, Front and the other straight-on views stay straight-on: the orbit
+  drag slides them instead of turning them into a free view (#2097).
+
+- Poly Haul's Split mode works on a polygon: click to cut it in half, or
+  drag sideways to place the cut (#1932).
 - Triple cuts four-sided polygons along their shorter diagonal, so long,
   leaning quads no longer turn into thin slivers.
 

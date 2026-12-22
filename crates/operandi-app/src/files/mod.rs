@@ -14,6 +14,7 @@ pub(crate) mod bug_report_capture;
 pub(crate) mod cone_new_document_retention_tests;
 #[cfg(test)]
 pub(crate) mod drop_files_tests;
+pub(crate) mod export_selected_ui;
 pub(crate) mod file_chooser;
 #[cfg(test)]
 pub(crate) mod file_chooser_tests;

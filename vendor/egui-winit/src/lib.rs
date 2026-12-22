@@ -1993,7 +1993,8 @@ pub mod operandi_keys {
     use winit::keyboard::KeyCode;
 
     /// A digit key event: `digit` 0-9, 10 for the decimal point, 11 for
-    /// the slash (the keypad's divide).
+    /// the slash (the keypad's divide), 12 for minus, 13 for equals (the
+    /// keypad's plus).
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct NumberKey {
         pub digit: u8,
@@ -2021,6 +2022,10 @@ pub mod operandi_keys {
             NumpadDecimal => Some((10, true)),
             Slash => Some((11, false)),
             NumpadDivide => Some((11, true)),
+            Minus => Some((12, false)),
+            NumpadSubtract => Some((12, true)),
+            Equal => Some((13, false)),
+            NumpadAdd => Some((13, true)),
             _ => main
                 .iter()
                 .position(|&k| k == code)
@@ -2099,6 +2104,10 @@ pub mod operandi_keys {
             assert_eq!(number(KeyCode::NumpadDecimal), Some((10, true)));
             assert_eq!(number(KeyCode::Slash), Some((11, false)));
             assert_eq!(number(KeyCode::NumpadDivide), Some((11, true)));
+            assert_eq!(number(KeyCode::Minus), Some((12, false)));
+            assert_eq!(number(KeyCode::NumpadSubtract), Some((12, true)));
+            assert_eq!(number(KeyCode::Equal), Some((13, false)));
+            assert_eq!(number(KeyCode::NumpadAdd), Some((13, true)));
             assert_eq!(number(KeyCode::KeyA), None);
         }
 

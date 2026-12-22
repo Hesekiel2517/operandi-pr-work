@@ -1700,7 +1700,10 @@ pub(crate) fn freeze(
                             || r.members.contains(&c.id)
                             || r.variants.iter().any(|v| v.item == c.id)
                             || r.lod.proxy == c.id
-                    }) || other.generator.as_ref().is_some_and(|g| g.source == c.id)
+                    }) || other
+                        .generator
+                        .as_ref()
+                        .is_some_and(|g| g.inputs().any(|i| i == c.id))
                         || other.push_apart.as_ref().is_some_and(|p| p.input == c.id)
                         || other.parent == Some(c.id)
                         || other.instance_of == Some(c.id))

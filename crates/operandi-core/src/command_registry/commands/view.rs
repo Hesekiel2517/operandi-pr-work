@@ -288,6 +288,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Previous Tool Set", View, "Shows the previous tool set of the tool set bar, wrapping to the last (Alt+Shift+Tab).")
         .operandi().ui(),
+    // The tabs of the panel under the pointer (measured 2026-12-22).
+    action("First Panel Tab", View, "Opens the first tab of the panel under the pointer.")
+        .operandi().ui(),
+    action("Last Panel Tab", View, "Opens the last tab of the panel under the pointer.")
+        .operandi().ui(),
+    action("Next Panel Tab", View, "Opens the next tab to the right in the panel under the pointer, wrapping to the first.")
+        .operandi().ui(),
+    action("Previous Panel Tab", View, "Opens the previous tab to the left in the panel under the pointer, wrapping to the last.")
+        .operandi().ui(),
     // Tool tab cycling (tool-tab-cycling v1.1): the real Ctrl key on a Mac.
     action("Next Tool Tab", View, "Opens the next tool tab to the right, wrapping to the first (Ctrl+Tab).")
         .operandi().ui(),

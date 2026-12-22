@@ -634,6 +634,9 @@ fn insert_items(
                 }
             });
         }
+        if let Some(generator) = copy.generator.as_mut() {
+            generator.repoint(|id| ids.get(&id).copied().unwrap_or_default());
+        }
         if copy.texture_locator().is_some() {
             copy.parent = texture_group;
         } else if matches!(copy.texture, Some(TextureItem::Group)) {

@@ -345,6 +345,9 @@ fn poly_haul_acts_on_what_is_under_the_pointer() {
         (M::Tear, polygon, up, None),
         (M::Slide, edge, up, Some((16, 9))),
         (M::Slide, polygon, up, None),
+        (M::Split, polygon, Vec2::ZERO, Some((18, 10))),
+        (M::Split, polygon, up, Some((18, 10))),
+        (M::Split, polygon, right, Some((18, 10))),
     ];
     let mut wrong = Vec::new();
     for kind in [Mode::Vertex, Mode::Edge, Mode::Polygon] {

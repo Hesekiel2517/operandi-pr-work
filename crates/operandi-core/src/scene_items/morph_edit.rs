@@ -172,7 +172,9 @@ impl Editor {
     /// The morph commands; `Ok(Some(cmd))` hands any other command on.
     pub(crate) fn route_morph_commands(&mut self, cmd: Command) -> Result<Option<Command>> {
         match cmd {
-            Command::NewMorph { name, kind } => self.new_morph(name, kind).map(|()| None),
+            Command::NewMorph { name, kind, init } => {
+                self.new_morph(name, kind, init).map(|()| None)
+            }
             Command::PickMorphs(names) => self.pick_morphs(names).map(|()| None),
             Command::ApplyMorph { source, amount } => {
                 self.apply_morph(&source, amount).map(|()| None)
@@ -190,7 +192,7 @@ impl Editor {
     /// MRF-10/11: a morph map named `name` on every active mesh, which
     /// becomes the picked morph; a used name is numbered (VML-21). One undo
     /// step.
-    fn new_morph(&mut self, name: String, kind: MorphKind) -> Result<()> {
+    fn new_morph(&mut self, name: String, kind: MorphKind, init: bool) -> Result<()> {
         self.require_idle()?;
         let name = name.trim().to_owned();
         let ids = self.scene.active_meshes();
@@ -203,7 +205,7 @@ impl Editor {
             let Some(item) = self.scene.item_mut(id) else {
                 continue;
             };
-            if let Err(e) = morph_maps::new_morph(&mut item.mesh, &name, kind) {
+            if let Err(e) = morph_maps::new_morph(&mut item.mesh, &name, kind, init) {
                 self.scene = before;
                 return Err(e);
             }
@@ -348,7 +350,8 @@ pub(crate) fn fold_scene(
 }
 
 /// The script lines for morphs, `None` for any other line:
-/// - `vertMap.new name type:morf|spot` (also `relative` / `absolute`),
+/// - `vertMap.new name type:morf|spot init:true` (also `relative` /
+///   `absolute`; init is on when left out and only matters for absolute),
 /// - `select.vertexMap name type:morf mode:set|add|remove`: set picks only
 ///   this morph, add adds it after the picked ones, remove takes it out
 ///   (no name: picks none),
@@ -360,7 +363,7 @@ pub(crate) fn script_command(
     name: &str,
     a: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<Option<Command>> {
-    use crate::command_exec::{opt_str, req_num, req_str};
+    use crate::command_exec::{opt_bool, opt_str, req_num, req_str};
     let morph_type =
         || -> Result<Option<MorphKind>> { Ok(opt_str(a, "type")?.and_then(MorphKind::parse)) };
     Ok(Some(match name {
@@ -368,6 +371,7 @@ pub(crate) fn script_command(
             Some(kind) => Command::NewMorph {
                 name: req_str(a, "name")?.to_owned(),
                 kind,
+                init: opt_bool(a, "init")?.unwrap_or(true),
             },
             None => return Ok(None),
         },

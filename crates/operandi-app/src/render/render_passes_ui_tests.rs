@@ -229,3 +229,48 @@ fn the_panel_draws_both_views_and_both_orientations() {
     draw(&mut a, &ctx, Vec2::new(1000., 700.), vec![]);
     let _ = std::fs::remove_dir_all(folder);
 }
+
+/// The shot list renders through the same batch: each ticked shot enters
+/// (its passes), every combination of several picked passes is its own
+/// render named by the template, and the scene comes back as it was.
+#[test]
+fn shot_renders_enter_each_shot_and_name_files_from_the_template() {
+    let (mut a, ctx, folder) = app("shots");
+    let id = with_passes(&mut a);
+    let x0 = a.editor.scene.item(id).unwrap().transform.translation.x;
+    let out = folder.join("out");
+    for line in [
+        "operandi.shot.showGroup group:Looks",
+        "operandi.shot.add code:SH010 frames:1",
+        "operandi.shot.set shot:SH010 group:Looks passes:{Left|Right}",
+        "operandi.shot.add code:SH020 frames:1",
+        "operandi.shot.set shot:SH020 render:false",
+    ] {
+        a.execute(line);
+        assert_eq!(a.last_failure, None, "{line}: {}", a.status);
+    }
+    let steps = a.editor.history.undo.len();
+    a.execute(&format!(
+        "operandi.shot.render folder:{{{}}}",
+        out.display()
+    ));
+    assert_eq!(a.last_failure, None, "{}", a.status);
+    run_batch(&mut a, &ctx);
+    assert!(a.status.starts_with("Rendered 2 pictures"), "{}", a.status);
+    assert!(out.join("SH010_Left_0001.png").exists());
+    assert!(out.join("SH010_Right_0001.png").exists());
+    assert!(!out.join("SH020_0001.png").exists(), "Render unticked");
+    let slots = &a.render.history.slots;
+    assert_eq!(slots[0].pass.as_deref(), Some("SH010_Right"));
+    let (_, _, px) = a.shown_raw_pixels().unwrap();
+    assert!(
+        (px[0] - 3.0).abs() < 1e-3,
+        "the last render is Right: {}",
+        px[0]
+    );
+    // Back as it was: no shot entered, the box in place, no new step.
+    assert!(a.editor.scene.shots.active.is_none());
+    assert_eq!(a.editor.scene.item(id).unwrap().transform.translation.x, x0);
+    assert_eq!(a.editor.history.undo.len(), steps);
+    let _ = std::fs::remove_dir_all(folder);
+}
