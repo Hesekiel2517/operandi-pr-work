@@ -5768,7 +5768,7 @@ Provisional material, lighting and overlay choices are recorded under
   (native v183). Commands `operandi.bake.item.*`; the app bakes them one
   after another in the Render window (`render/render_bake_items.rs`).
   `render/bake_items/checks.rs` says what is wrong before a bake. No panel yet;
-  the border is fixed at 32 until its preference row comes with the panel.
+  the border is fixed at 32, the only size measured (spec 16.1).
   Tests: core `tests/bake_items.rs`, app `render_bake_items_tests.rs`.
 - 2026-12-22 Item pivots in the transform stack (#1074, spec ITS-10..25,
   ITS-42): the rig pivot is now rows of the item's stack
