@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- The Duplicate tab has an Instances group at the bottom: Select Source of
+  Instance, Select Instances, Change Source of Instance and Convert to
+  Mesh, each with its own icon. They were only in the right-click menu.
+
 - The Advanced viewport shapes a Photometric light by its IES file, as
   Cycles does: the floor under a downlight falls off toward the sides
   instead of being lit evenly, and a Cone Angle under 180° cuts the

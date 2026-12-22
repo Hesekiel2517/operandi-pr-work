@@ -58,6 +58,18 @@ impl Entry {
             Separator => None,
         }
     }
+
+    /// The command an instance entry runs, which also says when it can't.
+    fn instance_line(self) -> Option<&'static str> {
+        use crate::commands::instance_commands as line;
+        match self {
+            SelectSourceOfInstance => Some(line::SELECT_SOURCE),
+            SelectInstances => Some(line::SELECT_INSTANCES),
+            ChangeSourceOfInstance => Some(line::CHANGE_SOURCE),
+            ConvertToMesh => Some(line::CONVERT_TO_MESH),
+            _ => None,
+        }
+    }
 }
 
 /// The submenu's title and entries for a selection mode, in the measured
@@ -235,21 +247,12 @@ impl Operandi {
                 self.editor.scene.selection.item.is_some(),
                 "Select an item first",
             ),
-            SelectSourceOfInstance => unless(
-                operandi_core::instance_select::can_select_source(&self.editor.scene),
-                "Select an instance first",
-            ),
-            SelectInstances => unless(
-                operandi_core::instance_select::can_select_instances(&self.editor.scene),
-                "Select an item that has instances",
-            ),
-            ChangeSourceOfInstance => {
-                return operandi_core::instance_source::plan_selection(&self.editor.scene).err();
+            // The same answers the Duplicate tab's rows grey from.
+            SelectSourceOfInstance | SelectInstances | ChangeSourceOfInstance | ConvertToMesh => {
+                return entry
+                    .instance_line()
+                    .and_then(|line| self.line_state(line)?.unavailable);
             }
-            ConvertToMesh => unless(
-                operandi_core::instance_to_mesh::can_convert(&self.editor.scene),
-                operandi_core::instance_to_mesh::NEEDS_INSTANCE,
-            ),
             Missing(_) => Some("Not available in Operandi yet"),
             Separator => Some(""),
         };
@@ -271,10 +274,11 @@ impl Operandi {
                 options: operandi_core::MergeOptions::default(),
             }),
             ParentToGroupLocator => self.run(Command::ParentToGroupLocator),
-            SelectSourceOfInstance => self.run_command_line("select.itemSourceSelected"),
-            SelectInstances => self.run_command_line("select.itemInstances"),
-            ChangeSourceOfInstance => self.run_command_line("item.instanceSource"),
-            ConvertToMesh => self.run_command_line("item.instanceToMesh"),
+            SelectSourceOfInstance | SelectInstances | ChangeSourceOfInstance | ConvertToMesh => {
+                if let Some(line) = entry.instance_line() {
+                    self.run_command_line(line);
+                }
+            }
             Missing(_) | Separator => {}
         }
     }
