@@ -23,7 +23,10 @@
 //! extensions; the order of decisions follows glTFKit's importer (MIT,
 //! © 2026 Leonard Billeke, ported to Rust; docs/DEPENDENCIES.md).
 //!
-//! Not yet (later glTF stages): skins, morph targets, animation,
+//! Morph targets come in as relative morph maps (morph_io.rs, GLM-02);
+//! their weights don't yet.
+//!
+//! Not yet (later glTF stages): skins, morph weights, animation,
 //! KHR_materials_variants, Draco/meshopt compression, WebP and KTX2
 //! pictures, points and lines.
 mod mesh;
@@ -185,9 +188,14 @@ pub(super) fn import(
     }
     if document
         .meshes()
-        .any(|m| m.primitives().any(|p| p.morph_targets().next().is_some()))
+        .any(|m| m.weights().is_some_and(|w| w.iter().any(|&w| w != 0.0)))
+        || document
+            .nodes()
+            .any(|n| n.weights().is_some_and(|w| w.iter().any(|&w| w != 0.0)))
     {
-        notes.push("glTF morph targets not imported yet".into());
+        notes.push(
+            "glTF morph target weights not imported yet; the morph maps came in without a Morph Influence".into(),
+        );
     }
     if root.pointer("/extensions/KHR_materials_variants").is_some() {
         notes.push("glTF material variants not imported yet; the default materials came in".into());

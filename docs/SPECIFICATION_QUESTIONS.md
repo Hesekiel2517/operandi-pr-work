@@ -12716,3 +12716,22 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   `vertex_weights` (VW-01).
 - LXV-00: research opens the exported test files in the reference app
   before this is done.
+
+## Morphs in FBX and glTF (FXM-01..12, GLM-01..03, spec v1.1, 2026-12-22)
+
+- **Morph Influence Strength (FXM-04/05/11, GLM-01/02):** not built yet; it
+  waits for the Morph Influence build (morph_influence::influences_of /
+  add). Until then, FBX channels and glTF weights are written as 0 (the
+  measured rule for a map with no influence), and the export notes name
+  every mesh whose Mesh Stack has a Morph Influence. On import, non-zero
+  glTF weights are named in the notes; FBX DeformPercent isn't read.
+- **FXM-Q02 (open):** two influences on one map. Waits with the above.
+- **FXM-Q03 (answered for now):** in-between shapes: the full shape is
+  imported and the channel named in the notes, as the spec says.
+- **GLM-Q01 (open):** the reference's glTF exporter crashed; GLM rules
+  follow the public format.
+- **Welded glTF points:** points at the same position are welded on
+  import, as before. A target that moves two welded vertices differently
+  keeps the first vertex's offset.
+- **Morph-kind typed maps** (from other formats, not made in Operandi)
+  are not written to FBX or glTF and are named in the export notes.
