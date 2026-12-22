@@ -30,6 +30,8 @@ pub mod kit_item;
 pub(crate) mod kit_package;
 pub mod last_mesh;
 pub mod many_items;
+pub mod morph_edit;
+pub mod morph_maps;
 pub mod polygon_groups;
 pub mod profile;
 pub mod profile_preset;

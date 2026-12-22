@@ -10,6 +10,14 @@
 use super::*;
 use crate::pie_menu::{self, SLOTS};
 
+/// Browse Icons (Jason, 2026-12-22: "it should be larger"): its width,
+/// the grid's height before it scrolls (about eight rows), each icon
+/// cell and the icon's inset in it.
+const BROWSE_WIDTH: f32 = 520.;
+const BROWSE_HEIGHT: f32 = 460.;
+const BROWSE_CELL: f32 = 52.;
+const BROWSE_INSET: f32 = 4.;
+
 /// The ring preview's size at full scale; narrower panels scale it down.
 const RING: Vec2 = vec2(440., 250.);
 /// Where each slot sits, in words, clockwise from the top.
@@ -402,6 +410,12 @@ impl Operandi {
     /// picture, and Clear; the chosen name or file shows underneath.
     pub(super) fn icon_picker(&mut self, ui: &mut Ui, form: &str, i: usize, c: &Control) {
         let builtin = c.icon.as_deref().and_then(icons::Icon::from_slug);
+        // The tool's own icon, worn when none is chosen (the canvas shows
+        // it; Jason 2026-12-22 saw "No icon" beside it).
+        let tool_icon = c
+            .command
+            .as_deref()
+            .and_then(|line| crate::toolbox_form::control_icon(c, line));
         let picture = c
             .icon_file
             .clone()
@@ -412,8 +426,11 @@ impl Operandi {
             let swatch = ui
                 .add_sized([28., 28.], Button::new(""))
                 .on_hover_text("Browse Icons");
+            self.form_editor
+                .rects
+                .insert("Browse Icons".into(), swatch.rect);
             let inner = swatch.rect.shrink(4.);
-            match (&c.icon_file, picture, builtin) {
+            match (&c.icon_file, picture, builtin.or(tool_icon)) {
                 (Some(path), _, _) => pie_menu::paint_slot_icon(
                     ui,
                     inner,
@@ -432,53 +449,62 @@ impl Operandi {
                     );
                 }
             }
-            egui::Popup::menu(&swatch).show(|ui| {
-                ui.set_width(300.);
-                ui.label(RichText::new("Browse Icons").strong());
-                let edit = ui.add(
-                    crate::controls::field_edit::singleline(&mut self.form_editor.icon_search)
-                        .hint_text("Search icons")
-                        .desired_width(ui.available_width()),
-                );
-                crate::numeric_tab::register(ui, &edit, None);
-                let words: Vec<String> = self
-                    .form_editor
-                    .icon_search
-                    .to_lowercase()
-                    .split_whitespace()
-                    .map(str::to_owned)
-                    .collect();
-                // The studio's icons, stored by the name forms use.
-                let shown: Vec<(icons::Icon, &str)> = crate::rendered_icons::RENDERED
-                    .iter()
-                    .map(|(icon, _)| (*icon, icon.slug()))
-                    .filter(|(_, slug)| {
-                        let name = slug.replace(['-', '_'], " ");
-                        !slug.is_empty() && words.iter().all(|w| name.contains(w.as_str()))
-                    })
-                    .collect();
-                egui::ScrollArea::vertical()
-                    .max_height(260.)
-                    .show(ui, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            for (icon, slug) in &shown {
-                                let r = ui
-                                    .add_sized(
-                                        [32., 32.],
-                                        Button::new("").selected(builtin == Some(*icon)),
-                                    )
-                                    .on_hover_text(slug.replace('-', " "));
-                                icons::paint(ui, r.rect.shrink(5.), *icon);
-                                if r.clicked() {
-                                    picked = Some((*slug).to_owned());
+            // Jason, 2026-12-22: it closed on a click in its search field
+            // (a menu closes on any click) and the icons were tiny. Only a
+            // click outside, a pick or Esc closes it now.
+            egui::Popup::menu(&swatch)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
+                    ui.set_width(BROWSE_WIDTH);
+                    ui.label(RichText::new("Browse Icons").strong());
+                    let edit = ui.add(
+                        crate::controls::field_edit::singleline(&mut self.form_editor.icon_search)
+                            .hint_text("Search icons")
+                            .desired_width(ui.available_width()),
+                    );
+                    crate::numeric_tab::register(ui, &edit, None);
+                    self.form_editor
+                        .rects
+                        .insert("Browse Icons search".into(), edit.rect);
+                    let words: Vec<String> = self
+                        .form_editor
+                        .icon_search
+                        .to_lowercase()
+                        .split_whitespace()
+                        .map(str::to_owned)
+                        .collect();
+                    // The studio's icons, stored by the name forms use.
+                    let shown: Vec<(icons::Icon, &str)> = crate::rendered_icons::RENDERED
+                        .iter()
+                        .map(|(icon, _)| (*icon, icon.slug()))
+                        .filter(|(_, slug)| {
+                            let name = slug.replace(['-', '_'], " ");
+                            !slug.is_empty() && words.iter().all(|w| name.contains(w.as_str()))
+                        })
+                        .collect();
+                    egui::ScrollArea::vertical()
+                        .max_height(BROWSE_HEIGHT)
+                        .show(ui, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                for (icon, slug) in &shown {
+                                    let r = ui
+                                        .add_sized(
+                                            [BROWSE_CELL, BROWSE_CELL],
+                                            Button::new("").selected(builtin == Some(*icon)),
+                                        )
+                                        .on_hover_text(slug.replace(['-', '_'], " "));
+                                    icons::paint(ui, r.rect.shrink(BROWSE_INSET), *icon);
+                                    if r.clicked() {
+                                        picked = Some((*slug).to_owned());
+                                        ui.close();
+                                    }
                                 }
+                            });
+                            if shown.is_empty() {
+                                ui.weak("No icon matches");
                             }
                         });
-                        if shown.is_empty() {
-                            ui.weak("No icon matches");
-                        }
-                    });
-            });
+                });
             if ui.button("Choose File…").clicked() {
                 self.execute(&format!("operandi.form.chooseIcon index:{i} form:{form}"));
             }
@@ -513,6 +539,9 @@ impl Operandi {
                 }
                 (None, Some(slug)) => {
                     ui.weak(slug.replace('-', " "));
+                }
+                (None, None) if tool_icon.is_some() => {
+                    ui.weak("The tool's own icon");
                 }
                 (None, None) => {
                     ui.weak("No icon");

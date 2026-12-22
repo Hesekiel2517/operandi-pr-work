@@ -81,7 +81,7 @@ These are in **Tool Properties** while Bevel is active. Distances use your
 | **Apply** | Makes a bevel with the current values, without dragging. | |
 | **Profile** | A shape for the side walls from the shared list of [profiles](profiles.md), your own included. **Content Browse** shows the same list as pictures; Ctrl-click the picked one to go back to **None**. | None |
 | **Tool State** | Saved sets of Bevel values. Type a **Name** and click **Save** to keep the current values; pick one from the list to use it again. | None |
-| **Reset Tool Attributes** | Puts every value back to its default. Also **Ctrl+D** while Bevel is active. | |
+| **Reset Tool Attributes** | Puts every value back to its default. Also **Control+D** while Bevel is active. | |
 
 ## Tips
 

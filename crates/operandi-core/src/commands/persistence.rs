@@ -23,7 +23,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // main's 97 (stack rows), 99 (generators) and 100.
 const CURRENT_VERSION: u32 = PIVOT_ROWS_VERSION;
 
-/// Version 180 (177 to 179 are taken by open branches; renumber at merge):
+/// Version 180 (179 is taken by an open branch; renumber at merge):
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
 /// Older builds refuse the unknown rows. Files before it keep pivots with
 /// the rig (`Scene::adopt_rig_pivots`).
@@ -123,6 +123,26 @@ fn has_performance_rows(scene: &Scene) -> bool {
 
 fn has_gi_rows(scene: &Scene) -> bool {
     scene.render.cycles.has_gi_rows()
+}
+
+/// Version 177: per-point SubD weights (VW-01, `vertex_weights`). Older
+/// builds refuse the unknown field.
+const VERTEX_WEIGHTS_VERSION: u32 = 177;
+
+fn has_vertex_weights(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|i| !i.mesh.attributes.vertex_weights.is_empty())
+}
+
+/// Version 178: absolute morph maps (`MeshAttributes::absolute_morphs`,
+/// MRF-01). Older builds refuse the unknown field. (177 belongs to
+/// other open work; whichever lands second renumbers.)
+const ABSOLUTE_MORPHS_VERSION: u32 = 178;
+
+fn has_absolute_morphs(scene: &Scene) -> bool {
+    scene
+        .items
+        .iter()
+        .any(|i| !i.mesh.is_packed() && !i.mesh.attributes.absolute_morphs.is_empty())
 }
 
 fn has_environment_mist(scene: &Scene) -> bool {
@@ -2012,8 +2032,10 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 79] = [
+    let checks: [(VersionCheck, u32); 81] = [
         (has_pivot_rows, PIVOT_ROWS_VERSION),
+        (has_absolute_morphs, ABSOLUTE_MORPHS_VERSION),
+        (has_vertex_weights, VERTEX_WEIGHTS_VERSION),
         (has_performance_rows, PERFORMANCE_ROWS_VERSION),
         (has_gi_rows, GI_ROWS_VERSION),
         (has_environment_mist, ENVIRONMENT_MIST_VERSION),
@@ -3053,6 +3075,11 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
     }
     check_simulation_methods(doc)?;
     check_graph_page_features(doc)?;
+    if doc.version < VERTEX_WEIGHTS_VERSION && has_vertex_weights(&doc.scene) {
+        return Err(format!(
+            "Vertex SubD weights require native version {VERTEX_WEIGHTS_VERSION}"
+        ));
+    }
     if doc.version < MAP_ORDER_VERSION && has_map_order(&doc.scene) {
         return Err(format!(
             "Vertex map order requires native version {MAP_ORDER_VERSION}"
@@ -3161,6 +3188,11 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
 /// (versions 52, 55 and 76 onwards; decode_document checks the rest).
 fn check_newer_features(doc: &Document) -> Result<()> {
     check_features_from_120(doc)?;
+    if doc.version < ABSOLUTE_MORPHS_VERSION && has_absolute_morphs(&doc.scene) {
+        return Err(format!(
+            "Absolute morph maps require native version {ABSOLUTE_MORPHS_VERSION}"
+        ));
+    }
     if doc.version < TRANSFORM_STACK_VERSION && has_transform_stack(&doc.scene) {
         return Err(format!(
             "Transform stacks require native version {TRANSFORM_STACK_VERSION}"
@@ -3905,5 +3937,31 @@ mod stream_tests {
         assert!(!save_unless_called_off(&path, &scene, once).unwrap());
         assert_eq!(std::fs::read(&path).unwrap(), before);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
+    /// Vertex SubD weights (VW-01) survive save and reopen, and a scene
+    /// that has them is written at their version.
+    #[test]
+    fn vertex_subd_weights_survive_save_and_reopen() {
+        let mut scene = cube_scene();
+        let weights = std::collections::BTreeMap::from([(0, 0.5), (3, 1.25), (5, -0.2)]);
+        scene
+            .items
+            .last_mut()
+            .unwrap()
+            .mesh
+            .attributes
+            .vertex_weights = weights.clone();
+        let bytes = encode(&scene).unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(doc["version"], VERTEX_WEIGHTS_VERSION);
+        let back = decode(&bytes).unwrap();
+        assert_eq!(
+            back.items.last().unwrap().mesh.attributes.vertex_weights,
+            weights
+        );
+        let plain: serde_json::Value =
+            serde_json::from_slice(&encode(&cube_scene()).unwrap()).unwrap();
+        assert!(plain["version"].as_u64().unwrap() < u64::from(VERTEX_WEIGHTS_VERSION));
     }
 }

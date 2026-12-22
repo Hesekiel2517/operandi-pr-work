@@ -199,7 +199,7 @@ impl Scene {
                 || self
                     .animation
                     .item_channels(id)
-                    .any(|(key, _)| key.name.starts_with(PIVOT_TURN));
+                    .any(|(key, _)| key.channel.starts_with(PIVOT_TURN));
             if !turns {
                 pivot.order = turn_order();
             }

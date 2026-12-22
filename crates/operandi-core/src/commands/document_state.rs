@@ -149,6 +149,8 @@ fn every_field_is_sorted(e: Editor) {
         falloff_outline: _,
         falloff_image: _,
         selected_weight_map: _,
+        picked_morphs: _,
+        morph_lens: _,
         background_constraint: _,
         background_constraint_preset: _,
         background_view: _,

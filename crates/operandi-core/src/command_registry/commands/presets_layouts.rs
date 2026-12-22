@@ -178,15 +178,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     // defaults to the form selected in the Form Editor; index: counts the
     // form's controls from 0. Edits are the user's copy of the form
     // (operandi.form.revert drops it; operandi.workbench.undo takes one
-    // back).
+    // back). A form written inside another (a toolbox tab's row) is
+    // form:<outer id>#<its place>, e.g. toolbox.create#1.
     script("operandi.form.newGroup", View, "Adds an empty group called name: to the Form Editor's tree (groups are for tidiness only).")
         .operandi()
         .args(&[arg("name", TEXT, N)])
         .example("operandi.form.newGroup {My Forms}")
         .ui(),
-    script("operandi.form.new", View, "Makes a new, empty form called id: (your own form, kept in the Forms folder).")
+    script("operandi.form.new", View, "Makes a new, empty form called id: (your own form, kept in the Forms folder). preset:dynamic starts a Dynamic Toolbox: one group per selection mode, each shown only in its mode.")
         .operandi()
-        .args(&[arg("id", TEXT, N), opt("label", TEXT, N, None), opt("style", TEXT, N, None), opt("group", TEXT, N, None)])
+        .args(&[arg("id", TEXT, N), opt("label", TEXT, N, None), opt("style", TEXT, N, None), opt("group", TEXT, N, None), opt("preset", TEXT, N, None)])
         .example("operandi.form.new my.tools label:{My Tools}")
         .ui(),
     script("operandi.form.add", View, "Adds a button running line: to form: (at index:, else the end).")
@@ -203,9 +204,14 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .args(&[opt("label", TEXT, N, None), opt("form", TEXT, N, None), opt("index", INT, N, None)])
         .ui(),
-    script("operandi.form.move", View, "Moves control from: of form: to place to: (the Form Editor's drag).")
+    script("operandi.form.addRow", View, "Adds an empty row of buttons inside form: (at index:, else the end); add buttons to it with form:<form>#<its place>.")
         .operandi()
-        .args(&[arg("from", INT, N), arg("to", INT, N), opt("form", TEXT, N, None)])
+        .args(&[opt("form", TEXT, N, None), opt("index", INT, N, None)])
+        .example("operandi.form.addRow index:2 form:my.tools")
+        .ui(),
+    script("operandi.form.move", View, "Moves control from: of form: to place to: (the Form Editor's drag); with toForm:, to place to: of that part of the same form (a button from one row to another).")
+        .operandi()
+        .args(&[arg("from", INT, N), arg("to", INT, N), opt("form", TEXT, N, None), opt("toForm", TEXT, N, None)])
         .example("operandi.form.move from:0 to:1 form:toolbox.workbench")
         .ui(),
     script("operandi.form.set", View, "Sets property attr: to value: on control index: of form:, or on the form itself without index: (label, style, icons, iconSize, workbench, showWhen, slot, slotAt, slotSort, columns, group).")
@@ -227,6 +233,24 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .args(&[opt("on", BOOL, N, None)])
         .ui(),
+    // Copy from Screen (Jason, 2026-12-22; form_editor_copy.rs).
+    script("operandi.form.copyButton", View, "Copy from Screen: each button clicked in the app is copied (command, label, icon, tooltip) into form: at index: (else the end), one after another, instead of running; bare toggles. Esc or a right-click stops.")
+        .operandi()
+        .args(&[opt("form", TEXT, N, None), opt("index", INT, N, None), opt("on", BOOL, N, None)])
+        .example("operandi.form.copyButton form:toolbox.mine#0 index:0")
+        .ui(),
+    // Assign Key for a button (Jason, 2026-12-22; form_editor_key.rs).
+    script("operandi.form.assignKey", View, "Assign Key: opens the Input Map on the command of the button at index: in form:, waiting for the keys to bind to it.")
+        .operandi()
+        .args(&[opt("form", TEXT, N, None), arg("index", INT, N)])
+        .example("operandi.form.assignKey form:toolbox.mine#0 index:0")
+        .ui(),
+    // Make My Own Copy (Jason, 2026-12-22; form_editor_link.rs).
+    script("operandi.form.makeCopy", View, "Make My Own Copy: the link to another form at index: in form: becomes a copy written inside form:, so changing it no longer changes the linked form.")
+        .operandi()
+        .args(&[opt("form", TEXT, N, None), arg("index", INT, N)])
+        .example("operandi.form.makeCopy form:toolbox.mine#0 index:0")
+        .ui(),
     script("operandi.form.preview", View, "Shows (or hides) the selected form, or form:, drawn in the Form Editor; bare toggles.")
         .operandi()
         .args(&[opt("on", BOOL, N, None), opt("form", TEXT, N, None)])
@@ -234,6 +258,15 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.form.export", View, "Saves form: to its own file: filename:, else the data folder's Saved Forms folder.")
         .operandi()
         .args(&[opt("form", TEXT, N, None), opt("filename", ArgType::Path, N, None)])
+        .ui(),
+    // Jason, 2026-12-22: every form you changed or made, in one file.
+    script("operandi.form.exportAll", View, "Saves every form you changed or made (menus, tool bars, toolbox tabs, pies), the Form Editor's groups and their custom icons to one JSON file: filename:, else a save panel.")
+        .operandi()
+        .args(&[opt("filename", ArgType::Path, N, None)])
+        .ui(),
+    script("operandi.form.importAll", View, "Reads a file written by Export All Forms: its forms become your copies. onClash: ask (default), replace, or keep your own copies where they differ.")
+        .operandi()
+        .args(&[opt("filename", ArgType::Path, N, None), opt("onClash", TEXT, N, None)])
         .ui(),
     // Layouts stage 3 (UIC-221/223): a toolbox placeholder for a command
     // Operandi doesn't have yet. Its state answer greys it with that
@@ -346,6 +379,17 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.toolbox.tab uv")
         .ui(),
     super::tool_tab_order::ENTRY,
+    // A user's own toolbox tabs (Jason, 2026-12-22; toolbox_user_tabs.rs).
+    script("operandi.toolbox.addTab", Tools, "Shows form: (a form of your own, such as a Dynamic Toolbox) as a toolbox tab of tool set set: (default the current set), after its built-in tabs, and opens it. A form that is already a tab moves to that set.")
+        .operandi()
+        .args(&[arg("form", TEXT, N), opt("set", TEXT, N, None)])
+        .example("operandi.toolbox.addTab form:toolbox.dynamic set:Model")
+        .ui(),
+    script("operandi.toolbox.removeTab", Tools, "Takes form: off the toolbox tabs; the form itself stays.")
+        .operandi()
+        .args(&[arg("form", TEXT, N)])
+        .example("operandi.toolbox.removeTab form:toolbox.dynamic")
+        .ui(),
     // The Help menu (Jason 2026-11-16): Report Bug moved off the layout bar.
     // Report Bug's capture (BUG-19): bare opens the dialog; all four
     // options skip it (UIC-162).

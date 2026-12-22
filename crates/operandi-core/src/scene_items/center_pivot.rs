@@ -2,7 +2,7 @@
 use super::item_shear::own_axes;
 use super::item_pivot::Pivot;
 use crate::{Mode, Result, Scene};
-use glam::{DMat3, DMat4, DQuat, DVec3};
+use glam::{DMat3, DMat4, DQuat, DVec3, EulerRot};
 
 pub(crate) fn parent_world(scene: &Scene, id: u64) -> Result<DMat4> {
     scene
@@ -131,6 +131,11 @@ pub(crate) fn set_pivot(scene: &mut Scene, id: u64, desired: DMat4) -> Result<()
     };
     scene.set_pivot_of(id, stored)?;
     write_item_world(scene, id, world)
+}
+
+/// Typed or dragged angles as a rotation, Z turned first.
+pub(crate) fn rotation(angles: DVec3) -> DQuat {
+    DQuat::from_euler(EulerRot::XYZ, angles.x, angles.y, angles.z)
 }
 
 impl Scene {
