@@ -95,6 +95,7 @@ fn attributes_subset(
         // Not carried: the copy is checked afresh (MC-Q4).
         extrude_edge_uses: _,
         relative_morphs,
+        absolute_morphs,
         smoothing_labels,
         representations,
         creases: _,
@@ -127,6 +128,7 @@ fn attributes_subset(
         corner_colors: corner_maps(corner_colors, faces),
         extrude_edge_uses: BTreeMap::new(),
         relative_morphs: points(relative_morphs, id),
+        absolute_morphs: absolute_morphs.clone(),
         smoothing_labels: if smoothing_labels.is_empty() {
             Vec::new()
         } else {

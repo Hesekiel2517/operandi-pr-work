@@ -219,6 +219,9 @@ pub(crate) struct SculptState {
     pub brush: Option<SculptBrush>,
     pub settings: SculptSettings,
     pub stroke: Option<LiveStroke>,
+    /// The document and morph pick set aside while a stroke shapes the
+    /// picked morph (MRF-14, `Editor::begin_morph_stroke`).
+    pub morph_stroke: Option<operandi_core::morph_edit::MorphStroke>,
     /// The resize/strength drag's centre (where it began, SC-22).
     pub adjust_at: Option<Pos2>,
     /// The last settings written to the data folder.
@@ -1583,15 +1586,19 @@ impl Operandi {
         } else {
             setup
         };
+        // MRF-14: with a morph picked the stroke shapes the morphed points.
+        self.sculpt.morph_stroke = self.editor.begin_morph_stroke();
         let mut stroke =
             match SculptStroke::begin(&self.editor.scene, &self.sculpt_targets(), setup) {
                 Ok(Some(s)) => s,
                 Ok(None) => {
+                    self.end_morph_stroke();
                     self.status =
                         format!("{}: nothing to sculpt on the active meshes", title(brush));
                     return input::GestureKind::Blocked;
                 }
                 Err(e) => {
+                    self.end_morph_stroke();
                     self.status = e;
                     return input::GestureKind::Blocked;
                 }
@@ -1600,6 +1607,7 @@ impl Operandi {
         match self.sculpt_paint(hit.item, r) {
             Ok(p) => stroke.set_paint(std::sync::Arc::new(p)),
             Err(e) => {
+                self.end_morph_stroke();
                 self.paint_notice(&e);
                 self.finish_mask_stroke(None);
                 return input::GestureKind::Blocked;
@@ -1794,12 +1802,14 @@ impl Operandi {
         if !self.painting.brush.mask_lent.is_empty() {
             let weights = live.stroke.weight_edit();
             live.stroke.restore(&mut self.editor.scene);
+            self.end_morph_stroke();
             self.finish_mask_stroke(weights);
             return;
         }
         if let Some(weights) = live.stroke.weight_edit() {
             // VMT-19: a Vertex Map Tools stroke is one weight edit.
             live.stroke.restore(&mut self.editor.scene);
+            self.end_morph_stroke();
             if weights.is_empty() {
                 return;
             }
@@ -1811,12 +1821,21 @@ impl Operandi {
         }
         let edit = live.stroke.edit();
         live.stroke.restore(&mut self.editor.scene);
+        self.end_morph_stroke();
         if edit.is_empty() {
             return;
         }
         let label = edit.label.clone();
         if self.run_ok(Command::SculptStroke(Box::new(edit))) {
             self.status = label;
+        }
+    }
+
+    /// Puts back the document and morph pick a stroke on the picked morph
+    /// set aside (MRF-14); nothing without one.
+    fn end_morph_stroke(&mut self) {
+        if let Some(stash) = self.sculpt.morph_stroke.take() {
+            self.editor.end_morph_stroke(stash);
         }
     }
 

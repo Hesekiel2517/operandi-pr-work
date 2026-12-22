@@ -407,6 +407,7 @@ fn remap_mesh(
         corner_colors,
         extrude_edge_uses,
         relative_morphs,
+        absolute_morphs,
         smoothing_labels,
         representations,
         creases,
@@ -451,6 +452,7 @@ fn remap_mesh(
             corner_colors: per_corner_maps(corner_colors, origins),
             extrude_edge_uses: edge_uses,
             relative_morphs: relative_morphs.clone(),
+            absolute_morphs: absolute_morphs.clone(),
             smoothing_labels: if smoothing_labels.is_empty() {
                 Vec::new()
             } else {

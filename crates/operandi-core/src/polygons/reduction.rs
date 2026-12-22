@@ -483,6 +483,7 @@ fn require_lossless_data(mesh: &Mesh) -> Result<()> {
         corner_colors,
         extrude_edge_uses,
         relative_morphs,
+        absolute_morphs: _,
         smoothing_labels,
         representations,
         creases,
@@ -588,6 +589,7 @@ fn rebuild(mesh: &Mesh, vertex_sources: &[u32], triangles: &[[u32; 3]]) -> Resul
         corner_colors,
         extrude_edge_uses: _,
         relative_morphs,
+        absolute_morphs,
         smoothing_labels,
         representations,
         creases: _,
@@ -659,6 +661,7 @@ fn rebuild(mesh: &Mesh, vertex_sources: &[u32], triangles: &[[u32; 3]]) -> Resul
             corner_colors: absent_maps(corner_colors, count),
             extrude_edge_uses: BTreeMap::new(),
             relative_morphs: relative_morphs.clone(),
+            absolute_morphs: absolute_morphs.clone(),
             smoothing_labels: smoothing_labels
                 .first()
                 .map(|label| vec![label.clone(); count])

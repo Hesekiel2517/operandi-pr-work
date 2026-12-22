@@ -1418,6 +1418,11 @@ fn built_in_maps_and_scene(
     name: &str,
     a: &Map<String, Value>,
 ) -> Result<Option<Command>> {
+    // Morph maps (MRF-10/13/18/30): vertMap.new and select.vertexMap with
+    // a morph type, and the operandi.morph.* commands.
+    if let Some(cmd) = crate::morph_edit::script_command(e, name, a)? {
+        return Ok(Some(cmd));
+    }
     let cmd = match name {
         // BRQ-10: options not given take the Reset values, not the last used.
         "poly.subdivide" => {

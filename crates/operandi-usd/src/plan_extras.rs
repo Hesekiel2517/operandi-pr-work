@@ -459,7 +459,8 @@ pub fn extras(slice: &PrimSlice, taken: &[String]) -> MeshExtras {
 
     // Morph maps: one blend shape each, over the points it moves here.
     let mut shape_names = Names(BTreeSet::new());
-    for (name, offsets) in &a.relative_morphs {
+    // Absolute morphs go out as offsets too (value − base).
+    for (name, offsets) in operandi_core::morph_maps::all_offsets(mesh) {
         let mut moved: Vec<(i32, [f32; 3])> = offsets
             .iter()
             .filter_map(|(&p, d)| {
