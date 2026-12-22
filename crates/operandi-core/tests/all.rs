@@ -361,6 +361,8 @@ mod edge_loop_delete;
 mod edge_loop_double_click;
 #[path = "edge_relax_chains.rs"]
 mod edge_relax_chains;
+#[path = "edge_relax_convergence_arc.rs"]
+mod edge_relax_convergence_arc;
 #[path = "edge_relax_tension_propagate.rs"]
 mod edge_relax_tension_propagate;
 #[path = "edge_slide_duplicate.rs"]
@@ -1309,6 +1311,8 @@ mod skin_bind;
 mod skin_influence;
 #[path = "skin_weights.rs"]
 mod skin_weights;
+#[path = "slice_solids.rs"]
+mod slice_solids;
 #[path = "slice_tools.rs"]
 mod slice_tools;
 #[path = "smart_inset.rs"]
@@ -1495,6 +1499,8 @@ mod vertex_bevel_round;
 mod vertex_join_shared_polygon;
 #[path = "vertex_map_falloff.rs"]
 mod vertex_map_falloff;
+#[path = "vertex_map_list.rs"]
+mod vertex_map_list;
 #[path = "vertex_map_order.rs"]
 mod vertex_map_order;
 #[path = "vertex_map_tools.rs"]
@@ -1505,6 +1511,8 @@ mod vertex_merge;
 mod vertex_normals;
 #[path = "vertex_remove_cases.rs"]
 mod vertex_remove_cases;
+#[path = "vertex_slide_duplicate.rs"]
+mod vertex_slide_duplicate;
 #[cfg(operandi_specs)]
 #[path = "vertex_subd_weights.rs"]
 mod vertex_subd_weights;

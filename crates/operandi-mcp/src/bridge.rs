@@ -16,7 +16,7 @@ pub type Result<T> = std::result::Result<T, String>;
 /// resolve through `operandi_core::command_names`.
 /// Kept in sorted order (case-insensitive), so parallel branches add
 /// lines in different places (AGENTS.md, "Code"); a test checks it.
-pub const TOOLS: [(&str, Tool); 30] = [
+pub const TOOLS: [(&str, Tool); 31] = [
     // BRQ-10: the Edit panel's slices (with Primitive Slice and
     // poly.julienne); their options go in params.slice.
     ("Curve Slice", Tool::CurveSlice),
@@ -53,6 +53,8 @@ pub const TOOLS: [(&str, Tool); 30] = [
     ("vert.tear", Tool::VertexTear),
     // Bridge request 2026-11-20: params.step [x, y, z], m; 0 leaves that
     // axis alone.
+    // The picked colour map (select.vertexMap); params.vertex_color.
+    ("vertMap.setColor", Tool::VertexColor),
     ("xfrm.quantize", Tool::Quantize),
 ];
 
@@ -1189,16 +1191,13 @@ fn tool_run_definition(tool_ids: &[&str]) -> Value {
                     "thicken": {"type": "boolean"}, "sharp": {"type": "boolean"}, "angle_weight": {"type": "boolean"}, "both_sides": {"type": "boolean"}
                 }, "additionalProperties": false},
                 "step": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "xfrm.quantize: the grid step per axis, metres; 0 leaves that axis alone (default [0, 0, 0])"},
+                "vertex_color": vertex_color_schema(),
                 "slice": crate::slices::schema(),
                 "slide": slide_schema(),
                 "curve_extrude": curve_extrude_schema(),
                 "bridge": bridge_schema(),
             "transform_options": crate::transform_options::schema(),
-                "tweak": {"type": "object", "description": "One of vertex (index), edge ([a, b]) or polygon (index).", "properties": {
-                    "vertex": {"type": "integer"},
-                    "edge": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
-                    "polygon": {"type": "integer"}
-                }}
+                "tweak": tweak_schema()
             }, "additionalProperties": false},
             "action_center": {"type": "object", "description": "Run this call under this Action Center (the earlier one comes back after): mode none, auto, selection, selection_auto_axis, border, element or screen (both need center [x, y, z], world metres: a manual centre), origin, local, parent, pivot, pivot_center_parent_axis, item_world, item_local, item_parent, or part (each part about a spot on its own world box: box center, bottom, top, back, front, left or right; source island, partTag or allSel); axis world (default; each mode's own for border, local, parent, pivot and the item modes), origin (World always), selection, parent, item, local, xz, yz, xy, or element with normal [x, y, z].", "properties": {
                 "mode": {"type": "string"}, "center": vec3, "axis": {"type": "string"}, "normal": vec3,
@@ -1993,6 +1992,23 @@ fn bridge_schema() -> Value {
     }})
 }
 
+/// `tool_run`'s `tweak` parameter: the one element to drag.
+fn tweak_schema() -> Value {
+    json!({"type": "object", "description": "One of vertex (index), edge ([a, b]) or polygon (index).", "properties": {
+        "vertex": {"type": "integer"},
+        "edge": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
+        "polygon": {"type": "integer"}
+    }})
+}
+
+/// `tool_run`'s `vertex_color` parameter: the Vertex Color tool's settings.
+fn vertex_color_schema() -> Value {
+    json!({"type": "object", "description": "vertMap.setColor: the colour written to the selection (every point with nothing selected) in the picked colour map (command_run select.vertexMap type:rgb first). color [r, g, b], linear, 0 to 1; use_alpha writes alpha (0 to 1, default 1) on an RGBA map, off writes 1; discontinuous (Polygon mode) writes only the selected polygons' own corners.", "properties": {
+                    "color": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, "alpha": {"type": "number"},
+                    "use_alpha": {"type": "boolean"}, "discontinuous": {"type": "boolean"}
+                }, "required": ["color"], "additionalProperties": false})
+}
+
 /// `tool_run`'s `slide` schema (its own function: one json! macro would
 /// pass the recursion limit).
 fn slide_schema() -> Value {
@@ -2421,6 +2437,17 @@ fn apply_tool_param(
                     "angle_weight" => p.smooth_shift.angle_weight = boolean(v)?,
                     "both_sides" => p.smooth_shift.both_sides = boolean(v)?,
                     _ => return Err(format!("Unknown smooth_shift parameter {k}")),
+                }
+            }
+        }
+        "vertex_color" if tool == Tool::VertexColor => {
+            for (k, v) in value.as_object().ok_or("vertex_color is an object")? {
+                match k.as_str() {
+                    "color" => p.vertex_color.color = vec3(v)?,
+                    "alpha" => p.vertex_color.alpha = num(v)?,
+                    "use_alpha" => p.vertex_color.use_alpha = boolean(v)?,
+                    "discontinuous" => p.vertex_color.discontinuous = boolean(v)?,
+                    _ => return Err(format!("Unknown vertex_color parameter {k}")),
                 }
             }
         }

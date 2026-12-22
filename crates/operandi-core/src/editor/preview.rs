@@ -180,27 +180,12 @@ impl Editor {
             Tool::Jitter | Tool::Quantize | Tool::RadialAlign | Tool::LinearAlign => {
                 self.preview_point_arrange(&mut scene, live, &p)?
             }
+            Tool::VertexColor => self.preview_vertex_color(&mut scene, &p)?,
             Tool::SymmetryTool => {
                 self.symmetry_unpaired = self.preview_symmetry_fix(&mut scene, &p)?;
             }
             Tool::Bend => self.preview_bend(&mut scene, &p)?,
-            Tool::EdgeRelax => {
-                let edges = scene.selection.edges.clone();
-                let item = scene.active().ok_or("Select a mesh for Edge Relax")?;
-                let mut mesh =
-                    crate::edge_relax::edge_relax_with(&item.mesh, &edges, p.shift, &p.edge_relax)?;
-                // FOM-09: a falloff weighs only Offset, point by point: the
-                // relax without Offset, plus each point's weighted share of
-                // what Offset adds.
-                if let Some(w) = self.falloff_weights(&scene, item.id)? {
-                    let relaxed =
-                        crate::edge_relax::edge_relax_with(&item.mesh, &edges, 0., &p.edge_relax)?;
-                    for (v, q) in mesh.vertices.iter_mut().enumerate() {
-                        *q = relaxed.vertices[v] + (*q - relaxed.vertices[v]) * w[v];
-                    }
-                }
-                scene.active_mut().unwrap().mesh = mesh.into();
-            }
+            Tool::EdgeRelax => self.preview_edge_relax(&mut scene, &p)?,
             Tool::Chamfer => self.preview_chamfer(&mut scene, &p)?,
             Tool::Inset | Tool::Shift => self.preview_inset_or_shift(&mut scene, live, &p)?,
             Tool::SmartInset => self.preview_smart_inset(&mut scene, &p)?,

@@ -15,7 +15,7 @@
 //! - CLR-31 Clear and Paste are the Statistics commands
 //!   (statistics_edit.rs).
 use crate::statistics::MapKind;
-use crate::{Command, Editor, Mesh, Mode, Result};
+use crate::{Command, Editor, Mesh, Mode, Result, Tool};
 use glam::{DVec3, DVec4};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -74,6 +74,12 @@ fn typed<'a>(mesh: &'a Mesh, name: &str) -> Option<&'a crate::TypedMap> {
     (MapKind::of_typed(&t.kind) == MapKind::Color).then_some(t)
 }
 
+/// Whether colour map `name` is an imported typed map, which colour edits
+/// can't write yet.
+pub(crate) fn in_typed_storage(mesh: &Mesh, name: &str) -> bool {
+    typed(mesh, name).is_some()
+}
+
 /// The kind of `mesh`'s colour map `name`, `None` when it has none. A map
 /// from before kinds were kept is RGBA when any of its alphas isn't 1.
 pub fn kind_of(mesh: &Mesh, name: &str) -> Option<ColorKind> {
@@ -127,7 +133,7 @@ pub fn new_map(mesh: &mut Mesh, name: &str, kind: ColorKind, value: Option<DVec4
 }
 
 /// `c` as a map of `kind` stores it: RGB keeps alpha 1.
-fn of_kind(c: DVec4, kind: ColorKind) -> DVec4 {
+pub(crate) fn of_kind(c: DVec4, kind: ColorKind) -> DVec4 {
     match kind {
         ColorKind::Rgb => c.truncate().extend(1.),
         ColorKind::Rgba => c,
@@ -156,7 +162,7 @@ pub fn set_value(
     if !value.is_finite() {
         return Err("The value must be a number".into());
     }
-    if typed(mesh, name).is_some() {
+    if in_typed_storage(mesh, name) {
         return Err("This colour map's storage can't be edited yet".into());
     }
     let n = mesh.vertices.len();
@@ -198,7 +204,8 @@ impl Editor {
     }
 
     /// CLR-01/02: a colour map named `name` on every active mesh, which
-    /// becomes the picked colour map. One undo step.
+    /// becomes the picked colour map; a used name is numbered (VML-21). One
+    /// undo step.
     fn new_color_map(&mut self, name: String, kind: ColorKind, value: Option<DVec4>) -> Result<()> {
         self.require_idle()?;
         let name = name.trim().to_owned();
@@ -206,6 +213,7 @@ impl Editor {
         if ids.is_empty() {
             return Err("Select a mesh to add a colour map to".into());
         }
+        let name = self.free_map_name(&ids, MapKind::Color, &name);
         let before = self.scene.clone();
         for id in ids {
             let Some(item) = self.scene.item_mut(id) else {
@@ -233,8 +241,25 @@ impl Editor {
                 unique.push(n);
             }
         }
+        // The Vertex Color tool's result so far stays in the map it was made
+        // in, as a step; the tool then waits for a click on the new pick.
+        let restart = unique.first() != self.picked_color_maps.first()
+            && (self.session.live.as_ref())
+                .is_some_and(|l| l.applied && l.tool == Tool::VertexColor);
+        if restart {
+            self.dispatch(Command::Drop)?;
+        }
         self.color_map_shown = !unique.is_empty();
         self.picked_color_maps = unique;
+        // No map to colour (none picked, or not on this mesh): the tool ends.
+        if restart
+            && self
+                .scene
+                .active()
+                .is_some_and(|i| self.check_start_vertex_color(&i.mesh).is_ok())
+        {
+            self.dispatch(Command::Activate(Tool::VertexColor))?;
+        }
         Ok(())
     }
 

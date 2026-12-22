@@ -9,6 +9,25 @@ Notable changes, newest first. The day-to-day build log is
   too: a walking character, a bending plant or an MDD cache plays at
   each copy's own time instead of in lockstep.
 
+
+- The Duplicate tab has an Instances group at the bottom: Select Source of
+  Instance, Select Instances, Change Source of Instance and Convert to
+  Mesh, each with its own icon. They were only in the right-click menu.
+
+- The Vertex Maps list shows the maps of all selected meshes together, and
+  a new map, a rename or a delete reaches every one of them. Each group
+  has a "(new map)" row, a name that is taken gets a number instead of
+  being refused, and picking a map no longer drops the picks of other
+  kinds. New Map… also makes UV maps, and starts a weight map at 1.
+- Vertex Color tool: puts one color on the selected points, edges or
+  polygons of the picked color map, with alpha and hard color edges
+  between polygons (Discontinuous).
+
+- Curve Slice, Pen Slice and Primitive Slice can use their outline as a
+  solid: **Union**, **Intersect**, **Subtract** and **Add**, from
+  **Negative Depth** to **Positive Depth**. Subtract cuts a pocket with
+  walls and a floor. They work on open meshes too, and in the Mesh Stack.
+  Primitive Slice's **Exponent** makes rounded corners squarer.
 - Triple cuts four-sided polygons along their shorter diagonal, so long,
   leaning quads no longer turn into thin slivers.
 
