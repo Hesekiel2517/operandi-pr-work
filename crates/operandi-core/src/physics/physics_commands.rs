@@ -480,6 +480,10 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             e.physics_simulate_headless(to)?;
             Ok(None)
         }
+        "operandi.physics.cancel" => {
+            e.physics.ask_cancel()?;
+            Ok(None)
+        }
         "operandi.physics.clearCache" => {
             e.physics_clear_cache()?;
             Ok(None)

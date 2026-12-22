@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1591 of them: 1152 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1592 of them: 1153 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -1297,6 +1297,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.muscle.query [item:integer]` | Reads the scene's muscles and the meshes that ride them as JSON: values, length, fatness and radius now. Query: use `operandi.query`.<br>`item` (integer): Only this item. | `operandi.muscle.query` |
 | `operandi.muscle.setRest [items:string]` | Set Rest: measures a muscle's Rest Length again from where its Start and End are now. Undoable.<br>`items` (string): Muscle item ids, comma separated (default the selected muscles). | `operandi.muscle.setRest` |
 | `operandi.physics.bake [item:integer]` | Bakes the simulated motion of the dynamic bodies into position and rotation keys; they turn kinematic. Undoable.<br>`item` (integer): Only this body; default every dynamic body. | `operandi.physics.bake` |
+| `operandi.physics.cancel` | Stops the simulation that is running; the frames done are kept. Not undoable. | `operandi.physics.cancel` |
 | `operandi.physics.clearCache` | Clears every simulation cache: every frame is missing again. Not undoable. | `operandi.physics.clearCache` |
 | `operandi.physics.cloth.freeze [item:integer]` | Writes the simulated cloth at the current frame into its meshes and ends their cloth. Undoable.<br>`item` (integer): The item; default the selected items. | `operandi.physics.cloth.freeze` |
 | `operandi.physics.cloth.make [preset:string] [item:integer]` | Makes the selected meshes cloth the solver moves; adds a Dynamics Solver when the scene has none. Undoable.<br>`preset` (string): cloth (default) or softBody: Keep Shape 0.5, stiffer bend and stretch.<br>`item` (integer): The item; default the selected items. | `operandi.physics.cloth.make` |

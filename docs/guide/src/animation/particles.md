@@ -8,7 +8,7 @@ Particles are part of [rigid-body physics](rigid-body-physics.md): they belong t
 
 ## Add particles
 
-1. Choose **Animate > Dynamics > Add Particles (Point Emitter)**, or another emitter type. Two items appear:
+1. Choose **Animate > Dynamics > Particles > Add Particles (Point Emitter)**, or another emitter type. Two items appear:
    - a **Particles** item, which holds the particles and their settings;
    - a **Particle Emitter** at the middle of what is selected (or at the origin), with an arrow along its Y axis: new particles start here and fly that way.
 
@@ -87,7 +87,7 @@ With many particles, set **Compute** to **Graphics Card** on the Dynamics Solver
 ## Put meshes on particles
 
 1. Select the Particles item, then one or more meshes.
-2. Choose **Animate > Dynamics > Replicate on Particles**. An Instancer appears and shows a copy of a mesh on every particle, turning and scaling with it. With several meshes, each particle picks one.
+2. Choose **Animate > Dynamics > Particles > Replicate on Particles**. An Instancer appears and shows a copy of a mesh on every particle, turning and scaling with it. With several meshes, each particle picks one.
 3. Hide the original meshes if they shouldn't show at their own place.
 
 The copies render, export to USD and follow the Instancer's own settings, including **Density** and random offsets.

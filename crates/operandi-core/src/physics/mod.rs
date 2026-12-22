@@ -29,6 +29,7 @@ pub mod physics_continua_commands;
 pub mod physics_continua_presets;
 pub mod physics_continuum_channels;
 pub mod physics_emitter_channels;
+pub mod physics_estimate;
 #[cfg(feature = "physics")]
 pub(crate) mod physics_event_scan;
 #[cfg(feature = "physics")]
@@ -73,6 +74,7 @@ pub mod physics_smoke_commands;
 #[cfg(feature = "physics")]
 pub mod physics_smoke_output;
 pub mod physics_solver_uses;
+pub mod physics_start_size;
 pub mod physics_surface;
 pub mod physics_surface_cache;
 pub mod physics_surface_channels;

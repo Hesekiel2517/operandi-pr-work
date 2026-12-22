@@ -787,6 +787,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .side_effect()
         .operandi()
         .example("operandi.physics.simulate"),
+    script("operandi.physics.cancel", Items, "Stops the simulation that is running; the frames done are kept. Not undoable.")
+        .on_editor(
+            "Stop the Simulate that is running in the window (playback too, when that started it): the frames done are kept, and simulating again goes on from there.",
+            &[],
+            crate::physics_commands::run,
+        )
+        .side_effect()
+        .operandi()
+        .example("operandi.physics.cancel"),
     script("operandi.physics.clearCache", Items, "Clears every simulation cache: every frame is missing again. Not undoable.")
         .on_editor(
             "Forget every simulated frame of every Dynamics Solver; bodies show their setup poses until simulated again.",

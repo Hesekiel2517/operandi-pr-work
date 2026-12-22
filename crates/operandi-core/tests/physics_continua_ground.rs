@@ -64,6 +64,12 @@ fn lowest_grain(ground: f64, y: f64, frames: i64, grow: bool) -> f64 {
         &mut e,
         &format!("operandi.physics.continuum.set item:{block} attr:grow value:{grow}"),
     );
+    // Coarse: of finer sand this fast, a few grains in a hundred pass
+    // through a ground without any thickness.
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.set item:{block} attr:resolution value:0.05"),
+    );
     ok(&mut e, &format!("operandi.physics.simulate frame:{frames}"));
     let t = e.scene.time.rate.tick_of(frames);
     e.set_current_time(t, false).unwrap();

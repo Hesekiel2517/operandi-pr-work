@@ -375,6 +375,10 @@ fn liquid_gets_a_surface_once_simulated_and_freezes() {
     );
     ok(
         &mut e,
+        &format!("operandi.physics.continuum.set item:{block} attr:resolution value:0.05"),
+    );
+    ok(
+        &mut e,
         &format!("operandi.physics.surface.add item:{block}"),
     );
     let s = surfaces(&e)[0];

@@ -13,7 +13,7 @@ use crate::physics_continua::{
     ContinuumSettings, continuum_preset,
 };
 use crate::physics_items::PhysicsData;
-use crate::{Command, Editor, Result};
+use crate::{Command, Editor, Result, physics_start_size};
 
 type Args = Map<String, Value>;
 
@@ -66,6 +66,10 @@ impl Editor {
                     self.scene.add_dynamics_solver()?;
                 }
                 for id in items {
+                    // As fine as the mesh is big (physics_start_size.rs).
+                    let start = (self.scene.item(id))
+                        .and_then(|i| self.scene.mesh_world_size(i))
+                        .and_then(|size| physics_start_size::material(kind, size));
                     if let Some(item) = self.scene.item_mut(id) {
                         // Changing kind keeps the body's other settings.
                         let settings = match item.continuum() {
@@ -74,7 +78,14 @@ impl Editor {
                                 friction_angle: kind.default_friction_angle(),
                                 ..c.clone()
                             },
-                            None => ContinuumSettings::of(kind),
+                            None => {
+                                let mut new = ContinuumSettings::of(kind);
+                                if let Some((resolution, margin)) = start {
+                                    new.resolution = resolution;
+                                    new.domain_margin = margin;
+                                }
+                                new
+                            }
                         };
                         item.common.physics = Some(Box::new(PhysicsData::Continuum(settings)));
                     }

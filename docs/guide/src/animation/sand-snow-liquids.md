@@ -11,7 +11,7 @@ Material bodies belong to a Dynamics Solver, like [rigid bodies](rigid-body-phys
 ## Make a mesh sand, snow, soil or liquid
 
 1. Model the starting shape as a **closed** mesh, for example a cube or a sphere.
-2. Select it and choose one of these from **Animate > Dynamics**:
+2. Select it and choose one of these from **Animate > Dynamics > Materials**:
    - **Make Sand** for dry sand that piles at an angle.
    - **Make Snow** for snow that packs and breaks into clumps.
    - **Make Soil** for damp earth that holds together.
@@ -26,7 +26,7 @@ Before the start frame you see your mesh. After it you see one point per grain, 
 
 ## Grains you can see
 
-The simulated points carry the same maps as [particles](particles.md), so a **Replicator** can put a pebble, a sand grain or a droplet on every point. Use a small prototype and keep the count in mind: a 1 m cube of sand at the default resolution is 8,000 grains.
+The simulated points carry the same maps as [particles](particles.md), so a **Replicator** can put a pebble, a sand grain or a droplet on every point. Use a small prototype and keep the count in mind: a cube of sand starts with about 8,000 grains.
 
 ## The domain
 
@@ -45,7 +45,7 @@ While the material body is selected, the view shows its domain as a box: with Gr
 - **Solver**: the Dynamics Solver it belongs to.
 - **Type**: Sand, Snow, Soil, Slurry or Liquid. The type picks how the material behaves (its material law); the numbers that tune it are under Material Values.
 - **Preset**: fills in the type and every material value for a common material, as a starting point. It shows the preset's name while the values match it, and **Custom** once you change one.
-- **Resolution**: the distance between grains, or the voxel size for Liquid. Smaller is finer and much slower: half the distance makes eight times the points.
+- **Resolution**: the distance between grains, or the voxel size for Liquid. Smaller is finer and much slower: half the distance makes eight times the points. A new material starts with a value that suits the size of its mesh, about 20 grains along the side of a cube, or 10 to 20 voxels for Liquid: 5 cm for a 1 m cube, 5 mm for a 10 cm heap of sand, 1 cm for a 10 cm glass of water. After that it stays as it is, also when you scale the mesh. **Estimate** below it says about how many grains or particles that makes and how much memory each simulated frame takes; it turns red when that is more than the solver takes.
 - **Start Velocity**: how fast the material moves at the start, in m/s.
 - **Gravity Scale**.
 - **Method** (all but Liquid): how the material is solved. **MLS** (the default) works from the material's stiffness and takes many short steps per frame, more the stiffer the material. **Position Based** nudges the material back into shape a few times per step instead, so it can take far longer steps: sand and soil simulate about twice as fast or more, snow a little faster. It ignores Stiffness, Poisson's Ratio, Hardening and Bulk Modulus, and the material comes out a little softer: sand slumps more slowly and spreads a little less.

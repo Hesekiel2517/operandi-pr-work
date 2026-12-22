@@ -47,8 +47,10 @@ fn body(kind: &str) -> (Editor, u64) {
             "operandi.physics.continuum.set item:{id} attr:domain value:[-0.6,0,-0.6,0.6,1.4,0.6]"
         ),
     );
-    // Pushing bodies and a liquid's capped steps would need a newer file.
+    // Pushing bodies and a liquid's capped steps would need a newer file;
+    // the coarse grains keep the run short.
     for old in [
+        "resolution value:0.05",
         "pushBodies value:off",
         "cfl value:2",
         "maxSubsteps value:64",

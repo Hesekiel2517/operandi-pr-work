@@ -9,17 +9,17 @@ Smoke belongs to a Dynamics Solver, like [rigid bodies](rigid-body-physics.md), 
 ## Make a fire
 
 1. Model the burner, for example a small box or a log, or add a plain Locator.
-2. Select it and choose **Animate > Dynamics > Make Fire Source** (or **Make Smoke Source** for smoke without flames). If the scene has no Smoke Domain yet, one is added around it, a little below it.
+2. Select it and choose **Animate > Dynamics > Smoke and Fire > Make Fire Source** (or **Make Smoke Source** for smoke without flames). If the scene has no Smoke Domain yet, one is added around it, a little below it. Its box and Voxel Size suit the size of the source: a 1 m box gets a 2 × 3 × 2 m domain with 5 cm voxels, a 10 cm candle one of 40 × 60 × 40 cm with 1 cm voxels.
 3. Play, or click **Simulate**. Before the solver's start frame the domain is empty; after it, the smoke and flames show in the domain.
 
 A mesh source emits from a thin shell around its surface (**Thickness**). A locator emits from a ball (**Radius**). A source can move: animate it and the smoke trails behind.
 
 ## The Smoke Domain
 
-**Animate > Dynamics > Add Smoke Domain** adds one under the selected item, or at the origin. The domain is a **VDB Volume** item, so its **Volume** tab sets how the smoke looks (Density Scale, Self Shadow, Emission for fire, colours). Its **Smoke Domain** tab sets how the smoke moves:
+**Animate > Dynamics > Smoke and Fire > Add Smoke Domain** adds one under the selected item, or at the origin. The domain is a **VDB Volume** item, so its **Volume** tab sets how the smoke looks (Density Scale, Self Shadow, Emission for fire, colours). Its **Smoke Domain** tab sets how the smoke moves:
 
 **Domain**
-- **Voxel Size**: smaller is finer and much slower. Half the size is eight times the voxels. The tab shows how many voxels the box has; a domain may have at most 256 × 256 × 256.
+- **Voxel Size**: smaller is finer and much slower. Half the size is eight times the voxels. The tab shows how many voxels the box has, and **Estimate** the memory each frame takes once smoke fills it; a domain may have at most 256 × 256 × 256.
 - **Size**: the box is X and Z wide around the item, and Y high upward from it. Move the item to move the box. Scaling the item makes the box bigger too (Size times the scale) without stretching the smoke; turning the item doesn't turn the box.
 - **Grow**: on, the box is only where the air starts. It grows with the smoke past its open sides, and a source may stand outside it. The box around all the smoke can grow to 256 × 256 × 256 voxels; past that, smoke that reaches its edge is gone. Off, the box stays as it is and smoke that leaves it is gone. Domains from scenes saved before this setting have it off.
 - **Substeps**: the fewest steps per frame. The solver takes more on its own when the air moves fast.

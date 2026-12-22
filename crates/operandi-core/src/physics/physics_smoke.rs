@@ -552,9 +552,13 @@ impl Scene {
     /// Adds a Smoke Domain at `position`: a VDB Volume item with the
     /// domain settings. The selection is left alone.
     pub fn add_smoke_domain(&mut self, position: DVec3) -> Result<u64> {
+        self.add_smoke_domain_of(SmokeDomain::default(), position)
+    }
+
+    /// [`Self::add_smoke_domain`] with the settings `domain`.
+    pub fn add_smoke_domain_of(&mut self, domain: SmokeDomain, position: DVec3) -> Result<u64> {
         let id = self.add_volume(crate::volume::Volume::default())?;
         let name = self.free_name(DOMAIN_NAME);
-        let domain = SmokeDomain::default();
         let (lo, hi) = domain.local_box();
         let item = self.item_mut(id).expect("just added");
         item.name = name;

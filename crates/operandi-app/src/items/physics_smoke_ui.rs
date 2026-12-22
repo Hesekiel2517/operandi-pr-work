@@ -7,10 +7,12 @@
 //! Every edit goes through `Command::Physics(PhysicsCommand::Smoke)`, the
 //! same operations `operandi.physics.smoke.*` run (UIC-225). Labels and
 //! defaults are provisional (PHYS-Q21).
+use crate::physics_continua_ui::estimate_row;
 use crate::physics_force_ui::RowLights;
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
+use operandi_core::physics_estimate;
 use operandi_core::physics_smoke::{
     DomainEdit, MAX_CFL, MAX_SUBSTEPS, MIN_CFL, SmokeDomain, SmokeSource, SourceEdit,
 };
@@ -44,6 +46,8 @@ impl Operandi {
         let light = |names: &[&str], changed: bool| self.physics_row_light(names, changed);
         crate::form::rows::section(ui, "Domain", false, |ui| {
             domain_rows(ui, item.id, &mut next, &solvers, &light);
+            let estimate = physics_estimate::smoke(&self.editor.scene, &item);
+            estimate_row(ui, estimate, "Voxel Size");
         });
         crate::form::rows::section(ui, "Air", false, |ui| air_rows(ui, &mut next, &light));
         crate::form::rows::section(ui, "Fire", false, |ui| fire_rows(ui, &mut next, &light));

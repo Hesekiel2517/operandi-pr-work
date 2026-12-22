@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.physics.makeDynamic, operandi.physics.makeKinematic, operandi.physics.makeCollider, operandi.physics.remove, operandi.physics.set, operandi.physics.solver.add, operandi.physics.solver.set, operandi.physics.simulate, operandi.physics.clearCache, operandi.physics.bake, operandi.physics.query, operandi.physics.constraint.add, operandi.physics.constraint.set, operandi.physics.glue, operandi.physics.force.add, operandi.physics.force.set, operandi.physics.events ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.physics.makeDynamic, operandi.physics.makeKinematic, operandi.physics.makeCollider, operandi.physics.remove, operandi.physics.set, operandi.physics.solver.add, operandi.physics.solver.set, operandi.physics.simulate, operandi.physics.cancel, operandi.physics.clearCache, operandi.physics.bake, operandi.physics.query, operandi.physics.constraint.add, operandi.physics.constraint.set, operandi.physics.glue, operandi.physics.force.add, operandi.physics.force.set, operandi.physics.events ; template: concept ; since: 0.1.0 -->
 <!-- requires-feature: physics -->
 # Rigid-body physics
 
@@ -9,7 +9,7 @@ Physics drops, stacks and knocks over meshes and locators for you. A **Dynamics 
 ## Make bodies
 
 1. Select the meshes or locators that should fall or be pushed.
-2. Choose **Animate > Dynamics > Make Dynamic**.
+2. Choose **Animate > Dynamics > Bodies > Make Dynamic**.
 3. Select the floor and anything else that should stay put, and choose **Make Collider**.
 4. Select anything you animate yourself that should push the others, and choose **Make Kinematic**.
 
@@ -27,7 +27,7 @@ Press play on the timeline: the solver works out each new frame as playback reac
 
 In a scene with heavy collision meshes, the simulation follows a change a moment later, and a large cache file is read after its scene has opened. The window stays usable meanwhile, and playback waits until the change is in.
 
-To work out the whole range at once, select the **Dynamics Solver** and click **Simulate**. The frames count up as they're done, with the time one frame takes and about how long the rest will take. **Cancel** stops it and keeps the frames done. A frame that would take longer than a moment to finish is given up, and worked out again when the simulation goes on. **Clear Cache** stops a running simulation too, and so does a change to a body or the solver for the frame being worked out: the simulation starts again from the first frame the change reaches.
+To work out the whole range at once, click **Simulate** in the timeline's button row, whatever is selected. The row has the buttons as soon as the scene has a Dynamics Solver; the solver's own tab and **Animate > Dynamics** have them too. The frames count up as they're done, with the time one frame takes and about how long the rest will take. **Cancel** stops it and keeps the frames done; when playback started the simulation, Cancel stops playback too. A frame that would take longer than a moment to finish is given up, and worked out again when the simulation goes on. **Clear Cache** stops a running simulation too, and so does a change to a body or the solver for the frame being worked out: the simulation starts again from the first frame the change reaches.
 
 A thin bar under the timeline's ruler shows the cache: green frames are simulated, amber frames were simulated before your last change and are out of date, and an empty stretch has nothing yet.
 
@@ -90,7 +90,7 @@ An [Instancer](../duplicate/index.md) can be a body too: select it and choose **
 - The Physics tab's settings (shape, density, friction, bounce, start velocity) apply to every copy. **Collision Shape** can be Automatic, Box, Sphere, Capsule or Convex Hull; a copy's hull is worked out once per mesh and sized for each copy.
 - The copies start where the Instancer puts them at the solver's first frame, with its random offsets. Only copies drawn at full **Density** are simulated, up to 50,000.
 - A [force](#push-bodies-with-forces) whose body list names the Instancer pushes all its copies.
-- **Freeze Simulation** (on the Physics tab, or Animate > Dynamics) writes where the copies are at the current frame into the Instancer's Point Source and stops simulating them, so a settled pile stays put. One undo step.
+- **Freeze Simulation** (on the Physics tab, or Animate > Dynamics > Bodies) writes where the copies are at the current frame into the Instancer's Point Source and stops simulating them, so a settled pile stays put. One undo step.
 - Copies can't be Kinematic, have no goal and aren't baked by **Bake to Keys**: freeze them instead.
 
 ## Join bodies with constraints
@@ -98,7 +98,7 @@ An [Instancer](../duplicate/index.md) can be a body too: select it and choose **
 A **constraint** holds two bodies together, or one body to the world, in a chosen way: a door on a hinge, a drawer on a slider, a lamp on a ball joint, a weight on a spring.
 
 1. Select one body to hold it to the world, or two bodies to join them. The first one you select is **Body A**, the one that moves against the other.
-2. Choose **Animate > Dynamics > Add Hinge Constraint** (or Fixed, Ball, Slider or Spring).
+2. Choose **Animate > Dynamics > Constraints > Add Hinge Constraint** (or Fixed, Ball, Slider or Spring).
 3. A **Constraint** item appears between the bodies, drawn as a small axis cross with dotted lines to them. Move and rotate it to where the joint should be: a hinge turns about the item's **X axis** (drawn long) and a slider slides along it.
 
 To glue a pile of bodies, select them and choose **Glue Touching Bodies**: every two that touch get a fixed constraint, named Glue. Pairs glued already are skipped.
@@ -128,7 +128,7 @@ A constraint rides along with Body A while the simulation plays. Like bodies, it
 
 A **force** pushes dynamic bodies without touching them: wind across a table, a magnet's pull, a whirlpool, a gust that tumbles them at random.
 
-1. Choose **Animate > Dynamics > Add Wind Force** (or another type). The **Force** item appears at the middle of what is selected, or at the origin.
+1. Choose **Animate > Dynamics > Forces > Add Wind Force** (or another type). The **Force** item appears at the middle of what is selected, or at the origin.
 2. Move and rotate it. Most forces push along the item's **Y axis**, drawn as an arrow; a vortex turns around it.
 3. Simulate. Animate the force item, and its push moves with it.
 
@@ -177,7 +177,7 @@ Short marks just above the cache bar show what happened at each frame: a light m
 - **Bake to Keys** turns the simulated motion of every dynamic body into position and rotation keys, as one undo step. The baked bodies become Kinematic, so they follow their keys and still push the others.
 - **Clear Cache** throws away every simulated frame, and stops a simulation that is running.
 
-Simulated frames stay in memory up to a quarter of the computer's memory. Past that, the solver's kept states and the points, cloth and smoke of the frames you looked at longest ago move to a file in the system's temporary folder, so a long simulation of millions of points doesn't fill the memory. Going to such a frame reads it back, which takes a moment longer. The file has no name there, and its room is free again when you close the scene or Operandi ends, also after a crash. **Cache Size** on the Dynamics Solver shows how much is in memory and how much is in that file. Saving and opening a scene keep to the same limit: the cache is written and read one frame at a time, however big it is.
+Simulated frames stay in memory up to a quarter of the computer's memory. Past that, the solver's kept states and the points, cloth and smoke of the frames you looked at longest ago move to a file in the system's temporary folder, so a long simulation of millions of points doesn't fill the memory. Going to such a frame reads it back, which takes a moment longer. The file has no name there, and its room is free again when you close the scene or Operandi ends, also after a crash. **Cache Size** on the Dynamics Solver shows how much is in memory and how much is in that file. With sand, snow, soil, liquid or smoke in the scene, **Estimated Size** says about how much the whole range will take, before you simulate it. Saving and opening a scene keep to the same limit: the cache is written and read one frame at a time, however big it is.
 
 Changing a body or the solver makes the cache out of date. Changing a kinematic body's keys only makes the frames from the first changed one on out of date.
 

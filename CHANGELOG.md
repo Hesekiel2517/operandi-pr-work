@@ -5,6 +5,14 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Simulate, Cancel and Clear Cache are in the timeline's button row while
+  the scene has a Dynamics Solver, with the frames done and the time
+  left. Cancel is also a command, `operandi.physics.cancel`.
+- New sand, snow, soil, slurry, liquid and smoke start with a resolution
+  that suits the size of their mesh instead of always 5 cm, and their
+  tabs estimate the number of grains, particles or voxels and the memory
+  a frame takes. Existing scenes keep their values.
+- Animate > Dynamics is sorted into submenus and has Add Surface Force.
 - Every other physics item's settings are channels too: Particles,
   constraints, cloth, sand/snow/liquid Material Bodies, Smoke Domains and
   Sources and Particle Surfaces. Key them, set them with `item.channel`,
