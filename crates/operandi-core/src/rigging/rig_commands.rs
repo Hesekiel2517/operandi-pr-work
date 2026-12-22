@@ -661,23 +661,13 @@ fn rig_pivot(e: &mut Editor, a: &Args) -> Out {
     }
     e.anim_step("Set Pivot", |e| {
         let before = e.scene.world_matrix(item)?;
-        let old = e
-            .scene
-            .animation
-            .rig
-            .pivots
-            .get(&item)
-            .copied()
-            .unwrap_or_default();
+        let old = e.scene.pivot_of(item).unwrap_or_default();
         let new = rig::Pivot {
             position: position.unwrap_or(old.position),
             rotation: rotation.unwrap_or(old.rotation),
+            ..old
         };
-        if new == rig::Pivot::default() {
-            e.scene.animation.rig.pivots.remove(&item);
-        } else {
-            e.scene.animation.rig.pivots.insert(item, new);
-        }
+        e.scene.set_pivot_of(item, new)?;
         // RG-14: the geometry stays; the position compensates.
         let after = e.scene.world_matrix(item)?;
         let shift = before.w_axis.truncate() - after.w_axis.truncate();
@@ -1767,7 +1757,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String, String>
                 })
                 .collect();
             out["user"] = json!(user);
-            if let Some(pv) = rig.pivots.get(&i) {
+            if let Some(pv) = e.scene.pivot_of(i) {
                 out["pivot"] =
                     json!({"position": pv.position.to_array(), "rotation": pv.rotation.to_array()});
             }

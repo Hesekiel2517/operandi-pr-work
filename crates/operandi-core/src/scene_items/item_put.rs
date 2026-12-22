@@ -313,7 +313,11 @@ impl Editor {
                     .item(source)
                     .filter(|i| i.is_mesh())
                     .ok_or(format!("No mesh item {source} to copy"))?;
-                let (mesh, transform) = (src.mesh.clone(), src.transform.clone());
+                let (mesh, transform, stack) = (
+                    src.mesh.clone(),
+                    src.transform.clone(),
+                    src.transform_stack.clone(),
+                );
                 let item = e.scene.item_mut(id).expect("checked");
                 if !item.is_mesh() {
                     return Err(format!("{} isn't a mesh", item.name));
@@ -322,6 +326,7 @@ impl Editor {
                 item.instance_of = None;
                 if p.position.is_none() && p.rotation.is_none() && p.scale.is_none() {
                     item.transform = transform;
+                    item.transform_stack = stack;
                 }
             }
             for (p, &id) in puts.iter().zip(&ids) {

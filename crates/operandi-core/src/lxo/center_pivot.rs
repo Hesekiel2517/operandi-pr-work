@@ -12,7 +12,7 @@ const FRAME_VALUES: usize = 6;
 const RECORD_BYTES: usize = 4 + FRAME_VALUES * 8;
 
 pub(crate) fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
-    if scene.animation.rig.pivots.is_empty() {
+    if scene.items.iter().all(|i| scene.pivot_of(i.id).is_none()) {
         return super::export::write(scene, notes);
     }
     let mut projected = scene.clone();
@@ -24,7 +24,7 @@ pub(crate) fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
         })
     });
     for (layer, item) in items.enumerate() {
-        if !scene.animation.rig.pivots.contains_key(&item.id) {
+        if scene.pivot_of(item.id).is_none() {
             continue;
         }
         let pivot = frame(scene, item.id, Mode::Pivot)?;
@@ -42,9 +42,11 @@ pub(crate) fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
         let local = scene.local_matrix(item);
         let transform = crate::item_shear::from_matrix(local, &item.transform)
             .ok_or("LXO export cannot preserve a pivot on a flat item")?;
-        projected.item_mut(item.id).ok_or("Missing mesh")?.transform = transform;
+        projected
+            .item_mut(item.id)
+            .ok_or("Missing mesh")?
+            .place_whole(transform);
     }
-    projected.animation.rig.pivots.clear();
     let mut bytes = super::export::write(&projected, notes)?;
     if !records.is_empty() {
         let size = u32::try_from(4 + records.len()).map_err(|_| "Too many LXO pivots")?;

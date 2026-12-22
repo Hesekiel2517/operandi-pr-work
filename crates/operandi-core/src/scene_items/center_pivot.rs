@@ -1,8 +1,8 @@
 //! Center and Pivot selection frames (CP-10..51).
 use super::item_shear::own_axes;
-use crate::rigging::rig::Pivot;
+use super::item_pivot::Pivot;
 use crate::{Mode, Result, Scene};
-use glam::{DMat3, DMat4, DQuat, DVec3, EulerRot};
+use glam::{DMat3, DMat4, DQuat, DVec3};
 
 pub(crate) fn parent_world(scene: &Scene, id: u64) -> Result<DMat4> {
     scene
@@ -48,17 +48,16 @@ pub(crate) fn frame(scene: &Scene, id: u64, mode: Mode) -> Result<DMat4> {
     ))
 }
 
-/// Solve for the channels with the pivot factored out. Compensation can
-/// adjust a locked child's stored channels because its world pose stays put.
-fn write_world(scene: &mut Scene, id: u64, world: DMat4, pivot: Pivot) -> Result<()> {
+/// Solve for the channels with the other stack rows held fixed.
+/// Compensation can adjust a locked child's stored channels because its
+/// world pose stays put.
+pub(crate) fn write_item_world(scene: &mut Scene, id: u64, world: DMat4) -> Result<()> {
     let local = inverse(parent_world(scene, id)?)? * world;
-    let axes = DMat3::from_quat(rotation(pivot.rotation));
-    let translation = local.transform_point3(pivot.position) - pivot.position;
-    let linear = axes.transpose() * DMat3::from_mat4(local) * axes;
-    let channels = crate::item_shear::placed(linear, translation);
     let item = scene.item_mut(id).ok_or("Missing item")?;
+    let channels = item.primaries_for_placement(local)?;
     let mut next = item.transform.clone();
-    next.translation = translation;
+    next.translation = channels.w_axis.truncate();
+    let linear = DMat3::from_mat4(channels);
     if linear.abs_diff_eq(DMat3::from_mat4(next.matrix()), FRAME_EPSILON) && channels.is_finite() {
         item.transform = next;
         return Ok(());
@@ -66,20 +65,6 @@ fn write_world(scene: &mut Scene, id: u64, world: DMat4, pivot: Pivot) -> Result
     item.transform = crate::item_shear::from_matrix(channels, &next)
         .ok_or("The item cannot hold this transform")?;
     Ok(())
-}
-
-pub(crate) fn write_item_world(scene: &mut Scene, id: u64, world: DMat4) -> Result<()> {
-    write_world(scene, id, world, stored_pivot(scene, id))
-}
-
-fn stored_pivot(scene: &Scene, id: u64) -> Pivot {
-    scene
-        .animation
-        .rig
-        .pivots
-        .get(&id)
-        .copied()
-        .unwrap_or_default()
 }
 
 /// Center edits rebase positions and direction maps in the mesh, plus the
@@ -109,10 +94,8 @@ pub(crate) fn set_center(scene: &mut Scene, id: u64, world: DMat4) -> Result<()>
         .map(|child| Ok((child.id, scene.world_matrix(child.id)?)))
         .collect::<Result<Vec<_>>>()?;
     let fixed_pivot = scene
-        .animation
-        .rig
-        .pivots
-        .contains_key(&id)
+        .pivot_of(id)
+        .is_some()
         .then(|| frame(scene, id, Mode::Pivot))
         .transpose()?;
     write_item_world(scene, id, world)?;
@@ -126,7 +109,7 @@ pub(crate) fn set_center(scene: &mut Scene, id: u64, world: DMat4) -> Result<()>
         item.mesh = crate::item_transform_ops::bake_mesh(&item.mesh, rebase).into();
     }
     for (child, world) in children {
-        write_world(scene, child, world, stored_pivot(scene, child))?;
+        write_item_world(scene, child, world)?;
     }
     Ok(())
 }
@@ -140,33 +123,17 @@ pub(crate) fn set_pivot(scene: &mut Scene, id: u64, desired: DMat4) -> Result<()
     let world = scene.world_matrix(id)?;
     let parent = own_axes(parent_world(scene, id)?);
     let local = parent.transpose() * DMat3::from_mat4(desired);
-    let (x, y, z) = local.to_euler(EulerRot::XYZ);
+    let old = scene.pivot_of(id).unwrap_or_default();
     let stored = Pivot {
         position: inverse(world)?.transform_point3(desired.w_axis.truncate()),
-        rotation: DVec3::new(x, y, z),
+        rotation: old.order.angles(DQuat::from_mat3(&local)),
+        ..old
     };
-    write_world(scene, id, world, stored)?;
-    if stored == Pivot::default() {
-        scene.animation.rig.pivots.remove(&id);
-    } else {
-        scene.animation.rig.pivots.insert(id, stored);
-    }
-    Ok(())
-}
-
-pub(crate) fn rotation(angles: DVec3) -> DQuat {
-    DQuat::from_euler(EulerRot::XYZ, angles.x, angles.y, angles.z)
+    scene.set_pivot_of(id, stored)?;
+    write_item_world(scene, id, world)
 }
 
 impl Scene {
-    /// An in-place copy keeps the pivot that contributes to its center and
-    /// geometry placement, under the copy's own item ID.
-    pub(crate) fn copy_item_pivot(&mut self, source: u64, copy: u64) {
-        if let Some(pivot) = self.animation.rig.pivots.get(&source).copied() {
-            self.animation.rig.pivots.insert(copy, pivot);
-        }
-    }
-
     /// The world position and axes of an item's center or pivot.
     pub fn item_frame(&self, id: u64, mode: Mode) -> Result<DMat4> {
         frame(self, id, mode)

@@ -171,7 +171,7 @@ fn set_match_and_work_plane_share_the_selection_mode() {
     line(&mut e, "item.drop action:match_position");
     close(e.scene.item_pivot(first).unwrap(), destination);
     line(&mut e, "operandi.transform.setRotation mode:world y:0.5");
-    assert!((e.scene.animation.rig.pivots[&first].rotation.y - 0.5).abs() < 1e-9);
+    assert!((e.scene.pivot_of(first).unwrap().rotation.y - 0.5).abs() < 1e-9);
     let points = world_points(&e.scene, first);
     let pivot = e.scene.item_frame(first, Mode::Pivot).unwrap();
     line(&mut e, "Center");
@@ -338,7 +338,7 @@ fn duplicate_and_instance_keep_imported_item_frames() {
         }
         e.dispatch(Command::Undo).unwrap();
         assert!(e.scene.item(copy).is_none());
-        assert!(!e.scene.animation.rig.pivots.contains_key(&copy));
+        assert!(e.scene.pivot_of(copy).is_none());
         e.dispatch(Command::Redo).unwrap();
         assert!(
             e.scene

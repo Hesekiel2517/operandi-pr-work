@@ -330,15 +330,12 @@ pub(crate) fn place_items(
             },
         };
         copy.parent = parent;
-        if instance_of.is_some()
+        // An instance in the same place keeps the exact source channels.
+        let in_place = instance_of.is_some()
             && *t == DMat4::IDENTITY
             && parent == source_parent
-            && copy_world == parent_world * scene.local_matrix(source)
-        {
-            // An instance in the same place can keep the exact source
-            // channels, including the separately stored pivot.
-            scene.copy_item_pivot(id, new_id);
-        } else {
+            && copy_world == parent_world * scene.local_matrix(source);
+        if !in_place {
             copy.transform = local_transform(under, copy.primaries_world(under, copy_world)?)?;
         }
         copy.name = copy_name(&base, &mut taken);

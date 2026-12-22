@@ -284,6 +284,8 @@ impl Rows<'_> {
         if transforms {
             for slot in stack_slots(self.src.scene, id) {
                 let stem = match &slot {
+                    // The pivot's channels are listed with the item's others.
+                    StackSlot::Pivot(_) => continue,
                     StackSlot::Primary(k) => k.channel_group().to_string(),
                     StackSlot::Extra(e) => format!("xfrm{}.{}", e.id, e.kind.channel_group()),
                 };
@@ -305,6 +307,7 @@ impl Rows<'_> {
                         let title = entry_title(self.src.scene, id, name, e.id);
                         self.entry_node(id, e.id, e.kind, title, in_slot);
                     }
+                    StackSlot::Pivot(_) => {}
                 }
             }
         }

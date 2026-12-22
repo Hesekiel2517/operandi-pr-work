@@ -140,27 +140,21 @@ struct Motion<'a> {
 impl<'a> Motion<'a> {
     fn new(scene: &'a Scene, id: u64) -> Result<Self> {
         let item = scene.item(id).ok_or(OWNER)?;
-        let pivot = scene
-            .animation
-            .rig
-            .pivots
-            .get(&id)
-            .copied()
-            .unwrap_or_default();
+        let pivot = scene.pivot_of(id).unwrap_or_default();
         if crate::rig::PIVOT_CHANNELS
             .iter()
             .any(|name| scene.animation.is_animated(&ChannelKey::new(id, name)))
         {
             return Err("Animated pivots require a sampled interchange export".into());
         }
-        if item.transform_stack.is_some()
+        if item.transform_stack.as_ref().is_some_and(|s| s.has_extras())
             || item.transform.shear != DVec3::ZERO
             || scene.animation.setup
             || scene.animation.rig.on(id).next().is_some()
         {
             return Err("A transform stack, rig or setup pose needs conversion first".into());
         }
-        let folded = pivot.rotation != DVec3::ZERO;
+        let folded = pivot.axes() != glam::DMat3::IDENTITY;
         let transform = if folded {
             super::transform::fold_pivot(scene, item, pivot)?
         } else {

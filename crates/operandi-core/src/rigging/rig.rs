@@ -1,5 +1,5 @@
-//! Rig pieces (BEHAVIOR-RIG-PHASE4, RG-xx): constraints, dynamic parents
-//! and item pivots, as scene data.
+//! Rig pieces (BEHAVIOR-RIG-PHASE4, RG-xx): constraints and dynamic
+//! parents, as scene data.
 //!
 //! A piece controls one item (`item`) and reads others (`targets`). A
 //! modifier can be added before it has an item to control. A piece's
@@ -14,25 +14,28 @@
 //! A piece of a kind this build doesn't know loads as "missing": it is kept
 //! and saved back untouched, and evaluates as if disabled (§8 Files).
 //!
-//! Pivots (RG-14) are kept here too, by item: rotation and scale happen
-//! around them (`Scene::local_matrix`).
+//! Item pivots (RG-14) are rows of the item's transform stack
+//! (scene_items/item_pivot.rs); this file reads and writes their channels.
+pub use crate::scene_items::item_pivot::Pivot;
 use glam::{DMat4, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// The scene's rig: pieces in evaluation order per item, and pivots.
+/// The scene's rig: pieces in evaluation order per item.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rig {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pieces: Vec<Piece>,
-    /// Item pivots, by item id (saved as a list: JSON keys are text).
+    /// Item pivots as files before native version 180 hold them, by item;
+    /// opening one moves them to the items (`Scene::adopt_rig_pivots`).
     #[serde(
         default,
-        skip_serializing_if = "BTreeMap::is_empty",
-        with = "pivot_list"
+        rename = "pivots",
+        skip_serializing,
+        deserialize_with = "old_pivot_list"
     )]
-    pub pivots: BTreeMap<u64, Pivot>,
+    pub(crate) old_pivots: BTreeMap<u64, Pivot>,
     /// Joints' IK settings and limits (ik_joint.rs, IK-24/40), by joint.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub joint_ik: Vec<crate::ik_joint::JointIk>,
@@ -262,7 +265,7 @@ impl Rig {
 impl Rig {
     pub fn is_default(&self) -> bool {
         self.pieces.is_empty()
-            && self.pivots.is_empty()
+            && self.old_pivots.is_empty()
             && self.user.is_empty()
             && self.joint_ik.is_empty()
             && !self.ik_disabled
@@ -282,37 +285,6 @@ impl Rig {
     /// The pieces on `item`, in evaluation order.
     pub fn on(&self, item: u64) -> impl Iterator<Item = &Piece> {
         self.pieces.iter().filter(move |p| p.item == item)
-    }
-}
-
-/// An item's pivot: position and rotation (radians) in its parent's space,
-/// relative to the item's position.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Pivot {
-    #[serde(default)]
-    pub position: DVec3,
-    #[serde(default)]
-    pub rotation: DVec3,
-}
-
-impl Pivot {
-    /// `local` with rotation and scale about the pivot:
-    /// T · P · Rp · (R · S) · Rp⁻¹ · P⁻¹, where `local` = T · R · S.
-    pub fn apply(&self, local: DMat4) -> DMat4 {
-        if *self == Pivot::default() {
-            return local;
-        }
-        let t = DMat4::from_translation(local.w_axis.truncate());
-        let rs = DMat4::from_cols(local.x_axis, local.y_axis, local.z_axis, glam::DVec4::W);
-        let p = DMat4::from_translation(self.position);
-        let rp = DMat4::from_quat(DQuat::from_euler(
-            glam::EulerRot::XYZ,
-            self.rotation.x,
-            self.rotation.y,
-            self.rotation.z,
-        ));
-        t * p * rp * rs * rp.inverse() * p.inverse()
     }
 }
 
@@ -763,13 +735,7 @@ pub fn read(scene: &crate::Scene, item: u64, name: &str) -> Option<Option<f64>> 
     }
     let (group, axis) = pivot_part(name)?;
     scene.item(item)?;
-    let p = scene
-        .animation
-        .rig
-        .pivots
-        .get(&item)
-        .copied()
-        .unwrap_or_default();
+    let p = scene.pivot_of(item).unwrap_or_default();
     Some(Some(if group == "pos" {
         p.position[axis]
     } else {
@@ -798,17 +764,13 @@ pub fn write(
     }
     let (group, axis) = pivot_part(name)?;
     scene.item(item)?;
-    let pivots = &mut scene.animation.rig.pivots;
-    let p = pivots.entry(item).or_default();
+    let mut p = scene.pivot_of(item).unwrap_or_default();
     if group == "pos" {
         p.position[axis] = value;
     } else {
         p.rotation[axis] = value;
     }
-    if *p == Pivot::default() {
-        pivots.remove(&item);
-    }
-    Some(Ok(()))
+    Some(scene.set_pivot_of(item, p))
 }
 
 /// The Mesh Stack op channels of item `id` (meshop_channels.rs), so they
@@ -885,13 +847,10 @@ pub fn drives_channel(scene: &crate::Scene, item: u64, name: &str) -> bool {
     })
 }
 
-mod pivot_list {
-    use super::Pivot;
-    use glam::DVec3;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use std::collections::BTreeMap;
-
-    #[derive(Serialize, Deserialize)]
+fn old_pivot_list<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<BTreeMap<u64, Pivot>, D::Error> {
+    #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Entry {
         item: u64,
@@ -900,30 +859,16 @@ mod pivot_list {
         #[serde(default)]
         rotation: DVec3,
     }
-    pub fn serialize<S: Serializer>(m: &BTreeMap<u64, Pivot>, s: S) -> Result<S::Ok, S::Error> {
-        m.iter()
-            .map(|(&item, p)| Entry {
-                item,
-                position: p.position,
-                rotation: p.rotation,
-            })
-            .collect::<Vec<_>>()
-            .serialize(s)
-    }
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<u64, Pivot>, D::Error> {
-        Ok(Vec::<Entry>::deserialize(d)?
-            .into_iter()
-            .map(|e| {
-                (
-                    e.item,
-                    Pivot {
-                        position: e.position,
-                        rotation: e.rotation,
-                    },
-                )
-            })
-            .collect())
-    }
+    let pivot = |e: &Entry| Pivot {
+        position: e.position,
+        rotation: e.rotation,
+        order: crate::RotationOrder::Zyx,
+        ..Default::default()
+    };
+    Ok(Vec::<Entry>::deserialize(d)?
+        .iter()
+        .map(|e| (e.item, pivot(e)))
+        .collect())
 }
 
 /// A modifier's wired inputs, by input name (`A`, `B`, `Blend`, an
