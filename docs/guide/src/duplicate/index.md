@@ -145,6 +145,8 @@ a first click in the view before they start.
 | [Symmetrize](symmetrize.md) | one side over the other |
 
 Also on the tab: [Bridge](bridge.md), [Tack Tool](tack-tool.md),
-[Duplicate and Duplicate Hierarchy](duplicate-item.md),
+[Duplicate and Duplicate Hierarchy](duplicate-item.md), the
+[Instances](../selection/instances.md) buttons (select, change source,
+convert to mesh),
 [Mesh Paint](../modeling/mesh-paint.md), [Patch](../modeling/patch.md)
 (as **Patch Curves**) and the [Paste Tool](../modeling/cut-copy-paste.md).

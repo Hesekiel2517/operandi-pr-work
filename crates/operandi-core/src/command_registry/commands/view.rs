@@ -9,6 +9,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Right View", View, "Right view (again: left).")
         .operandi().ui(),
+    action("Bottom View", View, "Bottom view (again: top).")
+        .operandi().ui(),
+    action("Back View", View, "Back view (again: front).")
+        .operandi().ui(),
+    action("Left View", View, "Left view (again: right).")
+        .operandi().ui(),
     action("Perspective View", View, "Perspective view.")
         .operandi().ui(),
     action("View", View, "Sets the active view's direction.")
@@ -37,6 +43,14 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Zoom In", View, "Zooms in a step.")
         .operandi().ui(),
     action("Zoom Out", View, "Zooms out a step.")
+        .operandi().ui(),
+    action("Zoom In More", View, "Zooms in two steps.")
+        .operandi().ui(),
+    action("Zoom Out More", View, "Zooms out two steps.")
+        .operandi().ui(),
+    action("Work Plane Settings", View, "Opens or closes Work Plane Settings.")
+        .operandi().ui(),
+    action("Go to Command Line", View, "Puts the cursor in the command line.")
         .operandi().ui(),
     action("Re-centre", View, "Moves the view centre to the point under the pointer.")
         .operandi()

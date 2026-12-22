@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1619 of them: 1175 script commands (dotted names such as `poly.flip`) and 444 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1631 of them: 1175 script commands (dotted names such as `poly.flip`) and 456 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -123,7 +123,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.uv.fit [fit:entire\|island\|polygon=entire] [keepProportion:bool=true] [gaps:number=0] [gapsByPixel:number] [udim:int=1001]` | Fit UVs: scales and moves the selected UVs to fill a UDIM tile. Undoable.<br>`fit` (string): entire (default), island or polygon.<br>`keepProportion` (boolean): Scale uniformly (default true).<br>`gaps` (number): Margin inside the tile, percent (default 0).<br>`gapsByPixel` (number): The margin in pixels of a 1024 texture instead.<br>`udim` (integer): The tile (default 1001). | `operandi.uv.fit fit:island` |
 | `operandi.uv.flip [axis:u\|v=u] [perPolygon:bool=false]` | Flip UVs: mirrors the selected UVs about their own centre. Undoable.<br>`axis` (string): u (default, left to right) or v (top to bottom).<br>`perPolygon` (boolean): Each polygon about its own centre. | `operandi.uv.flip axis:v` |
 | `operandi.uv.islandAlign [u:min\|max\|center\|unchanged=unchanged] [v:min\|max\|center\|unchanged=unchanged]` | Island Align: lines the selected islands up by their sides or centres. Undoable.<br>`u` (string): min, max, center or unchanged (default).<br>`v` (string): min, max, center or unchanged (default). | `operandi.uv.islandAlign u:min` |
-| `operandi.uv.mergeMaps [names:text]` | Merge UV Maps: merges maps into the first, deleting the others. Undoable.<br>`names` (string): The maps, comma separated, the target first. | `operandi.uv.mergeMaps names:Texture,Texture 2` |
+| `operandi.uv.mergeMaps [names:text]` | Merge UV Maps: merges maps into the first, deleting the others. Undoable.<br>`names` (string): The maps, comma separated, the target first. | `operandi.uv.mergeMaps names:Texture,Texture (2)` |
 | `operandi.uv.mirror [axis:u\|v=u] [center:number=0.5]` | Mirror UVs across a line on U or V. Undoable.<br>`axis` (string): u (default) or v.<br>`center` (number): The line's position (default 0.5, the last used). | `operandi.uv.mirror axis:u center:0.5` |
 | `operandi.uv.moveSew [connect:average\|selected\|unselected=average] [scale:bool=true]` | Move and Sew: moves an island to the seam, then joins it. Undoable.<br>`connect` (string): average (default), selected or unselected.<br>`scale` (boolean): Scale the island to fit (default true). | `operandi.uv.moveSew connect:selected` |
 | `operandi.uv.nudgeTile [u:int=0] [v:int=0]` | UDIM Indicator arrows: moves the selected islands whole tiles. Undoable.<br>`u` (integer): Tiles right (negative left).<br>`v` (integer): Tiles up (negative down). | `operandi.uv.nudgeTile u:1` |
@@ -152,7 +152,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.uv.transfer` | Transfer UVs: copies the primary mesh's UV map to the other selected meshes of the same topology. Undoable. | `operandi.uv.transfer` |
 | `operandi.uv.unwrapSeams [tool:unwrap\|pelt=unwrap]` | The Unwrap tool (or tool:pelt, Unwrap & Relax) with the seam map in use as its seams. Needs the window. | `operandi.uv.unwrapSeams pelt` |
 | `operandi.uvMap.copy name:text` | Copies a whole UV map of the active mesh to the UV map clipboard.<br>`name` (string, required): The map's name. | `operandi.uvMap.copy Vest` |
-| `operandi.uvMap.delete name:text` | Deletes UV maps of the active mesh (names separated by commas). Undoable.<br>`name` (string, required): The map's name, or several separated by commas. | `operandi.uvMap.delete "Texture 2,Texture 3"` |
+| `operandi.uvMap.delete name:text` | Deletes UV maps of the active mesh (names separated by commas). Undoable.<br>`name` (string, required): The map's name, or several separated by commas. | `operandi.uvMap.delete "Texture (2),Texture (3)"` |
 | `operandi.uvMap.paste name:text` | Replaces a UV map's values with the copied map's. Undoable.<br>`name` (string, required): The map pasted into. | `operandi.uvMap.paste "Vest 2"` |
 | `operandi.uvMap.rename name:text newName:text` | Renames a UV map of the active mesh. Undoable.<br>`name` (string, required): The map's name now.<br>`newName` (string, required): Its new name. | `operandi.uvMap.rename Texture Iris` |
 | `operandi.uvMap.select name:text` | Selects a UV map of the active mesh: the one the UV view, UV tools and Unwrap use. Undoable.<br>`name` (string, required): The map's name. | `operandi.uvMap.select Iris` |
@@ -409,6 +409,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Add Next Loop` | Grows the loop band on the Next side, or takes back the Previous side's outermost loop first. Undoable. | `Add Next Loop` |
 | `Add Previous Loop` | Grows the loop band on the Previous side, or takes back the Next side's outermost loop first. Undoable. | `Add Previous Loop` |
 | `Assign Selection Set` | Opens Assign Selection Set. Needs the window. | `Assign Selection Set` |
+| `Boundary Edges` | Selects the outline of the selected polygons, or every open border edge from Vertices or Edges mode, and switches to Edges mode. Undoable. | `Boundary Edges` |
 | `Center` | Select and edit item centers. Needs the window. | `Center` |
 | `Conditional Loop Tool` | Opens Conditional Loop with its stop rules. Needs the window. | `Conditional Loop Tool` |
 | `Coplanar Polygons Tool` | Opens the Coplanar Polygons Tool: grows the selected polygons to neighbours facing the same way. Needs the window. | `Coplanar Polygons Tool` |
@@ -508,7 +509,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `tool.drop` | Drops the active tool, keeping its edit. Undoable. | `tool.drop` |
 | `tool.handleStyle style:invisible\|basic\|advanced\|default` | Sets how tool handles draw: invisible, basic, advanced or default (basic). Needs the window. | `tool.handleStyle advanced` |
 | `tool.reset [tool:text]` | Resets the active tool's settings. Undoable. | `tool.reset` |
-| `tool.set preset:prim.pen\|prim.cube\|prim.sphere\|prim.cylinder\|prim.ellipsoid\|prim.cone\|prim.toroid\|prim.capsule\|prim.arc\|prim.tube\|solid.sketch\|prim.makeVertex\|poly.bevel\|poly.twistBevel\|poly.extrude\|poly.smshift\|Thicken\|poly.spikey\|poly.haul\|poly.sweep\|poly.reduct\|poly.inset\|poly.shift\|poly.smartInset\|poly.loopSlice\|poly.knife\|poly.julienne\|chamfer.edit\|Transform\|TransformMove\|TransformRotate\|TransformScale\|edge.bridge\|edge.extend\|edge.extrude\|edge.slide\|edge.crease\|edge.bevel\|edge.chamfer\|edge.relax\|edge.knife\|edge.addLoop\|edge.addPoint\|vert.bevel\|vert.extrude\|vert.merge\|vert.tear\|vert.slide\|*.Slide\|DragWeld\|ElementMove\|xfrm.push\|xfrm.smooth\|xfrm.jitter\|xfrm.quantize\|xfrm.radialAlign\|xfrm.linearAlign\|xfrm.bend\|operandi.symmetry.tool\|Curve Slice\|PenKnife\|Primitive Slice\|Contour\|*.mirror\|Radial Sweep\|*.clone\|*.array\|*.Radial Array\|curve.extrude\|curve.clone\|scatter.clone\|operandi.symmetrize.tool\|operandi.uv.project\|operandi.uv.viewProject\|uv.unwrap\|uv.relax\|uv.pelt\|operandi.uv.peeler\|operandi.uv.boxTransform\|sculpt.smooth\|sculpt.push\|sculpt.inflate\|sculpt.move\|sculpt.fold\|sculpt.clay\|sculpt.smudge\|sculpt.carve\|sculpt.scar\|sculpt.flatten\|sculpt.tangentPinch\|sculpt.centerPinch\|sculpt.emboss\|sculpt.shrink\|sculpt.spin\|sculpt.vmapPaint\|sculpt.vmapSmooth\|sculpt.vmapScale\|sculpt.vmapErase\|sculpt.vmapSetVal\|falloff.vertexMap\|falloff.invert\|falloff.selection\|falloff.softSelection\|falloff.element\|falloff.coplanar\|falloff.screen\|falloff.lasso\|falloff.airbrush\|falloff.noise\|falloff.image\|falloff.path\|falloff.curvature\|falloff.random mode:on\|off\|?` | Starts (on), stops (off) or queries (?) a tool by id. Starts a tool. Query: use `operandi.query`. | `tool.set prim.cube ?` |
+| `tool.set preset:prim.pen\|prim.cube\|prim.sphere\|prim.cylinder\|prim.ellipsoid\|prim.cone\|prim.toroid\|prim.capsule\|prim.arc\|prim.tube\|solid.sketch\|prim.makeVertex\|poly.bevel\|poly.twistBevel\|poly.extrude\|poly.smshift\|Thicken\|poly.spikey\|poly.haul\|poly.sweep\|poly.reduct\|poly.inset\|poly.shift\|poly.smartInset\|poly.loopSlice\|poly.knife\|poly.julienne\|chamfer.edit\|Transform\|TransformMove\|TransformRotate\|TransformScale\|edge.bridge\|edge.extend\|edge.extrude\|edge.slide\|edge.crease\|edge.bevel\|edge.chamfer\|edge.relax\|edge.knife\|edge.addLoop\|edge.addPoint\|vert.bevel\|vert.extrude\|vert.merge\|vert.tear\|vert.slide\|*.Slide\|DragWeld\|ElementMove\|xfrm.push\|xfrm.smooth\|xfrm.jitter\|xfrm.quantize\|vertMap.setColor\|xfrm.radialAlign\|xfrm.linearAlign\|xfrm.bend\|operandi.symmetry.tool\|Curve Slice\|PenKnife\|Primitive Slice\|Contour\|*.mirror\|Radial Sweep\|*.clone\|*.array\|*.Radial Array\|curve.extrude\|curve.clone\|scatter.clone\|operandi.symmetrize.tool\|operandi.uv.project\|operandi.uv.viewProject\|uv.unwrap\|uv.relax\|uv.pelt\|operandi.uv.peeler\|operandi.uv.boxTransform\|sculpt.smooth\|sculpt.push\|sculpt.inflate\|sculpt.move\|sculpt.fold\|sculpt.clay\|sculpt.smudge\|sculpt.carve\|sculpt.scar\|sculpt.flatten\|sculpt.tangentPinch\|sculpt.centerPinch\|sculpt.emboss\|sculpt.shrink\|sculpt.spin\|sculpt.vmapPaint\|sculpt.vmapSmooth\|sculpt.vmapScale\|sculpt.vmapErase\|sculpt.vmapSetVal\|falloff.vertexMap\|falloff.invert\|falloff.selection\|falloff.softSelection\|falloff.element\|falloff.coplanar\|falloff.screen\|falloff.lasso\|falloff.airbrush\|falloff.noise\|falloff.image\|falloff.path\|falloff.curvature\|falloff.random mode:on\|off\|?` | Starts (on), stops (off) or queries (?) a tool by id. Starts a tool. Query: use `operandi.query`. | `tool.set prim.cube ?` |
 
 ### Action phrases
 
@@ -697,6 +698,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `UV Project` | Starts Project: writes the selected polygons' UVs from a Planar, Cylindrical, Spherical, Barycentric or Cubic projection. Starts a tool. | `UV Project` |
 | `UV Relax` | Starts UV Relax: relaxes the map's islands to take out stretch; drag for Iterations. Starts a tool. | `UV Relax` |
 | `Vertex Bevel` | Starts Vertex Bevel. Starts a tool. | `Vertex Bevel` |
+| `Vertex Color` | Starts Vertex Color: one colour on the selection, in the colour map picked in the Vertex Maps list. Starts a tool. | `Vertex Color` |
 | `Vertex Extrude` | Starts Vertex Extrude. Starts a tool. | `Vertex Extrude` |
 | `Vertex Slide` | Starts Vertex Slide. Starts a tool. | `Vertex Slide` |
 | `Vortex` | Starts Vortex: Rotate with a Cylinder falloff; the middle turns most. Starts a tool. | `Vortex` |
@@ -886,10 +888,14 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | Command | What it does | Example |
 |---|---|---|
 | `Align Selected` | Aligns the view to the selection. Needs the window. | `Align Selected` |
+| `Back View` | Back view (again: front). Needs the window. | `Back View` |
+| `Bottom View` | Bottom view (again: top). Needs the window. | `Bottom View` |
 | `Fit and Align Selected` | Fits and aligns the view to the selection. Needs the window. | `Fit and Align Selected` |
 | `Front View` | Front view (again: back). Needs the window. | `Front View` |
+| `Go to Command Line` | Puts the cursor in the command line. Needs the window. | `Go to Command Line` |
 | `Graph Editor` | Opens or closes the Graph Editor (F7; also the timeline's Graph Editor button). Needs the window. | `Graph Editor` |
 | `Layout Switcher` | The quick layout switcher while Ctrl+Shift are held: each Tab moves the outline on, releasing switches (no key by default since Ctrl+Shift+Tab pages the tool tabs). Needs the window. | `Layout Switcher` |
+| `Left View` | Left view (again: right). Needs the window. | `Left View` |
 | `Next Tool Set` | Shows the next tool set of the tool set bar (Model, UV, Brush, ...), wrapping to the first (Alt+Tab). Needs the window. | `Next Tool Set` |
 | `Next Tool Tab` | Opens the next tool tab to the right, wrapping to the first (Ctrl+Tab). Needs the window. | `Next Tool Tab` |
 | `Node View` | Opens the node view of the selected Material Group, or the group the selected layer is in (Cmd+Shift+N). Needs the window. | `Node View` |
@@ -911,8 +917,11 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `View direction:top\|bottom\|front\|back\|right\|left\|perspective\|camera` | Sets the active view's direction. Needs the window. | `view top` |
 | `Walk Work Plane In` | Moves the work plane in one grid step. Needs the window. | `Walk Work Plane In` |
 | `Walk Work Plane Out` | Moves the work plane out one grid step. Needs the window. | `Walk Work Plane Out` |
+| `Work Plane Settings` | Opens or closes Work Plane Settings. Needs the window. | `Work Plane Settings` |
 | `Zoom In` | Zooms in a step. Needs the window. | `Zoom In` |
+| `Zoom In More` | Zooms in two steps. Needs the window. | `Zoom In More` |
 | `Zoom Out` | Zooms out a step. Needs the window. | `Zoom Out` |
+| `Zoom Out More` | Zooms out two steps. Needs the window. | `Zoom Out More` |
 
 ## Viewport options
 
@@ -1486,7 +1495,8 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Forward One Frame` | Steps forward one frame (TK-63, Shift+Right). Needs the window. | `Forward One Frame` |
 | `Freeze Instancer` | Turns the selected Instancer into a group of instance items, one per copy, at the same places; the Instancer and its point cloud go (missing-tools-g8 RP-5). Undoable. Also: `Freeze Replicator`. | `Freeze Instancer` |
 | `Group Stack Rows` | Puts the selection or falloff rows picked in the Mesh Stack panel into a new group, in place (Ctrl+G over the panel). Undoable. | `Group Stack Rows` |
-| `Instance` | Adds an instance of each selected mesh item in the same place: it shares its source's mesh. Undoable. | `Instance` |
+| `Instance` | Adds an instance of each selected mesh item, with its children, in the same place: it shares its source's mesh. Undoable. | `Instance` |
+| `Instance Without Children` | Adds an instance of each selected mesh item in the same place, leaving its children out. Undoable. | `Instance Without Children` |
 | `Key Position` | Keys the selected items' position (TK-22, Shift+W). Needs the window. | `Key Position` |
 | `Key Rotation` | Keys the selected items' rotation (TK-22, Shift+E). Needs the window. | `Key Rotation` |
 | `Key Scale` | Keys the selected items' scale (Shift+R in Items mode). Needs the window. | `Key Scale` |
@@ -1507,9 +1517,11 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Select Animated Items` | Selects every item that has keys (Shift+Z). Needs the window. | `Select Animated Items` |
 | `Select Input Items` | Selects the items that drive the selected channels (I over the Channels panel). Needs the window. | `Select Input Items` |
 | `Select Item Channels` | Selects every keyable channel of the selected items (Z). Needs the window. | `Select Item Channels` |
+| `Select Mesh Number number:int` | Selects the mesh with this number in the Items list, counting only meshes, in place of the selected meshes. Needs the window. | `select mesh number 2` |
 | `Select Output Items` | Selects the items the selected channels drive (O over the Channels panel). Needs the window. | `Select Output Items` |
 | `Step Back` | Steps back one frame (comma in Items mode). Needs the window. | `Step Back` |
 | `Step Forward` | Steps forward one frame (period in Items mode). Needs the window. | `Step Forward` |
+| `Swap Active and Background` | Selects the visible meshes that aren't selected and deselects the selected ones. Needs the window. | `Swap Active and Background` |
 | `Unparent` | Moves every selected item with a parent to the top level; each keeps its own transform (Ctrl+Shift+P). Undoable. | `Unparent` |
 | `Unparent in Place` | Moves every selected item with a parent to the top level, staying where it is (Shift+P). Undoable. | `Unparent in Place` |
 

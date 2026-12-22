@@ -1614,6 +1614,10 @@ impl Operandi {
                 self.execute_from(operandi_core::Source::Typed, &command);
                 response.surrender_focus();
             }
+            // After the Enter check, so Alt+Enter's own Enter runs nothing.
+            if std::mem::take(&mut self.focus_command_line) {
+                response.request_focus();
+            }
         });
     }
     pub(crate) fn action_context_choice(

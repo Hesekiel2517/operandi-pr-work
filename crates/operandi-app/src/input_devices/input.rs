@@ -333,6 +333,9 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Top View", "Numpad1"),
     ("Front View", "Numpad2"),
     ("Right View", "Numpad3"),
+    ("Bottom View", "Shift+Numpad1"),
+    ("Back View", "Shift+Numpad2"),
+    ("Left View", "Shift+Numpad3"),
     ("Perspective View", "NumpadDecimal"),
     // BEHAVIOR-VIEWPORT-BUTTONS: Maximise/Restore the view under the
     // pointer; Alt+0 for keyboards without a keypad.
@@ -583,6 +586,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Subdivide Options", "Shift+D"),
     (UV_TEAR_OFF_ACTION, "Shift+D"),
     ("Instance", "Shift+D"),
+    ("Instance Without Children", "Shift+Alt+D"),
     ("UnSubdivide", ""),
     // Edit tab Center row (CEN).
     ("Center X", ""),
@@ -646,6 +650,12 @@ pub const ACTIONS: &[(&str, &str)] = &[
     // Edge Slice (Jason, 2026-11-07).
     ("Zoom In", "Period"),
     ("Zoom Out", "Comma"),
+    // Component modes, twice as far (shortcut audit 2026-12-22).
+    ("Zoom In More", "Shift+Period"),
+    ("Zoom Out More", "Shift+Comma"),
+    ("Work Plane Settings", "Shift+End"),
+    ("Go to Command Line", "Alt+Enter"),
+    ("Swap Active and Background", "Quote"),
     (RECENTRE, ""),
     ("Turn", "Slash"),
     ("Turn Upright", "Shift+Slash"),
@@ -676,6 +686,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Convert to Edges", "Alt+2"),
     ("Convert to Polygons", "Alt+3"),
     ("Boundary", ""),
+    ("Boundary Edges", "Cmd+Alt+2"),
     // PART-005: no shipped default; remappable through the Input Map.
     ("Set Part", ""),
     ("Set Position", ""),
@@ -1313,6 +1324,7 @@ pub fn keeps_transform(action: &str) -> bool {
             | "Convert to Edges"
             | "Convert to Polygons"
             | "Boundary"
+            | "Boundary Edges"
             | "Select More"
             | "Select Less"
             | "Select Between"
@@ -1346,6 +1358,7 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         | "Convert to Edges"
         | "Convert to Polygons"
         | "Boundary"
+        | "Boundary Edges"
         | "Select More"
         | "Select Less"
         | "Select Between"
@@ -1422,6 +1435,10 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         "Grow Quads" | "Fill Quads" | "Edge Split" | "Split Normals" | "Edge Spin" | "Join"
         | "Join Averaged" | "Edge Collapse" | "Edge Remove" | "Edges To Curves" | "Unbevel"
         | "Edge Subdivide" => mode == operandi_core::Mode::Edge,
+        "Instance Without Children" => matches!(
+            mode,
+            operandi_core::Mode::Item | operandi_core::Mode::Center | operandi_core::Mode::Pivot
+        ),
         // SUB-03: D runs SDS Subdivide in every mode but Edge.
         "SDS Subdivide" => mode != operandi_core::Mode::Edge,
         // SUB-03: Shift+D is the options in component modes, Instance in
@@ -1439,7 +1456,7 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         // it weights the points (VW-02).
         // SC-098: Shift+S is Smooth there, Key Selected Items in Items mode.
         "Edge Weight" | "Vertex Map Set Value" | "Make Closed Curve" | "Make Open Curve"
-        | "Smooth" => mode != operandi_core::Mode::Item,
+        | "Smooth" | "Zoom In More" | "Zoom Out More" => mode != operandi_core::Mode::Item,
         // KD-03: Ctrl+D resets the live tool; in Items mode with no tool on
         // it duplicates instead (MN-05.3: with no tool the reset is a no-op).
         "Reset Tool Attributes" => live || mode != operandi_core::Mode::Item,

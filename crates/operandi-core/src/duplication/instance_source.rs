@@ -39,8 +39,11 @@ pub fn plan(scene: &Scene, new_source: u64, others: &[u64]) -> Result<SourceChan
     // An instance picked as the source stands for its own source.
     let source = scene.instance_source(new_source).unwrap_or(new_source);
     let mut instances = Vec::new();
+    // A set, not a search: a drawn button asks this every frame, and
+    // thousands of instances can be selected.
+    let mut seen: crate::fxhash::FxHashSet<u64> = Default::default();
     for &id in others {
-        if id == new_source || instances.contains(&id) {
+        if id == new_source || !seen.insert(id) {
             continue;
         }
         match scene.instance_source(id) {
