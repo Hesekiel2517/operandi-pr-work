@@ -17,6 +17,7 @@ pub mod instance_lod;
 pub mod instance_override;
 pub mod instance_source;
 pub mod instance_time;
+pub(crate) mod instance_time_mesh;
 pub mod instance_to_mesh;
 pub(crate) mod instancer_commands;
 pub mod merge_instance;

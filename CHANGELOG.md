@@ -12,6 +12,10 @@ Notable changes, newest first. The day-to-day build log is
   still selects the whole Instancer. Scripts list, pick and change single
   copies too.
 
+- An Instancer's Time Offset and Speed now reach deformed prototypes
+  too: a walking character, a bending plant or an MDD cache plays at
+  each copy's own time instead of in lockstep.
+
 
 - The Duplicate tab has an Instances group at the bottom: Select Source of
   Instance, Select Instances, Change Source of Instance and Convert to
