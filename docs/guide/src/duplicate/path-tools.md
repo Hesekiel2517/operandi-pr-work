@@ -35,6 +35,25 @@ A whole closed curve makes a ring. If the source polygons share edges with the r
 
 To keep the result tied to the curve, so that it follows when you reshape the curve later, use the **Curve Extrude** step in the Mesh Stack instead, with the curve's mesh as its **Path Item** (see [Tool steps in the Mesh Stack](../panels/mesh-stack-tool-steps.md)).
 
+## Roll and pull at each point
+
+Click a path point in the view to make it the **Current Point**, then set its values in the path section of the tool's properties.
+
+- **Bank Angle** rolls the path at that point, in the Extrude and Clone tools. Between two points the roll changes evenly. **Twist** adds an even turn from the start of the path to its end.
+- **Weight** (B-Spline paths) sets how hard the point pulls the path toward itself: 0% is the usual pull, 100% is twice that, and -100% lets go of the path.
+
+An open B-Spline path never reaches the angles of its last two points, so **Bank Angle** is greyed there. It is also greyed on Bezier paths for now; **Bank** rolls the whole Bezier path instead.
+
+## Extrude a curve
+
+Curve Extrude can sweep a curve as well as polygons.
+
+1. In **Polygon** mode, select one or more curves and no polygons. (With polygons selected too, the curve is the path.)
+2. Click **Curve Extrude** and place the path.
+3. Turn on **Curve Cage** to extrude the straight lines between the points of a B-Spline or Bezier curve. Off, the smooth curve is extruded.
+
+The curve is used up. **Cap Start** and **Cap End** close the ends with a polygon across the curve's shape, and **Invert** turns the walls and caps round together. A straight curve gets no caps.
+
 ## The tools
 
 | Path | Extrude | Clone | Instance | Instancer | Transform |
