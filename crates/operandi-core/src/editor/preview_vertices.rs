@@ -58,14 +58,15 @@ impl Editor {
             points = (0..item.mesh.vertices.len() as u32).collect();
         }
         let world = scene.world_matrix(item.id)?;
-        // Distances are world lengths; the mesh is local (uniform
-        // scale assumed for the basic profile).
+        // Vertex Bevel's Inset is a mesh distance
+        // (`Tool::types_mesh_distances`). The others' distances are world
+        // lengths; the mesh is local (uniform scale assumed).
         let scale = crate::scene::uniform_scale(world);
         let (mesh, selected) = match live.tool {
             Tool::VertexBevel => crate::vertex_commands::vertex_bevel_selecting(
                 &item.mesh,
                 &points,
-                p.inset / scale,
+                p.inset,
                 p.vertex_round_level,
                 self.falloff_weights(scene, item.id)?.as_deref(),
                 picked,

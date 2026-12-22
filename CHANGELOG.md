@@ -28,6 +28,11 @@ Notable changes, newest first. The day-to-day build log is
   selection and says how many polygons that is. You can pick which UV map
   to check. Cross Intersection finds every overlap and no longer mistakes
   touching or odd-shaped polygons for one, and Stacked starts unticked.
+
+- Typed distances on a scaled item: Edge Bevel, Edge Chamfer and Vertex
+  Bevel now use the mesh's own units, like Polygon Bevel, Thicken and
+  their Mesh Stack steps. 0.2 on an item scaled by 2 looks like 0.4 in the
+  scene. Dragging a bevel's handle follows the pointer on scaled items.
 - Triple cuts four-sided polygons along their shorter diagonal, so long,
   leaning quads no longer turn into thin slivers.
 

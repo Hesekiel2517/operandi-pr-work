@@ -343,6 +343,8 @@ mod edge_bevel_support;
 mod edge_bevel_tapered_caps;
 #[path = "edge_chamfer_boundary_extend.rs"]
 mod edge_chamfer_boundary_extend;
+#[path = "edge_chamfer_flat_ends.rs"]
+mod edge_chamfer_flat_ends;
 #[path = "edge_chamfer_mitering.rs"]
 mod edge_chamfer_mitering;
 #[path = "edge_commands.rs"]
@@ -1450,6 +1452,8 @@ mod tweak_oracles;
 mod twist_bevel;
 #[path = "twist_bevel_options.rs"]
 mod twist_bevel_options;
+#[path = "typed_distances_scaled_items.rs"]
+mod typed_distances_scaled_items;
 #[path = "typeop_rich_text.rs"]
 mod typeop_rich_text;
 #[path = "undo_fold.rs"]
