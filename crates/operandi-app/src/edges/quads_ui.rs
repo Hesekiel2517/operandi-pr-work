@@ -7,7 +7,7 @@
 //! asking.
 use crate::*;
 use create_tools::curve_hands_on::CurveDialog;
-use operandi_core::{GrowQuadsOptions, command_args, numeric};
+use operandi_core::{command_args, numeric};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum QuadsKind {
@@ -62,7 +62,7 @@ impl QuadsKind {
 
     /// The command `args` (after the verb) spell; `None` when the dialog has
     /// to ask.
-    fn command(self, args: &[String]) -> std::result::Result<Option<Command>, String> {
+    fn command(self, args: &[String]) -> std::result::Result<Option<EdgeCommand>, String> {
         match self {
             Self::Grow => {
                 let bound = command_args::bind("edge.growQuads", args, &["auto", "offset"])?;
@@ -77,10 +77,10 @@ impl QuadsKind {
                     (None, Some(_)) => {
                         Err("edge.growQuads: offset needs auto, like auto:false".into())
                     }
-                    (Some(auto_offset), offset) => Ok(Some(Command::GrowQuads(GrowQuadsOptions {
-                        auto_offset,
-                        offset: offset.unwrap_or(0.),
-                    }))),
+                    (Some(true), _) => Ok(Some(EdgeCommand::GrowQuads)),
+                    (Some(false), offset) => {
+                        Ok(Some(EdgeCommand::GrowQuadsBy(offset.unwrap_or(0.))))
+                    }
                 }
             }
             Self::Fill => {
@@ -88,7 +88,13 @@ impl QuadsKind {
                 let grid = bound[0]
                     .map(|v| command_args::boolean("grid", v))
                     .transpose()?;
-                Ok(grid.map(|grid| Command::FillQuads { grid }))
+                Ok(grid.map(|grid| {
+                    if grid {
+                        EdgeCommand::FillQuadsGrid
+                    } else {
+                        EdgeCommand::FillQuads
+                    }
+                }))
             }
         }
     }
@@ -102,11 +108,7 @@ impl Operandi {
                 self.last_failure = Some(why.clone());
                 self.status = why;
             }
-            Ok(Some(command)) => {
-                if self.run_ok(command) {
-                    self.status = format!("{} done", kind.label());
-                }
-            }
+            Ok(Some(command)) => self.run_edge_command(command),
             Ok(None) => {
                 if self.curve_dialog.is_some() || self.has_modal() {
                     self.status = format!("Close the open dialog before {}", kind.label());
@@ -268,7 +270,13 @@ mod tests {
             a.execute(line);
             assert_eq!(faces(&a), 5, "{line}");
             assert!(a.curve_dialog.is_none(), "{line}");
-            assert!(a.status.starts_with("edge."), "{line}: {}", a.status);
+            assert!(
+                a.editor
+                    .history
+                    .undo
+                    .last()
+                    .is_none_or(|step| !step.label.contains("Quads"))
+            );
         }
     }
 }

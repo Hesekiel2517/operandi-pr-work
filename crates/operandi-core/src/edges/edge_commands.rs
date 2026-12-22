@@ -39,7 +39,7 @@ use glam::{DVec2, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The one-shot Edge commands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EdgeCommand {
     Subdivide,
     Collapse,
@@ -48,13 +48,20 @@ pub enum EdgeCommand {
     Split,
     Join,
     JoinAveraged,
+    /// Auto Offset on (GQ-01).
     GrowQuads,
+    /// Auto Offset off: this Offset, in the mesh's units.
+    GrowQuadsBy(f64),
+    /// Grid Pattern off (FQ-02).
     FillQuads,
+    /// Grid Pattern on (FQ-01).
+    FillQuadsGrid,
     ToCurves,
     Unbevel,
     SplitNormals,
 }
 impl EdgeCommand {
+    /// The panel rows' commands, without the variants only options reach.
     pub const ALL: [EdgeCommand; 12] = [
         Self::GrowQuads,
         Self::FillQuads,
@@ -79,8 +86,8 @@ impl EdgeCommand {
             Self::Split => "Split",
             Self::Join => "Join",
             Self::JoinAveraged => "Join Averaged",
-            Self::GrowQuads => "Grow Quads",
-            Self::FillQuads => "Fill Quads",
+            Self::GrowQuads | Self::GrowQuadsBy(_) => "Grow Quads",
+            Self::FillQuads | Self::FillQuadsGrid => "Fill Quads",
             Self::ToCurves => "Edges To Curves",
             Self::Unbevel => "Unbevel",
             Self::SplitNormals => "Split Normals",
@@ -97,8 +104,8 @@ impl EdgeCommand {
             Self::Split => "edge.split",
             Self::Join => "edge.join",
             Self::JoinAveraged => "edge.join average:true",
-            Self::GrowQuads => "edge.growQuads",
-            Self::FillQuads => "edge.fillQuads",
+            Self::GrowQuads | Self::GrowQuadsBy(_) => "edge.growQuads",
+            Self::FillQuads | Self::FillQuadsGrid => "edge.fillQuads",
             Self::ToCurves => "edges.toCurve",
             Self::Unbevel => "edge.unbevel",
             Self::SplitNormals => "edge.splitNormals",
@@ -131,34 +138,22 @@ pub fn edge_command_geometry(
         EdgeCommand::Join => join(mesh, &ordered, false),
         EdgeCommand::JoinAveraged => join(mesh, &ordered, true),
         EdgeCommand::GrowQuads => grow_quads(mesh, &ordered, GrowQuadsOptions::AUTO),
+        EdgeCommand::GrowQuadsBy(offset) => {
+            if !offset.is_finite() {
+                return Err("Grow Quads: Offset must be a number".into());
+            }
+            let options = GrowQuadsOptions {
+                auto_offset: false,
+                offset,
+            };
+            grow_quads(mesh, &ordered, options)
+        }
         EdgeCommand::FillQuads => fill_quads(mesh, &ordered, false),
+        EdgeCommand::FillQuadsGrid => fill_quads(mesh, &ordered, true),
         EdgeCommand::ToCurves => to_curves(mesh, &ordered),
         EdgeCommand::Unbevel => unbevel(mesh, &ordered),
         EdgeCommand::SplitNormals => split_normals(mesh, &ordered),
     }
-}
-
-/// Grow Quads with its settings (GQ-01).
-pub fn grow_quads_geometry(
-    mesh: &Mesh,
-    edges: &[(u32, u32)],
-    options: GrowQuadsOptions,
-) -> Result<(Mesh, Vec<(u32, u32)>)> {
-    if !options.offset.is_finite() {
-        return Err("Grow Quads: Offset must be a number".into());
-    }
-    let ordered = checked_edges(mesh, edges, "Grow Quads")?;
-    grow_quads(mesh, &ordered, options)
-}
-
-/// Fill Quads with Grid Pattern on or off (FQ-01, FQ-02).
-pub fn fill_quads_geometry(
-    mesh: &Mesh,
-    edges: &[(u32, u32)],
-    grid_pattern: bool,
-) -> Result<(Mesh, Vec<(u32, u32)>)> {
-    let ordered = checked_edges(mesh, edges, "Fill Quads")?;
-    fill_quads(mesh, &ordered, grid_pattern)
 }
 
 /// Forward Delete on edges (Jason, 2026-11-10): Remove, then the points the
@@ -1167,17 +1162,17 @@ pub(crate) fn corner_among(
 
 /// Grow Quads' settings (GQ-01).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct GrowQuadsOptions {
+struct GrowQuadsOptions {
     /// Each new point goes as far as its own side edge is long; `offset` is
     /// ignored.
-    pub auto_offset: bool,
+    auto_offset: bool,
     /// How far the row goes with Auto Offset off; below 0 counts as 0.
-    pub offset: f64,
+    offset: f64,
 }
 
 impl GrowQuadsOptions {
     /// What Shift+Q runs: Auto Offset on.
-    pub const AUTO: Self = Self {
+    const AUTO: Self = Self {
         auto_offset: true,
         offset: 0.,
     };
@@ -1927,7 +1922,10 @@ impl crate::Editor {
         let selection = match command {
             // CMD-O-edge-join-two: Join leaves nothing selected; GQ-02: nor
             // does Grow Quads.
-            EdgeCommand::Join | EdgeCommand::JoinAveraged | EdgeCommand::GrowQuads => Vec::new(),
+            EdgeCommand::Join
+            | EdgeCommand::JoinAveraged
+            | EdgeCommand::GrowQuads
+            | EdgeCommand::GrowQuadsBy(_) => Vec::new(),
             _ => selection,
         };
         let mark = self.history_mark();
@@ -1948,36 +1946,6 @@ impl crate::Editor {
             let new = old_points as u32..item.mesh.vertices.len() as u32;
             self.scene.selection.vertices = new.collect();
         }
-    }
-
-    /// Grow Quads or Fill Quads with settings, on the selected edges.
-    fn quads_command(
-        &mut self,
-        label: &str,
-        build: impl Fn(&Mesh, &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)>)>,
-    ) -> Result<()> {
-        let item = self.edge_insert_target(label)?;
-        if self.scene.selection.mode != crate::Mode::Edge {
-            return Err(format!("{label} works in Edge mode"));
-        }
-        let mesh = &self.scene.active().ok_or("Select a mesh")?.mesh;
-        let (out, selection) = build(mesh, &self.scene.selection.edges)?;
-        self.publish_edge_edit(item, out, label, Some(selection))
-    }
-
-    /// `edge.growQuads` (GQ-01).
-    pub(crate) fn grow_quads(&mut self, options: GrowQuadsOptions) -> Result<()> {
-        self.quads_command("Grow Quads", |mesh, edges| {
-            // GQ-02: nothing is selected afterwards.
-            Ok((grow_quads_geometry(mesh, edges, options)?.0, Vec::new()))
-        })
-    }
-
-    /// `edge.fillQuads` (FQ-01, FQ-02).
-    pub(crate) fn fill_quads(&mut self, grid: bool) -> Result<()> {
-        self.quads_command("Fill Quads", |mesh, edges| {
-            fill_quads_geometry(mesh, edges, grid)
-        })
     }
 
     pub(crate) fn subdivide_edges(&mut self, count: u32, percent: Option<f64>) -> Result<()> {

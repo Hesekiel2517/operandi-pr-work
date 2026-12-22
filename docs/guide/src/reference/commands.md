@@ -49,8 +49,8 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `edge.addLoop [position:percent=0.5]` | Adds a loop across each selected edge's polygon band. Undoable.<br>`a` (integer, required): Edge start vertex index.<br>`b` (integer, required): Edge end vertex index.<br>`t` (number, required): Position along a→b, 0–1. | `edge.addLoop` |
 | `edge.addPoint [position:percent=0.5]` | Splits each selected edge with a new point. Undoable.<br>`a` (integer, required): Edge start vertex index.<br>`b` (integer, required): Edge end vertex index.<br>`t` (number, required): Position along a→b, 0–1. | `edge.addPoint` |
 | `edge.collapse` | Collapses the selected edges. Undoable. | `edge.collapse` |
-| `edge.fillQuads` | Fill Quads on the selected edges. Undoable. | `edge.fillQuads` |
-| `edge.growQuads` | Grow Quads on the selected edges. Undoable. | `edge.growQuads` |
+| `edge.fillQuads grid:bool` | Fills the hole inside the selected border edges with quads; bare, opens the options. Undoable.<br>`grid` (boolean): Grid Pattern: an even grid that may add points (true), or only the border's own points (false, default). | `edge.fillQuads grid:true` |
+| `edge.growQuads auto:bool [offset:distance=0]` | Grows a row of quads from the selected border edges; bare, opens the options. Undoable.<br>`auto` (boolean): Auto Offset: each point goes as far as its own side edge is long (true, default) or by offset (false).<br>`offset` (number): How far to grow in metres with auto false (default 0; below 0 counts as 0). | `edge.growQuads auto:false offset:0.1` |
 | `edge.join [average:bool=false]` | Joins the selected edges (average:true averages them). Undoable.<br>`average` (boolean): At their average position (true) or not (false, default). | `edge.join` |
 | `edge.remove` | Removes the selected edges. Undoable. | `edge.remove` |
 | `edge.spinQuads` | Spins the selected edges. Undoable. | `edge.spinQuads` |
@@ -240,13 +240,13 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Export UVs to EPS...` | Texture > Export UVs to EPS...: the UV map's edges as an EPS drawing of the 0-1 tile (operandi.uv.export). Needs the window. | `Export UVs to EPS...` |
 | `Export UVs to SVG...` | Texture > Export UVs to SVG...: the UV map's edges as an SVG drawing of the 0-1 tile (operandi.uv.export). Needs the window. | `Export UVs to SVG...` |
 | `Faceted Subdivide` | Subdivides the selection once (faceted). Undoable. | `Faceted Subdivide` |
-| `Fill Quads` | Fill Quads. Undoable. | `Fill Quads` |
+| `Fill Quads` | Fills the hole inside the selected border edges (opens its options). Undoable. | `Fill Quads` |
 | `Flatten Ngons` | Flattens nonplanar polygons. Undoable. | `Flatten Ngons` |
 | `Flip` | Reverses the selected polygons. Undoable. | `Flip` |
 | `Flip It [axis:x\|y\|z]` | Mirrors the selected polygons across an axis through the selection's centre, facing out; with no axis, asks for one. Undoable. | `flip it x` |
 | `Flip It Origin [axis:x\|y\|z]` | Mirrors the selected polygons across an axis through the world origin, facing out; with no axis, asks for one. Undoable. | `flip it origin x` |
 | `Freeze` | Freezes curves and subdivision surfaces into plain geometry with the last Freeze settings. Undoable. | `Freeze` |
-| `Grow Quads` | Grow Quads. Undoable. | `Grow Quads` |
+| `Grow Quads` | Grows a row of quads from the selected border edges, with Auto Offset on. Undoable. | `Grow Quads` |
 | `Harden Vertex Normals [mode:vertices\|edges\|polygons\|angle\|uvAuto\|uvEdge\|uvPolygon=edges] [softenOthers:bool=false] [connected:bool=false]` | Adds edges to the HardEdges set and rebuilds the normal map: mode vertices, edges, polygons, angle, uvAuto, uvEdge or uvPolygon. Undoable. | `harden vertex normals mode:angle` |
 | `Join` | Joins the selected edges. Undoable. | `Join` |
 | `Join Averaged` | Joins the selected edges at their average. Undoable. | `Join Averaged` |
