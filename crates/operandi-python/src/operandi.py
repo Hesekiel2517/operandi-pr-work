@@ -446,7 +446,10 @@ def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matric
     """The evaluated scene for a bridge to an outside renderer, as a dict:
     time, render size, render camera, every mesh (id, name, parent, visible,
     world, revision), materials by tag, lights, Replicators as scatters and
-    the environment. geometry: mesh ids (or "all") whose points, polygons,
+    the environment. Each light also carries what the render snapshot says
+    about it: intensity_unit, dissolve, size, shape, falloff, visibility,
+    light_group, links, a mesh light's mesh and use_mesh_transform, a dome
+    light's radiance (keys a kind doesn't use are left out). geometry: mesh ids (or "all") whose points, polygons,
     tags, UVs and normals come too. time: seconds, the scene at that moment
     (the document doesn't move). lxo: True adds "lxo", the records an LXO
     import kept for kits (plug-in materials, node graphs and settings).

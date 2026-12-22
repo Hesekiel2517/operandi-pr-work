@@ -1038,6 +1038,16 @@ impl LightSettings {
 impl LightSettings {
     /// Whether the light takes part in a render, given its item's
     /// visibility: Render Off never does, Default follows visibility.
+    /// How much the light material lets through: its Opacity when
+    /// Enable is on, else nothing (renders scale the light by it).
+    pub fn material_factor(&self) -> f64 {
+        if self.stored.material_enabled {
+            self.stored.opacity.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
     pub fn renders(&self, item_visible: bool) -> bool {
         match self.render {
             LightRender::Off => false,
