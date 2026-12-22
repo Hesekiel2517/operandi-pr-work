@@ -158,19 +158,16 @@ impl Operandi {
 
     fn export_items_to(&mut self, path: PathBuf, format: ExportFormat, selected: bool) -> bool {
         interchange::set_file_info(self.defaults_preferences.file_info());
-        let mut scene = self
+        let scene = self
             .editor
             .evaluated(operandi_core::evaluate::Purpose::Final);
-        if selected {
-            match scene.only_items(&self.editor.scene.selected_items()) {
-                Ok(only) => scene = std::borrow::Cow::Owned(only),
-                Err(e) => {
-                    self.status = format!("Export {}: {e}", path.display());
-                    return false;
-                }
-            }
-        }
-        match interchange::export(&path, &scene, format) {
+        let result = if selected {
+            let items = self.editor.scene.selected_items();
+            interchange::export_selected::export_only(&path, &scene, &items, format)
+        } else {
+            interchange::export(&path, &scene, format)
+        };
+        match result {
             Ok(report) => {
                 let file = path
                     .file_name()

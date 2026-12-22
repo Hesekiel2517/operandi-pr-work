@@ -761,6 +761,7 @@ operandi_state! {
     usd_import: Option<usd_import_dialog::UsdImportDialog>,
     /// The OBJ import options dialog (files/obj_import_dialog.rs).
     obj_import: Option<files::obj_import_dialog::ObjImportDialog>,
+    export_selected: Option<files::export_selected_ui::ExportSelectedDialog>,
     flip_it: Option<flip_it_dialog::FlipItDialog>,
     /// Help > Report Bug or Idea…'s capture and dialog (report_bug_dialog.rs).
     report_bug: report_bug_dialog::ReportBug,
@@ -3057,6 +3058,7 @@ impl Operandi {
             (self.import_ready.is_some(), "import options"),
             (self.usd_import.is_some(), "USD import options"),
             (self.obj_import.is_some(), "OBJ import options"),
+            (self.export_selected.is_some(), "Export Selected Layers"),
             (self.import_message.is_some(), "import message"),
             (self.file_dialog.is_some(), "file dialog"),
             (self.project_dialog.is_some(), "project dialog"),
@@ -3891,6 +3893,7 @@ impl Operandi {
         self.unify_dialog(ctx);
         self.usd_import_dialog(ctx);
         self.obj_import_dialog(ctx);
+        self.export_selected_dialog(ctx);
         self.flip_it_dialog(ctx);
         self.report_bug_frame(ctx);
         self.update_check_dialogs(ctx);

@@ -9,7 +9,7 @@
 use crate::Result;
 use crate::scene::Scene;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What happens to a deleted item's children.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,7 +179,39 @@ impl Scene {
     }
 }
 
+/// Said when an export of the selection has nothing selected.
+pub const NOTHING_SELECTED: &str = "Select the items to export";
+
 impl Scene {
+    /// Adds the copies an evaluated scene holds of every Instancer in
+    /// `keep`: they are top-level items there, not its children.
+    pub(crate) fn keep_copies(&self, keep: &mut BTreeSet<u64>) {
+        let copies: Vec<u64> = (self.items.iter())
+            .map(|i| i.id)
+            .filter(|id| crate::replicator::copy_replicator(*id).is_some_and(|r| keep.contains(&r)))
+            .collect();
+        keep.extend(copies);
+    }
+
+    /// Instances whose source was left behind (`before` still has it) keep
+    /// the mesh they show: the first of each source's becomes an ordinary
+    /// mesh and the others instances of it, so files still share it.
+    pub(crate) fn share_among_orphans(&mut self, before: &Scene) {
+        let mut first: BTreeMap<u64, u64> = BTreeMap::new();
+        let orphans: Vec<(u64, u64)> = (self.items.iter())
+            .filter(|i| i.instance_of.is_some())
+            .filter_map(|i| Some((i.id, before.instance_source(i.id)?)))
+            .filter(|(_, source)| self.item(*source).is_none())
+            .collect();
+        for (id, source) in orphans {
+            let new = *first.entry(source).or_insert(id);
+            if let Some(item) = self.item_mut(id) {
+                item.instance_of = (new != id).then_some(new);
+            }
+        }
+        self.sync_instances(None);
+    }
+
     /// A copy with only `ids`, everything under them and the items above
     /// them (which keep them where they are), for exporting a selection
     /// (`scene.saveAs selected:true`). Every other item is deleted as
@@ -187,7 +219,7 @@ impl Scene {
     pub fn only_items(&self, ids: &[u64]) -> Result<Scene> {
         let mut keep = self.deleted_with(ids, ChildrenOnDelete::Delete);
         if keep.is_empty() {
-            return Err("Select the items to export".into());
+            return Err(NOTHING_SELECTED.into());
         }
         for &id in ids {
             let mut parent = self.item(id).and_then(|i| i.parent);
@@ -199,6 +231,7 @@ impl Scene {
                 parent = self.item(p).and_then(|i| i.parent);
             }
         }
+        self.keep_copies(&mut keep);
         let doomed: Vec<u64> = (self.items.iter())
             .map(|i| i.id)
             .filter(|id| !keep.contains(id))
@@ -208,6 +241,7 @@ impl Scene {
             let locators = out.environment_locators(&doomed);
             out.delete_items(&doomed, ChildrenOnDelete::Delete)?;
             out.drop_environment_locators(&locators);
+            out.share_among_orphans(self);
         }
         Ok(out)
     }
