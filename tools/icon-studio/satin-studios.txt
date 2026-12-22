@@ -549,6 +549,7 @@ vertex-slide satin-silver
 vmap-erase satin-charcoal
 vmap-paint satin-charcoal
 vmap-scale-down satin-charcoal
+vmap-set-color satin-charcoal
 vmap-set-value satin-charcoal
 vmap-smooth satin-charcoal
 vmap-transfer satin-charcoal
