@@ -542,12 +542,18 @@ pub(super) const COMMANDS: &[Entry] = &[
             "Collapse each selected polygon to a point.",
             &[],
         ).undo(),
-    script("poly.make", Modeling, "Builds one quad from two selected boundary edges.")
+    script("poly.make", Modeling, "Makes a polygon or curve through the selected vertices, or a polygon from the selected edges; bare, opens the options.")
         .headless(
-            "Make a polygon from the selected vertices, in selection order.",
-            &[],
+            "Make a polygon or curve from the selected vertices, in selection order. Selected edges always make what auto makes.",
+            &[
+                jopt("type", "string", "auto (default), face, subdiv, psubdiv (Catmull-Clark), curve, bezier or line (Polyline)."),
+                jopt("close", "boolean", "Close a curve or line (default false)."),
+            ],
         )
-        .args(&[arg("type", ArgType::Choice(&["auto"]), N)])
+        .args(&[
+            arg("type", ArgType::Choice(&crate::MakeType::WORDS), N),
+            opt("close", BOOL, N, Some("false")),
+        ])
         .undo()
         .example("poly.make auto"),
 ];

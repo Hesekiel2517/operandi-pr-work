@@ -776,7 +776,12 @@ fn built_in_polygons_and_uvs(
         "operandi.edge.zip" => Command::EdgeZip,
         "operandi.mesh.fixBlackDots" => Command::FixBlackDots,
         "operandi.poly.diagonalRedirect" => Command::DiagonalRedirect,
-        "poly.make" => Command::MakePolygon,
+        "poly.make" => {
+            match crate::MakeType::from_args(opt_str(a, "type")?, opt_bool(a, "close")?)? {
+                None | Some((crate::MakeType::Auto, _)) => Command::MakePolygon,
+                Some((kind, close)) => Command::MakePolygonAs { kind, close },
+            }
+        }
         "poly.makeCurveOpen" => Command::MakeCurve { closed: false },
         "poly.makeCurveClosed" => Command::MakeCurve { closed: true },
         "poly.makeCurveFill" => Command::MakeCurveFill,

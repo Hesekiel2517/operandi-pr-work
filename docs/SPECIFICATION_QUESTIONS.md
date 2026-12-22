@@ -12757,3 +12757,13 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   keeps the first vertex's offset.
 - **Morph-kind typed maps** (from other formats, not made in Operandi)
   are not written to FBX or glTF and are named in the export notes.
+
+## Make Polygon's options (MTS-01, MTS-05, 2026-12-22)
+
+- **MTS-Q1 (answered 2026-12-22, by hand):** the options box opens on Auto,
+  remembers the last type after OK, and greys Close Curve for types that
+  can't be closed. Order: Face, Subdivs, Curve, Spline Patch, Catmull-Clark,
+  Polyline, Bezier, B-Spline, Auto. Built without Spline Patch and B-Spline,
+  and with Close Curve greyed for Bezier too (closing one loses points).
+- **MTS-Q2 (open):** an explicit type with edges selected beside a
+  subdivision polygon. Built: as Auto, which takes the neighbour's type.
