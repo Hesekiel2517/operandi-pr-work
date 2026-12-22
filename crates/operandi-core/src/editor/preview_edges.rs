@@ -146,8 +146,30 @@ impl Editor {
 
     /// Edge Crease: the subdivision weight of the selected edges.
     pub(super) fn preview_edge_crease(&self, scene: &mut Scene, p: &Parameters) -> Result<()> {
-        let edges = scene.selection.edges.clone();
         let item = scene.active().ok_or("Select a mesh for Edge Weight")?;
+        // VW-02: Vertex mode weights the selected points (none: every
+        // point) and never touches edge weights.
+        if scene.selection.mode == Mode::Vertex {
+            let points: Vec<u32> = if scene.selection.vertices.is_empty() {
+                (0..item.mesh.vertices.len() as u32).collect()
+            } else {
+                scene.selection.vertices.to_vec()
+            };
+            let mesh = crate::vertex_weight_geometry(
+                &item.mesh,
+                &points,
+                p.shift,
+                p.edge_weight_additive,
+            )?;
+            scene.active_mut().unwrap().mesh = mesh.into();
+            return Ok(());
+        }
+        // SW-04: with nothing selected, every edge of the mesh.
+        let edges = if scene.selection.edges.is_empty() {
+            item.mesh.edges()
+        } else {
+            scene.selection.edges.to_vec()
+        };
         let mesh =
             crate::edge_crease_geometry(&item.mesh, &edges, p.shift, p.edge_weight_additive)?;
         scene.active_mut().unwrap().mesh = mesh.into();
@@ -297,4 +319,16 @@ fn edges_at(mesh: &crate::Mesh, before: &crate::Mesh, edges: &[(u32, u32)]) -> V
         }
     }
     found
+}
+
+/// Whether `next` differs from `current` only in Edge Weight's switches
+/// (Additive, Show Weight, Fine Steps), not in Weight or anything else.
+pub(super) fn edge_weight_options_only(current: &Parameters, next: &Parameters) -> bool {
+    let same_switches = Parameters {
+        edge_weight_additive: current.edge_weight_additive,
+        edge_weight_show: current.edge_weight_show,
+        edge_weight_fine: current.edge_weight_fine,
+        ..next.clone()
+    };
+    same_switches == *current && next != current
 }

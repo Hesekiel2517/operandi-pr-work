@@ -88,7 +88,9 @@ impl Editor {
         forget: Vec<String>,
     ) -> Result<()> {
         self.require_idle()?;
-        let stack = self.stack_item(item)?.mesh_stack.as_ref().expect("checked");
+        // A mesh with no stack yet has no graph to place nodes on.
+        let stack = (self.stack_item(item)?.mesh_stack.as_ref())
+            .ok_or("That mesh has no Mesh Stack to lay out")?;
         let changes = place.iter().any(|(k, at)| stack.layout.get(k) != Some(at))
             || forget.iter().any(|k| stack.layout.contains_key(k));
         if !changes {
@@ -143,5 +145,27 @@ impl Editor {
             before,
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Command, Editor};
+
+    /// Monkey seed 24: placing nodes on a mesh with no Mesh Stack is an
+    /// error, not a crash.
+    #[test]
+    fn placing_on_a_mesh_without_a_stack_is_an_error() {
+        let mut e = Editor::default();
+        e.dispatch(Command::NewMesh).unwrap();
+        let item = e.scene.active().unwrap().id;
+        assert!(e.scene.active().unwrap().mesh_stack.is_none());
+        let place = vec![("base".to_owned(), [20., 120.])];
+        let r = e.dispatch(Command::MeshStackPlace {
+            item,
+            place,
+            forget: vec![],
+        });
+        assert!(r.is_err());
     }
 }

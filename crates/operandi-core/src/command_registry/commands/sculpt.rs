@@ -23,7 +23,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("sculpt.vmapScale", Sculpt, "Starts the Scale Down Vertex Map Tool.").tool(),
     script("sculpt.vmapErase", Sculpt, "Starts the Erase Vertex Map Tool.").tool(),
     script("sculpt.vmapSetVal", Sculpt, "Starts the Set Value Vertex Map Tool.").tool(),
-    script("vertMap.new", Sculpt, "Adds a vertex map (type weight, or uv for a UV map) to the active meshes and selects it.")
+    script("vertMap.new", Sculpt, "Adds a vertex map (type weight, uv, morf for a relative morph or spot for an absolute morph) to the active meshes and selects it.")
         .headless(
             "Add a weight map to the active meshes and select it (the one the Vertex Map Tools and the Vertex Map falloff use), or with type uv a UV map to the active mesh that becomes its selected UV map; one undo step.",
             &[
@@ -31,7 +31,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt(
                 "type",
                 "string",
-                "\"weight\" (the default) or \"uv\" (also \"txuv\").",
+                "\"weight\" (the default), \"uv\" (also \"txuv\"), \"morf\" (a relative morph, starts empty) or \"spot\" (an absolute morph, starts at every point's position; MRF-11). A new morph becomes the picked morph.",
             ),
             jopt(
                 "init",
@@ -44,19 +44,19 @@ pub(super) const COMMANDS: &[Entry] = &[
         )
         .args(&[
             arg("name", TEXT, N),
-            opt("type", ArgType::Choice(&["weight", "uv", "txuv"]), N, Some("weight")),
+            opt("type", ArgType::Choice(&["weight", "uv", "txuv", "morf", "spot"]), N, Some("weight")),
             opt("init", BOOL, N, Some("false")),
             opt("color", TEXT, N, None),
             opt("value", FLOAT, N, None),
         ])
         .undo()
         .example("vertMap.new Mask weight true value:0.5"),
-    script("select.vertexMap", Sculpt, "Selects the weight map the Vertex Map Tools and falloff use.")
+    script("select.vertexMap", Sculpt, "Selects the weight map the Vertex Map Tools and falloff use, or picks morph maps (type morf).")
         .headless(
             "Select the weight map the Vertex Map Tools and the Vertex Map falloff use (one at a time).",
             &[
             jopt("name", "string", "The map's name; left out selects none."),
-            jopt("type", "string", "\"weight\" (default) or \"wght\"."),
+            jopt("type", "string", "\"weight\" (default) or \"wght\"; \"morf\" or \"spot\" picks morph maps: set picks only this one, add adds it after the picked ones (edits go to the first), remove takes it out; no name picks none (MRF-13)."),
             jopt(
                 "mode",
                 "string",
@@ -66,10 +66,34 @@ pub(super) const COMMANDS: &[Entry] = &[
         )
         .args(&[
             opt("name", TEXT, N, None),
-            opt("type", ArgType::Choice(&["weight", "wght"]), N, Some("weight")),
+            opt("type", ArgType::Choice(&["weight", "wght", "morf", "spot"]), N, Some("weight")),
             opt("mode", ArgType::Choice(&["set", "add", "remove"]), N, Some("set")),
         ])
         .example("select.vertexMap Mask weight set").ui(),
+    script("operandi.morph.apply", Modeling, "Apply Morph: adds a share of a morph map to the base mesh, or to the picked morph (MRF-30).")
+        .headless(
+            "Add amount times morph source to every active mesh that has it: into the picked morph where the mesh has one, else into the base points. The source map is unchanged; one undo step.",
+            &[
+                jreq("source", "string", "The morph map to apply."),
+                jreq("amount", "number", "1 = 100 %; may be negative or past 1."),
+            ],
+        )
+        .args(&[arg("source", TEXT, N), arg("amount", FLOAT, N)])
+        .undo()
+        .operandi()
+        .example("operandi.morph.apply Smile 0.5"),
+    script("operandi.morph.setValue", Modeling, "Set Value on the picked morph map: one component of the selected points (MRF-18).")
+        .headless(
+            "Set one component of the picked morph on the selected points of the active meshes. Relative: the other components become 0 where a point had no value; absolute: the other two are kept. One undo step.",
+            &[
+                jreq("axis", "number", "0 (X), 1 (Y) or 2 (Z)."),
+                jreq("value", "number", "The component's new value."),
+            ],
+        )
+        .args(&[arg("axis", FLOAT, N), arg("value", FLOAT, N)])
+        .undo()
+        .operandi()
+        .example("operandi.morph.setValue 1 0.25"),
     script("sculpt.liveWeightEdit", Sculpt, "Updates what a weight map drives during a stroke.")
         .args(&[opt("live", BOOL, N, None)])
         .example("sculpt.liveWeightEdit live:false").ui(),

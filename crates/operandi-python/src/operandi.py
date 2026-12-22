@@ -33,6 +33,10 @@ def _line(command, args):
             value = "true" if value else "false"
         elif isinstance(value, (list, dict)):
             value = _json.dumps(value, separators=(",", ":"))
+            # A typed line reads {...} as grouping and drops the braces,
+            # so JSON holding an object needs one more pair around it.
+            if "{" in value:
+                value = "{" + value + "}"
         value = str(value)
         if any(c.isspace() for c in value) or value == "":
             value = "{" + value + "}"
@@ -256,6 +260,84 @@ def meshop_set(op, values):
     """Sets options of one Mesh Operation (op is "op:<item>:<op>", as
     item_get lists them) as its Properties do, one undo step."""
     return _bridge("meshop_set", {"op": op, "values": values})
+
+
+def keys_set(item, keys, slope=None):
+    """Writes many keys on one item as one undo step and returns how many
+    keys there were: keys maps a channel name to (frame, value) pairs,
+    e.g. keys_set(chair, {"pos.Y": [(0, 0), (12, 0.4), (18, 0.32)],
+    "rot.Z": [(0, 0), (24, 0.1)]}). slope (auto, smoothFlat, autoFlat,
+    flat, linear, stepped, manual) sets both sides of each key. A key at
+    a frame that has one replaces its value."""
+    data = {str(name): [[float(f), float(v)] for f, v in pairs]
+            for name, pairs in keys.items()}
+    args = {"item": int(item), "keys": data}
+    if slope is not None:
+        args["slope"] = slope
+    run("operandi.key.addMany", **args)
+    return sum(len(p) for p in data.values())
+
+
+def material_get(material=None, layer=None):
+    """One Material's channels and their units, as the MCP bridge's
+    material_get answers: by material tag or Material layer name
+    (default "Default"), or by layer id. Changes nothing."""
+    return _bridge("material_get", {"material": material, "layer": layer})
+
+
+def material_set(material=None, layer=None, **channels):
+    """Sets a Material's channels by material_get's names (one undo step),
+    e.g. material_set("Concrete", diffuse_color=[0.5, 0.5, 0.5],
+    roughness=0.8). A material tag with no Material yet gets one first, in
+    the same step, so polygons tagged with it (mesh_set materials=...)
+    show it."""
+    return _bridge("material_set", dict(channels, material=material, layer=layer))
+
+
+def shader_tree_get(layer=None):
+    """The Shader Tree, top row first, or one layer in full."""
+    return _bridge("shader_tree_get", {"layer": layer})
+
+
+def shader_layer_add(type, **settings):
+    """Adds a Shader Tree layer of `type` with its settings (one undo
+    step), as the bridge's shader_layer_add does; the answer's "layer" is
+    its id."""
+    return _bridge("shader_layer_add", dict(settings, type=type))
+
+
+def shader_layer_set(layer, **settings):
+    """Sets any Shader Tree layer's settings by id (one undo step)."""
+    return _bridge("shader_layer_set", dict(settings, layer=layer))
+
+
+def light_set(item=None, **values):
+    """Sets light properties as the bridge's light_set does (one undo
+    step); item_get(light) lists them with their units."""
+    return _bridge("light_set", dict(values, item=item))
+
+
+def camera_set(item=None, **values):
+    """Sets camera properties as the bridge's camera_set does (one undo
+    step), e.g. camera_set(cam, angle_of_view=1.0)."""
+    return _bridge("camera_set", dict(values, item=item))
+
+
+def backdrop_set(item=None, **values):
+    """Sets Backdrop properties as the bridge's backdrop_set does."""
+    return _bridge("backdrop_set", dict(values, item=item))
+
+
+def environment_set(**values):
+    """Sets the environment as the bridge's environment_set does; the
+    answer's "environment" holds its id and values."""
+    return _bridge("environment_set", values)
+
+
+def subdivision_set(item=None, **values):
+    """Subdivision levels and polygon kinds, as the bridge's
+    subdivision_set does (one undo step)."""
+    return _bridge("subdivision_set", dict(values, item=item))
 
 
 def create_item(type, name=None, parent=None, position=None, rotation=None, scale=None):

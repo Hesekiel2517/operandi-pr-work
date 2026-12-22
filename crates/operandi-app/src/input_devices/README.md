@@ -32,6 +32,13 @@ The editable input map itself (shortcuts and the Input Map editor) is in
 `key_toggles_tests.rs`, `drop_keys_tests.rs`, `mouse_rule_tests.rs`,
 `nav_lock_hide_tests.rs`, `look_around_tests.rs`, `shifted_key_tests.rs`.
 
+`shortcut_spec_tests.rs` presses every default shortcut against the
+written shortcut specs (SC-xxx, KD-xx, later rulings) in each selection
+mode. A new default key must get a row there: in `SPEC` with its spec
+id, or in `NO_SPEC` until it has one. `DIFFERS` lists where the app and
+the spec disagree, waiting for a ruling. The real Mac menu bar is covered
+by the nightly real-key test (`scripts/real-keys.py`).
+
 ## Gotchas
 
 - Shortcuts shown on buttons and tooltips come from the editable input

@@ -9,9 +9,12 @@
 2. Click **Duplicate** or **Duplicate Hierarchy** on the **Duplicate** tool
    tab.
 
-In Item mode, with no active tool, press **Ctrl+D** to run **Duplicate
-Hierarchy**, or **Control+Alt+D** to run **Duplicate**. Both keys can be
-changed in the Input Map.
+With no active tool, press **Control+D** to run **Duplicate Hierarchy**:
+in Item mode wherever the pointer is, and in any selection mode with the
+pointer over the **Items list**. While a tool is active, **Control+D** is
+**Reset Tool Attributes** instead. In Item mode, with no active tool,
+**Control+Alt+D** runs **Duplicate**. Both keys can be changed in the
+Input Map.
 
 **Duplicate** names the copy *Name (2)* and selects it; the item's children
 stay with the original. **Duplicate Hierarchy** copies every child too and

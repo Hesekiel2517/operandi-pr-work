@@ -492,6 +492,9 @@ fn scatters(scene: &crate::Scene) -> Vec<Scatter> {
         for copy in crate::replicator::copies(scene, rep.id, false) {
             by_source.entry(copy.source).or_default().push(copy.world);
         }
+        if rep.replicator.as_ref().is_some_and(|r| r.hierarchy) {
+            copied_children(scene, rep.id, &mut by_source);
+        }
         for (source, matrices) in by_source {
             let mut h = crate::fxhash::FxHasher::default();
             let mut rows: Vec<u8> = Vec::with_capacity(matrices.len() * 200 + 2);
@@ -518,6 +521,22 @@ fn scatters(scene: &crate::Scene) -> Vec<Scatter> {
         }
     }
     out
+}
+
+/// With Hierarchy on, the meshes under each copy (the prototype's
+/// children, copied by the evaluated scene with the copy as their parent),
+/// by the mesh they show, so a renderer draws them as it draws the copies
+/// themselves.
+fn copied_children(scene: &crate::Scene, rep: u64, by_source: &mut BTreeMap<u64, Vec<DMat4>>) {
+    for item in scene.items.iter().filter(|i| {
+        i.is_mesh() && i.parent.is_some() && crate::replicator::copy_replicator(i.id) == Some(rep)
+    }) {
+        let Ok(world) = scene.world_matrix(item.id) else {
+            continue;
+        };
+        let source = item.instance_of.unwrap_or(item.id);
+        by_source.entry(source).or_default().push(world);
+    }
 }
 
 /// `m` as [`rows`] writes it, straight into `out` (serde_json's own
@@ -1097,6 +1116,58 @@ mod tests {
         settings.point_source = cloud;
         settings.prototype = proto;
         (e, rep)
+    }
+
+    /// #1959: with Hierarchy on, the prototype's child meshes come as
+    /// scatters too, one row per copy, where the render puts them.
+    #[test]
+    fn scatters_carry_the_prototypes_children_with_hierarchy() {
+        let (mut e, rep) = editor_with_copies(3);
+        let proto = e
+            .scene
+            .item(rep)
+            .and_then(|i| i.replicator.as_ref())
+            .expect("rep")
+            .prototype;
+        let child = add_cube(&mut e, "Child");
+        e.scene
+            .set_parent(child, Some(proto), false)
+            .expect("parent");
+        e.scene
+            .item_mut(child)
+            .expect("child")
+            .transform
+            .translation
+            .y = 2.;
+        let source_of = |v: &Value| v["source"].as_u64();
+        let flat = ask(&e, json!({}));
+        assert_eq!(flat["scatters"].as_array().map(Vec::len), Some(1));
+        e.scene
+            .item_mut(rep)
+            .and_then(|i| i.replicator.as_mut())
+            .expect("settings")
+            .hierarchy = true;
+        let deep = ask(&e, json!({}));
+        let scatters = deep["scatters"].as_array().expect("scatters");
+        let kids = scatters
+            .iter()
+            .find(|s| source_of(s) == Some(child))
+            .expect("the child's scatter");
+        assert_eq!(kids["count"], 3);
+        assert_eq!(kids["id"], format!("{rep}|{child}"));
+        // Each row is where the evaluated scene puts that copy's child.
+        let shown = e.evaluated(crate::evaluate::Purpose::Final);
+        let mut want: Vec<Value> = shown
+            .items
+            .iter()
+            .filter(|i| i.parent.is_some() && crate::replicator::copy_replicator(i.id) == Some(rep))
+            .map(|i| super::rows(shown.world_matrix(i.id).expect("world")))
+            .collect();
+        let mut got = kids["matrices"].as_array().expect("rows").clone();
+        let key = |v: &Value| v.to_string();
+        want.sort_by_key(key);
+        got.sort_by_key(key);
+        assert_eq!(got, want);
     }
 
     #[test]

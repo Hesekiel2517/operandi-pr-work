@@ -1,5 +1,5 @@
 //! The MCP bridge's own calls for Python scripts: `operandi.item_get`,
-//! `operandi.select`, `operandi.tool_run` ... run the same functions the
+//! `operandi.select`, `operandi.tool_run`, `operandi.material_set` ... run the same functions the
 //! bridge's tools do, so a script reaches what an MCP client reaches
 //! (transforms, component selection, interactive tools) without leaving
 //! Python. [`BridgeHost`] is the host `python_run` uses; the app's host
@@ -12,21 +12,53 @@ use serde_json::{Map, Value};
 /// name, minus the staging the bridge adds around it (the whole script is
 /// already one undo step).
 pub const CALLS: &[&str] = &[
+    "backdrop_set",
+    "camera_set",
+    "environment_set",
     "item_get",
+    "light_set",
+    "material_get",
+    "material_set",
     "meshop_set",
     "select",
     "selection_op",
+    "shader_layer_add",
+    "shader_layer_set",
+    "shader_tree_get",
+    "subdivision_set",
     "tool_run",
 ];
 
-/// Runs the bridge call `name` on `e`. Calls that change the scene answer
-/// with the selection afterwards (mode, active item and each mode's list).
+/// Runs the bridge call `name` on `e`. Calls that read answer what the
+/// tool answers; calls that change the scene answer with the selection
+/// afterwards (mode, active item and each mode's list), plus what they
+/// made (`environment`, `layer`).
 pub fn call(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Value> {
     let changed = match name {
         "item_get" => return crate::properties::item_get(e, args),
+        "material_get" => return crate::shading::material_get(e, args),
+        "shader_tree_get" => return crate::shading::tree_get(e, args),
+        "environment_set" => {
+            let id = crate::environment::environment_set(e, args)?;
+            let mut out = crate::bridge::selection_json(e);
+            out["environment"] = serde_json::json!({"id": id, "values": crate::environment::environment_json(e, id)?});
+            return Ok(out);
+        }
+        "shader_layer_add" => {
+            let id = crate::shading::layer_add(e, args)?;
+            let mut out = crate::bridge::selection_json(e);
+            out["layer"] = serde_json::json!(id);
+            return Ok(out);
+        }
+        "backdrop_set" => crate::properties::backdrop_set(e, args),
+        "camera_set" => crate::properties::camera_set(e, args),
+        "light_set" => crate::properties::light_set(e, args),
+        "material_set" => crate::shading::material_set(e, args),
         "meshop_set" => crate::properties::meshop_set(e, args),
         "select" => crate::bridge::select(e, args),
         "selection_op" => crate::bridge::selection_op(e, args),
+        "shader_layer_set" => crate::shading::layer_set(e, args),
+        "subdivision_set" => crate::shading::subdivision_set(e, args),
         "tool_run" => crate::bridge::tool_run(e, args),
         _ => {
             return Err(format!(

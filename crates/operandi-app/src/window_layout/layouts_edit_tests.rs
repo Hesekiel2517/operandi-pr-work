@@ -379,7 +379,8 @@ fn uic18_quick_switcher_lists_by_recent_use_and_switches_on_release() {
 fn uic18_the_layouts_pie_runs_layout_restore() {
     let root = data_root();
     let (mut a, ctx) = app(&root);
-    assert_eq!(a.bindings[crate::pie_menu::LAYOUTS_LINE], "Ctrl+`");
+    // Jason, 2026-12-22: moved from Ctrl+` (now the Dynamic Toolbox).
+    assert_eq!(a.bindings[crate::pie_menu::LAYOUTS_LINE], "Ctrl+Alt+`");
     let pie = a.layouts_pie();
     let commands: Vec<&str> = pie
         .entries
@@ -395,9 +396,10 @@ fn uic18_the_layouts_pie_runs_layout_restore() {
             "layout.restore Animate"
         ]
     );
-    // Ctrl+` opens it (held), the same as the other pies.
+    // Ctrl+Alt+` opens it (held), the same as the other pies.
     let held = Modifiers {
         ctrl: true,
+        alt: true,
         ..Modifiers::NONE
     };
     let backtick = Event::Key {

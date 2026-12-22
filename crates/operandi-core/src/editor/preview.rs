@@ -4,6 +4,14 @@ use super::*;
 
 impl Editor {
     pub(crate) fn preview(&mut self, p: Parameters, apply: bool) -> Result<()> {
+        // MRF-14: with a morph picked, the tool edits the morph.
+        if let Some(result) = self.preview_through_morph(&p, apply) {
+            return result;
+        }
+        self.preview_plain(p, apply)
+    }
+    /// [`Self::preview`] on the live tool's start scene as it is.
+    pub(crate) fn preview_plain(&mut self, p: Parameters, apply: bool) -> Result<()> {
         // Bend's centre is the action centre: the frame follows `bend.base`
         // however it changed (panel fields, a click, undo inside the tool).
         let bend_center = (self
@@ -60,6 +68,15 @@ impl Editor {
         let live = self.session.live.as_ref().ok_or("No active tool")?;
         if live.tool == Tool::UvRelax {
             return self.preview_relax(p);
+        }
+        // SW-08a: Edge Weight's Additive, Show Weight and Fine Steps
+        // switches change nothing on the edges by themselves.
+        if !apply
+            && live.tool == Tool::EdgeCrease
+            && super::preview_edges::edge_weight_options_only(&live.params, &p)
+        {
+            self.session.live.as_mut().ok_or("No active tool")?.params = p;
+            return Ok(());
         }
         // Started from a UV view: the pipe runs on the map's UVs (UVT-130,
         // uv_pipe.rs).
