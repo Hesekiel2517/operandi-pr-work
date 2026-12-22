@@ -9,6 +9,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Right View", View, "Right view (again: left).")
         .operandi().ui(),
+    action("Bottom View", View, "Bottom view (again: top).")
+        .operandi().ui(),
+    action("Back View", View, "Back view (again: front).")
+        .operandi().ui(),
+    action("Left View", View, "Left view (again: right).")
+        .operandi().ui(),
     action("Perspective View", View, "Perspective view.")
         .operandi().ui(),
     action("View", View, "Sets the active view's direction.")
@@ -37,6 +43,14 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Zoom In", View, "Zooms in a step.")
         .operandi().ui(),
     action("Zoom Out", View, "Zooms out a step.")
+        .operandi().ui(),
+    action("Zoom In More", View, "Zooms in two steps.")
+        .operandi().ui(),
+    action("Zoom Out More", View, "Zooms out two steps.")
+        .operandi().ui(),
+    action("Work Plane Settings", View, "Opens or closes Work Plane Settings.")
+        .operandi().ui(),
+    action("Go to Command Line", View, "Puts the cursor in the command line.")
         .operandi().ui(),
     action("Re-centre", View, "Moves the view centre to the point under the pointer.")
         .operandi()
@@ -273,6 +287,15 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Next Tool Set", View, "Shows the next tool set of the tool set bar (Model, UV, Brush, ...), wrapping to the first (Alt+Tab).")
         .operandi().ui(),
     action("Previous Tool Set", View, "Shows the previous tool set of the tool set bar, wrapping to the last (Alt+Shift+Tab).")
+        .operandi().ui(),
+    // The tabs of the panel under the pointer (measured 2026-12-22).
+    action("First Panel Tab", View, "Opens the first tab of the panel under the pointer.")
+        .operandi().ui(),
+    action("Last Panel Tab", View, "Opens the last tab of the panel under the pointer.")
+        .operandi().ui(),
+    action("Next Panel Tab", View, "Opens the next tab to the right in the panel under the pointer, wrapping to the first.")
+        .operandi().ui(),
+    action("Previous Panel Tab", View, "Opens the previous tab to the left in the panel under the pointer, wrapping to the last.")
         .operandi().ui(),
     // Tool tab cycling (tool-tab-cycling v1.1): the real Ctrl key on a Mac.
     action("Next Tool Tab", View, "Opens the next tool tab to the right, wrapping to the first (Ctrl+Tab).")

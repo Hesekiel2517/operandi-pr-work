@@ -279,3 +279,49 @@ fn uv_panel_draws_uv_and_copies_its_state() {
     let copy = a.copy_view(uv);
     assert_eq!(a.uv_views[&copy].zoom, framed);
 }
+
+/// Select Error UVs... (SEU-01, SEU-08): UV Map lists the selected map
+/// first, OK runs the ticked checks once and the status line says what
+/// they found; a run that checks nothing keeps the window open.
+#[test]
+fn select_error_uvs_dialog_runs_the_ticked_checks() {
+    use crate::uv_ops_ui::OpDialog;
+    let ctx = Context::default();
+    let mut a = grid_app(&ctx);
+    a.open_uv_op_dialog("errors");
+    assert!(a.uv_dialog.is_none(), "no UV map yet");
+    assert!(a.status.contains("no selected mesh has a UV map"));
+    let square = |u: f64| {
+        [(0., 0.), (1., 0.), (1., 1.), (0., 1.)]
+            .map(|(x, y)| Some(glam::DVec2::new(u + x, y)))
+            .to_vec()
+    };
+    // Polygons 0 and 1 overlap in "Clash"; "Clean" is the selected map.
+    let mesh = &mut a.editor.scene.active_mut().unwrap().mesh;
+    for (name, second) in [("Clash", 0.5), ("Clean", 1.)] {
+        let rows = [0., second, 4., 5.].map(square).to_vec();
+        mesh.uv_maps.insert(name.into(), rows);
+    }
+    mesh.attributes.current_uv_map = Some("Clean".into());
+    a.open_uv_op_dialog("errors");
+    let Some(uv_dialogs::UvDialog::Op(form, kind)) = a.uv_dialog.take() else {
+        panic!("Select Error UVs didn't open: {}", a.status);
+    };
+    assert_eq!(kind, OpDialog::Errors(vec!["Clean".into(), "Clash".into()]));
+    let mut values = form.values.clone();
+    assert!(values.bool("cross") && !values.bool("stacked"));
+    let steps = a.editor.history.undo.len();
+    a.uv_op_dialog_ok(&kind, &values).unwrap();
+    assert_eq!(a.status, "Select Error UVs: No UV problems found");
+    assert_eq!(a.editor.history.undo.len(), steps);
+    values.set("map", form::Value::Choice(1));
+    a.uv_op_dialog_ok(&kind, &values).unwrap();
+    assert_eq!(a.status, "Select Error UVs: 2 polygons with UV problems");
+    assert_eq!(a.editor.scene.selection.faces, vec![0, 1]);
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    for check in ["cross", "self", "flipped", "zero"] {
+        values.set(check, form::Value::Bool(false));
+    }
+    let error = a.uv_op_dialog_ok(&kind, &values).unwrap_err();
+    assert!(error.contains("tick at least one check"), "{error}");
+}

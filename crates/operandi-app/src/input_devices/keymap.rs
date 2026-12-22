@@ -315,8 +315,61 @@ fn zone_key(chord: &str, zone: crate::window_pie::Zone) -> Binding {
     }
 }
 
+/// The extra keys of the shortcut audit's second batch (2026-12-22).
+fn audit_extra_keys() -> Vec<Binding> {
+    let extra = |chord: &str, command: String, scope| Binding {
+        chord: chord.into(),
+        command,
+        scope,
+    };
+    let mut keys = vec![
+        // The same command as U (measured).
+        extra("Shift+U", "Unhide".into(), Scope::of_action("Unhide")),
+        extra(
+            "F5",
+            "operandi.panel.show kind:{Command History}".into(),
+            Scope::default(),
+        ),
+    ];
+    // Shift+1 to 9 and 0 over the Items list: its first ten meshes.
+    keys.extend((1..=10).map(|n| {
+        extra(
+            &format!("Shift+{}", n % 10),
+            format!("Select Mesh Number {n}"),
+            Scope {
+                panel: Panel::ItemsList,
+                when: When::IDLE,
+                ..Scope::default()
+            },
+        )
+    }));
+    // Poly Haul's modes on the keypad while the tool is active (measured
+    // 2026-12-22). 3 is Add Loop's, which isn't built (Q-PH-05), so it
+    // keeps its everyday key.
+    keys.extend(
+        [
+            (0, "offset"),
+            (1, "extrude"),
+            (2, "split"),
+            (4, "scale"),
+            (5, "bevel"),
+        ]
+        .map(|(digit, mode)| {
+            extra(
+                &format!("Numpad{digit}"),
+                format!("tool.attr poly.haul poly-haul-mode {mode}"),
+                Scope {
+                    tools: vec![operandi_core::Tool::PolyHaul.label().to_owned()],
+                    ..Scope::default()
+                },
+            )
+        }),
+    );
+    keys
+}
+
 pub fn default_extra_keys() -> Vec<Binding> {
-    vec![
+    let mut keys = vec![
         // SC-157: Shift+[ inverts like [ (measured 2026-12-22).
         Binding {
             chord: "Shift+[".into(),
@@ -466,5 +519,7 @@ pub fn default_extra_keys() -> Vec<Binding> {
                 ..Scope::default()
             },
         },
-    ]
+    ];
+    keys.extend(audit_extra_keys());
+    keys
 }

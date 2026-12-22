@@ -263,6 +263,9 @@ impl Editor {
         if t == Tool::SymmetryTool && self.active_symmetry().axis.is_none() {
             return Err("Turn Symmetry on (X, Y or Z) to use the Symmetry Tool".into());
         }
+        if t == Tool::VertexColor {
+            self.check_start_vertex_color(&item.mesh)?;
+        }
         if t.card().family == crate::tool_card::Family::Deform
             && self.scene.selection.mode.is_item_selection()
         {
@@ -335,6 +338,12 @@ impl Editor {
         // selected (none: every point).
         if t == Tool::EdgeCrease && self.scene.selection.mode == Mode::Vertex {
             return Ok(());
+        }
+        // WX-02: on a weight map, any selected elements stand for their points.
+        if t == Tool::EdgeCrease
+            && let Some(name) = self.weight_tool_map()
+        {
+            return crate::weight_map_values::refuse_corner_values(&item.mesh, name);
         }
         if t.card().family == crate::tool_card::Family::Edge {
             // TA-06 (tool-activation v1): Edge Bevel with nothing selected

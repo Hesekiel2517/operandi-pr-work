@@ -176,6 +176,7 @@ impl Operandi {
             .then(|| ctx.pointer_hover_pos().and_then(|p| self.dock_panel_at(p)))
             .flatten();
         self.panel_target = hovered_panel;
+        self.tab_target = self.tab_group_under_pointer(ctx);
         let hovered_view = self.view_under_pointer(ctx);
         // View composition has already run. A UV pane replaced with a
         // 3D pane this pass must stop receiving UV clipboard shortcuts.

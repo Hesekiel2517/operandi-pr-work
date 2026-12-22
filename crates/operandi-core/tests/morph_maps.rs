@@ -79,6 +79,7 @@ fn new_morph(e: &mut Editor, name: &str, kind: MorphKind) {
     e.dispatch(Command::NewMorph {
         name: name.into(),
         kind,
+        init: true,
     })
     .unwrap();
 }
@@ -755,4 +756,59 @@ fn mirror_script_line() {
     let args = serde_json::json!({"source": "M", "dest": "N"});
     command_exec::run(&mut e, "operandi.morph.mirror", args.as_object().unwrap()).unwrap();
     only(&e, "N", &[(7, [0., 0.25, 0.])]);
+}
+
+/// Switching the picked morph while a tool is live keeps the work done so
+/// far in the morph it was made in, as an undo step of its own.
+#[test]
+fn switching_the_pick_mid_tool_keeps_the_work_so_far() {
+    let mut e = cube();
+    new_morph(&mut e, "A", MorphKind::Relative);
+    new_morph(&mut e, "B", MorphKind::Relative);
+    pick(&mut e, &["A"]);
+    select_points(&mut e, &[6]);
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    p.delta = DVec3::new(0., 0.25, 0.);
+    e.dispatch(Command::Preview(p)).unwrap();
+    let steps = e.history.undo.len();
+    pick(&mut e, &["B"]);
+    assert_eq!(e.history.undo.len(), steps + 1, "the work so far is a step");
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    p.delta = DVec3::new(0.1, 0., 0.);
+    e.dispatch(Command::Preview(p)).unwrap();
+    e.dispatch(Command::Drop).unwrap();
+    base_is_cube(&e);
+    assert!(
+        close(values(&e, "A")[6], [0., 0.25, 0.]),
+        "{:?}",
+        values(&e, "A")[6]
+    );
+    assert!(
+        close(values(&e, "B")[6], [0.1, 0., 0.]),
+        "{:?}",
+        values(&e, "B")[6]
+    );
+}
+
+/// MRF-11: Init off starts an absolute morph with no values; moved points
+/// then get theirs, the rest stay with the base.
+#[test]
+fn an_absolute_morph_with_init_off_starts_empty() {
+    let mut e = cube();
+    let args = serde_json::json!({"name": "A", "type": "spot", "init": false});
+    command_exec::run(&mut e, "vertMap.new", args.as_object().unwrap()).unwrap();
+    assert!(mesh(&e).attributes.absolute_morphs.contains("A"));
+    assert!(values(&e, "A").iter().all(Option::is_none));
+    move_points(&mut e, &[6], [0., 0.25, 0.]);
+    base_is_cube(&e);
+    let a = values(&e, "A");
+    assert!(close(a[6], [0.5, 0.75, 0.5]));
+    assert_eq!(a.iter().flatten().count(), 1);
+    e.dispatch(Command::Undo).unwrap();
+    e.dispatch(Command::Undo).unwrap();
+    assert!(mesh(&e).attributes.relative_morphs.is_empty());
+    e.dispatch(Command::Redo).unwrap();
+    assert!(mesh(&e).attributes.absolute_morphs.contains("A"));
+    assert!(values(&e, "A").iter().all(Option::is_none));
 }

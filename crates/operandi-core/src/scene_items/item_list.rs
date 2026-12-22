@@ -44,11 +44,14 @@ pub enum AddItemKind {
     CurveGenerator,
     /// A Push Apart point operator (push_apart.rs) with no input yet.
     PushApart,
+    /// A Stitch Generator with its Instancer (stitch_item.rs), nothing
+    /// picked yet.
+    StitchGenerator,
 }
 
 impl AddItemKind {
     /// Every kind, for scripts and tests.
-    pub const ALL: [AddItemKind; 22] = [
+    pub const ALL: [AddItemKind; 23] = [
         AddItemKind::Backdrop,
         AddItemKind::Camera,
         AddItemKind::Environment,
@@ -71,6 +74,7 @@ impl AddItemKind {
         AddItemKind::SurfaceGenerator,
         AddItemKind::CurveGenerator,
         AddItemKind::PushApart,
+        AddItemKind::StitchGenerator,
     ];
     /// The menu entry, which is also the new item's name (IL-03 point 2).
     pub fn label(self) -> &'static str {
@@ -93,6 +97,9 @@ impl AddItemKind {
                 crate::duplication::generator::GeneratorKind::Curve.name()
             }
             AddItemKind::PushApart => crate::duplication::push_apart::PUSH_APART_NAME,
+            AddItemKind::StitchGenerator => {
+                crate::duplication::generator::GeneratorKind::Stitch.name()
+            }
         }
     }
     /// Script key (provisional, IL-CMD), e.g. "mesh", "light.spot".
@@ -127,6 +134,7 @@ impl AddItemKind {
             AddItemKind::CurveGenerator => "generator.curve",
             // Provisional (RP2-Q07).
             AddItemKind::PushApart => "operator.pushApart",
+            AddItemKind::StitchGenerator => "generator.stitch",
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {

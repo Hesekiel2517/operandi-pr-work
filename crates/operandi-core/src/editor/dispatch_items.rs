@@ -214,6 +214,9 @@ impl Editor {
             AddItemKind::PushApart => {
                 self.scene.add_push_apart()?;
             }
+            AddItemKind::StitchGenerator => {
+                self.scene.add_stitches()?;
+            }
         }
         let id = self.scene.items.last().map(|i| i.id);
         // A muscle stays at the end, after the locators it
@@ -239,6 +242,7 @@ impl Editor {
             AddItemKind::SurfaceGenerator => "New Surface Generator",
             AddItemKind::CurveGenerator => "New Curve Generator",
             AddItemKind::PushApart => "New Push Apart",
+            AddItemKind::StitchGenerator => "New Stitch Generator",
         })
     }
 
@@ -682,8 +686,13 @@ impl Editor {
                 self.scene.drop_environment_locators(&locators);
                 "Delete Item"
             }
-            Command::InstanceItems => {
-                crate::duplicate_items::instance_selected(&mut self.scene, self.next_item_id)?;
+            Command::InstanceItems | Command::InstanceItemsAlone => {
+                let children = matches!(cmd, Command::InstanceItems);
+                crate::duplicate_items::instance_selected(
+                    &mut self.scene,
+                    self.next_item_id,
+                    children,
+                )?;
                 self.next_item_id = self.scene.next_id;
                 "Instance"
             }

@@ -109,21 +109,14 @@ impl Pivot {
     }
 
     /// This pivot moved to `position` and turned to `turn`, with the
-    /// compensation that keeps an item placed by `transform` still
-    /// (ITS-20..22). `own` is the matrix the item's stack made with the old
+    /// compensation that keeps its item still (ITS-20..22). `item` is the
+    /// turn between the pivot's rotation rows and `own` the matrix the item's stack made with the old
     /// values. Position and Rotation aren't touched.
-    pub(crate) fn moved(
-        &self,
-        transform: &Transform,
-        own: DMat4,
-        position: DVec3,
-        turn: DQuat,
-    ) -> Self {
+    pub(crate) fn moved(&self, item: DQuat, own: DMat4, position: DVec3, turn: DQuat) -> Self {
         let mut next = *self;
         if !same_turn(turn, self.turn()) {
             // ITS-22: with R the item's Rotation and W its whole turn just
             // before, W = C·P·R·P⁻¹ gives C' = W·P'·R⁻¹·P'⁻¹.
-            let item = transform.rotation_quat();
             let compensation = self.order.quat(self.rotation_compensation);
             let whole = compensation * self.turn() * item * self.turn().inverse();
             next.rotation = self.order.angles(turn);
@@ -217,7 +210,10 @@ impl PivotRow {
 
     /// Whether the row's channels are angles.
     pub fn is_turn(self) -> bool {
-        self.turns_only()
+        matches!(
+            self,
+            Self::RotationCompensation | Self::Rotation | Self::RotationInverse
+        )
     }
 
     pub(crate) fn matrix(self, pivot: &Pivot) -> DMat4 {
@@ -232,14 +228,6 @@ impl PivotRow {
             Self::PositionInverse => DMat4::from_translation(-pivot.position),
         }
     }
-
-    /// Whether the row only turns the item.
-    pub(crate) fn turns_only(self) -> bool {
-        matches!(
-            self,
-            Self::RotationCompensation | Self::Rotation | Self::RotationInverse
-        )
-    }
 }
 
 impl TransformStack {
@@ -251,6 +239,26 @@ impl TransformStack {
     pub fn pivot(&self) -> Option<&Pivot> {
         (self.has_row(PivotRow::Position) || self.has_row(PivotRow::Rotation))
             .then_some(&self.pivot)
+    }
+
+    /// The whole turn the pivot's rotation rows go around: the item's own
+    /// Rotation, and its Rotation Zero when that is inside them.
+    fn turn_inside_pivot(&self, transform: &Transform) -> DQuat {
+        let at = |row| self.slots.iter().position(|s| *s == StackSlot::Pivot(row));
+        let (Some(top), Some(bottom)) = (at(PivotRow::Rotation), at(PivotRow::RotationInverse))
+        else {
+            return transform.rotation_quat();
+        };
+        let inside = self.slots.get(top + 1..bottom).unwrap_or_default();
+        inside
+            .iter()
+            .fold(DQuat::IDENTITY, |turn, slot| match slot {
+                StackSlot::Primary(StackKind::Rotation) => turn * transform.rotation_quat(),
+                StackSlot::Extra(e) if e.kind == StackKind::Rotation => {
+                    turn * transform.rotation_order().quat(e.value)
+                }
+                _ => turn,
+            })
     }
 
     /// Sets the pivot's values, adding the rows they need. Rows stay once
@@ -330,7 +338,12 @@ impl Scene {
     pub(crate) fn move_pivot_of(&mut self, id: u64, position: DVec3, turn: DQuat) -> Result<()> {
         let item = self.item(id).ok_or("Missing item")?;
         let pivot = self.pivot_of(id).unwrap_or_default();
-        let next = pivot.moved(&item.transform, item.placement_matrix(), position, turn);
+        let own_turn = item.transform.rotation_quat();
+        let inside = item
+            .transform_stack
+            .as_ref()
+            .map_or(own_turn, |s| s.turn_inside_pivot(&item.transform));
+        let next = pivot.moved(inside, item.placement_matrix(), position, turn);
         self.set_pivot_of(id, next)
     }
 

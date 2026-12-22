@@ -32,6 +32,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("id", TEXT, N)])
         .example("operandi.kit.tool id:loom_worker")
         .ui(),
+    script("operandi.kit.itemDraw", Files, "Asks a running kit for a kit item's own drawing now (item:<id>) and returns it as JSON, checked as the viewport checks it: valid, its bytes and the draw list, or why it is refused. For tests and agents; the viewport doesn't change.")
+        .operandi()
+        .args(&[arg("item", INT, N)])
+        .example("operandi.kit.itemDraw item:12")
+        .query()
+        .quiet(),
     script("operandi.kit.disable", Files, "Turns a kit off (id:): its file types leave File > Import; scenes that used it still open. Not undoable.")
         .operandi()
         .args(&[arg("id", TEXT, N)])

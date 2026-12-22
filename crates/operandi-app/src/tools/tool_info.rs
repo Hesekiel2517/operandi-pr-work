@@ -15,7 +15,7 @@ pub(crate) struct ToolInfo {
     pub names: &'static [&'static str],
 }
 
-pub(crate) const TOOLS: [ToolInfo; 64] = [
+pub(crate) const TOOLS: [ToolInfo; 65] = [
     ToolInfo {
         tool: Tool::Box,
         icon: icons::Icon::Cube,
@@ -266,6 +266,14 @@ pub(crate) const TOOLS: [ToolInfo; 64] = [
         tooltip: "Moves each selected point by a random offset within Range X/Y/Z (whole mesh with nothing selected); the same Seed gives the same result. Drag right for more Range",
         command_id: "xfrm.jitter",
         names: &["jitter"],
+    },
+    ToolInfo {
+        tool: Tool::VertexColor,
+        // Placeholder: Set Value's icon until the icon studio makes one.
+        icon: icons::Icon::VmapSetValue,
+        tooltip: "Click in the view to put one color on the selected points, edges or polygons (whole mesh with nothing selected) in the color map picked in the Vertex Maps list",
+        command_id: "vertMap.setColor",
+        names: &["vertex color"],
     },
     ToolInfo {
         tool: Tool::Quantize,
