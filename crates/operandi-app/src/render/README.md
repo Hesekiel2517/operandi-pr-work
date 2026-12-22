@@ -19,6 +19,9 @@ renderer: [`operandi-cycles`](../../../operandi-cycles/README.md).
 - `preview.rs`, `preview_ui.rs`: the Preview window; `preview_kit.rs`:
   the Preview drawing with a kit's live renderer (Storm, other Hydra
   renderers).
+- `render_bake_items.rs`: runs bake items (bakes of render outputs into
+  textures) in the Render window; their data and commands are core
+  `render/bake_items/`.
 - `render_passes_ui.rs`, `pass_group_tree_ui.rs`, `render_item_ui.rs`,
   `post_effects_ui.rs`, `exr_multilayer.rs`, `lpe_rows.rs`.
 - `camera_light_ui.rs` (+ `camera_light_handles.rs`, `camera_props_ui.rs`,

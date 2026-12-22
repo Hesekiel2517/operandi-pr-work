@@ -102,7 +102,7 @@ pub struct BakeMeshes {
     /// What Cycles renders: the scene, or with sources only them and the
     /// scene's lights, so that neither the targets nor other meshes shade
     /// what is baked.
-    pub(crate) rendered: Vec<RenderMesh>,
+    pub rendered: Vec<RenderMesh>,
     /// With sources: the targets, which only say where to look.
     pub(crate) targets: Vec<RenderMesh>,
 }

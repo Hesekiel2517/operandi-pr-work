@@ -578,6 +578,10 @@ pub struct Scene {
         skip_serializing_if = "crate::render_passes::RenderPasses::is_default"
     )]
     pub render_passes: crate::render_passes::RenderPasses,
+    /// Bakes of render outputs into textures (render/bake_items), in the order
+    /// added. Saved only when there are any; native version 183.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bake_items: Vec<crate::bake_items::BakeItem>,
     /// Item Drawing size (Preferences > Display > OpenGL): how large the
     /// views draw cameras and lights, as a multiple of their usual size.
     /// New scenes take the preference's value; 1 is not saved.
@@ -701,6 +705,7 @@ impl Default for Scene {
             shader_tree: Default::default(),
             groups: Vec::new(),
             render_passes: Default::default(),
+            bake_items: Vec::new(),
             item_draw_size: 1.,
             time: Default::default(),
             animation: Default::default(),

@@ -1328,6 +1328,8 @@ pub struct AnimSession {
     pub requests: Vec<AnimRequest>,
     /// Pass batch renders asked for (render_passes.rs); the app runs them.
     pub pass_requests: Vec<crate::render_passes::PassRequest>,
+    /// Bakes asked for (render/bake_items); the app runs them.
+    pub bake_requests: Vec<crate::bake_items::BakeRequest>,
     /// Rec (render_passes.rs): the pass group every changed channel joins.
     /// Not saved and not undone: a recorder left on by accident would be
     /// worse than one that has to be started again.

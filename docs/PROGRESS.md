@@ -5756,3 +5756,11 @@ Provisional material, lighting and overlay choices are recorded under
   with their own look or that of source meshes within a distance or a cage
   morph map. One UDIM tile per call. Cycles ABI 49. No command or panel
   yet: Bake Items come next. Tests: `bake_tests.rs`.
+- 2026-12-22 Bake items (bake items spec v2, sections 2 to 9; branch
+  bake-items, on bake-cycles-plumbing): bakes of render outputs a scene
+  keeps, with target, source and output lists, UDIM tiles and file names
+  (native v183). Commands `operandi.bake.item.*`; the app bakes them one
+  after another in the Render window (`render/render_bake_items.rs`).
+  `render/bake_items/checks.rs` says what is wrong before a bake. No panel yet;
+  the border is fixed at 32 until its preference row comes with the panel.
+  Tests: core `tests/bake_items.rs`, app `render_bake_items_tests.rs`.

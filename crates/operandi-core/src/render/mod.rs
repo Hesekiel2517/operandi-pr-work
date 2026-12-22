@@ -4,6 +4,7 @@
 
 pub mod add_output;
 pub mod backdrop;
+pub mod bake_items;
 pub mod camera_light;
 pub mod camera_light_defaults;
 pub mod camera_props;
