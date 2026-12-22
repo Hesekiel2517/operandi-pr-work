@@ -166,7 +166,7 @@ impl Editor {
                 .as_ref()
                 .is_some_and(|l| l.tool == Tool::EdgeCrease && l.applied)
         {
-            next.dispatch(Command::Apply)?;
+            next.keep_live_stage();
         }
         next.selected_weight_map = name;
         if next.spatial_falloff.is_some()
