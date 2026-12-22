@@ -67,6 +67,9 @@ impl Operandi {
         if name == crate::project_query::PROJECT_PATHS {
             return Some(self.project_paths_answer());
         }
+        if name == crate::project_query::SCENE_FILE {
+            return Some(self.scene_file_answer());
+        }
         (name == VIEW_CAMERA).then(|| self.view_camera_answer().to_string())
     }
 

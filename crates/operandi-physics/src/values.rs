@@ -1,10 +1,11 @@
 //! Simulation values: named numbers on every element a solver steps
 //! (particles, material points, ...). Solvers read a short list of fixed
-//! names ([`STICK`], [`SLEEP`], [`REMOVE`]); any other name is the user's
-//! own and travels with its element untouched. An element without a
-//! channel has the name's default ([`default_of`]).
+//! names ([`STICK`], [`SLEEP`], [`REMOVE`], and on cloth points
+//! [`INFLATE`], [`STIFFNESS`], [`PIN`], [`GOAL`] with their targets); any
+//! other name is the user's own and travels with its element untouched.
+//! An element without a channel has the name's default ([`default_of`]).
 //!
-//! The names are Operandi's own and *provisional* (PHYS-Q29).
+//! The names are Operandi's own and *provisional* (PHYS-Q29, PHYS-Q37).
 
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +19,24 @@ pub const SLEEP: &str = "sleep";
 /// Above 0.5 an element is taken out at the end of the step it was set in.
 pub const REMOVE: &str = "remove";
 
+/// Cloth: pressure in pascals pushing the point along the cloth's normal
+/// there (its share of the triangles around it); below 0 it sucks in.
+pub const INFLATE: &str = "inflate";
+/// Cloth: how stiff the springs on the point are, times the cloth's own
+/// stiffness (a spring takes the mean of its two points). 1 by default;
+/// 0 leaves the spring out.
+pub const STIFFNESS: &str = "stiffness";
+/// Cloth: above 0.5 the point is held. It moves to `pinX/Y/Z` over the
+/// frame on every axis that has one and keeps its place on the others;
+/// the cloth around it hangs from it.
+pub const PIN: &str = "pin";
+pub const PIN_AT: [&str; 3] = ["pinX", "pinY", "pinZ"];
+/// Cloth: 0 to 1, the share of the way to `goalX/Y/Z` (each axis without
+/// one: the point's start place) the point is pulled each frame, spread
+/// over the substeps.
+pub const GOAL: &str = "goal";
+pub const GOAL_AT: [&str; 3] = ["goalX", "goalY", "goalZ"];
+
 /// Names the solvers write; set from outside they are overwritten.
 /// `stuck`: 1 + the index of the collider a stuck particle rides, 0 when
 /// free. `stuckX`, `stuckY`, `stuckZ`: where on that collider, in its own
@@ -26,8 +45,11 @@ pub const STUCK: &str = "stuck";
 pub const STUCK_AT: [&str; 3] = ["stuckX", "stuckY", "stuckZ"];
 
 /// The value an element without the channel has.
-pub fn default_of(_name: &str) -> f32 {
-    0.0
+pub fn default_of(name: &str) -> f32 {
+    match name {
+        STIFFNESS => 1.0,
+        _ => 0.0,
+    }
 }
 
 /// One named number per element, in element order.
