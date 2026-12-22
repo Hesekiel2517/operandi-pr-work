@@ -12709,8 +12709,15 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 - **MRF-Q06 (open):** Mirror for points on the symmetry plane or without a
   partner: they write nothing, *provisional*. Mirroring into a morph of
   the other kind (relative into absolute) is refused until measured.
-- **MRF-Q03 (open, not built):** the Cage drawing style and its colours;
-  PR 1 draws the morphed mesh (the measured Default style) only.
+- **Morph Influence (SPEC-MORPH-INFLUENCE MIF-01..31, built):** Enable,
+  Morph Map, Strength, Use Local Transforms; a missing map or Enable off
+  has no effect (replaces MOQ-68's error); LXO `morphDeform` items import
+  with keys. **MIF-Q01 (open):** the starting map with no morph picked
+  stays "Morph", *provisional*. **MIF-Q02 (open):** Use Local Transforms
+  is stored but evaluates as off. An absolute map blends from the point
+  it receives (MRF-51), so after another deformer it doesn't just add.
+- **MRF-Q03 (answered 12-22, MRF-14a):** no base-shape cage is drawn;
+  only the morphed shape shows, as built.
 
 ## LXO vertex maps (LXV-00..30, spec lxo-vmaps-2026-12-22)
 

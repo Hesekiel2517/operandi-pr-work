@@ -146,3 +146,15 @@ fn settings_save_and_reopen_and_old_files_read() {
     let old: MorphInfluenceOp = serde_json::from_str(r#"{"mapName":"M","strength":0.5}"#).unwrap();
     assert!(old.enable && !old.use_local);
 }
+
+#[test]
+fn mif_01_a_new_influence_uses_the_picked_morph() {
+    let (mut e, item) = editor();
+    e.picked_morphs = vec!["M".into()];
+    e.dispatch(Command::MeshOpCreate(
+        meshop_morph_influence::MORPH_INFLUENCE_ID.into(),
+    ))
+    .unwrap();
+    let found = morph_influences(&e.scene, item, None, e.scene.time.current);
+    assert_eq!(found[0].settings.map_name, "M");
+}

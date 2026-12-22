@@ -809,9 +809,8 @@ pub fn pieces(
 
     // Everything else of Modo's rig library (GAPS 2, 3, 8).
     for i in items.values() {
-        if i.kind == "morphDeform" {
-            leave("morph influences (animated morph amounts)".into());
-        } else if i.kind == "cmMatrixBlend" {
+        // morphDeform: morph_influence_import.rs (MIF-31).
+        if i.kind == "cmMatrixBlend" {
             leave("matrix blends".into());
         } else if i.kind.starts_with("cm") && !handled(&i.kind) {
             leave(format!("{} rig items", i.kind));

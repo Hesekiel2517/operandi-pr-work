@@ -136,6 +136,17 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
     )])
 }
 
+/// A new Morph Influence's Morph Map: the first picked morph (MIF-01).
+/// With none picked it keeps its default (provisional, MIF-Q01).
+pub(crate) fn use_picked(type_id: &str, values: &mut serde_json::Value, picked: &[String]) {
+    if type_id == MORPH_INFLUENCE_ID
+        && let Some(map) = picked.first()
+        && let Some(v) = values.as_object_mut()
+    {
+        v.insert("mapName".into(), map.as_str().into());
+    }
+}
+
 /// One Morph Influence on a mesh, read at a time.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MorphInfluence {
