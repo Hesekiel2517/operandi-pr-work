@@ -31,6 +31,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::abort::Abort;
 use crate::cloth::{ClothDesc, ClothFrame, ClothSolver};
+use crate::cloth_drive::{self, Drive};
 use crate::error::Result;
 use crate::forces::{ForceField, Probe};
 use crate::particle_world::{blend, blend_poses};
@@ -77,6 +78,10 @@ struct ClothRun {
     /// Each point's rest place from the rest shape's centre of mass
     /// (keeping the shape); empty when that is off.
     rest: Vec<Vector>,
+    /// Per stretch and bend pair, its spring's share of the cloth's
+    /// stiffness (from the points' `stiffness`); empty when all are 1.
+    edge_scale: Vec<f32>,
+    bend_scale: Vec<f32>,
     /// The springs as VBD sees them; `None` with XPBD.
     springs: Option<crate::cloth_vbd::Springs>,
     /// The cloth with its burnt points' triangles and lines gone, for the
@@ -116,6 +121,53 @@ impl ClothRun {
         let run = Arc::new(torn);
         *cached = Some((removed.to_vec(), run.clone()));
         run
+    }
+
+    /// This cloth for one frame of `drive`: held points get no inverse
+    /// mass (so the springs hang from them) and the springs take the
+    /// points' stiffness.
+    fn driven(&self, drive: &Drive) -> ClothRun {
+        let held = drive.held_mask(self.mass.len());
+        let inv_mass = (self.inv_mass.iter().zip(&held))
+            .map(|(w, h)| if *h { 0.0 } else { *w })
+            .collect();
+        let scales = |pairs: &[(u32, u32, f32)]| -> Vec<f32> {
+            drive.stiffness.as_ref().map_or_else(Vec::new, |s| {
+                (pairs.iter())
+                    .map(|&(i, j, _)| cloth_drive::pair_scale(s, i, j))
+                    .collect()
+            })
+        };
+        let (edge_scale, bend_scale) = (scales(&self.edges), scales(&self.bends));
+        let springs = self.springs.as_ref().map(|_| {
+            crate::cloth_vbd::Springs::new(
+                self.mass.len(),
+                &[
+                    (
+                        &self.edges[..],
+                        self.desc.stretch_compliance,
+                        &edge_scale[..],
+                    ),
+                    (&self.bends[..], self.desc.bend_compliance, &bend_scale[..]),
+                ],
+            )
+        });
+        ClothRun {
+            desc: self.desc.clone(),
+            inv_mass,
+            mass: self.mass.clone(),
+            edges: self.edges.clone(),
+            bends: self.bends.clone(),
+            pins: self.pins.clone(),
+            tethers: self.tethers.clone(),
+            volume: self.volume,
+            neighbours: self.neighbours.clone(),
+            rest: self.rest.clone(),
+            edge_scale,
+            bend_scale,
+            springs,
+            torn: Mutex::new(None),
+        }
     }
 }
 
@@ -195,18 +247,22 @@ impl ClothWorld {
     ) {
         for (run, cloth) in self.cloths.iter().zip(state.iter_mut()) {
             let removed = cloth.removed();
-            if removed.is_empty() {
-                self.step_cloth(run, cloth, (before, now), frame, abort);
-            } else {
-                let torn = run.torn(&removed);
-                self.step_cloth(&torn, cloth, (before, now), frame, abort);
-            }
+            let torn = (!removed.is_empty()).then(|| run.torn(&removed));
+            let run = torn.as_deref().unwrap_or(run);
+            let x: Vec<Vector> = cloth.positions.iter().map(|p| vector(*p)).collect();
+            let drive = Drive::of(&cloth.values, &x, &run.desc.points);
+            let own = (drive.as_ref())
+                .filter(|d| d.reshapes())
+                .map(|d| run.driven(d));
+            let run = own.as_ref().unwrap_or(run);
+            self.step_cloth(run, drive.as_ref(), cloth, (before, now), frame, abort);
         }
     }
 
     fn step_cloth(
         &self,
         run: &ClothRun,
+        drive: Option<&Drive>,
         cloth: &mut ClothFrame,
         (before, now): (&FrameState, &FrameState),
         frame: i32,
@@ -219,6 +275,7 @@ impl ClothWorld {
         let mut v: Vec<Vector> = cloth.velocities.iter().map(|p| vector(*p)).collect();
         let n = x.len();
         let mut prev = x.clone();
+        let start = x.clone();
         let g = self.gravity * d.gravity_scale;
         let keep = 1.0 / (1.0 + d.damping * h);
         // Keep Shape is a share per frame; spread over the substeps.
@@ -260,6 +317,9 @@ impl ClothWorld {
             if d.drag_normal > 0.0 || d.drag_tangent > 0.0 {
                 aerodynamics(d, &x, &v, &run.inv_mass, h, &mut dv);
             }
+            if let Some(pressure) = drive.and_then(|d| d.inflate.as_deref()) {
+                cloth_drive::inflate(&d.triangles, pressure, &x, &run.inv_mass, h, &mut dv);
+            }
             for i in 0..n {
                 prev[i] = x[i];
                 if run.inv_mass[i] > 0.0 {
@@ -269,6 +329,9 @@ impl ClothWorld {
             }
             for &(i, local) in &run.pins {
                 x[i as usize] = pin_frame.rotation * local + pin_frame.translation;
+            }
+            if let Some(held) = drive.and_then(|d| d.held.as_deref()) {
+                cloth_drive::hold(held, &start, t, &mut x);
             }
             let touches = d.collide && !self.colliders.is_empty();
             if touches {
@@ -290,6 +353,9 @@ impl ClothWorld {
             }
             if !run.tethers.is_empty() {
                 project_tethers(run, &mut x);
+            }
+            if let Some(goal) = drive.and_then(|d| d.goal.as_deref()) {
+                cloth_drive::pull(goal, &run.inv_mass, substeps, &mut x);
             }
             if let Some(limit) = d.strain_limit {
                 for _ in 0..STRAIN_PASSES {
@@ -698,12 +764,14 @@ fn prepare(desc: ClothDesc) -> ClothRun {
         crate::cloth_vbd::Springs::new(
             n,
             &[
-                (&edges[..], desc.stretch_compliance),
-                (&bends[..], desc.bend_compliance),
+                (&edges[..], desc.stretch_compliance, &[][..]),
+                (&bends[..], desc.bend_compliance, &[][..]),
             ],
         )
     });
     ClothRun {
+        edge_scale: Vec::new(),
+        bend_scale: Vec::new(),
         springs,
         desc,
         inv_mass,
@@ -755,17 +823,36 @@ fn solve_springs(
             crate::cloth_vbd::descend(springs, &step, x);
         }
         _ => {
-            let alpha = |compliance: f32| compliance / (h * h);
-            project_pairs(&run.edges, alpha(d.stretch_compliance), &run.inv_mass, x);
-            project_pairs(&run.bends, alpha(d.bend_compliance), &run.inv_mass, x);
+            let (edges, bends) = (&run.edges, &run.bends);
+            let w = &run.inv_mass;
+            project_pairs(edges, d.stretch_compliance, &run.edge_scale, h, w, x);
+            project_pairs(bends, d.bend_compliance, &run.bend_scale, h, w, x);
         }
     }
 }
 
-/// One XPBD projection of distance constraints, in order.
-fn project_pairs(pairs: &[(u32, u32, f32)], alpha: f32, w: &[f32], x: &mut [Vector]) {
-    for &(i, j, rest) in pairs {
+/// One XPBD projection of distance constraints of `compliance` over a
+/// substep of `h` seconds, in order. A pair's `scale` (1 when the list
+/// is empty) changes its compliance (`cloth_drive::scaled_compliance`);
+/// at 0 the pair is left out.
+fn project_pairs(
+    pairs: &[(u32, u32, f32)],
+    compliance: f32,
+    scale: &[f32],
+    h: f32,
+    w: &[f32],
+    x: &mut [Vector],
+) {
+    for (k, &(i, j, rest)) in pairs.iter().enumerate() {
         let (i, j) = (i as usize, j as usize);
+        let c = match scale.get(k) {
+            None => compliance,
+            Some(s) => match cloth_drive::scaled_compliance(compliance, *s) {
+                Some(c) => c,
+                None => continue,
+            },
+        };
+        let alpha = c / (h * h);
         let ws = w[i] + w[j] + alpha;
         if ws <= TINY {
             continue;

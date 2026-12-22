@@ -20,6 +20,8 @@ pub(crate) mod file_chooser_tests;
 pub(crate) mod file_commands;
 #[cfg(test)]
 pub(crate) mod file_error_tests;
+#[cfg(test)]
+pub(crate) mod folded_items_tests;
 pub(crate) mod image_decode;
 pub(crate) mod image_preview;
 pub(crate) mod image_viewer;

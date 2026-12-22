@@ -521,6 +521,7 @@ mod tests {
             key: 3,
             column: CHECK,
             solo: false,
+            add: false,
         });
         let rows = p.rows(true, None);
         assert_eq!(
@@ -627,6 +628,7 @@ mod tests {
             key: 2,
             column: CHECK,
             solo: false,
+            add: false,
         });
         a.import_picked_parts();
         assert!(a.import_structure.pending.is_none(), "the panel empties");
