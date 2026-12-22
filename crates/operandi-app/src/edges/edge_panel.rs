@@ -317,6 +317,39 @@ pub(crate) fn edge_action(command: EdgeCommand) -> &'static str {
     }
 }
 
+/// What `tool.attr edge.bevel|edge.chamfer <attr> ?` answers.
+fn edge_bevel_attribute(p: &operandi_core::Parameters, attr: &str) -> String {
+    use operandi_core::EdgeEnd;
+    let o = &p.edge_bevel;
+    match attr {
+        "mode" => format!("{:?}", o.mode).to_ascii_lowercase(),
+        "inset" | "offset" | "width" => format!("{} m", p.chamfer.offset),
+        "mitering" | "miteringoffset" => format!("{} m", o.support),
+        "level" => (p.chamfer.segments / 2).to_string(),
+        "segments" => p.chamfer.segments.to_string(),
+        "shape" => format!("{:?}", o.shape).to_ascii_lowercase(),
+        "depth" => format!("{} %", p.chamfer.depth),
+        "parallel" => (o.parallel as u8).to_string(),
+        "miteringstyle" | "cornerpattern" => match o.corner {
+            operandi_core::CornerPattern::NoMitering => "neutral".into(),
+            operandi_core::CornerPattern::Balanced => "default".into(),
+            c => format!("{c:?}").to_ascii_lowercase(),
+        },
+        "stopatedge" => (o.stop_at_edge as u8).to_string(),
+        "autoweld" => (o.auto_weld as u8).to_string(),
+        "edgeend" => match o.edge_end {
+            EdgeEnd::Profile => "profile".into(),
+            EdgeEnd::TriangleFan => "triangleFan".into(),
+        },
+        "usemat" => (o.use_material as u8).to_string(),
+        "matname" => o.material.clone(),
+        "profile" => o.profile.shape.as_ref().map_or("none".into(), |p| p.key()),
+        "reversedirection" => (o.profile.reverse_direction as u8).to_string(),
+        "reversedepth" => (o.profile.reverse_inset as u8).to_string(),
+        _ => "Unknown attribute; use help tool.attr".into(),
+    }
+}
+
 impl Operandi {
     /// `tool.attr edge.bevel|edge.chamfer <attribute> <value|?>`: the same
     /// properties as the panel, on the active Edge Bevel / Edge Chamfer.
@@ -334,33 +367,7 @@ impl Operandi {
         let mut p = live.params.clone();
         let o = &mut p.edge_bevel;
         if value == "?" {
-            self.status = match attr {
-                "mode" => format!("{:?}", o.mode).to_ascii_lowercase(),
-                "inset" | "offset" | "width" => format!("{} m", p.chamfer.offset),
-                "mitering" | "miteringoffset" => format!("{} m", o.support),
-                "level" => (p.chamfer.segments / 2).to_string(),
-                "segments" => p.chamfer.segments.to_string(),
-                "shape" => format!("{:?}", o.shape).to_ascii_lowercase(),
-                "depth" => format!("{} %", p.chamfer.depth),
-                "parallel" => (o.parallel as u8).to_string(),
-                "miteringstyle" | "cornerpattern" => match o.corner {
-                    operandi_core::CornerPattern::NoMitering => "neutral".into(),
-                    operandi_core::CornerPattern::Balanced => "default".into(),
-                    c => format!("{c:?}").to_ascii_lowercase(),
-                },
-                "stopatedge" => (o.stop_at_edge as u8).to_string(),
-                "autoweld" => (o.auto_weld as u8).to_string(),
-                "edgeend" => match o.edge_end {
-                    EdgeEnd::Profile => "profile".into(),
-                    EdgeEnd::TriangleFan => "triangleFan".into(),
-                },
-                "usemat" => (o.use_material as u8).to_string(),
-                "matname" => o.material.clone(),
-                "profile" => o.profile.shape.as_ref().map_or("none".into(), |p| p.key()),
-                "reversedirection" => (o.profile.reverse_direction as u8).to_string(),
-                "reversedepth" => (o.profile.reverse_inset as u8).to_string(),
-                _ => "Unknown attribute; use help tool.attr".into(),
-            };
+            self.status = edge_bevel_attribute(&p, attr);
             return;
         }
         let flag = || match value.to_ascii_lowercase().as_str() {
