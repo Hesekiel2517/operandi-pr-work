@@ -572,6 +572,7 @@ impl Editor {
             | Command::AddEdgePointWith { .. }
             | Command::AddEdgeLoopWith { .. }
             | Command::EdgeCommand(_)
+            | Command::SplitEdges(_)
             | Command::SubdivideEdges { .. }
             | Command::SubdividePolygons { .. }
             | Command::UnsubdividePolygons(_)

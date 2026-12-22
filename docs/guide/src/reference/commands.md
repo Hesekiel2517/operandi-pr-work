@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1634 of them: 1175 script commands (dotted names such as `poly.flip`) and 459 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1638 of them: 1175 script commands (dotted names such as `poly.flip`) and 463 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -54,7 +54,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `edge.join [average:bool=false]` | Joins the selected edges (average:true averages them). Undoable.<br>`average` (boolean): At their average position (true) or not (false, default). | `edge.join` |
 | `edge.remove` | Removes the selected edges. Undoable. | `edge.remove` |
 | `edge.spinQuads` | Spins the selected edges. Undoable. | `edge.spinQuads` |
-| `edge.split` | Splits the mesh along the selected edges. Undoable. | `edge.split` |
+| `edge.split [caps:boolean] [gap:number]` | Splits the mesh along the selected edges; without caps: or gap: opens its dialog. Undoable.<br>`caps` (boolean): Cap Sections: close both sides of a closed loop with a polygon (default false).<br>`gap` (number): Distance between the two sides, in metres (default 0). | `edge.split` |
 | `edge.splitNormals` | Splits normals along the selected edges. Undoable. | `edge.splitNormals` |
 | `edge.subdivide [count:integer] [percent:number]` | Subdivides the selected edges. Undoable.<br>`count` (integer): New points per edge; omit for the plain one-cut Subdivide.<br>`percent` (number): With count 1: where the point goes along the edge, 0–1 (0.5 = middle). | `edge.subdivide` |
 | `edge.unbevel` | Unbevels the selected edges. Undoable. | `edge.unbevel` |
@@ -243,7 +243,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Edge Collapse` | Collapses the selected edges. Undoable. | `Edge Collapse` |
 | `Edge Remove` | Removes the selected edges. Undoable. | `Edge Remove` |
 | `Edge Spin` | Spins the selected edges. Undoable. | `Edge Spin` |
-| `Edge Split` | Splits along the selected edges. Undoable. | `Edge Split` |
+| `Edge Split` | Opens Split: Cap Sections and Gap, for the selected edges. Undoable. | `Edge Split` |
 | `Edge Subdivide [count:int] [percent:number]` | Subdivides the selected edges (count and percent when given). Undoable. | `Edge Subdivide` |
 | `Edges To Curves` | Makes curves of a chosen Curve Type from the selected edges (opens its dialog). Undoable. | `Edges To Curves` |
 | `Ellipsoid New Unit` | Adds a unit ellipsoid as a new mesh. Undoable. | `Ellipsoid New Unit` |
@@ -893,12 +893,15 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Align Selected` | Aligns the view to the selection. Needs the window. | `Align Selected` |
 | `Back View` | Back view (again: front). Needs the window. | `Back View` |
 | `Bottom View` | Bottom view (again: top). Needs the window. | `Bottom View` |
+| `First Panel Tab` | Opens the first tab of the panel under the pointer. Needs the window. | `First Panel Tab` |
 | `Fit and Align Selected` | Fits and aligns the view to the selection. Needs the window. | `Fit and Align Selected` |
 | `Front View` | Front view (again: back). Needs the window. | `Front View` |
 | `Go to Command Line` | Puts the cursor in the command line. Needs the window. | `Go to Command Line` |
 | `Graph Editor` | Opens or closes the Graph Editor (F7; also the timeline's Graph Editor button). Needs the window. | `Graph Editor` |
+| `Last Panel Tab` | Opens the last tab of the panel under the pointer. Needs the window. | `Last Panel Tab` |
 | `Layout Switcher` | The quick layout switcher while Ctrl+Shift are held: each Tab moves the outline on, releasing switches (no key by default since Ctrl+Shift+Tab pages the tool tabs). Needs the window. | `Layout Switcher` |
 | `Left View` | Left view (again: right). Needs the window. | `Left View` |
+| `Next Panel Tab` | Opens the next tab to the right in the panel under the pointer, wrapping to the first. Needs the window. | `Next Panel Tab` |
 | `Next Tool Set` | Shows the next tool set of the tool set bar (Model, UV, Brush, ...), wrapping to the first (Alt+Tab). Needs the window. | `Next Tool Set` |
 | `Next Tool Tab` | Opens the next tool tab to the right, wrapping to the first (Ctrl+Tab). Needs the window. | `Next Tool Tab` |
 | `Node View` | Opens the node view of the selected Material Group, or the group the selected layer is in (Cmd+Shift+N). Needs the window. | `Node View` |
@@ -906,6 +909,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Pie: Layouts` | Opens the Layouts pie: each slot shows a layout (Ctrl+`). Needs the window. | `Pie: Layouts` |
 | `Pie: Panels` | Opens the Panels pie: pops out the Graph Editor, Items, Properties, the Timeline or the Toolbox on its own as a popover (Ctrl+3). Needs the window. | `Pie: Panels` |
 | `Pie: View Direction` | Opens the View Direction pie. Needs the window. | `Pie: View Direction` |
+| `Previous Panel Tab` | Opens the previous tab to the left in the panel under the pointer, wrapping to the last. Needs the window. | `Previous Panel Tab` |
 | `Previous Tool Set` | Shows the previous tool set of the tool set bar, wrapping to the last (Alt+Shift+Tab). Needs the window. | `Previous Tool Set` |
 | `Previous Tool Tab` | Opens the previous tool tab to the left, wrapping to the last (Ctrl+Shift+Tab). Needs the window. | `Previous Tool Tab` |
 | `Re-centre` | Moves the view centre to the point under the pointer. Needs the window. Also: `Recentre`. | `Re-centre` |
@@ -1520,7 +1524,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Select Animated Items` | Selects every item that has keys (Shift+Z). Needs the window. | `Select Animated Items` |
 | `Select Input Items` | Selects the items that drive the selected channels (I over the Channels panel). Needs the window. | `Select Input Items` |
 | `Select Item Channels` | Selects every keyable channel of the selected items (Z). Needs the window. | `Select Item Channels` |
-| `Select Mesh Number number:int` | Selects the mesh with this number in the Items list, counting only meshes, in place of the selected meshes. Needs the window. | `select mesh number 2` |
+| `Select Mesh Number number:int` | Selects the mesh with this number, counting only meshes in the order they were made, in place of the selected meshes. Needs the window. | `select mesh number 2` |
 | `Select Output Items` | Selects the items the selected channels drive (O over the Channels panel). Needs the window. | `Select Output Items` |
 | `Step Back` | Steps back one frame (comma in Items mode). Needs the window. | `Step Back` |
 | `Step Forward` | Steps forward one frame (period in Items mode). Needs the window. | `Step Forward` |
