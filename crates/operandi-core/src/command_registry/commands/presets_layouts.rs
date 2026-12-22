@@ -185,9 +185,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("name", TEXT, N)])
         .example("operandi.form.newGroup {My Forms}")
         .ui(),
-    script("operandi.form.new", View, "Makes a new, empty form called id: (your own form, kept in the Forms folder).")
+    script("operandi.form.new", View, "Makes a new, empty form called id: (your own form, kept in the Forms folder). preset:dynamic starts a Dynamic Toolbox: one group per selection mode, each shown only in its mode.")
         .operandi()
-        .args(&[arg("id", TEXT, N), opt("label", TEXT, N, None), opt("style", TEXT, N, None), opt("group", TEXT, N, None)])
+        .args(&[arg("id", TEXT, N), opt("label", TEXT, N, None), opt("style", TEXT, N, None), opt("group", TEXT, N, None), opt("preset", TEXT, N, None)])
         .example("operandi.form.new my.tools label:{My Tools}")
         .ui(),
     script("operandi.form.add", View, "Adds a button running line: to form: (at index:, else the end).")

@@ -43,6 +43,8 @@ mod library;
 // Export All Forms / Import Forms (Jason, 2026-12-22).
 #[path = "form_editor_backup.rs"]
 pub(crate) mod backup;
+#[path = "form_editor_dynamic.rs"]
+pub(crate) mod dynamic;
 
 /// The Form Editor palette's hash (`layout.window hash:formEditor`).
 pub(crate) const PALETTE: &str = "formEditor";
@@ -116,15 +118,18 @@ pub(crate) enum NewKind {
     Menu,
     ToolBar,
     Toolbox,
+    /// A toolbox whose tools follow the selection mode (form_editor_dynamic.rs).
+    Dynamic,
     Pie,
     Group,
 }
 
 impl NewKind {
-    pub(crate) const ALL: [NewKind; 5] = [
+    pub(crate) const ALL: [NewKind; 6] = [
         NewKind::Menu,
         NewKind::ToolBar,
         NewKind::Toolbox,
+        NewKind::Dynamic,
         NewKind::Pie,
         NewKind::Group,
     ];
@@ -134,6 +139,7 @@ impl NewKind {
             NewKind::Menu => "Menu",
             NewKind::ToolBar => "Tool Bar",
             NewKind::Toolbox => "Toolbox Form",
+            NewKind::Dynamic => "Dynamic Toolbox",
             NewKind::Pie => "Pie",
             NewKind::Group => "Group",
         }
@@ -144,7 +150,7 @@ impl NewKind {
         match self {
             NewKind::Menu => Some(("menu", "menu")),
             NewKind::ToolBar => Some(("toolbar", "horizontal")),
-            NewKind::Toolbox => Some(("toolbox", "vertical")),
+            NewKind::Toolbox | NewKind::Dynamic => Some(("toolbox", "vertical")),
             NewKind::Pie => Some(("pie", "pie")),
             NewKind::Group => None,
         }
@@ -445,7 +451,7 @@ impl Operandi {
 
     /// `operandi.form.new`: a new, empty form of the user's (a pie gets its eight slots).
     fn form_run_new(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
-        let a = bound(name, rest, &["id", "label", "style", "group"])?;
+        let a = bound(name, rest, &["id", "label", "style", "group", "preset"])?;
         let id = a[0]
             .clone()
             .map(|n| n.trim().to_owned())
@@ -460,6 +466,11 @@ impl Operandi {
         };
         // UIC-308/309: a new pie starts with eight empty slots.
         let pie = style == Style::Pie;
+        let dynamic = match a[4].as_deref().map(str::trim) {
+            None | Some("") => false,
+            Some(p) if p.eq_ignore_ascii_case(dynamic::PRESET) => true,
+            Some(p) => return Err(format!("preset: {p} isn't one ({})", dynamic::PRESET)),
+        };
         let form = Form {
             version: cf::FORM_VERSION,
             id: id.clone(),
@@ -479,6 +490,8 @@ impl Operandi {
             compact_keys: false,
             controls: if pie {
                 crate::pie_forms::new_pie_controls()
+            } else if dynamic {
+                dynamic::controls()
             } else {
                 Vec::new()
             },
@@ -1046,8 +1059,13 @@ impl Operandi {
             return;
         };
         let id = self.unused_form_id(&format!("{first}.{}", canvas::slug(name)));
+        let preset = if kind == NewKind::Dynamic {
+            format!(" preset:{}", dynamic::PRESET)
+        } else {
+            String::new()
+        };
         self.execute(&format!(
-            "operandi.form.new id:{id} label:{} style:{style}",
+            "operandi.form.new id:{id} label:{} style:{style}{preset}",
             word(name)
         ));
     }

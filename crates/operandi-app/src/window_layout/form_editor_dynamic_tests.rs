@@ -1,0 +1,135 @@
+//! Dynamic Toolbox (form_editor_dynamic.rs, Jason 2026-12-22): + New makes
+//! a toolbox whose tools follow the selection mode, and it opens just
+//! right of the pointer.
+use crate::form::command_form::{self as cf, FormRef, Item, Style};
+use crate::form_editor::NewKind;
+use crate::layouts_tests::{data_root, frames, launch};
+use crate::panel_popover::PopPanel;
+use crate::*;
+use std::path::Path;
+
+fn app(root: &Path) -> (Operandi, Context) {
+    let ctx = Context::default();
+    let mut a = launch(root, &ctx);
+    a.load_palettes();
+    a.load_form_groups();
+    frames(&mut a, &ctx, 2);
+    (a, ctx)
+}
+
+/// The section headers the toolbox would draw now.
+fn sections(a: &Operandi, id: &str) -> Vec<String> {
+    cf::plan(&a.forms, id, a.form_level(), &|l| a.line_enabled(l))
+        .into_iter()
+        .filter_map(|item| match item {
+            Item::Section { label, .. } => Some(label),
+            _ => None,
+        })
+        .collect()
+}
+
+/// New > Dynamic Toolbox (the + New pop-up) makes a toolbox form with
+/// one group per mode, each shown only in its mode, in the Toolbox group,
+/// and opens it.
+#[test]
+fn new_dynamic_toolbox_has_a_group_per_mode() {
+    let root = data_root();
+    let (mut a, _ctx) = app(&root);
+    a.form_editor_make(NewKind::Dynamic, "By Mode");
+    let made = a.forms.get("toolbox.by-mode").cloned().expect("made");
+    assert_eq!(made.style, Style::Vertical);
+    assert_eq!(a.form_group("toolbox.by-mode"), "Toolbox");
+    let groups: Vec<(String, Option<String>, usize)> = made
+        .controls
+        .iter()
+        .map(|c| match &c.form {
+            Some(FormRef::Inline(g)) => (g.label.clone(), g.show_when.clone(), g.controls.len()),
+            other => panic!("not a group: {other:?}"),
+        })
+        .collect();
+    let when = |m: &str| Some(format!("operandi.mode.is {m}"));
+    assert_eq!(
+        groups,
+        vec![
+            ("Vertices".to_owned(), when("vertex"), 1),
+            ("Edges".to_owned(), when("edge"), 1),
+            ("Polygons".to_owned(), when("polygon"), 1),
+            ("Items".to_owned(), when("item"), 0),
+        ]
+    );
+    assert_eq!(
+        a.form_editor.selected,
+        Some(("toolbox.by-mode".to_owned(), None))
+    );
+}
+
+/// Its tools follow the selection mode: Edge mode shows the Edge tab's
+/// tools only, Polygon mode the Polygon tab's, Item mode nothing yet.
+#[test]
+fn dynamic_toolbox_follows_the_selection_mode() {
+    let root = data_root();
+    let (mut a, ctx) = app(&root);
+    a.form_editor_make(NewKind::Dynamic, "Modes");
+    let id = "toolbox.modes";
+    let edge = a.forms.get("toolbox.edge").unwrap().controls[0]
+        .divider
+        .clone()
+        .unwrap();
+    let poly = a.forms.get("toolbox.polygon").unwrap().controls[0]
+        .divider
+        .clone()
+        .unwrap();
+    a.run(Command::Mode(Mode::Edge));
+    frames(&mut a, &ctx, 1);
+    let shown = sections(&a, id);
+    assert!(shown.contains(&edge), "{shown:?}");
+    assert!(!shown.contains(&poly), "{shown:?}");
+    a.run(Command::Mode(Mode::Polygon));
+    frames(&mut a, &ctx, 1);
+    let shown = sections(&a, id);
+    assert!(shown.contains(&poly) && !shown.contains(&edge), "{shown:?}");
+    a.run(Command::Mode(Mode::Item));
+    frames(&mut a, &ctx, 1);
+    assert!(sections(&a, id).is_empty());
+}
+
+/// An unknown preset is refused and makes nothing.
+#[test]
+fn an_unknown_preset_is_refused() {
+    let root = data_root();
+    let (mut a, _ctx) = app(&root);
+    a.execute("operandi.form.new id:toolbox.odd preset:strange");
+    assert!(a.forms.get("toolbox.odd").is_none());
+    assert!(a.status.contains("isn't one"), "{}", a.status);
+}
+
+/// `operandi.panel.popover panel:form.<id>` opens the form just right of
+/// the pointer; again closes it; a form that isn't there only reports.
+#[test]
+fn a_form_opens_just_right_of_the_pointer() {
+    let root = data_root();
+    let (mut a, ctx) = app(&root);
+    a.form_editor_make(NewKind::Dynamic, "Near");
+    let size = crate::layouts_tests::SIZE;
+    let at = pos2(500., 400.);
+    crate::tests::draw(&mut a, &ctx, size, vec![Event::PointerMoved(at)]);
+    a.execute("operandi.panel.popover panel:form.toolbox.near");
+    assert_eq!(
+        a.panel_popovers.active.as_ref().map(|p| p.panel.clone()),
+        Some(PopPanel::Form("toolbox.near".into()))
+    );
+    frames(&mut a, &ctx, 1);
+    let rect = a
+        .panel_popovers
+        .active
+        .as_ref()
+        .and_then(|p| p.rect)
+        .expect("drawn");
+    assert!(rect.left() > at.x, "right of the pointer: {rect:?}");
+    assert!(rect.top() <= at.y && rect.bottom() > at.y, "{rect:?}");
+    a.execute("operandi.panel.popover panel:form.toolbox.near");
+    assert!(a.panel_popovers.active.is_none(), "again closes it");
+    a.execute("operandi.panel.popover panel:form.toolbox.nowhere");
+    assert!(a.panel_popovers.active.is_none());
+    assert!(a.status.contains("no form toolbox.nowhere"), "{}", a.status);
+}

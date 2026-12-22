@@ -83,9 +83,30 @@ Pie…**. See [Pie menus](pie-menus.md).
 ## Making your own
 
 1. Click **+ New** at the top right.
-2. Pick **Menu**, **Tool Bar**, **Toolbox Form**, **Pie** or **Group**.
+2. Pick **Menu**, **Tool Bar**, **Toolbox Form**, **Dynamic Toolbox**,
+   **Pie** or **Group**.
 3. Type a name and press **Enter** or click **Make**. A new form opens on
    the canvas, empty (a pie with eight empty slots), ready to fill.
+
+### Dynamic Toolbox
+
+A **Dynamic Toolbox** shows different tools in each selection mode. It
+starts with four groups: **Vertices**, **Edges** and **Polygons** hold the
+standard Vertex, Edge and Polygon tools, and **Items** starts empty. Each
+group shows only in its own mode (its **In Mode** setting), so switching
+to Edges mode swaps in the edge tools. Click a group and **Open** it to
+change what is inside, or change its **In Mode** to share it between
+modes.
+
+To open it next to the pointer, give a key or pie slot this line (use
+your form's id, shown under its name in the Library):
+
+```
+operandi.panel.popover panel:form.toolbox.my-tools
+```
+
+It opens just right of the pointer. Click the circle in its title strip
+to pin it so it stays, and drag the strip to move it.
 
 **Import Pie…** in the same pop-up reads a pie file saved with **Export
 Pie…**.
