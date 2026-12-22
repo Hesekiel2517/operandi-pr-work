@@ -743,17 +743,6 @@ impl Operandi {
                 }
             }
             "edge.addloop" => self.edge_insert_command(edge_panel::EdgeClick::AddLoop, &args[1..]),
-            // `edge.join average:true` (or `edge.join 1`) is Join Averaged.
-            "edge.join" if args.len() > 1 => {
-                use operandi_core::command_args::{bind, boolean};
-                match bind("edge.join", &args[1..], &["average"])
-                    .and_then(|b| b[0].map(|v| boolean("average", v)).transpose())
-                {
-                    Ok(Some(true)) => self.run_edge_command(EdgeCommand::JoinAveraged),
-                    Ok(_) => self.run_edge_command(EdgeCommand::Join),
-                    Err(e) => fail(self, &e),
-                }
-            }
             "edge.growquads" => {
                 self.quads_line(edges::quads_ui::QuadsKind::Grow, &args[1..]);
             }
@@ -764,15 +753,7 @@ impl Operandi {
                 .iter()
                 .any(|c| c.verb().eq_ignore_ascii_case(verb)) =>
             {
-                let command = *EdgeCommand::ALL
-                    .iter()
-                    .find(|c| c.verb().eq_ignore_ascii_case(verb))
-                    .unwrap();
-                if args.len() == 1 {
-                    self.run_edge_command(command);
-                } else {
-                    fail(self, &format!("{} takes no arguments", command.verb()));
-                }
+                self.edge_verb(verb, &args)
             }
             "edge.addpoint" => {
                 self.edge_insert_command(edge_panel::EdgeClick::AddPoint, &args[1..])
@@ -1035,6 +1016,62 @@ impl Operandi {
         };
     }
 
+    /// `edge.<verb>`: an Edge command row by its command name. `args` is the
+    /// whole line's words, `verb` the first one in lower case.
+    fn edge_verb(&mut self, verb: &str, args: &[String]) {
+        // `edge.join average:true` (or `edge.join 1`) is Join Averaged.
+        if verb == "edge.join" && args.len() > 1 {
+            use operandi_core::command_args::{bind, boolean};
+            match bind("edge.join", &args[1..], &["average"])
+                .and_then(|b| b[0].map(|v| boolean("average", v)).transpose())
+            {
+                Ok(Some(true)) => self.run_edge_command(EdgeCommand::JoinAveraged),
+                Ok(_) => self.run_edge_command(EdgeCommand::Join),
+                Err(e) => fail(self, &e),
+            }
+            return;
+        }
+        let Some(&command) = EdgeCommand::ALL
+            .iter()
+            .find(|c| c.verb().eq_ignore_ascii_case(verb))
+        else {
+            return;
+        };
+        if args.len() == 1 {
+            self.run_edge_command(command);
+        } else if command == EdgeCommand::Split {
+            self.edge_split_words(&args[1..]);
+        } else {
+            fail(self, &format!("{} takes no arguments", command.verb()));
+        }
+    }
+
+    /// `help edge.<verb>`: an Edge command row's topic.
+    fn edge_command_help(&mut self, command: EdgeCommand) {
+        let action = edge_panel::edge_action(command);
+        let binding = self
+            .bindings
+            .get(action)
+            .filter(|b| !b.is_empty())
+            .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
+        let arguments = match command {
+            EdgeCommand::Split => {
+                "[caps:true|false] [gap:<distance>] (without either, a dialog asks for them)"
+            }
+            EdgeCommand::GrowQuads => {
+                "<auto:true|false> [offset:<distance>] (bare: opens the options)"
+            }
+            EdgeCommand::FillQuads => "<grid:true|false> (bare: opens the options)",
+            _ => "(no arguments)",
+        };
+        self.status = format!(
+            "Help: {} {arguments} runs {} on the selected edges in Edge mode, as one undo step. Edge panel row {} ({binding}).",
+            command.verb(),
+            command.label(),
+            command.label()
+        );
+    }
+
     /// `help [topic]`: list help topics or show one.
     fn command_help(&mut self, args: &[String]) {
         // A multi-word topic is an action phrase ("help Top View").
@@ -1105,25 +1142,7 @@ impl Operandi {
                 .iter()
                 .find(|c| c.verb().eq_ignore_ascii_case(&topic))
             {
-                let action = edge_panel::edge_action(command);
-                let binding = self
-                    .bindings
-                    .get(action)
-                    .filter(|b| !b.is_empty())
-                    .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
-                let arguments = match command {
-                    EdgeCommand::GrowQuads => {
-                        "<auto:true|false> [offset:<distance>] (bare: opens the options)"
-                    }
-                    EdgeCommand::FillQuads => "<grid:true|false> (bare: opens the options)",
-                    _ => "(no arguments)",
-                };
-                self.status = format!(
-                    "Help: {} {arguments} runs {} on the selected edges in Edge mode, as one undo step. Edge panel row {} ({binding}).",
-                    command.verb(),
-                    command.label(),
-                    command.label()
-                );
+                self.edge_command_help(command);
                 return;
             }
             if self.help_with_shortcut(&topic) {

@@ -19,6 +19,7 @@
 - **IK.** Two-bone IK and two-bar planar IK come in as two-bone IK; three-bar planar IK comes in as chain IK.
 - **Materials in newer LXO scenes** keep their basic saved settings, including color and roughness. In the **Shading** tab, the Shader Tree shows the imported material layers and their groups. If a material's refractive index exceeds Operandi's limit, the import caps it at 10 and lists the adjustment in the report. Polygon material tags still come in from older scenes.
 - **Vertex maps.** Weight maps, color maps (with or without alpha), vertex normal maps and relative morph maps come in with their values, including values that differ per polygon corner. Absolute morph maps come in as absolute morph maps.
+- **Morph Influences** come in as **Morph Influence** steps at the end of their mesh's Mesh Stack, in the file's order, with their name, morph map, **Enable**, **Strength** and **Use Local Transforms**, and keys on **Strength** and **Enable**. One whose mesh isn't in the file is left out, and the report counts it.
 - **Selection sets.** Vertex, edge and polygon selection sets come in by name. A polygon that belongs to several sets is in each of them.
 - **Edge weights** (the subdivision weights on a mesh's edges) come in as edge weights, from older LXO scenes (formats 2.x to 4.x) as well as newer ones, so a subdivided mesh keeps its creases. Subdivision weights on single vertices come in as vertex weights. Weights on edges no polygon has are left out, and the report counts them.
 - **Channel sets** come in with their names, their channels in the same order, and the same set current, so the channel panel opens as it was. Whole items placed in a set, and channels Operandi has no equivalent for (such as a mesh's visibility), are left out. Key sets and other kinds of group are not channel sets and stay out.
@@ -40,7 +41,6 @@ The import report lists everything it didn't bring in, by kind. The common ones:
 
 - Morph values stored per polygon corner.
 - Sculpt and multiresolution levels. The base mesh comes in, and the report names the layers whose sculpt levels were left out.
-- Animated morph amounts (the shapes come in, still).
 - Deformers other than skins, most rig modifiers (including matrix blends, and Math's remainder and average), physics, particles and baked point caches.
 - Texture layers, selection-set material masks, and keys on materials and shader layers.
 - Extra animation layers; only the main animation comes in.

@@ -72,6 +72,9 @@ pub struct PointModes {
     pub tube_current: Option<usize>,
     /// The path tools' Mode (path_tool_panel.rs).
     pub path: crate::path_tool_panel::PathMode,
+    /// The path tools' current point, whose Bank Angle and Weight the
+    /// panel shows; `None`: the last one.
+    pub path_current: Option<usize>,
 }
 impl Default for PointModes {
     fn default() -> Self {
@@ -83,6 +86,7 @@ impl Default for PointModes {
             tube: DrawMode::Add,
             tube_current: None,
             path: Default::default(),
+            path_current: None,
         }
     }
 }
