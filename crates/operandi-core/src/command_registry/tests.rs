@@ -297,7 +297,8 @@ fn headless_entries_carry_their_arguments() {
     // operandi.colorMap.setValue (colour maps).
     // operandi.render.addOutput (scripts and kits add Render Outputs).
     // operandi.weightMap.* (7, weight map values and Math).
-    assert_eq!(crate::command_exec::specs().count(), 670);
+    // Six operandi.bake.item.* commands (bake items).
+    assert_eq!(crate::command_exec::specs().count(), 676);
 }
 
 #[test]
