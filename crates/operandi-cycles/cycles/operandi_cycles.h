@@ -71,7 +71,9 @@ extern "C" {
 /* v46 (Environment Mist rows): OcSettings.mist_start .. mist_falloff at
  * its end. */
 /* v47 (Fast GI, Light Paths): OcGi and OcSettings.gi at its end. */
-#define OC_ABI_VERSION 47
+/* v48 (Performance ▸ Acceleration, CP-19, CP-20): OcSettings
+ * bvh_spatial_splits and bvh_compact at its end. */
+#define OC_ABI_VERSION 48
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -885,6 +887,10 @@ typedef struct OcSettings {
   float mist_depth;
   float mist_falloff;
   OcGi gi;
+  /* Performance ▸ Acceleration (ABI 48): Cycles' SceneParams
+   * use_bvh_spatial_split and use_bvh_compact_structure, 0 or 1. */
+  uint32_t bvh_spatial_splits;
+  uint32_t bvh_compact;
 } OcSettings;
 
 /* OcSettings.denoiser. Automatic: OptiX when a card has it, otherwise

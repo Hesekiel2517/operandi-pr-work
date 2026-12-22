@@ -8,7 +8,8 @@
 //! Advanced Sampling (Sampling Pattern, Scrambling Distance, Minimum Samples, Seed, Animate Seed, Clamp
 //! Direct, Time Limit), Global Illumination ▸ Lights (Light Tree, Light
 //! Threshold, Direct Light Sampling), ▸ Caustics (Filter Glossy), ▸ Path
-//! Guiding, ▸ Fast GI and ▸ Light Paths; Frame
+//! Guiding, ▸ Fast GI and ▸ Light Paths; Performance ▸ Memory (Persistent
+//! Data) and ▸ Acceleration (Spatial Splits, Compact BVH); Frame
 //! (Transparent Background, Transparent Glass), Settings ▸ Volumes
 //! (Biased, Step Rate, Max Steps), Settings ▸ Geometry (Dicing Rate,
 //! Offscreen Dicing Scale, Max Subdivision Level, Dicing Camera) and the
@@ -386,6 +387,15 @@ pub struct CyclesExtras {
     pub fast_gi_ao_distance: f64,
     /// CP-15 (Global Illumination ▸ Light Paths).
     pub light_paths: LightPathSwitches,
+    /// CP-18 (Performance ▸ Memory): keep the final renderer and its
+    /// uploaded scene between F9 renders, so the next one only rebuilds
+    /// what changed. Off frees it after each render.
+    pub persistent_data: bool,
+    /// CP-19 and CP-20 (Performance ▸ Acceleration): Cycles' BVH build
+    /// switches (`SceneParams` use_bvh_spatial_split, off, and
+    /// use_bvh_compact_structure, on, in `scene/scene.h`).
+    pub bvh_spatial_splits: bool,
+    pub bvh_compact: bool,
 }
 
 impl Default for CyclesExtras {
@@ -432,6 +442,9 @@ impl Default for CyclesExtras {
             fast_gi_ao_factor: DEFAULT_FAST_GI_AO_FACTOR,
             fast_gi_ao_distance: DEFAULT_FAST_GI_AO_DISTANCE,
             light_paths: LightPathSwitches::default(),
+            persistent_data: false,
+            bvh_spatial_splits: false,
+            bvh_compact: true,
         }
     }
 }
@@ -511,6 +524,17 @@ impl CyclesExtras {
             != (d.fast_gi, d.fast_gi_bounces, d.light_paths)
             || self.fast_gi_ao_factor != d.fast_gi_ao_factor
             || self.fast_gi_ao_distance != d.fast_gi_ao_distance
+    }
+
+    /// Whether Persistent Data or an Acceleration row (CP-18..CP-20)
+    /// leaves its default.
+    pub fn has_performance_rows(&self) -> bool {
+        let d = Self::default();
+        (
+            self.persistent_data,
+            self.bvh_spatial_splits,
+            self.bvh_compact,
+        ) != (d.persistent_data, d.bvh_spatial_splits, d.bvh_compact)
     }
 
     /// The seed Cycles renders `frame` with.
@@ -644,6 +668,9 @@ mod tests {
         // CP-11..15: off, and every light path on.
         assert!(!c.has_gi_rows() && !c.fast_gi);
         assert_eq!(c.light_paths.all(), [true; 6]);
+        // CP-18..20: Persistent Data off; Cycles' BVH defaults.
+        assert!(!c.has_performance_rows() && !c.persistent_data);
+        assert!(!c.bvh_spatial_splits && c.bvh_compact);
         assert_eq!(c.denoise_quality.cycles_code(), 1);
         assert_eq!(c.denoise_guides.cycles_passes(), 5);
         assert_eq!(c.denoise_prefilter.cycles_code(), 3);

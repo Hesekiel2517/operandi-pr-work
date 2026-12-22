@@ -393,10 +393,10 @@ pub(crate) fn volumes_section(
     });
 }
 
-/// The Performance tab (RS-C54, RS-C56; Jason 2026-12-12): speed and
-/// memory rows that change how a render runs, not how it looks. The
-/// built scene already stays loaded between renders (RS-C55), so there is
-/// no Persistent Data row.
+/// The Performance tab (RS-C54..RS-C57, CP-18..CP-20; Jason 2026-12-12):
+/// speed and memory rows that change how a render runs, not how it looks.
+/// The Preview always keeps its built scene; Persistent Data does the same
+/// for final renders.
 pub(crate) fn performance_tab(
     ui: &mut Ui,
     s: &mut RenderSettings,
@@ -435,6 +435,49 @@ pub(crate) fn performance_tab(
             0..=MAX_TEXTURE_LIMIT,
             "Final renders shrink images bigger than this many pixels a side, to \
              save memory. 0 keeps full size",
+        ));
+        let r = check_d(
+            ui,
+            "Persistent Data",
+            &mut c.persistent_data,
+            d.persistent_data,
+            "Keeps the built scene in memory after a final render, so the next \
+             one (or the next frame of a range) only rebuilds what changed. Uses \
+             that memory between renders",
+        );
+        if r.changed() && !c.persistent_data {
+            // Free the kept renderer now rather than at the next render.
+            std::thread::spawn(operandi_cycles::render_card::release_final_kept);
+        }
+        note(r);
+    });
+    acceleration_section(ui, c, d, note);
+}
+
+/// Performance ▸ Acceleration (CP-19, CP-20): how Cycles builds its ray
+/// acceleration structure (BVH). Folded: pure speed tuning.
+fn acceleration_section(
+    ui: &mut Ui,
+    c: &mut operandi_core::render_settings::CyclesExtras,
+    d: &operandi_core::render_settings::CyclesExtras,
+    note: &mut impl FnMut(Response),
+) {
+    section(ui, "Acceleration", true, |ui| {
+        note(check_d(
+            ui,
+            "Spatial Splits",
+            &mut c.bvh_spatial_splits,
+            d.bvh_spatial_splits,
+            "Builds a better structure for finding what rays hit: the build \
+             takes longer, the render is faster",
+        ));
+        note(check_d(
+            ui,
+            "Compact BVH",
+            &mut c.bvh_compact,
+            d.bvh_compact,
+            "Packs that structure tighter: uses less memory, renders a little \
+             slower",
         ));
     });
 }
