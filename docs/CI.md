@@ -229,11 +229,17 @@ step, failing tests, and failures that are new since the night before),
   "Operandi Key Tester" (`tools/real-keys/KeyTester.swift`), to that
   copy's process only, and only while it is in front.
   - **One-time permission:** macOS lets an app send keys only with
-    Accessibility permission. Run `scripts/nightly-real-keys.sh --grant`
-    in a Terminal, then switch on "Operandi Key Tester" in System Settings >
-    Privacy & Security > Accessibility. The permission covers that helper
-    alone. It is rebuilt (and may need the permission again) only when
-    its source changes; the report says so.
+    permission. Run `scripts/nightly-real-keys.sh --grant` in a Terminal,
+    then in System Settings > Privacy & Security:
+    - macOS 27.3 or later: System & App Protection Override, the + button,
+      "Operandi Key Tester" (under Recently Requested, or Choose App and
+      `~/Developer/Operandi-Test-Results/real-keys/Operandi Key Tester.app`),
+      then Override System Protections. "Choose Apps" is untried: the
+      test's Operandi is a plain build, not an app in Applications.
+    - Older macOS: Accessibility, switch on "Operandi Key Tester".
+
+    The permission covers that helper alone. It is rebuilt (and may need
+    the permission again) only when its source changes; the report says so.
   - It skips the night quietly (a note in the report, no build, no
     notification) until the permission is on, and when the Mac was used
     in the last 10 minutes. It stops and closes its copy if anyone touches the keyboard or mouse.
