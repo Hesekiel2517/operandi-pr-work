@@ -267,11 +267,20 @@ fn mentions(f: &Form, needle: &str) -> bool {
     })
 }
 
-/// Every command line in a form, inline sub-forms included.
-fn has_line(f: &Form, line: &str) -> Option<usize> {
-    f.controls.iter().position(|c| {
-        c.command.as_deref().is_some_and(|l| l.trim() == line)
-            || matches!(&c.form, Some(FormRef::Inline(inner)) if has_line(inner, line).is_some())
+/// Where form `address` (inline sub-forms included) runs `line`: the
+/// address of the form holding that button and its place there, so Find
+/// on Screen selects the button itself, even inside a row.
+fn find_line(f: &Form, address: &str, line: &str) -> Option<(String, usize)> {
+    f.controls.iter().enumerate().find_map(|(i, c)| {
+        if c.command.as_deref().is_some_and(|l| l.trim() == line) {
+            return Some((address.to_owned(), i));
+        }
+        match &c.form {
+            Some(FormRef::Inline(inner)) => {
+                find_line(inner, &crate::form::inline_path::child(address, i), line)
+            }
+            _ => None,
+        }
     })
 }
 
@@ -392,6 +401,7 @@ impl Operandi {
             "operandi.form.add" => self.form_run_add(name, rest),
             "operandi.form.addform" => self.form_run_add_form(name, rest),
             "operandi.form.adddivider" => self.form_run_add_divider(name, rest),
+            "operandi.form.addrow" => self.form_run_add_row(name, rest),
             "operandi.form.move" => self.form_run_move(name, rest),
             "operandi.form.set" => self.form_run_set(name, rest),
             "operandi.form.delete" => self.form_run_delete(name, rest),
@@ -540,12 +550,49 @@ impl Operandi {
         self.form_insert(&id, at, control)
     }
 
-    /// `operandi.form.move`: a control to another place (the drag).
+    /// `operandi.form.addRow`: an empty row of buttons, written inside
+    /// the form (a toolbox tab's row), at index:, else the end. Buttons
+    /// go in it with `operandi.form.add form:<form>#<its place>`.
+    fn form_run_add_row(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
+        let a = bound(name, rest, &["form", "index"])?;
+        let id = self.editor_form(a[0].as_deref())?;
+        let at = a[1]
+            .as_deref()
+            .map(|i| index_arg(Some(i), "index"))
+            .transpose()?;
+        let row = Form {
+            version: cf::FORM_VERSION,
+            id: String::new(),
+            label: String::new(),
+            style: Style::Horizontal,
+            icons: IconMode::Icon,
+            icon_size: IconSize::default(),
+            exported: false,
+            show_when: None,
+            slot: None,
+            columns: None,
+            workbench: false,
+            compact_keys: false,
+            controls: Vec::new(),
+        };
+        let control = Control {
+            form: Some(FormRef::Inline(Box::new(row))),
+            ..Default::default()
+        };
+        self.form_insert(&id, at, control)
+    }
+
+    /// `operandi.form.move`: a control to another place (the drag). With
+    /// `toForm:` it goes into another part of the same form: a button from
+    /// one row of a toolbox tab to another (inline_path.rs addresses).
     fn form_run_move(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
-        let a = bound(name, rest, &["from", "to", "form"])?;
+        let a = bound(name, rest, &["from", "to", "form", "toForm"])?;
         let from = index_arg(a[0].as_deref(), "from")?;
         let to = index_arg(a[1].as_deref(), "to")?;
         let id = self.editor_form(a[2].as_deref())?;
+        if let Some(dest) = a[3].clone().filter(|d| d.trim() != id) {
+            return self.form_move_between(&id, from, dest.trim(), to);
+        }
         let status = self.form_edit(&id, |f| {
             let n = f.controls.len();
             if from >= n || to >= n {
@@ -564,6 +611,46 @@ impl Operandi {
             && *i == from
         {
             *i = to;
+        }
+        Ok(status)
+    }
+
+    /// The `toForm:` move: control `from` of `id` to place `to` of `dest`,
+    /// both parts of one saved form; the moved control stays selected.
+    fn form_move_between(
+        &mut self,
+        id: &str,
+        from: usize,
+        dest: &str,
+        to: usize,
+    ) -> std::result::Result<String, String> {
+        use crate::form::inline_path as ip;
+        let (root, from_places) = ip::split(id).ok_or_else(|| format!("No form called {id}"))?;
+        let (dest_root, to_places) =
+            ip::split(dest).ok_or_else(|| format!("No form called {dest}"))?;
+        if root != dest_root {
+            return Err(
+                "A control moves only within one form; add it to the other form instead".into(),
+            );
+        }
+        if self.forms.get(dest).is_none() {
+            return Err(format!("No form called {dest}"));
+        }
+        let root = root.to_owned();
+        let mut placed = None;
+        let status = self.form_edit(&root, |f| {
+            let name = ip::walk(f, &from_places)
+                .and_then(|s| s.controls.get(from))
+                .map(control_name)
+                .unwrap_or_default();
+            placed = Some(ip::move_between(f, &from_places, from, &to_places, to)?);
+            Ok(format!("Moved {name}"))
+        })?;
+        if let Some((at, places)) = placed {
+            let address = places
+                .iter()
+                .fold(root.clone(), |out, place| ip::child(&out, *place));
+            self.form_editor.selected = Some((address, Some(at)));
         }
         Ok(status)
     }
@@ -764,7 +851,7 @@ impl Operandi {
         let showing = format!("toolbox.{}", self.category.label().to_lowercase());
         let found = std::iter::once(showing.as_str())
             .chain(self.forms.ids())
-            .find_map(|id| Some((id.to_owned(), has_line(self.forms.get(id)?, line)?)));
+            .find_map(|id| find_line(self.forms.get(id)?, id, line));
         self.form_editor.finding = false;
         match found {
             Some((id, index)) => {
@@ -912,7 +999,11 @@ impl Operandi {
     /// The selected form when the selection moved to it since last frame
     /// (the tree unfolds it once), else `None`.
     fn form_editor_reveal(&mut self) -> Option<String> {
-        let form = self.form_editor.selected.as_ref().map(|(f, _)| f.clone());
+        let form = self
+            .form_editor
+            .selected
+            .as_ref()
+            .map(|(f, _)| crate::form::inline_path::root(f).to_owned());
         if form == self.form_editor.revealed {
             return None;
         }

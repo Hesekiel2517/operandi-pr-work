@@ -806,15 +806,20 @@ impl FormStore {
     }
 
     /// The form that shows for `id`: the user's copy, else the shipped one.
+    /// An inline form's address (`toolbox.create#1`, inline_path.rs) is
+    /// the form written inside it.
     pub(crate) fn get(&self, id: &str) -> Option<&Form> {
-        self.user.get(id).or_else(|| self.shipped.get(id))
+        let (root, places) = super::inline_path::split(id)?;
+        let form = self.user.get(root).or_else(|| self.shipped.get(root))?;
+        super::inline_path::walk(form, &places)
     }
+    /// The shipped form `id` belongs to (an inline form's outer form).
     pub(crate) fn shipped(&self, id: &str) -> Option<&Form> {
-        self.shipped.get(id)
+        self.shipped.get(super::inline_path::root(id))
     }
-    /// The user has their own copy of `id` (Revert would drop it).
+    /// The user has their own copy of `id`'s form (Revert would drop it).
     pub(crate) fn is_changed(&self, id: &str) -> bool {
-        self.user.contains_key(id)
+        self.user.contains_key(super::inline_path::root(id))
     }
     /// Every form id, shipped and the user's.
     pub(crate) fn ids(&self) -> Vec<&str> {

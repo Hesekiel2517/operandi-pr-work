@@ -1023,6 +1023,7 @@ const FORM_COMMANDS: &[&str] = &[
     "operandi.form.add",
     "operandi.form.addForm",
     "operandi.form.addDivider",
+    "operandi.form.addRow",
     "operandi.form.move",
     "operandi.form.set",
     "operandi.form.delete",

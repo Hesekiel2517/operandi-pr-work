@@ -178,7 +178,8 @@ pub(super) const COMMANDS: &[Entry] = &[
     // defaults to the form selected in the Form Editor; index: counts the
     // form's controls from 0. Edits are the user's copy of the form
     // (operandi.form.revert drops it; operandi.workbench.undo takes one
-    // back).
+    // back). A form written inside another (a toolbox tab's row) is
+    // form:<outer id>#<its place>, e.g. toolbox.create#1.
     script("operandi.form.newGroup", View, "Adds an empty group called name: to the Form Editor's tree (groups are for tidiness only).")
         .operandi()
         .args(&[arg("name", TEXT, N)])
@@ -203,9 +204,14 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .args(&[opt("label", TEXT, N, None), opt("form", TEXT, N, None), opt("index", INT, N, None)])
         .ui(),
-    script("operandi.form.move", View, "Moves control from: of form: to place to: (the Form Editor's drag).")
+    script("operandi.form.addRow", View, "Adds an empty row of buttons inside form: (at index:, else the end); add buttons to it with form:<form>#<its place>.")
         .operandi()
-        .args(&[arg("from", INT, N), arg("to", INT, N), opt("form", TEXT, N, None)])
+        .args(&[opt("form", TEXT, N, None), opt("index", INT, N, None)])
+        .example("operandi.form.addRow index:2 form:my.tools")
+        .ui(),
+    script("operandi.form.move", View, "Moves control from: of form: to place to: (the Form Editor's drag); with toForm:, to place to: of that part of the same form (a button from one row to another).")
+        .operandi()
+        .args(&[arg("from", INT, N), arg("to", INT, N), opt("form", TEXT, N, None), opt("toForm", TEXT, N, None)])
         .example("operandi.form.move from:0 to:1 form:toolbox.workbench")
         .ui(),
     script("operandi.form.set", View, "Sets property attr: to value: on control index: of form:, or on the form itself without index: (label, style, icons, iconSize, workbench, showWhen, slot, slotAt, slotSort, columns, group).")

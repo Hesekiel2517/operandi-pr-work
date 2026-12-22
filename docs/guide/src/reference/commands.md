@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1591 of them: 1152 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1592 of them: 1153 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -782,11 +782,12 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.form.add line:text [label:text] [form:text] [index:int]` | Adds a button running line: to form: (at index:, else the end). Needs the window. | `operandi.form.add {tool.set poly.bevel on} form:my.tools` |
 | `operandi.form.addDivider [label:text] [form:text] [index:int]` | Adds a divider (a labelled one starts a section) to form: (at index:, else the end). Needs the window. | `operandi.form.addDivider` |
 | `operandi.form.addForm sub:text [form:text] [index:int]` | Places form sub: inside form: as a sub-form (at index:, else the end). Needs the window. | `operandi.form.addForm sub:toolbox.uv.ops form:toolbox.uv` |
+| `operandi.form.addRow [form:text] [index:int]` | Adds an empty row of buttons inside form: (at index:, else the end); add buttons to it with form:&lt;form>#&lt;its place>. Needs the window. | `operandi.form.addRow index:2 form:my.tools` |
 | `operandi.form.chooseIcon index:int [form:text]` | Choose File…: asks for a picture (PNG, JPEG or SVG) to be control index: of form:'s icon. Needs the window. | `operandi.form.chooseIcon index:0 form:my.pie` |
 | `operandi.form.delete index:int [form:text]` | Deletes control index: from form:. Needs the window. | `operandi.form.delete index:0 form:toolbox.workbench` |
 | `operandi.form.export [form:text] [filename:path]` | Saves form: to its own file: filename:, else the data folder's Saved Forms folder. Needs the window. | `operandi.form.export` |
 | `operandi.form.find [on:bool]` | Find Form: the next button clicked shows its form in the Form Editor instead of running; bare toggles. Esc stops. Needs the window. | `operandi.form.find` |
-| `operandi.form.move from:int to:int [form:text]` | Moves control from: of form: to place to: (the Form Editor's drag). Needs the window. | `operandi.form.move from:0 to:1 form:toolbox.workbench` |
+| `operandi.form.move from:int to:int [form:text] [toForm:text]` | Moves control from: of form: to place to: (the Form Editor's drag); with toForm:, to place to: of that part of the same form (a button from one row to another). Needs the window. | `operandi.form.move from:0 to:1 form:toolbox.workbench` |
 | `operandi.form.new id:text [label:text] [style:text] [group:text]` | Makes a new, empty form called id: (your own form, kept in the Forms folder). Needs the window. | `operandi.form.new my.tools label:{My Tools}` |
 | `operandi.form.newGroup name:text` | Adds an empty group called name: to the Form Editor's tree (groups are for tidiness only). Needs the window. | `operandi.form.newGroup {My Forms}` |
 | `operandi.form.pick index:int [form:text] [on:bool]` | Pick: the next click on any toolbox, toolbar or menu button doesn't run it but puts its command line and icon (and its label, when the control has none) on control index: of form:; bare toggles. Esc or a right-click stops. Needs the window. | `operandi.form.pick index:2 form:my.pie` |

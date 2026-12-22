@@ -14,6 +14,8 @@ pub(crate) mod form;
 pub(crate) mod form_app;
 pub(crate) mod form_editor;
 #[cfg(test)]
+pub(crate) mod form_editor_inline_tests;
+#[cfg(test)]
 pub(crate) mod form_editor_pie_tests;
 #[cfg(test)]
 pub(crate) mod form_editor_tests;

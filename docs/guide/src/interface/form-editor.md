@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.form.newGroup, operandi.form.new, operandi.form.add, operandi.form.addForm, operandi.form.addDivider, operandi.form.move, operandi.form.set, operandi.form.delete, operandi.form.select, operandi.form.find, operandi.form.preview, operandi.form.export, operandi.form.revert ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.form.newGroup, operandi.form.new, operandi.form.add, operandi.form.addForm, operandi.form.addDivider, operandi.form.addRow, operandi.form.move, operandi.form.set, operandi.form.delete, operandi.form.select, operandi.form.find, operandi.form.preview, operandi.form.export, operandi.form.revert ; template: concept ; since: 0.1.0 -->
 # The Form Editor
 
 Every menu, tool bar, toolbox tab and pie in Operandi is a **form**: a list
@@ -11,28 +11,37 @@ The window has a bar along the top and three columns under it.
 |---|---|
 | **Top bar** | **Search** narrows the Library to forms whose name, id, buttons or commands match. **Find on Screen**: click any button in the window and its form opens here instead of the button running (**Esc** stops). **+ New** makes a form or a group. |
 | **Library** (left) | Every form, in groups. Each shows its name, with its id in grey after it. An orange dot means it has your changes. A sub-menu sits indented under the menu that opens it. Click a form to open it. |
-| **Canvas** (middle) | The open form, drawn the way it shows: a menu as a menu, a tool bar as a row of buttons, a toolbox tab as a column, a pie as its ring. You edit it right on the drawing. |
+| **Canvas** (middle) | The open form, drawn the way it shows: a menu as a menu, a tool bar as a row of buttons, a pie as its ring, and a toolbox tab as it looks in the toolbox, with its icons, its rows of buttons and its section titles. You edit it right on the drawing. |
 | **Inspector** (right) | The settings of what you clicked on the canvas, in sections that fold. |
 
 ## Editing a form
 
-- **Select** a button: click it on the canvas. Its settings show in the
-  Inspector. Click the empty space around the drawing to select the form
-  itself.
-- **Move** a button: drag it. An orange line shows where it will land.
-  The **↑** and **↓** buttons in the Inspector move it one place too.
-- **Open a sub-menu**: double-click it, or click its name next to
-  **Opens** in the Inspector. The path above the drawing shows the menus
-  it sits in; click one to go back up.
-- **Add** with the row under the drawing. Each goes after the selected
-  button, or at the end when none is selected:
-  - **Command…**: type a command line and press **Enter**, or pick one you
-    ran recently.
-  - **Sub-menu…** (**Sub-form…** outside menus): type a name to make a new,
-    empty one, or pick a form you already have.
-  - **Divider** puts a line between buttons. In a toolbox tab it is
-    **Section**: a titled divider whose buttons fold under its title.
-- **Delete** the selected button with **Delete** in the Inspector.
+- **Select** a button: click it on the canvas, even one inside a row. Its
+  settings show in the Inspector. Click the empty space around the drawing
+  to select the form itself.
+- **Select a whole row**: click the **⋮** grip at the row's left. The
+  Inspector lists the buttons inside it; click one to select it.
+- **Move** a button: drag it. An orange line shows where it will land. You
+  can drag a button into another row of the same toolbox tab, or out of a
+  row. Drag a row by its grip. The **↑** and **↓** buttons in the
+  Inspector move the selected button one place too.
+- **Open** a sub-menu, or a button stack (a button with a small corner
+  mark, which holds more buttons): double-click it. The path above the
+  drawing shows where it sits; click a name in the path to go back up.
+- **Add** with the buttons under the drawing. Each goes after the selected
+  button, or at the end when none is selected. When a row, or a button in
+  a row, is selected, they add to that row.
+  - **+ Button…** (**+ Menu Item…** in a menu): type a command line and
+    press **Enter**, or pick one you ran recently.
+  - **+ Row** (toolbox tabs): an empty row of buttons side by side. Select
+    it, then use **+ Button…** to fill it.
+  - **+ Section** (toolbox tabs): a section title. The buttons under it
+    fold away under the title. Elsewhere it is **+ Divider**, a line
+    between buttons.
+  - **+ Other Form…** (**+ Sub-menu…** in a menu): type a name to make a
+    new, empty one, or pick a form you already have. It shows inside this
+    one.
+- **Delete** the selected button or row with **Delete** in the Inspector.
 
 ## The Inspector's sections
 
@@ -57,6 +66,11 @@ For the form itself:
 - **Advanced** (folded at first): **Slot In Form** puts this form at the
   head or tail of another form.
 - **Save Form to File…** saves the form to its own file to share.
+
+For a row or a button stack: what's **Inside** it (click one to select
+it), its **Style**, how it shows its **Icons**, its **Columns** and **When
+It Shows**. It has no group or file of its own; it is saved with the form
+it sits in.
 
 A pie has a **Pie** section instead of **Look**, with its key and **Export
 Pie…**. See [Pie menus](pie-menus.md).
