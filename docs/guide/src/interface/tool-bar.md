@@ -104,6 +104,10 @@ remembers its own mode, and layouts saved before the modes existed open in
 **open**, **compact** or **collapsed** a shortcut in the input map; the
 command on its own steps to the next mode.
 
+The mode belongs to the docked tool bar only. A Toolbox you pop out from
+the **Panels** pie, or open as an extra copy from **Layout > Windows/Palettes**,
+always shows the full **Open** view, whatever mode the docked one is in.
+
 ### Use a tool from the Collapsed tool bar
 
 1. Point at a tab (or click it). Its tools open right beside that tab,
