@@ -89,7 +89,7 @@
 194 crates/operandi-core/src/materialx/tree_standard.rs document_with
 155 crates/operandi-core/src/meshblend/corpus/mod.rs all
 173 crates/operandi-core/src/meshblend/evaluate.rs evaluate
-346 crates/operandi-core/src/meshops/meshop_cable_geometry.rs run
+329 crates/operandi-core/src/meshops/meshop_cable_geometry.rs run
 235 crates/operandi-core/src/meshops/meshop_cable_grow.rs run
 172 crates/operandi-core/src/meshops/meshop_lace.rs run
 166 crates/operandi-core/src/meshops/procedural.rs packed
@@ -133,7 +133,7 @@
 159 crates/operandi-core/src/slicing/boolean.rs drive_gather
 157 crates/operandi-core/src/slicing/boolean.rs preflight
 181 crates/operandi-core/src/slicing/drill.rs cut_polygon
-172 crates/operandi-core/src/slicing/drill.rs drill_mesh
+167 crates/operandi-core/src/slicing/drill.rs drill_mesh
 210 crates/operandi-core/src/slicing/drill.rs drill_pieces
 239 crates/operandi-core/src/slicing/path_slice.rs path_cut
 163 crates/operandi-core/src/slicing/slice.rs edge_slice_geometry
@@ -151,7 +151,7 @@
 168 crates/operandi-usd/src/curves.rs curves_prims
 189 crates/operandi-usd/src/curves.rs line_elements
 203 crates/operandi-usd/src/import.rs add
-260 crates/operandi-usd/src/import.rs read_mesh
+255 crates/operandi-usd/src/import.rs read_mesh
 225 crates/operandi-usd/src/import_extras.rs read
 181 crates/operandi-usd/src/import_mtlx_graph.rs document
 188 crates/operandi-usd/src/plan.rs item_prim
