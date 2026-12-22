@@ -28,8 +28,8 @@ pub use painting::{
 mod selections;
 #[allow(unused_imports)]
 pub use selections::{
-    click_select, element_state, instance_select, multi_active, select_conditional, select_tools,
-    selection, selection_inference, selection_sets, tag_selection, uv_copy_selection,
+    click_select, element_state, instance_select, mesh_picks, multi_active, select_conditional,
+    select_tools, selection, selection_inference, selection_sets, tag_selection, uv_copy_selection,
 };
 #[allow(unused_imports)]
 pub(crate) use selections::{
@@ -103,7 +103,9 @@ pub use slicing::add_loop_split::add_loop_with;
 #[allow(unused_imports)]
 pub(crate) use slicing::support_edges;
 #[allow(unused_imports)]
-pub use slicing::{axis_slice, boolean, dicer, drill, multi_slice, path_slice, point_loop, slice};
+pub use slicing::{
+    axis_slice, boolean, dicer, drill, multi_slice, path_slice, point_loop, slice, slice_solid,
+};
 mod meshops;
 #[allow(unused_imports)]
 pub use meshops::meshop_cable_geometry;
@@ -156,8 +158,8 @@ pub use scene_items::{
     kit_item, last_mesh, morph_edit, morph_maps, polygon_groups, profile, profile_preset, project,
     project_paths, scene, scene_index, scene_time, splat_bake_sequence, splat_item, stamped_items,
     static_mesh, statistics, statistics_edit, transform_stack, transform_stack_commands,
-    usd_origin, vdb_write, vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence,
-    weight_map_edit, weight_map_math, weight_map_values,
+    usd_origin, vdb_write, vertex_color, vertex_map_names, vertex_map_order, volume, volume_bricks,
+    volume_memory, volume_sequence, weight_map_edit, weight_map_math, weight_map_values,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};

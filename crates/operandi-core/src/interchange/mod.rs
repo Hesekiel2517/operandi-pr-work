@@ -49,6 +49,8 @@ pub mod mdd;
 mod morph_io;
 #[cfg(test)]
 mod morph_io_tests;
+#[cfg(test)]
+mod morph_strength_tests;
 mod obj;
 mod obj_mtl;
 #[cfg(test)]
@@ -1135,6 +1137,8 @@ pub(crate) struct RawMesh {
     /// Morph maps in file order (FBX blend shapes, glTF morph targets):
     /// name and offset by index into `points` (morph_io.rs).
     pub morphs: Vec<(String, BTreeMap<u32, DVec3>)>,
+    /// Morph Influences the file sets on those morphs (FXM-11, GLM-02).
+    pub influences: Vec<morph_io::RawInfluence>,
 }
 
 /// Build the new scene. Each non-empty raw mesh becomes one item; each
@@ -1159,10 +1163,13 @@ fn scene_from(meshes: Vec<RawMesh>, notes: &mut Vec<String>, steps: Steps) -> Re
         }
         let name = raw.name.clone();
         scene.materials.append(&mut raw.materials);
+        let influences = std::mem::take(&mut raw.influences);
         let Some(mesh) = built_mesh(raw, notes, &mut untriangulated)? else {
             continue;
         };
-        first.get_or_insert(add_mesh_item(&mut scene, name, mesh, static_mesh)?);
+        let id = add_mesh_item(&mut scene, name, mesh, static_mesh)?;
+        morph_io::add_influences(&mut scene, id, &influences)?;
+        first.get_or_insert(id);
         let done = built as f32 / total as f32;
         steps.within(BUILDING_MESHES, CHECKING, done, "Building the meshes")?;
     }
@@ -1712,6 +1719,8 @@ pub(crate) struct WorldMesh {
     pub smoothing: crate::shading::SmoothingSettings,
     /// The scene's stored materials, by tag name.
     pub materials: BTreeMap<String, crate::Material>,
+    /// Each morph map's Morph Influence strength now (morph_io::strengths).
+    pub morph_strengths: BTreeMap<String, f64>,
 }
 impl WorldMesh {
     /// Triangles of a polygon as corner indices. Uses the same ear clipping as
@@ -1804,6 +1813,7 @@ fn world_mesh(scene: &Scene, item: &Item) -> Result<WorldMesh> {
         smoothing: scene.smoothing.clone(),
         materials: scene.materials.clone(),
         name: item.name.clone(),
+        morph_strengths: morph_io::strengths(scene, item.id),
         mesh,
         polyline,
         uvs,

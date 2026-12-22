@@ -89,6 +89,7 @@ impl Writer<'_> {
             uvs: None,
             smoothing: self.scene.smoothing.clone(),
             materials: self.scene.materials.clone(),
+            morph_strengths: morph_io::strengths(self.scene, owner.id),
         };
         self.lines += wm.polyline.iter().filter(|&&p| p).count();
         let layout = UvLayout::of(&wm.mesh);
@@ -114,8 +115,11 @@ impl Writer<'_> {
         let primitives = self.primitives(v.by_material, v.pos.len(), &shared);
         let mut out = json!({"name": owner.name, "primitives": primitives});
         if !morphs.is_empty() {
-            // No Morph Influence is written yet: every weight is 0 (GLM-01).
-            out["weights"] = json!(vec![0.0; morphs.len()]);
+            // Each map's Morph Influence strength now, 0 with none (GLM-01).
+            let weights: Vec<f64> = (morphs.iter())
+                .map(|m| wm.morph_strengths.get(&m.name).copied().unwrap_or(0.0))
+                .collect();
+            out["weights"] = json!(weights);
             let names: Vec<&str> = morphs.iter().map(|m| m.name.as_str()).collect();
             out["extras"] = json!({"targetNames": names});
         }

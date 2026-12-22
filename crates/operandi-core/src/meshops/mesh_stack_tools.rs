@@ -844,7 +844,7 @@ impl Default for EdgeRelaxOp {
 impl TypedOp for EdgeRelaxOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         finite(&[self.offset], "Offset")?;
-        if self.offset == 0. {
+        if self.offset == 0. && !self.convergence && !self.arc_approx {
             return Ok(ctx.input.clone());
         }
         let options = crate::edge_relax::EdgeRelaxOptions {

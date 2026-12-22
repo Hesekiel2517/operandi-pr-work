@@ -157,8 +157,7 @@ fn glm_case_01_gltf_round_trip() {
 }
 
 /// GLM-02: without `extras.targetNames` the targets are "Morph 1",
-/// "Morph 2"; non-zero default weights are named in the notes until Morph
-/// Influences come in.
+/// "Morph 2" (the weights' Morph Influences: morph_strength_tests.rs).
 #[test]
 fn glm_02_unnamed_targets_and_weights() {
     let (path, _) = write(&probe(), "probe.gltf");
@@ -173,34 +172,4 @@ fn glm_02_unnamed_targets_and_weights() {
         vertex_map_order::ordered(mesh, MapKind::Morph),
         ["Morph 1", "Morph 2"]
     );
-    assert!(
-        back.notes
-            .iter()
-            .any(|n| n.contains("morph target weights")),
-        "{:?}",
-        back.notes
-    );
-}
-
-/// A Morph Influence's Strength isn't written yet: the export notes say
-/// so instead of writing 0 % silently.
-#[test]
-fn morph_influence_strength_is_named_in_the_export_notes() {
-    let mut scene = probe();
-    let mut stack = crate::mesh_stack::MeshStack::default();
-    stack
-        .insert_morph_influence("M", 0.5, "Morph Influence".into(), false)
-        .unwrap();
-    scene.items[0].mesh_stack = Some(stack);
-    for file in ["probe.fbx", "probe.gltf"] {
-        let (_, report) = write(&scene, file);
-        assert!(
-            report
-                .notes
-                .iter()
-                .any(|n| n.contains("Morph Influence strength")),
-            "{file}: {:?}",
-            report.notes
-        );
-    }
 }

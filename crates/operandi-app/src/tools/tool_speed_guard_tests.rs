@@ -94,6 +94,8 @@ fn drag_step(tool: Tool) -> Option<(Mode, Step)> {
         // The Symmetry Tool rebuilds partners over the whole mesh: it is a
         // one-off repair, not a per-element drag (provisional).
         Tool::SymmetryTool => return None,
+        // Vertex Color has no drag, and it needs a picked colour map.
+        Tool::VertexColor => return None,
         // The UV tab's tools solve or project whole UV maps by design
         // (Unwrap and Relax re-solve every island; Project rewrites the
         // selection); they never move points, so the surface isn't

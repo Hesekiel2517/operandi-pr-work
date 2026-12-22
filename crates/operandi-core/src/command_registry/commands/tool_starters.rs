@@ -197,6 +197,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("tool.set xfrm.jitter on").tool(),
     action("Quantize", Tools, "Starts Quantize: snaps the selected points to a world grid of Step X/Y/Z.")
         .modo("tool.set xfrm.quantize on").tool(),
+    action("Vertex Color", Tools, "Starts Vertex Color: one colour on the selection, in the colour map picked in the Vertex Maps list (CLR-20).")
+        .modo("tool.set vertMap.setColor on").tool(),
     action("Radial Align", Tools, "Starts Radial Align: puts the selected loop, points or polygon border on a circle, arc or regular polygon.")
         .modo("tool.set xfrm.radialAlign on").aliases(&["Radial"]).tool(),
     action("Linear Align", Tools, "Starts Linear Align: lines up each selected run between its two end points.")

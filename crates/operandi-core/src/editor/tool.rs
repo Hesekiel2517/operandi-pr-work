@@ -57,6 +57,9 @@ pub enum Tool {
     Push,
     /// Deform tab Smooth: `smooth` options; relaxes the selected points.
     Smooth,
+    /// Vertex Color (vertex_color.rs, CLR-20): `vertex_color` options; the
+    /// colour on the selection, in the picked colour map.
+    VertexColor,
     /// Deform finish (deform_finish.rs): `jitter` options; random offsets.
     Jitter,
     /// `quantize` options; snaps points to a world grid.
@@ -209,7 +212,7 @@ impl Tool {
     }
     /// Every tool, in toolbox order. `all_lists_every_tool` fails to compile
     /// when a new variant is not added here too.
-    pub const ALL: [Tool; 64] = [
+    pub const ALL: [Tool; 65] = [
         Tool::Box,
         Tool::Sphere,
         Tool::Cylinder,
@@ -274,6 +277,7 @@ impl Tool {
         Tool::UvPelt,
         Tool::UvPeeler,
         Tool::UvBoxTransform,
+        Tool::VertexColor,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -311,6 +315,7 @@ impl Tool {
             Self::Push => "Push",
             Self::Smooth => "Smooth",
             Self::Jitter => "Jitter",
+            Self::VertexColor => "Vertex Color",
             Self::Quantize => "Quantize",
             // The toolbox buttons say Radial and Linear (DEFORM §1).
             Self::RadialAlign => "Radial Align",
