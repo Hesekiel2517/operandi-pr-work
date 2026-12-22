@@ -19,6 +19,7 @@ mod import_extras;
 pub mod kept;
 mod lxe;
 mod metadata;
+mod morph_influence_import;
 mod phase1;
 pub mod preset_items;
 mod q001;
