@@ -3173,10 +3173,9 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
     Ok(())
 }
 
-/// Refuses a file that says it is older than the features it holds
-/// (versions 52, 55 and 76 onwards; decode_document checks the rest).
-fn check_newer_features(doc: &Document) -> Result<()> {
-    check_features_from_120(doc)?;
+/// [`check_newer_features`] for versions 178 and later, kept apart so
+/// `check_newer_features` stays under the function size limit.
+fn check_features_from_178(doc: &Document) -> Result<()> {
     if doc.version < FOLDED_ITEMS_VERSION && has_folded_items(&doc.scene) {
         return Err(format!(
             "Folded Items list rows require native version {FOLDED_ITEMS_VERSION}"
@@ -3187,6 +3186,14 @@ fn check_newer_features(doc: &Document) -> Result<()> {
             "Absolute morph maps require native version {ABSOLUTE_MORPHS_VERSION}"
         ));
     }
+    Ok(())
+}
+
+/// Refuses a file that says it is older than the features it holds
+/// (versions 52, 55 and 76 onwards; decode_document checks the rest).
+fn check_newer_features(doc: &Document) -> Result<()> {
+    check_features_from_120(doc)?;
+    check_features_from_178(doc)?;
     if doc.version < TRANSFORM_STACK_VERSION && has_transform_stack(&doc.scene) {
         return Err(format!(
             "Transform stacks require native version {TRANSFORM_STACK_VERSION}"
