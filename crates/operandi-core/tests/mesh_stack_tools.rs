@@ -327,6 +327,25 @@ fn edge_extrude_and_relax_and_subdivide_and_split_run() {
     let m = ok(&e, id);
     assert!(edges_of(&m) >= 12, "{}", edges_of(&m));
 
+    // MTS-03: the step's Cap Sections and Gap, on the top's four edges.
+    let c = cube();
+    let high = |v: u32| c.vertices[v as usize].y > 0.4;
+    let edges = c.edges().into_iter().enumerate();
+    let top: Vec<String> = edges
+        .filter(|(_, (a, b))| high(*a) && high(*b))
+        .map(|(i, _)| i.to_string())
+        .collect();
+    let (mut e, id) = with_base(c.clone());
+    let op = add(
+        &mut e,
+        id,
+        "pmodel.splitEdges.item",
+        json!({ "caps": true, "gap": 0.1 }),
+    );
+    only(&mut e, op, &top.join(","));
+    let m = ok(&e, id);
+    assert_eq!((m.vertices.len(), m.faces.len()), (12, 8));
+
     let (mut e, id) = with_base(cube());
     add(&mut e, id, "edge.relax.item", json!({}));
     assert_eq!(ok(&e, id), cube(), "Offset 0 does nothing");

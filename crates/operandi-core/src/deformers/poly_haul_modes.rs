@@ -1,7 +1,8 @@
-//! Poly Haul's modes (spec `poly-haul-modes-2026-11-06`). Offset, Extrude
-//! and Scale act on the selected polygons; Bevel, Split, Tear and Slide on
-//! the edge or point under the pointer when the drag starts; Remove on the
-//! clicked polygon.
+//! Poly Haul's modes (spec `poly-haul-modes-2026-11-06`; by hand
+//! 2026-12-22, MOUSE-RESULTS PH and PH2). Each acts on the element under the
+//! pointer when the drag starts, whatever is selected (`poly_haul_pick.rs`).
+//! With no target (a typed value, or a drag that starts off the mesh),
+//! Offset, Extrude and Scale act on the selected polygons as below.
 //!
 //! * Offset: the selection moves along its normal (C1, `poly_haul_geometry`).
 //! * Extrude: the same move with new side walls (C2).
@@ -57,7 +58,7 @@ impl PolyHaulMode {
             Self::Slide => "Slide",
         }
     }
-    /// Whether the mode acts on the selection (else on the picked element).
+    /// Whether the mode acts on the selection when nothing was picked.
     pub fn uses_selection(self) -> bool {
         matches!(self, Self::Offset | Self::Extrude | Self::Scale)
     }
@@ -68,7 +69,8 @@ impl PolyHaulMode {
 pub enum HaulTarget {
     #[default]
     None,
-    /// An edge, `a`→`b` as picked.
+    /// An edge, `a`→`b` as picked. Tear loosens the polygon that runs
+    /// `a`→`b` (a neighbour runs the other way).
     Edge(u32, u32),
     /// A point, with the polygon it was picked on.
     Point {
@@ -110,10 +112,17 @@ impl Default for HaulAmount {
 pub struct HaulOutcome {
     pub mesh: Mesh,
     pub faces: Option<Vec<u32>>,
+    /// Points to select, with the sides of the polygons they make (`None`:
+    /// unchanged).
+    pub points: Option<Vec<u32>>,
 }
 
-fn keep(mesh: Mesh) -> HaulOutcome {
-    HaulOutcome { mesh, faces: None }
+pub(crate) fn keep(mesh: Mesh) -> HaulOutcome {
+    HaulOutcome {
+        mesh,
+        faces: None,
+        points: None,
+    }
 }
 
 /// One Poly Haul result from `source`. Pure.
@@ -125,6 +134,11 @@ pub fn poly_haul_mode_geometry(
     amount: HaulAmount,
 ) -> Result<HaulOutcome> {
     source.validate()?;
+    if let Some(result) =
+        crate::deformers::poly_haul_pick::picked_geometry(source, selected, mode, target, amount)
+    {
+        return result;
+    }
     let need_target = || "Poly Haul: start the drag on an element for this mode".to_string();
     match mode {
         PolyHaulMode::Offset => {
@@ -157,6 +171,7 @@ pub fn poly_haul_mode_geometry(
             Ok(HaulOutcome {
                 mesh: r.mesh,
                 faces: Some(r.caps),
+                points: None,
             })
         }
         PolyHaulMode::Scale => {
@@ -192,29 +207,13 @@ pub fn poly_haul_mode_geometry(
             let HaulTarget::Edge(a, b) = target else {
                 return Err(need_target());
             };
-            if amount.inset == 0. {
-                return Ok(keep(source.clone()));
-            }
             let (mesh, _) =
                 crate::edge_bevel_geometry(source, &[(a, b)], amount.inset, 1, 100., true)?;
             Ok(keep(mesh))
         }
         PolyHaulMode::Split => split(source, target, amount.position),
-        PolyHaulMode::Remove => {
-            let HaulTarget::Polygon(f) = target else {
-                return Err(need_target());
-            };
-            if f as usize >= source.faces.len() {
-                return Err("Poly Haul: that polygon no longer exists".into());
-            }
-            let mut out = source.clone();
-            out.remove_faces(&[f as usize].into_iter().collect())?;
-            out.validate()?;
-            Ok(HaulOutcome {
-                mesh: out,
-                faces: Some(Vec::new()),
-            })
-        }
+        // Every target it takes is a picked one.
+        PolyHaulMode::Remove => Err(need_target()),
         PolyHaulMode::Tear => {
             let HaulTarget::Point { point, polygon } = target else {
                 return Err(need_target());
@@ -274,6 +273,7 @@ fn split(source: &Mesh, target: HaulTarget, position: f64) -> Result<HaulOutcome
         return Ok(HaulOutcome {
             mesh: source.clone(),
             faces: None,
+            points: None,
         });
     }
     // The quad that has a→b (either winding).
@@ -318,5 +318,6 @@ fn split(source: &Mesh, target: HaulTarget, position: f64) -> Result<HaulOutcome
     Ok(HaulOutcome {
         mesh,
         faces: Some(Vec::new()),
+        points: None,
     })
 }

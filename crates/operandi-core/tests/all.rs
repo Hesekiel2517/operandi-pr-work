@@ -195,6 +195,8 @@ mod chamfer_basic;
 #[cfg(operandi_specs)]
 #[path = "chamfer_edit_clean_spec.rs"]
 mod chamfer_edit_clean_spec;
+#[path = "chamfer_edit_falloff.rs"]
+mod chamfer_edit_falloff;
 #[path = "chamfer_edit_options.rs"]
 mod chamfer_edit_options;
 #[path = "channel_copy_paste.rs"]
@@ -368,6 +370,8 @@ mod edge_slide_duplicate;
 mod edge_slide_measured;
 #[path = "edge_slide_stop.rs"]
 mod edge_slide_stop;
+#[path = "edge_split.rs"]
+mod edge_split;
 #[path = "edge_zip_spec.rs"]
 mod edge_zip_spec;
 #[path = "edges_to_curves.rs"]
@@ -869,6 +873,8 @@ mod mid_tool_undo;
 mod mode_availability;
 #[path = "morph_carry.rs"]
 mod morph_carry;
+#[path = "morph_influence.rs"]
+mod morph_influence;
 #[path = "morph_maps.rs"]
 mod morph_maps;
 #[path = "morph_speed_probe.rs"]
@@ -1070,6 +1076,8 @@ mod poly_haul_clean_spec;
 #[cfg(operandi_specs)]
 #[path = "poly_haul_modes_clean_spec.rs"]
 mod poly_haul_modes_clean_spec;
+#[path = "poly_haul_picked_1932.rs"]
+mod poly_haul_picked_1932;
 #[path = "poly_reduce_clean_spec.rs"]
 mod poly_reduce_clean_spec;
 #[path = "polygon_align_basic.rs"]

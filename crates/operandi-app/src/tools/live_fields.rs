@@ -1703,11 +1703,7 @@ fn poly_haul_form(p: &Parameters, f: &mut Form) {
         |p| p.poly_haul_offset,
         |p, v| p.poly_haul_offset = v,
     ))
-    .note(if p.poly_haul_mode.uses_selection() {
-        "Drag anywhere: acts on the selected polygons."
-    } else {
-        "Start the drag on the edge, point or polygon to work on."
-    });
+    .note(crate::poly_haul_drag::hint(p.poly_haul_mode));
 }
 
 /// Edge Slide's Percent and Distance rows. Both are always shown; the one

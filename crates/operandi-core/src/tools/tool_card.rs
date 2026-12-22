@@ -478,22 +478,20 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
             .continues(),
         // Chamfer Edit works on the strips it finds, never about an action
         // centre, so it ignores the setting (Jason, 2026-12-14: under
-        // Automatic it refused to start at all). Falloff stays refused
-        // (falloff-more-tools: not measured).
+        // Automatic it refused to start at all). A falloff weighs Offset
+        // (SSF-06).
         Tool::Chamfer => c(tool, F::Polygon, Modes::POLYGON)
             .takes(Takes::Polygons)
-            .layers(Unused, NO_FALLOFF, ViaSelection, Snap::None)
+            .layers(Unused, FALLOFF, ViaSelection, Snap::None)
             .handles(K::Normal, At::ChamferStrip, Ax::Tool)
             .drag_anywhere()
             .multi_mesh(),
-        // Poly Haul hauls the patch under the pointer; Sketch Extrude
-        // follows a drawn path. Class C, phase 2 for Symmetry.
-        Tool::PolyHaul => c(tool, F::Polygon, Modes::POLYGON.or(Modes::VERTEX)).layers(
-            Neutral,
-            NO_FALLOFF,
-            Built,
-            Snap::None,
-        ),
+        // Poly Haul hauls what is under the pointer, in any component mode
+        // (#1932); Sketch Extrude follows a drawn path. Class C, phase 2 for
+        // Symmetry.
+        Tool::PolyHaul => {
+            c(tool, F::Polygon, Modes::COMPONENTS).layers(Neutral, NO_FALLOFF, Built, Snap::None)
+        }
         Tool::SketchExtrude => c(tool, F::Polygon, Modes::POLYGON)
             .takes(Takes::PolygonModeOnly)
             .layers(Neutral, NO_FALLOFF, Built, Snap::None),
@@ -605,9 +603,10 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
             .handles(K::Pair, At::Vertex, Ax::VertexNormal)
             .drag_anywhere()
             .multi_mesh(),
+        // A falloff only leaves out points of weight 0 (SSF-06).
         Tool::VertexMerge => c(tool, F::Vertex, Modes::VERTEX)
             .takes(Takes::Points)
-            .layers(Unused, NO_FALLOFF, ViaSelection, Snap::None)
+            .layers(Unused, FALLOFF, ViaSelection, Snap::None)
             .handles(K::Single, At::Vertex, Ax::VertexRail)
             .drag_anywhere()
             .multi_mesh(),
