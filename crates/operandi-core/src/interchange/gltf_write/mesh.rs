@@ -1,12 +1,13 @@
 //! One glTF mesh from an Operandi mesh: unique corners (point, normal,
-//! every UV set, colour) and one primitive per surface.
+//! every UV set, colour), one primitive per surface, and the mesh's morph
+//! maps as morph targets (morph_io.rs, GLM-01).
 use super::Writer;
 use crate::interchange::gltf_io::{
     ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER, FLOAT, UNSIGNED_INT, UNSIGNED_SHORT, floats,
     vertex_tangents,
 };
 use crate::interchange::gltf_scene::COLOR_MAP;
-use crate::interchange::{UV_MAP, WorldMesh};
+use crate::interchange::{UV_MAP, WorldMesh, morph_io};
 use crate::shader_eval::Context;
 use crate::{Item, Mesh, Result};
 use glam::{DVec2, DVec3, DVec4};
@@ -51,6 +52,8 @@ struct Vertices {
     nrm: Vec<DVec3>,
     tex: Vec<Vec<DVec2>>,
     col: Vec<DVec4>,
+    /// Each vertex's mesh point (for morph targets).
+    points: Vec<u32>,
     by_material: BTreeMap<Option<usize>, Vec<u32>>,
 }
 
@@ -61,6 +64,8 @@ struct Shared {
     texcoords: Vec<usize>,
     colour: Option<usize>,
     tangent: Option<usize>,
+    /// One POSITION offset accessor per morph target (GLM-01).
+    targets: Vec<usize>,
 }
 
 /// A polygon's surface context: (tag, part, selection sets).
@@ -96,9 +101,25 @@ impl Writer<'_> {
         if v.pos.is_empty() {
             return Ok(None);
         }
-        let shared = self.shared_accessors(&v);
+        let mut shared = self.shared_accessors(&v);
+        let morphs = morph_io::exported(&wm.mesh);
+        let left_out = morph_io::not_exported(&wm.mesh).len();
+        if left_out > 0 {
+            *self
+                .skipped
+                .entry("morph map(s) from other formats (only morph maps made in Operandi are written)")
+                .or_default() += left_out;
+        }
+        shared.targets = morphs.iter().map(|m| self.target(&v, m)).collect();
         let primitives = self.primitives(v.by_material, v.pos.len(), &shared);
-        Ok(Some(json!({"name": owner.name, "primitives": primitives})))
+        let mut out = json!({"name": owner.name, "primitives": primitives});
+        if !morphs.is_empty() {
+            // No Morph Influence is written yet: every weight is 0 (GLM-01).
+            out["weights"] = json!(vec![0.0; morphs.len()]);
+            let names: Vec<&str> = morphs.iter().map(|m| m.name.as_str()).collect();
+            out["extras"] = json!({"targetNames": names});
+        }
+        Ok(Some(out))
     }
 
     /// Every surface polygon's triangles as glTF vertices, one per unique
@@ -168,6 +189,7 @@ impl Writer<'_> {
                 );
                 *key_of.entry(k).or_insert_with(|| {
                     v.pos.push(mesh.vertices[point as usize]);
+                    v.points.push(point);
                     v.nrm.push(n);
                     for (s, uv) in uvs.iter().enumerate() {
                         // V turned over to glTF's top-left origin.
@@ -279,7 +301,29 @@ impl Writer<'_> {
             texcoords,
             colour,
             tangent,
+            targets: Vec::new(),
         }
+    }
+
+    /// A morph target's POSITION accessor: every vertex's offset, zero
+    /// where the map doesn't move its point (GLM-01).
+    fn target(&mut self, v: &Vertices, morph: &morph_io::ExportMorph) -> usize {
+        let offsets: Vec<DVec3> = (v.points.iter())
+            .map(|p| morph.offsets.get(p).copied().unwrap_or(DVec3::ZERO))
+            .collect();
+        let (lo, hi) = offsets.iter().fold(
+            (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)),
+            |(lo, hi), d| (lo.min(*d), hi.max(*d)),
+        );
+        let bounds = |v: DVec3| v.to_array().map(|c| c as f32).to_vec();
+        self.b.accessor(
+            &floats(offsets.iter().flat_map(|d| d.to_array())),
+            offsets.len(),
+            "VEC3",
+            FLOAT,
+            ARRAY_BUFFER,
+            json!({"min": bounds(lo), "max": bounds(hi)}),
+        )
     }
 
     /// One primitive per material, each with its own index accessor.
@@ -319,6 +363,12 @@ impl Writer<'_> {
                 attributes["TANGENT"] = json!(t);
             }
             let mut primitive = json!({"attributes": attributes, "indices": accessor, "mode": 4});
+            if !shared.targets.is_empty() {
+                let targets: Vec<Value> = (shared.targets.iter())
+                    .map(|t| json!({"POSITION": t}))
+                    .collect();
+                primitive["targets"] = json!(targets);
+            }
             if let Some(m) = material {
                 primitive["material"] = json!(m);
             }

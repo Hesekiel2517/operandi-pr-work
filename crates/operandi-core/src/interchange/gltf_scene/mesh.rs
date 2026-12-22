@@ -16,6 +16,11 @@ struct Gathered {
     /// (build_mesh keeps every face whose three corners differ).
     more_uvs: BTreeMap<usize, Vec<Option<[DVec2; 3]>>>,
     colours: Vec<Option<[DVec4; 3]>>,
+    /// Per morph target, in target order: each welded point's offset
+    /// (the first vertex at a point gives it, GLM-02).
+    morphs: Vec<BTreeMap<u32, DVec3>>,
+    /// Whether any target also moves normals or tangents (GLM-03).
+    target_normals: bool,
 }
 
 impl Reader<'_> {
@@ -43,6 +48,16 @@ impl Reader<'_> {
                 continue;
             }
             self.primitive(&primitive, &name, &mut g)?;
+        }
+        g.raw.morphs = self
+            .target_names(mesh, g.morphs.len())
+            .into_iter()
+            .zip(std::mem::take(&mut g.morphs))
+            .collect();
+        if g.target_normals {
+            self.notes.insert(format!(
+                "{name}: morph target normal and tangent offsets not imported (Operandi works normals out itself)"
+            ));
         }
         let faces = g.raw.faces.len();
         let mut notes = Vec::new();
@@ -87,6 +102,16 @@ impl Reader<'_> {
                     })
             })
             .collect();
+        for (t, (offsets, normals, tangents)) in reader.read_morph_targets().enumerate() {
+            g.target_normals |= normals.is_some() || tangents.is_some();
+            if g.morphs.len() <= t {
+                g.morphs.resize_with(t + 1, BTreeMap::new);
+            }
+            for (&p, d) in points.iter().zip(offsets.into_iter().flatten()) {
+                let d = DVec3::from_array(d.map(f64::from));
+                g.morphs[t].entry(p).or_insert(d);
+            }
+        }
         let normals: Option<Vec<[f32; 3]>> = reader.read_normals().map(Iterator::collect);
         let mut sets: Vec<Vec<[f32; 2]>> = Vec::new();
         while let Some(t) = reader.read_tex_coords(sets.len() as u32) {
@@ -148,6 +173,24 @@ impl Reader<'_> {
             }
         }
         Ok(())
+    }
+
+    /// The mesh's morph target names: `extras.targetNames`, else "Morph 1",
+    /// "Morph 2"... in target order (GLM-02).
+    fn target_names(&self, mesh: &gltf::Mesh, count: usize) -> Vec<String> {
+        let names = self
+            .root
+            .pointer(&format!("/meshes/{}/extras/targetNames", mesh.index()))
+            .and_then(serde_json::Value::as_array);
+        (0..count)
+            .map(|t| {
+                names
+                    .and_then(|n| n.get(t))
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|n| !n.trim().is_empty())
+                    .map_or_else(|| format!("Morph {}", t + 1), str::to_owned)
+            })
+            .collect()
     }
 
     /// Texture sets 2.. and the colour set onto the built mesh, whose
