@@ -12657,8 +12657,8 @@ Not built; each waits for research (no guessed behaviour):
   export). Not a reference-behaviour question; reported to research.
 - **Absolute morphs** are stored as `absolute_position3` typed maps until
   the morph maps build moves them (lxo/vmap_storage.rs is the one place to
-  change). **Vertex SubD weights** (VMED SUBV with a = b) are counted in the
-  import notes until the Shift+W build adds per-vertex storage.
+  change). **Vertex SubD weights** (VMED SUBV with a = b) read into and
+  write from `vertex_weights` (VW-01).
 - LXV-00: research opens the exported test files in the reference app
   before this is done.
 
@@ -12668,7 +12668,7 @@ Not built; each waits for research (no guessed behaviour):
   with 3+ weighted edges, ignore their vertex weight (the usual boundary
   and corner rules apply). VW-04 is built for interior points only, until
   research measures these.
-- **VW-Q2 (open):** LXO import/export of vertex weights is not built here;
-  the LXO work builds it.
+- **VW-Q2 (closed):** LXO import/export of vertex weights is built by the
+  LXO vertex maps work (LXV-14).
 - **VW-Q3 (open):** no viewport readout or display for weighted points;
   Show Weight labels edges only (VW-03).

@@ -370,21 +370,24 @@ fn edge_sets(body: &mut Bytes, s: &Source<'_>, off: &mut usize) -> Result<()> {
     Ok(())
 }
 
-/// Subdivision edge weights: VMED `SUBV` named `Subdivision`, the weight
-/// as a fraction (LXV-03, LXV-15).
+/// Subdivision weights: VMED `SUBV` named `Subdivision`, the weight as a
+/// fraction (LXV-03, LXV-15); a vertex weight is a record from the point
+/// to itself (LXV-14).
 fn subdivision_weights(body: &mut Bytes, s: &Source<'_>, off: &mut usize) -> Result<()> {
-    let creases = &s.mesh.attributes.creases;
-    if creases.is_empty() {
+    let attributes = &s.mesh.attributes;
+    if attributes.creases.is_empty() && attributes.vertex_weights.is_empty() {
         return Ok(());
     }
     let mut p = head(b"SUBV", 1, "Subdivision");
     let mut any = false;
-    for crease in creases {
-        match (s.file_point(crease.a), s.file_point(crease.b)) {
+    let edges = (attributes.creases.iter()).map(|c| (c.a, c.b, c.weight));
+    let points = (attributes.vertex_weights.iter()).map(|(&v, &w)| (v, v, w));
+    for (a, b, weight) in edges.chain(points) {
+        match (s.file_point(a), s.file_point(b)) {
             (Some(a), Some(b)) => {
                 p.vx(a);
                 p.vx(b);
-                p.f32(crease.weight);
+                p.f32(weight);
                 any = true;
             }
             _ => *off += 1,

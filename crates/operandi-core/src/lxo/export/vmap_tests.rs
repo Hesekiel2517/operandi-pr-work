@@ -586,10 +586,35 @@ fn kinds_lxo_cannot_hold_are_named_in_the_notes() {
     assert!(polygon_tags(&bytes).is_empty());
 }
 
-/// LXV-14: a vertex subdivision weight (both points the same) is not an
-/// edge, and is named in the notes until Operandi can store it.
+/// LXV-14 case 03: a 0.4 vertex SubD weight on point 6 and a 0.25 edge
+/// weight on edge (0, 3) of the cube.
+fn case_03() -> Mesh {
+    let mut m = cube();
+    m.attributes.vertex_weights.insert(6, 0.4);
+    m.attributes.creases.push(MeshCrease {
+        a: 0,
+        b: 3,
+        weight: 0.25,
+    });
+    m
+}
+
+/// LXV-14: a vertex SubD weight is written as a record from the point to
+/// itself, next to the edge weights in the `Subdivision` map.
 #[test]
-fn lxv_14_vertex_subdivision_weights_are_listed_not_kept_as_edges() {
+fn lxv_14_vertex_subdivision_weights_are_written_as_self_records() {
+    let (bytes, notes) = export(case_03());
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_values(
+        &edge_records(&bytes, b"SUBV", "Subdivision"),
+        &[((0, 3), vec![0.25]), ((6, 6), vec![0.4])],
+    );
+}
+
+/// LXV-14: on reading, a record from a point to itself is that point's
+/// vertex SubD weight, not an edge, in both readers; zero is no weight.
+#[test]
+fn lxv_14_vertex_subdivision_weights_import_as_vertex_weights() {
     let (bare, _) = export(cube());
     let mut all = chunks(&bare);
     let pols = all.iter().position(|c| &c.0 == b"POLS").unwrap();
@@ -597,7 +622,7 @@ fn lxv_14_vertex_subdivision_weights_are_listed_not_kept_as_edges() {
     p.id(b"SUBV");
     p.u16(1);
     p.s0("Subdivision");
-    for (a, b, w) in [(6u32, 6u32, 0.4), (0, 3, 0.25)] {
+    for (a, b, w) in [(6u32, 6u32, 0.4), (0, 3, 0.25), (2, 2, 0.)] {
         p.vx(a);
         p.vx(b);
         p.f32(w);
@@ -615,18 +640,30 @@ fn lxv_14_vertex_subdivision_weights_are_listed_not_kept_as_edges() {
             (m.attributes.creases[0].a, m.attributes.creases[0].b),
             (0, 3)
         );
+        let weights: Vec<(u32, f32)> = (m.attributes.vertex_weights.iter())
+            .map(|(&v, &w)| (v, w as f32))
+            .collect();
+        assert_eq!(weights, vec![(6, 0.4)]);
+        let notes = &c.report.notes;
         assert!(
-            c.report
-                .notes
-                .iter()
-                .any(|n| n.contains("1 vertex subdivision weight")),
-            "{:?}",
-            c.report.notes
+            !notes.iter().any(|n| n.contains("subdivision")),
+            "{notes:?}"
         );
     }
 }
 
-/// LXV-00: writes the two cases' exports for research to open in the
+/// LXV-30: vertex SubD weights survive export and import.
+#[test]
+fn lxv_30_vertex_subdivision_weights_round_trip() {
+    let (bytes, _) = export(case_03());
+    let c = import(&bytes);
+    let m = &c.scene.items[0].mesh;
+    assert_eq!(m.attributes.vertex_weights.len(), 1);
+    assert!((m.attributes.vertex_weights[&6] - 0.4).abs() < 1e-6);
+    assert_eq!(m.attributes.creases.len(), 1);
+}
+
+/// LXV-00: writes the three cases' exports for research to open in the
 /// reference app. Run with `LXV_EXPORT_DIR=<folder> cargo test -- --ignored
 /// write_research_files`.
 #[test]
@@ -636,6 +673,7 @@ fn write_research_files() {
     for (file, mesh) in [
         ("lxv-case-01.lxo", case_01()),
         ("lxv-case-02.lxo", case_02()),
+        ("lxv-case-03.lxo", case_03()),
     ] {
         let (bytes, notes) = export(mesh);
         assert!(notes.is_empty(), "{notes:?}");
