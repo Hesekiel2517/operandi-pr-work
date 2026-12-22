@@ -12745,9 +12745,8 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   keyed strengths are written at the current frame and named in the notes.
   Import adds one influence per channel / target, with keys.
 - **FXM-Q02 (answered, FXM-05a/05b):** last influence wins; Enable off → 0.
-- **FXM-Q04 (open, not measured):** several influences on one map where
-  the last one is off. Built as the two measured rules read together (the
-  last one decides, so 0); research asked.
+- **FXM-Q04 (answered, FXM-05c):** several influences on one map, last
+  one disabled: DeformPercent 0 (the last one decides). Built that way.
 - **Imported key shapes:** linear keys stay linear and stepped (FBX
   constant, glTF STEP) stay stepped. Curved keys (FBX cubic, glTF
   CUBICSPLINE) come in as Smooth Flat keys at the same times and values,

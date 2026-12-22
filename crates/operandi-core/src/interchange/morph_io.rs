@@ -116,7 +116,8 @@ fn free_name(mesh: &Mesh, name: &str) -> String {
 /// Each morph map's strength for a one-value file slot (FBX
 /// DeformPercent ÷ 100, glTF weight) at the scene's current time: the last
 /// Morph Influence on the map in stack (creation) order wins (FXM-05a),
-/// 0 when that one is off (FXM-05b). A map with none is absent (0).
+/// 0 when that one is off, even after an earlier one that is on
+/// (FXM-05b/05c). A map with none is absent (0).
 pub(super) fn strengths(scene: &crate::Scene, item: u64) -> BTreeMap<String, f64> {
     let now = scene.time.current;
     let mut out = BTreeMap::new();
