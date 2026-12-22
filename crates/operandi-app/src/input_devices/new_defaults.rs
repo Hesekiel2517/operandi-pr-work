@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The newest edition of the factory keys. Files saved before editions
 /// existed count as edition 0.
-pub const EDITION: u32 = 1;
+pub const EDITION: u32 = 2;
 
 /// Input Map rows that got their factory key in an edition.
 const ROWS: &[(u32, &str)] = &[
@@ -39,6 +39,15 @@ const ROWS: &[(u32, &str)] = &[
     (1, "Texture View"),
     (1, crate::input::WORK_PLANE_ACTION),
     (1, "Vertex Map View"),
+    (2, "Back View"),
+    (2, "Bottom View"),
+    (2, "Boundary Edges"),
+    (2, "Go to Command Line"),
+    (2, "Left View"),
+    (2, "Swap Active and Background"),
+    (2, "Work Plane Settings"),
+    (2, "Zoom In More"),
+    (2, "Zoom Out More"),
 ];
 
 /// Extra keys added in an edition: chord and command.
@@ -46,6 +55,18 @@ const EXTRAS: &[(u32, &str, &str)] = &[
     (1, "Shift+F5", "operandi.python.runScript"),
     (1, "Shift+Slash", "Turn"),
     (1, "Shift+[", "Invert"),
+    (2, "F5", "operandi.panel.show kind:{Command History}"),
+    (2, "Shift+U", "Unhide"),
+    (2, "Shift+1", "Select Mesh Number 1"),
+    (2, "Shift+2", "Select Mesh Number 2"),
+    (2, "Shift+3", "Select Mesh Number 3"),
+    (2, "Shift+4", "Select Mesh Number 4"),
+    (2, "Shift+5", "Select Mesh Number 5"),
+    (2, "Shift+6", "Select Mesh Number 6"),
+    (2, "Shift+7", "Select Mesh Number 7"),
+    (2, "Shift+8", "Select Mesh Number 8"),
+    (2, "Shift+9", "Select Mesh Number 9"),
+    (2, "Shift+0", "Select Mesh Number 10"),
 ];
 
 /// The rows that are new to a file saved with edition `seen`.

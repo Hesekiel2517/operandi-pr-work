@@ -19,6 +19,7 @@ The **Select** tool tab holds every command that changes the selection. Each but
 | **Less** | **Down Arrow** | Takes back the last element **More** added. |
 | Convert buttons | **Alt+1**, **Alt+2**, **Alt+3** | Turn the selection into points, edges or polygons. |
 | **Boundary** |  | Selects the edge round the outside of the selection. |
+| **Boundary Edges** (key only) | **Ctrl+Alt+2** (**Cmd+Option+2** on a Mac) | From **Polygons** mode, selects the outline of the selected polygons. From **Vertices** or **Edges** mode, selects every open border. Its points are selected too, and you end up in **Edges** mode. |
 | **Symmetrical** |  | Selects the mirror partners of the selection (with **Symmetry** on). |
 | **Lazy Selection** |  | On: a click picks the nearest point or edge from further away. |
 

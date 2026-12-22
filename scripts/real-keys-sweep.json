@@ -3178,6 +3178,99 @@
       "tool": false
     },
     {
+      "expect": [
+        "Go to Command Line"
+      ],
+      "keys": "alt+return",
+      "mode": "V",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Go to Command Line"
+      ],
+      "keys": "alt+return",
+      "mode": "E",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Go to Command Line"
+      ],
+      "keys": "alt+return",
+      "mode": "P",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Go to Command Line"
+      ],
+      "keys": "alt+return",
+      "mode": "I",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [],
+      "keys": "cmd+alt+2",
+      "mode": "V",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [],
+      "keys": "cmd+alt+2",
+      "mode": "E",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [],
+      "keys": "cmd+alt+2",
+      "mode": "P",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "unhide"
+      ],
+      "keys": "shift+u",
+      "mode": "V",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "unhide"
+      ],
+      "keys": "shift+u",
+      "mode": "E",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "unhide"
+      ],
+      "keys": "shift+u",
+      "mode": "P",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "unhide"
+      ],
+      "keys": "shift+u",
+      "mode": "I",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
       "expect": [],
       "keys": "ctrl+shift+tab",
       "mode": "V",

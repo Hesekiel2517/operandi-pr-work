@@ -12755,6 +12755,13 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   crosses counts as a crossed polygon; with Split, Gap or Keep Quads the
   loop uses the same code as other rings. None of these was measured.
 
+## Shortcut audit, second batch (2026-12-22, branch parity-shortcut-commands)
+
+- **BE-Q1 (open):** Shift+1 to 0 over the Items list when a mesh sits under
+  a folded row. Ours: it counts like any other.
+- **BE-Q2 (open):** Swap Active and Background with lights or locators
+  selected. Ours: they stay selected, as a camera was seen to do.
+
 ## Vertex SubD weights (VW-01..06, Shift+W in Vertices mode, 2026-12-22)
 
 - **VW-Q1 (open, rule left out):** points on an open boundary, and points
