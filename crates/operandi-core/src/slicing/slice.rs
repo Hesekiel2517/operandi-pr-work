@@ -1084,34 +1084,19 @@ fn edge_selection_rings(mesh: &Mesh, edges: &[(u32, u32)], ngon: bool) -> Result
     Ok(rings)
 }
 
-/// `loop_slice_geometry`, with `edge_selection` set when the rings are the
-/// selected edges (Edge mode), which Slice Selected then keeps to (#23).
-pub(crate) fn loop_slice_cut(
+/// The rings `loop_slice_cut` cuts: the selection's own (Slice Selected),
+/// the selected edges' (Slice Selected in Edge mode, #23), or each picked
+/// ring walked round the mesh.
+fn rings_to_cut(
     mesh: &Mesh,
     o: &LoopSlice,
     selected_faces: &[u32],
     edge_selection: bool,
-) -> Result<SliceResult> {
-    if !o.tension.is_finite() || !(-10. ..=10.).contains(&o.tension) {
-        return Err("Tension must be between -1000% and 1000%".into());
-    }
-    if !o.inset.is_finite() {
-        return Err("Inset must be a number".into());
-    }
-    if !o.gap.is_finite() || o.gap < 0. {
-        return Err("Gap must be zero or more".into());
-    }
-    let point_faces = mesh.point_faces();
-    let allowed: Option<BTreeSet<usize>> = (o.slice_selected && !selected_faces.is_empty())
-        .then(|| selected_faces.iter().map(|&f| f as usize).collect());
-    let mut cuts: Vec<EdgeCut> = Vec::new();
-    let mut chords: Vec<Chord> = Vec::new();
-    let mut covered: BTreeSet<(u32, u32)> = BTreeSet::new();
-    let mut rings: Vec<RingCuts> = Vec::new();
-    // Split with no Gap: where each cut point goes once the strip is gone.
-    let mut snap: Vec<(usize, DVec3)> = Vec::new();
+    allowed: Option<&BTreeSet<usize>>,
+) -> Result<Vec<Ring>> {
     let counts = mesh.edge_counts();
-    let walked: Vec<Ring> = match &allowed {
+    let mut covered: BTreeSet<(u32, u32)> = BTreeSet::new();
+    Ok(match allowed {
         // Slice Selected follows the selection itself, whichever ring was
         // picked (LS-75: pick order doesn't matter).
         Some(selected) => selection_rings(mesh, selected, o.slice_ngon),
@@ -1154,7 +1139,35 @@ pub(crate) fn loop_slice_cut(
             }
             walked
         }
-    };
+    })
+}
+
+/// `loop_slice_geometry`, with `edge_selection` set when the rings are the
+/// selected edges (Edge mode), which Slice Selected then keeps to (#23).
+pub(crate) fn loop_slice_cut(
+    mesh: &Mesh,
+    o: &LoopSlice,
+    selected_faces: &[u32],
+    edge_selection: bool,
+) -> Result<SliceResult> {
+    if !o.tension.is_finite() || !(-10. ..=10.).contains(&o.tension) {
+        return Err("Tension must be between -1000% and 1000%".into());
+    }
+    if !o.inset.is_finite() {
+        return Err("Inset must be a number".into());
+    }
+    if !o.gap.is_finite() || o.gap < 0. {
+        return Err("Gap must be zero or more".into());
+    }
+    let point_faces = mesh.point_faces();
+    let allowed: Option<BTreeSet<usize>> = (o.slice_selected && !selected_faces.is_empty())
+        .then(|| selected_faces.iter().map(|&f| f as usize).collect());
+    let mut cuts: Vec<EdgeCut> = Vec::new();
+    let mut chords: Vec<Chord> = Vec::new();
+    let mut rings: Vec<RingCuts> = Vec::new();
+    // Split with no Gap: where each cut point goes once the strip is gone.
+    let mut snap: Vec<(usize, DVec3)> = Vec::new();
+    let walked = rings_to_cut(mesh, o, selected_faces, edge_selection, allowed.as_ref())?;
     for ring in walked {
         // How many of the ring's cut polygons use each ring edge: an edge
         // with another polygon beside it is where the cut stops inside the
