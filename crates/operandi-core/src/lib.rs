@@ -214,10 +214,11 @@ pub use history_settings::*;
 mod geometry;
 #[allow(unused_imports)]
 pub(crate) use geometry::slice_cut;
+pub use geometry::tag::Tag;
 #[allow(unused_imports)]
 pub use geometry::{
     component_modes, fxhash, heat_geodesic, mesh, mesh_attributes, mesh_pack, mesh_slot,
-    packed_mesh, polygon_kind, shared, topology, topology_cache,
+    packed_mesh, polygon_kind, shared, tag, topology, topology_cache,
 };
 pub mod polygons;
 #[allow(unused_imports)]
