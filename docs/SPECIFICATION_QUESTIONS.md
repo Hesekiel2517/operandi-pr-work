@@ -12739,13 +12739,25 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 
 ## Morphs in FBX and glTF (FXM-01..12, GLM-01..03, spec v1.1, 2026-12-22)
 
-- **Morph Influence Strength (FXM-04/05/11, GLM-01/02):** not built yet; it
-  waits for the Morph Influence build (morph_influence::influences_of /
-  add). Until then, FBX channels and glTF weights are written as 0 (the
-  measured rule for a map with no influence), and the export notes name
-  every mesh whose Mesh Stack has a Morph Influence. On import, non-zero
-  glTF weights are named in the notes; FBX DeformPercent isn't read.
-- **FXM-Q02 (open):** two influences on one map. Waits with the above.
+- **Morph Influence Strength (FXM-04/05/05a/05b/11, GLM-01/02):** built.
+  FBX DeformPercent and glTF weights = the map's last Morph Influence (stack
+  order) × 100 / × 1 at the current frame, 0 when it is off or missing;
+  keyed strengths are written at the current frame and named in the notes.
+  Import adds one influence per channel / target, with keys.
+- **FXM-Q02 (answered, FXM-05a/05b):** last influence wins; Enable off → 0.
+- **FXM-Q04 (open, not measured):** several influences on one map where
+  the last one is off. Built as the two measured rules read together (the
+  last one decides, so 0); research asked.
+- **Imported key shapes:** linear keys stay linear and stepped (FBX
+  constant, glTF STEP) stay stepped. Curved keys (FBX cubic, glTF
+  CUBICSPLINE) come in as Smooth Flat keys at the same times and values,
+  and the notes say so; their handles aren't read.
+- **glTF influence names:** GLM-02 names none, so each glTF influence gets
+  the default name, its map's name (MIF-01). FBX uses "<mesh>_<channel>"
+  (FXM-11).
+- **glTF copies:** copies of one mesh share its Mesh Stack, so the first
+  node showing the mesh gives the weights; copies with other weights or
+  their own animation are named in the notes.
 - **FXM-Q03 (answered for now):** in-between shapes: the full shape is
   imported and the channel named in the notes, as the spec says.
 - **GLM-Q01 (open):** the reference's glTF exporter crashed; GLM rules

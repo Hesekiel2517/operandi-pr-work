@@ -119,9 +119,15 @@ points that move are written, and an absolute morph goes out as the
 distance each point moves. Opening those files brings every blend shape
 or morph target back as a relative morph map. A blend shape with
 in-between shapes keeps only its full shape, and the import report names
-it. Morph Influence strengths aren't written or read yet: blend shapes
-go out at 0 %, and the export report names the meshes that have a
-Morph Influence.
+it.
+
+Each blend shape or morph target also carries its map's **Morph
+Influence** strength at the current frame: 0 when the map has none, the
+last one in the **Mesh Stack** when it has several, and 0 when that one
+is turned off. Keys on a strength aren't written, and the export report
+says so. Opening an FBX file gives every blend shape a Morph Influence
+named after the mesh and the blend shape, at the file's strength, with
+its animation as keys. A glTF file's weights come in the same way.
 
 ## Map order
 
