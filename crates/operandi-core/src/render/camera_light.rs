@@ -1899,6 +1899,18 @@ impl Scene {
             .or_else(|| self.items.iter().find(|i| i.camera.is_some()).map(|i| i.id))
     }
 
+    /// The render camera to highlight in the viewport and Items list
+    /// (Operandi addition, Jason 2026-12-22): the render camera when the
+    /// scene has two or more cameras. With one camera there is no choice
+    /// to show, so nothing is highlighted.
+    pub fn highlighted_render_camera(&self) -> Option<u64> {
+        let cameras = self.items.iter().filter(|i| i.camera.is_some());
+        if cameras.take(2).count() < 2 {
+            return None;
+        }
+        self.render_camera()
+    }
+
     pub fn set_render_camera(&mut self, id: u64) -> Result<()> {
         if !self.items.iter().any(|i| i.id == id && i.camera.is_some()) {
             return Err("Choose a camera".into());
@@ -1937,6 +1949,23 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn render_camera_highlights_only_with_two_or_more_cameras() {
+        let mut scene = Scene::default();
+        assert_eq!(scene.highlighted_render_camera(), None, "no camera");
+        let first = scene
+            .add_camera(Default::default(), Default::default())
+            .unwrap();
+        assert_eq!(scene.render_camera(), Some(first));
+        assert_eq!(scene.highlighted_render_camera(), None, "one camera");
+        let second = scene
+            .add_camera(Default::default(), Default::default())
+            .unwrap();
+        assert_eq!(scene.highlighted_render_camera(), Some(first));
+        scene.set_render_camera(second).unwrap();
+        assert_eq!(scene.highlighted_render_camera(), Some(second));
+    }
 
     #[test]
     fn look_at_points_minus_z_at_the_target() {

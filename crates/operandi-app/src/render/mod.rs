@@ -62,6 +62,8 @@ pub(crate) mod preview_kit;
 pub(crate) mod preview_kit_tests;
 pub(crate) mod preview_ui;
 #[cfg(test)]
+pub(crate) mod render_camera_highlight_tests;
+#[cfg(test)]
 pub(crate) mod render_item_ui_tests;
 #[cfg(test)]
 pub(crate) mod render_kit_tests;
