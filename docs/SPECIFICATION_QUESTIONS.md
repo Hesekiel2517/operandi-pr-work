@@ -1,5 +1,7 @@
 # Specification questions and deferred combinations
 
+- **Colour maps, SPEC-COLOUR-MAPS v1.6 (CLR-xx).** Set Value in Item mode
+  isn't measured and is refused with a reason.
 - **Node graph 4.9 (#1764), NG-465.** A mesh node whose stack has a step gets a ▸ beside its go-in mark; ▸ runs `operandi.graph.unfold` (one undo step, saved as `Placement::unfolded`, native version 160, 158 on its branch) and the stack shows in a frame hanging under the node, not in its place: the node keeps its rig wires, and the frame follows it when it moves. ▾ on the node or on the frame's title band folds it. Frames show on saved rig pages only. Arrange and Fit don't know about frames yet, so a frame can sit over other nodes. One stack is edited at a time per panel (a second stack state, kept apart from the panel's own stack level): clicking in a frame makes it that stack, clicking outside the frames lets it go. The rig's box select and Cut leave the frames alone; boxes in a frame move one at a time. A wire between a frame and the rig, or between two frames, is refused. A mesh a stack reads is wired from its rig node (when that node is on the page) into its box in the frame, display only; it doesn't start from the other stack's frame. *Provisional.*
 - **Node graph 4.8 (#1763), NG-452, NG-452a, NG-466.** One toolbar above the tabs on every domain. Sides and Dots don't exist in the app yet, so they aren't on it. Flow and Nodes stay one user preference for the rig (the spec has them per graph). On a Mesh Stack level, Arrange forgets the places of the selected nodes (all when none is selected) so they go back to the automatic layout; a loose selection or falloff node keeps its place, since forgetting it would take it off the level; Pin, Flow, Nodes, Lasso/Cut and Show are greyed there, with the reason. Material graphs get Undo/Redo, New Window and Follow selection; the rest is greyed. The domain's own buttons (rig: Add ▾, Add Selected, Add Rig, Delete) fold last, after Flow. The rig's page list and New Workspace… are gone from the bar: the tabs and their + cover them. Text labels stand in for icons until the icon studio has them. *Provisional.*
 - **Node graph 4.7 (#1762), NG-450, NG-451, NG-453.** Tabs are session state per Schematic panel, nothing saved. Only a pick on an Items list row moves the unpinned stack tab; the list has no "click empty space to pick nothing", so that case isn't reachable from the list yet, and a pick in the 3D view changes no tab. A rig or material tab added by navigating (the trail, a script) opens pinned; a stack shown by navigating goes in the unpinned stack tab. Follow selection now shows only on material panels, which keep following the Shader Tree as before (5A). The pin and close drawings are placeholders until the icon studio has those icons. The strip doesn't scroll yet when its tabs are wider than the panel. *Provisional.*
@@ -199,8 +201,9 @@ Readings and open points:
   were; Operandi makes none.
 - Edge Relax: only bevel strips are relaxed (as before), so the zig-zag
   cases can't run; Offset's weighted share is tested on a bevel strip.
-- Merge's weighted distance rule isn't derived (FOM-08), so Merge still
-  refuses a falloff, with Smart Inset, Chamfer Edit, Poly Haul and Tear.
+- Merge has no weighted distance: a falloff only leaves out the points of
+  weight 0 (SSF-06, 2026-12-22, which answers FOM-08). Smart Inset,
+  Poly Haul and Tear still refuse a falloff.
 
 - **PF-01, falloff tints only where the tool acts (provisional for edges).** With components selected, View > Show Falloffs tints only the points the tool moves: the selection's points plus those a reaching layer (Soft Selection, Coplanar, Element) gives weight. No selection, or Item mode: every point, as before. Edge tints follow the same rule (an edge shows only when both its points are tinted). Is that the reference's edge rule too?
 
@@ -458,7 +461,8 @@ geometry, all of CMD-B3-01/02/03 and the gap-0 closed-loop Split.
 Not built yet:
 - CMD-B3-04 Align repairing a flipped polygon in a strip: Operandi refuses a
   mesh whose windings disagree, so the input can't be loaded.
-- CMD-B3-05 Edge Split with a Gap or Caps on a closed loop.
+- CMD-B3-05 Edge Split with a Gap or Caps on a closed loop. (Built
+  2026-12-22; see "Edge Split" below.)
 - EBC-B3-01 Width mode, EBC-B3-04 corner patches past two rows, EBC-B3-05
   centre UVs, EBC-B3-06 edges ending on a border, EBC-B3-07 Edge End, and
   EBC-B3-08 Square/Sharp.
@@ -921,8 +925,9 @@ Provisional, for Jason to take back:
   EBS-05, Square vs Sharp on a non-90° edge (identical at 90°).
 - EBC-Q03 still open (Mitering is built: Edge Bevel's in EBC-Q-MO1, Edge
   Chamfer's in EBC-Q-MIT1): Coplanar, Flatness, Sharp, Sharp Corner,
-  Boundary Extend, Boundary Coplanar and Reverse X/Y are shown greyed out at
-  their Reset values. Each needs at least one measured case where it
+  Boundary Extend (Edge Bevel's; Edge Chamfer's is built, EBC-Q-BEX1),
+  Boundary Coplanar and Reverse X/Y are shown greyed out at their Reset
+  values. Each needs at least one measured case where it
   changes the result.
 - EBC-Q13 (new, forum report 2026-11-22): Edge Bevel / Edge Chamfer on a
   mesh with a vertex normal map (any mesh with hard edges has one) used to
@@ -938,6 +943,7 @@ Provisional, for Jason to take back:
   edges between two polygons"); EBC-B3-06 covers edges that *end* on a
   border, not border edges themselves. What does the reference make when a
   selected edge is a border edge (strip on one side only? refused?)?
+  Edge Chamfer: answered, it grows a flap (EBC-Q-BEX1 on).
 
 ## Undo and Auto-Save preferences — 2026-11-04 (provisional readings)
 
@@ -1212,6 +1218,16 @@ numbers BD-Q12..15; they are listed here as BD-Q12o..15o.
   dots) draw over an overlaid picture; cached wireframes go under it.
 - **BD-Q16o** The reference's command for the switch isn't in the name
   map, so it is `operandi.view3d.backdropOverlay` for now.
+
+## Tube with a profile (#1457) — 2026-12-22
+
+Built from measured rules TP-01..32. Two deliberate differences: a closed
+tube with Repeat off makes no ring on top of its first one (TP-19), and an
+end closed by Scale 100 % is one point with no cap (TP-28). Refused until
+measured: TPQ-1 a curved profile with more than one piece; TPQ-2 a profile
+that runs past its own first or last point (T Slot). With fewer Segments
+than profile points, Reverse Direction mirrors the same rings (TP-07's
+rule; that mix wasn't measured on its own).
 
 ## New primitives: Torus, Capsule, Arc, Tube — 2026-11-04 (provisional readings)
 
@@ -8607,6 +8623,18 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   edited. A whole closed sweep from attached polygons builds a separate
   ring and keeps the source polygons, so the ring's seam has two walls.
   Research to confirm the procedural picker and attached closed sweeps.
+- **ESR-04, ESR-07..09 (2026-12-22, measured), built:** Bank Angle per path
+  point on Curve Extrude and Curve Clone, Weight on B-Spline paths, Curve
+  Cage and curves as Curve Extrude's swept shape. Open: Bank Angle on a
+  Bezier path (greyed; the whole path's Bank stays there). Deliberate
+  differences on swept curves: caps have every point and face the way the
+  walls do (the reference drops an open curve's last point and turns the
+  caps against the walls); a closed B-Spline has 18 points per control
+  point at every count (the reference has one fewer or two fewer at 4 and
+  6); plain curves and Beziers use Radial Sweep's cut, so their point counts
+  differ (the reference's rule is unknown). Not measured: UVs on swept
+  curves (none written) and which centre a swept curve turns about (its
+  points' box, as for polygons).
 - **CC-Q3 (Curve Clone)** — the source counts as the first copy: Steps 3
   makes the source plus 2 copies; with Start at Source off the copies
   still skip the first position. Scale Pivot Bottom is the bounding box's
@@ -10167,6 +10195,11 @@ node definitions (no behaviour spec; the plan is Jason's A31 approval).
   (Inset moves both borders by Offset); a tapered strip uses the one factor,
   within 0.007 of the measured points on a 1 m strip; part of a ring is still
   refused.
+- **Q-CE-09 Chamfer Edit under a falloff (SSF-06, 2026-12-22).** Built as
+  measured: Offset only, each border point by its own weight. *Not
+  measured:* a falloff strong enough at one end to close the chamfer there
+  while the other end stays open. Refused, like any Offset that narrows a
+  chamfer to nothing.
 - **Q-SS-03 Sharp with split smoothing groups.** Operandi: a face split off
   by the smoothing angle moves exactly Offset (SS11b moved 0.3; not copied).
 - **Q-SS-05 Both Sides on a closed corner.** Operandi moves original points
@@ -11276,6 +11309,12 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **DT-Q16** (slow step answered by v0.3 DT-24, built 2026-12-05: 66.7 px) DT-13: "on the shape" is the box's screen outline (the bounding rectangle of its eight corners), and the slow X step is 100 px from one case (DT-Q4). The Input Map's Advanced "Cube segment detent" (session only, starts at 12) now scales both steps, 12 = as measured; the row should go or be renamed when `input_map_window` and `with_environment` are next split. *Provisional.*
 - **DT-Q17** (answered by v0.3 DT-25, built 2026-12-05: reach 25 px, between the measured 20 reused and 30 not; the reference's pull with Merge off, which may be a snapping setting, isn't built) DT-15: the 5 px reach is measured; a click reuses the nearest visible point of the Pen's mesh, and Drop welds new points that land on old ones. Typed points weld only when exactly on an old point. *Provisional.*
 
+- **Q-PH-1932A.** Poly Haul Offset on one polygon keeps the older stretch in two cases nobody has measured: a polygon on an open rim, and pushing in one that has both square and flat neighbours.
+- **Q-PH-1932B.** The reference slid an edge only one way in every drag tried; the cause isn't known, so Slide goes both ways. A sliding point still keeps to one edge (Q-PH-06).
+- **Q-PH-1932C, deliberate difference.** Bevel on an edge puts the new points where measured, but leaves out the four polygons of no size the reference makes at the ends (59 polygons there, 55 here).
+- **Q-PH-1932D.** Split over a polygon isn't built: whether the corner order or the axes decide the cut isn't known (PH4). Push Angle Limit isn't built either; its effect is unknown.
+- **Q-PH-1932E, deliberate difference.** A drag from empty space hauls the selected polygons (Jason, 2026-11-04, DRAG-Q01); the reference does nothing.
+- **Q-PH-1932F.** Remove on a point beside an open border also takes the border points left with only two edges, as Edge Delete does; only a point away from any border was measured (one point goes, its polygons join).
 - **Q-PH-836, provisional.** After a changed haul, Shift+click keeps that edit and readies the same mode at its default drag amounts. The next drag supplies a fresh target in element modes. The Poly Haul specs mention Shift as a temporary mode modifier in Offset but give no rule for a Shift-click after a haul. How should the two gestures be distinguished if that modifier is wired?
 
 ## Drag-tool parity v0.3 Ctrl+Shift drags (spec drag-tools-2026-12-05 DT-20, DT-23, branch edge-vertex-ctrl-shift)
@@ -11346,10 +11385,19 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 ## Edge Chamfer Mitering (research ECO-03, 03a..03m, 2026-12-22, branch edge-chamfer-mitering)
 
 - Built: a support line in each polygon beside a chamfered edge, Mitering further along its side edges (ECO-03a); two chamfered edges in a polygon meet at one inset point, Mitering square from both borders (03b, 03c, 03j, 03k); at a point with three edges, all chamfered, the lines cross and cut the strips (03d); one straight line outside a turn on a surface and one point ahead of an end that stops partway, none where two edges lie ahead (03e, 03m); Offset 0 keeps the edges and adds only the lines (03h, 03l). Edge Bevel's own ring is unchanged.
-- **EBC-Q-MIT1 (deliberate difference).** A line that reaches or passes its side edge's far end, and lines that would pass each other, are left out, each polygon on its own; the reference has no limit and runs them off the mesh or over each other (03g, 03i). Lines that meet exactly become one, as measured. The open rim edge's lopsided result isn't copied: Edge Chamfer still refuses a rim edge.
+- **EBC-Q-MIT1 (deliberate difference).** A line that reaches or passes its side edge's far end, and lines that would pass each other, are left out, each polygon on its own; the reference has no limit and runs them off the mesh or over each other (03g, 03i). Lines that meet exactly become one, as measured. The open rim edge's lopsided result isn't copied (EBC-Q-BEX2).
 - **EBC-Q-MIT2 (open).** Mitering is a world distance on a scaled item, like the Offset. Edge Bevel's Mitering Offset is not divided by the item's scale, so on an item scaled by 2 it comes out twice as wide as typed. Left alone here (Edge Bevel's behaviour was not to change); needs its own fix.
 - **EBC-Q-MIT3 (found, not changed).** The plain Edge Chamfer differs from the reference on a flat surface: an end inside it is refused at even Segments ("Degenerate face"; reference: 32 points, 23 polygons), the outside of a turn isn't rounded, and a Triangle Fan end on half a cut cube's edge has 27 polygons (reference: 28).
 - **EBC-Q-MIT4 (open).** Four or more edges at a solid corner (a pyramid's tip), all chamfered: built like the flat plus, no crossing. Falloff weights: Mitering isn't scaled by them.
+
+## Edge Chamfer Boundary Extend (research ECO-06, 06a..06d, 2026-12-22, branch edge-chamfer-boundary-extend)
+
+- Built: on (the default), a selected open rim edge grows a flap in its polygon's plane, Offset high in Segments even rows, one row for Square and Sharp, Offset times 0.7071 in Width mode; flaps meeting at a rim point share it on the mitre (06b); beside another chamfer the flap runs along what is left of the rim; Use Material covers it; Depth and Parallel don't change it (06c); a rim edge that only got a flap stays selected (06d). Edge Chamfer used to refuse any selection with a rim edge in it.
+- **EBC-Q-BEX1 (deliberate difference).** Off, a rim edge selected together with other edges is skipped and the others are chamfered. The reference also cuts the rim's free corners back, which leaves small open triangles.
+- **EBC-Q-BEX2 (deliberate difference).** Mitering does nothing for a rim edge itself; the reference adds three lopsided points. Where a neighbouring chamfer's Mitering line ends on the rim, it runs on through the flap. *Provisional.*
+- **EBC-Q-BEX3 (open).** UV, weight and Morph values of the flap's new points: left unassigned, as Edge Extend does. Couldn't be measured (2026-12-22).
+- **EBC-Q-BEX4 (answered, ECO-06e).** Rim edges meeting at 60 and at 120 degrees follow the same mitre as at 90.
+- **EBC-Q-BEX5 (open).** With a Profile picked the flap has Segments rows; a falloff scales its height as it does a chamfer's width. Neither measured. *Provisional.*
 
 ## Setup toolset gaps (MISSING-TOOLS 2026-11-23, branch setup-toolset-gaps)
 
@@ -12139,7 +12187,7 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 
 ### Edge Bevel Square corners (EBQ-01..09, 2026-12-14, provisional)
 
-- **EBQ-Q2.** Only Inset mode, Square, Round Level 0, Mitering Offset 0 was measured (Jason's cylinder with boxes, matched exactly). Sharp, Width mode, Mitering Offset above 0 and falloff weights use the same rule: where two or more strips meet, the old point stays and each strip's middle row ends the Inset (times the point's weight) along its edge. *Provisional.*
+- **EBQ-Q2.** Only Inset mode, Square, Round Level 0, Mitering Offset 0 was measured (Jason's cylinder with boxes, matched exactly). Sharp, Width mode, Mitering Offset above 0 and falloff weights use the same rule: where three or more strips meet (two just pass through on the old point, EBQ-09, #1672), the old point stays and each strip's middle row ends the Inset (times the point's weight) along its edge. *Provisional.*
 
 ### Curve display and Edge picking (curve-display-1442, CDE-xx, #1442, provisional)
 
@@ -12730,16 +12778,26 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 - **MRF-Q06 (open):** Mirror for points on the symmetry plane or without a
   partner: they write nothing, *provisional*. Mirroring into a morph of
   the other kind (relative into absolute) is refused until measured.
-- **MRF-Q03 (open, not built):** the Cage drawing style and its colours;
-  PR 1 draws the morphed mesh (the measured Default style) only.
+- **Morph Influence (SPEC-MORPH-INFLUENCE MIF-01..31, built):** Enable,
+  Morph Map, Strength, Use Local Transforms; a missing map or Enable off
+  has no effect (replaces MOQ-68's error); LXO `morphDeform` items import
+  with keys. **MIF-Q01 (open):** the starting map with no morph picked
+  stays "Morph", *provisional*. **MIF-Q02 (open):** Use Local Transforms
+  is stored but evaluates as off. An absolute map blends from the point
+  it receives (MRF-51), so after another deformer it doesn't just add.
+- **MRF-Q03 (answered 12-22, MRF-14a):** no base-shape cage is drawn;
+  only the morphed shape shows, as built.
 - **MRF-40..48 (built, part 2):** Bevel, Subdivide, Delete, Join, Merge,
   Spike and Reduction keep morphs. Spike's tip now gets no value
   (MRF-47 replaces SA-007's stored zero).
 - **MRF-Q11 (open):** Reduction's unwelded duplicate points. Operandi's
   Reduction leaves none; survivors keep their values (MRF-48).
-- **Not measured, still refused with morphs:** Symmetrize/Mirror geometry
-  (`check_mirrorable`) and the legacy `cap_edit` Extrude path (no tool
-  reaches it).
+- **Symmetrize / mirrored copies (MRF-49..52 of the Symmetrize section,
+  built):** new mirrored points get the source's relative offset mirrored
+  and its absolute value reflected (clean rule: the reference sometimes
+  copies an absolute value unreflected). Topology mode moves points only,
+  so values stay as they were (MRF-49). Still refused with morphs: the
+  legacy `cap_edit` Extrude path (no tool reaches it).
 
 ## LXO vertex maps (LXV-00..30, spec lxo-vmaps-2026-12-22)
 
@@ -12759,6 +12817,26 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 - LXV-00: research opens the exported test files in the reference app
   before this is done.
 
+## Edge Split with Gap and Cap Sections (MTS-03, MTS-04, 2026-12-22)
+
+- **ESP-D01 (deliberate difference, D2):** with a Gap, both caps of a closed
+  loop use their own side's moved corners. The reference builds one cap on
+  left-over original corners. With or without caps it also leaves loose
+  points at those corners; Operandi does neither.
+- **ESP-Q1 (closed, checked by hand 2026-12-22):** the button is "Split…"
+  and opens a dialog: Cap Sections (off), Gap (0), OK, Cancel. It remembers
+  the accepted values.
+- **ESP-Q2 (open, rule left out):** Cap Sections when a closed loop also has
+  a branch or a border edge. Not measured; Operandi adds no caps there.
+- **ESP-Q3 (open):** a side whose first edge, going anticlockwise, is a
+  border edge with more unselected edges after it. MTS-04's rule read to the
+  letter picks the border edge; not measured on its own.
+- **ESP-Q4 (open):** whether Split that opens nothing is an undo step in the
+  reference. Here clearing the selection is a selection step, like any other.
+- **ESP-Q5 (open):** the viewport's Modeling Operations menu lists "Split"
+  without "…", so it still splits at once with both settings off (UIC-80).
+  Not checked by hand.
+
 ## Triple: a quad's diagonal (MTS-06, 2026-12-22)
 
 - **MTS-Q01 (known difference):** Triple cuts a quad along its shorter
@@ -12768,6 +12846,34 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   is unknown; don't guess at one without new research.
 - **MTS-Q02 (open):** the Mesh Stack's Triangulate step and Static Mesh
   still cut quads in corner order (1-3). MTS-06 covers only the command.
+
+## Weight map values and Math (SPEC-WEIGHT-EXTRAS v1.4, 2026-12-22)
+
+- **WX-64 (deliberate difference):** in Math, a source with no value on a
+  point counts as 0 there. The reference reuses the value it read on the
+  point before, which depends on point order.
+- **WX-Q13 (open, refused):** weight maps with per-polygon corner values.
+  The value commands and Math say they can't edit them.
+- **Unify (WX-50/51, not built):** it only acts on corner values, so on
+  weight maps it waits for WX-Q13; it comes with colour maps.
+- **WX-Q16 (open):** Math's Divide by zero. The point keeps its value.
+- **WX-67 / WX-120 difference:** Math is a form with OK, not a live tool,
+  so its Amount starts at 100 % instead of 0 %. Normalize and Smooth are
+  forms too.
+- **Math sources:** weight maps and relative morphs only; absolute morphs
+  and UV maps weren't measured.
+- **Names:** `operandi.weightMap.*` are Operandi's own (NAMES-NEEDED.md).
+- **Several meshes:** each active mesh with the map is worked out on its
+  own (Normalize takes its own range); with a selection on any of them,
+  meshes with nothing selected stay as they are.
+
+## Lasso Partial on 8 (2026-12-22, branch lasso-tap-pivot-keys)
+
+- **LP-Q1 (open):** how long a press of 8 can last and still be a tap. Only
+  a quick tap and a two second hold were measured. Ours: under half a
+  second with no pointer press meanwhile.
+- **LP-Q2 (open):** letting go after a hold while a tap had switched it on.
+  Ours: it stays on.
 
 ## Morphs in FBX and glTF (FXM-01..12, GLM-01..03, spec v1.1, 2026-12-22)
 
@@ -12848,3 +12954,13 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   message but not selected (LCK-22, HID-04). The reference selects them.
 - **SEU-Q01 (open):** which map the window offers first, and whether it
   remembers the choices. Built: the selected map, and yes.
+
+## Graph Editor fits (2026-12-22, branch graph-editor-fit-keys)
+
+- **GE-21a (open):** fits with one key time to go by. The reference shows a
+  wider range whose rule is unknown; ours keeps one frame on each side.
+- **GE-21b (open):** F or Ctrl+F with no key in the time range showing now.
+  Not measured. Values stay as they are; time goes to the scene range with
+  a tenth on each side, as Shift+F was seen to do.
+- **GE-21c (open):** F, Shift+F and Ctrl+F while keys are selected. Not
+  measured; the selection is ignored.

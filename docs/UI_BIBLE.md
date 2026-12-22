@@ -463,6 +463,12 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   or panel button acts on release, so press-and-drag on a button still
   works. (Built first for Bridge and Spike's applying click, UIC-78.)
   [OP] (Jason 2026-12-15.)
+- **UIC-331** Kit item drawings act like locators. Lines, rings, points
+  and labels a kit draws for its items show and hide wherever locators do
+  (locator display, playblasts, screenshots) and never in renders or
+  exports. A kit may give each primitive its own colour; without one it
+  uses the theme role's colour. A selected item always draws in the
+  selection colour. [OP] (Jason 2026-12-22.)
 - **UIC-306** Grow and Shrink keep a transform tool live. While Move,
   Rotate, Scale or Transform is on, Grow (Shift+Up) and Shrink
   (Shift+Down) change the component selection without dropping the tool:
@@ -1609,3 +1615,4 @@ UIC-325 · 7 Viewports · Items Over Card Memory.
 UIC-326 · 7 Viewports · Haul icon on number fields (FreeHaul).
 UIC-328 · 7 Viewports · Move cross on the transform handle's centre.
 UIC-329 · 7 Viewports · Viewport clicks act on mouse down; buttons on release.
+UIC-331 · 7 Viewports · Kit item drawings act like locators; kit colours, selection wins.

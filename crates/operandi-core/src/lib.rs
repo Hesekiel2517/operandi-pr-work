@@ -126,9 +126,9 @@ pub use meshops::{
     mesh_stack_editor, mesh_stack_items, mesh_stack_selection, mesh_stack_tools, meshop_cage,
     meshop_cage_commands, meshop_channels, meshop_conditional_loop, meshop_curve_source,
     meshop_deformer_influence, meshop_effector, meshop_effector_controls, meshop_effector_settings,
-    meshop_lattice, meshop_screw, meshop_selection, meshop_selection_items, meshop_stash,
-    meshop_tool_chain, meshop_tool_pipe, meshop_types, meshop_uv_transform, meshop_wrap,
-    procedural, screw_parts, script_mesh, splat_stack, stack_level, stack_steps,
+    meshop_lattice, meshop_morph_influence, meshop_screw, meshop_selection, meshop_selection_items,
+    meshop_stash, meshop_tool_chain, meshop_tool_pipe, meshop_types, meshop_uv_transform,
+    meshop_wrap, procedural, screw_parts, script_mesh, splat_stack, stack_level, stack_steps,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{
@@ -139,25 +139,25 @@ pub(crate) use meshops::{
     meshop_curve_rebuild_spans, meshop_curve_slice, meshop_curve_sweep, meshop_curve_winding,
     meshop_cutter_common, meshop_deformer_common, meshop_edge_slide, meshop_edges_to_curves,
     meshop_flood_weight, meshop_geodesic_weight, meshop_hard_edge, meshop_lace, meshop_loop_slice,
-    meshop_magnet, meshop_morph_influence, meshop_part_tag, meshop_pen_slice, meshop_polygon_type,
-    meshop_primitive_slice, meshop_push_influence, meshop_radial_sweep, meshop_rotate_effector,
-    meshop_scene, meshop_set_edge_weight, meshop_set_rgb, meshop_set_seam,
-    meshop_set_vertex_normals, meshop_set_weight, meshop_spline_deformer, meshop_text,
-    meshop_thicken, meshop_transform_effector, meshop_twist, meshop_uv_flip, meshop_uv_relax,
-    meshop_uv_to_mesh, meshop_uv_unwrap_relax, meshop_vertex_map_common, primitive_ops,
-    screw_heads, screw_marks,
+    meshop_magnet, meshop_part_tag, meshop_pen_slice, meshop_polygon_type, meshop_primitive_slice,
+    meshop_push_influence, meshop_radial_sweep, meshop_rotate_effector, meshop_scene,
+    meshop_set_edge_weight, meshop_set_rgb, meshop_set_seam, meshop_set_vertex_normals,
+    meshop_set_weight, meshop_spline_deformer, meshop_text, meshop_thicken,
+    meshop_transform_effector, meshop_twist, meshop_uv_flip, meshop_uv_relax, meshop_uv_to_mesh,
+    meshop_uv_unwrap_relax, meshop_vertex_map_common, primitive_ops, screw_heads, screw_marks,
 };
 mod scene_items;
 pub use clipboard::{Clipboard, PastePlacement};
 #[allow(unused_imports)]
 pub use scene_items::{
-    background_constraint, guides, identity, identity_block, item_common, item_common_channels,
-    item_delete, item_extras, item_groups, item_list, item_merge, item_put, item_query,
-    item_reference, item_shear, item_target, item_transform_ops, kept_records, kit_item, last_mesh,
-    morph_edit, morph_maps, polygon_groups, profile, profile_preset, project, project_paths, scene,
-    scene_index, scene_time, splat_bake_sequence, splat_item, stamped_items, static_mesh,
-    statistics, statistics_edit, transform_stack, transform_stack_commands, usd_origin, vdb_write,
-    vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence,
+    background_constraint, color_maps, guides, identity, identity_block, item_common,
+    item_common_channels, item_delete, item_extras, item_groups, item_list, item_merge, item_put,
+    item_query, item_reference, item_shear, item_target, item_transform_ops, kept_records,
+    kit_item, last_mesh, morph_edit, morph_maps, polygon_groups, profile, profile_preset, project,
+    project_paths, scene, scene_index, scene_time, splat_bake_sequence, splat_item, stamped_items,
+    static_mesh, statistics, statistics_edit, transform_stack, transform_stack_commands,
+    usd_origin, vdb_write, vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence,
+    weight_map_edit, weight_map_math, weight_map_values,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};
@@ -174,7 +174,7 @@ pub use pen::*;
 #[allow(unused_imports)]
 pub use primitives::{
     cone, cone_editor, ellipsoid, plane_item, primitive, primitive_shapes, shape_falloff, shapes,
-    teapot, unit_insert,
+    teapot, tube_profile, unit_insert,
 };
 #[allow(unused_imports)]
 pub(crate) use primitives::{cone_grid, ellipsoid_editor, shape_editor};
@@ -338,6 +338,7 @@ pub use edge_relax::edge_relax_geometry;
 pub use edge_slide::{
     SlideExtras, edge_slide_extra, edge_slide_geometry, edge_slide_weighted, edge_slide_with,
 };
+pub use edges::edge_split::{EdgeSplitOptions, edge_split_geometry};
 pub use mesh_cleanup::*;
 pub use part_action_center::{PartBox, PartCenter, PartSource, part_clusters};
 pub use polygon_collapse::*;
@@ -446,6 +447,7 @@ pub use selections::shared_list::SharedList;
 pub use shared::Shared;
 pub use symmetry::{Side, SymmetrizeSide, Symmetry};
 pub use tool_card::ToolCard;
+pub use tube_profile::TubeProfile;
 pub type Result<T> = std::result::Result<T, String>;
 
 pub use cone::*;
@@ -504,7 +506,9 @@ pub use remesh::{CountMode, OctreeMode, OctreeOptions, RemeshOp, RetopoOptions, 
 pub use chamfer::*;
 
 pub use poly_haul::*;
-pub use poly_haul_modes::{HaulAmount, HaulTarget, PolyHaulMode, poly_haul_mode_geometry};
+pub use poly_haul_modes::{
+    HaulAmount, HaulOutcome, HaulTarget, PolyHaulMode, poly_haul_mode_geometry,
+};
 
 pub mod solid_sketch;
 pub use sketch_extrude::*;

@@ -11,6 +11,17 @@ Notable changes, newest first. The day-to-day build log is
   touching or odd-shaped polygons for one, and Stacked starts unticked.
 - Triple cuts four-sided polygons along their shorter diagonal, so long,
   leaning quads no longer turn into thin slivers.
+
+- Edge Chamfer works on open edges: with Boundary Extend on (the default)
+  each one grows a strip in line with its polygon. It used to refuse them.
+- Edge Chamfer's Mitering works: it adds an edge beside the chamfer on
+  each side, to hold its shape when smoothed. In the tool and as a Mesh
+  Stack step.
+
+- Color maps: make an RGB or RGBA map with New Map… in the Vertex Maps
+  list, pick it, type values with Set Value… and see it in the Vertex Map
+  display.
+
 - The Advanced viewport shapes a Photometric light by its IES file, as
   Cycles does: the floor under a downlight falls off toward the sides
   instead of being lit evenly, and a Cone Angle under 180° cuts the
@@ -27,6 +38,7 @@ Notable changes, newest first. The day-to-day build log is
 - Edge Chamfer's Mitering works: it adds an edge beside the chamfer on
   each side, to hold its shape when smoothed. In the tool and as a Mesh
   Stack step.
+
 - Every other physics item's settings are channels too: Particles,
   constraints, cloth, sand/snow/liquid Material Bodies, Smoke Domains and
   Sources and Particle Surfaces. Key them, set them with `item.channel`,

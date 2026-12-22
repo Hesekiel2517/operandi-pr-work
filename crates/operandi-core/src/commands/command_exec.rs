@@ -10,8 +10,8 @@
 //! current one; "offset" means it is added.
 use crate::command_names;
 use crate::{
-    Command, EdgeCommand, Editor, MaterialAssignment, Mode, PartAssignment, Symmetry, UseSetMode,
-    VertexCommand,
+    Command, EdgeCommand, EdgeSplitOptions, Editor, MaterialAssignment, Mode, PartAssignment,
+    Symmetry, UseSetMode, VertexCommand,
 };
 use glam::DVec3;
 use serde_json::{Map, Value, json};
@@ -1046,7 +1046,10 @@ fn built_in_sets_and_edges(
         "edge.collapse" => Command::EdgeCommand(EdgeCommand::Collapse),
         "edge.remove" => Command::EdgeCommand(EdgeCommand::Remove),
         "edge.spinQuads" => Command::EdgeCommand(EdgeCommand::Spin),
-        "edge.split" => Command::EdgeCommand(EdgeCommand::Split),
+        "edge.split" => Command::SplitEdges(EdgeSplitOptions {
+            caps: opt_bool(a, "caps")?.unwrap_or(false),
+            gap: a.get("gap").map(num).transpose()?.unwrap_or(0.),
+        }),
         "edge.join" => Command::EdgeCommand(if opt_bool(a, "average")?.unwrap_or(false) {
             EdgeCommand::JoinAveraged
         } else {
@@ -1436,7 +1439,13 @@ fn built_in_maps_and_scene(
 ) -> Result<Option<Command>> {
     // Morph maps (MRF-10/13/18/30): vertMap.new and select.vertexMap with
     // a morph type, and the operandi.morph.* commands.
+    if let Some(cmd) = crate::color_maps::script_command(e, name, a)? {
+        return Ok(Some(cmd));
+    }
     if let Some(cmd) = crate::morph_edit::script_command(e, name, a)? {
+        return Ok(Some(cmd));
+    }
+    if let Some(cmd) = crate::weight_map_edit::script_command(name, a)? {
         return Ok(Some(cmd));
     }
     let cmd = match name {
@@ -1473,7 +1482,7 @@ fn built_in_maps_and_scene(
             if let Some(t) = opt_str(a, "type")?
                 && !t.eq_ignore_ascii_case("weight")
             {
-                return Err("Operandi makes weight and UV maps only".into());
+                return Err("type is weight, uv, morf, spot, rgb or rgba".into());
             }
             let value = match a.get("value").filter(|v| !v.is_null()) {
                 None => None,
