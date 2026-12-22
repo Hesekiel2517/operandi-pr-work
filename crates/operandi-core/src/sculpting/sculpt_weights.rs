@@ -397,6 +397,7 @@ impl crate::editor::Editor {
             item.mesh.attributes.point_weights.insert(name.clone(), map);
         }
         self.selected_weight_map = Some(name);
+        self.color_map_shown = false;
         self.record("New Weight Map".into(), before);
         Ok(())
     }

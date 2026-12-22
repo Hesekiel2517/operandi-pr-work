@@ -1800,13 +1800,26 @@ const BRIDGE_NOT_BUILT: [&str; 9] = [
 
 /// tools/list's description of `tool_run CurveExtrude`'s options.
 fn curve_extrude_schema() -> Value {
-    json!({"type": "object", "description": "tool CurveExtrude (one undo step on the selected polygons; options left out take the Curve Extrude button's Reset values): points [[x, y, z], ...] (world metres, in order; required), closed (default false), steps (default 24), kind (curve (default), bezier, b_spline, pen), start_control, end_control, by_length, create_curve_polygon (all default false), bank and twist (radians, default 0), automatic (default false), smoothing_angle (radians, default 5°), align_to_path (default true), start_at_source (default true), cap_start (default false), cap_end (default true), invert (default true), size (last section's scale, default 1), corner_scale (pen, default true).", "properties": {
+    json!({"type": "object", "description": "tool CurveExtrude (one undo step on the selected polygons, or on the selected curves when no polygon is; options left out take the Curve Extrude button's Reset values): points [[x, y, z], ...] (world metres, in order; required), closed (default false), steps (default 24), kind (curve (default), bezier, b_spline, pen), start_control, end_control, by_length, create_curve_polygon (all default false), bank and twist (radians, default 0), banks (Bank Angle, radians: one per point in order, on top of bank; not on bezier), weights (b_spline: one per point in order, 0 = 0 %, the point pulls with 1 + weight), curve_cage (default false: with only a B-Spline or Bezier curve selected, extrude the lines between its points instead of the smooth curve), automatic (default false), smoothing_angle (radians, default 5°), align_to_path (default true), start_at_source (default true), cap_start (default false), cap_end (default true), invert (default true), size (last section's scale, default 1), corner_scale (pen, default true).", "properties": {
                             "points": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}}, "closed": {"type": "boolean"}, "steps": {"type": "integer"},
                             "kind": {"enum": ["curve", "bezier", "b_spline", "pen"]}, "start_control": {"type": "boolean"}, "end_control": {"type": "boolean"},
                             "by_length": {"type": "boolean"}, "create_curve_polygon": {"type": "boolean"}, "bank": {"type": "number"}, "twist": {"type": "number"},
+                            "banks": {"type": "array", "items": {"type": "number"}}, "weights": {"type": "array", "items": {"type": "number"}}, "curve_cage": {"type": "boolean"},
                             "automatic": {"type": "boolean"}, "smoothing_angle": {"type": "number"}, "align_to_path": {"type": "boolean"}, "start_at_source": {"type": "boolean"},
                             "cap_start": {"type": "boolean"}, "cap_end": {"type": "boolean"}, "invert": {"type": "boolean"}, "size": {"type": "number"}, "corner_scale": {"type": "boolean"}
                         }, "additionalProperties": false})
+}
+
+/// `value` as a list of numbers.
+fn numbers(value: &Value, name: &str) -> Result<impl Iterator<Item = f64> + use<>> {
+    let list = value
+        .as_array()
+        .ok_or_else(|| format!("{name} is a list of numbers"))?;
+    Ok(list
+        .iter()
+        .map(num)
+        .collect::<Result<Vec<f64>>>()?
+        .into_iter())
 }
 
 /// `tool_run CurveExtrude`: Curve Extrude on the current selection along
@@ -1869,6 +1882,9 @@ fn curve_extrude_run(e: &mut Editor, params: Option<&Value>) -> Result<()> {
             "create_curve_polygon" => t.curve.create_curve_polygon = boolean(value)?,
             "bank" => t.curve.bank = degrees_of(value)?,
             "twist" => t.curve.twist = degrees_of(value)?,
+            "banks" => t.curve.banks = numbers(value, "banks")?.map(f64::to_degrees).collect(),
+            "weights" => t.curve.weights = numbers(value, "weights")?.collect(),
+            "curve_cage" => t.sweep.cage = boolean(value)?,
             "automatic" => t.steps.automatic = boolean(value)?,
             "smoothing_angle" => t.steps.smoothing_angle = degrees_of(value)?,
             "align_to_path" => t.steps.align_to_path = boolean(value)?,
