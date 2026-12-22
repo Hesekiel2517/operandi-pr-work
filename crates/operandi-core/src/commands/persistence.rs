@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = GEOMETRY_ROWS_VERSION;
+const CURRENT_VERSION: u32 = CYCLES_OUTPUTS_VERSION;
 
 /// Version 166 (161 to 165 are taken by open branches; renumber at merge):
 /// a camera's Motion Blur rows or a mesh's own motion blur rows
@@ -82,6 +82,17 @@ const GEOMETRY_ROWS_VERSION: u32 = 172;
 
 fn has_geometry_rows(scene: &Scene) -> bool {
     scene.render.cycles.has_geometry_rows()
+}
+
+/// Version 173: the Mist, World Coordinates, Denoising Albedo and
+/// Denoising Normal outputs (CP-37..CP-40). Older builds refuse the
+/// unknown effect.
+const CYCLES_OUTPUTS_VERSION: u32 = 173;
+
+fn has_cycles_outputs(scene: &Scene) -> bool {
+    use crate::shader_tree::NodeKind;
+    let tree = &scene.shader_tree;
+    (tree.nodes.iter()).any(|n| matches!(n.kind, NodeKind::RenderOutput(e) if e.needs_v173()))
 }
 
 fn has_display_size(scene: &Scene) -> bool {
@@ -1959,7 +1970,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 74] = [
+    let checks: [(VersionCheck, u32); 75] = [
+        (has_cycles_outputs, CYCLES_OUTPUTS_VERSION),
         (has_geometry_rows, GEOMETRY_ROWS_VERSION),
         (has_display_size, DISPLAY_SIZE_VERSION),
         (has_reshape, RESHAPE_VERSION),
@@ -2814,9 +2826,11 @@ fn settle_document(
 }
 
 /// `check_newer_features` for the Render item's rows (versions 122 to 125,
-/// 167, 168 and 172) and the motion blur rows (166).
+/// 167, 168 and 172), the motion blur rows (166) and the placement
+/// spec's outputs (173).
 fn check_newer_render_rows(doc: &Document) -> Result<()> {
-    let rows: [(VersionCheck, u32, &str); 8] = [
+    let rows: [(VersionCheck, u32, &str); 9] = [
+        (has_cycles_outputs, CYCLES_OUTPUTS_VERSION, "Render outputs"),
         (has_geometry_rows, GEOMETRY_ROWS_VERSION, "Geometry rows"),
         (has_denoise_rows, DENOISE_ROWS_VERSION, "Denoise rows"),
         (

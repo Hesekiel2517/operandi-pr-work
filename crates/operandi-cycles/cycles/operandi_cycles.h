@@ -61,7 +61,9 @@ extern "C" {
  * filter_width at its end. Before, Cycles' own 1 px Box was used. */
 /* v44 (Geometry rows, CP-05..CP-08; 43 is the live viewport's): OcView
  * and OcSettings.dicing at its end. Defaults render as in v42. */
-#define OC_ABI_VERSION 44
+/* v45 (render outputs CP-37..CP-40): OC_PASS_MIST ... OC_PASS_COUNT 57.
+ * Renders without them render as in v44. */
+#define OC_ABI_VERSION 45
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -894,7 +896,13 @@ enum {
   OC_PASS_VOLUME_DIRECT = 50,
   OC_PASS_VOLUME_INDIRECT = 51,
   OC_PASS_BACKGROUND = 52,
-  OC_PASS_COUNT = 53
+  /* ABI 45 (CP-37..CP-40): Cycles' Mist (with the film's mist settings),
+   * Position (world space) and the denoiser's albedo and normal guides. */
+  OC_PASS_MIST = 53,
+  OC_PASS_POSITION = 54,
+  OC_PASS_DENOISING_ALBEDO = 55,
+  OC_PASS_DENOISING_NORMAL = 56,
+  OC_PASS_COUNT = 57
 };
 
 /* What actually happened, filled by oc_render when not NULL. */

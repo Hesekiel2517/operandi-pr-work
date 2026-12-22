@@ -85,6 +85,15 @@ A Render Output in the Shader Tree keeps all its rows on one **Render Output** t
 
 Under **Denoising**, Final Color has three more rows for final renders (the Preview keeps its own): **Denoise Quality** (**High**, **Balanced**, **Fast**; default High) sets how carefully Open Image Denoise works; **Denoise Guides** (**None**, **Albedo**, **Albedo + Normal**; default Albedo + Normal) sets which helper pictures the denoiser reads to keep texture and edges sharp; and **Denoise Prefilter** (**None**, **Fast**, **Accurate**; default Accurate) cleans noisy guide pictures first. They are greyed while Denoising is None, and Denoise Prefilter while Denoise Guides is None. Which denoiser runs is set per computer in **Preferences > Rendering**.
 
+More outputs come straight from the renderer, with no rows of their own beyond the usual ones (add them from the Shader Tree's **Add Layer › Special › Render Output** menu):
+
+| Output | What it holds |
+|---|---|
+| **Mist** | How far each surface is into the mist, from 0 at the mist's start to 1 at its end. For fading distant things in compositing. Until the Environment gets its mist rows, it starts at the camera and ends 100 m away, rising evenly. |
+| **World Coordinates** | Each pixel's position in the scene, in metres. **Object Coordinates** is the same in each item's own space. |
+| **Denoising Albedo** | The surface colours the denoiser uses as a guide, for denoising later in compositing. |
+| **Denoising Normal** | The surface directions the denoiser uses as a guide, as the camera sees them. |
+
 Rows only some outputs use appear only on those outputs: **Cryptomatte Type** and **Levels** on a Cryptomatte output, the **Light Path Expression** rows on a Light Path Expressions output, **Remap Pixel Values**, **Normalize** and **Maximum Depth** on a Depth output, **Occlusion Range** on an Ambient Occlusion output, and **Normalize** and **Normal Space** on the normal outputs. A row that needs another row turned on is greyed until it is, such as **Clamp Threshold** under **Clamp Colors**, or **Film Speed (ISO)** until **Exposure Control** is **Photographic**.
 
 Depth and normal pictures for image generators:

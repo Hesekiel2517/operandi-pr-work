@@ -3638,6 +3638,13 @@ pub enum Pass {
     VolumeIndirect = 51,
     /// The background seen directly (Light Path Expressions `CB`).
     Background = 52,
+    /// Cycles placement spec CP-37..CP-40: Cycles' Mist (0 at Mist Start,
+    /// 1 past Mist Start + Depth), Position (world space), and the
+    /// denoiser's albedo and normal guides.
+    Mist = 53,
+    Position = 54,
+    DenoisingAlbedo = 55,
+    DenoisingNormal = 56,
     /// Never sent to Cycles: the lamps-only, shadowless helper render's
     /// Diffuse Direct (Illumination (Unshadowed), RO-Q19), added to the
     /// main render's passes by `outputs::attach_unshadowed`.
@@ -4132,7 +4139,8 @@ mod abi {
     /// passes and prefilter (CP-32..CP-34, CP-42, CP-43).
     /// v44 (43 is the live viewport's): OcView, OcDicing and
     /// OcSettings.dicing (Settings ▸ Geometry, CP-05..CP-08).
-    pub const OC_ABI_VERSION: u32 = 44;
+    /// v45: OC_PASS_MIST .. OC_PASS_DENOISING_NORMAL (CP-37..CP-40).
+    pub const OC_ABI_VERSION: u32 = 45;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {

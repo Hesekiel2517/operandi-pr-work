@@ -16,6 +16,10 @@ fn passes_of(effect: OutputEffect) -> &'static [Pass] {
     match effect {
         O::FinalColor | O::Alpha | O::SubsurfaceShading | O::MotionVector => &[],
         O::Depth => &[Depth],
+        O::Mist => &[Mist],
+        O::WorldCoordinates => &[Position],
+        O::DenoisingAlbedo => &[DenoisingAlbedo],
+        O::DenoisingNormal => &[DenoisingNormal],
         O::ShadingNormal | O::GeometricNormal => &[Normal],
         O::DiffuseShadingTotal => &[DiffuseDirect, DiffuseIndirect, DiffuseColor],
         O::DiffuseShadingDirect => &[DiffuseDirect, DiffuseColor],
@@ -615,6 +619,12 @@ impl PixelSource<'_> {
             O::DiffuseColor => px(Pass::DiffuseColor),
             O::AmbientOcclusion => [px(Pass::Ao)[0]; 3],
             O::ObjectCoordinates => px(Pass::ObjectCoordinates),
+            // CP-37..CP-40: Cycles' passes as they are (Mist is one
+            // number per pixel).
+            O::Mist => [px(Pass::Mist)[0]; 3],
+            O::WorldCoordinates => px(Pass::Position),
+            O::DenoisingAlbedo => px(Pass::DenoisingAlbedo),
+            O::DenoisingNormal => px(Pass::DenoisingNormal),
             O::ShadingIncidence => [px(Pass::Incidence)[0]; 3],
             O::DiffuseAmount
             | O::DiffuseCoefficient

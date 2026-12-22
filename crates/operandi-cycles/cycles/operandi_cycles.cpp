@@ -4081,6 +4081,10 @@ int render(OcSession &state,
         PASS_VOLUME_DIRECT,
         PASS_VOLUME_INDIRECT,
         PASS_BACKGROUND,
+        PASS_MIST,
+        PASS_POSITION,
+        PASS_DENOISING_ALBEDO,
+        PASS_DENOISING_NORMAL,
     };
     /* Cycles writes every enabled cryptomatte type at one depth, object
      * first, then material, then asset, into consecutive passes; the
@@ -4107,6 +4111,11 @@ int render(OcSession &state,
         Pass *p = scene->create_node<Pass>();
         p->set_name(ustring(name));
         p->set_type(types[which]);
+        /* The denoiser's guides are only kept noisy (Cycles' Blender
+         * add-on reads them so too). */
+        if (which == OC_PASS_DENOISING_ALBEDO || which == OC_PASS_DENOISING_NORMAL) {
+          p->set_mode(PassMode::NOISY);
+        }
         state.kept.passes.insert(p);
       }
       driver_ptr->groups.emplace_back(name, s.pass_out[k]);
