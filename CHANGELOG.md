@@ -5,6 +5,9 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Dimensions stays on while you use other tools, and its sizes follow as
+  you move, scale or bevel. Click it again, or press Esc, to turn it off.
+
 - Triple cuts four-sided polygons along their shorter diagonal, so long,
   leaning quads no longer turn into thin slivers.
 

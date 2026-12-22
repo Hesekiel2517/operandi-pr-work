@@ -12954,3 +12954,13 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   a tenth on each side, as Shift+F was seen to do.
 - **GE-21c (open):** F, Shift+F and Ctrl+F while keys are selected. Not
   measured; the selection is ignored.
+
+## Dimensions beside other tools (2026-12-22, branch dimensions-stays-on)
+
+- **DMN-Q1 (open):** which corner of the box the three lines meet at. Not
+  measured; ours keeps the edges its numbers were already on.
+- **DMN-Q2 (gap):** the reference draws the lines and numbers fainter where
+  the mesh is in front. Ours draws them at full strength everywhere.
+- **DMN-Q3 (gap):** the reference also writes the sizes in the info bar.
+  Ours shows them in the view, and in Tool Properties while no other tool
+  is on.

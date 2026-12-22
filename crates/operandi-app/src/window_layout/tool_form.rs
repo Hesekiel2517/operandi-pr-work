@@ -2129,7 +2129,7 @@ mod tests {
             crate::create_utility::Utility::QuickAlign(Default::default()),
         ] {
             let mut a = Operandi::empty();
-            a.utility = Some(utility);
+            a.activate_utility(utility);
             assert_eq!(a.tool_panel_kind(), ToolPanel::Utility);
             declared_and_drawn::<crate::create_utility::UtilityFields>(&mut a, utility.label());
         }
