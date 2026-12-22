@@ -18,11 +18,11 @@ The window's title names the build you are running, as the version and a
 short code in brackets, then the scene's file. Quote that code when you
 report a problem.
 
-1. **Zone buttons**: at the end of the **Mode bar**'s top row, one button each
+1. **Zone buttons**: at the right end of the **Mode bar**, one button each
    for the left, lower and right zones around the views. They are always
    there, so a hidden zone comes back with one click. See
    [Windows pie](windows-pie.md).
-2. **Tool sets**: the set buttons on the **Mode bar**'s second row,
+2. **Tool sets**: the set buttons at the left end of the **Mode bar**,
    right above the **Toolbox**, one small picture each: a cube for
    **Model**, an unfolded cube for **UV**, a brush for **Brush**, a bone
    for **Setup**, a stopwatch for **Animation**, a wrench for
@@ -145,10 +145,11 @@ report a problem.
     same way scripts do.
 19. **Message line**: short messages from Operandi, such as what just
     happened.
-20. **Mode bar**: the two rows along the top of the window. The top row
-    holds parts 21 to 23 and the zone buttons (part 1), centred in the
-    window; the row under it holds the tool sets (part 2), over the
-    **Toolbox**, with room to spare for more buttons. Drag its grip to
+20. **Mode bar**: the bar along the top of the window. The tool sets
+    (part 2) sit at its left end, over the **Toolbox**, and the timeline
+    button and zone buttons (part 1) at its right end. Parts 21 to 23 are
+    centred in the window between them; in a narrower window they come no
+    further left than the **Toolbox**'s edge. Drag its grip to
     dock it at the bottom of the window instead; the tool sets and zone
     buttons go with it. You can also right-click an empty stretch of the
     bar and choose **Dock at Top** or **Dock at Bottom**; a right-click on
@@ -173,7 +174,14 @@ report a problem.
     tool (**Drop Action**). **Action Center** and **Falloff** show one
     word for the choice in use (for example **Border** or **Radial**) and
     their own name when off. These buttons keep one width whatever they
-    read, so the bar never shifts.
+    read, so the bar never shifts. A button that is on (**Action Center**,
+    **Falloff**, **Symmetry**, **Mesh Constraint**, **Snapping**, a fixed
+    **Work Plane**, a **Drop Action** other than None, or **Preview** while its
+    window is open) is lit in the
+    accent colour with dark text. Click **Symmetry** or **Mesh
+    Constraint** to turn it on or off (**Symmetry** comes back on with
+    its last axis, **X** the first time). Hold **Option**: they read
+    **Options**, and a click opens their options (right-click does too).
 23. **Render and Preview**: make a finished picture of your scene
     (**F9**), or open a live preview of it (**F8**).
 
@@ -247,7 +255,7 @@ and the tool starts again on what is selected now. The Render,
 environment, camera, light and backdrop settings work this way too, and so
 do an item's transform fields, parenting, **Tab**, and the Smoothing and
 Subdivision settings, the UV tab's buttons, the UV map lists and the
-**Symmetry** menu's Symmetrize rows. Clicks in the 3D view
+**Symmetry** options' Symmetrize rows. Clicks in the 3D view
 still don't select while a tool is on: select first, then pick the tool.
 
 ## Common tasks

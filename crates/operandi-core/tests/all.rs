@@ -250,6 +250,8 @@ mod curve_generator;
 mod curve_in_mesh_tools_1868;
 #[path = "curve_point_delete.rs"]
 mod curve_point_delete;
+#[path = "cycles_outputs.rs"]
+mod cycles_outputs;
 #[path = "cylinder_quad_grid.rs"]
 mod cylinder_quad_grid;
 #[path = "deform_finish.rs"]
@@ -520,6 +522,8 @@ mod instance_select;
 mod instance_source;
 #[path = "instance_time.rs"]
 mod instance_time;
+#[path = "instance_to_mesh.rs"]
+mod instance_to_mesh;
 #[path = "item_gimbal_rings.rs"]
 mod item_gimbal_rings;
 #[path = "item_groups.rs"]
@@ -988,6 +992,8 @@ mod physics_grinder;
 mod physics_job;
 #[path = "physics_pace.rs"]
 mod physics_pace;
+#[path = "physics_particle_display.rs"]
+mod physics_particle_display;
 #[path = "physics_particles.rs"]
 mod physics_particles;
 #[path = "physics_replicas.rs"]

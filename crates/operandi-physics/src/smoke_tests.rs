@@ -248,6 +248,51 @@ fn smoke_flows_around_a_body_and_never_into_it() {
     assert!(beside > 0.0, "nothing beside the box");
 }
 
+/// The smoke right above the source after `frames`, under `plate` (a
+/// static collider over the source at y = 0.5, or none).
+fn smoke_above_source(plate: Option<ColliderShape>, frames: i32) -> f64 {
+    let mut setup = scene(domain(hot_source()), frames);
+    if let Some(shape) = plate {
+        setup
+            .bodies
+            .push(body(BLOCK, BodyKind::Static, [0.0, 0.5, 0.0]));
+        setup.colliders.push(collider(BodyId(BLOCK), shape));
+    }
+    let f = smoke(&run(setup, frames), frames);
+    f.voxels(SmokeChannel::Density)
+        .filter(|(v, _)| {
+            let p = f.voxel_centre(*v);
+            p[1] > 0.56 && p[0].abs() < 0.2 && p[2].abs() < 0.2
+        })
+        .map(|(_, d)| f64::from(d))
+        .sum()
+}
+
+/// #1922: a plate thinner than a voxel and a flat mesh (no inside at
+/// all) hold the smoke back like a thick body, instead of letting it
+/// rise through.
+#[test]
+fn thin_and_mesh_colliders_hold_smoke_back() {
+    const FRAMES: i32 = 12;
+    let open = smoke_above_source(None, FRAMES);
+    assert!(open > 0.0, "the plume reaches y = 0.56 without a plate");
+    let thin = ColliderShape::Box {
+        half_extents: [0.35, 0.005, 0.35],
+    };
+    let h = 0.35;
+    let mesh = ColliderShape::TriMesh {
+        points: vec![[-h, 0.0, -h], [h, 0.0, -h], [h, 0.0, h], [-h, 0.0, h]],
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+    };
+    for (name, plate) in [("thin box", thin), ("mesh", mesh)] {
+        let above = smoke_above_source(Some(plate), FRAMES);
+        assert!(
+            above < 0.05 * open,
+            "{name}: {above} of {open} got above the plate"
+        );
+    }
+}
+
 #[test]
 fn fuel_burns_above_ignition_into_flame_and_smoke() {
     let mut source = hot_source();

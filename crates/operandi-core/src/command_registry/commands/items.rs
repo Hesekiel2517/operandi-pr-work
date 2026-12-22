@@ -262,6 +262,19 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("item.instanceSource item:7"),
+    // Convert to Mesh (instance-to-mesh spec IM-01): the reference app runs a
+    // general Change Type; ours only converts instances (IM-14).
+    script("item.instanceToMesh", Items, "Convert to Mesh: turns the selected mesh instances into independent mesh items that look and sit as before; other selected items are left alone; one undo step.")
+        .on_editor(
+            "Make each selected instance (or items:) an independent mesh: it keeps its id, name, parent, place among its siblings, visibility, transform and polygon materials, and holds its own copy of the source's mesh. The source and its other instances are untouched. Items that aren't instances are ignored; refused when none is an instance. The converted items end up last in the selection.",
+            &[
+            jopt("items", "string", "Item ids, comma-separated (default the selected items)."),
+        ],
+            crate::instance_to_mesh::run,
+        )
+        .undo()
+        .operandi()
+        .example("item.instanceToMesh"),
     // N11 (Jason, 2026-11-16): Ctrl+G groups the selected items under a
     // new Group Locator (GL-04).
     action("Parent to Group Locator", Items, "Parents the selected items to a new Group Locator, in place.")

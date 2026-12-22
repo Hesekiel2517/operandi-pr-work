@@ -143,6 +143,13 @@ pub static TABLES: &[&[Channel]] = &[
     crate::physics::physics_body_channels::BODY,
     crate::physics::physics_emitter_channels::EMITTER,
     crate::physics::physics_channels::FORCE,
+    crate::physics::physics_cloth_channels::CLOTH,
+    crate::physics::physics_constraint_channels::CONSTRAINT,
+    crate::physics::physics_continuum_channels::CONTINUUM,
+    crate::physics::physics_particles_channels::PARTICLES,
+    crate::physics::physics_smoke_channels::DOMAIN,
+    crate::physics::physics_smoke_channels::SOURCE,
+    crate::physics::physics_surface_channels::SURFACE,
     crate::physics::physics_channels::SOLVER,
 ];
 

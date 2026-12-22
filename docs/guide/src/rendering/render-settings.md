@@ -29,6 +29,17 @@ Click **Render** at the top of the Shader Tree, then click **Settings** in the P
 | **Minimum Bounces** | Bounces every path takes before it may stop early. Higher cuts noise in the first bounces but can be slower in complex scenes. | 0 |
 | **Minimum Transparent Bounces** | See-through layers every path passes before it may stop early. | 0 |
 
+### Geometry
+
+How finely surfaces with true displacement are cut up before they move. Other surfaces render as they are.
+
+| Name | What it does | Default |
+|---|---|---|
+| **Dicing Rate** | Displaced surfaces are cut into pieces about this many pixels across. Lower shows finer detail and uses more memory. | 1 px |
+| **Offscreen Dicing Scale** | Pieces out of view grow coarser, up to this many times **Dicing Rate**, to save memory. 1 cuts them like the rest; higher can blur them in reflections and shadows. | 1 |
+| **Max Subdivision Level** | The most times a piece is halved, even when **Dicing Rate** asks for finer. A safety cap on memory. | 12 |
+| **Dicing Camera** | The camera displaced surfaces are cut up as seen from. **Render Camera** uses the render camera. A still camera stops detail crawling while the render camera moves. | Render Camera |
+
 ### Volumes
 
 Folded at first.
@@ -67,12 +78,37 @@ The **Performance** tab holds rows that change how fast a render runs and how mu
 | **Use Tiling** | Renders big pictures a piece at a time, which needs much less memory. | On |
 | **Tile Size** | Width and height of each piece, in pixels. Smaller saves memory, bigger is faster. Greyed while **Use Tiling** is off. | 2048 px |
 | **Texture Size Limit** | Final renders shrink images bigger than this many pixels a side, to save memory. 0 keeps full size. | 0 |
+| **Persistent Data** | Keeps the built scene in memory after a final render, so the next one (or the next frame of a range) only rebuilds what changed. The memory stays in use between renders; turning it off frees it. The Preview always works this way. | Off |
+
+The folded **Acceleration** section tunes the structure the renderer builds to find what each ray hits:
+
+| Name | What it does | Default |
+|---|---|---|
+| **Spatial Splits** | Builds a better structure: the build takes longer, the render is faster. | Off |
+| **Compact BVH** | Packs the structure tighter: uses less memory, renders a little slower. | On |
 
 ## Render Output properties
 
 A Render Output in the Shader Tree keeps all its rows on one **Render Output** tab, in groups split by thin lines: the file and switches, then **Denoising** (Final Color only), exposure, input levels and clamping, tone mapping, colour adjustments, output levels, vignette, and last the numbers the file holds (**Gamma**, **Colorspace**).
 
 Under **Denoising**, Final Color has three more rows for final renders (the Preview keeps its own): **Denoise Quality** (**High**, **Balanced**, **Fast**; default High) sets how carefully Open Image Denoise works; **Denoise Guides** (**None**, **Albedo**, **Albedo + Normal**; default Albedo + Normal) sets which helper pictures the denoiser reads to keep texture and edges sharp; and **Denoise Prefilter** (**None**, **Fast**, **Accurate**; default Accurate) cleans noisy guide pictures first. They are greyed while Denoising is None, and Denoise Prefilter while Denoise Guides is None. Which denoiser runs is set per computer in **Preferences > Rendering**.
+
+More outputs come straight from the renderer, with no rows of their own beyond the usual ones (add them from the Shader Tree's **Add Layer › Special › Render Output** menu):
+
+| Output | What it holds |
+|---|---|
+| **Mist** | How far each surface is into the mist, from 0 at the mist's start to 1 at its end. For fading distant things in compositing. Set where it starts and ends on the Environment (below). |
+| **World Coordinates** | Each pixel's position in the scene, in metres. **Object Coordinates** is the same in each item's own space. |
+| **Denoising Albedo** | The surface colours the denoiser uses as a guide, for denoising later in compositing. |
+| **Denoising Normal** | The surface directions the denoiser uses as a guide, as the camera sees them. |
+
+The Environment item's **Environment** tab ends with a **Mist** section that sets what every Mist output measures. The environment the camera sees decides (or the newest environment if the camera sees none):
+
+| Name | What it does | Default |
+|---|---|---|
+| **Mist Start** | How far from the camera the mist starts. Nearer is clear (0). | 0 m |
+| **Mist Depth** | How far past **Mist Start** the mist is full (1). | 100 m |
+| **Mist Falloff** | How the mist rises in between: 1 evenly, 2 slowly then fast, 0.5 fast then slowly. | 1 |
 
 Rows only some outputs use appear only on those outputs: **Cryptomatte Type** and **Levels** on a Cryptomatte output, the **Light Path Expression** rows on a Light Path Expressions output, **Remap Pixel Values**, **Normalize** and **Maximum Depth** on a Depth output, **Occlusion Range** on an Ambient Occlusion output, and **Normalize** and **Normal Space** on the normal outputs. A row that needs another row turned on is greyed until it is, such as **Clamp Threshold** under **Clamp Colors**, or **Film Speed (ISO)** until **Exposure Control** is **Photographic**.
 
@@ -89,6 +125,10 @@ Depth and normal pictures for image generators:
 
 ### Stop noise crawling in an animation
 1. Under **Advanced Sampling**, turn **Animate Seed** on.
+
+### Stop displaced detail crawling in a camera move
+1. Add a camera that stays still and sees the displaced surfaces.
+2. Under **Geometry**, set **Dicing Camera** to that camera.
 
 ### Fix black leaves on a tree
 1. Under **Ray Depth**, raise **Transparency Depth** until the leaves light up.

@@ -1017,6 +1017,19 @@ impl crate::Operandi {
     }
 
     pub(crate) fn pick_surface(&self) -> std::sync::Arc<Surface> {
+        // A picked Mesh Stack selection row shows the op's input even in
+        // Item mode (#1920). Use that displayed scene directly, since
+        // running the stack on its own input level again would change it.
+        if self.editor.scene.selection.mode == operandi_core::Mode::Item
+            && self.editor.picked_sel_row().is_some()
+        {
+            let shown = self
+                .editor
+                .evaluated(operandi_core::evaluate::Purpose::Display {
+                    base_edit: self.editor.base_edit,
+                });
+            return self.surface_cache.get(&shown, &self.subdivision_cache);
+        }
         let scene = self
             .editor
             .evaluated(operandi_core::evaluate::Purpose::Pick);

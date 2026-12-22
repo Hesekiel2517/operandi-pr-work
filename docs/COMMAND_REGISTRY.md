@@ -384,7 +384,8 @@ Wired so far:
   it belongs to the image, so every layer showing it changes together.
 - **Environment items** (`environment_channels.rs`): `intensity` (float),
   `visCamera`, `visIndirect`, `visReflection`, `visRefraction` (bool),
-  `lpeLabel` (text).
+  `lpeLabel` (text), `mistStart`, `mistDepth` (distance), `mistFalloff`
+  (float).
 - **Environment Material** (`layer:<its id>`): `enable`, `invert`, `blend`,
   `opacity`; `type` (enum Constant | 2 Color Gradient | 4 Color Gradient |
   Overcast | Physically-based Daylight); `zenColor`, `skyColor`,
@@ -484,6 +485,65 @@ refused, and every one of them holds keys.
   (int). A keyed `emitterRate` is read on every frame of the solver's
   range; the others at its start frame. Start and End Frame and the
   system, surface and event-system links aren't channels.
+
+### Physics: Particles, constraints, cloth, Material Bodies, smoke, Particle Surfaces
+
+`physics/physics_particles_channels.rs`,
+`physics_constraint_channels.rs`, `physics_cloth_channels.rs`,
+`physics_continuum_channels.rs`, `physics_smoke_channels.rs` and
+`physics_surface_channels.rs` (provisional names, PHYS-Q24). Each set runs
+the Properties row's edit (`operandi.physics.particles.set`,
+`.constraint.set`, `.cloth.set`, `.continuum.set`, `.smoke.set`,
+`.smoke.sourceSet`, `.surface.set`), so the same ranges are refused, and
+every one of them holds keys. Keyed values are read at the solver's start
+frame, except a Particle Surface's, which are read on the shown frame.
+
+- **Particles:** `particlesEnable`, `particlesCollide`, `particlesRoll`,
+  `particlesDieOnHit`, `particlesKeepApart` (bool), `particlesRadius`
+  (distance), `particlesMass`, `particlesDrag`, `particlesGravityScale`,
+  `particlesFriction` (float), `particlesBounce` (percent),
+  `particlesMaxCount`, `particlesPrototypes`, `particlesSeed` (int).
+- **Constraint:** `constraintType` (enum fixed | ball | hinge | slider |
+  spring | bond), `constraintLimited`, `constraintMotor`,
+  `constraintCollide` (bool), `constraintLower`, `constraintUpper`,
+  `constraintMotorSpeed`, `constraintMotorForce`, `constraintStiffness`,
+  `constraintDamping` (float), `constraintSpringEndX/Y/Z` (distance). The
+  two bodies, the pivot, rest length and break force/torque aren't
+  channels.
+- **Cloth:** `clothEnable`, `clothTethers`, `clothCollide`,
+  `clothSelfCollide` (bool), `clothMethod` (enum xpbd | vbd),
+  `clothMassPerArea`, `clothMassPerLength`, `clothStretch`, `clothBend`,
+  `clothStrainLimit`, `clothPressure`, `clothDrag`, `clothDragAlong`,
+  `clothDamping`, `clothGravityScale`, `clothFriction` (float),
+  `clothKeepShape` (percent), `clothThickness` (distance),
+  `clothSubsteps`, `clothPasses` (int).
+- **Material Body:** `continuumEnable`, `continuumGrow`,
+  `continuumCollide`, `continuumPushBodies`, `continuumNoSlip`,
+  `continuumOpenTop`, `continuumKeepSwirls`, `continuumEvenParticles`
+  (bool), `continuumType` (enum sand | snow | soil | slurry | liquid),
+  `continuumMethod` (enum mls | positionBased), `continuumResolution`,
+  `continuumDomainMargin` (distance), `continuumVelocityX/Y/Z`,
+  `continuumGravityScale`, `continuumFriction`, `continuumFrictionAngle`,
+  `continuumCohesion`, `continuumStiffness`, `continuumDensity`,
+  `continuumViscosity`, `continuumSurfaceTension`, `continuumCfl` (float),
+  `continuumSplashiness` (percent), `continuumNarrowBand`,
+  `continuumMaxSubsteps`, `continuumIterations` (int). Domain corners,
+  preset and the optional material values (Poisson's ratio, snow
+  hardening, bulk modulus) aren't channels.
+- **Smoke Domain:** `smokeEnable`, `smokeCollide`, `smokeClosedFloor`,
+  `smokeGrow` (bool), `smokeVoxelSize`, `smokeSizeX/Y/Z` (distance),
+  `smokeBuoyancy`, `smokeWeight`, `smokeFade`, `smokeCooling`,
+  `smokeSwirl`, `smokeIgnition`, `smokeBurnRate`, `smokeFlameHeat`,
+  `smokeFlameSmoke`, `smokeCfl` (float), `smokeSubsteps`,
+  `smokeMaxSubsteps` (int).
+- **Smoke Source:** `smokeSourceEnable` (bool), `smokeSourceDensity`,
+  `smokeSourceTemperature`, `smokeSourceFuel`,
+  `smokeSourceVelocityX/Y/Z` (float), `smokeSourceRadius`,
+  `smokeSourceThickness` (distance), `smokeSourceInherit` (percent). The
+  start and end frame, Emit From and its value aren't channels.
+- **Particle Surface:** `surfaceEnable`, `surfaceUseSizes` (bool),
+  `surfaceRadius`, `surfaceVoxelSize` (distance), `surfaceReach` (float),
+  `surfaceSmoothing` (int). The source and material aren't channels.
 
 ### Every item: Display, Assembly, targeting
 

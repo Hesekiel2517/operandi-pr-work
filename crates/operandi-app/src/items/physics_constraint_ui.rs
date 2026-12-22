@@ -6,6 +6,7 @@
 //! Every edit goes through `Command::Physics` (`PhysicsCommand::Constraint`),
 //! the same operation `operandi.physics.constraint.set` runs (UIC-225).
 //! Labels and defaults are provisional (PHYS-Q11).
+use crate::physics_force_ui::RowLights;
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
@@ -79,11 +80,14 @@ impl Operandi {
             .map(|i| (Some(i.id), i.name.clone()))
             .collect();
         let mut next = old.clone();
+        // UIC-112: each row that is a channel shows its key light
+        // (physics/*_channels.rs).
+        let light = |names: &[&str], changed: bool| self.physics_row_light(names, changed);
         crate::form::rows::section(ui, "Constraint", false, |ui| {
-            joint_rows(ui, item.id, &mut next, &bodies);
+            joint_rows(ui, item.id, &mut next, &bodies, &light);
         });
         crate::form::rows::section(ui, "Limits and Motor", false, |ui| {
-            free_axis_rows(ui, &mut next);
+            free_axis_rows(ui, &mut next, &light);
         });
         let at = self
             .editor
@@ -91,7 +95,7 @@ impl Operandi {
             .world_matrix(item.id)
             .map_or(DVec3::ZERO, |m| m.transform_point3(DVec3::ZERO));
         crate::form::rows::section(ui, "Spring", false, |ui| {
-            spring_rows(ui, &mut next, at);
+            spring_rows(ui, &mut next, at, &light);
         });
         crate::form::rows::section(ui, "Breaking", false, |ui| {
             break_rows(ui, &mut next);
@@ -169,11 +173,14 @@ fn joint_rows(
     id: u64,
     next: &mut PhysicsConstraint,
     bodies: &[(Option<u64>, String)],
+    light: RowLights,
 ) {
+    let new = PhysicsConstraint::default();
     let kinds: Vec<(ConstraintType, &str)> = ConstraintType::ALL
         .into_iter()
         .map(|k| (k, k.label()))
         .collect();
+    light(&["constraintType"], next.kind != new.kind);
     crate::option_row::choice(
         ui,
         &format!("constraint-type-{id}"),
@@ -206,26 +213,36 @@ fn joint_rows(
     )
     .response
     .on_hover_text("The body A is held to; World holds it in place");
+    light(&["constraintCollide"], next.collide != new.collide);
     crate::option_row::check(ui, "Collide Connected", &mut next.collide)
         .on_hover_text("Whether the two joined bodies still collide with each other");
 }
 
 /// Limits, Lower, Upper, Motor, Motor Speed, Motor Strength.
-fn free_axis_rows(ui: &mut Ui, next: &mut PhysicsConstraint) {
+fn free_axis_rows(ui: &mut Ui, next: &mut PhysicsConstraint, light: RowLights) {
+    let new = PhysicsConstraint::default();
     let hinge = next.kind == ConstraintType::Hinge;
     ui.gated_ui(
         (!next.kind.has_free_axis()).then_some(FREE_AXIS_ONLY),
         |ui| {
+            light(&["constraintLimited"], next.limited != new.limited);
             crate::option_row::check(ui, "Limits", &mut next.limited).on_hover_text(
                 "Stop the hinge's turn or the slider's travel between Lower and Upper",
             );
             ui.gated_ui((!next.limited).then_some(LIMITS_OFF), |ui| {
+                light(&["constraintLower"], next.lower != new.lower);
                 axis_value(ui, "Lower", &mut next.lower, hinge);
+                light(&["constraintUpper"], next.upper != new.upper);
                 axis_value(ui, "Upper", &mut next.upper, hinge);
             });
+            light(&["constraintMotor"], next.motor != new.motor);
             crate::option_row::check(ui, "Motor", &mut next.motor)
                 .on_hover_text("Drive the hinge or slider at Motor Speed");
             ui.gated_ui((!next.motor).then_some(MOTOR_OFF), |ui| {
+                light(
+                    &["constraintMotorSpeed"],
+                    next.motor_speed != new.motor_speed,
+                );
                 crate::option_row::field_row(ui, "Motor Speed", |ui| {
                     if hinge {
                         let mut deg = next.motor_speed.to_degrees();
@@ -248,6 +265,10 @@ fn free_axis_rows(ui: &mut Ui, next: &mut PhysicsConstraint) {
                         );
                     }
                 });
+                light(
+                    &["constraintMotorForce"],
+                    next.motor_force != new.motor_force,
+                );
                 crate::option_row::field_row(ui, "Motor Strength", |ui| {
                     ui.add(
                         crate::numeric_tab::DragValue::new(&mut next.motor_force)
@@ -293,10 +314,19 @@ fn axis_value(ui: &mut Ui, label: &str, value: &mut f64, hinge: bool) {
 }
 
 /// Spring End, Rest Length, Stiffness, Damping.
-fn spring_rows(ui: &mut Ui, next: &mut PhysicsConstraint, at: DVec3) {
+fn spring_rows(ui: &mut Ui, next: &mut PhysicsConstraint, at: DVec3, light: RowLights) {
+    let new = PhysicsConstraint::default();
     ui.gated_ui(
         (next.kind != ConstraintType::Spring).then_some(SPRING_ONLY),
         |ui| {
+            light(
+                &[
+                    "constraintSpringEndX",
+                    "constraintSpringEndY",
+                    "constraintSpringEndZ",
+                ],
+                next.spring_end != new.spring_end,
+            );
             let mut end = next.spring_end.to_array();
             crate::option_row::vector(
                 ui,
@@ -328,6 +358,7 @@ fn spring_rows(ui: &mut Ui, next: &mut PhysicsConstraint, at: DVec3) {
                 });
             });
             next.rest_length = (!auto).then_some(length);
+            light(&["constraintStiffness"], next.stiffness != new.stiffness);
             crate::option_row::field_row(ui, "Stiffness", |ui| {
                 ui.add(
                     crate::numeric_tab::DragValue::new(&mut next.stiffness)
@@ -337,6 +368,7 @@ fn spring_rows(ui: &mut Ui, next: &mut PhysicsConstraint, at: DVec3) {
                         .suffix(" N/m"),
                 );
             });
+            light(&["constraintDamping"], next.damping != new.damping);
             crate::option_row::field_row(ui, "Damping", |ui| {
                 ui.add(
                     crate::numeric_tab::DragValue::new(&mut next.damping)

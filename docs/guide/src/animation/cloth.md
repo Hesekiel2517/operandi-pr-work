@@ -64,6 +64,8 @@ The pins are kept in a weight map called **Pin** (weight 1 is pinned), so you ca
 | **Thickness** | How far the cloth keeps from bodies and, with **Self Collision**, from itself. |
 | **Self Collision** | Folds of the cloth don't pass through each other. |
 
+Every row in this section is a channel (`clothStretch`, `clothDamping`, `clothKeepShape`…): key it, set it with `item.channel`, or map it on the cloth's node in the **Schematic** to drive it from another item. Keyed values are read at the solver's **Start Frame**.
+
 ## Values and burning
 
 The **Values** section of the Cloth tab gives every point of the cloth named numbers to start with, like a Particle Emitter's [values](particles.md#values): add **remove**, or type a name of your own under **New Value** and press Enter. [Simulation rules](simulation-rules.md) can then change them on each point while the simulation runs.
